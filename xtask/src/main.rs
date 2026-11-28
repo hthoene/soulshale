@@ -18,6 +18,7 @@
 //! cargo xtask parity coverage [--jobs N] [--heap SIZE] [--fuzz-minutes N] [--report-only] [--history FILE] [<scenario>...]
 //! cargo xtask parity coverage --trend [FILE]
 //! cargo xtask worldgen sweep [--seed N] [--seeds N] [--world-seed N]... [--size N] [--kinds a,b] [--keep]
+//! cargo xtask worldgen compare [--areas kind:seed:x:z:size,...] [--images N]
 //! cargo xtask light sweep [--seed N] [--seeds N] [--world-seed N]... [--size N] [--kinds a,b] [--keep]
 //! cargo xtask dev [--release] [-- <server args>]
 //! cargo xtask deploy [--host <host>] [--port <port>] [--release]
@@ -163,6 +164,14 @@ pub const USAGE: &str = "usage:
       blocks, biomes, heightmaps, ticks, structure starts and references and block entities.
       Writes target/worldgen-sweep/summary.md (--keep keeps the Vanilla areas in vanilla/).
       Runs nightly on vanillite-test2.
+  cargo xtask worldgen compare [--areas kind:seed:x:z:size,...] [--images N]
+      The fast generator engine against the exact one (#350): the ignored test
+      vanillite-worldgen/tests/fast_compare.rs generates the same areas with both (default:
+      three overworld seeds, amplified, large_biomes, nether, end) and fails when biomes or
+      structure starts differ or heights, ores per Y band or air/water/lava below the surface
+      leave their bounds. Writes target/worldgen-compare/summary.md and, for the first N areas
+      (default all), PNG images exact | fast | difference (top-down, horizontal slices, a
+      vertical slice).
   cargo xtask light sweep [--seed N] [--seeds N] [--world-seed N]... [--size N] [--kinds a,b] [--keep]
       Light against Vanilla (#237), with the seeds, kinds and areas of the worldgen sweep
       (origin area default 6×6 chunks): Vanilla generates and lights each area in-process and
@@ -353,6 +362,7 @@ fn main() -> ExitCode {
         ["parity", "worlds", rest @ ..] => parity_worlds::worlds(&repo_root(), rest),
         ["parity", "coverage", rest @ ..] => coverage::run_coverage(&repo_root(), rest),
         ["worldgen", "sweep", rest @ ..] => worldgen::sweep(&repo_root(), rest),
+        ["worldgen", "compare", rest @ ..] => worldgen::compare(&repo_root(), rest),
         ["light", "sweep", rest @ ..] => worldgen::light_sweep(&repo_root(), rest),
         ["dev", rest @ ..] => devenv::dev(&repo_root(), rest),
         ["deploy", rest @ ..] => devenv::deploy(&repo_root(), rest),

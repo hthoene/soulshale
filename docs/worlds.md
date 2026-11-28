@@ -132,8 +132,12 @@ generator = "bukkit:VoidGen"           # a Bukkit plugin's getDefaultWorldGenera
   End).
 - A plugin generator that is missing, or that has no generator for the world, stops the world
   from starting: it is never generated with another generator.
-- `generation.engine` is how the built-in generator computes: `exact` (Vanilla's terrain bit
-  for bit) is the only engine so far.
+- `generation.engine` is how the built-in generator computes: `exact` (the default in every
+  profile) is Vanilla's terrain bit for bit; `fast` (opt-in) looks like Vanilla for less CPU:
+  the same biomes, structures at the same places, terrain shape and sea level, ores at the same
+  heights and amounts, caves and aquifers alike, but terrain heights, cave walls and single
+  blocks may differ, so a seed does not give Vanilla's exact blocks. `cargo xtask worldgen
+  compare` checks it against `exact`.
 - The choice is **stored in the world** when it is first started (`level.dat`,
   `Data.vanillite.generators.<dimension>`; Vanilla ignores it) and wins on every later start: a
   changed configuration or profile never switches an existing world, the difference is logged.

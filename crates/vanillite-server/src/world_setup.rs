@@ -419,6 +419,21 @@ pub(crate) type GeneratorsByDimension = Arc<
 
 impl ChunkGeneratorProvider for BuiltInGenerators {
     fn create(&self, world: &WorldInfo) -> Result<Arc<dyn ChunkGenerator>, String> {
+        self.create_with(world, vanillite_worldgen::Engine::Exact)
+    }
+
+    fn create_fast(&self, world: &WorldInfo) -> Option<Result<Arc<dyn ChunkGenerator>, String>> {
+        Some(self.create_with(world, vanillite_worldgen::Engine::Fast))
+    }
+}
+
+impl BuiltInGenerators {
+    /// The generator of `world`; noise generators compute their terrain with `engine`.
+    fn create_with(
+        &self,
+        world: &WorldInfo,
+        engine: vanillite_worldgen::Engine,
+    ) -> Result<Arc<dyn ChunkGenerator>, String> {
         let extra = self
             .extra
             .lock()
@@ -502,9 +517,13 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
                         seed,
                         Arc::clone(&templates),
                     ),
-                    None => {
-                        TerrainGenerator::with_templates(&packs, spec, seed, Arc::clone(&templates))
-                    }
+                    None => TerrainGenerator::with_engine(
+                        &packs,
+                        spec,
+                        seed,
+                        Arc::clone(&templates),
+                        engine,
+                    ),
                 };
                 log::debug!(
                     "{dimension}: terrain generator built in {:.0?}",

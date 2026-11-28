@@ -212,9 +212,14 @@ pub(crate) fn create(
             record.generator
         )),
         None => match GeneratorEngine::parse(&record.engine).unwrap_or_default() {
-            // A faster engine that is not bit-exact docks here: the built-in generator then
-            // gets the engine to build its terrain with.
             GeneratorEngine::Exact => built_in.create(info),
+            GeneratorEngine::Fast => built_in.create_fast(info).unwrap_or_else(|| {
+                log::warn!(
+                    "World {name}: the chunk-generator slot has no fast engine, its own \
+                     generator is used"
+                );
+                built_in.create(info)
+            }),
         },
     }
 }

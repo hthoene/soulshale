@@ -454,13 +454,16 @@ impl RuleValue for WorldFormat {
     }
 }
 
-/// How the built-in generator computes new chunks (`generation.engine`). Room for a faster
-/// engine that is not bit-exact; only Vanilla's exact one exists so far.
+/// How the built-in generator computes new chunks (`generation.engine`): Vanilla's exact
+/// terrain or the faster one that only looks like it (#350).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum GeneratorEngine {
     /// Vanilla's terrain bit for bit.
     #[default]
     Exact,
+    /// Looks like Vanilla (same biomes, structures, terrain shape, ore and cave statistics) but
+    /// is not bit-exact, for less CPU. Opt-in only.
+    Fast,
 }
 
 impl GeneratorEngine {
@@ -468,24 +471,26 @@ impl GeneratorEngine {
     pub fn name(self) -> &'static str {
         match self {
             GeneratorEngine::Exact => "exact",
+            GeneratorEngine::Fast => "fast",
         }
     }
 
     /// The engine of a name; `None` for an unknown one.
     pub fn parse(name: &str) -> Option<GeneratorEngine> {
-        name.trim()
-            .eq_ignore_ascii_case("exact")
-            .then_some(GeneratorEngine::Exact)
+        let name = name.trim();
+        [GeneratorEngine::Exact, GeneratorEngine::Fast]
+            .into_iter()
+            .find(|engine| name.eq_ignore_ascii_case(engine.name()))
     }
 }
 
 impl RuleValue for GeneratorEngine {
-    const SHAPE: ValueShape = ValueShape::one_of(&["exact"]);
+    const SHAPE: ValueShape = ValueShape::one_of(&["exact", "fast"]);
     fn from_toml(value: &toml::Value) -> Result<Self, String> {
         value
             .as_str()
             .and_then(GeneratorEngine::parse)
-            .ok_or_else(|| format!("expected \"exact\", found {value}"))
+            .ok_or_else(|| format!("expected \"exact\" or \"fast\", found {value}"))
     }
     fn to_toml(&self) -> toml::Value {
         toml::Value::String(self.name().to_owned())

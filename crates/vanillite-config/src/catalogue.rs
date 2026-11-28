@@ -527,7 +527,11 @@ rules! {
             /// start; it is never generated with another generator.
             generator: String = "generator", Setting, restart = true, vanilla = String::new();
             /// How the built-in generator computes new chunks: "exact" is Vanilla's terrain
-            /// bit for bit (the only engine so far).
+            /// bit for bit; "fast" looks like Vanilla (same biomes, structures at the same
+            /// places, terrain shape, sea level, ores at the same heights and amounts, caves
+            /// alike) for less CPU, but terrain heights, cave walls and single blocks may
+            /// differ, so seeds do not give Vanilla's exact blocks. Opt-in only; not for
+            /// parity, technical farms or seed tools at block level.
             engine: GeneratorEngine = "engine", Performance, restart = true,
                 vanilla = GeneratorEngine::Exact;
             /// Lets an existing world take a changed `generator` or `engine`: new chunks come

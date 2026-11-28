@@ -8,6 +8,8 @@
 //! (`vanillite-light/tests/vanilla_light_sweep.rs`), which does the same with Vanillite and
 //! compares chunk by chunk. Results go to `target/worldgen-sweep/` (`target/light-sweep/`),
 //! `summary.md`.
+//!
+//! `cargo xtask worldgen compare`: the fast engine against the exact one (#350), no Java.
 
 use std::path::Path;
 use std::process::Command;
@@ -65,6 +67,43 @@ pub fn sweep(root: &Path, args: &[&str]) -> Result<()> {
             size: 16,
         },
     )
+}
+
+/// `cargo xtask worldgen compare [--areas kind:seed:x:z:size,...] [--images N]`: runs the
+/// ignored test `vanillite-worldgen/tests/fast_compare.rs`, results in
+/// `target/worldgen-compare/`.
+pub fn compare(root: &Path, args: &[&str]) -> Result<()> {
+    let out = root.join("target/worldgen-compare");
+    let mut command = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned()));
+    command.current_dir(root).args([
+        "test",
+        "-q",
+        "--release",
+        "-p",
+        "vanillite-worldgen",
+        "--test",
+        "fast_compare",
+        "--",
+        "--ignored",
+        "--nocapture",
+    ]);
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        let mut value = |name: &str| it.next().copied().ok_or(format!("{name} needs a value"));
+        match *arg {
+            "--areas" => {
+                command.env("VANILLITE_COMPARE_AREAS", value("--areas")?);
+            }
+            "--images" => {
+                command.env("VANILLITE_COMPARE_IMAGES", value("--images")?);
+            }
+            other => return Err(format!("unknown argument {other}")),
+        }
+    }
+    remove_dir(&out)?;
+    let result = run(command.env("VANILLITE_COMPARE_OUT", &out));
+    println!("worldgen compare: {}", out.join("summary.md").display());
+    result
 }
 
 /// `cargo xtask light sweep [--seed N] [--seeds N] [--world-seed N]... [--size N] [--kinds a,b]

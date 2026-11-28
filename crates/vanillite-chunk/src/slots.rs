@@ -452,6 +452,13 @@ pub trait ChunkGenerator: Send + Sync {
 pub trait ChunkGeneratorProvider: Send + Sync {
     /// The generator of one world.
     fn create(&self, world: &WorldInfo) -> Result<Arc<dyn ChunkGenerator>, String>;
+
+    /// The generator of one world with the fast engine that only looks like Vanilla
+    /// (`generation.engine = "fast"`, #350); `None` if this provider has none.
+    fn create_fast(&self, world: &WorldInfo) -> Option<Result<Arc<dyn ChunkGenerator>, String>> {
+        let _ = world;
+        None
+    }
 }
 
 /// The built-in stand-in generator until Vanilla's noise generator fills the slot: flat

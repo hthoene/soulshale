@@ -32,7 +32,8 @@ pub mod template;
 pub mod volume;
 
 pub use generator::{
-    DimensionSpec, FlatSettings, NeighbourBiomes, Stage, TerrainGenerator, TerrainJob, TerrainStep,
+    DimensionSpec, Engine, FlatSettings, NeighbourBiomes, Stage, TerrainGenerator, TerrainJob,
+    TerrainStep,
 };
 pub use proto::ProtoChunk;
 pub use random_state::RandomState;

@@ -470,6 +470,43 @@ impl DensityFunction {
         self.as_constant().is_some_and(|v| v.to_bits() == 0)
     }
 
+    /// This function with every 3D interpolation (`interpolated` with a cell height above 1)
+    /// over cells `factor_xz` × `factor_y` times as large, where the larger cells still tile a
+    /// chunk (the fast engine, #350): about `factor_xz² · factor_y` times fewer corners.
+    pub(crate) fn coarsened(&self, factor_xz: i32, factor_y: i32) -> Self {
+        let mut done = rustc_hash::FxHashMap::default();
+        self.coarsened_in(factor_xz, factor_y, &mut done)
+    }
+
+    fn coarsened_in(
+        &self,
+        factor_xz: i32,
+        factor_y: i32,
+        done: &mut rustc_hash::FxHashMap<*const Node, Self>,
+    ) -> Self {
+        let key = Arc::as_ptr(&self.0);
+        if let Some(new) = done.get(&key) {
+            return new.clone();
+        }
+        let new = self.rewrite_children(&mut |f| f.coarsened_in(factor_xz, factor_y, done));
+        let new = match new.kind() {
+            Kind::Interpolated {
+                input,
+                cell_size_xz,
+                cell_size_y,
+            } if *cell_size_y > 1 && 16 % (cell_size_xz * factor_xz) == 0 => {
+                Self::new(Kind::Interpolated {
+                    input: input.clone(),
+                    cell_size_xz: cell_size_xz * factor_xz,
+                    cell_size_y: cell_size_y * factor_y,
+                })
+            }
+            _ => new,
+        };
+        done.insert(key, new.clone());
+        new
+    }
+
     /// `rewriteChildren(rule)`: this node with `rule` applied to its direct children, or this
     /// same node when no child changed (by identity).
     pub(crate) fn rewrite_children(&self, rule: &mut dyn FnMut(&Self) -> Self) -> Self {

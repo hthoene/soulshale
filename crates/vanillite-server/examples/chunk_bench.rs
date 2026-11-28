@@ -5,7 +5,7 @@
 //! ```text
 //! cargo run --profile release-fast -p vanillite-server --example chunk_bench -- \
 //!     --radius 16 --threads 4 [--tick-ms 50] [--pump] [--inline] [--seed N] [--dir /tmp/bench] \\
-//!     [--load] [--anti-xray] [--fly N]
+//!     [--load] [--anti-xray] [--fly N] [--engine fast]
 //! ```
 //!
 //! `--tick-ms` is the world tick interval: the runtime applies results and starts jobs once per
@@ -17,6 +17,7 @@
 //! and the chunks in memory (`--radius` must cover the flight and the view).
 //! `--inline` runs every job on the world thread at submission (the test-mode scheduler): one
 //! deterministic job order, for instruction counts (callgrind) that compare between builds.
+//! `--engine fast` generates with the fast engine (#350) instead of the exact one.
 //! Output is one JSON object per phase on stdout.
 
 use std::path::PathBuf;
@@ -32,7 +33,7 @@ use vanillite_chunk::slots::{
 };
 use vanillite_server::{Compute, ComputePool};
 use vanillite_world::chunks::{ChunkSettings, ChunkSlots, Chunks, Executor, FULL_LEVEL};
-use vanillite_worldgen::{DimensionSpec, TerrainGenerator, VanillaChunkGenerator};
+use vanillite_worldgen::{DimensionSpec, Engine, TerrainGenerator, VanillaChunkGenerator};
 
 /// CPU nanoseconds and calls per status (index = `ChunkStatus::index`), plus load and save.
 #[derive(Default)]
@@ -196,6 +197,7 @@ struct Args {
     inline: bool,
     anti_xray: bool,
     fly: i32,
+    engine: Engine,
 }
 
 fn args() -> Args {
@@ -210,6 +212,7 @@ fn args() -> Args {
         inline: false,
         anti_xray: false,
         fly: 0,
+        engine: Engine::Exact,
         max_jobs: ChunkSettings::default().max_jobs,
     };
     let mut it = std::env::args().skip(1);
@@ -227,6 +230,13 @@ fn args() -> Args {
             "--inline" => a.inline = true,
             "--anti-xray" => a.anti_xray = true,
             "--fly" => a.fly = value().parse().expect("fly"),
+            "--engine" => {
+                a.engine = match value().as_str() {
+                    "exact" => Engine::Exact,
+                    "fast" => Engine::Fast,
+                    other => panic!("unknown engine {other}"),
+                }
+            }
             other => panic!("unknown flag {other}"),
         }
     }
@@ -405,7 +415,11 @@ fn main() {
         has_sky_light: true,
     };
     let setup = Instant::now();
-    let terrain = TerrainGenerator::new(&packs, spec, a.seed).expect("generator");
+    let templates = Arc::new(vanillite_worldgen::template::StructureTemplateManager::new(
+        &packs,
+    ));
+    let terrain = TerrainGenerator::with_engine(&packs, spec, a.seed, templates, a.engine)
+        .expect("generator");
     eprintln!("generator setup {:?}", setup.elapsed());
     let timings = Arc::new(Timings::default());
     let compute = if a.inline {

@@ -197,6 +197,23 @@ pub enum TerrainStep {
     Carvers,
 }
 
+/// How a [`TerrainGenerator`] computes the terrain (`generation.engine`, #350).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Engine {
+    /// Vanilla's terrain bit for bit.
+    #[default]
+    Exact,
+    /// Looks like Vanilla but is not bit-exact, for less CPU: the same biomes, structures
+    /// (placed on Vanilla's heights) and features from the same random draws, with the terrain
+    /// density interpolated over coarser cells, so terrain heights, cave walls and single
+    /// blocks may differ slightly. Never for parity.
+    Fast,
+}
+
+/// How many times larger the 3D interpolation cells of [`Engine::Fast`] are, horizontally and
+/// vertically.
+const FAST_CELLS: (i32, i32) = (2, 2);
+
 /// One chunk of a terrain batch: the chunk (at [`Stage::Biomes`]), its neighbours' biomes and
 /// the structure starts it references (for the `Beardifier`; [`ReferencedStarts::empty`]
 /// without structures).
@@ -217,7 +234,15 @@ pub struct TerrainGenerator {
     settings: NoiseGeneratorSettings,
     random_state: RandomState,
     program: Program,
+    /// The final density the terrain is filled from: Vanilla's, or its coarser variant with
+    /// [`Engine::Fast`].
     final_density: FnId,
+    /// With [`Engine::Fast`]: Vanilla's final density in an own program, for the heights asked
+    /// of the generator (structure placement, `getBaseColumn`), so structures stand where
+    /// Vanilla puts them. An own program, as cache cells shared with the coarse density would
+    /// keep that from being cut above the terrain.
+    exact_heights: Option<Box<(Program, FnId)>>,
+    engine: Engine,
     climate: ClimateSampler,
     aquifer: Option<AquiferFunctions>,
     /// The surface levels the aquifers of all chunks share.
@@ -445,8 +470,19 @@ impl TerrainGenerator {
         seed: i64,
         templates: Arc<StructureTemplateManager>,
     ) -> Result<Self, Error> {
+        Self::with_engine(packs, dimension, seed, templates, Engine::Exact)
+    }
+
+    /// [`Self::with_templates`] computing the terrain with `engine`.
+    pub fn with_engine(
+        packs: &LoadedPacks,
+        dimension: DimensionSpec<'_>,
+        seed: i64,
+        templates: Arc<StructureTemplateManager>,
+        engine: Engine,
+    ) -> Result<Self, Error> {
         let settings = NoiseGeneratorSettings::load(packs, dimension.noise_settings)?;
-        Self::build(packs, dimension, settings, seed, templates, None)
+        Self::build(packs, dimension, settings, seed, templates, None, engine)
     }
 
     /// A flat generator (`FlatLevelSource`) of `flat` for a level of that height, reading
@@ -499,7 +535,15 @@ impl TerrainGenerator {
             height,
             has_sky_light,
         };
-        Self::build(packs, dimension, settings, seed, templates, Some(flat))
+        Self::build(
+            packs,
+            dimension,
+            settings,
+            seed,
+            templates,
+            Some(flat),
+            Engine::Exact,
+        )
     }
 
     fn build(
@@ -509,6 +553,7 @@ impl TerrainGenerator {
         seed: i64,
         templates: Arc<StructureTemplateManager>,
         flat: Option<&FlatSettings>,
+        engine: Engine,
     ) -> Result<Self, Error> {
         let random_state = RandomState::new(packs, seed, settings.legacy_random_source)?;
         let biomes = BiomeRegistry::load(packs)?;
@@ -530,7 +575,24 @@ impl TerrainGenerator {
             depth: compiler.compile(&router.depth),
             weirdness: compiler.compile(&router.ridges),
         };
-        let final_density = compiler.compile(&router.final_density);
+        let (final_density, exact_heights) = match engine {
+            Engine::Exact => (compiler.compile(&router.final_density), None),
+            Engine::Fast => {
+                let (xz, y) = std::env::var("VL_FAST_CELLS")
+                    .ok()
+                    .and_then(|v| {
+                        let (a, b) = v.split_once(',')?;
+                        Some((a.parse().ok()?, b.parse().ok()?))
+                    })
+                    .unwrap_or(FAST_CELLS);
+                let coarse = compiler.compile(&router.final_density.coarsened(xz, y));
+                let mut heights = DensityCompiler::new(&random_state);
+                let exact = heights.compile(&router.final_density);
+                let mut heights = heights.finish();
+                heights.set_masked_cache_root(exact);
+                (coarse, Some(Box::new((heights, exact))))
+            }
+        };
         let spawn_target = settings
             .spawn_target
             .iter()
@@ -621,6 +683,8 @@ impl TerrainGenerator {
             settings,
             program,
             final_density,
+            exact_heights,
+            engine,
             climate,
             aquifer,
             surface_levels: Arc::default(),
@@ -652,6 +716,11 @@ impl TerrainGenerator {
     /// generators (`createForFlat`).
     pub fn concentric_rings_seed(&self) -> i64 {
         if self.flat.is_some() { 0 } else { self.seed }
+    }
+
+    /// How the terrain is computed.
+    pub fn engine(&self) -> Engine {
+        self.engine
     }
 
     /// Whether this is a flat generator (`FlatLevelSource`).
@@ -1047,8 +1116,14 @@ impl TerrainGenerator {
             Some(&self.surface_levels),
         );
         let mut density = vec![0.0_f32; volume.len()];
-        self.program
-            .sample_volume(&mut ctx, self.final_density, &mut density, &volume);
+        match self.exact_heights.as_deref() {
+            Some((program, exact)) => {
+                program.sample_volume(&mut SamplerContext::new(true), *exact, &mut density, &volume);
+            }
+            None => self
+                .program
+                .sample_volume(&mut ctx, self.final_density, &mut density, &volume),
+        }
         for y in (0..height).rev() {
             let block_y = volume.block_y(y);
             let value = density[volume.index(0, y, 0)];

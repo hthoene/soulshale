@@ -45,6 +45,17 @@ impl ChunkGeneratorProvider for PopulatingProvider {
             world: world.clone(),
         }))
     }
+
+    fn create_fast(&self, world: &WorldInfo) -> Option<Result<Arc<dyn ChunkGenerator>, String>> {
+        let inner = self.inner.create_fast(world)?;
+        Some(inner.map(|inner| {
+            Arc::new(Populating {
+                inner,
+                populators: Arc::clone(&self.populators),
+                world: world.clone(),
+            }) as Arc<dyn ChunkGenerator>
+        }))
+    }
 }
 
 /// A world's generator with the populators after its steps.
