@@ -529,16 +529,18 @@ impl RecipesWrite for PluginWorld<'_> {
             .entities()
             .player_by_uuid(player.to_u128())
             .ok_or_else(|| Error::not_found("no such player in this world"))?;
-        let p = self
-            .0
-            .entities_mut()
-            .player_mut(id)
+        // `awardRecipes` with Bukkit's `PlayerRecipeDiscoverEvent`, as Paper's `discoverRecipe`.
+        let kinds = [soulshale_abi::v2::events::event::RECIPE_DISCOVER];
+        let entities = self.0.entities_mut();
+        let changed =
+            soulshale_game::player::with_player_hooks(entities, id, &kinds, |p, events| {
+                if discovered {
+                    p.unlock_recipes(events, &[&key])
+                } else {
+                    p.lock_recipes(&[&key])
+                }
+            })
             .ok_or_else(|| Error::not_found("no such player"))?;
-        let changed = if discovered {
-            p.unlock_recipes(&[&key])
-        } else {
-            p.lock_recipes(&[&key])
-        };
         Ok(changed > 0)
     }
 }

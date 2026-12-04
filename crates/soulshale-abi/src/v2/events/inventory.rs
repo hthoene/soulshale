@@ -36,6 +36,24 @@ decl! {
             /// The menu was opened by a plugin (`inventories.open_menu`).
             PLUGIN = 1,
         }
+        /// Recipe books, Vanilla's `RecipeBookType` ids.
+        pub mod recipe_book: u32 {
+            /// The crafting table and the inventory.
+            CRAFTING = 0,
+            /// The furnace.
+            FURNACE = 1,
+            /// The blast furnace.
+            BLAST_FURNACE = 2,
+            /// The smoker.
+            SMOKER = 3,
+        }
+        /// Which container a hopper looks for ([`HopperSearchEvent::flags`]).
+        pub mod hopper_search: u32 {
+            /// The container it pushes into (else the one it pulls from).
+            DESTINATION = 1,
+            /// A container was found; a handler clears it for none.
+            FOUND = 2,
+        }
         /// Special slots.
         pub mod slot: i32 {
             /// A click outside the menu.
@@ -225,6 +243,269 @@ decl! {
             pub results: Items<ItemStack>,
             /// Replaces the results.
             pub results_out: *const ItemsOut,
+        }
+        /// Since 2.5. `PREPARE_RESULT`.
+        pub struct ResultPrepareEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The menu type, e.g. `minecraft:smithing`.
+            pub menu_type: Str,
+            /// The result; changeable (write another stack, which the host copies, or change
+            /// this one).
+            pub result: ItemStack,
+        }
+        /// One offer of an enchanting table ([`EnchantPrepareEvent::offers`]).
+        pub struct EnchantOffer {
+            /// The enchantment shown as a hint ([`key::NONE`] for no offer).
+            pub enchantment: Key,
+            /// Its level.
+            pub level: i32,
+            /// The level cost (0 for no offer).
+            pub cost: i32,
+        }
+        /// Since 2.5. `ENCHANT_PREPARE`.
+        pub struct EnchantPrepareEvent {
+            /// Header; cancellable: no offers.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The enchanting table.
+            pub pos: BlockPos,
+            /// The item.
+            pub item: ItemStack,
+            /// The bookshelves around the table (at most 15).
+            pub bonus: i32,
+            /// The three offers; changeable in place.
+            pub offers: ItemsMut<EnchantOffer>,
+        }
+        /// Since 2.5. `FURNACE_START_SMELT`, `CAMPFIRE_START` and `BREWING_START`.
+        pub struct CookStartEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The block.
+            pub pos: BlockPos,
+            /// Its state.
+            pub state: BlockState,
+            /// The item it starts on (a brewing stand's ingredient).
+            pub input: ItemStack,
+            /// The recipe, empty for brewing.
+            pub recipe: Str,
+            /// The ticks it takes; changeable.
+            pub ticks: i32,
+        }
+        /// Since 2.5. `BREWING_FUEL`.
+        pub struct BrewFuelEvent {
+            /// Header; cancellable: the fuel stays.
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The brewing stand.
+            pub pos: BlockPos,
+            /// The fuel.
+            pub fuel: ItemStack,
+            /// The brews it gives; changeable.
+            pub power: i32,
+            /// Whether the fuel is used up; changeable.
+            pub consume: Bool,
+        }
+        /// Since 2.5. `INVENTORY_PICKUP_ITEM`.
+        pub struct ContainerPickupEvent {
+            /// Header; cancellable.
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The hopper's centre or the hopper minecart's position.
+            pub pos: Vec3,
+            /// The hopper minecart ([`Uuid::NIL`] for a hopper).
+            pub minecart: Uuid,
+            /// The item entity.
+            pub entity: Uuid,
+            /// Its stack.
+            pub item: ItemStack,
+        }
+        /// Since 2.5. `HOPPER_SEARCH`.
+        pub struct HopperSearchEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The hopper.
+            pub pos: BlockPos,
+            /// The block searched; changeable: the container of another block is used.
+            pub search: BlockPos,
+            /// Bits of [`hopper_search`]; [`hopper_search::FOUND`] is changeable.
+            pub flags: u32,
+        }
+        /// Since 2.5. `CRAFTER_CRAFT`.
+        pub struct CrafterCraftEvent {
+            /// Header; cancellable.
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The crafter.
+            pub pos: BlockPos,
+            /// The recipe.
+            pub recipe: Str,
+            /// The result; changeable.
+            pub result: ItemStack,
+        }
+        /// Since 2.5. `INVENTORY_CREATIVE`.
+        pub struct CreativeSlotEvent {
+            /// Header; cancellable: the client is corrected.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The slot of the inventory menu (-1 drops the stack).
+            pub slot: i32,
+            /// The stack; changeable.
+            pub item: ItemStack,
+        }
+        /// Since 2.5. `TRADE_SELECT`.
+        pub struct TradeSelectEvent {
+            /// Header; cancellable.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The merchant ([`Uuid::NIL`] for a plugin's merchant).
+            pub merchant: Uuid,
+            /// The trade's index.
+            pub index: i32,
+        }
+        /// Since 2.5. `PLAYER_TRADE`.
+        pub struct PlayerTradeEvent {
+            /// Header; cancellable: nothing is traded.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The merchant.
+            pub merchant: Uuid,
+            /// The trade's index.
+            pub index: i32,
+            /// The trade as Vanilla's offer SNBT (`buy`, `buyB`, `sell`, `uses`, `maxUses`,
+            /// `rewardExp`, `xp`, `priceMultiplier`, `specialPrice`, `demand`).
+            pub trade: Str,
+            /// Whether the trade gives experience; changeable.
+            pub reward_exp: Bool,
+            /// Whether the trade counts as a use; changeable.
+            pub increase_uses: Bool,
+        }
+        /// Since 2.5. `VILLAGER_ACQUIRE_TRADE` and `VILLAGER_REPLENISH_TRADE`.
+        pub struct TradeEvent {
+            /// Header; cancellable.
+            pub header: EventHeader,
+            /// The merchant.
+            pub merchant: Uuid,
+            /// Its type.
+            pub kind: Key,
+            /// The trade's index (the next one for a new trade).
+            pub index: i32,
+            /// The trade as Vanilla's offer SNBT ([`PlayerTradeEvent::trade`]).
+            pub trade: Str,
+            /// Replaces the trade (offer SNBT).
+            pub trade_out: *const TextOut,
+        }
+        /// Since 2.5. `INVENTORY_SLOT_CHANGE` and `ARMOR_CHANGE`.
+        pub struct SlotChangeEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The slot of the inventory menu (armour: 5 head to 8 feet).
+            pub slot: i32,
+            /// The stack before.
+            pub old_item: ItemStack,
+            /// The stack now.
+            pub new_item: ItemStack,
+            /// Whether the change triggers advancements (`INVENTORY_SLOT_CHANGE`); changeable.
+            pub advancements: Bool,
+        }
+        /// Since 2.5. `RECIPE_DISCOVER`.
+        pub struct RecipeDiscoverEvent {
+            /// Header; cancellable: the recipe stays locked.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The recipe.
+            pub recipe: Str,
+            /// Whether the client shows a toast; changeable.
+            pub notify: Bool,
+        }
+        /// Since 2.5. `MENU_SELECT`.
+        pub struct MenuSelectEvent {
+            /// Header; cancellable: the selection stays.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The menu type (`minecraft:stonecutter` or `minecraft:loom`).
+            pub menu_type: Str,
+            /// The index selected.
+            pub index: i32,
+            /// The recipe or banner pattern selected.
+            pub key: Str,
+            /// Replaces the selection with another recipe or pattern of the menu's list.
+            pub key_out: *const TextOut,
+        }
+        /// Since 2.5. `BEACON_EFFECT`.
+        pub struct BeaconEffectEvent {
+            /// Header; cancellable: nothing changes and the payment stays.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The beacon.
+            pub pos: BlockPos,
+            /// The primary effect ([`key::NONE`] for none); changeable.
+            pub primary: Key,
+            /// The secondary effect; changeable.
+            pub secondary: Key,
+            /// Whether the payment item is used up; changeable.
+            pub consume: Bool,
+        }
+        /// Since 2.5. `BUNDLE_SELECT`.
+        pub struct BundleSelectEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The slot of the open menu holding the bundle.
+            pub slot: i32,
+            /// The bundle.
+            pub bundle: ItemStack,
+            /// The index selected before (-1 for none).
+            pub previous: i32,
+            /// The index selected (-1 for none); changeable.
+            pub selected: i32,
+        }
+        /// Since 2.5. `ANVIL_DAMAGE`.
+        pub struct AnvilDamageEvent {
+            /// Header; cancellable: the anvil stays as it is.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The anvil.
+            pub pos: BlockPos,
+            /// Its state.
+            pub state: BlockState,
+            /// The state it gets: 0 undamaged, 1 chipped, 2 damaged, 3 breaks; changeable.
+            pub damage: i32,
+        }
+        /// Since 2.5. `LECTERN_TAKE`, `LECTERN_INSERT` and `LECTERN_PAGE`.
+        pub struct LecternEvent {
+            /// Header; cancellable.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The lectern.
+            pub pos: BlockPos,
+            /// The book; changeable for `LECTERN_INSERT`.
+            pub book: ItemStack,
+            /// The page shown.
+            pub page: i32,
+            /// The page turned to (`LECTERN_PAGE`); changeable.
+            pub new_page: i32,
         }
     }
 }

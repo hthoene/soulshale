@@ -1,4 +1,4 @@
-abi 2.4
+abi 2.5
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 const event::PLAYER_JOIN: u32 = 257
 const event::PLAYER_LEAVE: u32 = 258
@@ -88,6 +88,13 @@ const event::PROJECTILE_HIT: u32 = 770
 const event::POTION_SPLASH: u32 = 771
 const event::VEHICLE_ENTER: u32 = 1025
 const event::VEHICLE_EXIT: u32 = 1026
+const event::VEHICLE_CREATE: u32 = 1027
+const event::VEHICLE_DAMAGE: u32 = 1028
+const event::VEHICLE_DESTROY: u32 = 1029
+const event::VEHICLE_MOVE: u32 = 1030
+const event::VEHICLE_UPDATE: u32 = 1031
+const event::VEHICLE_BLOCK_COLLISION: u32 = 1032
+const event::VEHICLE_ENTITY_COLLISION: u32 = 1033
 const event::BLOCK_BREAK: u32 = 1281
 const event::BLOCK_PLACE: u32 = 1282
 const event::BLOCK_DROP: u32 = 1283
@@ -118,6 +125,31 @@ const event::FURNACE_EXTRACT: u32 = 1546
 const event::INVENTORY_MOVE_ITEM: u32 = 1547
 const event::ENCHANT_ITEM: u32 = 1548
 const event::BREW: u32 = 1549
+const event::PREPARE_RESULT: u32 = 1550
+const event::ENCHANT_PREPARE: u32 = 1551
+const event::FURNACE_START_SMELT: u32 = 1552
+const event::CAMPFIRE_START: u32 = 1553
+const event::BREWING_START: u32 = 1554
+const event::CAMPFIRE_COOK: u32 = 1555
+const event::BREWING_FUEL: u32 = 1556
+const event::INVENTORY_PICKUP_ITEM: u32 = 1557
+const event::HOPPER_SEARCH: u32 = 1558
+const event::CRAFTER_CRAFT: u32 = 1559
+const event::INVENTORY_CREATIVE: u32 = 1560
+const event::TRADE_SELECT: u32 = 1561
+const event::PLAYER_TRADE: u32 = 1562
+const event::VILLAGER_ACQUIRE_TRADE: u32 = 1563
+const event::VILLAGER_REPLENISH_TRADE: u32 = 1564
+const event::INVENTORY_SLOT_CHANGE: u32 = 1565
+const event::ARMOR_CHANGE: u32 = 1566
+const event::RECIPE_DISCOVER: u32 = 1568
+const event::MENU_SELECT: u32 = 1569
+const event::BEACON_EFFECT: u32 = 1570
+const event::BUNDLE_SELECT: u32 = 1571
+const event::ANVIL_DAMAGE: u32 = 1572
+const event::LECTERN_TAKE: u32 = 1573
+const event::LECTERN_INSERT: u32 = 1574
+const event::LECTERN_PAGE: u32 = 1575
 const event::CHUNK_LOAD: u32 = 1793
 const event::CHUNK_UNLOAD: u32 = 1794
 const event::WORLD_SAVE: u32 = 1795
@@ -350,7 +382,15 @@ const drag_type::SPLIT: u32 = 0
 const drag_type::ONE_EACH: u32 = 1
 const drag_type::CLONE: u32 = 2
 const menu_flag::PLUGIN: u32 = 1
+const recipe_book::CRAFTING: u32 = 0
+const recipe_book::FURNACE: u32 = 1
+const recipe_book::BLAST_FURNACE: u32 = 2
+const recipe_book::SMOKER: u32 = 3
+const hopper_search::DESTINATION: u32 = 1
+const hopper_search::FOUND: u32 = 2
 const slot::OUTSIDE: i32 = -999
+const vehicle_collision::NO_PICKUP: u32 = 1
+const vehicle_collision::NO_COLLISION: u32 = 2
 const input_key::FORWARD: u32 = 1
 const input_key::BACKWARD: u32 = 2
 const input_key::LEFT: u32 = 4
@@ -956,6 +996,148 @@ struct BrewEvent size=56 align=8
   pos: BlockPos @20
   results: Items<ItemStack> @32
   results_out: *constItemsOut @48
+struct ResultPrepareEvent size=56 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  menu_type: Str @32
+  result: ItemStack @48
+struct EnchantOffer size=12 align=4
+  enchantment: Key @0
+  level: i32 @4
+  cost: i32 @8
+struct EnchantPrepareEvent size=80 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  pos: BlockPos @32
+  item: ItemStack @48
+  bonus: i32 @56
+  offers: ItemsMut<EnchantOffer> @64
+struct CookStartEvent size=72 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  state: BlockState @32
+  input: ItemStack @40
+  recipe: Str @48
+  ticks: i32 @64
+struct BrewFuelEvent size=48 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  fuel: ItemStack @32
+  power: i32 @40
+  consume: Bool @44
+struct ContainerPickupEvent size=88 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: Vec3 @24
+  minecart: Uuid @48
+  entity: Uuid @64
+  item: ItemStack @80
+struct HopperSearchEvent size=48 align=4
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  search: BlockPos @32
+  flags: u32 @44
+struct CrafterCraftEvent size=56 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  recipe: Str @32
+  result: ItemStack @48
+struct CreativeSlotEvent size=48 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  slot: i32 @32
+  item: ItemStack @40
+struct TradeSelectEvent size=56 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  merchant: Uuid @32
+  index: i32 @48
+struct PlayerTradeEvent size=80 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  merchant: Uuid @32
+  index: i32 @48
+  trade: Str @56
+  reward_exp: Bool @72
+  increase_uses: Bool @76
+struct TradeEvent size=64 align=8
+  header: EventHeader @0
+  merchant: Uuid @16
+  kind: Key @32
+  index: i32 @36
+  trade: Str @40
+  trade_out: *constTextOut @56
+struct SlotChangeEvent size=64 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  slot: i32 @32
+  old_item: ItemStack @40
+  new_item: ItemStack @48
+  advancements: Bool @56
+struct RecipeDiscoverEvent size=56 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  recipe: Str @32
+  notify: Bool @48
+struct MenuSelectEvent size=80 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  menu_type: Str @32
+  index: i32 @48
+  key: Str @56
+  key_out: *constTextOut @72
+struct BeaconEffectEvent size=56 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  pos: BlockPos @32
+  primary: Key @44
+  secondary: Key @48
+  consume: Bool @52
+struct BundleSelectEvent size=56 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  slot: i32 @32
+  bundle: ItemStack @40
+  previous: i32 @48
+  selected: i32 @52
+struct AnvilDamageEvent size=56 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  pos: BlockPos @32
+  state: BlockState @44
+  damage: i32 @48
+struct LecternEvent size=64 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  pos: BlockPos @32
+  book: ItemStack @48
+  page: i32 @56
+  new_page: i32 @60
+struct VehicleDamageEvent size=64 align=8
+  header: EventHeader @0
+  vehicle: Uuid @16
+  attacker: Uuid @32
+  damage_type: Key @48
+  damage: f64 @56
+struct VehicleMoveEvent size=112 align=8
+  header: EventHeader @0
+  vehicle: Uuid @16
+  from: Location @32
+  to: Location @72
+struct VehicleBlockEvent size=72 align=8
+  header: EventHeader @0
+  vehicle: Uuid @16
+  pos: BlockPos @32
+  velocity: Vec3 @48
+struct VehicleCollisionEvent size=56 align=8
+  header: EventHeader @0
+  vehicle: Uuid @16
+  entity: Uuid @32
+  flags: u32 @48
 struct ChunkEvent size=32 align=4
   header: EventHeader @0
   world: WorldHandle @12

@@ -771,6 +771,9 @@ pub(super) fn move_cart(c: &mut Cart<'_, '_>, delta: Vec3, path: Option<&mut Vec
     }
     c.data_mut().horizontal_collision = horizontal;
     c.data_mut().vertical_collision = vertical;
+    if horizontal {
+        super::hooks::block_collision(c.env.hooks, c.level, c.ents, c.id, new_pos, delta, movement);
+    }
     // `getOnPosLegacy`.
     let effect_pos = BlockPos::new(
         floor(new_pos.x),
@@ -1033,18 +1036,26 @@ fn push_and_pickup_entities(c: &mut Cart<'_, '_>) {
                 && c.ents.mob(o).is_some()
                 && !c.is_vehicle()
                 && c.ents.vehicle_of(o).is_none();
+            // Bukkit's `VehicleEntityCollisionEvent` before either.
             if pick_up {
-                crate::riding::start_riding(c.ents, c.env, o, id, false);
-            } else if c.ents.minecart(o).is_some() {
-                push_by(c.ents, o, id);
-            } else {
-                entity_push(&c.level.chunks, c.ents, o, id);
+                if super::hooks::may_pick_up(Some(c.level), c.ents, id, o) {
+                    crate::riding::start_riding(c.ents, c.env, o, id, false);
+                }
+            } else if super::hooks::may_push(Some(c.level), c.ents, id, o) {
+                if c.ents.minecart(o).is_some() {
+                    push_by(c.ents, o, id);
+                } else {
+                    entity_push(&c.level.chunks, c.ents, o, id);
+                }
             }
         }
     } else {
         for &o in &near {
             let rides = c.ents.vehicle_of(o) == Some(id);
-            if !rides && c.ents.minecart(o).is_some() {
+            if !rides
+                && c.ents.minecart(o).is_some()
+                && super::hooks::may_push(Some(c.level), c.ents, id, o)
+            {
                 push_by(c.ents, o, id);
             }
         }
@@ -1103,7 +1114,7 @@ pub(super) fn entity_push(
 /// `AbstractMinecart.push(entity)`: minecart `cart` is pushed by `other`; two minecarts share
 /// their speed, a furnace minecart pushes the other along.
 pub fn push_by(ents: &mut Entities, cart: EntityId, other: EntityId) {
-    if ents.vehicle_of(other) == Some(cart) {
+    if ents.vehicle_of(other) == Some(cart) || !super::hooks::may_push(None, ents, cart, other) {
         return;
     }
     let (Some(a), Some(b)) = (ents.store.get(cart), ents.store.get(other)) else {

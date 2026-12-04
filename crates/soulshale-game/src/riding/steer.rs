@@ -73,6 +73,24 @@ pub fn move_vehicle(
         &mut cx.colliders,
         on_lava,
     );
+    // `vehicle.move`: Bukkit's `VehicleBlockCollisionEvent` of a boat or minecart run into
+    // something sideways.
+    let eps = f64::from(1.0e-5_f32);
+    if ((moved.x - delta.x).abs() >= eps || (moved.z - delta.z).abs() >= eps)
+        && (ents.boat(vehicle).is_some() || ents.minecart(vehicle).is_some())
+        && let Some(hooks) =
+            ents.hooks_for(soulshale_abi::v2::events::event::VEHICLE_BLOCK_COLLISION)
+    {
+        crate::minecart::hooks::block_collision(
+            &*hooks,
+            level,
+            ents,
+            vehicle,
+            old + moved,
+            delta,
+            moved,
+        );
+    }
     let (delta_y, moved_y) = (delta.y, moved.y);
     let mut err = target - (old + moved);
     // Vanilla's `yDist > -0.5 || yDist < 0.5` always holds: the height never counts.

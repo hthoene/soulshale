@@ -156,24 +156,58 @@ const V2_ONLY: &[(u32, u32)] = &[
     (330, v2::GAMEPLAY_ACTION),
     (331, v2::ENTITY_AIR_CHANGE),
     (332, v2::ENTITY_WORLD_CHANGE),
+    // Vehicles, inventories and crafting: 448 to 511.
+    (448, v2::VEHICLE_CREATE),
+    (449, v2::VEHICLE_DAMAGE),
+    (450, v2::VEHICLE_DESTROY),
+    (451, v2::VEHICLE_MOVE),
+    (452, v2::VEHICLE_UPDATE),
+    (453, v2::VEHICLE_BLOCK_COLLISION),
+    (454, v2::VEHICLE_ENTITY_COLLISION),
+    (455, v2::PREPARE_RESULT),
+    (456, v2::ENCHANT_PREPARE),
+    (457, v2::FURNACE_START_SMELT),
+    (458, v2::CAMPFIRE_START),
+    (459, v2::BREWING_START),
+    (460, v2::CAMPFIRE_COOK),
+    (461, v2::BREWING_FUEL),
+    (462, v2::INVENTORY_PICKUP_ITEM),
+    (463, v2::HOPPER_SEARCH),
+    (464, v2::CRAFTER_CRAFT),
+    (465, v2::INVENTORY_CREATIVE),
+    (466, v2::TRADE_SELECT),
+    (467, v2::PLAYER_TRADE),
+    (468, v2::VILLAGER_ACQUIRE_TRADE),
+    (469, v2::VILLAGER_REPLENISH_TRADE),
+    (470, v2::INVENTORY_SLOT_CHANGE),
+    (471, v2::ARMOR_CHANGE),
+    (473, v2::RECIPE_DISCOVER),
+    (474, v2::MENU_SELECT),
+    (475, v2::BEACON_EFFECT),
+    (476, v2::BUNDLE_SELECT),
+    (477, v2::ANVIL_DAMAGE),
+    (478, v2::LECTERN_TAKE),
+    (479, v2::LECTERN_INSERT),
+    (480, v2::LECTERN_PAGE),
 ];
 
-/// Areas of ABI 2 kinds (`area << 8 | n`) the slot table covers, and kinds per area.
-const AREAS: usize = 16;
-const PER_AREA: usize = 128;
+/// The ABI 2 kinds of built-in events start here; [`SLOT_OF`] covers this many kinds from it.
+const FIRST_V2: u32 = 0x100;
+const V2_SPAN: usize = 0x900;
 
-/// [`V2_ONLY`] by ABI 2 kind for [`slot_of_v2_only`]: area times [`PER_AREA`] plus number; 0
-/// for none.
-static SLOT_TABLE: [u16; AREAS * PER_AREA] = {
-    let mut table = [0u16; AREAS * PER_AREA];
+/// The slot of each ABI 2 kind of an event of ABI 2 only (0: none), so that a hook point's
+/// [`host_kind`] costs one load, however many such events there are.
+static SLOT_OF: [u16; V2_SPAN] = {
+    let mut table = [0u16; V2_SPAN];
     let mut i = 0;
     while i < V2_ONLY.len() {
         let (slot, kind) = V2_ONLY[i];
-        let (area, n) = ((kind >> 8) as usize, (kind & 0xFF) as usize);
-        assert!(area < AREAS && n < PER_AREA && slot > 0 && slot <= u16::MAX as u32);
-        #[allow(clippy::cast_possible_truncation, reason = "checked above")]
+        assert!(slot > 0 && slot < 512 && kind >= FIRST_V2);
+        let at = (kind - FIRST_V2) as usize;
+        assert!(at < V2_SPAN && table[at] == 0);
+        #[allow(clippy::cast_possible_truncation, reason = "asserted below 512")]
         {
-            table[area * PER_AREA + n] = slot as u16;
+            table[at] = slot as u16;
         }
         i += 1;
     }
@@ -184,12 +218,9 @@ static SLOT_TABLE: [u16; AREAS * PER_AREA] = {
 /// kinds, which end below 256).
 #[inline]
 pub(crate) fn slot_of_v2_only(kind: u32) -> Option<u32> {
-    let (area, n) = ((kind >> 8) as usize, (kind & 0xFF) as usize);
-    if kind > 0xFFFF || n >= PER_AREA {
-        return None;
-    }
-    SLOT_TABLE
-        .get(area * PER_AREA + n)
+    let at = usize::try_from(kind.checked_sub(FIRST_V2)?).ok()?;
+    SLOT_OF
+        .get(at)
         .filter(|&&slot| slot != 0)
         .map(|&slot| u32::from(slot))
 }

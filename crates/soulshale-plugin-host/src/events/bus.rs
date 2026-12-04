@@ -20,7 +20,7 @@ use crate::v2::events::convert::Conv;
 use crate::{Inner, Plugin, SendPtr};
 
 /// Built-in event kinds of ABI 1 (and plugin events of ABI 1 from 192 on), then the slots of
-/// built-in events of ABI 2 only from 256 on.
+/// built-in events of ABI 2 only (`kinds::V2_ONLY`).
 const MASK_BITS: u32 = 512;
 
 /// The most plugin event names (ABI 2; ABI 1 reaches the first 64).

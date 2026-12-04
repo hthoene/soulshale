@@ -298,17 +298,26 @@ fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         return;
     };
     let mut result = data.recipes.assemble(recipe, &input);
-    if result.is_empty() {
-        level.level_event(None, 1050, pos, 0);
-        return;
-    }
-    let remainders = data.recipes.remainders(Some(recipe), &input);
     let recipe_id = data
         .recipes
         .crafting
         .get(recipe)
         .map(|r| r.id.clone())
         .unwrap_or_default();
+    // Bukkit's `CrafterCraftEvent`: a cancelled craft does nothing; plugins may change the
+    // result.
+    if let Some(hooks) = level.hooks_for(soulshale_abi::v2::events::event::CRAFTER_CRAFT) {
+        let world = crate::hooks::HookWorld::of(level);
+        match crate::inventory_events::crafter_craft(&*hooks, world, pos, &recipe_id, result) {
+            Some(r) => result = r,
+            None => return,
+        }
+    }
+    if result.is_empty() {
+        level.level_event(None, 1050, pos, 0);
+        return;
+    }
+    let remainders = data.recipes.remainders(Some(recipe), &input);
     if let Some(BlockEntity::Crafter(c)) = level.block_entity_mut(pos) {
         c.crafting_ticks = 6;
     }

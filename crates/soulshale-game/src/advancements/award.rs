@@ -17,14 +17,18 @@ pub enum Award {
 }
 
 impl Award {
-    /// Applies the award to the player.
-    pub fn apply(self, player: &mut PlayerData) {
+    /// Applies the award to the player (`events`: for Bukkit's `PlayerRecipeDiscoverEvent`).
+    pub fn apply(
+        self,
+        player: &mut PlayerData,
+        events: Option<crate::inventory_events::PlayerHooks<'_>>,
+    ) {
         match self {
             Award::Stat(stat, count) => player.stats.award(stat, count),
             Award::Trigger(event) => player.advancements.trigger(event),
             Award::Recipes(ids) => {
                 let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-                player.unlock_recipes(&ids);
+                player.unlock_recipes(events, &ids);
             }
         }
     }

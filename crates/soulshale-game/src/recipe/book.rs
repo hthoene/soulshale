@@ -525,16 +525,25 @@ impl PlayerRecipeBook {
     }
 
     /// `addRecipes`: unlocks `ids`; the packet for the new ones, if any, and their number
-    /// (`awardRecipes`). Unknown and special recipes are skipped.
-    pub fn unlock(&mut self, book: &Book, ids: &[&str]) -> (usize, Option<RecipeBookAdd>) {
+    /// (`awardRecipes`). Unknown and special recipes are skipped. `discover` gets each recipe
+    /// to unlock and whether it shows a toast: whether it does then, `None` to keep it locked.
+    pub fn unlock(
+        &mut self,
+        book: &Book,
+        ids: &[&str],
+        mut discover: impl FnMut(&str, bool) -> Option<bool>,
+    ) -> (usize, Option<RecipeBookAdd>) {
         let mut entries = Vec::new();
         for &id in ids {
             if self.contains(id) || !book.contains(id) {
                 continue;
             }
+            let notify = book.notify.get(id).copied().unwrap_or(true);
+            let Some(notify) = discover(id, notify) else {
+                continue;
+            };
             self.add(id);
             self.highlight.insert(Box::from(id));
-            let notify = book.notify.get(id).copied().unwrap_or(true);
             for &d in book.displays(id) {
                 if let Some(e) = book.wire_entry(d) {
                     let flags = FLAG_HIGHLIGHT | if notify { FLAG_NOTIFICATION } else { 0 };

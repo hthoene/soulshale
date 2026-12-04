@@ -5,12 +5,14 @@
 //! pull one in, waiting 8 ticks after a transfer. Container entities (minecarts, chest boats)
 //! count as containers where no block container is.
 
+use soulshale_abi::v2::events::event as v2;
 use soulshale_base::{Aabb, BlockPos, Direction, Vec3};
 use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_worldgen::behaviour::StateExt;
 
 use super::container::ContainerRef;
 use super::{BlockBehaviour, dispenser};
+use crate::inventory_events;
 use crate::item::{self, ItemStack};
 use crate::level::{BlockEntity, Level, update};
 
@@ -200,7 +202,9 @@ fn hopper_items(level: &Level, pos: BlockPos) -> Option<&[ItemStack]> {
 /// `ejectItems`: one item of the first slot that fits goes into the container in front.
 fn eject_items(level: &mut Level, pos: BlockPos, state: BlockState) -> bool {
     let facing = state.direction("facing").unwrap_or(Direction::Down);
-    let Some(target) = ContainerRef::at_point(level, center(pos.relative(facing))) else {
+    let front = pos.relative(facing);
+    let target = ContainerRef::at_point(level, center(front));
+    let Some(target) = search_event(level, pos, front, true, target) else {
         return false;
     };
     let face = facing.opposite();
@@ -278,6 +282,37 @@ fn move_allowed(
     !ev.cancelled
 }
 
+/// Bukkit's `HopperInventorySearchEvent` after the hopper block at `hopper` looked for its
+/// source (or `destination`) container at `search` and found `found`: the container to use,
+/// as plugins redirect or clear it. `found` when no plugin listens.
+fn search_event(
+    level: &mut Level,
+    hopper: BlockPos,
+    search: BlockPos,
+    destination: bool,
+    found: Option<ContainerRef>,
+) -> Option<ContainerRef> {
+    let Some(hooks) = level.hooks_for(v2::HOPPER_SEARCH) else {
+        return found;
+    };
+    let world = crate::hooks::HookWorld::of(level);
+    let (at, keep) = inventory_events::hopper_search(
+        &*hooks,
+        world,
+        hopper,
+        search,
+        destination,
+        found.is_some(),
+    );
+    if !keep {
+        return None;
+    }
+    if at == search && found.is_some() {
+        return found;
+    }
+    ContainerRef::at_point(level, center(at))
+}
+
 /// The center of a block (`getContainerAt(level, pos)` looks there).
 fn center(pos: BlockPos) -> Vec3 {
     Vec3::new(
@@ -307,7 +342,11 @@ pub fn suck_into_entity(
 fn suck(level: &mut Level, me: ContainerRef, point: Vec3, grid_aligned: bool) -> bool {
     let above_point = Vec3::new(point.x, point.y + 1.0, point.z);
     let above = BlockPos::containing(above_point.x, above_point.y, above_point.z);
-    if let Some(source) = ContainerRef::at_point(level, above_point) {
+    let mut source = ContainerRef::at_point(level, above_point);
+    if let ContainerRef::Block(hopper) = me {
+        source = search_event(level, hopper, above, false, source);
+    }
+    if let Some(source) = source {
         for slot in source.slots_for_face(level, Direction::Down) {
             source.unpack(level, slot);
             let stack = source.get(level, slot);
@@ -382,7 +421,7 @@ pub fn add_item_entity(
     let Some(stack) = level.entities.item(id).map(|d| d.stack.clone()) else {
         return false;
     };
-    if stack.is_empty() {
+    if stack.is_empty() || !pickup_allowed(level, into, id, &stack) {
         return false;
     }
     let rest = add_item(level, None, into, stack, None);
@@ -397,6 +436,31 @@ pub fn add_item_entity(
         data.stack = rest;
     }
     false
+}
+
+/// Whether plugins let the hopper or hopper minecart `into` pick up the item entity `id`
+/// holding `stack` (Bukkit's `InventoryPickupItemEvent`). `true` when no plugin listens.
+fn pickup_allowed(
+    level: &Level,
+    into: ContainerRef,
+    id: soulshale_world::entity::EntityId,
+    stack: &ItemStack,
+) -> bool {
+    let Some(hooks) = level.hooks_for(v2::INVENTORY_PICKUP_ITEM) else {
+        return true;
+    };
+    let store = &level.entities.store;
+    let (at, minecart) = match into {
+        ContainerRef::Block(p) | ContainerRef::Double(p, _) | ContainerRef::Composter(p, _) => {
+            (center(p), 0)
+        }
+        ContainerRef::Entity(m) => store
+            .get(m)
+            .map_or((Vec3::default(), 0), |e| (e.pos(), e.uuid())),
+    };
+    let item = store.get(id).map_or(0, |e| e.uuid());
+    let world = crate::hooks::HookWorld::of(level);
+    inventory_events::container_pickup(&*hooks, world, at, minecart, item, stack)
 }
 
 /// `HopperBlockEntity.addItem(from, container, stack, face)`: what does not fit.

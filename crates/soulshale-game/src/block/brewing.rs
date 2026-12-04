@@ -7,12 +7,15 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
+use soulshale_abi::v2::events::event as v2;
 use soulshale_base::BlockPos;
 use soulshale_data::block::BlockState;
 use soulshale_nbt::{Compound, Tag};
 use soulshale_protocol::text::Component;
 use soulshale_worldgen::behaviour::StateExt;
 
+use crate::hooks::HookWorld;
+use crate::inventory_events;
 use crate::item::ItemStack;
 use crate::level::{BlockEntity, Level};
 
@@ -261,6 +264,7 @@ pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
     };
     let recipes = &data.recipes;
     let hooks = level.hooks_for(soulshale_abi::event::BREW);
+    let start_hooks = level.hooks_for(v2::BREWING_START);
     let Some(BlockEntity::BrewingStand(stand)) = level.block_entity_mut(pos) else {
         return;
     };
@@ -268,21 +272,41 @@ pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
     if stand.fuel <= 0 && is_fuel(&stand.items[4]) {
         let fuel = stand.items[4].clone();
         let (uses, speed) = fuel_values(level, pos, &fuel);
+        // Bukkit's `BrewingStandFuelEvent`: a cancelled one ends the tick (Paper returns from
+        // `serverTick`); plugins may change the uses and keep the fuel item (no uses keep it
+        // too).
+        let (uses, consume) = match level.hooks_for(v2::BREWING_FUEL) {
+            None => (uses, true),
+            Some(hooks) => {
+                match inventory_events::brewing_fuel(
+                    &*hooks,
+                    HookWorld::of(level),
+                    pos,
+                    &fuel,
+                    uses,
+                ) {
+                    Some((uses, consume)) => (uses, consume && uses > 0),
+                    None => return,
+                }
+            }
+        };
         let Some(BlockEntity::BrewingStand(stand)) = level.block_entity_mut(pos) else {
             return;
         };
         stand.fuel = uses;
         stand.total_fuel = uses;
         stand.speed = speed;
-        stand.items[4].shrink(1);
         changed = true;
-        // The fuel's crafting remainder replaces a used-up fuel, else it drops.
-        let rest = crate::recipe::crafting_remainder(fuel.item).map(|r| ItemStack::new(r, 1));
-        if let Some(r) = rest {
-            if stand.items[4].is_empty() {
-                stand.items[4] = r;
-            } else {
-                super::container::drop_item_stack(level, pos, r);
+        if consume {
+            stand.items[4].shrink(1);
+            // The fuel's crafting remainder replaces a used-up fuel, else it drops.
+            let rest = crate::recipe::crafting_remainder(fuel.item).map(|r| ItemStack::new(r, 1));
+            if let Some(r) = rest {
+                if stand.items[4].is_empty() {
+                    stand.items[4] = r;
+                } else {
+                    super::container::drop_item_stack(level, pos, r);
+                }
             }
         }
     }
@@ -333,7 +357,20 @@ pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
     } else if brewable && stand.fuel > 0 {
         let speed = if stand.speed > 0.0 { stand.speed } else { 1.0 };
         stand.fuel -= 1;
-        let time = (400.0 / speed).ceil() as i32;
+        let mut time = (400.0 / speed).ceil() as i32;
+        // Bukkit's `BrewingStartEvent`: plugins may change the brew time.
+        if let Some(hooks) = &start_hooks {
+            time = inventory_events::cook_start(
+                &**hooks,
+                HookWorld::NONE,
+                v2::BREWING_START,
+                pos,
+                state,
+                &reagent,
+                "",
+                time,
+            );
+        }
         stand.brew_time = time;
         stand.total_brew_time = time;
         stand.ingredient = reagent.item;

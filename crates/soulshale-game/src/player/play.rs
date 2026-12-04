@@ -24,6 +24,7 @@ use crate::player::world::{PlayLevel, SoundSource, events};
 use crate::stats::{Stat, StatType, custom};
 
 mod block_effects;
+mod creative;
 pub(crate) mod item_use;
 use block_effects::apply_player_effects;
 
@@ -2483,30 +2484,6 @@ impl Digging {
                 stack,
                 thrown: true,
             });
-        }
-    }
-
-    /// `handleSetCreativeModeSlot`.
-    pub fn set_creative_slot(&mut self, ctx: &mut PlayContext<'_>, slot: i16, stack: ItemStack) {
-        if !ctx.actor.creative() {
-            return;
-        }
-        let valid_data = stack.is_empty() || stack.count <= item::max_stack_size(&stack);
-        if (1..=45).contains(&slot) && valid_data {
-            ctx.inventory
-                .set_creative_slot(usize::try_from(slot).unwrap_or(0), stack);
-            flush_equips(ctx);
-        } else if slot < 0 && valid_data && !stack.is_empty() {
-            // `dropSpamThrottler`: 20 per drop, threshold 1480.
-            if self.drop_spam < 1480 {
-                self.drop_spam = self.drop_spam.saturating_add(20);
-                ctx.drops.push(Drop {
-                    stack,
-                    thrown: true,
-                });
-            } else {
-                log::warn!("A player was dropping items too fast in creative mode, ignoring.");
-            }
         }
     }
 

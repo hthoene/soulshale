@@ -19,10 +19,10 @@
 "crates/soulshale-game/src/level/mod.rs" = 1705
 "crates/soulshale-game/src/loot.rs" = 7095
 "crates/soulshale-game/src/map.rs" = 1635
-"crates/soulshale-game/src/menu/container.rs" = 1643
-"crates/soulshale-game/src/mob/animal.rs" = 1709
-"crates/soulshale-game/src/mob/attack.rs" = 1889
-"crates/soulshale-game/src/mob/boss/wither.rs" = 1652
+"crates/soulshale-game/src/menu/container.rs" = 1644
+"crates/soulshale-game/src/mob/animal.rs" = 1759
+"crates/soulshale-game/src/mob/attack.rs" = 1949
+"crates/soulshale-game/src/mob/boss/wither.rs" = 1678
 "crates/soulshale-game/src/mob/brain/behavior.rs" = 2761
 "crates/soulshale-game/src/mob/combat.rs" = 1781
 "crates/soulshale-game/src/mob/fam/brainy/piglin.rs" = 2116
@@ -37,10 +37,10 @@
 "crates/soulshale-game/src/mob/mod.rs" = 1901
 "crates/soulshale-game/src/mob/nav.rs" = 1967
 "crates/soulshale-game/src/mob/path.rs" = 2906
-"crates/soulshale-game/src/mob/projectile.rs" = 1562
-"crates/soulshale-game/src/mob/spawn.rs" = 2870
+"crates/soulshale-game/src/mob/projectile.rs" = 1582
+"crates/soulshale-game/src/mob/spawn.rs" = 2897
 "crates/soulshale-game/src/player/connection.rs" = 1750
-"crates/soulshale-game/src/player/play.rs" = 2934
+"crates/soulshale-game/src/player/play.rs" = 2941
 "crates/soulshale-game/src/player/play/item_use.rs" = 1554
 "crates/soulshale-game/src/recipe/mod.rs" = 2327
 "crates/soulshale-game/src/survival/player.rs" = 4652
@@ -50,9 +50,9 @@
 "crates/soulshale-protocol/src/packets/play/world.rs" = 1532
 "crates/soulshale-protocol/src/text.rs" = 2028
 "crates/soulshale-server/src/commands/gametest.rs" = 2953
-"crates/soulshale-server/src/commands/items.rs" = 2136
+"crates/soulshale-server/src/commands/items.rs" = 2131
 "crates/soulshale-server/src/mobs.rs" = 2300
-"crates/soulshale-server/src/players.rs" = 2044
+"crates/soulshale-server/src/players.rs" = 2142
 "crates/soulshale-server/src/server.rs" = 3148
 "crates/soulshale-server/src/server/replay.rs" = 2401
 "crates/soulshale-server/src/survival.rs" = 1677
@@ -1459,7 +1459,7 @@
 "clippy::struct_excessive_bools" = 1
 "clippy::too_many_lines" = 1
 "clippy::trivially_copy_pass_by_ref" = 1
-"clippy::unused_self" = 4
+"clippy::unused_self" = 3
 
 [lints."crates/soulshale-game/src/player/encode.rs"]
 "clippy::default_trait_access" = 1

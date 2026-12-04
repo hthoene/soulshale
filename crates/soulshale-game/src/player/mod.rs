@@ -226,13 +226,24 @@ impl PlayerData {
 
     /// `ServerPlayer.awardRecipes`: unlocks recipes (by id, e.g. `minecraft:torch`) and tells
     /// the client; the number of newly unlocked recipe displays. Unknown and special recipes
-    /// are skipped.
-    pub fn unlock_recipes(&mut self, ids: &[&str]) -> usize {
+    /// are skipped. With `events`, Bukkit's `PlayerRecipeDiscoverEvent` per recipe to unlock
+    /// (cancelled: it stays locked; it may hide the toast).
+    pub fn unlock_recipes(
+        &mut self,
+        events: Option<crate::inventory_events::PlayerHooks<'_>>,
+        ids: &[&str],
+    ) -> usize {
         let Some(data) = play::game_data() else {
             return 0;
         };
         let before: Vec<bool> = ids.iter().map(|id| self.recipe_book.contains(id)).collect();
-        let (n, packet) = self.recipe_book.unlock(&data.recipes.book, ids);
+        let discover = |id: &str, notify: bool| match events {
+            Some((hooks, uuid)) => {
+                crate::inventory_events::recipe_discover(hooks, uuid, id, notify)
+            }
+            None => Some(notify),
+        };
+        let (n, packet) = self.recipe_book.unlock(&data.recipes.book, ids, discover);
         if let Some(packet) = packet {
             self.connection.sink.send(&packet);
         }
@@ -248,6 +259,40 @@ impl PlayerData {
         n
     }
 
+    /// `LivingEntity.detectEquipmentUpdates`: the equipment slots (ordinals) whose stack
+    /// changed since the last call, with the new stack. With `events`, Paper's
+    /// `PlayerArmorChangeEvent` for each changed armour slot.
+    pub fn equipment_changes(
+        &mut self,
+        events: Option<crate::inventory_events::PlayerHooks<'_>>,
+    ) -> Vec<(u8, crate::item::ItemStack)> {
+        use crate::item::EquipmentSlot;
+        let mut changed = Vec::new();
+        for (last, slot) in self.last_equipment.iter_mut().zip(encode::EQUIPMENT_SLOTS) {
+            let now = self.inventory.equipment(slot);
+            if crate::item::matches(last, now) {
+                continue;
+            }
+            let old = std::mem::replace(last, now.clone());
+            // The inventory menu's slot of the armour piece.
+            let menu_slot = match slot {
+                EquipmentSlot::Head => 5,
+                EquipmentSlot::Chest => 6,
+                EquipmentSlot::Legs => 7,
+                EquipmentSlot::Feet => 8,
+                _ => -1,
+            };
+            if let Some((hooks, uuid)) = events
+                && menu_slot >= 0
+            {
+                let kind = soulshale_abi::v2::events::event::ARMOR_CHANGE;
+                crate::inventory_events::slot_change(hooks, kind, uuid, menu_slot, &old, now);
+            }
+            changed.push((slot.ordinal(), now.clone()));
+        }
+        changed
+    }
+
     /// `ServerPlayer.resetRecipes`: locks recipes and tells the client; the number of removed
     /// recipe displays.
     pub fn lock_recipes(&mut self, ids: &[&str]) -> usize {
@@ -260,6 +305,42 @@ impl PlayerData {
         }
         n
     }
+}
+
+/// Runs `f` on player `id` of `entities`, with the hooks and its UUID when a plugin listens to
+/// one of `kinds`; `None` without such a player.
+pub fn with_player_hooks<R>(
+    entities: &mut crate::entities::Entities,
+    id: soulshale_world::entity::EntityId,
+    kinds: &[u32],
+    f: impl FnOnce(&mut PlayerData, Option<crate::inventory_events::PlayerHooks<'_>>) -> R,
+) -> Option<R> {
+    let hooks = kinds.iter().find_map(|&k| entities.hooks_for(k));
+    let uuid = entities.store.get(id).map(|e| e.uuid());
+    let player = entities.player_mut(id)?;
+    Some(f(player, hooks.as_deref().map(plain_hooks).zip(uuid)))
+}
+
+/// `containerMenu.broadcastChanges` of a player: sends the changed slots, then the inventory's
+/// container listener (`slotChanged`) checks `inventory_changed` at once and fires
+/// `INVENTORY_SLOT_CHANGE`.
+pub fn sync_inventory(
+    entities: &mut crate::entities::Entities,
+    id: soulshale_world::entity::EntityId,
+) {
+    if let Some(p) = entities.player_mut(id) {
+        let sink = std::sync::Arc::clone(&p.connection.sink);
+        p.inventory.broadcast_changes(sink.as_ref());
+    }
+    let kinds = [soulshale_abi::v2::events::event::INVENTORY_SLOT_CHANGE];
+    with_player_hooks(entities, id, &kinds, |p, events| {
+        p.advancements.check_inventory(&p.inventory, events);
+    });
+}
+
+/// The hooks without the `Send` bound.
+fn plain_hooks(h: &(dyn crate::hooks::GameHooks + Send)) -> &dyn crate::hooks::GameHooks {
+    h
 }
 
 /// `Player.getDefaultDimensions(pose)`.

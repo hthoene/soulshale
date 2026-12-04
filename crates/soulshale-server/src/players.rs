@@ -16,6 +16,7 @@ use soulshale_base::{BlockPos, ChunkPos, Vec3};
 use soulshale_config::{GameMode, WorldRules};
 use soulshale_game::advancements::PlayerAdvancements;
 use soulshale_game::entities::Entities;
+use soulshale_game::hooks::GameHooks;
 use soulshale_game::inventory::{Drop, PlayerInventory};
 use soulshale_game::item::ItemStack;
 use soulshale_game::level::Level;
@@ -1256,6 +1257,7 @@ impl WorldPlayers {
         let dimension_name = self.level.dimension.clone();
         let dimension_name = dimension_name.as_str();
         // As in `handle_packets`: the players leave the level while it may change.
+        let armor_hooks = level.hooks_for(soulshale_abi::v2::events::event::ARMOR_CHANGE);
         let mut players = std::mem::take(&mut level.entities.players);
         let spectators: FxHashSet<EntityId> = players
             .iter()
@@ -1498,27 +1500,8 @@ impl WorldPlayers {
                 player.inventory.broadcast_changes(sink.as_ref());
             }
             // `detectEquipmentUpdates`, with Paper's `PlayerArmorChangeEvent`.
-            let mut changed = Vec::new();
-            let armor_hooks = level.hooks_for(soulshale_abi::v2::events::event::GAMEPLAY_ACTION);
-            for (last, slot) in player.last_equipment.iter_mut().zip(EQUIPMENT_SLOTS) {
-                let now = player.inventory.equipment(slot);
-                if !soulshale_game::item::matches(last, now) {
-                    if let Some(h) = &armor_hooks
-                        && slot.is_armor()
-                    {
-                        soulshale_game::gameplay_actions::armor_change(
-                            &**h,
-                            soulshale_game::hooks::HookWorld::of(level),
-                            uuid,
-                            slot,
-                            last,
-                            now,
-                        );
-                    }
-                    *last = now.clone();
-                    changed.push((slot.ordinal(), now.clone()));
-                }
-            }
+            let events = armor_hooks.as_deref().map(|h| (h as &dyn GameHooks, uuid));
+            let changed = player.equipment_changes(events);
             // `collectEquipmentChanges`: the attribute modifiers of the new equipment (and of
             // Frost Walker / Soul Speed) to the client and its trackers.
             if (!changed.is_empty() || player.survival.equipment_dirty)

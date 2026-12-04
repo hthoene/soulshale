@@ -422,8 +422,14 @@ impl PlayerAdvancements {
     }
 
     /// `ContainerListener.slotChanged` of the inventory: `inventory_changed` for every slot of
-    /// the inventory that changed since the last call.
-    pub fn check_inventory(&mut self, inventory: &PlayerInventory) {
+    /// the inventory that changed since the last call. With `events` first Paper's
+    /// `PlayerInventorySlotChangeEvent` (the slot in the inventory menu's numbering), which
+    /// may leave the trigger out.
+    pub fn check_inventory(
+        &mut self,
+        inventory: &PlayerInventory,
+        events: Option<crate::inventory_events::PlayerHooks<'_>>,
+    ) {
         let slots = inventory
             .items
             .iter()
@@ -431,10 +437,17 @@ impl PlayerAdvancements {
             .chain(std::iter::once(&inventory.offhand));
         self.seen_inventory.resize(SLOTS, ItemStack::EMPTY);
         let listens = self.listens(TriggerKind::INVENTORY_CHANGED);
-        for (seen, now) in self.seen_inventory.iter_mut().zip(slots) {
+        for (index, (seen, now)) in self.seen_inventory.iter_mut().zip(slots).enumerate() {
             if !crate::item::matches(seen, now) {
-                *seen = now.clone();
-                if listens {
+                let old = std::mem::replace(seen, now.clone());
+                let advance = events.is_none_or(|(hooks, uuid)| {
+                    let slot = crate::inventory::menu_slot_of(index)
+                        .and_then(|s| i32::try_from(s).ok())
+                        .unwrap_or(-1);
+                    let kind = soulshale_abi::v2::events::event::INVENTORY_SLOT_CHANGE;
+                    crate::inventory_events::slot_change(hooks, kind, uuid, slot, &old, now)
+                });
+                if listens && advance {
                     self.events.push(Event::InventoryChanged(now.clone()));
                 }
             }

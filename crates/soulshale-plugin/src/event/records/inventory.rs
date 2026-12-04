@@ -374,7 +374,7 @@ impl<'a> AnvilPrepareEvent<'a> {
 
 ///  `FURNACE_SMELT`.
 ///
-/// The record of [`FurnaceSmelt`](super::super::FurnaceSmelt).
+/// The record of [`FurnaceSmelt`](super::super::FurnaceSmelt), [`CampfireCook`](super::super::CampfireCook).
 #[derive(Debug)]
 pub struct SmeltEvent<'a> {
     raw: &'a mut abi::events::SmeltEvent,

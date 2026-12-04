@@ -130,6 +130,15 @@ impl MenuState {
         }
     }
 
+    /// Forgets what the client knows: the next [`broadcast_changes`] sends every slot, the
+    /// carried stack and every data slot (a plugin cancelled what the client predicted).
+    pub fn forget_remote(&mut self) {
+        self.remote.fill(Remote::Placeholder);
+        self.remote_carried = Remote::Placeholder;
+        // No data slot holds this value, so each is sent again.
+        self.remote_data.fill(i32::MIN);
+    }
+
     /// `resetQuickCraft`.
     fn reset_quickcraft(&mut self) {
         self.quickcraft_status = 0;
@@ -958,8 +967,9 @@ fn pickup<S: MenuSlots + ?Sized>(
         } else if clicked.same_item_same_components(&carried) {
             let space = item::max_stack_size(&carried) - carried.count;
             if let Some(mut taken) = try_remove(s, index, clicked.count, space) {
-                s.state().carried.grow(taken.count);
+                // `onTake` first: a cancelled trade takes the stack back.
                 s.on_take(index, &mut taken, ctx, drops);
+                s.state().carried.grow(taken.count);
             }
         }
     }

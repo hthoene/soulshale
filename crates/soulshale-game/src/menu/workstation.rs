@@ -3,6 +3,7 @@
 //! input and result slots belong to the menu ([`ContainerMenu::local`]); every change of an
 //! input slot computes the result again, like their `SimpleContainer.setChanged`.
 
+use soulshale_abi::v2::events::event as v2;
 use soulshale_base::random::RandomSource;
 use soulshale_data::item::ids as items;
 use soulshale_protocol::components::ids as components;
@@ -12,6 +13,7 @@ use super::container::{ContainerView, MenuKind};
 use super::{ClickContext, MenuSlots};
 use crate::enchant::{self, Enchanting};
 use crate::inventory::Drop;
+use crate::inventory_events;
 use crate::item::{self, ItemStack};
 use crate::recipe::{Recipes, Smithing};
 
@@ -197,12 +199,14 @@ impl ContainerView<'_> {
             MenuKind::Grindstone => {
                 let result = grindstone_result(&self.local(0), &self.local(1));
                 self.set_local(2, result);
+                self.prepare_result();
             }
             MenuKind::Enchantment => self.enchantment_changed(),
             MenuKind::Loom => self.loom_changed(),
             MenuKind::CartographyTable => self.cartography_changed(),
             MenuKind::Smithing => {
                 self.smithing_result();
+                self.prepare_result();
                 let has_error = !self.local(0).is_empty()
                     && !self.local(1).is_empty()
                     && !self.local(2).is_empty()
@@ -229,6 +233,7 @@ impl ContainerView<'_> {
         // `setupRecipeList`.
         self.set_data(0, -1);
         self.set_local(1, ItemStack::EMPTY);
+        self.prepare_result();
         self.menu.recipes = match data() {
             Some(d) if !input.is_empty() => d
                 .recipes
@@ -257,6 +262,81 @@ impl ContainerView<'_> {
             _ => ItemStack::EMPTY,
         };
         self.set_local(1, result);
+        self.prepare_result();
+    }
+
+    /// `PREPARE_RESULT` (Bukkit's `PrepareSmithingEvent`, `PrepareGrindstoneEvent`, Paper's
+    /// `PrepareResultEvent`) after the menu computed its result: plugins may replace it.
+    pub(super) fn prepare_result(&mut self) {
+        if self.menu.plugin {
+            return;
+        }
+        let Some(slot) = result_slot(self.menu.kind) else {
+            return;
+        };
+        let Some(hooks) = self.level.hooks_for(v2::PREPARE_RESULT) else {
+            return;
+        };
+        let result = self.local(slot);
+        let kind = self.menu.kind.name();
+        if let Some(changed) =
+            inventory_events::prepare_result(&*hooks, self.menu.player, kind, &result)
+        {
+            self.set_local(slot, changed);
+        }
+    }
+
+    /// Paper's `PlayerStonecutterRecipeSelectEvent` or `PlayerLoomPatternSelectEvent`
+    /// (`MENU_SELECT`): the player picks `index` of the menu's list. The index to select (a
+    /// plugin may pick another entry of the list), `None` when cancelled: the client, which
+    /// already showed its pick, gets the whole menu again.
+    pub(super) fn menu_select(&mut self, index: i32) -> Option<i32> {
+        if self.menu.plugin {
+            return Some(index);
+        }
+        let Some(hooks) = self.level.hooks_for(v2::MENU_SELECT) else {
+            return Some(index);
+        };
+        let names = self.selectable_names();
+        let key = usize::try_from(index)
+            .ok()
+            .and_then(|i| names.get(i))
+            .map_or("", String::as_str);
+        let kind = self.menu.kind.name();
+        match inventory_events::menu_select(&*hooks, self.menu.player, kind, index, key) {
+            None => {
+                self.menu.state.forget_remote();
+                None
+            }
+            Some(Some(other)) => {
+                let other = if other.contains(':') {
+                    other
+                } else {
+                    format!("minecraft:{other}")
+                };
+                let picked = names.iter().position(|n| *n == other);
+                Some(picked.and_then(|i| i32::try_from(i).ok()).unwrap_or(index))
+            }
+            Some(None) => Some(index),
+        }
+    }
+
+    /// The ids of the stonecutter's recipes or the loom's patterns the menu lists.
+    fn selectable_names(&self) -> Vec<String> {
+        let Some(d) = data() else {
+            return Vec::new();
+        };
+        self.menu
+            .recipes
+            .iter()
+            .map(|&r| {
+                match self.menu.kind {
+                    MenuKind::Loom => d.banner_patterns.names.get(r).cloned(),
+                    _ => d.recipes.stonecutting.get(r).map(|x| x.id.clone()),
+                }
+                .unwrap_or_default()
+            })
+            .collect()
     }
 
     /// `clickMenuButton`: whether the button did something.
@@ -270,6 +350,9 @@ impl ContainerView<'_> {
                 }
                 let valid = usize::try_from(id).is_ok_and(|i| i < self.menu.recipes.len());
                 if valid {
+                    let Some(id) = self.menu_select(id) else {
+                        return true;
+                    };
                     self.set_data(0, id);
                     self.stonecutter_setup_result(id);
                 }
@@ -533,12 +616,29 @@ impl ContainerView<'_> {
         let state = self.level.block(pos);
         let is_anvil = is_anvil_block(state);
         if !self.menu.state.creative && is_anvil && self.player_random_float() < 0.12 {
-            let damaged = if state.block() == soulshale_data::block::ids::ANVIL {
-                Some(soulshale_data::block::ids::CHIPPED_ANVIL)
-            } else if state.block() == soulshale_data::block::ids::CHIPPED_ANVIL {
-                Some(soulshale_data::block::ids::DAMAGED_ANVIL)
+            use soulshale_data::block::ids;
+            // The damage state it gets: 1 chipped, 2 damaged, 3 broken.
+            let mut damage = if state.block() == ids::ANVIL {
+                1
+            } else if state.block() == ids::CHIPPED_ANVIL {
+                2
             } else {
-                None
+                3
+            };
+            // Paper's `AnvilDamagedEvent`: cancelled, the anvil stays (without a sound).
+            if let Some(hooks) = self.level.hooks_for(v2::ANVIL_DAMAGE) {
+                let world = crate::hooks::HookWorld::of(self.level);
+                let player = self.menu.player;
+                match inventory_events::anvil_damage(&*hooks, world, player, pos, state, damage) {
+                    Some(d) => damage = d,
+                    None => return,
+                }
+            }
+            let damaged = match damage {
+                0 => Some(ids::ANVIL),
+                1 => Some(ids::CHIPPED_ANVIL),
+                2 => Some(ids::DAMAGED_ANVIL),
+                _ => None,
             };
             match damaged {
                 Some(block) => {
@@ -1028,7 +1128,8 @@ impl ContainerView<'_> {
             }
             return;
         }
-        let shelves = self.bookshelves().min(15);
+        let found = self.bookshelves();
+        let shelves = found.min(15);
         let seed = self.enchantment_seed();
         let mut random = soulshale_base::random::LegacyRandom::new(i64::from(seed));
         let mut costs = [0i32; 3];
@@ -1073,12 +1174,61 @@ impl ContainerView<'_> {
                 }
             }
         }
+        self.enchant_prepare(&d.enchanting, &item, found, &mut costs, &mut clues);
         for slot in 0..3 {
             self.set_data(slot, costs[slot]);
             self.set_data(4 + slot, clues[slot].0);
             self.set_data(7 + slot, clues[slot].1);
         }
         self.set_data(3, seed);
+    }
+
+    /// Bukkit's `PrepareItemEnchantEvent` (`ENCHANT_PREPARE`) on the offers just computed for
+    /// `item` with `bookshelves` around: cancelled, there are none; plugins may change them.
+    fn enchant_prepare(
+        &mut self,
+        e: &Enchanting,
+        item: &ItemStack,
+        bookshelves: i32,
+        costs: &mut [i32; 3],
+        clues: &mut [(i32, i32); 3],
+    ) {
+        if self.menu.plugin {
+            return;
+        }
+        let Some(hooks) = self.level.hooks_for(v2::ENCHANT_PREPARE) else {
+            return;
+        };
+        let mut offers: [inventory_events::EnchantOffer; 3] = std::array::from_fn(|i| {
+            let (id, level) = clues[i];
+            let name = u32::try_from(id)
+                .ok()
+                .and_then(|id| e.get(id))
+                .map(|info| info.name.clone());
+            (name, level, costs[i])
+        });
+        let (player, pos) = (self.menu.player, self.menu.pos);
+        if !inventory_events::enchant_prepare(&*hooks, player, pos, item, bookshelves, &mut offers)
+        {
+            *costs = [0; 3];
+            *clues = [(-1, -1); 3];
+            return;
+        }
+        for (i, (name, level, cost)) in offers.into_iter().enumerate() {
+            costs[i] = cost;
+            let id = name.and_then(|n| {
+                let key = if n.contains(':') {
+                    n
+                } else {
+                    format!("minecraft:{n}")
+                };
+                e.list.iter().position(|info| info.name == key)
+            });
+            clues[i] = match id.and_then(|id| i32::try_from(id).ok()) {
+                Some(id) => (id, level),
+                None => (-1, -1),
+            };
+        }
     }
 
     /// `EnchantmentMenu.clickMenuButton`.

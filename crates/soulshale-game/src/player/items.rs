@@ -302,26 +302,26 @@ fn use_knowledge_book(
         }
     }
     let i = hand_index(ents, player, hand);
-    let Some(p) = ents.player_mut(player) else {
-        return;
-    };
-    // `consume(1, player)`.
-    if !creative && let Some(s) = p.inventory.get_mut(i) {
-        s.shrink(1);
-    }
-    if recipes.is_empty() {
-        return;
-    }
-    let Some(data) = super::play::game_data() else {
-        return;
-    };
-    if let Some(missing) = recipes.iter().find(|r| !data.recipes.book.contains(r)) {
-        log::error!("Invalid recipe: {missing}");
-        return;
-    }
-    let refs: Vec<&str> = recipes.iter().map(String::as_str).collect();
-    p.unlock_recipes(&refs);
-    p.stats.award(Stat::of(StatType::Used, stack.item), 1);
+    let kinds = [soulshale_abi::v2::events::event::RECIPE_DISCOVER];
+    super::with_player_hooks(ents, player, &kinds, |p, events| {
+        // `consume(1, player)`.
+        if !creative && let Some(s) = p.inventory.get_mut(i) {
+            s.shrink(1);
+        }
+        if recipes.is_empty() {
+            return;
+        }
+        let Some(data) = super::play::game_data() else {
+            return;
+        };
+        if let Some(missing) = recipes.iter().find(|r| !data.recipes.book.contains(r)) {
+            log::error!("Invalid recipe: {missing}");
+            return;
+        }
+        let refs: Vec<&str> = recipes.iter().map(String::as_str).collect();
+        p.unlock_recipes(events, &refs);
+        p.stats.award(Stat::of(StatType::Used, stack.item), 1);
+    });
 }
 
 /// `EmptyMapItem.use`: a new map centred on the player; it replaces the last empty map in the

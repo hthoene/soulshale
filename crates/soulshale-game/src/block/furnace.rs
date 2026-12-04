@@ -215,6 +215,7 @@ pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
     let recipes = &data.recipes;
     let burn_hooks = level.hooks_for(soulshale_abi::event::FURNACE_BURN);
     let smelt_hooks = level.hooks_for(soulshale_abi::event::FURNACE_SMELT);
+    let start_hooks = level.hooks_for(soulshale_abi::v2::events::event::FURNACE_START_SMELT);
     let Some(BlockEntity::Furnace(furnace)) = level.block_entity_mut(pos) else {
         return;
     };
@@ -282,6 +283,22 @@ pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
                         }
                     }
                     if is_lit {
+                        // Bukkit's `FurnaceStartSmeltEvent` as an item starts cooking:
+                        // plugins may change its total cook time.
+                        if furnace.cooking_timer == 0
+                            && let Some(hooks) = &start_hooks
+                        {
+                            furnace.cooking_total_time = crate::inventory_events::cook_start(
+                                &**hooks,
+                                crate::hooks::HookWorld::NONE,
+                                soulshale_abi::v2::events::event::FURNACE_START_SMELT,
+                                pos,
+                                state,
+                                &furnace.items[0],
+                                &recipe.id,
+                                furnace.cooking_total_time,
+                            );
+                        }
                         furnace.cooking_timer += 1;
                         if furnace.cooking_timer >= furnace.cooking_total_time {
                             furnace.cooking_timer = 0;

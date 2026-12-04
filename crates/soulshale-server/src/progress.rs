@@ -14,15 +14,17 @@ use soulshale_config::GameMode;
 use soulshale_data::block::BlockState;
 use std::cell::{OnceCell, RefCell};
 
+use soulshale_abi::v2::events::event as v2;
 use soulshale_game::advancements::predicate::{EffectView, EntityView, IdSet, PlayerFacts, World};
 use soulshale_game::advancements::trigger::{Event, Snapshot, TriggerContext, TriggerKind};
 use soulshale_game::advancements::view;
 use soulshale_game::inventory::PlayerInventory;
+use soulshale_game::inventory_events::PlayerHooks;
 use soulshale_game::item::ItemStack;
 use soulshale_game::level::Level;
 use soulshale_game::mob::structures::StructureIndex;
-use soulshale_game::player::PlayerData;
 use soulshale_game::player::join::display_name;
+use soulshale_game::player::{PlayerData, with_player_hooks};
 use soulshale_game::scoreboard::CriteriaKind;
 use soulshale_game::stats::{ScoreChange, Stat, StatType, StatsCounter};
 use soulshale_game::survival::player::Survival;
@@ -247,9 +249,14 @@ pub(crate) fn tick(
         .unwrap_or(&no_biomes);
     // Statistics, triggers and recipes block code awarded during the tick.
     for (id, award) in level.take_player_awards() {
-        if let Some(player) = level.entities.player_mut(id) {
-            award.apply(player);
-        }
+        with_player_hooks(
+            &mut level.entities,
+            id,
+            &[v2::RECIPE_DISCOVER],
+            |player, events| {
+                award.apply(player, events);
+            },
+        );
     }
     // `ServerPlayer.tick`'s distance triggers, and the damage and deaths of the tick whose
     // triggers need the entities.
@@ -269,6 +276,17 @@ pub(crate) fn tick(
         .filter(|(_, p)| p.game_mode == GameMode::Spectator)
         .map(|(id, _)| id)
         .collect();
+    // With plugins listening, the checks that fire Bukkit events run here, one player after
+    // the other; the parallel checks find nothing left to do of them.
+    let kinds = [v2::INVENTORY_SLOT_CHANGE, v2::RECIPE_DISCOVER];
+    if kinds.iter().any(|&k| level.hooks_for(k).is_some()) {
+        let ids: Vec<EntityId> = level.entities.players.iter().map(|(id, _)| id).collect();
+        for id in ids {
+            if level.entities.store.get(id).is_some() {
+                with_player_hooks(&mut level.entities, id, &kinds, inventory_checks);
+            }
+        }
+    }
     let mut players = std::mem::take(&mut level.entities.players);
     {
         // Each player's checks read the level and change only that player, in parallel parts
@@ -430,8 +448,23 @@ fn check_player(
     if ctx.level.entities.store.get(id).is_none() {
         return;
     }
+    inventory_checks(player, None);
+    let a = &player.advancements;
+    let mut extra = Vec::new();
+    if a.listens(TriggerKind::TICK) {
+        extra.push(Event::Tick);
+    }
+    if player.survival.tick_count % 20 == 0 && a.listens(TriggerKind::LOCATION) {
+        extra.push(Event::Location);
+    }
+    process_events(ctx, structures, id, player, extra);
+}
+
+/// The first checks of [`check_player`]: the awards and crafts of the tick and the inventory
+/// (`events`: for Bukkit's events of recipe unlocks and inventory slot changes).
+fn inventory_checks(player: &mut PlayerData, events: Option<PlayerHooks<'_>>) {
     for award in std::mem::take(&mut player.inventory.awards) {
-        award.apply(player);
+        award.apply(player, events);
     }
     // `ResultSlot.checkTakeAchievements`.
     for crafted in std::mem::take(&mut player.inventory.crafted) {
@@ -444,16 +477,9 @@ fn check_player(
             player.advancements.trigger(event);
         }
     }
-    player.advancements.check_inventory(&player.inventory);
-    let a = &player.advancements;
-    let mut extra = Vec::new();
-    if a.listens(TriggerKind::TICK) {
-        extra.push(Event::Tick);
-    }
-    if player.survival.tick_count % 20 == 0 && a.listens(TriggerKind::LOCATION) {
-        extra.push(Event::Location);
-    }
-    process_events(ctx, structures, id, player, extra);
+    player
+        .advancements
+        .check_inventory(&player.inventory, events);
 }
 
 /// Fires the player's queued triggers and `extra`.
@@ -626,10 +652,15 @@ fn award_recipes(level: &mut Level, id: EntityId, recipes: &[String]) {
     if recipes.is_empty() {
         return;
     }
-    if let Some(player) = level.entities.player_mut(id) {
-        let ids: Vec<&str> = recipes.iter().map(String::as_str).collect();
-        player.unlock_recipes(&ids);
-    }
+    let ids: Vec<&str> = recipes.iter().map(String::as_str).collect();
+    with_player_hooks(
+        &mut level.entities,
+        id,
+        &[v2::RECIPE_DISCOVER],
+        |player, events| {
+            player.unlock_recipes(events, &ids);
+        },
+    );
 }
 
 /// `AdvancementRewards.grant` and the chat announcement of the advancements a player of this

@@ -1,12 +1,15 @@
 //! Campfires (`CampfireBlock`, `CampfireBlockEntity`): four slots of food that cook while the
 //! fire is lit and cool down while it is not; shovels douse the fire.
 
+use soulshale_abi::v2::events::event as v2;
 use soulshale_base::BlockPos;
 use soulshale_data::block::{BlockId, BlockState};
 use soulshale_nbt::{Compound, Tag};
 use soulshale_worldgen::behaviour::StateExt;
 
 use super::{BlockBehaviour, Interaction, ItemInteraction, UseContext};
+use crate::hooks::HookWorld;
+use crate::inventory_events;
 use crate::item::ItemStack;
 use crate::level::game_event::{GameEventContext, events};
 use crate::level::{BlockEntity, Level};
@@ -87,6 +90,7 @@ pub fn tick(level: &mut Level, pos: BlockPos, state: BlockState) {
 
 /// `cookTick`.
 fn cook_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
+    let hooks = level.hooks_for(v2::CAMPFIRE_COOK);
     let mut changed = false;
     for slot in 0..4 {
         let Some(BlockEntity::Campfire(c)) = level.block_entity_mut(pos) else {
@@ -114,8 +118,22 @@ fn cook_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
                     .cooking_for(CookingKind::Campfire, &input)
                     .map(|r| r.result.clone())
             })
-            .unwrap_or(input);
-        if let Some(target) = c.items.get_mut(slot) {
+            .unwrap_or_else(|| input.clone());
+        // Bukkit's `BlockCookEvent`: a cancelled item stays in its slot, plugins may change
+        // the result.
+        let result = match &hooks {
+            None => result,
+            Some(hooks) => {
+                let world = HookWorld::of(level);
+                match inventory_events::campfire_cook(&**hooks, world, pos, state, &input, result) {
+                    Some(result) => result,
+                    None => continue,
+                }
+            }
+        };
+        if let Some(BlockEntity::Campfire(c)) = level.block_entity_mut(pos)
+            && let Some(target) = c.items.get_mut(slot)
+        {
             *target = ItemStack::EMPTY;
         }
         super::container::drop_item_stack(level, pos, result);
@@ -191,14 +209,31 @@ pub fn place_food(
     source: Option<soulshale_world::entity::EntityId>,
     stack: &mut ItemStack,
 ) -> bool {
-    let Some(time) = recipes().and_then(|r| {
-        r.recipes
-            .cooking_for(CookingKind::Campfire, stack)
-            .map(|r| r.cooking_time)
-    }) else {
+    let Some(data) = recipes() else {
         return false;
     };
+    let Some(recipe) = data.recipes.cooking_for(CookingKind::Campfire, stack) else {
+        return false;
+    };
+    let mut time = recipe.cooking_time;
     let state = level.block(pos);
+    // Bukkit's `CampfireStartEvent` once a free slot is found: plugins may change the cook
+    // time.
+    if let Some(hooks) = level.hooks_for(v2::CAMPFIRE_START)
+        && let Some(BlockEntity::Campfire(c)) = level.block_entity(pos)
+        && c.items.iter().any(ItemStack::is_empty)
+    {
+        time = inventory_events::cook_start(
+            &*hooks,
+            HookWorld::of(level),
+            v2::CAMPFIRE_START,
+            pos,
+            state,
+            &stack.with_count(1),
+            &recipe.id,
+            time,
+        );
+    }
     let Some(BlockEntity::Campfire(c)) = level.block_entity_mut(pos) else {
         return false;
     };

@@ -52,7 +52,11 @@ pub(crate) fn fire(
 ) {
     use soulshale_abi::event as k;
     if e.kind >= 0x100 {
-        super::only_v2::fire(e, text, c, conv, h);
+        match e.kind >> 8 {
+            // Vehicles, menus, crafting and containers.
+            4 | 6 => super::inventory_v2::fire(e, text, c, conv, h),
+            _ => super::only_v2::fire(e, text, c, conv, h),
+        }
     } else if e.kind < k::ENTITY_SPAWN {
         player(e, text, c, conv, h);
     } else if e.kind < k::BLOCK_DROP {

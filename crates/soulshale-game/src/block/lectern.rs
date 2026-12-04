@@ -2,12 +2,15 @@
 //! menu ([`crate::menu::container::MenuKind::Lectern`]); a page turn gives a 2 tick pulse,
 //! comparators read the page.
 
+use soulshale_abi::v2::events::event as v2;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_world::entity::EntityId;
 use soulshale_worldgen::behaviour::{PosExt, StateExt};
 
 use super::{BlockBehaviour, Interaction, ItemInteraction, UseContext, sound_id};
+use crate::hooks::HookWorld;
+use crate::inventory_events;
 use crate::item::ItemStack;
 use crate::level::game_event::{GameEventContext, events};
 use crate::level::{BlockEntity, Level, SOUND_BLOCKS};
@@ -166,7 +169,29 @@ fn use_item_on(
     let is_book = crate::player::play::game_data()
         .is_some_and(|d| d.item_in_tag(stack.item, "minecraft:lectern_books"));
     if is_book {
+        // Paper's `PlayerInsertLecternBookEvent`: a cancelled book stays in the hand, plugins
+        // may change the book placed.
+        let mut placed = None;
+        if let Some(hooks) = level.hooks_for(v2::LECTERN_INSERT) {
+            let player = level.entities.store.get(ctx.player).map_or(0, |e| e.uuid());
+            let one = stack.with_count(1);
+            let world = HookWorld::of(level);
+            match inventory_events::lectern(
+                &*hooks,
+                world,
+                v2::LECTERN_INSERT,
+                player,
+                pos,
+                &one,
+                0,
+                0,
+            ) {
+                Some((_, book)) => placed = book.filter(|b| !b.is_empty()),
+                None => return ItemInteraction::Pass,
+            }
+        }
         let book = stack.split(1);
+        let book = placed.unwrap_or(book);
         return if place_book(level, Some(ctx.player), pos, book) {
             ItemInteraction::Done(Interaction::Success)
         } else {

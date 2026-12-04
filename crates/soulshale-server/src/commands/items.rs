@@ -91,12 +91,7 @@ pub(crate) fn on_player(
 
 /// `containerMenu.broadcastChanges` of a player.
 pub(crate) fn sync_inventory(entities: &mut Entities, id: EntityId) {
-    if let Some(player) = entities.player_mut(id) {
-        let sink = std::sync::Arc::clone(&player.connection.sink);
-        player.inventory.broadcast_changes(sink.as_ref());
-        // The inventory's container listener (`slotChanged`): `inventory_changed` at once.
-        player.advancements.check_inventory(&player.inventory);
-    }
+    soulshale_game::player::sync_inventory(entities, id);
 }
 
 // --- Item stacks ------------------------------------------------------------------------------

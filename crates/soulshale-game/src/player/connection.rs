@@ -15,6 +15,7 @@ use soulshale_protocol::{Inbound, InboundReceiver};
 use crate::block::technical;
 
 mod client_events;
+mod inventory;
 mod place_recipe;
 pub use client_events::{client_options, client_options_event};
 use soulshale_protocol::packets::play::serverbound::{
@@ -890,10 +891,7 @@ impl Connection {
                 }
                 _ => log::warn!("{} tried to set an invalid carried item", chat.name),
             },
-            ServerboundPlay::SetCreativeModeSlot(p) => {
-                self.play.set_creative_slot(play, p.slot, p.item);
-                play.inventory.broadcast_changes(self.sink.as_ref());
-            }
+            ServerboundPlay::SetCreativeModeSlot(p) => self.creative_slot(p.slot, p.item, play),
             ServerboundPlay::ContainerClick(p) => self.container_click(p, play),
             ServerboundPlay::PlaceRecipe(p) => self.place_recipe(&p, play),
             ServerboundPlay::RecipeBookSeenRecipe(p) => {
@@ -954,7 +952,7 @@ impl Connection {
                 }
             }
             ServerboundPlay::SelectBundleItem(p) => {
-                self.select_bundle_item(p.slot_id, p.selected_item_index, play);
+                inventory::select_bundle_item(p.slot_id, p.selected_item_index, play);
             }
             ServerboundPlay::ContainerButtonClick(p) => {
                 self.container_button(p.container_id, p.button_id, play)
@@ -1530,36 +1528,6 @@ impl Connection {
             play.inventory.broadcast_full_state(sink);
         } else {
             play.inventory.broadcast_changes(sink);
-        }
-    }
-
-    /// `AbstractContainerMenu.setSelectedBundleItemIndex` of the open menu.
-    fn select_bundle_item(&mut self, slot: i32, index: i32, play: &mut PlayContext<'_>) {
-        let Ok(slot) = usize::try_from(slot) else {
-            return;
-        };
-        let stack = if play.inventory.container.is_some() {
-            let pos = play.actor.pos;
-            let Some(level) = play.level.level_mut() else {
-                return;
-            };
-            crate::menu::container::with_view(play.inventory, level, pos, None, None, |view| {
-                use crate::menu::MenuSlots;
-                (slot < view.slot_count()).then(|| view.item(slot).clone())
-            })
-            .flatten()
-        } else {
-            use crate::menu::MenuSlots;
-            (slot < crate::inventory::MENU_SLOTS).then(|| play.inventory.item(slot).clone())
-        };
-        let Some(stack) = stack else {
-            return;
-        };
-        let selection = play.inventory.bundle_selection;
-        if let Some(mut contents) = crate::bundle::Contents::of(&stack, selection) {
-            contents.toggle_selected(index);
-            play.inventory.bundle_selection =
-                (contents.selected >= 0).then(|| (crate::bundle::key(&stack), contents.selected));
         }
     }
 

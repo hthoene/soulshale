@@ -373,8 +373,16 @@ pub fn use_item_on(
     } else if item::item_id(&stack).name() == "minecraft:firework_rocket" {
         crate::firework::use_on(ents, env, network_ids, player, &mut stack, face, location)
     } else {
-        let placed =
-            crate::minecart::use_item_on(level, ents, network_ids, pos, &mut stack, creative, op);
+        let placed = crate::minecart::use_item_on(
+            level,
+            ents,
+            network_ids,
+            player,
+            pos,
+            &mut stack,
+            creative,
+            op,
+        );
         if placed {
             // `gameEvent(ENTITY_PLACE, pos, Context.of(player, blockBelow))`.
             crate::survival::game_event(

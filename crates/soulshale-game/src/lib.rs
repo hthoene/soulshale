@@ -36,6 +36,7 @@ pub mod gameplay_events;
 pub mod hook_events;
 pub mod hooks;
 pub mod inventory;
+pub mod inventory_events;
 pub mod item;
 pub mod item_entity;
 pub mod item_nbt;

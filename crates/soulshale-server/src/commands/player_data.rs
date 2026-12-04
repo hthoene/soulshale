@@ -11,7 +11,9 @@ use soulshale_command::error::CommandError;
 use soulshale_command::{Arg as ErrArg, Args};
 use soulshale_data::registry::ATTRIBUTE;
 use soulshale_game::commands::{AttributeOp, ExperienceOp};
+use soulshale_game::inventory_events::PlayerHooks;
 use soulshale_game::level::Level;
+use soulshale_game::player::{PlayerData, with_player_hooks};
 use soulshale_protocol::text::{Arg, Component};
 use soulshale_world::entity::EntityId;
 
@@ -221,30 +223,29 @@ pub(crate) fn recipe(
         None => game.recipes.book.recipe_ids().map(str::to_owned).collect(),
     };
     let mut tracker = Tracker::<Component>::default();
+    // Bukkit's `PlayerRecipeDiscoverEvent` per recipe given.
+    let kinds = [soulshale_abi::v2::events::event::RECIPE_DISCOVER];
+    let apply = move |p: &mut PlayerData, events: Option<PlayerHooks<'_>>, refs: &[&str]| {
+        if give {
+            p.unlock_recipes(events, refs)
+        } else {
+            p.lock_recipes(refs)
+        }
+    };
     for player in &players {
-        let changed = match player
-            .entity
-            .and_then(|id| env.level.entities.player_mut(id))
-        {
-            Some(p) => {
-                let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
-                if give {
-                    p.unlock_recipes(&refs)
-                } else {
-                    p.lock_recipes(&refs)
-                }
-            }
+        let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let here = player.entity.and_then(|id| {
+            with_player_hooks(&mut env.level.entities, id, &kinds, |p, ev| {
+                apply(p, ev, &refs)
+            })
+        });
+        let changed = match here {
+            Some(changed) => changed,
             None => {
                 let list = ids.clone();
                 super::items::on_player(env, player, move |level, id| {
-                    if let Some(p) = level.entities.player_mut(id) {
-                        let refs: Vec<&str> = list.iter().map(String::as_str).collect();
-                        if give {
-                            p.unlock_recipes(&refs);
-                        } else {
-                            p.lock_recipes(&refs);
-                        }
-                    }
+                    let refs: Vec<&str> = list.iter().map(String::as_str).collect();
+                    with_player_hooks(&mut level.entities, id, &kinds, |p, ev| apply(p, ev, &refs));
                 });
                 ids.len()
             }

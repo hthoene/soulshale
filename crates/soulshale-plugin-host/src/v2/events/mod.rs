@@ -20,6 +20,7 @@ mod client;
 pub(crate) mod convert;
 pub(crate) mod game;
 mod gameplay;
+mod inventory_v2;
 mod only_v2;
 mod text;
 

@@ -222,7 +222,7 @@ fn field(out: &mut String, f: &FieldLayout) {
             );
         }
         t if t.starts_with("ItemsMut<") => {
-            let inner = abi_ty(&t["ItemsMut<".len()..t.len() - 1]);
+            let inner = element_ty(&t["ItemsMut<".len()..t.len() - 1]);
             let _ = writeln!(
                 out,
                 "    pub fn {name}(&mut self) -> &mut [{inner}] {{\n        // SAFETY: the host's list is valid during the handler and only this view uses it.\n        unsafe {{ crate::event::slice_mut(self.raw.{name}) }}\n    }}\n"
@@ -273,16 +273,18 @@ fn record(out: &mut String, s: &StructLayout, kinds: &[String]) {
     let _ = writeln!(out, "}}\n");
 }
 
-/// The file of the records of an event area (the kind's high byte); the player events of
-/// ABI 2 only (from `PLAYER_CUSTOM_CLICK` on) and the gameplay events (from
-/// `ENTITY_EXHAUSTION` on) have their own.
+/// The file of the records of an event area (the kind's high byte); the player and inventory
+/// events of ABI 2 only (from `PLAYER_CUSTOM_CLICK` and `PREPARE_RESULT` on), the gameplay
+/// events (from `ENTITY_EXHAUSTION` on) and the vehicle events have their own.
 fn area_file(kind: i64) -> &'static str {
     match kind >> 8 {
         1 if kind >= 0x122 => "player_v2",
         1 => "player",
         2 if kind >= 0x214 => "gameplay",
-        2..=4 => "entity",
+        2 | 3 => "entity",
+        4 => "vehicle",
         5 => "block",
+        6 if kind >= 0x60E => "inventory_v2",
         6 => "inventory",
         _ => "world",
     }
@@ -322,8 +324,10 @@ fn render() -> Vec<(String, String)> {
         "player_v2",
         "entity",
         "gameplay",
+        "vehicle",
         "block",
         "inventory",
+        "inventory_v2",
         "world",
     ]
     .iter()

@@ -243,6 +243,30 @@ decl! {
             /// An entity is about to leave its vehicle ([`VehicleEvent`](crate::v2::events::VehicleEvent)); cancellable where
             /// Vanilla lets it stay.
             VEHICLE_EXIT = 0x402,
+            /// Since 2.5. A boat or minecart is about to be placed from its item
+            /// ([`VehicleEvent`](crate::v2::events::VehicleEvent): `passenger` is the player who
+            /// places it); cancellable: nothing is placed and the item stays.
+            VEHICLE_CREATE = 0x403,
+            /// Since 2.5. A boat or minecart is about to take damage
+            /// ([`VehicleDamageEvent`](crate::v2::events::VehicleDamageEvent)); cancellable.
+            VEHICLE_DAMAGE = 0x404,
+            /// Since 2.5. A boat or minecart is about to break from damage
+            /// ([`VehicleDamageEvent`](crate::v2::events::VehicleDamageEvent)); cancellable: it
+            /// stays with its damage.
+            VEHICLE_DESTROY = 0x405,
+            /// Since 2.5. A boat or minecart moved this tick
+            /// ([`VehicleMoveEvent`](crate::v2::events::VehicleMoveEvent)). Read-only context.
+            VEHICLE_MOVE = 0x406,
+            /// Since 2.5. A boat or minecart ticks ([`VehicleEvent`](crate::v2::events::VehicleEvent),
+            /// no passenger). Read-only context.
+            VEHICLE_UPDATE = 0x407,
+            /// Since 2.5. A boat or minecart ran into a block
+            /// ([`VehicleBlockEvent`](crate::v2::events::VehicleBlockEvent)). Read-only context.
+            VEHICLE_BLOCK_COLLISION = 0x408,
+            /// Since 2.5. A boat or minecart is about to push or pick up an entity
+            /// ([`VehicleCollisionEvent`](crate::v2::events::VehicleCollisionEvent)); cancellable:
+            /// neither happens.
+            VEHICLE_ENTITY_COLLISION = 0x409,
             /// A player is about to break a block ([`PlayerBlockEvent`](crate::v2::events::PlayerBlockEvent)); cancellable.
             BLOCK_BREAK = 0x501,
             /// A player is about to place a block ([`PlayerBlockEvent`](crate::v2::events::PlayerBlockEvent)); cancellable.
@@ -311,6 +335,81 @@ decl! {
             ENCHANT_ITEM = 0x60C,
             /// A brewing stand finishes brewing ([`BrewEvent`](crate::v2::events::BrewEvent)); cancellable.
             BREW = 0x60D,
+            /// Since 2.5. A smithing table, grindstone, stonecutter, loom or cartography table
+            /// computed its result ([`ResultPrepareEvent`](crate::v2::events::ResultPrepareEvent)).
+            PREPARE_RESULT = 0x60E,
+            /// Since 2.5. An enchanting table computed its offers for an item
+            /// ([`EnchantPrepareEvent`](crate::v2::events::EnchantPrepareEvent)); cancellable: no
+            /// offers.
+            ENCHANT_PREPARE = 0x60F,
+            /// Since 2.5. A furnace, smoker or blast furnace starts cooking an item
+            /// ([`CookStartEvent`](crate::v2::events::CookStartEvent)).
+            FURNACE_START_SMELT = 0x610,
+            /// Since 2.5. A campfire starts cooking an item
+            /// ([`CookStartEvent`](crate::v2::events::CookStartEvent)).
+            CAMPFIRE_START = 0x611,
+            /// Since 2.5. A brewing stand starts brewing
+            /// ([`CookStartEvent`](crate::v2::events::CookStartEvent)).
+            BREWING_START = 0x612,
+            /// Since 2.5. A campfire finishes cooking an item
+            /// ([`SmeltEvent`](crate::v2::events::SmeltEvent)); cancellable: the item stays.
+            CAMPFIRE_COOK = 0x613,
+            /// Since 2.5. A brewing stand is about to take fuel
+            /// ([`BrewFuelEvent`](crate::v2::events::BrewFuelEvent)); cancellable.
+            BREWING_FUEL = 0x614,
+            /// Since 2.5. A hopper or hopper minecart is about to pick up an item entity
+            /// ([`ContainerPickupEvent`](crate::v2::events::ContainerPickupEvent)); cancellable.
+            INVENTORY_PICKUP_ITEM = 0x615,
+            /// Since 2.5. A hopper looks for the container it pulls from or pushes into
+            /// ([`HopperSearchEvent`](crate::v2::events::HopperSearchEvent)).
+            HOPPER_SEARCH = 0x616,
+            /// Since 2.5. A crafter is about to craft
+            /// ([`CrafterCraftEvent`](crate::v2::events::CrafterCraftEvent)); cancellable.
+            CRAFTER_CRAFT = 0x617,
+            /// Since 2.5. A creative player sets a slot of its inventory
+            /// ([`CreativeSlotEvent`](crate::v2::events::CreativeSlotEvent)); cancellable.
+            INVENTORY_CREATIVE = 0x618,
+            /// Since 2.5. A player selects a trade in a merchant menu
+            /// ([`TradeSelectEvent`](crate::v2::events::TradeSelectEvent)); cancellable.
+            TRADE_SELECT = 0x619,
+            /// Since 2.5. A player is about to trade with a villager or wandering trader
+            /// ([`PlayerTradeEvent`](crate::v2::events::PlayerTradeEvent)); cancellable.
+            PLAYER_TRADE = 0x61A,
+            /// Since 2.5. A merchant is about to get a new trade
+            /// ([`TradeEvent`](crate::v2::events::TradeEvent)); cancellable.
+            VILLAGER_ACQUIRE_TRADE = 0x61B,
+            /// Since 2.5. A villager is about to restock a trade
+            /// ([`TradeEvent`](crate::v2::events::TradeEvent)); cancellable.
+            VILLAGER_REPLENISH_TRADE = 0x61C,
+            /// Since 2.5. A slot of a player's inventory changed
+            /// ([`SlotChangeEvent`](crate::v2::events::SlotChangeEvent)).
+            INVENTORY_SLOT_CHANGE = 0x61D,
+            /// Since 2.5. A player's armour changed ([`SlotChangeEvent`](crate::v2::events::SlotChangeEvent)).
+            ARMOR_CHANGE = 0x61E,
+            /// Since 2.5. A player is about to unlock a recipe
+            /// ([`RecipeDiscoverEvent`](crate::v2::events::RecipeDiscoverEvent)); cancellable.
+            RECIPE_DISCOVER = 0x620,
+            /// Since 2.5. A player selects a stonecutter recipe or a loom pattern
+            /// ([`MenuSelectEvent`](crate::v2::events::MenuSelectEvent)); cancellable.
+            MENU_SELECT = 0x621,
+            /// Since 2.5. A player confirms the effects of a beacon
+            /// ([`BeaconEffectEvent`](crate::v2::events::BeaconEffectEvent)); cancellable.
+            BEACON_EFFECT = 0x622,
+            /// Since 2.5. A player selects an item in a bundle
+            /// ([`BundleSelectEvent`](crate::v2::events::BundleSelectEvent)).
+            BUNDLE_SELECT = 0x623,
+            /// Since 2.5. Using an anvil is about to damage it
+            /// ([`AnvilDamageEvent`](crate::v2::events::AnvilDamageEvent)); cancellable.
+            ANVIL_DAMAGE = 0x624,
+            /// Since 2.5. A player is about to take the book from a lectern
+            /// ([`LecternEvent`](crate::v2::events::LecternEvent)); cancellable.
+            LECTERN_TAKE = 0x625,
+            /// Since 2.5. A player is about to put a book on a lectern
+            /// ([`LecternEvent`](crate::v2::events::LecternEvent)); cancellable.
+            LECTERN_INSERT = 0x626,
+            /// Since 2.5. A player turns a lectern's page
+            /// ([`LecternEvent`](crate::v2::events::LecternEvent)); cancellable.
+            LECTERN_PAGE = 0x627,
             /// A chunk was loaded ([`ChunkEvent`](crate::v2::events::ChunkEvent)).
             CHUNK_LOAD = 0x701,
             /// A chunk is about to be unloaded ([`ChunkEvent`](crate::v2::events::ChunkEvent)).

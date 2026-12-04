@@ -10,6 +10,7 @@
 //! Command block minecarts run their command on a powered activator rail; spawner minecarts
 //! tick their spawner like a spawner block.
 
+pub(crate) mod hooks;
 mod improved;
 mod movement;
 
@@ -355,6 +356,8 @@ pub fn tick(
     cx: &mut MobContext,
     id: EntityId,
 ) {
+    // `VehicleMoveEvent`'s `from`.
+    let from = hooks::tick_start(ents, env, id);
     let Some(m) = ents.minecart_mut(id) else {
         return;
     };
@@ -390,6 +393,7 @@ pub fn tick(
         return;
     }
     movement::tick(level, ents, env, cx, id);
+    hooks::update_and_move(level, ents, env, id, from);
     if cx.discarded.contains(&id) {
         return;
     }
@@ -699,6 +703,10 @@ pub fn hurt(
             return true;
         }
     }
+    // Bukkit's `VehicleDamageEvent`: cancelled, the hit does not count.
+    let Some(amount) = hooks::damage(ents, env, id, &source, amount) else {
+        return false;
+    };
     let creative = source
         .cause
         .and_then(|c| ents.player(c))
@@ -716,6 +724,14 @@ pub fn hurt(
         e.set_flags(EntityFlags::HURT_MARKED, true);
     }
     damage_game_event(ents, cx, id, source.cause);
+    // Bukkit's `VehicleDestroyEvent`: cancelled, it stays with the most damage that does not
+    // break it at once.
+    if (destroy || creative) && !hooks::destroy(ents, env, id, &source) {
+        if let Some(m) = ents.minecart_mut(id) {
+            m.damage = 40.0;
+        }
+        return true;
+    }
     if destroy {
         destroy_minecart(ents, env, cx, id, &source);
     } else if creative {
@@ -1055,10 +1071,12 @@ pub fn open_container(
 
 /// `MinecartItem.useOn`: a minecart on the rail that was clicked. Returns whether the item
 /// was used (the stack shrinks unless `infinite`).
+#[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub fn use_item_on(
     level: &Level,
     ents: &mut Entities,
     network_ids: &NetworkIds,
+    player: EntityId,
     pos: BlockPos,
     stack: &mut ItemStack,
     infinite: bool,
@@ -1106,7 +1124,9 @@ pub fn use_item_on(
             return false;
         }
     }
-    if !ents.spawned(Some(level), id, soulshale_abi::spawn_reason::DEFAULT, 0) {
+    if !hooks::created(level, ents, id, Some(player))
+        || !ents.spawned(Some(level), id, soulshale_abi::spawn_reason::DEFAULT, 0)
+    {
         return false;
     }
     if !infinite {
@@ -1116,13 +1136,14 @@ pub fn use_item_on(
 }
 
 /// `MinecartDispenseItemBehavior.execute`: a dispenser puts a minecart onto the rail in front
-/// of it (or one below the block in front). Returns whether it did.
+/// of it (or one below the block in front), one of `stack` used up. Returns whether there was
+/// a rail for it; a minecart the plugins cancel uses nothing up.
 pub fn dispense(
     level: &mut Level,
     kind: MinecartKind,
     dispenser: BlockPos,
     facing: soulshale_base::Direction,
-    stack: &ItemStack,
+    stack: &mut ItemStack,
 ) -> bool {
     use soulshale_base::Direction;
     let [fx, fy, fz] = facing.normal();
@@ -1168,7 +1189,10 @@ pub fn dispense(
         improved::place(level, &mut ents, id);
         level.entities = ents;
     }
-    level.spawned(id, soulshale_abi::spawn_reason::DISPENSER, 0);
+    if hooks::created_in(level, id) && level.spawned(id, soulshale_abi::spawn_reason::DISPENSER, 0)
+    {
+        stack.shrink(1);
+    }
     true
 }
 

@@ -117,6 +117,9 @@ pub struct BoatData {
     pub bubble_column_down: bool,
     /// A leash read from NBT until its holder is found (`delayedLeashInfo`).
     pub pending_leash: Option<crate::mob::LeashRef>,
+    /// Bukkit's `lastLocation`: the tick count and place of the last `VehicleMoveEvent` check
+    /// (only while a plugin listens).
+    pub last_place: Option<(i32, crate::hooks::Place)>,
 }
 
 impl BoatData {
@@ -150,6 +153,7 @@ impl BoatData {
             above_bubble_column: false,
             bubble_column_down: false,
             pending_leash: None,
+            last_place: None,
         }
     }
 }
@@ -420,6 +424,9 @@ pub fn tick_boat(
     if dirty && let Some(mut e) = ents.store.get_mut(id) {
         e.mark_data_dirty();
     }
+    if crate::minecart::hooks::wants_tick(env) {
+        tick_events(level, ents, env, id);
+    }
     // `applyEffectsFromBlocks`, twice like Vanilla: `stepOn` of the block below on land (slime
     // slows the boat; sensors, shriekers and redstone ore react), then lily pads break, plates
     // and tripwire react, on the boat's way this tick.
@@ -489,7 +496,24 @@ pub fn tick_boat(
     tick_bubble_column(ents, env, id);
     paddle_sounds(level, ents, env, id);
     // Living entities pushed against a boat no player steers get in; the others are pushed.
-    board_nearby(&level.chunks, ents, env, id, !controlled);
+    board_nearby(level, ents, env, id, !controlled);
+}
+
+/// Bukkit's `VehicleUpdateEvent`, then `VehicleMoveEvent` from where the boat was at the end
+/// of its last tick (its rider's client moves it in between).
+fn tick_events(level: &Level, ents: &mut Entities, env: &Env<'_>, id: EntityId) {
+    let Some(b) = ents.boat(id) else {
+        return;
+    };
+    let tick = b.tick_count;
+    let from = b
+        .last_place
+        .filter(|&(t, _)| t == tick - 1)
+        .map(|(_, place)| place);
+    let now = crate::minecart::hooks::update_and_move(level, ents, env, id, from);
+    if let Some(b) = ents.boat_mut(id) {
+        b.last_place = now.map(|place| (tick, place));
+    }
 }
 
 /// `AbstractBoat.tick`'s paddle sounds: each paddle in use plays `getPaddleSound` (water or
@@ -680,7 +704,7 @@ fn tick_bubble_column(ents: &mut Entities, env: &mut Env<'_>, id: EntityId) {
 /// The pushable entities next to the boat: mobs board it when there is room (and
 /// `add_passengers`), else the boat and the mob push each other (`Entity.push(entity)`).
 fn board_nearby(
-    chunks: &soulshale_world::chunks::Chunks,
+    level: &Level,
     ents: &mut Entities,
     env: &mut Env<'_>,
     id: EntityId,
@@ -706,7 +730,9 @@ fn board_nearby(
             continue;
         };
         // `EntitySelector.pushableBy`: pushable mobs.
-        if !crate::entities::mob_pushable(chunks, ents, o, m) || ents.vehicle_of(o) == Some(id) {
+        if !crate::entities::mob_pushable(&level.chunks, ents, o, m)
+            || ents.vehicle_of(o) == Some(id)
+        {
             continue;
         }
         let fits = ents.store.get(o).is_some_and(|e| e.dims().width < width);
@@ -719,7 +745,10 @@ fn board_nearby(
                 "minecraft:cannot_be_pushed_onto_boats",
             );
         if boards {
-            crate::riding::start_riding(ents, env, o, id, false);
+            // Bukkit's `VehicleEntityCollisionEvent` before it.
+            if crate::minecart::hooks::may_pick_up(Some(level), ents, id, o) {
+                crate::riding::start_riding(ents, env, o, id, false);
+            }
         } else if ents.store.get(o).is_some_and(|e| e.aabb().min_y <= bottom)
             && crate::mob::root_vehicle(ents, o) != crate::mob::root_vehicle(ents, id)
         {
@@ -733,6 +762,10 @@ fn board_nearby(
 /// `Entity.push(entity)` of a boat and a mob: both are pushed apart (5 % of the unit direction
 /// along the larger axis), unless they carry passengers.
 pub(crate) fn push_apart(ents: &mut Entities, boat: EntityId, other: EntityId) {
+    // Bukkit's `VehicleEntityCollisionEvent` before it.
+    if !crate::minecart::hooks::may_push(None, ents, boat, other) {
+        return;
+    }
     let (Some(a), Some(b)) = (ents.store.get(boat), ents.store.get(other)) else {
         return;
     };
@@ -914,6 +947,11 @@ fn move_boat(
         e.set_flags(EntityFlags::ON_GROUND, landed);
         e.set_velocity(v);
     }
+    if (movement.x - delta.x).abs() >= eps || (movement.z - delta.z).abs() >= eps {
+        crate::minecart::hooks::block_collision(
+            env.hooks, level, ents, id, new_pos, delta, movement,
+        );
+    }
     if let Some(effect_block) = bounced {
         // `bounceOn`, then `gameEvent(BOUNCE)`.
         if effect_block == soulshale_data::block::ids::SHELF_MUSHROOM {
@@ -957,6 +995,10 @@ pub fn hurt_boat(
     if crate::mob::entity_nbt::invulnerable_to(ents, env.types, id, &source) {
         return false;
     }
+    // Bukkit's `VehicleDamageEvent`: cancelled, the hit does not count.
+    let Some(amount) = crate::minecart::hooks::damage(ents, env, id, &source, amount) else {
+        return false;
+    };
     let pos = ents.store.get(id).map(|e| e.pos());
     crate::minecart::damage_game_event(ents, cx, id, source.cause);
     let by_player = source.direct.filter(|&d| ents.player(d).is_some());
@@ -967,6 +1009,21 @@ pub fn hurt_boat(
     b.hurt_time = 10;
     b.damage += amount * 10.0;
     let destroy = !creative && b.damage > 40.0;
+    // Bukkit's `VehicleDestroyEvent`: cancelled, it stays with the most damage that does not
+    // break it at once.
+    if (destroy || creative) && !crate::minecart::hooks::destroy(ents, env, id, &source) {
+        if let Some(b) = ents.boat_mut(id) {
+            b.damage = 40.0;
+        }
+        if let Some(mut e) = ents.store.get_mut(id) {
+            e.mark_data_dirty();
+            e.set_flags(EntityFlags::HURT_MARKED, true);
+        }
+        return true;
+    }
+    let Some(b) = ents.boat_mut(id) else {
+        return false;
+    };
     // `AbstractChestBoat.destroy` → `chestVehicleDestroyed`: a player breaking it angers
     // piglins.
     let anger =
@@ -1214,7 +1271,9 @@ pub fn use_boat_item(
     let uuid = crate::mob::new_uuid();
     let id = spawn_boat(ents, network_ids, uuid, hit, rot.y_rot, data);
     apply_stack_entity_data(ents, id, stack, false);
-    if !ents.spawned(Some(level), id, soulshale_abi::spawn_reason::DEFAULT, 0) {
+    if !crate::minecart::hooks::created(level, ents, id, Some(player))
+        || !ents.spawned(Some(level), id, soulshale_abi::spawn_reason::DEFAULT, 0)
+    {
         return false;
     }
     // `gameEvent(player, ENTITY_PLACE, hitLocation)`.

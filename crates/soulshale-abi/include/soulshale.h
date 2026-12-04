@@ -127,6 +127,29 @@ typedef struct SsFurnaceExtractEvent SsFurnaceExtractEvent;
 typedef struct SsItemMoveEvent SsItemMoveEvent;
 typedef struct SsEnchantEvent SsEnchantEvent;
 typedef struct SsBrewEvent SsBrewEvent;
+typedef struct SsResultPrepareEvent SsResultPrepareEvent;
+typedef struct SsEnchantOffer SsEnchantOffer;
+typedef struct SsEnchantPrepareEvent SsEnchantPrepareEvent;
+typedef struct SsCookStartEvent SsCookStartEvent;
+typedef struct SsBrewFuelEvent SsBrewFuelEvent;
+typedef struct SsContainerPickupEvent SsContainerPickupEvent;
+typedef struct SsHopperSearchEvent SsHopperSearchEvent;
+typedef struct SsCrafterCraftEvent SsCrafterCraftEvent;
+typedef struct SsCreativeSlotEvent SsCreativeSlotEvent;
+typedef struct SsTradeSelectEvent SsTradeSelectEvent;
+typedef struct SsPlayerTradeEvent SsPlayerTradeEvent;
+typedef struct SsTradeEvent SsTradeEvent;
+typedef struct SsSlotChangeEvent SsSlotChangeEvent;
+typedef struct SsRecipeDiscoverEvent SsRecipeDiscoverEvent;
+typedef struct SsMenuSelectEvent SsMenuSelectEvent;
+typedef struct SsBeaconEffectEvent SsBeaconEffectEvent;
+typedef struct SsBundleSelectEvent SsBundleSelectEvent;
+typedef struct SsAnvilDamageEvent SsAnvilDamageEvent;
+typedef struct SsLecternEvent SsLecternEvent;
+typedef struct SsVehicleDamageEvent SsVehicleDamageEvent;
+typedef struct SsVehicleMoveEvent SsVehicleMoveEvent;
+typedef struct SsVehicleBlockEvent SsVehicleBlockEvent;
+typedef struct SsVehicleCollisionEvent SsVehicleCollisionEvent;
 typedef struct SsChunkEvent SsChunkEvent;
 typedef struct SsWorldEvent SsWorldEvent;
 typedef struct SsWeatherChangeEvent SsWeatherChangeEvent;
@@ -514,6 +537,9 @@ typedef struct SsItemsMut_BlockState { SsBlockState *ptr; size_t len; } SsItemsM
 
 /** A caller-owned array the callee fills. */
 typedef struct SsItemsMut_ChunkSection { SsChunkSection *ptr; size_t len; } SsItemsMut_ChunkSection;
+
+/** A caller-owned array the callee fills. */
+typedef struct SsItemsMut_EnchantOffer { SsEnchantOffer *ptr; size_t len; } SsItemsMut_EnchantOffer;
 
 /** A caller-owned array the callee fills. */
 typedef struct SsItemsMut_f64 { double *ptr; size_t len; } SsItemsMut_f64;
@@ -3806,6 +3832,622 @@ struct SsBrewEvent {
 };
 
 /**
+ * Since 2.5. `PREPARE_RESULT`.
+ */
+struct SsResultPrepareEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * The menu type, e.g. `minecraft:smithing`.
+     */
+    SsStr menu_type;
+    /**
+     * The result; changeable (write another stack, which the host copies, or change
+     * this one).
+     */
+    SsItemStack result;
+};
+
+/**
+ * One offer of an enchanting table (`EnchantPrepareEvent::offers`).
+ */
+struct SsEnchantOffer {
+    /**
+     * The enchantment shown as a hint (`key::NONE` for no offer).
+     */
+    SsKey enchantment;
+    /**
+     * Its level.
+     */
+    int32_t level;
+    /**
+     * The level cost (0 for no offer).
+     */
+    int32_t cost;
+};
+
+/**
+ * Since 2.5. `ENCHANT_PREPARE`.
+ */
+struct SsEnchantPrepareEvent {
+    /**
+     * Header; cancellable: no offers.
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * The enchanting table.
+     */
+    SsBlockPos pos;
+    /**
+     * The item.
+     */
+    SsItemStack item;
+    /**
+     * The bookshelves around the table (at most 15).
+     */
+    int32_t bonus;
+    /**
+     * The three offers; changeable in place.
+     */
+    SsItemsMut_EnchantOffer offers;
+};
+
+/**
+ * Since 2.5. `FURNACE_START_SMELT`, `CAMPFIRE_START` and `BREWING_START`.
+ */
+struct SsCookStartEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SsEventHeader header;
+    /**
+     * The world.
+     */
+    SsWorldHandle world;
+    /**
+     * The block.
+     */
+    SsBlockPos pos;
+    /**
+     * Its state.
+     */
+    SsBlockState state;
+    /**
+     * The item it starts on (a brewing stand's ingredient).
+     */
+    SsItemStack input;
+    /**
+     * The recipe, empty for brewing.
+     */
+    SsStr recipe;
+    /**
+     * The ticks it takes; changeable.
+     */
+    int32_t ticks;
+};
+
+/**
+ * Since 2.5. `BREWING_FUEL`.
+ */
+struct SsBrewFuelEvent {
+    /**
+     * Header; cancellable: the fuel stays.
+     */
+    SsEventHeader header;
+    /**
+     * The world.
+     */
+    SsWorldHandle world;
+    /**
+     * The brewing stand.
+     */
+    SsBlockPos pos;
+    /**
+     * The fuel.
+     */
+    SsItemStack fuel;
+    /**
+     * The brews it gives; changeable.
+     */
+    int32_t power;
+    /**
+     * Whether the fuel is used up; changeable.
+     */
+    SsBool consume;
+};
+
+/**
+ * Since 2.5. `INVENTORY_PICKUP_ITEM`.
+ */
+struct SsContainerPickupEvent {
+    /**
+     * Header; cancellable.
+     */
+    SsEventHeader header;
+    /**
+     * The world.
+     */
+    SsWorldHandle world;
+    /**
+     * The hopper's centre or the hopper minecart's position.
+     */
+    SsVec3 pos;
+    /**
+     * The hopper minecart (`Uuid::NIL` for a hopper).
+     */
+    SsUuid minecart;
+    /**
+     * The item entity.
+     */
+    SsUuid entity;
+    /**
+     * Its stack.
+     */
+    SsItemStack item;
+};
+
+/**
+ * Since 2.5. `HOPPER_SEARCH`.
+ */
+struct SsHopperSearchEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SsEventHeader header;
+    /**
+     * The world.
+     */
+    SsWorldHandle world;
+    /**
+     * The hopper.
+     */
+    SsBlockPos pos;
+    /**
+     * The block searched; changeable: the container of another block is used.
+     */
+    SsBlockPos search;
+    /**
+     * Bits of `hopper_search`; `hopper_search::FOUND` is changeable.
+     */
+    uint32_t flags;
+};
+
+/**
+ * Since 2.5. `CRAFTER_CRAFT`.
+ */
+struct SsCrafterCraftEvent {
+    /**
+     * Header; cancellable.
+     */
+    SsEventHeader header;
+    /**
+     * The world.
+     */
+    SsWorldHandle world;
+    /**
+     * The crafter.
+     */
+    SsBlockPos pos;
+    /**
+     * The recipe.
+     */
+    SsStr recipe;
+    /**
+     * The result; changeable.
+     */
+    SsItemStack result;
+};
+
+/**
+ * Since 2.5. `INVENTORY_CREATIVE`.
+ */
+struct SsCreativeSlotEvent {
+    /**
+     * Header; cancellable: the client is corrected.
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * The slot of the inventory menu (-1 drops the stack).
+     */
+    int32_t slot;
+    /**
+     * The stack; changeable.
+     */
+    SsItemStack item;
+};
+
+/**
+ * Since 2.5. `TRADE_SELECT`.
+ */
+struct SsTradeSelectEvent {
+    /**
+     * Header; cancellable.
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * The merchant (`Uuid::NIL` for a plugin's merchant).
+     */
+    SsUuid merchant;
+    /**
+     * The trade's index.
+     */
+    int32_t index;
+};
+
+/**
+ * Since 2.5. `PLAYER_TRADE`.
+ */
+struct SsPlayerTradeEvent {
+    /**
+     * Header; cancellable: nothing is traded.
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * The merchant.
+     */
+    SsUuid merchant;
+    /**
+     * The trade's index.
+     */
+    int32_t index;
+    /**
+     * The trade as Vanilla's offer SNBT (`buy`, `buyB`, `sell`, `uses`, `maxUses`,
+     * `rewardExp`, `xp`, `priceMultiplier`, `specialPrice`, `demand`).
+     */
+    SsStr trade;
+    /**
+     * Whether the trade gives experience; changeable.
+     */
+    SsBool reward_exp;
+    /**
+     * Whether the trade counts as a use; changeable.
+     */
+    SsBool increase_uses;
+};
+
+/**
+ * Since 2.5. `VILLAGER_ACQUIRE_TRADE` and `VILLAGER_REPLENISH_TRADE`.
+ */
+struct SsTradeEvent {
+    /**
+     * Header; cancellable.
+     */
+    SsEventHeader header;
+    /**
+     * The merchant.
+     */
+    SsUuid merchant;
+    /**
+     * Its type.
+     */
+    SsKey kind;
+    /**
+     * The trade's index (the next one for a new trade).
+     */
+    int32_t index;
+    /**
+     * The trade as Vanilla's offer SNBT (`PlayerTradeEvent::trade`).
+     */
+    SsStr trade;
+    /**
+     * Replaces the trade (offer SNBT).
+     */
+    const SsTextOut *trade_out;
+};
+
+/**
+ * Since 2.5. `INVENTORY_SLOT_CHANGE` and `ARMOR_CHANGE`.
+ */
+struct SsSlotChangeEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * The slot of the inventory menu (armour: 5 head to 8 feet).
+     */
+    int32_t slot;
+    /**
+     * The stack before.
+     */
+    SsItemStack old_item;
+    /**
+     * The stack now.
+     */
+    SsItemStack new_item;
+    /**
+     * Whether the change triggers advancements (`INVENTORY_SLOT_CHANGE`); changeable.
+     */
+    SsBool advancements;
+};
+
+/**
+ * Since 2.5. `RECIPE_DISCOVER`.
+ */
+struct SsRecipeDiscoverEvent {
+    /**
+     * Header; cancellable: the recipe stays locked.
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * The recipe.
+     */
+    SsStr recipe;
+    /**
+     * Whether the client shows a toast; changeable.
+     */
+    SsBool notify;
+};
+
+/**
+ * Since 2.5. `MENU_SELECT`.
+ */
+struct SsMenuSelectEvent {
+    /**
+     * Header; cancellable: the selection stays.
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * The menu type (`minecraft:stonecutter` or `minecraft:loom`).
+     */
+    SsStr menu_type;
+    /**
+     * The index selected.
+     */
+    int32_t index;
+    /**
+     * The recipe or banner pattern selected.
+     */
+    SsStr key;
+    /**
+     * Replaces the selection with another recipe or pattern of the menu's list.
+     */
+    const SsTextOut *key_out;
+};
+
+/**
+ * Since 2.5. `BEACON_EFFECT`.
+ */
+struct SsBeaconEffectEvent {
+    /**
+     * Header; cancellable: nothing changes and the payment stays.
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * The beacon.
+     */
+    SsBlockPos pos;
+    /**
+     * The primary effect (`key::NONE` for none); changeable.
+     */
+    SsKey primary;
+    /**
+     * The secondary effect; changeable.
+     */
+    SsKey secondary;
+    /**
+     * Whether the payment item is used up; changeable.
+     */
+    SsBool consume;
+};
+
+/**
+ * Since 2.5. `BUNDLE_SELECT`.
+ */
+struct SsBundleSelectEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * The slot of the open menu holding the bundle.
+     */
+    int32_t slot;
+    /**
+     * The bundle.
+     */
+    SsItemStack bundle;
+    /**
+     * The index selected before (-1 for none).
+     */
+    int32_t previous;
+    /**
+     * The index selected (-1 for none); changeable.
+     */
+    int32_t selected;
+};
+
+/**
+ * Since 2.5. `ANVIL_DAMAGE`.
+ */
+struct SsAnvilDamageEvent {
+    /**
+     * Header; cancellable: the anvil stays as it is.
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * The anvil.
+     */
+    SsBlockPos pos;
+    /**
+     * Its state.
+     */
+    SsBlockState state;
+    /**
+     * The state it gets: 0 undamaged, 1 chipped, 2 damaged, 3 breaks; changeable.
+     */
+    int32_t damage;
+};
+
+/**
+ * Since 2.5. `LECTERN_TAKE`, `LECTERN_INSERT` and `LECTERN_PAGE`.
+ */
+struct SsLecternEvent {
+    /**
+     * Header; cancellable.
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * The lectern.
+     */
+    SsBlockPos pos;
+    /**
+     * The book; changeable for `LECTERN_INSERT`.
+     */
+    SsItemStack book;
+    /**
+     * The page shown.
+     */
+    int32_t page;
+    /**
+     * The page turned to (`LECTERN_PAGE`); changeable.
+     */
+    int32_t new_page;
+};
+
+/**
+ * Since 2.5. `VEHICLE_DAMAGE` and `VEHICLE_DESTROY`.
+ */
+struct SsVehicleDamageEvent {
+    /**
+     * Header; cancellable.
+     */
+    SsEventHeader header;
+    /**
+     * The vehicle.
+     */
+    SsUuid vehicle;
+    /**
+     * The entity responsible (`Uuid::NIL` for none).
+     */
+    SsUuid attacker;
+    /**
+     * The damage type, e.g. `minecraft:player_attack`.
+     */
+    SsKey damage_type;
+    /**
+     * The damage; changeable for `VEHICLE_DAMAGE`.
+     */
+    double damage;
+};
+
+/**
+ * Since 2.5. `VEHICLE_MOVE`.
+ */
+struct SsVehicleMoveEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SsEventHeader header;
+    /**
+     * The vehicle.
+     */
+    SsUuid vehicle;
+    /**
+     * Where it was at the start of the tick.
+     */
+    SsLocation from;
+    /**
+     * Where it is now.
+     */
+    SsLocation to;
+};
+
+/**
+ * Since 2.5. `VEHICLE_BLOCK_COLLISION`.
+ */
+struct SsVehicleBlockEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SsEventHeader header;
+    /**
+     * The vehicle.
+     */
+    SsUuid vehicle;
+    /**
+     * The block it ran into.
+     */
+    SsBlockPos pos;
+    /**
+     * Its velocity before the collision, in blocks per tick.
+     */
+    SsVec3 velocity;
+};
+
+/**
+ * Since 2.5. `VEHICLE_ENTITY_COLLISION`.
+ */
+struct SsVehicleCollisionEvent {
+    /**
+     * Header; cancellable: neither push nor pick-up.
+     */
+    SsEventHeader header;
+    /**
+     * The vehicle.
+     */
+    SsUuid vehicle;
+    /**
+     * The entity.
+     */
+    SsUuid entity;
+    /**
+     * Bits of `vehicle_collision`.
+     */
+    uint32_t flags;
+};
+
+/**
  * `CHUNK_LOAD` and `CHUNK_UNLOAD`.
  */
 struct SsChunkEvent {
@@ -6970,7 +7612,7 @@ struct SsData {
  */
 #define SS_EVENTS_NAME "soulshale.events"
 #define SS_EVENTS_MAJOR 2
-#define SS_EVENTS_MINOR 4
+#define SS_EVENTS_MINOR 5
 struct SsEvents {
     uint32_t size;
     uint16_t major;
@@ -8937,6 +9579,13 @@ struct SsMaps {
 #define SS_EVENT_POTION_SPLASH 771u
 #define SS_EVENT_VEHICLE_ENTER 1025u
 #define SS_EVENT_VEHICLE_EXIT 1026u
+#define SS_EVENT_VEHICLE_CREATE 1027u
+#define SS_EVENT_VEHICLE_DAMAGE 1028u
+#define SS_EVENT_VEHICLE_DESTROY 1029u
+#define SS_EVENT_VEHICLE_MOVE 1030u
+#define SS_EVENT_VEHICLE_UPDATE 1031u
+#define SS_EVENT_VEHICLE_BLOCK_COLLISION 1032u
+#define SS_EVENT_VEHICLE_ENTITY_COLLISION 1033u
 #define SS_EVENT_BLOCK_BREAK 1281u
 #define SS_EVENT_BLOCK_PLACE 1282u
 #define SS_EVENT_BLOCK_DROP 1283u
@@ -8967,6 +9616,31 @@ struct SsMaps {
 #define SS_EVENT_INVENTORY_MOVE_ITEM 1547u
 #define SS_EVENT_ENCHANT_ITEM 1548u
 #define SS_EVENT_BREW 1549u
+#define SS_EVENT_PREPARE_RESULT 1550u
+#define SS_EVENT_ENCHANT_PREPARE 1551u
+#define SS_EVENT_FURNACE_START_SMELT 1552u
+#define SS_EVENT_CAMPFIRE_START 1553u
+#define SS_EVENT_BREWING_START 1554u
+#define SS_EVENT_CAMPFIRE_COOK 1555u
+#define SS_EVENT_BREWING_FUEL 1556u
+#define SS_EVENT_INVENTORY_PICKUP_ITEM 1557u
+#define SS_EVENT_HOPPER_SEARCH 1558u
+#define SS_EVENT_CRAFTER_CRAFT 1559u
+#define SS_EVENT_INVENTORY_CREATIVE 1560u
+#define SS_EVENT_TRADE_SELECT 1561u
+#define SS_EVENT_PLAYER_TRADE 1562u
+#define SS_EVENT_VILLAGER_ACQUIRE_TRADE 1563u
+#define SS_EVENT_VILLAGER_REPLENISH_TRADE 1564u
+#define SS_EVENT_INVENTORY_SLOT_CHANGE 1565u
+#define SS_EVENT_ARMOR_CHANGE 1566u
+#define SS_EVENT_RECIPE_DISCOVER 1568u
+#define SS_EVENT_MENU_SELECT 1569u
+#define SS_EVENT_BEACON_EFFECT 1570u
+#define SS_EVENT_BUNDLE_SELECT 1571u
+#define SS_EVENT_ANVIL_DAMAGE 1572u
+#define SS_EVENT_LECTERN_TAKE 1573u
+#define SS_EVENT_LECTERN_INSERT 1574u
+#define SS_EVENT_LECTERN_PAGE 1575u
 #define SS_EVENT_CHUNK_LOAD 1793u
 #define SS_EVENT_CHUNK_UNLOAD 1794u
 #define SS_EVENT_WORLD_SAVE 1795u
@@ -9321,9 +9995,29 @@ struct SsMaps {
 #define SS_MENU_FLAG_PLUGIN 1u
 
 /**
+ * Recipe books, Vanilla's `RecipeBookType` ids.
+ */
+#define SS_RECIPE_BOOK_CRAFTING 0u
+#define SS_RECIPE_BOOK_FURNACE 1u
+#define SS_RECIPE_BOOK_BLAST_FURNACE 2u
+#define SS_RECIPE_BOOK_SMOKER 3u
+
+/**
+ * Which container a hopper looks for (`HopperSearchEvent::flags`).
+ */
+#define SS_HOPPER_SEARCH_DESTINATION 1u
+#define SS_HOPPER_SEARCH_FOUND 2u
+
+/**
  * Special slots.
  */
 #define SS_SLOT_OUTSIDE -999
+
+/**
+ * Flags of `VehicleCollisionEvent::flags`.
+ */
+#define SS_VEHICLE_COLLISION_NO_PICKUP 1u
+#define SS_VEHICLE_COLLISION_NO_COLLISION 2u
 
 /**
  * The keys a player holds (`InputEvent::keys`), as the client's `player_input`

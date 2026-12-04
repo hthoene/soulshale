@@ -242,17 +242,120 @@ fn add_offers_from_set(
     }
 }
 
-/// `updateTrades`: the offers of the merchant's trade sets added to `offers`.
+/// `updateTrades`: the offers of the merchant `id`'s trade sets added to `offers`, each with
+/// `VILLAGER_ACQUIRE_TRADE`.
 fn add_trades(
     level: &Level,
-    m: &MobData,
+    ents: &Entities,
     id: EntityId,
     pos: Vec3,
     offers: &mut MerchantOffers,
     random: &mut LegacyRandom,
 ) {
+    let Some(m) = ents.mob(id) else {
+        return;
+    };
     for key in trade_sets(m) {
+        let start = offers.0.len();
         add_offers_from_set(level, m, id, pos, &key, offers, random);
+        acquire_trades(level, ents, id, offers, start);
+    }
+}
+
+/// Bukkit's `VillagerAcquireTradeEvent` (`VILLAGER_ACQUIRE_TRADE`) for each offer from `start`
+/// on, just added for the merchant `id`: a cancelled one goes, plugins may replace one.
+fn acquire_trades(
+    level: &Level,
+    ents: &Entities,
+    id: EntityId,
+    offers: &mut MerchantOffers,
+    start: usize,
+) {
+    use crate::inventory_events::villager_trade;
+    let kind = soulshale_abi::v2::events::event::VILLAGER_ACQUIRE_TRADE;
+    let Some(hooks) = level.hooks_for(kind) else {
+        return;
+    };
+    let (Some(uuid), Some(m)) = (ents.store.get(id).map(|e| e.uuid()), ents.mob(id)) else {
+        return;
+    };
+    let type_name = m.kind.type_id().name();
+    let mut i = start;
+    while let Some(offer) = offers.0.get(i) {
+        let snbt = crate::trading::nbt::offer_snbt(offer);
+        let index = i32::try_from(i).unwrap_or(i32::MAX);
+        let world = crate::hooks::HookWorld::split(level, ents);
+        match villager_trade(&*hooks, world, kind, uuid, type_name, index, &snbt) {
+            None => {
+                offers.0.remove(i);
+                continue;
+            }
+            Some(Some(new)) => {
+                if let (Some(new), Some(slot)) = (
+                    crate::trading::nbt::offer_from_snbt(&new),
+                    offers.0.get_mut(i),
+                ) {
+                    *slot = new;
+                }
+            }
+            Some(None) => {}
+        }
+        i += 1;
+    }
+}
+
+/// `resetUses` of each offer of the merchant `id` (`restock`, `catchUpDemand`), with Bukkit's
+/// `VillagerReplenishTradeEvent` (`VILLAGER_REPLENISH_TRADE`) for each used one: cancelled, it
+/// stays used; plugins may replace it.
+fn replenish_offers(level: &Level, ents: &mut Entities, id: EntityId) {
+    use crate::inventory_events::villager_trade;
+    let kind = soulshale_abi::v2::events::event::VILLAGER_REPLENISH_TRADE;
+    let Some(hooks) = level.hooks_for(kind) else {
+        if let Some(offers) = ents
+            .mob_mut(id)
+            .and_then(|m| state_mut(m).merchant.offers.as_mut())
+        {
+            for o in &mut offers.0 {
+                o.reset_uses();
+            }
+        }
+        return;
+    };
+    let Some(uuid) = ents.store.get(id).map(|e| e.uuid()) else {
+        return;
+    };
+    let count = ents
+        .mob(id)
+        .and_then(|m| state(m).merchant.offers.as_ref())
+        .map_or(0, |o| o.0.len());
+    for i in 0..count {
+        let Some((type_name, offer)) = ents.mob(id).and_then(|m| {
+            let offer = state(m).merchant.offers.as_ref()?.0.get(i)?;
+            Some((m.kind.type_id().name(), offer))
+        }) else {
+            break;
+        };
+        let mut replaced = None;
+        if offer.uses > 0 {
+            let snbt = crate::trading::nbt::offer_snbt(offer);
+            let index = i32::try_from(i).unwrap_or(i32::MAX);
+            let world = crate::hooks::HookWorld::split(level, ents);
+            match villager_trade(&*hooks, world, kind, uuid, type_name, index, &snbt) {
+                None => continue,
+                Some(new) => replaced = new.and_then(|n| crate::trading::nbt::offer_from_snbt(&n)),
+            }
+        }
+        let Some(offer) = ents
+            .mob_mut(id)
+            .and_then(|m| state_mut(m).merchant.offers.as_mut())
+            .and_then(|o| o.0.get_mut(i))
+        else {
+            break;
+        };
+        if let Some(new) = replaced {
+            *offer = new;
+        }
+        offer.reset_uses();
     }
 }
 
@@ -274,7 +377,7 @@ pub(crate) fn ensure_offers_in(
         return;
     }
     let mut offers = MerchantOffers::default();
-    add_trades(level, m, id, pos, &mut offers, random);
+    add_trades(level, ents, id, pos, &mut offers, random);
     if let Some(m) = ents.mob_mut(id) {
         let villager = m.kind == Kind::Villager;
         let s = state_mut(m);
@@ -443,14 +546,12 @@ pub fn should_restock(t: &mut Tick<'_, '_>) -> bool {
 
 /// `Villager.catchUpDemand`.
 fn catch_up_demand(t: &mut Tick<'_, '_>) {
+    let missed = 2 - state(t.mob_ref()).merchant.restocks_today;
+    if missed > 0 {
+        replenish_offers(t.level, t.ents, t.id);
+    }
     let s = &mut state_mut(t.mob()).merchant;
-    let missed = 2 - s.restocks_today;
     if let Some(offers) = s.offers.as_mut() {
-        if missed > 0 {
-            for o in &mut offers.0 {
-                o.reset_uses();
-            }
-        }
         for _ in 0..missed.max(0) {
             for o in &mut offers.0 {
                 o.update_demand();
@@ -478,10 +579,8 @@ pub fn restock(t: &mut Tick<'_, '_>) {
         for o in &mut offers.0 {
             o.update_demand();
         }
-        for o in &mut offers.0 {
-            o.reset_uses();
-        }
     }
+    replenish_offers(t.level, t.ents, t.id);
     update_prices_in_tick(t);
     let s = &mut state_mut(t.mob()).merchant;
     s.last_restock = game_time;
@@ -501,9 +600,7 @@ pub fn update_trades(t: &mut Tick<'_, '_>) {
         .offers
         .take()
         .unwrap_or_default();
-    if let Some(m) = t.ents.mob(id) {
-        add_trades(t.level, m, id, pos, &mut offers, t.env.random);
-    }
+    add_trades(t.level, t.ents, id, pos, &mut offers, t.env.random);
     state_mut(t.mob()).merchant.offers = Some(offers);
     update_prices_in_tick(t);
 }
@@ -587,13 +684,16 @@ pub fn notify_trade_updated_in_level(level: &mut Level, id: EntityId, result: &I
 }
 
 /// `notifyTrade(offer)` with `rewardTradeXp`: the offer is used, the merchant gains experience
-/// (a villager may level up) and an orb pops. Returns whether the trading player must get the
+/// (a villager may level up) and an orb pops. Paper's `PlayerTradeEvent` decides
+/// `(reward_exp, increase_uses)`: without the first nothing of `rewardTradeXp` happens,
+/// without the second the use is not counted. Returns whether the trading player must get the
 /// offers again (a new level brought new offers).
 pub fn notify_trade_in_level(
     level: &mut Level,
     id: EntityId,
     offer: usize,
     _player_pos: Vec3,
+    (reward_exp, increase_uses): (bool, bool),
 ) -> bool {
     let Some(pos) = level.entities.store.get(id).map(|e| e.pos()) else {
         return false;
@@ -611,10 +711,15 @@ pub fn notify_trade_in_level(
         else {
             return false;
         };
-        o.increase_uses();
+        if increase_uses {
+            o.increase_uses();
+        }
         (o.xp, o.reward_exp)
     };
     m.ambient_sound_time = -AMBIENT_INTERVAL;
+    if !reward_exp {
+        return false;
+    }
     let orb = Vec3::new(pos.x, pos.y + 0.5, pos.z);
     if kind == Kind::WanderingTrader {
         // `WanderingTrader.rewardTradeXp`.
@@ -641,11 +746,9 @@ pub fn notify_trade_in_level(
         s.villager.level = lvl + 1;
         let mut offers = s.merchant.offers.take().unwrap_or_default();
         let mut ents = std::mem::take(&mut level.entities);
-        if let Some(m) = ents.mob(id) {
-            let mut random = level.lend_random();
-            add_trades(level, m, id, pos, &mut offers, &mut random);
-            level.restore_random(random);
-        }
+        let mut random = level.lend_random();
+        add_trades(level, &ents, id, pos, &mut offers, &mut random);
+        level.restore_random(random);
         if let Some(m) = ents.mob_mut(id) {
             state_mut(m).merchant.offers = Some(offers);
             resend = update_special_prices(m);

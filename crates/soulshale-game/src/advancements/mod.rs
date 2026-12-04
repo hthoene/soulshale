@@ -913,7 +913,7 @@ mod tests {
                 .unwrap(),
             1,
         );
-        progress.check_inventory(&inventory);
+        progress.check_inventory(&inventory, None);
         let view = EntityView::new("minecraft:player", soulshale_base::Vec3::ZERO);
         progress.process([], &TriggerContext::new(&Nowhere, &view, &inventory));
         assert!(progress.is_done(root));
