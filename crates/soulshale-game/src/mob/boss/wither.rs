@@ -990,7 +990,7 @@ pub fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
         }
         t.core_mut().mark_data_dirty();
         if t.mob_ref().tick_count % 10 == 0 {
-            living::heal(t, 10.0);
+            living::heal_for(t, 10.0, crate::hook_events::regain_reason::WITHER_SPAWN);
         }
         return;
     }
@@ -1072,7 +1072,7 @@ pub fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
         }
     }
     if t.mob_ref().tick_count % 20 == 0 {
-        living::heal(t, 1.0);
+        living::heal_for(t, 1.0, crate::hook_events::regain_reason::REGEN);
     }
     let progress = {
         let m = t.mob_ref();
@@ -1094,7 +1094,7 @@ fn destroy_blocks(t: &mut Tick<'_, '_>) {
             for x in b.x - width..=b.x + width {
                 let pos = BlockPos::new(x, y, z);
                 let state = t.level.block(pos);
-                if can_destroy(state) {
+                if can_destroy(state) && t.may_change_block(pos, BlockState::AIR) {
                     // `destroyBlock` changes nothing for a fluid's own block.
                     let fluid_block = !state.fluid_state().is_empty()
                         && (state.is(block_ids::WATER) || state.is(block_ids::LAVA));
@@ -1573,15 +1573,10 @@ fn skull_hit_entity(t: &mut SpecialTick<'_, '_>, skull: &Skull, target: EntityId
                 crate::mob::attack::post_attack_effects(
                     t.level, t.ents, t.env, t.cx, target, &source,
                 );
-            } else if let Some(m) = t.ents.mob_mut(owner) {
+            } else {
                 // `livingOwner.heal(5.0F)`.
-                if m.health > 0.0 {
-                    let max = m.max_health();
-                    m.health = (m.health + 5.0).clamp(0.0, max);
-                    if let Some(mut e) = t.ents.store.get_mut(owner) {
-                        e.mark_data_dirty();
-                    }
-                }
+                let wither = crate::hook_events::regain_reason::WITHER;
+                living::heal_entity(t.level, t.ents, owner, 5.0, wither);
             }
         }
         hurt

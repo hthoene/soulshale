@@ -906,7 +906,9 @@ fn grow_crop(t: &mut Tick<'_, '_>) {
                 .map_or((None, 3), |g| (Some(g), 2)),
             _ => (None, 3),
         };
-        if let Some(g) = grown {
+        if let Some(g) = grown
+            && t.may_change_block(pos, g)
+        {
             if flags == 2 {
                 t.cx.actions.push(WorldAction::SetBlock(pos, g, 2));
                 t.cx.actions.push(WorldAction::LevelEvent(2011, pos, 15));

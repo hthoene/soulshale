@@ -59,7 +59,7 @@ pub(crate) mod declared {
 
 interface! {
     /// Subscribing to events, and plugin events.
-    pub interface Events = "soulshale.events" (2, 1), export soulshale_events {
+    pub interface Events = "soulshale.events" (2, 2), export soulshale_events {
         /// Adds a handler (`load` only); writes its handle.
         fn subscribe(plugin: PluginId, spec: In<SubscribeSpec>) -> u64 [host];
         /// Removes a handler by its handle, at any time; calls that are running finish first.

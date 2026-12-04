@@ -43,8 +43,8 @@ pub trait EffectHost {
     fn health(&self) -> f32;
     /// `getMaxHealth`.
     fn max_health(&self) -> f32;
-    /// `heal`.
-    fn heal(&mut self, amount: f32);
+    /// `heal` for a Bukkit `RegainReason` (`crate::hook_events::regain_reason`).
+    fn heal(&mut self, amount: f32, reason: u32);
     /// `hurtServer` with the effect's damage source; returns whether damage was taken.
     fn hurt(&mut self, kind: HurtKind, amount: f32) -> bool;
     /// `getAbsorptionAmount`.
@@ -567,7 +567,7 @@ pub fn apply_tick(effect: MobEffect, host: &mut dyn EffectHost, amplifier: i32) 
     match effect {
         MobEffect::REGENERATION => {
             if host.health() < host.max_health() {
-                host.heal(1.0);
+                host.heal(1.0, crate::hook_events::regain_reason::MAGIC_REGEN);
             }
             true
         }
@@ -617,7 +617,7 @@ fn heal_or_harm(
             None => heal_base.max(0) as f32,
             Some(s) => (s * f64::from(heal_base) + 0.5) as i32 as f32,
         };
-        host.heal(amount);
+        host.heal(amount, crate::hook_events::regain_reason::MAGIC);
     } else {
         let amount = match scale {
             None => harm_base as f32,
@@ -687,7 +687,7 @@ mod tests {
         fn max_health(&self) -> f32 {
             20.0
         }
-        fn heal(&mut self, amount: f32) {
+        fn heal(&mut self, amount: f32, _reason: u32) {
             self.health = (self.health + amount).min(20.0);
         }
         fn hurt(&mut self, kind: HurtKind, amount: f32) -> bool {

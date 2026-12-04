@@ -470,6 +470,9 @@ pub(super) fn tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
                 let egg_pos = BlockPos::new(b.x, b.y + 1, b.z);
                 let state = soulshale_data::block::ids::TURTLE_EGG.default_state();
                 let state = state.with("eggs", &eggs.to_string()).unwrap_or(state);
+                if !t.may_change_block(egg_pos, state) {
+                    return;
+                }
                 t.cx.actions.push(WorldAction::SetBlock(egg_pos, state, 3));
                 let centre = Vec3::new(
                     f64::from(egg_pos.x) + 0.5,

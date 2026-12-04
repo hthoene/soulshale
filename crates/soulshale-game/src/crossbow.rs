@@ -474,7 +474,7 @@ pub fn shoot(
             };
             let pierce = crate::player::play::game_data()
                 .map_or(0, |d| d.enchants.piercing_count(weapon, projectile, random));
-            let arrow = crate::mob::projectile::shoot_arrow(
+            let Some(arrow) = crate::mob::projectile::shoot_arrow(
                 ents,
                 network_ids,
                 start,
@@ -486,7 +486,10 @@ pub fn shoot(
                 projectile,
                 shooter.player,
                 pickup,
-            );
+            ) else {
+                // Bukkit's `EntityShootBowEvent` cancelled: no more shots.
+                break;
+            };
             if let Some(a) = ents.arrow_mut(arrow) {
                 a.pierce_level = u8::try_from(pierce.clamp(0, 127)).unwrap_or(0);
                 a.crossbow_sound = true;

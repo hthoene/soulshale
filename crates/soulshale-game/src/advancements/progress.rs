@@ -47,6 +47,20 @@ pub enum Grant {
     Revoke,
 }
 
+/// Asked before a criterion is granted (Paper's `PlayerAdvancementCriterionGrantEvent`) with
+/// the advancement's id and the criterion's name; `false` keeps the criterion open.
+#[derive(Clone)]
+pub struct GrantGate(pub Arc<GrantFn>);
+
+/// The function of a [`GrantGate`].
+pub type GrantFn = dyn Fn(&str, &str) -> bool + Send + Sync;
+
+impl std::fmt::Debug for GrantGate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("GrantGate")
+    }
+}
+
 /// A player's advancement progress.
 #[derive(Debug)]
 pub struct PlayerAdvancements {
@@ -72,6 +86,8 @@ pub struct PlayerAdvancements {
     /// `currentExplosionCause`: the view of what caused the last explosion that hit the
     /// player, kept until the player starts to fall.
     pub explosion_cause: Option<super::trigger::Snapshot>,
+    /// The plugins' say on granted criteria; `None` grants them all.
+    pub grant_gate: Option<GrantGate>,
 }
 
 impl PlayerAdvancements {
@@ -91,6 +107,7 @@ impl PlayerAdvancements {
             seen_inventory: Vec::new(),
             combat: Vec::new(),
             explosion_cause: None,
+            grant_gate: None,
         };
         if let Some(json) = json {
             me.apply_json(json);
@@ -251,7 +268,17 @@ impl PlayerAdvancements {
     /// queued for its rewards and announcement ([`take_completed`](Self::take_completed)).
     pub fn award(&mut self, index: u32, criterion: u16) -> bool {
         let was_done = self.is_done(index);
-        let result = self.set_time(index, criterion, Some(now_millis()));
+        let mut result = self.set_time(index, criterion, Some(now_millis()));
+        if result
+            && let Some(gate) = &self.grant_gate
+            && let Some(a) = self.set.get(index)
+            && let Some(c) = a.criteria.get(usize::from(criterion))
+            && !(gate.0)(&a.id, &c.name)
+        {
+            // Paper's `revokeProgress` of a cancelled grant.
+            self.set_time(index, criterion, None);
+            result = false;
+        }
         if result {
             self.unregister_listeners(index);
             self.changed.insert(index);

@@ -71,8 +71,12 @@ impl EffectHost for PlayerHost<'_, '_, '_> {
     fn max_health(&self) -> f32 {
         self.player.survival.max_health()
     }
-    fn heal(&mut self, amount: f32) {
-        player::heal(self.entity, self.player, amount);
+    fn heal(&mut self, amount: f32, reason: u32) {
+        if self.player.survival.health > 0.0
+            && let Some(amount) = player::regain(self.entity, self.env, amount, reason)
+        {
+            player::heal(self.entity, self.player, amount);
+        }
     }
     fn hurt(&mut self, kind: HurtKind, amount: f32) -> bool {
         let mut source = source_of(self.env, kind);
@@ -150,10 +154,21 @@ impl EffectHost for PlayerHost<'_, '_, '_> {
         player::cause_food_exhaustion(self.player, amount);
     }
     fn eat(&mut self, food: i32, saturation: f32) {
+        // Bukkit's `FoodLevelChangeEvent` of the Saturation effect.
+        let old = self.player.survival.food.food_level;
+        let Some(level) = crate::hook_events::food_level(
+            self.env.hooks,
+            self.env.hook_world,
+            self.entity.as_ref().uuid(),
+            old.saturating_add(food),
+            None,
+        ) else {
+            return;
+        };
         self.player
             .survival
             .food
-            .eat_with_modifier(food, saturation);
+            .eat_with_modifier(level.saturating_sub(old), saturation);
     }
     fn play_sound(&mut self, sound: &str) {
         let pos = self.entity.as_ref().pos();
@@ -224,8 +239,15 @@ impl EffectHost for MobHost<'_, '_, '_> {
     fn max_health(&self) -> f32 {
         self.t.mob_ref().attrs.max_health as f32
     }
-    fn heal(&mut self, amount: f32) {
+    fn heal(&mut self, amount: f32, reason: u32) {
         let max = self.max_health();
+        if self.t.mob_ref().health <= 0.0 {
+            return;
+        }
+        let id = self.t.id;
+        let Some(amount) = crate::mob::living::regain(self.t, id, amount, reason) else {
+            return;
+        };
         let m = self.t.mob();
         if m.health > 0.0 {
             let health = (m.health + amount).clamp(0.0, max);
@@ -839,86 +861,6 @@ pub fn set_mob_attribute_base(m: &mut crate::mob::MobData, a: Attribute, value: 
     true
 }
 
-/// A player as the target of effects added outside its tick and without the world's
-/// environment (beacons, conduits, bosses): only effects that need no damage or food; the
-/// sound is queued for the player's next sync.
-struct BareHost<'a> {
-    player: &'a mut PlayerData,
-}
-
-impl EffectHost for BareHost<'_> {
-    fn effects(&mut self) -> &mut ActiveEffects {
-        &mut self.player.survival.effects
-    }
-    fn health(&self) -> f32 {
-        self.player.survival.health
-    }
-    fn max_health(&self) -> f32 {
-        self.player.survival.max_health()
-    }
-    fn heal(&mut self, _amount: f32) {}
-    fn hurt(&mut self, _kind: HurtKind, _amount: f32) -> bool {
-        false
-    }
-    fn absorption(&self) -> f32 {
-        self.player.survival.absorption
-    }
-    fn set_absorption(&mut self, amount: f32) {
-        let max = self.player.survival.max_absorption();
-        self.player.survival.absorption = amount.clamp(0.0, max);
-    }
-    fn inverted_heal_and_harm(&self) -> bool {
-        false
-    }
-    fn tick_count(&self) -> i32 {
-        self.player.survival.tick_count
-    }
-    fn play_sound(&mut self, sound: &str) {
-        self.player.survival.effects.push_sound(sound);
-    }
-}
-
-/// A mob as the target of effects added outside its tick (see [`BareHost`]); the sync follows
-/// with the mob's next tick.
-struct BareMobHost<'a> {
-    m: &'a mut crate::mob::MobData,
-    kind: EntityTypeId,
-}
-
-impl EffectHost for BareMobHost<'_> {
-    fn effects(&mut self) -> &mut ActiveEffects {
-        &mut self.m.effects
-    }
-    fn health(&self) -> f32 {
-        self.m.health
-    }
-    fn max_health(&self) -> f32 {
-        self.m.attrs.max_health as f32
-    }
-    fn heal(&mut self, _amount: f32) {}
-    fn hurt(&mut self, _kind: HurtKind, _amount: f32) -> bool {
-        false
-    }
-    fn absorption(&self) -> f32 {
-        self.m.absorption
-    }
-    fn set_absorption(&mut self, amount: f32) {
-        let max = self.m.effects.attribute(Attribute::MAX_ABSORPTION, 0.0);
-        let amount = amount.clamp(0.0, max as f32);
-        self.m.absorption = amount;
-    }
-    fn inverted_heal_and_harm(&self) -> bool {
-        super::inverted_heal_and_harm(self.kind)
-    }
-    fn tick_count(&self) -> i32 {
-        self.m.tick_count
-    }
-    fn play_sound(&mut self, sound: &str) {
-        // Played with the mob's next tick ([`send_to_passengers`]).
-        self.m.effects.push_sound(sound);
-    }
-}
-
 /// `player.addEffect` from a block entity (beacon powers, conduit power): see
 /// [`add_detached`].
 pub fn add_to_player(ents: &mut Entities, player: EntityId, new: EffectInstance) -> bool {
@@ -1481,6 +1423,9 @@ pub fn add_to_mob(m: &mut crate::mob::MobData, new: EffectInstance) -> bool {
     }
     active::add(&mut BareMobHost { m, kind }, new)
 }
+
+mod bare;
+use bare::{BareHost, BareMobHost};
 
 #[cfg(test)]
 mod tests;

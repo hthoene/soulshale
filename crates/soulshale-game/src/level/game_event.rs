@@ -449,6 +449,8 @@ impl Level {
     ) {
         match listener {
             Listener::Block { pos, .. } => match self.block_entities.get(pos) {
+                Some(super::BlockEntity::SculkSensor(_) | super::BlockEntity::SculkShrieker(_))
+                    if self.game_event_refused(pos, event, context) => {}
                 Some(super::BlockEntity::SculkSensor(_)) => {
                     crate::block::sculk::handle_game_event(self, pos, event, context, source);
                 }
@@ -472,6 +474,27 @@ impl Level {
                 _ => {}
             },
         }
+    }
+
+    /// Bukkit's `BlockReceiveGameEvent` (`BLOCK_RECEIVE_GAME_EVENT`) of a sculk sensor or
+    /// shrieker at `pos`: whether a handler cancelled its reception of `event`.
+    fn game_event_refused(&self, pos: BlockPos, event: u16, context: GameEventContext) -> bool {
+        let kind = soulshale_abi::v2::events::event::BLOCK_RECEIVE_GAME_EVENT;
+        let Some(hooks) = self.hooks_for(kind) else {
+            return false;
+        };
+        let source = context
+            .source
+            .and_then(|s| self.entities.store.get(s))
+            .map_or(0, |e| e.uuid());
+        let mut e = crate::hooks::Event {
+            pos,
+            key: GAME_EVENT.name(event).unwrap_or_default().to_owned(),
+            other: source,
+            ..crate::hooks::Event::new(kind)
+        };
+        hooks.event(crate::hooks::HookWorld::of(self), &mut e);
+        e.cancelled
     }
 
     /// The listener's position (`PositionSource.getPosition`): a block entity's centre, an

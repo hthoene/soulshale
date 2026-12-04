@@ -958,11 +958,11 @@ impl PluginHost {
         Ok(())
     }
 
-    /// Whether any plugin listens to an event kind ([`abi::event`]); hook points check this
-    /// before they build an event.
+    /// Whether any plugin listens to an event kind ([`abi::event`], or the ABI 2 kind of an
+    /// event of ABI 2 only); hook points check this before they build an event.
     #[inline]
     pub fn wants(&self, kind: u32) -> bool {
-        self.inner.events.wants(kind)
+        self.inner.events.wants(events::kinds::host_kind(kind))
     }
 
     /// Runs the tasks due on the global owner (call once per tick in the global pre-phase).

@@ -1528,7 +1528,7 @@ pub fn after_attack(t: &mut Tick<'_, '_>, target: EntityId) {
     }
     let diff = crate::level::difficulty::at(t.level, t.block_pos()).effective;
     if t.mob().random.next_float() < diff * 0.3 {
-        super::attack::ignite(t.ents, target, 2 * diff as i32 * 20);
+        super::living::ignite_by(t.ents, target, 2 * diff as i32 * 20, Some(t.id));
     }
 }
 
@@ -1542,7 +1542,7 @@ pub fn eat_block(t: &mut Tick<'_, '_>) {
     let pos = t.block_pos();
     let griefing = t.env.rules.bool(Rule::MOB_GRIEFING);
     if edible_for_sheep(t.level.block(pos)) {
-        if griefing {
+        if griefing && t.may_change_block(pos, BlockState::AIR) {
             t.cx.actions.push(WorldAction::DestroyBlock(pos, false));
         }
     } else {
@@ -1550,7 +1550,7 @@ pub fn eat_block(t: &mut Tick<'_, '_>) {
         if t.level.block(below).block() != ids::GRASS_BLOCK {
             return;
         }
-        if griefing {
+        if griefing && t.may_change_block(below, ids::DIRT.default_state()) {
             let grass = i32::from(ids::GRASS_BLOCK.default_state().0);
             t.cx.actions
                 .push(WorldAction::LevelEvent(2001, below, grass));
@@ -2079,7 +2079,7 @@ pub fn enderman_leave_block(t: &mut Tick<'_, '_>) {
             occupied = true;
         }
     });
-    if occupied {
+    if occupied || !t.may_change_block(pos, carried) {
         return;
     }
     // `setBlockAndUpdate` of the block fitted to its neighbours, `gameEvent(BLOCK_PLACE)`.
@@ -2114,7 +2114,7 @@ pub fn enderman_take_block(t: &mut Tick<'_, '_>) {
         Some((hit, _)) => hit == pos,
         None => true,
     };
-    if !reached {
+    if !reached || !t.may_change_block(pos, BlockState::AIR) {
         return;
     }
     // `removeBlock(pos, false)`.

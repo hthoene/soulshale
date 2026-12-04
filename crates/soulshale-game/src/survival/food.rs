@@ -132,12 +132,28 @@ impl FoodData {
         is_hurt: bool,
         health: f32,
     ) -> FoodAction {
+        self.tick_with(difficulty, natural_regen, is_hurt, health, &mut Some)
+    }
+
+    /// [`Self::tick`] where `drop` decides a food point lost to exhaustion: it gets the new
+    /// level and answers the level to set, `None` to keep the old one (Bukkit's
+    /// `FoodLevelChangeEvent`).
+    pub fn tick_with(
+        &mut self,
+        difficulty: Difficulty,
+        natural_regen: bool,
+        is_hurt: bool,
+        health: f32,
+        drop: &mut dyn FnMut(i32) -> Option<i32>,
+    ) -> FoodAction {
         if self.exhaustion > EXHAUSTION_DROP {
             self.exhaustion -= EXHAUSTION_DROP;
             if self.saturation > 0.0 {
                 self.saturation = (self.saturation - 1.0).max(0.0);
-            } else if difficulty != Difficulty::Peaceful {
-                self.food_level = (self.food_level - 1).max(0);
+            } else if difficulty != Difficulty::Peaceful
+                && let Some(level) = drop((self.food_level - 1).max(0))
+            {
+                self.food_level = level;
             }
         }
         if natural_regen && self.saturation > 0.0 && is_hurt && self.food_level >= MAX_FOOD {

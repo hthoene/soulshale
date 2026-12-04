@@ -1450,7 +1450,7 @@ pub fn do_hurt_target(t: &mut Tick<'_, '_>, target: EntityId) -> Option<bool> {
         .is_empty();
     // `Zombie.doHurtTarget`: a burning zombie with an empty hand sets its target on fire.
     if empty && t.mob_ref().is_on_fire() && t.mob().random.next_float() < diff * 0.3 {
-        crate::mob::attack::ignite(t.ents, target, 2 * diff as i32 * 20);
+        crate::mob::living::ignite_by(t.ents, target, 2 * diff as i32 * 20, Some(t.id));
     }
     if kind == Kind::Husk && empty {
         let ticks = 140 * diff as i32;

@@ -487,10 +487,11 @@ impl WorldPlayers {
             None => StatsCounter::default(),
         };
         stats.mark_all_dirty();
-        let advancements = PlayerAdvancements::load(
+        let mut advancements = PlayerAdvancements::load(
             global.systems.advancements(),
             arrival.advancements.as_deref(),
         );
+        advancements.grant_gate = Some(crate::plugins::grant_gate(global, arrival.uuid));
         let recipe_book = match (
             arrival
                 .saved
@@ -912,6 +913,7 @@ impl WorldPlayers {
                 Handled::Disconnected => self.leaving.push((id, None)),
                 Handled::Kick(reason) => self.leaving.push((id, Some(reason))),
             }
+            soulshale_game::player::locale_change(level, actor.uuid, &player.client, &state);
             let Some(mut entity) = level.entities.store.get_mut(id) else {
                 continue;
             };
@@ -1336,18 +1338,8 @@ impl WorldPlayers {
                 });
                 let infinite = player.game_mode == GameMode::Creative;
                 // `AbstractArrow.playerTouch`: arrows and tridents in the ground.
-                let mut projectiles = Vec::new();
-                store.for_each_non_player_in(&reach, |e| projectiles.push(e));
-                for p in projectiles {
-                    if soulshale_game::mob::projectile::try_pickup(
-                        &mut level.entities,
-                        p,
-                        player,
-                        id,
-                    ) {
-                        taken_projectiles.push((p, id));
-                    }
-                }
+                let taken_arrows = &mut taken_projectiles;
+                soulshale_game::mob::arrow_pickup::take(level, &reach, player, id, taken_arrows);
                 let Entities { store, items, .. } = &mut level.entities;
                 for item_id in near {
                     let Some(row) = store.get(item_id).map(|e| e.kind_row()) else {

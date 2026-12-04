@@ -292,7 +292,7 @@ fn fireball_hit(t: &mut MissileTick<'_, '_>, d: &MissileData, hit: Hit, at: Vec3
             let src = source(t.ents, fireball, me, d);
             if d.kind == MissileKind::SmallFireball {
                 let before = fire_ticks(t.ents, target);
-                super::super::super::attack::ignite(t.ents, target, 100);
+                crate::mob::living::ignite_by(t.ents, target, 100, Some(me));
                 if combat::hurt(t.level, t.ents, t.env, t.cx, target, src, 5.0) {
                     crate::mob::attack::post_attack_effects(
                         t.level, t.ents, t.env, t.cx, target, &src,

@@ -2004,7 +2004,7 @@ fn harvest_tick(
     {
         let block = t.level.block(p);
         let below = t.level.block(p.offset(0, -1, 0));
-        if crop_at_max(block) {
+        if crop_at_max(block) && t.may_change_block(p, BlockState::AIR) {
             // `destroyBlock(pos, true, body)`.
             let me = t.id;
             t.cx.actions.push(WorldAction::DestroyBlockBy(p, true, me));
@@ -2021,9 +2021,7 @@ fn harvest_tick(
                 let Some(block) = seed_block(stack.item).filter(|_| plantable) else {
                     continue;
                 };
-                let Some(place) =
-                    soulshale_data::block::BlockId::by_name(block).map(|b| b.default_state())
-                else {
+                let Some(place) = t.may_place(p, block) else {
                     continue;
                 };
                 t.cx.actions

@@ -789,7 +789,9 @@ fn consume(
             pitch,
             crate::survival::sound_seed(),
         );
-        if let Some(p) = ents.player_mut(player) {
+        // Bukkit's `FoodLevelChangeEvent`: cancelled, nothing is eaten (the item is used up).
+        let food = food_event(ents, env, player, stack, food);
+        if let (Some(food), Some(p)) = (food, ents.player_mut(player)) {
             p.survival.food.eat(&food);
         }
         play_sound(
@@ -1251,6 +1253,34 @@ pub fn release(
     }
 }
 
+/// Bukkit's `FoodLevelChangeEvent` of `player` eating `stack`: the food with the nutrition a
+/// plugin left, `None` when cancelled.
+fn food_event(
+    ents: &Entities,
+    env: &Env<'_>,
+    player: EntityId,
+    stack: &ItemStack,
+    food: crate::survival::food::FoodProperties,
+) -> Option<crate::survival::food::FoodProperties> {
+    let uuid = ents.store.get(player).map(|e| e.uuid())?;
+    if !crate::hook_events::wants_food(env.hooks) {
+        return Some(food);
+    }
+    let old = ents
+        .player(player)
+        .map_or(0, |p| p.survival.food.food_level);
+    let world = crate::hooks::HookWorld {
+        level: env.hook_world.level,
+        entities: Some(ents),
+    };
+    let new = old.saturating_add(food.nutrition);
+    let level = crate::hook_events::food_level(env.hooks, world, uuid, new, Some(stack))?;
+    Some(crate::survival::food::FoodProperties {
+        nutrition: level.saturating_sub(old),
+        ..food
+    })
+}
+
 /// `BowItem.releaseUsing`.
 fn shoot_bow(
     ents: &mut Entities,
@@ -1320,7 +1350,7 @@ fn shoot_bow(
     // Arrows that cost nothing can only be picked up in creative mode.
     let free = ammo_count == 0;
     let pickup = if free { 2 } else { 1 };
-    crate::mob::projectile::shoot_arrow(
+    let shot = crate::mob::projectile::shoot_arrow(
         ents,
         network_ids,
         eye,
@@ -1333,6 +1363,15 @@ fn shoot_bow(
         power >= 1.0,
         pickup,
     );
+    if shot.is_none() {
+        // Bukkit's `EntityShootBowEvent` cancelled: nothing is used up; the client sees its
+        // inventory again.
+        if let Some(p) = ents.player_mut(player) {
+            let sink = std::sync::Arc::clone(&p.connection.sink);
+            p.inventory.broadcast_full_state(sink.as_ref());
+        }
+        return;
+    }
     // `ProjectileWeaponItem.shoot`: the bow's `hurtAndBreak(1, player, hand)` comes before
     // the sound.
     if !creative {

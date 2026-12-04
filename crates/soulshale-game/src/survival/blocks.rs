@@ -445,8 +445,12 @@ pub struct StepEffects {
     pub fire: Option<f32>,
     /// Number of fire blocks touched.
     pub fire_blocks: u8,
+    /// The first fire block touched (Bukkit's `EntityCombustByBlockEvent`).
+    pub fire_pos: Option<BlockPos>,
     /// `LAVA_IGNITE`: number of lava fluid blocks and lava cauldrons touched.
     pub lava_blocks: u8,
+    /// The first lava block or lava cauldron touched.
+    pub lava_pos: Option<BlockPos>,
     /// The first powder snow block touched: a burning entity melts it before the fire goes
     /// out (`runBefore(EXTINGUISH)`).
     pub melt_snow: Option<BlockPos>,
@@ -516,6 +520,8 @@ impl Inside {
         };
         last.fire_blocks = last.fire_blocks.saturating_add(step.fire_blocks);
         last.lava_blocks = last.lava_blocks.saturating_add(step.lava_blocks);
+        last.fire_pos = last.fire_pos.or(step.fire_pos);
+        last.lava_pos = last.lava_pos.or(step.lava_pos);
         last.melt_snow = last.melt_snow.or(step.melt_snow);
         last.cauldron = last.cauldron.or(step.cauldron);
         last.extinguish |= step.extinguish;
@@ -576,6 +582,7 @@ pub fn inside_blocks(
                 // `LavaCauldronBlock.entityInside`: `LAVA_IGNITE` and `lavaHurt`.
                 step.clear_freeze = true;
                 step.lava_blocks = step.lava_blocks.saturating_add(1);
+                step.lava_pos.get_or_insert(pos);
             } else if block == soulshale_data::block::ids::WATER_CAULDRON
                 || block == soulshale_data::block::ids::POWDER_SNOW_CAULDRON
             {
@@ -613,6 +620,7 @@ pub fn inside_blocks(
                 step.clear_freeze = true;
                 step.fire = Some(step.fire.map_or(damage, |d| d.max(damage)));
                 step.fire_blocks = step.fire_blocks.saturating_add(1);
+                step.fire_pos.get_or_insert(pos);
             }
             each(cell);
         }
@@ -622,6 +630,7 @@ pub fn inside_blocks(
                 // `LavaFluid.entityInside`.
                 step.clear_freeze = true;
                 step.lava_blocks = step.lava_blocks.saturating_add(1);
+                step.lava_pos.get_or_insert(cell.pos);
             } else if facts.is_water(fluid) {
                 step.extinguish = true;
             }

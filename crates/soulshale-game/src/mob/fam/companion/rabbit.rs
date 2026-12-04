@@ -469,7 +469,14 @@ pub fn tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
                 let crop = t.level.block(target);
                 if *can_raid && crop.block().name() == "minecraft:carrots" {
                     let age: i32 = crop.value("age").and_then(|a| a.parse().ok()).unwrap_or(0);
-                    if age == 0 {
+                    let eaten = if age == 0 {
+                        Some(soulshale_data::block::BlockState::AIR)
+                    } else {
+                        crop.with("age", &(age - 1).to_string())
+                    };
+                    if eaten.is_some_and(|s| !t.may_change_block(target, s)) {
+                        // a plugin keeps the carrots
+                    } else if age == 0 {
                         // `setBlock(AIR, 2)`, then `destroyBlock` of the air: no drop, no
                         // particles.
                         t.cx.actions.push(crate::mob::WorldAction::SetBlock(

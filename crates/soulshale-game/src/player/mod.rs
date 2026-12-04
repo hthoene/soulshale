@@ -339,6 +339,26 @@ pub fn player_event(
     Some(event)
 }
 
+/// Paper's `PlayerLocaleChangeEvent` (`ServerPlayer.updateOptions`): the client reported
+/// another language than before (`PLAYER_LOCALE_CHANGE`).
+pub fn locale_change(
+    level: &crate::level::Level,
+    player: u128,
+    before: &ClientInformation,
+    state: &PlayerState,
+) {
+    let kind = soulshale_abi::v2::events::event::PLAYER_LOCALE_CHANGE;
+    if let Some(client) = &state.client
+        && client.language != before.language
+        && let Some(hooks) = level.hooks_for(kind)
+    {
+        let world = crate::hooks::HookWorld::of(level);
+        player_event(&*hooks, world, kind, player, |e| {
+            e.key.clone_from(&client.language);
+        });
+    }
+}
+
 #[cfg(test)]
 mod eye_tests {
     use super::*;

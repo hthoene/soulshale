@@ -152,5 +152,18 @@ decl! {
             /// The stack it dispenses; changeable.
             pub item: ItemStack,
         }
+        /// `BLOCK_RECEIVE_GAME_EVENT`. Since 2.2.
+        pub struct BlockGameEvent {
+            /// Header; cancellable: the block ignores the game event.
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The listening block.
+            pub pos: BlockPos,
+            /// The game event, e.g. the key of `minecraft:step`.
+            pub event: Key,
+            /// The entity that caused it (zero for none).
+            pub source: Uuid,
+        }
     }
 }

@@ -668,7 +668,12 @@ fn land(level: &mut Level, id: EntityId, l: Landing) -> (bool, Vec3) {
                 {
                     state = waterlogged;
                 }
-                if level.set_block_and_update(block_pos, state) {
+                if !crate::hook_events::change_block_in(level, id, block_pos, state) {
+                    // Bukkit's `EntityChangeBlockEvent` cancelled: the entity goes, no block,
+                    // no drop.
+                    remove(level);
+                    removed = true;
+                } else if level.set_block_and_update(block_pos, state) {
                     landed_packets(level, id, block_pos);
                     remove(level);
                     removed = true;

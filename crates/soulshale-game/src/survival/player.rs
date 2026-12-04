@@ -7,6 +7,7 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
+use crate::hook_events::Combuster;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_config::GameMode;
@@ -58,6 +59,9 @@ fn player_eye(pose: Pose, player: &PlayerData) -> f64 {
 mod defaults;
 mod freeze;
 use freeze::{player_can_freeze, tick_freezing};
+mod lend;
+use lend::lend_world;
+pub use lend::{LendSpares, PlayerLend, with_player};
 
 pub mod entity_event {
     pub const DEATH: i8 = 3;
@@ -578,158 +582,6 @@ pub struct Env<'a> {
     pub inside_ahead: &'a [blocks::InsideAhead],
 }
 
-/// What holds a player's place while its tick has its entity store and data out
-/// ([`PlayerLend`]); kept from tick to tick.
-#[derive(Debug)]
-pub struct LendSpares {
-    player: Box<PlayerData>,
-    store: Box<soulshale_world::entity::EntityStore>,
-}
-
-impl LendSpares {
-    /// Empty places.
-    pub fn new() -> LendSpares {
-        LendSpares {
-            player: Box::new(PlayerData::placeholder()),
-            store: Box::default(),
-        }
-    }
-}
-
-impl Default for LendSpares {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// A world whose players tick one at a time with their entity and data borrowed
-/// ([`with_player`]). While a plugin listens to the damage, resurrect, death or drops events,
-/// the ticking player's entity store and data are out of the entities during its tick and go
-/// back in while such an event fires, so the plugins see the whole world (the victim's
-/// vehicle, passengers and position, the killer). Without such a plugin nothing moves.
-#[derive(Debug)]
-pub struct PlayerLend<'a> {
-    level: &'a crate::level::Level,
-    entities: &'a mut crate::entities::Entities,
-    /// The places of the store and data that are out; `None` when nothing is lent.
-    spares: &'a mut Option<LendSpares>,
-    /// The kind row of the player whose store and data are out.
-    out: Option<u32>,
-}
-
-impl<'a> PlayerLend<'a> {
-    /// The world of `level` with its entities lent out to `entities`. `spares` are kept
-    /// from tick to tick while `hooks` listen to the player's damage events (made here when
-    /// missing), else dropped.
-    pub fn new(
-        level: &'a crate::level::Level,
-        entities: &'a mut crate::entities::Entities,
-        hooks: &dyn crate::hooks::GameHooks,
-        spares: &'a mut Option<LendSpares>,
-    ) -> Self {
-        use soulshale_abi::event;
-        let lending = [
-            event::ENTITY_DAMAGE,
-            event::ENTITY_RESURRECT,
-            event::PLAYER_DEATH,
-            event::ENTITY_DROPS,
-        ]
-        .into_iter()
-        .any(|kind| hooks.wants(kind));
-        if !lending {
-            *spares = None;
-        } else if spares.is_none() {
-            *spares = Some(LendSpares::new());
-        }
-        PlayerLend {
-            level,
-            entities,
-            spares,
-            out: None,
-        }
-    }
-
-    /// The entities, between the players' ticks.
-    pub fn entities(&mut self) -> &mut crate::entities::Entities {
-        self.entities
-    }
-}
-
-/// Runs `f` on the player `id` of the world lent to `env` ([`Env::lend`]; `None` without one
-/// or when the player is gone). While plugins listen, the player's entity store and data are
-/// out during `f` ([`PlayerLend`]).
-pub fn with_player<R>(
-    env: &mut Env<'_>,
-    id: EntityId,
-    f: impl FnOnce(&mut EntityMut<'_>, &mut PlayerData, &mut Env<'_>) -> R,
-) -> Option<R> {
-    let lend = env.lend.take()?;
-    let row = lend.entities.store.get(id).map(|e| e.kind_row());
-    let spares = match row {
-        Some(row) if lend.entities.players.get(row).is_some() => lend.spares.take(),
-        _ => None,
-    };
-    let (Some(row), Some(mut spares)) = (row, spares) else {
-        let crate::entities::Entities { store, players, .. } = &mut *lend.entities;
-        let r = store.get_mut(id).and_then(|mut entity| {
-            let data = players.get_mut(entity.as_ref().kind_row())?;
-            Some(f(&mut entity, data, env))
-        });
-        env.lend = Some(lend);
-        return r;
-    };
-    // The store and the data go out; their spares hold the places.
-    std::mem::swap(&mut lend.entities.store, &mut *spares.store);
-    if let Some(slot) = lend.entities.players.get_mut(row) {
-        std::mem::swap(slot, &mut *spares.player);
-    }
-    lend.out = Some(row);
-    env.lend = Some(lend);
-    let r = spares
-        .store
-        .get_mut(id)
-        .map(|mut entity| f(&mut entity, &mut spares.player, env));
-    #[allow(clippy::expect_used, reason = "the lend was put back into `env` above")]
-    let lend = env.lend.take().expect("the lend is given back");
-    lend.out = None;
-    if let Some(slot) = lend.entities.players.get_mut(row) {
-        std::mem::swap(slot, &mut *spares.player);
-    }
-    std::mem::swap(&mut lend.entities.store, &mut *spares.store);
-    *lend.spares = Some(spares);
-    env.lend = Some(lend);
-    r
-}
-
-/// Runs `f` with the whole world while the ticking player's store and data are back in it
-/// ([`with_player`]); `None` for `f` when nothing is lent.
-fn lend_world<R>(
-    env: &mut Env<'_>,
-    entity: &mut EntityMut<'_>,
-    player: &mut PlayerData,
-    f: impl FnOnce(Option<crate::hooks::HookWorld<'_>>) -> R,
-) -> R {
-    let Some(lend) = env.lend.as_deref_mut() else {
-        return f(None);
-    };
-    let Some(row) = lend.out else {
-        return f(None);
-    };
-    entity.swap_store(&mut lend.entities.store);
-    if let Some(slot) = lend.entities.players.get_mut(row) {
-        std::mem::swap(slot, player);
-    }
-    let r = f(Some(crate::hooks::HookWorld::split(
-        lend.level,
-        lend.entities,
-    )));
-    if let Some(slot) = lend.entities.players.get_mut(row) {
-        std::mem::swap(slot, player);
-    }
-    entity.swap_store(&mut lend.entities.store);
-    r
-}
-
 impl std::fmt::Debug for Env<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Env")
@@ -1238,6 +1090,19 @@ pub fn heal(entity: &mut EntityMut<'_>, player: &mut PlayerData, amount: f32) {
         let health = s.health + amount;
         set_health(entity, s, health);
     }
+}
+
+/// Bukkit's `EntityRegainHealthEvent` of a ticking player (the world without it): the
+/// amount to heal, `None` when cancelled.
+pub fn regain(entity: &EntityMut<'_>, env: &Env<'_>, amount: f32, reason: u32) -> Option<f32> {
+    crate::hook_events::regain(
+        env.hooks,
+        env.hook_world,
+        entity.as_ref().uuid(),
+        "minecraft:player",
+        amount,
+        reason,
+    )
 }
 
 /// `causeFoodExhaustion`.
@@ -2839,8 +2704,11 @@ pub fn do_tick_ai(
     // `Player.aiStep`: peaceful regeneration (`ServerPlayer.tickRegeneration`).
     if env.difficulty == Difficulty::Peaceful && env.rules.bool(Rule::NATURAL_HEALTH_REGENERATION) {
         if player.survival.tick_count % 20 == 0 {
-            if player.survival.is_hurt() {
-                heal(entity, player, 1.0);
+            if player.survival.is_hurt()
+                && let Some(amount) =
+                    regain(entity, env, 1.0, crate::hook_events::regain_reason::REGEN)
+            {
+                heal(entity, player, amount);
             }
             let food = &mut player.survival.food;
             if food.saturation < 20.0 {
@@ -2934,17 +2802,28 @@ pub fn do_tick_end(
         );
     }
     player.survival.last_box = Some(entity.as_ref().aabb());
-    // `FoodData.tick`.
+    // `FoodData.tick`, with Bukkit's `FoodLevelChangeEvent` for a point lost to exhaustion.
     let s = &mut player.survival;
-    let action = s.food.tick(
+    let (hooks, world, uuid) = (env.hooks, env.hook_world, entity.as_ref().uuid());
+    let action = s.food.tick_with(
         env.difficulty,
         env.rules.bool(Rule::NATURAL_HEALTH_REGENERATION),
         s.is_hurt(),
         s.health,
+        &mut |level| crate::hook_events::food_level(hooks, world, uuid, level, None),
     );
     match action {
         FoodAction::None => {}
-        FoodAction::Heal(amount) => heal(entity, player, amount),
+        FoodAction::Heal(amount) => {
+            if let Some(amount) = regain(
+                entity,
+                env,
+                amount,
+                crate::hook_events::regain_reason::SATIATED,
+            ) {
+                heal(entity, player, amount);
+            }
+        }
         FoodAction::Starve => {
             let source = DamageSource::of(env.types.starve);
             hurt(entity, player, env, source, 1.0);
@@ -3435,14 +3314,16 @@ fn apply_block_effects(entity: &mut EntityMut<'_>, player: &mut PlayerData, env:
                 s.fire_ticks += env.random.next_int_between(1, 3);
             }
             if s.fire_ticks >= 0 {
-                ignite_for_ticks(player, 160);
+                let by = step.fire_pos.map_or(Combuster::Other, Combuster::Block);
+                combust(entity, player, env, 160, by);
             }
             let source = DamageSource::of(env.types.in_fire);
             hurt(entity, player, env, source, damage);
         }
         if step.lava_blocks > 0 && !player.survival.is_dead_or_dying() {
             // `lavaIgnite`, then `lavaHurt`.
-            ignite_for_ticks(player, 300);
+            let by = step.lava_pos.map_or(Combuster::Other, Combuster::Block);
+            combust(entity, player, env, 300, by);
             let source = DamageSource::of(env.types.lava);
             if hurt(entity, player, env, source, 4.0) {
                 let pitch = 2.0 + env.random.next_float() * 0.4;
@@ -3461,6 +3342,13 @@ fn apply_block_effects(entity: &mut EntityMut<'_>, player: &mut PlayerData, env:
         }
         if let Some(snow) = step.melt_snow
             && player.survival.fire_ticks > 0
+            && crate::hook_events::change_block(
+                env.hooks,
+                env.hook_world,
+                (entity.as_ref().uuid(), "minecraft:player"),
+                snow,
+                soulshale_data::block::BlockState::AIR,
+            )
         {
             // A burning player melts the powder snow (`runBefore(EXTINGUISH)`).
             player
@@ -3507,6 +3395,22 @@ fn apply_block_effects(entity: &mut EntityMut<'_>, player: &mut PlayerData, env:
     }
 }
 
+/// `igniteForTicks` behind Bukkit's `EntityCombustEvent` (`by`; the plugins see the world
+/// without the ticking player).
+fn combust(
+    entity: &EntityMut<'_>,
+    player: &mut PlayerData,
+    env: &Env<'_>,
+    ticks: i32,
+    by: Combuster,
+) {
+    let me = (entity.as_ref().uuid(), "minecraft:player");
+    if let Some(ticks) = crate::hook_events::combust_ticks(env.hooks, env.hook_world, me, ticks, by)
+    {
+        ignite_for_ticks(player, ticks);
+    }
+}
+
 /// `igniteForTicks`.
 fn ignite_for_ticks(player: &mut PlayerData, ticks: i32) {
     let burning =
@@ -3522,11 +3426,16 @@ fn ignite_for_ticks(player: &mut PlayerData, ticks: i32) {
 
 /// `Entity.thunderHit`: one more fire tick, eight seconds of fire when that reached zero, and
 /// the lightning damage.
-pub fn thunder_hit(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mut Env<'_>) {
+pub fn thunder_hit(
+    entity: &mut EntityMut<'_>,
+    player: &mut PlayerData,
+    env: &mut Env<'_>,
+    bolt: u128,
+) {
     let s = &mut player.survival;
     s.fire_ticks = s.fire_ticks.saturating_add(1);
     if s.fire_ticks == 0 {
-        ignite_for_ticks(player, 160);
+        combust(entity, player, env, 160, Combuster::Entity(bolt));
     }
     let source = DamageSource::of(env.types.lightning_bolt);
     hurt(entity, player, env, source, 5.0);

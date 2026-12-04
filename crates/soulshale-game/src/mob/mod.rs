@@ -9,6 +9,7 @@
 pub mod activation;
 pub mod age_lock;
 pub mod animal;
+pub mod arrow_pickup;
 pub mod attack;
 pub mod boss;
 pub mod brain;
@@ -1780,8 +1781,7 @@ pub fn can_see_sky(level: &Level, pos: BlockPos) -> bool {
 }
 
 /// One mob tick (`ServerLevel.tickNonPassenger`: `tickCount++`, then `Mob.tick`), with the
-/// despawn check before it. `level.entities` is empty during the call; the entities are in
-/// `ents`.
+/// despawn check before it. `level.entities` is empty during the call; the entities are in `ents`.
 pub fn tick(
     level: &Level,
     ents: &mut Entities,

@@ -22,6 +22,10 @@ use crate::level::Level;
 use crate::survival::play_sound;
 use crate::survival::player::Env;
 
+mod spawned;
+use spawned::queue_projectile_spawned;
+pub use spawned::run_projectile_spawned;
+
 /// Whether `kind` is an arrow (`Arrow` or `SpectralArrow`).
 pub fn is_arrow_kind(kind: soulshale_data::entity::EntityTypeId) -> bool {
     kind == entity_ids::ARROW || kind == entity_ids::SPECTRAL_ARROW
@@ -192,7 +196,9 @@ pub fn shoot(
 
 /// `BowItem.releaseUsing` / `ProjectileWeaponItem.shoot` of one arrow: spawns it at `start`
 /// flying along `dir` with `power` and `uncertainty`, fired from `weapon` (Flame sets it on
-/// fire; Power and Punch apply at the hit). Dispensers and other shooters use it too.
+/// fire; Power and Punch apply at the hit). Dispensers and other shooters use it too. An
+/// `owner` shooting a `weapon` asks Bukkit's `EntityShootBowEvent` first: `None` when a plugin
+/// cancelled the shot.
 #[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub fn shoot_arrow(
     ents: &mut Entities,
@@ -206,7 +212,7 @@ pub fn shoot_arrow(
     ammo: &crate::item::ItemStack,
     crit: bool,
     pickup: u8,
-) -> EntityId {
+) -> Option<EntityId> {
     // The arrow's own random (its constructor), then `shoot` draws the spread from it.
     let mut own = LegacyRandom::new(crate::mob::new_entity_seed());
     let uuid = crate::mob::new_uuid();
@@ -226,6 +232,11 @@ pub fn shoot_arrow(
             data.fire = 2000;
         }
     }
+    if let (Some(owner), Some(weapon)) = (owner, weapon)
+        && !crate::hook_events::shoot_bow_of(ents, owner, weapon, ammo, (uuid, kind.name()), power)
+    {
+        return None;
+    }
     let mut new = NewEntity::new(kind, network_ids.next(), uuid, start);
     new.velocity = velocity;
     new.rot = rot;
@@ -236,87 +247,7 @@ pub fn shoot_arrow(
     let id = ents.spawn_arrow(new, data);
     ents.launched(id, owner);
     queue_projectile_spawned(ents, id, ammo, weapon);
-    id
-}
-
-/// `Projectile.applyOnProjectileSpawned(level, ammo)` of an arrow beyond Flame's unconditional
-/// `ignite`: the ammo's enchantments, then the weapon's if it is another item; queued for
-/// [`run_projectile_spawned`].
-fn queue_projectile_spawned(
-    ents: &mut Entities,
-    arrow: EntityId,
-    ammo: &crate::item::ItemStack,
-    weapon: Option<&crate::item::ItemStack>,
-) {
-    let Some(d) = crate::player::play::game_data() else {
-        return;
-    };
-    if d.enchants.has_general_projectile_spawned(ammo) {
-        ents.projectile_spawned.push((arrow, ammo.clone()));
-    }
-    if let Some(w) = weapon
-        && w.item != ammo.item
-        && d.enchants.has_general_projectile_spawned(w)
-    {
-        ents.projectile_spawned.push((arrow, w.clone()));
-    }
-}
-
-/// `EnchantmentHelper.onProjectileSpawned` of the queued projectiles: the `projectile_spawned`
-/// effects whose requirements hold for the projectile (`entityContext`: `this` and its
-/// position), applied to it with its living owner as the item's owner.
-pub fn run_projectile_spawned(
-    level: &Level,
-    ents: &mut Entities,
-    env: &mut Env<'_>,
-    cx: &mut MobContext,
-) {
-    if ents.projectile_spawned.is_empty() {
-        return;
-    }
-    let combat = super::attack::combat_data();
-    for (projectile, stack) in std::mem::take(&mut ents.projectile_spawned) {
-        let Some(pos) = ents.store.get(projectile).map(|e| e.pos()) else {
-            continue;
-        };
-        let block = soulshale_base::BlockPos::containing(pos.x, pos.y, pos.z);
-        let mut this = super::attack::facts(ents, projectile);
-        if let Some(f) = this.as_mut() {
-            f.can_see_sky = super::can_see_sky(level, block);
-        }
-        let effects = {
-            let ecx = crate::enchant::EnchantContext {
-                types: env.types,
-                tags: &*combat,
-                this,
-                attacker: None,
-                direct_attacker: None,
-                attacking_player: None,
-                source: None,
-                raining: level.is_raining(),
-                thundering: level.is_thundering(),
-                location: Some((level.block(block), super::can_see_sky(level, block))),
-                enchantment_active: None,
-                block_state: None,
-            };
-            combat
-                .enchants
-                .projectile_spawned_effects(&stack, &ecx, env.random)
-        };
-        // `EnchantedItemInUse(weapon, null, owner)`: a living owner.
-        let owner = ents
-            .arrow(projectile)
-            .and_then(|a| a.owner)
-            .filter(|&o| ents.mob(o).is_some() || ents.player(o).is_some());
-        for (effect, ench_level) in effects {
-            let Some(at) = ents.store.get(projectile).map(|e| e.pos()) else {
-                break;
-            };
-            super::attack::run_entity_effect_at(
-                level, ents, env, cx, &effect, ench_level, projectile, at, owner, None,
-            );
-        }
-    }
+    Some(id)
 }
 
 /// `AbstractSkeleton.performRangedAttack`.
@@ -418,6 +349,11 @@ pub fn skeleton_shoot(t: &mut Tick<'_, '_>, target: EntityId, power: f32) {
             // `igniteForSeconds(100)`.
             data.fire = 2000;
         }
+    }
+    if let Some(w) = &weapon
+        && !crate::hook_events::shoot_bow_of(t.ents, id, w, &ammo, (uuid, kind.name()), 1.6)
+    {
+        return;
     }
     data.weapon = weapon;
     let mut new = NewEntity::new(kind, t.level.network_ids().next(), uuid, start);
@@ -830,7 +766,7 @@ pub fn tick_arrow(
             // A burning arrow sets the target on fire for 5 seconds before the hurt.
             let fire_before = fire_ticks(ents, target);
             if a.fire > 0 {
-                super::attack::ignite(ents, target, 100);
+                super::living::ignite_by(ents, target, 100, Some(id));
             }
             let hurt = combat::hurt(level, ents, env, cx, target, source, damage as f32);
             // A perched dragon sets the arrow burning (`AbstractDragonSittingPhase.onHurt`).

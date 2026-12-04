@@ -324,6 +324,76 @@ impl EventKind for PlayerCustomClick {
     type Event<'a> = CustomClickEvent<'a>;
 }
 
+///  Since 2.2. A player's food level is about to change: eating, exhaustion, the
+///  Saturation effect, cake (`FoodLevelEvent`); cancellable.
+#[derive(Debug)]
+pub enum PlayerFoodLevelChange {}
+
+impl EventKind for PlayerFoodLevelChange {
+    const KIND: u32 = abi::events::event::PLAYER_FOOD_LEVEL_CHANGE;
+    type Event<'a> = FoodLevelEvent<'a>;
+}
+
+///  Since 2.2. A player is about to empty or fill a bucket
+///  (`BucketEvent`); cancellable.
+#[derive(Debug)]
+pub enum PlayerBucket {}
+
+impl EventKind for PlayerBucket {
+    const KIND: u32 = abi::events::event::PLAYER_BUCKET;
+    type Event<'a> = BucketEvent<'a>;
+}
+
+///  Since 2.2. A player's client reported another language
+///  (`LocaleChangeEvent`).
+#[derive(Debug)]
+pub enum PlayerLocaleChange {}
+
+impl EventKind for PlayerLocaleChange {
+    const KIND: u32 = abi::events::event::PLAYER_LOCALE_CHANGE;
+    type Event<'a> = LocaleChangeEvent<'a>;
+}
+
+///  Since 2.2. A player is about to pick up an arrow or trident from the ground
+///  (`PickupArrowEvent`); cancellable.
+#[derive(Debug)]
+pub enum PlayerPickupArrow {}
+
+impl EventKind for PlayerPickupArrow {
+    const KIND: u32 = abi::events::event::PLAYER_PICKUP_ARROW;
+    type Event<'a> = PickupArrowEvent<'a>;
+}
+
+///  Since 2.2. An egg a player threw hit something and may hatch
+///  (`EggThrowEvent`).
+#[derive(Debug)]
+pub enum PlayerEggThrow {}
+
+impl EventKind for PlayerEggThrow {
+    const KIND: u32 = abi::events::event::PLAYER_EGG_THROW;
+    type Event<'a> = EggThrowEvent<'a>;
+}
+
+///  Since 2.2. A player clicked a recipe in the recipe book
+///  (`RecipeBookClickEvent`); cancellable.
+#[derive(Debug)]
+pub enum PlayerRecipeBookClick {}
+
+impl EventKind for PlayerRecipeBookClick {
+    const KIND: u32 = abi::events::event::PLAYER_RECIPE_BOOK_CLICK;
+    type Event<'a> = RecipeBookClickEvent<'a>;
+}
+
+///  Since 2.2. A player is about to be granted a criterion of an advancement
+///  (`AdvancementCriterionEvent`); cancellable.
+#[derive(Debug)]
+pub enum PlayerAdvancementCriterion {}
+
+impl EventKind for PlayerAdvancementCriterion {
+    const KIND: u32 = abi::events::event::PLAYER_ADVANCEMENT_CRITERION;
+    type Event<'a> = AdvancementCriterionEvent<'a>;
+}
+
 ///  An entity is about to take damage (`EntityDamageEvent`); cancellable.
 #[derive(Debug)]
 pub enum EntityDamage {}
@@ -464,6 +534,47 @@ impl EventKind for EntityAttributeChange {
     type Event<'a> = AttributeChangeEvent<'a>;
 }
 
+///  Since 2.2. A living entity is about to regain health
+///  (`RegainHealthEvent`); cancellable.
+#[derive(Debug)]
+pub enum EntityRegainHealth {}
+
+impl EventKind for EntityRegainHealth {
+    const KIND: u32 = abi::events::event::ENTITY_REGAIN_HEALTH;
+    type Event<'a> = RegainHealthEvent<'a>;
+}
+
+///  Since 2.2. An entity is about to be set on fire
+///  (`CombustEvent`); cancellable.
+#[derive(Debug)]
+pub enum EntityCombust {}
+
+impl EventKind for EntityCombust {
+    const KIND: u32 = abi::events::event::ENTITY_COMBUST;
+    type Event<'a> = CombustEvent<'a>;
+}
+
+///  Since 2.2. An entity is about to shoot a bow or crossbow
+///  (`ShootBowEvent`); cancellable.
+#[derive(Debug)]
+pub enum EntityShootBow {}
+
+impl EventKind for EntityShootBow {
+    const KIND: u32 = abi::events::event::ENTITY_SHOOT_BOW;
+    type Event<'a> = ShootBowEvent<'a>;
+}
+
+///  Since 2.2. An entity is about to change a block (players only where Bukkit fires it
+///  for them: melting powder snow, trampling farmland)
+///  (`ChangeBlockEvent`); cancellable.
+#[derive(Debug)]
+pub enum EntityChangeBlock {}
+
+impl EventKind for EntityChangeBlock {
+    const KIND: u32 = abi::events::event::ENTITY_CHANGE_BLOCK;
+    type Event<'a> = ChangeBlockEvent<'a>;
+}
+
 ///  A projectile is launched (`ProjectileLaunchEvent`); cancellable: it is removed.
 #[derive(Debug)]
 pub enum ProjectileLaunch {}
@@ -480,6 +591,16 @@ pub enum ProjectileHit {}
 impl EventKind for ProjectileHit {
     const KIND: u32 = abi::events::event::PROJECTILE_HIT;
     type Event<'a> = ProjectileHitEvent<'a>;
+}
+
+///  Since 2.2. A splash potion is about to apply its effects
+///  (`PotionSplashEvent`); cancellable.
+#[derive(Debug)]
+pub enum PotionSplash {}
+
+impl EventKind for PotionSplash {
+    const KIND: u32 = abi::events::event::POTION_SPLASH;
+    type Event<'a> = PotionSplashEvent<'a>;
 }
 
 ///  An entity is about to mount a vehicle (`VehicleEvent`); cancellable.
@@ -648,6 +769,16 @@ pub enum BlockDispense {}
 impl EventKind for BlockDispense {
     const KIND: u32 = abi::events::event::BLOCK_DISPENSE;
     type Event<'a> = DispenseEvent<'a>;
+}
+
+///  Since 2.2. A sculk sensor or shrieker is about to receive a game event
+///  (`BlockGameEvent`); cancellable.
+#[derive(Debug)]
+pub enum BlockReceiveGameEvent {}
+
+impl EventKind for BlockReceiveGameEvent {
+    const KIND: u32 = abi::events::event::BLOCK_RECEIVE_GAME_EVENT;
+    type Event<'a> = BlockGameEvent<'a>;
 }
 
 ///  A player's menu opens (`MenuEvent`); cancellable: it stays closed.

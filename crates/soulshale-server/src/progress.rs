@@ -697,11 +697,13 @@ pub(crate) fn reload_advancements(global: &Global) {
                     let saved = p.advancements.to_json();
                     // `currentExplosionCause` is the player's, not the progress's.
                     let cause = p.advancements.explosion_cause.take();
+                    let gate = p.advancements.grant_gate.take();
                     p.advancements = soulshale_game::advancements::PlayerAdvancements::load(
                         std::sync::Arc::clone(&set),
                         Some(&saved),
                     );
                     p.advancements.explosion_cause = cause;
+                    p.advancements.grant_gate = gate;
                 }
             }
         });

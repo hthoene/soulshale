@@ -5,6 +5,13 @@ use crate::v2::prelude::*;
 decl! {
     types {}
     consts {
+        /// What a player does with a bucket ([`BucketEvent::action`]). Since 2.2.
+        pub mod bucket_action: u32 {
+            /// Empties it: places its fluid or releases its mob.
+            EMPTY = 0,
+            /// Fills it from a fluid or powder snow.
+            FILL = 1,
+        }
         /// Why a login was refused ([`LoginEvent::reason`]).
         pub mod login_reason: u32 {
             /// Not refused.
@@ -404,6 +411,104 @@ decl! {
             pub id: Str,
             /// The action's payload as SNBT (a dialog's inputs as a compound); empty without one.
             pub payload: Str,
+        }
+        /// `PLAYER_FOOD_LEVEL_CHANGE`. Since 2.2.
+        pub struct FoodLevelEvent {
+            /// Header; cancellable: the food level stays.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The new food level (may be above 20 when eating; the server clamps it);
+            /// changeable.
+            pub food_level: i32,
+            /// The food item eaten; empty for exhaustion, the Saturation effect and cake.
+            pub item: ItemStack,
+        }
+        /// `PLAYER_BUCKET`. Since 2.2.
+        pub struct BucketEvent {
+            /// Header; cancellable: nothing changes and the client is corrected.
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The player.
+            pub player: Uuid,
+            /// One of [`bucket_action`].
+            pub action: u32,
+            /// One of [`hand`].
+            pub hand: u32,
+            /// The block the fluid goes into (`EMPTY`) or comes from (`FILL`).
+            pub pos: BlockPos,
+            /// The block clicked.
+            pub clicked: BlockPos,
+            /// The face clicked, one of [`face`].
+            pub face: u32,
+            /// The bucket in the hand.
+            pub bucket: ItemStack,
+            /// What the hand holds afterwards; changeable (write another stack, which the
+            /// host copies, or change this one).
+            pub result: ItemStack,
+        }
+        /// `PLAYER_LOCALE_CHANGE`. Since 2.2.
+        pub struct LocaleChangeEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The new language, e.g. `en_us`.
+            pub locale: Str,
+        }
+        /// `PLAYER_PICKUP_ARROW`. Since 2.2.
+        pub struct PickupArrowEvent {
+            /// Header; cancellable: the arrow stays.
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The player.
+            pub player: Uuid,
+            /// The arrow or trident.
+            pub arrow: Uuid,
+            /// The stack the player gets.
+            pub item: ItemStack,
+        }
+        /// `PLAYER_EGG_THROW`. Since 2.2.
+        pub struct EggThrowEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The player who threw it.
+            pub player: Uuid,
+            /// The egg.
+            pub egg: Uuid,
+            /// Whether mobs hatch; changeable.
+            pub hatching: Bool,
+            /// How many hatch; changeable.
+            pub hatches: u32,
+            /// The entity type that hatches, e.g. the key of `minecraft:chicken`; changeable
+            /// (another mob hatches as an adult).
+            pub hatch_type: Key,
+        }
+        /// `PLAYER_RECIPE_BOOK_CLICK`. Since 2.2.
+        pub struct RecipeBookClickEvent {
+            /// Header; cancellable: nothing is placed.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The recipe, e.g. `minecraft:oak_planks`.
+            pub recipe: Str,
+            /// Whether as many as possible are placed (shift click); changeable.
+            pub make_all: Bool,
+        }
+        /// `PLAYER_ADVANCEMENT_CRITERION`. Since 2.2.
+        pub struct AdvancementCriterionEvent {
+            /// Header; cancellable: the criterion stays open.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The advancement, e.g. `minecraft:story/mine_stone`.
+            pub advancement: Str,
+            /// The criterion's name.
+            pub criterion: Str,
         }
     }
 }

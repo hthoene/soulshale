@@ -691,7 +691,10 @@ pub fn tick(t: &mut Tick<'_, '_>, g: &mut MoveGoal) {
                 destroy_progress(t, pos, progress);
                 *last_progress = progress;
             }
-            if *break_time == total && valid(t.env.difficulty) {
+            if *break_time == total
+                && valid(t.env.difficulty)
+                && t.may_change_block(door.pos, BlockState::AIR)
+            {
                 let pos = door.pos;
                 t.cx.actions
                     .push(WorldAction::SetBlock(pos, BlockState::AIR, 3));
@@ -750,7 +753,7 @@ pub fn tick(t: &mut Tick<'_, '_>, g: &mut MoveGoal) {
                     );
                 }
             }
-            if *ticks_since_reached > 60 {
+            if *ticks_since_reached > 60 && t.may_change_block(eat, BlockState::AIR) {
                 t.cx.actions
                     .push(WorldAction::SetBlock(eat, BlockState::AIR, 3));
                 let at = Vec3::new(
