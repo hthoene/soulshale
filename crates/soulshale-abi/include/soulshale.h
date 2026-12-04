@@ -33,6 +33,8 @@ typedef struct SsPluginInfo SsPluginInfo;
 typedef struct SsHostRoot SsHostRoot;
 typedef struct SsPluginEntry SsPluginEntry;
 typedef struct SsServiceInfo SsServiceInfo;
+typedef struct SsEntityTypeInfo SsEntityTypeInfo;
+typedef struct SsAttributeInfo SsAttributeInfo;
 typedef struct SsBlockTypeInfo SsBlockTypeInfo;
 typedef struct SsItemTypeInfo SsItemTypeInfo;
 typedef struct SsBlockStateInfo SsBlockStateInfo;
@@ -986,6 +988,62 @@ struct SsServiceInfo {
      * The table (any `repr(C)` record the plugins agree on).
      */
     const void *table;
+};
+
+/**
+ * Static facts of an entity type (`entity_type`). Since 2.3.
+ */
+struct SsEntityTypeInfo {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * From `mob_category`.
+     */
+    uint32_t category;
+    /**
+     * From `entity_type_flag`.
+     */
+    uint32_t flags;
+    /**
+     * The width of its default dimensions.
+     */
+    float width;
+    /**
+     * The height of its default dimensions.
+     */
+    float height;
+    /**
+     * The eye height of its default dimensions.
+     */
+    float eye_height;
+};
+
+/**
+ * Static facts of an attribute (`attribute`). Since 2.3.
+ */
+struct SsAttributeInfo {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Whether clients get its value (`isClientSyncable`).
+     */
+    uint32_t syncable;
+    /**
+     * The attribute's own default (`Attribute.getDefaultValue`).
+     */
+    double default_value;
+    /**
+     * The lowest value (`RangedAttribute.minValue`).
+     */
+    double min;
+    /**
+     * The highest value (`RangedAttribute.maxValue`).
+     */
+    double max;
 };
 
 /**
@@ -5673,7 +5731,7 @@ struct SsLifecycle {
  */
 #define SS_DATA_NAME "soulshale.data"
 #define SS_DATA_MAJOR 2
-#define SS_DATA_MINOR 2
+#define SS_DATA_MINOR 3
 struct SsData {
     uint32_t size;
     uint16_t major;
@@ -5767,6 +5825,16 @@ struct SsData {
      * sounds, flags), as `BlockData` reports them.
      */
     SsStatus (*block_state_info)(SsPluginId plugin, SsBlockState state, SsBlockStateInfo *out);
+    /**
+     * Since 2.3. Static facts of an entity type (`minecraft:entity_type`);
+     * `status::NOT_FOUND` for an unknown type.
+     */
+    SsStatus (*entity_type)(SsPluginId plugin, SsKey kind, SsEntityTypeInfo *out);
+    /**
+     * Since 2.3. Static facts of an attribute (`minecraft:attribute`);
+     * `status::NOT_FOUND` for an unknown attribute.
+     */
+    SsStatus (*attribute)(SsPluginId plugin, SsKey attribute, SsAttributeInfo *out);
 };
 
 /**
@@ -7534,6 +7602,26 @@ struct SsMaps {
 #define SS_PUSH_REACTION_DESTROY 1u
 #define SS_PUSH_REACTION_BLOCK 2u
 #define SS_PUSH_REACTION_PUSH_ONLY 3u
+
+/**
+ * Vanilla's `MobCategory`, in its order. Since 2.3.
+ */
+#define SS_MOB_CATEGORY_MONSTER 0u
+#define SS_MOB_CATEGORY_CREATURE 1u
+#define SS_MOB_CATEGORY_AMBIENT 2u
+#define SS_MOB_CATEGORY_AXOLOTLS 3u
+#define SS_MOB_CATEGORY_UNDERGROUND_WATER_CREATURE 4u
+#define SS_MOB_CATEGORY_WATER_CREATURE 5u
+#define SS_MOB_CATEGORY_WATER_AMBIENT 6u
+#define SS_MOB_CATEGORY_MISC 7u
+
+/**
+ * Flags of `EntityTypeInfo`. Since 2.3.
+ */
+#define SS_ENTITY_TYPE_FLAG_FIRE_IMMUNE 1u
+#define SS_ENTITY_TYPE_FLAG_SUMMONABLE 2u
+#define SS_ENTITY_TYPE_FLAG_FIXED_SIZE 4u
+#define SS_ENTITY_TYPE_FLAG_SPAWNS_FAR 8u
 
 /**
  * Event kinds (`EventHeader::kind`) with their records.
