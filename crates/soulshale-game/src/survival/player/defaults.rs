@@ -45,6 +45,7 @@ impl Default for Survival {
             attack_ticker: 0,
             take_xp_delay: 0,
             last_level_up_time: 0,
+            old_level: -1,
             effects: crate::effect::ActiveEffects::default(),
             warden_spawn_tracker: crate::block::sculk_shrieker::WardenSpawnTracker::default(),
             tracking: crate::advancements::tracking::Tracking::default(),

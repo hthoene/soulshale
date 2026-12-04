@@ -18,6 +18,7 @@ use soulshale_world::entity::EntityId;
 use super::attribute::{Attribute, Modifiers};
 use super::instance::{self, EffectInstance};
 use super::{MobEffect, Particle};
+pub use crate::gameplay_actions::{EffectChange, EffectVerdict, effect_action, effect_cause};
 
 /// The damage an effect deals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +72,19 @@ pub trait EffectHost {
     fn raid_omen_tick(&mut self, _amplifier: i32) -> bool {
         true
     }
+    /// Whether [`Self::effect_change`] can fire (a plugin listens): spares the copies
+    /// otherwise.
+    fn wants_effect_changes(&self) -> bool {
+        false
+    }
+    /// Bukkit's `EntityPotionEffectEvent` before a change, with the entity that applies it.
+    fn effect_change(
+        &mut self,
+        _change: EffectChange<'_>,
+        _source: Option<EntityId>,
+    ) -> EffectVerdict {
+        EffectVerdict::Go { replace: true }
+    }
 }
 
 /// What the entity's own client is told (`ServerPlayer.onEffectAdded` /
@@ -108,6 +122,8 @@ pub struct ActiveEffects {
     /// Structural changes of the effect map (`HashMap.modCount`): the effects tick stops
     /// where Vanilla's iterator throws `ConcurrentModificationException`.
     mods: ModCount,
+    /// The plugin cause (`effect_cause`) of the next change ([`Self::set_cause`]).
+    cause: ModCount,
 }
 
 /// A change counter that never makes two effect sets differ.
@@ -250,6 +266,16 @@ impl ActiveEffects {
                 }
             }
         }
+    }
+
+    /// The plugin cause (`effect_cause`) of the next added or removed effect; it is reset by
+    /// that change.
+    pub fn set_cause(&mut self, cause: u32) {
+        self.cause = ModCount(cause);
+    }
+
+    fn take_cause(&mut self) -> u32 {
+        std::mem::take(&mut self.cause).0
     }
 
     /// Queues the sound of an effect added outside the entity's tick ([`EffectEvent::Sound`]).
@@ -461,6 +487,27 @@ pub fn add(host: &mut dyn EffectHost, new: EffectInstance) -> bool {
 
 /// [`add`] with the entity that applies the effect (`addEffect(newEffect, source)`).
 pub fn add_from(host: &mut dyn EffectHost, new: EffectInstance, source: Option<EntityId>) -> bool {
+    let cause = host.effects().take_cause();
+    if host.wants_effect_changes() {
+        let old = host.effects().get(new.effect).cloned();
+        let action = if old.is_some() {
+            effect_action::CHANGED
+        } else {
+            effect_action::ADDED
+        };
+        let change = EffectChange {
+            old: old.as_ref(),
+            new: Some(&new),
+            action,
+            cause,
+            source: 0,
+        };
+        match host.effect_change(change, source) {
+            EffectVerdict::Cancelled => return false,
+            EffectVerdict::Go { replace: false } if old.is_some() => return false,
+            EffectVerdict::Go { .. } => {}
+        }
+    }
     let effect = new.effect;
     let amplifier = new.amplifier();
     let (changed, added) = host.effects().merge(new, source);
@@ -487,6 +534,11 @@ pub fn tick(host: &mut dyn EffectHost) {
         let effect = e.effect;
         // `tickServer`.
         if !e.has_remaining_duration() {
+            if expiry_cancelled(host, next) {
+                next += 1;
+                continue;
+            }
+            let fx = host.effects();
             fx.list.remove(next);
             fx.on_removed(effect);
             continue;
@@ -542,6 +594,11 @@ pub fn tick(host: &mut dyn EffectHost) {
             if modified {
                 break;
             }
+            if expiry_cancelled(host, i) {
+                next = i + 1;
+                continue;
+            }
+            let fx = host.effects();
             fx.list.remove(i);
             fx.on_removed(effect);
             continue;
@@ -560,6 +617,68 @@ pub fn tick(host: &mut dyn EffectHost) {
     for new in std::mem::take(&mut host.effects().deferred) {
         add(host, new);
     }
+}
+
+/// Bukkit's `EntityPotionEffectEvent` of the effect at `index` running out: whether a plugin
+/// keeps it.
+fn expiry_cancelled(host: &mut dyn EffectHost, index: usize) -> bool {
+    if !host.wants_effect_changes() {
+        return false;
+    }
+    let Some(old) = host.effects().list.get(index).cloned() else {
+        return false;
+    };
+    let change = EffectChange {
+        old: Some(&old),
+        new: None,
+        action: effect_action::REMOVED,
+        cause: effect_cause::EXPIRATION,
+        source: 0,
+    };
+    host.effect_change(change, None) == EffectVerdict::Cancelled
+}
+
+/// `removeEffect` for a plugin `cause` (`effect_cause`): fires `EntityPotionEffectEvent`
+/// first; returns whether it was active and removed.
+pub fn remove_by(host: &mut dyn EffectHost, effect: MobEffect, cause: u32) -> bool {
+    if host.wants_effect_changes()
+        && let Some(old) = host.effects().get(effect).cloned()
+    {
+        let change = EffectChange {
+            old: Some(&old),
+            new: None,
+            action: effect_action::REMOVED,
+            cause,
+            source: 0,
+        };
+        if host.effect_change(change, None) == EffectVerdict::Cancelled {
+            return false;
+        }
+    }
+    host.effects().remove(effect)
+}
+
+/// `removeAllEffects` for a plugin `cause` (`effect_cause`): fires `EntityPotionEffectEvent`
+/// per effect first, cancelled effects stay; returns whether any was removed.
+pub fn clear_by(host: &mut dyn EffectHost, cause: u32) -> bool {
+    if !host.wants_effect_changes() {
+        return host.effects().clear();
+    }
+    let all: Vec<EffectInstance> = host.effects().iter().cloned().collect();
+    let mut removed = false;
+    for old in all {
+        let change = EffectChange {
+            old: Some(&old),
+            new: None,
+            action: effect_action::CLEARED,
+            cause,
+            source: 0,
+        };
+        if host.effect_change(change, None) != EffectVerdict::Cancelled {
+            removed |= host.effects().remove(old.effect);
+        }
+    }
+    removed
 }
 
 /// `MobEffect.applyEffectTick`: whether the effect stays.

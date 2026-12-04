@@ -689,7 +689,13 @@ pub fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
             param: if silent { 0.0 } else { 1.0 },
         });
         for player in cursed {
-            crate::effect::living::add_detached_from(t.ents, player, curse_effect(), Some(t.id));
+            crate::effect::living::add_detached_by(
+                t.ents,
+                player,
+                curse_effect(),
+                Some(t.id),
+                crate::effect::active::effect_cause::ATTACK,
+            );
             t.env.out.push(Effect::To {
                 player,
                 packet: std::sync::Arc::clone(&packet),

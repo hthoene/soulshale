@@ -669,7 +669,7 @@ impl<'a> TransformEvent<'a> {
 
 ///  `ENTITY_RESURRECT`.
 ///
-/// The record of [`EntityResurrect`](super::super::EntityResurrect).
+/// The record of [`EntityResurrect`](super::super::EntityResurrect), [`ItemDespawn`](super::super::ItemDespawn).
 #[derive(Debug)]
 pub struct EntityEvent<'a> {
     raw: &'a mut abi::events::EntityEvent,

@@ -71,7 +71,13 @@ pub fn apply_effects(
         match effect {
             ConsumeEffect::PlaySound(name) => sound(name),
             &ConsumeEffect::Teleport(diameter, particles) => teleport(diameter, particles),
-            _ => crate::effect::consume::apply_status(effect, kind, host, random),
+            _ => crate::effect::consume::apply_status_by(
+                effect,
+                kind,
+                host,
+                random,
+                Some(crate::effect::active::effect_cause::TOTEM),
+            ),
         }
     }
 }

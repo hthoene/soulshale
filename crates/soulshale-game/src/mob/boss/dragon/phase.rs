@@ -202,6 +202,25 @@ pub fn set_phase_in(s: &mut State, phase: Phase, discard: &mut Vec<EntityId>) {
 
 /// `getPhaseManager().setPhase(phase)` of the ticking dragon (`DATA_PHASE` is synched).
 pub fn set_phase(t: &mut Tick<'_, '_>, phase: Phase) {
+    let current = st(t).phase;
+    if current == phase {
+        return;
+    }
+    // Bukkit's `EnderDragonChangePhaseEvent`: cancelled, the phase stays; the new phase may
+    // change.
+    let phase = match crate::gameplay_actions::fire(
+        t.ents,
+        crate::gameplay_actions::action::DRAGON_PHASE,
+        t.id,
+        |a| {
+            a.value(i64::from(phase.id()))
+                .extra(i64::from(current.id()))
+        },
+    ) {
+        Some(f) if f.cancelled => return,
+        Some(f) => Phase::by_id(f.value),
+        None => phase,
+    };
     let mut discard = Vec::new();
     set_phase_in(st(t), phase, &mut discard);
     t.cx.discarded.extend(discard);

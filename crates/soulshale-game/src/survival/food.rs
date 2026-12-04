@@ -6,6 +6,7 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
+use crate::gameplay_events::exhaustion_reason;
 use soulshale_nbt::{Compound, Tag};
 
 use super::rules::Difficulty;
@@ -51,6 +52,9 @@ pub struct FoodData {
     pub saturation: f32,
     pub exhaustion: f32,
     pub tick_timer: i32,
+    /// While plugins listen to `EntityExhaustionEvent`: the exhaustion caused since the last
+    /// [`FoodData::take_pending`] as (reason, amount), added once the event allows it.
+    pub pending: Option<Vec<(u32, f32)>>,
     /// The ticks per heal and per starvation hit (Vanilla's fixed 10, 80 and 80; plugins may
     /// change them, not saved).
     pub rates: FoodRates,
@@ -84,6 +88,7 @@ impl Default for FoodData {
             saturation: 5.0,
             exhaustion: 0.0,
             tick_timer: 0,
+            pending: None,
             rates: FoodRates::default(),
         }
     }
@@ -111,6 +116,20 @@ impl FoodData {
     /// `addExhaustion`.
     pub fn add_exhaustion(&mut self, amount: f32) {
         self.exhaustion = (self.exhaustion + amount).min(MAX_EXHAUSTION);
+    }
+
+    /// `causeFoodExhaustion` with Bukkit's reason (`exhaustion_reason`): added now, or kept
+    /// for the plugins' event while they listen ([`Self::pending`]).
+    pub fn exhaust(&mut self, reason: u32, amount: f32) {
+        match &mut self.pending {
+            Some(pending) => pending.push((reason, amount)),
+            None => self.add_exhaustion(amount),
+        }
+    }
+
+    /// The exhaustion kept for the plugins' event; from now on it is kept while `keep`.
+    pub fn take_pending(&mut self, keep: bool) -> Vec<(u32, f32)> {
+        std::mem::replace(&mut self.pending, keep.then(Vec::new)).unwrap_or_default()
     }
 
     /// `needsFood`.
@@ -160,14 +179,14 @@ impl FoodData {
             self.tick_timer += 1;
             if self.tick_timer >= self.rates.saturated {
                 let spent = self.saturation.min(6.0);
-                self.add_exhaustion(spent);
+                self.exhaust(exhaustion_reason::REGEN, spent);
                 self.tick_timer = 0;
                 return FoodAction::Heal(spent / 6.0);
             }
         } else if natural_regen && self.food_level >= 18 && is_hurt {
             self.tick_timer += 1;
             if self.tick_timer >= self.rates.unsaturated {
-                self.add_exhaustion(exhaustion::HEAL);
+                self.exhaust(exhaustion_reason::REGEN, exhaustion::HEAL);
                 self.tick_timer = 0;
                 return FoodAction::Heal(1.0);
             }
@@ -205,6 +224,7 @@ impl FoodData {
             tick_timer: int("foodTickTimer", 0),
             saturation: float("foodSaturationLevel", 5.0),
             exhaustion: float("foodExhaustionLevel", 0.0),
+            pending: None,
             rates: FoodRates::default(),
         }
     }

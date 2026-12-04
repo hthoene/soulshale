@@ -55,6 +55,54 @@ impl<'a> CustomClickEvent<'a> {
     }
 }
 
+///  `PLAYER_ADVANCEMENT_CRITERION`. Since 2.2.
+///
+/// The record of [`PlayerAdvancementCriterionRevoke`](super::super::PlayerAdvancementCriterionRevoke), [`PlayerAdvancementCriterion`](super::super::PlayerAdvancementCriterion).
+#[derive(Debug)]
+pub struct AdvancementCriterionEvent<'a> {
+    raw: &'a mut abi::events::AdvancementCriterionEvent,
+}
+
+impl<'a> Event<'a> for AdvancementCriterionEvent<'a> {
+    type Raw = abi::events::AdvancementCriterionEvent;
+
+    fn wrap(raw: &'a mut abi::events::AdvancementCriterionEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> AdvancementCriterionEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::AdvancementCriterionEvent {
+        self.raw
+    }
+
+    ///  The player.
+    pub fn player(&self) -> abi::Uuid {
+        self.raw.player
+    }
+
+    ///  The advancement, e.g. `minecraft:story/mine_stone`.
+    pub fn advancement(&self) -> &'a str {
+        // SAFETY: the host's strings are valid during the handler.
+        unsafe { crate::text::str(self.raw.advancement) }
+    }
+
+    ///  The criterion's name.
+    pub fn criterion(&self) -> &'a str {
+        // SAFETY: the host's strings are valid during the handler.
+        unsafe { crate::text::str(self.raw.criterion) }
+    }
+}
+
 ///  `PLAYER_FOOD_LEVEL_CHANGE`. Since 2.2.
 ///
 /// The record of [`PlayerFoodLevelChange`](super::super::PlayerFoodLevelChange).
@@ -403,54 +451,6 @@ impl<'a> RecipeBookClickEvent<'a> {
     /// Changes `make_all`.
     pub fn set_make_all(&mut self, value: bool) {
         self.raw.make_all = abi::Bool::from(value);
-    }
-}
-
-///  `PLAYER_ADVANCEMENT_CRITERION`. Since 2.2.
-///
-/// The record of [`PlayerAdvancementCriterion`](super::super::PlayerAdvancementCriterion).
-#[derive(Debug)]
-pub struct AdvancementCriterionEvent<'a> {
-    raw: &'a mut abi::events::AdvancementCriterionEvent,
-}
-
-impl<'a> Event<'a> for AdvancementCriterionEvent<'a> {
-    type Raw = abi::events::AdvancementCriterionEvent;
-
-    fn wrap(raw: &'a mut abi::events::AdvancementCriterionEvent) -> Self {
-        Self { raw }
-    }
-
-    fn header(&self) -> &abi::EventHeader {
-        &self.raw.header
-    }
-
-    fn header_mut(&mut self) -> &mut abi::EventHeader {
-        &mut self.raw.header
-    }
-}
-
-impl<'a> AdvancementCriterionEvent<'a> {
-    /// The record as the ABI passes it.
-    pub fn raw(&self) -> &abi::events::AdvancementCriterionEvent {
-        self.raw
-    }
-
-    ///  The player.
-    pub fn player(&self) -> abi::Uuid {
-        self.raw.player
-    }
-
-    ///  The advancement, e.g. `minecraft:story/mine_stone`.
-    pub fn advancement(&self) -> &'a str {
-        // SAFETY: the host's strings are valid during the handler.
-        unsafe { crate::text::str(self.raw.advancement) }
-    }
-
-    ///  The criterion's name.
-    pub fn criterion(&self) -> &'a str {
-        // SAFETY: the host's strings are valid during the handler.
-        unsafe { crate::text::str(self.raw.criterion) }
     }
 }
 

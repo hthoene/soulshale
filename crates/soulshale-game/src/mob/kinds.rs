@@ -189,6 +189,8 @@ pub enum DefaultSound {
 }
 
 pub use super::fam::Family;
+mod farm_sounds;
+use farm_sounds::farm_sound_set;
 
 /// Farm animal climate of a biome (`spawns_warm/cold_variant_farm_animals`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -555,57 +557,6 @@ fn farm_variants(kind: Kind) -> (super::variants::Variant, super::variants::Soun
 /// The registry index of the `classic` sound variant (the entity data default).
 pub fn classic_sound_variant(kind: Kind) -> u8 {
     u8::from(kind == Kind::Pig)
-}
-
-/// `getSoundSet` of pigs, cows and chickens: the ambient, hurt, death and eat sound events of
-/// the mob's sound variant (`entity.<kind>[_<variant>]`; babies of pigs and chickens use
-/// `entity.baby_<kind>`).
-fn farm_sound_set(m: &MobData) -> [&'static str; 4] {
-    macro_rules! sets {
-        ($key:expr; $($p:literal)*) => {
-            match $key {
-                $($p => [
-                    concat!("minecraft:entity.", $p, ".ambient"),
-                    concat!("minecraft:entity.", $p, ".hurt"),
-                    concat!("minecraft:entity.", $p, ".death"),
-                    concat!("minecraft:entity.", $p, ".eat"),
-                ],)*
-                _ => [
-                    "minecraft:entity.pig.ambient",
-                    "minecraft:entity.pig.hurt",
-                    "minecraft:entity.pig.death",
-                    "minecraft:entity.pig.eat",
-                ],
-            }
-        };
-    }
-    let (_, sound) = farm_variants(m.kind);
-    let data = crate::player::play::game_data();
-    let data = ["ambient", "hurt", "death", "eat"].map(|k| {
-        data.as_ref()
-            .and_then(|d| d.variants.sound(sound, m.sound_variant, m.baby, k))
-            .filter(|s| !s.is_empty())
-    });
-    if let [Some(a), Some(h), Some(d), e] = data {
-        return [a, h, d, e.unwrap_or("minecraft:entity.pig.eat")];
-    }
-    let v = sound_variant_names(m.kind)
-        .get(usize::from(m.sound_variant))
-        .copied()
-        .unwrap_or("classic");
-    let prefix = match (m.kind, m.baby, v) {
-        (Kind::Pig, true, _) => "baby_pig",
-        (Kind::Chicken, true, _) => "baby_chicken",
-        (Kind::Pig, _, "big") => "pig_big",
-        (Kind::Pig, _, "mini") => "pig_mini",
-        (Kind::Cow, _, "moody") => "cow_moody",
-        (Kind::Cow, ..) => "cow",
-        (Kind::Chicken, _, "picky") => "chicken_picky",
-        (Kind::Chicken, ..) => "chicken",
-        _ => "pig",
-    };
-    sets!(prefix; "pig" "pig_big" "pig_mini" "baby_pig" "cow" "cow_moody" "chicken"
-        "chicken_picky" "baby_chicken")
 }
 
 /// The sound event of a pig, cow or chicken of its sound variant.
@@ -1287,6 +1238,14 @@ pub fn explode_creeper(t: &mut Tick<'_, '_>) {
     let c = classic::creeper(m);
     let multiplier = if c.powered { 2.0 } else { 1.0 };
     let radius = c.explosion_radius as f32 * multiplier;
+    // Bukkit's `ExplosionPrimeEvent`: cancelled, the creeper calms down.
+    let Some((radius, fire)) =
+        crate::gameplay_actions::explosion_prime(t.ents, t.id, radius, false)
+    else {
+        classic::creeper_mut(t.mob()).swell = 0;
+        return;
+    };
+    let m = t.mob();
     m.dead = true;
     m.removed = true;
     let pos = t.pos();
@@ -1298,7 +1257,7 @@ pub fn explode_creeper(t: &mut Tick<'_, '_>) {
         radius,
         mob: true,
         resistance: crate::level::explosion::BlockResistance::Default,
-        fire: false,
+        fire,
     }));
     // `spawnLingeringCloud`: a cloud with a copy of every active effect.
     let effects: Vec<_> = t.mob_ref().effects.iter().cloned().collect();
@@ -1486,7 +1445,13 @@ pub fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
             t.mob().target = None;
             super::goals::enderman_set_target(t, None);
             let id = t.id;
-            teleport_randomly(t.level, t.ents, t.env, t.cx, id);
+            if crate::gameplay_actions::enderman_escape(
+                t.ents,
+                id,
+                crate::gameplay_actions::escape_reason::RUNAWAY,
+            ) {
+                teleport_randomly(t.level, t.ents, t.env, t.cx, id);
+            }
         }
     }
 }
@@ -1561,8 +1526,18 @@ pub fn eat_block(t: &mut Tick<'_, '_>) {
     // `Sheep.ate`: `Mob.ate` (the eat game event), the wool grows back, babies grow up.
     let at = t.pos();
     super::living::post_game_event(t, crate::level::game_event::events().eat, at, None);
+    // Bukkit's `SheepRegrowWoolEvent`: cancelled, the wool stays off.
+    let regrow = !t.mob_ref().sheared
+        || crate::gameplay_actions::allowed(
+            t.ents,
+            crate::gameplay_actions::action::SHEEP_REGROW_WOOL,
+            t.id,
+            |a| a,
+        );
     let m = t.mob();
-    m.sheared = false;
+    if regrow {
+        m.sheared = false;
+    }
     if m.baby && !m.age_locked {
         m.age = (m.age + 60 * 20).min(0);
     }
@@ -1779,6 +1754,10 @@ fn teleport_to(
     if super::is_water(level.block(BlockPos::new(below.x, below.y - 1, below.z))) {
         return false;
     }
+    // Bukkit's `EntityTeleportEvent`: cancelled, the enderman stays.
+    let Some(dest) = crate::gameplay_actions::teleport(ents, id, dest) else {
+        return false;
+    };
     if let Some(mut e) = ents.store.get_mut(id) {
         // `teleportTo` → `snapTo`: the old position moves along, the motion stays.
         e.set_pos(dest);
@@ -1868,6 +1847,13 @@ pub fn enderman_dodge(
     cx: &mut MobContext,
     id: EntityId,
 ) {
+    if !crate::gameplay_actions::enderman_escape(
+        ents,
+        id,
+        crate::gameplay_actions::escape_reason::INDIRECT,
+    ) {
+        return;
+    }
     for _ in 0..64 {
         if teleport_randomly(level, ents, env, cx, id) {
             return;
@@ -1895,7 +1881,15 @@ pub fn after_hurt(
         return;
     }
     // `teleport()` does nothing for a dead enderman.
-    if !living_cause && m.random.next_int_bounded(10) != 0 && m.is_alive() {
+    if !living_cause
+        && m.random.next_int_bounded(10) != 0
+        && m.is_alive()
+        && crate::gameplay_actions::enderman_escape(
+            ents,
+            id,
+            crate::gameplay_actions::escape_reason::INDIRECT,
+        )
+    {
         teleport_randomly(level, ents, env, cx, id);
     }
 }

@@ -25,6 +25,8 @@ use crate::level::Level;
 use crate::survival::player::Env;
 use crate::survival::rules::Rule;
 use crate::survival::{Effect, play_sound};
+mod shear_leads;
+pub use shear_leads::shear_off_all_leash_connections;
 
 /// `TamableAnimal.tame(player)`: the player owns the mob from now on.
 pub fn tame(m: &mut MobData, owner: u128) {
@@ -78,6 +80,18 @@ pub fn owner_of(ents: &Entities, m: &MobData) -> Option<EntityId> {
 /// `setInSittingPose`.
 pub fn set_in_sitting_pose(t: &mut Tick<'_, '_>, on: bool) {
     if t.mob_ref().in_sitting_pose != on {
+        // Paper's `EntityToggleSitEvent`.
+        let id = t.id;
+        let world = crate::hooks::HookWorld::split(t.level, t.ents);
+        if !crate::gameplay_events::toggle_of(
+            t.ents,
+            world,
+            id,
+            crate::gameplay_events::toggle_kind::SIT,
+            on,
+        ) {
+            return;
+        }
         t.mob().in_sitting_pose = on;
         t.core_mut().mark_data_dirty();
     }
@@ -435,64 +449,6 @@ pub fn drop_leashes_of(ents: &mut Entities, env: &mut Env<'_>, holder: EntityId)
     !mine.is_empty()
 }
 
-/// `Entity.shearOffAllLeashConnections(player)` (a player's or, with `None`, a dispenser's
-/// shears): the entity's own lead and the leads tied to it drop, `SHEAR` at the entity, the
-/// snip sound at its block in the player's (else the entity's) sound source; `true` when there
-/// was a lead.
-pub fn shear_off_all_leash_connections(
-    ents: &mut Entities,
-    env: &mut Env<'_>,
-    id: EntityId,
-    player: Option<EntityId>,
-) -> bool {
-    let mut tied: Vec<EntityId> = ents
-        .leashes
-        .iter()
-        .filter(|(_, h)| **h == id)
-        .map(|(m, _)| *m)
-        .collect();
-    tied.sort_unstable();
-    let own = leash_holder(ents, id).is_some();
-    if !own && tied.is_empty() {
-        return false;
-    }
-    if own {
-        drop_leash(ents, env, id, true);
-    }
-    for m in tied {
-        drop_leash(ents, env, m, true);
-    }
-    let Some(pos) = ents.store.get(id).map(|e| e.pos()) else {
-        return true;
-    };
-    let event = crate::level::game_event::events().shear;
-    super::animal::entity_game_event(ents, env, id, event, player);
-    let source = if player.is_some() {
-        SoundSource::Players
-    } else {
-        ents.mob(id)
-            .map_or(SoundSource::Neutral, |m| m.sound_source())
-    };
-    let block = BlockPos::containing(pos.x, pos.y, pos.z);
-    let at = Vec3::new(
-        f64::from(block.x) + 0.5,
-        f64::from(block.y) + 0.5,
-        f64::from(block.z) + 0.5,
-    );
-    let seed = crate::survival::sound_seed();
-    play_sound(
-        env.out,
-        None,
-        at,
-        "minecraft:item.shears.snip",
-        source,
-        1.0,
-        1.0,
-        seed,
-    );
-    true
-}
-
 /// `dropLeash` (`drop_item`) or `removeLeash`.
 pub fn drop_leash(ents: &mut Entities, env: &mut Env<'_>, mob: EntityId, drop_item: bool) {
     if ents.leashes.remove(&mob).is_none() {
@@ -673,6 +629,10 @@ pub fn leash_interact(
         let mine = leashed_to_attachable_around(ents, target, player, target);
         let mut any = false;
         for m in mine {
+            // Bukkit's `PlayerLeashEntityEvent` per mob.
+            if !crate::gameplay_actions::leash(ents, m, target, player, 0) {
+                continue;
+            }
             set_leashed_to(ents, env, m, target);
             any = true;
         }
@@ -721,7 +681,17 @@ pub fn leash_interact(
         let creative = ents
             .player(player)
             .is_some_and(|p| p.game_mode == GameMode::Creative);
-        drop_leash(ents, env, target, !creative);
+        // Bukkit's `PlayerUnleashEntityEvent`: cancelled, the lead stays.
+        let Some(drops) = crate::gameplay_actions::unleash(
+            ents,
+            target,
+            crate::gameplay_actions::unleash_reason::PLAYER_UNLEASH,
+            Some(player),
+            !creative,
+        ) else {
+            return Interaction::Pass;
+        };
+        drop_leash(ents, env, target, drops);
         let event = crate::level::game_event::events().entity_interact;
         super::animal::entity_game_event(ents, env, target, event, Some(player));
         entity_sound(ents, env, target, "minecraft:item.lead.untied");
@@ -733,6 +703,11 @@ pub fn leash_interact(
             (Some(a), Some(b)) => a.pos().distance_to_sqr(b.pos()) <= 144.0,
             _ => false,
         };
+        let hand_code = u32::from(hand == Hand::OffHand);
+        // Bukkit's `PlayerLeashEntityEvent`: cancelled, nothing happens.
+        if close && !crate::gameplay_actions::leash(ents, target, player, player, hand_code) {
+            return Interaction::Pass;
+        }
         if close {
             if leash_holder(ents, target).is_some() {
                 drop_leash(ents, env, target, true);
@@ -923,7 +898,9 @@ pub fn bind_player_mobs(
         return false;
     }
     for m in mine {
-        set_leashed_to(ents, env, m, knot);
+        if crate::gameplay_actions::leash(ents, m, knot, player, 0) {
+            set_leashed_to(ents, env, m, knot);
+        }
     }
     entity_sound(ents, env, knot, "minecraft:item.lead.tied");
     crate::survival::game_event(
@@ -1020,7 +997,9 @@ pub fn knot_interact(
     let mine = leashed_to_attachable(ents, player, knot);
     let attached = !mine.is_empty();
     for m in mine {
-        set_leashed_to(ents, env, m, knot);
+        if crate::gameplay_actions::leash(ents, m, knot, player, 0) {
+            set_leashed_to(ents, env, m, knot);
+        }
     }
     let mut moved = false;
     if !attached && !sneaking {
@@ -1096,6 +1075,15 @@ pub fn tick_leashes(
     for mob in orphans {
         if ents.store.contains(mob) {
             let drops = env.rules.bool(Rule::ENTITY_DROPS);
+            // Bukkit's `EntityUnleashEvent` (`HOLDER_GONE`): it may keep the lead item.
+            let drops = crate::gameplay_actions::unleash(
+                ents,
+                mob,
+                crate::gameplay_actions::unleash_reason::HOLDER_GONE,
+                None,
+                drops,
+            )
+            .unwrap_or(drops);
             drop_leash(ents, env, mob, drops);
         } else {
             ents.leashes.remove(&mob);
@@ -1308,6 +1296,14 @@ fn leash_step(
     };
     if !can_interact_with_level(ents, id) || !can_interact_with_level(ents, holder) {
         let drops = env.rules.bool(Rule::ENTITY_DROPS);
+        let drops = crate::gameplay_actions::unleash(
+            ents,
+            id,
+            crate::gameplay_actions::unleash_reason::UNKNOWN,
+            None,
+            drops,
+        )
+        .unwrap_or(drops);
         drop_leash(ents, env, id, drops);
         return LeashStep::Free;
     }
@@ -1350,7 +1346,16 @@ fn leash_step(
             1.0,
             seed,
         );
-        drop_leash(ents, env, id, true);
+        // Bukkit's `EntityUnleashEvent` (`DISTANCE`).
+        let drops = crate::gameplay_actions::unleash(
+            ents,
+            id,
+            crate::gameplay_actions::unleash_reason::DISTANCE,
+            None,
+            true,
+        )
+        .unwrap_or(true);
+        drop_leash(ents, env, id, drops);
         LeashStep::Snapped
     } else if distance > elastic - hw - mw && check_elastic(ents, id, holder, elastic) {
         LeashStep::Pulled

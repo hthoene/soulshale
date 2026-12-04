@@ -23,6 +23,10 @@ use crate::survival::Effect;
 use crate::survival::blocks::{Landing, fluid_contact, inside_blocks, is_in_wall};
 use crate::survival::damage::DamageSource;
 use crate::survival::rules::Rule;
+mod wear;
+pub use wear::hurt_equipment;
+mod air;
+use air::{m_air, set_air};
 
 /// `Entity.EntityEvent` ids used by mobs.
 pub mod event {
@@ -213,26 +217,24 @@ fn base_tick(t: &mut Tick<'_, '_>) {
                 let bonus =
                     crate::mob::equipment::attribute(m, "minecraft:oxygen_bonus", 0.0, 0.0, 1024.0);
                 if !(bonus > 0.0 && m.random.next_double() >= 1.0 / (bonus + 1.0)) {
-                    m.air -= 1;
+                    set_air(t, m_air(t) - 1);
                 }
                 if t.mob_ref().air <= -20 {
-                    t.mob().air = 0;
+                    set_air(t, 0);
                     let id = t.id;
                     entity_event(t, id, event::DROWN);
                     let source = DamageSource::of(t.env.types.drown);
                     hurt_self(t, source, 2.0);
                 }
             } else if t.mob_ref().air < 300 && t.mob_ref().effects.refills_air() {
-                let m = t.mob();
-                m.air = (m.air + 4).min(300);
+                set_air(t, (m_air(t) + 4).min(300));
             }
             if t.exists() {
                 let id = t.id;
                 crate::riding::dismount_underwater(t.ents, t.env, id);
             }
         } else if t.mob_ref().air < 300 {
-            let m = t.mob();
-            m.air = (m.air + 4).min(300);
+            set_air(t, (m_air(t) + 4).min(300));
         }
         if !t.exists() {
             return;
@@ -990,24 +992,6 @@ fn tick_ridden(t: &mut Tick<'_, '_>, rider: EntityId) {
     rot.y_head_rot = y_rot;
     t.core_mut().set_rot(rot);
     t.mob().y_body_rot = y_rot;
-}
-
-/// `hurtAndBreak(amount, mob, slot)` of a mob's equipment: the `item_damage` effects
-/// (Unbreaking) from the level random, and the slot's break event when it breaks.
-pub fn hurt_equipment(t: &mut Tick<'_, '_>, slot: crate::item::EquipmentSlot, amount: i32) {
-    let mut s = t.mob_ref().equipment.get(slot).clone();
-    let change = crate::durability::change(&s, amount, false, &mut *t.env.random);
-    if change == 0 {
-        return;
-    }
-    let d = crate::item::damage(&s) + change;
-    let broke = crate::durability::apply(&mut s, d);
-    t.mob().equipment.set(slot, s);
-    if broke {
-        let id = t.id;
-        entity_event(t, id, crate::durability::break_event(slot));
-    }
-    super::equipment::broadcast(t);
 }
 
 /// `Mob.jumpInLiquid`.

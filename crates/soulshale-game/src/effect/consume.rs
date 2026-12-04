@@ -12,7 +12,23 @@ pub use crate::consumable::ConsumeEffect;
 
 /// `addEffect` with `canBeAffected` for the entity type `kind`.
 pub fn add_effect(kind: EntityTypeId, new: EffectInstance, host: &mut dyn EffectHost) -> bool {
-    super::can_be_affected(kind, new.effect) && active::add(host, new)
+    add_effect_by(kind, new, host, active::effect_cause::UNKNOWN)
+}
+
+/// [`add_effect`] for a plugin `cause` (`effect_cause`).
+pub fn add_effect_by(
+    kind: EntityTypeId,
+    new: EffectInstance,
+    host: &mut dyn EffectHost,
+    cause: u32,
+) -> bool {
+    if !super::can_be_affected(kind, new.effect) {
+        return false;
+    }
+    if host.wants_effect_changes() {
+        host.effects().set_cause(cause);
+    }
+    active::add(host, new)
 }
 
 /// `PotionContents.applyToLivingEntity(entity, durationScale)`: instant effects act at once
@@ -28,7 +44,7 @@ pub fn apply_potion(
         if e.effect.is_instantaneous() {
             active::apply_instantaneous(e.effect, host, e.amplifier(), 1.0, source);
         } else {
-            add_effect(kind, e, host);
+            add_effect_by(kind, e, host, active::effect_cause::POTION_DRINK);
         }
     }
 }
@@ -50,16 +66,17 @@ pub fn listeners(
     };
     apply_potion(kind, &contents, potion::duration_scale(stack), host, source);
     for e in potion::stew_effects(stack) {
-        add_effect(kind, e, host);
+        add_effect_by(kind, e, host, active::effect_cause::FOOD);
     }
     // `OminousBottleAmplifier`: the stack's component, else the item's default.
     let amplifier = crate::item_nbt::effective_component(stack, ids::OMINOUS_BOTTLE_AMPLIFIER)
         .and_then(|b| soulshale_protocol::codec::Reader::new(&b).varint().ok());
     if let Some(amplifier) = amplifier {
-        add_effect(
+        add_effect_by(
             kind,
             EffectInstance::with_flags(MobEffect::BAD_OMEN, 120_000, amplifier, false, false, true),
             host,
+            active::effect_cause::POTION_DRINK,
         );
     }
 }
@@ -73,6 +90,18 @@ pub fn apply_status(
     host: &mut dyn EffectHost,
     random: &mut dyn FnMut() -> f32,
 ) {
+    apply_status_by(effect, kind, host, random, None);
+}
+
+/// [`apply_status`] for a plugin `cause` (`effect_cause`; `None`: food, milk for clearing).
+pub fn apply_status_by(
+    effect: &ConsumeEffect,
+    kind: EntityTypeId,
+    host: &mut dyn EffectHost,
+    random: &mut dyn FnMut() -> f32,
+    cause: Option<u32>,
+) {
+    let food = cause.unwrap_or(active::effect_cause::FOOD);
     match effect {
         // `ApplyStatusEffectsConsumeEffect.apply`: one roll for the whole list.
         ConsumeEffect::Apply(list, probability) => {
@@ -80,16 +109,16 @@ pub fn apply_status(
                 return;
             }
             for e in list {
-                add_effect(kind, e.clone(), host);
+                add_effect_by(kind, e.clone(), host, food);
             }
         }
         ConsumeEffect::Remove(list) => {
             for &e in list {
-                host.effects().remove(e);
+                active::remove_by(host, e, food);
             }
         }
         ConsumeEffect::ClearAll => {
-            host.effects().clear();
+            active::clear_by(host, cause.unwrap_or(active::effect_cause::MILK));
         }
         ConsumeEffect::Teleport(..) | ConsumeEffect::PlaySound(_) => {}
     }

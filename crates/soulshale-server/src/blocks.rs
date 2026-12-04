@@ -818,7 +818,7 @@ pub fn tick_item(
                 data.pickup_delay -= 1;
             }
             if item_entity::age_tick(data, lifetime) {
-                entities.despawn(id);
+                despawn_item(entities, id);
             }
             return burn;
         }
@@ -874,9 +874,18 @@ pub fn tick_item(
             .item_mut(id)
             .is_some_and(|d| item_entity::age_tick(d, lifetime))
     {
-        entities.despawn(id);
+        despawn_item(entities, id);
     }
     burn
+}
+
+/// An item reached its lifetime: Bukkit's `ItemDespawnEvent`, cancelled its age starts again.
+fn despawn_item(entities: &mut Entities, id: EntityId) {
+    if soulshale_game::gameplay_events::item_despawn(entities, id) {
+        entities.despawn(id);
+    } else if let Some(d) = entities.item_mut(id) {
+        d.age = 0;
+    }
 }
 
 /// Whether an item lies still on the ground: not moving, burning, in water or stuck.
@@ -959,6 +968,10 @@ fn merge_with_neighbours(
         } else {
             (other, id)
         };
+        // Bukkit's `ItemMergeEvent`.
+        if !soulshale_game::gameplay_events::merge(entities, from, to) {
+            continue;
+        }
         let Some(mut from_data) = entities.item(from).cloned() else {
             continue;
         };

@@ -29,38 +29,11 @@ mod names;
 
 pub use names::{attacker_name, custom_name_of, own_type_name_key, source_names, type_name_key};
 pub(crate) use names::{custom_named_item, mob_name};
-
-/// `LivingEntity.knockback(power, xd, zd)`: the new velocity, `None` when the resistance
-/// absorbs it.
-pub fn knockback(
-    velocity: Vec3,
-    on_ground: bool,
-    power: f64,
-    xd: f64,
-    zd: f64,
-    resistance: f64,
-    random: &mut LegacyRandom,
-) -> Option<Vec3> {
-    let power = power * (1.0 - resistance);
-    if power <= 0.0 {
-        return None;
-    }
-    let (mut xd, mut zd) = (xd, zd);
-    while xd * xd + zd * zd < f64::from(1.0e-5_f32) {
-        xd = (random.next_double() - random.next_double()) * 0.01;
-        zd = (random.next_double() - random.next_double()) * 0.01;
-    }
-    let d = Vec3::new(xd, 0.0, zd).normalize() * power;
-    Some(Vec3::new(
-        velocity.x / 2.0 - d.x,
-        if on_ground {
-            (velocity.y / 2.0 + power).min(0.4)
-        } else {
-            velocity.y
-        },
-        velocity.z / 2.0 - d.z,
-    ))
-}
+mod knock;
+pub use knock::apply_knockback;
+pub use knock::apply_knockback_by;
+pub use knock::knockback;
+use knock::knockback_event;
 
 /// A damage source caused by an entity (`damageSources().mobAttack(mob)` and friends): the
 /// source position is the attacker's.
@@ -724,47 +697,7 @@ pub fn knock_mob(
     {
         return;
     }
-    apply_knockback(ents, target, power, xd, zd);
-}
-
-/// `knockback(power, xd, zd)` of a mob.
-pub fn apply_knockback(ents: &mut Entities, target: EntityId, power: f64, xd: f64, zd: f64) {
-    if super::boss::dragon::ignores_knockback(ents, target) {
-        return;
-    }
-    // `Creaking.knockback`: only while it can move.
-    if ents.mob(target).is_some_and(|m| {
-        m.kind == super::Kind::Creaking && !super::fam::mount::creaking::can_move(m)
-    }) {
-        return;
-    }
-    let Some(resistance) = ents.mob(target).map(|m| {
-        let base = m.attrs.knockback_resistance;
-        super::equipment::attribute(m, "minecraft:knockback_resistance", base, 0.0, 1.0)
-    }) else {
-        return;
-    };
-    let Entities { store, mobs, .. } = ents;
-    let Some(mut e) = store.get_mut(target) else {
-        return;
-    };
-    let row = e.as_ref().kind_row();
-    let Some(m) = mobs.get_mut(row) else {
-        return;
-    };
-    let on_ground = e.as_ref().flags().contains(EntityFlags::ON_GROUND);
-    if let Some(v) = knockback(
-        e.as_ref().velocity(),
-        on_ground,
-        power,
-        xd,
-        zd,
-        resistance,
-        &mut m.random,
-    ) {
-        e.set_velocity(v);
-        e.set_flags(EntityFlags::HAS_IMPULSE, true);
-    }
+    apply_knockback_by(ents, target, power, xd, zd, by.map(|b| b.0));
 }
 
 /// The armour and armour toughness of a mob: its attributes with the modifiers of its
@@ -1703,25 +1636,32 @@ pub fn knock_living(
     // `KNOCKBACK_RESISTANCE`: netherite armour, attribute modifiers and commands.
     let resistance = super::attack::knockback_resistance(ents, target);
     let Entities { store, players, .. } = ents;
-    let Some(mut e) = store.get_mut(target) else {
+    let Some(e) = store.get_mut(target) else {
         return;
     };
     let Some(p) = players.get_mut(e.as_ref().kind_row()) else {
         return;
     };
     let on_ground = e.as_ref().flags().contains(EntityFlags::ON_GROUND);
+    let velocity = e.as_ref().velocity();
     // `this.random`: the player's own.
-    if let Some(v) = knockback(
-        e.as_ref().velocity(),
+    let Some(v) = knockback(
+        velocity,
         on_ground,
         power,
         xd,
         zd,
         resistance,
         &mut p.survival.random,
-    ) {
-        // `needsSync`: the viewers get the motion; the player itself only through the
-        // `hurtMarked` of a hit that took full damage.
+    ) else {
+        return;
+    };
+    let Some(v) = knockback_event(ents, target, by.map(|b| b.0), power, velocity, v) else {
+        return;
+    };
+    // `needsSync`: the viewers get the motion; the player itself only through the
+    // `hurtMarked` of a hit that took full damage.
+    if let Some(mut e) = ents.store.get_mut(target) {
         e.set_velocity(v);
         e.set_flags(EntityFlags::HAS_IMPULSE, true);
     }

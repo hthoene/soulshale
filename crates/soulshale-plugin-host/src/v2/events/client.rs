@@ -173,6 +173,6 @@ pub(crate) fn fire(
                 }
             );
         }
-        _ => {}
+        _ => super::gameplay::fire(e, c, conv, h),
     }
 }

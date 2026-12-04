@@ -794,7 +794,13 @@ pub fn add_effect(
     effect: crate::effect::EffectInstance,
     source: Option<EntityId>,
 ) {
-    crate::effect::living::add_detached_from(ents, target, effect, source);
+    crate::effect::living::add_detached_by(
+        ents,
+        target,
+        effect,
+        source,
+        crate::effect::active::effect_cause::ATTACK,
+    );
 }
 
 /// The rotation of a freshly spawned mob looking along `y_rot`.

@@ -436,6 +436,23 @@ fn tick_egg_or_bottle(t: &mut MissileTick<'_, '_>) {
             u32::from(hatching)
         };
         let (hatching, count, hatched) = egg_throw_event(t, owner, hatching, count);
+        // Paper's `ThrownEggHatchEvent`: the hatching and the number may change.
+        let (hatching, count) = match crate::gameplay_actions::fire(
+            t.ents,
+            crate::gameplay_actions::action::EGG_HATCH,
+            t.id,
+            |a| {
+                a.key(hatched.name())
+                    .value(i64::from(count))
+                    .flags(u32::from(hatching))
+            },
+        ) {
+            Some(f) => (
+                f.flags & 1 != 0,
+                u32::try_from(f.value.clamp(0, 127)).unwrap_or(count),
+            ),
+            None => (hatching, count),
+        };
         if hatching {
             let y_rot = t.core().map_or(0.0, |e| e.rot().y_rot);
             let variant = egg_variant(t.ents.missile(t.id).map(|d| &d.item));
@@ -455,10 +472,30 @@ fn tick_egg_or_bottle(t: &mut MissileTick<'_, '_>) {
         crate::mob::missile::land_event(t.env.out, t.level, t.id, owner, block, hit_at);
         // `ThrownExperienceBottle.onHit`: the splash particles and sound, 3 to 11 experience.
         let block = soulshale_base::BlockPos::containing(at.x, at.y, at.z);
-        t.cx.actions
-            .push(WorldAction::LevelEvent(2002, block, -13_083_194));
-        t.cx.actions.push(WorldAction::LevelEvent(1053, block, 0));
         let amount = 3 + random.next_int_bounded(5) + random.next_int_bounded(5);
+        // Bukkit's `ExpBottleEvent`: the experience and the effect may change.
+        let (amount, show) = match crate::gameplay_actions::fire(
+            t.ents,
+            crate::gameplay_actions::action::EXP_BOTTLE,
+            t.id,
+            |a| {
+                a.other_of(t.ents, target)
+                    .pos(block)
+                    .value(i64::from(amount))
+                    .flags(1)
+            },
+        ) {
+            Some(f) => (
+                i32::try_from(f.value.max(0)).unwrap_or(amount),
+                f.flags & 1 != 0,
+            ),
+            None => (amount, true),
+        };
+        if show {
+            t.cx.actions
+                .push(WorldAction::LevelEvent(2002, block, -13_083_194));
+        }
+        t.cx.actions.push(WorldAction::LevelEvent(1053, block, 0));
         let direction = match (target, before) {
             (None, Some((from, _))) => {
                 let to = from + velocity;

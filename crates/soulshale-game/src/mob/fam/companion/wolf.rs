@@ -333,7 +333,11 @@ pub fn hurt_filter(h: &mut Hurt<'_, '_>, amount: f32) -> Option<f32> {
     let before = crate::item::damage(&armor);
     let max = crate::item::max_damage(&armor);
     // `hurtAndBreak(ceil(damage), this, BODY)`: Unbreaking from the level random.
-    let change = crate::durability::change(&armor, amount.ceil() as i32, false, h.env.random);
+    let owner =
+        crate::gameplay_events::ItemOwner::of(h.ents, h.env.hooks, h.env.hook_world, h.target);
+    let change =
+        crate::durability::change_by(&armor, amount.ceil() as i32, false, h.env.random, owner);
+    let m = h.ents.mob_mut(h.target)?;
     let d = before + change;
     let broke = change != 0 && crate::durability::apply(&mut armor, d);
     m.equipment.set(EquipmentSlot::Body, armor);

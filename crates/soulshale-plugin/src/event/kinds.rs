@@ -727,6 +727,140 @@ impl EventKind for EntityChangeBlock {
     type Event<'a> = ChangeBlockEvent<'a>;
 }
 
+///  Since 2.4. A player is about to get exhaustion (`ExhaustionEvent`);
+///  cancellable.
+#[derive(Debug)]
+pub enum EntityExhaustion {}
+
+impl EventKind for EntityExhaustion {
+    const KIND: u32 = abi::events::event::ENTITY_EXHAUSTION;
+    type Event<'a> = ExhaustionEvent<'a>;
+}
+
+///  Since 2.4. An item of an entity is about to lose durability
+///  (`ItemDamageEvent`); cancellable.
+#[derive(Debug)]
+pub enum ItemDamage {}
+
+impl EventKind for ItemDamage {
+    const KIND: u32 = abi::events::event::ITEM_DAMAGE;
+    type Event<'a> = ItemDamageEvent<'a>;
+}
+
+///  Since 2.4. An item of an entity broke (`EntityItemEvent`).
+#[derive(Debug)]
+pub enum ItemBreak {}
+
+impl EventKind for ItemBreak {
+    const KIND: u32 = abi::events::event::ITEM_BREAK;
+    type Event<'a> = EntityItemEvent<'a>;
+}
+
+///  Since 2.4. An experience orb is about to mend an item of a player
+///  (`ItemMendEvent`); cancellable.
+#[derive(Debug)]
+pub enum PlayerItemMend {}
+
+impl EventKind for PlayerItemMend {
+    const KIND: u32 = abi::events::event::PLAYER_ITEM_MEND;
+    type Event<'a> = ItemMendEvent<'a>;
+}
+
+///  Since 2.4. A player's experience level changed (`LevelChangeEvent`).
+#[derive(Debug)]
+pub enum PlayerLevelChange {}
+
+impl EventKind for PlayerLevelChange {
+    const KIND: u32 = abi::events::event::PLAYER_LEVEL_CHANGE;
+    type Event<'a> = LevelChangeEvent<'a>;
+}
+
+///  Since 2.4. An entity is about to start or stop gliding, swimming or sitting
+///  (`EntityToggleEvent`); cancellable.
+#[derive(Debug)]
+pub enum EntityToggle {}
+
+impl EventKind for EntityToggle {
+    const KIND: u32 = abi::events::event::ENTITY_TOGGLE;
+    type Event<'a> = EntityToggleEvent<'a>;
+}
+
+///  Since 2.4. An item entity is about to despawn of age (`EntityEvent`);
+///  cancellable: its age starts again.
+#[derive(Debug)]
+pub enum ItemDespawn {}
+
+impl EventKind for ItemDespawn {
+    const KIND: u32 = abi::events::event::ITEM_DESPAWN;
+    type Event<'a> = EntityEvent<'a>;
+}
+
+///  Since 2.4. An item or experience orb is about to merge into another
+///  (`MergeEvent`); cancellable.
+#[derive(Debug)]
+pub enum EntityMerge {}
+
+impl EventKind for EntityMerge {
+    const KIND: u32 = abi::events::event::ENTITY_MERGE;
+    type Event<'a> = MergeEvent<'a>;
+}
+
+///  Since 2.4. A mob is about to be made by natural spawning or a spawner
+///  (`PreSpawnEvent`); cancellable.
+#[derive(Debug)]
+pub enum PreCreatureSpawn {}
+
+impl EventKind for PreCreatureSpawn {
+    const KIND: u32 = abi::events::event::PRE_CREATURE_SPAWN;
+    type Event<'a> = PreSpawnEvent<'a>;
+}
+
+///  Since 2.4. A status effect of a living entity is about to be added, changed or
+///  removed (`PotionEffectEvent`); cancellable.
+#[derive(Debug)]
+pub enum EntityPotionEffect {}
+
+impl EventKind for EntityPotionEffect {
+    const KIND: u32 = abi::events::event::ENTITY_POTION_EFFECT;
+    type Event<'a> = PotionEffectEvent<'a>;
+}
+
+///  Since 2.4. An entity's smaller action (`ActionEvent`):
+///  teleports, explosions, leads, shearing, knockback, air and more; cancellable where
+///  its `gameplay_action` says so.
+#[derive(Debug)]
+pub enum GameplayAction {}
+
+impl EventKind for GameplayAction {
+    const KIND: u32 = abi::events::event::GAMEPLAY_ACTION;
+    type Event<'a> = ActionEvent<'a>;
+}
+
+///  Since 2.4. The air of an entity is about to change
+///  (`ActionEvent` with
+///  `gameplay_action::AIR_CHANGE`);
+///  cancellable. Its own kind: it comes every tick while an entity is under water.
+#[derive(Debug)]
+pub enum EntityAirChange {}
+
+impl EventKind for EntityAirChange {
+    const KIND: u32 = abi::events::event::ENTITY_AIR_CHANGE;
+    type Event<'a> = ActionEvent<'a>;
+}
+
+///  Since 2.4. An entity was added to or removed from a world
+///  (`ActionEvent` with
+///  `gameplay_action::ADD_TO_WORLD`
+///  or `gameplay_action::REMOVE_FROM_WORLD`).
+///  Its own kind: it comes for every entity of a chunk that loads or unloads.
+#[derive(Debug)]
+pub enum EntityWorldChange {}
+
+impl EventKind for EntityWorldChange {
+    const KIND: u32 = abi::events::event::ENTITY_WORLD_CHANGE;
+    type Event<'a> = ActionEvent<'a>;
+}
+
 ///  A projectile is launched (`ProjectileLaunchEvent`); cancellable: it is removed.
 #[derive(Debug)]
 pub enum ProjectileLaunch {}

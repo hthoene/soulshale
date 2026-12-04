@@ -1,0 +1,151 @@
+//! Moved out of the parent module to keep it within the file size limit.
+
+#[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
+use super::*;
+
+/// `player.addEffect` from a block entity (beacon powers, conduit power): see
+/// [`add_detached`].
+pub fn add_to_player(ents: &mut Entities, player: EntityId, new: EffectInstance) -> bool {
+    add_detached_by(ents, player, new, None, active::effect_cause::BEACON)
+}
+
+/// `addEffect` on a player or mob outside its tick and without the world's environment
+/// (beacons, conduits, bosses, trial spawners), with `canBeAffected`: non-instant effects; the
+/// packets, flags, attributes and the sound follow with the entity's next tick. Returns
+/// whether the effect changed.
+pub fn add_detached(ents: &mut Entities, id: EntityId, new: EffectInstance) -> bool {
+    add_detached_from(ents, id, new, None)
+}
+
+/// [`add_detached`] with the entity that applies the effect (`addEffect(effect, source)`).
+pub fn add_detached_from(
+    ents: &mut Entities,
+    id: EntityId,
+    new: EffectInstance,
+    source: Option<EntityId>,
+) -> bool {
+    add_detached_by(ents, id, new, source, active::effect_cause::UNKNOWN)
+}
+
+/// [`add_detached_from`] for a plugin `cause` (`effect_cause`).
+pub fn add_detached_by(
+    ents: &mut Entities,
+    id: EntityId,
+    new: EffectInstance,
+    source: Option<EntityId>,
+    cause: u32,
+) -> bool {
+    !new.effect.is_instantaneous() && add_bare(ents, id, new, source, cause)
+}
+
+/// `addEffect` from a command (`/effect give`) on a player or mob of this world, with
+/// `canBeAffected`: like [`add_detached`], but instantaneous effects are kept too and apply
+/// with the entity's next effect tick (`InstantenousMobEffect.shouldApplyEffectTickThisTick`).
+/// Returns whether the effect changed.
+pub fn add_queued(ents: &mut Entities, id: EntityId, new: EffectInstance) -> bool {
+    add_queued_from(ents, id, new, None)
+}
+
+/// [`add_queued`] with the entity that applies the effect (`addEffect(effect, source)`, the
+/// command source's entity of `/effect give`).
+pub fn add_queued_from(
+    ents: &mut Entities,
+    id: EntityId,
+    new: EffectInstance,
+    source: Option<EntityId>,
+) -> bool {
+    add_bare(ents, id, new, source, active::effect_cause::COMMAND)
+}
+
+pub(super) fn add_bare(
+    ents: &mut Entities,
+    id: EntityId,
+    new: EffectInstance,
+    source: Option<EntityId>,
+    cause: u32,
+) -> bool {
+    let Some(kind) = ents.store.get(id).map(|e| e.kind()) else {
+        return false;
+    };
+    if !super::super::can_be_affected(kind, new.effect) || super::super::refuses_all_effects(kind) {
+        return false;
+    }
+    let gate = bare::Gate::of(ents, id, source);
+    if gate.is_some()
+        && let Some(fx) = ents.effects_mut(id)
+    {
+        fx.set_cause(cause);
+    }
+    if let Some(m) = ents.mob_mut(id) {
+        return active::add_from(&mut BareMobHost { m, kind, gate }, new, source);
+    }
+    let Some(data) = ents.player_mut(id) else {
+        return false;
+    };
+    active::add_from(&mut BareHost { player: data, gate }, new, source)
+}
+
+/// `addEffect(effect, source)` on any living entity: players and mobs, with `canBeAffected`.
+/// Returns whether the effect changed.
+pub fn add_to_entity(
+    level: &Level,
+    ents: &mut Entities,
+    env: &mut Env<'_>,
+    cx: &mut MobContext,
+    target: EntityId,
+    new: EffectInstance,
+) -> bool {
+    add_to_entity_from(level, ents, env, cx, target, new, None)
+}
+
+/// [`add_to_entity`] with the entity that applies the effect (`addEffect(effect, source)`).
+pub fn add_to_entity_from(
+    level: &Level,
+    ents: &mut Entities,
+    env: &mut Env<'_>,
+    cx: &mut MobContext,
+    target: EntityId,
+    new: EffectInstance,
+    source: Option<EntityId>,
+) -> bool {
+    add_to_entity_by(
+        level,
+        ents,
+        env,
+        cx,
+        target,
+        new,
+        source,
+        active::effect_cause::UNKNOWN,
+    )
+}
+
+/// [`add_to_entity_from`] for a plugin `cause` (`effect_cause`).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "add_to_entity_from's with the cause"
+)]
+pub fn add_to_entity_by(
+    level: &Level,
+    ents: &mut Entities,
+    env: &mut Env<'_>,
+    cx: &mut MobContext,
+    target: EntityId,
+    new: EffectInstance,
+    source: Option<EntityId>,
+    cause: u32,
+) -> bool {
+    let Some(kind) = ents.store.get(target).map(|e| e.kind()) else {
+        return false;
+    };
+    if !super::super::can_be_affected(kind, new.effect) || super::super::refuses_all_effects(kind) {
+        return false;
+    }
+    with_host(level, ents, env, cx, target, |host| {
+        if host.wants_effect_changes() {
+            host.effects().set_cause(cause);
+        }
+        active::add_from(host, new, source)
+    })
+    .unwrap_or(false)
+}

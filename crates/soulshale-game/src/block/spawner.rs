@@ -779,6 +779,15 @@ fn server_tick(level: &mut Level, holder: Holder, pos: BlockPos) {
         {
             continue;
         }
+        // Paper's `PreSpawnerSpawnEvent`: cancelled, the spawner starts a new delay.
+        let pre = crate::gameplay_events::pre_spawn_in(level, type_id, spawn_pos, Some(pos));
+        if pre != crate::gameplay_events::PreSpawn::Spawn {
+            delayed = true;
+            if pre == crate::gameplay_events::PreSpawn::Abort {
+                break;
+            }
+            continue;
+        }
         if kind.is_none() {
             // Entities besides mobs (`EntityType.loadEntityRecursive`): no mob checks, no
             // finalizeSpawn, no spawn animation.

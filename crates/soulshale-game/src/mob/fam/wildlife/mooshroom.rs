@@ -101,7 +101,7 @@ pub(super) fn interact(ix: &mut Interact<'_, '_>) -> Interaction {
         sound_at(ix.ents, ix.env, ix.target, sound, SoundSource::Neutral, 1.0);
         return Interaction::Success;
     }
-    if name == "minecraft:shears" && !baby {
+    if name == "minecraft:shears" && !baby && crate::gameplay_actions::shear_ok(ix) {
         shear(
             ix.level,
             ix.ents,

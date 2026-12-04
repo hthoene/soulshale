@@ -1,0 +1,85 @@
+//! Moved out of the parent module to keep it within the file size limit.
+
+#[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
+use super::*;
+
+/// `checkTotemDeathProtection` of a dying player that a death protection item in a hand
+/// saves: it is used up and the player lives on with one health point.
+pub(super) fn use_totem(
+    entity: &mut EntityMut<'_>,
+    player: &mut PlayerData,
+    env: &mut Env<'_>,
+    slot: crate::item::EquipmentSlot,
+    effects: Vec<crate::consumable::ConsumeEffect>,
+) {
+    let index = match slot {
+        crate::item::EquipmentSlot::OffHand => crate::inventory::OFFHAND,
+        _ => player.inventory.selected,
+    };
+    let used = player.inventory.get(index).with_count(1);
+    if let Some(s) = player.inventory.get_mut(index) {
+        s.shrink(1);
+    }
+    player.stats.award(
+        crate::stats::Stat::of(crate::stats::StatType::Used, used.item),
+        1,
+    );
+    player
+        .advancements
+        .trigger(crate::advancements::trigger::Event::Item(
+            crate::advancements::trigger::TriggerKind::USED_TOTEM,
+            used.clone(),
+        ));
+    // `causeUseVibration(ITEM_INTERACT_FINISH)`.
+    if crate::consumable::use_vibrations(&used) {
+        let e = entity.as_ref();
+        crate::survival::game_event(
+            env.out,
+            crate::level::game_event::events().item_interact_finish,
+            e.pos(),
+            Some(e.id()),
+        );
+    }
+    set_health(entity, &mut player.survival, 1.0);
+    // `ApplyStatusEffectsConsumeEffect`: one roll of the player's random per entry.
+    let rolls: Vec<f32> = effects
+        .iter()
+        .filter(|e| matches!(e, crate::consumable::ConsumeEffect::Apply(..)))
+        .map(|_| player.survival.random.next_float())
+        .collect();
+    let mut sounds = Vec::new();
+    let mut teleports = Vec::new();
+    {
+        let mut host = crate::effect::living::PlayerHost {
+            entity: &mut *entity,
+            player: &mut *player,
+            env: &mut *env,
+            players: None,
+            names: &[],
+        };
+        let mut rolls = rolls.into_iter();
+        let mut roll = || rolls.next().unwrap_or(0.0);
+        crate::totem::apply_effects(
+            &effects,
+            soulshale_data::entity::ids::PLAYER,
+            &mut host,
+            &mut roll,
+            &mut |s| sounds.push(s.to_owned()),
+            &mut |diameter, particles| teleports.push((diameter, particles)),
+        );
+    }
+    // `teleport_randomly` needs the entities: right after the hurt
+    // (`chorus::apply_pending_teleports`).
+    player.survival.pending_teleports.extend(teleports);
+    let at = entity.as_ref().pos();
+    for s in sounds {
+        crate::totem::play_consume_sound(
+            env.out,
+            at,
+            &s,
+            soulshale_protocol::packets::play::clientbound::SoundSource::Players,
+        );
+    }
+    let (id, network_id) = (entity.as_ref().id(), entity.as_ref().network_id().0);
+    crate::totem::animation(env.out, id, network_id);
+}

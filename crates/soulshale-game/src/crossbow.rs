@@ -650,6 +650,11 @@ pub fn mob_shoot(t: &mut crate::mob::Tick<'_, '_>, target: Option<EntityId>, pow
     let mut random = t.mob_ref().random.clone();
     let id = t.id;
     let mut broke = false;
+    let item_hooks = t
+        .level
+        .hooks()
+        .filter(|h| crate::gameplay_events::wants_item(&***h))
+        .cloned();
     let level_random = &mut *t.env.random;
     shoot(
         t.ents,
@@ -665,14 +670,24 @@ pub fn mob_shoot(t: &mut crate::mob::Tick<'_, '_>, target: Option<EntityId>, pow
         target,
         |ents, amount| {
             // `hurtAndBreak` of the crossbow (as `living::hurt_equipment`).
-            let Some(m) = ents.mob_mut(id) else {
+            let Some(mut s) = ents.mob(id).map(|m| m.equipment.get(slot).clone()) else {
                 return false;
             };
-            let mut s = m.equipment.get(slot).clone();
-            let change = crate::durability::change(&s, amount, false, &mut *level_random);
+            let owner = item_hooks.as_deref().and_then(|h| {
+                crate::gameplay_events::ItemOwner::of(
+                    ents,
+                    h,
+                    crate::hooks::HookWorld::entities(ents),
+                    id,
+                )
+            });
+            let change = crate::durability::change_by(&s, amount, false, &mut *level_random, owner);
             if change == 0 {
                 return false;
             }
+            let Some(m) = ents.mob_mut(id) else {
+                return false;
+            };
             let d = item::damage(&s) + change;
             broke |= crate::durability::apply(&mut s, d);
             m.equipment.set(slot, s);

@@ -694,6 +694,13 @@ pub fn tick(t: &mut Tick<'_, '_>, g: &mut MoveGoal) {
             if *break_time == total
                 && valid(t.env.difficulty)
                 && t.may_change_block(door.pos, BlockState::AIR)
+                // Bukkit's `EntityBreakDoorEvent`: cancelled, the door stays.
+                && crate::gameplay_actions::allowed(
+                    t.ents,
+                    crate::gameplay_actions::action::BREAK_DOOR,
+                    t.id,
+                    |a| a.pos(door.pos),
+                )
             {
                 let pos = door.pos;
                 t.cx.actions

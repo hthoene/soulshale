@@ -196,7 +196,9 @@ pub(super) fn snow_interact(ix: &mut Interact<'_, '_>) -> Interaction {
     if crate::item::item_id(ix.stack).name() != "minecraft:shears" {
         return Interaction::Pass;
     }
-    if !ix.ents.mob(ix.target).is_some_and(|m| st(m).pumpkin) {
+    if !ix.ents.mob(ix.target).is_some_and(|m| st(m).pumpkin)
+        || !crate::gameplay_actions::shear_ok(ix)
+    {
         return Interaction::Pass;
     }
     snow_shear(

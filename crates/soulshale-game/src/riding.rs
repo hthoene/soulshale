@@ -1404,7 +1404,8 @@ pub fn boost(
     if creative {
         return true;
     }
-    let n = crate::durability::change(stack, cost, false, env.random);
+    let owner = crate::gameplay_events::ItemOwner::of(ents, env.hooks, env.hook_world, player);
+    let n = crate::durability::change_by(stack, cost, false, env.random, owner);
     if n == 0 {
         return true;
     }
@@ -1424,7 +1425,7 @@ pub fn boost(
             );
         }
     }
-    if d >= crate::item::max_damage(stack) {
+    if crate::gameplay_events::apply_damage(owner, stack, |s| d >= crate::item::max_damage(s)) {
         // `onEquippedItemBroken`.
         let slot = match hand {
             soulshale_protocol::packets::play::serverbound::Hand::MainHand => {

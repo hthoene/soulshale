@@ -333,6 +333,16 @@ decl! {
             pub player: Uuid,
             /// One of [`fish_state`].
             pub state: u32,
+            /// Since 2.4. The bobber ([`Uuid::NIL`] when the rod is cast: it is not made yet).
+            pub hook: Uuid,
+            /// Since 2.4. The entity hooked or the item caught ([`Uuid::NIL`] for none).
+            pub caught: Uuid,
+            /// Since 2.4. The hand holding the rod, one of [`hand`].
+            pub hand: u32,
+            /// Since 2.4. The experience a fish drops; changeable.
+            pub experience: i32,
+            /// Since 2.4. The item caught ([`fish_state::CAUGHT_FISH`]; empty otherwise).
+            pub item: ItemStack,
         }
         /// `PLAYER_BED_ENTER`, `PLAYER_BED_LEAVE`, `PLAYER_SPAWN_CHANGE`, `BLOCK_BREAK`,
         /// `BLOCK_PLACE` and `BLOCK_FERTILIZE`.

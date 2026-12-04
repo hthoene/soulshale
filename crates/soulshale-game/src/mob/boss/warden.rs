@@ -453,7 +453,13 @@ pub fn apply_darkness_around(
         }
     }
     for id in targets {
-        crate::effect::living::add_detached_from(ents, id, darkness.clone(), source);
+        crate::effect::living::add_detached_by(
+            ents,
+            id,
+            darkness.clone(),
+            source,
+            crate::effect::active::effect_cause::WARDEN,
+        );
     }
 }
 

@@ -3575,14 +3575,14 @@ fn touch_orb(
         return;
     };
     let random = &mut player.survival.random;
-    let points = orbs::take_one(
+    let Some(points) = orbs::take_one(
         ents,
         orb,
         &mut player.inventory,
         &data.enchanting,
         &mut |n| random.next_int_bounded(n),
-    );
-    let Some(points) = points else {
+        &mut |_, _, repair, _| Some(repair),
+    ) else {
         return;
     };
     if points > 0 {

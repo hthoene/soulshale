@@ -63,6 +63,28 @@ pub fn can_glide(entity: &EntityRef<'_>, player: &PlayerData) -> bool {
 
 /// `player_command` `START_FALL_FLYING`: `tryToStartFallFlying`, else `stopFallFlying`.
 pub fn start_fall_flying(ents: &mut Entities, player: EntityId) {
+    // Bukkit's `EntityToggleGlideEvent` before the glide starts or a glide stops.
+    if ents
+        .hooks_for(soulshale_abi::v2::events::event::ENTITY_TOGGLE)
+        .is_some()
+        && let Some(entity) = ents.store.get(player)
+        && let Some(data) = ents.players.get(entity.kind_row())
+    {
+        let f = data.survival.fluids;
+        let flying = entity.flags().contains(EntityFlags::FALL_FLYING);
+        let start = !flying && can_glide(&entity, data) && !f.in_water() && !f.in_lava();
+        if (start || flying)
+            && !crate::gameplay_events::toggle_of(
+                ents,
+                crate::hooks::HookWorld::entities(ents),
+                player,
+                crate::gameplay_events::toggle_kind::GLIDE,
+                start,
+            )
+        {
+            return;
+        }
+    }
     let Entities { store, players, .. } = ents;
     let Some(mut entity) = store.get_mut(player) else {
         return;
@@ -76,6 +98,18 @@ pub fn start_fall_flying(ents: &mut Entities, player: EntityId) {
     // `stopFallFlying` sets the flag and clears it: the client hears it is off.
     entity.set_flags(EntityFlags::FALL_FLYING, start);
     entity.mark_data_dirty();
+}
+
+/// Bukkit's `EntityToggleGlideEvent` of a gliding player about to stop: whether it may.
+pub fn may_stop_gliding(entity: &EntityMut<'_>, env: &Env<'_>) -> bool {
+    crate::gameplay_events::toggle(
+        env.hooks,
+        env.hook_world,
+        entity.as_ref().uuid(),
+        "minecraft:player",
+        crate::gameplay_events::toggle_kind::GLIDE,
+        false,
+    )
 }
 
 /// `updateFallFlying` of a gliding player (in `aiStep`, before its travel): a slow fall caps
@@ -92,8 +126,10 @@ pub fn update_fall_flying(entity: &mut EntityMut<'_>, player: &mut PlayerData, e
         player.survival.fall_distance = 1.0;
     }
     if !can_glide(&entity.as_ref(), player) {
-        entity.set_flags(EntityFlags::FALL_FLYING, false);
-        entity.mark_data_dirty();
+        if may_stop_gliding(entity, env) {
+            entity.set_flags(EntityFlags::FALL_FLYING, false);
+            entity.mark_data_dirty();
+        }
         return;
     }
     let ticks = player.survival.fall_fly_ticks.saturating_add(1);
@@ -141,7 +177,10 @@ pub(crate) fn hurt_slot(
         EquipmentSlot::Body | EquipmentSlot::Saddle => return,
     };
     let stack = player.inventory.get(index).clone();
-    let change = crate::durability::change(&stack, 1, false, env.random);
+    let owner = crate::gameplay_events::wants_item(env.hooks).then(|| {
+        crate::gameplay_events::ItemOwner::player(env.hooks, env.hook_world, entity.as_ref().uuid())
+    });
+    let change = crate::durability::change_by(&stack, 1, false, env.random, owner);
     if change == 0 {
         return;
     }
@@ -149,12 +188,14 @@ pub(crate) fn hurt_slot(
         return;
     };
     let d = item::damage(s).saturating_add(change);
-    if crate::advancements::view::apply_damage(
-        Some(&mut player.advancements),
-        Some(&mut player.stats),
-        s,
-        d,
-    ) {
+    if crate::gameplay_events::apply_damage(owner, s, |s| {
+        crate::advancements::view::apply_damage(
+            Some(&mut player.advancements),
+            Some(&mut player.stats),
+            s,
+            d,
+        )
+    }) {
         let e = entity.as_ref();
         env.out.push(crate::survival::Effect::Tracking {
             entity: e.id(),

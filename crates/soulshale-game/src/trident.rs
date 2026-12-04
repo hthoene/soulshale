@@ -209,6 +209,14 @@ pub fn release(
     yd *= riptide / dist;
     zd *= riptide / dist;
     let push = Vec3::new(f64::from(xd), f64::from(yd), f64::from(zd));
+    // Bukkit's `PlayerRiptideEvent`: the launch may change.
+    let push = crate::gameplay_actions::fire(
+        ents,
+        crate::gameplay_actions::action::RIPTIDE,
+        player,
+        |a| a.item(&stack).to(push, 0.0, 0.0),
+    )
+    .map_or(push, |f| f.to);
     let simulated = ents
         .player(player)
         .is_some_and(|p| p.survival.simulate_movement);
@@ -245,7 +253,8 @@ fn hurt_without_breaking(ents: &mut Entities, env: &mut Env<'_>, player: EntityI
     let creative = ents
         .player(player)
         .is_some_and(|p| p.game_mode == soulshale_config::GameMode::Creative);
-    let change = crate::durability::change(&stack, 1, creative, env.random);
+    let owner = crate::gameplay_events::ItemOwner::of(ents, env.hooks, env.hook_world, player);
+    let change = crate::durability::change_by(&stack, 1, creative, env.random, owner);
     if change == 0 {
         return;
     }

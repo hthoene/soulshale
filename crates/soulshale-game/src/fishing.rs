@@ -61,6 +61,36 @@ pub struct Bobber {
     pub hooked_network: i32,
 }
 
+/// Paper's `PlayerFishEvent` of a fish (`CAUGHT_FISH`) about to drop with `amount`
+/// experience: the experience, `None` when cancelled.
+fn catch_event(
+    env: &Env<'_>,
+    world: crate::hooks::HookWorld<'_>,
+    player: u128,
+    catch: &mut crate::hooks::FishCatch,
+    item: u128,
+    stack: &ItemStack,
+    amount: i32,
+) -> Option<i32> {
+    if !env.hooks.wants(soulshale_abi::event::PLAYER_FISH) {
+        return Some(amount);
+    }
+    catch.caught = item;
+    catch.experience = amount;
+    catch.item = Some(stack.clone());
+    env.hooks
+        .player_fish(world, player, "caught_fish", catch)
+        .then_some(catch.experience)
+}
+
+/// The `hand` number of a hand.
+fn hand_code(hand: Hand) -> u32 {
+    match hand {
+        Hand::MainHand => 0,
+        Hand::OffHand => 1,
+    }
+}
+
 /// `FishingRodItem.use`: reels in the player's bobber or casts a new one.
 #[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub fn use_rod(
@@ -107,10 +137,16 @@ pub fn use_rod(
         );
         return Used::Success;
     }
-    if !env
-        .hooks
-        .player_fish(crate::hooks::HookWorld::split(level, ents), uuid, "fishing")
-    {
+    let mut catch = crate::hooks::FishCatch {
+        hand: hand_code(hand),
+        ..crate::hooks::FishCatch::default()
+    };
+    if !env.hooks.player_fish(
+        crate::hooks::HookWorld::split(level, ents),
+        uuid,
+        "fishing",
+        &mut catch,
+    ) {
         return Used::Pass;
     }
     let pitch = 0.4 / (env.random.next_float() * 0.4 + 0.8);
@@ -209,20 +245,22 @@ fn hurt_rod(
     let creative = ents
         .player(player)
         .is_some_and(|p| p.game_mode == GameMode::Creative);
-    let points = crate::durability::change(rod, damage, creative, env.random);
+    let owner = crate::gameplay_events::ItemOwner::of(ents, env.hooks, env.hook_world, player);
+    let points = crate::durability::change_by(rod, damage, creative, env.random, owner);
     if points == 0 {
         return;
     }
     let d = item::damage(rod) + points;
-    let broke = match ents.player_mut(player) {
-        Some(p) => crate::advancements::view::apply_damage(
-            Some(&mut p.advancements),
-            Some(&mut p.stats),
-            rod,
-            d,
-        ),
-        None => crate::advancements::view::apply_damage(None, None, rod, d),
-    };
+    let broke =
+        crate::gameplay_events::apply_damage(owner, rod, |rod| match ents.player_mut(player) {
+            Some(p) => crate::advancements::view::apply_damage(
+                Some(&mut p.advancements),
+                Some(&mut p.stats),
+                rod,
+                d,
+            ),
+            None => crate::advancements::view::apply_damage(None, None, rod, d),
+        });
     if broke {
         let slot = match hand {
             Hand::MainHand => item::EquipmentSlot::MainHand,
@@ -815,7 +853,7 @@ fn retrieve(
     rod: &ItemStack,
     hand: Hand,
 ) -> i32 {
-    let _ = (hand, cx);
+    let _ = cx;
     if should_stop(ents, bobber, owner) {
         discard(ents, bobber);
         return 0;
@@ -846,9 +884,24 @@ fn retrieve(
         "reel_in"
     };
     let uuid = ents.store.get(owner).map_or(0, |e| e.uuid());
-    if !env
-        .hooks
-        .player_fish(crate::hooks::HookWorld::split(level, ents), uuid, state)
+    let hook = ents.store.get(bobber).map_or(0, |e| e.uuid());
+    // Paper fires a catch's event per item with its experience, below.
+    let mut catch = crate::hooks::FishCatch {
+        hook,
+        caught: b
+            .hooked
+            .and_then(|h| ents.store.get(h))
+            .map_or(0, |e| e.uuid()),
+        hand: hand_code(hand),
+        ..crate::hooks::FishCatch::default()
+    };
+    if state != "caught_fish"
+        && !env.hooks.player_fish(
+            crate::hooks::HookWorld::split(level, ents),
+            uuid,
+            state,
+            &mut catch,
+        )
     {
         return 0;
     }
@@ -892,7 +945,17 @@ fn retrieve(
         }
         let mut own = LegacyRandom::from_state(d.random_state);
         for stack in items {
-            let (uuid, y_rot, _, item_random) = crate::mob::new_item_entity();
+            let (item_uuid, y_rot, _, item_random) = crate::mob::new_item_entity();
+            let amount = own.next_int_bounded(6) + 1;
+            let world = crate::hooks::HookWorld::split(level, ents);
+            let Some(amount) = catch_event(env, world, uuid, &mut catch, item_uuid, &stack, amount)
+            else {
+                if let Some(m) = ents.missile_mut(bobber) {
+                    m.random_state = own.state();
+                }
+                return 0;
+            };
+            let uuid = item_uuid;
             let (xa, ya, za) = (opos.x - bpos.x, opos.y - bpos.y, opos.z - bpos.z);
             let velocity = Vec3::new(
                 xa * 0.1,
@@ -910,15 +973,16 @@ fn retrieve(
                 pickup_delay: 0,
                 stack,
             });
-            let amount = own.next_int_bounded(6) + 1;
-            crate::experience_orb::spawn(
-                ents,
-                Some(level),
-                network_ids,
-                Vec3::new(opos.x, opos.y + 0.5, opos.z + 0.5),
-                Vec3::ZERO,
-                amount,
-            );
+            if amount > 0 {
+                crate::experience_orb::spawn(
+                    ents,
+                    Some(level),
+                    network_ids,
+                    Vec3::new(opos.x, opos.y + 0.5, opos.z + 0.5),
+                    Vec3::ZERO,
+                    amount,
+                );
+            }
             if fish && let Some(p) = ents.player_mut(owner) {
                 p.stats.award(crate::stats::custom::FISH_CAUGHT, 1);
             }

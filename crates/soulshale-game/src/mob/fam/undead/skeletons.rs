@@ -436,7 +436,7 @@ pub fn interact(ix: &mut Interact<'_, '_>) -> Interaction {
     if m.kind != Kind::Bogged || crate::item::item_id(ix.stack).name() != "minecraft:shears" {
         return Interaction::Pass;
     }
-    if ss(m).is_some_and(|s| s.sheared) {
+    if ss(m).is_some_and(|s| s.sheared) || !crate::gameplay_actions::shear_ok(ix) {
         return Interaction::Pass;
     }
     shear(

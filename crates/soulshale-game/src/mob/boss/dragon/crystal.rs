@@ -246,17 +246,27 @@ pub fn hurt_crystal(
     if cause_is_dragon {
         return false;
     }
+    let explodes = !env.types.is(source.kind, tag::IS_EXPLOSION);
+    // Bukkit's `ExplosionPrimeEvent`: cancelled, the crystal stays.
+    let radius = if explodes {
+        match crate::gameplay_actions::explosion_prime(ents, id, 6.0, false) {
+            Some((radius, _)) => radius,
+            None => return false,
+        }
+    } else {
+        6.0
+    };
     let Some(c) = crystal_mut(ents, id) else {
         return false;
     };
     c.removed = true;
     cx.discarded.push(id);
-    if !env.types.is(source.kind, tag::IS_EXPLOSION) {
+    if explodes {
         cx.actions.push(WorldAction::ExplodeWith {
             source: Some(id),
             indirect: source.cause,
             pos,
-            radius: 6.0,
+            radius,
             blocks: true,
         });
     }

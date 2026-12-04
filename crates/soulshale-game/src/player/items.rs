@@ -400,6 +400,7 @@ fn use_instrument(
         1.0,
     );
     let i = hand_index(ents, player, hand);
+    let owner = crate::gameplay_events::ItemOwner::of(ents, env.hooks, env.hook_world, player);
     let Some(p) = ents.player_mut(player) else {
         return;
     };
@@ -410,11 +411,12 @@ fn use_instrument(
     ));
     // `hurtAndBreak(durabilityDamage, player, hand)`.
     let change = if instrument.durability_damage > 0 {
-        crate::durability::change(
+        crate::durability::change_by(
             p.inventory.get(i),
             instrument.durability_damage,
             creative,
             env.random,
+            owner,
         )
     } else {
         0
@@ -424,12 +426,14 @@ fn use_instrument(
         && let Some(s) = p.inventory.get_mut(i)
     {
         let d = item::damage(s).saturating_add(change);
-        broke = crate::advancements::view::apply_damage(
-            Some(&mut p.advancements),
-            Some(&mut p.stats),
-            s,
-            d,
-        );
+        broke = crate::gameplay_events::apply_damage(owner, s, |s| {
+            crate::advancements::view::apply_damage(
+                Some(&mut p.advancements),
+                Some(&mut p.stats),
+                s,
+                d,
+            )
+        });
     }
     if instrument.use_duration > 0.0 {
         #[allow(

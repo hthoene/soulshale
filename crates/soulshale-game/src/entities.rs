@@ -522,13 +522,17 @@ impl Entities {
             y_head_rot: y_rot,
         };
         let items = &mut self.items;
-        self.store.spawn(new, |id| items.push(id, data))
+        let id = self.store.spawn(new, |id| items.push(id, data));
+        crate::gameplay_actions::added_to_world(self, id);
+        id
     }
 
     /// Adds a falling block entity.
     pub fn spawn_falling_block(&mut self, new: NewEntity, data: FallingBlockData) -> EntityId {
         let falling_blocks = &mut self.falling_blocks;
-        self.store.spawn(new, |id| falling_blocks.push(id, data))
+        let id = self.store.spawn(new, |id| falling_blocks.push(id, data));
+        crate::gameplay_actions::added_to_world(self, id);
+        id
     }
 
     /// The falling block data of an entity.
@@ -567,13 +571,16 @@ impl Entities {
         for i in 1..=parts {
             self.by_network_id.insert(network_id.wrapping_add(i), id);
         }
+        crate::gameplay_actions::added_to_world(self, id);
         id
     }
 
     /// Adds an arrow.
     pub fn spawn_arrow(&mut self, new: NewEntity, data: ArrowData) -> EntityId {
         let arrows = &mut self.arrows;
-        self.store.spawn(new, |id| arrows.push(id, data))
+        let id = self.store.spawn(new, |id| arrows.push(id, data));
+        crate::gameplay_actions::added_to_world(self, id);
+        id
     }
 
     /// Adds a projectile of the missile store.
@@ -587,6 +594,7 @@ impl Entities {
         let id = self.store.spawn(new, |id| missiles.push(id, data));
         // Players hit fireballs, wind charges and shulker bullets.
         self.by_network_id.insert(network_id, id);
+        crate::gameplay_actions::added_to_world(self, id);
         id
     }
 
@@ -616,6 +624,7 @@ impl Entities {
         let id = self.store.spawn(new, |id| specials.push(id, data));
         // End crystals are attacked by players.
         self.by_network_id.insert(network_id, id);
+        crate::gameplay_actions::added_to_world(self, id);
         id
     }
 
@@ -716,7 +725,9 @@ impl Entities {
     /// Adds a primed TNT entity.
     pub fn spawn_primed_tnt(&mut self, new: NewEntity, data: PrimedTntData) -> EntityId {
         let primed_tnts = &mut self.primed_tnts;
-        self.store.spawn(new, |id| primed_tnts.push(id, data))
+        let id = self.store.spawn(new, |id| primed_tnts.push(id, data));
+        crate::gameplay_actions::added_to_world(self, id);
+        id
     }
 
     /// Adds an area effect cloud.
@@ -726,7 +737,9 @@ impl Entities {
         data: crate::effect::cloud::CloudData,
     ) -> EntityId {
         let clouds = &mut self.clouds;
-        self.store.spawn(new, |id| clouds.push(id, data))
+        let id = self.store.spawn(new, |id| clouds.push(id, data));
+        crate::gameplay_actions::added_to_world(self, id);
+        id
     }
 
     /// The area effect cloud data of an entity.
@@ -895,7 +908,9 @@ impl Entities {
     /// Adds an experience orb.
     pub fn spawn_experience_orb(&mut self, new: NewEntity, data: ExperienceOrbData) -> EntityId {
         let orbs = &mut self.experience_orbs;
-        self.store.spawn(new, |id| orbs.push(id, data))
+        let id = self.store.spawn(new, |id| orbs.push(id, data));
+        crate::gameplay_actions::added_to_world(self, id);
+        id
     }
 
     /// The experience orb data of an entity.
@@ -922,6 +937,7 @@ impl Entities {
         let decor = &mut self.decor;
         let id = self.store.spawn(new, |id| decor.push(id, data));
         self.by_network_id.insert(network_id, id);
+        crate::gameplay_actions::added_to_world(self, id);
         id
     }
 
@@ -971,7 +987,9 @@ impl Entities {
         data: crate::lightning::LightningData,
     ) -> EntityId {
         let bolts = &mut self.bolts;
-        self.store.spawn(new, |id| bolts.push(id, data))
+        let id = self.store.spawn(new, |id| bolts.push(id, data));
+        crate::gameplay_actions::added_to_world(self, id);
+        id
     }
 
     /// The lightning bolt data of an entity.
@@ -1001,7 +1019,12 @@ impl Entities {
         {
             self.destroyed.push(e.uuid());
         }
-        self.despawn_kept(id)
+        crate::gameplay_actions::removed_from_world(
+            self,
+            id,
+            crate::gameplay_actions::remove_cause::DISCARD,
+        );
+        self.take_out(id)
     }
 
     /// A mob's `invulnerableDuration`: Vanilla's 20 unless a plugin changed it.
@@ -1015,6 +1038,15 @@ impl Entities {
     /// [`Entities::despawn`] of an entity that lives on elsewhere (unloaded into its chunk,
     /// moved to another world): it keeps its scores.
     pub fn despawn_kept(&mut self, id: EntityId) -> Option<Removed> {
+        crate::gameplay_actions::removed_from_world(
+            self,
+            id,
+            crate::gameplay_actions::remove_cause::UNLOAD,
+        );
+        self.take_out(id)
+    }
+
+    fn take_out(&mut self, id: EntityId) -> Option<Removed> {
         if !self.npcs.is_empty()
             && let Some(npc) = self.npcs.remove(&id)
             && npc.player.is_some()

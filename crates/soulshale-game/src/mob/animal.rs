@@ -26,6 +26,10 @@ use crate::level::Level;
 use crate::survival::player::Env;
 use crate::survival::rules::Rule;
 use crate::survival::{Effect, play_sound};
+mod held_wear;
+pub use held_wear::hurt_held;
+mod dye;
+use dye::dye_sheep;
 
 /// `InteractionResult`, as far as the server acts on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -537,47 +541,6 @@ pub fn fill_held(
     }
 }
 
-/// `hurtAndBreak(amount, player, hand)` of the stack in a hand: the `item_damage` effects
-/// (Unbreaking) from the level random, and the break event of the hand when it breaks.
-pub fn hurt_held(
-    ents: &mut Entities,
-    env: &mut Env<'_>,
-    player: EntityId,
-    hand: Hand,
-    amount: i32,
-) {
-    let n = crate::durability::change(
-        &held(ents, player, hand),
-        amount,
-        infinite(ents, player),
-        env.random,
-    );
-    if n == 0 {
-        return;
-    }
-    let i = hand_index(ents, player, hand);
-    let Some(p) = ents.player_mut(player) else {
-        return;
-    };
-    let crate::player::PlayerData {
-        inventory,
-        advancements,
-        stats,
-        ..
-    } = p;
-    let Some(s) = inventory.get_mut(i) else {
-        return;
-    };
-    let d = item::damage(s) + n;
-    if crate::advancements::view::apply_damage(Some(advancements), Some(stats), s, d) {
-        let slot = match hand {
-            Hand::MainHand => item::EquipmentSlot::MainHand,
-            Hand::OffHand => item::EquipmentSlot::OffHand,
-        };
-        crate::durability::broken_in_env(ents, env, player, slot);
-    }
-}
-
 /// `Player.interactOn(entity, hand, location)` for a mob: the mob's own interaction, then the
 /// held item's (`interactLivingEntity`).
 #[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
@@ -784,9 +747,18 @@ fn own_interact(
                 pitch,
                 seed,
             );
-            if let Some(c) = ents
-                .mob_mut(target)
-                .and_then(super::fam::classic::try_creeper_mut)
+            // Paper's `CreeperIgniteEvent`: cancelled, the creeper stays calm.
+            let ignite = crate::gameplay_actions::fire(
+                ents,
+                crate::gameplay_actions::action::CREEPER_IGNITE,
+                target,
+                |a| a.flags(1),
+            )
+            .is_none_or(|f| !f.cancelled && f.flags & 1 != 0);
+            if ignite
+                && let Some(c) = ents
+                    .mob_mut(target)
+                    .and_then(super::fam::classic::try_creeper_mut)
             {
                 c.ignited = true;
             }
@@ -825,7 +797,16 @@ fn own_interact(
             let ready = ents
                 .mob(target)
                 .is_some_and(|m| m.is_alive() && !m.sheared && !m.baby);
-            if ready {
+            // Bukkit's `PlayerShearEntityEvent`: cancelled, nothing happens.
+            if ready
+                && crate::gameplay_actions::player_shear(
+                    ents,
+                    player,
+                    target,
+                    u32::from(hand == Hand::OffHand),
+                    stack,
+                )
+            {
                 shear_sheep(level, ents, env, target, SoundSource::Players, stack);
                 let event = crate::level::game_event::events().shear;
                 entity_game_event(ents, env, target, event, Some(player));
@@ -979,11 +960,24 @@ pub fn animal_interact(
                 .is_some_and(|b| b.has(super::brain::MemoryType::Pacified)));
     if age == 0 && can_fall_in_love {
         use_player_item(ents, env, player, target, hand, stack);
-        if let Some(m) = ents.mob_mut(target) {
-            m.in_love = 600;
-            m.love_cause = uuid;
+        // Bukkit's `EntityEnterLoveModeEvent`: cancelled, the food is eaten without love.
+        let ticks = match crate::gameplay_actions::fire(
+            ents,
+            crate::gameplay_actions::action::ENTER_LOVE_MODE,
+            target,
+            |a| a.other_of(ents, Some(player)).value(600),
+        ) {
+            Some(f) if f.cancelled => None,
+            Some(f) => Some(i32::try_from(f.value).unwrap_or(600)),
+            None => Some(600),
+        };
+        if let Some(ticks) = ticks {
+            if let Some(m) = ents.mob_mut(target) {
+                m.in_love = ticks;
+                m.love_cause = uuid;
+            }
+            entity_event(ents, env, target, 18);
         }
-        entity_event(ents, env, target, 18);
         eating_sound(ents, env, target);
         return Interaction::Success;
     }
@@ -1218,6 +1212,15 @@ fn name_tag(
         return Interaction::Pass;
     };
     let name: Box<[u8]> = name.into();
+    // Paper's `PlayerNameEntityEvent`: cancelled, the tag stays unused.
+    if !crate::gameplay_actions::allowed(
+        ents,
+        crate::gameplay_actions::action::NAME_ENTITY,
+        player,
+        |a| a.other_of(ents, Some(target)).item(stack),
+    ) {
+        return Interaction::Pass;
+    }
     if let Some(m) = ents.mob_mut(target) {
         m.custom_name = Some(name);
         m.persistent = true;
@@ -1476,59 +1479,6 @@ fn equip_on_target(
     if let Some(update) = super::equipment::tracking_update(ents, target) {
         env.out.push(update);
     }
-    Interaction::Success
-}
-
-/// `DyeItem.interactLivingEntity`: a dye colours an alive, unshorn sheep of another colour.
-fn dye_sheep(
-    ents: &mut Entities,
-    env: &mut Env<'_>,
-    player: EntityId,
-    target: EntityId,
-    hand: Hand,
-    stack: &ItemStack,
-) -> Interaction {
-    let Some(color) = crate::block::sign::dye_color(stack)
-        .and_then(|c| crate::block::sign::DYE_COLORS.iter().position(|d| *d == c))
-        .and_then(|c| u8::try_from(c).ok())
-    else {
-        return Interaction::Pass;
-    };
-    let Some(m) = ents.mob(target) else {
-        return Interaction::Pass;
-    };
-    let old = super::fam::classic::sheep(m).color;
-    if m.kind != Kind::Sheep || !m.is_alive() || m.sheared || old == color {
-        return Interaction::Pass;
-    }
-    let uuid = |ents: &Entities, id| ents.store.get(id).map_or(0, |e| e.uuid());
-    let name = crate::block::sign::DYE_COLORS[usize::from(color)];
-    if !env.hooks.sheep_dye_wool(
-        crate::hooks::HookWorld::entities(ents),
-        uuid(ents, target),
-        name,
-        uuid(ents, player),
-    ) {
-        return Interaction::Pass;
-    }
-    // `level.playSound(player, sheep, ...)`: the player's own client plays it itself.
-    crate::survival::play_entity_sound(
-        env.out,
-        ents,
-        Some(player),
-        target,
-        "minecraft:item.dye.use",
-        SoundSource::Players,
-        1.0,
-        1.0,
-    );
-    if let Some(m) = ents.mob_mut(target) {
-        super::fam::classic::sheep_mut(m).color = color;
-    }
-    if let Some(mut e) = ents.store.get_mut(target) {
-        e.mark_data_dirty();
-    }
-    use_item(ents, player, hand);
     Interaction::Success
 }
 

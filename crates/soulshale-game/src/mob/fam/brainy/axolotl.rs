@@ -253,7 +253,7 @@ fn apply_supporting_effects(t: &mut Tick<'_, '_>, player: EntityId) {
         let previous = regen.map_or(0, |e| e.duration);
         let duration = (100 + previous).min(2400);
         let me = t.id;
-        crate::effect::living::add_to_entity_from(
+        crate::effect::living::add_to_entity_by(
             t.level,
             t.ents,
             t.env,
@@ -261,6 +261,7 @@ fn apply_supporting_effects(t: &mut Tick<'_, '_>, player: EntityId) {
             player,
             EffectInstance::new(MobEffect::REGENERATION, duration, 0),
             Some(me),
+            crate::effect::active::effect_cause::AXOLOTL,
         );
     }
     if let Some(fx) = t.ents.effects_mut(player) {

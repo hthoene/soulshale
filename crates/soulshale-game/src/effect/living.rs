@@ -28,6 +28,16 @@ use crate::survival::combat::{AttackerName, SourceNames};
 use crate::survival::damage::DamageSource;
 use crate::survival::player::{self, Env};
 use crate::survival::{Effect, play_sound};
+mod add;
+pub use add::add_detached;
+pub use add::add_detached_by;
+pub use add::add_detached_from;
+pub use add::add_queued;
+pub use add::add_queued_from;
+pub use add::add_to_entity;
+pub use add::add_to_entity_by;
+pub use add::add_to_entity_from;
+pub use add::add_to_player;
 
 /// The damage source of an effect's damage.
 fn source_of(env: &Env<'_>, kind: HurtKind) -> DamageSource {
@@ -64,6 +74,25 @@ impl std::fmt::Debug for PlayerHost<'_, '_, '_> {
 impl EffectHost for PlayerHost<'_, '_, '_> {
     fn effects(&mut self) -> &mut ActiveEffects {
         &mut self.player.survival.effects
+    }
+    fn wants_effect_changes(&self) -> bool {
+        self.env
+            .hooks
+            .wants(soulshale_abi::v2::events::event::ENTITY_POTION_EFFECT)
+    }
+    fn effect_change(
+        &mut self,
+        change: active::EffectChange<'_>,
+        _source: Option<EntityId>,
+    ) -> active::EffectVerdict {
+        let uuid = self.entity.as_ref().uuid();
+        crate::gameplay_actions::effect_change(
+            self.env.hooks,
+            self.env.hook_world,
+            uuid,
+            "minecraft:player",
+            change,
+        )
     }
     fn health(&self) -> f32 {
         self.player.survival.health
@@ -151,7 +180,11 @@ impl EffectHost for PlayerHost<'_, '_, '_> {
         self.player.survival.tick_count
     }
     fn exhaust(&mut self, amount: f32) {
-        player::cause_food_exhaustion(self.player, amount);
+        player::cause_food_exhaustion(
+            self.player,
+            amount,
+            crate::gameplay_events::exhaustion_reason::HUNGER_EFFECT,
+        );
     }
     fn eat(&mut self, food: i32, saturation: f32) {
         // Bukkit's `FoodLevelChangeEvent` of the Saturation effect.
@@ -232,6 +265,36 @@ impl std::fmt::Debug for MobHost<'_, '_, '_> {
 impl EffectHost for MobHost<'_, '_, '_> {
     fn effects(&mut self) -> &mut ActiveEffects {
         &mut self.t.mob().effects
+    }
+    fn wants_effect_changes(&self) -> bool {
+        self.t
+            .ents
+            .hooks_for(soulshale_abi::v2::events::event::ENTITY_POTION_EFFECT)
+            .is_some()
+    }
+    fn effect_change(
+        &mut self,
+        mut change: active::EffectChange<'_>,
+        source: Option<EntityId>,
+    ) -> active::EffectVerdict {
+        let ents = &*self.t.ents;
+        let Some(hooks) = ents.hooks_for(soulshale_abi::v2::events::event::ENTITY_POTION_EFFECT)
+        else {
+            return active::EffectVerdict::Go { replace: true };
+        };
+        let Some(e) = ents.store.get(self.t.id) else {
+            return active::EffectVerdict::Go { replace: true };
+        };
+        change.source = source
+            .and_then(|s| ents.store.get(s))
+            .map_or(0, |s| s.uuid());
+        crate::gameplay_actions::effect_change(
+            &*hooks,
+            crate::hooks::HookWorld::split(self.t.level, ents),
+            e.uuid(),
+            e.kind().name(),
+            change,
+        )
     }
     fn health(&self) -> f32 {
         self.t.mob_ref().health
@@ -861,96 +924,6 @@ pub fn set_mob_attribute_base(m: &mut crate::mob::MobData, a: Attribute, value: 
     true
 }
 
-/// `player.addEffect` from a block entity (beacon powers, conduit power): see
-/// [`add_detached`].
-pub fn add_to_player(ents: &mut Entities, player: EntityId, new: EffectInstance) -> bool {
-    add_detached(ents, player, new)
-}
-
-/// `addEffect` on a player or mob outside its tick and without the world's environment
-/// (beacons, conduits, bosses, trial spawners), with `canBeAffected`: non-instant effects; the
-/// packets, flags, attributes and the sound follow with the entity's next tick. Returns
-/// whether the effect changed.
-pub fn add_detached(ents: &mut Entities, id: EntityId, new: EffectInstance) -> bool {
-    add_detached_from(ents, id, new, None)
-}
-
-/// [`add_detached`] with the entity that applies the effect (`addEffect(effect, source)`).
-pub fn add_detached_from(
-    ents: &mut Entities,
-    id: EntityId,
-    new: EffectInstance,
-    source: Option<EntityId>,
-) -> bool {
-    !new.effect.is_instantaneous() && add_queued_from(ents, id, new, source)
-}
-
-/// `addEffect` from a command (`/effect give`) on a player or mob of this world, with
-/// `canBeAffected`: like [`add_detached`], but instantaneous effects are kept too and apply
-/// with the entity's next effect tick (`InstantenousMobEffect.shouldApplyEffectTickThisTick`).
-/// Returns whether the effect changed.
-pub fn add_queued(ents: &mut Entities, id: EntityId, new: EffectInstance) -> bool {
-    add_queued_from(ents, id, new, None)
-}
-
-/// [`add_queued`] with the entity that applies the effect (`addEffect(effect, source)`, the
-/// command source's entity of `/effect give`).
-pub fn add_queued_from(
-    ents: &mut Entities,
-    id: EntityId,
-    new: EffectInstance,
-    source: Option<EntityId>,
-) -> bool {
-    let Some(kind) = ents.store.get(id).map(|e| e.kind()) else {
-        return false;
-    };
-    if !super::can_be_affected(kind, new.effect) || super::refuses_all_effects(kind) {
-        return false;
-    }
-    if let Some(m) = ents.mob_mut(id) {
-        return active::add_from(&mut BareMobHost { m, kind }, new, source);
-    }
-    let Some(data) = ents.player_mut(id) else {
-        return false;
-    };
-    active::add_from(&mut BareHost { player: data }, new, source)
-}
-
-/// `addEffect(effect, source)` on any living entity: players and mobs, with `canBeAffected`.
-/// Returns whether the effect changed.
-pub fn add_to_entity(
-    level: &Level,
-    ents: &mut Entities,
-    env: &mut Env<'_>,
-    cx: &mut MobContext,
-    target: EntityId,
-    new: EffectInstance,
-) -> bool {
-    add_to_entity_from(level, ents, env, cx, target, new, None)
-}
-
-/// [`add_to_entity`] with the entity that applies the effect (`addEffect(effect, source)`).
-pub fn add_to_entity_from(
-    level: &Level,
-    ents: &mut Entities,
-    env: &mut Env<'_>,
-    cx: &mut MobContext,
-    target: EntityId,
-    new: EffectInstance,
-    source: Option<EntityId>,
-) -> bool {
-    let Some(kind) = ents.store.get(target).map(|e| e.kind()) else {
-        return false;
-    };
-    if !super::can_be_affected(kind, new.effect) || super::refuses_all_effects(kind) {
-        return false;
-    }
-    with_host(level, ents, env, cx, target, |host| {
-        active::add_from(host, new, source)
-    })
-    .unwrap_or(false)
-}
-
 /// Runs `f` with the effect host of a living entity and syncs it afterwards; `None` when it
 /// is no living entity.
 pub fn with_host<R>(
@@ -1418,7 +1391,14 @@ pub fn add_to_mob(m: &mut crate::mob::MobData, new: EffectInstance) -> bool {
     {
         return false;
     }
-    active::add(&mut BareMobHost { m, kind }, new)
+    active::add(
+        &mut BareMobHost {
+            m,
+            kind,
+            gate: None,
+        },
+        new,
+    )
 }
 
 mod bare;

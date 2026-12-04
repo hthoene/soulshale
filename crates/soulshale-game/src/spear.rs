@@ -794,7 +794,11 @@ fn player_stab_attack(
     }
     attack::damage_stats_and_hearts(ents, cx, a.id, target, old_health);
     if let Some(p) = ents.player_mut(a.id) {
-        crate::survival::player::cause_food_exhaustion(p, 0.1);
+        crate::survival::player::cause_food_exhaustion(
+            p,
+            0.1,
+            crate::gameplay_events::exhaustion_reason::ATTACK,
+        );
     }
     true
 }

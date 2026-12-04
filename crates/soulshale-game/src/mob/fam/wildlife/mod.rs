@@ -336,11 +336,12 @@ pub(crate) fn add_effect(
     amplifier: u8,
     source: Option<EntityId>,
 ) {
-    effects::living::add_detached_from(
+    effects::living::add_detached_by(
         ents,
         target,
         EffectInstance::new(effect, duration, i32::from(amplifier)),
         source,
+        crate::effect::active::effect_cause::ATTACK,
     );
 }
 

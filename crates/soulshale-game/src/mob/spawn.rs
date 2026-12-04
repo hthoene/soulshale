@@ -29,6 +29,8 @@ use super::{Environment, MobData, max_local_raw_brightness};
 use crate::level::Level;
 use crate::level::tiles::{Phase, Phases, TilePos, TileRun, sort_chunks, tile_seed};
 use crate::survival::rules::Difficulty;
+mod distance;
+use distance::right_distance;
 
 /// `MobCategory` without `MISC`, in Vanilla's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1430,6 +1432,13 @@ fn spawn_category_for_chunk<R: Round>(
             {
                 continue;
             }
+            // Paper's `PreCreatureSpawnEvent`.
+            let pos_v = Vec3::new(xx, f64::from(y), zz);
+            match crate::gameplay_events::pre_spawn_in(round.level(), entry.type_id, pos_v, None) {
+                crate::gameplay_events::PreSpawn::Spawn => {}
+                crate::gameplay_events::PreSpawn::Skip => continue,
+                crate::gameplay_events::PreSpawn::Abort => return,
+            }
             let Some(kind) = Kind::of(entry.type_id) else {
                 // Types without behaviour yet do not spawn; the attempt ends like a failed
                 // creation in Vanilla.
@@ -1438,7 +1447,6 @@ fn spawn_category_for_chunk<R: Round>(
             let seed = round.entity_seed();
             let mut mob = MobData::new(kind, seed);
             let y_rot = round.random().next_float() * 360.0;
-            let pos_v = Vec3::new(xx, f64::from(y), zz);
             if !valid_position_for_mob(round.level(), input, &mob, pos_v, nearest) {
                 // The rejected mob was created all the same: its entity id is taken.
                 let _ = round.level().network_ids().next();
@@ -1726,41 +1734,6 @@ fn add_mob_raw_looking(
     };
     let network_ids = std::sync::Arc::clone(level.network_ids_arc());
     super::spawn(&mut level.entities, &network_ids, uuid, pos, rot, mob)
-}
-
-/// `isRightDistanceToPlayerAndSpawnPoint`.
-fn right_distance(
-    level: &Level,
-    input: &SpawnInput<'_>,
-    chunk: ChunkPos,
-    pos: BlockPos,
-    nearest: f64,
-    flags: &SpawnFlags,
-    ticking: &mut TickingMemo,
-) -> bool {
-    if nearest <= 576.0 {
-        return false;
-    }
-    if let Some(spawn) = input.spawn_point {
-        let c = Vec3::new(
-            f64::from(pos.x) + 0.5,
-            f64::from(pos.y),
-            f64::from(pos.z) + 0.5,
-        );
-        let s = Vec3::new(
-            f64::from(spawn.x) + 0.5,
-            f64::from(spawn.y) + 0.5,
-            f64::from(spawn.z) + 0.5,
-        );
-        if c.distance_to_sqr(s) < 24.0 * 24.0 {
-            return false;
-        }
-    }
-    let c = pos.chunk();
-    c == chunk
-        || flags
-            .get(c)
-            .unwrap_or_else(|| ticking.get(c, || can_spawn_entities_in_chunk(level, c)))
 }
 
 /// The players around the chunk of the last position of a spawn attempt

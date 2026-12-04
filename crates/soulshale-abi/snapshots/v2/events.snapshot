@@ -75,6 +75,19 @@ const event::ENTITY_REGAIN_HEALTH: u32 = 528
 const event::ENTITY_COMBUST: u32 = 529
 const event::ENTITY_SHOOT_BOW: u32 = 530
 const event::ENTITY_CHANGE_BLOCK: u32 = 531
+const event::ENTITY_EXHAUSTION: u32 = 532
+const event::ITEM_DAMAGE: u32 = 533
+const event::ITEM_BREAK: u32 = 534
+const event::PLAYER_ITEM_MEND: u32 = 535
+const event::PLAYER_LEVEL_CHANGE: u32 = 536
+const event::ENTITY_TOGGLE: u32 = 537
+const event::ITEM_DESPAWN: u32 = 538
+const event::ENTITY_MERGE: u32 = 539
+const event::PRE_CREATURE_SPAWN: u32 = 540
+const event::ENTITY_POTION_EFFECT: u32 = 541
+const event::GAMEPLAY_ACTION: u32 = 542
+const event::ENTITY_AIR_CHANGE: u32 = 543
+const event::ENTITY_WORLD_CHANGE: u32 = 544
 const event::PROJECTILE_LAUNCH: u32 = 769
 const event::PROJECTILE_HIT: u32 = 770
 const event::POTION_SPLASH: u32 = 771
@@ -291,6 +304,115 @@ const regain_reason::CUSTOM: u32 = 8
 const combust_cause::OTHER: u32 = 0
 const combust_cause::ENTITY: u32 = 1
 const combust_cause::BLOCK: u32 = 2
+const exhaustion_reason::UNKNOWN: u32 = 0
+const exhaustion_reason::BLOCK_MINED: u32 = 1
+const exhaustion_reason::HUNGER_EFFECT: u32 = 2
+const exhaustion_reason::DAMAGED: u32 = 3
+const exhaustion_reason::ATTACK: u32 = 4
+const exhaustion_reason::JUMP_SPRINT: u32 = 5
+const exhaustion_reason::JUMP: u32 = 6
+const exhaustion_reason::SWIM: u32 = 7
+const exhaustion_reason::WALK_UNDERWATER: u32 = 8
+const exhaustion_reason::WALK_ON_WATER: u32 = 9
+const exhaustion_reason::CROUCH: u32 = 10
+const exhaustion_reason::WALK: u32 = 11
+const exhaustion_reason::REGEN: u32 = 12
+const exhaustion_reason::SPRINT: u32 = 13
+const toggle_kind::GLIDE: u32 = 0
+const toggle_kind::SWIM: u32 = 1
+const toggle_kind::SIT: u32 = 2
+const effect_action::ADDED: u32 = 0
+const effect_action::CHANGED: u32 = 1
+const effect_action::CLEARED: u32 = 2
+const effect_action::REMOVED: u32 = 3
+const effect_cause::UNKNOWN: u32 = 0
+const effect_cause::AREA_EFFECT_CLOUD: u32 = 1
+const effect_cause::ARROW: u32 = 2
+const effect_cause::ATTACK: u32 = 3
+const effect_cause::AXOLOTL: u32 = 4
+const effect_cause::BEACON: u32 = 5
+const effect_cause::COMMAND: u32 = 6
+const effect_cause::CONDUIT: u32 = 7
+const effect_cause::CONVERSION: u32 = 8
+const effect_cause::DEATH: u32 = 9
+const effect_cause::DOLPHIN: u32 = 10
+const effect_cause::EXPIRATION: u32 = 11
+const effect_cause::FOOD: u32 = 12
+const effect_cause::ILLUSION: u32 = 13
+const effect_cause::MILK: u32 = 14
+const effect_cause::POTION_DRINK: u32 = 15
+const effect_cause::POTION_SPLASH: u32 = 16
+const effect_cause::SPIDER_SPAWN: u32 = 17
+const effect_cause::TOTEM: u32 = 18
+const effect_cause::TURTLE_HELMET: u32 = 19
+const effect_cause::VILLAGER_TRADE: u32 = 20
+const effect_cause::WARDEN: u32 = 21
+const effect_cause::WITHER_ROSE: u32 = 22
+const effect_cause::NAUTILUS: u32 = 23
+const effect_cause::PATROL_CAPTAIN: u32 = 24
+const gameplay_action::EXPLOSION_PRIME: u32 = 0
+const gameplay_action::ENTITY_TELEPORT: u32 = 1
+const gameplay_action::CREEPER_POWER: u32 = 2
+const gameplay_action::SLIME_SPLIT: u32 = 3
+const gameplay_action::ENTER_LOVE_MODE: u32 = 4
+const gameplay_action::SHEAR_ENTITY: u32 = 5
+const gameplay_action::LEASH_ENTITY: u32 = 6
+const gameplay_action::UNLEASH_ENTITY: u32 = 7
+const gameplay_action::EXP_BOTTLE: u32 = 8
+const gameplay_action::FIREWORK_EXPLODE: u32 = 9
+const gameplay_action::PICKUP_EXPERIENCE: u32 = 10
+const gameplay_action::ARMOR_CHANGE: u32 = 11
+const gameplay_action::ITEM_COOLDOWN: u32 = 12
+const gameplay_action::KNOCKBACK: u32 = 13
+const gameplay_action::AIR_CHANGE: u32 = 14
+const gameplay_action::ELYTRA_BOOST: u32 = 15
+const gameplay_action::RIPTIDE: u32 = 16
+const gameplay_action::BREAK_DOOR: u32 = 17
+const gameplay_action::SHEEP_REGROW_WOOL: u32 = 18
+const gameplay_action::BAT_TOGGLE_SLEEP: u32 = 19
+const gameplay_action::ADD_TO_WORLD: u32 = 20
+const gameplay_action::REMOVE_FROM_WORLD: u32 = 21
+const gameplay_action::DRAGON_PHASE: u32 = 22
+const gameplay_action::NAME_ENTITY: u32 = 23
+const gameplay_action::STOP_USING_ITEM: u32 = 24
+const gameplay_action::ENDERMAN_ESCAPE: u32 = 25
+const gameplay_action::CREEPER_IGNITE: u32 = 26
+const gameplay_action::EGG_HATCH: u32 = 27
+const gameplay_action::PLAYER_JUMP: u32 = 28
+const power_cause::LIGHTNING: u32 = 0
+const power_cause::SET_ON: u32 = 1
+const power_cause::SET_OFF: u32 = 2
+const unleash_reason::HOLDER_GONE: u32 = 0
+const unleash_reason::PLAYER_UNLEASH: u32 = 1
+const unleash_reason::DISTANCE: u32 = 2
+const unleash_reason::LEASHED_GONE: u32 = 3
+const unleash_reason::UNKNOWN: u32 = 4
+const knockback_cause::DAMAGE: u32 = 0
+const knockback_cause::ENTITY_ATTACK: u32 = 1
+const knockback_cause::EXPLOSION: u32 = 2
+const knockback_cause::SHIELD_BLOCK: u32 = 3
+const knockback_cause::SWEEP_ATTACK: u32 = 4
+const knockback_cause::PUSH: u32 = 5
+const knockback_cause::UNKNOWN: u32 = 6
+const remove_cause::DEATH: u32 = 0
+const remove_cause::DESPAWN: u32 = 1
+const remove_cause::DROP: u32 = 2
+const remove_cause::ENTER_BLOCK: u32 = 3
+const remove_cause::EXPLODE: u32 = 4
+const remove_cause::HIT: u32 = 5
+const remove_cause::MERGE: u32 = 6
+const remove_cause::OUT_OF_WORLD: u32 = 7
+const remove_cause::PICKUP: u32 = 8
+const remove_cause::PLAYER_QUIT: u32 = 9
+const remove_cause::PLUGIN: u32 = 10
+const remove_cause::TRANSFORMATION: u32 = 11
+const remove_cause::UNLOAD: u32 = 12
+const remove_cause::DISCARD: u32 = 13
+const escape_reason::RUNAWAY: u32 = 0
+const escape_reason::INDIRECT: u32 = 1
+const escape_reason::CRITICAL_HIT: u32 = 2
+const escape_reason::STARE: u32 = 3
+const escape_reason::DROWN: u32 = 4
 const ignite_cause::UNKNOWN: u32 = 0
 const ignite_cause::FLINT_AND_STEEL: u32 = 1
 const ignite_cause::LAVA: u32 = 2
@@ -475,10 +597,15 @@ struct LaunchProjectileEvent size=40 align=8
   header: EventHeader @0
   player: Uuid @16
   projectile: Key @32
-struct FishEvent size=40 align=8
+struct FishEvent size=88 align=8
   header: EventHeader @0
   player: Uuid @16
   state: u32 @32
+  hook: Uuid @40
+  caught: Uuid @56
+  hand: u32 @72
+  experience: i32 @76
+  item: ItemStack @80
 struct PlayerBlockEvent size=56 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -718,6 +845,90 @@ struct PotionSplashEvent size=80 align=8
   shooter: Uuid @32
   entities: Items<Uuid> @48
   intensities: ItemsMut<f64> @64
+struct ExhaustionEvent size=40 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  reason: u32 @32
+  amount: f32 @36
+struct ItemDamageEvent size=56 align=8
+  header: EventHeader @0
+  entity: Uuid @16
+  kind: Key @32
+  item: ItemStack @40
+  damage: i32 @48
+  original: i32 @52
+struct EntityItemEvent size=48 align=8
+  header: EventHeader @0
+  entity: Uuid @16
+  kind: Key @32
+  item: ItemStack @40
+struct ItemMendEvent size=72 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  item: ItemStack @32
+  slot: u32 @40
+  orb: Uuid @48
+  repair: i32 @64
+  experience: i32 @68
+struct LevelChangeEvent size=40 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  old_level: i32 @32
+  new_level: i32 @36
+struct EntityToggleEvent size=48 align=8
+  header: EventHeader @0
+  entity: Uuid @16
+  kind: Key @32
+  toggle: u32 @36
+  on: Bool @40
+struct MergeEvent size=56 align=8
+  header: EventHeader @0
+  entity: Uuid @16
+  kind: Key @32
+  target: Uuid @40
+struct PreSpawnEvent size=80 align=8
+  header: EventHeader @0
+  kind: Key @12
+  at: Location @16
+  reason: u32 @56
+  spawner: BlockPos @60
+  abort: Bool @72
+struct PotionEffectEvent size=104 align=8
+  header: EventHeader @0
+  entity: Uuid @16
+  kind: Key @32
+  effect: Key @36
+  action: u32 @40
+  cause: u32 @44
+  source: Uuid @48
+  had_old: Bool @64
+  old_amplifier: i32 @68
+  old_duration: i32 @72
+  old_flags: u32 @76
+  has_new: Bool @80
+  new_amplifier: i32 @84
+  new_duration: i32 @88
+  new_flags: u32 @92
+  replace: Bool @96
+struct ActionEvent size=224 align=8
+  header: EventHeader @0
+  action: u32 @12
+  entity: Uuid @16
+  kind: Key @32
+  other: Uuid @40
+  other_kind: Key @56
+  holder: Uuid @64
+  cause: u32 @80
+  key: Key @84
+  item: ItemStack @88
+  other_item: ItemStack @96
+  pos: BlockPos @104
+  from: Location @120
+  to: Location @160
+  amount: f64 @200
+  value: i32 @208
+  extra: i32 @212
+  flags: u32 @216
 struct BlockDropEvent size=88 align=8
   header: EventHeader @0
   world: WorldHandle @12

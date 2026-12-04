@@ -463,7 +463,11 @@ fn run_player_effect(
             }
         }
         EntityEffect::ApplyExhaustion(amount) => {
-            crate::survival::player::cause_food_exhaustion(l.player, amount.calculate(level));
+            crate::survival::player::cause_food_exhaustion(
+                l.player,
+                amount.calculate(level),
+                crate::gameplay_events::exhaustion_reason::UNKNOWN,
+            );
         }
         EntityEffect::PlaySound {
             sounds,

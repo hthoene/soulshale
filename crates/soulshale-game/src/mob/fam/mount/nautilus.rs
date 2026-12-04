@@ -175,7 +175,16 @@ pub fn after_tick(t: &mut Tick<'_, '_>) {
                 true,
                 true,
             );
-            crate::effect::living::add_to_entity(t.level, t.ents, t.env, t.cx, rider, breath);
+            crate::effect::living::add_to_entity_by(
+                t.level,
+                t.ents,
+                t.env,
+                t.cx,
+                rider,
+                breath,
+                None,
+                crate::effect::active::effect_cause::NAUTILUS,
+            );
         }
     }
     let n = nautilus_mut(t.mob());

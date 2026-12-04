@@ -31,6 +31,22 @@ pub fn change(stack: &ItemStack, amount: i32, infinite: bool, random: &mut dyn F
     }
 }
 
+/// [`change`] with the plugins' item damage event of `owner` (`None`: no plugin listens).
+pub fn change_by(
+    stack: &ItemStack,
+    amount: i32,
+    infinite: bool,
+    random: &mut dyn FloatRandom,
+    owner: Option<crate::gameplay_events::ItemOwner<'_>>,
+) -> i32 {
+    let n = change(stack, amount, infinite, random);
+    if owner.is_none() || amount <= 0 || infinite || stack.is_empty() || !item::is_damageable(stack)
+    {
+        return n;
+    }
+    crate::gameplay_events::item_damage(owner, stack, n, amount)
+}
+
 /// `ItemStack.applyDamage` without the owner's part: sets the damage and shrinks a stack that
 /// reaches its maximum. Returns whether it broke.
 pub fn apply(stack: &mut ItemStack, new_damage: i32) -> bool {

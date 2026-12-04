@@ -668,7 +668,17 @@ pub fn thunder_hit(
         e.mark_data_dirty();
     }
     combat::hurt(level, ents, env, cx, target, source, 5.0);
+    // Bukkit's `CreeperPowerEvent` of the bolt.
     if creeper
+        && crate::gameplay_actions::allowed(
+            ents,
+            crate::gameplay_actions::action::CREEPER_POWER,
+            target,
+            |a| {
+                a.other_of(ents, Some(bolt))
+                    .cause(crate::gameplay_actions::power_cause::LIGHTNING)
+            },
+        )
         && let Some(c) = ents
             .mob_mut(target)
             .and_then(crate::mob::fam::classic::try_creeper_mut)

@@ -521,6 +521,15 @@ pub fn teleport_somewhere(
         {
             continue;
         }
+        // Bukkit's `EntityTeleportEvent`: cancelled, the shulker stays.
+        let to = Vec3::new(
+            f64::from(target.x) + 0.5,
+            f64::from(target.y),
+            f64::from(target.z) + 0.5,
+        );
+        if crate::gameplay_actions::teleport(ents, id, to).is_none() {
+            break;
+        }
         if ents.riding.remove(id).is_some() {
             crate::riding::passenger_removed(ents, id);
         }

@@ -198,7 +198,6 @@ pub fn use_while_gliding(
     stack: &mut ItemStack,
     hand: Hand,
 ) -> Used {
-    let _ = hand;
     if !is_fall_flying(ents, player) {
         return Used::Pass;
     }
@@ -218,7 +217,7 @@ pub fn use_while_gliding(
     let Some(pos) = ents.store.get(player).map(|e| e.pos()) else {
         return Used::Pass;
     };
-    spawn_rocket(
+    let rocket = spawn_rocket(
         ents,
         network_ids,
         Some(player),
@@ -227,6 +226,25 @@ pub fn use_while_gliding(
         Some(player),
         None,
     );
+    // Paper's `PlayerElytraBoostEvent`: cancelled, the rocket goes again; it may keep the item.
+    let mut consume = true;
+    if let Some(f) = crate::gameplay_actions::fire(
+        ents,
+        crate::gameplay_actions::action::ELYTRA_BOOST,
+        player,
+        |a| {
+            a.other_of(ents, Some(rocket))
+                .item(stack)
+                .cause(u32::from(hand == Hand::OffHand))
+                .flags(1)
+        },
+    ) {
+        if f.cancelled {
+            ents.despawn(rocket);
+            return Used::Pass;
+        }
+        consume = f.flags & 1 != 0;
+    }
     let creative = ents.player_mut(player).is_some_and(|p| {
         p.stats.award(
             crate::stats::Stat::of(crate::stats::StatType::Used, stack.item),
@@ -234,7 +252,7 @@ pub fn use_while_gliding(
         );
         p.game_mode == GameMode::Creative
     });
-    if !creative {
+    if !creative && consume {
         stack.shrink(1);
     }
     Used::Success
@@ -483,6 +501,18 @@ fn find_hit(t: &mut MissileTick<'_, '_>, d: &MissileData, pos: Vec3, v: Vec3, le
 
 /// `explode`: entity event 17 (the stars on the clients), the damage, gone.
 fn explode(t: &mut MissileTick<'_, '_>, d: &MissileData) {
+    // Bukkit's `FireworkExplodeEvent`: cancelled, the rocket goes without stars or damage.
+    if !crate::gameplay_actions::allowed(
+        t.ents,
+        crate::gameplay_actions::action::FIREWORK_EXPLODE,
+        t.id,
+        |a| a,
+    ) {
+        if let Some(m) = t.data() {
+            m.removed = true;
+        }
+        return;
+    }
     if let Some(e) = t.ents.store.get(t.id) {
         let network_id = e.network_id().0;
         let id = t.id;

@@ -258,15 +258,24 @@ fn player_more(
             );
         }
         k::PLAYER_FISH => {
-            record!(
+            // Since 2.4: `other` the bobber, `source` the catch, `flags` the hand, `value` the
+            // experience (in and out), `item` the item caught.
+            let item = conv.item(e.item);
+            let r = record!(
                 h,
                 c,
                 event::PLAYER_FISH,
                 e2::FishEvent {
                     player,
-                    state: e.cause
+                    state: e.cause,
+                    hook: u(e.other),
+                    caught: u(e.source),
+                    hand: e.flags,
+                    experience: int(e.value),
+                    item,
                 }
             );
+            e.value = i64::from(r.experience);
         }
         _ => {}
     }
@@ -768,7 +777,8 @@ fn world(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers<'_>) 
                 event::TIME_SKIP,
                 e2::TimeSkipEvent {
                     world,
-                    ticks: e.value
+                    ticks: e.value,
+                    reason: e.cause
                 }
             );
             e.value = r.ticks;

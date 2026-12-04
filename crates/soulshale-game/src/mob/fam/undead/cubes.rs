@@ -23,6 +23,8 @@ use crate::mob::goals::{self, flag};
 use crate::mob::nav::{self, MoveKind, NavKind, Operation};
 use crate::mob::{Kind, MobData, Tick, kinds};
 use crate::player::encode::DataWriter;
+mod touch;
+pub use touch::player_touch;
 
 /// The state of a cube mob.
 #[derive(Clone, Debug)]
@@ -542,52 +544,6 @@ fn deals_damage(m: &MobData) -> bool {
     can_deal && m.is_alive()
 }
 
-/// `Player.touch` → `AbstractCubeMob.playerTouch` at the end of the player's `aiStep`
-/// ([`crate::mob::living::player_ai_step_end`]): the cubes in its box grown by (1, 0.5, 1)
-/// that deal damage hurt it.
-pub fn player_touch(
-    level: &Level,
-    ents: &mut crate::entities::Entities,
-    env: &mut crate::survival::player::Env<'_>,
-    cx: &mut crate::mob::MobContext,
-    player: EntityId,
-) {
-    let Some(area) = ents
-        .store
-        .get(player)
-        .map(|e| e.aabb().inflate(1.0, 0.5, 1.0))
-    else {
-        return;
-    };
-    // Only mobs react: the players of a crowd are skipped without a look at their boxes.
-    let mut cubes = Vec::new();
-    ents.store.for_each_non_player_in(&area, |id| {
-        if ents
-            .mob(id)
-            .is_some_and(|m| matches!(m.kind, Kind::Slime | Kind::MagmaCube | Kind::SulfurCube))
-        {
-            cubes.push(id);
-        }
-    });
-    for cube in cubes {
-        let mut t = Tick {
-            level,
-            ents: &mut *ents,
-            env: &mut *env,
-            cx: &mut *cx,
-            id: cube,
-        };
-        if !t.exists() {
-            continue;
-        }
-        if t.mob_ref().kind == Kind::SulfurCube {
-            player_push(level, t.ents, t.env, t.cx, cube, player);
-        } else if deals_damage(t.mob_ref()) {
-            deal_damage(&mut t, player);
-        }
-    }
-}
-
 /// `push(IronGolem)`: iron golems touching a cube that can deal damage get hurt
 /// (`dealDamage`); players in [`player_touch`].
 fn touch_damage(t: &mut Tick<'_, '_>) {
@@ -668,6 +624,21 @@ fn split(t: &mut Tick<'_, '_>) {
         }
     } else {
         2 + t.mob().random.next_int_bounded(3)
+    };
+    // Bukkit's `SlimeSplitEvent`: cancelled, no cubes.
+    let count = if count > 0 {
+        match crate::gameplay_actions::fire(
+            t.ents,
+            crate::gameplay_actions::action::SLIME_SPLIT,
+            t.id,
+            |a| a.value(i64::from(count)),
+        ) {
+            Some(f) if f.cancelled => return,
+            Some(f) => i32::try_from(f.value).unwrap_or(count),
+            None => count,
+        }
+    } else {
+        count
     };
     if count > 0
         && !t.ents.transforming(
@@ -928,7 +899,7 @@ pub fn interact(ix: &mut Interact<'_, '_>) -> Interaction {
         .store
         .get(ix.target)
         .map_or(0.0, |e| f64::from(e.dims().height));
-    if name == "minecraft:shears" && has_body_item(m) {
+    if name == "minecraft:shears" && has_body_item(m) && crate::gameplay_actions::shear_ok(ix) {
         // `shear`: the block pops out at the passenger point.
         let sheared = crate::advancements::trigger::TriggerKind::PLAYER_SHEARED_EQUIPMENT;
         let award = crate::advancements::view::listens(ix.ents, ix.player, sheared)

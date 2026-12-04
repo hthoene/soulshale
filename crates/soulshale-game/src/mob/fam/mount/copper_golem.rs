@@ -327,7 +327,8 @@ pub fn interact(ix: &mut Interact<'_, '_>) -> Interaction {
         crate::player::play::game_data().is_some_and(|d| d.item_in_tag(ix.stack.item, tag))
     };
     let block = soulshale_base::BlockPos::containing(pos.x, pos.y, pos.z);
-    if name == "minecraft:shears" && ready_for_shearing(m) {
+    if name == "minecraft:shears" && ready_for_shearing(m) && crate::gameplay_actions::shear_ok(ix)
+    {
         shear(ix.ents, ix.env, ix.target, SoundSource::Players);
         crate::mob::animal::entity_game_event(
             ix.ents,

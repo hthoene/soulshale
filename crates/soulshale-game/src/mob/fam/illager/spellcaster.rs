@@ -241,7 +241,7 @@ pub fn tick(t: &mut Tick<'_, '_>, s: &mut UseSpell) {
             _ => {
                 if let Some(target) = t.mob_ref().target {
                     let me = t.id;
-                    effects::living::add_to_entity_from(
+                    effects::living::add_to_entity_by(
                         t.level,
                         t.ents,
                         t.env,
@@ -249,6 +249,7 @@ pub fn tick(t: &mut Tick<'_, '_>, s: &mut UseSpell) {
                         target,
                         EffectInstance::new(MobEffect::BLINDNESS, 400, 0),
                         Some(me),
+                        crate::effect::active::effect_cause::ILLUSION,
                     );
                 }
             }

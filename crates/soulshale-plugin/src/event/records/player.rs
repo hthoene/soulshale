@@ -922,6 +922,36 @@ impl<'a> FishEvent<'a> {
     pub fn state(&self) -> u32 {
         self.raw.state
     }
+
+    ///  Since 2.4. The bobber (`Uuid::NIL` when the rod is cast: it is not made yet).
+    pub fn hook(&self) -> abi::Uuid {
+        self.raw.hook
+    }
+
+    ///  Since 2.4. The entity hooked or the item caught (`Uuid::NIL` for none).
+    pub fn caught(&self) -> abi::Uuid {
+        self.raw.caught
+    }
+
+    ///  Since 2.4. The hand holding the rod, one of `hand`.
+    pub fn hand(&self) -> u32 {
+        self.raw.hand
+    }
+
+    ///  Since 2.4. The experience a fish drops; changeable.
+    pub fn experience(&self) -> i32 {
+        self.raw.experience
+    }
+
+    /// Changes `experience`.
+    pub fn set_experience(&mut self, value: i32) {
+        self.raw.experience = value;
+    }
+
+    ///  Since 2.4. The item caught (`fish_state::CAUGHT_FISH`; empty otherwise).
+    pub fn item(&self) -> crate::event::ItemRef<'a> {
+        crate::event::ItemRef::new(self.raw.item)
+    }
 }
 
 ///  `PLAYER_BED_ENTER`, `PLAYER_BED_LEAVE`, `PLAYER_SPAWN_CHANGE`, `BLOCK_BREAK`,

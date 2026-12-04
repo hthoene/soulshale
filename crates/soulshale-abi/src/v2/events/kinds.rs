@@ -205,6 +205,49 @@ decl! {
             /// for them: melting powder snow, trampling farmland)
             /// ([`ChangeBlockEvent`](crate::v2::events::ChangeBlockEvent)); cancellable.
             ENTITY_CHANGE_BLOCK = 0x213,
+            /// Since 2.4. A player is about to get exhaustion ([`ExhaustionEvent`](crate::v2::events::ExhaustionEvent));
+            /// cancellable.
+            ENTITY_EXHAUSTION = 0x214,
+            /// Since 2.4. An item of an entity is about to lose durability
+            /// ([`ItemDamageEvent`](crate::v2::events::ItemDamageEvent)); cancellable.
+            ITEM_DAMAGE = 0x215,
+            /// Since 2.4. An item of an entity broke ([`EntityItemEvent`](crate::v2::events::EntityItemEvent)).
+            ITEM_BREAK = 0x216,
+            /// Since 2.4. An experience orb is about to mend an item of a player
+            /// ([`ItemMendEvent`](crate::v2::events::ItemMendEvent)); cancellable.
+            PLAYER_ITEM_MEND = 0x217,
+            /// Since 2.4. A player's experience level changed ([`LevelChangeEvent`](crate::v2::events::LevelChangeEvent)).
+            PLAYER_LEVEL_CHANGE = 0x218,
+            /// Since 2.4. An entity is about to start or stop gliding, swimming or sitting
+            /// ([`EntityToggleEvent`](crate::v2::events::EntityToggleEvent)); cancellable.
+            ENTITY_TOGGLE = 0x219,
+            /// Since 2.4. An item entity is about to despawn of age ([`EntityEvent`](crate::v2::events::EntityEvent));
+            /// cancellable: its age starts again.
+            ITEM_DESPAWN = 0x21A,
+            /// Since 2.4. An item or experience orb is about to merge into another
+            /// ([`MergeEvent`](crate::v2::events::MergeEvent)); cancellable.
+            ENTITY_MERGE = 0x21B,
+            /// Since 2.4. A mob is about to be made by natural spawning or a spawner
+            /// ([`PreSpawnEvent`](crate::v2::events::PreSpawnEvent)); cancellable.
+            PRE_CREATURE_SPAWN = 0x21C,
+            /// Since 2.4. A status effect of a living entity is about to be added, changed or
+            /// removed ([`PotionEffectEvent`](crate::v2::events::PotionEffectEvent)); cancellable.
+            ENTITY_POTION_EFFECT = 0x21D,
+            /// Since 2.4. An entity's smaller action ([`ActionEvent`](crate::v2::events::ActionEvent)):
+            /// teleports, explosions, leads, shearing, knockback, air and more; cancellable where
+            /// its [`gameplay_action`](crate::v2::events::gameplay_action) says so.
+            GAMEPLAY_ACTION = 0x21E,
+            /// Since 2.4. The air of an entity is about to change
+            /// ([`ActionEvent`](crate::v2::events::ActionEvent) with
+            /// [`gameplay_action::AIR_CHANGE`](crate::v2::events::gameplay_action::AIR_CHANGE));
+            /// cancellable. Its own kind: it comes every tick while an entity is under water.
+            ENTITY_AIR_CHANGE = 0x21F,
+            /// Since 2.4. An entity was added to or removed from a world
+            /// ([`ActionEvent`](crate::v2::events::ActionEvent) with
+            /// [`gameplay_action::ADD_TO_WORLD`](crate::v2::events::gameplay_action::ADD_TO_WORLD)
+            /// or [`gameplay_action::REMOVE_FROM_WORLD`](crate::v2::events::gameplay_action::REMOVE_FROM_WORLD)).
+            /// Its own kind: it comes for every entity of a chunk that loads or unloads.
+            ENTITY_WORLD_CHANGE = 0x220,
             /// A projectile is launched ([`ProjectileLaunchEvent`](crate::v2::events::ProjectileLaunchEvent)); cancellable: it is removed.
             PROJECTILE_LAUNCH = 0x301,
             /// A projectile hits something ([`ProjectileHitEvent`](crate::v2::events::ProjectileHitEvent)); cancellable.

@@ -968,15 +968,20 @@ pub fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
         if new_count <= 0 {
             let p = t.pos();
             let eye = t.eye_y();
-            t.cx.actions.push(WorldAction::Explode(ExplosionRequest {
-                source: Some(t.id),
-                indirect: None,
-                pos: Vec3::new(p.x, eye, p.z),
-                radius: 7.0,
-                mob: true,
-                resistance: BlockResistance::Default,
-                fire: false,
-            }));
+            // Bukkit's `ExplosionPrimeEvent` of the wither's birth blast.
+            if let Some((radius, fire)) =
+                crate::gameplay_actions::explosion_prime(t.ents, t.id, 7.0, false)
+            {
+                t.cx.actions.push(WorldAction::Explode(ExplosionRequest {
+                    source: Some(t.id),
+                    indirect: None,
+                    pos: Vec3::new(p.x, eye, p.z),
+                    radius,
+                    mob: true,
+                    resistance: BlockResistance::Default,
+                    fire,
+                }));
+            }
             if !t.mob_ref().silent {
                 global_spawn_event(t);
             }
@@ -1457,19 +1462,21 @@ pub fn tick_skull(t: &mut SpecialTick<'_, '_>) {
     let indirect = skull
         .owner
         .filter(|&o| t.ents.mob(o).is_some() || t.ents.player(o).is_some());
-    t.cx.actions.push(WorldAction::Explode(ExplosionRequest {
-        source: Some(id),
-        indirect,
-        pos,
-        radius: 1.0,
-        mob: true,
-        resistance: if skull.dangerous {
-            BlockResistance::DangerousWitherSkull
-        } else {
-            BlockResistance::Default
-        },
-        fire: false,
-    }));
+    if let Some((radius, fire)) = crate::gameplay_actions::explosion_prime(t.ents, id, 1.0, false) {
+        t.cx.actions.push(WorldAction::Explode(ExplosionRequest {
+            source: Some(id),
+            indirect,
+            pos,
+            radius,
+            mob: true,
+            resistance: if skull.dangerous {
+                BlockResistance::DangerousWitherSkull
+            } else {
+                BlockResistance::Default
+            },
+            fire,
+        }));
+    }
     t.cx.discarded.push(id);
 }
 
@@ -1513,7 +1520,13 @@ fn skull_hit_entity(t: &mut SpecialTick<'_, '_>, skull: &Skull, target: EntityId
                 .owner
                 .filter(|&o| t.ents.store.contains(o))
                 .or(Some(id));
-            crate::effect::living::add_detached_from(t.ents, target, effect, by);
+            crate::effect::living::add_detached_by(
+                t.ents,
+                target,
+                effect,
+                by,
+                crate::effect::active::effect_cause::ATTACK,
+            );
         }
     }
 }

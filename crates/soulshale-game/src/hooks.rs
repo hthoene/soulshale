@@ -328,6 +328,21 @@ pub fn drops_out(event: &Event) -> Option<Vec<crate::item::ItemStack>> {
     Some(items)
 }
 
+/// The details of a fishing rod action ([`GameHooks::player_fish`]).
+#[derive(Clone, Debug, Default)]
+pub struct FishCatch {
+    /// The bobber (0 before the cast).
+    pub hook: u128,
+    /// The entity hooked or the item caught (0 for none).
+    pub caught: u128,
+    /// The hand holding the rod (`hand`: 0 main, 1 off).
+    pub hand: u32,
+    /// The experience of a fish; changeable.
+    pub experience: i32,
+    /// The item caught.
+    pub item: Option<crate::item::ItemStack>,
+}
+
 /// What a plugin goal sees of its mob (`soulshale_abi::GoalMob`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GoalMob {
@@ -485,8 +500,15 @@ pub trait GameHooks: Sync {
 
     /// A fishing rod action of `player` (Paper's `PlayerFishEvent`): `state` is `fishing`
     /// (the cast), `caught_entity`, `caught_fish`, `in_ground` or `reel_in`. `false` cancels
-    /// it: no cast, or the bobber stays without pulling or loot.
-    fn player_fish(&self, world: HookWorld<'_>, player: u128, state: &str) -> bool {
+    /// it: no cast, or the bobber stays without pulling or loot. `catch` tells the bobber, the
+    /// catch, the hand and the experience of a fish (changeable).
+    fn player_fish(
+        &self,
+        world: HookWorld<'_>,
+        player: u128,
+        state: &str,
+        catch: &mut FishCatch,
+    ) -> bool {
         use soulshale_abi::fish_state;
         let cause = match state {
             "caught_entity" => fish_state::CAUGHT_ENTITY,
@@ -495,15 +517,23 @@ pub trait GameHooks: Sync {
             "reel_in" => fish_state::REEL_IN,
             _ => fish_state::FISHING,
         };
-        self.cancellable(
-            world,
-            Event {
-                entity: player,
-                entity_type: "minecraft:player".to_owned(),
-                cause,
-                ..Event::new(soulshale_abi::event::PLAYER_FISH)
-            },
-        )
+        if !self.wants(soulshale_abi::event::PLAYER_FISH) {
+            return true;
+        }
+        let mut ev = Event {
+            entity: player,
+            entity_type: "minecraft:player".to_owned(),
+            cause,
+            other: catch.hook,
+            source: catch.caught,
+            flags: catch.hand,
+            value: i64::from(catch.experience),
+            item: catch.item.as_ref().map(item_snbt).unwrap_or_default(),
+            ..Event::new(soulshale_abi::event::PLAYER_FISH)
+        };
+        self.event(world, &mut ev);
+        catch.experience = i32::try_from(ev.value.clamp(0, i64::from(i32::MAX))).unwrap_or(0);
+        !ev.cancelled
     }
 
     /// `player` is about to dye the sheep `sheep` with the dye colour `color` (e.g. `lime`;

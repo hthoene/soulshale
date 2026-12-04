@@ -32,6 +32,9 @@ use crate::survival::{Effect, play_sound};
 mod teams;
 
 pub use teams::{can_harm_player, is_allied, team_of, teams_allow_damage};
+mod wear;
+pub(crate) use wear::hurt_inventory_item;
+use wear::hurt_mob_equipment;
 
 /// Entity type tags when no data packs are loaded.
 /// The loaded game data with the enchantments and entity tags (empty without data packs).
@@ -769,7 +772,7 @@ fn attack_hit(
     }
     damage_stats_and_hearts(ents, cx, attacker, target, old_health);
     if let Some(p) = ents.player_mut(attacker) {
-        player::cause_food_exhaustion(p, 0.1);
+        player::cause_food_exhaustion(p, 0.1, crate::gameplay_events::exhaustion_reason::ATTACK);
     }
 }
 
@@ -1513,7 +1516,11 @@ pub(crate) fn run_entity_effect_at(
         }
         EntityEffect::ApplyExhaustion(amount) => {
             if let Some(p) = ents.player_mut(target) {
-                player::cause_food_exhaustion(p, amount.calculate(ench_level));
+                player::cause_food_exhaustion(
+                    p,
+                    amount.calculate(ench_level),
+                    crate::gameplay_events::exhaustion_reason::UNKNOWN,
+                );
             }
         }
         EntityEffect::ApplyImpulse {
@@ -1702,36 +1709,6 @@ pub(crate) fn hurt_equipment(
     hurt_inventory_item(ents, env, owner, index, amount);
 }
 
-/// `ItemStack.hurtAndBreak(amount, mob, slot)` of a mob's equipment: the `item_damage`
-/// effects (Unbreaking) from the level random, then `onEquippedItemBroken` (the slot's break
-/// entity event) when it breaks.
-fn hurt_mob_equipment(
-    ents: &mut Entities,
-    env: &mut Env<'_>,
-    owner: EntityId,
-    slot: EquipmentSlot,
-    amount: i32,
-) {
-    let Some(m) = ents.mob(owner) else {
-        return;
-    };
-    let mut stack = m.equipment.get(slot).clone();
-    let damage = crate::durability::change(&stack, amount, false, env.random);
-    if damage == 0 {
-        return;
-    }
-    let d = item::damage(&stack).saturating_add(damage);
-    let broken = crate::durability::apply(&mut stack, d);
-    let Some(m) = ents.mob_mut(owner) else {
-        return;
-    };
-    m.equipment.set(slot, stack);
-    ents.equipment_updates.push(owner);
-    if broken {
-        crate::mob::animal::entity_event(ents, env, owner, crate::durability::break_event(slot));
-    }
-}
-
 /// The equipment slot of a player's inventory index (selected hotbar slot, off hand, armour).
 pub(crate) fn inventory_slot(selected: usize, index: usize) -> EquipmentSlot {
     match index {
@@ -1742,43 +1719,6 @@ pub(crate) fn inventory_slot(selected: usize, index: usize) -> EquipmentSlot {
         39 => EquipmentSlot::Head,
         i if i == selected => EquipmentSlot::MainHand,
         _ => EquipmentSlot::MainHand,
-    }
-}
-
-/// `ItemStack.hurtAndBreak(amount, player, slot)` of the stack at `index` of a player's
-/// inventory.
-pub(crate) fn hurt_inventory_item(
-    ents: &mut Entities,
-    env: &mut Env<'_>,
-    owner: EntityId,
-    index: usize,
-    amount: i32,
-) {
-    let Some(p) = ents.player(owner) else {
-        return;
-    };
-    let creative = p.game_mode == soulshale_config::GameMode::Creative;
-    let slot = inventory_slot(p.inventory.selected, index);
-    let stack = p.inventory.get(index).clone();
-    let damage = crate::durability::change(&stack, amount, creative, env.random);
-    if damage == 0 {
-        return;
-    }
-    let Some(p) = ents.player_mut(owner) else {
-        return;
-    };
-    let crate::player::PlayerData {
-        inventory,
-        advancements,
-        stats,
-        ..
-    } = p;
-    let Some(s) = inventory.get_mut(index) else {
-        return;
-    };
-    let d = item::damage(s).saturating_add(damage);
-    if crate::advancements::view::apply_damage(Some(advancements), Some(stats), s, d) {
-        crate::durability::broken_in_env(ents, env, owner, slot);
     }
 }
 

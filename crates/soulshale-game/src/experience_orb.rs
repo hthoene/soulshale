@@ -880,6 +880,10 @@ fn scan_for_merges(entities: &mut Entities, id: EntityId, aabb: Aabb, radius: f6
         let Some(that) = entities.experience_orb(other).copied() else {
             continue;
         };
+        // Paper's `ExperienceOrbMergeEvent`.
+        if !crate::gameplay_events::merge(entities, other, id) {
+            continue;
+        }
         if let Some(d) = entities.experience_orb_mut(id) {
             d.count = d.count.saturating_add(that.count);
             d.age = d.age.min(that.age);
@@ -998,10 +1002,28 @@ pub fn repair_player_items(
     amount: i32,
     random: &mut dyn FnMut(i32) -> i32,
 ) -> i32 {
+    repair_player_items_with(inv, enchanting, amount, random, &mut |_, _, repair, _| {
+        Some(repair)
+    })
+}
+
+/// What decides a Mending repair (Bukkit's `PlayerItemMendEvent`): it gets the item, its
+/// slot, the repair and the experience used for it and answers the repair, `None` when
+/// cancelled (the experience then goes to the player).
+pub type MendFn<'a> = dyn FnMut(&ItemStack, EquipmentSlot, i32, i32) -> Option<i32> + 'a;
+
+/// [`repair_player_items`] where `mend` decides each repair.
+pub fn repair_player_items_with(
+    inv: &mut PlayerInventory,
+    enchanting: &Enchanting,
+    amount: i32,
+    random: &mut dyn FnMut(i32) -> i32,
+    mend: &mut MendFn<'_>,
+) -> i32 {
     let mut amount = amount;
     loop {
         // `EnchantmentHelper.getRandomItemWith(REPAIR_WITH_XP, player, ItemStack::isDamaged)`.
-        let mut candidates: Vec<usize> = Vec::new();
+        let mut candidates: Vec<(usize, EquipmentSlot)> = Vec::new();
         for slot in SLOTS {
             let Some(index) = inventory_index(inv, slot) else {
                 continue;
@@ -1015,7 +1037,7 @@ pub fn repair_player_items(
                     .get(enchantment)
                     .is_some_and(|e| e.repairs_with_xp() && e.matches_slot(slot))
                 {
-                    candidates.push(index);
+                    candidates.push((index, slot));
                 }
             }
         }
@@ -1023,7 +1045,7 @@ pub fn repair_player_items(
             return amount;
         }
         let n = i32::try_from(candidates.len()).unwrap_or(i32::MAX);
-        let Some(&index) = usize::try_from(random(n))
+        let Some(&(index, slot)) = usize::try_from(random(n))
             .ok()
             .and_then(|i| candidates.get(i))
         else {
@@ -1036,6 +1058,15 @@ pub fn repair_player_items(
         let to_repair = enchanting.durability_to_repair_from_xp(stack, amount);
         let damage = item::damage(stack);
         let repair = to_repair.min(damage);
+        let used = if to_repair > 0 {
+            repair.saturating_mul(amount) / to_repair
+        } else {
+            0
+        };
+        let Some(repair) = mend(stack, slot, repair, used) else {
+            return amount;
+        };
+        let repair = repair.clamp(0, damage);
         item::set_damage(stack, damage - repair);
         if repair <= 0 || to_repair <= 0 {
             return 0;
@@ -1057,14 +1088,22 @@ pub fn take_one(
     inv: &mut PlayerInventory,
     enchanting: &Enchanting,
     random: &mut dyn FnMut(i32) -> i32,
+    mend: &mut MendFn<'_>,
 ) -> Option<i32> {
+    let value = take(entities, orb)?;
+    Some(repair_player_items_with(
+        inv, enchanting, value, random, mend,
+    ))
+}
+
+/// One orb of the stack `orb` is taken: its value, `None` if the orb is gone.
+pub fn take(entities: &mut Entities, orb: EntityId) -> Option<i32> {
     let data = entities.experience_orb_mut(orb)?;
     if data.count <= 0 {
         return None;
     }
     data.count -= 1;
-    let value = data.value;
-    Some(repair_player_items(inv, enchanting, value, random))
+    Some(data.value)
 }
 
 /// The orbs a player's pickup box touches, in entity order.

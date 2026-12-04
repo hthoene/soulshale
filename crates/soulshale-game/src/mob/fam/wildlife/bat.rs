@@ -23,11 +23,22 @@ fn conductor(level: &Level, pos: BlockPos) -> bool {
     level.block(pos).has(flags::REDSTONE_CONDUCTOR)
 }
 
-fn set_resting(t: &mut Tick<'_, '_>, on: bool) {
+/// `setResting` behind Bukkit's `BatToggleSleepEvent`: whether the bat may (a cancelled bat
+/// stays as it is).
+fn set_resting(t: &mut Tick<'_, '_>, on: bool) -> bool {
     if st(t.mob_ref()).resting != on {
+        if !crate::gameplay_actions::allowed(
+            t.ents,
+            crate::gameplay_actions::action::BAT_TOGGLE_SLEEP,
+            t.id,
+            |a| a.flags(u32::from(on)),
+        ) {
+            return false;
+        }
         st_mut(t.mob()).resting = on;
         t.core_mut().mark_data_dirty();
     }
+    true
 }
 
 /// Plays the take-off level event (1025) unless silent.
@@ -64,12 +75,10 @@ pub(super) fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
                 .iter()
                 .any(|&id| crate::mob::goals::test_player(t, id, false, 4.0, true));
             t.cx.ids = candidates;
-            if near {
-                set_resting(t, false);
+            if near && set_resting(t, false) {
                 take_off(t, pos);
             }
-        } else {
-            set_resting(t, false);
+        } else if set_resting(t, false) {
             take_off(t, pos);
         }
         return;

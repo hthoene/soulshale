@@ -24,6 +24,8 @@ use crate::survival::player::Env;
 mod spawned;
 use spawned::queue_projectile_spawned;
 pub use spawned::run_projectile_spawned;
+mod mob_arrow;
+pub(crate) use mob_arrow::mob_arrow;
 
 /// Whether `kind` is an arrow (`Arrow` or `SpectralArrow`).
 pub fn is_arrow_kind(kind: soulshale_data::entity::EntityTypeId) -> bool {
@@ -371,29 +373,6 @@ pub fn skeleton_shoot(t: &mut Tick<'_, '_>, target: EntityId, power: f32) {
     let m = t.mob();
     let pitch = 1.0 / (m.random.next_float() * 0.4 + 0.8);
     super::kinds::play_sound(t, "minecraft:entity.skeleton.shoot", 1.0, pitch);
-}
-
-/// The arrow a skeleton type shoots (`AbstractSkeleton.getArrow`): `Arrow.addEffect` puts the
-/// effect of strays, bogged and parched into a plain arrow's potion.
-pub(crate) fn mob_arrow(effect: Option<crate::effect::EffectInstance>) -> crate::item::ItemStack {
-    use crate::effect::potion::PotionContents;
-    let mut item = crate::item::ItemStack::new(
-        soulshale_data::registry::ITEM
-            .id("minecraft:arrow")
-            .unwrap_or(0),
-        1,
-    );
-    if let Some(e) = effect {
-        let contents = PotionContents {
-            custom_effects: vec![e],
-            ..PotionContents::default()
-        };
-        item.set_component(
-            soulshale_protocol::components::ids::POTION_CONTENTS,
-            contents.encode(),
-        );
-    }
-    item
 }
 
 /// `Entity.canBeHitByProjectile` (alive and `isPickable`): living entities but marker armor
@@ -822,7 +801,7 @@ pub fn tick_arrow(
                         0,
                     );
                     // `getEffectSource()`: the owner, else the arrow.
-                    crate::effect::living::add_to_entity_from(
+                    crate::effect::living::add_to_entity_by(
                         level,
                         ents,
                         env,
@@ -830,6 +809,7 @@ pub fn tick_arrow(
                         target,
                         glowing,
                         Some(owner),
+                        crate::effect::active::effect_cause::ARROW,
                     );
                 } else {
                     crate::effect::cloud::arrow_hit(level, ents, env, cx, target, &a.item, owner);

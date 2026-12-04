@@ -550,15 +550,22 @@ pub(crate) fn explode(
         } else {
             crate::level::explosion::BlockResistance::Default
         };
+        let ignited_by = m.ignited_by;
+        // Bukkit's `ExplosionPrimeEvent`: cancelled, the minecart stays.
+        let Some((radius, fire)) =
+            crate::gameplay_actions::explosion_prime(ents, id, radius, false)
+        else {
+            return;
+        };
         cx.actions
             .push(WorldAction::Explode(crate::mob::ExplosionRequest {
                 source: Some(id),
-                indirect: m.ignited_by,
+                indirect: ignited_by,
                 pos,
                 radius,
                 mob: false,
                 resistance,
-                fire: false,
+                fire,
             }));
         discard(cx, id);
     } else if m.fuse > -1 {
