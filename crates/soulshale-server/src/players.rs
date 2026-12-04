@@ -21,6 +21,7 @@ use soulshale_game::hooks::GameHooks;
 use soulshale_game::inventory::{Drop, PlayerInventory};
 use soulshale_game::item::ItemStack;
 use soulshale_game::level::Level;
+use soulshale_game::mob::fam::wildlife::ender_pearl;
 use soulshale_game::player::chat::ChatInbox;
 use soulshale_game::player::encode::EQUIPMENT_SLOTS;
 use soulshale_game::player::encode::encode_update;
@@ -49,7 +50,8 @@ use soulshale_world::tracking::{EntityTracker, TrackerOutput};
 
 use crate::blocks::{LevelEffects, WorldLevel};
 
-use pearls::PEARLS_TAG;
+/// `ServerPlayer.ENDER_PEARLS_TAG`.
+const PEARLS_TAG: &str = "ender_pearls";
 
 use crate::compute::Compute;
 use crate::global::Global;
@@ -516,8 +518,6 @@ impl WorldPlayers {
             }
             _ => soulshale_game::recipe::book::PlayerRecipeBook::default(),
         };
-        self.store
-            .joined(arrival.uuid, arrival.saved.as_ref(), &arrival.profile.name);
         let saved = arrival.saved.as_ref().map(|saved| &saved.other);
         let previous_game_mode = saved
             .and_then(|d| d.get("previousPlayerGameType"))
@@ -1658,7 +1658,6 @@ impl WorldPlayers {
         self.save_player(level, Some(global), id);
         level.remove_root_vehicle(id);
         self.store_pearls(level, global, uuid);
-        self.store.left(uuid);
         if let Some(p) = level.entities.player_mut(id) {
             let mut carried = std::mem::take(&mut p.survival.carried_maps);
             if let Some(maps) = level.maps() {
@@ -1678,6 +1677,75 @@ impl WorldPlayers {
                 .broadcast_system(message, false, Some(Uuid(uuid)));
         }
         self.left.push(uuid);
+    }
+
+    /// `saveEnderPearls` and the removal of a leaving player's ender pearls: those of this
+    /// world go into its data file now, the other worlds add theirs when they get the request.
+    fn store_pearls(&self, level: &mut Level, global: &Global, uuid: u128) {
+        let dimension = self.level.dimension.as_str().to_owned();
+        let pearls = ender_pearl::take_owned(&mut level.entities, uuid, &dimension);
+        self.store.update(uuid, move |data| {
+            if pearls.is_empty() {
+                data.other.remove(PEARLS_TAG);
+            } else {
+                let list = pearls
+                    .into_iter()
+                    .map(soulshale_nbt::Tag::Compound)
+                    .collect();
+                data.other.insert(
+                    PEARLS_TAG,
+                    soulshale_nbt::Tag::List(soulshale_nbt::List(list)),
+                );
+            }
+        });
+        for (world, other, _) in global.dimensions.iter() {
+            if other == dimension.as_str() {
+                continue;
+            }
+            global.run_in_world(world, move |world| {
+                world.add_pearls_of(uuid);
+            });
+        }
+    }
+
+    /// The ender pearls of a player that left another world: removed here, added to its data
+    /// file.
+    pub(crate) fn add_pearls(&self, level: &mut Level, uuid: u128) {
+        let dimension = self.level.dimension.as_str();
+        let pearls = ender_pearl::take_owned(&mut level.entities, uuid, dimension);
+        if pearls.is_empty() {
+            return;
+        }
+        self.store.update(uuid, move |data| {
+            let mut list = match data.other.remove(PEARLS_TAG) {
+                Some(soulshale_nbt::Tag::List(list)) => list.0,
+                _ => Vec::new(),
+            };
+            list.extend(pearls.into_iter().map(soulshale_nbt::Tag::Compound));
+            data.other.insert(
+                PEARLS_TAG,
+                soulshale_nbt::Tag::List(soulshale_nbt::List(list)),
+            );
+        });
+    }
+
+    /// Takes the ender pearls out of a joining player's data (`loadAndSpawnEnderPearls`): they
+    /// return to their worlds and live there until the player leaves again.
+    pub(crate) fn take_saved_pearls(
+        &self,
+        uuid: u128,
+        saved: Option<&soulshale_nbt::Tag>,
+    ) -> Vec<soulshale_nbt::Compound> {
+        let Some(soulshale_nbt::Tag::List(list)) = saved else {
+            return Vec::new();
+        };
+        self.store.update(uuid, |data| {
+            data.other.remove(PEARLS_TAG);
+        });
+        list.0
+            .iter()
+            .filter_map(|t| t.as_compound().cloned())
+            .collect()
     }
 
     /// Queues the write of a player's data file (`PlayerList.save`): what the server keeps of
@@ -2112,8 +2180,6 @@ fn touch_orb(
         }
     }
 }
-
-mod pearls;
 
 #[cfg(test)]
 mod gate_tests {
