@@ -11,7 +11,7 @@
 "crates/soulshale-config/src/migrate.rs" = 1753
 "crates/soulshale-game/src/advancements/predicate.rs" = 2848
 "crates/soulshale-game/src/block/container.rs" = 1700
-"crates/soulshale-game/src/block/dispenser.rs" = 1830
+"crates/soulshale-game/src/block/dispenser.rs" = 1619
 "crates/soulshale-game/src/block/place/building.rs" = 1589
 "crates/soulshale-game/src/block/trial_spawner.rs" = 1611
 "crates/soulshale-game/src/enchant/effects.rs" = 1905
@@ -20,7 +20,7 @@
 "crates/soulshale-game/src/level/mod.rs" = 1705
 "crates/soulshale-game/src/loot.rs" = 7095
 "crates/soulshale-game/src/map.rs" = 1635
-"crates/soulshale-game/src/menu/container.rs" = 1681
+"crates/soulshale-game/src/menu/container.rs" = 1677
 "crates/soulshale-game/src/mob/animal.rs" = 1759
 "crates/soulshale-game/src/mob/attack.rs" = 1949
 "crates/soulshale-game/src/mob/boss/wither.rs" = 1684
@@ -41,25 +41,24 @@
 "crates/soulshale-game/src/mob/projectile.rs" = 1646
 "crates/soulshale-game/src/mob/spawn.rs" = 2897
 "crates/soulshale-game/src/player/connection.rs" = 1951
-"crates/soulshale-game/src/player/play.rs" = 3002
+"crates/soulshale-game/src/player/play.rs" = 3001
 "crates/soulshale-game/src/player/play/item_use.rs" = 1723
 "crates/soulshale-game/src/recipe/mod.rs" = 2327
-"crates/soulshale-game/src/riding.rs" = 1561
 "crates/soulshale-game/src/survival/player.rs" = 4777
 "crates/soulshale-multiversion/src/legacy.rs" = 1539
 "crates/soulshale-multiversion/src/step.rs" = 2617
 "crates/soulshale-protocol/src/components.rs" = 1615
 "crates/soulshale-protocol/src/components_nbt.rs" = 1971
 "crates/soulshale-protocol/src/packets/play/world.rs" = 1532
-"crates/soulshale-protocol/src/text.rs" = 2271
+"crates/soulshale-protocol/src/text.rs" = 2028
 "crates/soulshale-server/src/commands/gametest.rs" = 2953
 "crates/soulshale-server/src/commands/items.rs" = 2142
-"crates/soulshale-server/src/mobs.rs" = 2345
-"crates/soulshale-server/src/players.rs" = 2233
-"crates/soulshale-server/src/server.rs" = 3208
+"crates/soulshale-server/src/mobs.rs" = 2341
+"crates/soulshale-server/src/players.rs" = 2259
+"crates/soulshale-server/src/server.rs" = 3187
 "crates/soulshale-server/src/server/replay.rs" = 2402
 "crates/soulshale-server/src/survival.rs" = 1777
-"crates/soulshale-server/src/world.rs" = 1965
+"crates/soulshale-server/src/world.rs" = 1916
 "crates/soulshale-server/src/world/travel.rs" = 2155
 "crates/soulshale-storage/src/datafix/item.rs" = 1773
 "crates/soulshale-storage/src/format.rs" = 2004
@@ -546,7 +545,6 @@
 [lints."crates/soulshale-game/src/block/dispenser.rs"]
 "clippy::manual_midpoint" = 1
 "clippy::many_single_char_names" = 1
-"clippy::match_same_arms" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-game/src/block/dispenser/tests.rs"]
@@ -991,7 +989,7 @@
 "clippy::items_after_statements" = 1
 "clippy::match_same_arms" = 2
 "clippy::struct_excessive_bools" = 1
-"clippy::too_many_lines" = 2
+"clippy::too_many_lines" = 1
 "clippy::unnested_or_patterns" = 2
 
 [lints."crates/soulshale-game/src/menu/container/kind.rs"]
@@ -1480,7 +1478,6 @@
 "clippy::similar_names" = 1
 "clippy::single_match_else" = 1
 "clippy::struct_excessive_bools" = 2
-"clippy::unused_self" = 1
 
 [lints."crates/soulshale-game/src/player/play.rs"]
 "clippy::cast_possible_truncation" = 1
@@ -1872,7 +1869,6 @@
 [lints."crates/soulshale-protocol/src/text.rs"]
 "clippy::redundant_closure_for_method_calls" = 3
 "clippy::ref_option" = 1
-"clippy::struct_excessive_bools" = 1
 
 [lints."crates/soulshale-protocol/src/types.rs"]
 "clippy::cast_possible_truncation" = 7

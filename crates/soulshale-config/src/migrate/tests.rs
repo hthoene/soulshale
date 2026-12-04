@@ -193,7 +193,7 @@ fn a_paper_folder_becomes_a_soulshale_toml() {
     assert!(!log.contains("s3cret"), "{log}");
     assert!(log.contains("proxy.velocity-secret = <redacted>"), "{log}");
     assert!(
-        log.contains("spigot.yml: 2 setting(s) have no Soulshale equivalent"),
+        log.contains("spigot.yml: 1 setting(s) have no Soulshale equivalent"),
         "{log}"
     );
     assert!(log.contains("seed-village"), "{log}");
@@ -214,8 +214,9 @@ fn a_spigot_folder_keeps_its_layout_and_worlds() {
     write(
         &dir,
         SPIGOT_YML,
-        "world-settings:\n  default:\n    view-distance: default\n",
+        "settings:\n  bungeecord: true\nworld-settings:\n  default:\n    view-distance: default\n",
     );
+    write(&dir, BUNGEEGUARD, "allowed-tokens:\n- t0ken\n- ''\n");
     write(&dir, "world/level.dat", "");
     write(&dir, "world_nether/level.dat", "");
     write(
@@ -238,6 +239,8 @@ fn a_spigot_folder_keeps_its_layout_and_worlds() {
     assert_eq!(config.extra_worlds.len(), 1);
     assert_eq!(config.extra_worlds[0].name, "caves");
     assert_eq!(config.extra_worlds[0].environment, "nether");
+    assert!(config.server.proxy.bungeecord);
+    assert_eq!(config.server.proxy.bungeeguard_tokens, ["t0ken"]);
     let _ = fs::remove_dir_all(&dir);
 }
 

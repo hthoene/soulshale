@@ -15,6 +15,49 @@ const V1_MAX: usize = 107;
 /// Longest version 2 header accepted (addresses and TLVs).
 const V2_MAX: usize = 1024;
 
+/// An address range (`10.0.0.0/8`, `fd00::/8`, or one address) of `haproxy-trusted`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cidr {
+    net: IpAddr,
+    prefix: u8,
+}
+
+impl Cidr {
+    /// Parses `ip/prefix` or a single address.
+    pub fn parse(text: &str) -> Option<Self> {
+        let (ip, prefix) = match text.trim().split_once('/') {
+            Some((ip, prefix)) => (ip.parse::<IpAddr>().ok()?, Some(prefix.parse::<u8>().ok()?)),
+            None => (text.trim().parse::<IpAddr>().ok()?, None),
+        };
+        let max = if ip.is_ipv4() { 32 } else { 128 };
+        let prefix = prefix.unwrap_or(max);
+        (prefix <= max).then_some(Self { net: ip, prefix })
+    }
+
+    /// Whether `ip` lies in the range; IPv4-mapped IPv6 addresses count as IPv4.
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        let ip = ip.to_canonical();
+        match (self.net, ip) {
+            (IpAddr::V4(net), IpAddr::V4(ip)) => same_prefix(
+                u128::from(net.to_bits()),
+                u128::from(ip.to_bits()),
+                32,
+                self.prefix,
+            ),
+            (IpAddr::V6(net), IpAddr::V6(ip)) => {
+                same_prefix(net.to_bits(), ip.to_bits(), 128, self.prefix)
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Whether the top `prefix` of `bits` bits of `a` and `b` are equal.
+fn same_prefix(a: u128, b: u128, bits: u32, prefix: u8) -> bool {
+    let shift = bits.saturating_sub(u32::from(prefix));
+    a.checked_shr(shift).unwrap_or(0) == b.checked_shr(shift).unwrap_or(0)
+}
+
 /// Reads the header; the source address (`None`: use the connection's) and the bytes read
 /// after it.
 pub(crate) async fn read(
@@ -136,6 +179,27 @@ fn v2(buf: &[u8]) -> Result<Option<(Option<SocketAddr>, usize)>, &'static str> {
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
+
+    #[test]
+    fn address_ranges() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        let lan = Cidr::parse("10.0.0.0/8").unwrap();
+        assert!(lan.contains(ip("10.1.2.3")));
+        assert!(lan.contains(ip("::ffff:10.1.2.3")), "mapped");
+        assert!(!lan.contains(ip("11.0.0.1")));
+        assert!(!lan.contains(ip("fd00::1")));
+        let one = Cidr::parse("192.0.2.7").unwrap();
+        assert!(one.contains(ip("192.0.2.7")) && !one.contains(ip("192.0.2.8")));
+        let ula = Cidr::parse("fc00::/7").unwrap();
+        assert!(ula.contains(ip("fd12::1")) && !ula.contains(ip("fe80::1")));
+        assert!(
+            Cidr::parse("0.0.0.0/0")
+                .unwrap()
+                .contains(ip("203.0.113.1"))
+        );
+        assert_eq!(Cidr::parse("10.0.0.0/33"), None);
+        assert_eq!(Cidr::parse("nonsense"), None);
+    }
 
     #[test]
     fn version_1() {

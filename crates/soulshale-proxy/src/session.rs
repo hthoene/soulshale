@@ -250,6 +250,13 @@ pub(crate) async fn run(
 }
 
 /// The packet id at the start of a body.
+/// Gives back the memory of a scratch buffer that a large packet grew.
+fn release_large(scratch: &mut Vec<u8>) {
+    if scratch.capacity() > 256 * 1024 {
+        *scratch = Vec::new();
+    }
+}
+
 fn packet_id(body: &[u8]) -> soulshale_protocol::Result<i32> {
     Reader::new(body).varint()
 }
@@ -377,6 +384,7 @@ impl Session {
     // ---- client to backend ----
 
     fn client_frames(&mut self) -> Result<(), End> {
+        release_large(&mut self.scratch);
         loop {
             let Some(frame) = self.client_rx.next_frame()? else {
                 return Ok(());
@@ -506,6 +514,7 @@ impl Session {
     // ---- backend to client ----
 
     fn backend_frames(&mut self) -> Result<(), End> {
+        release_large(&mut self.scratch);
         loop {
             let Some(b) = self.backend.as_mut() else {
                 return Ok(());

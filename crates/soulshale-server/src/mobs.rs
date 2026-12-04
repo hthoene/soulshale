@@ -1815,13 +1815,13 @@ fn player_entity_event(
     };
     let hand = interact.map_or(Hand::MainHand, |(hand, _)| hand);
     let stack = soulshale_game::mob::animal::held(ents, player, hand);
-    let target_pos = te.pos();
     let mut ev = soulshale_game::hooks::Event {
         entity: pe.uuid(),
         entity_type: "minecraft:player".to_owned(),
         other: te.uuid(),
         other_type: te.kind().name().to_owned(),
         key: soulshale_game::item::item_id(&stack).name().to_owned(),
+        item: soulshale_game::hooks::item_snbt(&stack),
         ..soulshale_game::hooks::Event::new(kind)
     };
     if let Some((hand, at)) = interact {
@@ -1829,11 +1829,7 @@ fn player_entity_event(
             Hand::MainHand => soulshale_abi::hand::MAIN,
             Hand::OffHand => soulshale_abi::hand::OFF,
         };
-        ev.to = soulshale_game::hooks::Place::at(Vec3::new(
-            target_pos.x + at.x,
-            target_pos.y + at.y,
-            target_pos.z + at.z,
-        ));
+        ev.to = soulshale_game::hooks::Place::at(te.pos() + at);
     }
     hooks.event(soulshale_game::hooks::HookWorld::entities(ents), &mut ev);
     ev.cancelled

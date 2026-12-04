@@ -271,10 +271,19 @@ pub(crate) fn list(roots: &[PathBuf], dir: &str, ext: &str) -> BTreeMap<String, 
 
 /// Loads every function and function tag of the selected data packs in load order
 /// (`ServerFunctionLibrary.reload`).
-pub(crate) fn load(global: &Global, packs: &[OpenedPack]) -> FunctionLibrary {
-    let Some(source) = compile_source(global) else {
+/// `game` and `tags` are a reload's new loot data and tags the commands are checked against
+/// (`None`: the server's).
+pub(crate) fn load(
+    global: &Global,
+    packs: &[OpenedPack],
+    game: Option<Arc<soulshale_game::player::play::GameData>>,
+    tags: Option<Arc<crate::systems::RegistryTags>>,
+) -> FunctionLibrary {
+    let Some(mut source) = compile_source(global) else {
         return FunctionLibrary::default();
     };
+    source.game = game;
+    source.tags = tags;
     let roots: Vec<PathBuf> = packs.iter().flat_map(|p| p.layers.clone()).collect();
     let mut functions = BTreeMap::new();
     for (id, file) in list(&roots, "function", ".mcfunction") {

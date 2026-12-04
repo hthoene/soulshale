@@ -6,16 +6,16 @@
 //! command before the login and a wrong password are answered with request id -1.
 //!
 //! SEC-24 on top of Vanilla: failed logins per address are limited, the number of open
-//! connections is bounded, an unauthenticated connection times out, and the password is
-//! compared in constant time and never logged.
+//! connections is bounded in total and per address, an unauthenticated connection times out,
+//! and the password is compared in constant time and never logged. Addresses count by
+//! [`crate::ip_key`] (IPv6 by /64).
 
-use std::collections::HashMap;
+use crate::limits::{AddressMap, ConnectionLimiter};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Semaphore;
 
 /// `SERVERDATA_AUTH`.
 pub const AUTH: i32 = 3;
@@ -30,10 +30,11 @@ pub const MAX_PACKET: usize = 1460;
 /// Characters per response packet (`RconClient.sendCmdResponse`).
 const RESPONSE_CHUNK: usize = 4096;
 /// Time an unauthenticated connection may stay open.
-const LOGIN_TIMEOUT: Duration = Duration::from_secs(30);
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(10);
 /// Window of the failed-login limit.
 const FAILURE_WINDOW: Duration = Duration::from_secs(60);
-/// Addresses tracked by the failed-login limit at most.
+/// Addresses tracked by the failed-login limit per generation; when full, the least recently
+/// failed ones are forgotten first.
 const MAX_TRACKED: usize = 4096;
 
 /// Settings of the RCON listener.
@@ -43,7 +44,8 @@ pub struct RconConfig {
     pub bind: SocketAddr,
     /// `rcon.password` (not empty).
     pub password: String,
-    /// Connections open at the same time.
+    /// Connections open at the same time; one address may hold a quarter of them (at least
+    /// one).
     pub max_connections: usize,
     /// Failed logins per address and minute.
     pub max_failed_logins: u32,
@@ -67,29 +69,28 @@ impl std::fmt::Debug for RconConfig {
 pub type RconRunner = Arc<dyn Fn(String, Box<dyn FnOnce(String) + Send>) + Send + Sync>;
 
 /// Failed logins per address in the current window.
-#[derive(Default)]
-struct Failures(Mutex<HashMap<IpAddr, (Instant, u32)>>);
+struct Failures(Mutex<AddressMap<(Instant, u32)>>);
+
+impl Default for Failures {
+    fn default() -> Self {
+        Self(Mutex::new(AddressMap::new(FAILURE_WINDOW, MAX_TRACKED)))
+    }
+}
 
 impl Failures {
     fn blocked(&self, ip: IpAddr, max: u32) -> bool {
-        let map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        map.get(&ip)
+        let mut map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        map.get(ip, Instant::now())
             .is_some_and(|(since, n)| since.elapsed() < FAILURE_WINDOW && *n >= max)
     }
 
     /// Counts a failed login; `true` when the address is now blocked.
     fn fail(&self, ip: IpAddr, max: u32) -> bool {
         let mut map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if map.len() >= MAX_TRACKED {
-            map.retain(|_, (since, _)| since.elapsed() < FAILURE_WINDOW);
-        }
-        if map.len() >= MAX_TRACKED {
-            // Flooded with addresses: forget the oldest window rather than grow.
-            map.clear();
-        }
-        let entry = map.entry(ip).or_insert((Instant::now(), 0));
-        if entry.0.elapsed() >= FAILURE_WINDOW {
-            *entry = (Instant::now(), 0);
+        let now = Instant::now();
+        let entry = map.entry(ip, now, || (now, 0));
+        if now.saturating_duration_since(entry.0) >= FAILURE_WINDOW {
+            *entry = (now, 0);
         }
         entry.1 = entry.1.saturating_add(1);
         entry.1 >= max
@@ -102,7 +103,11 @@ pub(crate) async fn bind(config: RconConfig, runner: RconRunner) -> std::io::Res
     let local = listener.local_addr()?;
     log::info!("RCON running on {local}");
     let shared = Arc::new(Listener {
-        permits: Arc::new(Semaphore::new(config.max_connections.max(1))),
+        connections: ConnectionLimiter::new(
+            config.max_connections.max(1),
+            u32::try_from(config.max_connections.checked_div(4).unwrap_or(1).max(1))
+                .unwrap_or(u32::MAX),
+        ),
         failures: Failures::default(),
         config,
         runner,
@@ -114,7 +119,7 @@ pub(crate) async fn bind(config: RconConfig, runner: RconRunner) -> std::io::Res
 struct Listener {
     config: RconConfig,
     runner: RconRunner,
-    permits: Arc<Semaphore>,
+    connections: Arc<ConnectionLimiter>,
     failures: Failures,
 }
 
@@ -144,7 +149,7 @@ async fn accept_loop(listener: TcpListener, shared: Arc<Listener>) {
         {
             continue;
         }
-        let Ok(permit) = Arc::clone(&shared.permits).try_acquire_owned() else {
+        let Some(permit) = shared.connections.admit(addr.ip()) else {
             continue;
         };
         let shared = Arc::clone(&shared);
@@ -322,6 +327,21 @@ mod tests {
         let mut empty = Vec::new();
         encode_response(&mut empty, 1, "");
         assert_eq!(empty.len(), 14);
+    }
+
+    /// One address cannot take every connection slot, and failures are counted per /64.
+    #[test]
+    fn limits_per_address() {
+        let limiter = ConnectionLimiter::new(16, 4);
+        let ip: IpAddr = "2001:db8::1".parse().unwrap_or(IpAddr::from([0, 0, 0, 0]));
+        let held: Vec<_> = (0..4).filter_map(|_| limiter.admit(ip)).collect();
+        assert_eq!(held.len(), 4);
+        assert!(limiter.admit(ip).is_none());
+        let failures = Failures::default();
+        let other: IpAddr = "2001:db8::2".parse().unwrap_or(IpAddr::from([0, 0, 0, 0]));
+        assert!(!failures.fail(ip, 2));
+        assert!(failures.fail(other, 2), "same /64");
+        assert!(failures.blocked(ip, 2));
     }
 
     #[test]

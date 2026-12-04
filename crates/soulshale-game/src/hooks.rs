@@ -598,7 +598,7 @@ pub trait GameHooks: Sync {
         _player: u128,
         _action: u32,
         _hand: u32,
-        _item: &str,
+        _item: &crate::item::ItemStack,
         _block: Option<(BlockPos, u32, BlockState)>,
     ) -> bool {
         true

@@ -48,9 +48,11 @@ decl! {
             TICKS_LIVED = 18,
             /// Ticks before it may use a portal again.
             PORTAL_COOLDOWN = 19,
-            /// Sneaking (read only).
+            /// Sneaking (the shared crouching flag; settable since 2.3, a player's client sets its
+            /// own again with its next input).
             SNEAKING = 20,
-            /// Sprinting (read only).
+            /// Sprinting (the shared flag; settable since 2.3, a player's client sets its own
+            /// again with its next input).
             SPRINTING = 21,
             /// The entity's network id in packets (read only).
             NETWORK_ID = 22,
@@ -107,6 +109,28 @@ decl! {
             /// Since 2.2. Whether a `Shearable` (sheep, mooshroom, snow golem, bogged, copper
             /// golem, sulfur cube) is ready to be sheared (`readyForShearing`; read only).
             READY_TO_SHEAR = 42,
+            /// Since 2.3. Gliding (`setSharedFlag(7)`, fall flying): the next tick ends it
+            /// unless the entity can glide, as in Vanilla.
+            GLIDING = 43,
+            /// Since 2.3. Swimming (`setSwimming`): the next tick ends it out of water, as in
+            /// Vanilla.
+            SWIMMING = 44,
+            /// Since 2.4. Tame (`TamableAnimal.isTame`, `AbstractHorse.isTamed`): a tamable
+            /// animal set wild loses its owner, a wolf gets its tame or wild health.
+            TAMED = 45,
+            /// Since 2.4. An axolotl playing dead (`DATA_PLAYING_DEAD`; its next tick sets it
+            /// from its brain again, as in Vanilla).
+            PLAYING_DEAD = 46,
+            /// Since 2.4. The spell an evoker or illusioner casts (`IllagerSpell` id: 0 none,
+            /// 1 summon vex, 2 fangs, 3 wololo, 4 disappear, 5 blindness).
+            SPELL = 47,
+            /// Since 2.4. A strider shivering out of warm blocks (`DATA_SUFFOCATING`).
+            SHIVERING = 48,
+            /// Since 2.4. A vex or ghast charging its attack (`isCharging`).
+            CHARGING = 49,
+            /// Since 2.4. The game time a neutral mob's anger ends (`anger_end_time`; -1 or a
+            /// time not after the world's game time: not angry).
+            ANGER_END = 50,
             /// Players: food level, 0 to 20.
             PLAYER_FOOD = 64,
             /// Players: saturation, 0 to the food level.
@@ -146,6 +170,15 @@ decl! {
             /// Players: an own weather, only sent to the player (not saved): 0 the world's, 1
             /// clear, 2 downfall.
             PLAYER_WEATHER = 79,
+            /// Since 2.3. Players: ticks per heal while saturated with a full food bar (Vanilla's
+            /// 10, not saved; a respawn starts over at it).
+            PLAYER_SATURATED_REGEN_RATE = 80,
+            /// Since 2.3. Players: ticks per heal at a food level of 18 or more without
+            /// saturation (Vanilla's 80, not saved).
+            PLAYER_UNSATURATED_REGEN_RATE = 81,
+            /// Since 2.3. Players: ticks per starvation hit at food level 0 (Vanilla's 80, not
+            /// saved).
+            PLAYER_STARVATION_RATE = 82,
         }
         /// How [`prop::ITEM_USE_END`] ends an item use.
         pub mod item_use_end: u32 {
@@ -219,6 +252,21 @@ decl! {
         }
     }
     structs {
+        /// Where `damage` comes from (Vanilla's `DamageSource`). Since 2.3.
+        pub struct DamageSpec {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// The damage type (`minecraft:damage_type`); [`key::NONE`]: `minecraft:generic`.
+            pub kind: Key,
+            /// The responsible entity (`causingEntity`), nil for none.
+            pub causing: Uuid,
+            /// The entity that hit (`directEntity`), nil for none.
+            pub direct: Uuid,
+            /// Whether `pos` is set.
+            pub has_pos: u32,
+            /// Where it came from (`sourcePosition`), else the direct entity's position.
+            pub pos: Vec3,
+        }
         /// An entity to spawn (`spawn`).
         pub struct SpawnSpec {
             /// Size of this record in bytes.
@@ -296,7 +344,7 @@ output_by_pointer!(AttributeValue);
 
 interface! {
     /// Entities on their owner.
-    pub interface Entities = "soulshale.entities" (2, 2), export soulshale_entities {
+    pub interface Entities = "soulshale.entities" (2, 4), export soulshale_entities {
         /// Where the entity is.
         fn location(ctx: Ctx, entity: Uuid) -> Location [read(entity)];
         /// Its type.
@@ -372,6 +420,10 @@ interface! {
         /// Since 2.2. The entity does an action ([`entity_action`]); writes what the action
         /// says. [`status::INVALID_ARGUMENT`] for an entity the action is not for.
         fn act(ctx: Ctx, entity: Uuid, spec: In<ActionSpec>) -> Value [write(entity)];
+        /// Since 2.3. Hurts the entity as `hurtServer` (Bukkit's `Damageable.damage`): armour,
+        /// effects, invulnerability and the hurt events as for any damage. Writes whether it
+        /// was hurt. The causing and direct entities must be in the same world.
+        fn damage(ctx: Ctx, entity: Uuid, amount: f32, source: In<DamageSpec>) -> Bool [write(entity)];
     }
 }
 

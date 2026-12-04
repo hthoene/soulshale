@@ -383,6 +383,15 @@ impl NetState {
             forwarding_secret: soulshale_net::velocity::Secret::new(
                 config.server.proxy.velocity_secret.as_bytes(),
             ),
+            bungee_forwarding: config.server.proxy.bungeecord,
+            bungeeguard_tokens: soulshale_net::bungee::Tokens::new(
+                config
+                    .server
+                    .proxy
+                    .bungeeguard_tokens
+                    .iter()
+                    .map(String::as_str),
+            ),
             allow_direct_connections: config.server.proxy.allow_direct_connections,
             multiversion: soulshale_multiversion::Accepted::parse(
                 &config.server.multiversion.versions,
@@ -395,6 +404,11 @@ impl NetState {
                 f32::from(u16::try_from(security.packet_rate_interval).unwrap_or(u16::MAX)),
             ),
             max_inbound_packets: usize::try_from(security.max_inbound_packets).unwrap_or(4096),
+            max_pending_connections: usize::try_from(security.max_pending_connections)
+                .unwrap_or(256),
+            max_new_connections_per_ip: security.max_new_connections_per_ip,
+            max_inbound_bytes_per_second: security.max_inbound_bytes_per_second,
+            write_timeout: std::time::Duration::from_secs(u64::from(security.write_timeout)),
             log_ips: p.log_ips,
             resource_pack: crate::admin::resource_pack(p),
             server_links: crate::admin::server_links(p),
@@ -407,6 +421,12 @@ impl NetState {
             on_idle,
             ..NetConfig::default()
         };
+        if net.forwarding_secret.is_some() && net.allow_direct_connections && !net.online_mode {
+            log::warn!(
+                "proxy.allow-direct-connections is on while online-mode=false: players who \
+                 connect directly can join under any name"
+            );
+        }
         let status = StatusInfo {
             description: Component::text(p.motd.clone()),
             max_players: p.max_players,

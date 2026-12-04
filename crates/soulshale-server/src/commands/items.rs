@@ -111,7 +111,7 @@ pub(crate) fn send_inventory(entities: &mut Entities, id: EntityId) {
 // --- Item stacks ------------------------------------------------------------------------------
 
 /// The translation key of an item's default name (`Item.getDescriptionId`).
-fn item_name_key(item: u16) -> String {
+pub(crate) fn item_name_key(item: u16) -> String {
     let info = ItemId(item).info();
     let path = info.name.rsplit(':').next().unwrap_or("");
     let block_named = (info.block != u16::MAX && BLOCK.name(info.block) == Some(info.name))

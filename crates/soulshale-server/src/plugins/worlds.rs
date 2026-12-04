@@ -427,6 +427,14 @@ impl WorldsRead for PluginWorld<'_> {
     fn collide_move(&self, _world: WorldHandle, query: &MoveQuery) -> Result<MoveResult> {
         collide_move(self, query)
     }
+
+    fn game_time(&self, _world: WorldHandle) -> Result<i64> {
+        Ok(self.level()?.game_time())
+    }
+
+    fn sky_darken(&self, _world: WorldHandle) -> Result<i32> {
+        Ok(self.level()?.spawner_env.env.sky_darken)
+    }
 }
 
 impl WorldsRead for LevelView<'_> {
@@ -459,6 +467,14 @@ impl WorldsRead for LevelView<'_> {
 
     fn collide_move(&self, _world: WorldHandle, query: &MoveQuery) -> Result<MoveResult> {
         collide_move(self, query)
+    }
+
+    fn game_time(&self, _world: WorldHandle) -> Result<i64> {
+        Ok(self.level()?.game_time())
+    }
+
+    fn sky_darken(&self, _world: WorldHandle) -> Result<i32> {
+        Ok(self.level()?.spawner_env.env.sky_darken)
     }
 }
 

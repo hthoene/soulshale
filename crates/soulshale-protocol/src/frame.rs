@@ -51,6 +51,9 @@ impl Limits {
     };
 }
 
+/// Buffer capacity a decoder keeps after a frame; larger buffers are released once consumed.
+const KEEP_BUFFER: usize = 256 * 1024;
+
 /// Inbound frame splitter.
 #[derive(Debug)]
 pub struct FrameDecoder {
@@ -137,6 +140,13 @@ impl FrameDecoder {
     }
 
     fn compact(&mut self) {
+        if self.pos == self.end && self.buf.len() > KEEP_BUFFER {
+            // A large frame grew the buffer: give the memory back once it is consumed.
+            self.buf = Vec::new();
+            self.pos = 0;
+            self.end = 0;
+            return;
+        }
         if self.pos > 0 && (self.pos == self.end || self.pos > 4096) {
             self.buf.copy_within(self.pos..self.end, 0);
             self.end = self.end.saturating_sub(self.pos);
@@ -146,6 +156,10 @@ impl FrameDecoder {
 
     /// The next complete packet (`id` + body, decompressed), or `None` if more bytes are needed.
     pub fn next_frame(&mut self) -> Result<Option<&[u8]>> {
+        if self.inflated.capacity() > KEEP_BUFFER {
+            // The last packet was large and is consumed: give its memory back.
+            self.inflated = Vec::new();
+        }
         match self.split()? {
             None => Ok(None),
             Some(Split::Plain { start, len }) => Ok(self.buf.get(start..start.saturating_add(len))),
@@ -544,4 +558,40 @@ pub fn encode_body<P: Packet>(packet: &P) -> Vec<u8> {
     write_varint(&mut body, P::ID);
     packet.encode(&mut body);
     body
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A large frame does not keep its buffers once it is consumed.
+    #[test]
+    fn large_frames_release_their_buffers() {
+        let mut d = FrameDecoder::new();
+        d.set_limits(Limits::PLAY);
+        d.set_compression(256);
+        let body = vec![7u8; 1 << 20];
+        let mut zlib = Vec::new();
+        Codec::default().compress(&body, &mut zlib).unwrap();
+        let mut inner = Vec::new();
+        write_varint(&mut inner, i32::try_from(body.len()).unwrap());
+        inner.extend_from_slice(&zlib);
+        let mut frame = Vec::new();
+        write_varint(&mut frame, i32::try_from(inner.len()).unwrap());
+        frame.extend_from_slice(&inner);
+        // A large uncompressed-on-the-wire frame too: [len][0][body].
+        let plain = vec![1u8; 512 * 1024];
+        let mut inner = vec![0u8];
+        inner.extend_from_slice(&plain);
+        write_varint(&mut frame, i32::try_from(inner.len()).unwrap());
+        frame.extend_from_slice(&inner);
+        d.push(&frame);
+        assert_eq!(d.next_frame().unwrap().map(<[u8]>::len), Some(1 << 20));
+        assert_eq!(d.next_frame().unwrap().map(<[u8]>::len), Some(512 * 1024));
+        assert!(d.next_frame().unwrap().is_none());
+        assert!(d.inflated.capacity() <= KEEP_BUFFER);
+        d.push(&[2, 0, 9]);
+        assert_eq!(d.next_frame().unwrap(), Some(&[9u8][..]));
+        assert!(d.buf.len() <= KEEP_BUFFER, "{}", d.buf.len());
+    }
 }

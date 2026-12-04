@@ -943,6 +943,14 @@ mod v2_world_fakes {
     use super::FakeWorld;
 
     impl v2::WorldsRead for FakeWorld {
+        fn game_time(&self, _: WorldHandle) -> Result<i64> {
+            Ok(0)
+        }
+
+        fn sky_darken(&self, _: WorldHandle) -> Result<i32> {
+            Ok(0)
+        }
+
         fn box_check(&self, _: WorldHandle, _: Aabb, _: u32) -> Result<u32> {
             Ok(0)
         }

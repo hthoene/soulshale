@@ -60,7 +60,7 @@ pub(crate) use bans::ban_reason;
 pub(crate) use blocks_cmd::{fill_biome_box, resend_biomes};
 pub(crate) use data::{apply_entity_nbt, entity_nbt};
 pub(crate) use data_cmd::merge_compound;
-pub(crate) use entities_cmd::{dismount, kill_any, mount, mount_refusal};
+pub(crate) use entities_cmd::{dismount, hurt_any, kill_any, mount, mount_refusal};
 pub(crate) use exec::permission_event;
 pub(crate) use execute::summon_for;
 pub(crate) use operator::handle as handle_admin;
@@ -224,7 +224,9 @@ impl LentLevels {
 /// Loads the functions and advancements of the selected data packs once the server exists
 /// (`ServerFunctionLibrary.reload`, `ServerAdvancementManager`).
 pub(crate) fn load_game_systems(global: &Global, packs: &[soulshale_datapack::OpenedPack]) {
-    global.systems.set_functions(functions::load(global, packs));
+    global
+        .systems
+        .set_functions(functions::load(global, packs, None, None));
     global
         .systems
         .load(&global.level.data, &|key| global.level.legacy(key));
@@ -547,10 +549,11 @@ pub(crate) fn permissions_changed(global: &Global, uuid: u128) {
 }
 
 /// Vanilla's two error lines: the message and, for syntax errors, the context with a click
-/// that suggests the command again (`Commands.performCommand`).
+/// that suggests the command again (`Commands.performCommand`). With
+/// `commands.joined-parse-error` both go out as one message.
 fn send_error(source: &CommandSource, global: &Global, error: &CommandError, command: &str) {
-    source.send_failure(global, error_message(error));
     let Some(context) = error.context() else {
+        source.send_failure(global, error_message(error));
         return;
     };
     let mut line = Component::empty()
@@ -575,7 +578,17 @@ fn send_error(source: &CommandSource, global: &Global, error: &CommandError, com
             .color(Color::Named(NamedColor::Red))
             .italic(true),
     );
-    source.send_failure(global, line);
+    if global.chat.joined_parse_error {
+        let joined = Component::empty()
+            .color(Color::Named(NamedColor::Red))
+            .append(error_message(error))
+            .append(Component::text("\n"))
+            .append(line);
+        source.send_failure(global, joined);
+    } else {
+        source.send_failure(global, error_message(error));
+        source.send_failure(global, line);
+    }
 }
 
 /// The error message with Vanilla's primitive translation arguments.

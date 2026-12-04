@@ -30,6 +30,8 @@ const PAPER_GLOBAL: &str = "config/paper-global.yml";
 const PAPER_WORLD_DEFAULTS: &str = "config/paper-world-defaults.yml";
 /// Paper's per-world file, in a world's (Paper 26: a dimension's) folder.
 const PAPER_WORLD: &str = "paper-world.yml";
+/// The `BungeeGuard` backend plugin's tokens.
+const BUNGEEGUARD: &str = "plugins/BungeeGuard/config.yml";
 /// Multiverse-Core's worlds.
 const MULTIVERSE_WORLDS: &str = "plugins/Multiverse-Core/worlds.yml";
 /// Where the original `server.properties` is kept before Soulshale writes it back.
@@ -101,6 +103,9 @@ pub fn migrate(dir: &Path, properties: &ServerProperties) -> Option<Migration> {
     if let Some(yml) = &paper_global {
         m.apply_all(Scope::Global, PAPER_GLOBAL, "", yml, PAPER_GLOBAL_MAP);
         m.velocity(yml);
+    }
+    if let Some(yml) = &spigot {
+        m.bungeecord(yml, read(BUNGEEGUARD).as_ref());
     }
     if let Some(yml) = &paper_defaults {
         m.apply_all(
@@ -1215,32 +1220,6 @@ impl Migrator {
         }
     }
 
-    /// `proxies.velocity` of `paper-global.yml`: the secret of modern forwarding.
-    fn velocity(&mut self, yml: &Yaml) {
-        let enabled = yml.at(&["proxies", "velocity", "enabled"]);
-        let secret = yml
-            .at(&["proxies", "velocity", "secret"])
-            .and_then(Yaml::text);
-        if enabled.is_none() {
-            return;
-        }
-        self.mark(PAPER_GLOBAL, "proxies.velocity.enabled");
-        self.mark(PAPER_GLOBAL, "proxies.velocity.secret");
-        if enabled.and_then(Yaml::bool) != Some(true) {
-            return;
-        }
-        match secret {
-            Some(secret) if !secret.is_empty() => {
-                let value = toml::Value::String(secret.to_owned());
-                let source = format!("{PAPER_GLOBAL} proxies.velocity.secret (forwarding enabled)");
-                self.set(&Scope::Global, &["proxy.velocity-secret"], &value, &source);
-            }
-            _ => self.problems.push(format!(
-                "{PAPER_GLOBAL}: proxies.velocity is enabled without a secret: not migrated"
-            )),
-        }
-    }
-
     /// `anticheat.anti-xray` of a Paper world file; `defaults` is `paper-world-defaults.yml`
     /// below a world's own file.
     fn anti_xray(&mut self, scope: Scope, file: &str, yml: &Yaml, defaults: Option<&Yaml>) {
@@ -1749,5 +1728,6 @@ impl Yaml {
     }
 }
 
+mod proxy;
 #[cfg(test)]
 mod tests;

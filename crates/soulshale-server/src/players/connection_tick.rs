@@ -72,7 +72,7 @@ impl WorldPlayers {
                         soulshale_protocol::packets::play::clientbound::info_action::UPDATE_LATENCY,
                     ..join::player_info_add(&entries)
                 };
-                global.players.broadcast(&update, None);
+                global.players.broadcast_info(&update, None);
             }
         }
     }

@@ -459,10 +459,13 @@ impl crate::hooks::GameHooks for DenyLeftClick {
         _: u128,
         action: u32,
         _: u32,
-        item: &str,
+        item: &crate::item::ItemStack,
         _: Option<(BlockPos, u32, BlockState)>,
     ) -> bool {
-        self.0.lock().unwrap().push(item.to_owned());
+        self.0
+            .lock()
+            .unwrap()
+            .push(crate::item::item_id(item).name().to_owned());
         action != soulshale_abi::interact::LEFT_CLICK_BLOCK
     }
 }

@@ -890,7 +890,7 @@ impl Connection {
                         play.actor.uuid,
                         soulshale_abi::interact::LEFT_CLICK_AIR,
                         soulshale_abi::hand::MAIN,
-                        crate::item::item_id(play.inventory.selected_item()).name(),
+                        play.inventory.selected_item(),
                         None,
                     );
                 if swing {

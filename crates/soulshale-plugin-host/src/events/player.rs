@@ -193,7 +193,8 @@ impl PluginHost {
         );
     }
 
-    /// A player respawned (`respawn`) or arrived from another world, now in `world` at `pos`.
+    /// A player respawned (`respawn`) or arrived from another world, now in `world` at `pos`
+    /// turned to `[yaw, pitch]`.
     pub fn player_world(
         &self,
         respawn: bool,
@@ -201,6 +202,7 @@ impl PluginHost {
         player: u128,
         from: u32,
         pos: [f64; 3],
+        [yaw, pitch]: [f32; 2],
     ) {
         let kind = if respawn {
             abi::event::PLAYER_RESPAWN
@@ -235,8 +237,8 @@ impl PluginHost {
                     let to = conv.location(crate::Location {
                         world: index,
                         pos,
-                        yaw: 0.0,
-                        pitch: 0.0,
+                        yaw,
+                        pitch,
                     });
                     record!(
                         h,
@@ -295,8 +297,9 @@ impl PluginHost {
     }
 
     /// A player uses `item` in `hand` (from [`abi::hand`]) on a block or in the air, hits a
-    /// block or the air, or steps on a block; `action` is one of [`abi::interact`]. Returns
-    /// `false` when a plugin cancelled it.
+    /// block or the air, or steps on a block; `action` is one of [`abi::interact`]. `stack` is
+    /// the whole stack as SNBT (empty: one of `item`). Returns `false` when a plugin cancelled
+    /// it.
     #[allow(clippy::too_many_arguments, reason = "one parameter per field")]
     pub fn player_interact(
         &self,
@@ -306,6 +309,7 @@ impl PluginHost {
         action: u32,
         hand: u32,
         item: &str,
+        stack: &str,
         block: Option<InteractTarget<'_>>,
     ) -> bool {
         let kind = abi::event::PLAYER_INTERACT;
@@ -338,7 +342,11 @@ impl PluginHost {
                     );
                 },
                 |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
-                    let item = conv.item_of(item);
+                    let item = if stack.is_empty() {
+                        conv.item_of(item)
+                    } else {
+                        conv.item(stack)
+                    };
                     record!(
                         h,
                         c,

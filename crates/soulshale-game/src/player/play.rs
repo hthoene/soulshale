@@ -463,12 +463,11 @@ fn hand_index(hand: Hand) -> u32 {
 }
 
 /// The item id of the stack in a hand, e.g. `minecraft:stick`.
-fn held_name(ctx: &PlayContext<'_>, hand: Hand) -> &'static str {
-    let stack = match hand {
+fn held<'a>(ctx: &'a PlayContext<'_>, hand: Hand) -> &'a ItemStack {
+    match hand {
         Hand::MainHand => ctx.inventory.selected_item(),
         Hand::OffHand => &ctx.inventory.offhand,
-    };
-    item::item_id(stack).name()
+    }
 }
 
 fn spawn_protection_message(sink: &dyn PacketSink, pos: BlockPos) {
@@ -921,7 +920,7 @@ impl Digging {
                         ctx.actor.uuid,
                         soulshale_abi::interact::LEFT_CLICK_BLOCK,
                         hand_index(Hand::MainHand),
-                        held_name(ctx, Hand::MainHand),
+                        held(ctx, Hand::MainHand),
                         Some((pos, u32::from(direction % 6), ctx.level.block(pos))),
                     )
                 {
@@ -1342,7 +1341,7 @@ impl Digging {
                 ctx.actor.uuid,
                 soulshale_abi::interact::USE_ON_BLOCK,
                 hand_index(p.hand),
-                held_name(ctx, p.hand),
+                held(ctx, p.hand),
                 Some((
                     pos,
                     Direction::ALL
@@ -2411,7 +2410,7 @@ impl Digging {
             ctx.actor.uuid,
             soulshale_abi::interact::USE_ITEM,
             hand_index(hand),
-            held_name(ctx, hand),
+            held(ctx, hand),
             None,
         ) {
             // A plugin cancelled the use: nothing uses the item.

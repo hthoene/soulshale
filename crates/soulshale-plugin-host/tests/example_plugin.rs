@@ -306,6 +306,7 @@ fn example_plugin_runs_through_the_abi() {
         soulshale_abi::interact::USE_ON_BLOCK,
         0,
         "minecraft:flint_and_steel",
+        "",
         Some(block)
     ));
     assert!(host.player_interact(
@@ -315,6 +316,7 @@ fn example_plugin_runs_through_the_abi() {
         soulshale_abi::interact::USE_ITEM,
         0,
         "minecraft:stick",
+        "",
         None
     ));
     let death = host

@@ -138,7 +138,7 @@ struct Reloaded {
     functions: FunctionLibrary,
     /// Loot tables, predicates, item modifiers, recipes and the item and block data read
     /// from tags.
-    game: Option<soulshale_game::player::play::GameData>,
+    game: Option<Arc<soulshale_game::player::play::GameData>>,
     advancements: soulshale_game::advancements::Advancements,
     advancement_roots: Vec<std::path::PathBuf>,
 }
@@ -218,12 +218,18 @@ impl DataPacks {
                         registry_tags(&reloaded),
                         soulshale_net::network_tags(&reloaded),
                     )),
-                    Some(game),
+                    Some(Arc::new(game)),
                 )
             }
             None => (None, None),
         };
-        let functions = functions::load(global, &opened);
+        // `ReloadableServerResources`: the functions parse against the new loot data.
+        let functions = functions::load(
+            global,
+            &opened,
+            game.clone(),
+            tags.as_ref().map(|(tags, _)| Arc::clone(tags)),
+        );
         let advancements =
             crate::commands::load_advancements(&opened, &global.systems.plugin_advancements());
         log::info!("Loaded {} advancements", advancements.len());
@@ -267,7 +273,7 @@ impl DataPacks {
         if let Some(game) = reloaded.game {
             // `PlayerList.reloadResources`: the recipes go to every player.
             let packet = soulshale_protocol::SharedPacket::of(&game.recipes.update_packet());
-            global.set_game(Arc::new(game));
+            global.set_game(game);
             *global
                 .recipes_packet
                 .write()

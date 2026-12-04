@@ -104,7 +104,12 @@ fn player(e: &mut GameEvent<'_>, text: &TextSlot, c: &mut bool, conv: &mut Conv,
             } else {
                 event::PLAYER_INTERACT_ENTITY
             };
-            let item = conv.item_of(e.key);
+            // The whole stack where the game gives it, else one of the item.
+            let item = if e.item.is_empty() {
+                conv.item_of(e.key)
+            } else {
+                conv.item(e.item)
+            };
             record!(
                 h,
                 c,
@@ -654,7 +659,10 @@ fn block_more(
     let (world, at) = (conv.world(e.world), pos(e.pos));
     match e.kind {
         k::BLOCK_PISTON => {
-            let (state, moved) = (conv.state(e.state), positions(e.text));
+            let (state, all) = (conv.state(e.state), positions(e.text));
+            // The game lists the moved blocks first, `extra` of them, then the broken ones.
+            let (moved, broken) =
+                all.split_at(usize::try_from(e.extra).unwrap_or(0).min(all.len()));
             record!(
                 h,
                 c,
@@ -665,8 +673,8 @@ fn block_more(
                     state,
                     extending: e.cause,
                     facing: count(e.value),
-                    moved: Items::new(&moved),
-                    broken: Items::new(&[]),
+                    moved: Items::new(moved),
+                    broken: Items::new(broken),
                 }
             );
         }
@@ -827,7 +835,7 @@ fn inventory(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers<'
                     container: count(e.value),
                     title: e2_str(e.text),
                     pos: pos(e.pos),
-                    has_pos: u32::from(e.pos != [0; 3]),
+                    has_pos: u32::from(e.extra != 0),
                     flags: e.flags,
                 }
             );

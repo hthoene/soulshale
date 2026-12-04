@@ -1913,6 +1913,46 @@
       "field_type": "text"
     },
     {
+      "name": "Security: Max Pending Connections",
+      "description": "Connections that have not finished logging in, in total (Vanilla: no limit). More are closed at once, so connections that never finish their login cannot take the room of players. At most 8 of them per IP address (IPv6: per /64). Range: 16 to 100000. Empty: the profile's value (paper profile: 256). soulshale.toml: security.max-pending-connections.",
+      "env_variable": "SOULSHALE_SECURITY__MAX_PENDING_CONNECTIONS",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|integer|between:16,100000",
+      "field_type": "text"
+    },
+    {
+      "name": "Security: Max New Connections Per IP",
+      "description": "New connections per IP address (IPv6: per /64) within 10 seconds, server list pings included (Vanilla: no limit); more are closed at once. Loopback addresses and a proxy that sends valid forwarding data (`proxy.velocity-secret`) are exempt. 0 turns the limit off. Range: 0 to 100000. Empty: the profile's value (paper profile: 40). soulshale.toml: security.max-new-connections-per-ip.",
+      "env_variable": "SOULSHALE_SECURITY__MAX_NEW_CONNECTIONS_PER_IP",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|integer|between:0,100000",
+      "field_type": "text"
+    },
+    {
+      "name": "Security: Max Inbound Bytes Per Second",
+      "description": "Bytes per second a client may send, counted after decompression, with bursts of eight seconds plus one largest packet (Vanilla: no limit). A client above it is kicked (`disconnect.exceeded_packet_rate`). Playing clients send a few KiB per second. 0 turns the limit off. Range: 0 to 1073741824. Empty: the profile's value (paper profile: 1048576). soulshale.toml: security.max-inbound-bytes-per-second.",
+      "env_variable": "SOULSHALE_SECURITY__MAX_INBOUND_BYTES_PER_SECOND",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|integer|between:0,1073741824",
+      "field_type": "text"
+    },
+    {
+      "name": "Security: Write Timeout",
+      "description": "Seconds a client's connection may accept no data the server sends before it is closed (Vanilla: no limit), so clients that stop reading do not hold sockets and memory. Range: 5 to 3600. Empty: the profile's value (paper profile: 30). soulshale.toml: security.write-timeout.",
+      "env_variable": "SOULSHALE_SECURITY__WRITE_TIMEOUT",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|integer|between:5,3600",
+      "field_type": "text"
+    },
+    {
       "name": "Admin: RCON Bind",
       "description": "Address RCON listens on. Vanilla listens on `server-ip` (all interfaces when empty); Soulshale listens on the loopback interface unless this is changed. Empty = `server-ip` like Vanilla. Empty: the profile's value (paper profile: 127.0.0.1). soulshale.toml: admin.rcon-bind.",
       "env_variable": "SOULSHALE_ADMIN__RCON_BIND",
@@ -2086,6 +2126,16 @@
       "name": "Commands: Book Resolution For Everyone",
       "description": "Written books fill in the `nbt`, `score` and `selector` parts of their pages for every player who opens them, like Vanilla. Off, only players with permission level 2 or more get them filled in; for others the pages stay as written. default: the profile's value (paper profile: false). soulshale.toml: commands.book-resolution-for-everyone.",
       "env_variable": "SOULSHALE_COMMANDS__BOOK_RESOLUTION_FOR_EVERYONE",
+      "default_value": "default",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|in:default,true,false",
+      "field_type": "text"
+    },
+    {
+      "name": "Commands: Joined Parse Error",
+      "description": "A command that does not parse gets a single error message: the error and, on a second line, where it is in the command (Paper). Vanilla sends them as two messages. default: the profile's value (paper profile: true). soulshale.toml: commands.joined-parse-error.",
+      "env_variable": "SOULSHALE_COMMANDS__JOINED_PARSE_ERROR",
       "default_value": "default",
       "user_viewable": true,
       "user_editable": true,
@@ -2303,8 +2353,28 @@
       "field_type": "text"
     },
     {
+      "name": "Proxy: Bungeecord",
+      "description": "`BungeeCord` forwarding (Spigot's `settings.bungeecord`), for `BungeeCord`, Waterfall and Velocity with `player-info-forwarding-mode = \"legacy\"` or `\"bungeeguard\"`: players' addresses, UUIDs and skins come from the proxy in the handshake, and `online-mode` only applies to direct connections. The data is not signed: without `bungeeguard-tokens`, anyone who reaches the server's port can join as any player, so let only the proxy reach it (firewall). Prefer `velocity-secret` where the proxy supports it. default: the profile's value (paper profile: false). soulshale.toml: proxy.bungeecord.",
+      "env_variable": "SOULSHALE_PROXY__BUNGEECORD",
+      "default_value": "default",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|in:default,true,false",
+      "field_type": "text"
+    },
+    {
+      "name": "Proxy: Bungeeguard Tokens",
+      "description": "With `bungeecord`, the tokens of the `BungeeGuard` proxy plugin (or Velocity's `bungeeguard` mode, whose token is its forwarding secret) the proxy must present; a login without one of them is refused. Empty: no check. Like the `BungeeGuard` backend plugin, which is not needed on Soulshale. Empty: the profile's value (paper profile: []). soulshale.toml: proxy.bungeeguard-tokens.",
+      "env_variable": "SOULSHALE_PROXY__BUNGEEGUARD_TOKENS",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string",
+      "field_type": "text"
+    },
+    {
       "name": "Proxy: Allow Direct Connections",
-      "description": "With forwarding on, also accept players who connect directly instead of through the proxy (authenticated as usual). Off: they are refused. default: the profile's value (paper profile: false). soulshale.toml: proxy.allow-direct-connections.",
+      "description": "With forwarding on, also accept players who connect directly instead of through the proxy. They are authenticated with the session server only in `online-mode`; with `online-mode=false` a direct player can join under any name (a warning is logged at startup). Off: they are refused. default: the profile's value (paper profile: false). soulshale.toml: proxy.allow-direct-connections.",
       "env_variable": "SOULSHALE_PROXY__ALLOW_DIRECT_CONNECTIONS",
       "default_value": "default",
       "user_viewable": true,

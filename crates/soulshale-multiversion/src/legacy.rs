@@ -22,7 +22,8 @@ use crate::generated::{Cb, Sb};
 use crate::io;
 use crate::portable::Items;
 use crate::table::{Legacy, Tables, similar};
-use soulshale_nbt::{Compound, List, Tag};
+use soulshale_nbt::read::Cursor;
+use soulshale_nbt::{Compound, List, Tag, TagType};
 use soulshale_protocol::Error;
 use soulshale_protocol::codec::{Reader, write_str, write_varint};
 
@@ -164,11 +165,10 @@ pub(crate) fn nbt_from_named(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<()
     }
     let name = usize::from(r.u16()?);
     r.skip(name)?;
-    let mut typed = Vec::with_capacity(r.remaining().saturating_add(1));
-    typed.push(ty);
-    typed.extend_from_slice(r.rest());
-    let len = soulshale_nbt::read::skip_network(&typed, &mut budget())?;
-    io::bytes(r, out, len.saturating_sub(1))
+    let tag = TagType::from_id(ty).ok_or(soulshale_nbt::Error::InvalidTagType(ty))?;
+    // Skipped in place: no copy of the packet's rest per tag.
+    let len = Cursor::new(r.rest(), &mut budget()).skip(tag)?.len();
+    io::bytes(r, out, len)
 }
 
 fn write_tag(tag: Option<&Compound>, out: &mut Vec<u8>, named: bool) -> Result<()> {

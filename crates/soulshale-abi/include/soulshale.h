@@ -134,6 +134,7 @@ typedef struct SsBossBarState SsBossBarState;
 typedef struct SsBossBarInfo SsBossBarInfo;
 typedef struct SsServerStats SsServerStats;
 typedef struct SsAccessEntry SsAccessEntry;
+typedef struct SsDamageSpec SsDamageSpec;
 typedef struct SsSpawnSpec SsSpawnSpec;
 typedef struct SsEntityInfo SsEntityInfo;
 typedef struct SsAttributeValue SsAttributeValue;
@@ -3905,6 +3906,36 @@ struct SsAccessEntry {
 };
 
 /**
+ * Where `damage` comes from (Vanilla's `DamageSource`). Since 2.3.
+ */
+struct SsDamageSpec {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * The damage type (`minecraft:damage_type`); `key::NONE`: `minecraft:generic`.
+     */
+    SsKey kind;
+    /**
+     * The responsible entity (`causingEntity`), nil for none.
+     */
+    SsUuid causing;
+    /**
+     * The entity that hit (`directEntity`), nil for none.
+     */
+    SsUuid direct;
+    /**
+     * Whether `pos` is set.
+     */
+    uint32_t has_pos;
+    /**
+     * Where it came from (`sourcePosition`), else the direct entity's position.
+     */
+    SsVec3 pos;
+};
+
+/**
  * An entity to spawn (`spawn`).
  */
 struct SsSpawnSpec {
@@ -5642,7 +5673,7 @@ struct SsLifecycle {
  */
 #define SS_DATA_NAME "soulshale.data"
 #define SS_DATA_MAJOR 2
-#define SS_DATA_MINOR 1
+#define SS_DATA_MINOR 2
 struct SsData {
     uint32_t size;
     uint16_t major;
@@ -6202,7 +6233,7 @@ struct SsServer {
  */
 #define SS_ENTITIES_NAME "soulshale.entities"
 #define SS_ENTITIES_MAJOR 2
-#define SS_ENTITIES_MINOR 2
+#define SS_ENTITIES_MINOR 4
 struct SsEntities {
     uint32_t size;
     uint16_t major;
@@ -6346,6 +6377,12 @@ struct SsEntities {
      * says. `status::INVALID_ARGUMENT` for an entity the action is not for.
      */
     SsStatus (*act)(SsContext *ctx, SsUuid entity, const SsActionSpec *spec, SsValue *out);
+    /**
+     * Since 2.3. Hurts the entity as `hurtServer` (Bukkit's `Damageable.damage`): armour,
+     * effects, invulnerability and the hurt events as for any damage. Writes whether it
+     * was hurt. The causing and direct entities must be in the same world.
+     */
+    SsStatus (*damage)(SsContext *ctx, SsUuid entity, float amount, const SsDamageSpec *source, SsBool *out);
 };
 
 /**
@@ -6459,7 +6496,7 @@ struct SsAi {
  */
 #define SS_WORLDS_NAME "soulshale.worlds"
 #define SS_WORLDS_MAJOR 2
-#define SS_WORLDS_MINOR 1
+#define SS_WORLDS_MINOR 2
 struct SsWorlds {
     uint32_t size;
     uint16_t major;
@@ -6564,6 +6601,16 @@ struct SsWorlds {
      * the bolt's UUID.
      */
     SsStatus (*strike_lightning)(SsContext *ctx, SsWorldHandle world, SsVec3 pos, uint32_t flags, SsUuid *out);
+    /**
+     * Since 2.2. The game time (`Level.getGameTime`): ticks the world has run, which
+     * `set_time` does not change.
+     */
+    SsStatus (*game_time)(SsContext *ctx, SsWorldHandle world, int64_t *out);
+    /**
+     * Since 2.2. How much this tick darkens the sky light (`skyDarken`, 0 to 11: the time
+     * of day and the weather).
+     */
+    SsStatus (*sky_darken)(SsContext *ctx, SsWorldHandle world, int32_t *out);
 };
 
 /**
@@ -7461,6 +7508,7 @@ struct SsMaps {
 #define SS_BLOCK_TYPE_FLAG_REPLACEABLE 128u
 #define SS_BLOCK_TYPE_FLAG_LIQUID 256u
 #define SS_BLOCK_TYPE_FLAG_ITEM 512u
+#define SS_BLOCK_TYPE_FLAG_COLLISION 1024u
 
 /**
  * Flags of `ItemTypeInfo`.
@@ -8001,6 +8049,14 @@ struct SsMaps {
 #define SS_PROP_MAX_NO_DAMAGE_TICKS 40u
 #define SS_PROP_VISIBLE_BY_DEFAULT 41u
 #define SS_PROP_READY_TO_SHEAR 42u
+#define SS_PROP_GLIDING 43u
+#define SS_PROP_SWIMMING 44u
+#define SS_PROP_TAMED 45u
+#define SS_PROP_PLAYING_DEAD 46u
+#define SS_PROP_SPELL 47u
+#define SS_PROP_SHIVERING 48u
+#define SS_PROP_CHARGING 49u
+#define SS_PROP_ANGER_END 50u
 #define SS_PROP_PLAYER_FOOD 64u
 #define SS_PROP_PLAYER_SATURATION 65u
 #define SS_PROP_PLAYER_EXHAUSTION 66u
@@ -8017,6 +8073,9 @@ struct SsMaps {
 #define SS_PROP_PLAYER_TIME 77u
 #define SS_PROP_PLAYER_TIME_FIXED 78u
 #define SS_PROP_PLAYER_WEATHER 79u
+#define SS_PROP_PLAYER_SATURATED_REGEN_RATE 80u
+#define SS_PROP_PLAYER_UNSATURATED_REGEN_RATE 81u
+#define SS_PROP_PLAYER_STARVATION_RATE 82u
 
 /**
  * How `prop::ITEM_USE_END` ends an item use.

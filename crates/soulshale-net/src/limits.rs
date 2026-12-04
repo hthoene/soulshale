@@ -5,50 +5,147 @@ use soulshale_protocol::Bucket;
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv6Addr};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-/// Counts open connections in total and pending (not yet playing) connections per IP.
+/// Limits of a [`ConnectionLimiter`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConnectionLimits {
+    /// Open connections in total.
+    pub max_total: usize,
+    /// Connections not yet playing, in total (at most `max_total`), so connections that never
+    /// finish their login cannot take every slot.
+    pub max_pending: usize,
+    /// Connections not yet playing per address group ([`ip_key`]).
+    pub max_pending_per_ip: u32,
+    /// New connections per address group within `throttle_window`; 0 turns the throttle off.
+    /// Loopback addresses are not throttled.
+    pub max_new_per_ip: u32,
+    /// Window of `max_new_per_ip`.
+    pub throttle_window: Duration,
+}
+
+impl ConnectionLimits {
+    /// `max_total` connections, of them `max_pending_per_ip` pending per address group; no
+    /// separate pending cap and no throttle.
+    pub fn new(max_total: usize, max_pending_per_ip: u32) -> Self {
+        Self {
+            max_total,
+            max_pending: max_total,
+            max_pending_per_ip,
+            max_new_per_ip: 0,
+            throttle_window: Duration::from_secs(10),
+        }
+    }
+}
+
+/// Address groups tracked by the connection throttle per generation.
+const THROTTLE_TRACKED: usize = 16_384;
+/// Addresses exempt from the per-address limits at most ([`ConnectionLimiter::trust`]).
+const MAX_TRUSTED: usize = 16;
+
+#[derive(Debug)]
+struct LimiterState {
+    total: usize,
+    pending: usize,
+    per_ip: HashMap<IpAddr, u32>,
+    /// Connections per address group in the current throttle window: (window start, count).
+    recent: AddressMap<(Instant, u32)>,
+    /// Address groups proven to be a trusted proxy.
+    trusted: Vec<IpAddr>,
+}
+
+/// Counts open connections in total and pending (not yet playing) connections in total and
+/// per IP, and throttles new connections per IP.
 #[derive(Debug)]
 pub struct ConnectionLimiter {
-    max_total: usize,
-    max_per_ip: u32,
-    state: Mutex<(usize, HashMap<IpAddr, u32>)>,
+    limits: ConnectionLimits,
+    state: Mutex<LimiterState>,
 }
 
 impl ConnectionLimiter {
-    /// A limiter.
+    /// A limiter of `max_total` connections and `max_per_ip` pending connections per IP.
     pub fn new(max_total: usize, max_per_ip: u32) -> Arc<Self> {
+        Self::with_limits(ConnectionLimits::new(max_total, max_per_ip))
+    }
+
+    /// A limiter with all limits.
+    pub fn with_limits(limits: ConnectionLimits) -> Arc<Self> {
         Arc::new(Self {
-            max_total,
-            max_per_ip,
-            state: Mutex::new((0, HashMap::new())),
+            limits,
+            state: Mutex::new(LimiterState {
+                total: 0,
+                pending: 0,
+                per_ip: HashMap::new(),
+                recent: AddressMap::new(limits.throttle_window, THROTTLE_TRACKED),
+                trusted: Vec::new(),
+            }),
         })
     }
 
     /// Admits a connection or refuses it.
     pub fn admit(self: &Arc<Self>, ip: IpAddr) -> Option<ConnectionGuard> {
-        let ip = ip_key(ip);
+        let limits = &self.limits;
+        let key = ip_key(ip);
         let mut g = self.state.lock().ok()?;
-        let (total, per_ip) = &mut *g;
-        if *total >= self.max_total {
+        let s = &mut *g;
+        if s.total >= limits.max_total || s.pending >= limits.max_pending {
             return None;
         }
-        let count = per_ip.entry(ip).or_insert(0);
-        if *count >= self.max_per_ip {
+        let trusted = s.trusted.contains(&key);
+        let count = s.per_ip.get(&key).copied().unwrap_or(0);
+        if !trusted && count >= limits.max_pending_per_ip {
             return None;
         }
-        *count = count.saturating_add(1);
-        *total = total.saturating_add(1);
+        if limits.max_new_per_ip > 0 && !trusted && !ip.is_loopback() && !is_mapped_loopback(ip) {
+            let now = Instant::now();
+            let window = limits.throttle_window;
+            let (since, n) = s.recent.entry(key, now, || (now, 0));
+            if now.saturating_duration_since(*since) >= window {
+                *since = now;
+                *n = 0;
+            }
+            if *n >= limits.max_new_per_ip {
+                return None;
+            }
+            *n = n.saturating_add(1);
+        }
+        s.per_ip.insert(key, count.saturating_add(1));
+        s.pending = s.pending.saturating_add(1);
+        s.total = s.total.saturating_add(1);
         Some(ConnectionGuard {
-            limiter: Arc::clone(self),
-            ip,
+            slot: Arc::new(Slot {
+                limiter: Arc::clone(self),
+            }),
+            ip: key,
             pending: true,
         })
     }
+
+    /// `ip` proved to be a trusted proxy (it sent valid forwarding data): its address group is
+    /// exempt from the per-IP pending limit and the throttle from now on, since every player
+    /// behind it shares its address. Keeps the last few such addresses.
+    pub fn trust(&self, ip: IpAddr) {
+        let key = ip_key(ip);
+        if let Ok(mut g) = self.state.lock()
+            && !g.trusted.contains(&key)
+        {
+            if g.trusted.len() >= MAX_TRUSTED {
+                g.trusted.remove(0);
+            }
+            g.trusted.push(key);
+        }
+    }
 }
 
-/// The address a connection counts against for the per-IP limit: an IPv6 address by its /64
-/// prefix (one host usually holds a whole /64), an IPv4-mapped IPv6 address as IPv4.
+fn is_mapped_loopback(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()),
+        IpAddr::V4(_) => false,
+    }
+}
+
+/// The address group a client counts against in per-address limits: an IPv6 address by its
+/// /64 prefix (one host usually holds a whole /64), an IPv4-mapped IPv6 address as IPv4.
 pub fn ip_key(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V4(_) => ip,
@@ -63,30 +160,133 @@ pub fn ip_key(ip: IpAddr) -> IpAddr {
     }
 }
 
+/// Per-address state keyed by address group ([`ip_key`]) with bounded memory and O(1) work per
+/// access: entries live in two generations that rotate every `window`, so an entry not
+/// touched for two windows is gone. When the current generation is full, it rotates early:
+/// the least recently used entries are dropped instead of the map growing.
+#[derive(Debug)]
+pub struct AddressMap<V> {
+    window: Duration,
+    capacity: usize,
+    rotated: Option<Instant>,
+    current: HashMap<IpAddr, V>,
+    previous: HashMap<IpAddr, V>,
+}
+
+impl<V> AddressMap<V> {
+    /// An empty map; `capacity` entries per generation at most.
+    pub fn new(window: Duration, capacity: usize) -> Self {
+        Self {
+            window,
+            capacity: capacity.max(1),
+            rotated: None,
+            current: HashMap::new(),
+            previous: HashMap::new(),
+        }
+    }
+
+    /// The window the entries live for (one to two of them).
+    pub fn window(&self) -> Duration {
+        self.window
+    }
+
+    /// The entry of `ip`'s address group, created with `init` if missing.
+    pub fn entry(&mut self, ip: IpAddr, now: Instant, init: impl FnOnce() -> V) -> &mut V {
+        self.rotate(now);
+        let key = ip_key(ip);
+        let promoted = if self.current.contains_key(&key) {
+            None
+        } else {
+            let value = self.previous.remove(&key);
+            if self.current.len() >= self.capacity {
+                self.previous = std::mem::take(&mut self.current);
+                self.rotated = Some(now);
+            }
+            value
+        };
+        self.current
+            .entry(key)
+            .or_insert_with(|| promoted.unwrap_or_else(init))
+    }
+
+    /// The entry of `ip`'s address group, if there is one.
+    pub fn get(&mut self, ip: IpAddr, now: Instant) -> Option<&V> {
+        self.rotate(now);
+        let key = ip_key(ip);
+        self.current.get(&key).or_else(|| self.previous.get(&key))
+    }
+
+    /// Entries held (both generations).
+    pub fn len(&self) -> usize {
+        self.current.len().saturating_add(self.previous.len())
+    }
+
+    /// Whether no entry is held.
+    pub fn is_empty(&self) -> bool {
+        self.current.is_empty() && self.previous.is_empty()
+    }
+
+    fn rotate(&mut self, now: Instant) {
+        let Some(rotated) = self.rotated else {
+            self.rotated = Some(now);
+            return;
+        };
+        let elapsed = now.saturating_duration_since(rotated);
+        if elapsed >= self.window.saturating_mul(2) {
+            self.current = HashMap::new();
+            self.previous = HashMap::new();
+            self.rotated = Some(now);
+        } else if elapsed >= self.window {
+            self.previous = std::mem::take(&mut self.current);
+            self.rotated = Some(now);
+        }
+    }
+}
+
+/// The total slot of an admitted connection: released when the connection's reader and
+/// writer have both ended, so a socket still being written counts against the limit.
+#[derive(Debug)]
+pub struct Slot {
+    limiter: Arc<ConnectionLimiter>,
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        if let Ok(mut g) = self.limiter.state.lock() {
+            g.total = g.total.saturating_sub(1);
+        }
+    }
+}
+
 /// Releases its slots when dropped.
 #[derive(Debug)]
 pub struct ConnectionGuard {
-    limiter: Arc<ConnectionLimiter>,
+    slot: Arc<Slot>,
     ip: IpAddr,
     pending: bool,
 }
 
 impl ConnectionGuard {
-    /// The connection reached play: it no longer counts against the per-IP pending limit.
+    /// The connection reached play: it no longer counts against the pending limits.
     pub fn joined(&mut self) {
         if self.pending {
             self.pending = false;
-            self.release_ip();
+            self.release_pending();
         }
     }
 
-    fn release_ip(&self) {
-        if let Ok(mut g) = self.limiter.state.lock() {
-            let per_ip = &mut g.1;
-            if let Some(c) = per_ip.get_mut(&self.ip) {
+    /// A share of the total slot for whatever outlives the guard (the socket's writer).
+    pub fn slot(&self) -> Arc<Slot> {
+        Arc::clone(&self.slot)
+    }
+
+    fn release_pending(&self) {
+        if let Ok(mut g) = self.slot.limiter.state.lock() {
+            g.pending = g.pending.saturating_sub(1);
+            if let Some(c) = g.per_ip.get_mut(&self.ip) {
                 *c = c.saturating_sub(1);
                 if *c == 0 {
-                    per_ip.remove(&self.ip);
+                    g.per_ip.remove(&self.ip);
                 }
             }
         }
@@ -96,11 +296,50 @@ impl ConnectionGuard {
 impl Drop for ConnectionGuard {
     fn drop(&mut self) {
         if self.pending {
-            self.release_ip();
+            self.release_pending();
         }
-        if let Ok(mut g) = self.limiter.state.lock() {
-            g.0 = g.0.saturating_sub(1);
+    }
+}
+
+/// A token bucket of bytes: the decompressed size of what a client sends, so a few small
+/// compressed packets cannot make the server inflate unbounded amounts of data.
+#[derive(Debug)]
+pub struct ByteBudget {
+    rate: f64,
+    burst: f64,
+    tokens: f64,
+    last: Instant,
+}
+
+impl ByteBudget {
+    /// `per_second` bytes per second, bursts of eight seconds plus `largest` (one largest
+    /// packet); `None` for 0 (no limit).
+    pub fn new(per_second: u32, largest: usize) -> Option<Self> {
+        if per_second == 0 {
+            return None;
         }
+        let rate = f64::from(per_second);
+        let largest = f64::from(u32::try_from(largest).unwrap_or(u32::MAX));
+        let burst = rate * 8.0 + largest;
+        Some(Self {
+            rate,
+            burst,
+            tokens: burst,
+            last: Instant::now(),
+        })
+    }
+
+    /// Takes `bytes`; false means the client sent more than allowed.
+    pub fn take(&mut self, bytes: usize) -> bool {
+        self.take_at(bytes, Instant::now())
+    }
+
+    fn take_at(&mut self, bytes: usize, now: Instant) -> bool {
+        let dt = now.saturating_duration_since(self.last).as_secs_f64();
+        self.last = now;
+        self.tokens = (self.tokens + self.rate * dt).min(self.burst);
+        self.tokens -= f64::from(u32::try_from(bytes).unwrap_or(u32::MAX));
+        self.tokens >= 0.0
     }
 }
 
@@ -162,5 +401,114 @@ mod tests {
         assert!(first.is_some() && second.is_some());
         assert!(limiter.admit(c).is_none(), "same /64");
         assert!(limiter.admit(other).is_some(), "other /64");
+    }
+
+    /// Bytes beyond rate and burst are refused; the bucket refills over time.
+    #[test]
+    fn byte_budget_counts_bytes() {
+        assert!(ByteBudget::new(0, 100).is_none(), "0 = off");
+        let Some(mut b) = ByteBudget::new(1000, 2000) else {
+            panic!("budget");
+        };
+        let start = b.last;
+        // Burst: 8 s of rate plus one largest packet.
+        assert!(b.take_at(10_000, start));
+        assert!(!b.take_at(1, start));
+        let later = start.checked_add(Duration::from_secs(2)).unwrap_or(start);
+        assert!(b.take_at(1_000, later), "refilled");
+    }
+
+    fn ip(s: &str) -> IpAddr {
+        s.parse()
+            .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
+    }
+
+    /// Pending connections have a cap of their own below the total.
+    #[test]
+    fn pending_connections_have_their_own_cap() {
+        let limiter = ConnectionLimiter::with_limits(ConnectionLimits {
+            max_pending: 2,
+            ..ConnectionLimits::new(16, 8)
+        });
+        let mut first = limiter.admit(ip("192.0.2.1"));
+        let second = limiter.admit(ip("192.0.2.2"));
+        assert!(first.is_some() && second.is_some());
+        assert!(limiter.admit(ip("192.0.2.3")).is_none(), "pending cap");
+        if let Some(g) = first.as_mut() {
+            g.joined();
+        }
+        assert!(
+            limiter.admit(ip("192.0.2.3")).is_some(),
+            "a joined one frees it"
+        );
+    }
+
+    /// New connections per address group are throttled; loopback and trusted addresses are not.
+    #[test]
+    fn throttles_new_connections_per_address() {
+        let limiter = ConnectionLimiter::with_limits(ConnectionLimits {
+            max_new_per_ip: 2,
+            ..ConnectionLimits::new(64, 64)
+        });
+        let a = ip("2001:db8::1");
+        assert!(limiter.admit(a).is_some());
+        assert!(limiter.admit(ip("2001:db8::2")).is_some());
+        assert!(limiter.admit(a).is_none(), "third in the window, same /64");
+        assert!(limiter.admit(ip("2001:db8:0:1::1")).is_some(), "other /64");
+        for _ in 0..4 {
+            assert!(limiter.admit(ip("127.0.0.1")).is_some(), "loopback");
+        }
+        limiter.trust(a);
+        assert!(limiter.admit(a).is_some(), "trusted proxy");
+    }
+
+    /// A trusted proxy's players do not share one per-IP pending limit.
+    #[test]
+    fn trusted_addresses_skip_the_per_ip_limit() {
+        let limiter = ConnectionLimiter::new(16, 1);
+        let proxy = ip("198.51.100.7");
+        let first = limiter.admit(proxy);
+        assert!(first.is_some());
+        assert!(limiter.admit(proxy).is_none());
+        limiter.trust(proxy);
+        let second = limiter.admit(proxy);
+        assert!(second.is_some());
+        drop((first, second));
+        assert!(limiter.admit(proxy).is_some());
+    }
+
+    /// The total slot stays taken while a share of it (the writer) lives.
+    #[test]
+    fn slot_outlives_the_guard() {
+        let limiter = ConnectionLimiter::new(1, 1);
+        let guard = limiter.admit(ip("192.0.2.1"));
+        let writer = guard.as_ref().map(ConnectionGuard::slot);
+        drop(guard);
+        assert!(
+            limiter.admit(ip("192.0.2.2")).is_none(),
+            "writer still holds it"
+        );
+        drop(writer);
+        assert!(limiter.admit(ip("192.0.2.2")).is_some());
+    }
+
+    /// Entries expire after two windows, and a full generation drops the oldest entries.
+    #[test]
+    fn address_map_is_bounded() {
+        let start = Instant::now();
+        let mut map: AddressMap<u32> = AddressMap::new(Duration::from_secs(10), 2);
+        *map.entry(ip("192.0.2.1"), start, u32::default) = 1;
+        *map.entry(ip("192.0.2.2"), start, u32::default) = 2;
+        assert_eq!(map.get(ip("192.0.2.1"), start), Some(&1));
+        // Full: the third entry rotates the generation instead of growing.
+        *map.entry(ip("192.0.2.3"), start, u32::default) = 3;
+        assert!(map.len() <= 4);
+        *map.entry(ip("192.0.2.4"), start, u32::default) = 4;
+        *map.entry(ip("192.0.2.5"), start, u32::default) = 5;
+        assert!(map.len() <= 4, "bounded: {}", map.len());
+        assert_eq!(map.get(ip("192.0.2.5"), start), Some(&5));
+        let later = start.checked_add(Duration::from_secs(21)).unwrap_or(start);
+        assert_eq!(map.get(ip("192.0.2.5"), later), None, "expired");
+        assert!(map.is_empty());
     }
 }

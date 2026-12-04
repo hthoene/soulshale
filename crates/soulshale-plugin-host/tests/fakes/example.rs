@@ -1410,6 +1410,14 @@ mod v2_world_fakes {
     }
 
     impl v2::WorldsRead for FakeWorld {
+        fn game_time(&self, _: WorldHandle) -> Result<i64> {
+            Ok(0)
+        }
+
+        fn sky_darken(&self, _: WorldHandle) -> Result<i32> {
+            Ok(0)
+        }
+
         fn raytrace(&self, _: WorldHandle, ray: &RaySpec) -> Result<RayHit> {
             assert_eq!(ray.ignore.to_u128(), PLAYER);
             assert!(ray.flags & raytrace_flag::BLOCKS != 0);

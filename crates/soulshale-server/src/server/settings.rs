@@ -47,5 +47,6 @@ pub(super) fn chat_settings(
             .unwrap_or(4096),
         count_refused_commands: config.server.commands.count_refused_commands,
         book_resolution_for_everyone: config.server.commands.book_resolution_for_everyone,
+        joined_parse_error: config.server.commands.joined_parse_error,
     }
 }

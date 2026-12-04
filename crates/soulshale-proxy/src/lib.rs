@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use soulshale_net::{
-    Authenticator, ConnectionLimiter, KeyPair, SessionServer, StatusCache, StatusInfo,
+    AddressMap, Authenticator, ConnectionLimiter, KeyPair, SessionServer, StatusCache, StatusInfo,
 };
 use soulshale_protocol::text::Component;
 use soulshale_protocol::types::Uuid;
@@ -39,12 +39,15 @@ use tokio::sync::Semaphore;
 
 use config::PingPassthrough;
 pub use config::ProxyConfig;
+pub use haproxy::Cidr;
 
 /// How long a backend's server list answer is reused (ping pass-through).
 const PING_CACHE: Duration = Duration::from_secs(1);
 
 /// Time a connection has to send its PROXY protocol header.
 const HAPROXY_TIMEOUT: Duration = Duration::from_secs(5);
+/// Address groups the login throttle tracks per generation.
+const THROTTLE_TRACKED: usize = 16_384;
 
 /// A player on the proxy.
 #[derive(Debug, Clone)]
@@ -82,9 +85,11 @@ pub(crate) struct Shared {
     pub(crate) keys: Option<KeyPair>,
     pub(crate) authenticator: Arc<dyn Authenticator>,
     pub(crate) auth_permits: Semaphore,
+    /// RSA decryptions running at once (on blocking threads, off the I/O threads).
+    pub(crate) rsa_permits: Semaphore,
     pub(crate) limiter: Arc<ConnectionLimiter>,
-    /// Last login per IP (connection rate limit, SEC-18).
-    throttle: Mutex<HashMap<IpAddr, Instant>>,
+    /// Last login per IP address group (connection rate limit, SEC-18).
+    throttle: Mutex<AddressMap<Instant>>,
     pub(crate) players: Mutex<HashMap<Uuid, Online>>,
     pub(crate) status: StatusCache,
     /// Server list values of the Bedrock frontend.
@@ -92,8 +97,9 @@ pub(crate) struct Shared {
     pub(crate) session_id: Uuid,
     /// Backends' server list answers by server name, with the time they were asked.
     pings: Mutex<HashMap<String, Ping>>,
-    /// Connections still sending their PROXY protocol header (bounded like connections).
-    header_permits: Arc<Semaphore>,
+    /// Connections still sending their PROXY protocol header: bounded in total like
+    /// connections, and per load balancer address.
+    headers: Arc<ConnectionLimiter>,
     /// Player names for the query listener, when it runs.
     query: Option<Arc<soulshale_net::query::QueryPlayers>>,
     /// Servers started on demand.
@@ -194,20 +200,24 @@ impl Shared {
         let Ok(mut map) = self.throttle.lock() else {
             return false;
         };
-        let now = Instant::now();
-        if map.len() > 10_000 {
-            map.retain(|_, t| now.saturating_duration_since(*t) < interval);
+        if map.window() != interval {
+            // `proxy reload` changed the interval.
+            *map = AddressMap::new(interval, THROTTLE_TRACKED);
         }
-        match map.get_mut(&ip) {
-            Some(t) if now.saturating_duration_since(*t) < interval => false,
-            Some(t) => {
-                *t = now;
-                true
-            }
-            None => {
-                map.insert(ip, now);
-                true
-            }
+        let now = Instant::now();
+        let mut fresh = false;
+        let last = map.entry(ip, now, || {
+            fresh = true;
+            now
+        });
+        if fresh {
+            return true;
+        }
+        if now.saturating_duration_since(*last) < interval {
+            false
+        } else {
+            *last = now;
+            true
         }
     }
 
@@ -359,7 +369,13 @@ impl Proxy {
         };
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(threads)
-            .max_blocking_threads(config.limits.max_concurrent_auth.max(1))
+            .max_blocking_threads(
+                config
+                    .limits
+                    .max_concurrent_auth
+                    .max(1)
+                    .saturating_add(threads),
+            )
             .thread_name("soulshale-proxy")
             .enable_io()
             .enable_time()
@@ -377,11 +393,15 @@ impl Proxy {
             keys,
             authenticator: Arc::new(SessionServer::new(std::time::Duration::from_secs(10))),
             auth_permits: Semaphore::new(config.limits.max_concurrent_auth.max(1)),
+            rsa_permits: Semaphore::new(threads),
             limiter: ConnectionLimiter::new(
                 config.limits.max_connections,
                 config.limits.max_pending_per_ip,
             ),
-            throttle: Mutex::new(HashMap::new()),
+            throttle: Mutex::new(AddressMap::new(
+                config.limits.login_interval,
+                THROTTLE_TRACKED,
+            )),
             players: Mutex::new(HashMap::new()),
             status: StatusCache::new(&StatusInfo::default()),
             bedrock_status: Arc::new(soulshale_bedrock::Status::new(
@@ -390,7 +410,18 @@ impl Proxy {
             )),
             session_id: Uuid(u128::from_be_bytes(soulshale_net::rand_bytes())),
             pings: Mutex::new(HashMap::new()),
-            header_permits: Arc::new(Semaphore::new(config.limits.max_connections)),
+            headers: ConnectionLimiter::new(
+                config.limits.max_connections,
+                u32::try_from(
+                    config
+                        .limits
+                        .max_connections
+                        .checked_div(4)
+                        .unwrap_or(1)
+                        .max(1),
+                )
+                .unwrap_or(u32::MAX),
+            ),
             query: config
                 .query
                 .enabled
@@ -564,9 +595,15 @@ async fn accept_loop(listener: tokio::net::TcpListener, shared: Arc<Shared>) {
                 continue;
             }
         };
-        if shared.config().haproxy_protocol {
+        let config = shared.config();
+        if config.haproxy_protocol {
+            // Only trusted load balancers may name another address.
+            if !config.haproxy_trusted.iter().any(|c| c.contains(addr.ip())) {
+                untrusted_header_peer(addr);
+                continue;
+            }
             // The limits apply to the address in the header: read it first, bounded.
-            let Ok(permit) = Arc::clone(&shared.header_permits).try_acquire_owned() else {
+            let Some(permit) = shared.headers.admit(addr.ip()) else {
                 continue;
             };
             tokio::spawn(haproxy_connection(
@@ -591,12 +628,26 @@ async fn accept_loop(listener: tokio::net::TcpListener, shared: Arc<Shared>) {
     }
 }
 
+/// Logs once that a peer outside `haproxy-trusted` was refused, so a load balancer with a
+/// public address that is missing there is found.
+fn untrusted_header_peer(addr: SocketAddr) {
+    static LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        log::debug!("{addr}: not in haproxy-trusted");
+    } else {
+        log::warn!(
+            "Closed a connection from {addr}: haproxy-protocol is on and the address is not in \
+             haproxy-trusted (logged once)"
+        );
+    }
+}
+
 /// A connection through a load balancer: the PROXY protocol header names the player's address.
 async fn haproxy_connection(
     shared: Arc<Shared>,
     mut socket: tokio::net::TcpStream,
     peer: SocketAddr,
-    permit: tokio::sync::OwnedSemaphorePermit,
+    permit: soulshale_net::ConnectionGuard,
 ) {
     let header = tokio::time::timeout(HAPROXY_TIMEOUT, haproxy::read(&mut socket)).await;
     drop(permit);

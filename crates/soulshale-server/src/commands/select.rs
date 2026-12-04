@@ -108,7 +108,11 @@ impl Target {
 /// The English name of a type without a custom name (`EntityType.getDescription`): the words
 /// of its path, capitalised.
 pub(crate) fn type_name(kind: EntityTypeId) -> String {
-    let path = kind.name().rsplit(':').next().unwrap_or("");
+    title_words(kind.name().rsplit(':').next().unwrap_or(""))
+}
+
+/// The words of a path (`oak_log`), capitalised (`Oak Log`).
+fn title_words(path: &str) -> String {
     path.split('_')
         .map(|w| {
             let mut c = w.chars();
@@ -135,7 +139,15 @@ pub(crate) fn local(entities: &Entities, world: WorldId, id: EntityId) -> Option
     };
     // `getTypeName` of villagers: their profession.
     let type_key = soulshale_game::mob::combat::own_type_name_key(entities, id);
+    // `ItemEntity.getName`: the item's name (`/summon item` says "Summoned new Stone").
+    let item_key = entities
+        .item(id)
+        .map(|item| super::items::item_name_key(item.stack.item));
     let name = match type_key.as_deref().and_then(|k| k.rsplit('.').next()) {
+        _ if item_key.is_some() => item_key
+            .as_deref()
+            .and_then(|k| k.rsplit('.').next())
+            .map_or(name, title_words),
         Some("none") | None => name,
         Some(profession) => {
             let mut c = profession.chars();
@@ -155,7 +167,7 @@ pub(crate) fn local(entities: &Entities, world: WorldId, id: EntityId) -> Option
         game_mode,
         kind,
         custom,
-        type_key: type_key.map(String::into_boxed_str),
+        type_key: item_key.or(type_key).map(String::into_boxed_str),
     })
 }
 

@@ -1219,11 +1219,9 @@ fn open_with(
             value: i64::from(id),
             text: request.title.to_json_string(),
             pos: request.pos,
-            flags: if plugin_items.is_some() {
-                soulshale_abi::menu_flag::PLUGIN
-            } else {
-                0
-            },
+            flags: u32::from(plugin_items.is_some()) * soulshale_abi::menu_flag::PLUGIN,
+            // Whether a block opened it.
+            extra: i64::from(request.block != soulshale_data::block::ids::AIR),
             ..crate::hooks::Event::new(soulshale_abi::event::INVENTORY_OPEN)
         };
         hooks.event(crate::hooks::HookWorld::of(level), &mut ev);
@@ -1513,11 +1511,9 @@ pub fn menu_event(menu: &ContainerMenu, kind: u32) -> crate::hooks::Event {
         entity: menu.player,
         key: menu.kind.name().to_owned(),
         value: i64::from(menu.state.container_id),
-        flags: if menu.plugin {
-            soulshale_abi::menu_flag::PLUGIN
-        } else {
-            0
-        },
+        pos: menu.pos,
+        flags: u32::from(menu.plugin) * soulshale_abi::menu_flag::PLUGIN,
+        extra: i64::from(menu.block != soulshale_data::block::ids::AIR),
         ..crate::hooks::Event::new(kind)
     }
 }

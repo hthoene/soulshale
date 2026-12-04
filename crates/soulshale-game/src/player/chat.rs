@@ -75,6 +75,10 @@ impl ServicesKeys {
 
 /// Chat settings of the server.
 #[derive(Debug, Clone)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent configuration switches, each copied from its own rule"
+)]
 pub struct ChatSettings {
     /// `enforce-secure-profile` in online mode with Mojang's keys available
     /// (`DedicatedServer.enforceSecureProfile`).
@@ -92,6 +96,8 @@ pub struct ChatSettings {
     pub count_refused_commands: bool,
     /// `commands.book-resolution-for-everyone`.
     pub book_resolution_for_everyone: bool,
+    /// `commands.joined-parse-error`.
+    pub joined_parse_error: bool,
 }
 
 impl Default for ChatSettings {
@@ -104,6 +110,7 @@ impl Default for ChatSettings {
             max_pending_messages: 4096,
             count_refused_commands: false,
             book_resolution_for_everyone: true,
+            joined_parse_error: false,
         }
     }
 }

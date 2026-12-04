@@ -51,6 +51,30 @@ pub struct FoodData {
     pub saturation: f32,
     pub exhaustion: f32,
     pub tick_timer: i32,
+    /// The ticks per heal and per starvation hit (Vanilla's fixed 10, 80 and 80; plugins may
+    /// change them, not saved).
+    pub rates: FoodRates,
+}
+
+/// The ticks between the heals and starvation hits of [`FoodData::tick`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FoodRates {
+    /// Per heal while saturated with a full food bar.
+    pub saturated: i32,
+    /// Per heal at a food level of 18 or more without saturation.
+    pub unsaturated: i32,
+    /// Per starvation hit at food level 0.
+    pub starvation: i32,
+}
+
+impl Default for FoodRates {
+    fn default() -> Self {
+        FoodRates {
+            saturated: 10,
+            unsaturated: 80,
+            starvation: 80,
+        }
+    }
 }
 
 impl Default for FoodData {
@@ -60,6 +84,7 @@ impl Default for FoodData {
             saturation: 5.0,
             exhaustion: 0.0,
             tick_timer: 0,
+            rates: FoodRates::default(),
         }
     }
 }
@@ -117,7 +142,7 @@ impl FoodData {
         }
         if natural_regen && self.saturation > 0.0 && is_hurt && self.food_level >= MAX_FOOD {
             self.tick_timer += 1;
-            if self.tick_timer >= 10 {
+            if self.tick_timer >= self.rates.saturated {
                 let spent = self.saturation.min(6.0);
                 self.add_exhaustion(spent);
                 self.tick_timer = 0;
@@ -125,14 +150,14 @@ impl FoodData {
             }
         } else if natural_regen && self.food_level >= 18 && is_hurt {
             self.tick_timer += 1;
-            if self.tick_timer >= 80 {
+            if self.tick_timer >= self.rates.unsaturated {
                 self.add_exhaustion(exhaustion::HEAL);
                 self.tick_timer = 0;
                 return FoodAction::Heal(1.0);
             }
         } else if self.food_level <= 0 {
             self.tick_timer += 1;
-            if self.tick_timer >= 80 {
+            if self.tick_timer >= self.rates.starvation {
                 self.tick_timer = 0;
                 let starve = health > 10.0
                     || difficulty == Difficulty::Hard
@@ -164,6 +189,7 @@ impl FoodData {
             tick_timer: int("foodTickTimer", 0),
             saturation: float("foodSaturationLevel", 5.0),
             exhaustion: float("foodExhaustionLevel", 0.0),
+            rates: FoodRates::default(),
         }
     }
 

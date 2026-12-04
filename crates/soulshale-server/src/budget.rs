@@ -65,8 +65,8 @@ impl Limits {
                 "performance.budget.memory",
             )
         } else {
-            match cgroup::memory_limit() {
-                Some(limit) => (Some(limit), "cgroup memory limit"),
+            match system_memory_limit() {
+                Some((limit, source)) => (Some(limit), source),
                 None => (None, "none"),
             }
         };
@@ -410,6 +410,51 @@ fn page_out_program() {
             }
         }
     }
+}
+
+/// The memory limit the system sets the process, and where it comes from.
+#[cfg(not(windows))]
+fn system_memory_limit() -> Option<(u64, &'static str)> {
+    cgroup::memory_limit().map(|limit| (limit, "cgroup memory limit"))
+}
+
+/// The memory limit of the job object the process runs in (the smaller of its process and
+/// job limit), if any.
+#[cfg(windows)]
+fn system_memory_limit() -> Option<(u64, &'static str)> {
+    use windows_sys::Win32::System::JobObjects::{
+        JOB_OBJECT_LIMIT_JOB_MEMORY, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        QueryInformationJobObject,
+    };
+
+    let size = u32::try_from(std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()).ok()?;
+    // SAFETY: a plain C struct for which all zero bytes are valid.
+    let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: a null handle asks for the job of the calling process; `info` is writable and
+    // `size` bytes long. Outside a job the call fails and nothing is written.
+    let ok = unsafe {
+        QueryInformationJobObject(
+            std::ptr::null_mut(),
+            JobObjectExtendedLimitInformation,
+            (&raw mut info).cast(),
+            size,
+            std::ptr::null_mut(),
+        )
+    } != 0;
+    if !ok {
+        return None;
+    }
+    let flags = info.BasicLimitInformation.LimitFlags;
+    let process = (flags & JOB_OBJECT_LIMIT_PROCESS_MEMORY != 0).then_some(info.ProcessMemoryLimit);
+    let job = (flags & JOB_OBJECT_LIMIT_JOB_MEMORY != 0).then_some(info.JobMemoryLimit);
+    process
+        .into_iter()
+        .chain(job)
+        .map(|limit| limit as u64)
+        .filter(|&limit| limit > 0)
+        .min()
+        .map(|limit| (limit, "job object memory limit"))
 }
 
 /// CPU time of the whole process.
