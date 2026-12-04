@@ -7,7 +7,7 @@ use soulshale_plugin_host::v2::{
     Caller, ChunksGlobal, ChunksRead, ChunksWrite, Error, Result, chunks as host_chunks,
 };
 
-use super::{LevelView, PluginWorld, Services, chunk_batch, chunk_state};
+use super::{LevelView, PluginWorld, ReadWorld, Services, chunk_batch, chunk_state};
 
 /// Whether chunk coordinates are inside the world's coordinate limits.
 fn valid_chunk(x: i32, z: i32) -> Result<()> {
@@ -39,6 +39,20 @@ macro_rules! chunks_read {
                 valid_chunk(x, z)?;
                 host_chunks::add_capture(chunk_state::chunk_capture(self, x, z)?)
             }
+
+            fn is_force_loaded(&self, _world: WorldHandle, x: i32, z: i32) -> Result<bool> {
+                Ok(self
+                    .level()?
+                    .forced
+                    .contains(soulshale_base::ChunkPos::new(x, z)))
+            }
+
+            fn force_loaded(&self, _world: WorldHandle, out: &mut dyn FnMut(&i64)) -> Result<()> {
+                for pos in self.level()?.forced.sorted() {
+                    out(&soulshale_game::level::forced::pack(pos));
+                }
+                Ok(())
+            }
         }
     };
 }
@@ -64,6 +78,26 @@ impl ChunksWrite for PluginWorld<'_> {
     ) -> Result<()> {
         valid_chunk(x, z)?;
         Ok(chunk_state::force_load(self, x, z, loaded)?)
+    }
+
+    fn unload(&mut self, _world: WorldHandle, x: i32, z: i32, save: bool) -> Result<bool> {
+        valid_chunk(x, z)?;
+        Ok(self
+            .0
+            .chunks_mut()
+            .request_unload(soulshale_base::ChunkPos::new(x, z), save))
+    }
+
+    fn refresh(&mut self, _world: WorldHandle, x: i32, z: i32) -> Result<bool> {
+        valid_chunk(x, z)?;
+        let pos = soulshale_base::ChunkPos::new(x, z);
+        if chunk_state::chunk_state(self, x, z)? == soulshale_abi::chunk_state::UNLOADED {
+            return Ok(false);
+        }
+        for (_, player) in self.0.level_mut().entities.players.iter_mut() {
+            player.connection.chunks.resend(pos);
+        }
+        Ok(true)
     }
 
     fn set_ticket(&mut self, _world: WorldHandle, x: i32, z: i32, held: bool) -> Result<()> {

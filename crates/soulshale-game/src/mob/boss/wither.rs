@@ -20,14 +20,11 @@ use soulshale_base::{Aabb, BlockPos, Direction, Vec3};
 use soulshale_data::block::{BlockState, ids as block_ids};
 use soulshale_data::entity::ids as entity_ids;
 use soulshale_nbt::{Compound, Tag};
-use soulshale_protocol::packets::play::clientbound::{BossBarColor, BossBarFlags, BossBarOverlay};
-use soulshale_protocol::text::Component;
 use soulshale_world::entity::{EntityId, NewEntity, Rotation};
 use soulshale_worldgen::behaviour::StateExt;
 
 use super::data;
 use super::special::{SpecialData, SpecialTick};
-use crate::boss_bar::BossBar;
 use crate::effect::{EffectInstance, MobEffect};
 use crate::entities::Entities;
 use crate::level::explosion::BlockResistance;
@@ -1136,87 +1133,9 @@ fn global_spawn_event(t: &mut Tick<'_, '_>) {
 
 // --- Boss bar -------------------------------------------------------------------------------
 
-fn new_bar(id: u128) -> BossBar {
-    BossBar::new(
-        id,
-        Component::translatable(Kind::Wither.translation_key(), Vec::new()),
-        BossBarColor::Purple,
-        BossBarOverlay::Progress,
-    )
-    .with_flags(BossBarFlags {
-        darken_screen: true,
-        play_music: false,
-        create_fog: false,
-    })
-}
-
-/// `bossEvent.setProgress`.
-fn set_bar_progress(t: &mut Tick<'_, '_>, progress: f32) {
-    let id = t.id;
-    let bar_id = state(t.mob_ref()).map_or(0, |s| s.bar_id);
-    let bar = t.cx.boss_bars.entry(id).or_insert_with(|| new_bar(bar_id));
-    bar.set_progress(progress, t.env.out);
-}
-
-/// `startSeenByPlayer` / `stopSeenByPlayer`, approximated by the players whose view holds the
-/// wither's chunk within its tracking range.
-fn sync_bar(t: &mut Tick<'_, '_>) {
-    let id = t.id;
-    let pos = t.pos();
-    let chunk = t.block_pos().chunk();
-    let range = f64::from(t.core().kind().info().tracking_range) * 16.0;
-    let mut wanted = Vec::new();
-    for (player, p) in t.ents.players.iter() {
-        let Some(e) = t.ents.store.get(player) else {
-            continue;
-        };
-        let viewer = soulshale_world::tracking::Viewer {
-            entity: player,
-            view_center: p.chunk_view.center,
-            view_distance: p.chunk_view.view_distance,
-            sent_radius: 0,
-        };
-        let r = range.min(f64::from(p.chunk_view.view_distance) * 16.0);
-        let d = e.pos() - pos;
-        if d.x * d.x + d.z * d.z <= r * r && viewer.sees_chunk(chunk) {
-            wanted.push(player);
-        }
-    }
-    let bar_id = state(t.mob_ref()).map_or(0, |s| s.bar_id);
-    let invul = invulnerable_ticks(t);
-    t.cx.boss_bars.entry(id).or_insert_with(|| {
-        let mut bar = new_bar(bar_id);
-        if invul > 0 {
-            bar.set_progress(0.0, &mut Vec::new());
-        }
-        bar
-    });
-    // `setCustomName` / `readAdditionalSaveData`: the bar shows `getDisplayName`.
-    let name = crate::mob::combat::mob_name(t.mob_ref());
-    #[allow(clippy::expect_used, reason = "the bar was inserted just above")]
-    let bar = t.cx.boss_bars.get_mut(&id).expect("inserted above");
-    bar.set_name(name, t.env.out);
-    bar.sync_players(&wanted, t.env.out);
-}
-
-/// Removes the boss bars of entities that are gone (removed, died or unloaded) from their
-/// players. Run once per tick after the entity tick.
-pub fn sweep_boss_bars(
-    cx: &mut MobContext,
-    ents: &Entities,
-    out: &mut Vec<crate::survival::Effect>,
-) {
-    if cx.boss_bars.is_empty() {
-        return;
-    }
-    cx.boss_bars.retain(|&id, bar| {
-        let alive = ents.mob(id).is_some_and(|m| !m.removed);
-        if !alive {
-            bar.remove_all_players(out);
-        }
-        alive
-    });
-}
+mod bar;
+pub use bar::{bar_seed, plugin_bar, sweep_boss_bars};
+use bar::{set_bar_progress, sync_bar};
 
 // --- Damage and death -----------------------------------------------------------------------
 

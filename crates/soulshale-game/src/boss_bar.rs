@@ -24,6 +24,19 @@ pub struct BossBar {
     flags: BossBarFlags,
     visible: bool,
     players: Vec<EntityId>,
+    /// What plugins changed of a boss's bar that follows its boss ([`BossBar::sync_kept`]).
+    kept: Option<Box<Kept>>,
+}
+
+/// A plugin's changes to a boss's bar, kept while the boss updates it as Vanilla does.
+#[derive(Clone, Debug, PartialEq, Default)]
+struct Kept {
+    /// The name the boss gave the bar last ([`BossBar::set_boss_name`]).
+    boss_name: Option<Component>,
+    /// Players a plugin added: they keep the bar.
+    added: Vec<EntityId>,
+    /// Players a plugin removed: they get it back once they stop seeing the boss.
+    removed: Vec<EntityId>,
 }
 
 impl BossBar {
@@ -38,6 +51,7 @@ impl BossBar {
             flags: BossBarFlags::default(),
             visible: true,
             players: Vec::new(),
+            kept: None,
         }
     }
 
@@ -58,6 +72,52 @@ impl BossBar {
 
     pub fn is_visible(&self) -> bool {
         self.visible
+    }
+
+    pub fn name(&self) -> &Component {
+        &self.name
+    }
+
+    pub fn color(&self) -> BossBarColor {
+        self.color
+    }
+
+    pub fn overlay(&self) -> BossBarOverlay {
+        self.overlay
+    }
+
+    pub fn flags(&self) -> BossBarFlags {
+        self.flags
+    }
+
+    /// The boss names its bar (`bossEvent.setName` on `setCustomName`): only a new name of the
+    /// boss replaces the bar's, so a name a plugin gave it stays until the boss is renamed.
+    pub fn set_boss_name(&mut self, name: Component, out: &mut Vec<Effect>) {
+        let kept = self.kept.get_or_insert_with(Box::default);
+        if kept.boss_name.as_ref() == Some(&name) {
+            return;
+        }
+        kept.boss_name = Some(name.clone());
+        self.set_name(name, out);
+    }
+
+    /// A plugin's `addPlayer` / `removePlayer` on a boss's bar: kept through
+    /// [`BossBar::sync_kept`].
+    pub fn set_plugin_player(&mut self, player: EntityId, shown: bool, out: &mut Vec<Effect>) {
+        let kept = self.kept.get_or_insert_with(Box::default);
+        if shown {
+            kept.removed.retain(|&p| p != player);
+            if !kept.added.contains(&player) {
+                kept.added.push(player);
+            }
+            self.add_player(player, out);
+        } else {
+            kept.added.retain(|&p| p != player);
+            if !kept.removed.contains(&player) {
+                kept.removed.push(player);
+            }
+            self.remove_player(player, out);
+        }
     }
 
     fn packet(&self, operation: BossEventOperation) -> Arc<SharedPacket> {
@@ -178,6 +238,28 @@ impl BossBar {
                 },
             });
         }
+    }
+
+    /// [`BossBar::sync_players`] of a boss that shows its bar to the players that see it
+    /// (`startSeenByPlayer` / `stopSeenByPlayer`): the players plugins added keep it, those they
+    /// removed stay without it while they see the boss.
+    pub fn sync_kept(&mut self, wanted: &[EntityId], out: &mut Vec<Effect>) {
+        let Some(kept) = self.kept.as_deref_mut() else {
+            self.sync_players(wanted, out);
+            return;
+        };
+        kept.removed.retain(|p| wanted.contains(p));
+        let mut all: Vec<EntityId> = wanted
+            .iter()
+            .copied()
+            .filter(|p| !kept.removed.contains(p))
+            .collect();
+        for &p in &kept.added {
+            if !all.contains(&p) {
+                all.push(p);
+            }
+        }
+        self.sync_players(&all, out);
     }
 
     /// Makes the players exactly `wanted` (the bosses' per-second player update): removes the

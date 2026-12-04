@@ -1,12 +1,13 @@
 //! What the chunks do while no job is in flight: free the job buffers (#291) and move the data
-//! of the loaded chunks into fresh memory once many chunks unloaded (#508).
+//! of the loaded chunks into fresh memory once many chunks unloaded (#508); and unloading a
+//! chunk early on a plugin's request.
 
 use std::sync::Arc;
 
 use soulshale_base::ChunkPos;
 
-use super::Chunks;
 use super::cold::Slot;
+use super::{Chunks, MAX_LEVEL};
 
 /// Ticks without a chunk job after which the slots' job buffers are freed (30 s), and again
 /// every such interval while no job runs.
@@ -30,6 +31,27 @@ pub(super) struct Idle {
 }
 
 impl Chunks {
+    /// A plugin's `World.unloadChunk`: a chunk no ticket keeps (its level above [`MAX_LEVEL`]:
+    /// no player near, not forced, no plugin ticket) unloads in two ticks instead of after the
+    /// unload delay, so the game writes back what it holds in the tick before
+    /// ([`Chunks::unloading_next_tick`]); without `save` its block changes since the last save
+    /// are not saved. `false` while a ticket keeps it; `true` for a chunk that is not loaded.
+    pub fn request_unload(&mut self, pos: ChunkPos, save: bool) -> bool {
+        let at = self.tick + 2;
+        let Some(holder) = self.holders.map_mut().get_mut(&pos) else {
+            return true;
+        };
+        if holder.level <= MAX_LEVEL {
+            return false;
+        }
+        if !save {
+            holder.dirty = false;
+        }
+        holder.unload_at = Some(holder.unload_at.map_or(at, |due| due.min(at)));
+        self.unload_candidates.insert(pos);
+        true
+    }
+
     /// Frees the job buffers of the generator and the light engine once no job has been in
     /// flight for [`IDLE_TRIM_TICKS`], and again every such interval while none is: chunks
     /// unloaded meanwhile hand their dense section arrays back to the generator's pool.

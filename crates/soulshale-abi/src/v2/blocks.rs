@@ -50,6 +50,15 @@ decl! {
             /// The fluid's scheduled tick (`FluidState.tick`).
             FLUID = 2,
         }
+        /// Which support of a face `face_sturdy` checks (`SupportType`). Since 2.4.
+        pub mod support_type: u32 {
+            /// The whole face.
+            FULL = 0,
+            /// The centre of the face (a lantern hangs from it).
+            CENTER = 1,
+            /// The rim of the face (a bell's support).
+            RIGID = 2,
+        }
     }
     structs {
         /// The light at a position.
@@ -59,16 +68,28 @@ decl! {
             /// Block light, 0 to 15.
             pub block: u32,
         }
+        /// Since 2.3. A bell's state (`BellBlockEntity`).
+        pub struct BellState {
+            /// 1 while it swings (`shaking`).
+            pub shaking: u32,
+            /// Ticks since it was rung while it swings (`ticks`).
+            pub shaking_ticks: i32,
+            /// 1 while raiders near it make it resonate (`resonating`).
+            pub resonating: u32,
+            /// Ticks it resonated (`resonationTicks`).
+            pub resonating_ticks: i32,
+        }
     }
 }
 
 output_by_pointer!(Light);
+output_by_pointer!(BellState);
 
 interface! {
     /// Blocks on their owner. States are numeric ([`BlockState`]); `parse_state` and
     /// `state_text` convert them from and to text. Block arrays over a [`BlockBox`] are indexed
     /// `((y - min.y) * size_z + (z - min.z)) * size_x + (x - min.x)`.
-    pub interface Blocks = "soulshale.blocks" (2, 2), export soulshale_blocks {
+    pub interface Blocks = "soulshale.blocks" (2, 4), export soulshale_blocks {
         /// The state of a text (`minecraft:stone`, `minecraft:oak_log[axis=x]`).
         fn parse_state(plugin: PluginId, text: Str) -> BlockState [global];
         /// The text of a state, e.g. `minecraft:oak_log[axis=y]`.
@@ -123,6 +144,26 @@ interface! {
         /// (nil: none), `face` from [`face`] is the side it is hit on (any other value: the
         /// bell's facing). Writes whether it rang; a block that is no bell does not.
         fn ring_bell(ctx: Ctx, world: WorldHandle, pos: BlockPos, entity: Uuid, face: u32) -> Bool [write(world, pos)];
+        /// Since 2.3. The state of the bell at `pos`; [`status::NOT_FOUND`] for a block that is
+        /// no bell.
+        fn bell(ctx: Ctx, world: WorldHandle, pos: BlockPos) -> BellState [read(world, pos)];
+        /// Since 2.3. Releases the bees of the beehive or bee nest at `pos` as Paper's
+        /// `releaseBees(state, BEE_RELEASED, true)`: `releaseOccupant` also at night, in rain
+        /// and with a blocked front. Writes the bees that came out;
+        /// [`status::NOT_FOUND`] for a block that is no hive.
+        fn release_bees(ctx: Ctx, world: WorldHandle, pos: BlockPos) -> Each<Uuid> [write(world, pos)];
+        /// Since 2.3. The bee `bee` of the same world enters the hive at `pos` as `addOccupant`
+        /// (it leaves its vehicle, passengers and lead and is saved into the hive). Writes
+        /// false when the hive is full; [`status::NOT_FOUND`] for a block that is no hive,
+        /// [`status::INVALID_ARGUMENT`] for an entity that is no bee.
+        fn add_bee(ctx: Ctx, world: WorldHandle, pos: BlockPos, bee: Uuid) -> Bool [write(world, pos)];
+        /// Since 2.4. Whether a face of a state gives a support (`isFaceSturdy` on an empty
+        /// level; `face` from [`face`], `support` from [`support_type`]).
+        fn face_sturdy(plugin: PluginId, state: BlockState, face: u32, support: u32) -> Bool [global];
+        /// Since 2.4. The collision boxes of a state at `pos` without an entity
+        /// (`getCollisionShape`), relative to the block's corner: the random offset of bamboo
+        /// and pointed dripstone at `pos` included.
+        fn state_shape(plugin: PluginId, state: BlockState, pos: BlockPos) -> Each<Aabb> [global];
     }
 }
 

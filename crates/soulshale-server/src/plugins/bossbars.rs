@@ -1,13 +1,21 @@
 //! `soulshale.bossbars` for plugins (ABI 2): custom boss bars, as `/bossbar` changes them,
 //! saved with the world.
 
-use soulshale_abi::v2::bossbars::{BossBarInfo, BossBarState, bossbar_color, bossbar_style};
-use soulshale_abi::v2::{Items, Str, Uuid as AbiUuid};
+use soulshale_abi::v2::bossbars::{
+    BossBarInfo, BossBarState, EntityBarInfo, EntityBarState, bossbar_color, bossbar_flag,
+    bossbar_style,
+};
+use soulshale_abi::v2::{Items, Str, Uuid as AbiUuid, status};
+use soulshale_game::boss_bar::BossBar;
 use soulshale_plugin_host::Text;
-use soulshale_plugin_host::v2::{BossBarsGlobal, Caller, Error, Result};
+use soulshale_plugin_host::v2::{
+    BossBarsGlobal, BossBarsRead, BossBarsWrite, Caller, Error, Result,
+};
+use soulshale_protocol::packets::play::clientbound::BossBarFlags;
 use soulshale_protocol::text::Component;
+use soulshale_world::entity::EntityId;
 
-use super::{Services, component};
+use super::{LevelView, PluginWorld, Services, component};
 use crate::bossbars::{CustomBossEvent, Outbox};
 use crate::global::Global;
 use crate::player_list::Uuid;
@@ -217,3 +225,150 @@ impl BossBarsGlobal for Services {
         Ok(())
     }
 }
+
+// --- Boss bars of entities ------------------------------------------------------------------
+
+/// A colour id a plugin passes.
+fn color(id: u32) -> Result<u8> {
+    u8::try_from(id)
+        .ok()
+        .filter(|&c| u32::from(c) <= bossbar_color::WHITE)
+        .ok_or_else(|| Error::invalid("unknown colour"))
+}
+
+/// A style id a plugin passes.
+fn style(id: u32) -> Result<u8> {
+    u8::try_from(id)
+        .ok()
+        .filter(|&s| u32::from(s) <= bossbar_style::NOTCHED_20)
+        .ok_or_else(|| Error::invalid("unknown style"))
+}
+
+fn entity_state(bar: &BossBar) -> EntityBarState {
+    let f = bar.flags();
+    let flags = [
+        (f.darken_screen, bossbar_flag::DARKEN_SCREEN),
+        (f.play_music, bossbar_flag::PLAY_MUSIC),
+        (f.create_fog, bossbar_flag::CREATE_FOG),
+    ]
+    .into_iter()
+    .filter(|&(on, _)| on)
+    .fold(0, |all, (_, bit)| all | bit);
+    EntityBarState {
+        size: soulshale_abi::size_of::<EntityBarState>(),
+        progress: bar.progress(),
+        color: id(crate::bossbars::color_id(bar.color())),
+        style: id(crate::bossbars::overlay_id(bar.overlay())),
+        flags,
+        visible: u32::from(bar.is_visible()),
+    }
+}
+
+/// The entity and, for a wither, what its bar is made of.
+fn boss(w: &PluginWorld<'_>, entity: AbiUuid) -> Result<(EntityId, Option<(u128, i32)>)> {
+    let ents = w.0.entities();
+    let id = ents
+        .store
+        .by_uuid(entity.to_u128())
+        .ok_or_else(|| Error::not_found("no such entity"))?;
+    let seed = ents
+        .mob(id)
+        .and_then(soulshale_game::mob::boss::wither::bar_seed);
+    Ok((id, seed))
+}
+
+/// Changes the boss bar of an entity with `f`; what the players see goes out with the world's
+/// next effects.
+fn change(
+    w: &mut PluginWorld<'_>,
+    entity: AbiUuid,
+    f: impl FnOnce(&mut BossBar, &mut Vec<soulshale_game::survival::Effect>),
+) -> Result<()> {
+    let (id, seed) = boss(w, entity)?;
+    let world = &mut *w.0;
+    let bar = world
+        .mobs
+        .boss_bar_mut(id, entity.to_u128(), seed)
+        .ok_or_else(|| Error::not_found("the entity has no boss bar"))?;
+    f(bar, &mut world.survival.effects);
+    Ok(())
+}
+
+impl BossBarsRead for PluginWorld<'_> {
+    fn entity_bar(&self, entity: AbiUuid, out: &mut dyn FnMut(&EntityBarInfo)) -> Result<()> {
+        let (id, seed) = boss(self, entity)?;
+        let made;
+        let bar = match (self.0.mobs.boss_bar(id, entity.to_u128()), seed) {
+            (Some(bar), _) => bar,
+            (None, Some(seed)) => {
+                let mut cx = soulshale_game::mob::MobContext::default();
+                made = soulshale_game::mob::boss::wither::plugin_bar(&mut cx, id, seed).clone();
+                &made
+            }
+            (None, None) => return Err(Error::not_found("the entity has no boss bar")),
+        };
+        let ents = self.0.entities();
+        let players: Vec<AbiUuid> = bar
+            .players()
+            .iter()
+            .filter_map(|&p| ents.store.get(p).map(|e| AbiUuid::from_u128(e.uuid())))
+            .collect();
+        let name = bar.name().to_json().to_string();
+        out(&EntityBarInfo {
+            size: soulshale_abi::size_of::<EntityBarInfo>(),
+            name: Str::new(&name),
+            state: entity_state(bar),
+            players: Items::new(&players),
+        });
+        Ok(())
+    }
+}
+
+impl BossBarsWrite for PluginWorld<'_> {
+    fn set_entity_bar(&mut self, entity: AbiUuid, new: &EntityBarState) -> Result<()> {
+        if (new.size as usize) < size_of::<EntityBarState>() || !(0.0..=1.0).contains(&new.progress)
+        {
+            return Err(Error::invalid("a progress outside 0 to 1"));
+        }
+        let (color, overlay) = (
+            crate::bossbars::color_of(color(new.color)?),
+            crate::bossbars::overlay_of(style(new.style)?),
+        );
+        let flags = BossBarFlags {
+            darken_screen: new.flags & bossbar_flag::DARKEN_SCREEN != 0,
+            play_music: new.flags & bossbar_flag::PLAY_MUSIC != 0,
+            create_fog: new.flags & bossbar_flag::CREATE_FOG != 0,
+        };
+        change(self, entity, |bar, out| {
+            bar.set_progress(new.progress, out);
+            bar.set_style(color, overlay, out);
+            bar.set_flags(flags, out);
+            bar.set_visible(new.visible != 0, out);
+        })
+    }
+
+    fn set_entity_bar_name(&mut self, entity: AbiUuid, name: Text<'_>) -> Result<()> {
+        let name = component(name);
+        change(self, entity, |bar, out| bar.set_name(name, out))
+    }
+
+    fn show_entity_bar(&mut self, entity: AbiUuid, player: AbiUuid, shown: bool) -> Result<()> {
+        let ents = self.0.entities();
+        let player = ents
+            .store
+            .by_uuid(player.to_u128())
+            .filter(|&p| ents.player(p).is_some())
+            .ok_or_else(|| Error::not_found("the player is not in the entity's world"))?;
+        change(self, entity, |bar, out| {
+            bar.set_plugin_player(player, shown, out);
+        })
+    }
+}
+
+impl BossBarsRead for LevelView<'_> {
+    fn entity_bar(&self, _entity: AbiUuid, _out: &mut dyn FnMut(&EntityBarInfo)) -> Result<()> {
+        Err(Error::code(status::WRONG_OWNER))
+    }
+}
+
+impl BossBarsWrite for LevelView<'_> {}

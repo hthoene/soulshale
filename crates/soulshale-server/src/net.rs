@@ -10,6 +10,7 @@ use soulshale_datapack::LoadedPacks;
 use soulshale_game::player::join::LevelInfo;
 use soulshale_game::player::{ClientInformation, GameProfile, PacketSink, ProfileProperty};
 use soulshale_net::{ConfigurationData, Joined, NetConfig, Network, StatusInfo};
+use soulshale_protocol::chat::RAW_CHAT_TYPE;
 use soulshale_protocol::text::Component;
 use soulshale_protocol::types::Identifier;
 use soulshale_storage::player_data::PlayerDataStore;
@@ -191,8 +192,19 @@ pub(crate) fn prepare(
     };
     phases.lap("load packs");
     let features: Vec<&str> = selected.packs.features.iter().map(String::as_str).collect();
+    // Paper's raw chat type, for chat lines plugins format; Vanilla has none.
+    let raw_chat_type = serde_json::json!({
+        "chat": {"translation_key": "%s", "parameters": ["content"]},
+        "narration": {"translation_key": "%s", "parameters": ["content"]},
+    });
+    let with_raw = config.profile != soulshale_config::Profile::Vanilla;
+    let extra: &[(&str, &str, &serde_json::Value)] = if with_raw {
+        &[("minecraft:chat_type", RAW_CHAT_TYPE, &raw_chat_type)]
+    } else {
+        &[]
+    };
     let configuration = match &packs {
-        Some(packs) => ConfigurationData::from_packs(packs, &features),
+        Some(packs) => ConfigurationData::from_packs_with(packs, &features, extra),
         None => ConfigurationData::new(
             Vec::new(),
             Vec::new(),
@@ -260,6 +272,13 @@ pub(crate) fn prepare(
         emote_command: chat_type("minecraft:emote_command"),
         team_msg_incoming: chat_type("minecraft:team_msg_command_incoming"),
         team_msg_outgoing: chat_type("minecraft:team_msg_command_outgoing"),
+        // Appended after the packs' chat types (`from_packs_with`) unless a pack has it.
+        raw: packs
+            .as_ref()
+            .and_then(|p| p.registry("minecraft:chat_type"))
+            .filter(|_| with_raw)
+            .map(|r| r.id_of(RAW_CHAT_TYPE).unwrap_or(r.entries().len()))
+            .and_then(|i| i32::try_from(i).ok()),
     };
     let registries = [
         "minecraft:timeline",

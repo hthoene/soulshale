@@ -5,9 +5,10 @@
 use std::sync::Arc;
 
 use soulshale_abi::v2::worlds::{
-    BorderInfo, ExplosionSpec, MoveQuery, MoveResult, RayHit, RaySpec, WeatherInfo, WorldCreate,
-    WorldInfo, collide_flag, distance_limits, environment, explode_flag, lightning_flag, move_flag,
-    query_limits, raytrace_flag, weather, world_create_flag, world_flag,
+    BorderInfo, ExplosionSpec, FeatureBlock, FeatureSpec, MoveQuery, MoveResult, RayHit, RaySpec,
+    WeatherInfo, WorldCreate, WorldInfo, collide_flag, distance_limits, environment, explode_flag,
+    feature_flag, lightning_flag, move_flag, query_limits, raytrace_flag, weather,
+    world_create_flag, world_flag,
 };
 use soulshale_abi::v2::{Aabb, Location, Str, Uuid, Vec3, WorldHandle, status};
 use soulshale_game::survival::rules::{Rule, RuleType};
@@ -378,7 +379,11 @@ fn raytrace(w: &impl ReadWorld, ray: &RaySpec) -> Result<RayHit> {
     let (from, to) = (ray.from, ray.to);
     let distance =
         ((from.x - to.x).powi(2) + (from.y - to.y).powi(2) + (from.z - to.z).powi(2)).sqrt();
-    let known = raytrace_flag::BLOCKS | raytrace_flag::FLUIDS | raytrace_flag::ENTITIES;
+    let known = raytrace_flag::BLOCKS
+        | raytrace_flag::FLUIDS
+        | raytrace_flag::ENTITIES
+        | raytrace_flag::OUTLINE
+        | raytrace_flag::SOURCE_FLUIDS;
     // SEC: a ray crosses at most 1024 blocks.
     if (ray.size as usize) < size_of::<RaySpec>()
         || !valid_pos(from)
@@ -611,6 +616,46 @@ impl WorldsWrite for PluginWorld<'_> {
             .get(bolt)
             .map(|e| Uuid::from_u128(e.uuid()))
             .ok_or_else(|| Error::new(status::ERROR, "the bolt was not spawned"))
+    }
+
+    fn place_feature(
+        &mut self,
+        _world: WorldHandle,
+        spec: &FeatureSpec,
+        out: &mut dyn FnMut(&FeatureBlock),
+    ) -> Result<()> {
+        let known = feature_flag::SEEDED | feature_flag::CAPTURE;
+        let o = spec.origin;
+        let level = self.0.level_mut();
+        if (spec.size as usize) < size_of::<FeatureSpec>()
+            || spec.flags & !known != 0
+            || o.x.unsigned_abs() >= 30_000_000
+            || o.z.unsigned_abs() >= 30_000_000
+            || o.y < level.min_y()
+            || o.y > level.max_y()
+        {
+            return Err(Error::invalid("invalid feature placement"));
+        }
+        // SAFETY: the record comes from the plugin's call, its string valid for it.
+        let name = unsafe { str_of(spec.feature) }
+            .ok_or_else(|| Error::invalid("the feature key is not UTF-8"))?;
+        let seed = (spec.flags & feature_flag::SEEDED != 0).then_some(spec.seed);
+        let capture = spec.flags & feature_flag::CAPTURE != 0;
+        let origin = soulshale_base::BlockPos::new(o.x, o.y, o.z);
+        let placed = soulshale_game::block::tree::place_feature(level, name, origin, seed, capture)
+            .ok_or_else(|| Error::not_found("no such tree-like feature"))?;
+        for (pos, state) in placed {
+            out(&FeatureBlock {
+                size: soulshale_abi::size_of::<FeatureBlock>(),
+                pos: soulshale_abi::v2::BlockPos {
+                    x: pos.x,
+                    y: pos.y,
+                    z: pos.z,
+                },
+                state: u32::from(state.0),
+            });
+        }
+        Ok(())
     }
 }
 

@@ -1,4 +1,4 @@
-abi 2.1
+abi 2.2
 const chunk_state::UNLOADED: u32 = 0
 const chunk_state::FULL: u32 = 1
 const chunk_state::BLOCK_TICKING: u32 = 2
@@ -27,7 +27,7 @@ struct ChunkRequestSpec size=32 align=8
   run: TaskFn @8
   drop: Option<DropFn> @16
   user: *mutc_void @24
-struct Chunks size=96 align=8
+struct Chunks size=128 align=8
   state(ctx:Ctx,world:WorldHandle,x:i32,z:i32)->u32 [read(world)] @8
   load(ctx:Ctx,world:WorldHandle,x:i32,z:i32) [write(world)] @16
   set_force_loaded(ctx:Ctx,world:WorldHandle,x:i32,z:i32,loaded:Bool) [write(world)] @24
@@ -39,3 +39,7 @@ struct Chunks size=96 align=8
   read_queued(plugin:PluginId,world:WorldHandle,data:InOut<ChunkData>) [host] @72
   write_queued(plugin:PluginId,world:WorldHandle,data:InOut<ChunkData>) [host] @80
   request(plugin:PluginId,world:WorldHandle,x:i32,z:i32,flags:u32,spec:In<ChunkRequestSpec>)->u64 [host] @88
+  unload(ctx:Ctx,world:WorldHandle,x:i32,z:i32,save:Bool)->Bool [write(world)] @96
+  is_force_loaded(ctx:Ctx,world:WorldHandle,x:i32,z:i32)->Bool [read(world)] @104
+  force_loaded(ctx:Ctx,world:WorldHandle)->Each<i64> [read(world)] @112
+  refresh(ctx:Ctx,world:WorldHandle,x:i32,z:i32)->Bool [write(world)] @120

@@ -341,6 +341,8 @@ pub(crate) struct Session {
     banner_patterns: Vec<String>,
     banner_tags: FxHashMap<String, Vec<i32>>,
     dimension_types: Vec<String>,
+    /// The server's raw chat type ([`soulshale_protocol::chat::RAW_CHAT_TYPE`]), if it has one.
+    raw_chat_type: Option<i32>,
     /// Java enchantment ids -> Bedrock ids (`minecraft:enchantment` of the server).
     enchantments: crate::items::Enchantments,
     world: Option<World>,
@@ -463,6 +465,7 @@ impl Session {
             banner_patterns: Vec::new(),
             banner_tags: FxHashMap::default(),
             dimension_types: Vec::new(),
+            raw_chat_type: None,
             enchantments: crate::items::Enchantments::default(),
             world: None,
             chunk_radius,
@@ -1373,14 +1376,7 @@ impl Session {
                     self.send(id::TEXT, &bp::text_raw(&text));
                 }
             }
-            ClientboundPlay::PlayerChat(c) => {
-                let content = c
-                    .unsigned_content
-                    .as_ref()
-                    .map_or_else(|| c.content.clone(), |u| self.text(u));
-                let line = format!("<{}§r> {content}", self.text(&c.chat_type.name));
-                self.send(id::TEXT, &bp::text_raw(&line));
-            }
+            ClientboundPlay::PlayerChat(c) => self.java_player_chat(&c),
             ClientboundPlay::DisguisedChat(c) => {
                 let line = format!(
                     "<{}§r> {}",

@@ -3,6 +3,39 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## 0.1.0-beta.9
+
+Minecraft Java Edition 26.3.
+
+### Server and plugins
+
+- Paper and Spigot plugins: the Bukkit layer 0.1.14. More plugins start and run without
+  errors, among them GSit, ClearLag, InvSee and vanish plugins; more of the Paper API works,
+  such as entity and mob properties, spawn categories, attribute defaults, menus of workstations
+  without their block and per-world view and simulation distance. Asynchronous plugin tasks that
+  touch the world no longer fail with thread errors, and what plugins print to `System.out` and
+  `System.err` appears in the log.
+- Faster start with Paper and Spigot plugins: the Bukkit layer keeps its prepared classes in a
+  cache, so later starts skip that work.
+- New command `/soulshale plugins reload` loads all Paper and Spigot plugins anew while players
+  stay online, without leaving old classes in memory; `/soulshale plugins reload <plugin>`,
+  `disable`, `enable` and `load` manage single plugins.
+- BungeeCord and Waterfall: the server accepts BungeeCord forwarding (new keys
+  `proxy.bungeecord` and `proxy.bungeeguard-tokens`, which replace the BungeeGuard plugin), and
+  plugins can talk to the proxy over the `BungeeCord` plugin channel. Settings from `spigot.yml`
+  and BungeeGuard are taken over on migration.
+- The console log is also written to `logs/latest.log` like Vanilla (new key `logging.file`, on);
+  the previous file is kept compressed as `.log.gz`.
+- Play times: the server keeps when a player first and last joined like Bukkit and Paper do, so
+  plugins such as EssentialsX know who joins for the first time, and worlds moved from Paper
+  keep these times.
+- Plugin chat formats: a chat line a plugin formats is shown exactly as the plugin wrote it,
+  like on Paper, and the message stays signed.
+- Plugins can read blocks and chunks reliably inside events that fire while a world ticks, such
+  as a mob spawn or a chunk load.
+- Plugin API: play times of players, whole plugin-formatted chat lines, per-world view and
+  simulation distance, entity type and attribute facts, menu data slots and anvil fields.
+
 ## 0.1.0-beta.8
 
 Minecraft Java Edition 26.3.

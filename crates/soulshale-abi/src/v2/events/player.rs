@@ -89,6 +89,14 @@ decl! {
             /// The bobber is reeled in with nothing.
             REEL_IN = 4,
         }
+        /// Since 2.2. Formats of [`PlayerTextEvent::text_out`] beyond [`text_format`], for
+        /// `PLAYER_CHAT` only; hosts before 2.2 ignore them.
+        pub mod chat_format: u32 {
+            /// The whole chat line as a JSON text component (a plugin's chat format): sent as
+            /// the message's unsigned content with a chat type that shows only the content, the
+            /// sender stays the player and the signature stays.
+            CHAT_LINE = 2,
+        }
     }
     structs {
         /// `PLAYER_JOIN` and `PLAYER_LEAVE`.
@@ -134,8 +142,8 @@ decl! {
             /// The message, or the command line without `/`.
             pub text: Str,
             /// Replaces the text: for chat what the players see (the message stays signed, the
-            /// new text is sent as its unsigned content), for commands the command line that
-            /// runs (plain).
+            /// new text is sent as its unsigned content; [`chat_format::CHAT_LINE`] replaces the
+            /// whole line), for commands the command line that runs (plain).
             pub text_out: *const TextOut,
         }
         /// One move of [`PlayersMovedEvent`].

@@ -179,6 +179,39 @@ decl! {
             /// Since 2.3. Players: ticks per starvation hit at food level 0 (Vanilla's 80, not
             /// saved).
             PLAYER_STARVATION_RATE = 82,
+            /// Since 2.6. A fishing hook's state (`FishHookState` id: 0 flying, 1 hooked in an
+            /// entity, 2 bobbing; read only).
+            HOOK_STATE = 128,
+            /// Since 2.6. Whether a fishing hook fishes in open water (`openWater`: treasure
+            /// can bite; read only).
+            HOOK_OPEN_WATER = 129,
+            /// Since 2.6. The entity a fishing hook is hooked in (`hookedIn`), a
+            /// [`value_tag::UUID`] (nil: none). Set: as `setHookedEntity`, an entity of the
+            /// hook's world or nil; the hook's next tick follows it.
+            HOOK_HOOKED = 130,
+            /// Since 2.6. Ticks until a fish starts to swim to a bobbing hook
+            /// (`timeUntilLured`).
+            HOOK_LURE_TIME = 131,
+            /// Since 2.6. Ticks until the fish that swims to the hook bites
+            /// (`timeUntilHooked`).
+            HOOK_BITE_TIME = 132,
+            /// Since 2.6. Where an eye of ender flies (`target`), a [`value_tag::VEC3`];
+            /// [`value_tag::NONE`] without one. Set: that target as it is, without the reset of
+            /// [`prop::EYE_SIGNAL_TO`].
+            EYE_TARGET = 133,
+            /// Since 2.6. Setting a [`value_tag::VEC3`] sends an eye of ender there as
+            /// `signalTo`: at most 12 blocks on and 8 up, its life starts over and it rolls
+            /// again whether it drops (reads [`value_tag::NONE`]).
+            EYE_SIGNAL_TO = 134,
+            /// Since 2.6. Ticks an eye of ender flew (`life`): after 80 it drops or shatters.
+            EYE_LIFE = 135,
+            /// Since 2.6. Whether an eye of ender drops as an item at its end
+            /// (`surviveAfterDeath`).
+            EYE_DROP = 136,
+            /// Since 2.6. A boat's status (`AbstractBoat.Status` id: 0 in water, 1 under water,
+            /// 2 under flowing water, 3 on land, 4 in the air; -1 before its first tick; read
+            /// only).
+            BOAT_STATUS = 137,
         }
         /// How [`prop::ITEM_USE_END`] ends an item use.
         pub mod item_use_end: u32 {
@@ -226,6 +259,24 @@ decl! {
             /// (`convertVillagerToZombieVillager`, on any difficulty). Writes the UUID of the
             /// zombie villager; [`status::ERROR`] when a plugin cancelled the conversion.
             VILLAGER_ZOMBIFY = 11,
+            /// Since 2.6. A mob or boat is tied to the entity `target` as `setLeashedTo(target,
+            /// true)`, after its old lead came off without a lead item (`removeLeash`); a nil
+            /// `target` only takes the old lead off. Writes whether anything changed.
+            LEASH = 32,
+            /// Since 2.6. A player lies down in the bed at `pos` as `startSleepInBed`, the bed
+            /// event included; `arg` 1 ignores the time of day and monsters nearby (Bukkit's
+            /// `force`). Writes whether the player sleeps now.
+            PLAYER_SLEEP = 33,
+            /// Since 2.6. A sleeping player wakes up as `stopSleepInBed(true, arg == 1)` (`arg`
+            /// 1 updates the world's sleeping players at once). Writes whether it slept.
+            PLAYER_WAKE_UP = 34,
+            /// Since 2.6. A fishing hook pulls the entity it is hooked in toward its owner
+            /// (`pullEntity`). Writes whether it is hooked in one.
+            HOOK_PULL = 35,
+            /// Since 2.6. Writes where part `arg` of an ender dragon is (`EnderDragonPart`, 0
+            /// head, 1 neck, 2 body, 3 to 5 tail, 6 and 7 wings), a [`value_tag::VEC3`]; its
+            /// network id is the dragon's plus `arg` plus 1.
+            DRAGON_PART = 36,
         }
         /// Flags of [`EffectSpec::flags`].
         pub mod effect_flag: u32 {
@@ -344,7 +395,7 @@ output_by_pointer!(AttributeValue);
 
 interface! {
     /// Entities on their owner.
-    pub interface Entities = "soulshale.entities" (2, 4), export soulshale_entities {
+    pub interface Entities = "soulshale.entities" (2, 6), export soulshale_entities {
         /// Where the entity is.
         fn location(ctx: Ctx, entity: Uuid) -> Location [read(entity)];
         /// Its type.

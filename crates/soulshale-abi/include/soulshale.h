@@ -180,6 +180,8 @@ typedef struct SsObjectiveInfo SsObjectiveInfo;
 typedef struct SsScoreInfo SsScoreInfo;
 typedef struct SsBossBarState SsBossBarState;
 typedef struct SsBossBarInfo SsBossBarInfo;
+typedef struct SsEntityBarState SsEntityBarState;
+typedef struct SsEntityBarInfo SsEntityBarInfo;
 typedef struct SsServerStats SsServerStats;
 typedef struct SsAccessEntry SsAccessEntry;
 typedef struct SsDamageSpec SsDamageSpec;
@@ -203,9 +205,12 @@ typedef struct SsBorderInfo SsBorderInfo;
 typedef struct SsExplosionSpec SsExplosionSpec;
 typedef struct SsRaySpec SsRaySpec;
 typedef struct SsRayHit SsRayHit;
+typedef struct SsFeatureSpec SsFeatureSpec;
+typedef struct SsFeatureBlock SsFeatureBlock;
 typedef struct SsMoveQuery SsMoveQuery;
 typedef struct SsMoveResult SsMoveResult;
 typedef struct SsLight SsLight;
+typedef struct SsBellState SsBellState;
 typedef struct SsChunkSection SsChunkSection;
 typedef struct SsChunkData SsChunkData;
 typedef struct SsChunkRequestSpec SsChunkRequestSpec;
@@ -565,7 +570,13 @@ typedef struct SsListSink_CriterionProgress { uint32_t size; void *state; void (
 typedef struct SsListSink_DataValue { uint32_t size; void *state; void (*push)(void *state, const SsDataValue *item); } SsListSink_DataValue;
 
 /** Receives a list one element after another. */
+typedef struct SsListSink_EntityBarInfo { uint32_t size; void *state; void (*push)(void *state, const SsEntityBarInfo *item); } SsListSink_EntityBarInfo;
+
+/** Receives a list one element after another. */
 typedef struct SsListSink_EntityInfo { uint32_t size; void *state; void (*push)(void *state, const SsEntityInfo *item); } SsListSink_EntityInfo;
+
+/** Receives a list one element after another. */
+typedef struct SsListSink_FeatureBlock { uint32_t size; void *state; void (*push)(void *state, const SsFeatureBlock *item); } SsListSink_FeatureBlock;
 
 /** Receives a list one element after another. */
 typedef struct SsListSink_GoalInfo { uint32_t size; void *state; void (*push)(void *state, const SsGoalInfo *item); } SsListSink_GoalInfo;
@@ -605,6 +616,9 @@ typedef struct SsListSink_WorldHandle { uint32_t size; void *state; void (*push)
 
 /** Receives a list one element after another. */
 typedef struct SsListSink_WorldInfo { uint32_t size; void *state; void (*push)(void *state, const SsWorldInfo *item); } SsListSink_WorldInfo;
+
+/** Receives a list one element after another. */
+typedef struct SsListSink_i64 { uint32_t size; void *state; void (*push)(void *state, const int64_t *item); } SsListSink_i64;
 
 /**
  * The plugin's entry point, exported as `soulshale_plugin_abi`.
@@ -1375,8 +1389,8 @@ struct SsPlayerTextEvent {
     SsStr text;
     /**
      * Replaces the text: for chat what the players see (the message stays signed, the
-     * new text is sent as its unsigned content), for commands the command line that
-     * runs (plain).
+     * new text is sent as its unsigned content; `chat_format::CHAT_LINE` replaces the
+     * whole line), for commands the command line that runs (plain).
      */
     const SsTextOut *text_out;
 };
@@ -5209,6 +5223,58 @@ struct SsBossBarInfo {
 };
 
 /**
+ * The boss bar of an entity (`entity_bar`, `set_entity_bar`). Since 2.1.
+ */
+struct SsEntityBarState {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Its progress, 0 to 1.
+     */
+    float progress;
+    /**
+     * One of `bossbar_color`.
+     */
+    uint32_t color;
+    /**
+     * One of `bossbar_style`.
+     */
+    uint32_t style;
+    /**
+     * `bossbar_flag` bits.
+     */
+    uint32_t flags;
+    /**
+     * Visible.
+     */
+    SsBool visible;
+};
+
+/**
+ * The boss bar of an entity with its name and players (`entity_bar`). Since 2.1.
+ */
+struct SsEntityBarInfo {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Its name as JSON text.
+     */
+    SsStr name;
+    /**
+     * Its state.
+     */
+    SsEntityBarState state;
+    /**
+     * The players it is shown to.
+     */
+    SsItems_Uuid players;
+};
+
+/**
  * What `stats` reports.
  */
 struct SsServerStats {
@@ -5962,6 +6028,51 @@ struct SsRayHit {
 };
 
 /**
+ * A configured feature to place (`place_feature`).
+ */
+struct SsFeatureSpec {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * The configured feature's key (`minecraft:worldgen/feature`), e.g.
+     * `minecraft:fancy_oak`.
+     */
+    SsStr feature;
+    /**
+     * Where it grows from, as a sapling's position.
+     */
+    SsBlockPos origin;
+    /**
+     * Bits of `feature_flag`.
+     */
+    uint32_t flags;
+    /**
+     * The random's seed with `feature_flag::SEEDED`.
+     */
+    int64_t seed;
+};
+
+/**
+ * A block a feature set (`place_feature`).
+ */
+struct SsFeatureBlock {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Where.
+     */
+    SsBlockPos pos;
+    /**
+     * Its numeric block state after the feature.
+     */
+    SsBlockState state;
+};
+
+/**
  * A movement to collide (`collide_move`).
  */
 struct SsMoveQuery {
@@ -6017,6 +6128,28 @@ struct SsLight {
      * Block light, 0 to 15.
      */
     uint32_t block;
+};
+
+/**
+ * Since 2.3. A bell's state (`BellBlockEntity`).
+ */
+struct SsBellState {
+    /**
+     * 1 while it swings (`shaking`).
+     */
+    uint32_t shaking;
+    /**
+     * Ticks since it was rung while it swings (`ticks`).
+     */
+    int32_t shaking_ticks;
+    /**
+     * 1 while raiders near it make it resonate (`resonating`).
+     */
+    uint32_t resonating;
+    /**
+     * Ticks it resonated (`resonationTicks`).
+     */
+    int32_t resonating_ticks;
 };
 
 /**
@@ -7147,7 +7280,7 @@ struct SsData {
  */
 #define SS_EVENTS_NAME "soulshale.events"
 #define SS_EVENTS_MAJOR 2
-#define SS_EVENTS_MINOR 5
+#define SS_EVENTS_MINOR 6
 struct SsEvents {
     uint32_t size;
     uint16_t major;
@@ -7526,7 +7659,7 @@ struct SsScoreboard {
  */
 #define SS_BOSS_BARS_NAME "soulshale.bossbars"
 #define SS_BOSS_BARS_MAJOR 2
-#define SS_BOSS_BARS_MINOR 0
+#define SS_BOSS_BARS_MINOR 1
 struct SsBossBars {
     uint32_t size;
     uint16_t major;
@@ -7564,6 +7697,25 @@ struct SsBossBars {
      * unknown key.
      */
     SsStatus (*info)(SsPluginId plugin, SsStr key, const SsListSink_BossBarInfo *out);
+    /**
+     * Since 2.1. The boss bar of an entity (a wither's, the ender dragon's of its fight)
+     * with its name and players (one element); `status::NOT_FOUND` for an entity
+     * without one.
+     */
+    SsStatus (*entity_bar)(SsContext *ctx, SsUuid entity, const SsListSink_EntityBarInfo *out);
+    /**
+     * Since 2.1. Changes the boss bar of an entity. The game changes it on as Vanilla
+     * does: the progress follows the entity's health, the players those near it.
+     */
+    SsStatus (*set_entity_bar)(SsContext *ctx, SsUuid entity, const SsEntityBarState *state);
+    /**
+     * Since 2.1. Renames the boss bar of an entity (until the entity is renamed).
+     */
+    SsStatus (*set_entity_bar_name)(SsContext *ctx, SsUuid entity, SsText name);
+    /**
+     * Since 2.1. Shows (non-zero) or hides the boss bar of an entity for a player.
+     */
+    SsStatus (*show_entity_bar)(SsContext *ctx, SsUuid entity, SsUuid player, SsBool shown);
 };
 
 /**
@@ -7607,7 +7759,7 @@ struct SsServer {
  */
 #define SS_ENTITIES_NAME "soulshale.entities"
 #define SS_ENTITIES_MAJOR 2
-#define SS_ENTITIES_MINOR 4
+#define SS_ENTITIES_MINOR 6
 struct SsEntities {
     uint32_t size;
     uint16_t major;
@@ -7870,7 +8022,7 @@ struct SsAi {
  */
 #define SS_WORLDS_NAME "soulshale.worlds"
 #define SS_WORLDS_MAJOR 2
-#define SS_WORLDS_MINOR 3
+#define SS_WORLDS_MINOR 4
 struct SsWorlds {
     uint32_t size;
     uint16_t major;
@@ -8013,6 +8165,17 @@ struct SsWorlds {
      * world that is not loaded.
      */
     SsStatus (*set_simulation_distance)(SsPluginId plugin, SsWorldHandle world, int32_t distance);
+    /**
+     * Since 2.4. Places a tree-like configured feature of the data packs (types `tree`,
+     * `huge_fungus`, `huge_red_mushroom`, `huge_brown_mushroom` and `chorus_plant`) at
+     * `origin` as a growing sapling does (`ConfiguredFeature.place` on the live world, its
+     * blocks set with neighbour updates); `feature_flag::CAPTURE` only answers what it
+     * would set. The result lists each block it set once, in order, with its state after;
+     * none when it did not place (no soil or room, or a chunk of the 3 × 3 around `origin`
+     * is not loaded). `status::NOT_FOUND` for another feature,
+     * `status::INVALID_ARGUMENT` for an origin outside the world.
+     */
+    SsStatus (*place_feature)(SsContext *ctx, SsWorldHandle world, const SsFeatureSpec *spec, const SsListSink_FeatureBlock *out);
 };
 
 /**
@@ -8022,7 +8185,7 @@ struct SsWorlds {
  */
 #define SS_BLOCKS_NAME "soulshale.blocks"
 #define SS_BLOCKS_MAJOR 2
-#define SS_BLOCKS_MINOR 2
+#define SS_BLOCKS_MINOR 4
 struct SsBlocks {
     uint32_t size;
     uint16_t major;
@@ -8119,6 +8282,36 @@ struct SsBlocks {
      * bell's facing). Writes whether it rang; a block that is no bell does not.
      */
     SsStatus (*ring_bell)(SsContext *ctx, SsWorldHandle world, SsBlockPos pos, SsUuid entity, uint32_t face, SsBool *out);
+    /**
+     * Since 2.3. The state of the bell at `pos`; `status::NOT_FOUND` for a block that is
+     * no bell.
+     */
+    SsStatus (*bell)(SsContext *ctx, SsWorldHandle world, SsBlockPos pos, SsBellState *out);
+    /**
+     * Since 2.3. Releases the bees of the beehive or bee nest at `pos` as Paper's
+     * `releaseBees(state, BEE_RELEASED, true)`: `releaseOccupant` also at night, in rain
+     * and with a blocked front. Writes the bees that came out;
+     * `status::NOT_FOUND` for a block that is no hive.
+     */
+    SsStatus (*release_bees)(SsContext *ctx, SsWorldHandle world, SsBlockPos pos, const SsListSink_Uuid *out);
+    /**
+     * Since 2.3. The bee `bee` of the same world enters the hive at `pos` as `addOccupant`
+     * (it leaves its vehicle, passengers and lead and is saved into the hive). Writes
+     * false when the hive is full; `status::NOT_FOUND` for a block that is no hive,
+     * `status::INVALID_ARGUMENT` for an entity that is no bee.
+     */
+    SsStatus (*add_bee)(SsContext *ctx, SsWorldHandle world, SsBlockPos pos, SsUuid bee, SsBool *out);
+    /**
+     * Since 2.4. Whether a face of a state gives a support (`isFaceSturdy` on an empty
+     * level; `face` from `face`, `support` from `support_type`).
+     */
+    SsStatus (*face_sturdy)(SsPluginId plugin, SsBlockState state, uint32_t face, uint32_t support, SsBool *out);
+    /**
+     * Since 2.4. The collision boxes of a state at `pos` without an entity
+     * (`getCollisionShape`), relative to the block's corner: the random offset of bamboo
+     * and pointed dripstone at `pos` included.
+     */
+    SsStatus (*state_shape)(SsPluginId plugin, SsBlockState state, SsBlockPos pos, const SsListSink_Aabb *out);
 };
 
 /**
@@ -8126,7 +8319,7 @@ struct SsBlocks {
  */
 #define SS_CHUNKS_NAME "soulshale.chunks"
 #define SS_CHUNKS_MAJOR 2
-#define SS_CHUNKS_MINOR 1
+#define SS_CHUNKS_MINOR 2
 struct SsChunks {
     uint32_t size;
     uint16_t major;
@@ -8196,6 +8389,29 @@ struct SsChunks {
      * world's coordinate limits; when refused, `spec.drop` does not run.
      */
     SsStatus (*request)(SsPluginId plugin, SsWorldHandle world, int32_t x, int32_t z, uint32_t flags, const SsChunkRequestSpec *spec, uint64_t *out);
+    /**
+     * Since 2.2. Unloads a chunk soon (`World.unloadChunk`): one that no ticket keeps
+     * loaded (no player sees it, not force-loaded, no plugin ticket) unloads within the
+     * next two ticks instead of after the world's unload delay, its entities and block
+     * entities written back first; without `save` its block changes since the last save
+     * are not saved. Answers 0 when a ticket keeps it loaded, non-zero otherwise (also for
+     * a chunk that is not loaded).
+     */
+    SsStatus (*unload)(SsContext *ctx, SsWorldHandle world, int32_t x, int32_t z, SsBool save, SsBool *out);
+    /**
+     * Since 2.2. Whether a chunk is force-loaded (`/forceload`, `set_force_loaded`).
+     */
+    SsStatus (*is_force_loaded)(SsContext *ctx, SsWorldHandle world, int32_t x, int32_t z, SsBool *out);
+    /**
+     * Since 2.2. The force-loaded chunks, each packed as Vanilla's `ChunkPos.toLong`: x in
+     * the low 32 bits, z in the high ones.
+     */
+    SsStatus (*force_loaded)(SsContext *ctx, SsWorldHandle world, const SsListSink_i64 *out);
+    /**
+     * Since 2.2. Sends a chunk again to the players that see it (`World.refreshChunk`),
+     * with their next chunk batch. Answers whether the chunk is loaded.
+     */
+    SsStatus (*refresh)(SsContext *ctx, SsWorldHandle world, int32_t x, int32_t z, SsBool *out);
 };
 
 /**
@@ -9186,6 +9402,12 @@ struct SsMaps {
 #define SS_FISH_STATE_REEL_IN 4u
 
 /**
+ * Since 2.2. Formats of `PlayerTextEvent::text_out` beyond `text_format`, for
+ * `PLAYER_CHAT` only; hosts before 2.2 ignore them.
+ */
+#define SS_CHAT_FORMAT_CHAT_LINE 2u
+
+/**
  * Why an entity spawns (`EntitySpawnEvent::reason`): Vanilla's `EntitySpawnReason`
  * from 1 on.
  */
@@ -9548,6 +9770,13 @@ struct SsMaps {
 #define SS_BOSSBAR_STYLE_NOTCHED_20 4u
 
 /**
+ * Flags of an entity's boss bar (`EntityBarState::flags`). Since 2.1.
+ */
+#define SS_BOSSBAR_FLAG_DARKEN_SCREEN 1u
+#define SS_BOSSBAR_FLAG_PLAY_MUSIC 2u
+#define SS_BOSSBAR_FLAG_CREATE_FOG 4u
+
+/**
  * The server's access lists (`access_set`, `access_get`).
  */
 #define SS_ACCESS_LIST_OPERATOR 0u
@@ -9630,6 +9859,16 @@ struct SsMaps {
 #define SS_PROP_PLAYER_SATURATED_REGEN_RATE 80u
 #define SS_PROP_PLAYER_UNSATURATED_REGEN_RATE 81u
 #define SS_PROP_PLAYER_STARVATION_RATE 82u
+#define SS_PROP_HOOK_STATE 128u
+#define SS_PROP_HOOK_OPEN_WATER 129u
+#define SS_PROP_HOOK_HOOKED 130u
+#define SS_PROP_HOOK_LURE_TIME 131u
+#define SS_PROP_HOOK_BITE_TIME 132u
+#define SS_PROP_EYE_TARGET 133u
+#define SS_PROP_EYE_SIGNAL_TO 134u
+#define SS_PROP_EYE_LIFE 135u
+#define SS_PROP_EYE_DROP 136u
+#define SS_PROP_BOAT_STATUS 137u
 
 /**
  * How `prop::ITEM_USE_END` ends an item use.
@@ -9653,6 +9892,11 @@ struct SsMaps {
 #define SS_ENTITY_ACTION_VILLAGER_WAKE_UP 9u
 #define SS_ENTITY_ACTION_VILLAGER_SLEEP 10u
 #define SS_ENTITY_ACTION_VILLAGER_ZOMBIFY 11u
+#define SS_ENTITY_ACTION_LEASH 32u
+#define SS_ENTITY_ACTION_PLAYER_SLEEP 33u
+#define SS_ENTITY_ACTION_PLAYER_WAKE_UP 34u
+#define SS_ENTITY_ACTION_HOOK_PULL 35u
+#define SS_ENTITY_ACTION_DRAGON_PART 36u
 
 /**
  * Flags of `EffectSpec::flags`.
@@ -9756,6 +10000,14 @@ struct SsMaps {
 #define SS_RAYTRACE_FLAG_BLOCKS 1u
 #define SS_RAYTRACE_FLAG_FLUIDS 2u
 #define SS_RAYTRACE_FLAG_ENTITIES 4u
+#define SS_RAYTRACE_FLAG_OUTLINE 8u
+#define SS_RAYTRACE_FLAG_SOURCE_FLUIDS 16u
+
+/**
+ * What `place_feature` does (`FeatureSpec::flags`).
+ */
+#define SS_FEATURE_FLAG_SEEDED 1u
+#define SS_FEATURE_FLAG_CAPTURE 2u
 
 /**
  * What a ray hit (`RayHit::kind`).
@@ -9833,6 +10085,13 @@ struct SsMaps {
 #define SS_TICK_KIND_SCHEDULED 0u
 #define SS_TICK_KIND_RANDOM 1u
 #define SS_TICK_KIND_FLUID 2u
+
+/**
+ * Which support of a face `face_sturdy` checks (`SupportType`). Since 2.4.
+ */
+#define SS_SUPPORT_TYPE_FULL 0u
+#define SS_SUPPORT_TYPE_CENTER 1u
+#define SS_SUPPORT_TYPE_RIGID 2u
 
 /**
  * How far a chunk is loaded, Vanilla's `FullChunkStatus`.

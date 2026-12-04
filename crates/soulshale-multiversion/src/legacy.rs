@@ -21,11 +21,15 @@ use crate::chain::Ctx;
 use crate::generated::{Cb, Sb};
 use crate::io;
 use crate::portable::Items;
-use crate::table::{Legacy, Tables, similar};
+use crate::table::{Legacy, Tables};
 use soulshale_nbt::read::Cursor;
 use soulshale_nbt::{Compound, List, Tag, TagType};
 use soulshale_protocol::Error;
 use soulshale_protocol::codec::{Reader, write_str, write_varint};
+
+mod registry;
+
+pub(crate) use registry::{configuration_1_20_4, registry_codec};
 
 /// 1.20.2 (configuration phase, nameless network NBT, chunk batches).
 pub(crate) const V1_20_2: i32 = 764;
@@ -105,6 +109,8 @@ pub(crate) struct State1 {
     pub secure_chat: bool,
     /// Step 1.20.4 ↔ 1.20.5: `registry_data` collected until the next other packet.
     pub registries: Vec<(String, Vec<String>)>,
+    /// Step 1.20.4 ↔ 1.20.5: the data the server sent with entries: (registry, entry, NBT).
+    pub sent_data: Vec<(String, String, Vec<u8>)>,
     /// Step 1.20.1 ↔ 1.20.2: the registry codec (network NBT of 1.20.2) for the login packet.
     pub codec: Option<Vec<u8>>,
     /// Step 1.20.1 ↔ 1.20.2: play packets (1.20.1) to send after the login packet.
@@ -902,134 +908,6 @@ fn sb_body(t: &Tables, state: State, kind: Sb) -> Result<Vec<u8>> {
     let mut b = Vec::with_capacity(16);
     write_varint(&mut b, id);
     Ok(b)
-}
-
-/// Step 1.20.4 ↔ 1.20.5, configuration: the client has no data packs, so the step answers the
-/// server's `select_known_packs` with the core pack of 1.20.5 (the entries then come by name),
-/// collects the `registry_data` and sends their built-in data in one codec before the next
-/// other packet. `None`: not one of them.
-pub(crate) fn configuration_1_20_4(
-    t: &Tables,
-    st: &mut State1,
-    kind: Cb,
-    r: &mut Reader<'_>,
-    ctx: &Ctx<'_>,
-) -> Result<Option<bool>> {
-    match kind {
-        Cb::SelectKnownPacks => {
-            let mut b = sb_body(t, State::Configuration, Sb::SelectKnownPacks)?;
-            io::write_len(&mut b, 1);
-            write_str(&mut b, "minecraft");
-            write_str(&mut b, "core");
-            write_str(
-                &mut b,
-                crate::names(t.next_protocol).first().copied().unwrap_or(""),
-            );
-            ctx.reply(b);
-            Ok(Some(false))
-        }
-        Cb::RegistryData => {
-            let registry = r.string(io::MAX_STRING)?.to_owned();
-            let n = io::len(r, 1 << 16, 2)?;
-            let mut names = Vec::with_capacity(n);
-            for _ in 0..n {
-                names.push(r.string(io::MAX_STRING)?.to_owned());
-                if r.u8()? != 0 {
-                    io::nbt(r, &mut Vec::new())?;
-                }
-            }
-            st.registries.retain(|(reg, _)| *reg != registry);
-            st.registries.push((registry, names));
-            Ok(Some(false))
-        }
-        _ => Ok(None),
-    }
-}
-
-/// Step 1.20.4 ↔ 1.20.5: the registry codec of the collected `registry_data` (packet body of
-/// the older version) with the older version's built-in data; the shared registry state
-/// learns the id mappings. `None` if nothing was collected.
-pub(crate) fn registry_codec(
-    t: &Tables,
-    st: &mut State1,
-    regs: &mut crate::common::Registries,
-) -> Result<Option<Vec<u8>>> {
-    if st.registries.is_empty() {
-        return Ok(None);
-    }
-    let l = legacy(t)?;
-    let id = t
-        .old_clientbound(State::Configuration, Cb::RegistryData)
-        .ok_or(Error::Invalid("registry_data"))?;
-    let mut out = Vec::new();
-    write_varint(&mut out, id);
-    out.push(10);
-    for (registry, names) in std::mem::take(&mut st.registries) {
-        let Some((_, data)) = l.registry_data.iter().find(|(r, _)| *r == registry) else {
-            regs.dropped.retain(|d| d.0 != registry);
-            regs.dropped.push((registry, names));
-            continue;
-        };
-        let known = |n: &str| data.iter().find(|(e, _)| *e == n).map(|(_, d)| *d);
-        let kept: Vec<&str> = names
-            .iter()
-            .map(String::as_str)
-            .filter(|n| known(n).is_some())
-            .collect();
-        let mut to_old = Vec::with_capacity(names.len());
-        let mut next = 0i32;
-        for name in &names {
-            if known(name).is_some() {
-                to_old.push(next);
-                next = next.saturating_add(1);
-            } else {
-                let fallback = similar(name, kept.iter().copied())
-                    .and_then(|s| kept.iter().position(|k| *k == s))
-                    .and_then(|i| i32::try_from(i).ok())
-                    .unwrap_or(0);
-                to_old.push(fallback);
-            }
-        }
-        // `{type, value: [{name, id, element}]}` under the registry's name.
-        out.push(10);
-        nbt_name(&mut out, &registry);
-        out.push(8);
-        nbt_name(&mut out, "type");
-        nbt_name(&mut out, &registry);
-        out.push(9);
-        nbt_name(&mut out, "value");
-        out.push(10);
-        out.extend_from_slice(&i32::try_from(kept.len()).unwrap_or(0).to_be_bytes());
-        for (i, name) in kept.iter().enumerate() {
-            out.push(8);
-            nbt_name(&mut out, "name");
-            nbt_name(&mut out, name);
-            out.push(3);
-            nbt_name(&mut out, "id");
-            out.extend_from_slice(&i32::try_from(i).unwrap_or(0).to_be_bytes());
-            let element = known(name).unwrap_or(&[10, 0]);
-            let (ty, payload) = element.split_first().unwrap_or((&10, &[0]));
-            out.push(*ty);
-            nbt_name(&mut out, "element");
-            out.extend_from_slice(payload);
-            out.push(0);
-        }
-        out.push(0);
-        let kept_names: Vec<String> = kept.iter().map(|k| (*k).to_owned()).collect();
-        let old_len = kept_names.len();
-        regs.legacy.kept.retain(|(r, _)| *r != registry);
-        regs.legacy.kept.push((registry.clone(), kept_names));
-        regs.legacy.sent.retain(|(r, _)| *r != registry);
-        regs.legacy.sent.push((registry.clone(), names));
-        regs.dynamic.retain(|d| d.registry != registry);
-        regs.dynamic.push(crate::common::Dynamic {
-            registry,
-            to_old,
-            old_len,
-        });
-    }
-    out.push(0);
-    Ok(Some(out))
 }
 
 /// An NBT name or string payload (Java's modified UTF-8 equals UTF-8 for these names).

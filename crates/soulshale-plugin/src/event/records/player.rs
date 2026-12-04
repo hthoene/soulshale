@@ -177,8 +177,8 @@ impl<'a> PlayerTextEvent<'a> {
     }
 
     ///  Replaces the text: for chat what the players see (the message stays signed, the
-    ///  new text is sent as its unsigned content), for commands the command line that
-    ///  runs (plain).
+    ///  new text is sent as its unsigned content; `chat_format::CHAT_LINE` replaces the
+    ///  whole line), for commands the command line that runs (plain).
     pub fn set_text(&mut self, text: &crate::Text) {
         crate::event::set_text(self.raw.text_out, text);
     }

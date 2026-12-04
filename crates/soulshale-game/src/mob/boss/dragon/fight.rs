@@ -298,6 +298,11 @@ impl DragonFight {
         &self.bar
     }
 
+    /// The boss bar, for plugins.
+    pub fn bar_mut(&mut self) -> &mut BossBar {
+        &mut self.bar
+    }
+
     /// `EnderDragonFight.tick`.
     pub fn tick(&mut self, level: &mut Level, env: &mut Env<'_>, cx: &mut MobContext) {
         self.bar.set_visible(!self.dragon_killed, env.out);

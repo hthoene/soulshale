@@ -320,7 +320,7 @@ pub fn tick(level: &mut Level, pos: BlockPos, state: BlockState) {
             } else {
                 ReleaseStatus::BeeReleased
             };
-            if release_occupant(level, pos, state, &stored[i], status, flower).is_some() {
+            if release_occupant(level, pos, state, &stored[i], status, flower, false).is_some() {
                 changed = true;
                 stored.remove(i);
                 continue;
@@ -347,7 +347,7 @@ pub fn tick(level: &mut Level, pos: BlockPos, state: BlockState) {
 }
 
 /// `releaseOccupant`: the bee leaves through the front unless bees stay inside now or the
-/// front is blocked (an emergency ignores both). Returns the new bee.
+/// front is blocked (an emergency or a plugin's `force` ignores both). Returns the new bee.
 fn release_occupant(
     level: &mut Level,
     pos: BlockPos,
@@ -355,8 +355,9 @@ fn release_occupant(
     occupant: &Occupant,
     status: ReleaseStatus,
     flower: Option<BlockPos>,
+    force: bool,
 ) -> Option<EntityId> {
-    let emergency = status == ReleaseStatus::Emergency;
+    let emergency = force || status == ReleaseStatus::Emergency;
     let stay = level.bool_attribute_at(
         crate::environment::attr::BEES_STAY_IN_HIVE,
         crate::level::attributes::center(pos),
@@ -479,11 +480,12 @@ fn release_all(
     state: BlockState,
     hive: &mut Beehive,
     status: ReleaseStatus,
+    force: bool,
 ) -> Vec<EntityId> {
     let mut spawned = Vec::new();
     let flower = hive.flower_pos;
     hive.stored.retain(
-        |o| match release_occupant(level, pos, state, o, status, flower) {
+        |o| match release_occupant(level, pos, state, o, status, flower, force) {
             Some(id) => {
                 spawned.push(id);
                 false
@@ -509,7 +511,7 @@ fn empty_hive(
     player: Option<EntityId>,
     status: ReleaseStatus,
 ) {
-    let released = release_all(level, pos, state, hive, status);
+    let released = release_all(level, pos, state, hive, status, false);
     let Some(player) = player else {
         return;
     };
@@ -551,6 +553,29 @@ pub fn empty_all_living(
     if let Some(BlockEntity::Beehive(h)) = level.block_entity_mut(pos) {
         **h = hive;
     }
+}
+
+/// A plugin's release of every bee of the hive at `pos` (Paper's `releaseBees(state,
+/// BEE_RELEASED, true)`): also at night, in rain and with a blocked front. `None` when the
+/// block entity there is no hive.
+pub fn release_bees_forced(level: &mut Level, pos: BlockPos) -> Option<Vec<EntityId>> {
+    let state = level.block(pos);
+    let Some(BlockEntity::Beehive(h)) = level.block_entity_mut(pos) else {
+        return None;
+    };
+    let mut hive = std::mem::take(&mut **h);
+    let released = release_all(
+        level,
+        pos,
+        state,
+        &mut hive,
+        ReleaseStatus::BeeReleased,
+        true,
+    );
+    if let Some(BlockEntity::Beehive(h)) = level.block_entity_mut(pos) {
+        **h = hive;
+    }
+    Some(released)
 }
 
 /// `addOccupant`: a bee whose saved data is `data` goes into the hive at `pos` (the bee
