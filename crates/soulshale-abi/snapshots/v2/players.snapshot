@@ -1,4 +1,4 @@
-abi 2.3
+abi 2.5
 const sound_source::MASTER: u32 = 0
 const sound_source::MUSIC: u32 = 1
 const sound_source::RECORD: u32 = 2
@@ -37,6 +37,16 @@ const input_mode::MOUSE: u32 = 1
 const input_mode::TOUCH: u32 = 2
 const input_mode::GAMEPAD: u32 = 3
 const input_mode::MOTION_CONTROLLER: u32 = 4
+const sign_flag::GLOWING: u32 = 1
+const sign_flag::HANGING: u32 = 2
+const equipment_slot::MAINHAND: u32 = 0
+const equipment_slot::OFFHAND: u32 = 1
+const equipment_slot::FEET: u32 = 2
+const equipment_slot::LEGS: u32 = 3
+const equipment_slot::CHEST: u32 = 4
+const equipment_slot::HEAD: u32 = 5
+const equipment_slot::BODY: u32 = 6
+const equipment_slot::SADDLE: u32 = 7
 struct TitleSpec size=72 align=8
   size: u32 @0
   title: Text @8
@@ -88,7 +98,33 @@ struct PlayerState size=136 align=8
   attack_strength: f32 @120
   input: u32 @124
   teleport_id: i32 @128
-struct Players size=216 align=8
+struct BlockChange size=16 align=4
+  pos: BlockPos @0
+  state: BlockState @12
+struct SignSpec size=64 align=8
+  size: u32 @0
+  front: Items<Text> @8
+  back: Items<Text> @24
+  color: Str @40
+  flags: u32 @56
+struct EquipmentItem size=16 align=8
+  slot: u32 @0
+  stack: ItemStack @8
+struct ResourcePackSpec size=88 align=8
+  size: u32 @0
+  id: Uuid @8
+  url: Str @24
+  hash: Str @40
+  prompt: Text @56
+  required: Bool @80
+struct PlayTimes size=40 align=8
+  size: u32 @0
+  played_before: Bool @4
+  first_played: i64 @8
+  last_played: i64 @16
+  last_login: i64 @24
+  last_seen: i64 @32
+struct Players size=312 align=8
   online(plugin:PluginId)->Each<Uuid> [global] @8
   find(plugin:PluginId,name:Str)->Uuid [global] @16
   name(plugin:PluginId,player:Uuid)->Str [global] @24
@@ -115,3 +151,15 @@ struct Players size=216 align=8
   show_dialog(ctx:Ctx,player:Uuid,dialog:Str) [write(player)] @192
   clear_dialog(ctx:Ctx,player:Uuid) [write(player)] @200
   chat(ctx:Ctx,player:Uuid,text:Str) [write(player)] @208
+  send_block_changes(plugin:PluginId,player:Uuid,changes:Items<BlockChange>) [global] @216
+  send_sign(plugin:PluginId,player:Uuid,pos:BlockPos,sign:In<SignSpec>) [global] @224
+  send_equipment(plugin:PluginId,player:Uuid,entity:i32,items:Items<EquipmentItem>) [global] @232
+  push_resource_pack(plugin:PluginId,player:Uuid,pack:In<ResourcePackSpec>) [global] @240
+  pop_resource_pack(plugin:PluginId,player:Uuid,id:Uuid,all:Bool) [global] @248
+  set_list_name(plugin:PluginId,player:Uuid,name:Text) [global] @256
+  set_list_order(plugin:PluginId,player:Uuid,order:i32) [global] @264
+  cooldown(ctx:Ctx,player:Uuid,group:Str)->i32 [read(player)] @272
+  set_cooldown(ctx:Ctx,player:Uuid,group:Str,ticks:i32) [write(player)] @280
+  open_book(ctx:Ctx,player:Uuid,book:ItemStack) [write(player)] @288
+  open_sign(ctx:Ctx,player:Uuid,pos:BlockPos,front:Bool) [write(player)] @296
+  play_times(plugin:PluginId,player:Uuid)->PlayTimes [global] @304

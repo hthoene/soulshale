@@ -540,6 +540,72 @@ mod v2_fakes {
         ) -> soulshale_plugin_host::v2::Result<()> {
             Err(soulshale_plugin_host::v2::Error::unsupported())
         }
+        fn send_block_changes(
+            &self,
+            _: &soulshale_plugin_host::v2::Caller<'_>,
+            _: soulshale_abi::Uuid,
+            _: &[soulshale_abi::v2::players::BlockChange],
+        ) -> soulshale_plugin_host::v2::Result<()> {
+            Err(soulshale_plugin_host::v2::Error::unsupported())
+        }
+        fn send_sign(
+            &self,
+            _: &soulshale_plugin_host::v2::Caller<'_>,
+            _: soulshale_abi::Uuid,
+            _: soulshale_abi::v2::BlockPos,
+            _: &soulshale_abi::v2::players::SignSpec,
+        ) -> soulshale_plugin_host::v2::Result<()> {
+            Err(soulshale_plugin_host::v2::Error::unsupported())
+        }
+        fn send_equipment(
+            &self,
+            _: &soulshale_plugin_host::v2::Caller<'_>,
+            _: soulshale_abi::Uuid,
+            _: i32,
+            _: &[soulshale_abi::v2::players::EquipmentItem],
+        ) -> soulshale_plugin_host::v2::Result<()> {
+            Err(soulshale_plugin_host::v2::Error::unsupported())
+        }
+        fn push_resource_pack(
+            &self,
+            _: &soulshale_plugin_host::v2::Caller<'_>,
+            _: soulshale_abi::Uuid,
+            _: &soulshale_abi::v2::players::ResourcePackSpec,
+        ) -> soulshale_plugin_host::v2::Result<()> {
+            Err(soulshale_plugin_host::v2::Error::unsupported())
+        }
+        fn pop_resource_pack(
+            &self,
+            _: &soulshale_plugin_host::v2::Caller<'_>,
+            _: soulshale_abi::Uuid,
+            _: soulshale_abi::Uuid,
+            _: bool,
+        ) -> soulshale_plugin_host::v2::Result<()> {
+            Err(soulshale_plugin_host::v2::Error::unsupported())
+        }
+        fn set_list_name(
+            &self,
+            _: &soulshale_plugin_host::v2::Caller<'_>,
+            _: soulshale_abi::Uuid,
+            _: soulshale_plugin_host::Text<'_>,
+        ) -> soulshale_plugin_host::v2::Result<()> {
+            Err(soulshale_plugin_host::v2::Error::unsupported())
+        }
+        fn set_list_order(
+            &self,
+            _: &soulshale_plugin_host::v2::Caller<'_>,
+            _: soulshale_abi::Uuid,
+            _: i32,
+        ) -> soulshale_plugin_host::v2::Result<()> {
+            Err(soulshale_plugin_host::v2::Error::unsupported())
+        }
+        fn play_times(
+            &self,
+            _: &soulshale_plugin_host::v2::Caller<'_>,
+            _: soulshale_abi::Uuid,
+        ) -> soulshale_plugin_host::v2::Result<soulshale_abi::v2::players::PlayTimes> {
+            Err(soulshale_plugin_host::v2::Error::unsupported())
+        }
     }
     soulshale_plugin_host::unsupported!(
         soulshale_abi::soulshale_scheduler,
@@ -781,6 +847,10 @@ mod v2_fakes {
     );
     impl v2::InventoriesWrite for FakeWorld {}
     impl v2::PlayersRead for FakeWorld {
+        fn cooldown(&self, _: Uuid, _: &str) -> v2::Result<i32> {
+            Err(v2::Error::unsupported())
+        }
+
         fn state(&self, _: Uuid) -> v2::Result<PlayerState> {
             let v = |x, y, z| abi::Vec3 { x, y, z };
             Ok(PlayerState {

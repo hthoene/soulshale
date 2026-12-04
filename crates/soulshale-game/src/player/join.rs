@@ -249,6 +249,10 @@ pub struct InfoEntry {
     pub model_customisation: u8,
     /// The player's chat session, once it sent one.
     pub chat_session: Option<ChatSessionData>,
+    /// The name the tab list shows instead of the profile's (`getTabListDisplayName`).
+    pub display_name: Option<Component>,
+    /// `getTabListOrder`: higher first.
+    pub list_order: i32,
 }
 
 /// `ClientboundPlayerInfoUpdatePacket.createPlayerInitializing`.
@@ -290,8 +294,8 @@ pub fn player_info_add<'a>(players: impl IntoIterator<Item = &'a InfoEntry>) -> 
                 game_mode: game_mode(p.game_mode),
                 listed: true,
                 latency: i32::try_from(p.latency).unwrap_or(i32::MAX),
-                display_name: None,
-                list_order: 0,
+                display_name: p.display_name.clone(),
+                list_order: p.list_order,
                 show_hat: p.model_customisation & HAT != 0,
             })
             .collect(),

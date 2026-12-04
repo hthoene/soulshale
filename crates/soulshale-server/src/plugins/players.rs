@@ -5,11 +5,13 @@
 use std::sync::Arc;
 
 use soulshale_abi::v2::players::{
-    ClientInfo, ParticleSpec, PlayerInfo, PlayerState, SoundSpec, TitleSpec, client_edition,
-    client_flag, input_key, player_flag, sound_source,
+    BlockChange, ClientInfo, EquipmentItem, ParticleSpec, PlayTimes, PlayerInfo, PlayerState,
+    ResourcePackSpec, SignSpec, SoundSpec, TitleSpec, client_edition, client_flag, input_key,
+    player_flag, sound_source,
 };
 use soulshale_abi::v2::{
-    Aabb, Location, Str, Uuid as AbiUuid, Vec3 as AbiVec3, WorldHandle, status,
+    Aabb, BlockPos as AbiPos, ItemStack as Handle, Location, Str, Uuid as AbiUuid, Vec3 as AbiVec3,
+    WorldHandle, status,
 };
 use soulshale_base::Vec3;
 use soulshale_game::advancements::Grant;
@@ -45,6 +47,11 @@ impl Services {
             .into_iter()
             .find(|p| p.uuid.0 == player)
             .ok_or_else(|| Error::not_found("the player is not online"))
+    }
+
+    /// An online player's connection, by its UUID.
+    pub(super) fn sink_of(&self, player: u128) -> Result<Arc<dyn PacketSink>> {
+        self.sink(AbiUuid::from_u128(player))
     }
 
     /// An online player's connection.
@@ -400,6 +407,26 @@ impl PlayersGlobal for Services {
         Ok(out)
     }
 
+    fn play_times(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<PlayTimes> {
+        let player = player.to_u128();
+        let times = self
+            .player_store
+            .play_times(player)
+            .map_err(|e| {
+                log::warn!("Cannot read the data of player {player:032x}: {e}");
+                Error::new(status::ERROR, "cannot read the player's data")
+            })?
+            .ok_or_else(|| Error::not_found("the player never played"))?;
+        Ok(PlayTimes {
+            size: soulshale_abi::size_of::<PlayTimes>(),
+            played_before: times.played_before.into(),
+            first_played: times.first_played,
+            last_played: times.last_played,
+            last_login: times.last_login,
+            last_seen: times.last_seen,
+        })
+    }
+
     fn save_data(&self, _caller: &Caller<'_>, player: AbiUuid, mut nbt: &[u8]) -> Result<()> {
         let root =
             soulshale_nbt::read::read_named(&mut nbt, &mut soulshale_nbt::read::Budget::file())
@@ -414,6 +441,62 @@ impl PlayersGlobal for Services {
         } else {
             Err(Error::new(status::WRONG_PHASE, "the player is online"))
         }
+    }
+
+    fn send_block_changes(
+        &self,
+        _caller: &Caller<'_>,
+        player: AbiUuid,
+        changes: &[BlockChange],
+    ) -> Result<()> {
+        super::player_views::send_block_changes(self, player.to_u128(), changes)
+    }
+
+    fn send_sign(
+        &self,
+        _caller: &Caller<'_>,
+        player: AbiUuid,
+        pos: AbiPos,
+        sign: &SignSpec,
+    ) -> Result<()> {
+        super::player_views::send_sign(self, player.to_u128(), pos, sign)
+    }
+
+    fn send_equipment(
+        &self,
+        _caller: &Caller<'_>,
+        player: AbiUuid,
+        entity: i32,
+        items: &[EquipmentItem],
+    ) -> Result<()> {
+        super::player_views::send_equipment(self, player.to_u128(), entity, items)
+    }
+
+    fn push_resource_pack(
+        &self,
+        _caller: &Caller<'_>,
+        player: AbiUuid,
+        pack: &ResourcePackSpec,
+    ) -> Result<()> {
+        super::player_views::push_resource_pack(self, player.to_u128(), pack)
+    }
+
+    fn pop_resource_pack(
+        &self,
+        _caller: &Caller<'_>,
+        player: AbiUuid,
+        id: AbiUuid,
+        all: bool,
+    ) -> Result<()> {
+        super::player_views::pop_resource_pack(self, player.to_u128(), id.to_u128(), all)
+    }
+
+    fn set_list_name(&self, _caller: &Caller<'_>, player: AbiUuid, name: Text<'_>) -> Result<()> {
+        super::player_views::set_list_entry(self, player.to_u128(), Some(name), None)
+    }
+
+    fn set_list_order(&self, _caller: &Caller<'_>, player: AbiUuid, order: i32) -> Result<()> {
+        super::player_views::set_list_entry(self, player.to_u128(), None, Some(order))
     }
 }
 
@@ -572,6 +655,9 @@ pub(super) fn set_entity_hidden(
     }
     // `ChunkMap.updatePlayer` for every entity, as after a move to another chunk.
     p.connection.movement.chunk_move = true;
+    if w.1.players.contains(Uuid(entity)) {
+        super::player_views::set_player_listed(w, player, entity, hidden);
+    }
     Ok(())
 }
 
@@ -642,6 +728,10 @@ macro_rules! players_read {
             fn advancement_done(&self, player: AbiUuid, advancement: &str) -> Result<bool> {
                 advancement_done(self, player.to_u128(), advancement)
             }
+
+            fn cooldown(&self, player: AbiUuid, group: &str) -> Result<i32> {
+                super::player_views::cooldown(self, player.to_u128(), group)
+            }
         }
     };
 }
@@ -694,6 +784,18 @@ impl PlayersWrite for PluginWorld<'_> {
             .ok_or_else(|| Error::not_found("no such player in this world"))?;
         crate::chat::plugin_chat(self.1, &name, uuid, text);
         Ok(())
+    }
+
+    fn set_cooldown(&mut self, player: AbiUuid, group: &str, ticks: i32) -> Result<()> {
+        super::player_views::set_cooldown(self, player.to_u128(), group, ticks)
+    }
+
+    fn open_book(&mut self, player: AbiUuid, book: Handle) -> Result<()> {
+        super::player_views::open_book(self, player.to_u128(), book)
+    }
+
+    fn open_sign(&mut self, player: AbiUuid, pos: AbiPos, front: bool) -> Result<()> {
+        super::player_views::open_sign(self, player.to_u128(), pos, front)
     }
 }
 

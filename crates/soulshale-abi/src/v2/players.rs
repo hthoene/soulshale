@@ -1,6 +1,8 @@
 //! `soulshale.players`: online players by UUID: identity, messages, titles, the tab list,
 //! sounds and particles, kicks and transfers, the client, saved data; on the player's owner its
-//! movement state, statistics and advancements. A player is also an entity
+//! movement state, statistics, advancements and item cooldowns; what one player alone sees
+//! (fake blocks, signs and equipment, its player list entry, resource packs, books and sign
+//! editors). A player is also an entity
 //! ([`entities`](super::entities::Entities)) for its position, properties and data.
 
 use super::prelude::*;
@@ -105,6 +107,33 @@ decl! {
             GAMEPAD = 3,
             /// Motion controller (VR).
             MOTION_CONTROLLER = 4,
+        }
+        /// Since 2.4. Bits of [`SignSpec::flags`].
+        pub mod sign_flag: u32 {
+            /// The text glows (`has_glowing_text`).
+            GLOWING = 1,
+            /// The client shows a hanging sign there (`minecraft:hanging_sign` data).
+            HANGING = 2,
+        }
+        /// Since 2.4. Equipment slots ([`EquipmentItem::slot`]), as `EquipmentSlot` numbers
+        /// them.
+        pub mod equipment_slot: u32 {
+            /// `mainhand`.
+            MAINHAND = 0,
+            /// `offhand`.
+            OFFHAND = 1,
+            /// `feet`.
+            FEET = 2,
+            /// `legs`.
+            LEGS = 3,
+            /// `chest`.
+            CHEST = 4,
+            /// `head`.
+            HEAD = 5,
+            /// `body` (horse armour, wolf armour, carpets of llamas).
+            BODY = 6,
+            /// `saddle`.
+            SADDLE = 7,
         }
     }
     structs {
@@ -222,14 +251,75 @@ decl! {
             /// Detailed: the id of the teleport the client has not confirmed yet, -1 for none.
             pub teleport_id: i32,
         }
+        /// Since 2.4. A block one player sees instead of the world's (`send_block_changes`).
+        pub struct BlockChange {
+            /// Where.
+            pub pos: BlockPos,
+            /// The state it shows.
+            pub state: BlockState,
+        }
+        /// Since 2.4. A sign one player sees (`send_sign`).
+        pub struct SignSpec {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// The lines of the front, up to four (missing ones are empty).
+            pub front: Items<Text>,
+            /// The lines of the back, up to four.
+            pub back: Items<Text>,
+            /// The dye colour of the text of both sides, e.g. `red`; empty for `black`.
+            pub color: Str,
+            /// [`sign_flag`] bits.
+            pub flags: u32,
+        }
+        /// Since 2.4. An equipment slot as one player sees it (`send_equipment`).
+        pub struct EquipmentItem {
+            /// One of [`equipment_slot`].
+            pub slot: u32,
+            /// The stack it shows (the host copies it).
+            pub stack: ItemStack,
+        }
+        /// Since 2.4. A resource pack the client loads (`push_resource_pack`).
+        pub struct ResourcePackSpec {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// The pack's id: a pack with the same id replaces it.
+            pub id: Uuid,
+            /// Where the client downloads it.
+            pub url: Str,
+            /// Its SHA-1 as 40 hexadecimal digits; empty for none.
+            pub hash: Str,
+            /// The text of the prompt; empty for the client's own.
+            pub prompt: Text,
+            /// Non-zero when the player must accept it (declining disconnects).
+            pub required: Bool,
+        }
+        /// Since 2.5. When a player played (`play_times`), in milliseconds since the Unix
+        /// epoch, 0 for unknown; kept in its saved data as Bukkit servers keep them.
+        pub struct PlayTimes {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Non-zero when the server had saved data of the player before its current (for an
+            /// offline player: last) join (`hasPlayedBefore`).
+            pub played_before: Bool,
+            /// Its first join; for a new player its current join.
+            pub first_played: i64,
+            /// The last save of its data before its current join (for an offline player: the
+            /// last one).
+            pub last_played: i64,
+            /// Its current (for an offline player: last) join.
+            pub last_login: i64,
+            /// The last time it was online: now for an online player, when it left for an
+            /// offline one.
+            pub last_seen: i64,
+        }
     }
 }
 
-output_by_pointer!(PlayerInfo, PlayerState);
+output_by_pointer!(PlayerInfo, PlayerState, PlayTimes);
 
 interface! {
     /// Online players.
-    pub interface Players = "soulshale.players" (2, 3), export soulshale_players {
+    pub interface Players = "soulshale.players" (2, 5), export soulshale_players {
         /// The online players.
         fn online(plugin: PluginId) -> Each<Uuid> [global];
         /// The UUID of an online player by name (case-insensitive); [`status::NOT_FOUND`] for
@@ -289,7 +379,8 @@ interface! {
         /// Since 2.1. Hides an entity from the player (non-zero) or shows it again
         /// (`Player.hideEntity` / `showEntity`), in any world, also one whose
         /// [`super::entities::prop::VISIBLE_BY_DEFAULT`] is off. Kept with the player while it
-        /// is online; the entity leaves or enters the player's view with the next tick.
+        /// is online; the entity leaves or enters the player's view with the next tick. Since
+        /// 2.4 a hidden player also leaves the viewer's player list, also when it joins later.
         fn set_entity_hidden(ctx: Ctx, player: Uuid, entity: Uuid, hidden: Bool) [write(player)];
         /// Since 2.2. Shows the player a dialog, as `/dialog show`: a registered dialog's id
         /// (e.g. `minecraft:server_links`) or an inline dialog definition as SNBT (a compound,
@@ -302,6 +393,48 @@ interface! {
         /// message: the chat event, then everyone sees it like the player's own. Not for
         /// commands; at most 256 characters, without illegal characters.
         fn chat(ctx: Ctx, player: Uuid, text: Str) [write(player)];
+        /// Since 2.4. Shows the player other block states than the world's
+        /// (`Player.sendBlockChange(s)`), at most 4096 per call; the next real change of a
+        /// block, or the chunk sent again, shows the world's again.
+        fn send_block_changes(plugin: PluginId, player: Uuid, changes: Items<BlockChange>) [global];
+        /// Since 2.4. Shows the player a sign's text at a block (`Player.sendSignChange`); its
+        /// client shows it only where it sees a sign of that kind.
+        fn send_sign(plugin: PluginId, player: Uuid, pos: BlockPos, sign: In<SignSpec>) [global];
+        /// Since 2.4. Shows the player other equipment of an entity by its network id
+        /// ([`super::entities::prop::NETWORK_ID`]; `Player.sendEquipmentChange`), until the
+        /// entity's equipment changes or it comes into view again.
+        fn send_equipment(plugin: PluginId, player: Uuid, entity: i32, items: Items<EquipmentItem>) [global];
+        /// Since 2.4. Asks the client to load a resource pack (`Player.addResourcePack`); its
+        /// answers come as `PLAYER_RESOURCE_PACK` events.
+        fn push_resource_pack(plugin: PluginId, player: Uuid, pack: In<ResourcePackSpec>) [global];
+        /// Since 2.4. Unloads a resource pack by its id from the client, or every one with
+        /// `all` non-zero (`Player.removeResourcePack(s)`).
+        fn pop_resource_pack(plugin: PluginId, player: Uuid, id: Uuid, all: Bool) [global];
+        /// Since 2.4. The name the player list shows for the player (`setPlayerListName`), for
+        /// every player and those that join later; an empty text shows its name again.
+        fn set_list_name(plugin: PluginId, player: Uuid, name: Text) [global];
+        /// Since 2.4. The player's place in the player list (`setPlayerListOrder`): higher
+        /// numbers come first, 0 by default.
+        fn set_list_order(plugin: PluginId, player: Uuid, order: i32) [global];
+        /// Since 2.4. The ticks left of an item cooldown group (`use_cooldown` group or item id,
+        /// e.g. `minecraft:ender_pearl`); 0 for none.
+        fn cooldown(ctx: Ctx, player: Uuid, group: Str) -> i32 [read(player)];
+        /// Since 2.4. Starts an item cooldown of a group for that many ticks, or ends it with 0
+        /// (`Player.setCooldown`); the client shows it.
+        fn set_cooldown(ctx: Ctx, player: Uuid, group: Str, ticks: i32) [write(player)];
+        /// Since 2.4. Opens a written or writable book's screen (`Player.openBook`) without
+        /// changing the player's items: the client is shown the book in the main hand for the
+        /// moment it opens. A written book's texts are resolved for the player first.
+        fn open_book(ctx: Ctx, player: Uuid, book: ItemStack) [write(player)];
+        /// Since 2.4. Opens the sign editor at a block for a side (`Player.openSign`). A sign
+        /// of the world there accepts the player's edit (with the `SIGN_CHANGE` event);
+        /// at a block that is no sign the client only shows its editor (a sign sent with
+        /// `send_block_changes` and `send_sign`) and the edit comes only to packet listeners.
+        fn open_sign(ctx: Ctx, player: Uuid, pos: BlockPos, front: Bool) [write(player)];
+        /// Since 2.5. When a player played, online or offline (from its saved data, read on
+        /// the calling thread); [`status::NOT_FOUND`] for an offline player without saved data
+        /// (one that never played).
+        fn play_times(plugin: PluginId, player: Uuid) -> PlayTimes [global];
     }
 }
 

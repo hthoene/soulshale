@@ -220,6 +220,6 @@ fn session(global: &Global, uuid: u128, data: ChatSessionData) {
             actions: info_action::INITIALIZE_CHAT,
             ..soulshale_game::player::join::player_info_add([&entry])
         };
-        global.players.broadcast(&update, None);
+        global.players.broadcast_info(&update, None);
     }
 }

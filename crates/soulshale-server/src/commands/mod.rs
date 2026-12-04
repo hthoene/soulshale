@@ -350,6 +350,32 @@ pub(crate) enum BookAt {
     PlacedLectern(soulshale_base::BlockPos),
 }
 
+/// `WrittenBookContent.resolveForItem` of a stack outside the world (`Player.openBook`), with
+/// the player's command source.
+pub(crate) fn resolve_book_stack(
+    level: &mut soulshale_game::level::Level,
+    global: &Global,
+    id: EntityId,
+    world: WorldId,
+    stack: &mut soulshale_game::item::ItemStack,
+) {
+    if !soulshale_game::book::needs_resolving(stack) {
+        return;
+    }
+    let Some(source) = player_source(&level.entities, global, id, world) else {
+        return;
+    };
+    let env = Env {
+        level,
+        global,
+        world,
+        others: Vec::new(),
+    };
+    soulshale_game::book::resolve_for_item(stack, &mut |c| {
+        text::resolve(&env, &source, c, None).ok()
+    });
+}
+
 /// `WrittenBookContent.resolveForItem` with the player's command source.
 pub(crate) fn resolve_book(
     level: &mut soulshale_game::level::Level,

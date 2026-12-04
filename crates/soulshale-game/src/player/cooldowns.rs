@@ -90,6 +90,25 @@ impl ItemCooldowns {
         });
     }
 
+    /// The ticks left of a group's cool-down (Paper's `getCooldown`), 0 for none.
+    pub fn remaining(&self, group: &str) -> i32 {
+        self.entries
+            .iter()
+            .find(|(g, _, _)| **g == *group)
+            .map_or(0, |&(_, _, end)| end.saturating_sub(self.tick_count).max(0))
+    }
+
+    /// `removeCooldown(group)`: the client is told it ended.
+    pub fn remove_group(&mut self, group: &str, sink: &dyn PacketSink) {
+        if let Some(at) = self.entries.iter().position(|(g, _, _)| **g == *group) {
+            self.entries.remove(at);
+            sink.send(&Cooldown {
+                group: group.to_owned(),
+                duration: 0,
+            });
+        }
+    }
+
     /// `UseCooldown.apply`: the cool-down of a used stack's `use_cooldown` component.
     pub fn apply_use_cooldown(&mut self, used: &ItemStack, sink: &dyn PacketSink) {
         if let Some(ticks) = use_cooldown_ticks(used)

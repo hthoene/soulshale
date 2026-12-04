@@ -61,7 +61,7 @@ pub(crate) fn broadcast_game_mode(global: &Global, uuid: u128, mode: GameMode) {
         .into_iter()
         .find(|e| e.uuid == uuid)
     {
-        global.players.broadcast(
+        global.players.broadcast_info(
             &PlayerInfoUpdate {
                 actions: info_action::UPDATE_GAME_MODE,
                 ..join::player_info_add([&entry])

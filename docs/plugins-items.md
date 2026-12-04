@@ -62,3 +62,34 @@ Since `soulshale.inventories` 2.2:
   change the block itself. `anvil_text` is the name typed into an open anvil; `anvil` and
   `set_anvil` read and change its repair item count, the level cost from which it gives no result
   (40 by default) and whether combined enchantments may exceed their maximum level.
+
+## What one player sees
+
+Since `soulshale.players` 2.4 a plugin can show a single player something else than the world
+holds, as Paper's `Player.send…Change` methods do. Nothing of it changes the world: the next
+real change, or the chunk sent again, shows the world's state again.
+
+- `send_block_changes` shows other block states (up to 4096 per call, grouped per section);
+  `send_sign` shows a sign's text, front and back, colour and glow, also on a sign that only
+  `send_block_changes` put there (`sign_flag::HANGING` for hanging signs).
+- `send_equipment` shows other equipment of an entity, by its network id
+  (`entities::prop::NETWORK_ID`).
+- `push_resource_pack` and `pop_resource_pack` load and unload resource packs; the client's
+  answers arrive as `PLAYER_RESOURCE_PACK` events.
+- `set_list_name` and `set_list_order` change the player's entry in everyone's player list,
+  also for players that join later. A player hidden with `set_entity_hidden` also leaves the
+  viewer's player list.
+- `cooldown` and `set_cooldown` read and set item cooldowns by group (the `use_cooldown`
+  group or the item id, e.g. `minecraft:ender_pearl`).
+- `open_book` opens a book's screen without touching the player's items; `open_sign` opens
+  the sign editor: on a real sign the edit is applied with the `SIGN_CHANGE` event, elsewhere
+  only packet listeners see it.
+
+## When players played
+
+Since `soulshale.players` 2.5, `play_times` tells when a player, online or offline, first
+joined, was last saved, last joined and was last seen (Bukkit's `hasPlayedBefore`,
+`getFirstPlayed`, `getLastPlayed`, `getLastLogin`, `getLastSeen`). The server keeps them in the
+player's data file under the keys Bukkit servers use (`bukkit.firstPlayed`, `lastPlayed`,
+`lastKnownName`, `Paper.LastLogin`, `LastSeen`), so worlds moved from or to such a server keep
+them.

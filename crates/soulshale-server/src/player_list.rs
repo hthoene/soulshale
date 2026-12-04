@@ -7,7 +7,9 @@ use soulshale_game::player::PacketSink;
 use soulshale_game::player::chat::{ChatInbox, ChatMessage};
 use soulshale_game::player::join::InfoEntry;
 use soulshale_protocol::chat::ChatTypeBound;
-use soulshale_protocol::packets::play::clientbound::{GameEvent, SetTime, SystemChat};
+use soulshale_protocol::packets::play::clientbound::{
+    GameEvent, PlayerInfoUpdate, SetTime, SystemChat,
+};
 
 pub use soulshale_game::survival::player::PlayerTime;
 use soulshale_protocol::text::Component;
@@ -65,6 +67,8 @@ pub struct PlayerEntry {
     pub own_time: Option<PlayerTime>,
     /// A plugin's own weather of the player (Bukkit's `setPlayerWeather`): downfall or clear.
     pub own_weather: Option<bool>,
+    /// The players plugins hide from this one (`hidePlayer`): off its tab list.
+    pub hidden: Vec<u128>,
 }
 
 /// A player's connection with its chat inbox.
@@ -81,6 +85,38 @@ impl fmt::Debug for PlayerEntry {
             .field("name", &self.name)
             .field("world", &self.world)
             .finish_non_exhaustive()
+    }
+}
+
+impl PlayerEntry {
+    /// The entry of a player that joins into `world`.
+    pub(crate) fn joining(arrival: &crate::players::Arrival, world: WorldId, ip: String) -> Self {
+        PlayerEntry {
+            uuid: Uuid(arrival.uuid),
+            name: arrival.profile.name.clone(),
+            world,
+            info: InfoEntry {
+                uuid: arrival.uuid,
+                profile: arrival.profile.clone(),
+                game_mode: arrival.game_mode,
+                latency: arrival.sink.latency_ms(),
+                model_customisation: arrival.client.model_customisation,
+                chat_session: None,
+                display_name: None,
+                list_order: 0,
+            },
+            sink: Arc::clone(&arrival.sink),
+            inbox: Arc::clone(&arrival.inbox),
+            ip,
+            allows_listing: arrival.client.allows_listing,
+            details: arrival.details.clone(),
+            bedrock: arrival.virtual_connection && !arrival.memory_connection,
+            debug_subscriptions: 0,
+            presence: Arc::default(),
+            own_time: None,
+            own_weather: None,
+            hidden: Vec::new(),
+        }
     }
 }
 
@@ -416,6 +452,70 @@ impl PlayerList {
     /// Sends a packet to every player except `except`. The packet is encoded once.
     pub fn broadcast<P: Packet>(&self, packet: &P, except: Option<Uuid>) {
         self.broadcast_shared(&SharedPacket::of(packet), except);
+    }
+
+    /// Sends a tab list update about some players to every player except `except`, encoded
+    /// once; a player that hides some of them gets it without their entries.
+    pub fn broadcast_info(&self, update: &PlayerInfoUpdate, except: Option<Uuid>) {
+        let shared = SharedPacket::of(update);
+        let targets: Vec<(Arc<dyn PacketSink>, Option<PlayerInfoUpdate>)> = self
+            .lock()
+            .iter()
+            .filter(|p| Some(p.uuid) != except)
+            .map(|p| {
+                let hides = |id: u128| p.hidden.contains(&id);
+                let own = (!p.hidden.is_empty() && update.entries.iter().any(|e| hides(e.id.0)))
+                    .then(|| PlayerInfoUpdate {
+                        actions: update.actions,
+                        entries: update
+                            .entries
+                            .iter()
+                            .filter(|e| !hides(e.id.0))
+                            .cloned()
+                            .collect(),
+                    });
+                (Arc::clone(&p.sink), own)
+            })
+            .collect();
+        for (sink, own) in targets {
+            match own {
+                None => {
+                    sink.send_shared(&shared);
+                }
+                Some(own) if !own.entries.is_empty() => {
+                    sink.send(&own);
+                }
+                Some(_) => {}
+            }
+        }
+    }
+
+    /// Records whether `viewer` hides the player `other` from its tab list; the viewer's
+    /// connection and `other`'s entry when that changed.
+    pub fn set_hidden(
+        &self,
+        viewer: Uuid,
+        other: u128,
+        hidden: bool,
+    ) -> Option<(Arc<dyn PacketSink>, Option<InfoEntry>)> {
+        let mut players = self.lock();
+        let entry = players
+            .iter()
+            .find(|p| p.uuid.0 == other)
+            .map(|p| InfoEntry {
+                latency: p.sink.latency_ms(),
+                ..p.info.clone()
+            });
+        let p = players.iter_mut().find(|p| p.uuid == viewer)?;
+        let at = p.hidden.iter().position(|&h| h == other);
+        match (at, hidden) {
+            (None, true) => p.hidden.push(other),
+            (Some(at), false) => {
+                p.hidden.swap_remove(at);
+            }
+            _ => return None,
+        }
+        Some((Arc::clone(&p.sink), entry))
     }
 
     /// Sends an encoded packet to every player except `except`.

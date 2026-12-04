@@ -1708,29 +1708,12 @@ impl Server {
     /// player's world.
     fn place_new_player(&mut self, arrival: crate::players::Arrival, ip: String) {
         let players = &self.global.players;
-        let uuid = arrival.uuid;
-        let sink = Arc::clone(&arrival.sink);
         let world = arrival
             .saved
             .as_ref()
             .and_then(|s| self.global.dimensions.world(&s.dimension))
             .unwrap_or(WorldId(0));
-        players.add(PlayerEntry {
-            uuid: Uuid(uuid),
-            name: arrival.profile.name.clone(),
-            world,
-            info: crate::players::info_entry(&arrival),
-            sink,
-            inbox: Arc::clone(&arrival.inbox),
-            ip,
-            allows_listing: arrival.client.allows_listing,
-            details: arrival.details.clone(),
-            bedrock: arrival.virtual_connection && !arrival.memory_connection,
-            debug_subscriptions: 0,
-            presence: Arc::default(),
-            own_time: None,
-            own_weather: None,
-        });
+        players.add(PlayerEntry::joining(&arrival, world, ip));
         let global = Arc::clone(&self.global);
         self.run_in_world(
             world,

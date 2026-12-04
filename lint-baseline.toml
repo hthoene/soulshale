@@ -20,7 +20,7 @@
 "crates/soulshale-game/src/level/mod.rs" = 1705
 "crates/soulshale-game/src/loot.rs" = 7095
 "crates/soulshale-game/src/map.rs" = 1635
-"crates/soulshale-game/src/menu/container.rs" = 1648
+"crates/soulshale-game/src/menu/container.rs" = 1681
 "crates/soulshale-game/src/mob/animal.rs" = 1759
 "crates/soulshale-game/src/mob/attack.rs" = 1949
 "crates/soulshale-game/src/mob/boss/wither.rs" = 1684
@@ -44,18 +44,19 @@
 "crates/soulshale-game/src/player/play.rs" = 3002
 "crates/soulshale-game/src/player/play/item_use.rs" = 1723
 "crates/soulshale-game/src/recipe/mod.rs" = 2327
+"crates/soulshale-game/src/riding.rs" = 1561
 "crates/soulshale-game/src/survival/player.rs" = 4777
 "crates/soulshale-multiversion/src/legacy.rs" = 1539
 "crates/soulshale-multiversion/src/step.rs" = 2617
 "crates/soulshale-protocol/src/components.rs" = 1615
 "crates/soulshale-protocol/src/components_nbt.rs" = 1971
 "crates/soulshale-protocol/src/packets/play/world.rs" = 1532
-"crates/soulshale-protocol/src/text.rs" = 2028
+"crates/soulshale-protocol/src/text.rs" = 2271
 "crates/soulshale-server/src/commands/gametest.rs" = 2953
 "crates/soulshale-server/src/commands/items.rs" = 2142
 "crates/soulshale-server/src/mobs.rs" = 2345
-"crates/soulshale-server/src/players.rs" = 2259
-"crates/soulshale-server/src/server.rs" = 3187
+"crates/soulshale-server/src/players.rs" = 2233
+"crates/soulshale-server/src/server.rs" = 3208
 "crates/soulshale-server/src/server/replay.rs" = 2402
 "crates/soulshale-server/src/survival.rs" = 1777
 "crates/soulshale-server/src/world.rs" = 1965
@@ -1479,6 +1480,7 @@
 "clippy::similar_names" = 1
 "clippy::single_match_else" = 1
 "clippy::struct_excessive_bools" = 2
+"clippy::unused_self" = 1
 
 [lints."crates/soulshale-game/src/player/play.rs"]
 "clippy::cast_possible_truncation" = 1
@@ -1870,6 +1872,7 @@
 [lints."crates/soulshale-protocol/src/text.rs"]
 "clippy::redundant_closure_for_method_calls" = 3
 "clippy::ref_option" = 1
+"clippy::struct_excessive_bools" = 1
 
 [lints."crates/soulshale-protocol/src/types.rs"]
 "clippy::cast_possible_truncation" = 7
