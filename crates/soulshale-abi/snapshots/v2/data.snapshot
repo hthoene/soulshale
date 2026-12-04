@@ -1,4 +1,4 @@
-abi 2.2
+abi 2.3
 const block_type_flag::AIR: u32 = 1
 const block_type_flag::SOLID: u32 = 2
 const block_type_flag::OCCLUDING: u32 = 4
@@ -23,6 +23,31 @@ const push_reaction::NORMAL: u32 = 0
 const push_reaction::DESTROY: u32 = 1
 const push_reaction::BLOCK: u32 = 2
 const push_reaction::PUSH_ONLY: u32 = 3
+const mob_category::MONSTER: u32 = 0
+const mob_category::CREATURE: u32 = 1
+const mob_category::AMBIENT: u32 = 2
+const mob_category::AXOLOTLS: u32 = 3
+const mob_category::UNDERGROUND_WATER_CREATURE: u32 = 4
+const mob_category::WATER_CREATURE: u32 = 5
+const mob_category::WATER_AMBIENT: u32 = 6
+const mob_category::MISC: u32 = 7
+const entity_type_flag::FIRE_IMMUNE: u32 = 1
+const entity_type_flag::SUMMONABLE: u32 = 2
+const entity_type_flag::FIXED_SIZE: u32 = 4
+const entity_type_flag::SPAWNS_FAR: u32 = 8
+struct EntityTypeInfo size=24 align=4
+  size: u32 @0
+  category: u32 @4
+  flags: u32 @8
+  width: f32 @12
+  height: f32 @16
+  eye_height: f32 @20
+struct AttributeInfo size=32 align=8
+  size: u32 @0
+  syncable: u32 @4
+  default_value: f64 @8
+  min: f64 @16
+  max: f64 @24
 struct BlockTypeInfo size=36 align=4
   size: u32 @0
   default_state: BlockState @4
@@ -55,7 +80,7 @@ struct BlockStateInfo size=52 align=4
   place_sound: Key @40
   hit_sound: Key @44
   fall_sound: Key @48
-struct Data size=168 align=8
+struct Data size=184 align=8
   config_load(plugin:PluginId,defaults:Str) [host] @8
   config_string(plugin:PluginId,key:Str)->Str [host] @16
   config_int(plugin:PluginId,key:Str)->i64 [host] @24
@@ -76,3 +101,5 @@ struct Data size=168 align=8
   block_type(plugin:PluginId,block:Key)->BlockTypeInfo [global] @144
   item_type(plugin:PluginId,item:Key)->ItemTypeInfo [global] @152
   block_state_info(plugin:PluginId,state:BlockState)->BlockStateInfo [global] @160
+  entity_type(plugin:PluginId,kind:Key)->EntityTypeInfo [global] @168
+  attribute(plugin:PluginId,attribute:Key)->AttributeInfo [global] @176
