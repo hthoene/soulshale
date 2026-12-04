@@ -227,6 +227,16 @@ fn signal(w: &impl ReadWorld, pos: BlockPos, face: u32, kind: u32) -> Result<u32
     Ok(u32::try_from(power.clamp(0, 15)).unwrap_or(0))
 }
 
+fn can_survive(w: &impl ReadWorld, pos: BlockPos, state: BlockState) -> Result<bool> {
+    let state = self::state(state)?;
+    let level = w.level()?;
+    let at = soulshale_base::BlockPos::new(pos.x, pos.y, pos.z);
+    if level.loaded_block(at).is_none() {
+        return Err(not_loaded());
+    }
+    Ok(level.can_survive(state, at))
+}
+
 macro_rules! blocks_read {
     ($ty:ty) => {
         impl BlocksRead for $ty {
@@ -274,6 +284,15 @@ macro_rules! blocks_read {
                 kind: u32,
             ) -> Result<u32> {
                 signal(self, pos, face, kind)
+            }
+
+            fn can_survive(
+                &self,
+                _world: WorldHandle,
+                pos: BlockPos,
+                state: BlockState,
+            ) -> Result<bool> {
+                can_survive(self, pos, state)
             }
         }
     };
@@ -394,6 +413,27 @@ impl BlocksWrite for PluginWorld<'_> {
             return Err(not_loaded());
         }
         Ok(soulshale_game::block::bonemeal::apply(level, at, face))
+    }
+
+    fn ring_bell(
+        &mut self,
+        _world: WorldHandle,
+        pos: BlockPos,
+        entity: Uuid,
+        face: u32,
+    ) -> Result<bool> {
+        let at = soulshale_base::BlockPos::new(pos.x, pos.y, pos.z);
+        let entity = breaker(self, entity)?;
+        let direction = usize::try_from(face)
+            .ok()
+            .and_then(|i| Direction::ALL.get(i).copied());
+        let level = self.0.level_mut();
+        if !level.is_loaded(at) {
+            return Err(not_loaded());
+        }
+        Ok(soulshale_game::block::bell::attempt_to_ring(
+            level, entity, at, direction,
+        ))
     }
 
     fn tick_block(&mut self, _world: WorldHandle, pos: BlockPos, kind: u32) -> Result<()> {

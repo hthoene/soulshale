@@ -1,4 +1,4 @@
-abi 2.1
+abi 2.2
 const set_mode::UPDATE: u32 = 0
 const set_mode::NO_PHYSICS: u32 = 1
 const block_limits::MAX_BOX_VOLUME: u32 = 16777216
@@ -16,7 +16,7 @@ const tick_kind::FLUID: u32 = 2
 struct Light size=8 align=4
   sky: u32 @0
   block: u32 @4
-struct Blocks size=144 align=8
+struct Blocks size=160 align=8
   parse_state(plugin:PluginId,text:Str)->BlockState [global] @8
   state_text(plugin:PluginId,state:BlockState)->Str [global] @16
   state_type(plugin:PluginId,state:BlockState)->Key [global] @24
@@ -34,3 +34,5 @@ struct Blocks size=144 align=8
   signal(ctx:Ctx,world:WorldHandle,pos:BlockPos,face:u32,kind:u32)->u32 [read(world,pos)] @120
   bone_meal(ctx:Ctx,world:WorldHandle,pos:BlockPos,face:u32)->Bool [write(world,pos)] @128
   tick_block(ctx:Ctx,world:WorldHandle,pos:BlockPos,kind:u32) [write(world,pos)] @136
+  can_survive(ctx:Ctx,world:WorldHandle,pos:BlockPos,state:BlockState)->Bool [read(world,pos)] @144
+  ring_bell(ctx:Ctx,world:WorldHandle,pos:BlockPos,entity:Uuid,face:u32)->Bool [write(world,pos)] @152

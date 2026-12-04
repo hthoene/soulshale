@@ -6717,7 +6717,7 @@ struct SsWorlds {
  */
 #define SS_BLOCKS_NAME "soulshale.blocks"
 #define SS_BLOCKS_MAJOR 2
-#define SS_BLOCKS_MINOR 1
+#define SS_BLOCKS_MINOR 2
 struct SsBlocks {
     uint32_t size;
     uint16_t major;
@@ -6803,6 +6803,17 @@ struct SsBlocks {
      * Since 2.1. Runs one tick of the block now (`tick_kind`).
      */
     SsStatus (*tick_block)(SsContext *ctx, SsWorldHandle world, SsBlockPos pos, uint32_t kind);
+    /**
+     * Since 2.2. Whether `state` could stay at `pos` (`BlockState.canSurvive`: its
+     * support), as Bukkit's `Block.canPlace` asks; nothing changes.
+     */
+    SsStatus (*can_survive)(SsContext *ctx, SsWorldHandle world, SsBlockPos pos, SsBlockState state, SsBool *out);
+    /**
+     * Since 2.2. Rings the bell at `pos` (`BellBlock.attemptToRing`): `entity` rings it
+     * (nil: none), `face` from `face` is the side it is hit on (any other value: the
+     * bell's facing). Writes whether it rang; a block that is no bell does not.
+     */
+    SsStatus (*ring_bell)(SsContext *ctx, SsWorldHandle world, SsBlockPos pos, SsUuid entity, uint32_t face, SsBool *out);
 };
 
 /**
