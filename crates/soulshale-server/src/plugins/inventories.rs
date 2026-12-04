@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use soulshale_abi::v2::inventories::{MenuSpec, SlotItem};
+use soulshale_abi::v2::inventories::{AnvilState, MenuSpec, SlotItem};
 use soulshale_abi::v2::{ItemStack as Handle, Uuid, status};
 use soulshale_game::entities::Entities;
 use soulshale_game::item::ItemStack;
@@ -158,6 +158,9 @@ pub(super) fn open_menu(
     let kind = container::plugin_kind(&name)
         .ok_or_else(|| Error::invalid(format!("{menu_type} is no plugin menu type")))?;
     if let Some(shared) = shared {
+        if kind.is_workstation() || kind == container::MenuKind::Crafting {
+            return Err(Error::invalid("a workstation menu has its own slots"));
+        }
         if shared.size() != kind.container_slots() {
             return Err(Error::invalid("the container's size is not the menu's"));
         }
@@ -263,6 +266,38 @@ pub(super) fn close_menu(w: &mut PluginWorld<'_>, uuid: u128) -> Result<()> {
     }
 }
 
+/// A data slot of a player's open menu.
+fn menu_data(w: &impl ReadWorld, uuid: Uuid, index: u32) -> Result<i32> {
+    let level = w.level()?;
+    let id = player(&level.entities, uuid.to_u128())?;
+    if container::open_container(level, id).is_none() {
+        return Err(Error::not_found("the player has no open menu"));
+    }
+    container::open_menu_data(level, id, index as usize)
+        .ok_or_else(|| Error::invalid("the open menu has no such data slot"))
+}
+
+/// The name typed into a player's open anvil menu.
+fn anvil_text(w: &impl ReadWorld, uuid: Uuid) -> Result<String> {
+    let level = w.level()?;
+    let id = player(&level.entities, uuid.to_u128())?;
+    container::anvil_text(level, id).ok_or_else(|| Error::not_found("the player has no open anvil"))
+}
+
+/// The anvil fields of a player's open anvil menu.
+fn anvil_state(w: &impl ReadWorld, uuid: Uuid) -> Result<AnvilState> {
+    let level = w.level()?;
+    let id = player(&level.entities, uuid.to_u128())?;
+    let f = container::anvil_fields(level, id)
+        .ok_or_else(|| Error::not_found("the player has no open anvil"))?;
+    Ok(AnvilState {
+        size: u32::try_from(size_of::<AnvilState>()).unwrap_or(u32::MAX),
+        repair_item_count_cost: f.repair_item_count_cost,
+        maximum_repair_cost: f.maximum_repair_cost,
+        bypass_enchantment_level_restriction: u32::from(f.bypass_enchantment_level_restriction),
+    })
+}
+
 /// A slot of an entity as a new handle.
 fn slot_handle(stacks: &Stacks, w: &impl ReadWorld, holder: Uuid, slot: &str) -> Result<Handle> {
     stacks.insert(slot_stack(w, holder.to_u128(), slot)?)
@@ -284,6 +319,18 @@ impl InventoriesRead for PluginWorld<'_> {
 
     fn menu_cursor(&self, player: Uuid) -> Result<Handle> {
         cursor_handle(&self.1.item_stacks, self, player)
+    }
+
+    fn menu_data(&self, player: Uuid, index: u32) -> Result<i32> {
+        menu_data(self, player, index)
+    }
+
+    fn anvil_text(&self, player: Uuid) -> Result<String> {
+        anvil_text(self, player)
+    }
+
+    fn anvil(&self, player: Uuid) -> Result<AnvilState> {
+        anvil_state(self, player)
     }
 }
 
@@ -361,6 +408,29 @@ impl InventoriesWrite for PluginWorld<'_> {
         let stack = self.1.item_stacks.get(stack)?;
         set_menu_cursor(self, player.to_u128(), stack)
     }
+
+    fn set_menu_data(&mut self, player: Uuid, index: u32, value: i32) -> Result<()> {
+        let id = self::player(self.0.entities(), player.to_u128())?;
+        match container::set_open_menu_data(self.0.level_mut(), id, index as usize, value) {
+            Some(true) => Ok(()),
+            Some(false) => Err(Error::invalid("the open menu has no such data slot")),
+            None => Err(Error::not_found("the player has no open menu")),
+        }
+    }
+
+    fn set_anvil(&mut self, player: Uuid, state: &AnvilState) -> Result<()> {
+        if (state.size as usize) < size_of::<AnvilState>() {
+            return Err(Error::invalid("the anvil record is too small"));
+        }
+        let id = self::player(self.0.entities(), player.to_u128())?;
+        let fields = container::AnvilFields {
+            repair_item_count_cost: state.repair_item_count_cost,
+            maximum_repair_cost: state.maximum_repair_cost,
+            bypass_enchantment_level_restriction: state.bypass_enchantment_level_restriction != 0,
+        };
+        container::set_anvil_fields(self.0.level_mut(), id, fields)
+            .ok_or_else(|| Error::not_found("the player has no open anvil"))
+    }
 }
 
 impl InventoriesGlobal for super::Services {
@@ -412,6 +482,18 @@ impl InventoriesRead for LevelView<'_> {
 
     fn menu_cursor(&self, player: Uuid) -> Result<Handle> {
         cursor_handle(self.stacks, self, player)
+    }
+
+    fn menu_data(&self, player: Uuid, index: u32) -> Result<i32> {
+        menu_data(self, player, index)
+    }
+
+    fn anvil_text(&self, player: Uuid) -> Result<String> {
+        anvil_text(self, player)
+    }
+
+    fn anvil(&self, player: Uuid) -> Result<AnvilState> {
+        anvil_state(self, player)
     }
 }
 

@@ -68,7 +68,7 @@ fn required_levels(effect: Option<MobEffect>) -> i32 {
 }
 
 /// `filterEffect`: only beacon powers.
-fn filter(effect: Option<MobEffect>) -> Option<MobEffect> {
+pub(crate) fn filter(effect: Option<MobEffect>) -> Option<MobEffect> {
     effect.filter(|e| BEACON_EFFECTS.iter().any(|tier| tier.contains(e)))
 }
 

@@ -426,7 +426,7 @@ impl ContainerView<'_> {
                     any_compatible = true;
                     let info = e.get(id);
                     let max = info.map_or(1, |i| i.max_level);
-                    if level > max {
+                    if level > max && !self.menu.anvil.bypass_enchantment_level_restriction {
                         level = max;
                     }
                     match enchantments.iter_mut().find(|(e, _)| *e == id) {
@@ -475,12 +475,14 @@ impl ContainerView<'_> {
             result = ItemStack::EMPTY;
         }
         if naming_cost == price && naming_cost > 0 {
-            if self.menu.data.first().is_some_and(|&c| c >= 40) {
-                self.set_data(0, 39);
+            let max = self.menu.anvil.maximum_repair_cost;
+            if self.menu.data.first().is_some_and(|&c| c >= max) {
+                self.set_data(0, max.saturating_sub(1));
             }
             self.menu.only_renaming = true;
         }
-        if self.menu.data.first().is_some_and(|&c| c >= 40) && !infinite {
+        let max = self.menu.anvil.maximum_repair_cost;
+        if self.menu.data.first().is_some_and(|&c| c >= max) && !infinite {
             result = ItemStack::EMPTY;
         }
         if !result.is_empty() {

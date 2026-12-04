@@ -18,7 +18,9 @@ decl! {
             /// Size of this record in bytes.
             pub size: u32,
             /// The menu type: `minecraft:generic_9x1` to `generic_9x6`, `generic_3x3`,
-            /// `crafter_3x3`, `hopper`, `shulker_box`.
+            /// `crafter_3x3`, `hopper`, `shulker_box`; since 2.2 also the workstations
+            /// `anvil`, `crafting`, `grindstone`, `stonecutter`, `smithing`, `loom` and
+            /// `cartography_table`, which work as at their block (without a `container`).
             pub menu_type: Str,
             /// The title.
             pub title: Text,
@@ -28,14 +30,28 @@ decl! {
             /// changes, shared with every other menu over it; 0: the menu's own `items`.
             pub container: u64,
         }
+        /// Since 2.2. The anvil fields of a player's open anvil menu beyond its data slot.
+        pub struct AnvilState {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// The items of the repair material the result uses (`repairItemCountCost`).
+            pub repair_item_count_cost: i32,
+            /// The level cost from which the anvil gives no result outside creative mode
+            /// (40 in Vanilla).
+            pub maximum_repair_cost: i32,
+            /// Whether combined enchantments may exceed their maximum level.
+            pub bypass_enchantment_level_restriction: Bool,
+        }
     }
 }
+
+output_by_pointer!(AnvilState);
 
 interface! {
     /// Items of entities and menus. Slots of entities are named as `/item` names them
     /// (`container.0`, `weapon.mainhand`, `armor.head`, `enderchest.3`, ...); slots of menus
     /// are numbered as click events report them.
-    pub interface Inventories = "soulshale.inventories" (2, 1), export soulshale_inventories {
+    pub interface Inventories = "soulshale.inventories" (2, 2), export soulshale_inventories {
         /// A copy of the stack in a slot of an entity (the empty stack for an empty slot).
         fn slot(ctx: Ctx, holder: Uuid, slot: Str) -> ItemStack [read(holder)];
         /// Puts a copy of a stack into a slot of an entity ([`item_stack::EMPTY`] clears it).
@@ -74,6 +90,21 @@ interface! {
         fn menu_cursor(ctx: Ctx, player: Uuid) -> ItemStack [read(player)];
         /// Since 2.1. Puts a copy of a stack on the player's cursor and sends it.
         fn set_menu_cursor(ctx: Ctx, player: Uuid, stack: ItemStack) [write(player)];
+        /// Since 2.2. A data slot of the player's open menu as its screen shows it
+        /// (`ContainerData`: a furnace's burn and cook times, an anvil's level cost, an
+        /// enchanting table's costs and seed, a beacon's levels and powers, ...).
+        fn menu_data(ctx: Ctx, player: Uuid, index: u32) -> i32 [read(player)];
+        /// Since 2.2. Changes a data slot of the player's open menu as `ContainerData.set`
+        /// does (a furnace's or brewing stand's times, a lectern's page, ... go to the block)
+        /// and sends it with the next tick.
+        fn set_menu_data(ctx: Ctx, player: Uuid, index: u32, value: i32) [write(player)];
+        /// Since 2.2. The name typed into the player's open anvil menu.
+        fn anvil_text(ctx: Ctx, player: Uuid) -> Str [read(player)];
+        /// Since 2.2. The anvil fields of the player's open anvil menu.
+        fn anvil(ctx: Ctx, player: Uuid) -> AnvilState [read(player)];
+        /// Since 2.2. Changes the anvil fields of the player's open anvil menu; they count from
+        /// its next result.
+        fn set_anvil(ctx: Ctx, player: Uuid, state: In<AnvilState>) [write(player)];
     }
 }
 

@@ -135,6 +135,15 @@ pub fn plugin_kind(name: &str) -> Option<MenuKind> {
         "minecraft:crafter_3x3" => MenuKind::Crafter,
         "minecraft:hopper" => MenuKind::Hopper,
         "minecraft:shulker_box" => MenuKind::ShulkerBox,
+        // Workstations that need no block (Paper's `MenuType.create`): they work as at a block
+        // and give their inputs back when they close.
+        "minecraft:anvil" => MenuKind::Anvil,
+        "minecraft:crafting" => MenuKind::Crafting,
+        "minecraft:grindstone" => MenuKind::Grindstone,
+        "minecraft:stonecutter" => MenuKind::Stonecutter,
+        "minecraft:smithing" => MenuKind::Smithing,
+        "minecraft:loom" => MenuKind::Loom,
+        "minecraft:cartography_table" => MenuKind::CartographyTable,
         _ => return None,
     })
 }

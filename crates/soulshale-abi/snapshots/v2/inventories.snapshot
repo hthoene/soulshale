@@ -1,4 +1,4 @@
-abi 2.1
+abi 2.2
 struct SlotItem size=16 align=8
   slot: u32 @0
   stack: ItemStack @8
@@ -8,7 +8,12 @@ struct MenuSpec size=72 align=8
   title: Text @24
   items: Items<SlotItem> @48
   container: u64 @64
-struct Inventories size=128 align=8
+struct AnvilState size=16 align=4
+  size: u32 @0
+  repair_item_count_cost: i32 @4
+  maximum_repair_cost: i32 @8
+  bypass_enchantment_level_restriction: Bool @12
+struct Inventories size=168 align=8
   slot(ctx:Ctx,holder:Uuid,slot:Str)->ItemStack [read(holder)] @8
   set_slot(ctx:Ctx,holder:Uuid,slot:Str,stack:ItemStack) [write(holder)] @16
   give(ctx:Ctx,player:Uuid,stack:ItemStack) [write(player)] @24
@@ -24,3 +29,8 @@ struct Inventories size=128 align=8
   set_menu_title(ctx:Ctx,player:Uuid,title:Text) [write(player)] @104
   menu_cursor(ctx:Ctx,player:Uuid)->ItemStack [read(player)] @112
   set_menu_cursor(ctx:Ctx,player:Uuid,stack:ItemStack) [write(player)] @120
+  menu_data(ctx:Ctx,player:Uuid,index:u32)->i32 [read(player)] @128
+  set_menu_data(ctx:Ctx,player:Uuid,index:u32,value:i32) [write(player)] @136
+  anvil_text(ctx:Ctx,player:Uuid)->Str [read(player)] @144
+  anvil(ctx:Ctx,player:Uuid)->AnvilState [read(player)] @152
+  set_anvil(ctx:Ctx,player:Uuid,state:In<AnvilState>) [write(player)] @160

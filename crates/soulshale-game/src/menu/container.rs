@@ -26,9 +26,14 @@ use crate::level::{BlockEntity, Level};
 use crate::player::PacketSink;
 use crate::recipe::{CookingKind, CraftingInput};
 
+mod data;
 mod kind;
 mod plugin;
 
+pub use data::{
+    AnvilFields, DEFAULT_MAXIMUM_REPAIR_COST, anvil_fields, anvil_text, open_container,
+    open_menu_data, set_anvil_fields, set_open_menu_data,
+};
 pub use kind::MenuKind;
 pub use plugin::{
     SharedContainer, SharedItems, click, close_for, cursor, open_menu_item, open_plugin,
@@ -97,6 +102,9 @@ pub struct ContainerMenu {
     pub repair_item_count_cost: i32,
     /// `AnvilMenu.onlyRenaming`.
     pub only_renaming: bool,
+    /// The anvil fields plugins set (`AnvilView`): the "too expensive" limit and whether
+    /// enchantments may exceed their maximum level.
+    pub anvil: AnvilFields,
     /// `StonecutterMenu.input`: the input the recipe list was made for.
     pub last_input: ItemStack,
     /// The stonecutter recipes (indices) for the input; the loom's selectable patterns
@@ -376,17 +384,6 @@ impl ContainerView<'_> {
         }
         self.menu.state.set_remote(0, &result);
         self.menu.result_updates.push(result);
-    }
-
-    /// The furnace block entity of a furnace menu.
-    fn furnace(&self) -> Option<&crate::block::furnace::Furnace> {
-        match self.menu.storage {
-            Storage::Block(pos) => match self.level.block_entity(pos) {
-                Some(BlockEntity::Furnace(f)) => Some(f),
-                _ => None,
-            },
-            _ => None,
-        }
     }
 
     fn can_smelt(&self, stack: &ItemStack) -> bool {
@@ -953,38 +950,7 @@ impl MenuSlots for ContainerView<'_> {
     }
 
     fn data(&self, index: usize) -> i32 {
-        match self.menu.kind {
-            MenuKind::Furnace(_) => self.furnace().map_or(0, |f| f.data(index)),
-            MenuKind::BrewingStand => match self.menu.storage {
-                Storage::Block(pos) => match self.level.block_entity(pos) {
-                    Some(BlockEntity::BrewingStand(b)) => b.data(index),
-                    _ => 0,
-                },
-                _ => 0,
-            },
-            MenuKind::Crafter => match self.menu.storage {
-                Storage::Block(pos) => match self.level.block_entity(pos) {
-                    Some(BlockEntity::Crafter(c)) => c.data(index),
-                    _ => 0,
-                },
-                _ => 0,
-            },
-            MenuKind::Lectern => match self.menu.storage {
-                Storage::Block(pos) => match self.level.block_entity(pos) {
-                    Some(BlockEntity::Lectern(l)) if index == 0 => l.page,
-                    _ => 0,
-                },
-                _ => 0,
-            },
-            MenuKind::Beacon => match self.menu.storage {
-                Storage::Block(pos) => match self.level.block_entity(pos) {
-                    Some(BlockEntity::Beacon(b)) => b.data(index),
-                    _ => 0,
-                },
-                _ => 0,
-            },
-            _ => self.menu.data.get(index).copied().unwrap_or(0),
-        }
+        data::data(self.menu, self.level, index)
     }
 }
 
@@ -1298,6 +1264,7 @@ fn open_with(
         item_name: None,
         repair_item_count_cost: 0,
         only_renaming: false,
+        anvil: AnvilFields::default(),
         last_input: ItemStack::EMPTY,
         recipes: Vec::new(),
         last_sound: 0,
