@@ -745,9 +745,9 @@ impl Connection {
                 }
             }
             ServerboundPlay::MoveVehicle(p) => {
+                let target = self.movement.vehicle_target(&p, ctx)?;
                 if self.movement.has_client_loaded() {
-                    self.vehicle.moved =
-                        Some((Vec3::new(p.x, p.y, p.z), p.y_rot, p.x_rot, p.on_ground));
+                    self.vehicle.moved = Some((target.0, target.1, target.2, p.on_ground));
                 }
             }
             ServerboundPlay::PaddleBoat(p) => self.vehicle.paddles = (p.left, p.right),
@@ -890,7 +890,7 @@ impl Connection {
                         play.actor.uuid,
                         soulshale_abi::interact::LEFT_CLICK_AIR,
                         soulshale_abi::hand::MAIN,
-                        crate::item::item_id(play.inventory.selected_item()).name(),
+                        play.inventory.selected_item(),
                         None,
                     );
                 if swing {

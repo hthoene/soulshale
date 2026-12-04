@@ -54,10 +54,10 @@ impl Diagnostics {
     }
 }
 
-/// What `/proc/self` tells about the process.
+/// What the operating system tells about the process.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct ProcessStats {
-    /// Resident memory in bytes.
+    /// Resident memory in bytes (the working set on Windows).
     pub(crate) rss: Option<u64>,
     /// Peak resident memory in bytes.
     pub(crate) peak: Option<u64>,
@@ -67,8 +67,14 @@ pub(crate) struct ProcessStats {
     pub(crate) cpu_seconds: Option<f64>,
 }
 
-/// Reads the process figures (Linux; elsewhere all `None`).
+/// Reads the process figures: `/proc` on Linux, `proc_pidinfo` and `getrusage` on macOS,
+/// `GetProcessMemoryInfo` and `GetProcessTimes` on Windows; `None` what can't be read.
 pub(crate) fn process() -> ProcessStats {
+    platform_process()
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn platform_process() -> ProcessStats {
     let mut stats = std::fs::read_to_string("/proc/self/status")
         .map(|s| parse_status(&s))
         .unwrap_or_default();
@@ -81,8 +87,86 @@ pub(crate) fn process() -> ProcessStats {
     stats
 }
 
+#[cfg(target_os = "macos")]
+fn platform_process() -> ProcessStats {
+    // SAFETY: both are plain C structs for which all zero bytes are valid.
+    let (mut task, mut usage): (libc::proc_taskinfo, libc::rusage) =
+        unsafe { (std::mem::zeroed(), std::mem::zeroed()) };
+    let size = libc::c_int::try_from(std::mem::size_of::<libc::proc_taskinfo>()).unwrap_or(0);
+    // SAFETY: `task` is a writable buffer of `size` bytes for the `PROC_PIDTASKINFO` record.
+    let read = unsafe {
+        libc::proc_pidinfo(
+            libc::getpid(),
+            libc::PROC_PIDTASKINFO,
+            0,
+            (&raw mut task).cast(),
+            size,
+        )
+    };
+    let task = (size > 0 && read == size).then_some(task);
+    // SAFETY: `usage` is a valid, writable rusage.
+    let usage =
+        (unsafe { libc::getrusage(libc::RUSAGE_SELF, &raw mut usage) } == 0).then_some(usage);
+    let seconds = |t: libc::timeval| t.tv_sec as f64 + f64::from(t.tv_usec) / 1e6;
+    ProcessStats {
+        rss: task.map(|t| t.pti_resident_size).filter(|&r| r > 0),
+        // `ru_maxrss` is in bytes on macOS.
+        peak: usage
+            .and_then(|u| u64::try_from(u.ru_maxrss).ok())
+            .filter(|&p| p > 0),
+        threads: task.and_then(|t| u64::try_from(t.pti_threadnum).ok()),
+        cpu_seconds: usage.map(|u| seconds(u.ru_utime) + seconds(u.ru_stime)),
+    }
+}
+
+#[cfg(windows)]
+fn platform_process() -> ProcessStats {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::ProcessStatus::{
+        GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+
+    let size = u32::try_from(std::mem::size_of::<PROCESS_MEMORY_COUNTERS>()).unwrap_or(0);
+    // SAFETY: a plain C struct for which all zero bytes are valid.
+    let mut counters: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+    counters.cb = size;
+    // SAFETY: the pseudo handle of the own process needs no closing; `counters` is writable
+    // and `size` bytes long.
+    let memory = (unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &raw mut counters, size) }
+        != 0)
+        .then_some(counters);
+    let empty = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let (mut created, mut exited, mut kernel, mut user) = (empty, empty, empty, empty);
+    // SAFETY: all four are valid, writable FILETIMEs.
+    let times = unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &raw mut created,
+            &raw mut exited,
+            &raw mut kernel,
+            &raw mut user,
+        )
+    } != 0;
+    // FILETIME counts 100-nanosecond units.
+    let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+    ProcessStats {
+        rss: memory.map(|m| m.WorkingSetSize as u64).filter(|&r| r > 0),
+        peak: memory
+            .map(|m| m.PeakWorkingSetSize as u64)
+            .filter(|&p| p > 0),
+        threads: None,
+        cpu_seconds: times.then(|| {
+            Duration::from_nanos((ticks(kernel) + ticks(user)).saturating_mul(100)).as_secs_f64()
+        }),
+    }
+}
+
 /// `sysconf(_SC_CLK_TCK)`: the unit of the CPU times in `/proc/self/stat`.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 #[allow(
     clippy::useless_conversion,
     reason = "`c_long` is `i32` on 32-bit targets"
@@ -92,12 +176,13 @@ fn clock_ticks_per_second() -> i64 {
     i64::from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) })
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn clock_ticks_per_second() -> i64 {
     0
 }
 
 /// `VmRSS`, `VmHWM` and `Threads` of `/proc/self/status`.
+#[cfg(not(any(target_os = "macos", windows)))]
 fn parse_status(text: &str) -> ProcessStats {
     let mut stats = ProcessStats::default();
     for line in text.lines() {
@@ -117,6 +202,7 @@ fn parse_status(text: &str) -> ProcessStats {
 
 /// `utime + stime` (clock ticks) of `/proc/self/stat`: fields 14 and 15, counted after the
 /// command name in parentheses (which may hold spaces).
+#[cfg(not(any(target_os = "macos", windows)))]
 fn parse_stat_ticks(text: &str) -> Option<u64> {
     let rest = text.get(text.rfind(')')? + 1..)?;
     let mut fields = rest.split_whitespace().skip(11);
@@ -331,6 +417,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(not(any(target_os = "macos", windows)))]
     fn reads_proc_status_and_stat() {
         let status = "Name:\tsoulshale\nVmHWM:\t  2048 kB\nVmRSS:\t  1024 kB\nThreads:\t17\n";
         let s = parse_status(status);
@@ -340,12 +427,16 @@ mod tests {
         let stat = "42 (my server) S 1 42 42 0 -1 4194560 100 0 0 0 250 50 0 0 20 0 17 0";
         assert_eq!(parse_stat_ticks(stat), Some(300));
         assert_eq!(parse_stat_ticks("garbage"), None);
-        // The live process answers on Linux.
-        if cfg!(target_os = "linux") {
-            let p = process();
-            assert!(p.rss.is_some_and(|r| r > 0));
-            assert!(p.cpu_seconds.is_some());
-        }
+    }
+
+    /// The live process answers on Linux, macOS and Windows (#565).
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    fn reads_the_live_process() {
+        let p = process();
+        assert!(p.rss.is_some_and(|r| r > 0), "{p:?}");
+        assert!(p.peak.is_some_and(|r| r > 0), "{p:?}");
+        assert!(p.cpu_seconds.is_some(), "{p:?}");
     }
 
     #[test]

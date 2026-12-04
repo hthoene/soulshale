@@ -53,6 +53,8 @@ pub struct Global {
     pub(crate) recipes_packet: std::sync::RwLock<Arc<soulshale_protocol::SharedPacket>>,
     /// `spawn-protection` radius in blocks.
     pub(crate) spawn_protection: i32,
+    /// `allow-flight`: nobody is kicked for floating too long.
+    pub(crate) allow_flight: bool,
     /// Scoreboard, command storage, functions and tags.
     pub(crate) systems: crate::systems::GameSystems,
     /// The data pack repository.

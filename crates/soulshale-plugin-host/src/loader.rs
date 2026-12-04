@@ -76,6 +76,15 @@ fn strings(table: &toml::Table, key: &str) -> Result<Vec<String>, String> {
     }
 }
 
+/// A library base name: 1 to 64 of `A-Z`, `a-z`, `0-9`, `_` and `-`, so that it stays a plain
+/// file name inside the package and the cache.
+fn valid_library(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
 fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len())
         && id
@@ -112,6 +121,12 @@ impl Manifest {
                 ));
             }
         };
+        let library = string("library")?.unwrap_or_else(|| id.replace('-', "_"));
+        if !valid_library(&library) {
+            return Err(format!(
+                "library {library:?}: use 1 to 64 of A-Z, a-z, 0-9, _ and -"
+            ));
+        }
         let depends = strings(&table, "depends")?;
         if let Some(bad) = depends.iter().find(|d| !valid_id(d)) {
             return Err(format!("depends: invalid id {bad:?}"));
@@ -119,7 +134,7 @@ impl Manifest {
         Ok(Manifest {
             name: string("name")?.unwrap_or_else(|| id.clone()),
             version: string("version")?.unwrap_or_else(|| "0.0.0".to_owned()),
-            library: string("library")?.unwrap_or_else(|| id.replace('-', "_")),
+            library,
             api,
             depends,
             soft_depends: strings(&table, "soft-depends")?,
@@ -150,7 +165,8 @@ pub struct Package {
     pub path: PathBuf,
     /// Its manifest.
     pub manifest: Manifest,
-    /// The library for this target, extracted from a `.vlp` into `plugins/.cache/`.
+    /// The library for this target, copied into `plugins/.cache/` from the bytes that were
+    /// hashed, so that the loaded file is the hashed one.
     pub library: PathBuf,
     /// SHA-256 of the library, hex.
     pub sha256: String,
@@ -171,14 +187,33 @@ pub fn discover(dir: &Path) -> Vec<Package> {
         let result = if is_vlp(&path) {
             open_vlp(dir, &path)
         } else {
-            open_dir(&path)
+            open_dir(dir, &path)
         };
         match result {
             Ok(package) => packages.push(package),
             Err(e) => log::error!("Skipping plugin {}: {e}", path.display()),
         }
     }
+    prune_cache(dir, &packages);
     packages
+}
+
+/// Removes the cached libraries no package in `dir` has any more (earlier builds).
+fn prune_cache(dir: &Path, packages: &[Package]) {
+    let Ok(entries) = fs::read_dir(dir.join(".cache")) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let hidden = entry
+            .file_name()
+            .to_str()
+            .is_none_or(|n| n.starts_with('.'));
+        if !hidden && path.is_file() && !packages.iter().any(|p| p.library == path) {
+            // A library still mapped by this process cannot be removed on Windows.
+            let _ = fs::remove_file(&path);
+        }
+    }
 }
 
 fn is_vlp(path: &Path) -> bool {
@@ -237,7 +272,7 @@ fn read_limited(path: &Path, max: u64) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-fn open_dir(path: &Path) -> Result<Package, String> {
+fn open_dir(dir: &Path, path: &Path) -> Result<Package, String> {
     let text = String::from_utf8(read_limited(&path.join("plugin.toml"), MAX_MANIFEST)?)
         .map_err(|_| "plugin.toml is not UTF-8".to_owned())?;
     let manifest = Manifest::parse(&text).map_err(|e| format!("plugin.toml: {e}"))?;
@@ -250,7 +285,9 @@ fn open_dir(path: &Path) -> Result<Package, String> {
         .into_iter()
         .find(|p| p.is_file())
         .ok_or_else(|| format!("no library native/{TARGET}/{file}"))?;
-    let sha256 = sha256_file(&library)?;
+    let bytes = read_limited(&library, MAX_LIBRARY)?;
+    let sha256 = hex(&Sha256::digest(&bytes));
+    let library = stage(dir, &manifest.id, &file, &bytes, &sha256)?;
     Ok(Package {
         path: path.to_owned(),
         manifest,
@@ -282,12 +319,7 @@ fn open_vlp(dir: &Path, path: &Path) -> Result<Package, String> {
     let file = library_file(&manifest.library);
     let bytes = read(&format!("native/{TARGET}/{file}"), MAX_LIBRARY)?;
     let sha256 = hex(&Sha256::digest(&bytes));
-    let cache = dir.join(".cache");
-    fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
-    let library = cache.join(format!("{}-{}-{file}", manifest.id, &sha256[..16]));
-    if !library.is_file() {
-        fs::write(&library, &bytes).map_err(|e| format!("{}: {e}", library.display()))?;
-    }
+    let library = stage(dir, &manifest.id, &file, &bytes, &sha256)?;
     Ok(Package {
         path: path.to_owned(),
         manifest,
@@ -296,10 +328,54 @@ fn open_vlp(dir: &Path, path: &Path) -> Result<Package, String> {
     })
 }
 
+/// The cache directory of the plugin folder `dir`: `.cache`, only accessible to the server's
+/// user on Unix.
+fn cache_dir(dir: &Path) -> Result<PathBuf, String> {
+    let cache = dir.join(".cache");
+    fs::create_dir_all(&cache).map_err(|e| format!("{}: {e}", cache.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(&cache, fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("{}: {e}", cache.display()))?;
+    }
+    Ok(cache)
+}
+
+/// Puts the library `bytes` with the hash `sha256` (hex) as `.cache/<id>-<sha256>-<file>` and
+/// returns its path. A file already there is kept only if it still has that hash; otherwise it
+/// is replaced atomically.
+pub(crate) fn stage(
+    dir: &Path,
+    id: &str,
+    file: &str,
+    bytes: &[u8],
+    sha256: &str,
+) -> Result<PathBuf, String> {
+    debug_assert!(valid_id(id) && !file.contains(['/', '\\']));
+    let cache = cache_dir(dir)?;
+    let name = format!("{id}-{sha256}-{file}");
+    let library = cache.join(&name);
+    if sha256_file(&library).ok().as_deref() != Some(sha256) {
+        let temp = cache.join(format!(".{name}.{}.tmp", std::process::id()));
+        let written = fs::write(&temp, bytes).and_then(|()| fs::rename(&temp, &library));
+        if let Err(e) = written {
+            let _ = fs::remove_file(&temp);
+            return Err(format!("{}: {e}", library.display()));
+        }
+    }
+    Ok(library)
+}
+
 /// SHA-256 of a file, hex.
 pub fn sha256_file(path: &Path) -> Result<String, String> {
     let bytes = read_limited(path, MAX_LIBRARY)?;
     Ok(hex(&Sha256::digest(&bytes)))
+}
+
+/// SHA-256 of `bytes`, hex.
+pub fn sha256_bytes(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -434,4 +510,70 @@ pub(crate) fn validate(info: &Built, manifest: &Manifest, data_version: i32) -> 
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("soulshale-loader-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        assert!(fs::create_dir_all(&dir).is_ok());
+        dir
+    }
+
+    #[test]
+    fn a_library_name_must_be_a_plain_file_name() {
+        let parse = |library: &str| {
+            Manifest::parse(&format!(
+                "id = \"a\"\napi = \"1.0\"\nlibrary = {library:?}\n"
+            ))
+        };
+        assert!(parse("Hello_world-2").is_ok());
+        for bad in ["../../../x", "a/b", "a\\b", "a.b", "", "C:x"] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_loaded_copy_is_the_hashed_one() {
+        let dir = temp_dir("stage");
+        let package = dir.join("hello");
+        let file = library_file("hello");
+        assert!(fs::create_dir_all(&package).is_ok());
+        assert!(
+            fs::write(
+                package.join("plugin.toml"),
+                "id = \"hello\"\napi = \"1.0\"\n"
+            )
+            .is_ok()
+        );
+        assert!(fs::write(package.join(&file), b"build 1").is_ok());
+        let first = discover(&dir);
+        assert_eq!(first.len(), 1);
+        let sha = hex(&Sha256::digest(b"build 1"));
+        assert_eq!(first[0].sha256, sha);
+        assert_eq!(
+            first[0].library,
+            dir.join(".cache").join(format!("hello-{sha}-{file}"))
+        );
+        // A tampered cache file is replaced, not loaded.
+        assert!(fs::write(&first[0].library, b"planted").is_ok());
+        let again = discover(&dir);
+        assert_eq!(
+            fs::read(&again[0].library).ok().as_deref(),
+            Some(&b"build 1"[..])
+        );
+        // A new build replaces the old copy.
+        assert!(fs::write(package.join(&file), b"build 2").is_ok());
+        let second = discover(&dir);
+        assert_eq!(
+            fs::read(&second[0].library).ok().as_deref(),
+            Some(&b"build 2"[..])
+        );
+        assert!(!first[0].library.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -56,7 +56,7 @@ mod worlds;
 
 pub use blocks::{ItemScratch, ItemSettings, LevelEffects, WorldLevel, game_data, tick_item};
 pub use clock::Clock;
-pub use commands::{install_command_runner, run_command_on_level};
+pub use commands::{console_suggestions, install_command_runner, run_command_on_level};
 pub use compute::{Compute, ComputePool, InlineScheduler, Job, Scheduler, Scope};
 pub use dimensions::Dimensions;
 pub use global::Global;

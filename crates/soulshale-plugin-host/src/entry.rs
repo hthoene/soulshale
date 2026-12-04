@@ -49,16 +49,37 @@ impl Entry {
     }
 }
 
+/// Loads a plugin library. On Windows the DLLs it imports come only from the application
+/// directory and the system directories, never from the working directory or `PATH`.
+fn load_library(library: &Path) -> Result<libloading::Library, libloading::Error> {
+    #[cfg(windows)]
+    {
+        use libloading::os::windows;
+        // SAFETY: loading a library runs its initialisers: plugins are trusted code
+        // (architecture 6.5). The library is never unloaded, so everything it hands out stays
+        // valid.
+        let lib = unsafe {
+            windows::Library::load_with_flags(library, windows::LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)
+        };
+        lib.map(Into::into)
+    }
+    #[cfg(not(windows))]
+    {
+        // SAFETY: loading a library runs its initialisers: plugins are trusted code
+        // (architecture 6.5). The library is never unloaded, so everything it hands out stays
+        // valid.
+        unsafe { libloading::Library::new(library) }
+    }
+}
+
 /// Opens a library and reads and validates its plugin info.
 pub(crate) fn open(
     library: &Path,
     manifest: &Manifest,
     data_version: i32,
 ) -> Result<Entry, String> {
-    // SAFETY: loading a library runs its initialisers: plugins are trusted code (architecture
-    // 6.5). The library is never unloaded, so everything it hands out stays valid.
-    let lib = unsafe { libloading::Library::new(library) }
-        .map_err(|e| format!("cannot load {}: {e}", library.display()))?;
+    let lib =
+        load_library(library).map_err(|e| format!("cannot load {}: {e}", library.display()))?;
     // SAFETY: the symbol has an entry type of the ABI by contract; checked by its results below.
     let entry: abi::EntryFn = unsafe {
         *lib.get::<abi::EntryFn>(abi::ENTRY_SYMBOL.as_bytes())

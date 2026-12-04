@@ -3,6 +3,87 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## 0.1.0-beta.8
+
+Minecraft Java Edition 26.3.
+
+### Gameplay
+
+- More behaviour that aims to match Vanilla 26.3, checked tick by tick against Vanilla:
+  - Falling blocks enter portals right after their move like Vanilla. Sand and gravel can be
+    duplicated through end portals in the `vanilla` profile (new key
+    `exploits.gravity-block-duplication`, off in the `paper` profile).
+  - Vehicle movement is checked like Vanilla: a steered boat or mount can no longer be moved
+    into blocks.
+  - Players floating in the air, or steering a vehicle through it, longer than Vanilla allows are
+    kicked unless `allow-flight` is on (new key `movement.flying-kick`).
+- Entities are no longer lost when they wander into a chunk that is being unloaded, when a
+  periodic save runs before a chunk's entities are loaded, or when the server stops while
+  players travel between dimensions; a plugin's keep-inventory choice at death is saved.
+- New keys `commands.count-refused-commands` (commands refused for a broken signature count as
+  command spam) and `commands.book-resolution-for-everyone` (off in the `paper` profile: written
+  books fill in names, scores and selectors only for operators).
+
+### Performance and memory
+
+- Faster start of new worlds: stronghold positions are searched in the background at a lower
+  priority, the first chunks never wait for them, and they are kept in the world folder so later
+  starts do not search again.
+- `paper` and `performance` profiles: players flying fast get their chunks at a steady pace like
+  on Paper (new keys `performance.chunks.player-max-send-rate`, 75 chunks/s, and
+  `player-max-load-rate`, 100 chunks/s), so fast flights cost the server less.
+- Plugin chunk requests (Paper's `getChunkAtAsync`) load and generate in the server's parallel
+  chunk pipeline, and chunks that do not exist yet are answered at once.
+
+### Server and plugins
+
+- Paper and Spigot plugins: the Bukkit layer 0.1.13, the first one on the new plugin API 2.0.
+  Many more plugins start and run without errors, among them plugins with menus and custom GUIs,
+  recipes, advancements, the main scoreboard, Paper dialogs, maps, loot tables and raids, Paper's
+  Brigadier command API, cooldowns, resource packs, tab list names and mob goals. Old plugins
+  written for Minecraft 1.8 to 1.12 load with their old block and item names, and ViaVersion,
+  ViaBackwards and ViaRewind let older clients join.
+- Chunky and other pregenerators: pregeneration keeps running on an empty server with the
+  default `pause-when-empty-seconds`.
+- Plugin API 2.0 (`soulshale-plugin` 2.0, with examples and guides): menus with containers
+  shared by all viewers, runtime recipes, advancements, the main scoreboard, dialogs, maps that
+  plugins draw themselves, loot tables, raids, natural block breaks and drops, redstone signals,
+  bone meal, lightning, entity actions (a creeper's explosion, shearing, villager trades and
+  more), mob goals with path finding, asynchronous chunk requests and what only one player
+  sees: hidden entities, fake blocks, signs and equipment, cooldowns, resource packs and tab list
+  names. Plugins built for API 1.x keep working.
+- Plugins can read blocks, light and chunks while a mob spawns or a projectile is launched, and
+  the block entities of a chunk that just loaded.
+- Console: Tab completes commands and their arguments, including plugin commands; a second Tab
+  lists all candidates.
+- A player who closes the connection normally is no longer logged as a warning; early
+  disconnects are logged as one short line.
+
+### Security
+
+- Network limits against connection floods and slow clients, with new keys in `security`:
+  `write-timeout` closes connections that stop reading (30 seconds),
+  `max-pending-connections` caps connections that have not finished logging in (256),
+  `max-new-connections-per-ip` throttles new connections per address (40 in 10 seconds) and
+  `max-inbound-bytes-per-second` limits what one client may send. RCON and Query get limits per
+  address, and the server warns at startup when `allow-direct-connections` runs without online
+  mode.
+- Proxy: only addresses in the new key `haproxy-trusted` (default: loopback and private
+  networks) may send the HAProxy PROXY protocol header, and logins are throttled per address
+  group.
+- Text rendering is limited in size, so nested translated messages can no longer make the
+  server render huge texts.
+- Plugin libraries are copied under their checksum and replaced when they were changed; the Java
+  runtime and the Bukkit layer that the server downloads are checked by SHA-256, and the new key
+  `plugins.bukkit.pins` limits which Paper and Spigot plugin jars may start the layer.
+- Secrets such as the Velocity forwarding secret are redacted in the log; new config files that
+  hold secrets are readable only by their owner, and a warning names such files that every user
+  can read.
+- Bedrock: tighter limits against floods and oversized packets, stricter login checks, and
+  Bedrock names can no longer collide with Java names or with players already online.
+- Release files come with build provenance attestations, and the checksums file and the Docker
+  image are signed with cosign.
+
 ## 0.1.0-beta.7
 
 Minecraft Java Edition 26.3.

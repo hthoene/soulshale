@@ -1515,7 +1515,6 @@ impl ServerWorld {
             );
         }
         // Plugins see the player in its place: a respawn, or the arrival in another world.
-        let from = u32::from(from_world.0);
         let respawned = keep_all.is_some();
         if respawned || from_world != self.id {
             let plugins = global.plugins.clone();
@@ -1523,8 +1522,9 @@ impl ServerWorld {
                 respawned,
                 &mut crate::plugins::PluginWorld(self, global),
                 uuid,
-                from,
+                u32::from(from_world.0),
                 [body.pos.x, body.pos.y, body.pos.z],
+                [body.y_rot, body.x_rot],
             );
         }
         None

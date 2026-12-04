@@ -607,7 +607,39 @@ fn timed_frame(
     f
 }
 
+/// What a TCP writer holds on to while it runs.
+pub(crate) struct Hold {
+    /// The connection's slot of the connection limit, released when the socket is closed.
+    #[allow(dead_code, reason = "held for its drop, which frees the slot")]
+    pub(crate) slot: Arc<crate::limits::Slot>,
+    /// [`crate::NetConfig::write_timeout`].
+    pub(crate) write_timeout: Duration,
+}
+
+/// Writes all of `data`, giving up once the socket takes no byte for `timeout`: a client that
+/// stops reading cannot keep its socket and queue open forever.
+async fn write_bounded<W: tokio::io::AsyncWrite + Unpin>(
+    socket: &mut W,
+    mut data: &[u8],
+    timeout: Duration,
+) -> std::io::Result<()> {
+    while !data.is_empty() {
+        let n = tokio::time::timeout(timeout, socket.write(data))
+            .await
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))??;
+        if n == 0 {
+            return Err(std::io::ErrorKind::WriteZero.into());
+        }
+        data = data.get(n..).unwrap_or_default();
+    }
+    Ok(())
+}
+
 /// Writes to a TCP socket.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the parts of one connection's writer"
+)]
 pub(crate) async fn tcp_writer(
     mut socket: tokio::net::tcp::OwnedWriteHalf,
     mut rx: OutReceiver,
@@ -616,6 +648,7 @@ pub(crate) async fn tcp_writer(
     sent: Arc<SentLog>,
     tap: Arc<PacketTap>,
     peer: Peer,
+    hold: Hold,
 ) {
     let mut wire = Wire {
         encoder: FrameEncoder::new(),
@@ -683,9 +716,12 @@ pub(crate) async fn tcp_writer(
                 // The link is slower than what was sent: the senders hold back meanwhile.
                 congested.store(true, Ordering::Relaxed);
                 let started = std::time::Instant::now();
-                let written = socket
-                    .write_all(wire.buf.get(done..).unwrap_or_default())
-                    .await;
+                let written = write_bounded(
+                    &mut socket,
+                    wire.buf.get(done..).unwrap_or_default(),
+                    hold.write_timeout,
+                )
+                .await;
                 congested.store(false, Ordering::Relaxed);
                 if written.is_err() {
                     break;
@@ -702,7 +738,10 @@ pub(crate) async fn tcp_writer(
         }
         wire.encoder.trim(IDLE_BUFFER_MAX);
     }
-    let _ = socket.shutdown().await;
+    let _ = tokio::time::timeout(hold.write_timeout, socket.shutdown()).await;
+    // The socket closes here; then the connection's slot is free.
+    drop(socket);
+    drop(hold);
 }
 
 /// Forwards to a virtual connection: plain packet bodies, no framing, compression or cipher.
@@ -816,6 +855,33 @@ fn record(sent: &SentLog, ms: u64, msg: &Out) {
 mod tests {
     use super::*;
     use soulshale_protocol::tap::{Interceptor, Mask};
+
+    /// A peer that stops reading makes the write fail after the timeout instead of hanging;
+    /// one that reads gets everything.
+    #[test]
+    fn writes_give_up_without_progress() {
+        let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+        else {
+            panic!("runtime");
+        };
+        rt.block_on(async {
+            let timeout = Duration::from_millis(50);
+            let (mut stalled, _peer) = tokio::io::duplex(64);
+            let r = write_bounded(&mut stalled, &[0; 4096], timeout).await;
+            assert_eq!(r.map_err(|e| e.kind()), Err(std::io::ErrorKind::TimedOut));
+            let (mut open, mut reader) = tokio::io::duplex(64);
+            let read = tokio::spawn(async move {
+                let mut all = Vec::new();
+                let _ = tokio::io::AsyncReadExt::read_to_end(&mut reader, &mut all).await;
+                all.len()
+            });
+            assert!(write_bounded(&mut open, &[0; 4096], timeout).await.is_ok());
+            drop(open);
+            assert_eq!(read.await.ok(), Some(4096));
+        });
+    }
 
     /// Listeners on packet ids 7 (rewritten per receiver), 8 (cancelled per receiver) and 9
     /// (rewritten per broadcast).

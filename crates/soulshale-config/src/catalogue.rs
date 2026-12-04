@@ -192,6 +192,28 @@ rules! {
             /// of the server never kick.
             max_inbound_packets: u32 = "max-inbound-packets", Security,
                 range = [256, 1_000_000], restart = true, vanilla = 4096;
+            /// Connections that have not finished logging in, in total (Vanilla: no limit).
+            /// More are closed at once, so connections that never finish their login cannot
+            /// take the room of players. At most 8 of them per IP address (IPv6: per /64).
+            max_pending_connections: u32 = "max-pending-connections", Security,
+                range = [16, 100_000], restart = true, vanilla = 256;
+            /// New connections per IP address (IPv6: per /64) within 10 seconds, server list
+            /// pings included (Vanilla: no limit); more are closed at once. Loopback addresses
+            /// and a proxy that sends valid forwarding data (`proxy.velocity-secret`) are
+            /// exempt. 0 turns the limit off.
+            max_new_connections_per_ip: u32 = "max-new-connections-per-ip", Security,
+                range = [0, 100_000], restart = true, vanilla = 40;
+            /// Bytes per second a client may send, counted after decompression, with bursts of
+            /// eight seconds plus one largest packet (Vanilla: no limit). A client above it is
+            /// kicked (`disconnect.exceeded_packet_rate`). Playing clients send a few KiB per
+            /// second. 0 turns the limit off.
+            max_inbound_bytes_per_second: u32 = "max-inbound-bytes-per-second", Security,
+                range = [0, 1_073_741_824], restart = true, vanilla = 1_048_576;
+            /// Seconds a client's connection may accept no data the server sends before it is
+            /// closed (Vanilla: no limit), so clients that stop reading do not hold sockets and
+            /// memory.
+            write_timeout: u32 = "write-timeout", Security, range = [5, 3600], restart = true,
+                vanilla = 30;
         }
         /// Remote administration: RCON (`enable-rcon`, `rcon.port`, `rcon.password`) and Query
         /// (`enable-query`, `query.port`) of `server.properties`, with the limits of SEC-24.
@@ -257,6 +279,16 @@ rules! {
             /// Vanilla's command for operators. `/plugins` is always there.
             bukkit_commands: bool = "bukkit-commands", Setting, restart = true,
                 vanilla = false, paper = true, spigot = true;
+            /// Commands refused for a broken signature count toward
+            /// `command-spam-threshold-seconds` like any other command (Vanilla counts only
+            /// the commands that pass the signature check).
+            count_refused_commands: bool = "count-refused-commands", Security, restart = true,
+                vanilla = false, paper = true, spigot = true;
+            /// Written books fill in the `nbt`, `score` and `selector` parts of their pages for
+            /// every player who opens them, like Vanilla. Off, only players with permission
+            /// level 2 or more get them filled in; for others the pages stay as written.
+            book_resolution_for_everyone: bool = "book-resolution-for-everyone", Security,
+                restart = true, vanilla = true, paper = false;
         }
         /// Survival: time and weather.
         survival: SurvivalRules = "performance.survival" {
@@ -340,16 +372,32 @@ rules! {
             compression_level: AutoOr<u8> = "compression-level", Performance, range = [1, 12],
                 restart = true, vanilla = AutoOr::Auto;
         }
-        /// Player info forwarding from a proxy in front of the server (Velocity "modern"
-        /// forwarding, also used by `soulshale-proxy`).
+        /// Player info forwarding from a proxy in front of the server: Velocity "modern"
+        /// forwarding (also used by `soulshale-proxy`) or `BungeeCord` "legacy" forwarding.
         proxy: ProxyRules = "proxy" {
             /// Shared secret of modern forwarding (the proxy's `forwarding.secret`). Empty turns
             /// forwarding off. With a secret, players' identities and addresses come from the
             /// proxy, signed with it; `online-mode` then only applies to direct connections.
-            velocity_secret: String = "velocity-secret", Setting, restart = true,
+            velocity_secret: String = "velocity-secret", Setting, restart = true, secret = true,
                 vanilla = String::new();
+            /// `BungeeCord` forwarding (Spigot's `settings.bungeecord`), for `BungeeCord`,
+            /// Waterfall and Velocity with `player-info-forwarding-mode = "legacy"` or
+            /// `"bungeeguard"`: players' addresses, UUIDs and skins come from the proxy in the
+            /// handshake, and `online-mode` only applies to direct connections. The data is not
+            /// signed: without `bungeeguard-tokens`, anyone who reaches the server's port can
+            /// join as any player, so let only the proxy reach it (firewall). Prefer
+            /// `velocity-secret` where the proxy supports it.
+            bungeecord: bool = "bungeecord", Setting, restart = true, vanilla = false;
+            /// With `bungeecord`, the tokens of the `BungeeGuard` proxy plugin (or Velocity's
+            /// `bungeeguard` mode, whose token is its forwarding secret) the proxy must present;
+            /// a login without one of them is refused. Empty: no check. Like the `BungeeGuard`
+            /// backend plugin, which is not needed on Soulshale.
+            bungeeguard_tokens: Vec<String> = "bungeeguard-tokens", Setting, restart = true,
+                secret = true, vanilla = Vec::new();
             /// With forwarding on, also accept players who connect directly instead of through
-            /// the proxy (authenticated as usual). Off: they are refused.
+            /// the proxy. They are authenticated with the session server only in `online-mode`;
+            /// with `online-mode=false` a direct player can join under any name (a warning is
+            /// logged at startup). Off: they are refused.
             allow_direct_connections: bool = "allow-direct-connections", Setting, restart = true,
                 vanilla = false;
         }
@@ -408,6 +456,12 @@ rules! {
             /// installed or built yourself: it is then never replaced. Downloads also need
             /// `auto-setup`.
             auto_update: bool = "auto-update", Setting, restart = true, vanilla = true;
+            /// Allowed Paper and Spigot plugin jars by SHA-256, comma-separated (`hex` or
+            /// `name=hex`). Empty: every Bukkit jar in `plugins/` loads, and the first one
+            /// makes the server install and start the layer with its Java runtime. Set: the
+            /// layer only starts when every Bukkit jar in `plugins/` has a listed hash;
+            /// otherwise the log names each jar with its hash and no Java runtime starts.
+            pins: String = "pins", Security, restart = true, vanilla = String::new();
         }
         /// Bedrock Edition players (`soulshale-bedrock`): a RakNet listener on UDP that
         /// translates Bedrock clients into virtual connections. The address is `server-ip`.
@@ -581,8 +635,8 @@ rules! {
             /// wrongly") or that move into a block are teleported back, like Vanilla's
             /// `handleMovePlayer`. Off accepts every move that passes the other checks.
             wrong_movement_check: bool = "wrong-movement-check", Security, vanilla = true;
-            /// Players floating in the air longer than Vanilla allows are kicked unless
-            /// `allow-flight` is on. Not enforced yet: it needs block collision (milestone 3).
+            /// Players floating in the air (or steering a vehicle through it) longer than
+            /// Vanilla allows are kicked unless `allow-flight` is on.
             flying_kick: bool = "flying-kick", Security, vanilla = true;
         }
         /// World generation: the generator a world is created with. The choice is stored in

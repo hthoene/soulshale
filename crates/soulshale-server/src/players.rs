@@ -55,6 +55,8 @@ use crate::global::Global;
 pub(crate) use crate::net_sink::NetSink;
 use crate::player_list::Uuid;
 
+mod connection_tick;
+
 /// Packets handled per player and tick; the rest waits for the next tick (SEC-16).
 const PACKETS_PER_TICK: usize = 128;
 /// Ticks between latency updates of the tab list (Vanilla's `PlayerList.tick`).
@@ -723,6 +725,8 @@ impl WorldPlayers {
             movement_check,
             elytra_movement_check,
             ahead: None,
+            allow_flight: global.allow_flight,
+            may_fly: false,
         };
         let protection = self.spawn_protection(global, level);
         let dimension_name = self.level.dimension.clone();
@@ -790,6 +794,7 @@ impl WorldPlayers {
             let (aabb, dims) = (entity.aabb(), entity.dims());
             let mut drops: Vec<Drop> = Vec::new();
             let mut hands: Vec<(Hand, Swing)> = Vec::new();
+            let may_fly = soulshale_game::player::floating::may_fly(player);
             let handled = {
                 let mut level = WorldLevel {
                     level: &mut *level,
@@ -826,6 +831,7 @@ impl WorldPlayers {
                         no_physics: player.game_mode == GameMode::Spectator,
                         dims,
                         ahead: ahead.then(|| self.moves_ahead.get(row)).flatten(),
+                        may_fly,
                         ..ctx
                     },
                     chat,
@@ -1220,64 +1226,6 @@ impl WorldPlayers {
         tap: &PacketTap,
     ) {
         fan_out.run(entities, updates, compute, tap);
-    }
-
-    /// The connection tick (`ServerGamePacketListenerImpl.tick`) after the world tick.
-    pub(crate) fn tick_connections(
-        &mut self,
-        level: &mut Level,
-        tick: u64,
-        global: &Global,
-        world: crate::world::WorldId,
-        blocks: &mut WorldBlocks<'_>,
-        compute: &Compute,
-    ) {
-        crate::commands::answer_suggestions(&mut level.entities, global, world);
-        for uuid in std::mem::take(&mut self.left) {
-            crate::scoreboard::left(global, uuid);
-            global.systems.bossbars().player_disconnected(uuid);
-            if global.players.remove(Uuid(uuid)).is_some() {
-                global
-                    .players
-                    .broadcast(&join::player_info_remove(uuid), None);
-            }
-        }
-        self.tick_players(level, global, blocks);
-        crate::progress::tick(level, global, world, self.level.dimension.as_str(), compute);
-        let entities = &mut level.entities;
-        let Entities { store, players, .. } = entities;
-        for (id, player) in players.iter_mut() {
-            if let Some(entity) = store.get(id) {
-                let body = Body {
-                    pos: entity.pos(),
-                    velocity: entity.velocity(),
-                    y_rot: entity.rot().y_rot,
-                    x_rot: entity.rot().x_rot,
-                    on_ground: entity.flags().contains(EntityFlags::ON_GROUND),
-                    horizontal_collision: false,
-                    fall_flying: entity.flags().contains(EntityFlags::FALL_FLYING),
-                };
-                player.connection.movement.tick(&body);
-            }
-            player.connection.chat.chat_spam.tick();
-            player.connection.chat.command_spam.tick();
-        }
-        self.waypoints
-            .tick(entities, global, compute, global.plugins.packet_tap(), tick);
-        // `PlayerList.tick`: latencies for the tab list. The first world sends them for all.
-        if tick.is_multiple_of(LATENCY_UPDATE_TICKS)
-            && self.level.dimension.as_str() == "minecraft:overworld"
-        {
-            let entries = global.players.info_entries();
-            if !entries.is_empty() {
-                let update = soulshale_protocol::packets::play::clientbound::PlayerInfoUpdate {
-                    actions:
-                        soulshale_protocol::packets::play::clientbound::info_action::UPDATE_LATENCY,
-                    ..join::player_info_add(&entries)
-                };
-                global.players.broadcast_info(&update, None);
-            }
-        }
     }
 
     /// `ServerGamePacketListenerImpl.tick` and `ServerPlayer.doTick` for blocks and items: the

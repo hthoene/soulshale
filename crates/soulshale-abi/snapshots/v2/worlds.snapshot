@@ -1,4 +1,4 @@
-abi 2.1
+abi 2.2
 const weather::CLEAR: u32 = 0
 const weather::RAIN: u32 = 1
 const weather::THUNDER: u32 = 2
@@ -92,7 +92,7 @@ struct MoveResult size=32 align=8
   size: u32 @0
   flags: u32 @4
   movement: Vec3 @8
-struct Worlds size=184 align=8
+struct Worlds size=200 align=8
   list(plugin:PluginId)->Each<WorldHandle> [global] @8
   info(plugin:PluginId,world:WorldHandle)->Each<WorldInfo> [global] @16
   find(plugin:PluginId,name:Str)->WorldHandle [global] @24
@@ -115,3 +115,5 @@ struct Worlds size=184 align=8
   box_check(ctx:Ctx,world:WorldHandle,area:Aabb,flags:u32)->u32 [read(world)] @160
   collide_move(ctx:Ctx,world:WorldHandle,query:In<MoveQuery>)->MoveResult [read(world)] @168
   strike_lightning(ctx:Ctx,world:WorldHandle,pos:Vec3,flags:u32)->Uuid [write(world)] @176
+  game_time(ctx:Ctx,world:WorldHandle)->i64 [read(world)] @184
+  sky_darken(ctx:Ctx,world:WorldHandle)->i32 [read(world)] @192

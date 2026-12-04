@@ -88,6 +88,10 @@ pub struct ChatSettings {
     /// Messages sent to a player that it has not acknowledged before it is kicked
     /// (Vanilla: 4096).
     pub max_pending_messages: usize,
+    /// `commands.count-refused-commands`.
+    pub count_refused_commands: bool,
+    /// `commands.book-resolution-for-everyone`.
+    pub book_resolution_for_everyone: bool,
 }
 
 impl Default for ChatSettings {
@@ -98,6 +102,8 @@ impl Default for ChatSettings {
             chat_spam_threshold: 200,
             command_spam_threshold: 200,
             max_pending_messages: 4096,
+            count_refused_commands: false,
+            book_resolution_for_everyone: true,
         }
     }
 }

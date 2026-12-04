@@ -1,0 +1,137 @@
+//! Steering a vehicle from the client (`handleMoveVehicle`, `handlePaddleBoat`).
+
+use soulshale_base::Vec3;
+use soulshale_protocol::packets::play::clientbound::MoveVehicleBack;
+use soulshale_world::entity::{EntityFlags, EntityId};
+
+use super::controls;
+use crate::entities::Entities;
+use crate::level::Level;
+use crate::mob::{MobContext, physics};
+use crate::player::floating;
+
+/// `handleMoveVehicle`: the vehicle the player steers moves to where its client put it, unless
+/// that is too far or into blocks; then the client gets the server's position back. The
+/// target comes clamped ([`crate::player::movement::Movement::vehicle_target`]), which also
+/// notes whether floating is allowed.
+#[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
+pub fn move_vehicle(
+    level: &Level,
+    ents: &mut Entities,
+    cx: &mut MobContext,
+    player: EntityId,
+    target: Vec3,
+    y_rot: f32,
+    x_rot: f32,
+    on_ground: bool,
+) {
+    let Some(vehicle) = ents.vehicle_of(player) else {
+        return;
+    };
+    if ents.vehicle_of(vehicle).is_some() || !controls(ents, player, vehicle) {
+        return;
+    }
+    let Some(v) = ents.store.get(vehicle) else {
+        return;
+    };
+    let old = v.pos();
+    let old_box = v.aabb();
+    let rot = v.rot();
+    let velocity = v.velocity();
+    let send_back = |ents: &mut Entities| {
+        if let Some(p) = ents.player(player) {
+            p.connection.sink.send(&MoveVehicleBack {
+                position: soulshale_protocol::types::Vec3 {
+                    x: old.x,
+                    y: old.y,
+                    z: old.z,
+                },
+                y_rot: rot.y_rot,
+                x_rot: rot.x_rot,
+            });
+        }
+    };
+    let delta = target - old;
+    if delta.length_sqr() - velocity.length_sqr() > 100.0 {
+        send_back(ents);
+        return;
+    }
+    let step = if ents.mob(vehicle).is_some() {
+        1.0
+    } else {
+        0.0
+    };
+    let was_on_ground = v.flags().contains(EntityFlags::ON_GROUND);
+    let no_gravity = v.flags().contains(EntityFlags::NO_GRAVITY);
+    let on_lava = ents.mob(vehicle).is_some_and(|m| m.nav.stands_on_lava);
+    let moved = physics::collide_for(
+        &level.view(),
+        old_box,
+        delta,
+        step,
+        was_on_ground,
+        &mut cx.colliders,
+        on_lava,
+    );
+    let (delta_y, moved_y) = (delta.y, moved.y);
+    let mut err = target - (old + moved);
+    // Vanilla's `yDist > -0.5 || yDist < 0.5` always holds: the height never counts.
+    err.y = 0.0;
+    let wrong = err.length_sqr() > 0.0625;
+    let target_box = old_box.offset(delta.x, delta.y, delta.z);
+    let blocks = level.view();
+    if (wrong && physics::no_collision(&blocks, &old_box, &mut cx.boxes))
+        || physics::collides_with_anything_new(&blocks, &old_box, &target_box)
+    {
+        send_back(ents);
+        return;
+    }
+    let (rests_on_something, flight_allowed) = ents.player(player).map_or((true, true), |p| {
+        let f = &p.connection.movement.floating;
+        (f.vehicle_below, f.flight_allowed)
+    });
+    // `clientVehicleIsFloating` (its `yDist >= -0.03125` always holds: `yDist` was zeroed).
+    let floating = !rests_on_something
+        && !flight_allowed
+        && !floating::is_flying_vehicle(ents, vehicle)
+        && !no_gravity
+        && floating::no_blocks_around(&blocks, target_box);
+    if let Some(p) = ents.player_mut(player) {
+        let f = &mut p.connection.movement.floating;
+        f.vehicle = floating;
+        // `delta.y != movement.y && delta.y < 0`: the collision only shortens a move.
+        f.vehicle_below = delta_y < 0.0 && moved_y > delta_y;
+    }
+    if let Some(mut e) = ents.store.get_mut(vehicle) {
+        e.set_pos(target);
+        e.set_rot(soulshale_world::entity::Rotation {
+            y_rot,
+            x_rot,
+            y_head_rot: y_rot,
+        });
+        e.set_flags(EntityFlags::ON_GROUND, on_ground);
+    }
+    if let Some(m) = ents.mob_mut(vehicle) {
+        m.y_body_rot = y_rot;
+    }
+    if let Some(p) = ents.player_mut(player) {
+        p.connection.movement.chunk_move = true;
+    }
+    // The riders stay where they are until the vehicle's tick positions them
+    // (`handleMoveVehicle` only snaps the vehicle).
+}
+
+/// `handlePaddleBoat`.
+pub fn paddle_boat(ents: &mut Entities, player: EntityId, left: bool, right: bool) {
+    let Some(vehicle) = ents.vehicle_of(player) else {
+        return;
+    };
+    let changed = ents.boat_mut(vehicle).is_some_and(|b| {
+        let changed = b.paddles != (left, right);
+        b.paddles = (left, right);
+        changed
+    });
+    if changed && let Some(mut e) = ents.store.get_mut(vehicle) {
+        e.mark_data_dirty();
+    }
+}

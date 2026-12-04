@@ -148,3 +148,30 @@ fn paper_profile_has_plain_tps_and_mspt() {
     drop(server);
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Console Tab completion (#562): asked through the handle, answered in the next pre-phase from
+/// the full tree at level 4, with the replaced range of each argument.
+#[test]
+fn console_completion_suggests_from_the_tree() {
+    let (dir, mut server) = start("complete", "profile = \"vanilla\"\n");
+    step(&mut server);
+    let ask = |server: &mut Server, input: &str| {
+        let (tx, rx) = mpsc::channel();
+        let input = input.to_owned();
+        server.handle().run_global(move |s| {
+            let _ = tx.send(crate::commands::console_suggestions(s.global(), &input));
+        });
+        step(server);
+        rx.recv_timeout(Duration::from_secs(5)).expect("an answer")
+    };
+    let (start, roots) = ask(&mut server, "");
+    assert_eq!(start, 0);
+    assert!(roots.iter().any(|r| r == "stop"), "{roots:?}");
+    assert!(roots.iter().any(|r| r == "soulshale"), "{roots:?}");
+    assert_eq!(ask(&mut server, "gamem"), (0, vec!["gamemode".to_owned()]));
+    let (start, modes) = ask(&mut server, "gamemode cr");
+    assert_eq!((start, modes), (9, vec!["creative".to_owned()]));
+    server.stop();
+    drop(server);
+    let _ = fs::remove_dir_all(&dir);
+}

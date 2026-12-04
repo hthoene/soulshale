@@ -4,9 +4,11 @@
 //! (type 0, 11 bytes) or full stat (type 0 with 4 padding bytes, 15 bytes) with that token.
 //! The full stat is cached for 5 seconds like in Vanilla. Tokens live up to 30 seconds.
 //!
-//! SEC-24 on top of Vanilla: packets per address and second are limited and the number of
-//! open challenges is bounded, so the listener cannot be used to flood others.
+//! SEC-24 on top of Vanilla: packets per address (IPv6: per /64) and second are limited and the
+//! number of open challenges is bounded, so the listener cannot be used to flood others. Both
+//! take constant work per packet.
 
+use crate::limits::AddressMap;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, PoisonError, RwLock};
@@ -83,7 +85,9 @@ pub struct QueryState {
     config: QueryConfig,
     players: Arc<QueryPlayers>,
     challenges: HashMap<SocketAddr, Challenge>,
-    rates: HashMap<IpAddr, (Instant, u32)>,
+    /// When expired challenges were last removed.
+    swept: Instant,
+    rates: AddressMap<(Instant, u32)>,
     rules: Option<(Instant, Vec<u8>)>,
 }
 
@@ -94,22 +98,15 @@ impl QueryState {
             config,
             players,
             challenges: HashMap::new(),
-            rates: HashMap::new(),
+            swept: Instant::now(),
+            rates: AddressMap::new(Duration::from_secs(1), MAX_TRACKED),
             rules: None,
         }
     }
 
     /// Whether another packet of `ip` may be answered now.
     fn admit(&mut self, ip: IpAddr, now: Instant) -> bool {
-        if self.rates.len() >= MAX_TRACKED {
-            self.rates.retain(|_, (since, _)| {
-                now.saturating_duration_since(*since) < Duration::from_secs(1)
-            });
-            if self.rates.len() >= MAX_TRACKED {
-                return false;
-            }
-        }
-        let entry = self.rates.entry(ip).or_insert((now, 0));
+        let entry = self.rates.entry(ip, now, || (now, 0));
         if now.saturating_duration_since(entry.0) >= Duration::from_secs(1) {
             *entry = (now, 0);
         }
@@ -125,8 +122,11 @@ impl QueryState {
         if !self.admit(from.ip(), now) {
             return None;
         }
-        self.challenges
-            .retain(|_, c| now.saturating_duration_since(c.created) < CHALLENGE_TIME);
+        if now.saturating_duration_since(self.swept) >= Duration::from_secs(1) {
+            self.swept = now;
+            self.challenges
+                .retain(|_, c| now.saturating_duration_since(c.created) < CHALLENGE_TIME);
+        }
         match kind {
             9 => {
                 let session = *packet.get(3..7)?.first_chunk::<4>()?;
@@ -150,7 +150,10 @@ impl QueryState {
                 Some(out)
             }
             0 => {
-                let challenge = self.challenges.get(&from)?;
+                let challenge = self
+                    .challenges
+                    .get(&from)
+                    .filter(|c| now.saturating_duration_since(c.created) < CHALLENGE_TIME)?;
                 let token = packet
                     .get(7..11)
                     .and_then(|b| b.first_chunk::<4>())
@@ -350,5 +353,16 @@ mod tests {
             )
             .is_some()
         );
+        // The same IPv6 /64 shares the limit.
+        let a = SocketAddr::new("2001:db8::1".parse().unwrap_or(from.ip()), 1);
+        let b = SocketAddr::new("2001:db8::2".parse().unwrap_or(from.ip()), 1);
+        let ping = [0xFE, 0xFD, 9, 1, 2, 3, 4];
+        let answered = (0..30)
+            .filter(|i| {
+                s.handle(&ping, if i % 2 == 0 { a } else { b }, now)
+                    .is_some()
+            })
+            .count();
+        assert_eq!(answered, 20);
     }
 }

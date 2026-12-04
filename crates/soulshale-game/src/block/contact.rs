@@ -266,7 +266,7 @@ pub fn physical_cancelled(level: &Level, pos: BlockPos, entity: EntityId) -> boo
         uuid,
         soulshale_abi::interact::PHYSICAL,
         soulshale_abi::hand::MAIN,
-        "",
+        &crate::item::ItemStack::EMPTY,
         Some((pos, up, level.block(pos))),
     )
 }

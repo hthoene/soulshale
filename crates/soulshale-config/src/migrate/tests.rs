@@ -190,8 +190,10 @@ fn a_paper_folder_becomes_a_soulshale_toml() {
     );
     let migration = migrate(&dir, &config.properties).unwrap();
     let log = migration.log.join("\n");
+    assert!(!log.contains("s3cret"), "{log}");
+    assert!(log.contains("proxy.velocity-secret = <redacted>"), "{log}");
     assert!(
-        log.contains("spigot.yml: 2 setting(s) have no Soulshale equivalent"),
+        log.contains("spigot.yml: 1 setting(s) have no Soulshale equivalent"),
         "{log}"
     );
     assert!(log.contains("seed-village"), "{log}");
@@ -212,8 +214,9 @@ fn a_spigot_folder_keeps_its_layout_and_worlds() {
     write(
         &dir,
         SPIGOT_YML,
-        "world-settings:\n  default:\n    view-distance: default\n",
+        "settings:\n  bungeecord: true\nworld-settings:\n  default:\n    view-distance: default\n",
     );
+    write(&dir, BUNGEEGUARD, "allowed-tokens:\n- t0ken\n- ''\n");
     write(&dir, "world/level.dat", "");
     write(&dir, "world_nether/level.dat", "");
     write(
@@ -236,6 +239,8 @@ fn a_spigot_folder_keeps_its_layout_and_worlds() {
     assert_eq!(config.extra_worlds.len(), 1);
     assert_eq!(config.extra_worlds[0].name, "caves");
     assert_eq!(config.extra_worlds[0].environment, "nether");
+    assert!(config.server.proxy.bungeecord);
+    assert_eq!(config.server.proxy.bungeeguard_tokens, ["t0ken"]);
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -245,5 +250,23 @@ fn a_vanilla_folder_is_not_migrated() {
     write(&dir, "server.properties", "");
     let properties = ServerProperties::from_map(&Default::default());
     assert!(migrate(&dir, &properties).is_none());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn new_config_files_are_private_and_existing_ones_keep_their_mode() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = folder("private");
+    let mode = |file: &str| fs::metadata(dir.join(file)).unwrap().permissions().mode() & 0o777;
+    Config::load(&dir).unwrap();
+    assert_eq!(mode(crate::SOULSHALE_FILE), 0o600);
+    assert_eq!(mode(crate::PROPERTIES_FILE), 0o600);
+    let existing = dir.join("existing");
+    fs::write(&existing, "a").unwrap();
+    fs::set_permissions(&existing, fs::Permissions::from_mode(0o640)).unwrap();
+    crate::write_private(&existing, "b").unwrap();
+    assert_eq!(mode("existing"), 0o640);
+    assert_eq!(fs::read_to_string(&existing).unwrap(), "b");
     let _ = fs::remove_dir_all(&dir);
 }

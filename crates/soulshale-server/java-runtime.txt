@@ -1,0 +1,12 @@
+# The Java runtime `plugins.bukkit.auto-setup` downloads for the Bukkit layer when it finds no
+# Java 25: Eclipse Temurin (JRE) of the release given by `version`, one line per target:
+# `<target> <sha256> <https URL>`. The archive must have this SHA-256 before it is unpacked.
+# To move to a newer release, take link and checksum per platform from
+# https://api.adoptium.net/v3/assets/latest/25/hotspot?image_type=jre&vendor=eclipse&os=<os>&architecture=<arch>
+# and compare them with the `.sha256.txt` next to each archive in the GitHub release.
+version 25.0.5.1+2
+x86_64-unknown-linux-gnu 2edef9e4f81ec5ee426d023336d4cfbd7b4644e99884e7a73a6a867b70b17acf https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2.tar.gz
+aarch64-unknown-linux-gnu c6161dcfb365024fbfbcda265343d562d6f821c78dd8e7aeaeaf294893f6ff8b https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_aarch64_linux_hotspot_25.0.5.1_2.tar.gz
+x86_64-apple-darwin fac7e81bba96b45cfc3381dbc8bbca6ffd129e3e30aed70493245b61dde7d639 https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_mac_hotspot_25.0.5.1_2.tar.gz
+aarch64-apple-darwin 70adbb3ce5cf924c8b60dd84272fdd5fba6d021014aa0c1f5cf66a198bd270c5 https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_aarch64_mac_hotspot_25.0.5.1_2.tar.gz
+x86_64-pc-windows-msvc 3260a1b9899f30ac80d737daafc053042c525249f52d066101fbf81d78d73f25 https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_windows_hotspot_25.0.5.1_2.zip

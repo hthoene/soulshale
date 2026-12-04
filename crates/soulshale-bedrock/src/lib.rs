@@ -513,7 +513,7 @@ async fn listen(
                     continue;
                 }
                 let mtu = mtu.clamp(raknet::MIN_MTU, raknet::MAX_MTU);
-                if let std::collections::hash_map::Entry::Vacant(e) = peers.entry(from) {
+                if let std::collections::hash_map::Entry::Vacant(slot) = peers.entry(from) {
                     let full = rak_sessions >= shared.config.max_connections;
                     if full || !per_ip.admit(from.ip(), shared.config.max_connections_per_ip) {
                         log_refusal(
@@ -530,7 +530,7 @@ async fn listen(
                         continue;
                     }
                     let tx = spawn_rak(&shared, &socket, &closed_tx, from, mtu);
-                    e.insert(Peer::Rak(tx));
+                    slot.insert(Peer::Rak(tx));
                     rak_sessions = rak_sessions.saturating_add(1);
                 }
                 let _ = socket.try_send_to(&raknet::reply_2(guid, from, mtu), from);

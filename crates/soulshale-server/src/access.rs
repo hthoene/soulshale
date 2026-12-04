@@ -265,7 +265,9 @@ impl Access {
             .map(|t| soulshale_config::properties::parse(&t))
             .unwrap_or_default();
         map.insert(key.to_owned(), value.to_owned());
-        if let Err(e) = std::fs::write(&path, soulshale_config::properties::render(&map)) {
+        if let Err(e) =
+            soulshale_config::write_private(&path, soulshale_config::properties::render(&map))
+        {
             log::error!("Failed to write {}: {e}", path.display());
         }
     }

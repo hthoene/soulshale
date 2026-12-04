@@ -4,8 +4,8 @@
 //! A move is collided with the blocks like `player.move` and goes back when it ends too far
 //! from the server's result ("moved wrongly") or enters a block
 //! (`isEntityCollidingWithAnythingNew`), unless `movement.wrong-movement-check` is off.
-//! Not yet ported: the kick for floating too long (`movement.flying-kick`), and collisions
-//! with entities (boats, shulkers) in these checks.
+//! A client that keeps its player in the air too long is kicked ([`super::floating`]). Not yet
+//! ported: collisions with entities (boats, shulkers) in these checks.
 
 use std::time::{Duration, Instant};
 
@@ -57,6 +57,22 @@ impl Kick {
             vec![],
         )))
     }
+
+    /// Vanilla's `multiplayer.disconnect.flying`.
+    pub fn flying() -> Kick {
+        Kick(Box::new(Component::translatable(
+            "multiplayer.disconnect.flying",
+            vec![],
+        )))
+    }
+
+    /// Vanilla's `multiplayer.disconnect.invalid_vehicle_movement`.
+    pub fn invalid_vehicle_movement() -> Kick {
+        Kick(Box::new(Component::translatable(
+            "multiplayer.disconnect.invalid_vehicle_movement",
+            vec![],
+        )))
+    }
 }
 
 /// One `move_player_*` packet: position and rotation are present depending on its kind.
@@ -93,6 +109,10 @@ pub struct MoveContext<'a> {
     pub elytra_movement_check: bool,
     /// Collision answers of this batch's moves worked out ahead ([`Movement::collide_ahead`]).
     pub ahead: Option<&'a MovesAhead>,
+    /// The server's `allow-flight`: nobody is kicked for floating.
+    pub allow_flight: bool,
+    /// This player may float ([`super::floating::may_fly`]).
+    pub may_fly: bool,
 }
 
 impl std::fmt::Debug for MoveContext<'_> {
@@ -144,6 +164,8 @@ pub struct Movement {
     /// one per 50 ms since `lag_clock`, at most [`LAG_BURST_PACKETS`].
     lag_allowance: u32,
     lag_clock: Option<Instant>,
+    /// The floating state for the kick for floating too long.
+    pub floating: super::floating::Floating,
 }
 
 /// The most move packets of one batch the lag compensation counts, and its burst allowance.
@@ -189,6 +211,26 @@ fn clamp_vertical(v: f64) -> f64 {
 }
 
 impl Movement {
+    /// The start of `handleMoveVehicle`: invalid values kick, the position is clamped to the
+    /// world's limits and the rotation wrapped.
+    pub fn vehicle_target(
+        &mut self,
+        p: &soulshale_protocol::packets::play::serverbound::MoveVehicle,
+        ctx: MoveContext<'_>,
+    ) -> Result<(Vec3, f32, f32), Kick> {
+        let (pos, y_rot, x_rot) = (Vec3::new(p.x, p.y, p.z), p.y_rot, p.x_rot);
+        if contains_invalid_values(pos, y_rot, x_rot) {
+            return Err(Kick::invalid_vehicle_movement());
+        }
+        self.floating.flight_allowed = ctx.allow_flight || !ctx.rules.flying_kick;
+        let pos = Vec3::new(
+            clamp_horizontal(pos.x),
+            clamp_vertical(pos.y),
+            clamp_horizontal(pos.z),
+        );
+        Ok((pos, wrap_degrees(y_rot), wrap_degrees(x_rot)))
+    }
+
     /// State for a player that just joined at `pos`.
     pub fn new(pos: Vec3) -> Movement {
         Movement {
@@ -213,6 +255,7 @@ impl Movement {
             lag_clock: None,
             wrongly_logged: None,
             wrongly_held: 0,
+            floating: super::floating::Floating::default(),
         }
     }
 
@@ -588,6 +631,7 @@ impl Movement {
             target.z - self.last_good.z,
         );
         let moved_upwards = delta.y > 0.0;
+        let stands_on_something = self.floating.player_below;
         let (allowed, moved_to) = self.collision_allows(body, target, delta, ctx);
         if let Some(to) = moved_to {
             // `Entity.move(MoverType.PLAYER, delta)` records its way.
@@ -620,6 +664,15 @@ impl Movement {
             clamp_horizontal(target.z),
         );
         snap_rotation(body, y_rot, x_rot);
+        // `clientIsFloating` (its `yDist >= -0.03125` always holds: `yDist` was zeroed).
+        self.floating.player = !stands_on_something
+            && !ctx.allow_flight
+            && ctx.rules.flying_kick
+            && !ctx.may_fly
+            && !body.fall_flying
+            && ctx.blocks.is_some_and(|blocks| {
+                super::floating::no_blocks_around(blocks, ctx.dims.bounding_box(body.pos))
+            });
         body.on_ground = on_ground;
         body.horizontal_collision = horizontal_collision;
         self.last_good = body.pos;
@@ -648,12 +701,13 @@ impl Movement {
     /// the collision put it, with its `onGround`. With the answer comes where `Entity.move`
     /// took the player, if it moved it (the move as asked for where nothing checks it).
     fn collision_allows(
-        &self,
+        &mut self,
         body: &mut Body,
         target: Vec3,
         delta: Vec3,
         ctx: MoveContext<'_>,
     ) -> (bool, Option<Vec3>) {
+        self.floating.player_below = false;
         if ctx.no_physics {
             return (true, None);
         }
@@ -678,6 +732,7 @@ impl Movement {
         if let Some(on_ground) = answer.on_ground {
             body.on_ground = on_ground;
         }
+        self.floating.player_below = answer.below;
         (answer.allowed, answer.moved_to)
     }
 
@@ -825,6 +880,8 @@ struct Collided {
     moved_to: Option<Vec3>,
     /// The player's `onGround` after a rejected vertical move.
     on_ground: Option<bool>,
+    /// `verticalCollisionBelow` of the move.
+    below: bool,
 }
 
 impl CollideInput {
@@ -875,6 +932,8 @@ impl CollideInput {
             // `setOnGroundWithMovement(verticalCollisionBelow, ...)` of the move.
             on_ground: (!allowed && delta.y.abs() > 0.0)
                 .then_some(delta.y != movement.y && delta.y < 0.0),
+            // The same; the collision only shortens a move.
+            below: delta.y < 0.0 && movement.y > delta.y,
         }
     }
 }
@@ -1072,6 +1131,8 @@ mod tests {
             movement_check: true,
             elytra_movement_check: true,
             ahead: None,
+            allow_flight: true,
+            may_fly: false,
         }
     }
 

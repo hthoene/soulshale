@@ -64,10 +64,21 @@ fn block_flags(block: BlockId) -> u32 {
         (state.has(flags::REPLACEABLE), block_type_flag::REPLACEABLE),
         (state.has(flags::LIQUID), block_type_flag::LIQUID),
         (info.item != u16::MAX, block_type_flag::ITEM),
+        (collides(info), block_type_flag::COLLISION),
     ]
     .into_iter()
     .filter(|&(on, _)| on)
     .fold(0, |f, (_, flag)| f | flag)
+}
+
+/// Whether a block collides in some state: Vanilla's `hasCollision`, which empties the collision
+/// shape of every state of a block without it.
+fn collides(info: &soulshale_data::block::BlockInfo) -> bool {
+    (info.first_state..info.first_state.saturating_add(info.state_count)).any(|s| {
+        !soulshale_data::block::BlockState(s)
+            .collision_shape()
+            .is_empty()
+    })
 }
 
 impl DataGlobal for Services {

@@ -6,6 +6,7 @@ use std::io::{BufRead as _, IsTerminal as _, Write as _};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError, mpsc};
+use std::time::Duration;
 
 use soulshale_server::ServerHandle;
 
@@ -13,6 +14,13 @@ use soulshale_server::ServerHandle;
 static EDITING: AtomicBool = AtomicBool::new(false);
 /// The terminal settings before the line editor, restored on exit.
 static SAVED: Mutex<Option<Mode>> = Mutex::new(None);
+
+/// How long Tab waits for the server's suggestions: a server stuck in a long tick gives none
+/// rather than freezing the input line.
+const SUGGEST_TIMEOUT: Duration = Duration::from_millis(250);
+
+/// The line editor of the console, with Tab completion.
+type Editor = rustyline::Editor<Completion, rustyline::history::DefaultHistory>;
 
 /// Plain console input (no line editor) read from the start of the process on, like Vanilla's
 /// console thread, which starts before the levels load: lines given at once wait for the server
@@ -79,10 +87,11 @@ pub fn spawn_console(handle: ServerHandle, early: EarlyConsole) {
                 let config = rustyline::Config::builder()
                     .auto_add_history(true)
                     .max_history_size(1000)
-                    .map(rustyline::config::Builder::build);
-                let editor = config.and_then(rustyline::DefaultEditor::with_config);
+                    .map(|b| b.completion_type(rustyline::CompletionType::List).build());
+                let editor = config.and_then(Editor::with_config);
                 match editor.and_then(|mut rl| Ok((rl.create_external_printer()?, rl))) {
-                    Ok((printer, rl)) => {
+                    Ok((printer, mut rl)) => {
+                        rl.set_helper(Some(Completion(handle.clone())));
                         *SAVED.lock().unwrap_or_else(PoisonError::into_inner) = saved;
                         crate::logger::set_printer(Box::new(printer));
                         let _ = ready.send(None);
@@ -114,7 +123,7 @@ pub fn spawn_console(handle: ServerHandle, early: EarlyConsole) {
 
 /// The line editor loop. Ctrl+C and Ctrl+D stop the server like `stop`; the prompt stays until
 /// the process ends.
-fn edit(mut rl: rustyline::DefaultEditor, handle: &ServerHandle) {
+fn edit(mut rl: Editor, handle: &ServerHandle) {
     use rustyline::error::ReadlineError;
     EDITING.store(true, Ordering::SeqCst);
     loop {
@@ -127,6 +136,60 @@ fn edit(mut rl: rustyline::DefaultEditor, handle: &ServerHandle) {
                 return;
             }
         }
+    }
+}
+
+/// Tab completion from the server's command tree, the suggestions players get (Paper's console:
+/// Tab completes what all candidates share, a second Tab lists them). Asked in the server's next
+/// pre-phase, at most [`SUGGEST_TIMEOUT`] long.
+struct Completion(ServerHandle);
+
+impl rustyline::completion::Completer for Completion {
+    type Candidate = String;
+
+    fn complete(
+        &self,
+        line: &str,
+        pos: usize,
+        _: &rustyline::Context<'_>,
+    ) -> rustyline::Result<(usize, Vec<String>)> {
+        Ok(complete(line, pos, |command| {
+            let (tx, rx) = mpsc::sync_channel(1);
+            self.0.run_global(move |server| {
+                let _ = tx.send(soulshale_server::console_suggestions(
+                    server.global(),
+                    &command,
+                ));
+            });
+            rx.recv_timeout(SUGGEST_TIMEOUT).ok()
+        }))
+    }
+}
+
+impl rustyline::hint::Hinter for Completion {
+    type Hint = String;
+}
+
+impl rustyline::highlight::Highlighter for Completion {}
+
+impl rustyline::validate::Validator for Completion {}
+
+impl rustyline::Helper for Completion {}
+
+/// The editor's completion of `line` up to the cursor `pos`: the command (behind an optional
+/// `/`) goes to `ask`, its answer (start of the replaced range in the command, texts) is mapped
+/// back to the line. No answer completes nothing.
+fn complete(
+    line: &str,
+    pos: usize,
+    ask: impl FnOnce(String) -> Option<(usize, Vec<String>)>,
+) -> (usize, Vec<String>) {
+    let input = line.get(..pos).unwrap_or(line);
+    let command = input.strip_prefix('/').unwrap_or(input);
+    let slash = input.len() - command.len();
+    match ask(command.to_owned()) {
+        Some((start, texts)) => (slash + start.min(command.len()), texts),
+        None => (pos, Vec::new()),
     }
 }
 
@@ -303,3 +366,51 @@ pub fn hold_window() {
 /// Only Windows closes a console window with its process.
 #[cfg(not(windows))]
 pub fn hold_window() {}
+
+#[cfg(test)]
+mod tests {
+    use super::complete;
+
+    fn answer(start: usize, texts: &[&str]) -> (usize, Vec<String>) {
+        (start, texts.iter().map(|t| (*t).to_owned()).collect())
+    }
+
+    #[test]
+    fn maps_the_range_behind_the_slash() {
+        let mut asked = String::new();
+        let got = complete("/gamemode cr", 12, |c| {
+            asked = c;
+            Some(answer(9, &["creative"]))
+        });
+        assert_eq!(asked, "gamemode cr");
+        assert_eq!(got, (10, vec!["creative".to_owned()]));
+        let got = complete("gamemode cr", 11, |_| Some(answer(9, &["creative"])));
+        assert_eq!(got, (9, vec!["creative".to_owned()]));
+    }
+
+    #[test]
+    fn asks_only_up_to_the_cursor() {
+        let mut asked = String::new();
+        let got = complete("tp Steve 1 2 3", 5, |c| {
+            asked = c;
+            Some(answer(3, &["Steve", "Stella"]))
+        });
+        assert_eq!(asked, "tp St");
+        assert_eq!(got, (3, vec!["Steve".to_owned(), "Stella".to_owned()]));
+    }
+
+    #[test]
+    fn lists_every_command_on_an_empty_line() {
+        let got = complete("", 0, |c| {
+            assert_eq!(c, "");
+            Some(answer(0, &["advancement", "stop"]))
+        });
+        assert_eq!(got.0, 0);
+        assert_eq!(got.1.len(), 2);
+    }
+
+    #[test]
+    fn no_answer_in_time_completes_nothing() {
+        assert_eq!(complete("/sto", 4, |_| None), (4, Vec::new()));
+    }
+}

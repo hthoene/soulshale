@@ -28,6 +28,9 @@ decl! {
             LIQUID = 256,
             /// Has an item.
             ITEM = 512,
+            /// Since 2.2. Collides in some state (Vanilla's `hasCollision`: a block without
+            /// `noCollision`), read from the states' collision shapes.
+            COLLISION = 1024,
         }
         /// Flags of [`ItemTypeInfo`].
         pub mod item_type_flag: u32 {
@@ -141,7 +144,7 @@ output_by_pointer!(BlockTypeInfo, ItemTypeInfo, BlockStateInfo);
 
 interface! {
     /// Configuration, rules, registries, tags, keys and data packs.
-    pub interface Data = "soulshale.data" (2, 1), export soulshale_data {
+    pub interface Data = "soulshale.data" (2, 2), export soulshale_data {
         /// Loads `config.toml` from the data folder; writes `defaults` there first when the
         /// file does not exist. Keys are read with the `config_*` functions.
         fn config_load(plugin: PluginId, defaults: Str) [host];

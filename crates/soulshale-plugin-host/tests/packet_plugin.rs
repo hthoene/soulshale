@@ -139,6 +139,7 @@ fn packet_plugin_listens_rewrites_and_cancels() {
             skip_crashed: true,
             development: true,
             pins: String::new(),
+            skip: Vec::new(),
             data_version: 1,
             server_jar: None,
         },

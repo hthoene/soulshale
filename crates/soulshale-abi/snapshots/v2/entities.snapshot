@@ -1,4 +1,4 @@
-abi 2.2
+abi 2.4
 const prop::HEALTH: u32 = 1
 const prop::MAX_HEALTH: u32 = 2
 const prop::ABSORPTION: u32 = 3
@@ -41,6 +41,14 @@ const prop::LAST_DAMAGE: u32 = 39
 const prop::MAX_NO_DAMAGE_TICKS: u32 = 40
 const prop::VISIBLE_BY_DEFAULT: u32 = 41
 const prop::READY_TO_SHEAR: u32 = 42
+const prop::GLIDING: u32 = 43
+const prop::SWIMMING: u32 = 44
+const prop::TAMED: u32 = 45
+const prop::PLAYING_DEAD: u32 = 46
+const prop::SPELL: u32 = 47
+const prop::SHIVERING: u32 = 48
+const prop::CHARGING: u32 = 49
+const prop::ANGER_END: u32 = 50
 const prop::PLAYER_FOOD: u32 = 64
 const prop::PLAYER_SATURATION: u32 = 65
 const prop::PLAYER_EXHAUSTION: u32 = 66
@@ -57,6 +65,9 @@ const prop::PLAYER_SLEEPING_IGNORED: u32 = 76
 const prop::PLAYER_TIME: u32 = 77
 const prop::PLAYER_TIME_FIXED: u32 = 78
 const prop::PLAYER_WEATHER: u32 = 79
+const prop::PLAYER_SATURATED_REGEN_RATE: u32 = 80
+const prop::PLAYER_UNSATURATED_REGEN_RATE: u32 = 81
+const prop::PLAYER_STARVATION_RATE: u32 = 82
 const item_use_end::STOP: u32 = 0
 const item_use_end::RELEASE: u32 = 1
 const item_use_end::COMPLETE: u32 = 2
@@ -78,6 +89,13 @@ const attribute_op::ADD_VALUE: u32 = 0
 const attribute_op::ADD_MULTIPLIED_BASE: u32 = 1
 const attribute_op::ADD_MULTIPLIED_TOTAL: u32 = 2
 const entity_limits::MAX_BOX_SIDE: u32 = 2048
+struct DamageSpec size=72 align=8
+  size: u32 @0
+  kind: Key @4
+  causing: Uuid @8
+  direct: Uuid @24
+  has_pos: u32 @40
+  pos: Vec3 @48
 struct SpawnSpec size=56 align=8
   size: u32 @0
   kind: Key @4
@@ -110,7 +128,7 @@ struct ActionSpec size=48 align=8
   arg: i64 @8
   target: Uuid @16
   pos: BlockPos @32
-struct Entities size=264 align=8
+struct Entities size=272 align=8
   location(ctx:Ctx,entity:Uuid)->Location [read(entity)] @8
   kind(ctx:Ctx,entity:Uuid)->Key [read(entity)] @16
   teleport(ctx:Ctx,entity:Uuid,to:In<Location>) [write(entity)] @24
@@ -143,3 +161,4 @@ struct Entities size=264 align=8
   viewers(ctx:Ctx,entity:Uuid)->Each<Uuid> [read(entity)] @240
   register_attribute(ctx:Ctx,entity:Uuid,attribute:Key)->Bool [write(entity)] @248
   act(ctx:Ctx,entity:Uuid,spec:In<ActionSpec>)->Value [write(entity)] @256
+  damage(ctx:Ctx,entity:Uuid,amount:f32,source:In<DamageSpec>)->Bool [write(entity)] @264

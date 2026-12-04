@@ -1,10 +1,11 @@
 //! One-step setup of Paper and Spigot plugins (`plugins.bukkit.auto-setup`): when `plugins/`
 //! holds Bukkit plugin jars, the Bukkit layer (soulshale-bukkit, a native plugin that hosts a
 //! JVM) and a Java 25 runtime are installed into `plugins/bukkit/` before the plugins load.
-//! The layer release is pinned with its SHA-256 per target (`bukkit-layer.txt`); the runtime is
-//! Eclipse Temurin from Adoptium, checked against the SHA-256 Adoptium publishes. An installed
-//! layer older than the pinned release is replaced by it (`plugins.bukkit.auto-update`).
-//! Without Bukkit jars nothing happens.
+//! The layer release is pinned with its SHA-256 per target (`bukkit-layer.txt`), and so is the
+//! runtime, Eclipse Temurin from Adoptium (`java-runtime.txt`). An installed layer older than
+//! the pinned release is replaced by it (`plugins.bukkit.auto-update`), as a whole: a start
+//! after an interrupted update finds the old layer. Without Bukkit jars nothing happens; with
+//! `plugins.bukkit.pins` set, the layer only starts when every jar is pinned.
 
 use std::fs;
 use std::io::{Read as _, Write as _};
@@ -16,6 +17,13 @@ use soulshale_plugin_host::loader;
 
 /// The pinned layer release (see the file).
 const PINS: &str = include_str!("../../bukkit-layer.txt");
+/// The pinned Java runtime per target (see the file).
+const RUNTIME_PINS: &str = include_str!("../../java-runtime.txt");
+/// The plugin id of the layer.
+pub(crate) const LAYER_ID: &str = "bukkit";
+/// Where an update keeps the replaced layer until the new one is in place
+/// (below `plugins/`).
+const PREVIOUS_LAYER: &str = ".cache/bukkit-previous";
 /// Where the layer releases are published.
 const RELEASES: &str = "https://github.com/hthoene/soulshale-bukkit/releases";
 /// Java release the layer needs.
@@ -63,6 +71,54 @@ fn pinned(target: &str) -> Option<Archive> {
     None
 }
 
+/// Whether the Bukkit jars in `plugins` may run: always without `plugins.bukkit.pins`, else only
+/// when every jar's SHA-256 is pinned. Logs the jars that are not.
+pub(crate) fn jars_allowed(plugins: &Path, rules: &BukkitRules) -> bool {
+    let pins: Vec<String> = rules
+        .pins
+        .split(',')
+        .map(|pin| {
+            pin.rsplit('=')
+                .next()
+                .unwrap_or(pin)
+                .trim()
+                .to_ascii_lowercase()
+        })
+        .filter(|pin| !pin.is_empty())
+        .collect();
+    if pins.is_empty() {
+        return true;
+    }
+    let mut allowed = true;
+    for jar in loader::bukkit_jars(plugins) {
+        let sha256 = sha256_file(&jar).unwrap_or_default();
+        if !pins.contains(&sha256) {
+            log::error!(
+                "{} (SHA-256 {sha256}) is not in plugins.bukkit.pins: the Bukkit layer does not \
+                 start, no Paper/Spigot plugin is loaded",
+                jar.display()
+            );
+            allowed = false;
+        }
+    }
+    allowed
+}
+
+/// Puts the layer an interrupted update moved away back in place.
+fn recover(plugins: &Path) {
+    let previous = plugins.join(PREVIOUS_LAYER);
+    let layer = plugins.join("bukkit");
+    if previous.is_dir() && !layer.exists() {
+        match fs::rename(&previous, &layer) {
+            Ok(()) => log::warn!(
+                "An update of the Bukkit layer was interrupted: {} is restored",
+                layer.display()
+            ),
+            Err(e) => log::error!("Cannot restore {}: {e}", layer.display()),
+        }
+    }
+}
+
 /// Installs what the Paper and Spigot plugins in `plugins` need, as far as `rules` allow.
 /// Failures are logged; the server starts anyway (the layer then reports what is missing).
 pub(crate) fn prepare(plugins: &Path, rules: &BukkitRules) {
@@ -70,6 +126,7 @@ pub(crate) fn prepare(plugins: &Path, rules: &BukkitRules) {
     if jars.is_empty() {
         return;
     }
+    recover(plugins);
     let layer = plugins.join("bukkit");
     let installed = layer.join("plugin.toml").is_file();
     let outdated = if installed { outdated(&layer) } else { None };
@@ -253,65 +310,113 @@ fn install_layer(plugins: &Path, archive: &Archive) -> Result<()> {
     if !unpacked.join("plugin.toml").is_file() {
         return Err(format!("{} has no bukkit/plugin.toml", archive.file));
     }
-    // Files of an earlier install (config, libraries, runtime) stay; the layer's own files are
-    // replaced. Its adapters (`compat/`) are all its own: older ones must not stay next to them.
-    let layer = plugins.join("bukkit");
-    remove_dir(&layer.join("compat"))?;
-    merge(&unpacked, &layer)?;
+    swap_in(plugins, &unpacked)?;
     remove_dir(&staging)?;
     Ok(())
 }
 
-/// Moves the entries of `from` into `to`, replacing files of the same name.
-fn merge(from: &Path, to: &Path) -> Result<()> {
+/// Makes the unpacked layer `unpacked` the layer in `plugins/bukkit/`. Files of an earlier
+/// install (config, libraries, runtime) are carried over, the layer's own files are replaced;
+/// its adapters (`compat/`) are all its own, so older ones are not carried over. The old layer
+/// stays whole in [`PREVIOUS_LAYER`] until the new one is in place.
+fn swap_in(plugins: &Path, unpacked: &Path) -> Result<()> {
+    let layer = plugins.join("bukkit");
+    let previous = plugins.join(PREVIOUS_LAYER);
+    remove_dir(&previous)?;
+    if layer.exists() {
+        fs::rename(&layer, &previous).map_err(|e| format!("{}: {e}", layer.display()))?;
+    }
+    let compat = previous.join("compat");
+    let swapped = if previous.is_dir() {
+        carry_over(&previous, unpacked, &|path| path == compat)
+    } else {
+        Ok(())
+    }
+    .and_then(|()| fs::rename(unpacked, &layer).map_err(|e| format!("{}: {e}", layer.display())));
+    if swapped.is_err() {
+        recover(plugins);
+        return swapped;
+    }
+    remove_dir(&previous)
+}
+
+/// Links (or copies) the entries of `from` that `to` lacks into `to`, through directories both
+/// have; `from` stays as it is. Entries `skip` names are left out.
+fn carry_over(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool) -> Result<()> {
     fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
     for entry in fs::read_dir(from).map_err(|e| format!("{}: {e}", from.display()))? {
         let entry = entry.map_err(|e| e.to_string())?;
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() && target.is_dir() {
-            merge(&entry.path(), &target)?;
-        } else {
-            if target.is_dir() {
-                remove_dir(&target)?;
-            }
-            fs::rename(entry.path(), &target).map_err(|e| format!("{}: {e}", target.display()))?;
+        let (source, target) = (entry.path(), to.join(entry.file_name()));
+        let kind = entry.file_type().map_err(|e| e.to_string())?;
+        if skip(&source) || (target.exists() && !(kind.is_dir() && target.is_dir())) {
+            continue;
+        }
+        if kind.is_dir() {
+            carry_over(&source, &target, skip)?;
+        } else if kind.is_symlink() {
+            copy_link(&source, &target)?;
+        } else if fs::hard_link(&source, &target).is_err() {
+            fs::copy(&source, &target).map_err(|e| format!("{}: {e}", target.display()))?;
         }
     }
     Ok(())
 }
 
-/// Downloads Eclipse Temurin (JRE) for this machine into `runtime/<name>/`; returns the name.
+/// Recreates the symbolic link `source` (runtimes have some) as `target`.
+fn copy_link(source: &Path, target: &Path) -> Result<()> {
+    let link = fs::read_link(source).map_err(|e| format!("{}: {e}", source.display()))?;
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(&link, target);
+    #[cfg(windows)]
+    let made = if source.is_dir() {
+        std::os::windows::fs::symlink_dir(&link, target)
+    } else {
+        std::os::windows::fs::symlink_file(&link, target)
+    };
+    #[cfg(not(any(unix, windows)))]
+    let made: std::io::Result<()> = Err(std::io::ErrorKind::Unsupported.into());
+    made.map_err(|e| format!("{}: {e}", target.display()))
+}
+
+/// The pinned Java runtime of `target`: `(version, file name, URL, SHA-256)`.
+fn pinned_runtime(pins: &str, target: &str) -> Result<(String, String, String, String)> {
+    let mut version = None;
+    for line in pins.lines().map(str::trim) {
+        if let Some(v) = line.strip_prefix("version ") {
+            version = Some(v.trim().to_owned());
+            continue;
+        }
+        let mut fields = line.split_whitespace();
+        let (Some(t), Some(sha256), Some(url)) = (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        if t != target || line.starts_with('#') {
+            continue;
+        }
+        let version = version.ok_or("java-runtime.txt: no version line")?;
+        let name = url.rsplit('/').next().unwrap_or_default();
+        let plain = !name.starts_with('.')
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'+'));
+        if !url.starts_with("https://") || !plain || sha256.len() != 64 {
+            return Err(format!("java-runtime.txt: invalid line for {target}"));
+        }
+        return Ok((
+            version,
+            name.to_owned(),
+            url.to_owned(),
+            sha256.to_ascii_lowercase(),
+        ));
+    }
+    Err(format!("no pinned Java {JAVA} runtime for {target}"))
+}
+
+/// Downloads the pinned Eclipse Temurin (JRE) for this machine into `runtime/<name>/`; returns
+/// the name.
 fn install_java(runtime: &Path) -> Result<String> {
-    let os = match std::env::consts::OS {
-        "macos" => "mac",
-        os => os,
-    };
-    let arch = match std::env::consts::ARCH {
-        "x86_64" => "x64",
-        arch => arch,
-    };
-    let api = format!(
-        "https://api.adoptium.net/v3/assets/latest/{JAVA}/hotspot?architecture={arch}&image_type=jre&os={os}&vendor=eclipse"
-    );
-    let mut body = Vec::new();
-    agent()
-        .get(&api)
-        .call()
-        .map_err(|e| format!("{api}: {e}"))?
-        .into_body()
-        .into_reader()
-        .read_to_end(&mut body)
-        .map_err(|e| format!("{api}: {e}"))?;
-    let assets: serde_json::Value =
-        serde_json::from_slice(&body).map_err(|e| format!("{api}: {e}"))?;
-    let package = &assets[0]["binary"]["package"];
-    let field = |name: &str| {
-        package[name]
-            .as_str()
-            .map(str::to_owned)
-            .ok_or_else(|| format!("{api}: no {name} for {os}/{arch}"))
-    };
-    let (link, sha256, name) = (field("link")?, field("checksum")?, field("name")?);
+    let (version, name, link, sha256) = pinned_runtime(RUNTIME_PINS, loader::TARGET)?;
     // Windows runtimes come as .zip, the others as .tar.gz.
     let Some(base) = name
         .strip_suffix(".tar.gz")
@@ -322,12 +427,13 @@ fn install_java(runtime: &Path) -> Result<String> {
             "{name}: only .tar.gz and .zip runtimes are unpacked"
         ));
     };
+    log::info!("Java runtime: Eclipse Temurin {version}");
     let staging = runtime.with_extension("part");
     let archive = runtime.with_file_name(&name);
     log::info!("Downloading {link}");
     download(&link, &archive)?;
     let actual = sha256_file(&archive)?;
-    if actual != sha256.to_ascii_lowercase() {
+    if actual != sha256 {
         let _ = fs::remove_file(&archive);
         return Err(format!("{name}: SHA-256 is {actual}, expected {sha256}"));
     }
@@ -417,6 +523,10 @@ fn usable_java(home: &Path) -> bool {
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_connect(Some(std::time::Duration::from_secs(30)))
+        .timeout_send_request(Some(std::time::Duration::from_secs(30)))
+        .timeout_recv_response(Some(std::time::Duration::from_secs(60)))
+        .timeout_per_read(Some(std::time::Duration::from_secs(60)))
+        .https_only(true)
         .build()
         .into()
 }
@@ -492,6 +602,8 @@ fn sha256_file(path: &Path) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn pins_parse() {
         assert!(super::pinned("no-such-target").is_none());
@@ -500,5 +612,104 @@ mod tests {
             assert_eq!(archive.sha256.len(), 64);
             assert!(archive.url.ends_with(&archive.file));
         }
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("soulshale-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        assert!(fs::create_dir_all(&dir).is_ok());
+        dir
+    }
+
+    fn write(path: &Path, text: &str) {
+        assert!(fs::create_dir_all(path.parent().unwrap_or(path)).is_ok());
+        assert!(fs::write(path, text).is_ok());
+    }
+
+    #[test]
+    fn every_runtime_pin_is_https_with_a_plain_file_name() {
+        for target in [
+            "x86_64-unknown-linux-gnu",
+            "aarch64-unknown-linux-gnu",
+            "x86_64-apple-darwin",
+            "aarch64-apple-darwin",
+            "x86_64-pc-windows-msvc",
+        ] {
+            let pin = pinned_runtime(RUNTIME_PINS, target);
+            assert!(
+                pin.as_ref()
+                    .is_ok_and(|(_, name, url, _)| url.ends_with(name.as_str())),
+                "{pin:?}"
+            );
+        }
+        let line = |url: &str| format!("version 1\nt {} {url}\n", "0".repeat(64));
+        assert!(pinned_runtime(&line("https://example.invalid/a/jre.tar.gz"), "t").is_ok());
+        assert!(pinned_runtime(&line("http://example.invalid/jre.tar.gz"), "t").is_err());
+        assert!(pinned_runtime(&line("https://example.invalid/a/.."), "t").is_err());
+        assert!(pinned_runtime(&line("https://example.invalid/a%2F..%2Fx.zip"), "t").is_err());
+        assert!(pinned_runtime(&line("https://example.invalid/jre.zip"), "other").is_err());
+    }
+
+    #[test]
+    fn an_update_replaces_the_layer_whole_and_keeps_its_data() {
+        let plugins = temp_dir("layer-swap");
+        let layer = plugins.join("bukkit");
+        write(&layer.join("plugin.toml"), "old");
+        write(&layer.join("config.toml"), "mine");
+        write(&layer.join("runtime/jre/release"), "JAVA_VERSION=25");
+        write(&layer.join("compat/old.jar"), "old adapter");
+        let unpacked = plugins.join(".cache/bukkit-layer/bukkit");
+        write(&unpacked.join("plugin.toml"), "new");
+        write(&unpacked.join("compat/new.jar"), "new adapter");
+        assert_eq!(swap_in(&plugins, &unpacked), Ok(()));
+        let read = |path: &str| fs::read_to_string(layer.join(path)).ok();
+        assert_eq!(read("plugin.toml").as_deref(), Some("new"));
+        assert_eq!(read("config.toml").as_deref(), Some("mine"));
+        assert_eq!(
+            read("runtime/jre/release").as_deref(),
+            Some("JAVA_VERSION=25")
+        );
+        assert_eq!(read("compat/new.jar").as_deref(), Some("new adapter"));
+        assert_eq!(read("compat/old.jar"), None);
+        assert!(!plugins.join(PREVIOUS_LAYER).exists());
+        // An update interrupted after the old layer moved away: the next start restores it.
+        assert!(fs::rename(&layer, plugins.join(PREVIOUS_LAYER)).is_ok());
+        recover(&plugins);
+        assert_eq!(read("plugin.toml").as_deref(), Some("new"));
+        let _ = fs::remove_dir_all(&plugins);
+    }
+
+    #[test]
+    fn pinned_jars_alone_start_the_layer() {
+        use std::io::Write as _;
+        let plugins = temp_dir("jar-pins");
+        let jar = |name: &str, body: &str| {
+            let file = fs::File::create(plugins.join(name)).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            assert!(
+                zip.start_file("plugin.yml", zip::write::SimpleFileOptions::default())
+                    .is_ok()
+            );
+            assert!(zip.write_all(body.as_bytes()).is_ok());
+            assert!(zip.finish().is_ok());
+            sha256_file(&plugins.join(name)).unwrap_or_default()
+        };
+        let a = jar("A.jar", "name: A");
+        let b = jar("B.jar", "name: B");
+        let rules = |pins: String| {
+            use soulshale_config::RuleSet as _;
+            let mut rules =
+                soulshale_config::ServerRules::for_profile(soulshale_config::Profile::Vanilla)
+                    .bukkit;
+            rules.pins = pins;
+            rules
+        };
+        assert!(jars_allowed(&plugins, &rules(String::new())));
+        assert!(!jars_allowed(&plugins, &rules(format!("A.jar={a}"))));
+        assert!(jars_allowed(
+            &plugins,
+            &rules(format!("A.jar={a}, {}", b.to_uppercase()))
+        ));
+        let _ = fs::remove_dir_all(&plugins);
     }
 }

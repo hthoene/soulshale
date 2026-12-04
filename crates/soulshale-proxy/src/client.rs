@@ -281,18 +281,20 @@ async fn pre_play(
         let ServerboundLogin::Key(key) = recv(rx, deadline, ServerboundLogin::decode).await? else {
             return Err(Error::Invalid("expected key").into());
         };
-        let secret: [u8; 16] = keys
-            .decrypt(&key.shared_secret.0)
-            .and_then(|s| <[u8; 16]>::try_from(s.as_slice()).ok())
-            .ok_or(Error::Invalid("shared secret"))?;
-        if keys.decrypt(&key.challenge.0).as_deref() != Some(&challenge[..]) {
-            return Err(Error::Invalid("challenge").into());
-        }
+        // RSA off the I/O threads, bounded in number and by the login deadline.
+        let rsa = Arc::clone(shared);
+        let secret = soulshale_net::off_io(&shared.rsa_permits, Some(deadline), move || {
+            let keys = rsa.keys.as_ref().ok_or("key pair")?;
+            keys.decrypt_response(&key.shared_secret.0, &key.challenge.0, &challenge)
+        })
+        .await
+        .ok_or(End::Timeout)?
+        .map_err(Error::Invalid)?;
         rx.decoder.enable_encryption(&secret);
         tx.encoder.enable_encryption(&secret);
         let hash = server_hash("", &secret, keys.public_der());
         let ip = config.prevent_client_proxy_connections.then(|| addr.ip());
-        authenticate(shared, hello.name, hash, ip).await?
+        authenticate(shared, hello.name, hash, ip, deadline).await?
     } else {
         GameProfile {
             id: Uuid::offline(&hello.name),
@@ -382,11 +384,11 @@ async fn authenticate(
     name: String,
     hash: String,
     ip: Option<std::net::IpAddr>,
+    deadline: Instant,
 ) -> Result<GameProfile, End> {
-    let _permit = shared
-        .auth_permits
-        .acquire()
+    let _permit = tokio::time::timeout_at(deadline, shared.auth_permits.acquire())
         .await
+        .map_err(|_| End::Timeout)?
         .map_err(|_| End::Closed)?;
     let auth = Arc::clone(&shared.authenticator);
     let task = tokio::task::spawn_blocking(move || {

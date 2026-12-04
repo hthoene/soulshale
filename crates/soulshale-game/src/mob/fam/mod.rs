@@ -15,6 +15,7 @@ pub mod companion;
 pub mod decor;
 pub mod illager;
 pub mod mount;
+pub mod plugin_state;
 pub mod shear;
 pub mod undead;
 pub mod village;

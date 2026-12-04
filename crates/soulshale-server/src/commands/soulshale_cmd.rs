@@ -339,6 +339,16 @@ struct ServerFacts {
     memory_limit: Option<u64>,
     cores: f64,
     plugins: usize,
+    /// Whether the Bukkit layer (a JVM inside the process) is enabled.
+    jvm: bool,
+}
+
+/// The plugin id of the Bukkit layer.
+const BUKKIT_LAYER: &str = "bukkit";
+
+/// A byte figure, or `unknown` where the system did not tell it.
+fn bytes_or_unknown(bytes: Option<u64>) -> String {
+    bytes.map_or_else(|| "unknown".to_owned(), diagnostics::bytes)
 }
 
 /// Turns the worlds' snapshots into the lines of a command's answer.
@@ -361,6 +371,12 @@ fn on_server(
             memory_limit: limits.memory,
             cores: limits.cpu,
             plugins: server.global().plugins.list().len(),
+            jvm: server
+                .global()
+                .plugins
+                .plugins()
+                .iter()
+                .any(|id| id == BUKKIT_LAYER),
         };
         let only_name = only.and_then(|w| server.global().dimensions.name(w).map(str::to_owned));
         server.gather_worlds(
@@ -428,9 +444,7 @@ fn status(
             .color(Color::Named(NamedColor::Gray)),
         );
     }
-    let rss = process
-        .rss
-        .map_or_else(|| "?".to_owned(), diagnostics::bytes);
+    let rss = bytes_or_unknown(process.rss);
     let limit = facts
         .memory_limit
         .map_or_else(|| "none".to_owned(), diagnostics::bytes);
@@ -440,11 +454,7 @@ fn status(
             "Memory: %s resident (peak %s), limit %s",
             vec![
                 value(rss),
-                value(
-                    process
-                        .peak
-                        .map_or_else(|| "?".to_owned(), diagnostics::bytes),
-                ),
+                value(bytes_or_unknown(process.peak)),
                 value(limit),
             ],
         )
@@ -544,18 +554,13 @@ fn memory_impl(
     process: diagnostics::ProcessStats,
 ) -> Vec<Component> {
     let mut lines = vec![header(t("memory", "Soulshale memory", vec![]))];
-    let rss = process.rss.unwrap_or(0);
     lines.push(
         t(
             "memory.process",
             "Process: %s resident (peak %s), limit %s",
             vec![
-                value(diagnostics::bytes(rss)),
-                value(
-                    process
-                        .peak
-                        .map_or_else(|| "?".to_owned(), diagnostics::bytes),
-                ),
+                value(bytes_or_unknown(process.rss)),
+                value(bytes_or_unknown(process.peak)),
                 value(
                     facts
                         .memory_limit
@@ -621,11 +626,25 @@ fn memory_impl(
             " Other (code, caches, network buffers, allocator, %s plugins): %s",
             vec![
                 plain(facts.plugins.to_string()),
-                value(diagnostics::bytes(rss.saturating_sub(known))),
+                value(bytes_or_unknown(
+                    process.rss.map(|rss| rss.saturating_sub(known)),
+                )),
             ],
         )
         .color(Color::Named(NamedColor::Gray)),
     );
+    if facts.jvm {
+        // The layer's JVM allocates outside Soulshale's accounting: its heap, code and
+        // threads are part of the process's resident memory, so of "Other".
+        lines.push(
+            t(
+                "memory.jvm",
+                " Bukkit layer JVM (heap, code, threads): included in Other",
+                vec![],
+            )
+            .color(Color::Named(NamedColor::DarkGray)),
+        );
+    }
     lines
 }
 
@@ -1295,6 +1314,7 @@ mod tests {
             memory_limit: Some(1 << 30),
             cores: 2.0,
             plugins: 3,
+            jvm: true,
         }
     }
 
@@ -1350,6 +1370,18 @@ mod tests {
         assert_eq!(memory[3], " Entities: 2.0 KiB");
         assert_eq!(memory[4], " Block entities: 1.0 KiB");
         assert!(memory[6].contains("3 plugins"), "{memory:?}");
+        assert!(memory[7].contains("JVM"), "{memory:?}");
+        // What the system does not tell is unknown, not 0 B (#565).
+        let unknown = texts(memory_impl(
+            &facts(),
+            &worlds,
+            diagnostics::ProcessStats::default(),
+        ));
+        assert_eq!(
+            unknown[1],
+            "Process: unknown resident (peak unknown), limit 1.0 GiB"
+        );
+        assert!(unknown[6].ends_with(": unknown"), "{unknown:?}");
     }
 
     #[test]

@@ -1,0 +1,257 @@
+//! The kick for floating too long (`ServerGamePacketListenerImpl`: `clientIsFloating`,
+//! `aboveGroundTickCount` and their vehicle counterparts). A move the server takes while
+//! nothing is below the player (or the vehicle it steers) and no block is around it marks it
+//! floating; a connection tick counts the floating ticks, and more than
+//! `getMaximumFlyingTicks` disconnect the client. `allow-flight` or `movement.flying-kick =
+//! false` turn it off.
+
+use soulshale_base::math::{ceil, floor};
+use soulshale_base::{Aabb, BlockPos};
+use soulshale_world::entity::{EntityFlags, EntityId};
+
+use super::movement::Kick;
+use crate::effect::MobEffect;
+use crate::entities::Entities;
+use crate::mob::{Kind, physics::Blocks};
+
+/// The player's `gravity` attribute default.
+const PLAYER_GRAVITY: f64 = 0.08;
+/// `getDefaultGravity` of boats.
+const BOAT_GRAVITY: f64 = 0.04;
+
+/// The floating state of one connection.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Vanilla's separate flags of the player and the vehicle it steers"
+)]
+pub struct Floating {
+    /// `clientIsFloating`.
+    pub(crate) player: bool,
+    /// `verticalCollisionBelow` of the player's last move.
+    pub(crate) player_below: bool,
+    above_ground_ticks: i32,
+    /// `clientVehicleIsFloating`.
+    pub(crate) vehicle: bool,
+    /// `verticalCollisionBelow` of the last move of the vehicle the player steers.
+    pub(crate) vehicle_below: bool,
+    above_ground_vehicle_ticks: i32,
+    /// `allow-flight` or `movement.flying-kick = false`, as of the last vehicle move.
+    pub(crate) flight_allowed: bool,
+}
+
+/// What the floating part of a connection tick reads of the player.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FloatTick {
+    /// `isSleeping() || isPassenger() || isDeadOrDying()`: the player's own count stops.
+    pub grounded: bool,
+    /// `getGravity()` of the player.
+    pub gravity: f64,
+    /// `getGravity()` of the root vehicle, if the player steers it (`getControllingPassenger`).
+    pub vehicle_gravity: Option<f64>,
+}
+
+impl Floating {
+    /// Whether the next connection tick counts floating ticks (and needs a [`FloatTick`]).
+    pub fn active(&self) -> bool {
+        self.player || self.vehicle
+    }
+
+    /// The connection tick of a connection that does not float: the counts start over.
+    pub fn rest(&mut self) {
+        *self = Floating {
+            player_below: self.player_below,
+            vehicle_below: self.vehicle_below,
+            flight_allowed: self.flight_allowed,
+            ..Floating::default()
+        };
+    }
+
+    /// The floating part of `tickPlayer`: a kick once the player or its vehicle floated
+    /// longer than `getMaximumFlyingTicks` allows.
+    pub fn tick(&mut self, t: &FloatTick) -> Option<Kick> {
+        if self.player && !t.grounded {
+            self.above_ground_ticks = self.above_ground_ticks.saturating_add(1);
+            if self.above_ground_ticks > max_flying_ticks(t.gravity) {
+                log::warn!("Player was kicked for floating too long!");
+                return Some(Kick::flying());
+            }
+        } else {
+            self.player = false;
+            self.above_ground_ticks = 0;
+        }
+        match t.vehicle_gravity {
+            Some(gravity) if self.vehicle => {
+                self.above_ground_vehicle_ticks = self.above_ground_vehicle_ticks.saturating_add(1);
+                if self.above_ground_vehicle_ticks > max_flying_ticks(gravity) {
+                    log::warn!("Player was kicked for floating a vehicle too long!");
+                    return Some(Kick::flying());
+                }
+            }
+            Some(_) => {
+                self.vehicle = false;
+                self.above_ground_vehicle_ticks = 0;
+            }
+            None => {
+                self.vehicle = false;
+                self.vehicle_below = false;
+                self.above_ground_vehicle_ticks = 0;
+            }
+        }
+        None
+    }
+}
+
+/// `getMaximumFlyingTicks`: 80 ticks at the default gravity, more with less.
+pub fn max_flying_ticks(gravity: f64) -> i32 {
+    if gravity < f64::from(1.0e-5_f32) {
+        return i32::MAX;
+    }
+    ceil(80.0 * (0.08 / gravity).max(1.0))
+}
+
+/// `noBlocksAround`: only air in the box grown by 1/16 and reaching 0.55 down.
+pub fn no_blocks_around(blocks: &dyn Blocks, aabb: Aabb) -> bool {
+    let b = aabb
+        .inflate(0.0625, 0.0625, 0.0625)
+        .expand_towards(0.0, -0.55, 0.0);
+    for x in floor(b.min_x)..=floor(b.max_x) {
+        for z in floor(b.min_z)..=floor(b.max_z) {
+            for y in floor(b.min_y)..=floor(b.max_y) {
+                if !blocks.state(BlockPos::new(x, y, z)).is_air() {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+/// The player may float without a kick: a spectator, flight allowed by its abilities
+/// (`mayfly`), Levitation, or a riptide spin.
+pub fn may_fly(player: &super::PlayerData) -> bool {
+    player.game_mode == soulshale_config::GameMode::Spectator
+        || player.survival.abilities.mayfly
+        || player.survival.effects.has(MobEffect::LEVITATION)
+        || player.survival.spin_attack.is_some()
+}
+
+/// `getGravity()` of an entity that is no player: a mob's `gravity` attribute, a boat's 0.04;
+/// none without gravity.
+pub fn vehicle_gravity(ents: &Entities, vehicle: EntityId) -> f64 {
+    if ents
+        .store
+        .get(vehicle)
+        .is_none_or(|e| e.flags().contains(EntityFlags::NO_GRAVITY))
+    {
+        return 0.0;
+    }
+    ents.mob(vehicle).map_or(BOAT_GRAVITY, |m| m.attrs.gravity)
+}
+
+/// `isFlyingVehicle`: a grown happy ghast.
+pub fn is_flying_vehicle(ents: &Entities, vehicle: EntityId) -> bool {
+    ents.mob(vehicle)
+        .is_some_and(|m| m.kind == Kind::HappyGhast && !m.baby)
+}
+
+/// The [`FloatTick`] of the player `id`.
+pub fn float_tick(ents: &Entities, id: EntityId) -> Option<FloatTick> {
+    let entity = ents.store.get(id)?;
+    let player = ents.player(id)?;
+    let gravity = if entity.flags().contains(EntityFlags::NO_GRAVITY) {
+        0.0
+    } else {
+        player
+            .survival
+            .effects
+            .attribute(crate::effect::attribute::Attribute::GRAVITY, PLAYER_GRAVITY)
+    };
+    let mut root = id;
+    while let Some(v) = ents.vehicle_of(root) {
+        root = v;
+    }
+    let vehicle_gravity = (root != id && crate::riding::controls(ents, id, root))
+        .then(|| vehicle_gravity(ents, root));
+    Some(FloatTick {
+        grounded: player.survival.sleeping_pos.is_some()
+            || root != id
+            || player.survival.health <= 0.0,
+        gravity,
+        vehicle_gravity,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FloatTick, Floating, max_flying_ticks};
+
+    #[test]
+    fn flying_ticks_follow_gravity() {
+        assert_eq!(max_flying_ticks(0.08), 80);
+        assert_eq!(max_flying_ticks(0.04), 160);
+        assert_eq!(max_flying_ticks(0.5), 80);
+        assert_eq!(max_flying_ticks(0.0), i32::MAX);
+    }
+
+    #[test]
+    fn floating_longer_than_allowed_kicks() {
+        let t = FloatTick {
+            grounded: false,
+            gravity: 0.08,
+            vehicle_gravity: None,
+        };
+        let mut f = Floating {
+            player: true,
+            ..Floating::default()
+        };
+        for _ in 0..80 {
+            assert!(f.tick(&t).is_none());
+        }
+        assert!(f.tick(&t).is_some());
+        // A sleeping, riding or dead player starts over.
+        let mut f = Floating {
+            player: true,
+            ..Floating::default()
+        };
+        for _ in 0..200 {
+            assert!(
+                f.tick(&FloatTick {
+                    grounded: true,
+                    ..t
+                })
+                .is_none()
+            );
+        }
+        assert!(!f.active());
+    }
+
+    #[test]
+    fn a_floating_vehicle_kicks_its_driver() {
+        let t = FloatTick {
+            grounded: true,
+            gravity: 0.08,
+            vehicle_gravity: Some(0.04),
+        };
+        let mut f = Floating {
+            vehicle: true,
+            ..Floating::default()
+        };
+        for _ in 0..160 {
+            assert!(f.tick(&t).is_none());
+        }
+        assert!(f.tick(&t).is_some());
+        let mut f = Floating {
+            vehicle: true,
+            ..Floating::default()
+        };
+        assert!(
+            f.tick(&FloatTick {
+                vehicle_gravity: None,
+                ..t
+            })
+            .is_none()
+        );
+        assert!(!f.active());
+    }
+}

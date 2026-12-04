@@ -3,9 +3,9 @@
 # (`<sha256>  soulshale-bukkit-<version>-<target>.tar.gz`; releases up to 0.1.8 name them
 # `vanillite-bukkit-...`, from before the rename). A target without a line gets a log
 # line that says how to build and install the layer by hand.
-version 0.1.12
-4b880d729c1262c207ba58a53681a63dfefe283156ddcb5c2d0a79936cfe05b9  soulshale-bukkit-0.1.12-aarch64-apple-darwin.tar.gz
-87cde7065f10c1ca0454fe1ea5acacef8fec133813e097e216667e9e7cd5f1cc  soulshale-bukkit-0.1.12-aarch64-unknown-linux-gnu.tar.gz
-706de5724ec465371882678a4d75706a0d5109f2bed9900ebba55a3713fda698  soulshale-bukkit-0.1.12-x86_64-apple-darwin.tar.gz
-bdfd36e795ff71f0961c57a2691b7f99eb331fe5d45ffa7f9922fcf6b1b51dd0  soulshale-bukkit-0.1.12-x86_64-pc-windows-msvc.tar.gz
-a7e4b92cad289adda9de305619f7ef24cdad69f575090eedcbc97b4b9a67bdac  soulshale-bukkit-0.1.12-x86_64-unknown-linux-gnu.tar.gz
+version 0.1.13
+da7f0d83ed9f57f1fcb5fd45480252f9191662e889e7301bea7e472e9516a562  soulshale-bukkit-0.1.13-aarch64-apple-darwin.tar.gz
+ba39fb1dbe109a5832d954f7d9c4b9b05347fd8405f95442413bfd878360c169  soulshale-bukkit-0.1.13-aarch64-unknown-linux-gnu.tar.gz
+66d4ce726bcde7f7db73fbc83a485c3ea3a6618e0c62a0c0c37bd4843861339e  soulshale-bukkit-0.1.13-x86_64-apple-darwin.tar.gz
+283281f4f812a4fedef45767b50906d3e258a083d3d0f727130c2c96fcbf1389  soulshale-bukkit-0.1.13-x86_64-pc-windows-msvc.tar.gz
+7b9ced87cefe77ae744460663ada821e900ff9f34237ef9eeb5ea85f31da83e7  soulshale-bukkit-0.1.13-x86_64-unknown-linux-gnu.tar.gz

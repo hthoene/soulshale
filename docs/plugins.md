@@ -42,7 +42,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # The SDK of the server version you build for (a release tag, or a path to a checkout).
-soulshale-plugin = { git = "https://github.com/hthoene/soulshale", tag = "v0.1.0-beta.7+mc26.3" }
+soulshale-plugin = { git = "https://github.com/hthoene/soulshale", tag = "v0.1.0-beta.8+mc26.3" }
 ```
 
 `src/lib.rs`:
@@ -136,7 +136,9 @@ native plugin (`plugins/bukkit/`) that hosts a Java virtual machine. Put the jar
 2. If the layer would find no Java 25 runtime (`jvm.java-home` in `plugins/bukkit/config.toml`,
    `plugins/bukkit/runtime/`, `JAVA_HOME`, `java` on the `PATH`), Eclipse Temurin 25 (JRE) for
    the machine is downloaded from Adoptium into `plugins/bukkit/runtime/` (`.zip` on Windows,
-   `.tar.gz` elsewhere), checked against the SHA-256 Adoptium publishes.
+   `.tar.gz` elsewhere). The release and its SHA-256 per platform are pinned for this Soulshale
+   version (`crates/soulshale-server/java-runtime.txt`); an archive with another hash is not
+   unpacked.
 3. The layer loads with the other plugins and loads the jars.
 
 An installed layer that is older than the release pinned for this Soulshale version is
@@ -149,6 +151,12 @@ self-built version (not `<number>.<number>.<number>`) is never replaced.
 `plugins.bukkit.auto-setup = false` turns the downloads off (offline or air-gapped servers): the
 log then names the archive with its SHA-256 and the folder for the runtime. Without Bukkit jars
 none of this runs.
+
+A single Bukkit jar in `plugins/` is enough to install and start the layer and with it a Java
+virtual machine that runs the jar with the server's rights. To allow only known jars, list their
+SHA-256 hashes in `plugins.bukkit.pins` (`"WorldEdit.jar=<sha256>,<sha256>"`; the name is only a
+label). The layer then starts only when every Bukkit jar in `plugins/` has a listed hash; the log
+names each other jar with its hash. The check runs at startup.
 
 The static Linux builds (release archives, Docker image) cannot load libraries. They ship
 `soulshale-gnu`, the same commit linked against glibc 2.28, and start it in their place when

@@ -10,19 +10,20 @@ use soulshale_base::math::floor;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{Aabb, BlockPos, Vec3};
 use soulshale_protocol::SharedPacket;
-use soulshale_protocol::packets::play::clientbound::{MoveVehicleBack, SetPassengers};
+use soulshale_protocol::packets::play::clientbound::SetPassengers;
 use soulshale_protocol::types::VarIntList;
 use soulshale_world::entity::{EntityFlags, EntityId, Pose, Rotation, TickCursor};
 
 use crate::advancements::trigger::{Event, TriggerKind};
 use crate::entities::Entities;
-use crate::level::Level;
-use crate::mob::{Kind, MobContext, physics};
+use crate::mob::{Kind, physics};
 use crate::survival::Effect;
 use crate::survival::player::Env;
 
+mod steer;
 mod teleport;
 
+pub use steer::{move_vehicle, paddle_boat};
 pub use teleport::{send_teleport_transition, teleport_reaches_trackers, wire_vec};
 
 /// `getVehicleAttachmentPoint` height of a passenger (`Avatar.DEFAULT_VEHICLE_ATTACHMENT`,
@@ -1365,109 +1366,6 @@ fn holds_carrot_on_a_stick(ents: &Entities, player: EntityId) -> bool {
     ]
     .iter()
     .any(|&s| p.inventory.equipment(s).item == id)
-}
-
-/// `handleMoveVehicle`: the vehicle the player steers moves to where its client put it, unless
-/// that is too far or into blocks; then the client gets the server's position back.
-#[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
-pub fn move_vehicle(
-    level: &Level,
-    ents: &mut Entities,
-    cx: &mut MobContext,
-    player: EntityId,
-    target: Vec3,
-    y_rot: f32,
-    x_rot: f32,
-    on_ground: bool,
-) {
-    let Some(vehicle) = ents.vehicle_of(player) else {
-        return;
-    };
-    if ents.vehicle_of(vehicle).is_some() || !controls(ents, player, vehicle) {
-        return;
-    }
-    let Some(v) = ents.store.get(vehicle) else {
-        return;
-    };
-    let old = v.pos();
-    let old_box = v.aabb();
-    let rot = v.rot();
-    let velocity = v.velocity();
-    let send_back = |ents: &mut Entities| {
-        if let Some(p) = ents.player(player) {
-            p.connection.sink.send(&MoveVehicleBack {
-                position: soulshale_protocol::types::Vec3 {
-                    x: old.x,
-                    y: old.y,
-                    z: old.z,
-                },
-                y_rot: rot.y_rot,
-                x_rot: rot.x_rot,
-            });
-        }
-    };
-    let delta = target - old;
-    if delta.length_sqr() - velocity.length_sqr() > 100.0 {
-        send_back(ents);
-        return;
-    }
-    let step = if ents.mob(vehicle).is_some() {
-        1.0
-    } else {
-        0.0
-    };
-    let was_on_ground = v.flags().contains(EntityFlags::ON_GROUND);
-    let on_lava = ents.mob(vehicle).is_some_and(|m| m.nav.stands_on_lava);
-    let moved = physics::collide_for(
-        &level.view(),
-        old_box,
-        delta,
-        step,
-        was_on_ground,
-        &mut cx.colliders,
-        on_lava,
-    );
-    let mut err = target - (old + moved);
-    if err.y > -0.5 && err.y < 0.5 {
-        err.y = 0.0;
-    }
-    let wrong = err.length_sqr() > 0.0625;
-    if wrong && physics::no_collision(&level.view(), &old_box, &mut cx.boxes) {
-        send_back(ents);
-        return;
-    }
-    if let Some(mut e) = ents.store.get_mut(vehicle) {
-        e.set_pos(target);
-        e.set_rot(soulshale_world::entity::Rotation {
-            y_rot,
-            x_rot,
-            y_head_rot: y_rot,
-        });
-        e.set_flags(EntityFlags::ON_GROUND, on_ground);
-    }
-    if let Some(m) = ents.mob_mut(vehicle) {
-        m.y_body_rot = y_rot;
-    }
-    if let Some(p) = ents.player_mut(player) {
-        p.connection.movement.chunk_move = true;
-    }
-    // The riders stay where they are until the vehicle's tick positions them
-    // (`handleMoveVehicle` only snaps the vehicle).
-}
-
-/// `handlePaddleBoat`.
-pub fn paddle_boat(ents: &mut Entities, player: EntityId, left: bool, right: bool) {
-    let Some(vehicle) = ents.vehicle_of(player) else {
-        return;
-    };
-    let changed = ents.boat_mut(vehicle).is_some_and(|b| {
-        let changed = b.paddles != (left, right);
-        b.paddles = (left, right);
-        changed
-    });
-    if changed && let Some(mut e) = ents.store.get_mut(vehicle) {
-        e.mark_data_dirty();
-    }
 }
 
 /// `FoodOnAStickItem.use`: the pig (carrot on a stick) or strider (warped fungus on a stick)

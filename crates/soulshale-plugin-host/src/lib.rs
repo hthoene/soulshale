@@ -222,6 +222,8 @@ pub struct Settings {
     pub development: bool,
     /// Pinned SHA-256 hashes: `id=hex,id=hex`.
     pub pins: String,
+    /// Ids of packages that are not loaded (the caller logs why).
+    pub skip: Vec<String>,
     /// The server's data version (providers and plugins built for another one are refused).
     pub data_version: i32,
     /// Provides Mojang's server jar (`vanilla_server_jar`); `None` when the server has none.
@@ -590,6 +592,9 @@ impl PluginHost {
         let pins = parse_pins(&host.inner.settings.pins);
         for package in packages {
             let id = package.manifest.id.clone();
+            if host.inner.settings.skip.contains(&id) {
+                continue;
+            }
             if crashed.iter().any(|(i, _)| *i == id) {
                 log::warn!(
                     "Skipping plugin {id}: it crashed the server at the last run \
@@ -834,6 +839,22 @@ impl PluginHost {
             .into_iter()
             .find(|p| p.manifest.id == id)
             .ok_or_else(|| format!("the package of {id} is gone"))?;
+        if let Some(pin) = parse_pins(&self.inner.settings.pins).get(id)
+            && !pin.eq_ignore_ascii_case(&package.sha256)
+        {
+            return Err(format!(
+                "its SHA-256 {} does not match the pin {pin} (plugins.pins)",
+                package.sha256
+            ));
+        }
+        let bytes = std::fs::read(&package.library)
+            .map_err(|e| format!("{}: {e}", package.library.display()))?;
+        if loader::sha256_bytes(&bytes) != package.sha256 {
+            return Err(format!(
+                "{} changed while reloading",
+                package.library.display()
+            ));
+        }
         let copies = self.inner.dir.join(".dev");
         std::fs::create_dir_all(&copies).map_err(|e| e.to_string())?;
         let n = self.inner.dev_copies.fetch_add(1, Ordering::Relaxed);
@@ -842,7 +863,7 @@ impl PluginHost {
             std::process::id(),
             loader::library_file(&package.manifest.library)
         ));
-        std::fs::copy(&package.library, &copy).map_err(|e| format!("{}: {e}", copy.display()))?;
+        std::fs::write(&copy, &bytes).map_err(|e| format!("{}: {e}", copy.display()))?;
         let info = entry::open(&copy, &package.manifest, self.inner.settings.data_version)?;
 
         // Save the state and stop the old build.

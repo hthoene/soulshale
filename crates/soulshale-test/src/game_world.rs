@@ -3183,14 +3183,14 @@ impl GameWorld {
             rules: &movement_rules,
             no_wrong_move_check: false,
             no_physics: false,
-            dims: soulshale_world::entity::Dimensions {
-                width: 0.6,
-                height: 1.8,
-            },
+            dims: soulshale_world::entity::Dimensions::of(ids::PLAYER),
             blocks: None,
             movement_check: self.rules.bool(Rule::PLAYER_MOVEMENT_CHECK),
             elytra_movement_check: self.rules.bool(Rule::ELYTRA_MOVEMENT_CHECK),
             ahead: None,
+            // The parity server keeps `MinecraftServer.allowFlight()`'s default.
+            allow_flight: true,
+            may_fly: false,
         };
         let ids: Vec<EntityId> = self.clients.iter().map(|c| c.id).collect();
         let mut players = std::mem::take(&mut self.level.entities.players);

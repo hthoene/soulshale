@@ -46,6 +46,43 @@ impl KeyPair {
     pub fn decrypt(&self, data: &[u8]) -> Option<Vec<u8>> {
         self.private.pkcs1v15_decrypt(data).ok()
     }
+
+    /// The shared secret of an encryption response, after checking that the client echoed
+    /// `challenge`; the error names what was wrong.
+    pub fn decrypt_response(
+        &self,
+        shared_secret: &[u8],
+        answer: &[u8],
+        challenge: &[u8],
+    ) -> Result<[u8; 16], &'static str> {
+        let secret = self
+            .decrypt(shared_secret)
+            .and_then(|s| <[u8; 16]>::try_from(s.as_slice()).ok())
+            .ok_or("shared secret")?;
+        if self.decrypt(answer).as_deref() == Some(challenge) {
+            Ok(secret)
+        } else {
+            Err("challenge")
+        }
+    }
+}
+
+/// Runs `work` (RSA decryption) on a blocking thread, at most as many at once as `permits`
+/// has, so floods of encryption responses cannot hold up the I/O threads. `None` when
+/// `deadline` passed first.
+pub async fn off_io<T: Send + 'static>(
+    permits: &tokio::sync::Semaphore,
+    deadline: Option<tokio::time::Instant>,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let run = async {
+        let _permit = permits.acquire().await.ok()?;
+        tokio::task::spawn_blocking(work).await.ok()
+    };
+    match deadline {
+        Some(deadline) => tokio::time::timeout_at(deadline, run).await.ok().flatten(),
+        None => run.await,
+    }
 }
 
 /// Minecraft's server hash: SHA-1 over server id, shared secret and public key, printed as

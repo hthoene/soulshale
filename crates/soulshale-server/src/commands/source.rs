@@ -120,6 +120,11 @@ pub(crate) struct CommandSource {
     /// Console sources of parity scenarios: the messages as `msg <network JSON>` and (by
     /// [`Callback::Record`]) the results, collected instead of logged.
     pub(crate) feedback: Option<Arc<std::sync::Mutex<Vec<String>>>>,
+    /// The game data of the packs a reload compiles functions for (their loot tables and
+    /// predicates), before the server takes it; `None`: the server's current data.
+    pub(crate) game: Option<Arc<soulshale_game::player::play::GameData>>,
+    /// The registry tags of the packs a reload compiles functions for; `None`: the server's.
+    pub(crate) tags: Option<Arc<crate::systems::RegistryTags>>,
 }
 
 impl soulshale_command::Source for CommandSource {
@@ -336,19 +341,14 @@ impl soulshale_command::Source for CommandSource {
 
     fn resource_exists(&self, registry: &str, id: &str) -> bool {
         // The reloadable registries of the data packs.
+        let game = self.game.clone().unwrap_or_else(|| self.global.game());
         match registry {
-            "minecraft:loot_table" => return self.global.game().loot.contains(id),
-            "minecraft:predicate" => return self.global.game().loot.has_predicate(id),
-            "minecraft:item_modifier" => return self.global.game().loot.has_modifier(id),
-            "minecraft:context_int_provider" => {
-                return self.global.game().loot.has_int_provider(id);
-            }
-            "minecraft:context_float_provider" => {
-                return self.global.game().loot.has_float_provider(id);
-            }
-            "minecraft:slot_source" => {
-                return self.global.game().loot.slot_source(id).is_some();
-            }
+            "minecraft:loot_table" => return game.loot.contains(id),
+            "minecraft:predicate" => return game.loot.has_predicate(id),
+            "minecraft:item_modifier" => return game.loot.has_modifier(id),
+            "minecraft:context_int_provider" => return game.loot.has_int_provider(id),
+            "minecraft:context_float_provider" => return game.loot.has_float_provider(id),
+            "minecraft:slot_source" => return game.loot.slot_source(id).is_some(),
             _ => {}
         }
         match self.global.registries.get(registry) {
@@ -368,18 +368,14 @@ impl soulshale_command::Source for CommandSource {
                 .map(str::to_owned)
                 .collect();
         }
-        self.global
-            .systems
-            .tags()
+        self.tags()
             .get(registry)
             .map(|t| t.keys().cloned().collect())
             .unwrap_or_default()
     }
 
     fn tag_entries(&self, registry: &str, tag: &str) -> Vec<String> {
-        self.global
-            .systems
-            .tags()
+        self.tags()
             .get(registry)
             .and_then(|t| t.get(tag))
             .cloned()
@@ -460,7 +456,16 @@ impl CommandSource {
             silent: false,
             callback: Callback::Empty,
             feedback: None,
+            game: None,
+            tags: None,
         }
+    }
+
+    /// The registry tags commands parse against: a reload's new ones, else the server's.
+    fn tags(&self) -> Arc<crate::systems::RegistryTags> {
+        self.tags
+            .clone()
+            .unwrap_or_else(|| self.global.systems.tags())
     }
 
     /// `EntityAnchorArgument.Anchor.apply(source)`: the position, or the entity's eyes.

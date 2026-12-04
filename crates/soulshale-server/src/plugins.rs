@@ -54,6 +54,7 @@ mod inventories;
 mod items;
 mod loot;
 mod maps;
+mod mob_props;
 mod network;
 mod npcs;
 mod owners;
@@ -91,8 +92,13 @@ pub(crate) fn load(
     pack: &crate::net::VanillaPack,
 ) -> Result<PluginHost, String> {
     let rules = &config.server.plugins;
+    let mut skip = Vec::new();
     if rules.enabled {
-        bukkit_setup::prepare(&dir.join("plugins"), &config.server.bukkit);
+        if bukkit_setup::jars_allowed(&dir.join("plugins"), &config.server.bukkit) {
+            bukkit_setup::prepare(&dir.join("plugins"), &config.server.bukkit);
+        } else {
+            skip.push(bukkit_setup::LAYER_ID.to_owned());
+        }
     }
     PluginHost::load(
         &dir.join("plugins"),
@@ -101,6 +107,7 @@ pub(crate) fn load(
             skip_crashed: rules.skip_crashed,
             development: rules.development,
             pins: rules.pins.clone(),
+            skip,
             data_version: soulshale_data::version::DATA_VERSION,
             server_jar: hosting::server_jar(dir, pack),
         },
@@ -554,7 +561,7 @@ impl GameHooks for WorldHooks {
         player: u128,
         action: u32,
         hand: u32,
-        item: &str,
+        item: &soulshale_game::item::ItemStack,
         block: Option<(BlockPos, u32, BlockState)>,
     ) -> bool {
         self.hooks()
@@ -794,9 +801,15 @@ impl GameHooks for Hooks<'_> {
         player: u128,
         action: u32,
         hand: u32,
-        item: &str,
+        stack: &soulshale_game::item::ItemStack,
         block: Option<(BlockPos, u32, BlockState)>,
     ) -> bool {
+        // Stepping on a block names no item.
+        let item = if action == soulshale_abi::interact::PHYSICAL {
+            ""
+        } else {
+            soulshale_game::item::item_id(stack).name()
+        };
         if self
             .guard
             .is_some_and(|g| g.interact(player, action, hand, item))
@@ -819,6 +832,7 @@ impl GameHooks for Hooks<'_> {
             action,
             hand,
             item,
+            &soulshale_game::hooks::item_snbt(stack),
             target,
         )
     }

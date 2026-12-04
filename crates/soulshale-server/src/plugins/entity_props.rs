@@ -45,6 +45,19 @@ fn decor_like(entities: &Entities, id: EntityId) -> bool {
             .is_some_and(|m| soulshale_game::decoration::stand::is_stand(m.kind))
 }
 
+/// The shared flag (synched data 0) of a settable flag property: crouching, sprinting, fall
+/// flying, swimming. Vanilla's next tick may end the state again (players' input, gliding
+/// without elytra, swimming out of water).
+fn shared_flag(prop: u32) -> Option<EntityFlags> {
+    Some(match prop {
+        entity_prop::SNEAKING => EntityFlags::CROUCHING,
+        entity_prop::SPRINTING => EntityFlags::SPRINTING,
+        v2_prop::GLIDING => EntityFlags::FALL_FLYING,
+        v2_prop::SWIMMING => EntityFlags::SWIMMING,
+        _ => return None,
+    })
+}
+
 /// The entity data key of a flag decorations and armor stands keep.
 fn decor_key(prop: u32) -> Option<&'static str> {
     Some(match prop {
@@ -105,6 +118,9 @@ pub(super) fn entity_get(w: &impl ReadWorld, entity: u128, prop: u32) -> Result<
     if let Some(r) = super::hurt_props::get(entities, id, prop) {
         return r;
     }
+    if let Some(r) = super::mob_props::get(entities, id, prop) {
+        return r;
+    }
     match prop {
         p::NETWORK_ID => return Ok(f64::from(entity_ref.network_id().0)),
         p::WIDTH => return Ok(f64::from(entity_ref.dims().width)),
@@ -116,6 +132,8 @@ pub(super) fn entity_get(w: &impl ReadWorld, entity: u128, prop: u32) -> Result<
         p::ON_GROUND => return Ok(flag(flags.contains(EntityFlags::ON_GROUND))),
         p::SNEAKING => return Ok(flag(flags.contains(EntityFlags::CROUCHING))),
         p::SPRINTING => return Ok(flag(flags.contains(EntityFlags::SPRINTING))),
+        v2_prop::GLIDING => return Ok(flag(flags.contains(EntityFlags::FALL_FLYING))),
+        v2_prop::SWIMMING => return Ok(flag(flags.contains(EntityFlags::SWIMMING))),
         p::PORTAL_COOLDOWN => return Ok(f64::from(portal_cooldown(entities, id))),
         _ => {}
     }
@@ -202,12 +220,13 @@ pub(super) fn entity_set(
     if let Some(r) = super::hurt_props::set(w, id, prop, value) {
         return r;
     }
+    if let Some(r) = super::mob_props::set(w, id, prop, value) {
+        return r;
+    }
     if matches!(
         prop,
         p::MAX_HEALTH
             | p::ON_GROUND
-            | p::SNEAKING
-            | p::SPRINTING
             | p::NETWORK_ID
             | p::WIDTH
             | p::HEIGHT
@@ -221,6 +240,19 @@ pub(super) fn entity_set(
         p::ITEM_USE_REMAINING | p::ITEM_USE_START | p::ITEM_USE_END
     ) {
         return set_item_use(w, id, prop, value);
+    }
+    if let Some(bit) = shared_flag(prop) {
+        let on = whole(value, 0..=1)? == 1;
+        let mut e =
+            w.0.entities_mut()
+                .store
+                .get_mut(id)
+                .ok_or(status::NOT_FOUND)?;
+        if e.as_ref().flags().contains(bit) != on {
+            e.set_flags(bit, on);
+            e.mark_data_dirty();
+        }
+        return Ok(());
     }
     let is_flag = matches!(
         prop,

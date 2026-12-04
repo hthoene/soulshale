@@ -247,7 +247,7 @@ impl Config {
                     .as_ref()
                     .map_or_else(default_soulshale_toml, |m| m.toml.clone());
                 if write {
-                    fs::write(&toml_path, &text).map_err(|e| ConfigError::io(&toml_path, e))?;
+                    write_private(&toml_path, &text).map_err(|e| ConfigError::io(&toml_path, e))?;
                     for line in migration.iter().flat_map(|m| &m.log) {
                         log::info!("{line}");
                     }
@@ -267,6 +267,29 @@ impl Config {
             );
             if write {
                 Self::pin_vanilla(&toml_path, &text);
+            }
+        }
+        if write {
+            let secrets: Vec<&str> = ServerRules::RULES
+                .iter()
+                .filter(|r| r.secret)
+                .filter(|r| {
+                    r.key
+                        .split('.')
+                        .try_fold(&table, |t, k| match t.get(k) {
+                            Some(toml::Value::Table(t)) => Some(t),
+                            Some(toml::Value::String(s)) if !s.is_empty() => Some(t),
+                            _ => None,
+                        })
+                        .is_some()
+                })
+                .map(|r| r.key)
+                .collect();
+            if !secrets.is_empty() {
+                warn_if_world_readable(&toml_path, &secrets.join(", "));
+            }
+            if !properties.rcon_password.is_empty() {
+                warn_if_world_readable(&dir.join(PROPERTIES_FILE), "rcon.password");
             }
         }
         Self::from_parts(properties, table, &EnvOverrides::from_process()).map_err(|message| {
@@ -538,7 +561,7 @@ fn load_properties(path: &Path, write: bool) -> Result<ServerProperties, ConfigE
     typed.write_to_map(&mut map);
     let rendered = properties::render(&map);
     if write && existing.as_deref() != Some(rendered.as_str()) {
-        fs::write(path, rendered).map_err(|e| ConfigError::io(path, e))?;
+        write_private(path, rendered).map_err(|e| ConfigError::io(path, e))?;
     }
     // `SOULSHALE_<KEY>` (e.g. `SOULSHALE_SERVER_PORT`) overrides a key for this run only; the
     // file keeps its own value. An empty variable is ignored.
@@ -556,6 +579,55 @@ fn load_properties(path: &Path, write: bool) -> Result<ServerProperties, ConfigE
     } else {
         typed
     })
+}
+
+/// `value` of the rule `key` as it may appear in the log: secrets are redacted.
+pub(crate) fn loggable(key: &str, value: &toml::Value) -> String {
+    ServerRules::RULES
+        .iter()
+        .chain(WorldRules::RULES)
+        .find(|r| r.key == key)
+        .map_or_else(|| value.to_string(), |r| r.loggable(value))
+}
+
+/// Writes `contents` to `path`. A file that does not exist yet is created readable only by its
+/// owner (on Unix), since configuration files may hold secrets; an existing file keeps its
+/// permissions.
+pub fn write_private(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::io::Write as _;
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)?;
+        file.write_all(contents.as_ref())
+    }
+    #[cfg(not(unix))]
+    {
+        fs::write(path, contents)
+    }
+}
+
+/// Logs a warning when `path`, which holds `secrets`, is readable by every user of the machine
+/// (Unix).
+pub fn warn_if_world_readable(path: &Path, secrets: &str) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        if fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o004 != 0) {
+            log::warn!(
+                "{} holds {secrets} and is readable by every user of this machine: restrict it \
+                 (chmod 600)",
+                path.display()
+            );
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (path, secrets);
 }
 
 /// The comment above `profile` in `soulshale.toml`.

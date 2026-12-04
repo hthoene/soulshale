@@ -7,6 +7,7 @@
 //! validated play packets and an [`Outbound`] handle.
 
 mod auth;
+pub mod bungee;
 mod compression;
 mod config;
 mod configuration;
@@ -23,13 +24,13 @@ mod status;
 pub mod velocity;
 
 pub use auth::{
-    AuthResult, Authenticator, KeyPair, SessionServer, is_valid_player_name, server_hash,
+    AuthResult, Authenticator, KeyPair, SessionServer, is_valid_player_name, off_io, server_hash,
 };
 pub use config::{IdleHook, NetConfig, RateLimit, ResourcePackInfo};
 pub use configuration::{ConfigurationData, json_to_nbt, network_tags};
 pub use conn::rand_bytes;
 pub use connections::{ConnectionError, Connections};
-pub use limits::{ConnectionGuard, ConnectionLimiter, ip_key};
+pub use limits::{AddressMap, ConnectionGuard, ConnectionLimiter, ConnectionLimits, Slot, ip_key};
 pub use outbound::Outbound;
 pub use player::{ClientDetails, Injector, Joined, Latency, LoginCheck};
 pub use soulshale_protocol::{Inbound, SharedPacket};
@@ -50,6 +51,8 @@ pub(crate) struct Shared {
     configuration: std::sync::RwLock<Arc<ConfigurationData>>,
     pub(crate) limiter: Arc<ConnectionLimiter>,
     pub(crate) auth_permits: Semaphore,
+    /// RSA decryptions running at once (on blocking threads, off the I/O threads).
+    pub(crate) rsa_permits: Semaphore,
     pub(crate) logins: std::sync::mpsc::SyncSender<LoginCheck>,
     pub(crate) joins: std::sync::mpsc::SyncSender<Joined>,
     /// Wakes the server thread after a login or join arrived ([`Network::set_arrival_waker`]).
@@ -208,7 +211,12 @@ impl Network {
         let mut builder = tokio::runtime::Builder::new_multi_thread();
         builder
             .worker_threads(config.io_threads.max(1))
-            .max_blocking_threads(config.max_concurrent_auth.max(1))
+            .max_blocking_threads(
+                config
+                    .max_concurrent_auth
+                    .max(1)
+                    .saturating_add(config.io_threads.max(1)),
+            )
             .thread_name("soulshale-net")
             .enable_io()
             .enable_time();
@@ -231,7 +239,14 @@ impl Network {
             keys,
             authenticator,
             configuration: std::sync::RwLock::new(Arc::new(configuration)),
-            limiter: ConnectionLimiter::new(config.max_connections, config.max_pending_per_ip),
+            limiter: ConnectionLimiter::with_limits(ConnectionLimits {
+                max_total: config.max_connections,
+                max_pending: config.max_pending_connections.min(config.max_connections),
+                max_pending_per_ip: config.max_pending_per_ip,
+                max_new_per_ip: config.max_new_connections_per_ip,
+                throttle_window: std::time::Duration::from_secs(10),
+            }),
+            rsa_permits: Semaphore::new(config.io_threads.max(1)),
             auth_permits: Semaphore::new(config.max_concurrent_auth.max(1)),
             logins,
             joins,
@@ -388,7 +403,8 @@ async fn accept_loop(listener: tokio::net::TcpListener, shared: Arc<Shared>) {
             }
         };
         let Some(guard) = shared.limiter.admit(addr.ip()) else {
-            // Over the total or per-IP limit (SEC-18): close without reading anything.
+            // Over the total, pending, per-IP or throttle limit (SEC-18): close without
+            // reading anything.
             continue;
         };
         let _ = socket.set_nodelay(true);
@@ -411,6 +427,10 @@ async fn accept_loop(listener: tokio::net::TcpListener, shared: Arc<Shared>) {
                 connection,
                 player: 0,
                 address: Some(addr),
+            },
+            outbound::Hold {
+                slot: guard.slot(),
+                write_timeout: shared.config.write_timeout,
             },
         ));
         tokio::spawn(conn::Conn::tcp(Arc::clone(&shared), addr, read, out, guard).run());

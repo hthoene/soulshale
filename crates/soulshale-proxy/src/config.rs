@@ -42,6 +42,11 @@ ping-passthrough = "disabled"
 # reach the proxy through a load balancer. Connections without the header are closed: only
 # turn this on behind such a load balancer.
 haproxy-protocol = false
+# Addresses (single addresses or ranges such as "203.0.113.0/24") allowed to send the PROXY
+# protocol header; connections from other addresses are closed without reading. The default
+# trusts the loopback and private networks; add your load balancer's address if it has a
+# public one.
+haproxy-trusted = ["127.0.0.0/8", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]
 # A player who logs in while already online: true disconnects the old connection, false
 # refuses the new one.
 kick-existing-players = false
@@ -156,6 +161,16 @@ chunk-cache-sections = 16384
 threads = 2
 "#;
 
+/// `haproxy-trusted` by default: loopback and private networks.
+const DEFAULT_HAPROXY_TRUSTED: [&str; 6] = [
+    "127.0.0.0/8",
+    "::1",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "fc00::/7",
+];
+
 /// Proxy settings.
 #[derive(Debug, Clone)]
 pub struct ProxyConfig {
@@ -213,6 +228,8 @@ pub struct ProxyConfig {
     pub ping_passthrough: PingPassthrough,
     /// Read the `HAProxy` PROXY protocol header. Default false.
     pub haproxy_protocol: bool,
+    /// Peers allowed to send the PROXY protocol header. Default loopback and private networks.
+    pub haproxy_trusted: Vec<crate::Cidr>,
     /// Disconnect the old connection of a player who logs in again. Default false.
     pub kick_existing_players: bool,
     /// Send the player's address to the session server. Default false.
@@ -440,6 +457,10 @@ impl Default for ProxyConfig {
             bungeeguard_token: None,
             ping_passthrough: PingPassthrough::Disabled,
             haproxy_protocol: false,
+            haproxy_trusted: DEFAULT_HAPROXY_TRUSTED
+                .iter()
+                .filter_map(|c| crate::Cidr::parse(c))
+                .collect(),
             kick_existing_players: false,
             prevent_client_proxy_connections: false,
             failover_on_unexpected_disconnect: true,
@@ -638,6 +659,17 @@ impl ProxyConfig {
                 }
             },
             haproxy_protocol: boolean(&mut t, "haproxy-protocol", false)?,
+            haproxy_trusted: match t.remove("haproxy-trusted") {
+                None => d.haproxy_trusted,
+                Some(v) => strings(v, "haproxy-trusted")?
+                    .iter()
+                    .map(|c| {
+                        crate::Cidr::parse(c).ok_or_else(|| {
+                            format!("haproxy-trusted: {c:?} is not an address or address/prefix")
+                        })
+                    })
+                    .collect::<Result<_, _>>()?,
+            },
             kick_existing_players: boolean(&mut t, "kick-existing-players", false)?,
             prevent_client_proxy_connections: boolean(
                 &mut t,
@@ -727,10 +759,11 @@ impl ProxyConfig {
                             )
                         })
                         .collect();
-                    std::fs::write(&file, &s)
+                    soulshale_config::write_private(&file, &s)
                         .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
                     log::info!("Created a new forwarding secret in {}", file.display());
                 }
+                soulshale_config::warn_if_world_readable(&file, "the forwarding secret");
                 std::fs::read_to_string(&file)
                     .map_err(|e| format!("cannot read {}: {e}", file.display()))?
                     .trim()

@@ -25,3 +25,20 @@ pub(super) const NOT_URGENT: u8 = 64;
 pub(super) fn job_priority(urgency: u8, level: u8, rank: u8) -> u32 {
     u32::from(urgency.min(127)) << 13 | u32::from(level.min(63)) << 7 | u32::from(rank.min(127))
 }
+
+impl super::Chunks {
+    /// Switches Vanilla's order of features steps ([`super::ChunkSettings::vanilla_feature_order`])
+    /// and returns the previous setting, e.g. for the spawn search of a new world, whose terrain
+    /// must come out as Vanilla's in every profile. Switched off, the chunks waiting for an
+    /// earlier neighbour check again.
+    pub fn set_vanilla_feature_order(&mut self, on: bool) -> bool {
+        let old = std::mem::replace(&mut self.settings.vanilla_feature_order, on);
+        if old && !on {
+            let waiting: Vec<_> = self.waiters.drain().flat_map(|(_, w)| w).collect();
+            for pos in waiting {
+                self.enqueue(pos);
+            }
+        }
+        old
+    }
+}

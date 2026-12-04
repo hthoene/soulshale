@@ -134,38 +134,70 @@ impl SentLog {
         self.dump_at(self.now_ms(), SLOTS)
     }
 
-    /// The last `count` recorded packets, like [`SentLog::dump`].
-    pub(crate) fn dump_last(&self, count: usize) -> String {
-        self.dump_at(self.now_ms(), count)
+    /// The valid packed entries among the last `count`, oldest first.
+    fn last(&self, count: usize) -> impl Iterator<Item = u64> + '_ {
+        let next = self.next.load(Ordering::Relaxed);
+        (SLOTS.saturating_sub(count)..SLOTS).filter_map(move |k| {
+            let index = next.wrapping_add(k) & SLOT_MASK;
+            self.slots
+                .get(index)
+                .map(|s| s.load(Ordering::Relaxed))
+                .filter(|packed| packed & VALID != 0)
+        })
     }
 
     /// The last `count` entries with ages relative to `now` (milliseconds since the start).
     fn dump_at(&self, now: u64, count: usize) -> String {
-        let next = self.next.load(Ordering::Relaxed);
         let mut out = String::new();
-        for k in SLOTS.saturating_sub(count)..SLOTS {
-            let index = next.wrapping_add(k) & SLOT_MASK;
-            let Some(packed) = self.slots.get(index).map(|s| s.load(Ordering::Relaxed)) else {
-                continue;
-            };
-            if packed & VALID == 0 {
-                continue;
-            }
+        for packed in self.last(count) {
             let ms = packed.wrapping_shr(40) & MS_MASK;
-            let state = u8::try_from(packed.wrapping_shr(32) & 0xFF).unwrap_or(0);
-            let id = u8::try_from(packed.wrapping_shr(24) & 0xFF).unwrap_or(UNKNOWN_ID);
             let size = packed & SIZE_MASK;
             let age = now.wrapping_sub(ms) & MS_MASK;
             if !out.is_empty() {
                 out.push_str(", ");
             }
-            let _ = write!(out, "-{age}ms {} {size}B", packet_name(state, id));
+            let _ = write!(out, "-{age}ms {} {size}B", entry_name(packed));
         }
         if out.is_empty() {
             out.push_str("none");
         }
         out
     }
+
+    /// The packet names among the last `count` entries with their counts, most frequent first
+    /// and at most `kinds` of them: a one-line hint at what the client got last.
+    pub(crate) fn summary(&self, count: usize, kinds: usize) -> String {
+        let mut counts: Vec<(&'static str, u32)> = Vec::new();
+        for packed in self.last(count) {
+            let name = entry_name(packed);
+            match counts.iter_mut().find(|(n, _)| *n == name) {
+                Some((_, c)) => *c = c.saturating_add(1),
+                None => counts.push((name, 1)),
+            }
+        }
+        // Stable: equal counts keep the order of first appearance.
+        counts.sort_by_key(|&(_, c)| std::cmp::Reverse(c));
+        let mut out = String::new();
+        for (name, c) in counts.iter().take(kinds) {
+            if !out.is_empty() {
+                out.push_str(", ");
+            }
+            let _ = write!(out, "{c}x {name}");
+        }
+        if counts.len() > kinds {
+            out.push_str(", ...");
+        }
+        if out.is_empty() {
+            out.push_str("none");
+        }
+        out
+    }
+}
+
+fn entry_name(packed: u64) -> &'static str {
+    let state = u8::try_from(packed.wrapping_shr(32) & 0xFF).unwrap_or(0);
+    let id = u8::try_from(packed.wrapping_shr(24) & 0xFF).unwrap_or(UNKNOWN_ID);
+    packet_name(state, id)
 }
 
 fn state_tag(state: State) -> u8 {
@@ -228,5 +260,20 @@ mod tests {
         let dump = log.dump();
         assert!(dump.contains(ids::play::clientbound::NAMES[1]), "{dump}");
         assert!(dump.contains("compressed 5B"), "{dump}");
+    }
+
+    #[test]
+    fn summarises_the_last_packets_by_count() {
+        let log = SentLog::new();
+        log.set_state(State::Play);
+        for id in [1u8, 2, 2, 3, 3, 3] {
+            log.body(0, &[id, 0]);
+        }
+        let names = &ids::play::clientbound::NAMES;
+        assert_eq!(
+            log.summary(SLOTS, 2),
+            format!("3x {}, 2x {}, ...", names[3], names[2])
+        );
+        assert_eq!(log.summary(1, 4), format!("1x {}", names[3]));
     }
 }

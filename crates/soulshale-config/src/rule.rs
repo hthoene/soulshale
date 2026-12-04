@@ -153,11 +153,22 @@ pub struct RuleInfo {
     pub range: Option<(f64, f64)>,
     /// A change only takes effect after a restart; all other rules are hot-reloadable.
     pub restart: bool,
+    /// The value is a secret (a password or shared key): logs show `<redacted>` instead.
+    pub secret: bool,
     /// The documentation comment of the rule, one line per doc line.
     pub doc: &'static str,
 }
 
 impl RuleInfo {
+    /// `value` as it may appear in a log: `<redacted>` for a secret rule.
+    pub fn loggable(&self, value: &toml::Value) -> String {
+        if self.secret {
+            "<redacted>".to_owned()
+        } else {
+            value.to_string()
+        }
+    }
+
     /// Checks a value against the rule's range.
     pub fn check_range(&self, value: Option<f64>) -> Result<(), String> {
         match (self.range, value) {
@@ -732,7 +743,7 @@ impl<T: RuleValue> RuleValue for DisabledOr<T> {
 /// `performance`, which builds on `paper` (the `paper` value, then the `vanilla` one), and
 /// `crowd`, which builds on `performance`. `range` bounds
 /// numeric values (inclusive, checked on load); `restart = true` marks rules that are read only at
-/// startup, all others are hot-reloadable.
+/// startup, all others are hot-reloadable; `secret = true` keeps the value out of logs.
 #[macro_export]
 macro_rules! rules {
     (
@@ -746,6 +757,7 @@ macro_rules! rules {
                         $field:ident: $ty:ty = $key:literal, $kind:ident
                             $(, range = [$min:expr, $max:expr])?
                             $(, restart = $restart:literal)?
+                            $(, secret = $secret:literal)?
                             , vanilla = $vanilla:expr
                             $(, technical = $technical:expr)?
                             $(, paper = $paper:expr)?
@@ -789,6 +801,7 @@ macro_rules! rules {
                         value: <$ty as $crate::RuleValue>::SHAPE,
                         range: $crate::__rules_pick!($(Some(($min as f64, $max as f64)))? ; None),
                         restart: $crate::__rules_pick!($($restart)? ; false),
+                        secret: $crate::__rules_pick!($($secret)? ; false),
                         doc: concat!($($doc, "\n",)*),
                     },
                 )*)*

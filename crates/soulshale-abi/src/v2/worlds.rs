@@ -255,7 +255,7 @@ output_by_pointer!(WeatherInfo, BorderInfo, RayHit, MoveResult);
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (2, 1), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (2, 2), export soulshale_worlds {
         /// The worlds, loaded or not, in index order.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
         /// What a world is (one element).
@@ -312,6 +312,12 @@ interface! {
         /// Since 2.1. Strikes a lightning bolt at `pos` (`flags` from [`lightning_flag`]); writes
         /// the bolt's UUID.
         fn strike_lightning(ctx: Ctx, world: WorldHandle, pos: Vec3, flags: u32) -> Uuid [write(world)];
+        /// Since 2.2. The game time (`Level.getGameTime`): ticks the world has run, which
+        /// `set_time` does not change.
+        fn game_time(ctx: Ctx, world: WorldHandle) -> i64 [read(world)];
+        /// Since 2.2. How much this tick darkens the sky light (`skyDarken`, 0 to 11: the time
+        /// of day and the weather).
+        fn sky_darken(ctx: Ctx, world: WorldHandle) -> i32 [read(world)];
     }
 }
 
