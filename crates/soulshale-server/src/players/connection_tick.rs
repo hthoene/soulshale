@@ -25,10 +25,11 @@ impl WorldPlayers {
         for uuid in std::mem::take(&mut self.left) {
             crate::scoreboard::left(global, uuid);
             global.systems.bossbars().player_disconnected(uuid);
-            if global.players.remove(Uuid(uuid)).is_some() {
+            if let Some(entry) = global.players.remove(Uuid(uuid)) {
                 global
                     .players
                     .broadcast(&join::player_info_remove(uuid), None);
+                crate::plugins::connection_close(global, &entry);
             }
         }
         self.tick_players(level, global, blocks);

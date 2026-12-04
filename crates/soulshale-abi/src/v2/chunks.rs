@@ -122,7 +122,9 @@ interface! {
         /// Reads whole sections of a chunk ([`ChunkData`]: blocks as palette and indices,
         /// biomes, block entities). [`status::NOT_LOADED`] for a chunk that is not loaded (see
         /// [`batch_flag::LOAD`]), [`status::INVALID_ARGUMENT`] for a section outside the
-        /// world's height.
+        /// world's height. A read-only context (an event fired while the world ticks, such as a
+        /// chunk's load event) reads a chunk that is loaded too; one that `LOAD` would
+        /// have to load first is [`status::WRONG_OWNER`] there.
         fn read(ctx: Ctx, world: WorldHandle, data: InOut<ChunkData>) [write(world)];
         /// Writes whole sections of a chunk ([`ChunkData`]): blocks, biomes and block entity
         /// data. Light and heightmaps are recomputed; players get each changed section once.

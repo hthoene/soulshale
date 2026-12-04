@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
-use soulshale_config::Config;
+use soulshale_config::{Config, RuleSet};
 
 /// The command parser limits from `soulshale.toml` (`commands.*`).
 pub(super) fn command_limits(config: &Config) -> soulshale_command::limits::Limits {
@@ -48,5 +48,31 @@ pub(super) fn chat_settings(
         count_refused_commands: config.server.commands.count_refused_commands,
         book_resolution_for_everyone: config.server.commands.book_resolution_for_everyone,
         joined_parse_error: config.server.commands.joined_parse_error,
+    }
+}
+
+/// Adds the rules that differ between `old` and `new` to `report`.
+pub(super) fn changed_rules<R: RuleSet>(
+    old: &R,
+    new: &R,
+    world: Option<&str>,
+    report: &mut super::ReloadReport,
+) {
+    for info in R::RULES {
+        if old.get(info.key) == new.get(info.key) {
+            continue;
+        }
+        let key = match world {
+            Some(w) => format!("{w}/{}", info.key),
+            None => info.key.to_owned(),
+        };
+        let list = if info.restart {
+            &mut report.restart
+        } else {
+            &mut report.applied
+        };
+        if !list.contains(&key) {
+            list.push(key);
+        }
     }
 }

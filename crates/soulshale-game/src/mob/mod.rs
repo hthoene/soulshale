@@ -9,6 +9,7 @@
 pub mod activation;
 pub mod age_lock;
 pub mod animal;
+pub mod arrow_pickup;
 pub mod attack;
 pub mod boss;
 pub mod brain;
@@ -1019,10 +1020,9 @@ impl WorldAction {
                     crate::block::contact::step_on(level, pos, id);
                 }
             }
-            WorldAction::SpawnCloud(pos, ref data) => {
-                let ids = std::sync::Arc::clone(level.network_ids_arc());
-                crate::effect::cloud::spawn_cloud(&mut level.entities, &ids, pos, (**data).clone());
-            }
+            WorldAction::SpawnCloud(pos, ref data) => level.with_spawn_world(|ents, level, ids| {
+                crate::effect::cloud::spawn_cloud(ents, level, ids, pos, (**data).clone());
+            }),
             WorldAction::PlayerDeathEffects(player, cramming) => {
                 crate::effect::living::player_death_effects(level, player, cramming);
             }
@@ -1780,8 +1780,7 @@ pub fn can_see_sky(level: &Level, pos: BlockPos) -> bool {
 }
 
 /// One mob tick (`ServerLevel.tickNonPassenger`: `tickCount++`, then `Mob.tick`), with the
-/// despawn check before it. `level.entities` is empty during the call; the entities are in
-/// `ents`.
+/// despawn check before it. `level.entities` is empty during the call; the entities are in `ents`.
 pub fn tick(
     level: &Level,
     ents: &mut Entities,

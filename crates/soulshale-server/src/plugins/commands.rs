@@ -9,7 +9,7 @@ impl CommandsGlobal for Services {
     fn run_console(&self, caller: &Caller<'_>, line: &str) -> Result<()> {
         let global = self.global.upgrade().ok_or_else(Error::wrong_phase)?;
         let handle = global.handle.get().ok_or_else(Error::wrong_phase)?;
-        log::info!("[{}] runs the console command: {line}", caller.id());
+        log::debug!("[{}] runs the console command: {line}", caller.id());
         handle.console(line.to_owned());
         Ok(())
     }

@@ -754,14 +754,14 @@ fn summon_one(
         }
         env.level.entities.set_tags(id, tags);
         soulshale_game::mob::entity_nbt::load_base(&mut env.level.entities, id, &full, true);
-        if !env.level.entities.spawned(id, reason, 0) {
+        if !env.level.spawned(id, reason, 0) {
             return Err(failed());
         }
         return select::local(&env.level.entities, env.world, id).ok_or_else(failed);
     }
     if kind == ids::LIGHTNING_BOLT {
         let id = soulshale_game::lightning::spawn(env.level, pos, false);
-        if !env.level.entities.spawned(id, reason, 0) {
+        if !env.level.spawned(id, reason, 0) {
             return Err(failed());
         }
         return select::local(&env.level.entities, env.world, id).ok_or_else(failed);
@@ -773,10 +773,10 @@ fn summon_one(
         let network_ids = Arc::clone(env.level.network_ids_arc());
         let entities = &mut env.level.entities;
         let id = soulshale_game::mob::tame::new_knot(entities, &network_ids, block, uuid);
-        if !entities.spawned(id, reason, 0) {
+        if !env.level.spawned(id, reason, 0) {
             return Err(failed());
         }
-        return select::local(entities, env.world, id).ok_or_else(failed);
+        return select::local(&env.level.entities, env.world, id).ok_or_else(failed);
     }
     if kind != ids::ITEM
         && kind != ids::FALLING_BLOCK
@@ -810,10 +810,10 @@ fn summon_one(
         if let (Some(seed), Some(orb)) = (fresh_seed, entities.experience_orb_mut(id)) {
             orb.random_state = soulshale_base::random::LegacyRandom::new(seed).state();
         }
-        if !entities.spawned(id, reason, 0) {
+        if !env.level.spawned(id, reason, 0) {
             return Err(failed());
         }
-        return select::local(entities, env.world, id).ok_or_else(failed);
+        return select::local(&env.level.entities, env.world, id).ok_or_else(failed);
     }
     // The level's allocator (the server's shared one).
     let network_id = env.level.network_ids_arc().next();
@@ -910,10 +910,10 @@ fn summon_one(
     let mut loaded = nbt.clone();
     loaded.remove("Pos");
     data::apply_entity_nbt(entities, id, &loaded)?;
-    if !entities.spawned(id, reason, 0) {
+    if !env.level.spawned(id, reason, 0) {
         return Err(failed());
     }
-    select::local(entities, env.world, id).ok_or_else(failed)
+    select::local(&env.level.entities, env.world, id).ok_or_else(failed)
 }
 
 /// A condition's count: 1/0 for the boolean conditions, the number of matches for `entity`,

@@ -1,3 +1,4 @@
+use super::drops::award_experience;
 use super::*;
 
 /// An [`Effect::Experience`] spawns its orbs (#134: it borrowed the orb random twice).
@@ -10,8 +11,8 @@ fn experience_effects_spawn_orbs() {
         pos: Vec3::new(0.5, 64.0, 0.5),
         amount: 10,
     };
-    award_experience(&effect, &mut entities, &ids, &mut random);
-    award_experience(&effect, &mut entities, &ids, &mut random);
+    award_experience(&effect, &mut entities, None, &ids, &mut random);
+    award_experience(&effect, &mut entities, None, &ids, &mut random);
     let total: i32 = entities
         .experience_orbs
         .iter()

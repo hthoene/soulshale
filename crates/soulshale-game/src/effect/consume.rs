@@ -132,7 +132,7 @@ mod tests {
         fn max_health(&self) -> f32 {
             20.0
         }
-        fn heal(&mut self, _amount: f32) {}
+        fn heal(&mut self, _amount: f32, _reason: u32) {}
         fn hurt(&mut self, _kind: HurtKind, _amount: f32) -> bool {
             false
         }

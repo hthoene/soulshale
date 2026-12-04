@@ -31,7 +31,7 @@ mod ai;
 mod bedrock;
 mod bedrock_forms;
 mod biomes_light;
-mod block_spawn;
+pub(crate) mod block_spawn;
 mod blocks;
 mod bossbars;
 mod bukkit_setup;
@@ -39,6 +39,7 @@ mod chunk_batch;
 mod chunk_requests;
 mod chunk_state;
 mod chunks;
+mod client_events;
 mod commands;
 mod data;
 mod dialogs;
@@ -75,6 +76,9 @@ mod worlds;
 pub(crate) use bedrock_forms::BedrockForms;
 pub(crate) use chunk_requests::tick_chunk_runtime;
 pub(crate) use chunk_state::PluginTickets;
+pub(crate) use client_events::{
+    UnknownCommandMessage, connection_close, server_command, spawn_location, unknown_command,
+};
 pub(crate) use items::Stacks;
 pub(crate) use player_events::{
     game_mode_change, login, new_component, player_kick, player_message, plugin_game_mode,
@@ -112,6 +116,28 @@ pub(crate) fn load(
             server_jar: hosting::server_jar(dir, pack),
         },
     )
+}
+
+/// Paper's `PlayerAdvancementCriterionGrantEvent` for a player's advancements: asks the
+/// plugins (`PLAYER_ADVANCEMENT_CRITERION`) before a criterion is granted, when one listens.
+pub(crate) fn grant_gate(global: &Global, player: u128) -> soulshale_game::advancements::GrantGate {
+    let host = global.plugins.clone();
+    soulshale_game::advancements::GrantGate(Arc::new(move |advancement: &str, criterion: &str| {
+        let kind = soulshale_abi::v2::events::event::PLAYER_ADVANCEMENT_CRITERION;
+        if !host.wants(kind) {
+            return true;
+        }
+        let mut event = soulshale_plugin_host::GameEvent {
+            kind,
+            entity: player,
+            entity_type: "minecraft:player",
+            key: advancement,
+            text: criterion,
+            ..soulshale_plugin_host::GameEvent::default()
+        };
+        host.game_event(None, &mut event);
+        !event.cancelled
+    }))
 }
 
 /// A block state as text: `minecraft:oak_log[axis=y]`.

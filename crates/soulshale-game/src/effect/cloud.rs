@@ -204,7 +204,7 @@ pub fn potion_hit(
             let at = hit_entity
                 .and_then(|e| ents.store.get(e).map(|e| e.pos()))
                 .unwrap_or(center);
-            spawn_lingering(ents, level.network_ids(), at, owner, stack);
+            spawn_lingering(ents, Some(level), level.network_ids(), at, owner, stack);
         } else {
             splash(
                 level, ents, env, cx, projectile, owner, stack, &contents, potion_box, margin,
@@ -331,6 +331,7 @@ fn splash(
     let mut targets = Vec::new();
     ents.store.for_each_in(&area, false, |id| targets.push(id));
     let margin = f64::from(margin);
+    let mut affected = Vec::new();
     for id in targets {
         let Some(e) = ents.store.get(id) else {
             continue;
@@ -343,7 +344,12 @@ fn splash(
         if dist >= 16.0 {
             continue;
         }
-        let scale = 1.0 - dist.sqrt() / 4.0;
+        affected.push((id, 1.0 - dist.sqrt() / 4.0));
+    }
+    let Some(affected) = splash_event(level, ents, projectile, owner, affected) else {
+        return;
+    };
+    for (id, scale) in affected {
         for effect in &effects {
             if effect.effect.is_instantaneous() {
                 let source = HurtKind::IndirectMagic {
@@ -379,6 +385,45 @@ fn splash(
     }
 }
 
+/// Bukkit's `PotionSplashEvent` of the entities in reach with their intensities: those to
+/// affect, `None` when a plugin cancelled it.
+fn splash_event(
+    level: &Level,
+    ents: &Entities,
+    projectile: Option<EntityId>,
+    owner: Option<EntityId>,
+    affected: Vec<(EntityId, f64)>,
+) -> Option<Vec<(EntityId, f64)>> {
+    let Some(hooks) = ents.hooks_for(soulshale_abi::v2::events::event::POTION_SPLASH) else {
+        return Some(affected);
+    };
+    let uuid = |id: Option<EntityId>| id.and_then(|i| ents.store.get(i)).map_or(0, |e| e.uuid());
+    let ids: Vec<(EntityId, u128)> = affected
+        .iter()
+        .map(|&(id, _)| (id, uuid(Some(id))))
+        .collect();
+    let by_uuid = affected
+        .iter()
+        .map(|&(id, scale)| (uuid(Some(id)), scale))
+        .collect();
+    let kept = crate::hook_events::potion_splash(
+        &*hooks,
+        crate::hooks::HookWorld::split(level, ents),
+        uuid(projectile),
+        uuid(owner),
+        by_uuid,
+    )?;
+    Some(
+        kept.into_iter()
+            .filter_map(|(u, scale)| {
+                ids.iter()
+                    .find(|&&(_, i)| i == u)
+                    .map(|&(id, _)| (id, scale))
+            })
+            .collect(),
+    )
+}
+
 /// `AABB.distanceToSqr(AABB)`.
 fn box_distance_sqr(a: &Aabb, b: &Aabb) -> f64 {
     let dx = (a.min_x - b.max_x).max(0.0).max(b.min_x - a.max_x);
@@ -402,6 +447,7 @@ fn is_affected_by_potions(ents: &Entities, id: EntityId) -> bool {
 /// ticks and by 0.5 per use, after a wait of 10 ticks.
 pub fn spawn_lingering(
     ents: &mut Entities,
+    level: Option<&crate::level::Level>,
     network_ids: &NetworkIds,
     pos: Vec3,
     owner: Option<EntityId>,
@@ -426,7 +472,7 @@ pub fn spawn_lingering(
         .map(|v| v.into_owned().into_boxed_slice()),
         ..CloudData::default()
     };
-    let id = spawn_cloud(ents, network_ids, pos, data);
+    let id = spawn_cloud(ents, level, network_ids, pos, data);
     let custom_data = crate::item_nbt::effective_component(
         stack,
         soulshale_protocol::components::ids::CUSTOM_DATA,
@@ -461,6 +507,7 @@ pub fn owner(ents: &mut Entities, id: EntityId) -> Option<EntityId> {
 /// Adds an area effect cloud.
 pub fn spawn_cloud(
     ents: &mut Entities,
+    level: Option<&crate::level::Level>,
     network_ids: &NetworkIds,
     pos: Vec3,
     data: CloudData,
@@ -475,7 +522,7 @@ pub fn spawn_cloud(
     if let Some(mut e) = ents.store.get_mut(id) {
         e.set_dims(dims_of(radius));
     }
-    ents.spawned(id, soulshale_abi::spawn_reason::DEFAULT, parent);
+    ents.spawned(level, id, soulshale_abi::spawn_reason::DEFAULT, parent);
     id
 }
 

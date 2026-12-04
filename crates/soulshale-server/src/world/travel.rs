@@ -643,7 +643,6 @@ impl ServerWorld {
             };
             if self
                 .level
-                .entities
                 .spawned(p, soulshale_abi::spawn_reason::DIMENSION_TRAVEL, 0)
             {
                 arrived.push(p);
@@ -651,7 +650,6 @@ impl ServerWorld {
         }
         let placed = self.level.load_travelled_entity(nbt).filter(|&id| {
             self.level
-                .entities
                 .spawned(id, soulshale_abi::spawn_reason::DIMENSION_TRAVEL, 0)
         });
         let Some(id) = placed else {
@@ -881,9 +879,8 @@ impl ServerWorld {
     ) {
         if level.load_entity(nbt) {
             // The entity just loaded is the last one.
-            let entities = &mut level.entities;
-            if let Some(&id) = entities.store.columns().id.last() {
-                entities.spawned(id, soulshale_abi::spawn_reason::DIMENSION_TRAVEL, 0);
+            if let Some(&id) = level.entities.store.columns().id.last() {
+                level.spawned(id, soulshale_abi::spawn_reason::DIMENSION_TRAVEL, 0);
             }
         }
     }

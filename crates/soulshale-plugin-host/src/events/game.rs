@@ -150,7 +150,8 @@ impl Fire for Fired<'_, '_> {
 }
 
 impl PluginHost {
-    /// Fires an event of the kinds added since ABI 1.6 when a plugin listens; `world` is the
+    /// Fires an event of the kinds added since ABI 1.6 (or of ABI 2 only, named by its ABI 2
+    /// kind) when a plugin listens; `world` is the
     /// event's world when the caller owns it (handlers may then touch it). Writes the
     /// handlers' changes back into `event`; returns whether it was fired.
     pub fn game_event(
@@ -158,8 +159,8 @@ impl PluginHost {
         world: Option<&mut dyn crate::v2::World>,
         event: &mut GameEvent<'_>,
     ) -> bool {
-        let kind = event.kind;
-        if !self.wants(kind) {
+        let kind = super::kinds::host_kind(event.kind);
+        if !self.inner.events.wants(kind) {
             return false;
         }
         let cancelled = event.cancelled;

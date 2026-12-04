@@ -1099,7 +1099,7 @@ pub fn use_item_on(
             return false;
         }
     }
-    if !ents.spawned(id, soulshale_abi::spawn_reason::DEFAULT, 0) {
+    if !ents.spawned(Some(level), id, soulshale_abi::spawn_reason::DEFAULT, 0) {
         return false;
     }
     if !infinite {
@@ -1161,9 +1161,7 @@ pub fn dispense(
         improved::place(level, &mut ents, id);
         level.entities = ents;
     }
-    level
-        .entities
-        .spawned(id, soulshale_abi::spawn_reason::DISPENSER, 0);
+    level.spawned(id, soulshale_abi::spawn_reason::DISPENSER, 0);
     true
 }
 

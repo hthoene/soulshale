@@ -3,6 +3,7 @@
 mod cpu;
 mod health;
 mod license;
+mod logfile;
 mod logger;
 mod runtime;
 mod terminal;
@@ -237,6 +238,13 @@ fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
     let baseline = cpu::dispatch();
     let runtime = runtime::dispatch(&dir, &version());
     logger::init();
+    // An invalid configuration is reported by the server start; the file stays on then.
+    if soulshale_config::Config::peek(&dir)
+        .ok()
+        .is_none_or(|config| config.server.logging.file)
+    {
+        logger::start_file(&dir);
+    }
     license::write_missing(&dir);
     runtime.log();
     match baseline {
@@ -290,6 +298,7 @@ fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
         }
     };
     terminal::finish();
+    log::logger().flush();
     if started {
         ExitCode::SUCCESS
     } else {

@@ -51,7 +51,9 @@ pub(crate) fn fire(
     h: Handlers<'_>,
 ) {
     use soulshale_abi::event as k;
-    if e.kind < k::ENTITY_SPAWN {
+    if e.kind >= 0x100 {
+        super::only_v2::fire(e, text, c, conv, h);
+    } else if e.kind < k::ENTITY_SPAWN {
         player(e, text, c, conv, h);
     } else if e.kind < k::BLOCK_DROP {
         entity(e, text, c, conv, h);

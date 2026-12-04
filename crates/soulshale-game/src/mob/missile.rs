@@ -313,10 +313,9 @@ fn spawn_owned(
         let parent = owner
             .and_then(|o| t.ents.store.get(o))
             .map_or(0, |e| e.uuid());
-        t.ents
-            .spawned(id, soulshale_abi::spawn_reason::DEFAULT, parent);
+        t.spawned(id, soulshale_abi::spawn_reason::DEFAULT, parent);
     } else {
-        t.ents.launched(id, owner);
+        t.ents.launched(Some(t.level), id, owner);
     }
     id
 }

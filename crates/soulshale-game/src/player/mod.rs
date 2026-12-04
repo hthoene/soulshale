@@ -31,7 +31,8 @@ pub mod world;
 pub use chunks::{ChunkSource, PlayerChunks};
 pub use connection::{
     AdminRequest, AttackPose, ChatContext, ChatRequest, Connection, EntityAction, Handled,
-    PlayerChatState, PlayerState, SignedCommand, VehicleInput, effective_view_distance,
+    PlayerChatState, PlayerState, SignedCommand, VehicleInput, client_options,
+    client_options_event, effective_view_distance,
 };
 pub use movement::{Body, Kick, MoveContext, MoveRequest, Movement};
 pub use sink::PacketSink;
@@ -86,6 +87,12 @@ pub struct ClientInformation {
     pub allows_listing: bool,
     /// Which chat the player wants to see.
     pub chat_visibility: ChatVisibility,
+    /// Whether chat colors are shown.
+    pub chat_colors: bool,
+    /// Whether text filtering is on.
+    pub text_filtering: bool,
+    /// Which particles the client shows.
+    pub particle_status: soulshale_protocol::packets::common::ParticleStatus,
 }
 
 impl Default for ClientInformation {
@@ -98,6 +105,9 @@ impl Default for ClientInformation {
             main_hand: MainHand::Right,
             allows_listing: false,
             chat_visibility: ChatVisibility::Full,
+            chat_colors: true,
+            text_filtering: false,
+            particle_status: soulshale_protocol::packets::common::ParticleStatus::All,
         }
     }
 }
@@ -337,6 +347,26 @@ pub fn player_event(
     fill(&mut event);
     hooks.event(world, &mut event);
     Some(event)
+}
+
+/// Paper's `PlayerLocaleChangeEvent` (`ServerPlayer.updateOptions`): the client reported
+/// another language than before (`PLAYER_LOCALE_CHANGE`).
+pub fn locale_change(
+    level: &crate::level::Level,
+    player: u128,
+    before: &ClientInformation,
+    state: &PlayerState,
+) {
+    let kind = soulshale_abi::v2::events::event::PLAYER_LOCALE_CHANGE;
+    if let Some(client) = &state.client
+        && client.language != before.language
+        && let Some(hooks) = level.hooks_for(kind)
+    {
+        let world = crate::hooks::HookWorld::of(level);
+        player_event(&*hooks, world, kind, player, |e| {
+            e.key.clone_from(&client.language);
+        });
+    }
 }
 
 #[cfg(test)]

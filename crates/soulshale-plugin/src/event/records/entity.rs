@@ -869,6 +869,255 @@ impl<'a> AttributeChangeEvent<'a> {
     }
 }
 
+///  `ENTITY_REGAIN_HEALTH`. Since 2.2.
+///
+/// The record of [`EntityRegainHealth`](super::super::EntityRegainHealth).
+#[derive(Debug)]
+pub struct RegainHealthEvent<'a> {
+    raw: &'a mut abi::events::RegainHealthEvent,
+}
+
+impl<'a> Event<'a> for RegainHealthEvent<'a> {
+    type Raw = abi::events::RegainHealthEvent;
+
+    fn wrap(raw: &'a mut abi::events::RegainHealthEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> RegainHealthEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::RegainHealthEvent {
+        self.raw
+    }
+
+    ///  The entity.
+    pub fn entity(&self) -> abi::Uuid {
+        self.raw.entity
+    }
+
+    ///  Its type.
+    pub fn kind(&self) -> abi::Key {
+        self.raw.kind
+    }
+
+    ///  The health regained; changeable.
+    pub fn amount(&self) -> f32 {
+        self.raw.amount
+    }
+
+    /// Changes `amount`.
+    pub fn set_amount(&mut self, value: f32) {
+        self.raw.amount = value;
+    }
+
+    ///  One of `regain_reason`.
+    pub fn reason(&self) -> u32 {
+        self.raw.reason
+    }
+}
+
+///  `ENTITY_COMBUST`. Since 2.2.
+///
+/// The record of [`EntityCombust`](super::super::EntityCombust).
+#[derive(Debug)]
+pub struct CombustEvent<'a> {
+    raw: &'a mut abi::events::CombustEvent,
+}
+
+impl<'a> Event<'a> for CombustEvent<'a> {
+    type Raw = abi::events::CombustEvent;
+
+    fn wrap(raw: &'a mut abi::events::CombustEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> CombustEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::CombustEvent {
+        self.raw
+    }
+
+    ///  The entity.
+    pub fn entity(&self) -> abi::Uuid {
+        self.raw.entity
+    }
+
+    ///  Its type.
+    pub fn kind(&self) -> abi::Key {
+        self.raw.kind
+    }
+
+    ///  How long it burns, in seconds; changeable.
+    pub fn seconds(&self) -> f32 {
+        self.raw.seconds
+    }
+
+    /// Changes `seconds`.
+    pub fn set_seconds(&mut self, value: f32) {
+        self.raw.seconds = value;
+    }
+
+    ///  One of `combust_cause`.
+    pub fn cause(&self) -> u32 {
+        self.raw.cause
+    }
+
+    ///  The entity that sets it on fire (`Uuid::NIL` unless the cause is an entity).
+    pub fn combuster(&self) -> abi::Uuid {
+        self.raw.combuster
+    }
+
+    ///  The block that sets it on fire (for the cause block).
+    pub fn pos(&self) -> abi::BlockPos {
+        self.raw.pos
+    }
+}
+
+///  `ENTITY_SHOOT_BOW`. Since 2.2.
+///
+/// The record of [`EntityShootBow`](super::super::EntityShootBow).
+#[derive(Debug)]
+pub struct ShootBowEvent<'a> {
+    raw: &'a mut abi::events::ShootBowEvent,
+}
+
+impl<'a> Event<'a> for ShootBowEvent<'a> {
+    type Raw = abi::events::ShootBowEvent;
+
+    fn wrap(raw: &'a mut abi::events::ShootBowEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> ShootBowEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::ShootBowEvent {
+        self.raw
+    }
+
+    ///  The shooter.
+    pub fn shooter(&self) -> abi::Uuid {
+        self.raw.shooter
+    }
+
+    ///  Its type.
+    pub fn kind(&self) -> abi::Key {
+        self.raw.kind
+    }
+
+    ///  The bow or crossbow.
+    pub fn bow(&self) -> crate::event::ItemRef<'a> {
+        crate::event::ItemRef::new(self.raw.bow)
+    }
+
+    ///  The ammunition shot.
+    pub fn consumable(&self) -> crate::event::ItemRef<'a> {
+        crate::event::ItemRef::new(self.raw.consumable)
+    }
+
+    ///  The projectile (not in the world yet).
+    pub fn projectile(&self) -> abi::Uuid {
+        self.raw.projectile
+    }
+
+    ///  Its type.
+    pub fn projectile_kind(&self) -> abi::Key {
+        self.raw.projectile_kind
+    }
+
+    ///  The hand holding the bow (`hand`).
+    pub fn hand(&self) -> u32 {
+        self.raw.hand
+    }
+
+    ///  The force: a bow's draw (0 to 1), a crossbow's projectile speed.
+    pub fn force(&self) -> f32 {
+        self.raw.force
+    }
+}
+
+///  `ENTITY_CHANGE_BLOCK`. Since 2.2.
+///
+/// The record of [`EntityChangeBlock`](super::super::EntityChangeBlock).
+#[derive(Debug)]
+pub struct ChangeBlockEvent<'a> {
+    raw: &'a mut abi::events::ChangeBlockEvent,
+}
+
+impl<'a> Event<'a> for ChangeBlockEvent<'a> {
+    type Raw = abi::events::ChangeBlockEvent;
+
+    fn wrap(raw: &'a mut abi::events::ChangeBlockEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> ChangeBlockEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::ChangeBlockEvent {
+        self.raw
+    }
+
+    ///  The world.
+    pub fn world(&self) -> abi::WorldHandle {
+        self.raw.world
+    }
+
+    ///  The entity.
+    pub fn entity(&self) -> abi::Uuid {
+        self.raw.entity
+    }
+
+    ///  Its type.
+    pub fn kind(&self) -> abi::Key {
+        self.raw.kind
+    }
+
+    ///  The block.
+    pub fn pos(&self) -> abi::BlockPos {
+        self.raw.pos
+    }
+
+    ///  The state the block is about to get.
+    pub fn state(&self) -> abi::BlockState {
+        self.raw.state
+    }
+}
+
 ///  `PROJECTILE_LAUNCH`.
 ///
 /// The record of [`ProjectileLaunch`](super::super::ProjectileLaunch).
@@ -973,6 +1222,60 @@ impl<'a> ProjectileHitEvent<'a> {
     ///  The face hit, one of `face`.
     pub fn face(&self) -> u32 {
         self.raw.face
+    }
+}
+
+///  `POTION_SPLASH`. Since 2.2.
+///
+/// The record of [`PotionSplash`](super::super::PotionSplash).
+#[derive(Debug)]
+pub struct PotionSplashEvent<'a> {
+    raw: &'a mut abi::events::PotionSplashEvent,
+}
+
+impl<'a> Event<'a> for PotionSplashEvent<'a> {
+    type Raw = abi::events::PotionSplashEvent;
+
+    fn wrap(raw: &'a mut abi::events::PotionSplashEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> PotionSplashEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::PotionSplashEvent {
+        self.raw
+    }
+
+    ///  The potion.
+    pub fn potion(&self) -> abi::Uuid {
+        self.raw.potion
+    }
+
+    ///  Its thrower (`Uuid::NIL` for none).
+    pub fn shooter(&self) -> abi::Uuid {
+        self.raw.shooter
+    }
+
+    ///  The entities in reach.
+    pub fn entities(&self) -> &'a [abi::Uuid] {
+        // SAFETY: the host's list is valid during the handler.
+        unsafe { crate::event::slice(self.raw.entities) }
+    }
+
+    ///  Their intensities (0 to 1) in the order of `entities`; changeable (0 leaves the
+    ///  entity out).
+    pub fn intensities(&mut self) -> &mut [f64] {
+        // SAFETY: the host's list is valid during the handler and only this view uses it.
+        unsafe { crate::event::slice_mut(self.raw.intensities) }
     }
 }
 

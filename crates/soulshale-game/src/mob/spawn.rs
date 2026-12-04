@@ -1650,7 +1650,7 @@ fn add_mob_with_look(
     reason: u32,
 ) -> EntityId {
     let id = add_mob_raw_looking(level, mob, pos, y_rot, head, body);
-    level.entities.spawned(id, reason, 0);
+    level.spawned(id, reason, 0);
     if extra.is_empty() || !level.entities.store.contains(id) {
         return id;
     }
@@ -1686,7 +1686,7 @@ fn add_mob_with_look(
         } else {
             reason
         };
-        level.entities.spawned(other, reason, parent);
+        level.spawned(other, reason, parent);
     }
     id
 }
@@ -1701,7 +1701,7 @@ pub fn add_mob(
     reason: SpawnReason,
 ) -> EntityId {
     let id = add_mob_raw(level, mob, pos, y_rot);
-    level.entities.spawned(id, reason.abi(), 0);
+    level.spawned(id, reason.abi(), 0);
     id
 }
 

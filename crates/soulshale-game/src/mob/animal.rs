@@ -9,8 +9,8 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
-use soulshale_base::random::RandomSource;
-use soulshale_base::{BlockPos, Vec3};
+use soulshale_abi::spawn_reason;
+use soulshale_base::{BlockPos, Vec3, random::RandomSource};
 use soulshale_config::GameMode;
 use soulshale_protocol::SharedPacket;
 use soulshale_protocol::packets::play::clientbound::{EntityEvent, SoundSource};
@@ -272,7 +272,7 @@ pub fn breed(
     };
     let child = super::spawn(ents, level.network_ids(), uuid, pos, rot, child);
     let parent_uuid = ents.store.get(parent).map_or(0, |e| e.uuid());
-    ents.spawned(child, soulshale_abi::spawn_reason::BREEDING, parent_uuid);
+    ents.spawned(Some(level), child, spawn_reason::BREEDING, parent_uuid);
     award_breeding(ents, parent, partner, Some(child));
     for id in [parent, partner] {
         if let Some(m) = ents.mob_mut(id) {
@@ -292,7 +292,7 @@ pub fn breed(
         None => 0,
     };
     if xp > 0 {
-        crate::experience_orb::spawn(ents, level.network_ids(), pos, Vec3::ZERO, xp);
+        crate::experience_orb::spawn(ents, Some(level), level.network_ids(), pos, Vec3::ZERO, xp);
     }
 }
 
@@ -1357,7 +1357,7 @@ fn spawn_offspring(
     // `offspring.applyComponentsFromItemStack(spawnEggStack)`.
     super::item_components::apply_components(ents, id, &stack);
     let parent = ents.store.get(target).map_or(0, |e| e.uuid());
-    if !ents.spawned(id, soulshale_abi::spawn_reason::SPAWN_ITEM_USE, parent) {
+    if !ents.spawned(Some(level), id, spawn_reason::SPAWN_ITEM_USE, parent) {
         return true;
     }
     use_item(ents, player, hand);
@@ -1586,7 +1586,7 @@ pub fn use_spawn_egg_on(
     m.y_body_rot = yaw;
     let id = super::spawn(ents, network_ids, uuid, p, rot, m);
     super::item_components::apply_spawn_item(ents, id, stack);
-    if !ents.spawned(id, soulshale_abi::spawn_reason::SPAWN_ITEM_USE, 0) {
+    if !ents.spawned(Some(level), id, spawn_reason::SPAWN_ITEM_USE, 0) {
         return true;
     }
     play_ambient_sound(ents, env, id);
@@ -1659,12 +1659,12 @@ pub fn spawn_from_item(
     if reason == super::fam::SpawnReason::Bucket {
         super::fam::load_bucket_flags(ents, id, stack);
     }
-    if !ents.spawned(id, reason.abi(), 0) {
+    if !level.spawned(id, reason.abi(), 0) {
         return None;
     }
     // `mob.playAmbientSound()`: `makeSound` draws the volume and pitch before `playSound`
     // checks `isSilent`.
-    let m = ents.mob_mut(id)?;
+    let m = level.entities.mob_mut(id)?;
     let Some(sound) = kinds::ambient_sound(m) else {
         return Some(id);
     };

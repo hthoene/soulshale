@@ -169,6 +169,12 @@ These apply to the whole server.
 | `early-warning-after` | setting |  | `10` | `10` | `10` | `10` | `10` | `10` | Seconds without a finished tick after which a first warning is logged. Integer from 1 to 3600. Also accepts `"disabled"`. Environment: `SOULSHALE_WATCHDOG__EARLY_WARNING_AFTER`. |
 | `warning-interval` | setting |  | `5` | `5` | `5` | `5` | `5` | `5` | Seconds between further warnings while the server hangs. Integer from 1 to 3600. Environment: `SOULSHALE_WATCHDOG__WARNING_INTERVAL`. |
 
+#### `[logging]`
+
+| Key | Kind | Restart | `vanilla` | `technical` | `paper` | `spigot` | `performance` | `crowd` | Description |
+|---|---|---|---|---|---|---|---|---|---|
+| `file` | setting | yes | `true` | `true` | `true` | `true` | `true` | `true` | Also write the console's log lines, without colours, to `logs/latest.log` like Vanilla; at the start the previous file is compressed to `logs/<yyyy-MM-dd>-<n>.log.gz`. Plugins that read or share the server log need it. Environment: `SOULSHALE_LOGGING__FILE`. |
+
 #### `[security]`
 
 | Key | Kind | Restart | `vanilla` | `technical` | `paper` | `spigot` | `performance` | `crowd` | Description |

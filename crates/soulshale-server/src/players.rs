@@ -57,7 +57,10 @@ use crate::global::Global;
 pub(crate) use crate::net_sink::NetSink;
 use crate::player_list::Uuid;
 
+mod arrival;
 mod connection_tick;
+pub(crate) use arrival::SpawnAt;
+use arrival::{load_motion, load_post_effects, load_tags};
 
 /// Packets handled per player and tick; the rest waits for the next tick (SEC-16).
 const PACKETS_PER_TICK: usize = 128;
@@ -358,11 +361,16 @@ pub(crate) struct Arrival {
     pub(crate) transferred: bool,
     /// Protocol, brand and packet counts of a network connection.
     pub(crate) details: Option<Arc<soulshale_net::ClientDetails>>,
+    /// Where a plugin puts a new player (`PLAYER_SPAWN_LOCATION`).
+    pub(crate) spawn_at: Option<SpawnAt>,
 }
 
 /// The players' side of a world.
 pub(crate) struct WorldPlayers {
     pub(crate) level: LevelInfo,
+    /// A plugin's own spawn of the default world's Nether or End (Paper's level overrides);
+    /// the server's respawn data stays untouched.
+    pub(crate) own_spawn: Option<soulshale_storage::level_dat::Spawn>,
     store: PlayerDataStore,
     view_distance: i32,
     leaving: Vec<(EntityId, Option<Box<Component>>)>,
@@ -399,6 +407,7 @@ impl WorldPlayers {
         WorldPlayers {
             view_distance: level.view_distance,
             level,
+            own_spawn: None,
             store,
             leaving: Vec::new(),
             left: Vec::new(),
@@ -458,11 +467,14 @@ impl WorldPlayers {
                 (saved.rotation[0], saved.rotation[1]),
                 saved.on_ground,
             ),
-            None => (
-                fresh_spawn.unwrap_or(self.level.spawn.0),
-                (self.level.spawn.1, 0.0),
-                true,
-            ),
+            None => match &arrival.spawn_at {
+                Some(at) => (at.pos, at.rot, true),
+                None => (
+                    fresh_spawn.unwrap_or(self.level.spawn.0),
+                    (self.level.spawn.1, 0.0),
+                    true,
+                ),
+            },
         };
         let center = chunk_of(pos);
         let view_distance = effective_view_distance(&arrival.client, self.view_distance);
@@ -487,10 +499,11 @@ impl WorldPlayers {
             None => StatsCounter::default(),
         };
         stats.mark_all_dirty();
-        let advancements = PlayerAdvancements::load(
+        let mut advancements = PlayerAdvancements::load(
             global.systems.advancements(),
             arrival.advancements.as_deref(),
         );
+        advancements.grant_gate = Some(crate::plugins::grant_gate(global, arrival.uuid));
         let recipe_book = match (
             arrival
                 .saved
@@ -582,6 +595,12 @@ impl WorldPlayers {
             pos.x,
             pos.y,
             pos.z
+        );
+        arrival::initial_client_options(
+            global,
+            self.level.dimension.as_str(),
+            arrival.uuid,
+            &player.client,
         );
         let rules = global.level.rules().clone();
         join::send_login(
@@ -912,6 +931,7 @@ impl WorldPlayers {
                 Handled::Disconnected => self.leaving.push((id, None)),
                 Handled::Kick(reason) => self.leaving.push((id, Some(reason))),
             }
+            soulshale_game::player::client_options(level, actor.uuid, &player.client, &state);
             let Some(mut entity) = level.entities.store.get_mut(id) else {
                 continue;
             };
@@ -1336,18 +1356,8 @@ impl WorldPlayers {
                 });
                 let infinite = player.game_mode == GameMode::Creative;
                 // `AbstractArrow.playerTouch`: arrows and tridents in the ground.
-                let mut projectiles = Vec::new();
-                store.for_each_non_player_in(&reach, |e| projectiles.push(e));
-                for p in projectiles {
-                    if soulshale_game::mob::projectile::try_pickup(
-                        &mut level.entities,
-                        p,
-                        player,
-                        id,
-                    ) {
-                        taken_projectiles.push((p, id));
-                    }
-                }
+                let taken_arrows = &mut taken_projectiles;
+                soulshale_game::mob::arrow_pickup::take(level, &reach, player, id, taken_arrows);
                 let Entities { store, items, .. } = &mut level.entities;
                 for item_id in near {
                     let Some(row) = store.get(item_id).map(|e| e.kind_row()) else {
@@ -1888,51 +1898,6 @@ const LIVE_KEYS: [&str; 16] = [
     "last_hurt_by_player",
     "last_hurt_by_player_memory_time",
 ];
-
-/// `Entity.load`'s `Tags`.
-fn load_tags(data: &soulshale_nbt::Compound) -> Vec<String> {
-    match data.get("Tags") {
-        Some(Tag::List(list)) => list
-            .0
-            .iter()
-            .filter_map(|t| t.as_str().map(str::to_owned))
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
-/// `Entity.load`'s `Motion`: components beyond 10 become 0.
-fn load_motion(data: &soulshale_nbt::Compound) -> Vec3 {
-    let clamp = |v: f64| {
-        if v.is_finite() && v.abs() <= 10.0 {
-            v
-        } else {
-            0.0
-        }
-    };
-    match data.get("Motion") {
-        Some(Tag::List(list)) => match list.0.as_slice() {
-            [Tag::Double(x), Tag::Double(y), Tag::Double(z)] => {
-                Vec3::new(clamp(*x), clamp(*y), clamp(*z))
-            }
-            _ => Vec3::ZERO,
-        },
-        _ => Vec3::ZERO,
-    }
-}
-
-/// `ServerPlayer.readAdditionalSaveData`'s `post_effects`: the valid identifiers.
-fn load_post_effects(data: &soulshale_nbt::Compound) -> Vec<String> {
-    let Some(soulshale_nbt::Tag::List(list)) = data.get("post_effects") else {
-        return Vec::new();
-    };
-    list.0
-        .iter()
-        .filter_map(|t| t.as_str())
-        .filter_map(|id| soulshale_protocol::types::Identifier::new(id).ok())
-        .map(|id| id.to_string())
-        .collect()
-}
 
 /// What the block and item handling of a tick needs from the world.
 pub(crate) struct WorldBlocks<'a> {

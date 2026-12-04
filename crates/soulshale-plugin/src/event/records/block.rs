@@ -475,3 +475,54 @@ impl<'a> DispenseEvent<'a> {
         crate::event::ItemRef::new(self.raw.item)
     }
 }
+
+///  `BLOCK_RECEIVE_GAME_EVENT`. Since 2.2.
+///
+/// The record of [`BlockReceiveGameEvent`](super::super::BlockReceiveGameEvent).
+#[derive(Debug)]
+pub struct BlockGameEvent<'a> {
+    raw: &'a mut abi::events::BlockGameEvent,
+}
+
+impl<'a> Event<'a> for BlockGameEvent<'a> {
+    type Raw = abi::events::BlockGameEvent;
+
+    fn wrap(raw: &'a mut abi::events::BlockGameEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> BlockGameEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::BlockGameEvent {
+        self.raw
+    }
+
+    ///  The world.
+    pub fn world(&self) -> abi::WorldHandle {
+        self.raw.world
+    }
+
+    ///  The listening block.
+    pub fn pos(&self) -> abi::BlockPos {
+        self.raw.pos
+    }
+
+    ///  The game event, e.g. the key of `minecraft:step`.
+    pub fn event(&self) -> abi::Key {
+        self.raw.event
+    }
+
+    ///  The entity that caused it (zero for none).
+    pub fn source(&self) -> abi::Uuid {
+        self.raw.source
+    }
+}

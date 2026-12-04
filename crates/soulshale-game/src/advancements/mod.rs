@@ -23,7 +23,7 @@ pub mod view;
 
 use std::collections::{BTreeMap, HashMap};
 
-pub use progress::{Grant, PlayerAdvancements};
+pub use progress::{Grant, GrantFn, GrantGate, PlayerAdvancements};
 use serde_json::Value;
 use soulshale_protocol::packets::play::clientbound::{AdvancementDisplay, AdvancementEntry};
 use soulshale_protocol::text::{Color, Component, HoverEvent, NamedColor};

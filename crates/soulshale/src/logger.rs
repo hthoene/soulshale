@@ -6,18 +6,27 @@
 //! On a console that shows colours, WARN lines are yellow, ERROR lines red and `§` codes in
 //! messages become terminal colours; everywhere else the codes are stripped and lines stay plain
 //! text. `SOULSHALE_COLOR=always|never` overrides the detection, `NO_COLOR` turns colours off.
+//!
+//! With [`start_file`] the same lines, always plain, also go to `logs/latest.log` ([`logfile`]).
 
 use std::fmt::{self, Write as _};
 use std::io::{IsTerminal as _, Write as _};
-use std::sync::{Mutex, PoisonError};
+use std::path::Path;
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
+
+use crate::logfile::{self, Message};
 
 /// Where log lines go while the console line editor runs: it prints them above the input line.
 type Printer = Box<dyn rustyline::ExternalPrinter + Send>;
 
 static PRINTER: Mutex<Option<Printer>> = Mutex::new(None);
+
+/// The writer thread of `logs/latest.log`, once started.
+static FILE: OnceLock<Sender<Message>> = OnceLock::new();
 
 struct ConsoleLogger {
     level: LevelFilter,
@@ -34,53 +43,80 @@ impl Log for ConsoleLogger {
         if !self.enabled(record.metadata()) {
             return;
         }
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let file = FILE.get().map(|file| {
+            let mut line = String::with_capacity(128);
+            let _ = write_line(&mut line, false, secs, record);
+            (file, line)
+        });
         let mut printer = PRINTER.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(printer) = printer.as_mut() {
-            let mut line = String::with_capacity(128);
-            let _ = self.write_line(&mut line, record);
+            let line = match &file {
+                Some((_, line)) if !self.color => line.clone(),
+                _ => {
+                    let mut line = String::with_capacity(128);
+                    let _ = write_line(&mut line, self.color, secs, record);
+                    line
+                }
+            };
             let _ = printer.print(line);
+        } else if let Some((_, line)) = file.as_ref().filter(|_| !self.color) {
+            let _ = std::io::stderr().lock().write_all(line.as_bytes());
         } else {
             let mut out = IoWriter(std::io::stderr().lock());
-            let _ = self.write_line(&mut out, record);
+            let _ = write_line(&mut out, self.color, secs, record);
+        }
+        drop(printer);
+        if let Some((file, line)) = file {
+            let _ = file.send(Message::Line(line));
         }
     }
 
     fn flush(&self) {
         let _ = std::io::stderr().flush();
+        if let Some(file) = FILE.get() {
+            let (answer, done) = mpsc::channel();
+            if file.send(Message::Flush(answer)).is_ok() {
+                let _ = done.recv();
+            }
+        }
     }
 }
 
-impl ConsoleLogger {
-    fn write_line(&self, out: &mut impl fmt::Write, record: &Record<'_>) -> fmt::Result {
-        let secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
-        let (h, m, s) = ((secs / 3600) % 24, (secs / 60) % 60, secs % 60);
-        let thread = std::thread::current();
-        let name = thread.name().unwrap_or("unnamed");
-        let (level, base) = match record.level() {
-            Level::Error => ("ERROR", "\x1b[31m"),
-            Level::Warn => ("WARN", "\x1b[33m"),
-            Level::Info => ("INFO", ""),
-            Level::Debug => ("DEBUG", ""),
-            Level::Trace => ("TRACE", ""),
-        };
-        let base = if self.color { base } else { "" };
-        out.write_str(base)?;
-        write!(out, "[{h:02}:{m:02}:{s:02}] [{name}/{level}]: ")?;
-        let mut codes = Codes {
-            out: &mut *out,
-            color: self.color,
-            base,
-            state: State::Text,
-            styled: !base.is_empty(),
-        };
-        write!(codes, "{}", record.args())?;
-        if codes.styled {
-            out.write_str("\x1b[0m")?;
-        }
-        out.write_str("\n")
+/// Writes one log line; `color` turns `§` codes into terminal colours (else they are stripped).
+fn write_line(
+    out: &mut impl fmt::Write,
+    color: bool,
+    secs: u64,
+    record: &Record<'_>,
+) -> fmt::Result {
+    let (h, m, s) = ((secs / 3600) % 24, (secs / 60) % 60, secs % 60);
+    let thread = std::thread::current();
+    let name = thread.name().unwrap_or("unnamed");
+    let (level, base) = match record.level() {
+        Level::Error => ("ERROR", "\x1b[31m"),
+        Level::Warn => ("WARN", "\x1b[33m"),
+        Level::Info => ("INFO", ""),
+        Level::Debug => ("DEBUG", ""),
+        Level::Trace => ("TRACE", ""),
+    };
+    let base = if color { base } else { "" };
+    out.write_str(base)?;
+    write!(out, "[{h:02}:{m:02}:{s:02}] [{name}/{level}]: ")?;
+    let mut codes = Codes {
+        out: &mut *out,
+        color,
+        base,
+        state: State::Text,
+        styled: !base.is_empty(),
+    };
+    write!(codes, "{}", record.args())?;
+    if codes.styled {
+        out.write_str("\x1b[0m")?;
     }
+    out.write_str("\n")
 }
 
 /// `fmt::Write` over an `io::Write`.
@@ -279,6 +315,17 @@ pub fn init() {
     }));
     if log::set_logger(logger).is_ok() {
         log::set_max_level(level);
+    }
+}
+
+/// Also writes the log lines to `<dir>/logs/latest.log` from now on, after archiving the
+/// previous one.
+pub fn start_file(dir: &Path) {
+    match logfile::start(dir) {
+        Ok(file) => {
+            let _ = FILE.set(file);
+        }
+        Err(e) => log::warn!("Cannot start the log file writer: {e}"),
     }
 }
 

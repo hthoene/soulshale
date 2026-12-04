@@ -671,8 +671,15 @@ impl GameWorld {
         // `EntityAction::BindToFence`: the fence ties the player's leashed mobs.
         if let Some(fence) = bind_fence {
             let network_ids = Arc::clone(&self.network_ids);
-            self.with_env(|_, ents, env, _| {
-                soulshale_game::mob::tame::bind_player_mobs(ents, env, &network_ids, id, fence);
+            self.with_env(|level, ents, env, _| {
+                soulshale_game::mob::tame::bind_player_mobs(
+                    ents,
+                    Some(level),
+                    env,
+                    &network_ids,
+                    id,
+                    fence,
+                );
             });
         }
         // The entity side of `useItemOn` (`EntityAction::UseItemOn`): spawn eggs, leads,
@@ -1318,15 +1325,7 @@ impl GameWorld {
             }
             if let Effect::Experience { pos, amount } = effect {
                 // The merge group comes from the level random (`tryMergeToExisting`).
-                let (entities, network_ids, random) = self.level.entity_parts();
-                soulshale_game::experience_orb::award_in(
-                    entities,
-                    network_ids,
-                    random,
-                    pos,
-                    soulshale_base::Vec3::default(),
-                    amount,
-                );
+                soulshale_game::experience_orb::award(&mut self.level, pos, amount);
             }
             if let Effect::DropItem {
                 uuid,

@@ -616,6 +616,7 @@ pub(crate) fn arrival(
         inbox,
         transferred: joined.transferred,
         details: Some(joined.details),
+        spawn_at: None,
     };
     (arrival, sink)
 }

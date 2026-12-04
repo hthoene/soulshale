@@ -552,8 +552,16 @@ fn check_crystals(t: &mut Tick<'_, '_>) {
         } else {
             let m = t.mob();
             if m.tick_count % 10 == 0 && m.health < m.max_health() {
-                m.health += 1.0;
-                t.core_mut().mark_data_dirty();
+                let id = t.id;
+                if let Some(amount) = crate::mob::living::regain(
+                    t,
+                    id,
+                    1.0,
+                    crate::hook_events::regain_reason::ENDER_CRYSTAL,
+                ) {
+                    t.mob().health += amount;
+                    t.core_mut().mark_data_dirty();
+                }
             }
         }
     }

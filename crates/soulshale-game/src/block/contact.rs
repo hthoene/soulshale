@@ -278,10 +278,14 @@ pub fn trample_farmland(level: &mut Level, pos: BlockPos, source: Option<EntityI
     if !level.block(pos).is(ids::FARMLAND) {
         return;
     }
-    if source.is_some_and(|s| physical_cancelled(level, pos, s)) {
+    let dirt = ids::DIRT.default_state();
+    // Bukkit's `PlayerInteractEvent` `PHYSICAL` of a player, then `EntityChangeBlockEvent`.
+    if source.is_some_and(|s| {
+        physical_cancelled(level, pos, s)
+            || !crate::hook_events::change_block_in(level, s, pos, dirt)
+    }) {
         return;
     }
-    let dirt = ids::DIRT.default_state();
     push_entities_up(level, pos, 15.0 / 16.0);
     level.set_block_and_update(pos, dirt);
     level.game_event_block(

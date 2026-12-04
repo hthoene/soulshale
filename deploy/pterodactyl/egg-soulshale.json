@@ -2563,6 +2563,16 @@
       "field_type": "text"
     },
     {
+      "name": "Logging: File",
+      "description": "Also write the console's log lines, without colours, to `logs/latest.log` like Vanilla; at the start the previous file is compressed to `logs/<yyyy-MM-dd>-<n>.log.gz`. Plugins that read or share the server log need it. default: the profile's value (paper profile: true). soulshale.toml: logging.file.",
+      "env_variable": "SOULSHALE_LOGGING__FILE",
+      "default_value": "default",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|in:default,true,false",
+      "field_type": "text"
+    },
+    {
       "name": "Network: Compression Level",
       "description": "zlib level of compressed packets: 1 (fastest) to 9 (smallest) as in zlib, 10 to 12 smaller still but many times slower (a chunk packet takes about 15 times as long at 10 as at 4). \"auto\": level 4; while a player's connection is slower than what is sent (a slow upload), its chunk packets get the smallest of the levels 6, 9 and 10 that still compresses at least four times as fast as the connection carries the data, measured per connection: 4 to 10 % fewer bytes, and the CPU never holds the connection up. With a single network thread always level 4. A chunk packet compressed at a slower level is kept and serves every player. Range: 1 to 12. Also accepts auto. Empty: the profile's value (paper profile: auto). soulshale.toml: network.compression-level.",
       "env_variable": "SOULSHALE_NETWORK__COMPRESSION_LEVEL",

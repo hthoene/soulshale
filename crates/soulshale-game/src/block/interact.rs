@@ -99,9 +99,7 @@ fn revive_statue(level: &mut Level, state: BlockState, pos: BlockPos) {
         rot,
         golem,
     );
-    level
-        .entities
-        .spawned(id, soulshale_abi::spawn_reason::TRIGGERED, 0);
+    level.spawned(id, soulshale_abi::spawn_reason::TRIGGERED, 0);
 }
 
 /// The plant of a flower pot (`FlowerPotBlock.potted`), `None` for the empty pot.

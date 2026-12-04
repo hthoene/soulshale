@@ -328,7 +328,7 @@ pub fn spawn_stand(
     };
     let id = crate::mob::spawn(&mut level.entities, &network_ids, uuid, pos, rot, m);
     apply_entity_data_component(&mut level.entities, id, stack);
-    level.entities.spawned(id, reason, 0);
+    level.spawned(id, reason, 0);
     id
 }
 

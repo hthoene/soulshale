@@ -324,6 +324,176 @@ impl EventKind for PlayerCustomClick {
     type Event<'a> = CustomClickEvent<'a>;
 }
 
+///  Since 2.2. A player's food level is about to change: eating, exhaustion, the
+///  Saturation effect, cake (`FoodLevelEvent`); cancellable.
+#[derive(Debug)]
+pub enum PlayerFoodLevelChange {}
+
+impl EventKind for PlayerFoodLevelChange {
+    const KIND: u32 = abi::events::event::PLAYER_FOOD_LEVEL_CHANGE;
+    type Event<'a> = FoodLevelEvent<'a>;
+}
+
+///  Since 2.2. A player is about to empty or fill a bucket
+///  (`BucketEvent`); cancellable.
+#[derive(Debug)]
+pub enum PlayerBucket {}
+
+impl EventKind for PlayerBucket {
+    const KIND: u32 = abi::events::event::PLAYER_BUCKET;
+    type Event<'a> = BucketEvent<'a>;
+}
+
+///  Since 2.2. A player's client reported another language
+///  (`LocaleChangeEvent`).
+#[derive(Debug)]
+pub enum PlayerLocaleChange {}
+
+impl EventKind for PlayerLocaleChange {
+    const KIND: u32 = abi::events::event::PLAYER_LOCALE_CHANGE;
+    type Event<'a> = LocaleChangeEvent<'a>;
+}
+
+///  Since 2.2. A player is about to pick up an arrow or trident from the ground
+///  (`PickupArrowEvent`); cancellable.
+#[derive(Debug)]
+pub enum PlayerPickupArrow {}
+
+impl EventKind for PlayerPickupArrow {
+    const KIND: u32 = abi::events::event::PLAYER_PICKUP_ARROW;
+    type Event<'a> = PickupArrowEvent<'a>;
+}
+
+///  Since 2.2. An egg a player threw hit something and may hatch
+///  (`EggThrowEvent`).
+#[derive(Debug)]
+pub enum PlayerEggThrow {}
+
+impl EventKind for PlayerEggThrow {
+    const KIND: u32 = abi::events::event::PLAYER_EGG_THROW;
+    type Event<'a> = EggThrowEvent<'a>;
+}
+
+///  Since 2.2. A player clicked a recipe in the recipe book
+///  (`RecipeBookClickEvent`); cancellable.
+#[derive(Debug)]
+pub enum PlayerRecipeBookClick {}
+
+impl EventKind for PlayerRecipeBookClick {
+    const KIND: u32 = abi::events::event::PLAYER_RECIPE_BOOK_CLICK;
+    type Event<'a> = RecipeBookClickEvent<'a>;
+}
+
+///  Since 2.2. A player is about to be granted a criterion of an advancement
+///  (`AdvancementCriterionEvent`); cancellable.
+#[derive(Debug)]
+pub enum PlayerAdvancementCriterion {}
+
+impl EventKind for PlayerAdvancementCriterion {
+    const KIND: u32 = abi::events::event::PLAYER_ADVANCEMENT_CRITERION;
+    type Event<'a> = AdvancementCriterionEvent<'a>;
+}
+
+///  Since 2.3. A player's client sent its options: language, view distance, chat,
+///  skin parts, main hand (`ClientOptionsEvent`).
+#[derive(Debug)]
+pub enum PlayerClientOptions {}
+
+impl EventKind for PlayerClientOptions {
+    const KIND: u32 = abi::events::event::PLAYER_CLIENT_OPTIONS;
+    type Event<'a> = ClientOptionsEvent<'a>;
+}
+
+///  Since 2.3. A player's client loaded the world after joining or respawning, or the
+///  server stopped waiting for it (`ClientLoadedEvent`).
+#[derive(Debug)]
+pub enum PlayerClientLoaded {}
+
+impl EventKind for PlayerClientLoaded {
+    const KIND: u32 = abi::events::event::PLAYER_CLIENT_LOADED;
+    type Event<'a> = ClientLoadedEvent<'a>;
+}
+
+///  Since 2.3. A player pressed or released movement keys
+///  (`InputEvent`).
+#[derive(Debug)]
+pub enum PlayerInput {}
+
+impl EventKind for PlayerInput {
+    const KIND: u32 = abi::events::event::PLAYER_INPUT;
+    type Event<'a> = InputEvent<'a>;
+}
+
+///  Since 2.3. A player swings its arm (a left click)
+///  (`ArmSwingEvent`); cancellable.
+#[derive(Debug)]
+pub enum PlayerArmSwing {}
+
+impl EventKind for PlayerArmSwing {
+    const KIND: u32 = abi::events::event::PLAYER_ARM_SWING;
+    type Event<'a> = ArmSwingEvent<'a>;
+}
+
+///  Since 2.3. A player attacked or used an entity id the server does not know
+///  (`UnknownEntityEvent`).
+#[derive(Debug)]
+pub enum PlayerUseUnknownEntity {}
+
+impl EventKind for PlayerUseUnknownEntity {
+    const KIND: u32 = abi::events::event::PLAYER_USE_UNKNOWN_ENTITY;
+    type Event<'a> = UnknownEntityEvent<'a>;
+}
+
+///  Since 2.3. A player opened, closed or filtered a recipe book
+///  (`RecipeBookSettingsEvent`).
+#[derive(Debug)]
+pub enum PlayerRecipeBookSettings {}
+
+impl EventKind for PlayerRecipeBookSettings {
+    const KIND: u32 = abi::events::event::PLAYER_RECIPE_BOOK_SETTINGS;
+    type Event<'a> = RecipeBookSettingsEvent<'a>;
+}
+
+///  Since 2.3. A player's connection closed after it joined
+///  (`ConnectionCloseEvent`), after `PLAYER_LEAVE`.
+#[derive(Debug)]
+pub enum PlayerConnectionClose {}
+
+impl EventKind for PlayerConnectionClose {
+    const KIND: u32 = abi::events::event::PLAYER_CONNECTION_CLOSE;
+    type Event<'a> = ConnectionCloseEvent<'a>;
+}
+
+///  Since 2.3. Where a joining player appears is decided
+///  (`SpawnLocationEvent`); runs on the global owner.
+#[derive(Debug)]
+pub enum PlayerSpawnLocation {}
+
+impl EventKind for PlayerSpawnLocation {
+    const KIND: u32 = abi::events::event::PLAYER_SPAWN_LOCATION;
+    type Event<'a> = SpawnLocationEvent<'a>;
+}
+
+///  Since 2.3. The console or RCON is about to run a command
+///  (`ServerCommandEvent`); cancellable.
+#[derive(Debug)]
+pub enum ServerCommand {}
+
+impl EventKind for ServerCommand {
+    const KIND: u32 = abi::events::event::SERVER_COMMAND;
+    type Event<'a> = ServerCommandEvent<'a>;
+}
+
+///  Since 2.3. A player or the console ran a command the server does not know
+///  (`UnknownCommandEvent`).
+#[derive(Debug)]
+pub enum UnknownCommand {}
+
+impl EventKind for UnknownCommand {
+    const KIND: u32 = abi::events::event::UNKNOWN_COMMAND;
+    type Event<'a> = UnknownCommandEvent<'a>;
+}
+
 ///  An entity is about to take damage (`EntityDamageEvent`); cancellable.
 #[derive(Debug)]
 pub enum EntityDamage {}
@@ -464,6 +634,47 @@ impl EventKind for EntityAttributeChange {
     type Event<'a> = AttributeChangeEvent<'a>;
 }
 
+///  Since 2.2. A living entity is about to regain health
+///  (`RegainHealthEvent`); cancellable.
+#[derive(Debug)]
+pub enum EntityRegainHealth {}
+
+impl EventKind for EntityRegainHealth {
+    const KIND: u32 = abi::events::event::ENTITY_REGAIN_HEALTH;
+    type Event<'a> = RegainHealthEvent<'a>;
+}
+
+///  Since 2.2. An entity is about to be set on fire
+///  (`CombustEvent`); cancellable.
+#[derive(Debug)]
+pub enum EntityCombust {}
+
+impl EventKind for EntityCombust {
+    const KIND: u32 = abi::events::event::ENTITY_COMBUST;
+    type Event<'a> = CombustEvent<'a>;
+}
+
+///  Since 2.2. An entity is about to shoot a bow or crossbow
+///  (`ShootBowEvent`); cancellable.
+#[derive(Debug)]
+pub enum EntityShootBow {}
+
+impl EventKind for EntityShootBow {
+    const KIND: u32 = abi::events::event::ENTITY_SHOOT_BOW;
+    type Event<'a> = ShootBowEvent<'a>;
+}
+
+///  Since 2.2. An entity is about to change a block (players only where Bukkit fires it
+///  for them: melting powder snow, trampling farmland)
+///  (`ChangeBlockEvent`); cancellable.
+#[derive(Debug)]
+pub enum EntityChangeBlock {}
+
+impl EventKind for EntityChangeBlock {
+    const KIND: u32 = abi::events::event::ENTITY_CHANGE_BLOCK;
+    type Event<'a> = ChangeBlockEvent<'a>;
+}
+
 ///  A projectile is launched (`ProjectileLaunchEvent`); cancellable: it is removed.
 #[derive(Debug)]
 pub enum ProjectileLaunch {}
@@ -480,6 +691,16 @@ pub enum ProjectileHit {}
 impl EventKind for ProjectileHit {
     const KIND: u32 = abi::events::event::PROJECTILE_HIT;
     type Event<'a> = ProjectileHitEvent<'a>;
+}
+
+///  Since 2.2. A splash potion is about to apply its effects
+///  (`PotionSplashEvent`); cancellable.
+#[derive(Debug)]
+pub enum PotionSplash {}
+
+impl EventKind for PotionSplash {
+    const KIND: u32 = abi::events::event::POTION_SPLASH;
+    type Event<'a> = PotionSplashEvent<'a>;
 }
 
 ///  An entity is about to mount a vehicle (`VehicleEvent`); cancellable.
@@ -648,6 +869,16 @@ pub enum BlockDispense {}
 impl EventKind for BlockDispense {
     const KIND: u32 = abi::events::event::BLOCK_DISPENSE;
     type Event<'a> = DispenseEvent<'a>;
+}
+
+///  Since 2.2. A sculk sensor or shrieker is about to receive a game event
+///  (`BlockGameEvent`); cancellable.
+#[derive(Debug)]
+pub enum BlockReceiveGameEvent {}
+
+impl EventKind for BlockReceiveGameEvent {
+    const KIND: u32 = abi::events::event::BLOCK_RECEIVE_GAME_EVENT;
+    type Event<'a> = BlockGameEvent<'a>;
 }
 
 ///  A player's menu opens (`MenuEvent`); cancellable: it stays closed.

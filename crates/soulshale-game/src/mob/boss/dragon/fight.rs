@@ -526,10 +526,7 @@ impl DragonFight {
             },
             mob,
         );
-        if !level
-            .entities
-            .spawned(id, soulshale_abi::spawn_reason::EVENT, 0)
-        {
+        if !level.spawned(id, soulshale_abi::spawn_reason::EVENT, 0) {
             return None;
         }
         self.dragon_uuid = Some(uuid);
@@ -957,10 +954,7 @@ pub fn use_end_crystal(
             ..super::Crystal::default()
         })),
     );
-    if !level
-        .entities
-        .spawned(id, soulshale_abi::spawn_reason::DEFAULT, 0)
-    {
+    if !level.spawned(id, soulshale_abi::spawn_reason::DEFAULT, 0) {
         return false;
     }
     let place = crate::level::game_event::events().entity_place;

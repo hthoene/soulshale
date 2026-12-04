@@ -87,4 +87,11 @@ impl ChunksWrite for PluginWorld<'_> {
     }
 }
 
-impl ChunksWrite for LevelView<'_> {}
+/// A read-only view writes nothing but reads chunks that are loaded: block
+/// entities in a chunk's load event.
+impl ChunksWrite for LevelView<'_> {
+    fn read(&mut self, _world: WorldHandle, data: &mut ChunkData) -> Result<()> {
+        // SAFETY: the record comes from the plugin's call, its pointers valid for it.
+        unsafe { host_chunks::read_batch(data, |read| Ok(chunk_batch::read_loaded(self, read)?)) }
+    }
+}

@@ -25,7 +25,7 @@ use crate::player::encode::DataWriter;
 use crate::survival::play_sound;
 
 const DEALT: i32 = 1;
-const RETURNING: i32 = 2;
+pub(crate) const RETURNING: i32 = 2;
 
 /// Throws a trident from `start` along `dir` (`spawnProjectileUsingShoot` with power 1.6).
 pub fn throw(t: &mut Tick<'_, '_>, start: Vec3, dir: Vec3, item: ItemStack, uncertainty: f32) {

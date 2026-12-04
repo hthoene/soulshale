@@ -326,8 +326,16 @@ pub fn event(ix: &mut Interact<'_, '_>, event: i8) {
 pub fn feed(ix: &mut Interact<'_, '_>, factor: f32, default: f32, eat_sound: Option<&str>) {
     let nutrition = food_nutrition(ix.stack);
     consume(ix);
-    if let Some(m) = ix.ents.mob_mut(ix.target) {
-        heal(m, nutrition.map_or(default, |n| factor * n));
+    // Bukkit's `EntityRegainHealthEvent` (`EATING`).
+    let amount = crate::hook_events::regain_of(
+        ix.level,
+        ix.ents,
+        ix.target,
+        nutrition.map_or(default, |n| factor * n),
+        crate::hook_events::regain_reason::EATING,
+    );
+    if let (Some(amount), Some(m)) = (amount, ix.ents.mob_mut(ix.target)) {
+        heal(m, amount);
     }
     dirty(ix);
     if let Some(s) = eat_sound {

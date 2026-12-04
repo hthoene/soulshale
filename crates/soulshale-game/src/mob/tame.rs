@@ -828,7 +828,7 @@ pub fn use_lead_on_fence(
     if !is_knot_block(level.block(pos)) {
         return false;
     }
-    bind_player_mobs(ents, env, level.network_ids(), player, pos)
+    bind_player_mobs(ents, Some(level), env, level.network_ids(), player, pos)
 }
 
 /// The mobs `LeadItem.bindPlayerMobs` ties to the knot at `pos`: the player's leashed mobs in
@@ -898,6 +898,7 @@ pub fn binds_player_mobs(ents: &Entities, player: EntityId, pos: BlockPos) -> bo
 /// `LeadItem.bindPlayerMobs`: whether any mob got tied (`SUCCESS_SERVER`, else `PASS`).
 pub fn bind_player_mobs(
     ents: &mut Entities,
+    level: Option<&crate::level::Level>,
     env: &mut Env<'_>,
     network_ids: &NetworkIds,
     player: EntityId,
@@ -916,7 +917,9 @@ pub fn bind_player_mobs(
     let uuid = crate::mob::new_entity_uuid();
     let knots = ents.knots.len();
     let knot = knot_at(ents, network_ids, pos, uuid);
-    if ents.knots.len() > knots && !ents.spawned(knot, soulshale_abi::spawn_reason::DEFAULT, 0) {
+    if ents.knots.len() > knots
+        && !ents.spawned(level, knot, soulshale_abi::spawn_reason::DEFAULT, 0)
+    {
         return false;
     }
     for m in mine {

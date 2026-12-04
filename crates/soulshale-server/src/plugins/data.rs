@@ -1,5 +1,5 @@
 //! `soulshale.data` for plugins (ABI 2): server rules, registries, tags, data packs and the
-//! static facts of block and item types.
+//! static facts of block, item and entity types.
 
 use soulshale_abi::v2::data::{
     AttributeInfo, BlockStateInfo, BlockTypeInfo, EntityTypeInfo, ItemTypeInfo, block_state_flag,

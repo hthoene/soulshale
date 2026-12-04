@@ -1214,7 +1214,7 @@ pub fn use_boat_item(
     let uuid = crate::mob::new_uuid();
     let id = spawn_boat(ents, network_ids, uuid, hit, rot.y_rot, data);
     apply_stack_entity_data(ents, id, stack, false);
-    if !ents.spawned(id, soulshale_abi::spawn_reason::DEFAULT, 0) {
+    if !ents.spawned(Some(level), id, soulshale_abi::spawn_reason::DEFAULT, 0) {
         return false;
     }
     // `gameEvent(player, ENTITY_PLACE, hitLocation)`.

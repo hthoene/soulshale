@@ -8,6 +8,7 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
+use crate::hook_events::Combuster;
 use soulshale_base::math::floor;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{Aabb, BlockPos, Vec3};
@@ -328,16 +329,6 @@ fn tick_death(t: &mut Tick<'_, '_>) {
         // `remove(KILLED)` → `triggerOnDeathMobEffects`.
         crate::effect::living::on_mob_killed(t);
         t.mob().removed = true;
-    }
-}
-
-/// `LivingEntity.heal(amount)`.
-pub fn heal(t: &mut Tick<'_, '_>, amount: f32) {
-    let m = t.mob();
-    if m.health > 0.0 {
-        let max = m.max_health();
-        m.health = (m.health + amount).clamp(0.0, max);
-        t.core_mut().mark_data_dirty();
     }
 }
 
@@ -949,9 +940,7 @@ fn ai_step(t: &mut Tick<'_, '_>) {
         };
         let helmet = t.mob_ref().equipment.get(head).clone();
         if helmet.is_empty() {
-            if super::attack::ignite_mob(t.mob(), 160) {
-                t.core_mut().mark_data_dirty();
-            }
+            ignite_self(t, 160, Combuster::Other);
         } else if crate::item::is_damageable(&helmet) {
             let amount = t.mob().random.next_int_bounded(2);
             hurt_equipment(t, head, amount);
@@ -2613,8 +2602,9 @@ fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
             if m.fire_ticks < 0 {
                 m.fire_ticks += 1;
             }
-            if m.fire_ticks >= 0 && super::attack::ignite_mob(m, 160) {
-                t.core_mut().mark_data_dirty();
+            if m.fire_ticks >= 0 {
+                let by = step.fire_pos.map_or(Combuster::Other, Combuster::Block);
+                ignite_self(t, 160, by);
             }
             let source = DamageSource::of(t.env.types.in_fire);
             hurt_self(t, source, damage);
@@ -2624,9 +2614,8 @@ fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
         }
         if step.lava_blocks > 0 && !fire_immune {
             // `lavaIgnite` and `lavaHurt`.
-            if super::attack::ignite_mob(t.mob(), 300) {
-                t.core_mut().mark_data_dirty();
-            }
+            let by = step.lava_pos.map_or(Combuster::Other, Combuster::Block);
+            ignite_self(t, 300, by);
             let source = DamageSource::of(t.env.types.lava);
             if hurt_self(t, source, 4.0) {
                 kinds::play_sound(t, "minecraft:entity.generic.burn", 0.4, 2.0);
@@ -2640,8 +2629,10 @@ fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
             && t.env.rules.bool(Rule::MOB_GRIEFING)
         {
             // `PowderSnowBlock.entityInside`'s `runBefore(EXTINGUISH)`: a burning mob melts it.
-            t.cx.actions
-                .push(super::WorldAction::DestroyBlock(snow, false));
+            if t.may_change_block(snow, BlockState::AIR) {
+                t.cx.actions
+                    .push(super::WorldAction::DestroyBlock(snow, false));
+            }
         }
         if let Some(cauldron) = step.cauldron
             && t.mob_ref().fire_ticks > 0
@@ -3359,6 +3350,8 @@ pub fn has_line_of_sight(t: &mut Tick<'_, '_>, target: EntityId) -> bool {
     can_see
 }
 
+mod hooked;
+pub use hooked::{heal, heal_entity, heal_for, ignite_by, ignite_self, regain};
 mod sun_burn;
 #[cfg(test)]
 mod tests;

@@ -135,9 +135,7 @@ pub fn fall(level: &mut Level, pos: BlockPos, state: BlockState, drop_item: bool
         data.fall_hurt_amount = 2.0;
     }
     let id = level.entities.spawn_falling_block(new, data);
-    level
-        .entities
-        .spawned(id, soulshale_abi::spawn_reason::DEFAULT, 0);
+    level.spawned(id, soulshale_abi::spawn_reason::DEFAULT, 0);
     id
 }
 
@@ -668,7 +666,12 @@ fn land(level: &mut Level, id: EntityId, l: Landing) -> (bool, Vec3) {
                 {
                     state = waterlogged;
                 }
-                if level.set_block_and_update(block_pos, state) {
+                if !crate::hook_events::change_block_in(level, id, block_pos, state) {
+                    // Bukkit's `EntityChangeBlockEvent` cancelled: the entity goes, no block,
+                    // no drop.
+                    remove(level);
+                    removed = true;
+                } else if level.set_block_and_update(block_pos, state) {
                     landed_packets(level, id, block_pos);
                     remove(level);
                     removed = true;

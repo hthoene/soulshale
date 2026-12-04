@@ -140,6 +140,9 @@ pub struct Movement {
     awaiting_teleport_time: i32,
     client_loaded_timeout: i32,
     waiting_for_respawn: bool,
+    /// The client loaded its world (`false`) or the wait for it ended (`true`) since the
+    /// plugins heard of it last (Paper's `PlayerClientLoadedWorldEvent`).
+    loaded_event: Option<bool>,
     /// Moves accepted since the caller took them last (for fall damage and exhaustion).
     pub moves: Vec<crate::survival::player::MoveRecord>,
     /// The player rides a vehicle (`isPassenger`): moves only turn it, the vehicle places it.
@@ -245,6 +248,7 @@ impl Movement {
             awaiting_teleport_time: 0,
             client_loaded_timeout: CLIENT_LOADED_TIMEOUT,
             waiting_for_respawn: false,
+            loaded_event: None,
             moves: Vec::new(),
             passenger: false,
             known_movement: Vec3::ZERO,
@@ -304,6 +308,9 @@ impl Movement {
 
     /// `player_loaded`.
     pub fn mark_client_loaded(&mut self) {
+        if self.client_loaded_timeout > 0 {
+            self.loaded_event = Some(false);
+        }
         self.client_loaded_timeout = 0;
     }
 
@@ -311,7 +318,16 @@ impl Movement {
     pub fn tick_client_load_timeout(&mut self) {
         if self.client_loaded_timeout > 0 {
             self.client_loaded_timeout = self.client_loaded_timeout.saturating_sub(1);
+            if self.client_loaded_timeout == 0 {
+                self.loaded_event = Some(true);
+            }
         }
+    }
+
+    /// Whether the client loaded its world (`Some(false)`) or the wait for it ended
+    /// (`Some(true)`) since the last call.
+    pub fn take_loaded_event(&mut self) -> Option<bool> {
+        self.loaded_event.take()
     }
 
     /// `resetPosition`: the movement checks start from `pos` (after a server-side teleport).

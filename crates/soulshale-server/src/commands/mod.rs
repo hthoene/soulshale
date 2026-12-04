@@ -592,6 +592,45 @@ fn send_error(source: &CommandSource, global: &Global, error: &CommandError, com
     }
 }
 
+/// A command line that did not parse: Bukkit's `UnknownCommandEvent` first when no command of
+/// the tree matched (`unknown`, asked only while a plugin listens), whose message replaces
+/// Vanilla's error lines.
+fn command_failed(
+    source: &CommandSource,
+    global: &Global,
+    error: &CommandError,
+    command: &str,
+    unknown: impl FnOnce() -> bool,
+) {
+    use crate::plugins::UnknownCommandMessage as Message;
+    let kind = soulshale_abi::v2::events::event::UNKNOWN_COMMAND;
+    if !global.plugins.wants(kind) || !unknown() {
+        send_error(source, global, error, command);
+        return;
+    }
+    match crate::plugins::unknown_command(global, source.uuid(), command, &error_message(error)) {
+        Message::Vanilla => send_error(source, global, error, command),
+        Message::Hidden => {}
+        Message::Plugin(message) => source.send_failure(global, *message),
+    }
+}
+
+/// Bukkit's `ServerCommandEvent` and `RemoteServerCommandEvent` for a command of the console
+/// or RCON: the command line that runs, `None` when a plugin cancelled it.
+fn server_command_event<'a>(
+    global: &Global,
+    kind: &SourceKind,
+    command: &'a str,
+) -> Option<std::borrow::Cow<'a, str>> {
+    use soulshale_abi::v2::events::command_sender;
+    let sender = match kind {
+        SourceKind::Console => command_sender::CONSOLE,
+        SourceKind::Rcon(_) => command_sender::RCON,
+        _ => return Some(std::borrow::Cow::Borrowed(command)),
+    };
+    crate::plugins::server_command(global, sender, command)
+}
+
 /// The error message with Vanilla's primitive translation arguments.
 pub(crate) fn error_message(error: &CommandError) -> Component {
     use soulshale_command::error::Arg as E;
@@ -686,6 +725,7 @@ pub(crate) fn run_player_command(
         world,
         others: Vec::new(),
     };
+    let unknown = parse.nodes().next().is_none();
     match parse.finish(&commands) {
         Ok(parsed) => {
             let line = engine::Line {
@@ -694,7 +734,7 @@ pub(crate) fn run_player_command(
             };
             run_line(&mut env, line, source);
         }
-        Err(e) => send_error(&source, global, &e, command),
+        Err(e) => command_failed(&source, global, &e, command, || unknown),
     }
     command_spam(env.level.entities.player_mut(id)?, global, uuid)
 }
@@ -1094,6 +1134,10 @@ fn run_server_command_at(
     if command.is_empty() {
         return;
     }
+    let Some(command) = server_command_event(global, &kind, command) else {
+        return;
+    };
+    let command = command.as_ref();
     let Some(arc) = global.arc() else {
         return;
     };
@@ -1121,7 +1165,15 @@ fn run_server_command_at(
             if matches!(source.kind, SourceKind::Console | SourceKind::Rcon(_)) {
                 // `Commands.performCommand`: both lines as failures of the source (the console
                 // logs them translated, like `MinecraftServer.sendSystemMessage`).
-                send_error(&source, global, &e, command);
+                let unknown = || {
+                    global
+                        .commands()
+                        .parse(command, &source)
+                        .nodes()
+                        .next()
+                        .is_none()
+                };
+                command_failed(&source, global, &e, command, unknown);
                 return;
             }
             log::warn!("{}", global.console_text(&error_message(&e)));

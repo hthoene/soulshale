@@ -719,8 +719,7 @@ fn split(t: &mut Tick<'_, '_>) {
             },
             new,
         );
-        t.ents
-            .spawned(id, soulshale_abi::spawn_reason::TRIGGERED, parent);
+        t.spawned(id, soulshale_abi::spawn_reason::TRIGGERED, parent);
     }
 }
 

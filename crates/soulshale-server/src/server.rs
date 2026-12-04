@@ -16,7 +16,7 @@ use std::{fmt, io};
 use soulshale_chunk::slots::{
     ChunkGeneratorProvider, ChunkStoreProvider, DimensionId, LightEngineProvider,
 };
-use soulshale_config::{Config, Profile, RuleSet, SOULSHALE_FILE, VanillaOr};
+use soulshale_config::{Config, Profile, SOULSHALE_FILE, VanillaOr};
 use soulshale_light::BfsLightEngineProvider;
 use soulshale_storage::backup::BackupSettings;
 use soulshale_storage::player_data::{JsonFile, PlayerDataStore};
@@ -1612,6 +1612,7 @@ impl Server {
         };
         arrival.stats = json(JsonFile::Stats);
         arrival.advancements = json(JsonFile::Advancements);
+        crate::plugins::spawn_location(&self.global, &mut arrival);
         self.place_new_player(arrival, ip);
     }
 
@@ -1711,10 +1712,8 @@ impl Server {
     /// player's world.
     fn place_new_player(&mut self, arrival: crate::players::Arrival, ip: String) {
         let players = &self.global.players;
-        let world = arrival
-            .saved
-            .as_ref()
-            .and_then(|s| self.global.dimensions.world(&s.dimension))
+        let world = (arrival.dimension())
+            .and_then(|d| self.global.dimensions.world(d))
             .unwrap_or(WorldId(0));
         players.add(PlayerEntry::joining(&arrival, world, ip));
         let global = Arc::clone(&self.global);
@@ -2782,27 +2781,6 @@ pub(crate) struct ReloadReport {
     pub(crate) restart: Vec<String>,
 }
 
-/// Adds the rules that differ between `old` and `new` to `report`.
-fn changed_rules<R: RuleSet>(old: &R, new: &R, world: Option<&str>, report: &mut ReloadReport) {
-    for info in R::RULES {
-        if old.get(info.key) == new.get(info.key) {
-            continue;
-        }
-        let key = match world {
-            Some(w) => format!("{w}/{}", info.key),
-            None => info.key.to_owned(),
-        };
-        let list = if info.restart {
-            &mut report.restart
-        } else {
-            &mut report.applied
-        };
-        if !list.contains(&key) {
-            list.push(key);
-        }
-    }
-}
-
 /// Opens the tick log named by `SOULSHALE_TICK_LOG` (relative to the working directory), if set.
 fn open_tick_log() -> Option<io::BufWriter<File>> {
     let path = std::env::var_os("SOULSHALE_TICK_LOG")?;
@@ -3129,6 +3107,7 @@ impl Server {
             )),
             transferred: false,
             details: None,
+            spawn_at: None,
         };
         self.place_new_player(arrival, "127.0.0.1".to_owned());
         tx
@@ -3144,7 +3123,7 @@ mod lent;
 
 #[path = "server/settings.rs"]
 mod settings;
-use settings::{chat_settings, command_limits};
+use settings::{changed_rules, chat_settings, command_limits};
 
 #[path = "server/startup.rs"]
 mod startup;

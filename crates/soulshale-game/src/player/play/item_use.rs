@@ -13,6 +13,9 @@ use soulshale_protocol::packets::play::serverbound::Hand;
 use soulshale_worldgen::behaviour::StateExt;
 
 use super::{PlayContext, hurt_and_break};
+
+mod buckets;
+
 use crate::advancements::trigger::{Event, TriggerKind};
 use crate::block::sound_id;
 use crate::inventory::Drop;
@@ -20,6 +23,7 @@ use crate::item::{self, EquipmentSlot, ItemStack};
 use crate::level::game_event::{GameEventContext, events};
 use crate::level::{Level, SOUND_BLOCKS, SOUND_NEUTRAL, SOUND_PLAYERS, update};
 use crate::stats::{Stat, StatType};
+pub(crate) use buckets::{mob_bucket_kind, mob_bucket_sound, release_mob};
 
 /// `InteractionResult` of an item use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1287,8 +1291,10 @@ pub(super) fn use_item(
     }
     let id = item::item_id(&stack);
     ctx.level.level_mut()?;
-    if let Some(content) = bucket_content(id) {
-        return Some(UseAir::Done(bucket(ctx, hand, y_rot, x_rot, content)));
+    if let Some(content) = buckets::bucket_content(id) {
+        return Some(UseAir::Done(buckets::bucket(
+            ctx, hand, y_rot, x_rot, content,
+        )));
     }
     if id == items::GLASS_BOTTLE {
         return Some(UseAir::Done(glass_bottle(ctx, hand, y_rot, x_rot)));
@@ -1308,32 +1314,6 @@ pub(super) fn use_item(
         return Some(UseAir::Done(swap_with_equipment_slot(ctx, hand)));
     }
     None
-}
-
-/// What a bucket item holds (`BucketItem.content`, mob buckets with their mob).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Content {
-    Empty,
-    Water,
-    Lava,
-    Mob(crate::mob::Kind),
-}
-
-fn bucket_content(id: soulshale_data::item::ItemId) -> Option<Content> {
-    use crate::mob::Kind;
-    Some(match id {
-        _ if id == items::BUCKET => Content::Empty,
-        _ if id == items::WATER_BUCKET => Content::Water,
-        _ if id == items::LAVA_BUCKET => Content::Lava,
-        _ if id == items::COD_BUCKET => Content::Mob(Kind::Cod),
-        _ if id == items::SALMON_BUCKET => Content::Mob(Kind::Salmon),
-        _ if id == items::PUFFERFISH_BUCKET => Content::Mob(Kind::Pufferfish),
-        _ if id == items::TROPICAL_FISH_BUCKET => Content::Mob(Kind::TropicalFish),
-        _ if id == items::AXOLOTL_BUCKET => Content::Mob(Kind::Axolotl),
-        _ if id == items::TADPOLE_BUCKET => Content::Mob(Kind::Tadpole),
-        _ if id == items::SULFUR_CUBE_BUCKET => Content::Mob(Kind::SulfurCube),
-        _ => return None,
-    })
 }
 
 /// `SpawnEggItem.use`: looking at a water or lava source (`SOURCE_ONLY`), the egg's mob
@@ -1389,155 +1369,6 @@ fn spawn_egg_in_liquid(
 /// `ServerLevel.mayInteract`: not spawn protected and inside the world border.
 fn may_interact(ctx: &PlayContext<'_>, pos: BlockPos) -> bool {
     !(ctx.spawn_protected)(pos) && ctx.level.within_border(pos)
-}
-
-/// The mob of a mob bucket item.
-pub(crate) fn mob_bucket_kind(id: soulshale_data::item::ItemId) -> Option<crate::mob::Kind> {
-    match bucket_content(id)? {
-        Content::Mob(kind) => Some(kind),
-        _ => None,
-    }
-}
-
-/// `BucketItem.use` (and `MobBucketItem`).
-fn bucket(ctx: &mut PlayContext<'_>, hand: Hand, y_rot: f32, x_rot: f32, content: Content) -> Used {
-    let Some((pos, face, _)) = pov_hit(ctx, y_rot, x_rot, content == Content::Empty) else {
-        return Used::Pass;
-    };
-    let player = ctx.actor.entity;
-    let stack = held(ctx, hand);
-    let relative = pos.relative(face);
-    // `level.mayInteract` (spawn protection, world border) and `player.mayUseItemAt`, which
-    // tests `can_place_on` against the clicked block.
-    let may_build = ctx.actor.game_mode != soulshale_config::GameMode::Adventure
-        || can_place_on(ctx, &stack, pos);
-    if !may_interact(ctx, pos) || !may_build || !ctx.level.is_loaded(pos) {
-        return Used::Fail;
-    }
-    let sneaking = ctx.actor.sneaking;
-    let Some(level) = ctx.level.level_mut() else {
-        return Used::Pass;
-    };
-    let clicked = level.block(pos);
-    let fluid = match content {
-        Content::Lava => Some(blocks::LAVA),
-        // `MobBucketItem` of `Fluids.EMPTY`: nothing is placed.
-        Content::Mob(crate::mob::Kind::SulfurCube) | Content::Empty => None,
-        Content::Water | Content::Mob(_) => Some(blocks::WATER),
-    };
-    let place_pos =
-        if fluid == Some(blocks::WATER) && crate::block::dispenser::is_liquid_container(clicked) {
-            pos
-        } else {
-            relative
-        };
-    let emptied = if let Content::Mob(kind) = content
-        && fluid.is_none()
-    {
-        // `MobBucketItem.emptyContents` without a fluid: only the empty sound.
-        let sound = sound_id(mob_bucket_sound(kind));
-        level.play_block_sound(player, place_pos, sound, SOUND_NEUTRAL, 1.0, 1.0);
-        true
-    } else {
-        fluid.is_some_and(|fluid| {
-            crate::block::dispenser::empty_bucket_contents_by(
-                level,
-                player,
-                fluid,
-                place_pos,
-                Some((pos, face)),
-                sneaking,
-                match content {
-                    Content::Mob(kind) => Some(mob_bucket_sound(kind)),
-                    _ => None,
-                },
-            )
-        })
-    };
-    if emptied {
-        if let Content::Mob(kind) = content {
-            release_mob(level, kind, &stack, place_pos);
-            level.game_event_at(player, events().entity_place, place_pos);
-        }
-        if fluid.is_some() {
-            ctx.trigger(Event::PlacedBlock(place_pos, stack.clone()));
-        }
-        used_stat(ctx, stack.item);
-        let empty = if ctx.actor.creative() {
-            stack
-        } else {
-            ItemStack::new(items::BUCKET.0, 1)
-        };
-        filled_result(ctx, hand, empty);
-        return Used::Success;
-    }
-    if content == Content::Empty {
-        let state = level.block(pos);
-        let creative = ctx.actor.creative();
-        if let Some(filled) = crate::block::dispenser::pickup_block(level, pos, creative) {
-            let taken = ItemStack::new(filled.0, 1);
-            used_stat(ctx, stack.item);
-            let sound = pickup_sound(state);
-            let at = ctx.actor.pos;
-            if let Some(level) = ctx.level.level_mut() {
-                level.play_sound(
-                    player,
-                    at.x,
-                    at.y,
-                    at.z,
-                    sound_id(sound),
-                    SOUND_PLAYERS,
-                    1.0,
-                    1.0,
-                );
-                level.game_event_at(player, events().fluid_pickup, pos);
-            }
-            filled_result(ctx, hand, taken.clone());
-            ctx.trigger(Event::Item(TriggerKind::FILLED_BUCKET, taken));
-            return Used::Success;
-        }
-    }
-    Used::Fail
-}
-
-/// `BucketPickup.getPickupSound`.
-fn pickup_sound(state: BlockState) -> &'static str {
-    if state.is(blocks::LAVA) {
-        "item.bucket.fill_lava"
-    } else if state.is(blocks::POWDER_SNOW) {
-        "item.bucket.fill_powder_snow"
-    } else {
-        "item.bucket.fill"
-    }
-}
-
-/// `MobBucketItem.emptySound`.
-pub(crate) fn mob_bucket_sound(kind: crate::mob::Kind) -> &'static str {
-    match kind {
-        crate::mob::Kind::Axolotl => "item.bucket.empty_axolotl",
-        crate::mob::Kind::Tadpole => "item.bucket.empty_tadpole",
-        crate::mob::Kind::SulfurCube => "item.bucket.empty_sulfur_cube",
-        _ => "item.bucket.empty_fish",
-    }
-}
-
-/// `MobBucketItem.spawn`: the mob of the bucket, with the bucket's data, marked as from a
-/// bucket, plays its ambient sound.
-pub(crate) fn release_mob(
-    level: &mut Level,
-    kind: crate::mob::Kind,
-    stack: &ItemStack,
-    pos: BlockPos,
-) {
-    crate::mob::animal::spawn_from_item(
-        level,
-        kind,
-        stack,
-        pos,
-        crate::mob::fam::SpawnReason::Bucket,
-        true,
-        false,
-    );
 }
 
 /// `BottleItem.use`: dragon's breath from a dragon's cloud around the player, else water.

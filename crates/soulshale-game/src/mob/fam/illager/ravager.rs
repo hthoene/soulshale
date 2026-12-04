@@ -52,7 +52,9 @@ pub fn ai_step(t: &mut Tick<'_, '_>) {
             for y in f(bb.min_y)..=f(bb.max_y) {
                 for z in f(bb.min_z)..=f(bb.max_z) {
                     let pos = BlockPos::new(x, y, z);
-                    if t.level.block(pos).block().name().ends_with("_leaves") {
+                    if t.level.block(pos).block().name().ends_with("_leaves")
+                        && t.may_change_block(pos, soulshale_data::block::BlockState::AIR)
+                    {
                         t.cx.actions.push(WorldAction::DestroyBlock(pos, true));
                         destroyed = true;
                     }

@@ -466,6 +466,9 @@ pub fn goal_start(t: &mut Tick<'_, '_>, g: &mut Goal) {
                 return;
             };
             if let Some(block) = soulshale_data::block::BlockId::by_name(infested) {
+                if !t.may_change_block(pos, block.default_state()) {
+                    return;
+                }
                 t.cx.actions
                     .push(WorldAction::SetBlock(pos, block.default_state(), 3));
             }
@@ -505,11 +508,18 @@ pub fn goal_tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
                 let pos = BlockPos::new(base.x + x, base.y + y, base.z + z);
                 let state = t.level.block(pos);
                 if let Some(host) = state.block().name().strip_prefix("minecraft:infested_") {
-                    if griefing {
+                    let host =
+                        soulshale_data::block::BlockId::by_name(&format!("minecraft:{host}"));
+                    let to = if griefing {
+                        soulshale_data::block::BlockState::AIR
+                    } else {
+                        host.map_or(state, soulshale_data::block::BlockId::default_state)
+                    };
+                    if !t.may_change_block(pos, to) {
+                        // a plugin keeps this block
+                    } else if griefing {
                         t.cx.actions.push(WorldAction::DestroyBlock(pos, true));
-                    } else if let Some(b) =
-                        soulshale_data::block::BlockId::by_name(&format!("minecraft:{host}"))
-                    {
+                    } else if let Some(b) = host {
                         t.cx.actions
                             .push(WorldAction::SetBlock(pos, b.default_state(), 3));
                     }

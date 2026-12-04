@@ -23,7 +23,9 @@ use crate::loot::{BlockLootContext, LootTables};
 use crate::player::world::{PlayLevel, SoundSource, events};
 use crate::stats::{Stat, StatType, custom};
 
+mod block_effects;
 pub(crate) mod item_use;
+use block_effects::apply_player_effects;
 
 pub use item_use::adventure_allows;
 pub(crate) use item_use::flush_equips;
@@ -2554,45 +2556,6 @@ fn after_item_use(
     }
     if let Some(c) = ctx.cooldowns.as_deref_mut() {
         c.apply_use_cooldown(before, sink);
-    }
-}
-
-/// Applies what blocks did to the player during a use ([`crate::block::PlayerEffect`]).
-fn apply_player_effects(ctx: &mut PlayContext<'_>, hand: Hand) {
-    use crate::block::PlayerEffect;
-    let Some(level) = ctx.level.level_mut() else {
-        return;
-    };
-    let effects = level.take_player_effects();
-    for (player, effect) in effects {
-        if Some(player) != ctx.actor.entity {
-            continue;
-        }
-        match effect {
-            PlayerEffect::Eat(nutrition, saturation) => {
-                if let Some(food) = ctx.food.as_deref_mut() {
-                    food.eat(&crate::survival::food::FoodProperties {
-                        nutrition,
-                        saturation,
-                        can_always_eat: false,
-                    });
-                }
-            }
-            PlayerEffect::GiveIfMissing(mut stack) => {
-                if !ctx.inventory.contains(&stack) {
-                    ctx.inventory.add(None, &mut stack, true);
-                }
-            }
-            PlayerEffect::SetHand(stack) => {
-                let slot = match hand {
-                    Hand::MainHand => ctx.inventory.selected_item_mut(),
-                    Hand::OffHand => Some(&mut ctx.inventory.offhand),
-                };
-                if let Some(slot) = slot {
-                    *slot = stack;
-                }
-            }
-        }
     }
 }
 

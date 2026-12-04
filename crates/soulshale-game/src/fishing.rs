@@ -871,6 +871,7 @@ fn retrieve(
             let amount = own.next_int_bounded(6) + 1;
             crate::experience_orb::spawn(
                 ents,
+                Some(level),
                 network_ids,
                 Vec3::new(opos.x, opos.y + 0.5, opos.z + 0.5),
                 Vec3::ZERO,

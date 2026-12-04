@@ -112,6 +112,37 @@ decl! {
             /// A modifier is removed.
             MODIFIER_REMOVE = 2,
         }
+        /// Why a living entity regains health ([`RegainHealthEvent::reason`]).
+        pub mod regain_reason: u32 {
+            /// Natural regeneration on peaceful.
+            REGEN = 0,
+            /// Natural regeneration of a fed player.
+            SATIATED = 1,
+            /// Eating (a tamed animal fed).
+            EATING = 2,
+            /// An end crystal heals the ender dragon.
+            ENDER_CRYSTAL = 3,
+            /// Instant Health (or Instant Damage on the undead).
+            MAGIC = 4,
+            /// The Regeneration effect.
+            MAGIC_REGEN = 5,
+            /// A wither charging up after it was built.
+            WITHER_SPAWN = 6,
+            /// A wither's skull killed something.
+            WITHER = 7,
+            /// Anything else (golems repaired, plugins).
+            CUSTOM = 8,
+        }
+        /// What sets an entity on fire ([`CombustEvent::cause`]).
+        pub mod combust_cause: u32 {
+            /// Neither a block nor an entity (sunlight, lightning).
+            OTHER = 0,
+            /// An entity ([`CombustEvent::combuster`]): Fire Aspect, burning arrows,
+            /// fireballs.
+            ENTITY = 1,
+            /// A block ([`CombustEvent::pos`]): fire, lava, campfires, magma-like blocks.
+            BLOCK = 2,
+        }
     }
     structs {
         /// `ENTITY_DAMAGE`.
@@ -371,6 +402,86 @@ decl! {
             pub passenger: Uuid,
             /// The vehicle.
             pub vehicle: Uuid,
+        }
+        /// `ENTITY_REGAIN_HEALTH`. Since 2.2.
+        pub struct RegainHealthEvent {
+            /// Header; cancellable: no health is regained.
+            pub header: EventHeader,
+            /// The entity.
+            pub entity: Uuid,
+            /// Its type.
+            pub kind: Key,
+            /// The health regained; changeable.
+            pub amount: f32,
+            /// One of [`regain_reason`].
+            pub reason: u32,
+        }
+        /// `ENTITY_COMBUST`. Since 2.2.
+        pub struct CombustEvent {
+            /// Header; cancellable: the entity does not catch fire.
+            pub header: EventHeader,
+            /// The entity.
+            pub entity: Uuid,
+            /// Its type.
+            pub kind: Key,
+            /// How long it burns, in seconds; changeable.
+            pub seconds: f32,
+            /// One of [`combust_cause`].
+            pub cause: u32,
+            /// The entity that sets it on fire ([`Uuid::NIL`] unless the cause is an entity).
+            pub combuster: Uuid,
+            /// The block that sets it on fire (for the cause block).
+            pub pos: BlockPos,
+        }
+        /// `ENTITY_SHOOT_BOW`. Since 2.2.
+        pub struct ShootBowEvent {
+            /// Header; cancellable: no projectile, the ammunition stays.
+            pub header: EventHeader,
+            /// The shooter.
+            pub shooter: Uuid,
+            /// Its type.
+            pub kind: Key,
+            /// The bow or crossbow.
+            pub bow: ItemStack,
+            /// The ammunition shot.
+            pub consumable: ItemStack,
+            /// The projectile (not in the world yet).
+            pub projectile: Uuid,
+            /// Its type.
+            pub projectile_kind: Key,
+            /// The hand holding the bow ([`hand`]).
+            pub hand: u32,
+            /// The force: a bow's draw (0 to 1), a crossbow's projectile speed.
+            pub force: f32,
+        }
+        /// `ENTITY_CHANGE_BLOCK`. Since 2.2.
+        pub struct ChangeBlockEvent {
+            /// Header; cancellable: the block stays.
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The entity.
+            pub entity: Uuid,
+            /// Its type.
+            pub kind: Key,
+            /// The block.
+            pub pos: BlockPos,
+            /// The state the block is about to get.
+            pub state: BlockState,
+        }
+        /// `POTION_SPLASH`. Since 2.2.
+        pub struct PotionSplashEvent {
+            /// Header; cancellable: no effects are applied (the potion breaks anyway).
+            pub header: EventHeader,
+            /// The potion.
+            pub potion: Uuid,
+            /// Its thrower ([`Uuid::NIL`] for none).
+            pub shooter: Uuid,
+            /// The entities in reach.
+            pub entities: Items<Uuid>,
+            /// Their intensities (0 to 1) in the order of `entities`; changeable (0 leaves the
+            /// entity out).
+            pub intensities: ItemsMut<f64>,
         }
     }
 }

@@ -1,4 +1,4 @@
-abi 2.1
+abi 2.3
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 const event::PLAYER_JOIN: u32 = 257
 const event::PLAYER_LEAVE: u32 = 258
@@ -34,6 +34,23 @@ const event::PLAYER_GAME_MODE_CHANGE: u32 = 287
 const event::PLAYER_ADVANCEMENT_DONE: u32 = 288
 const event::PLAYER_PLUGIN_MESSAGE: u32 = 289
 const event::PLAYER_CUSTOM_CLICK: u32 = 290
+const event::PLAYER_FOOD_LEVEL_CHANGE: u32 = 291
+const event::PLAYER_BUCKET: u32 = 292
+const event::PLAYER_LOCALE_CHANGE: u32 = 293
+const event::PLAYER_PICKUP_ARROW: u32 = 294
+const event::PLAYER_EGG_THROW: u32 = 295
+const event::PLAYER_RECIPE_BOOK_CLICK: u32 = 296
+const event::PLAYER_ADVANCEMENT_CRITERION: u32 = 297
+const event::PLAYER_CLIENT_OPTIONS: u32 = 298
+const event::PLAYER_CLIENT_LOADED: u32 = 299
+const event::PLAYER_INPUT: u32 = 300
+const event::PLAYER_ARM_SWING: u32 = 301
+const event::PLAYER_USE_UNKNOWN_ENTITY: u32 = 302
+const event::PLAYER_RECIPE_BOOK_SETTINGS: u32 = 303
+const event::PLAYER_CONNECTION_CLOSE: u32 = 304
+const event::PLAYER_SPAWN_LOCATION: u32 = 305
+const event::SERVER_COMMAND: u32 = 306
+const event::UNKNOWN_COMMAND: u32 = 307
 const event::ENTITY_DAMAGE: u32 = 513
 const event::ENTITY_DEATH: u32 = 514
 const event::ENTITY_SPAWN: u32 = 515
@@ -49,8 +66,13 @@ const event::ENTITY_RESURRECT: u32 = 524
 const event::SHEEP_DYE_WOOL: u32 = 525
 const event::ENTITY_DROP_ITEM: u32 = 526
 const event::ENTITY_ATTRIBUTE_CHANGE: u32 = 527
+const event::ENTITY_REGAIN_HEALTH: u32 = 528
+const event::ENTITY_COMBUST: u32 = 529
+const event::ENTITY_SHOOT_BOW: u32 = 530
+const event::ENTITY_CHANGE_BLOCK: u32 = 531
 const event::PROJECTILE_LAUNCH: u32 = 769
 const event::PROJECTILE_HIT: u32 = 770
+const event::POTION_SPLASH: u32 = 771
 const event::VEHICLE_ENTER: u32 = 1025
 const event::VEHICLE_EXIT: u32 = 1026
 const event::BLOCK_BREAK: u32 = 1281
@@ -69,6 +91,7 @@ const event::STRUCTURE_GROW: u32 = 1293
 const event::BLOCK_PISTON: u32 = 1294
 const event::SIGN_CHANGE: u32 = 1295
 const event::BLOCK_DISPENSE: u32 = 1296
+const event::BLOCK_RECEIVE_GAME_EVENT: u32 = 1297
 const event::INVENTORY_OPEN: u32 = 1537
 const event::INVENTORY_CLICK: u32 = 1538
 const event::INVENTORY_DRAG: u32 = 1539
@@ -95,6 +118,8 @@ const event::BEDROCK_FORM_RESPONSE: u32 = 2305
 const event::FIRST_CUSTOM: u32 = 65536
 const subscribe_flag::IGNORE_CANCELLED: u32 = 1
 const subscribe_flag::NESTED: u32 = 2
+const bucket_action::EMPTY: u32 = 0
+const bucket_action::FILL: u32 = 1
 const login_reason::ALLOWED: u32 = 0
 const login_reason::BANNED: u32 = 1
 const login_reason::NOT_WHITELISTED: u32 = 2
@@ -171,6 +196,18 @@ const transform_reason::METAMORPHOSIS: u32 = 9
 const attribute_change::BASE: u32 = 0
 const attribute_change::MODIFIER_ADD: u32 = 1
 const attribute_change::MODIFIER_REMOVE: u32 = 2
+const regain_reason::REGEN: u32 = 0
+const regain_reason::SATIATED: u32 = 1
+const regain_reason::EATING: u32 = 2
+const regain_reason::ENDER_CRYSTAL: u32 = 3
+const regain_reason::MAGIC: u32 = 4
+const regain_reason::MAGIC_REGEN: u32 = 5
+const regain_reason::WITHER_SPAWN: u32 = 6
+const regain_reason::WITHER: u32 = 7
+const regain_reason::CUSTOM: u32 = 8
+const combust_cause::OTHER: u32 = 0
+const combust_cause::ENTITY: u32 = 1
+const combust_cause::BLOCK: u32 = 2
 const ignite_cause::UNKNOWN: u32 = 0
 const ignite_cause::FLINT_AND_STEEL: u32 = 1
 const ignite_cause::LAVA: u32 = 2
@@ -191,6 +228,15 @@ const drag_type::ONE_EACH: u32 = 1
 const drag_type::CLONE: u32 = 2
 const menu_flag::PLUGIN: u32 = 1
 const slot::OUTSIDE: i32 = -999
+const input_key::FORWARD: u32 = 1
+const input_key::BACKWARD: u32 = 2
+const input_key::LEFT: u32 = 4
+const input_key::RIGHT: u32 = 8
+const input_key::JUMP: u32 = 16
+const input_key::SNEAK: u32 = 32
+const input_key::SPRINT: u32 = 64
+const command_sender::CONSOLE: u32 = 0
+const command_sender::RCON: u32 = 1
 struct SubscribeSpec size=40 align=8
   size: u32 @0
   kind: u32 @4
@@ -349,6 +395,50 @@ struct CustomClickEvent size=64 align=8
   player: Uuid @16
   id: Str @32
   payload: Str @48
+struct FoodLevelEvent size=48 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  food_level: i32 @32
+  item: ItemStack @40
+struct BucketEvent size=96 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  player: Uuid @24
+  action: u32 @40
+  hand: u32 @44
+  pos: BlockPos @48
+  clicked: BlockPos @60
+  face: u32 @72
+  bucket: ItemStack @80
+  result: ItemStack @88
+struct LocaleChangeEvent size=48 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  locale: Str @32
+struct PickupArrowEvent size=64 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  player: Uuid @24
+  arrow: Uuid @40
+  item: ItemStack @56
+struct EggThrowEvent size=72 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  player: Uuid @24
+  egg: Uuid @40
+  hatching: Bool @56
+  hatches: u32 @60
+  hatch_type: Key @64
+struct RecipeBookClickEvent size=56 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  recipe: Str @32
+  make_all: Bool @48
+struct AdvancementCriterionEvent size=64 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  advancement: Str @32
+  criterion: Str @48
 struct EntityDamageEvent size=88 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -468,6 +558,43 @@ struct VehicleEvent size=48 align=8
   header: EventHeader @0
   passenger: Uuid @16
   vehicle: Uuid @32
+struct RegainHealthEvent size=48 align=8
+  header: EventHeader @0
+  entity: Uuid @16
+  kind: Key @32
+  amount: f32 @36
+  reason: u32 @40
+struct CombustEvent size=80 align=8
+  header: EventHeader @0
+  entity: Uuid @16
+  kind: Key @32
+  seconds: f32 @36
+  cause: u32 @40
+  combuster: Uuid @48
+  pos: BlockPos @64
+struct ShootBowEvent size=88 align=8
+  header: EventHeader @0
+  shooter: Uuid @16
+  kind: Key @32
+  bow: ItemStack @40
+  consumable: ItemStack @48
+  projectile: Uuid @56
+  projectile_kind: Key @72
+  hand: u32 @76
+  force: f32 @80
+struct ChangeBlockEvent size=64 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  entity: Uuid @24
+  kind: Key @40
+  pos: BlockPos @44
+  state: BlockState @56
+struct PotionSplashEvent size=80 align=8
+  header: EventHeader @0
+  potion: Uuid @16
+  shooter: Uuid @32
+  entities: Items<Uuid> @48
+  intensities: ItemsMut<f64> @64
 struct BlockDropEvent size=88 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -526,6 +653,12 @@ struct DispenseEvent size=48 align=8
   pos: BlockPos @20
   state: BlockState @32
   item: ItemStack @40
+struct BlockGameEvent size=56 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  event: Key @32
+  source: Uuid @40
 struct MenuEvent size=96 align=8
   header: EventHeader @0
   player: Uuid @16
@@ -653,6 +786,65 @@ struct FormResponseEvent size=56 align=8
   form: u32 @32
   closed: Bool @36
   data: Str @40
+struct ClientOptionsEvent size=80 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  locale: Str @32
+  view_distance: i32 @48
+  chat_visibility: u32 @52
+  chat_colors: Bool @56
+  skin_parts: u32 @60
+  main_hand: u32 @64
+  text_filtering: Bool @68
+  server_listings: Bool @72
+  particle_status: u32 @76
+struct ClientLoadedEvent size=40 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  timed_out: Bool @32
+struct InputEvent size=40 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  keys: u32 @32
+struct ArmSwingEvent size=40 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  hand: u32 @32
+struct UnknownEntityEvent size=72 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  entity_id: i32 @32
+  attack: Bool @36
+  hand: u32 @40
+  point: Vec3 @48
+struct RecipeBookSettingsEvent size=48 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  book: u32 @32
+  open: Bool @36
+  filtering: Bool @40
+struct ConnectionCloseEvent size=64 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  name: Str @32
+  address: Str @48
+struct SpawnLocationEvent size=96 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  name: Str @32
+  new_player: Bool @48
+  location: Location @56
+struct ServerCommandEvent size=40 align=8
+  header: EventHeader @0
+  sender: u32 @12
+  command: Str @16
+  command_out: *constTextOut @32
+struct UnknownCommandEvent size=72 align=8
+  header: EventHeader @0
+  player: Uuid @16
+  command: Str @32
+  message: Str @48
+  message_out: *constTextOut @64
 struct Events size=40 align=8
   subscribe(plugin:PluginId,spec:In<SubscribeSpec>)->u64 [host] @8
   unsubscribe(plugin:PluginId,handler:u64) [host] @16
