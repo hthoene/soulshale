@@ -111,6 +111,7 @@ pub fn unpack(level: &mut Level, pos: BlockPos, player: Option<EntityId>) {
     let luck = player_luck(level, player);
     let before = items.clone();
     fill(level, &table, seed, origin, luck, player, &mut items);
+    loot_event(level, pos, 0, player, &table, &before, &mut items);
     let changed = items != before;
     if let Some((_, _, slots)) = level.block_entity_mut(pos).and_then(loot_parts) {
         for (slot, stack) in slots.iter_mut().zip(items) {
@@ -143,10 +144,70 @@ pub fn unpack_entity(level: &mut Level, id: EntityId, player: Option<EntityId>) 
     };
     generated_loot(level, player, &table);
     let luck = player_luck(level, player);
+    let before = items.clone();
     fill(level, &table, seed, origin, luck, player, &mut items);
+    let entity = super::hook_events::uuid(level, Some(id));
+    let at = BlockPos::new(
+        origin.x.floor() as i32,
+        origin.y.floor() as i32,
+        origin.z.floor() as i32,
+    );
+    loot_event(level, at, entity, player, &table, &before, &mut items);
     if let Some(slots) = level.entities.container_items_mut(id) {
         for (slot, stack) in slots.iter_mut().zip(items) {
             *slot = stack;
+        }
+    }
+}
+
+/// `LOOT_GENERATE` (Bukkit's `LootGenerateEvent`) after a container's loot table filled
+/// `items` (`before` its contents): cancelled, the container keeps `before`; replaced loot
+/// goes into the slots the table filled, then into empty ones (the rest is lost).
+fn loot_event(
+    level: &mut Level,
+    pos: BlockPos,
+    entity: u128,
+    player: Option<EntityId>,
+    table: &str,
+    before: &[ItemStack],
+    items: &mut [ItemStack],
+) {
+    if level
+        .hooks_for(soulshale_abi::host_slot::LOOT_GENERATE)
+        .is_none()
+    {
+        return;
+    }
+    let filled: Vec<usize> = (0..items.len())
+        .filter(|&i| before.get(i) != items.get(i))
+        .collect();
+    let ev = super::hook_events::fire(level, soulshale_abi::host_slot::LOOT_GENERATE, || {
+        crate::hooks::Event {
+            pos,
+            entity,
+            player: super::hook_events::uuid(level, player),
+            key: table.to_owned(),
+            item: crate::hooks::items_snbt(filled.iter().map(|&i| &items[i])),
+            ..crate::hooks::Event::default()
+        }
+    });
+    let Some(ev) = ev else {
+        return;
+    };
+    if ev.cancelled {
+        items.clone_from_slice(before);
+        return;
+    }
+    let Some(loot) = crate::hooks::drops_out(&ev) else {
+        return;
+    };
+    items.clone_from_slice(before);
+    let mut slots = filled
+        .into_iter()
+        .chain((0..items.len()).filter(|&i| before.get(i).is_some_and(ItemStack::is_empty)));
+    for stack in loot {
+        if let Some(i) = slots.by_ref().find(|&i| items[i].is_empty()) {
+            items[i] = stack;
         }
     }
 }

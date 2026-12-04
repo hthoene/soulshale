@@ -557,7 +557,7 @@ impl<'a> BreedEvent<'a> {
 
 ///  `ENTITY_PORTAL`.
 ///
-/// The record of [`EntityPortal`](super::super::EntityPortal).
+/// The record of [`EntityPortal`](super::super::EntityPortal), [`EntityPortalEnter`](super::super::EntityPortalEnter), [`EntityPortalReady`](super::super::EntityPortalReady), [`EntityPortalExit`](super::super::EntityPortalExit).
 #[derive(Debug)]
 pub struct PortalEvent<'a> {
     raw: &'a mut abi::events::PortalEvent,

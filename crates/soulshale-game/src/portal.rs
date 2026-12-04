@@ -273,6 +273,96 @@ pub fn can_use_portal(ents: &Entities, id: EntityId) -> bool {
     true
 }
 
+/// The ABI code of a portal kind (`portal_kind`).
+fn kind_code(kind: PortalKind) -> u32 {
+    match kind {
+        PortalKind::Nether => 0,
+        PortalKind::End => 1,
+        PortalKind::Gateway => 2,
+    }
+}
+
+/// Fires `ENTITY_PORTAL_ENTER` (Bukkit's `EntityPortalEnterEvent`, an entity inside the portal
+/// block `pos`) or `ENTITY_PORTAL_READY` (Paper's `EntityPortalReadyEvent`): whether it goes on.
+pub fn portal_event(
+    hooks: &dyn crate::hooks::GameHooks,
+    world: crate::hooks::HookWorld<'_>,
+    slot: u32,
+    entity: u128,
+    kind: PortalKind,
+    pos: BlockPos,
+    at: Vec3,
+) -> bool {
+    if !hooks.wants(slot) {
+        return true;
+    }
+    let block = Vec3::new(f64::from(pos.x), f64::from(pos.y), f64::from(pos.z));
+    let mut ev = crate::hooks::Event {
+        entity,
+        cause: kind_code(kind),
+        pos,
+        from: crate::hooks::Place::at(at),
+        to: crate::hooks::Place::at(block),
+        ..crate::hooks::Event::new(slot)
+    };
+    hooks.event(world, &mut ev);
+    !ev.cancelled
+}
+
+/// `ENTITY_PORTAL_READY` (Paper's `EntityPortalReadyEvent`) of a player about to use the
+/// portal `kind` at `entry`: whether it goes on (only nether portals ask; cancelled, it stays).
+pub fn ready(
+    hooks: &dyn crate::hooks::GameHooks,
+    world: crate::hooks::HookWorld<'_>,
+    entity: u128,
+    kind: PortalKind,
+    entry: BlockPos,
+    at: Vec3,
+) -> bool {
+    let slot = soulshale_abi::host_slot::ENTITY_PORTAL_READY;
+    kind != PortalKind::Nether || portal_event(hooks, world, slot, entity, kind, entry, at)
+}
+
+/// `ENTITY_PORTAL_ENTER` (Bukkit's `EntityPortalEnterEvent`) of a player inside `portals`: the
+/// cancelled ones are dropped (the portal ignores the player).
+pub fn entered(
+    hooks: &dyn crate::hooks::GameHooks,
+    world: crate::hooks::HookWorld<'_>,
+    entity: u128,
+    at: Vec3,
+    portals: &mut crate::survival::blocks::InsidePortals,
+) {
+    let slot = soulshale_abi::host_slot::ENTITY_PORTAL_ENTER;
+    if !hooks.wants(slot) {
+        return;
+    }
+    let allowed = |kind, pos: Option<BlockPos>| {
+        pos.filter(|&p| portal_event(hooks, world, slot, entity, kind, p, at))
+    };
+    portals.nether = allowed(PortalKind::Nether, portals.nether);
+    portals.end = allowed(PortalKind::End, portals.end);
+    portals.gateway = allowed(PortalKind::Gateway, portals.gateway);
+}
+
+/// [`portal_event`] for an entity of `ents`.
+fn entity_portal_event(
+    level: &Level,
+    ents: &Entities,
+    slot: u32,
+    id: EntityId,
+    kind: PortalKind,
+    pos: BlockPos,
+) -> bool {
+    let Some(hooks) = ents.hooks_for(slot) else {
+        return true;
+    };
+    let Some(e) = ents.store.get(id) else {
+        return true;
+    };
+    let world = crate::hooks::HookWorld::split(level, ents);
+    portal_event(&*hooks, world, slot, e.uuid(), kind, pos, e.pos())
+}
+
 /// `entityInside` of the portal blocks for an entity besides players on its way this tick (the
 /// box from its old to its new position): a nether or end portal it touches
 /// (`NetherPortalBlock`, `EndPortalBlock`), then the first End gateway it touches unless the
@@ -308,6 +398,14 @@ pub fn enter_portals(level: &Level, ents: &mut Entities, id: EntityId, taken: &m
     ] {
         if let Some(pos) = pos
             && can_use_portal(ents, id)
+            && entity_portal_event(
+                level,
+                ents,
+                soulshale_abi::host_slot::ENTITY_PORTAL_ENTER,
+                id,
+                kind,
+                pos,
+            )
         {
             ents.portals
                 .entry(id)
@@ -323,7 +421,17 @@ pub fn enter_portals(level: &Level, ents: &mut Entities, id: EntityId, taken: &m
     };
     let ready = crate::block::portal::gateway(level, pos).is_some_and(|g| !g.is_cooling_down())
         && !taken.contains(&pos);
-    if !ready || !can_use_portal(ents, id) {
+    if !ready
+        || !can_use_portal(ents, id)
+        || !entity_portal_event(
+            level,
+            ents,
+            soulshale_abi::host_slot::ENTITY_PORTAL_ENTER,
+            id,
+            PortalKind::Gateway,
+            pos,
+        )
+    {
         return;
     }
     taken.push(pos);
@@ -393,6 +501,18 @@ pub fn tick_portal(
     let Some((kind, entry)) = handle_portal(ents, id) else {
         return false;
     };
+    if kind == PortalKind::Nether
+        && !entity_portal_event(
+            level,
+            ents,
+            soulshale_abi::host_slot::ENTITY_PORTAL_READY,
+            id,
+            kind,
+            entry,
+        )
+    {
+        return false;
+    }
     if kind != PortalKind::Gateway {
         travel.push(TravelRequest::Portal {
             entity: id,

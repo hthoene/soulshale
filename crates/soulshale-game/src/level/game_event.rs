@@ -382,10 +382,29 @@ impl Level {
 
     /// `ServerLevel.gameEvent(event, position, context)` (`GameEventDispatcher.post`).
     pub fn game_event(&mut self, event: u16, position: Vec3, context: GameEventContext) {
+        let mut radius = notification_radius(event);
+        // `GENERIC_GAME_EVENT` (Bukkit's `GenericGameEvent`): cancelled, nothing hears it; a
+        // plugin may change how far it reaches.
+        if let Some(ev) = crate::block::hook_events::fire(
+            self,
+            soulshale_abi::host_slot::GENERIC_GAME_EVENT,
+            || crate::hooks::Event {
+                key: GAME_EVENT.name(event).unwrap_or_default().to_owned(),
+                to: crate::hooks::Place::at(position),
+                pos: containing(position),
+                entity: crate::block::hook_events::uuid(self, context.source),
+                value: i64::from(radius),
+                ..crate::hooks::Event::default()
+            },
+        ) {
+            if ev.cancelled {
+                return;
+            }
+            radius = i32::try_from(ev.value.clamp(0, 256)).unwrap_or(radius);
+        }
         if self.block_entities.listeners.is_empty() {
             return;
         }
-        let radius = notification_radius(event);
         let center = containing(position);
         let (min_x, min_y, min_z) = (
             (center.x - radius) >> 4,

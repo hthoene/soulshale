@@ -608,6 +608,15 @@ impl WorldsWrite for PluginWorld<'_> {
         }
         let level = self.0.level_mut();
         let at = soulshale_base::Vec3::new(pos.x, pos.y, pos.z);
+        let visual = flags & lightning_flag::VISUAL_ONLY != 0;
+        if !soulshale_game::lightning::may_strike(
+            level,
+            at,
+            visual,
+            soulshale_abi::v2::events::lightning_cause::CUSTOM,
+        ) {
+            return Err(Error::new(status::ERROR, "a plugin cancelled the strike"));
+        }
         let bolt =
             soulshale_game::lightning::spawn(level, at, flags & lightning_flag::VISUAL_ONLY != 0);
         level

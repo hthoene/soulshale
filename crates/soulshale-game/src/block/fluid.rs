@@ -345,6 +345,21 @@ pub fn tick(level: &mut Level, pos: BlockPos, state: BlockState, fluid: FluidSta
         let current = level.block(pos);
         let new = new_liquid(level, kind, pos, current);
         let delay = spread_delay(level, kind, pos, fluid, new);
+        // `FLUID_LEVEL_CHANGE` (Bukkit's `FluidLevelChangeEvent`): cancelled, nothing changes.
+        if (new.is_empty() || new != fluid)
+            && !super::hook_events::allows(
+                level,
+                soulshale_abi::host_slot::FLUID_LEVEL_CHANGE,
+                pos,
+                if new.is_empty() {
+                    BlockState::AIR
+                } else {
+                    new.block_state()
+                },
+            )
+        {
+            return;
+        }
         if new.is_empty() {
             fluid = new;
             state = BlockState::AIR;
@@ -592,7 +607,13 @@ fn spread_to(
             if !state.is_air() {
                 // `beforeDestroyingBlock`.
                 match kind {
-                    Kind::Water => drops::drop_resources(level, pos, state, None),
+                    Kind::Water => drops::drop_resources_by(
+                        level,
+                        pos,
+                        state,
+                        None,
+                        Some(pos.relative(direction.opposite())),
+                    ),
                     Kind::Lava => level.level_event(None, LAVA_FIZZ, pos, 0),
                 }
             }
@@ -808,6 +829,13 @@ pub fn sponge_neighbor_changed(
 /// `SpongeBlock.tryAbsorbWater`: removes water within 6 blocks (at most 64 blocks of it) and
 /// turns wet.
 fn try_absorb_water(level: &mut Level, start: BlockPos) {
+    if level
+        .hooks_for(soulshale_abi::host_slot::SPONGE_ABSORB)
+        .is_some()
+    {
+        try_absorb_water_with_event(level, start);
+        return;
+    }
     // `BlockPos.breadthFirstTraversal(start, 6, 65, ...)`.
     let mut nodes = std::collections::VecDeque::from([(start, 0)]);
     let mut visited = soulshale_base::hash::FxHashSet::default();
@@ -816,7 +844,7 @@ fn try_absorb_water(level: &mut Level, start: BlockPos) {
         if !visited.insert(pos) {
             continue;
         }
-        if !absorb(level, start, pos) {
+        if !absorb(level, start, pos, true) {
             continue;
         }
         count += 1;
@@ -836,14 +864,90 @@ fn try_absorb_water(level: &mut Level, start: BlockPos) {
     }
 }
 
-/// The node processor of the sponge's search: whether to accept `pos` (and remove its water).
-fn absorb(level: &mut Level, start: BlockPos, pos: BlockPos) -> bool {
+/// [`try_absorb_water`] with `SPONGE_ABSORB` (Bukkit's `SpongeAbsorbEvent`): the search runs
+/// without changes first, plugins see the water blocks and may cancel or keep some, then the
+/// rest is taken.
+fn try_absorb_water_with_event(level: &mut Level, start: BlockPos) {
+    let mut nodes = std::collections::VecDeque::from([(start, 0)]);
+    let mut visited = soulshale_base::hash::FxHashSet::default();
+    let mut found = Vec::new();
+    let mut count = 0;
+    while let Some((pos, depth)) = nodes.pop_front() {
+        if !visited.insert(pos) {
+            continue;
+        }
+        if !absorb(level, start, pos, false) {
+            continue;
+        }
+        if pos != start {
+            found.push(pos);
+        }
+        count += 1;
+        if count >= 65 {
+            break;
+        }
+        if depth < 6 {
+            for direction in Direction::ALL {
+                nodes.push_back((pos.relative(direction), depth + 1));
+            }
+        }
+    }
+    if found.is_empty() {
+        return;
+    }
+    let ev = super::hook_events::fire(level, soulshale_abi::host_slot::SPONGE_ABSORB, || {
+        crate::hooks::Event {
+            pos: start,
+            text: crate::hooks::positions_text(found.iter()),
+            ..crate::hooks::Event::default()
+        }
+    });
+    if let Some(ev) = &ev {
+        if ev.cancelled {
+            return;
+        }
+        if let Some(kept) = &ev.text_out {
+            let kept: Vec<BlockPos> = crate::hooks::parse_positions(kept.as_str()).collect();
+            found.retain(|p| kept.contains(p));
+        }
+    }
+    let mut taken = 0;
+    for pos in found {
+        if absorb(level, start, pos, true) {
+            taken += 1;
+        }
+    }
+    if taken > 0 {
+        level.set_block(start, ids::WET_SPONGE.default_state(), update::CLIENTS);
+        let sound = super::sound_id("block.sponge.absorb");
+        level.play_block_sound(None, start, sound, crate::level::SOUND_BLOCKS, 1.0, 1.0);
+    }
+}
+
+/// The node processor of the sponge's search: whether to accept `pos` (and, when `apply`,
+/// remove its water).
+fn absorb(level: &mut Level, start: BlockPos, pos: BlockPos, apply: bool) -> bool {
     if pos == start {
         return true;
     }
     let state = level.block(pos);
     if !Kind::Water.is_same(state.fluid_state()) {
         return false;
+    }
+    if !apply {
+        let waterlogged_dry = container(state.block()) == Container::Waterlogged
+            && waterlogged(state)
+            && !state.is(ids::BARRIER);
+        return is_liquid(state)
+            || waterlogged_dry
+            || state.is(ids::BUBBLE_COLUMN)
+            || [
+                ids::KELP,
+                ids::KELP_PLANT,
+                ids::SEAGRASS,
+                ids::TALL_SEAGRASS,
+            ]
+            .contains(&state.block());
     }
     // `BucketPickup.pickupBlock`.
     if is_liquid(state) {

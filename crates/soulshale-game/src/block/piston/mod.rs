@@ -370,7 +370,7 @@ fn move_blocks(
     };
     for &pos in s.to_destroy.iter().rev() {
         let state = level.block(pos);
-        super::drops::drop_resources(level, pos, state, None);
+        super::drops::drop_resources_by(level, pos, state, None, Some(piston_pos));
         level.set_block(pos, BlockState::AIR, update::KNOWN_SHAPE | update::CLIENTS);
         let context = GameEventContext::with_state(None, state);
         level.game_event_block(events().block_destroy, pos, context);

@@ -82,7 +82,7 @@ impl<'a> BlockDropEvent<'a> {
 ///  `BLOCK_GROW`, `BLOCK_FORM`, `BLOCK_SPREAD`, `BLOCK_FADE`, `LEAVES_DECAY` and
 ///  `BLOCK_BURN`.
 ///
-/// The record of [`BlockGrow`](super::super::BlockGrow), [`BlockForm`](super::super::BlockForm), [`BlockSpread`](super::super::BlockSpread), [`BlockFade`](super::super::BlockFade), [`LeavesDecay`](super::super::LeavesDecay), [`BlockBurn`](super::super::BlockBurn).
+/// The record of [`BlockGrow`](super::super::BlockGrow), [`BlockForm`](super::super::BlockForm), [`BlockSpread`](super::super::BlockSpread), [`BlockFade`](super::super::BlockFade), [`LeavesDecay`](super::super::LeavesDecay), [`BlockBurn`](super::super::BlockBurn), [`MoistureChange`](super::super::MoistureChange), [`FluidLevelChange`](super::super::FluidLevelChange), [`DragonEggForm`](super::super::DragonEggForm).
 #[derive(Debug)]
 pub struct BlockChangeEvent<'a> {
     raw: &'a mut abi::events::BlockChangeEvent,

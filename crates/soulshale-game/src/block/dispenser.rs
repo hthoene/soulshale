@@ -101,6 +101,7 @@ impl Source {
 fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
     let dropper = state.block() == ids::DROPPER;
     let Some(slot) = dispense_slot(level, pos) else {
+        hooked::failed(level, pos, state);
         level.level_event(None, DISPENSE_FAIL, pos, 0);
         if !dropper {
             let state = level.block(pos);
@@ -112,6 +113,9 @@ fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
     let container = ContainerRef::Block(pos);
     let stack = container.get(level, slot);
     if stack.is_empty() {
+        return;
+    }
+    if !hooked::pre(level, pos, state, &stack, slot) {
         return;
     }
     // Bukkit's `BlockDispenseEvent`: a cancelled dispense does nothing.
@@ -537,7 +541,7 @@ fn execute(
             stack
         }
         B::Tnt => {
-            if !level.settings.tnt_explodes {
+            if !level.settings.tnt_explodes || !hooked::may_prime(level, target, source.pos) {
                 *success = false;
                 return stack;
             }
@@ -636,7 +640,8 @@ fn execute(
             stack
         }
         B::Shears => {
-            *success = shear_beehive(level, target) || shear_entity(level, target, &stack);
+            *success =
+                shear_beehive(level, target) || shear_entity(level, source.pos, target, &stack);
             if *success {
                 hurt_and_break(level, &mut stack, 1);
             }
@@ -1100,7 +1105,8 @@ fn flint_and_steel(level: &mut Level, target: BlockPos, facing: Direction) -> bo
     }
     if state.block().info().kind == BlockKind::TntBlock {
         // `TntBlock.prime` fails while TNT does not explode.
-        if !level.settings.tnt_explodes {
+        let from = target.relative(facing.opposite());
+        if !level.settings.tnt_explodes || !hooked::may_prime(level, target, from) {
             return false;
         }
         super::tnt::prime(level, target, None);
@@ -1164,7 +1170,7 @@ fn shear_beehive(level: &mut Level, pos: BlockPos) -> bool {
 /// `ShearsDispenseItemBehavior.tryShearEntity`: the first non-spectator entity in the block
 /// that loses a lead (`shearOffAllLeashConnections`) or is an alive `Shearable` ready for
 /// shearing gets sheared (sounds in `BLOCKS`), then `SHEAR` at the block.
-fn shear_entity(level: &mut Level, pos: BlockPos, tool: &ItemStack) -> bool {
+fn shear_entity(level: &mut Level, dispenser: BlockPos, pos: BlockPos, tool: &ItemStack) -> bool {
     let aabb = Aabb::of_block(pos);
     let mut candidates: Vec<EntityId> = Vec::new();
     level
@@ -1178,6 +1184,9 @@ fn shear_entity(level: &mut Level, pos: BlockPos, tool: &ItemStack) -> bool {
             .is_none_or(|p| p.game_mode != soulshale_config::GameMode::Spectator)
     });
     if candidates.is_empty() {
+        return false;
+    }
+    if !hooked::may_shear(level, dispenser, &candidates, tool) {
         return false;
     }
     let sheared = crate::level::mob_env::with_mob_env(level, |level, ents, env, cx| {
@@ -1429,6 +1438,7 @@ pub fn container_signal(
 }
 
 mod equipment;
+mod hooked;
 mod projectile;
 
 pub use projectile::{projectile_item_config, spawn_projectile_item};

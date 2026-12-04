@@ -213,7 +213,16 @@ pub fn ice_player_destroy(level: &mut Level, state: BlockState, pos: BlockPos, t
 pub fn player_will_destroy(level: &mut Level, state: BlockState, pos: BlockPos, creative: bool) {
     if state.is(ids::TNT) {
         // `TntBlock.playerWillDestroy`: unstable TNT primes without a source.
-        if !creative && state.flag("unstable") {
+        if !creative
+            && state.flag("unstable")
+            && super::tnt::may_prime(
+                level,
+                pos,
+                soulshale_abi::v2::events::tnt_cause::BLOCK_BREAK,
+                None,
+                None,
+            )
+        {
             super::tnt::prime(level, pos, None);
         }
     } else if state.is(ids::PISTON_HEAD) {

@@ -215,7 +215,7 @@ pub(crate) fn slot_of_v2_only(kind: u32) -> Option<u32> {
 /// 2 only by its slot.
 #[inline]
 pub(crate) fn host_kind(kind: u32) -> u32 {
-    if kind < 0x100 {
+    if kind < 0x100 || crate::v2::events::systems::owns(kind) {
         kind
     } else {
         slot_of_v2_only(kind).unwrap_or(u32::MAX)
@@ -228,6 +228,16 @@ pub(crate) fn to_v1(kind: u32) -> Option<u32> {
     KINDS
         .iter()
         .chain(V2_ONLY)
+        .chain(soulshale_abi::host_slot::WORLD_SLOTS)
         .find(|&&(_, k2)| k2 == kind)
         .map(|&(k1, _)| k1)
+}
+
+/// The ABI 2 kind of a host slot of an event of ABI 2 only.
+pub(crate) fn v2_of_slot(slot: u32) -> Option<u32> {
+    V2_ONLY
+        .iter()
+        .chain(soulshale_abi::host_slot::WORLD_SLOTS)
+        .find(|&&(k1, _)| k1 == slot)
+        .map(|&(_, k2)| k2)
 }

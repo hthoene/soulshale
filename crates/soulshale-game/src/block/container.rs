@@ -936,14 +936,8 @@ impl ContainerRef {
             return;
         }
         if let ContainerRef::Composter(pos, state) = self {
-            // `InputContainer.setItem` → `setChanged`: the item becomes a layer at once.
-            let mut stack = stack;
-            if composter_level(state) < 7
-                && let Some(provider) = super::composter::compostable(&stack)
-            {
-                let new_state = super::composter::add_layer(level, None, state, pos, &provider);
-                level.level_event(None, 1500, pos, i32::from(new_state != state));
-                stack.shrink(1);
+            if composter_level(state) < 7 {
+                super::composter::hopper_insert(level, pos, state, &stack);
             }
             return;
         }

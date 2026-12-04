@@ -1,4 +1,4 @@
-abi 2.6
+abi 2.7
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 const event::PLAYER_JOIN: u32 = 257
 const event::PLAYER_LEAVE: u32 = 258
@@ -34,6 +34,8 @@ const event::PLAYER_GAME_MODE_CHANGE: u32 = 287
 const event::PLAYER_ADVANCEMENT_DONE: u32 = 288
 const event::PLAYER_PLUGIN_MESSAGE: u32 = 289
 const event::PLAYER_CUSTOM_CLICK: u32 = 290
+const event::PLAYER_ADVANCEMENT_CRITERION_REVOKE: u32 = 321
+const event::PLAYER_ADVANCEMENT_REVOKE: u32 = 322
 const event::PLAYER_FOOD_LEVEL_CHANGE: u32 = 291
 const event::PLAYER_BUCKET: u32 = 292
 const event::PLAYER_LOCALE_CHANGE: u32 = 293
@@ -66,6 +68,9 @@ const event::ENTITY_RESURRECT: u32 = 524
 const event::SHEEP_DYE_WOOL: u32 = 525
 const event::ENTITY_DROP_ITEM: u32 = 526
 const event::ENTITY_ATTRIBUTE_CHANGE: u32 = 527
+const event::ENTITY_PORTAL_ENTER: u32 = 576
+const event::ENTITY_PORTAL_READY: u32 = 577
+const event::ENTITY_PORTAL_EXIT: u32 = 578
 const event::ENTITY_REGAIN_HEALTH: u32 = 528
 const event::ENTITY_COMBUST: u32 = 529
 const event::ENTITY_SHOOT_BOW: u32 = 530
@@ -99,6 +104,38 @@ const event::BLOCK_PISTON: u32 = 1294
 const event::SIGN_CHANGE: u32 = 1295
 const event::BLOCK_DISPENSE: u32 = 1296
 const event::BLOCK_RECEIVE_GAME_EVENT: u32 = 1297
+const event::NOTE_PLAY: u32 = 1298
+const event::BELL_RING: u32 = 1299
+const event::BELL_RESONATE: u32 = 1300
+const event::TNT_PRIME: u32 = 1301
+const event::SPONGE_ABSORB: u32 = 1302
+const event::MOISTURE_CHANGE: u32 = 1303
+const event::CAULDRON_LEVEL_CHANGE: u32 = 1304
+const event::FLUID_LEVEL_CHANGE: u32 = 1305
+const event::BLOCK_PHYSICS: u32 = 1306
+const event::BLOCK_DAMAGE: u32 = 1307
+const event::BLOCK_DAMAGE_ABORT: u32 = 1308
+const event::BLOCK_CAN_BUILD: u32 = 1309
+const event::BLOCK_DISPENSE_ARMOR: u32 = 1310
+const event::BLOCK_SHEAR_ENTITY: u32 = 1311
+const event::BLOCK_DISPENSE_LOOT: u32 = 1312
+const event::BLOCK_REDSTONE: u32 = 1313
+const event::ENTITY_BLOCK_FORM: u32 = 1314
+const event::SCULK_BLOOM: u32 = 1315
+const event::VAULT_DISPLAY_ITEM: u32 = 1316
+const event::VAULT_CHANGE_STATE: u32 = 1317
+const event::BEACON_ACTIVATE: u32 = 1318
+const event::BEACON_DEACTIVATE: u32 = 1319
+const event::BEACON_APPLY_EFFECT: u32 = 1320
+const event::BLOCK_BREAK_BLOCK: u32 = 1321
+const event::BLOCK_BREAK_PROGRESS: u32 = 1322
+const event::BLOCK_FAILED_DISPENSE: u32 = 1323
+const event::BLOCK_PRE_DISPENSE: u32 = 1324
+const event::DRAGON_EGG_FORM: u32 = 1325
+const event::PLAYER_SHEAR_BLOCK: u32 = 1326
+const event::TARGET_HIT: u32 = 1327
+const event::BLOCK_DESTROY: u32 = 1328
+const event::COMPOST_ITEM: u32 = 1329
 const event::INVENTORY_OPEN: u32 = 1537
 const event::INVENTORY_CLICK: u32 = 1538
 const event::INVENTORY_DRAG: u32 = 1539
@@ -146,6 +183,19 @@ const event::PORTAL_CREATE: u32 = 1798
 const event::WORLD_LOAD: u32 = 1799
 const event::WORLD_UNLOAD: u32 = 1800
 const event::WORLD_OVERLOAD: u32 = 1801
+const event::GENERIC_GAME_EVENT: u32 = 1802
+const event::LOOT_GENERATE: u32 = 1803
+const event::SPAWN_CHANGE: u32 = 1804
+const event::DIFFICULTY_CHANGE: u32 = 1805
+const event::GAME_RULE_CHANGE: u32 = 1806
+const event::BORDER_SIZE_CHANGE: u32 = 1807
+const event::BORDER_SIZE_FINISH: u32 = 1808
+const event::BORDER_CENTER_CHANGE: u32 = 1809
+const event::LIGHTNING_STRIKE: u32 = 1810
+const event::RAID_TRIGGER: u32 = 2049
+const event::RAID_SPAWN_WAVE: u32 = 2050
+const event::RAID_FINISH: u32 = 2051
+const event::RAID_STOP: u32 = 2052
 const event::BEDROCK_FORM_RESPONSE: u32 = 2305
 const event::FIRST_CUSTOM: u32 = 65536
 const subscribe_flag::IGNORE_CANCELLED: u32 = 1
@@ -249,6 +299,24 @@ const ignite_cause::SPREAD: u32 = 4
 const ignite_cause::FIREBALL: u32 = 5
 const ignite_cause::EXPLOSION: u32 = 6
 const ignite_cause::ARROW: u32 = 7
+const tnt_cause::FIRE: u32 = 0
+const tnt_cause::REDSTONE: u32 = 1
+const tnt_cause::PLAYER: u32 = 2
+const tnt_cause::EXPLOSION: u32 = 3
+const tnt_cause::PROJECTILE: u32 = 4
+const tnt_cause::BLOCK_BREAK: u32 = 5
+const tnt_cause::DISPENSER: u32 = 6
+const cauldron_reason::UNKNOWN: u32 = 0
+const cauldron_reason::BUCKET_FILL: u32 = 1
+const cauldron_reason::BUCKET_EMPTY: u32 = 2
+const cauldron_reason::BOTTLE_FILL: u32 = 3
+const cauldron_reason::BOTTLE_EMPTY: u32 = 4
+const cauldron_reason::BANNER_WASH: u32 = 5
+const cauldron_reason::ARMOR_WASH: u32 = 6
+const cauldron_reason::SHULKER_WASH: u32 = 7
+const cauldron_reason::EXTINGUISH: u32 = 8
+const cauldron_reason::EVAPORATE: u32 = 9
+const cauldron_reason::NATURAL_FILL: u32 = 10
 const click::PICKUP: u32 = 0
 const click::QUICK_MOVE: u32 = 1
 const click::SWAP: u32 = 2
@@ -269,6 +337,20 @@ const hopper_search::FOUND: u32 = 2
 const slot::OUTSIDE: i32 = -999
 const vehicle_collision::NO_PICKUP: u32 = 1
 const vehicle_collision::NO_COLLISION: u32 = 2
+const lightning_cause::UNKNOWN: u32 = 0
+const lightning_cause::WEATHER: u32 = 1
+const lightning_cause::TRIDENT: u32 = 2
+const lightning_cause::COMMAND: u32 = 3
+const lightning_cause::TRAP: u32 = 4
+const lightning_cause::CUSTOM: u32 = 5
+const raid_stop_reason::PEACE: u32 = 0
+const raid_stop_reason::TIMEOUT: u32 = 1
+const raid_stop_reason::FINISHED: u32 = 2
+const raid_stop_reason::UNSPAWNABLE: u32 = 3
+const raid_stop_reason::NOT_IN_VILLAGE: u32 = 4
+const time_skip_reason::NIGHT_SKIP: u32 = 0
+const time_skip_reason::COMMAND: u32 = 1
+const time_skip_reason::CUSTOM: u32 = 2
 const input_key::FORWARD: u32 = 1
 const input_key::BACKWARD: u32 = 2
 const input_key::LEFT: u32 = 4
@@ -694,6 +776,189 @@ struct DispenseEvent size=48 align=8
   pos: BlockPos @20
   state: BlockState @32
   item: ItemStack @40
+struct RedstoneEvent size=44 align=4
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  state: BlockState @32
+  old_power: i32 @36
+  new_power: i32 @40
+struct NotePlayEvent size=56 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  instrument: Str @32
+  note: i32 @48
+struct BellRingEvent size=56 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  face: u32 @32
+  entity: Uuid @40
+struct BellResonateEvent size=64 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  raiders: Items<Uuid> @32
+  reveal: ItemsMut<Bool> @48
+struct TntPrimeEvent size=72 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  cause: u32 @32
+  entity: Uuid @40
+  has_source: Bool @56
+  source: BlockPos @60
+struct SpongeAbsorbEvent size=64 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  blocks: Items<BlockPos> @32
+  keep: ItemsMut<Bool> @48
+struct CauldronEvent size=64 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  old_state: BlockState @32
+  new_state: BlockState @36
+  entity: Uuid @40
+  reason: u32 @56
+struct PhysicsEvent size=52 align=4
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  state: BlockState @32
+  source: BlockPos @36
+  source_state: BlockState @48
+struct BlockDamageEvent size=80 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  player: Uuid @24
+  pos: BlockPos @40
+  state: BlockState @52
+  face: u32 @56
+  item: ItemStack @64
+  insta_break: Bool @72
+struct CanBuildEvent size=64 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  player: Uuid @24
+  pos: BlockPos @40
+  state: BlockState @52
+  hand: u32 @56
+  buildable: Bool @60
+struct DispenseEntityEvent size=88 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  state: BlockState @32
+  item: ItemStack @40
+  entity: Uuid @48
+  drops: Items<ItemStack> @64
+  drops_out: *constItemsOut @80
+struct LootEvent size=104 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  entity: Uuid @32
+  player: Uuid @48
+  loot_table: Str @64
+  drops: Items<ItemStack> @80
+  drops_out: *constItemsOut @96
+struct GameSignalEvent size=72 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  event: Key @20
+  at: Vec3 @24
+  entity: Uuid @48
+  radius: i32 @64
+struct EntityBlockFormEvent size=56 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  old_state: BlockState @32
+  new_state: BlockState @36
+  entity: Uuid @40
+struct SculkBloomEvent size=36 align=4
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  charge: i32 @32
+struct BlockItemEvent size=48 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  state: BlockState @32
+  item: ItemStack @40
+struct PlayerBlockChangeEvent size=64 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  player: Uuid @24
+  pos: BlockPos @40
+  old_state: BlockState @52
+  new_state: BlockState @56
+struct BeaconApplyEvent size=64 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  player: Uuid @32
+  effect: Key @48
+  amplifier: i32 @52
+  duration: i32 @56
+  primary: Bool @60
+struct BlockBreakBlockEvent size=72 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  state: BlockState @32
+  source: BlockPos @36
+  drops: Items<ItemStack> @48
+  drops_out: *constItemsOut @64
+struct BreakProgressEvent size=56 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  entity: Uuid @32
+  progress: f32 @48
+struct PreDispenseEvent size=56 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  state: BlockState @32
+  item: ItemStack @40
+  slot: i32 @48
+struct ShearBlockEvent size=96 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  player: Uuid @24
+  pos: BlockPos @40
+  state: BlockState @52
+  item: ItemStack @56
+  hand: u32 @64
+  drops: Items<ItemStack> @72
+  drops_out: *constItemsOut @88
+struct TargetHitEvent size=56 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  projectile: Uuid @32
+  face: u32 @48
+  signal: i32 @52
+struct BlockDestroyEvent size=48 align=4
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  old_state: BlockState @32
+  new_state: BlockState @36
+  drops: Bool @40
+  effect: Bool @44
+struct CompostEvent size=64 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  pos: BlockPos @20
+  entity: Uuid @32
+  item: ItemStack @48
+  raise: Bool @56
 struct BlockGameEvent size=56 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -941,10 +1206,11 @@ struct WeatherChangeEvent size=28 align=4
   world: WorldHandle @12
   to: u32 @20
   from: u32 @24
-struct TimeSkipEvent size=32 align=8
+struct TimeSkipEvent size=40 align=8
   header: EventHeader @0
   world: WorldHandle @12
   ticks: i64 @24
+  reason: u32 @32
 struct PortalCreateEvent size=48 align=8
   header: EventHeader @0
   world: WorldHandle @12
@@ -963,6 +1229,49 @@ struct OverloadEvent size=56 align=8
   previous: u32 @24
   mspt: f64 @32
   sheds: Str @40
+struct SpawnChangeEvent size=104 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  from: Location @24
+  to: Location @64
+struct DifficultyEvent size=28 align=4
+  header: EventHeader @0
+  world: WorldHandle @12
+  difficulty: u32 @20
+  previous: u32 @24
+struct GameRuleEvent size=80 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  player: Uuid @24
+  rule: Str @40
+  value: Str @56
+  value_out: *constTextOut @72
+struct BorderEvent size=80 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  old_size: f64 @24
+  new_size: f64 @32
+  duration: i64 @40
+  old_x: f64 @48
+  old_z: f64 @56
+  new_x: f64 @64
+  new_z: f64 @72
+struct LightningEvent size=72 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  bolt: Uuid @24
+  pos: Vec3 @40
+  visual: Bool @64
+  cause: u32 @68
+struct RaidEvent size=96 align=8
+  header: EventHeader @0
+  world: WorldHandle @12
+  raid: i32 @20
+  center: BlockPos @24
+  player: Uuid @40
+  leader: Uuid @56
+  entities: Items<Uuid> @72
+  reason: u32 @88
 struct FormResponseEvent size=56 align=8
   header: EventHeader @0
   player: Uuid @16

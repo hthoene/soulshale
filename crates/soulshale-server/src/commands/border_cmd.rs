@@ -109,6 +109,32 @@ fn set_size(
             vec![ErrArg::Float(MAX_SIZE as f32)],
         ));
     }
+    // `BORDER_SIZE_CHANGE` (Paper's `WorldBorderBoundsChangeEvent`): cancelled, nothing
+    // changes; plugins may change the size and the time.
+    let (mut distance, mut ticks) = (distance, ticks);
+    let (cx, cz) = (env.level.border.center_x(), env.level.border.center_z());
+    if let Some(ev) = soulshale_game::block::hook_events::fire(
+        env.level,
+        soulshale_abi::host_slot::BORDER_SIZE_CHANGE,
+        || soulshale_game::hooks::Event {
+            from: soulshale_game::hooks::Place {
+                pos: [cx, current, cz],
+                ..soulshale_game::hooks::Place::default()
+            },
+            to: soulshale_game::hooks::Place {
+                pos: [cx, distance, cz],
+                ..soulshale_game::hooks::Place::default()
+            },
+            value: ticks,
+            ..soulshale_game::hooks::Event::default()
+        },
+    ) {
+        if ev.cancelled {
+            return Ok(0);
+        }
+        distance = ev.to.pos[1].clamp(1.0, MAX_SIZE);
+        ticks = ev.value.max(0);
+    }
     let formatted = Arg::String(java_fixed(distance, 1));
     if ticks > 0 {
         let game_time = env.level.game_time();
@@ -183,6 +209,10 @@ pub(super) fn run(
                     vec![ErrArg::Double(MAX_CENTER_COORDINATE)],
                 ));
             }
+            let Some((x, z)) = center_event(env.level, x, z) else {
+                return Ok(0);
+            };
+            let border = &mut env.level.border;
             border.set_center(x, z);
             broadcast(
                 env,
@@ -287,6 +317,29 @@ pub(super) fn run(
             Ok(ticks)
         }
     }
+}
+
+/// `BORDER_CENTER_CHANGE` (Paper's `WorldBorderCenterChangeEvent`) of a move to `x`, `z`: the
+/// center to take (plugins may change it), `None` when cancelled.
+fn center_event(level: &soulshale_game::level::Level, x: f64, z: f64) -> Option<(f64, f64)> {
+    let border = &level.border;
+    let (old_x, old_z, size) = (border.center_x(), border.center_z(), border.size());
+    let place = |x, z| soulshale_game::hooks::Place {
+        pos: [x, size, z],
+        ..soulshale_game::hooks::Place::default()
+    };
+    let kind = soulshale_abi::host_slot::BORDER_CENTER_CHANGE;
+    let Some(ev) =
+        soulshale_game::block::hook_events::fire(level, kind, || soulshale_game::hooks::Event {
+            from: place(old_x, old_z),
+            to: place(x, z),
+            ..soulshale_game::hooks::Event::default()
+        })
+    else {
+        return Some((x, z));
+    };
+    let clamp = |v: f64| v.clamp(-MAX_CENTER_COORDINATE, MAX_CENTER_COORDINATE);
+    (!ev.cancelled).then(|| (clamp(ev.to.pos[0]), clamp(ev.to.pos[2])))
 }
 
 #[cfg(test)]

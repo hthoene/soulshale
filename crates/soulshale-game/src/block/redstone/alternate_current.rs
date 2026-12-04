@@ -276,11 +276,14 @@ fn run(level: &mut Level, net: &mut Network, pos: BlockPos, removed: Option<i32>
         if node.wire && node.power != node.current {
             let state = level.block(node.pos);
             if state.is(ids::REDSTONE_WIRE) {
-                level.set_block(
+                let power = crate::block::hook_events::redstone(
+                    level,
                     node.pos,
-                    with_power(state, i32::from(node.power)),
-                    update::CLIENTS,
+                    state,
+                    i32::from(node.current),
+                    i32::from(node.power),
                 );
+                level.set_block(node.pos, with_power(state, power), update::CLIENTS);
             }
         }
     }

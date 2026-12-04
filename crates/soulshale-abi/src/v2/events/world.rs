@@ -4,7 +4,45 @@ use crate::v2::prelude::*;
 
 decl! {
     types {}
-    consts {}
+    consts {
+        /// What caused lightning ([`LightningEvent::cause`]).
+        pub mod lightning_cause: u32 {
+            /// Anything else.
+            UNKNOWN = 0,
+            /// A thunderstorm.
+            WEATHER = 1,
+            /// A trident with channeling.
+            TRIDENT = 2,
+            /// A command.
+            COMMAND = 3,
+            /// A skeleton trap.
+            TRAP = 4,
+            /// A plugin.
+            CUSTOM = 5,
+        }
+        /// Why a raid stopped ([`RaidEvent::reason`] of `RAID_STOP`).
+        pub mod raid_stop_reason: u32 {
+            /// The difficulty became peaceful.
+            PEACE = 0,
+            /// It ran out of time.
+            TIMEOUT = 1,
+            /// It was won or lost.
+            FINISHED = 2,
+            /// Its raiders could not spawn.
+            UNSPAWNABLE = 3,
+            /// Its center is no village any more.
+            NOT_IN_VILLAGE = 4,
+        }
+        /// Why time skips ([`TimeSkipEvent::reason`]).
+        pub mod time_skip_reason: u32 {
+            /// Players slept through the night.
+            NIGHT_SKIP = 0,
+            /// A command (`time set`, `time add`).
+            COMMAND = 1,
+            /// A plugin.
+            CUSTOM = 2,
+        }
+    }
     structs {
         /// `CHUNK_LOAD` and `CHUNK_UNLOAD`.
         pub struct ChunkEvent {
@@ -45,6 +83,8 @@ decl! {
             pub world: WorldHandle,
             /// The ticks skipped; changeable.
             pub ticks: i64,
+            /// Since 2.7. One of [`time_skip_reason`].
+            pub reason: u32,
         }
         /// `PORTAL_CREATE`.
         pub struct PortalCreateEvent {
@@ -84,6 +124,99 @@ decl! {
             pub mspt: f64,
             /// What the level sheds.
             pub sheds: Str,
+        }
+        /// `SPAWN_CHANGE`.
+        pub struct SpawnChangeEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The old spawn point.
+            pub from: Location,
+            /// The new spawn point.
+            pub to: Location,
+        }
+        /// `DIFFICULTY_CHANGE`.
+        pub struct DifficultyEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The new difficulty (0 peaceful to 3 hard).
+            pub difficulty: u32,
+            /// The old difficulty.
+            pub previous: u32,
+        }
+        /// `GAME_RULE_CHANGE`.
+        pub struct GameRuleEvent {
+            /// Header; cancellable.
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The player that changed it ([`Uuid::NIL`] for the console and others).
+            pub player: Uuid,
+            /// The rule, e.g. `minecraft:keep_inventory`.
+            pub rule: Str,
+            /// The new value as text.
+            pub value: Str,
+            /// Replaces the value (plain text).
+            pub value_out: *const TextOut,
+        }
+        /// `BORDER_SIZE_CHANGE`, `BORDER_SIZE_FINISH` and `BORDER_CENTER_CHANGE`.
+        pub struct BorderEvent {
+            /// Header; cancellable where the kind says so.
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The size before.
+            pub old_size: f64,
+            /// The size after; changeable (`BORDER_SIZE_CHANGE`).
+            pub new_size: f64,
+            /// How long the change takes in ticks (0: at once); changeable
+            /// (`BORDER_SIZE_CHANGE`).
+            pub duration: i64,
+            /// The center before (X).
+            pub old_x: f64,
+            /// The center before (Z).
+            pub old_z: f64,
+            /// The center after (X); changeable (`BORDER_CENTER_CHANGE`).
+            pub new_x: f64,
+            /// The center after (Z); changeable (`BORDER_CENTER_CHANGE`).
+            pub new_z: f64,
+        }
+        /// `LIGHTNING_STRIKE`.
+        pub struct LightningEvent {
+            /// Header; cancellable.
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The bolt (not in the world yet).
+            pub bolt: Uuid,
+            /// Where it strikes.
+            pub pos: Vec3,
+            /// Whether it is only an effect (no fire, no damage).
+            pub visual: Bool,
+            /// One of [`lightning_cause`].
+            pub cause: u32,
+        }
+        /// `RAID_TRIGGER`, `RAID_SPAWN_WAVE`, `RAID_FINISH` and `RAID_STOP`.
+        pub struct RaidEvent {
+            /// Header; cancellable for `RAID_TRIGGER`.
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The raid's id.
+            pub raid: i32,
+            /// Its center.
+            pub center: BlockPos,
+            /// The player that triggered it (`RAID_TRIGGER`).
+            pub player: Uuid,
+            /// The wave's leader (`RAID_SPAWN_WAVE`; [`Uuid::NIL`] for none).
+            pub leader: Uuid,
+            /// The wave's raiders (`RAID_SPAWN_WAVE`) or the heroes (`RAID_FINISH`).
+            pub entities: Items<Uuid>,
+            /// One of [`raid_stop_reason`] (`RAID_STOP`).
+            pub reason: u32,
         }
         /// `BEDROCK_FORM_RESPONSE`.
         pub struct FormResponseEvent {

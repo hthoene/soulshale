@@ -127,7 +127,7 @@ pub(super) fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         .count();
     level.torch_toggles.drain(..expired);
     if lit(state) {
-        if signal {
+        if signal && crate::block::hook_events::redstone(level, pos, state, 15, 0) == 0 {
             level.set_block_and_update(pos, state.set_flag("lit", false));
             if toggled_too_frequently(level, pos, true) {
                 level.level_event(None, 1502, pos, 0);
@@ -135,7 +135,10 @@ pub(super) fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
                 level.schedule_block_tick(pos, block, RESTART_DELAY);
             }
         }
-    } else if !signal && !toggled_too_frequently(level, pos, false) {
+    } else if !signal
+        && !toggled_too_frequently(level, pos, false)
+        && crate::block::hook_events::redstone(level, pos, state, 0, 15) == 15
+    {
         level.set_block_and_update(pos, state.set_flag("lit", true));
     }
 }

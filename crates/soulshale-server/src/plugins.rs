@@ -596,6 +596,27 @@ impl GameHooks for WorldHooks {
     }
 }
 
+/// Fires a game event of `world` from outside its tick (commands, global state): handlers get
+/// no access to the world. Without a listening plugin one check.
+pub(crate) fn fire_detached(
+    global: &Global,
+    world: crate::world::WorldId,
+    event: &mut soulshale_game::hooks::Event,
+) {
+    if global.plugins.wants(event.kind) {
+        WorldHooks::new(global, world).hooks().event(event);
+    }
+}
+
+/// The world of a dimension name (the overworld when unknown).
+pub(crate) fn world_of(global: &Global, dimension: &str) -> crate::world::WorldId {
+    global
+        .dimensions
+        .worlds()
+        .find(|&w| global.dimensions.name(w) == Some(dimension))
+        .unwrap_or(crate::world::WorldId(0))
+}
+
 fn place(world: u32, p: soulshale_game::hooks::Place) -> Location {
     Location {
         world: p.world.unwrap_or(world),

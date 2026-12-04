@@ -324,6 +324,26 @@ impl EventKind for PlayerCustomClick {
     type Event<'a> = CustomClickEvent<'a>;
 }
 
+///  Since 2.7. A criterion of an advancement was revoked from a player
+///  (`AdvancementCriterionEvent`).
+#[derive(Debug)]
+pub enum PlayerAdvancementCriterionRevoke {}
+
+impl EventKind for PlayerAdvancementCriterionRevoke {
+    const KIND: u32 = abi::events::event::PLAYER_ADVANCEMENT_CRITERION_REVOKE;
+    type Event<'a> = AdvancementCriterionEvent<'a>;
+}
+
+///  Since 2.7. A done advancement was revoked from a player, after its last
+///  criterion (`AdvancementEvent`).
+#[derive(Debug)]
+pub enum PlayerAdvancementRevoke {}
+
+impl EventKind for PlayerAdvancementRevoke {
+    const KIND: u32 = abi::events::event::PLAYER_ADVANCEMENT_REVOKE;
+    type Event<'a> = AdvancementEvent<'a>;
+}
+
 ///  Since 2.2. A player's food level is about to change: eating, exhaustion, the
 ///  Saturation effect, cake (`FoodLevelEvent`); cancellable.
 #[derive(Debug)]
@@ -632,6 +652,38 @@ pub enum EntityAttributeChange {}
 impl EventKind for EntityAttributeChange {
     const KIND: u32 = abi::events::event::ENTITY_ATTRIBUTE_CHANGE;
     type Event<'a> = AttributeChangeEvent<'a>;
+}
+
+///  Since 2.7. An entity is inside a portal block (`PortalEvent`: `to` is the
+///  portal block); cancellable: the portal ignores it.
+#[derive(Debug)]
+pub enum EntityPortalEnter {}
+
+impl EventKind for EntityPortalEnter {
+    const KIND: u32 = abi::events::event::ENTITY_PORTAL_ENTER;
+    type Event<'a> = PortalEvent<'a>;
+}
+
+///  Since 2.7. An entity waited long enough in a nether portal and is about to look for
+///  its destination (`PortalEvent`: only `to.world` is set; changeable);
+///  cancellable: it stays.
+#[derive(Debug)]
+pub enum EntityPortalReady {}
+
+impl EventKind for EntityPortalReady {
+    const KIND: u32 = abi::events::event::ENTITY_PORTAL_READY;
+    type Event<'a> = PortalEvent<'a>;
+}
+
+///  Since 2.7. An entity besides players is about to come out of a portal at its
+///  destination (`PortalEvent`: `to` changeable in the destination world;
+///  not cancellable).
+#[derive(Debug)]
+pub enum EntityPortalExit {}
+
+impl EventKind for EntityPortalExit {
+    const KIND: u32 = abi::events::event::ENTITY_PORTAL_EXIT;
+    type Event<'a> = PortalEvent<'a>;
 }
 
 ///  Since 2.2. A living entity is about to regain health
@@ -952,6 +1004,321 @@ pub enum BlockReceiveGameEvent {}
 impl EventKind for BlockReceiveGameEvent {
     const KIND: u32 = abi::events::event::BLOCK_RECEIVE_GAME_EVENT;
     type Event<'a> = BlockGameEvent<'a>;
+}
+
+///  Since 2.7. A note block is about to play (`NotePlayEvent`); cancellable.
+#[derive(Debug)]
+pub enum NotePlay {}
+
+impl EventKind for NotePlay {
+    const KIND: u32 = abi::events::event::NOTE_PLAY;
+    type Event<'a> = NotePlayEvent<'a>;
+}
+
+///  Since 2.7. A bell is about to ring (`BellRingEvent`); cancellable.
+#[derive(Debug)]
+pub enum BellRing {}
+
+impl EventKind for BellRing {
+    const KIND: u32 = abi::events::event::BELL_RING;
+    type Event<'a> = BellRingEvent<'a>;
+}
+
+///  Since 2.7. A rung bell is about to reveal raiders (`BellResonateEvent`);
+///  cancellable: none glows.
+#[derive(Debug)]
+pub enum BellResonate {}
+
+impl EventKind for BellResonate {
+    const KIND: u32 = abi::events::event::BELL_RESONATE;
+    type Event<'a> = BellResonateEvent<'a>;
+}
+
+///  Since 2.7. TNT is about to be primed (`TntPrimeEvent`); cancellable: it
+///  stays.
+#[derive(Debug)]
+pub enum TntPrime {}
+
+impl EventKind for TntPrime {
+    const KIND: u32 = abi::events::event::TNT_PRIME;
+    type Event<'a> = TntPrimeEvent<'a>;
+}
+
+///  Since 2.7. A sponge is about to absorb water (`SpongeAbsorbEvent`);
+///  cancellable: it stays dry.
+#[derive(Debug)]
+pub enum SpongeAbsorb {}
+
+impl EventKind for SpongeAbsorb {
+    const KIND: u32 = abi::events::event::SPONGE_ABSORB;
+    type Event<'a> = SpongeAbsorbEvent<'a>;
+}
+
+///  Since 2.7. Farmland's moisture changes (`BlockChangeEvent`); cancellable.
+#[derive(Debug)]
+pub enum MoistureChange {}
+
+impl EventKind for MoistureChange {
+    const KIND: u32 = abi::events::event::MOISTURE_CHANGE;
+    type Event<'a> = BlockChangeEvent<'a>;
+}
+
+///  Since 2.7. A cauldron's level or content changes (`CauldronEvent`);
+///  cancellable.
+#[derive(Debug)]
+pub enum CauldronLevelChange {}
+
+impl EventKind for CauldronLevelChange {
+    const KIND: u32 = abi::events::event::CAULDRON_LEVEL_CHANGE;
+    type Event<'a> = CauldronEvent<'a>;
+}
+
+///  Since 2.7. A flowing fluid's level changes (`BlockChangeEvent`);
+///  cancellable.
+#[derive(Debug)]
+pub enum FluidLevelChange {}
+
+impl EventKind for FluidLevelChange {
+    const KIND: u32 = abi::events::event::FLUID_LEVEL_CHANGE;
+    type Event<'a> = BlockChangeEvent<'a>;
+}
+
+///  Since 2.7. A block is about to react to a change next to it
+///  (`PhysicsEvent`); cancellable: it keeps its state. Very frequent.
+#[derive(Debug)]
+pub enum BlockPhysics {}
+
+impl EventKind for BlockPhysics {
+    const KIND: u32 = abi::events::event::BLOCK_PHYSICS;
+    type Event<'a> = PhysicsEvent<'a>;
+}
+
+///  Since 2.7. A player starts to break a block (`BlockDamageEvent`);
+///  cancellable.
+#[derive(Debug)]
+pub enum BlockDamage {}
+
+impl EventKind for BlockDamage {
+    const KIND: u32 = abi::events::event::BLOCK_DAMAGE;
+    type Event<'a> = BlockDamageEvent<'a>;
+}
+
+///  Since 2.7. A player stops breaking a block before it broke
+///  (`BlockDamageEvent`).
+#[derive(Debug)]
+pub enum BlockDamageAbort {}
+
+impl EventKind for BlockDamageAbort {
+    const KIND: u32 = abi::events::event::BLOCK_DAMAGE_ABORT;
+    type Event<'a> = BlockDamageEvent<'a>;
+}
+
+///  Since 2.7. Whether a block may be placed where a player places it
+///  (`CanBuildEvent`).
+#[derive(Debug)]
+pub enum BlockCanBuild {}
+
+impl EventKind for BlockCanBuild {
+    const KIND: u32 = abi::events::event::BLOCK_CAN_BUILD;
+    type Event<'a> = CanBuildEvent<'a>;
+}
+
+///  Since 2.7. A dispenser is about to put armor on an entity
+///  (`DispenseEntityEvent`); cancellable.
+#[derive(Debug)]
+pub enum BlockDispenseArmor {}
+
+impl EventKind for BlockDispenseArmor {
+    const KIND: u32 = abi::events::event::BLOCK_DISPENSE_ARMOR;
+    type Event<'a> = DispenseEntityEvent<'a>;
+}
+
+///  Since 2.7. A dispenser is about to shear an entity
+///  (`DispenseEntityEvent`); cancellable.
+#[derive(Debug)]
+pub enum BlockShearEntity {}
+
+impl EventKind for BlockShearEntity {
+    const KIND: u32 = abi::events::event::BLOCK_SHEAR_ENTITY;
+    type Event<'a> = DispenseEntityEvent<'a>;
+}
+
+///  Since 2.7. A trial spawner or vault is about to eject loot
+///  (`LootEvent`); cancellable.
+#[derive(Debug)]
+pub enum BlockDispenseLoot {}
+
+impl EventKind for BlockDispenseLoot {
+    const KIND: u32 = abi::events::event::BLOCK_DISPENSE_LOOT;
+    type Event<'a> = LootEvent<'a>;
+}
+
+///  Since 2.7. A redstone component's power changes (`RedstoneEvent`): wire,
+///  torches, lamps, buttons, levers, pressure plates, tripwire hooks, detector rails.
+#[derive(Debug)]
+pub enum BlockRedstone {}
+
+impl EventKind for BlockRedstone {
+    const KIND: u32 = abi::events::event::BLOCK_REDSTONE;
+    type Event<'a> = RedstoneEvent<'a>;
+}
+
+///  Since 2.7. An entity forms a block: snow golems' snow, frost walker's ice
+///  (`EntityBlockFormEvent`); cancellable.
+#[derive(Debug)]
+pub enum EntityBlockForm {}
+
+impl EventKind for EntityBlockForm {
+    const KIND: u32 = abi::events::event::ENTITY_BLOCK_FORM;
+    type Event<'a> = EntityBlockFormEvent<'a>;
+}
+
+///  Since 2.7. A sculk catalyst is about to bloom (`SculkBloomEvent`);
+///  cancellable.
+#[derive(Debug)]
+pub enum SculkBloom {}
+
+impl EventKind for SculkBloom {
+    const KIND: u32 = abi::events::event::SCULK_BLOOM;
+    type Event<'a> = SculkBloomEvent<'a>;
+}
+
+///  Since 2.7. A vault is about to show an item (`BlockItemEvent`);
+///  cancellable.
+#[derive(Debug)]
+pub enum VaultDisplayItem {}
+
+impl EventKind for VaultDisplayItem {
+    const KIND: u32 = abi::events::event::VAULT_DISPLAY_ITEM;
+    type Event<'a> = BlockItemEvent<'a>;
+}
+
+///  Since 2.7. A vault's state is about to change (`PlayerBlockChangeEvent`);
+///  cancellable.
+#[derive(Debug)]
+pub enum VaultChangeState {}
+
+impl EventKind for VaultChangeState {
+    const KIND: u32 = abi::events::event::VAULT_CHANGE_STATE;
+    type Event<'a> = PlayerBlockChangeEvent<'a>;
+}
+
+///  Since 2.7. A beacon became active (`PlayerBlockEvent`, no player).
+#[derive(Debug)]
+pub enum BeaconActivate {}
+
+impl EventKind for BeaconActivate {
+    const KIND: u32 = abi::events::event::BEACON_ACTIVATE;
+    type Event<'a> = PlayerBlockEvent<'a>;
+}
+
+///  Since 2.7. A beacon became inactive (`PlayerBlockEvent`, no player).
+#[derive(Debug)]
+pub enum BeaconDeactivate {}
+
+impl EventKind for BeaconDeactivate {
+    const KIND: u32 = abi::events::event::BEACON_DEACTIVATE;
+    type Event<'a> = PlayerBlockEvent<'a>;
+}
+
+///  Since 2.7. A beacon is about to give a player its effect
+///  (`BeaconApplyEvent`); cancellable.
+#[derive(Debug)]
+pub enum BeaconApplyEffect {}
+
+impl EventKind for BeaconApplyEffect {
+    const KIND: u32 = abi::events::event::BEACON_APPLY_EFFECT;
+    type Event<'a> = BeaconApplyEvent<'a>;
+}
+
+///  Since 2.7. A block is broken by another block: a fluid or a piston
+///  (`BlockBreakBlockEvent`).
+#[derive(Debug)]
+pub enum BlockBreakBlock {}
+
+impl EventKind for BlockBreakBlock {
+    const KIND: u32 = abi::events::event::BLOCK_BREAK_BLOCK;
+    type Event<'a> = BlockBreakBlockEvent<'a>;
+}
+
+///  Since 2.7. The breaking progress of a block changes
+///  (`BreakProgressEvent`).
+#[derive(Debug)]
+pub enum BlockBreakProgress {}
+
+impl EventKind for BlockBreakProgress {
+    const KIND: u32 = abi::events::event::BLOCK_BREAK_PROGRESS;
+    type Event<'a> = BreakProgressEvent<'a>;
+}
+
+///  Since 2.7. A dispenser or dropper found nothing to dispense
+///  (`PlayerBlockEvent`, no player).
+#[derive(Debug)]
+pub enum BlockFailedDispense {}
+
+impl EventKind for BlockFailedDispense {
+    const KIND: u32 = abi::events::event::BLOCK_FAILED_DISPENSE;
+    type Event<'a> = PlayerBlockEvent<'a>;
+}
+
+///  Since 2.7. A dispenser or dropper chose the slot it dispenses from
+///  (`PreDispenseEvent`); cancellable.
+#[derive(Debug)]
+pub enum BlockPreDispense {}
+
+impl EventKind for BlockPreDispense {
+    const KIND: u32 = abi::events::event::BLOCK_PRE_DISPENSE;
+    type Event<'a> = PreDispenseEvent<'a>;
+}
+
+///  Since 2.7. A dragon egg is about to appear after a dragon fight
+///  (`BlockChangeEvent`); cancellable.
+#[derive(Debug)]
+pub enum DragonEggForm {}
+
+impl EventKind for DragonEggForm {
+    const KIND: u32 = abi::events::event::DRAGON_EGG_FORM;
+    type Event<'a> = BlockChangeEvent<'a>;
+}
+
+///  Since 2.7. A player is about to shear a block: a pumpkin, a beehive
+///  (`ShearBlockEvent`); cancellable.
+#[derive(Debug)]
+pub enum PlayerShearBlock {}
+
+impl EventKind for PlayerShearBlock {
+    const KIND: u32 = abi::events::event::PLAYER_SHEAR_BLOCK;
+    type Event<'a> = ShearBlockEvent<'a>;
+}
+
+///  Since 2.7. A projectile hit a target block (`TargetHitEvent`);
+///  cancellable: no signal.
+#[derive(Debug)]
+pub enum TargetHit {}
+
+impl EventKind for TargetHit {
+    const KIND: u32 = abi::events::event::TARGET_HIT;
+    type Event<'a> = TargetHitEvent<'a>;
+}
+
+///  Since 2.7. A block is about to be destroyed by the world: it lost its support or
+///  was removed with drops (`BlockDestroyEvent`); cancellable.
+#[derive(Debug)]
+pub enum BlockDestroy {}
+
+impl EventKind for BlockDestroy {
+    const KIND: u32 = abi::events::event::BLOCK_DESTROY;
+    type Event<'a> = BlockDestroyEvent<'a>;
+}
+
+///  Since 2.7. An item is about to be composted by a hopper or a villager
+///  (`CompostEvent`); cancellable.
+#[derive(Debug)]
+pub enum CompostItem {}
+
+impl EventKind for CompostItem {
+    const KIND: u32 = abi::events::event::COMPOST_ITEM;
+    type Event<'a> = CompostEvent<'a>;
 }
 
 ///  A player's menu opens (`MenuEvent`); cancellable: it stays closed.
@@ -1404,6 +1771,128 @@ pub enum WorldOverload {}
 impl EventKind for WorldOverload {
     const KIND: u32 = abi::events::event::WORLD_OVERLOAD;
     type Event<'a> = OverloadEvent<'a>;
+}
+
+///  Since 2.7. A game event (vibration) is about to be sent out
+///  (`GameSignalEvent`); cancellable. Very frequent.
+#[derive(Debug)]
+pub enum GenericGameEvent {}
+
+impl EventKind for GenericGameEvent {
+    const KIND: u32 = abi::events::event::GENERIC_GAME_EVENT;
+    type Event<'a> = GameSignalEvent<'a>;
+}
+
+///  Since 2.7. A loot table is about to fill a container
+///  (`LootEvent`); cancellable: it stays empty.
+#[derive(Debug)]
+pub enum LootGenerate {}
+
+impl EventKind for LootGenerate {
+    const KIND: u32 = abi::events::event::LOOT_GENERATE;
+    type Event<'a> = LootEvent<'a>;
+}
+
+///  Since 2.7. A world's spawn point changed (`SpawnChangeEvent`).
+#[derive(Debug)]
+pub enum SpawnChange {}
+
+impl EventKind for SpawnChange {
+    const KIND: u32 = abi::events::event::SPAWN_CHANGE;
+    type Event<'a> = SpawnChangeEvent<'a>;
+}
+
+///  Since 2.7. The difficulty changed (`DifficultyEvent`).
+#[derive(Debug)]
+pub enum DifficultyChange {}
+
+impl EventKind for DifficultyChange {
+    const KIND: u32 = abi::events::event::DIFFICULTY_CHANGE;
+    type Event<'a> = DifficultyEvent<'a>;
+}
+
+///  Since 2.7. A game rule is about to change (`GameRuleEvent`);
+///  cancellable.
+#[derive(Debug)]
+pub enum GameRuleChange {}
+
+impl EventKind for GameRuleChange {
+    const KIND: u32 = abi::events::event::GAME_RULE_CHANGE;
+    type Event<'a> = GameRuleEvent<'a>;
+}
+
+///  Since 2.7. A world border's size is about to change (`BorderEvent`);
+///  cancellable.
+#[derive(Debug)]
+pub enum BorderSizeChange {}
+
+impl EventKind for BorderSizeChange {
+    const KIND: u32 = abi::events::event::BORDER_SIZE_CHANGE;
+    type Event<'a> = BorderEvent<'a>;
+}
+
+///  Since 2.7. A world border finished changing its size (`BorderEvent`).
+#[derive(Debug)]
+pub enum BorderSizeFinish {}
+
+impl EventKind for BorderSizeFinish {
+    const KIND: u32 = abi::events::event::BORDER_SIZE_FINISH;
+    type Event<'a> = BorderEvent<'a>;
+}
+
+///  Since 2.7. A world border's center is about to move (`BorderEvent`);
+///  cancellable.
+#[derive(Debug)]
+pub enum BorderCenterChange {}
+
+impl EventKind for BorderCenterChange {
+    const KIND: u32 = abi::events::event::BORDER_CENTER_CHANGE;
+    type Event<'a> = BorderEvent<'a>;
+}
+
+///  Since 2.7. Lightning is about to strike (`LightningEvent`); cancellable.
+#[derive(Debug)]
+pub enum LightningStrike {}
+
+impl EventKind for LightningStrike {
+    const KIND: u32 = abi::events::event::LIGHTNING_STRIKE;
+    type Event<'a> = LightningEvent<'a>;
+}
+
+///  Since 2.7. A raid is about to start (`RaidEvent`); cancellable.
+#[derive(Debug)]
+pub enum RaidTrigger {}
+
+impl EventKind for RaidTrigger {
+    const KIND: u32 = abi::events::event::RAID_TRIGGER;
+    type Event<'a> = RaidEvent<'a>;
+}
+
+///  Since 2.7. A raid's wave spawned (`RaidEvent`).
+#[derive(Debug)]
+pub enum RaidSpawnWave {}
+
+impl EventKind for RaidSpawnWave {
+    const KIND: u32 = abi::events::event::RAID_SPAWN_WAVE;
+    type Event<'a> = RaidEvent<'a>;
+}
+
+///  Since 2.7. A raid was won (`RaidEvent`: the heroes).
+#[derive(Debug)]
+pub enum RaidFinish {}
+
+impl EventKind for RaidFinish {
+    const KIND: u32 = abi::events::event::RAID_FINISH;
+    type Event<'a> = RaidEvent<'a>;
+}
+
+///  Since 2.7. A raid stopped (`RaidEvent`).
+#[derive(Debug)]
+pub enum RaidStop {}
+
+impl EventKind for RaidStop {
+    const KIND: u32 = abi::events::event::RAID_STOP;
+    type Event<'a> = RaidEvent<'a>;
 }
 
 ///  A Bedrock player answered or closed a form (`FormResponseEvent`); runs on the

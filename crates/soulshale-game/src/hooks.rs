@@ -104,6 +104,25 @@ pub fn positions_text<'a>(positions: impl Iterator<Item = &'a BlockPos>) -> Stri
     out
 }
 
+/// Entity ids as an event text (`hex;hex`; bell raiders, raid waves).
+pub fn ids_text(ids: impl Iterator<Item = u128>) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for id in ids {
+        if !out.is_empty() {
+            out.push(';');
+        }
+        let _ = write!(out, "{id:032x}");
+    }
+    out
+}
+
+/// The entity ids of an event text written as [`ids_text`] does.
+pub fn parse_ids(text: &str) -> impl Iterator<Item = u128> + '_ {
+    text.split(';')
+        .filter_map(|p| u128::from_str_radix(p.trim(), 16).ok())
+}
+
 /// The block positions of an event text written as [`positions_text`] does; malformed entries
 /// are skipped.
 pub fn parse_positions(text: &str) -> impl Iterator<Item = BlockPos> + '_ {

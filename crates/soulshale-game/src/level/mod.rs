@@ -1367,12 +1367,11 @@ impl Level {
         if state.is_air() {
             return false;
         }
-        block::drops::destroy_particles(self, pos, state);
-        if drop {
-            block::drops::drop_resources(self, pos, state, breaker);
+        let fluid = self.fluid(pos).block_state();
+        if !block::hook_events::destroy(self, pos, state, fluid, drop, breaker) {
+            return false;
         }
-        let fluid = self.fluid(pos);
-        let destroyed = self.set_block_depth(pos, fluid.block_state(), update::ALL, limit);
+        let destroyed = self.set_block_depth(pos, fluid, update::ALL, limit);
         if destroyed {
             let context = game_event::GameEventContext::with_state(breaker, state);
             self.game_event_block(game_event::events().block_destroy, pos, context);

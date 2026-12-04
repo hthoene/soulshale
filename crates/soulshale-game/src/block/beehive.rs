@@ -696,6 +696,15 @@ pub fn release_bees_and_reset_honey_level(
     empty_all_living(level, pos, state, player, status);
 }
 
+/// The honeycomb a full hive drops (`minecraft:harvest/beehive`).
+fn honeycomb_drops(level: &mut Level, state: BlockState) -> Vec<ItemStack> {
+    const TABLE: &str = "minecraft:harvest/beehive";
+    if !crate::player::play::game_data().is_some_and(|d| d.loot.has_table(TABLE)) {
+        return vec![ItemStack::new(items::HONEYCOMB.0, 3)];
+    }
+    super::interact::interact_loot(level, TABLE, state)
+}
+
 /// `dropHoneycomb`: the drops of `minecraft:harvest/beehive` (three honeycombs; without the
 /// table, unit tests, those three).
 pub fn drop_honeycomb(level: &mut Level, pos: BlockPos, state: BlockState) {
@@ -728,7 +737,23 @@ fn use_item_on(
             .map_or(Vec3::ZERO, |e| e.pos());
         let item = crate::item::item_id(stack);
         if item == items::SHEARS {
-            drop_honeycomb(level, pos, state);
+            if level
+                .hooks_for(soulshale_abi::host_slot::PLAYER_SHEAR_BLOCK)
+                .is_some()
+            {
+                // `PLAYER_SHEAR_BLOCK` (Paper's `PlayerShearBlockEvent`) with the hive's drops.
+                let drops = honeycomb_drops(level, state);
+                let event =
+                    super::interact::shear_block_event(level, state, pos, ctx, stack, drops);
+                let Some(drops) = event else {
+                    return ItemInteraction::Done(Interaction::Pass);
+                };
+                for stack in drops {
+                    super::drops::pop_resource(level, pos, stack);
+                }
+            } else {
+                drop_honeycomb(level, pos, state);
+            }
             let sound = sound_id("block.beehive.shear");
             level.play_sound(
                 None,

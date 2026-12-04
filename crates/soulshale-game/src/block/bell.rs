@@ -142,12 +142,27 @@ pub fn attempt_to_ring(
     direction: Option<Direction>,
 ) -> bool {
     let state = level.block(pos);
-    let Some(BlockEntity::Bell(bell)) = level.block_entity_mut(pos) else {
+    if !matches!(level.block_entity(pos), Some(BlockEntity::Bell(_))) {
         return false;
-    };
+    }
     let direction = direction
         .or_else(|| state.direction("facing"))
         .unwrap_or(Direction::North);
+    // `BELL_RING` (Bukkit's `BellRingEvent`).
+    let he = crate::block::hook_events::uuid(level, entity);
+    if !crate::block::hook_events::passes(level, soulshale_abi::host_slot::BELL_RING, || {
+        crate::hooks::Event {
+            pos,
+            cause: direction as u32,
+            entity: he,
+            ..crate::hooks::Event::default()
+        }
+    }) {
+        return false;
+    }
+    let Some(BlockEntity::Bell(bell)) = level.block_entity_mut(pos) else {
+        return false;
+    };
     // `BellBlockEntity.onHit`.
     bell.click_direction = Some(direction);
     if bell.shaking {
@@ -259,8 +274,39 @@ fn raiders_near(level: &Level, pos: BlockPos, nearby: &[EntityId], dist: f64) ->
 
 /// `makeRaidersGlow`: Glowing for 3 seconds on the raiders within 48 blocks.
 fn make_raiders_glow(level: &mut Level, pos: BlockPos, nearby: &[EntityId]) {
+    // `BELL_RESONATE` (Bukkit's `BellResonateEvent`, Paper's `BellRevealRaiderEvent`).
+    let mut revealed: Option<Vec<u128>> = None;
+    if level
+        .hooks_for(soulshale_abi::host_slot::BELL_RESONATE)
+        .is_some()
+    {
+        let raiders: Vec<u128> = nearby
+            .iter()
+            .filter(|&&id| is_raider_near(level, pos, id, 48.0))
+            .map(|&id| crate::block::hook_events::uuid(level, Some(id)))
+            .collect();
+        let ev =
+            crate::block::hook_events::fire(level, soulshale_abi::host_slot::BELL_RESONATE, || {
+                crate::hooks::Event {
+                    pos,
+                    text: crate::hooks::ids_text(raiders.iter().copied()),
+                    ..crate::hooks::Event::default()
+                }
+            });
+        if let Some(ev) = ev {
+            if ev.cancelled {
+                return;
+            }
+            if let Some(t) = &ev.text_out {
+                revealed = Some(crate::hooks::parse_ids(t.as_str()).collect());
+            }
+        }
+    }
     for &id in nearby {
-        if is_raider_near(level, pos, id, 48.0) {
+        let allowed = revealed
+            .as_ref()
+            .is_none_or(|r| r.contains(&crate::block::hook_events::uuid(level, Some(id))));
+        if allowed && is_raider_near(level, pos, id, 48.0) {
             crate::effect::living::add_detached(
                 &mut level.entities,
                 id,

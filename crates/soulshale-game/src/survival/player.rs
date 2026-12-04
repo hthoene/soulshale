@@ -2517,7 +2517,10 @@ pub fn do_tick_base(
         _ => 0,
     };
     if let Some((kind, entry)) = player.survival.portal.handle(can_use_portal, portal_delay) {
-        return Break(TickResult::Portal(kind, entry));
+        let (uuid, at) = (entity.as_ref().uuid(), entity.as_ref().pos());
+        if crate::portal::ready(env.hooks, env.hook_world, uuid, kind, entry, at) {
+            return Break(TickResult::Portal(kind, entry));
+        }
     }
     Continue(base_tick_after_portal(entity, player, env))
 }
@@ -3020,22 +3023,14 @@ fn update_swimming(entity: &mut EntityMut<'_>, player: &PlayerData) {
 fn enter_portals(entity: &EntityMut<'_>, player: &mut PlayerData, env: &mut Env<'_>) -> bool {
     use crate::portal::PortalKind;
     let now = entity.as_ref().aabb();
-    let swept = match player.survival.last_box {
-        Some(last) => soulshale_base::Aabb {
-            min_x: now.min_x.min(last.min_x),
-            min_y: now.min_y.min(last.min_y),
-            min_z: now.min_z.min(last.min_z),
-            max_x: now.max_x.max(last.max_x),
-            max_y: now.max_y.max(last.max_y),
-            max_z: now.max_z.max(last.max_z),
-        },
-        None => now,
-    };
+    let swept = blocks::swept_box(now, player.survival.last_box);
     // `canUsePortal(false)` of the portal blocks' `entityInside`: riders stay out.
     if entity.as_ref().flags().contains(EntityFlags::PASSENGER) {
         return false;
     }
-    let portals = blocks::inside_portals(env.blocks, swept);
+    let mut portals = blocks::inside_portals(env.blocks, swept);
+    let (uuid, at) = (entity.as_ref().uuid(), entity.as_ref().pos());
+    crate::portal::entered(env.hooks, env.hook_world, uuid, at, &mut portals);
     let portal = &mut player.survival.portal;
     if let Some(pos) = portals.nether {
         portal.set_inside(PortalKind::Nether, pos);

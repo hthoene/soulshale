@@ -3,6 +3,7 @@
 //! washes dye off leather, banners and shulker boxes. Rain, snow and dripstone filling are in
 //! [`super::weather`] and [`super::dripstone`].
 
+use soulshale_abi::v2::events::cauldron_reason;
 use soulshale_base::BlockPos;
 use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_data::item::ids as items;
@@ -28,6 +29,43 @@ pub(super) fn fill(block: BlockId, b: &mut BlockBehaviour) {
     if block == ids::WATER_CAULDRON || block == ids::POWDER_SNOW_CAULDRON {
         b.entity_inside = Some(entity_inside);
     }
+}
+
+/// Whether plugins let the cauldron at `pos` become `new` (`CAULDRON_LEVEL_CHANGE`, Bukkit's
+/// `CauldronLevelChangeEvent`; `reason` from `cauldron_reason`). `true` when no plugin listens.
+pub fn may_change(
+    level: &Level,
+    pos: BlockPos,
+    new: BlockState,
+    entity: u128,
+    reason: u32,
+) -> bool {
+    super::hook_events::passes(
+        level,
+        soulshale_abi::host_slot::CAULDRON_LEVEL_CHANGE,
+        || crate::hooks::Event {
+            pos,
+            key: super::hook_events::state_text(level.block(pos)),
+            state: Some(new),
+            entity,
+            cause: reason,
+            ..crate::hooks::Event::default()
+        },
+    )
+}
+
+/// The state of a layered cauldron one level lower (`lowerFillLevel`).
+fn lowered(state: BlockState) -> BlockState {
+    let new_level = state.int("level").unwrap_or(1) - 1;
+    if new_level == 0 {
+        ids::CAULDRON.default_state()
+    } else {
+        state.set_int("level", new_level)
+    }
+}
+
+fn player_uuid(level: &Level, ctx: &UseContext) -> u128 {
+    super::hook_events::uuid(level, Some(ctx.player))
 }
 
 /// `AbstractCauldronBlock.useItemOn`: the interaction of the cauldron's dispatcher for the
@@ -73,6 +111,16 @@ fn use_item_on(
     let full = state.int("level") == Some(3);
     if block == ids::CAULDRON {
         if id == items::POTION && is_water_potion(stack) {
+            let new = ids::WATER_CAULDRON.default_state();
+            if !may_change(
+                level,
+                pos,
+                new,
+                player_uuid(level, ctx),
+                cauldron_reason::BOTTLE_EMPTY,
+            ) {
+                return ItemInteraction::Done(Interaction::Consume);
+            }
             bottle_used(
                 level,
                 ctx,
@@ -96,6 +144,16 @@ fn use_item_on(
             return fill_bucket(level, pos, ctx, stack, full, filled, "item.bucket.fill");
         }
         if id == items::GLASS_BOTTLE {
+            let new = lowered(state);
+            if !may_change(
+                level,
+                pos,
+                new,
+                player_uuid(level, ctx),
+                cauldron_reason::BOTTLE_FILL,
+            ) {
+                return ItemInteraction::Done(Interaction::Consume);
+            }
             bottle_used(level, ctx, stack, water_potion(), id);
             lower_fill_level(level, state, pos);
             play(level, pos, "item.bottle.fill");
@@ -108,6 +166,17 @@ fn use_item_on(
             }
             // The stat reads the hand stack after `createFilledResult`: a survival player's
             // last potion is gone by then (`used:air`).
+            let level_now = state.int("level").unwrap_or(1);
+            let new = state.set_int("level", level_now % 3 + 1);
+            if !may_change(
+                level,
+                pos,
+                new,
+                player_uuid(level, ctx),
+                cauldron_reason::BOTTLE_EMPTY,
+            ) {
+                return ItemInteraction::Done(Interaction::Consume);
+            }
             let used = if ctx.infinite || stack.count > 1 {
                 id
             } else {
@@ -120,8 +189,7 @@ fn use_item_on(
                 ItemStack::new(items::GLASS_BOTTLE.0, 1),
                 used,
             );
-            let level_now = state.int("level").unwrap_or(1);
-            level.set_block_and_update(pos, state.set_int("level", level_now % 3 + 1));
+            level.set_block_and_update(pos, new);
             play(level, pos, "item.bottle.empty");
             level.game_event_at(None, events().fluid_place, pos);
             return ItemInteraction::Done(Interaction::Success);
@@ -226,6 +294,16 @@ fn fill_bucket(
     if !can_fill {
         return ItemInteraction::TryWithEmptyHand;
     }
+    let new = ids::CAULDRON.default_state();
+    if !may_change(
+        level,
+        pos,
+        new,
+        player_uuid(level, ctx),
+        cauldron_reason::BUCKET_FILL,
+    ) {
+        return ItemInteraction::Done(Interaction::Consume);
+    }
     let used = item::item_id(stack);
     filled_result(level, ctx, stack, filled, true);
     level.award_stat(ctx.player, Stat::custom_named("minecraft:use_cauldron"), 1);
@@ -245,6 +323,10 @@ fn empty_bucket(
     new_state: BlockState,
     sound: &str,
 ) -> ItemInteraction {
+    let player = player_uuid(level, ctx);
+    if !may_change(level, pos, new_state, player, cauldron_reason::BUCKET_EMPTY) {
+        return ItemInteraction::Done(Interaction::Consume);
+    }
     let used = item::item_id(stack);
     filled_result(level, ctx, stack, ItemStack::new(items::BUCKET.0, 1), true);
     level.award_stat(ctx.player, Stat::custom_named("minecraft:fill_cauldron"), 1);
@@ -265,6 +347,16 @@ fn dyed_item(
 ) -> ItemInteraction {
     if stack.component(components::DYED_COLOR).is_none() {
         return ItemInteraction::TryWithEmptyHand;
+    }
+    let player = player_uuid(level, ctx);
+    if !may_change(
+        level,
+        pos,
+        lowered(state),
+        player,
+        cauldron_reason::ARMOR_WASH,
+    ) {
+        return ItemInteraction::Done(Interaction::Consume);
     }
     stack.patch_mut().unset(components::DYED_COLOR);
     if ctx.infinite {
@@ -290,6 +382,16 @@ fn banner(
     else {
         return ItemInteraction::TryWithEmptyHand;
     };
+    let player = player_uuid(level, ctx);
+    if !may_change(
+        level,
+        pos,
+        lowered(state),
+        player,
+        cauldron_reason::BANNER_WASH,
+    ) {
+        return ItemInteraction::Done(Interaction::Consume);
+    }
     let mut cleaned = stack.with_count(1);
     match rest {
         // The banner's default: no layers.
@@ -338,6 +440,16 @@ fn shulker_box(
     ctx: &UseContext,
     stack: &mut ItemStack,
 ) -> ItemInteraction {
+    let player = player_uuid(level, ctx);
+    if !may_change(
+        level,
+        pos,
+        lowered(state),
+        player,
+        cauldron_reason::SHULKER_WASH,
+    ) {
+        return ItemInteraction::Done(Interaction::Consume);
+    }
     let mut cleaned = stack.with_count(1);
     cleaned.item = items::SHULKER_BOX.0;
     filled_result(level, ctx, stack, cleaned, false);
@@ -352,12 +464,7 @@ fn shulker_box(
 
 /// `LayeredCauldronBlock.lowerFillLevel`.
 pub fn lower_fill_level(level: &mut Level, state: BlockState, pos: BlockPos) {
-    let new_level = state.int("level").unwrap_or(1) - 1;
-    let new_state = if new_level == 0 {
-        ids::CAULDRON.default_state()
-    } else {
-        state.set_int("level", new_level)
-    };
+    let new_state = lowered(state);
     level.set_block_and_update(pos, new_state);
     level.game_event_block(
         events().block_change,
@@ -397,5 +504,8 @@ pub fn burning_inside(level: &mut Level, pos: BlockPos) {
     } else {
         return;
     };
+    if !may_change(level, pos, lowered(state), 0, cauldron_reason::EXTINGUISH) {
+        return;
+    }
     lower_fill_level(level, state, pos);
 }

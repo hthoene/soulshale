@@ -129,6 +129,10 @@ pub(super) fn lever_use(
 
 /// `LeverBlock.pull` (the sound goes to everyone: Vanilla passes no player).
 pub fn lever_pull(level: &mut Level, state: BlockState, pos: BlockPos) {
+    let (old, new) = if powered(state) { (15, 0) } else { (0, 15) };
+    if (crate::block::hook_events::redstone(level, pos, state, old, new) > 0) != (new > 0) {
+        return;
+    }
     let state = state.set_flag("powered", !powered(state));
     level.set_block_and_update(pos, state);
     update_attached(level, state, pos);
@@ -184,6 +188,9 @@ pub fn button_press(
     pos: BlockPos,
     player: Option<soulshale_world::entity::EntityId>,
 ) {
+    if crate::block::hook_events::redstone(level, pos, state, 0, 15) == 0 {
+        return;
+    }
     level.set_block_and_update(pos, state.set_flag("powered", true));
     update_attached(level, state, pos);
     level.schedule_block_tick(pos, state.block(), button_ticks(state.block()));
@@ -220,6 +227,12 @@ fn button_check_pressed(level: &mut Level, state: BlockState, pos: BlockPos) {
     };
     let should_be_pressed = arrow.is_some();
     if should_be_pressed != powered(state) {
+        let (old, new) = if should_be_pressed { (0, 15) } else { (15, 0) };
+        if (crate::block::hook_events::redstone(level, pos, state, old, new) > 0)
+            != should_be_pressed
+        {
+            return;
+        }
         level.set_block_and_update(pos, state.set_flag("powered", should_be_pressed));
         update_attached(level, state, pos);
         let sound = BlockSet::of(state.block()).button_sound(should_be_pressed);
@@ -283,7 +296,7 @@ pub(super) fn lamp_neighbor_changed(
     if lit != level.has_neighbor_signal(pos) {
         if lit {
             level.schedule_block_tick(pos, state.block(), 4);
-        } else {
+        } else if crate::block::hook_events::redstone(level, pos, state, 0, 15) == 15 {
             level.set_block(pos, state.set_flag("lit", true), update::CLIENTS);
         }
     }
@@ -291,7 +304,10 @@ pub(super) fn lamp_neighbor_changed(
 
 /// `RedstoneLampBlock.tick`.
 pub(super) fn lamp_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
-    if state.flag("lit") && !level.has_neighbor_signal(pos) {
+    if state.flag("lit")
+        && !level.has_neighbor_signal(pos)
+        && crate::block::hook_events::redstone(level, pos, state, 15, 0) == 0
+    {
         level.set_block(pos, state.set_flag("lit", false), update::CLIENTS);
     }
 }

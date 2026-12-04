@@ -20,6 +20,18 @@ pub fn drop_resources(
     state: BlockState,
     breaker: Option<EntityId>,
 ) {
+    drop_resources_by(level, pos, state, breaker, None);
+}
+
+/// [`drop_resources`] of a block broken by the block at `source` (a fluid, a piston):
+/// `BLOCK_BREAK_BLOCK` (Paper's `BlockBreakBlockEvent`) lets plugins change the drops.
+pub fn drop_resources_by(
+    level: &mut Level,
+    pos: BlockPos,
+    state: BlockState,
+    breaker: Option<EntityId>,
+    source: Option<BlockPos>,
+) {
     let Some(data) = crate::player::play::game_data() else {
         return;
     };
@@ -45,6 +57,28 @@ pub fn drop_resources(
         &mut stacks,
     );
     level.restore_random(random);
+    if let Some(source) = source
+        && let Some(ev) =
+            super::hook_events::fire(level, soulshale_abi::host_slot::BLOCK_BREAK_BLOCK, || {
+                crate::hooks::Event {
+                    pos,
+                    state: Some(state),
+                    from: crate::hooks::Place {
+                        pos: [
+                            f64::from(source.x),
+                            f64::from(source.y),
+                            f64::from(source.z),
+                        ],
+                        ..crate::hooks::Place::default()
+                    },
+                    item: crate::hooks::items_snbt(&stacks),
+                    ..crate::hooks::Event::default()
+                }
+            })
+        && let Some(drops) = crate::hooks::drops_out(&ev)
+    {
+        stacks = drops;
+    }
     if let Some(hooks) = level.hooks_for(soulshale_abi::event::BLOCK_DROP) {
         let player = breaker
             .filter(|&b| level.entities.player(b).is_some())

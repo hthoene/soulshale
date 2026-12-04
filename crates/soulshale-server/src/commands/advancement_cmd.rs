@@ -55,6 +55,18 @@ pub(crate) fn perform_on(
     criterion: Option<u16>,
     show: bool,
 ) -> i32 {
+    use soulshale_abi::host_slot as slot;
+    // Grants ask the plugins in `award` (the progress's grant gate).
+    let watch = matches!(action, Grant::Revoke)
+        && [
+            slot::PLAYER_ADVANCEMENT_CRITERION_REVOKE,
+            slot::PLAYER_ADVANCEMENT_REVOKE,
+        ]
+        .iter()
+        .any(|&k| level.hooks_for(k).is_some());
+    if watch {
+        return revoke_with_events(level, id, list, criterion, show);
+    }
     let Some(player) = level.entities.player_mut(id) else {
         return 0;
     };
@@ -79,6 +91,93 @@ pub(crate) fn perform_on(
     }
     if !show {
         flush(advancements, false);
+    }
+    count
+}
+
+/// Per advancement before a revoke: its index, id, whether it is done, and its criteria with
+/// index, name and whether done.
+type Before = (u32, String, bool, Vec<(u16, String, bool)>);
+
+/// [`perform_on`] of a revoke with the advancement events of plugins: revoked criteria and
+/// advancements are told after (`PLAYER_ADVANCEMENT_CRITERION_REVOKE`,
+/// `PLAYER_ADVANCEMENT_REVOKE`).
+fn revoke_with_events(
+    level: &mut Level,
+    id: EntityId,
+    list: &[u32],
+    criterion: Option<u16>,
+    show: bool,
+) -> i32 {
+    use soulshale_abi::host_slot as slot;
+    use soulshale_game::hooks::Event;
+    let Some(player) = level.entities.player(id) else {
+        return 0;
+    };
+    let uuid = level.entities.store.get(id).map_or(0, |e| e.uuid());
+    let progress = &player.advancements;
+    let set = Arc::clone(progress.advancements());
+    // Per advancement: its id, whether it is done, its criteria with names and whether done.
+    let before: Vec<Before> = list
+        .iter()
+        .filter_map(|&index| {
+            let a = set.get(index)?;
+            let criteria = a
+                .criteria
+                .iter()
+                .enumerate()
+                .filter_map(|(c, cr)| {
+                    let c = u16::try_from(c).ok()?;
+                    criterion
+                        .is_none_or(|only| only == c)
+                        .then(|| (c, cr.name.clone(), progress.criterion_done(index, c)))
+                })
+                .collect();
+            Some((index, a.id.clone(), progress.is_done(index), criteria))
+        })
+        .collect();
+    let Some(player) = level.entities.player_mut(id) else {
+        return 0;
+    };
+    let sink = Arc::clone(&player.connection.sink);
+    let advancements = &mut player.advancements;
+    if !show && let Some(packet) = advancements.flush(true) {
+        sink.send(&packet);
+    }
+    let mut count = 0i32;
+    let mut revoked: Vec<Event> = Vec::new();
+    for (index, adv, done, criteria) in &before {
+        let changed = match criterion {
+            Some(c) => advancements.revoke(*index, c),
+            None => advancements.perform(Grant::Revoke, *index),
+        };
+        for (c, name, c_done) in criteria {
+            if *c_done && !advancements.criterion_done(*index, *c) {
+                revoked.push(Event {
+                    kind: slot::PLAYER_ADVANCEMENT_CRITERION_REVOKE,
+                    entity: uuid,
+                    key: adv.clone(),
+                    text: name.clone(),
+                    ..Event::default()
+                });
+            }
+        }
+        if *done && !advancements.is_done(*index) {
+            revoked.push(Event {
+                kind: slot::PLAYER_ADVANCEMENT_REVOKE,
+                entity: uuid,
+                key: adv.clone(),
+                ..Event::default()
+            });
+        }
+        count = count.saturating_add(i32::from(changed));
+    }
+    if !show && let Some(packet) = advancements.flush(false) {
+        sink.send(&packet);
+    }
+    for ev in revoked {
+        let kind = ev.kind;
+        soulshale_game::block::hook_events::fire(level, kind, || ev);
     }
     count
 }

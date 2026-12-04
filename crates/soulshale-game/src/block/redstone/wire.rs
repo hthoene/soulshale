@@ -176,6 +176,10 @@ fn update_power_strength_with(
     if wire_power(state) == target {
         return;
     }
+    let target = super::super::hook_events::redstone(level, pos, state, wire_power(state), target);
+    if wire_power(state) == target {
+        return;
+    }
     if level.block(pos) == state {
         level.set_block(pos, with_power(state, target), update::CLIENTS);
     }

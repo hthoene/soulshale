@@ -76,7 +76,28 @@ fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, _: Bloc
 /// `NoteBlock.playNote`: base instruments only play with air above.
 fn play_note(level: &mut Level, source: Option<EntityId>, state: BlockState, pos: BlockPos) {
     if works_above_note_block(instrument(state)) || level.block(pos.above()).is_air() {
-        level.block_event(pos, ids::NOTE_BLOCK, 0, 0);
+        // `NOTE_PLAY` (Bukkit's `NotePlayEvent`): a plugin may cancel or retune it; a
+        // changed note travels as the block event's parameter (note + 1).
+        let note = i32::from(state.value_index("note").unwrap_or(0));
+        let mut param = 0;
+        if let Some(ev) =
+            crate::block::hook_events::fire(level, soulshale_abi::host_slot::NOTE_PLAY, || {
+                crate::hooks::Event {
+                    pos,
+                    key: instrument(state).to_owned(),
+                    value: i64::from(note),
+                    ..crate::hooks::Event::default()
+                }
+            })
+        {
+            if ev.cancelled {
+                return;
+            }
+            if ev.value != i64::from(note) {
+                param = i32::try_from(ev.value.clamp(0, 24)).unwrap_or(0) + 1;
+            }
+        }
+        level.block_event(pos, ids::NOTE_BLOCK, 0, param);
         level.game_event_at(source, events().note_block_play, pos);
     }
 }
@@ -97,10 +118,12 @@ fn use_without_item(
 }
 
 /// `NoteBlock.triggerEvent`: the sound, with the note's pitch for tunable instruments.
-fn trigger_event(level: &mut Level, state: BlockState, pos: BlockPos, _: i32, _: i32) -> bool {
+fn trigger_event(level: &mut Level, state: BlockState, pos: BlockPos, _: i32, param: i32) -> bool {
     let instrument = instrument(state);
     let pitch = if works_above_note_block(instrument) {
         1.0
+    } else if param > 0 {
+        pitch_from_note(param - 1)
     } else {
         pitch_from_note(i32::from(state.value_index("note").unwrap_or(0)))
     };

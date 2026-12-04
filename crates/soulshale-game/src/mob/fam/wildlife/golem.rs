@@ -115,6 +115,20 @@ fn snow_golem_melts(level: &crate::level::Level, pos: BlockPos) -> bool {
         .unwrap_or(level.settings.snow_golem_melts)
 }
 
+/// `ENTITY_BLOCK_FORM` (Bukkit's `EntityBlockFormEvent`) for a snow golem's snow at `pos`.
+fn snow_form_allowed(t: &Tick<'_, '_>, pos: BlockPos) -> bool {
+    let level: &crate::level::Level = t.level;
+    crate::block::hook_events::passes(level, soulshale_abi::host_slot::ENTITY_BLOCK_FORM, || {
+        crate::hooks::Event {
+            pos,
+            key: crate::block::hook_events::state_text(level.block(pos)),
+            state: Some(ids::SNOW.default_state()),
+            entity: t.ents.store.get(t.id).map_or(0, |e| e.uuid()),
+            ..crate::hooks::Event::default()
+        }
+    })
+}
+
 /// `SnowGolem.aiStep`: one fire damage per tick where snow golems melt (hot biomes, the
 /// Nether), then a snow trail where it walks (with mob griefing).
 pub(super) fn snow_ai_step(t: &mut Tick<'_, '_>) {
@@ -138,7 +152,7 @@ pub(super) fn snow_ai_step(t: &mut Tick<'_, '_>) {
         let z = soulshale_base::math::floor(p.z + f64::from((i / 2 % 2 * 2 - 1) as f32 * 0.25));
         let pos = BlockPos::new(x, y, z);
         // The four positions can be the same block: a later one sees the snow placed before.
-        if t.block(pos).is_air() && t.level.can_survive(snow, pos) {
+        if t.block(pos).is_air() && t.level.can_survive(snow, pos) && snow_form_allowed(t, pos) {
             t.cx.actions.push(WorldAction::SetBlock(pos, snow, 3));
             let at = Vec3::new(
                 f64::from(pos.x) + 0.5,

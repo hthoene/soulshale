@@ -272,7 +272,14 @@ fn tnt(level: &mut Level, _: BlockState, pos: BlockPos, hit: &ProjectileHit) {
             return;
         }
     }
-    if super::tnt::prime(level, pos, source) {
+    if super::tnt::may_prime(
+        level,
+        pos,
+        soulshale_abi::v2::events::tnt_cause::PROJECTILE,
+        source,
+        None,
+    ) && super::tnt::prime(level, pos, source)
+    {
         level.remove_block(pos, false);
     }
 }

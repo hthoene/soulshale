@@ -80,6 +80,19 @@ pub fn strike(level: &mut Level, column: BlockPos, input: StrikeInput) -> Option
         && level.random().next_double()
             < f64::from(effective_difficulty(level, pos, input.clock_time)) * 0.01
         && !crate::block::place::tags::LIGHTNING_RODS.has(level.block(pos.below()));
+    let center = Vec3::new(
+        f64::from(pos.x) + 0.5,
+        f64::from(pos.y),
+        f64::from(pos.z) + 0.5,
+    );
+    let cause = if trap {
+        soulshale_abi::v2::events::lightning_cause::TRAP
+    } else {
+        soulshale_abi::v2::events::lightning_cause::WEATHER
+    };
+    if !may_strike(level, center, trap, cause) {
+        return None;
+    }
     if trap {
         // `SkeletonHorse` (`setTrap(true)`, `setAge(0)`) at the block corner, without
         // `finalizeSpawn`: its `SkeletonTrapGoal` springs when a player comes near.
@@ -103,6 +116,19 @@ pub fn strike(level: &mut Level, column: BlockPos, input: StrikeInput) -> Option
     level
         .spawned(id, soulshale_abi::spawn_reason::DEFAULT, 0)
         .then_some(id)
+}
+
+/// Whether plugins let lightning strike at `pos` (`LIGHTNING_STRIKE`, Bukkit's
+/// `LightningStrikeEvent`; `cause` from `lightning_cause`). `true` when no plugin listens.
+pub fn may_strike(level: &Level, pos: Vec3, visual_only: bool, cause: u32) -> bool {
+    crate::block::hook_events::passes(level, soulshale_abi::host_slot::LIGHTNING_STRIKE, || {
+        crate::hooks::Event {
+            to: crate::hooks::Place::at(pos),
+            flags: u32::from(visual_only),
+            cause,
+            ..crate::hooks::Event::default()
+        }
+    })
 }
 
 /// Adds a lightning bolt at `pos` (`EntityTypes.LIGHTNING_BOLT.create`): it draws its seed and

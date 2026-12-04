@@ -490,6 +490,17 @@ fn check_burn_out(level: &mut Level, pos: BlockPos, chance: i32, age: i32) {
             return;
         }
     }
+    if old.is(ids::TNT)
+        && !super::tnt::may_prime(
+            level,
+            pos,
+            soulshale_abi::v2::events::tnt_cause::FIRE,
+            None,
+            None,
+        )
+    {
+        return;
+    }
     if level.random().next_int_bounded(age + 10) < 5 && !level.is_raining_at(pos) {
         let new_age = (age + level.random().next_int_bounded(5) / 4).min(15);
         let fire = fire_state_with_age(&*level, pos, new_age);

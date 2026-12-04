@@ -37,8 +37,10 @@ use super::{ServerWorld, TickContext, WorldId};
 use crate::dimensions::Environment;
 use crate::global::Global;
 
+mod landing;
 mod placement;
 mod stop;
+use landing::Landing;
 use placement::{containing, free_position, size, valid_destination};
 
 /// The overworld: where players respawn and where the End's exit portal leads.
@@ -180,21 +182,6 @@ enum GatewayExit {
     Exit,
     /// To this place in the world.
     Elsewhere(Vec3),
-}
-
-/// Where a player lands and what the teleport keeps (`TeleportTransition`).
-struct Landing {
-    pos: Vec3,
-    y_rot: f32,
-    x_rot: f32,
-    /// [`relative`] bits of the teleport.
-    relatives: i32,
-    /// `PLAY_PORTAL_SOUND`.
-    sound: bool,
-    /// `placePortalTicket` at this position.
-    ticket: Option<BlockPos>,
-    /// `missingRespawnBlock`: the bed or anchor is gone (the respawn point is cleared).
-    missing: bool,
 }
 
 /// `Relative.union(Relative.DELTA, Relative.ROTATION)`: velocity and rotation are kept.
@@ -550,13 +537,14 @@ impl ServerWorld {
             }),
             _ => None,
         };
-        let Some(landing) = landing else {
+        let Some(mut landing) = landing else {
             // No place for the vehicle: its riders go back where they came from.
             for rider in riders {
                 self.send_back(global, rider);
             }
             return;
         };
+        self.portal_exit(&nbt, &mut landing);
         use soulshale_nbt::{List, Tag};
         let doubles = |list: Option<&Tag>| match list {
             Some(Tag::List(List(v))) => v

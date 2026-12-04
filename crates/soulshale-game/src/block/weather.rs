@@ -131,6 +131,15 @@ fn handle_precipitation(
             } else {
                 ids::POWDER_SNOW_CAULDRON
             };
+            if !super::cauldron::may_change(
+                level,
+                pos,
+                filled.default_state(),
+                0,
+                soulshale_abi::v2::events::cauldron_reason::NATURAL_FILL,
+            ) {
+                return;
+            }
             level.set_block_and_update(pos, filled.default_state());
             level.game_event_at(None, block_change, pos);
         }
@@ -148,6 +157,15 @@ fn handle_precipitation(
             let new = state
                 .with("level", &(fill + 1).to_string())
                 .unwrap_or(state);
+            if !super::cauldron::may_change(
+                level,
+                pos,
+                new,
+                0,
+                soulshale_abi::v2::events::cauldron_reason::NATURAL_FILL,
+            ) {
+                return;
+            }
             level.set_block_and_update(pos, new);
             level.game_event_block(
                 block_change,

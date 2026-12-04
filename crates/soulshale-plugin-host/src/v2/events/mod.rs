@@ -21,6 +21,7 @@ pub(crate) mod convert;
 pub(crate) mod game;
 mod inventory_v2;
 mod only_v2;
+pub(crate) mod systems;
 mod text;
 
 /// The longest plugin event name in bytes.

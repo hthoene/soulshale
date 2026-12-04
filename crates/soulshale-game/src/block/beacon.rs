@@ -227,6 +227,20 @@ pub fn tick(level: &mut Level, pos: BlockPos, _state: BlockState) {
         let was_active = previous_levels > 0;
         b.beam_sections = b.checking_sections;
         let active = b.levels > 0;
+        if was_active != active {
+            // `BEACON_ACTIVATE` / `BEACON_DEACTIVATE` (Paper's `BeaconActivatedEvent`,
+            // `BeaconDeactivatedEvent`).
+            let kind = if active {
+                soulshale_abi::host_slot::BEACON_ACTIVATE
+            } else {
+                soulshale_abi::host_slot::BEACON_DEACTIVATE
+            };
+            super::hook_events::fire(level, kind, || crate::hooks::Event {
+                pos,
+                state: Some(level.block(pos)),
+                ..crate::hooks::Event::default()
+            });
+        }
         if !was_active && active {
             play(level, pos, "minecraft:block.beacon.activate");
             // `CONSTRUCT_BEACON` for the players near the base.
@@ -285,6 +299,41 @@ fn update_base(level: &Level, x: i32, y: i32, z: i32) -> i32 {
     levels
 }
 
+/// `BEACON_APPLY_EFFECT` (Paper's `BeaconApplyEvent`) for one player: the amplifier and duration
+/// to give, `None` when a plugin cancelled it.
+fn effect_event(
+    level: &Level,
+    pos: BlockPos,
+    player: EntityId,
+    effect: MobEffect,
+    amplifier: i32,
+    duration: i32,
+    primary: bool,
+) -> Option<(i32, i32)> {
+    let Some(ev) =
+        super::hook_events::fire(level, soulshale_abi::host_slot::BEACON_APPLY_EFFECT, || {
+            crate::hooks::Event {
+                pos,
+                player: super::hook_events::uuid(level, Some(player)),
+                key: effect.key(),
+                value: i64::from(amplifier),
+                extra: i64::from(duration),
+                flags: u32::from(primary),
+                ..crate::hooks::Event::default()
+            }
+        })
+    else {
+        return Some((amplifier, duration));
+    };
+    if ev.cancelled {
+        return None;
+    }
+    Some((
+        i32::try_from(ev.value.clamp(0, 255)).unwrap_or(amplifier),
+        i32::try_from(ev.extra.clamp(0, i64::from(i32::MAX))).unwrap_or(duration),
+    ))
+}
+
 /// `applyEffects`: the primary power (level II with two primary choices at tier 4) and the
 /// secondary power to every player in range, as ambient effects.
 fn apply_effects(
@@ -318,6 +367,11 @@ fn apply_effects(
         .for_each_in(&area, true, |p| players.push(p));
     players.retain(|&p| not_spectator(level, p));
     for &p in &players {
+        let Some((amplifier, duration)) =
+            effect_event(level, pos, p, primary, amplifier, duration, true)
+        else {
+            continue;
+        };
         let e = EffectInstance::with_flags(primary, duration, amplifier, true, true, true);
         crate::effect::living::add_to_player(&mut level.entities, p, e);
     }
@@ -326,7 +380,12 @@ fn apply_effects(
         && let Some(secondary) = secondary
     {
         for &p in &players {
-            let e = EffectInstance::with_flags(secondary, duration, 0, true, true, true);
+            let Some((amplifier, duration)) =
+                effect_event(level, pos, p, secondary, 0, duration, false)
+            else {
+                continue;
+            };
+            let e = EffectInstance::with_flags(secondary, duration, amplifier, true, true, true);
             crate::effect::living::add_to_player(&mut level.entities, p, e);
         }
     }
@@ -392,6 +451,15 @@ pub fn update_effects(
 
 /// `BeaconBlockEntity.setRemoved`: the deactivation sound.
 pub fn removed(level: &mut Level, pos: BlockPos) {
+    if matches!(level.block_entity(pos), Some(BlockEntity::Beacon(b)) if b.levels > 0) {
+        super::hook_events::fire(level, soulshale_abi::host_slot::BEACON_DEACTIVATE, || {
+            crate::hooks::Event {
+                pos,
+                state: Some(level.block(pos)),
+                ..crate::hooks::Event::default()
+            }
+        });
+    }
     play(level, pos, "minecraft:block.beacon.deactivate");
 }
 

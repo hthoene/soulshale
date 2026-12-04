@@ -422,7 +422,9 @@ pub(super) fn farmland_random_tick(level: &mut Level, state: BlockState, pos: Bl
     let moisture = state.int("moisture").unwrap_or(0);
     if !near_water(level, pos) && !level.is_raining_at(pos.above()) {
         if moisture > 0 {
-            level.set_block(
+            super::hook_events::set_block(
+                level,
+                soulshale_abi::host_slot::MOISTURE_CHANGE,
                 pos,
                 state.set_int("moisture", moisture - 1),
                 update::CLIENTS,
@@ -434,7 +436,13 @@ pub(super) fn farmland_random_tick(level: &mut Level, state: BlockState, pos: Bl
             turn_to_dirt(level, pos);
         }
     } else if moisture < 7 {
-        level.set_block(pos, state.set_int("moisture", 7), update::CLIENTS);
+        super::hook_events::set_block(
+            level,
+            soulshale_abi::host_slot::MOISTURE_CHANGE,
+            pos,
+            state.set_int("moisture", 7),
+            update::CLIENTS,
+        );
     }
 }
 

@@ -621,7 +621,10 @@ impl DragonFight {
                 self.origin.x,
                 self.origin.z,
             );
-            level.set_block_and_update(
+            // `DRAGON_EGG_FORM` (Paper's `DragonEggFormEvent`).
+            crate::block::hook_events::set_block_and_update(
+                level,
+                soulshale_abi::host_slot::DRAGON_EGG_FORM,
                 BlockPos::new(self.origin.x, y, self.origin.z),
                 ids::DRAGON_EGG.default_state(),
             );

@@ -204,6 +204,38 @@ pub(crate) fn interact_loot(level: &mut Level, table: &str, state: BlockState) -
     out
 }
 
+/// `PLAYER_SHEAR_BLOCK` (Paper's `PlayerShearBlockEvent`) before a player shears the block at
+/// `pos`: `None` when a plugin cancelled it, else the drops (`drops` or what a plugin put in
+/// their place).
+pub(super) fn shear_block_event(
+    level: &Level,
+    state: BlockState,
+    pos: BlockPos,
+    ctx: &UseContext,
+    stack: &ItemStack,
+    drops: Vec<ItemStack>,
+) -> Option<Vec<ItemStack>> {
+    let Some(ev) =
+        super::hook_events::fire(level, soulshale_abi::host_slot::PLAYER_SHEAR_BLOCK, || {
+            crate::hooks::Event {
+                pos,
+                state: Some(state),
+                player: super::hook_events::uuid(level, Some(ctx.player)),
+                other_item: crate::hooks::item_snbt(stack),
+                item: crate::hooks::items_snbt(&drops),
+                cause: u32::from(!ctx.main_hand),
+                ..crate::hooks::Event::default()
+            }
+        })
+    else {
+        return Some(drops);
+    };
+    if ev.cancelled {
+        return None;
+    }
+    Some(crate::hooks::drops_out(&ev).unwrap_or(drops))
+}
+
 /// `PumpkinBlock.useItemOn`: shears carve the pumpkin and drop its seeds.
 fn pumpkin_use_item_on(
     level: &mut Level,
@@ -227,7 +259,11 @@ fn pumpkin_use_item_on(
         Direction::North => (0, -1),
         _ => (0, 0),
     };
-    for seeds in interact_loot(level, "minecraft:carve/pumpkin", state) {
+    let seeds_list = interact_loot(level, "minecraft:carve/pumpkin", state);
+    let Some(seeds_list) = shear_block_event(level, state, pos, ctx, stack, seeds_list) else {
+        return ItemInteraction::Done(Interaction::Pass);
+    };
+    for seeds in seeds_list {
         let at = Vec3::new(
             f64::from(pos.x) + 0.5 + f64::from(sx) * 0.65,
             f64::from(pos.y) + 0.1,

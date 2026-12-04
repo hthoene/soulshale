@@ -89,6 +89,12 @@ decl! {
             /// Since 2.1. A player clicked a dialog button or link with a custom action
             /// ([`CustomClickEvent`](crate::v2::events::CustomClickEvent)).
             PLAYER_CUSTOM_CLICK = 0x122,
+            /// Since 2.7. A criterion of an advancement was revoked from a player
+            /// ([`AdvancementCriterionEvent`](crate::v2::events::AdvancementCriterionEvent)).
+            PLAYER_ADVANCEMENT_CRITERION_REVOKE = 0x141,
+            /// Since 2.7. A done advancement was revoked from a player, after its last
+            /// criterion ([`AdvancementEvent`](crate::v2::events::AdvancementEvent)).
+            PLAYER_ADVANCEMENT_REVOKE = 0x142,
             /// Since 2.2. A player's food level is about to change: eating, exhaustion, the
             /// Saturation effect, cake ([`FoodLevelEvent`](crate::v2::events::FoodLevelEvent)); cancellable.
             PLAYER_FOOD_LEVEL_CHANGE = 0x123,
@@ -175,6 +181,17 @@ decl! {
             /// A command is about to change an attribute ([`AttributeChangeEvent`](crate::v2::events::AttributeChangeEvent));
             /// cancellable.
             ENTITY_ATTRIBUTE_CHANGE = 0x20F,
+            /// Since 2.7. An entity is inside a portal block ([`PortalEvent`](crate::v2::events::PortalEvent): `to` is the
+            /// portal block); cancellable: the portal ignores it.
+            ENTITY_PORTAL_ENTER = 0x240,
+            /// Since 2.7. An entity waited long enough in a nether portal and is about to look for
+            /// its destination ([`PortalEvent`](crate::v2::events::PortalEvent): only `to.world` is set; changeable);
+            /// cancellable: it stays.
+            ENTITY_PORTAL_READY = 0x241,
+            /// Since 2.7. An entity besides players is about to come out of a portal at its
+            /// destination ([`PortalEvent`](crate::v2::events::PortalEvent): `to` changeable in the destination world;
+            /// not cancellable).
+            ENTITY_PORTAL_EXIT = 0x242,
             /// Since 2.2. A living entity is about to regain health
             /// ([`RegainHealthEvent`](crate::v2::events::RegainHealthEvent)); cancellable.
             ENTITY_REGAIN_HEALTH = 0x210,
@@ -264,6 +281,97 @@ decl! {
             /// Since 2.2. A sculk sensor or shrieker is about to receive a game event
             /// ([`BlockGameEvent`](crate::v2::events::BlockGameEvent)); cancellable.
             BLOCK_RECEIVE_GAME_EVENT = 0x511,
+            /// Since 2.7. A note block is about to play ([`NotePlayEvent`](crate::v2::events::NotePlayEvent)); cancellable.
+            NOTE_PLAY = 0x512,
+            /// Since 2.7. A bell is about to ring ([`BellRingEvent`](crate::v2::events::BellRingEvent)); cancellable.
+            BELL_RING = 0x513,
+            /// Since 2.7. A rung bell is about to reveal raiders ([`BellResonateEvent`](crate::v2::events::BellResonateEvent));
+            /// cancellable: none glows.
+            BELL_RESONATE = 0x514,
+            /// Since 2.7. TNT is about to be primed ([`TntPrimeEvent`](crate::v2::events::TntPrimeEvent)); cancellable: it
+            /// stays.
+            TNT_PRIME = 0x515,
+            /// Since 2.7. A sponge is about to absorb water ([`SpongeAbsorbEvent`](crate::v2::events::SpongeAbsorbEvent));
+            /// cancellable: it stays dry.
+            SPONGE_ABSORB = 0x516,
+            /// Since 2.7. Farmland's moisture changes ([`BlockChangeEvent`](crate::v2::events::BlockChangeEvent)); cancellable.
+            MOISTURE_CHANGE = 0x517,
+            /// Since 2.7. A cauldron's level or content changes ([`CauldronEvent`](crate::v2::events::CauldronEvent));
+            /// cancellable.
+            CAULDRON_LEVEL_CHANGE = 0x518,
+            /// Since 2.7. A flowing fluid's level changes ([`BlockChangeEvent`](crate::v2::events::BlockChangeEvent));
+            /// cancellable.
+            FLUID_LEVEL_CHANGE = 0x519,
+            /// Since 2.7. A block is about to react to a change next to it
+            /// ([`PhysicsEvent`](crate::v2::events::PhysicsEvent)); cancellable: it keeps its state. Very frequent.
+            BLOCK_PHYSICS = 0x51A,
+            /// Since 2.7. A player starts to break a block ([`BlockDamageEvent`](crate::v2::events::BlockDamageEvent));
+            /// cancellable.
+            BLOCK_DAMAGE = 0x51B,
+            /// Since 2.7. A player stops breaking a block before it broke
+            /// ([`BlockDamageEvent`](crate::v2::events::BlockDamageEvent)).
+            BLOCK_DAMAGE_ABORT = 0x51C,
+            /// Since 2.7. Whether a block may be placed where a player places it
+            /// ([`CanBuildEvent`](crate::v2::events::CanBuildEvent)).
+            BLOCK_CAN_BUILD = 0x51D,
+            /// Since 2.7. A dispenser is about to put armor on an entity
+            /// ([`DispenseEntityEvent`](crate::v2::events::DispenseEntityEvent)); cancellable.
+            BLOCK_DISPENSE_ARMOR = 0x51E,
+            /// Since 2.7. A dispenser is about to shear an entity
+            /// ([`DispenseEntityEvent`](crate::v2::events::DispenseEntityEvent)); cancellable.
+            BLOCK_SHEAR_ENTITY = 0x51F,
+            /// Since 2.7. A trial spawner or vault is about to eject loot
+            /// ([`LootEvent`](crate::v2::events::LootEvent)); cancellable.
+            BLOCK_DISPENSE_LOOT = 0x520,
+            /// Since 2.7. A redstone component's power changes ([`RedstoneEvent`](crate::v2::events::RedstoneEvent)): wire,
+            /// torches, lamps, buttons, levers, pressure plates, tripwire hooks, detector rails.
+            BLOCK_REDSTONE = 0x521,
+            /// Since 2.7. An entity forms a block: snow golems' snow, frost walker's ice
+            /// ([`EntityBlockFormEvent`](crate::v2::events::EntityBlockFormEvent)); cancellable.
+            ENTITY_BLOCK_FORM = 0x522,
+            /// Since 2.7. A sculk catalyst is about to bloom ([`SculkBloomEvent`](crate::v2::events::SculkBloomEvent));
+            /// cancellable.
+            SCULK_BLOOM = 0x523,
+            /// Since 2.7. A vault is about to show an item ([`BlockItemEvent`](crate::v2::events::BlockItemEvent));
+            /// cancellable.
+            VAULT_DISPLAY_ITEM = 0x524,
+            /// Since 2.7. A vault's state is about to change ([`PlayerBlockChangeEvent`](crate::v2::events::PlayerBlockChangeEvent));
+            /// cancellable.
+            VAULT_CHANGE_STATE = 0x525,
+            /// Since 2.7. A beacon became active ([`PlayerBlockEvent`](crate::v2::events::PlayerBlockEvent), no player).
+            BEACON_ACTIVATE = 0x526,
+            /// Since 2.7. A beacon became inactive ([`PlayerBlockEvent`](crate::v2::events::PlayerBlockEvent), no player).
+            BEACON_DEACTIVATE = 0x527,
+            /// Since 2.7. A beacon is about to give a player its effect
+            /// ([`BeaconApplyEvent`](crate::v2::events::BeaconApplyEvent)); cancellable.
+            BEACON_APPLY_EFFECT = 0x528,
+            /// Since 2.7. A block is broken by another block: a fluid or a piston
+            /// ([`BlockBreakBlockEvent`](crate::v2::events::BlockBreakBlockEvent)).
+            BLOCK_BREAK_BLOCK = 0x529,
+            /// Since 2.7. The breaking progress of a block changes
+            /// ([`BreakProgressEvent`](crate::v2::events::BreakProgressEvent)).
+            BLOCK_BREAK_PROGRESS = 0x52A,
+            /// Since 2.7. A dispenser or dropper found nothing to dispense
+            /// ([`PlayerBlockEvent`](crate::v2::events::PlayerBlockEvent), no player).
+            BLOCK_FAILED_DISPENSE = 0x52B,
+            /// Since 2.7. A dispenser or dropper chose the slot it dispenses from
+            /// ([`PreDispenseEvent`](crate::v2::events::PreDispenseEvent)); cancellable.
+            BLOCK_PRE_DISPENSE = 0x52C,
+            /// Since 2.7. A dragon egg is about to appear after a dragon fight
+            /// ([`BlockChangeEvent`](crate::v2::events::BlockChangeEvent)); cancellable.
+            DRAGON_EGG_FORM = 0x52D,
+            /// Since 2.7. A player is about to shear a block: a pumpkin, a beehive
+            /// ([`ShearBlockEvent`](crate::v2::events::ShearBlockEvent)); cancellable.
+            PLAYER_SHEAR_BLOCK = 0x52E,
+            /// Since 2.7. A projectile hit a target block ([`TargetHitEvent`](crate::v2::events::TargetHitEvent));
+            /// cancellable: no signal.
+            TARGET_HIT = 0x52F,
+            /// Since 2.7. A block is about to be destroyed by the world: it lost its support or
+            /// was removed with drops ([`BlockDestroyEvent`](crate::v2::events::BlockDestroyEvent)); cancellable.
+            BLOCK_DESTROY = 0x530,
+            /// Since 2.7. An item is about to be composted by a hopper or a villager
+            /// ([`CompostEvent`](crate::v2::events::CompostEvent)); cancellable.
+            COMPOST_ITEM = 0x531,
             /// A player's menu opens ([`MenuEvent`](crate::v2::events::MenuEvent)); cancellable: it stays closed.
             INVENTORY_OPEN = 0x601,
             /// A player clicks in its open menu ([`ClickEvent`](crate::v2::events::ClickEvent)); cancellable: nothing changes
@@ -387,6 +495,37 @@ decl! {
             WORLD_UNLOAD = 0x708,
             /// A world's overload regulator changed its level ([`OverloadEvent`](crate::v2::events::OverloadEvent)).
             WORLD_OVERLOAD = 0x709,
+            /// Since 2.7. A game event (vibration) is about to be sent out
+            /// ([`GameSignalEvent`](crate::v2::events::GameSignalEvent)); cancellable. Very frequent.
+            GENERIC_GAME_EVENT = 0x70A,
+            /// Since 2.7. A loot table is about to fill a container
+            /// ([`LootEvent`](crate::v2::events::LootEvent)); cancellable: it stays empty.
+            LOOT_GENERATE = 0x70B,
+            /// Since 2.7. A world's spawn point changed ([`SpawnChangeEvent`](crate::v2::events::SpawnChangeEvent)).
+            SPAWN_CHANGE = 0x70C,
+            /// Since 2.7. The difficulty changed ([`DifficultyEvent`](crate::v2::events::DifficultyEvent)).
+            DIFFICULTY_CHANGE = 0x70D,
+            /// Since 2.7. A game rule is about to change ([`GameRuleEvent`](crate::v2::events::GameRuleEvent));
+            /// cancellable.
+            GAME_RULE_CHANGE = 0x70E,
+            /// Since 2.7. A world border's size is about to change ([`BorderEvent`](crate::v2::events::BorderEvent));
+            /// cancellable.
+            BORDER_SIZE_CHANGE = 0x70F,
+            /// Since 2.7. A world border finished changing its size ([`BorderEvent`](crate::v2::events::BorderEvent)).
+            BORDER_SIZE_FINISH = 0x710,
+            /// Since 2.7. A world border's center is about to move ([`BorderEvent`](crate::v2::events::BorderEvent));
+            /// cancellable.
+            BORDER_CENTER_CHANGE = 0x711,
+            /// Since 2.7. Lightning is about to strike ([`LightningEvent`](crate::v2::events::LightningEvent)); cancellable.
+            LIGHTNING_STRIKE = 0x712,
+            /// Since 2.7. A raid is about to start ([`RaidEvent`](crate::v2::events::RaidEvent)); cancellable.
+            RAID_TRIGGER = 0x801,
+            /// Since 2.7. A raid's wave spawned ([`RaidEvent`](crate::v2::events::RaidEvent)).
+            RAID_SPAWN_WAVE = 0x802,
+            /// Since 2.7. A raid was won ([`RaidEvent`](crate::v2::events::RaidEvent): the heroes).
+            RAID_FINISH = 0x803,
+            /// Since 2.7. A raid stopped ([`RaidEvent`](crate::v2::events::RaidEvent)).
+            RAID_STOP = 0x804,
             /// A Bedrock player answered or closed a form ([`FormResponseEvent`](crate::v2::events::FormResponseEvent)); runs on the
             /// global owner.
             BEDROCK_FORM_RESPONSE = 0x901,

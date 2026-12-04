@@ -82,3 +82,125 @@ pub fn may_ignite(level: &Level, pos: BlockPos, cause: u32, entity: u128, player
         }
     }
 }
+
+/// Fires the event `build` makes when a plugin listens to `kind` (the slots of
+/// `soulshale_abi::host_slot` fill it as the plugin host's `v2::events::systems` reads it):
+/// the event with the handlers' changes, `None` when no plugin listens.
+#[inline]
+pub fn fire(level: &Level, kind: u32, build: impl FnOnce() -> Event) -> Option<Event> {
+    let hooks = level.hooks_for(kind)?;
+    let mut ev = Event { kind, ..build() };
+    hooks.event(crate::hooks::HookWorld::of(level), &mut ev);
+    Some(ev)
+}
+
+/// Whether plugins let the event `build` makes happen (see [`fire`]); `true` when no plugin
+/// listens.
+#[inline]
+pub fn passes(level: &Level, kind: u32, build: impl FnOnce() -> Event) -> bool {
+    fire(level, kind, build).is_none_or(|ev| !ev.cancelled)
+}
+
+/// The power a redstone component at `pos` gets (`BLOCK_REDSTONE`, Bukkit's
+/// `BlockRedstoneEvent`): `new` unless a plugin changes it.
+#[inline]
+pub fn redstone(level: &Level, pos: BlockPos, state: BlockState, old: i32, new: i32) -> i32 {
+    fire(level, soulshale_abi::host_slot::BLOCK_REDSTONE, || Event {
+        pos,
+        state: Some(state),
+        value: i64::from(old),
+        extra: i64::from(new),
+        ..Event::default()
+    })
+    .map_or(new, |ev| {
+        i32::try_from(ev.extra.clamp(0, 15)).unwrap_or(new)
+    })
+}
+
+/// The UUID of an entity for an event (0 for none or unknown).
+#[inline]
+pub fn uuid(level: &Level, id: Option<soulshale_world::entity::EntityId>) -> u128 {
+    id.and_then(|id| level.entities.store.get(id))
+        .map_or(0, |e| e.uuid())
+}
+
+/// Whether plugins let the block at `pos` react to a neighbour update from a `source` block
+/// (`BLOCK_PHYSICS`, Bukkit's `BlockPhysicsEvent`; the source position is not known: `from` is
+/// `pos`, `key` the source block's default state). `true` when no plugin listens.
+#[inline]
+pub fn physics(
+    level: &Level,
+    pos: BlockPos,
+    state: BlockState,
+    source: soulshale_data::block::BlockId,
+) -> bool {
+    passes(level, soulshale_abi::host_slot::BLOCK_PHYSICS, || Event {
+        pos,
+        state: Some(state),
+        key: state_text(source.default_state()),
+        from: crate::hooks::Place {
+            pos: [f64::from(pos.x), f64::from(pos.y), f64::from(pos.z)],
+            ..crate::hooks::Place::default()
+        },
+        ..Event::default()
+    })
+}
+
+/// `BLOCK_DISPENSE_LOOT` (Bukkit's `BlockDispenseLootEvent`) of a trial spawner or vault at
+/// `pos` ejecting `items` from `table` (for `player`, 0 for none): whether it goes on; a
+/// handler may change the items.
+pub fn dispense_loot(
+    level: &Level,
+    pos: BlockPos,
+    player: u128,
+    table: &str,
+    items: &mut Vec<crate::item::ItemStack>,
+) -> bool {
+    let kind = soulshale_abi::host_slot::BLOCK_DISPENSE_LOOT;
+    let Some(ev) = fire(level, kind, || Event {
+        pos,
+        player,
+        key: table.to_owned(),
+        item: crate::hooks::items_snbt(&*items),
+        ..Event::default()
+    }) else {
+        return true;
+    };
+    if let Some(loot) = crate::hooks::drops_out(&ev) {
+        *items = loot;
+    }
+    !ev.cancelled
+}
+
+/// `BLOCK_DESTROY` (Paper's `BlockDestroyEvent`) of `state` at `pos` turning into `fluid`,
+/// then its break particles and drops (by `breaker`) unless a plugin stopped them: false when
+/// cancelled (the block stays).
+pub fn destroy(
+    level: &mut Level,
+    pos: BlockPos,
+    state: BlockState,
+    fluid: BlockState,
+    drop: bool,
+    breaker: Option<soulshale_world::entity::EntityId>,
+) -> bool {
+    let kind = soulshale_abi::host_slot::BLOCK_DESTROY;
+    let ev = fire(level, kind, || Event {
+        pos,
+        key: state_text(state),
+        state: Some(fluid),
+        flags: u32::from(drop) | 2,
+        ..Event::default()
+    });
+    let (drop, effect) = match ev {
+        Some(ev) if ev.cancelled => return false,
+        Some(ev) => (ev.flags & 1 != 0, ev.flags & 2 != 0),
+        None => (drop, true),
+    };
+    if effect {
+        super::drops::destroy_particles(level, pos, state);
+    }
+    if drop {
+        super::drops::drop_resources(level, pos, state, breaker);
+    }
+    true
+}

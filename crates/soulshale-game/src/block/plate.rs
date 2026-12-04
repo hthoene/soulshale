@@ -222,7 +222,10 @@ fn check_pressed(
     state: BlockState,
     old_signal: i32,
 ) {
-    let signal = signal_strength(level, state, pos);
+    let mut signal = signal_strength(level, state, pos);
+    if old_signal != signal {
+        signal = crate::block::hook_events::redstone(level, pos, state, old_signal, signal);
+    }
     let was_pressed = old_signal > 0;
     let is_pressed = signal > 0;
     if old_signal != signal {

@@ -19,6 +19,7 @@
 mod macros;
 
 pub mod cheader;
+pub mod host_slot;
 pub mod layout;
 pub mod v1;
 pub mod v2;

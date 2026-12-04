@@ -413,6 +413,33 @@ pub(super) fn add_layer(
     new_state
 }
 
+/// A hopper puts `stack` into a composter below level 7 (`InputContainer.setItem` →
+/// `setChanged`): the item becomes a layer at once, after `COMPOST_ITEM` (Paper's
+/// `CompostItemEvent`; cancelled, the item stays out; a plugin may keep the level from rising).
+pub(super) fn hopper_insert(
+    level: &mut Level,
+    pos: BlockPos,
+    state: BlockState,
+    stack: &ItemStack,
+) {
+    let Some(provider) = compostable(stack) else {
+        return;
+    };
+    let kind = soulshale_abi::host_slot::COMPOST_ITEM;
+    let ev = super::hook_events::fire(level, kind, || crate::hooks::Event {
+        pos,
+        item: crate::hooks::item_snbt(stack),
+        flags: 1,
+        ..crate::hooks::Event::default()
+    });
+    let new_state = match ev {
+        Some(ev) if ev.cancelled => return,
+        Some(ev) if ev.flags & 1 == 0 => state,
+        _ => add_layer(level, None, state, pos, &provider),
+    };
+    level.level_event(None, 1500, pos, i32::from(new_state != state));
+}
+
 #[cfg(test)]
 mod provider_tests {
     use super::*;

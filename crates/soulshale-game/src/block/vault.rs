@@ -397,7 +397,25 @@ fn cycle_display_item(level: &mut Level, pos: BlockPos, state: VaultState) {
         .override_loot_table_to_display
         .clone()
         .unwrap_or_else(|| v.loot_table.clone());
-    let item = random_display_item(level, pos, &table);
+    let mut item = random_display_item(level, pos, &table);
+    // `VAULT_DISPLAY_ITEM` (Bukkit's `VaultDisplayItemEvent`).
+    if let Some(ev) =
+        super::hook_events::fire(level, soulshale_abi::host_slot::VAULT_DISPLAY_ITEM, || {
+            crate::hooks::Event {
+                pos,
+                state: Some(level.block(pos)),
+                item: crate::hooks::item_snbt(&item),
+                ..crate::hooks::Event::default()
+            }
+        })
+    {
+        if ev.cancelled {
+            return;
+        }
+        if let Some(new) = ev.item_out.as_deref().and_then(crate::hooks::parse_item) {
+            item = new;
+        }
+    }
     if let Some(v) = vault_mut(level, pos) {
         v.set_display_item(item);
     }
@@ -433,10 +451,28 @@ fn on_transition(
 }
 
 /// `setVaultState`.
-fn set_vault_state(level: &mut Level, pos: BlockPos, block: BlockState, to: VaultState) {
+fn set_vault_state(
+    level: &mut Level,
+    pos: BlockPos,
+    block: BlockState,
+    to: VaultState,
+    player: u128,
+) {
     let from = VaultState::of(block);
     let ominous = block.value("ominous") == Some("true");
     if let Some(next) = block.with("vault_state", to.name()) {
+        // `VAULT_CHANGE_STATE` (Paper's `VaultChangeStateEvent`): cancelled, it stays.
+        if !super::hook_events::passes(level, soulshale_abi::host_slot::VAULT_CHANGE_STATE, || {
+            crate::hooks::Event {
+                pos,
+                player,
+                key: super::hook_events::state_text(block),
+                state: Some(next),
+                ..crate::hooks::Event::default()
+            }
+        }) {
+            return;
+        }
         level.set_block(pos, next, update::ALL);
     }
     on_transition(level, pos, from, to, ominous);
@@ -500,7 +536,7 @@ pub fn tick(level: &mut Level, pos: BlockPos, block: BlockState) {
     if vault_mut(level, pos).is_some_and(|v| time >= v.state_updating_resumes_at) {
         let next = tick_and_get_next(level, pos, state);
         if next != state {
-            set_vault_state(level, pos, block, next);
+            set_vault_state(level, pos, block, next, 0);
         }
     }
     let Some(v) = vault_mut(level, pos) else {
@@ -560,7 +596,11 @@ pub fn use_item_on(
     );
     // `resolveItemsToEject`: `getRandomItems(params)` (the table's random sequence, else the
     // level random) with the player's luck, the player as `this_entity` and the key as `tool`.
-    let items = super::chest_loot::roll(level, &table, 0, origin, luck, entity, Some(stack));
+    let mut items = super::chest_loot::roll(level, &table, 0, origin, luck, entity, Some(stack));
+    // Cancelled, the key is refused.
+    if !super::hook_events::dispense_loot(level, pos, player, &table, &mut items) {
+        return Some(false);
+    }
     if items.is_empty() {
         return Some(false);
     }
@@ -574,7 +614,7 @@ pub fn use_item_on(
     v.set_display_item(next);
     v.pause_until(time + 14);
     v.server_dirty = true;
-    set_vault_state(level, pos, block, VaultState::Unlocking);
+    set_vault_state(level, pos, block, VaultState::Unlocking, player);
     if let Some(v) = vault_mut(level, pos) {
         v.add_rewarded_player(player);
     }

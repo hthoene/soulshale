@@ -454,8 +454,9 @@ impl WorldBorder {
         self.dirty = true;
     }
 
-    /// `tick`: a moving border advances one tick and stops at its target.
-    pub fn tick(&mut self) {
+    /// `tick`: a moving border advances one tick and stops at its target. Returns the size it
+    /// came from when it stopped now.
+    pub fn tick(&mut self) -> Option<f64> {
         let Extent::Moving {
             from,
             to,
@@ -466,15 +467,18 @@ impl WorldBorder {
             ..
         } = &mut self.extent
         else {
-            return;
+            return None;
         };
         *lerp_progress = lerp_progress.saturating_sub(1);
         *previous_size = *size;
         *size = moving_size(*from, *to, *lerp_duration, *lerp_progress);
         self.dirty = true;
         if *lerp_progress <= 0 {
+            let started = *from;
             self.extent = Extent::Static(*to);
+            return Some(started);
         }
+        None
     }
 
     /// `LivingEntity.baseTick`'s `outOfBorder` damage of a player whose box is outside the
@@ -494,6 +498,31 @@ impl WorldBorder {
         }
         let damage = soulshale_base::math::floor(-distance * self.damage_per_block).max(1);
         Some(damage as f32)
+    }
+}
+
+impl super::Level {
+    /// The border's [`WorldBorder::tick`], then `BORDER_SIZE_FINISH` (Paper's
+    /// `WorldBorderBoundsChangeFinishEvent`) when a move just ended.
+    pub fn tick_border(&mut self) {
+        let Some(from) = self.border.tick() else {
+            return;
+        };
+        let (size, x, z) = (
+            self.border.size(),
+            self.border.center_x(),
+            self.border.center_z(),
+        );
+        let place = |size| crate::hooks::Place {
+            pos: [x, size, z],
+            ..crate::hooks::Place::default()
+        };
+        let kind = soulshale_abi::host_slot::BORDER_SIZE_FINISH;
+        crate::block::hook_events::fire(self, kind, || crate::hooks::Event {
+            from: place(from),
+            to: place(size),
+            ..crate::hooks::Event::default()
+        });
     }
 }
 

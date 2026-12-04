@@ -703,6 +703,21 @@ pub fn portal_may_be_in(chunks: &soulshale_world::chunks::ChunkView<'_>, swept: 
     })
 }
 
+/// The box an entity covered on its way this tick: its box `now` and the one it had (`last`).
+pub fn swept_box(now: Aabb, last: Option<Aabb>) -> Aabb {
+    let Some(last) = last else {
+        return now;
+    };
+    Aabb {
+        min_x: now.min_x.min(last.min_x),
+        min_y: now.min_y.min(last.min_y),
+        min_z: now.min_z.min(last.min_z),
+        max_x: now.max_x.max(last.max_x),
+        max_y: now.max_y.max(last.max_y),
+        max_z: now.max_z.max(last.max_z),
+    }
+}
+
 /// The portal blocks inside `swept`, the box an entity covered on its way this tick.
 pub fn inside_portals(blocks: &dyn BlockAccess, swept: Aabb) -> InsidePortals {
     use soulshale_data::block::ids;

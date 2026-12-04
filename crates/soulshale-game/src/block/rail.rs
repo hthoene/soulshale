@@ -770,6 +770,10 @@ fn detector_check_pressed(level: &mut Level, pos: BlockPos, state: BlockState) {
         }
     });
     if should_be_pressed != was_pressed {
+        let (old, new) = if was_pressed { (15, 0) } else { (0, 15) };
+        should_be_pressed = crate::block::hook_events::redstone(level, pos, state, old, new) > 0;
+    }
+    if should_be_pressed != was_pressed {
         let new_state = state.set_flag("powered", should_be_pressed);
         level.set_block_and_update(pos, new_state);
         update_power_to_connected(level, pos, new_state);

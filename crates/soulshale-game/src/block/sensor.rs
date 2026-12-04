@@ -48,7 +48,22 @@ pub fn target_projectile_hit(
     if !state.is(ids::TARGET) {
         return 0;
     }
-    let strength = target_strength(face, hit);
+    let mut strength = target_strength(face, hit);
+    // `TARGET_HIT` (Paper's `TargetHitEvent`): cancelled, no signal; plugins may change it.
+    if let Some(ev) = super::hook_events::fire(level, soulshale_abi::host_slot::TARGET_HIT, || {
+        crate::hooks::Event {
+            pos,
+            entity: super::hook_events::uuid(level, Some(projectile)),
+            cause: face as u32,
+            value: i64::from(strength),
+            ..crate::hooks::Event::default()
+        }
+    }) {
+        if ev.cancelled {
+            return 0;
+        }
+        strength = i32::try_from(ev.value.clamp(1, 15)).unwrap_or(strength);
+    }
     let duration = if arrow { 20 } else { 8 };
     if !level.chunks.has_block_tick(pos, ids::TARGET.0) {
         level.set_block_and_update(pos, with_power(state, strength));

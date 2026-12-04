@@ -927,7 +927,7 @@ impl<'a> FishEvent<'a> {
 ///  `PLAYER_BED_ENTER`, `PLAYER_BED_LEAVE`, `PLAYER_SPAWN_CHANGE`, `BLOCK_BREAK`,
 ///  `BLOCK_PLACE` and `BLOCK_FERTILIZE`.
 ///
-/// The record of [`PlayerBedEnter`](super::super::PlayerBedEnter), [`PlayerBedLeave`](super::super::PlayerBedLeave), [`PlayerSpawnChange`](super::super::PlayerSpawnChange), [`BlockBreak`](super::super::BlockBreak), [`BlockPlace`](super::super::BlockPlace), [`BlockFertilize`](super::super::BlockFertilize).
+/// The record of [`PlayerBedEnter`](super::super::PlayerBedEnter), [`PlayerBedLeave`](super::super::PlayerBedLeave), [`PlayerSpawnChange`](super::super::PlayerSpawnChange), [`BlockBreak`](super::super::BlockBreak), [`BlockPlace`](super::super::BlockPlace), [`BlockFertilize`](super::super::BlockFertilize), [`BeaconActivate`](super::super::BeaconActivate), [`BeaconDeactivate`](super::super::BeaconDeactivate), [`BlockFailedDispense`](super::super::BlockFailedDispense).
 #[derive(Debug)]
 pub struct PlayerBlockEvent<'a> {
     raw: &'a mut abi::events::PlayerBlockEvent,
@@ -1142,7 +1142,7 @@ impl<'a> GameModeEvent<'a> {
 
 ///  `PLAYER_ADVANCEMENT_DONE`.
 ///
-/// The record of [`PlayerAdvancementDone`](super::super::PlayerAdvancementDone).
+/// The record of [`PlayerAdvancementDone`](super::super::PlayerAdvancementDone), [`PlayerAdvancementRevoke`](super::super::PlayerAdvancementRevoke).
 #[derive(Debug)]
 pub struct AdvancementEvent<'a> {
     raw: &'a mut abi::events::AdvancementEvent,

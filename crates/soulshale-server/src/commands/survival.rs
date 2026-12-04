@@ -77,6 +77,21 @@ pub(crate) fn clock_changed(global: &Global, clock: usize) {
     crate::survival::broadcast_time(global, &clock_update(&global.level, clock));
 }
 
+/// `TIME_SKIP` (Bukkit's `TimeSkipEvent`, reason `COMMAND`) of `ticks`: the ticks to skip
+/// (`None` when a plugin cancelled it).
+fn time_skip_event(source: &CommandSource, global: &Global, ticks: i64) -> Option<i64> {
+    if !global.plugins.wants(soulshale_abi::event::TIME_SKIP) {
+        return Some(ticks);
+    }
+    let mut ev = soulshale_game::hooks::Event {
+        value: ticks,
+        cause: soulshale_abi::v2::events::time_skip_reason::COMMAND,
+        ..soulshale_game::hooks::Event::new(soulshale_abi::event::TIME_SKIP)
+    };
+    crate::plugins::fire_detached(global, source.world, &mut ev);
+    (!ev.cancelled).then_some(ev.value)
+}
+
 /// `time set <time>`.
 pub(crate) fn time_set(
     source: &CommandSource,
@@ -85,7 +100,7 @@ pub(crate) fn time_set(
     ticks: i32,
 ) -> Result<i32, CommandError> {
     {
-        let mut clocks = global.level.clocks();
+        let clocks = global.level.clocks();
         let current = clocks.clocks.get(clock).map_or(0, |c| c.total_ticks);
         if current == i64::from(ticks) {
             return Err(error(
@@ -93,7 +108,14 @@ pub(crate) fn time_set(
                 vec![ErrArg::Str(name), ErrArg::Int(ticks)],
             ));
         }
-        clocks.set_total_ticks(clock, i64::from(ticks));
+        drop(clocks);
+        let Some(skip) = time_skip_event(source, global, i64::from(ticks) - current) else {
+            return Ok(0);
+        };
+        global
+            .level
+            .clocks()
+            .set_total_ticks(clock, current.saturating_add(skip));
     }
     clock_changed(global, clock);
     source.send_success(
@@ -114,6 +136,10 @@ pub(crate) fn time_add(
     (clock, name): (usize, String),
     ticks: i32,
 ) -> i32 {
+    let Some(skip) = time_skip_event(source, global, i64::from(ticks)) else {
+        return 0;
+    };
+    let ticks = i32::try_from(skip).unwrap_or(ticks);
     let total = {
         let mut clocks = global.level.clocks();
         clocks.add_ticks(clock, ticks);
@@ -390,10 +416,43 @@ pub(crate) fn game_rule_set(
     value: i32,
 ) -> Result<i32, CommandError> {
     let info = rule.info();
-    let value = match info.kind {
+    let mut value = match info.kind {
         RuleType::Bool => i32::from(value != 0),
         RuleType::Int { .. } => value,
     };
+    // `GAME_RULE_CHANGE` (Paper's `WorldGameRuleChangeEvent`): cancelled, nothing changes; a
+    // plugin may set another value.
+    if global
+        .plugins
+        .wants(soulshale_abi::host_slot::GAME_RULE_CHANGE)
+    {
+        let player = match &source.kind {
+            crate::commands::source::SourceKind::Player { uuid, .. } => *uuid,
+            _ => 0,
+        };
+        let key = if info.name.contains(':') {
+            info.name.to_owned()
+        } else {
+            format!("minecraft:{}", info.name)
+        };
+        let mut ev = soulshale_game::hooks::Event {
+            player,
+            key,
+            text: rule.serialize(value),
+            ..soulshale_game::hooks::Event::new(soulshale_abi::host_slot::GAME_RULE_CHANGE)
+        };
+        crate::plugins::fire_detached(global, source.world, &mut ev);
+        if ev.cancelled {
+            return Ok(0);
+        }
+        if let Some(text) = &ev.text_out {
+            let text = text.as_str().trim();
+            value = match info.kind {
+                RuleType::Bool => i32::from(text.eq_ignore_ascii_case("true")),
+                RuleType::Int { .. } => text.parse().unwrap_or(value),
+            };
+        }
+    }
     {
         let mut rules = global.level.rules_mut();
         if rules.get(rule) == value {

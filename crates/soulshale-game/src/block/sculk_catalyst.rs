@@ -213,6 +213,25 @@ pub fn on_mob_death(level: &mut Level, position: Vec3, experience: i32) -> bool 
     let Some(&(pos, _)) = found.first() else {
         return false;
     };
+    // `SCULK_BLOOM` (Bukkit's `SculkBloomEvent`): cancelled, no charge spreads; a plugin may
+    // change the charge.
+    let mut experience = experience;
+    if experience > 0
+        && let Some(ev) =
+            super::hook_events::fire(level, soulshale_abi::host_slot::SCULK_BLOOM, || {
+                crate::hooks::Event {
+                    pos,
+                    value: i64::from(experience),
+                    ..crate::hooks::Event::default()
+                }
+            })
+    {
+        experience = if ev.cancelled {
+            0
+        } else {
+            i32::try_from(ev.value.clamp(0, i64::from(i32::MAX))).unwrap_or(0)
+        };
+    }
     if experience > 0
         && let Some(BlockEntity::SculkCatalyst(c)) = level.block_entity_mut(pos)
     {

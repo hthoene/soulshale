@@ -53,6 +53,22 @@ pub(super) fn dispense_equipment(level: &mut Level, source: Source, stack: &mut 
     }) else {
         return false;
     };
+    // `BLOCK_DISPENSE_ARMOR` (Bukkit's `BlockDispenseArmorEvent`): cancelled, the dispenser
+    // drops the item instead.
+    let dispenser = source.pos;
+    if !crate::block::hook_events::passes(
+        level,
+        soulshale_abi::host_slot::BLOCK_DISPENSE_ARMOR,
+        || crate::hooks::Event {
+            pos: dispenser,
+            state: Some(level.block(dispenser)),
+            other_item: crate::hooks::item_snbt(stack),
+            entity: crate::block::hook_events::uuid(level, Some(id)),
+            ..crate::hooks::Event::default()
+        },
+    ) {
+        return false;
+    }
     if let Some(m) = level.entities.mob(id)
         && m.kind != crate::mob::Kind::ArmorStand
     {

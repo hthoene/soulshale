@@ -184,6 +184,11 @@ impl<'a> TimeSkipEvent<'a> {
     pub fn set_ticks(&mut self, value: i64) {
         self.raw.ticks = value;
     }
+
+    ///  Since 2.7. One of `time_skip_reason`.
+    pub fn reason(&self) -> u32 {
+        self.raw.reason
+    }
 }
 
 ///  `PORTAL_CREATE`.
@@ -339,6 +344,432 @@ impl<'a> OverloadEvent<'a> {
     pub fn sheds(&self) -> &'a str {
         // SAFETY: the host's strings are valid during the handler.
         unsafe { crate::text::str(self.raw.sheds) }
+    }
+}
+
+///  `GENERIC_GAME_EVENT`.
+///
+/// The record of [`GenericGameEvent`](super::super::GenericGameEvent).
+#[derive(Debug)]
+pub struct GameSignalEvent<'a> {
+    raw: &'a mut abi::events::GameSignalEvent,
+}
+
+impl<'a> Event<'a> for GameSignalEvent<'a> {
+    type Raw = abi::events::GameSignalEvent;
+
+    fn wrap(raw: &'a mut abi::events::GameSignalEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> GameSignalEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::GameSignalEvent {
+        self.raw
+    }
+
+    ///  The world.
+    pub fn world(&self) -> abi::WorldHandle {
+        self.raw.world
+    }
+
+    ///  The game event, e.g. `minecraft:step`.
+    pub fn event(&self) -> abi::Key {
+        self.raw.event
+    }
+
+    ///  Where it happened.
+    pub fn at(&self) -> abi::Vec3 {
+        self.raw.at
+    }
+
+    ///  The entity behind it (`Uuid::NIL` for none).
+    pub fn entity(&self) -> abi::Uuid {
+        self.raw.entity
+    }
+
+    ///  How far it reaches in blocks; changeable (`GENERIC_GAME_EVENT`).
+    pub fn radius(&self) -> i32 {
+        self.raw.radius
+    }
+
+    /// Changes `radius`.
+    pub fn set_radius(&mut self, value: i32) {
+        self.raw.radius = value;
+    }
+}
+
+///  `SPAWN_CHANGE`.
+///
+/// The record of [`SpawnChange`](super::super::SpawnChange).
+#[derive(Debug)]
+pub struct SpawnChangeEvent<'a> {
+    raw: &'a mut abi::events::SpawnChangeEvent,
+}
+
+impl<'a> Event<'a> for SpawnChangeEvent<'a> {
+    type Raw = abi::events::SpawnChangeEvent;
+
+    fn wrap(raw: &'a mut abi::events::SpawnChangeEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> SpawnChangeEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::SpawnChangeEvent {
+        self.raw
+    }
+
+    ///  The world.
+    pub fn world(&self) -> abi::WorldHandle {
+        self.raw.world
+    }
+
+    ///  The old spawn point.
+    pub fn from(&self) -> abi::Location {
+        self.raw.from
+    }
+
+    ///  The new spawn point.
+    pub fn to(&self) -> abi::Location {
+        self.raw.to
+    }
+}
+
+///  `DIFFICULTY_CHANGE`.
+///
+/// The record of [`DifficultyChange`](super::super::DifficultyChange).
+#[derive(Debug)]
+pub struct DifficultyEvent<'a> {
+    raw: &'a mut abi::events::DifficultyEvent,
+}
+
+impl<'a> Event<'a> for DifficultyEvent<'a> {
+    type Raw = abi::events::DifficultyEvent;
+
+    fn wrap(raw: &'a mut abi::events::DifficultyEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> DifficultyEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::DifficultyEvent {
+        self.raw
+    }
+
+    ///  The world.
+    pub fn world(&self) -> abi::WorldHandle {
+        self.raw.world
+    }
+
+    ///  The new difficulty (0 peaceful to 3 hard).
+    pub fn difficulty(&self) -> u32 {
+        self.raw.difficulty
+    }
+
+    ///  The old difficulty.
+    pub fn previous(&self) -> u32 {
+        self.raw.previous
+    }
+}
+
+///  `GAME_RULE_CHANGE`.
+///
+/// The record of [`GameRuleChange`](super::super::GameRuleChange).
+#[derive(Debug)]
+pub struct GameRuleEvent<'a> {
+    raw: &'a mut abi::events::GameRuleEvent,
+}
+
+impl<'a> Event<'a> for GameRuleEvent<'a> {
+    type Raw = abi::events::GameRuleEvent;
+
+    fn wrap(raw: &'a mut abi::events::GameRuleEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> GameRuleEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::GameRuleEvent {
+        self.raw
+    }
+
+    ///  The world.
+    pub fn world(&self) -> abi::WorldHandle {
+        self.raw.world
+    }
+
+    ///  The player that changed it (`Uuid::NIL` for the console and others).
+    pub fn player(&self) -> abi::Uuid {
+        self.raw.player
+    }
+
+    ///  The rule, e.g. `minecraft:keep_inventory`.
+    pub fn rule(&self) -> &'a str {
+        // SAFETY: the host's strings are valid during the handler.
+        unsafe { crate::text::str(self.raw.rule) }
+    }
+
+    ///  The new value as text.
+    pub fn value(&self) -> &'a str {
+        // SAFETY: the host's strings are valid during the handler.
+        unsafe { crate::text::str(self.raw.value) }
+    }
+
+    ///  Replaces the value (plain text).
+    pub fn set_value(&mut self, text: &crate::Text) {
+        crate::event::set_text(self.raw.value_out, text);
+    }
+}
+
+///  `BORDER_SIZE_CHANGE`, `BORDER_SIZE_FINISH` and `BORDER_CENTER_CHANGE`.
+///
+/// The record of [`BorderSizeChange`](super::super::BorderSizeChange), [`BorderSizeFinish`](super::super::BorderSizeFinish), [`BorderCenterChange`](super::super::BorderCenterChange).
+#[derive(Debug)]
+pub struct BorderEvent<'a> {
+    raw: &'a mut abi::events::BorderEvent,
+}
+
+impl<'a> Event<'a> for BorderEvent<'a> {
+    type Raw = abi::events::BorderEvent;
+
+    fn wrap(raw: &'a mut abi::events::BorderEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> BorderEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::BorderEvent {
+        self.raw
+    }
+
+    ///  The world.
+    pub fn world(&self) -> abi::WorldHandle {
+        self.raw.world
+    }
+
+    ///  The size before.
+    pub fn old_size(&self) -> f64 {
+        self.raw.old_size
+    }
+
+    ///  The size after; changeable (`BORDER_SIZE_CHANGE`).
+    pub fn new_size(&self) -> f64 {
+        self.raw.new_size
+    }
+
+    /// Changes `new_size`.
+    pub fn set_new_size(&mut self, value: f64) {
+        self.raw.new_size = value;
+    }
+
+    ///  How long the change takes in ticks (0: at once); changeable
+    ///  (`BORDER_SIZE_CHANGE`).
+    pub fn duration(&self) -> i64 {
+        self.raw.duration
+    }
+
+    /// Changes `duration`.
+    pub fn set_duration(&mut self, value: i64) {
+        self.raw.duration = value;
+    }
+
+    ///  The center before (X).
+    pub fn old_x(&self) -> f64 {
+        self.raw.old_x
+    }
+
+    ///  The center before (Z).
+    pub fn old_z(&self) -> f64 {
+        self.raw.old_z
+    }
+
+    ///  The center after (X); changeable (`BORDER_CENTER_CHANGE`).
+    pub fn new_x(&self) -> f64 {
+        self.raw.new_x
+    }
+
+    /// Changes `new_x`.
+    pub fn set_new_x(&mut self, value: f64) {
+        self.raw.new_x = value;
+    }
+
+    ///  The center after (Z); changeable (`BORDER_CENTER_CHANGE`).
+    pub fn new_z(&self) -> f64 {
+        self.raw.new_z
+    }
+
+    /// Changes `new_z`.
+    pub fn set_new_z(&mut self, value: f64) {
+        self.raw.new_z = value;
+    }
+}
+
+///  `LIGHTNING_STRIKE`.
+///
+/// The record of [`LightningStrike`](super::super::LightningStrike).
+#[derive(Debug)]
+pub struct LightningEvent<'a> {
+    raw: &'a mut abi::events::LightningEvent,
+}
+
+impl<'a> Event<'a> for LightningEvent<'a> {
+    type Raw = abi::events::LightningEvent;
+
+    fn wrap(raw: &'a mut abi::events::LightningEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> LightningEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::LightningEvent {
+        self.raw
+    }
+
+    ///  The world.
+    pub fn world(&self) -> abi::WorldHandle {
+        self.raw.world
+    }
+
+    ///  The bolt (not in the world yet).
+    pub fn bolt(&self) -> abi::Uuid {
+        self.raw.bolt
+    }
+
+    ///  Where it strikes.
+    pub fn pos(&self) -> abi::Vec3 {
+        self.raw.pos
+    }
+
+    ///  Whether it is only an effect (no fire, no damage).
+    pub fn visual(&self) -> bool {
+        self.raw.visual != 0
+    }
+
+    ///  One of `lightning_cause`.
+    pub fn cause(&self) -> u32 {
+        self.raw.cause
+    }
+}
+
+///  `RAID_TRIGGER`, `RAID_SPAWN_WAVE`, `RAID_FINISH` and `RAID_STOP`.
+///
+/// The record of [`RaidTrigger`](super::super::RaidTrigger), [`RaidSpawnWave`](super::super::RaidSpawnWave), [`RaidFinish`](super::super::RaidFinish), [`RaidStop`](super::super::RaidStop).
+#[derive(Debug)]
+pub struct RaidEvent<'a> {
+    raw: &'a mut abi::events::RaidEvent,
+}
+
+impl<'a> Event<'a> for RaidEvent<'a> {
+    type Raw = abi::events::RaidEvent;
+
+    fn wrap(raw: &'a mut abi::events::RaidEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> RaidEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::RaidEvent {
+        self.raw
+    }
+
+    ///  The world.
+    pub fn world(&self) -> abi::WorldHandle {
+        self.raw.world
+    }
+
+    ///  The raid's id.
+    pub fn raid(&self) -> i32 {
+        self.raw.raid
+    }
+
+    ///  Its center.
+    pub fn center(&self) -> abi::BlockPos {
+        self.raw.center
+    }
+
+    ///  The player that triggered it (`RAID_TRIGGER`).
+    pub fn player(&self) -> abi::Uuid {
+        self.raw.player
+    }
+
+    ///  The wave's leader (`RAID_SPAWN_WAVE`; `Uuid::NIL` for none).
+    pub fn leader(&self) -> abi::Uuid {
+        self.raw.leader
+    }
+
+    ///  The wave's raiders (`RAID_SPAWN_WAVE`) or the heroes (`RAID_FINISH`).
+    pub fn entities(&self) -> &'a [abi::Uuid] {
+        // SAFETY: the host's list is valid during the handler.
+        unsafe { crate::event::slice(self.raw.entities) }
+    }
+
+    ///  One of `raid_stop_reason` (`RAID_STOP`).
+    pub fn reason(&self) -> u32 {
+        self.raw.reason
     }
 }
 

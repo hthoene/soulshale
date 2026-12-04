@@ -282,6 +282,9 @@ impl Level {
                     }
                     None => self.block_loading(pos),
                 };
+                if !crate::block::hook_events::physics(self, pos, state, source) {
+                    return;
+                }
                 match self.behaviours.get(state.block()).neighbor_changed {
                     Some(f) => f(self, state, pos, source, false),
                     None if pure => self.redstone_memo.put_inert(key, pos),
@@ -293,8 +296,10 @@ impl Level {
                 pos,
                 source,
                 moved,
-            }) => self.handle_neighbor_changed(state, pos, source, moved),
-            None => {}
+            }) if crate::block::hook_events::physics(self, pos, state, source) => {
+                self.handle_neighbor_changed(state, pos, source, moved);
+            }
+            Some(Step::Full { .. }) | None => {}
         }
     }
 }

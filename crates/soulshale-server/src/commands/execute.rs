@@ -760,6 +760,14 @@ fn summon_one(
         return select::local(&env.level.entities, env.world, id).ok_or_else(failed);
     }
     if kind == ids::LIGHTNING_BOLT {
+        if !soulshale_game::lightning::may_strike(
+            env.level,
+            pos,
+            false,
+            soulshale_abi::v2::events::lightning_cause::COMMAND,
+        ) {
+            return Err(failed());
+        }
         let id = soulshale_game::lightning::spawn(env.level, pos, false);
         if !env.level.spawned(id, reason, 0) {
             return Err(failed());

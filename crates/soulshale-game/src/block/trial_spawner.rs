@@ -1005,7 +1005,7 @@ fn eject_reward(level: &mut Level, pos: BlockPos, table: &str) {
         }
         None => data.random_items(table, None, level.random(), &mut items),
     }
-    if items.is_empty() {
+    if !super::hook_events::dispense_loot(level, pos, 0, table, &mut items) || items.is_empty() {
         return;
     }
     let at = Vec3::new(

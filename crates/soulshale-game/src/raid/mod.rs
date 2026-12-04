@@ -10,9 +10,11 @@
 //! - The raid's own random (`RandomSource.create()`) is seeded from the entity seed stream, so
 //!   it is distribution-equal like Vanilla's.
 
+mod events;
 pub mod siege;
 mod snapshot;
 
+use soulshale_abi::v2::events::raid_stop_reason;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 use soulshale_base::{BlockPos, SectionPos, Vec3};
 use soulshale_chunk::HeightmapKind;
@@ -657,7 +659,10 @@ impl Raids {
         let mut i = 0;
         while i < raids.raids.len() {
             if !cx.raids_rule {
-                raids.raids[i].1.stop(cx.out);
+                let id = raids.raids[i].0;
+                raids.raids[i]
+                    .1
+                    .stop_because(&level.entities, id, raid_stop_reason::PEACE, cx.out);
             }
             if raids.raids[i].1.is_stopped() {
                 raids.raids.remove(i);
@@ -715,18 +720,28 @@ impl Raids {
             let t = total * (1.0 / posses.len() as f64);
             BlockPos::containing(t.x, t.y, t.z)
         };
-        let id = match self.raid_id_at(center) {
-            Some(id) => id,
+        let (id, new) = match self.raid_id_at(center) {
+            Some(id) => (id, false),
             None => {
                 let raid = Raid::new(center, difficulty);
                 let id = self.unique_id();
                 self.raids.push((id, raid));
-                id
+                (id, true)
             }
         };
         let raid = self.get_mut(id)?;
         let mut triggered = false;
-        if !raid.is_started() || raid.raid_omen_level < MAX_RAID_OMEN_LEVEL {
+        let may = !raid.is_started() || raid.raid_omen_level < MAX_RAID_OMEN_LEVEL;
+        // `RAID_TRIGGER` (Bukkit's `RaidTriggerEvent`): cancelled, the omen stays and a new raid
+        // is dropped again.
+        if may && !events::trigger(ents, id, center, player) {
+            if new {
+                self.raids.retain(|r| r.0 != id);
+            }
+            return None;
+        }
+        let raid = self.get_mut(id)?;
+        if may {
             triggered = raid.absorb_raid_omen(amplifier) && !raid.has_first_wave_spawned();
         }
         self.dirty = true;
@@ -871,7 +886,7 @@ impl Raid {
             let old_active = self.active;
             self.active = level.is_loaded(self.center);
             if cx.difficulty == Difficulty::Peaceful {
-                self.stop(cx.out);
+                self.stop_because(&level.entities, raid_id, raid_stop_reason::PEACE, cx.out);
                 return;
             }
             if old_active != self.active {
@@ -887,12 +902,13 @@ impl Raid {
                 if self.groups_spawned > 0 {
                     self.status = RaidStatus::Loss;
                 } else {
-                    self.stop(cx.out);
+                    let reason = raid_stop_reason::NOT_IN_VILLAGE;
+                    self.stop_because(&level.entities, raid_id, reason, cx.out);
                 }
             }
             self.ticks_active += 1;
             if self.ticks_active >= 48000 {
-                self.stop(cx.out);
+                self.stop_because(&level.entities, raid_id, raid_stop_reason::TIMEOUT, cx.out);
                 return;
             }
             let alive = self.raiders_alive;
@@ -957,7 +973,8 @@ impl Raid {
                     attempt += 1;
                 }
                 if attempt > 5 {
-                    self.stop(cx.out);
+                    let reason = raid_stop_reason::UNSPAWNABLE;
+                    self.stop_because(&level.entities, raid_id, reason, cx.out);
                     break;
                 }
             }
@@ -966,6 +983,7 @@ impl Raid {
                     self.post_raid_ticks += 1;
                 } else {
                     self.status = RaidStatus::Victory;
+                    self.finish_event(&level.entities, raid_id);
                     for &hero in &self.heroes {
                         let Some(&pid) = level.entities.players_by_uuid.get(&hero) else {
                             continue;
@@ -1002,7 +1020,7 @@ impl Raid {
         } else if self.is_over() {
             self.celebration_ticks += 1;
             if self.celebration_ticks >= MAX_CELEBRATION_TICKS {
-                self.stop(cx.out);
+                self.stop_because(&level.entities, raid_id, raid_stop_reason::FINISHED, cx.out);
                 return;
             }
             if self.celebration_ticks % 20 == 0 {
@@ -1138,6 +1156,7 @@ impl Raid {
         self.wave_spawn_pos = None;
         self.groups_spawned += 1;
         self.update_bossbar(&level.entities, cx.out);
+        self.wave_event(&level.entities, raid_id, wave);
     }
 
     /// `joinRaid(level, wave, raider, pos, exists = false)` for a new raider: placed above

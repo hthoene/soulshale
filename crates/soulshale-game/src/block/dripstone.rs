@@ -418,6 +418,15 @@ pub(super) fn cauldron_tick(level: &mut Level, state: BlockState, pos: BlockPos)
         }
         (state.set_int("level", fill + 1), DRIP_WATER_INTO_CAULDRON)
     };
+    if !super::cauldron::may_change(
+        level,
+        pos,
+        new,
+        0,
+        soulshale_abi::v2::events::cauldron_reason::NATURAL_FILL,
+    ) {
+        return;
+    }
     level.set_block_and_update(pos, new);
     level.game_event_block(
         block_change,
