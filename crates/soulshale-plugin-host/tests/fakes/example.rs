@@ -1407,6 +1407,9 @@ mod v2_world_fakes {
         fn signal(&self, _: WorldHandle, _: BlockPos, _: u32, _: u32) -> Result<u32> {
             Err(soulshale_plugin_host::v2::Error::unsupported())
         }
+        fn can_survive(&self, _: WorldHandle, _: BlockPos, _: BlockState) -> Result<bool> {
+            Err(soulshale_plugin_host::v2::Error::unsupported())
+        }
     }
 
     impl v2::BlocksWrite for FakeWorld {

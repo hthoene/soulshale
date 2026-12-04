@@ -68,7 +68,7 @@ interface! {
     /// Blocks on their owner. States are numeric ([`BlockState`]); `parse_state` and
     /// `state_text` convert them from and to text. Block arrays over a [`BlockBox`] are indexed
     /// `((y - min.y) * size_z + (z - min.z)) * size_x + (x - min.x)`.
-    pub interface Blocks = "soulshale.blocks" (2, 1), export soulshale_blocks {
+    pub interface Blocks = "soulshale.blocks" (2, 2), export soulshale_blocks {
         /// The state of a text (`minecraft:stone`, `minecraft:oak_log[axis=x]`).
         fn parse_state(plugin: PluginId, text: Str) -> BlockState [global];
         /// The text of a state, e.g. `minecraft:oak_log[axis=y]`.
@@ -116,6 +116,13 @@ interface! {
         fn bone_meal(ctx: Ctx, world: WorldHandle, pos: BlockPos, face: u32) -> Bool [write(world, pos)];
         /// Since 2.1. Runs one tick of the block now ([`tick_kind`]).
         fn tick_block(ctx: Ctx, world: WorldHandle, pos: BlockPos, kind: u32) [write(world, pos)];
+        /// Since 2.2. Whether `state` could stay at `pos` (`BlockState.canSurvive`: its
+        /// support), as Bukkit's `Block.canPlace` asks; nothing changes.
+        fn can_survive(ctx: Ctx, world: WorldHandle, pos: BlockPos, state: BlockState) -> Bool [read(world, pos)];
+        /// Since 2.2. Rings the bell at `pos` (`BellBlock.attemptToRing`): `entity` rings it
+        /// (nil: none), `face` from [`face`] is the side it is hit on (any other value: the
+        /// bell's facing). Writes whether it rang; a block that is no bell does not.
+        fn ring_bell(ctx: Ctx, world: WorldHandle, pos: BlockPos, entity: Uuid, face: u32) -> Bool [write(world, pos)];
     }
 }
 
