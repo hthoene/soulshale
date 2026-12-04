@@ -74,12 +74,26 @@ impl Attribute {
             .map_or_else(|| self.default_value(), |&(_, v)| v)
     }
 
-    /// `RangedAttribute.sanitizeValue`: NaN becomes the minimum, the rest is clamped.
-    pub fn sanitize(self, value: f64) -> f64 {
-        let (min, max) = RANGES
+    /// `RangedAttribute` minimum and maximum.
+    pub fn range(self) -> (f64, f64) {
+        RANGES
             .get(usize::from(self.0))
             .copied()
-            .unwrap_or((f64::MIN, f64::MAX));
+            .unwrap_or((f64::MIN, f64::MAX))
+    }
+
+    /// Looks an attribute up by its registry name.
+    pub fn by_name(name: &str) -> Option<Self> {
+        ATTRIBUTES
+            .iter()
+            .position(|a| a.name == name)
+            .and_then(|i| u8::try_from(i).ok())
+            .map(Self)
+    }
+
+    /// `RangedAttribute.sanitizeValue`: NaN becomes the minimum, the rest is clamped.
+    pub fn sanitize(self, value: f64) -> f64 {
+        let (min, max) = self.range();
         if value.is_nan() {
             min
         } else {
