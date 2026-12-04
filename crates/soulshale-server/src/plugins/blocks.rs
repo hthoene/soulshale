@@ -2,7 +2,7 @@
 //! of states, block entities, biomes and light.
 
 use soulshale_abi::v2::blocks::{
-    Light, block_limits, destroy_flag, set_mode, signal_kind, tick_kind,
+    BellState, Light, block_limits, destroy_flag, set_mode, signal_kind, tick_kind,
 };
 use soulshale_abi::v2::{
     BlockBox, BlockPos, BlockState, ItemStack as Handle, Key, Uuid, WorldHandle, block_state,
@@ -227,6 +227,34 @@ fn signal(w: &impl ReadWorld, pos: BlockPos, face: u32, kind: u32) -> Result<u32
     Ok(u32::try_from(power.clamp(0, 15)).unwrap_or(0))
 }
 
+fn can_survive(w: &impl ReadWorld, pos: BlockPos, state: BlockState) -> Result<bool> {
+    let state = self::state(state)?;
+    let level = w.level()?;
+    let at = soulshale_base::BlockPos::new(pos.x, pos.y, pos.z);
+    if level.loaded_block(at).is_none() {
+        return Err(not_loaded());
+    }
+    Ok(level.can_survive(state, at))
+}
+
+/// The state of the bell at `pos` (`BellBlockEntity`).
+fn bell(w: &impl ReadWorld, pos: BlockPos) -> Result<BellState> {
+    let level = w.level()?;
+    let at = soulshale_base::BlockPos::new(pos.x, pos.y, pos.z);
+    if level.loaded_block(at).is_none() {
+        return Err(not_loaded());
+    }
+    match level.block_entity(at) {
+        Some(soulshale_game::level::BlockEntity::Bell(b)) => Ok(BellState {
+            shaking: u32::from(b.shaking),
+            shaking_ticks: b.ticks,
+            resonating: u32::from(b.resonating),
+            resonating_ticks: b.resonation_ticks,
+        }),
+        _ => Err(Error::not_found("the block is no bell")),
+    }
+}
+
 macro_rules! blocks_read {
     ($ty:ty) => {
         impl BlocksRead for $ty {
@@ -274,6 +302,19 @@ macro_rules! blocks_read {
                 kind: u32,
             ) -> Result<u32> {
                 signal(self, pos, face, kind)
+            }
+
+            fn bell(&self, _world: WorldHandle, pos: BlockPos) -> Result<BellState> {
+                bell(self, pos)
+            }
+
+            fn can_survive(
+                &self,
+                _world: WorldHandle,
+                pos: BlockPos,
+                state: BlockState,
+            ) -> Result<bool> {
+                can_survive(self, pos, state)
             }
         }
     };
@@ -394,6 +435,70 @@ impl BlocksWrite for PluginWorld<'_> {
             return Err(not_loaded());
         }
         Ok(soulshale_game::block::bonemeal::apply(level, at, face))
+    }
+
+    fn ring_bell(
+        &mut self,
+        _world: WorldHandle,
+        pos: BlockPos,
+        entity: Uuid,
+        face: u32,
+    ) -> Result<bool> {
+        let at = soulshale_base::BlockPos::new(pos.x, pos.y, pos.z);
+        let entity = breaker(self, entity)?;
+        let direction = usize::try_from(face)
+            .ok()
+            .and_then(|i| Direction::ALL.get(i).copied());
+        let level = self.0.level_mut();
+        if !level.is_loaded(at) {
+            return Err(not_loaded());
+        }
+        Ok(soulshale_game::block::bell::attempt_to_ring(
+            level, entity, at, direction,
+        ))
+    }
+
+    fn release_bees(
+        &mut self,
+        _world: WorldHandle,
+        pos: BlockPos,
+        out: &mut dyn FnMut(&Uuid),
+    ) -> Result<()> {
+        let at = soulshale_base::BlockPos::new(pos.x, pos.y, pos.z);
+        let level = self.0.level_mut();
+        if !level.is_loaded(at) {
+            return Err(not_loaded());
+        }
+        let bees = soulshale_game::block::beehive::release_bees_forced(level, at)
+            .ok_or_else(|| Error::not_found("the block is no beehive"))?;
+        for id in bees {
+            if let Some(e) = level.entities.store.get(id) {
+                out(&Uuid::from_u128(e.uuid()));
+            }
+        }
+        Ok(())
+    }
+
+    fn add_bee(&mut self, _world: WorldHandle, pos: BlockPos, bee: Uuid) -> Result<bool> {
+        let at = soulshale_base::BlockPos::new(pos.x, pos.y, pos.z);
+        let level = self.0.level();
+        if !level.is_loaded(at) {
+            return Err(not_loaded());
+        }
+        let Some(hive) = soulshale_game::block::beehive::hive(level, at) else {
+            return Err(Error::not_found("the block is no beehive"));
+        };
+        if hive.is_full() {
+            return Ok(false);
+        }
+        super::goals::with_mob(self, bee.to_u128(), |t| {
+            if t.mob_ref().kind != soulshale_game::mob::Kind::Bee {
+                return Err(status::INVALID_ARGUMENT);
+            }
+            soulshale_game::mob::fam::wildlife::bee::enter_hive(t, at);
+            Ok(true)
+        })
+        .map_err(Error::code)
     }
 
     fn tick_block(&mut self, _world: WorldHandle, pos: BlockPos, kind: u32) -> Result<()> {

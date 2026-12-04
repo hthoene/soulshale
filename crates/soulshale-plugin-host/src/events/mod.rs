@@ -314,9 +314,11 @@ impl PluginHost {
                 },
             ),
         );
+        let (text, line) = slot.take_line();
         TextDecision {
             cancelled,
-            text: slot.take(),
+            text,
+            line,
         }
     }
 
@@ -537,17 +539,25 @@ pub enum NewText {
     Json(String),
 }
 
+/// The last text set through a [`TextSlot`], and whether it is a whole chat line
+/// ([`e2::chat_format::CHAT_LINE`]).
+#[derive(Default)]
+struct SlotText {
+    text: Option<NewText>,
+    line: bool,
+}
+
 /// Collects the last text set through a text out record of either ABI.
 pub(crate) struct TextSlot {
     record: abi::TextOut,
     record2: abi::v2::TextOut,
-    text: Box<Option<NewText>>,
+    text: Box<SlotText>,
 }
 
 impl TextSlot {
     pub(crate) fn new() -> TextSlot {
-        let mut text = Box::new(None);
-        let state = std::ptr::from_mut::<Option<NewText>>(&mut *text).cast();
+        let mut text = Box::new(SlotText::default());
+        let state = std::ptr::from_mut::<SlotText>(&mut *text).cast();
         TextSlot {
             record: abi::TextOut {
                 size: abi::size_of::<abi::TextOut>(),
@@ -574,18 +584,27 @@ impl TextSlot {
     }
 
     pub(crate) fn take(self) -> Option<NewText> {
+        self.take_line().0
+    }
+
+    /// The text and whether it is a whole chat line.
+    fn take_line(self) -> (Option<NewText>, bool) {
         let TextSlot { text, .. } = self;
-        *text
+        (text.text, text.line)
     }
 
     /// The text set so far, leaving none.
     pub(crate) fn take_now(&mut self) -> Option<NewText> {
-        self.text.take()
+        self.text.line = false;
+        self.text.text.take()
     }
 
     /// Sets the text as a handler would.
     pub(crate) fn set(&mut self, text: NewText) {
-        *self.text = Some(text);
+        *self.text = SlotText {
+            text: Some(text),
+            line: false,
+        };
     }
 }
 
@@ -593,17 +612,21 @@ impl TextSlot {
 unsafe extern "C" fn set_text(state: *mut c_void, text: abi::Str, format: u32) {
     let _ = panic::catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: the host passes its own slot as state for the dispatch.
-        let Some(slot) = (unsafe { state.cast::<Option<NewText>>().as_mut() }) else {
+        let Some(slot) = (unsafe { state.cast::<SlotText>().as_mut() }) else {
             return;
         };
         // SAFETY: the plugin's string is valid for the call.
         let Some(text) = (unsafe { crate::context::str_checked(text) }) else {
             return;
         };
-        *slot = match format {
-            abi::text_format::PLAIN => Some(NewText::Plain(text.to_owned())),
-            abi::text_format::JSON => Some(NewText::Json(text.to_owned())),
+        let text = match format {
+            abi::text_format::PLAIN => NewText::Plain(text.to_owned()),
+            abi::text_format::JSON | e2::chat_format::CHAT_LINE => NewText::Json(text.to_owned()),
             _ => return,
+        };
+        *slot = SlotText {
+            text: Some(text),
+            line: format == e2::chat_format::CHAT_LINE,
         };
     }));
 }
@@ -615,6 +638,9 @@ pub struct TextDecision {
     pub cancelled: bool,
     /// The text a plugin put in its place; `None` keeps it.
     pub text: Option<NewText>,
+    /// Chat only: `text` is the whole chat line
+    /// ([`chat_format::CHAT_LINE`](e2::chat_format::CHAT_LINE)).
+    pub line: bool,
 }
 
 /// What the plugins decided about a login.

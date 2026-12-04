@@ -132,7 +132,8 @@ pub(crate) fn plugin_chat(global: &Global, name: &str, uuid: u128, text: &str) {
 fn deliver(global: &Global, name: &str, uuid: u128, mut message: ChatMessage) -> bool {
     // Bukkit's `AsyncPlayerChatEvent`: cancelled, nobody sees the message; a new text is
     // shown as its unsigned content (`PlayerChatMessage.withUnsignedContent`), the signature
-    // stays.
+    // stays. A whole line (a plugin's chat format) goes with the raw chat type, like Paper.
+    let (mut chat_type, mut log_key) = (global.chat_types.chat, "chat.type.text");
     if global.plugins.wants(soulshale_abi::event::PLAYER_CHAT) {
         let decision = global
             .plugins
@@ -141,15 +142,25 @@ fn deliver(global: &Global, name: &str, uuid: u128, mut message: ChatMessage) ->
             return false;
         }
         if let Some(text) = decision.text {
-            message.unsigned_content = Some(crate::plugins::new_component(&text));
+            let text = crate::plugins::new_component(&text);
+            if decision.line {
+                let Some(raw) = global.chat_types.raw else {
+                    // The `vanilla` profile has no raw chat type: the line as a system message.
+                    log::info!("{}", global.console_text(&text));
+                    global.players.broadcast_system(text, false, None);
+                    return true;
+                };
+                (chat_type, log_key) = (raw, "%s");
+            }
+            message.unsigned_content = Some(text);
         }
     }
     let chat_type = ChatTypeBound {
-        chat_type: global.chat_types.chat,
+        chat_type,
         name: crate::scoreboard::display_name(global, name, uuid),
         target_name: None,
     };
-    broadcast_chat(global, &message, &chat_type, "chat.type.text");
+    broadcast_chat(global, &message, &chat_type, log_key);
     true
 }
 
@@ -201,6 +212,7 @@ fn decorate_for_log(key: &str, sender: &str, target: Option<String>, content: &s
             format!("{sender} whispers to you: {content}")
         }
         "commands.message.display.outgoing" => format!("You whisper to {target}: {content}"),
+        "%s" => content.to_owned(),
         _ => format!("<{sender}> {content}"),
     }
 }

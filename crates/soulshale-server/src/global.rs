@@ -188,4 +188,8 @@ pub struct ChatTypes {
     pub team_msg_incoming: i32,
     /// `minecraft:team_msg_command_outgoing`.
     pub team_msg_outgoing: i32,
+    /// The raw chat type the server adds outside the `vanilla` profile
+    /// ([`RAW_CHAT_TYPE`](soulshale_protocol::chat::RAW_CHAT_TYPE)), for plugin-formatted chat
+    /// lines.
+    pub raw: Option<i32>,
 }

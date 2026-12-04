@@ -1,4 +1,4 @@
-abi 2.4
+abi 2.5
 const sound_source::MASTER: u32 = 0
 const sound_source::MUSIC: u32 = 1
 const sound_source::RECORD: u32 = 2
@@ -117,7 +117,14 @@ struct ResourcePackSpec size=88 align=8
   hash: Str @40
   prompt: Text @56
   required: Bool @80
-struct Players size=304 align=8
+struct PlayTimes size=40 align=8
+  size: u32 @0
+  played_before: Bool @4
+  first_played: i64 @8
+  last_played: i64 @16
+  last_login: i64 @24
+  last_seen: i64 @32
+struct Players size=312 align=8
   online(plugin:PluginId)->Each<Uuid> [global] @8
   find(plugin:PluginId,name:Str)->Uuid [global] @16
   name(plugin:PluginId,player:Uuid)->Str [global] @24
@@ -155,3 +162,4 @@ struct Players size=304 align=8
   set_cooldown(ctx:Ctx,player:Uuid,group:Str,ticks:i32) [write(player)] @280
   open_book(ctx:Ctx,player:Uuid,book:ItemStack) [write(player)] @288
   open_sign(ctx:Ctx,player:Uuid,pos:BlockPos,front:Bool) [write(player)] @296
+  play_times(plugin:PluginId,player:Uuid)->PlayTimes [global] @304

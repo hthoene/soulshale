@@ -232,6 +232,10 @@ impl Decode for FilterMask {
     }
 }
 
+/// The chat type the server adds to `minecraft:chat_type` for plugin-formatted chat lines (as
+/// Paper does): the decoration is the content alone (`%s`), the sender is not shown.
+pub const RAW_CHAT_TYPE: &str = "minecraft:raw";
+
 /// `ChatType.Bound`: a chat type from the `minecraft:chat_type` registry with the sender's name
 /// and the optional target name.
 #[derive(Debug, Clone, PartialEq, Eq)]

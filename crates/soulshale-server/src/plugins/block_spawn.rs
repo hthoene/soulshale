@@ -8,10 +8,13 @@
 
 use super::ReadWorld;
 
+use crate::world::WorldId;
 use soulshale_abi::status;
 use soulshale_base::{BlockPos, Vec3};
-use soulshale_nbt::Compound;
+use soulshale_nbt::{Compound, Tag};
 use soulshale_plugin_host::Location;
+use soulshale_storage::level_dat::Spawn;
+use soulshale_storage::saved_data::SavedDataStore;
 
 use super::PluginWorld;
 
@@ -48,18 +51,60 @@ pub(super) fn merge_block_entity_nbt(
     }
 }
 
-/// The world's spawn, where players without a respawn point appear in it.
+/// Paper's data of a dimension's own settings; it holds the plugin-set spawn of the default
+/// world's Nether and End.
+const LEVEL_OVERRIDES: &str = "paper:level_overrides";
+
+/// The own spawn a plugin stored for a dimension in [`LEVEL_OVERRIDES`].
+pub(crate) fn own_spawn(data: &SavedDataStore) -> Option<Spawn> {
+    match data.read(LEVEL_OVERRIDES) {
+        Ok(found) => found.and_then(|d| match d.get("spawn") {
+            Some(Tag::Compound(spawn)) => Some(Spawn::from_nbt(spawn)),
+            _ => None,
+        }),
+        Err(e) => {
+            log::error!("Cannot read {LEVEL_OVERRIDES}: {e}");
+            None
+        }
+    }
+}
+
+/// Writes `spawn` into the dimension's [`LEVEL_OVERRIDES`], keeping its other entries.
+fn store_own_spawn(data: &SavedDataStore, spawn: &Spawn) {
+    let mut overrides = data
+        .read(LEVEL_OVERRIDES)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    overrides.insert("spawn", spawn.to_nbt());
+    data.write(LEVEL_OVERRIDES, overrides);
+}
+
+/// The world's spawn block (Bukkit's `getSpawnLocation`): an extra world's own, the own spawn
+/// a plugin set for the Nether or End, else the server's.
 pub(crate) fn spawn(w: &PluginWorld<'_>) -> Location {
+    let world = u32::from(w.0.id().0);
+    if let Some(own) = &w.0.players.own_spawn
+        && w.1.dimensions.folder(w.0.id()).is_none()
+    {
+        return Location {
+            world,
+            pos: own.pos.map(f64::from),
+            yaw: own.yaw,
+            pitch: own.pitch,
+        };
+    }
     let (pos, yaw) = w.0.players.level.spawn;
     Location {
-        world: u32::from(w.0.id().0),
-        pos: [pos.x, pos.y, pos.z],
+        world,
+        pos: [pos.x.floor(), pos.y.floor(), pos.z.floor()],
         yaw,
         pitch: 0.0,
     }
 }
 
-/// Sets the world's spawn: an extra world's own, else the server's (`/setworldspawn`).
+/// Sets the world's spawn: an extra world's own; the Nether's or End's own, kept in its
+/// [`LEVEL_OVERRIDES`] like Paper; else the server's (`/setworldspawn`).
 pub(crate) fn set_spawn(w: &mut PluginWorld<'_>, pos: [f64; 3], yaw: f32, pitch: f32) {
     let id = w.0.id();
     let block = BlockPos::new(
@@ -79,5 +124,46 @@ pub(crate) fn set_spawn(w: &mut PluginWorld<'_>, pos: [f64; 3], yaw: f32, pitch:
         return;
     }
     let dimension = w.1.dimensions.name_or_overworld(id).to_owned();
+    if id != WorldId(0) {
+        let spawn = Spawn {
+            dimension,
+            pos: [block.x, block.y, block.z],
+            yaw,
+            pitch,
+        };
+        store_own_spawn(&w.0.data, &spawn);
+        w.0.players.own_spawn = Some(spawn);
+        return;
+    }
     crate::commands::world_cmd::set_respawn(w.1, &dimension, block, yaw, pitch);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A plugin's Nether spawn goes into the dimension's level overrides beside Paper's other
+    /// entries and is read back on the next start.
+    #[test]
+    fn own_spawn_is_kept_in_level_overrides() {
+        let dir = std::env::temp_dir().join(format!("soulshale-own-spawn-{}", std::process::id()));
+        let writer = soulshale_storage::writer::FileWriter::start().expect("writer");
+        let data = SavedDataStore::new(&dir, writer.clone());
+        data.write(LEVEL_OVERRIDES, Compound::new().with("other", 1));
+        writer.flush();
+        assert_eq!(own_spawn(&data), None);
+        let spawn = Spawn {
+            dimension: "minecraft:the_nether".to_owned(),
+            pos: [22, 33, 0],
+            yaw: 90.0,
+            pitch: 0.0,
+        };
+        store_own_spawn(&data, &spawn);
+        writer.flush();
+        let again = SavedDataStore::new(&dir, writer.clone());
+        assert_eq!(own_spawn(&again), Some(spawn));
+        let overrides = again.read(LEVEL_OVERRIDES).expect("read").expect("file");
+        assert_eq!(overrides.get("other"), Some(&Tag::Int(1)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

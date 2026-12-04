@@ -67,6 +67,17 @@ impl ConfigurationData {
     /// are offered (`select_known_packs`); clients that have them all get the entries of those
     /// packs without contents (`RegistrySynchronization.packRegistries`).
     pub fn from_packs(packs: &LoadedPacks, features: &[&str]) -> Self {
+        Self::from_packs_with(packs, features, &[])
+    }
+
+    /// [`from_packs`](Self::from_packs) with server-defined entries appended to their
+    /// registries after the packs' entries, always with their contents (no client knows them):
+    /// `(registry, id, contents)`. An id the packs already have is not added again.
+    pub fn from_packs_with(
+        packs: &LoadedPacks,
+        features: &[&str],
+        extra: &[(&str, &str, &serde_json::Value)],
+    ) -> Self {
         use soulshale_data::dynamic_registries::SYNCHRONIZED;
         let mut known = Vec::new();
         let mut full = Vec::new();
@@ -98,6 +109,25 @@ impl ConfigurationData {
                 known_entries.push(RegistryEntry {
                     id: id.clone(),
                     data: if e.known { None } else { data.clone() },
+                });
+                full_entries.push(RegistryEntry { id, data });
+            }
+            for &(_, id, contents) in extra.iter().filter(|e| e.0 == name) {
+                let Ok(id) = Identifier::new(id) else {
+                    continue;
+                };
+                if full_entries.iter().any(|e| e.id == id) {
+                    continue;
+                }
+                let mut bytes = Vec::new();
+                if soulshale_nbt::write::write_network(&json_to_nbt(contents), &mut bytes).is_err()
+                {
+                    bytes = vec![10, 0];
+                }
+                let data = Some(RawNbt(bytes));
+                known_entries.push(RegistryEntry {
+                    id: id.clone(),
+                    data: data.clone(),
                 });
                 full_entries.push(RegistryEntry { id, data });
             }

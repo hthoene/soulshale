@@ -84,3 +84,12 @@ real change, or the chunk sent again, shows the world's state again.
 - `open_book` opens a book's screen without touching the player's items; `open_sign` opens
   the sign editor: on a real sign the edit is applied with the `SIGN_CHANGE` event, elsewhere
   only packet listeners see it.
+
+## When players played
+
+Since `soulshale.players` 2.5, `play_times` tells when a player, online or offline, first
+joined, was last saved, last joined and was last seen (Bukkit's `hasPlayedBefore`,
+`getFirstPlayed`, `getLastPlayed`, `getLastLogin`, `getLastSeen`). The server keeps them in the
+player's data file under the keys Bukkit servers use (`bukkit.firstPlayed`, `lastPlayed`,
+`lastKnownName`, `Paper.LastLogin`, `LastSeen`), so worlds moved from or to such a server keep
+them.

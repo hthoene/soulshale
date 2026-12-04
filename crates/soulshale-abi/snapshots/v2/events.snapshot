@@ -1,4 +1,4 @@
-abi 2.1
+abi 2.2
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 const event::PLAYER_JOIN: u32 = 257
 const event::PLAYER_LEAVE: u32 = 258
@@ -126,6 +126,7 @@ const fish_state::CAUGHT_ENTITY: u32 = 1
 const fish_state::CAUGHT_FISH: u32 = 2
 const fish_state::IN_GROUND: u32 = 3
 const fish_state::REEL_IN: u32 = 4
+const chat_format::CHAT_LINE: u32 = 2
 const spawn_reason::DEFAULT: u32 = 0
 const spawn_reason::NATURAL: u32 = 1
 const spawn_reason::CHUNK_GENERATION: u32 = 2

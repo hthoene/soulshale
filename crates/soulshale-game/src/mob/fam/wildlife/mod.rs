@@ -5,7 +5,7 @@
 //! enum and the [`FamilyHooks`] implementation that dispatches to the groups.
 
 mod bat;
-pub(crate) mod bee;
+pub mod bee;
 mod dolphin;
 pub mod ender_pearl;
 pub mod eye_of_ender;

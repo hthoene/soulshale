@@ -479,6 +479,55 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
     store(t, d, b, &own);
 }
 
+/// `pullEntity`: a tenth of `delta` (the hook to its owner) onto the entity's motion; only
+/// entities the server moves.
+fn pull(ents: &mut Entities, hooked: EntityId, delta: Vec3) {
+    let simulated = ents
+        .player(hooked)
+        .is_none_or(|p| p.survival.simulate_movement);
+    if simulated && let Some(mut e) = ents.store.get_mut(hooked) {
+        let v = e.as_ref().velocity();
+        e.set_velocity(v + delta * 0.1);
+    }
+}
+
+/// A plugin's `pullEntity(hookedIn)`: `false` when the hook is hooked in nothing; a hook
+/// without an owner pulls nothing.
+pub fn pull_hooked(ents: &mut Entities, bobber: EntityId) -> bool {
+    let Some(d) = ents.missile(bobber) else {
+        return false;
+    };
+    let (owner, hooked) = (d.owner, d.bobber.as_ref().and_then(|b| b.hooked));
+    let Some(hooked) = hooked else {
+        return false;
+    };
+    let from = ents.store.get(bobber).map(|e| e.pos());
+    let to = owner.and_then(|o| ents.store.get(o)).map(|e| e.pos());
+    if let (Some(from), Some(to)) = (from, to) {
+        pull(ents, hooked, to - from);
+    }
+    true
+}
+
+/// `setHookedEntity`: the hook's entity and its `DATA_HOOKED_ENTITY`; `false` for no hook.
+pub fn set_hooked(ents: &mut Entities, bobber: EntityId, hooked: Option<EntityId>) -> bool {
+    let network = hooked
+        .and_then(|h| ents.store.get(h))
+        .map_or(0, |e| e.network_id().0 + 1);
+    let Some(b) = ents
+        .missile_mut(bobber)
+        .and_then(|d| d.bobber.as_deref_mut())
+    else {
+        return false;
+    };
+    b.hooked = hooked;
+    b.hooked_network = network;
+    if let Some(mut e) = ents.store.get_mut(bobber) {
+        e.mark_data_dirty();
+    }
+    true
+}
+
 fn alive(ents: &Entities, id: Option<EntityId>) -> bool {
     let Some(id) = id else {
         return false;
@@ -805,14 +854,7 @@ fn retrieve(
     }
     let mut damage = 0;
     if let Some(hooked) = b.hooked {
-        // `pullEntity`: only entities the server moves.
-        let simulated = ents
-            .player(hooked)
-            .is_none_or(|p| p.survival.simulate_movement);
-        if simulated && let Some(mut e) = ents.store.get_mut(hooked) {
-            let v = e.as_ref().velocity();
-            e.set_velocity(v + (opos - bpos) * 0.1);
-        }
+        pull(ents, hooked, opos - bpos);
         let view = crate::advancements::view::snapshot(ents, hooked);
         let hooked_item = ents.item(hooked).map(|i| i.stack.clone());
         if let Some(view) = view

@@ -58,6 +58,20 @@ decl! {
             FLUIDS = 2,
             /// Entities that can be hit (not spectators).
             ENTITIES = 4,
+            /// Since 2.4. Blocks by their outline shape (`ClipContext.Block.OUTLINE`, what a
+            /// player's cursor hits: also blocks without collision, such as grass) instead of
+            /// their collision shape.
+            OUTLINE = 8,
+            /// Since 2.4. With [`FLUIDS`]: only fluid sources.
+            SOURCE_FLUIDS = 16,
+        }
+        /// What `place_feature` does ([`FeatureSpec::flags`]).
+        pub mod feature_flag: u32 {
+            /// The feature's random is [`FeatureSpec::seed`] (Java's `Random` algorithm,
+            /// `LegacyRandomSource`); without it the world's random.
+            SEEDED = 1,
+            /// Changes nothing: the result lists the blocks the feature would set.
+            CAPTURE = 2,
         }
         /// What a ray hit ([`RayHit::kind`]).
         pub mod ray_hit: u32 {
@@ -233,6 +247,29 @@ decl! {
             /// The entity hit (`ENTITY`).
             pub entity: Uuid,
         }
+        /// A configured feature to place (`place_feature`).
+        pub struct FeatureSpec {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// The configured feature's key (`minecraft:worldgen/feature`), e.g.
+            /// `minecraft:fancy_oak`.
+            pub feature: Str,
+            /// Where it grows from, as a sapling's position.
+            pub origin: BlockPos,
+            /// Bits of [`feature_flag`].
+            pub flags: u32,
+            /// The random's seed with [`feature_flag::SEEDED`].
+            pub seed: i64,
+        }
+        /// A block a feature set (`place_feature`).
+        pub struct FeatureBlock {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Where.
+            pub pos: BlockPos,
+            /// Its numeric block state after the feature.
+            pub state: BlockState,
+        }
         /// A movement to collide (`collide_move`).
         pub struct MoveQuery {
             /// Size of this record in bytes.
@@ -262,7 +299,7 @@ output_by_pointer!(WeatherInfo, BorderInfo, RayHit, MoveResult);
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (2, 3), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (2, 4), export soulshale_worlds {
         /// The worlds, loaded or not, in index order.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
         /// What a world is (one element).
@@ -345,6 +382,15 @@ interface! {
         /// tick. [`status::INVALID_ARGUMENT`] outside the limits, [`status::NOT_FOUND`] for a
         /// world that is not loaded.
         fn set_simulation_distance(plugin: PluginId, world: WorldHandle, distance: i32) [global];
+        /// Since 2.4. Places a tree-like configured feature of the data packs (types `tree`,
+        /// `huge_fungus`, `huge_red_mushroom`, `huge_brown_mushroom` and `chorus_plant`) at
+        /// `origin` as a growing sapling does (`ConfiguredFeature.place` on the live world, its
+        /// blocks set with neighbour updates); [`feature_flag::CAPTURE`] only answers what it
+        /// would set. The result lists each block it set once, in order, with its state after;
+        /// none when it did not place (no soil or room, or a chunk of the 3 × 3 around `origin`
+        /// is not loaded). [`status::NOT_FOUND`] for another feature,
+        /// [`status::INVALID_ARGUMENT`] for an origin outside the world.
+        fn place_feature(ctx: Ctx, world: WorldHandle, spec: In<FeatureSpec>) -> Each<FeatureBlock> [write(world)];
     }
 }
 

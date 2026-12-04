@@ -72,20 +72,7 @@ pub fn use_item(
         f64::from(target.y),
         f64::from(target.z),
     );
-    let delta = to - start;
-    let horizontal = (delta.x * delta.x + delta.z * delta.z).sqrt();
-    data.vec = if horizontal > 12.0 {
-        start
-            + Vec3::new(
-                delta.x / horizontal * 12.0,
-                8.0,
-                delta.z / horizontal * 12.0,
-            )
-    } else {
-        to
-    };
-    data.ints[0] = 1;
-    data.ints[1] = i32::from(own.next_int_bounded(5) > 0);
+    signal(&mut data, start, to, &mut own);
     data.random_state = own.state();
     // `gameEvent(PROJECTILE_SHOOT, eye.position(), Context.of(player))` before it is added.
     missile::shoot_event(env.out, start, Some(player));
@@ -137,6 +124,43 @@ pub fn use_item(
         );
     }
     Used::SuccessServer
+}
+
+/// `signalTo(target)` of an eye at `start`: at most 12 blocks on and 8 up, its life starts
+/// over and it rolls whether it drops.
+fn signal(d: &mut MissileData, start: Vec3, to: Vec3, own: &mut LegacyRandom) {
+    let delta = to - start;
+    let horizontal = (delta.x * delta.x + delta.z * delta.z).sqrt();
+    d.vec = if horizontal > 12.0 {
+        start
+            + Vec3::new(
+                delta.x / horizontal * 12.0,
+                8.0,
+                delta.z / horizontal * 12.0,
+            )
+    } else {
+        to
+    };
+    d.ints[0] = 1;
+    d.life = 0;
+    d.ints[1] = i32::from(own.next_int_bounded(5) > 0);
+}
+
+/// A plugin's `signalTo(target)` on the eye `eye` with its own random; `false` for no eye.
+pub fn signal_to(ents: &mut Entities, eye: EntityId, to: Vec3) -> bool {
+    let Some(start) = ents.store.get(eye).map(|e| e.pos()) else {
+        return false;
+    };
+    let Some(d) = ents
+        .missile_mut(eye)
+        .filter(|d| d.kind == MissileKind::EyeOfEnder)
+    else {
+        return false;
+    };
+    let mut own = LegacyRandom::from_state(d.random_state);
+    signal(d, start, to, &mut own);
+    d.random_state = own.state();
+    true
 }
 
 /// `findNearestMapStructure(#eye_of_ender_located, pos, 100, false)`.

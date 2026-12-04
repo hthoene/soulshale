@@ -10,20 +10,17 @@
 use soulshale_game::entities::PERSISTENT_DATA;
 use std::sync::{Arc, Mutex};
 
-use soulshale_base::BlockPos;
 use soulshale_base::hash::FxHashSet;
 use soulshale_base::slot_map::SlotKey;
-use soulshale_base::{ChunkPos, Vec3};
+use soulshale_base::{BlockPos, ChunkPos, Vec3};
 use soulshale_config::{GameMode, WorldRules};
 use soulshale_game::advancements::PlayerAdvancements;
 use soulshale_game::entities::Entities;
 use soulshale_game::inventory::{Drop, PlayerInventory};
 use soulshale_game::item::ItemStack;
 use soulshale_game::level::Level;
-use soulshale_game::mob::fam::wildlife::ender_pearl;
 use soulshale_game::player::chat::ChatInbox;
-use soulshale_game::player::encode::EQUIPMENT_SLOTS;
-use soulshale_game::player::encode::encode_update;
+use soulshale_game::player::encode::{EQUIPMENT_SLOTS, encode_update};
 use soulshale_game::player::join::{self, LevelInfo};
 use soulshale_game::player::play::{Actor, PlayContext, Swing, throw_item};
 use soulshale_game::player::{
@@ -48,14 +45,11 @@ use soulshale_world::entity::{EntityFlags, EntityId, EntityRef, Pose, Rotation};
 use soulshale_world::tracking::{EntityTracker, TrackerOutput};
 
 use crate::blocks::{LevelEffects, WorldLevel};
-
-/// `ServerPlayer.ENDER_PEARLS_TAG`.
-const PEARLS_TAG: &str = "ender_pearls";
-
 use crate::compute::Compute;
 use crate::global::Global;
 pub(crate) use crate::net_sink::NetSink;
 use crate::player_list::Uuid;
+use pearls::PEARLS_TAG;
 
 mod connection_tick;
 
@@ -363,6 +357,9 @@ pub(crate) struct Arrival {
 /// The players' side of a world.
 pub(crate) struct WorldPlayers {
     pub(crate) level: LevelInfo,
+    /// A plugin's own spawn of the default world's Nether or End (Paper's level overrides);
+    /// the server's respawn data stays untouched.
+    pub(crate) own_spawn: Option<soulshale_storage::level_dat::Spawn>,
     store: PlayerDataStore,
     view_distance: i32,
     leaving: Vec<(EntityId, Option<Box<Component>>)>,
@@ -399,6 +396,7 @@ impl WorldPlayers {
         WorldPlayers {
             view_distance: level.view_distance,
             level,
+            own_spawn: None,
             store,
             leaving: Vec::new(),
             left: Vec::new(),
@@ -504,6 +502,8 @@ impl WorldPlayers {
             }
             _ => soulshale_game::recipe::book::PlayerRecipeBook::default(),
         };
+        self.store
+            .joined(arrival.uuid, arrival.saved.as_ref(), &arrival.profile.name);
         let saved = arrival.saved.as_ref().map(|saved| &saved.other);
         let previous_game_mode = saved
             .and_then(|d| d.get("previousPlayerGameType"))
@@ -1652,6 +1652,7 @@ impl WorldPlayers {
         self.save_player(level, Some(global), id);
         level.remove_root_vehicle(id);
         self.store_pearls(level, global, uuid);
+        self.store.left(uuid);
         if let Some(p) = level.entities.player_mut(id) {
             let mut carried = std::mem::take(&mut p.survival.carried_maps);
             if let Some(maps) = level.maps() {
@@ -1671,75 +1672,6 @@ impl WorldPlayers {
                 .broadcast_system(message, false, Some(Uuid(uuid)));
         }
         self.left.push(uuid);
-    }
-
-    /// `saveEnderPearls` and the removal of a leaving player's ender pearls: those of this
-    /// world go into its data file now, the other worlds add theirs when they get the request.
-    fn store_pearls(&self, level: &mut Level, global: &Global, uuid: u128) {
-        let dimension = self.level.dimension.as_str().to_owned();
-        let pearls = ender_pearl::take_owned(&mut level.entities, uuid, &dimension);
-        self.store.update(uuid, move |data| {
-            if pearls.is_empty() {
-                data.other.remove(PEARLS_TAG);
-            } else {
-                let list = pearls
-                    .into_iter()
-                    .map(soulshale_nbt::Tag::Compound)
-                    .collect();
-                data.other.insert(
-                    PEARLS_TAG,
-                    soulshale_nbt::Tag::List(soulshale_nbt::List(list)),
-                );
-            }
-        });
-        for (world, other, _) in global.dimensions.iter() {
-            if other == dimension.as_str() {
-                continue;
-            }
-            global.run_in_world(world, move |world| {
-                world.add_pearls_of(uuid);
-            });
-        }
-    }
-
-    /// The ender pearls of a player that left another world: removed here, added to its data
-    /// file.
-    pub(crate) fn add_pearls(&self, level: &mut Level, uuid: u128) {
-        let dimension = self.level.dimension.as_str();
-        let pearls = ender_pearl::take_owned(&mut level.entities, uuid, dimension);
-        if pearls.is_empty() {
-            return;
-        }
-        self.store.update(uuid, move |data| {
-            let mut list = match data.other.remove(PEARLS_TAG) {
-                Some(soulshale_nbt::Tag::List(list)) => list.0,
-                _ => Vec::new(),
-            };
-            list.extend(pearls.into_iter().map(soulshale_nbt::Tag::Compound));
-            data.other.insert(
-                PEARLS_TAG,
-                soulshale_nbt::Tag::List(soulshale_nbt::List(list)),
-            );
-        });
-    }
-
-    /// Takes the ender pearls out of a joining player's data (`loadAndSpawnEnderPearls`): they
-    /// return to their worlds and live there until the player leaves again.
-    pub(crate) fn take_saved_pearls(
-        &self,
-        uuid: u128,
-        saved: Option<&soulshale_nbt::Tag>,
-    ) -> Vec<soulshale_nbt::Compound> {
-        let Some(soulshale_nbt::Tag::List(list)) = saved else {
-            return Vec::new();
-        };
-        self.store.update(uuid, |data| {
-            data.other.remove(PEARLS_TAG);
-        });
-        list.0
-            .iter()
-            .filter_map(|t| t.as_compound().cloned())
-            .collect()
     }
 
     /// Queues the write of a player's data file (`PlayerList.save`): what the server keeps of
@@ -2220,28 +2152,7 @@ fn touch_orb(
     }
 }
 
-#[cfg(test)]
-mod gate_tests {
-    use soulshale_protocol::frame::encode_body;
-    use soulshale_protocol::packets::play::clientbound::Disconnect;
-    use soulshale_protocol::text::Component;
+mod pearls;
 
-    /// #199: before `login` a client has no level; a broadcast `set_time` that reached it there
-    /// ended in "Network Protocol Error". Only a kick passes the gate before `login`.
-    #[test]
-    fn only_disconnect_reaches_a_client_before_login() {
-        let kick = encode_body(&Disconnect {
-            reason: Component::text("bye"),
-        });
-        let chat = encode_body(
-            &soulshale_protocol::packets::play::clientbound::SystemChat {
-                content: Component::text("hi"),
-                overlay: false,
-            },
-        );
-        assert!(crate::net_sink::passes_gate(false, &kick));
-        assert!(!crate::net_sink::passes_gate(false, &chat));
-        assert!(crate::net_sink::passes_gate(true, &chat));
-        assert!(crate::net_sink::passes_gate(true, &kick));
-    }
-}
+#[cfg(test)]
+mod gate_tests;

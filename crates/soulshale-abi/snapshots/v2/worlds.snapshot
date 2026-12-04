@@ -1,4 +1,4 @@
-abi 2.3
+abi 2.4
 const weather::CLEAR: u32 = 0
 const weather::RAIN: u32 = 1
 const weather::THUNDER: u32 = 2
@@ -16,6 +16,10 @@ const explode_flag::FIRE: u32 = 2
 const raytrace_flag::BLOCKS: u32 = 1
 const raytrace_flag::FLUIDS: u32 = 2
 const raytrace_flag::ENTITIES: u32 = 4
+const raytrace_flag::OUTLINE: u32 = 8
+const raytrace_flag::SOURCE_FLUIDS: u32 = 16
+const feature_flag::SEEDED: u32 = 1
+const feature_flag::CAPTURE: u32 = 2
 const ray_hit::MISS: u32 = 0
 const ray_hit::BLOCK: u32 = 1
 const ray_hit::ENTITY: u32 = 2
@@ -84,6 +88,16 @@ struct RayHit size=64 align=8
   block: BlockPos @32
   face: u32 @44
   entity: Uuid @48
+struct FeatureSpec size=48 align=8
+  size: u32 @0
+  feature: Str @8
+  origin: BlockPos @24
+  flags: u32 @36
+  seed: i64 @40
+struct FeatureBlock size=20 align=4
+  size: u32 @0
+  pos: BlockPos @4
+  state: BlockState @16
 struct MoveQuery size=88 align=8
   size: u32 @0
   flags: u32 @4
@@ -94,7 +108,7 @@ struct MoveResult size=32 align=8
   size: u32 @0
   flags: u32 @4
   movement: Vec3 @8
-struct Worlds size=232 align=8
+struct Worlds size=240 align=8
   list(plugin:PluginId)->Each<WorldHandle> [global] @8
   info(plugin:PluginId,world:WorldHandle)->Each<WorldInfo> [global] @16
   find(plugin:PluginId,name:Str)->WorldHandle [global] @24
@@ -123,3 +137,4 @@ struct Worlds size=232 align=8
   set_view_distance(plugin:PluginId,world:WorldHandle,distance:i32) [global] @208
   simulation_distance(plugin:PluginId,world:WorldHandle)->i32 [global] @216
   set_simulation_distance(plugin:PluginId,world:WorldHandle,distance:i32) [global] @224
+  place_feature(ctx:Ctx,world:WorldHandle,spec:In<FeatureSpec>)->Each<FeatureBlock> [write(world)] @232

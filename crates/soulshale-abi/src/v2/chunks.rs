@@ -99,7 +99,7 @@ decl! {
 
 interface! {
     /// Chunks of a world.
-    pub interface Chunks = "soulshale.chunks" (2, 1), export soulshale_chunks {
+    pub interface Chunks = "soulshale.chunks" (2, 2), export soulshale_chunks {
         /// How far a chunk is loaded ([`chunk_state`]).
         fn state(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> u32 [read(world)];
         /// Loads a chunk now, generating it when it never was: the owner waits. It stays loaded
@@ -143,6 +143,21 @@ interface! {
         /// request ended. Writes the request's id. [`status::INVALID_ARGUMENT`] outside the
         /// world's coordinate limits; when refused, `spec.drop` does not run.
         fn request(plugin: PluginId, world: WorldHandle, x: i32, z: i32, flags: u32, spec: In<ChunkRequestSpec>) -> u64 [host];
+        /// Since 2.2. Unloads a chunk soon (`World.unloadChunk`): one that no ticket keeps
+        /// loaded (no player sees it, not force-loaded, no plugin ticket) unloads within the
+        /// next two ticks instead of after the world's unload delay, its entities and block
+        /// entities written back first; without `save` its block changes since the last save
+        /// are not saved. Answers 0 when a ticket keeps it loaded, non-zero otherwise (also for
+        /// a chunk that is not loaded).
+        fn unload(ctx: Ctx, world: WorldHandle, x: i32, z: i32, save: Bool) -> Bool [write(world)];
+        /// Since 2.2. Whether a chunk is force-loaded (`/forceload`, `set_force_loaded`).
+        fn is_force_loaded(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> Bool [read(world)];
+        /// Since 2.2. The force-loaded chunks, each packed as Vanilla's `ChunkPos.toLong`: x in
+        /// the low 32 bits, z in the high ones.
+        fn force_loaded(ctx: Ctx, world: WorldHandle) -> Each<i64> [read(world)];
+        /// Since 2.2. Sends a chunk again to the players that see it (`World.refreshChunk`),
+        /// with their next chunk batch. Answers whether the chunk is loaded.
+        fn refresh(ctx: Ctx, world: WorldHandle, x: i32, z: i32) -> Bool [write(world)];
     }
 }
 

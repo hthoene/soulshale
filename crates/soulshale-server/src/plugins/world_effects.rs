@@ -6,7 +6,8 @@
 )]
 
 use super::ReadWorld;
-use soulshale_abi::{self as abi, explode_flag, ray_hit, raytrace_flag, status};
+use soulshale_abi::v2::worlds::raytrace_flag;
+use soulshale_abi::{self as abi, explode_flag, ray_hit, status};
 use soulshale_base::{Aabb, BlockPos, Vec3};
 use soulshale_config::GameMode;
 use soulshale_game::level::Level;
@@ -273,22 +274,20 @@ fn shape_clip(boxes: &[[f64; 6]], pos: BlockPos, from: Vec3, to: Vec3) -> Option
 
 /// The hit in one block: its collision shape and its fluid's shape, the nearer of the two
 /// (the block's on a tie), as `Level.clip` with `ClipContext.Block.COLLIDER`.
-fn block_hit(
-    level: &Level,
-    pos: BlockPos,
-    from: Vec3,
-    to: Vec3,
-    blocks: bool,
-    fluids: bool,
-) -> Option<(f64, u32)> {
+fn block_hit(level: &Level, pos: BlockPos, from: Vec3, to: Vec3, flags: u32) -> Option<(f64, u32)> {
     let state = level.block(pos);
-    let block = if blocks {
-        shape_clip(state.collision_shape(), pos, from, to)
-    } else {
+    let block = if flags & raytrace_flag::BLOCKS == 0 {
         None
+    } else if flags & raytrace_flag::OUTLINE != 0 {
+        shape_clip(state.outline_shape(), pos, from, to)
+    } else {
+        shape_clip(state.collision_shape(), pos, from, to)
     };
     let fluid = state.fluid_state();
-    let liquid = if fluids && !fluid.is_empty() {
+    let liquid = if flags & raytrace_flag::FLUIDS != 0
+        && !fluid.is_empty()
+        && (flags & raytrace_flag::SOURCE_FLUIDS == 0 || fluid.info().source)
+    {
         let above = level
             .block(BlockPos::new(pos.x, pos.y + 1, pos.z))
             .fluid_state();
@@ -309,13 +308,7 @@ fn block_hit(
 
 /// `BlockGetter.traverseBlocks` from `from` to `to`: the first block hit with its fraction of
 /// the segment and face.
-fn trace_blocks(
-    level: &Level,
-    from: Vec3,
-    to: Vec3,
-    blocks: bool,
-    fluids: bool,
-) -> Option<(BlockPos, f64, u32)> {
+fn trace_blocks(level: &Level, from: Vec3, to: Vec3, flags: u32) -> Option<(BlockPos, f64, u32)> {
     use soulshale_base::math::{floor, frac};
     if from == to {
         return None;
@@ -332,8 +325,7 @@ fn trace_blocks(
         lerp(-1.0e-7, from.z, to.z),
     );
     let (mut bx, mut by, mut bz) = (floor(from_x), floor(from_y), floor(from_z));
-    let hit =
-        |pos: BlockPos| block_hit(level, pos, from, to, blocks, fluids).map(|(s, f)| (pos, s, f));
+    let hit = |pos: BlockPos| block_hit(level, pos, from, to, flags).map(|(s, f)| (pos, s, f));
     if let Some(h) = hit(BlockPos::new(bx, by, bz)) {
         return Some(h);
     }
@@ -453,7 +445,7 @@ pub(super) fn raytrace(
     };
     let mut end = to;
     if (blocks || fluids)
-        && let Some((pos, scale, face)) = trace_blocks(level, from, to, blocks, fluids)
+        && let Some((pos, scale, face)) = trace_blocks(level, from, to, flags)
     {
         end = Vec3::new(
             from.x + (to.x - from.x) * scale,

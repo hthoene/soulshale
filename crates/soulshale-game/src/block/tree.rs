@@ -128,7 +128,9 @@ fn grower(block: BlockId) -> Option<&'static Grower> {
 pub struct TreeFeatures {
     env: FeatureEnv,
     random_state: RandomState,
-    ids: FxHashMap<&'static str, FeatureId>,
+    /// The parsed features by key: the saplings' and bone meal's, and every tree-like one
+    /// ([`PLUGIN_FEATURE_TYPES`]) plugins place.
+    ids: FxHashMap<Box<str>, FeatureId>,
     sea_level: i32,
     /// `VegetationPlacements.GRASS_BONEMEAL`.
     grass_bonemeal: Option<PlacedFeatureId>,
@@ -136,6 +138,15 @@ pub struct TreeFeatures {
     /// features in `#can_spawn_from_bone_meal` (the flowers grass grows).
     biome_flowers: Vec<Vec<FeatureId>>,
 }
+
+/// The feature types of the configured features plugins place (`World.generateTree`).
+const PLUGIN_FEATURE_TYPES: [&str; 5] = [
+    "minecraft:tree",
+    "minecraft:huge_fungus",
+    "minecraft:huge_red_mushroom",
+    "minecraft:huge_brown_mushroom",
+    "minecraft:chorus_plant",
+];
 
 /// The configured features bone meal places besides trees.
 pub const BONEMEAL_FEATURES: [&str; 7] = [
@@ -181,16 +192,33 @@ impl TreeFeatures {
             for &(name, _) in g.trees.iter().chain(g.mega_trees).chain(g.flower_trees) {
                 if !ids.contains_key(name) {
                     let id = parser.feature(&serde_json::Value::String(name.to_owned()))?;
-                    ids.insert(name, id);
+                    ids.insert(name.into(), id);
                 }
             }
         }
         for name in BONEMEAL_FEATURES {
             match parser.feature(&serde_json::Value::String(name.to_owned())) {
                 Ok(id) => {
-                    ids.insert(name, id);
+                    ids.insert(name.into(), id);
                 }
                 Err(e) => log::warn!("bone meal feature {name}: {e}"),
+            }
+        }
+        for entry in packs
+            .registry("minecraft:worldgen/feature")
+            .map_or(&[][..], |r| r.entries())
+        {
+            let tree_like = serde_json::from_str::<serde_json::Value>(entry.json.get())
+                .ok()
+                .and_then(|json| json.get("type")?.as_str().map(qualify))
+                .is_some_and(|kind| PLUGIN_FEATURE_TYPES.contains(&kind.as_str()));
+            if tree_like && !ids.contains_key(entry.id.as_str()) {
+                match parser.feature(&serde_json::Value::String(entry.id.clone())) {
+                    Ok(id) => {
+                        ids.insert(entry.id.as_str().into(), id);
+                    }
+                    Err(e) => log::debug!("feature {}: {e}", entry.id),
+                }
             }
         }
         let grass_bonemeal = parser
@@ -500,14 +528,30 @@ fn place_with(
     origin: BlockPos,
     f: impl FnOnce(&mut FeatureContext<'_, '_>) -> bool,
 ) -> bool {
+    let Some(mut copies) = copy_area(level, origin) else {
+        return false;
+    };
+    let random = std::mem::replace(level.random(), LegacyRandom::new(0));
+    let mut random = DecorationRandom::legacy(random);
+    let placed = {
+        let live = LiveWorld {
+            mark: level.chunks.block_change_count(),
+            level: &mut *level,
+        };
+        run_live(trees, &mut copies, Box::new(live), &mut random, f)
+    };
+    *level.random() = random.into_legacy().unwrap_or_else(|| LegacyRandom::new(0));
+    placed
+}
+
+/// Copies of the 3 × 3 live chunks around `origin`; `None` when one is not loaded.
+fn copy_area(level: &Level, origin: BlockPos) -> Option<Vec<ProtoChunk>> {
     let center = origin.chunk();
     let mut copies = Vec::with_capacity(9);
     for dz in -1..=1 {
         for dx in -1..=1 {
             let pos = soulshale_base::ChunkPos::new(center.x + dx, center.z + dz);
-            let Some(chunk) = level.chunks.chunk(pos) else {
-                return false;
-            };
+            let chunk = level.chunks.chunk(pos)?;
             let sections = chunk
                 .chunk
                 .sections()
@@ -522,30 +566,130 @@ fn place_with(
             ));
         }
     }
-    let random = std::mem::replace(level.random(), LegacyRandom::new(0));
+    Some(copies)
+}
+
+/// Runs `f` on a feature context over `copies` in live mode, writing into `live`.
+fn run_live<'a>(
+    trees: &TreeFeatures,
+    copies: &'a mut [ProtoChunk],
+    live: Box<dyn LiveLevel + 'a>,
+    random: &mut DecorationRandom,
+    f: impl FnOnce(&mut FeatureContext<'_, '_>) -> bool,
+) -> bool {
+    let mut region = WorldGenRegion::new(
+        copies.iter_mut().collect(),
+        1,
+        1,
+        &trees.random_state,
+        trees.sea_level,
+    );
+    region.set_live(live);
+    let mut ctx = FeatureContext {
+        level: &mut region,
+        env: &trees.env,
+        random,
+    };
+    f(&mut ctx)
+}
+
+/// `ConfiguredFeature.place` of a plugin (`World.generateTree`): the feature `name` (one of
+/// the saplings', bone meal's or [`PLUGIN_FEATURE_TYPES`]) at `origin` in the live level,
+/// with the random of `seed` (Java's `Random`) or the level random. With `capture` nothing
+/// changes. Answers each block it set once, in order, with its state after (empty when it did
+/// not place); `None` for a feature that is not known.
+pub fn place_feature(
+    level: &mut Level,
+    name: &str,
+    origin: BlockPos,
+    seed: Option<i64>,
+    capture: bool,
+) -> Option<Vec<(BlockPos, BlockState)>> {
+    let trees = level.tree_features().cloned()?;
+    let id = *trees.ids.get(qualify(name).as_str())?;
+    let Some(mut copies) = copy_area(level, origin) else {
+        return Some(Vec::new());
+    };
+    let own = seed.is_some();
+    let random = match seed {
+        Some(seed) => LegacyRandom::new(seed),
+        None => std::mem::replace(level.random(), LegacyRandom::new(0)),
+    };
     let mut random = DecorationRandom::legacy(random);
-    let placed = {
+    let grow = |ctx: &mut FeatureContext<'_, '_>| ctx.place_feature(id, origin);
+    let mut changes = Vec::new();
+    let placed = if capture {
+        let capture = Capture {
+            level: &*level,
+            writes: &mut changes,
+            index: FxHashMap::default(),
+            new: Vec::new(),
+        };
+        run_live(&trees, &mut copies, Box::new(capture), &mut random, grow)
+    } else {
+        let mark = level.chunks.block_change_count();
         let live = LiveWorld {
-            mark: level.chunks.block_change_count(),
+            mark,
             level: &mut *level,
         };
-        let mut region = WorldGenRegion::new(
-            copies.iter_mut().collect(),
-            1,
-            1,
-            &trees.random_state,
-            trees.sea_level,
-        );
-        region.set_live(Box::new(live));
-        let mut ctx = FeatureContext {
-            level: &mut region,
-            env: &trees.env,
-            random: &mut random,
-        };
-        f(&mut ctx)
+        let placed = run_live(&trees, &mut copies, Box::new(live), &mut random, grow);
+        let mut listed = soulshale_base::hash::FxHashSet::default();
+        for &pos in level.chunks.block_changes_from(mark) {
+            if listed.insert(pos) {
+                changes.push((pos, level.block(pos)));
+            }
+        }
+        placed
     };
-    *level.random() = random.into_legacy().unwrap_or_else(|| LegacyRandom::new(0));
-    placed
+    if !own {
+        *level.random() = random.into_legacy().unwrap_or_else(|| LegacyRandom::new(0));
+    }
+    if !placed {
+        changes.clear();
+    }
+    Some(changes)
+}
+
+/// The level as the world of a feature that only records what it would set.
+struct Capture<'l> {
+    level: &'l Level,
+    /// Each position once, in the order first set, with its last state.
+    writes: &'l mut Vec<(BlockPos, BlockState)>,
+    /// Index of each position in `writes`.
+    index: FxHashMap<BlockPos, usize>,
+    /// Writes the region has not mirrored yet.
+    new: Vec<(BlockPos, BlockState)>,
+}
+
+impl LiveLevel for Capture<'_> {
+    fn set_block(&mut self, pos: BlockPos, state: BlockState, _flags: i32) -> bool {
+        if pos.y < self.level.min_y() || pos.y > self.level.max_y() {
+            return false;
+        }
+        let now = self
+            .index
+            .get(&pos)
+            .map_or_else(|| self.level.block(pos), |&i| self.writes[i].1);
+        if now == state {
+            return false;
+        }
+        if let Some(&i) = self.index.get(&pos) {
+            self.writes[i].1 = state;
+        } else {
+            self.index.insert(pos, self.writes.len());
+            self.writes.push((pos, state));
+        }
+        self.new.push((pos, state));
+        true
+    }
+
+    fn schedule_block_tick(&mut self, _pos: BlockPos, _block: BlockId, _delay: i32) {}
+
+    fn schedule_fluid_tick(&mut self, _pos: BlockPos, _fluid: u16, _delay: i32) {}
+
+    fn take_changes(&mut self, out: &mut Vec<(BlockPos, BlockState)>) {
+        out.append(&mut self.new);
+    }
 }
 
 /// The level as the live world of a feature.

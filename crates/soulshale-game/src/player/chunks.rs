@@ -248,6 +248,17 @@ impl PlayerChunks {
         self.pending.contains(&pos)
     }
 
+    /// A plugin's `World.refreshChunk`: a chunk in view goes out again with a later batch.
+    /// Whether it is in view.
+    pub fn resend(&mut self, pos: ChunkPos) -> bool {
+        if !self.view.is_some_and(|v| v.contains(pos, true)) {
+            return false;
+        }
+        self.sent_radius = None;
+        self.pending.insert(pos);
+        true
+    }
+
     /// The Chebyshev distance from `center` of the nearest pending chunk (`i32::MAX` when
     /// none): no chunk closer to `center` is pending.
     pub fn sent_radius(&mut self, center: ChunkPos) -> i32 {

@@ -6,7 +6,7 @@
 [lines]
 "crates/soulshale-bedrock/src/items.rs" = 1615
 "crates/soulshale-bedrock/src/packets.rs" = 2639
-"crates/soulshale-bedrock/src/session.rs" = 2173
+"crates/soulshale-bedrock/src/session.rs" = 2169
 "crates/soulshale-bedrock/src/session/play.rs" = 2395
 "crates/soulshale-config/src/migrate.rs" = 1733
 "crates/soulshale-game/src/advancements/predicate.rs" = 2848
@@ -19,7 +19,7 @@
 "crates/soulshale-game/src/level/mod.rs" = 1705
 "crates/soulshale-game/src/loot.rs" = 7095
 "crates/soulshale-game/src/map.rs" = 1635
-"crates/soulshale-game/src/menu/container.rs" = 1644
+"crates/soulshale-game/src/menu/container.rs" = 1643
 "crates/soulshale-game/src/mob/animal.rs" = 1759
 "crates/soulshale-game/src/mob/attack.rs" = 1949
 "crates/soulshale-game/src/mob/boss/wither.rs" = 1683
@@ -44,16 +44,15 @@
 "crates/soulshale-game/src/player/play/item_use.rs" = 1723
 "crates/soulshale-game/src/recipe/mod.rs" = 2327
 "crates/soulshale-game/src/survival/player.rs" = 4771
-"crates/soulshale-multiversion/src/legacy.rs" = 1539
 "crates/soulshale-multiversion/src/step.rs" = 2617
 "crates/soulshale-protocol/src/components.rs" = 1615
-"crates/soulshale-protocol/src/components_nbt.rs" = 1971
+"crates/soulshale-protocol/src/components_nbt.rs" = 1953
 "crates/soulshale-protocol/src/packets/play/world.rs" = 1532
 "crates/soulshale-protocol/src/text.rs" = 2028
 "crates/soulshale-server/src/commands/gametest.rs" = 2953
 "crates/soulshale-server/src/commands/items.rs" = 2136
 "crates/soulshale-server/src/mobs.rs" = 2341
-"crates/soulshale-server/src/players.rs" = 2247
+"crates/soulshale-server/src/players.rs" = 2158
 "crates/soulshale-server/src/server.rs" = 3169
 "crates/soulshale-server/src/server/replay.rs" = 2402
 "crates/soulshale-server/src/survival.rs" = 1677
@@ -986,7 +985,7 @@
 
 [lints."crates/soulshale-game/src/menu/container.rs"]
 "clippy::items_after_statements" = 1
-"clippy::match_same_arms" = 2
+"clippy::match_same_arms" = 1
 "clippy::struct_excessive_bools" = 1
 "clippy::too_many_lines" = 1
 "clippy::unnested_or_patterns" = 2

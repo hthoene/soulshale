@@ -47,6 +47,12 @@ impl Session {
                     }
                     "minecraft:world_clock" => self.world_clocks = names,
                     "minecraft:banner_pattern" => self.banner_patterns = names,
+                    "minecraft:chat_type" => {
+                        self.raw_chat_type = names
+                            .iter()
+                            .position(|n| n == soulshale_protocol::chat::RAW_CHAT_TYPE)
+                            .and_then(|i| i32::try_from(i).ok());
+                    }
                     "minecraft:dialog" => {
                         self.dialogs = r
                             .entries
@@ -127,5 +133,19 @@ impl Session {
             }
         };
         self.enchantments = self.enchantments.with_tags(tags);
+    }
+
+    /// `player_chat`: `<sender> content`, or the content alone with the raw chat type.
+    pub(super) fn java_player_chat(&mut self, c: &pcb::PlayerChat) {
+        let content = c
+            .unsigned_content
+            .as_ref()
+            .map_or_else(|| c.content.clone(), |u| self.text(u));
+        let line = if Some(c.chat_type.chat_type) == self.raw_chat_type {
+            content
+        } else {
+            format!("<{}§r> {content}", self.text(&c.chat_type.name))
+        };
+        self.send(crate::packets::id::TEXT, &crate::packets::text_raw(&line));
     }
 }
