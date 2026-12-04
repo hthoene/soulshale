@@ -101,6 +101,13 @@ decl! {
             /// (`LightningBolt.setVisualOnly`).
             VISUAL_ONLY = 1,
         }
+        /// Limits of `set_view_distance` and `set_simulation_distance` in chunks. Since 2.3.
+        pub mod distance_limits: i32 {
+            /// The shortest distance.
+            MIN = 2,
+            /// The longest distance.
+            MAX = 32,
+        }
         /// Limits of the physics queries.
         pub mod query_limits: u32 {
             /// The longest side of a box `collision_boxes` and `box_check` take, and the longest
@@ -255,7 +262,7 @@ output_by_pointer!(WeatherInfo, BorderInfo, RayHit, MoveResult);
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (2, 2), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (2, 3), export soulshale_worlds {
         /// The worlds, loaded or not, in index order.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
         /// What a world is (one element).
@@ -318,6 +325,26 @@ interface! {
         /// Since 2.2. How much this tick darkens the sky light (`skyDarken`, 0 to 11: the time
         /// of day and the weather).
         fn sky_darken(ctx: Ctx, world: WorldHandle) -> i32 [read(world)];
+        /// Since 2.3. The world's view distance in chunks (`World.getViewDistance`): its
+        /// configured one or the last a plugin set; memory pressure
+        /// (`performance.overload.memory-percent`) may send less for a while.
+        /// [`status::NOT_FOUND`] for a world that is not loaded.
+        fn view_distance(plugin: PluginId, world: WorldHandle) -> i32 [global];
+        /// Since 2.3. Sets the world's view distance in chunks, [`distance_limits::MIN`] to
+        /// [`distance_limits::MAX`] (`World.setViewDistance`): the players' chunks follow in
+        /// the world's next tick and their clients learn it. [`status::INVALID_ARGUMENT`]
+        /// outside the limits, [`status::NOT_FOUND`] for a world that is not loaded.
+        fn set_view_distance(plugin: PluginId, world: WorldHandle, distance: i32) [global];
+        /// Since 2.3. The world's simulation distance in chunks (`World.getSimulationDistance`):
+        /// its configured one or the last a plugin set; the overload regulator
+        /// (`performance.overload`) may tick less for a while. [`status::NOT_FOUND`] for a
+        /// world that is not loaded.
+        fn simulation_distance(plugin: PluginId, world: WorldHandle) -> i32 [global];
+        /// Since 2.3. Sets the world's simulation distance in chunks, [`distance_limits::MIN`]
+        /// to [`distance_limits::MAX`] (`World.setSimulationDistance`), in the world's next
+        /// tick. [`status::INVALID_ARGUMENT`] outside the limits, [`status::NOT_FOUND`] for a
+        /// world that is not loaded.
+        fn set_simulation_distance(plugin: PluginId, world: WorldHandle, distance: i32) [global];
     }
 }
 

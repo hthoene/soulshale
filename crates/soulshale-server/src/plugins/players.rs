@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use soulshale_abi::v2::players::{
-    BlockChange, ClientInfo, EquipmentItem, ParticleSpec, PlayerInfo, PlayerState,
+    BlockChange, ClientInfo, EquipmentItem, ParticleSpec, PlayTimes, PlayerInfo, PlayerState,
     ResourcePackSpec, SignSpec, SoundSpec, TitleSpec, client_edition, client_flag, input_key,
     player_flag, sound_source,
 };
@@ -405,6 +405,26 @@ impl PlayersGlobal for Services {
         soulshale_nbt::write::write_named("", &root, &mut out)
             .map_err(|_| Error::code(status::ERROR))?;
         Ok(out)
+    }
+
+    fn play_times(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<PlayTimes> {
+        let player = player.to_u128();
+        let times = self
+            .player_store
+            .play_times(player)
+            .map_err(|e| {
+                log::warn!("Cannot read the data of player {player:032x}: {e}");
+                Error::new(status::ERROR, "cannot read the player's data")
+            })?
+            .ok_or_else(|| Error::not_found("the player never played"))?;
+        Ok(PlayTimes {
+            size: soulshale_abi::size_of::<PlayTimes>(),
+            played_before: times.played_before.into(),
+            first_played: times.first_played,
+            last_played: times.last_played,
+            last_login: times.last_login,
+            last_seen: times.last_seen,
+        })
     }
 
     fn save_data(&self, _caller: &Caller<'_>, player: AbiUuid, mut nbt: &[u8]) -> Result<()> {

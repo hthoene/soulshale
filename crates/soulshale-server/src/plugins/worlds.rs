@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use soulshale_abi::v2::worlds::{
     BorderInfo, ExplosionSpec, MoveQuery, MoveResult, RayHit, RaySpec, WeatherInfo, WorldCreate,
-    WorldInfo, collide_flag, environment, explode_flag, lightning_flag, move_flag, query_limits,
-    raytrace_flag, weather, world_create_flag, world_flag,
+    WorldInfo, collide_flag, distance_limits, environment, explode_flag, lightning_flag, move_flag,
+    query_limits, raytrace_flag, weather, world_create_flag, world_flag,
 };
 use soulshale_abi::v2::{Aabb, Location, Str, Uuid, Vec3, WorldHandle, status};
 use soulshale_game::survival::rules::{Rule, RuleType};
@@ -262,6 +262,65 @@ impl WorldsGlobal for Services {
         current(&global, world)?;
         Ok(set_game_rule(&global, rule, value)?)
     }
+
+    fn view_distance(&self, _caller: &Caller<'_>, world: WorldHandle) -> Result<i32> {
+        let global = global(self)?;
+        let id = current(&global, world)?;
+        distances(&global, id).map(|(view, _)| i32::from(view))
+    }
+
+    fn set_view_distance(
+        &self,
+        _caller: &Caller<'_>,
+        world: WorldHandle,
+        distance: i32,
+    ) -> Result<()> {
+        let global = global(self)?;
+        let id = current(&global, world)?;
+        let distance = distance_of(distance)?;
+        distances(&global, id)?;
+        global.dimensions.set_view_distance(id, distance);
+        global.run_in_world(id, move |w| w.set_rule_view_distance(distance));
+        Ok(())
+    }
+
+    fn simulation_distance(&self, _caller: &Caller<'_>, world: WorldHandle) -> Result<i32> {
+        let global = global(self)?;
+        let id = current(&global, world)?;
+        distances(&global, id).map(|(_, simulation)| i32::from(simulation))
+    }
+
+    fn set_simulation_distance(
+        &self,
+        _caller: &Caller<'_>,
+        world: WorldHandle,
+        distance: i32,
+    ) -> Result<()> {
+        let global = global(self)?;
+        let id = current(&global, world)?;
+        let distance = distance_of(distance)?;
+        distances(&global, id)?;
+        global.dimensions.set_simulation_distance(id, distance);
+        global.run_in_world(id, move |w| w.set_rule_simulation_distance(distance));
+        Ok(())
+    }
+}
+
+/// The view and simulation distance of a loaded world.
+fn distances(global: &Global, id: WorldId) -> Result<(u8, u8)> {
+    global
+        .dimensions
+        .distances(id)
+        .filter(|_| global.dimensions.is_loaded(id))
+        .ok_or_else(|| Error::not_found("the world is not loaded"))
+}
+
+/// A view or simulation distance a plugin sets, checked against [`distance_limits`].
+fn distance_of(distance: i32) -> Result<u8> {
+    u8::try_from(distance)
+        .ok()
+        .filter(|_| (distance_limits::MIN..=distance_limits::MAX).contains(&distance))
+        .ok_or_else(|| Error::invalid("the distance is not between 2 and 32"))
 }
 
 /// A box of a query, checked: finite, ordered and at most [`query_limits::MAX_EXTENT`] long on

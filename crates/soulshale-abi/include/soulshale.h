@@ -33,10 +33,11 @@ typedef struct SsPluginInfo SsPluginInfo;
 typedef struct SsHostRoot SsHostRoot;
 typedef struct SsPluginEntry SsPluginEntry;
 typedef struct SsServiceInfo SsServiceInfo;
+typedef struct SsEntityTypeInfo SsEntityTypeInfo;
+typedef struct SsAttributeInfo SsAttributeInfo;
 typedef struct SsBlockTypeInfo SsBlockTypeInfo;
 typedef struct SsItemTypeInfo SsItemTypeInfo;
 typedef struct SsBlockStateInfo SsBlockStateInfo;
-typedef struct SsEntityTypeInfo SsEntityTypeInfo;
 typedef struct SsSubscribeSpec SsSubscribeSpec;
 typedef struct SsCustomEvent SsCustomEvent;
 typedef struct SsPlayerJoinEvent SsPlayerJoinEvent;
@@ -164,6 +165,7 @@ typedef struct SsBlockChange SsBlockChange;
 typedef struct SsSignSpec SsSignSpec;
 typedef struct SsEquipmentItem SsEquipmentItem;
 typedef struct SsResourcePackSpec SsResourcePackSpec;
+typedef struct SsPlayTimes SsPlayTimes;
 typedef struct SsTeamInfo SsTeamInfo;
 typedef struct SsObjectiveInfo SsObjectiveInfo;
 typedef struct SsScoreInfo SsScoreInfo;
@@ -1032,6 +1034,62 @@ struct SsServiceInfo {
 };
 
 /**
+ * Static facts of an entity type (`entity_type`). Since 2.3.
+ */
+struct SsEntityTypeInfo {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * From `mob_category`.
+     */
+    uint32_t category;
+    /**
+     * From `entity_type_flag`.
+     */
+    uint32_t flags;
+    /**
+     * The width of its default dimensions.
+     */
+    float width;
+    /**
+     * The height of its default dimensions.
+     */
+    float height;
+    /**
+     * The eye height of its default dimensions.
+     */
+    float eye_height;
+};
+
+/**
+ * Static facts of an attribute (`attribute`). Since 2.3.
+ */
+struct SsAttributeInfo {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Whether clients get its value (`isClientSyncable`).
+     */
+    uint32_t syncable;
+    /**
+     * The attribute's own default (`Attribute.getDefaultValue`).
+     */
+    double default_value;
+    /**
+     * The lowest value (`RangedAttribute.minValue`).
+     */
+    double min;
+    /**
+     * The highest value (`RangedAttribute.maxValue`).
+     */
+    double max;
+};
+
+/**
  * Static facts of a block type (`block_type`).
  */
 struct SsBlockTypeInfo {
@@ -1164,32 +1222,6 @@ struct SsBlockStateInfo {
      * Its fall sound event.
      */
     SsKey fall_sound;
-};
-
-/**
- * Static facts of an entity type (`entity_type`), from Vanilla's `EntityType`. Since 2.2.
- */
-struct SsEntityTypeInfo {
-    /**
-     * Size of this record in bytes.
-     */
-    uint32_t size;
-    /**
-     * From `mob_category`.
-     */
-    uint32_t category;
-    /**
-     * Flags from `entity_type_flag`.
-     */
-    uint32_t flags;
-    /**
-     * Width of its default dimensions.
-     */
-    float width;
-    /**
-     * Height of its default dimensions.
-     */
-    float height;
 };
 
 /**
@@ -4719,6 +4751,40 @@ struct SsResourcePackSpec {
 };
 
 /**
+ * Since 2.5. When a player played (`play_times`), in milliseconds since the Unix
+ * epoch, 0 for unknown; kept in its saved data as Bukkit servers keep them.
+ */
+struct SsPlayTimes {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Non-zero when the server had saved data of the player before its current (for an
+     * offline player: last) join (`hasPlayedBefore`).
+     */
+    SsBool played_before;
+    /**
+     * Its first join; for a new player its current join.
+     */
+    int64_t first_played;
+    /**
+     * The last save of its data before its current join (for an offline player: the
+     * last one).
+     */
+    int64_t last_played;
+    /**
+     * Its current (for an offline player: last) join.
+     */
+    int64_t last_login;
+    /**
+     * The last time it was online: now for an online player, when it left for an
+     * offline one.
+     */
+    int64_t last_seen;
+};
+
+/**
  * A team of the main scoreboard (`team`): its options as `/team modify` takes them.
  */
 struct SsTeamInfo {
@@ -6728,7 +6794,7 @@ struct SsLifecycle {
  */
 #define SS_DATA_NAME "soulshale.data"
 #define SS_DATA_MAJOR 2
-#define SS_DATA_MINOR 2
+#define SS_DATA_MINOR 3
 struct SsData {
     uint32_t size;
     uint16_t major;
@@ -6823,10 +6889,15 @@ struct SsData {
      */
     SsStatus (*block_state_info)(SsPluginId plugin, SsBlockState state, SsBlockStateInfo *out);
     /**
-     * Since 2.2. Static facts of an entity type (mob category, size, flags);
+     * Since 2.3. Static facts of an entity type (`minecraft:entity_type`);
      * `status::NOT_FOUND` for an unknown type.
      */
-    SsStatus (*entity_type)(SsPluginId plugin, SsKey entity_type, SsEntityTypeInfo *out);
+    SsStatus (*entity_type)(SsPluginId plugin, SsKey kind, SsEntityTypeInfo *out);
+    /**
+     * Since 2.3. Static facts of an attribute (`minecraft:attribute`);
+     * `status::NOT_FOUND` for an unknown attribute.
+     */
+    SsStatus (*attribute)(SsPluginId plugin, SsKey attribute, SsAttributeInfo *out);
 };
 
 /**
@@ -6905,7 +6976,7 @@ struct SsCommands {
  */
 #define SS_PLAYERS_NAME "soulshale.players"
 #define SS_PLAYERS_MAJOR 2
-#define SS_PLAYERS_MINOR 4
+#define SS_PLAYERS_MINOR 5
 struct SsPlayers {
     uint32_t size;
     uint16_t major;
@@ -7095,6 +7166,12 @@ struct SsPlayers {
      * `send_block_changes` and `send_sign`) and the edit comes only to packet listeners.
      */
     SsStatus (*open_sign)(SsContext *ctx, SsUuid player, SsBlockPos pos, SsBool front);
+    /**
+     * Since 2.5. When a player played, online or offline (from its saved data, read on
+     * the calling thread); `status::NOT_FOUND` for an offline player without saved data
+     * (one that never played).
+     */
+    SsStatus (*play_times)(SsPluginId plugin, SsUuid player, SsPlayTimes *out);
 };
 
 /**
@@ -7551,7 +7628,7 @@ struct SsAi {
  */
 #define SS_WORLDS_NAME "soulshale.worlds"
 #define SS_WORLDS_MAJOR 2
-#define SS_WORLDS_MINOR 2
+#define SS_WORLDS_MINOR 3
 struct SsWorlds {
     uint32_t size;
     uint16_t major;
@@ -7666,6 +7743,34 @@ struct SsWorlds {
      * of day and the weather).
      */
     SsStatus (*sky_darken)(SsContext *ctx, SsWorldHandle world, int32_t *out);
+    /**
+     * Since 2.3. The world's view distance in chunks (`World.getViewDistance`): its
+     * configured one or the last a plugin set; memory pressure
+     * (`performance.overload.memory-percent`) may send less for a while.
+     * `status::NOT_FOUND` for a world that is not loaded.
+     */
+    SsStatus (*view_distance)(SsPluginId plugin, SsWorldHandle world, int32_t *out);
+    /**
+     * Since 2.3. Sets the world's view distance in chunks, `distance_limits::MIN` to
+     * `distance_limits::MAX` (`World.setViewDistance`): the players' chunks follow in
+     * the world's next tick and their clients learn it. `status::INVALID_ARGUMENT`
+     * outside the limits, `status::NOT_FOUND` for a world that is not loaded.
+     */
+    SsStatus (*set_view_distance)(SsPluginId plugin, SsWorldHandle world, int32_t distance);
+    /**
+     * Since 2.3. The world's simulation distance in chunks (`World.getSimulationDistance`):
+     * its configured one or the last a plugin set; the overload regulator
+     * (`performance.overload`) may tick less for a while. `status::NOT_FOUND` for a
+     * world that is not loaded.
+     */
+    SsStatus (*simulation_distance)(SsPluginId plugin, SsWorldHandle world, int32_t *out);
+    /**
+     * Since 2.3. Sets the world's simulation distance in chunks, `distance_limits::MIN`
+     * to `distance_limits::MAX` (`World.setSimulationDistance`), in the world's next
+     * tick. `status::INVALID_ARGUMENT` outside the limits, `status::NOT_FOUND` for a
+     * world that is not loaded.
+     */
+    SsStatus (*set_simulation_distance)(SsPluginId plugin, SsWorldHandle world, int32_t distance);
 };
 
 /**
@@ -8585,7 +8690,15 @@ struct SsMaps {
 #define SS_BLOCK_STATE_FLAG_REDSTONE_CONDUCTOR 32u
 
 /**
- * The mob category of an entity type (`MobCategory`, in its order). Since 2.2.
+ * How pistons treat a block state (`PushReaction`). Since 2.1.
+ */
+#define SS_PUSH_REACTION_NORMAL 0u
+#define SS_PUSH_REACTION_DESTROY 1u
+#define SS_PUSH_REACTION_BLOCK 2u
+#define SS_PUSH_REACTION_PUSH_ONLY 3u
+
+/**
+ * Vanilla's `MobCategory`, in its order. Since 2.3.
  */
 #define SS_MOB_CATEGORY_MONSTER 0u
 #define SS_MOB_CATEGORY_CREATURE 1u
@@ -8597,18 +8710,12 @@ struct SsMaps {
 #define SS_MOB_CATEGORY_MISC 7u
 
 /**
- * Flags of `EntityTypeInfo`. Since 2.2.
+ * Flags of `EntityTypeInfo`. Since 2.3.
  */
 #define SS_ENTITY_TYPE_FLAG_FIRE_IMMUNE 1u
 #define SS_ENTITY_TYPE_FLAG_SUMMONABLE 2u
-
-/**
- * How pistons treat a block state (`PushReaction`). Since 2.1.
- */
-#define SS_PUSH_REACTION_NORMAL 0u
-#define SS_PUSH_REACTION_DESTROY 1u
-#define SS_PUSH_REACTION_BLOCK 2u
-#define SS_PUSH_REACTION_PUSH_ONLY 3u
+#define SS_ENTITY_TYPE_FLAG_FIXED_SIZE 4u
+#define SS_ENTITY_TYPE_FLAG_SPAWNS_FAR 8u
 
 /**
  * Event kinds (`EventHeader::kind`) with their records.
@@ -9401,6 +9508,12 @@ struct SsMaps {
  * How `strike_lightning` strikes. Since 2.1.
  */
 #define SS_LIGHTNING_FLAG_VISUAL_ONLY 1u
+
+/**
+ * Limits of `set_view_distance` and `set_simulation_distance` in chunks. Since 2.3.
+ */
+#define SS_DISTANCE_LIMITS_MIN 2
+#define SS_DISTANCE_LIMITS_MAX 32
 
 /**
  * Limits of the physics queries.

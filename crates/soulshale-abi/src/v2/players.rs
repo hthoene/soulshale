@@ -293,14 +293,33 @@ decl! {
             /// Non-zero when the player must accept it (declining disconnects).
             pub required: Bool,
         }
+        /// Since 2.5. When a player played (`play_times`), in milliseconds since the Unix
+        /// epoch, 0 for unknown; kept in its saved data as Bukkit servers keep them.
+        pub struct PlayTimes {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Non-zero when the server had saved data of the player before its current (for an
+            /// offline player: last) join (`hasPlayedBefore`).
+            pub played_before: Bool,
+            /// Its first join; for a new player its current join.
+            pub first_played: i64,
+            /// The last save of its data before its current join (for an offline player: the
+            /// last one).
+            pub last_played: i64,
+            /// Its current (for an offline player: last) join.
+            pub last_login: i64,
+            /// The last time it was online: now for an online player, when it left for an
+            /// offline one.
+            pub last_seen: i64,
+        }
     }
 }
 
-output_by_pointer!(PlayerInfo, PlayerState);
+output_by_pointer!(PlayerInfo, PlayerState, PlayTimes);
 
 interface! {
     /// Online players.
-    pub interface Players = "soulshale.players" (2, 4), export soulshale_players {
+    pub interface Players = "soulshale.players" (2, 5), export soulshale_players {
         /// The online players.
         fn online(plugin: PluginId) -> Each<Uuid> [global];
         /// The UUID of an online player by name (case-insensitive); [`status::NOT_FOUND`] for
@@ -412,6 +431,10 @@ interface! {
         /// at a block that is no sign the client only shows its editor (a sign sent with
         /// `send_block_changes` and `send_sign`) and the edit comes only to packet listeners.
         fn open_sign(ctx: Ctx, player: Uuid, pos: BlockPos, front: Bool) [write(player)];
+        /// Since 2.5. When a player played, online or offline (from its saved data, read on
+        /// the calling thread); [`status::NOT_FOUND`] for an offline player without saved data
+        /// (one that never played).
+        fn play_times(plugin: PluginId, player: Uuid) -> PlayTimes [global];
     }
 }
 

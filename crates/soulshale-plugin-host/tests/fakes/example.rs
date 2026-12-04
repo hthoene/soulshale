@@ -542,6 +542,13 @@ mod v2_fakes {
         ) -> soulshale_plugin_host::v2::Result<()> {
             Err(soulshale_plugin_host::v2::Error::unsupported())
         }
+        fn play_times(
+            &self,
+            _: &soulshale_plugin_host::v2::Caller<'_>,
+            _: soulshale_abi::Uuid,
+        ) -> soulshale_plugin_host::v2::Result<soulshale_abi::v2::players::PlayTimes> {
+            Err(soulshale_plugin_host::v2::Error::unsupported())
+        }
     }
     impl v2::NetworkGlobal for FakeServer {
         fn send_connection(&self, _: &v2::Caller<'_>, _: u64, _: &[u8], _: u32) -> v2::Result<()> {
@@ -1292,6 +1299,22 @@ mod v2_world_fakes {
             _: &str,
         ) -> soulshale_plugin_host::v2::Result<()> {
             Err(soulshale_plugin_host::v2::Error::unsupported())
+        }
+
+        fn view_distance(&self, _: &Caller<'_>, h: WorldHandle) -> Result<i32> {
+            world(h).map(|_| 10)
+        }
+
+        fn set_view_distance(&self, _: &Caller<'_>, _: WorldHandle, _: i32) -> Result<()> {
+            Err(Error::unsupported())
+        }
+
+        fn simulation_distance(&self, _: &Caller<'_>, h: WorldHandle) -> Result<i32> {
+            world(h).map(|_| 10)
+        }
+
+        fn set_simulation_distance(&self, _: &Caller<'_>, _: WorldHandle, _: i32) -> Result<()> {
+            Err(Error::unsupported())
         }
     }
 

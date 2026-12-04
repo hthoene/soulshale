@@ -56,7 +56,18 @@ decl! {
             /// A redstone conductor (`isRedstoneConductor`).
             REDSTONE_CONDUCTOR = 32,
         }
-        /// The mob category of an entity type (`MobCategory`, in its order). Since 2.2.
+        /// How pistons treat a block state (`PushReaction`). Since 2.1.
+        pub mod push_reaction: u32 {
+            /// Moves with the piston.
+            NORMAL = 0,
+            /// Breaks and drops.
+            DESTROY = 1,
+            /// Stops the piston.
+            BLOCK = 2,
+            /// Pushed, but never pulled.
+            PUSH_ONLY = 3,
+        }
+        /// Vanilla's `MobCategory`, in its order. Since 2.3.
         pub mod mob_category: u32 {
             /// `monster`.
             MONSTER = 0,
@@ -75,26 +86,47 @@ decl! {
             /// `misc`.
             MISC = 7,
         }
-        /// Flags of [`EntityTypeInfo`]. Since 2.2.
+        /// Flags of [`EntityTypeInfo`]. Since 2.3.
         pub mod entity_type_flag: u32 {
             /// Immune to fire (`fireImmune`).
             FIRE_IMMUNE = 1,
-            /// `/summon` can create it (`canSummon`).
+            /// `/summon` can spawn it (`canSummon`).
             SUMMONABLE = 2,
-        }
-        /// How pistons treat a block state (`PushReaction`). Since 2.1.
-        pub mod push_reaction: u32 {
-            /// Moves with the piston.
-            NORMAL = 0,
-            /// Breaks and drops.
-            DESTROY = 1,
-            /// Stops the piston.
-            BLOCK = 2,
-            /// Pushed, but never pulled.
-            PUSH_ONLY = 3,
+            /// Its size does not scale (`fixed` dimensions).
+            FIXED_SIZE = 4,
+            /// May spawn far from players (`canSpawnFarFromPlayer`).
+            SPAWNS_FAR = 8,
         }
     }
     structs {
+        /// Static facts of an entity type (`entity_type`). Since 2.3.
+        pub struct EntityTypeInfo {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// From [`mob_category`].
+            pub category: u32,
+            /// From [`entity_type_flag`].
+            pub flags: u32,
+            /// The width of its default dimensions.
+            pub width: f32,
+            /// The height of its default dimensions.
+            pub height: f32,
+            /// The eye height of its default dimensions.
+            pub eye_height: f32,
+        }
+        /// Static facts of an attribute (`attribute`). Since 2.3.
+        pub struct AttributeInfo {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Whether clients get its value (`isClientSyncable`).
+            pub syncable: u32,
+            /// The attribute's own default (`Attribute.getDefaultValue`).
+            pub default_value: f64,
+            /// The lowest value (`RangedAttribute.minValue`).
+            pub min: f64,
+            /// The highest value (`RangedAttribute.maxValue`).
+            pub max: f64,
+        }
         /// Static facts of a block type (`block_type`).
         pub struct BlockTypeInfo {
             /// Size of this record in bytes.
@@ -163,27 +195,20 @@ decl! {
             /// Its fall sound event.
             pub fall_sound: Key,
         }
-        /// Static facts of an entity type (`entity_type`), from Vanilla's `EntityType`. Since 2.2.
-        pub struct EntityTypeInfo {
-            /// Size of this record in bytes.
-            pub size: u32,
-            /// From [`mob_category`].
-            pub category: u32,
-            /// Flags from [`entity_type_flag`].
-            pub flags: u32,
-            /// Width of its default dimensions.
-            pub width: f32,
-            /// Height of its default dimensions.
-            pub height: f32,
-        }
     }
 }
 
-output_by_pointer!(BlockTypeInfo, ItemTypeInfo, BlockStateInfo, EntityTypeInfo);
+output_by_pointer!(
+    BlockTypeInfo,
+    ItemTypeInfo,
+    BlockStateInfo,
+    EntityTypeInfo,
+    AttributeInfo
+);
 
 interface! {
     /// Configuration, rules, registries, tags, keys and data packs.
-    pub interface Data = "soulshale.data" (2, 2), export soulshale_data {
+    pub interface Data = "soulshale.data" (2, 3), export soulshale_data {
         /// Loads `config.toml` from the data folder; writes `defaults` there first when the
         /// file does not exist. Keys are read with the `config_*` functions.
         fn config_load(plugin: PluginId, defaults: Str) [host];
@@ -233,9 +258,12 @@ interface! {
         /// Since 2.1. Static facts of a block state (light, map colour, piston reaction,
         /// sounds, flags), as `BlockData` reports them.
         fn block_state_info(plugin: PluginId, state: BlockState) -> BlockStateInfo [global];
-        /// Since 2.2. Static facts of an entity type (mob category, size, flags);
+        /// Since 2.3. Static facts of an entity type (`minecraft:entity_type`);
         /// [`status::NOT_FOUND`] for an unknown type.
-        fn entity_type(plugin: PluginId, entity_type: Key) -> EntityTypeInfo [global];
+        fn entity_type(plugin: PluginId, kind: Key) -> EntityTypeInfo [global];
+        /// Since 2.3. Static facts of an attribute (`minecraft:attribute`);
+        /// [`status::NOT_FOUND`] for an unknown attribute.
+        fn attribute(plugin: PluginId, attribute: Key) -> AttributeInfo [global];
     }
 }
 

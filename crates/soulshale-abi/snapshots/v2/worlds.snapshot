@@ -1,4 +1,4 @@
-abi 2.2
+abi 2.3
 const weather::CLEAR: u32 = 0
 const weather::RAIN: u32 = 1
 const weather::THUNDER: u32 = 2
@@ -28,6 +28,8 @@ const move_flag::COLLIDED_Y: u32 = 4
 const move_flag::COLLIDED_Z: u32 = 8
 const move_flag::HORIZONTAL_COLLISION: u32 = 16
 const lightning_flag::VISUAL_ONLY: u32 = 1
+const distance_limits::MIN: i32 = 2
+const distance_limits::MAX: i32 = 32
 const query_limits::MAX_EXTENT: u32 = 64
 struct WorldCreate size=64 align=8
   size: u32 @0
@@ -92,7 +94,7 @@ struct MoveResult size=32 align=8
   size: u32 @0
   flags: u32 @4
   movement: Vec3 @8
-struct Worlds size=200 align=8
+struct Worlds size=232 align=8
   list(plugin:PluginId)->Each<WorldHandle> [global] @8
   info(plugin:PluginId,world:WorldHandle)->Each<WorldInfo> [global] @16
   find(plugin:PluginId,name:Str)->WorldHandle [global] @24
@@ -117,3 +119,7 @@ struct Worlds size=200 align=8
   strike_lightning(ctx:Ctx,world:WorldHandle,pos:Vec3,flags:u32)->Uuid [write(world)] @176
   game_time(ctx:Ctx,world:WorldHandle)->i64 [read(world)] @184
   sky_darken(ctx:Ctx,world:WorldHandle)->i32 [read(world)] @192
+  view_distance(plugin:PluginId,world:WorldHandle)->i32 [global] @200
+  set_view_distance(plugin:PluginId,world:WorldHandle,distance:i32) [global] @208
+  simulation_distance(plugin:PluginId,world:WorldHandle)->i32 [global] @216
+  set_simulation_distance(plugin:PluginId,world:WorldHandle,distance:i32) [global] @224

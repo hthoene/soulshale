@@ -19,7 +19,7 @@
 "crates/soulshale-game/src/level/mod.rs" = 1705
 "crates/soulshale-game/src/loot.rs" = 7095
 "crates/soulshale-game/src/map.rs" = 1635
-"crates/soulshale-game/src/menu/container.rs" = 1648
+"crates/soulshale-game/src/menu/container.rs" = 1677
 "crates/soulshale-game/src/mob/animal.rs" = 1759
 "crates/soulshale-game/src/mob/attack.rs" = 1949
 "crates/soulshale-game/src/mob/boss/wither.rs" = 1683

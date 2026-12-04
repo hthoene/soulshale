@@ -244,6 +244,41 @@ impl MemoryRelief {
     }
 }
 
+impl super::ServerWorld {
+    /// The view and simulation distance of the world's settings (or the last a plugin set),
+    /// before memory pressure and the regulator lower them.
+    pub(crate) fn rule_distances(&self) -> (u8, u8) {
+        (self.rule_view_distance, self.rule_simulation_distance)
+    }
+
+    /// Sets the world's own view distance (`World.setViewDistance`). While memory pressure
+    /// keeps it lower, it stays at most at that lower distance until the relief steps.
+    pub(crate) fn set_rule_view_distance(&mut self, distance: u8) {
+        let now = u8::try_from(self.level.chunks.settings().view_distance).unwrap_or(distance);
+        let relieved = now < self.rule_view_distance;
+        self.rule_view_distance = distance;
+        self.set_view_distance(if relieved {
+            distance.min(now)
+        } else {
+            distance
+        });
+    }
+
+    /// Sets the world's own simulation distance (`World.setSimulationDistance`). While the
+    /// regulator keeps it lower, it stays at most at that lower distance until its next level.
+    pub(crate) fn set_rule_simulation_distance(&mut self, distance: u8) {
+        let now =
+            u8::try_from(self.level.chunks.settings().simulation_distance).unwrap_or(distance);
+        let relieved = now < self.rule_simulation_distance;
+        self.rule_simulation_distance = distance;
+        self.set_simulation_distance(if relieved {
+            distance.min(now)
+        } else {
+            distance
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use soulshale_config::{Profile, RuleSet, WorldRules};

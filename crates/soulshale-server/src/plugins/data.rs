@@ -1,9 +1,9 @@
 //! `soulshale.data` for plugins (ABI 2): server rules, registries, tags, data packs and the
-//! static facts of block, item and entity types.
+//! static facts of block and item types.
 
 use soulshale_abi::v2::data::{
-    BlockStateInfo, BlockTypeInfo, EntityTypeInfo, ItemTypeInfo, block_state_flag, block_type_flag,
-    entity_type_flag, item_type_flag, mob_category, push_reaction,
+    AttributeInfo, BlockStateInfo, BlockTypeInfo, EntityTypeInfo, ItemTypeInfo, block_state_flag,
+    block_type_flag, entity_type_flag, item_type_flag, mob_category, push_reaction,
 };
 use soulshale_abi::v2::{BlockState, Key, Str, status};
 use soulshale_data::block::{BlockId, BlockKind, PushReaction, flags, ids};
@@ -270,11 +270,11 @@ impl DataGlobal for Services {
         })
     }
 
-    fn entity_type(&self, _caller: &Caller<'_>, entity_type: Key) -> Result<EntityTypeInfo> {
-        let name = keys::require(entity_type)?;
-        let info = soulshale_data::entity::EntityTypeId::by_name(name)
-            .ok_or_else(|| Error::not_found(format!("no entity type {name}")))?
-            .info();
+    fn entity_type(&self, _caller: &Caller<'_>, kind: Key) -> Result<EntityTypeInfo> {
+        let name = keys::require(kind)?;
+        let kind = soulshale_data::entity::EntityTypeId::by_name(name)
+            .ok_or_else(|| Error::not_found(format!("no entity type {name}")))?;
+        let info = kind.info();
         let category = match info.category {
             "monster" => mob_category::MONSTER,
             "creature" => mob_category::CREATURE,
@@ -288,6 +288,8 @@ impl DataGlobal for Services {
         let flags = [
             (info.fire_immune, entity_type_flag::FIRE_IMMUNE),
             (info.summonable, entity_type_flag::SUMMONABLE),
+            (info.fixed_size, entity_type_flag::FIXED_SIZE),
+            (info.can_spawn_far_from_player, entity_type_flag::SPAWNS_FAR),
         ]
         .into_iter()
         .filter(|&(on, _)| on)
@@ -298,6 +300,22 @@ impl DataGlobal for Services {
             flags,
             width: info.width,
             height: info.height,
+            eye_height: info.eye_height,
+        })
+    }
+
+    fn attribute(&self, _caller: &Caller<'_>, attribute: Key) -> Result<AttributeInfo> {
+        use soulshale_game::effect::attribute::Attribute;
+        let name = keys::require(attribute)?;
+        let attribute = Attribute::by_name(name)
+            .ok_or_else(|| Error::not_found(format!("no attribute {name}")))?;
+        let (min, max) = attribute.range();
+        Ok(AttributeInfo {
+            size: size_of_record::<AttributeInfo>(),
+            syncable: u32::from(attribute.syncable()),
+            default_value: attribute.default_value(),
+            min,
+            max,
         })
     }
 }

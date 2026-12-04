@@ -8,7 +8,7 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use serde_json::Value;
@@ -39,6 +39,10 @@ struct Dimension {
     loaded: AtomicBool,
     /// How often the world was unloaded (plugins' world handles).
     generation: AtomicU32,
+    /// Its view and simulation distance (`World.getViewDistance`): the configured ones or
+    /// the last a plugin set, 0 before the world was first loaded.
+    view_distance: AtomicU8,
+    simulation_distance: AtomicU8,
 }
 
 type Segment = [OnceLock<Dimension>; SEGMENT];
@@ -194,6 +198,8 @@ impl Dimensions {
             folder: folder.map(str::to_owned),
             loaded: AtomicBool::new(folder.is_none()),
             generation: AtomicU32::new(0),
+            view_distance: AtomicU8::new(0),
+            simulation_distance: AtomicU8::new(0),
         });
         self.0.len.store(len + 1, Ordering::Release);
         Ok(world)
@@ -230,6 +236,28 @@ impl Dimensions {
     pub fn is_loaded(&self, world: WorldId) -> bool {
         self.get(world)
             .is_some_and(|d| d.loaded.load(Ordering::Acquire))
+    }
+
+    /// A world's view and simulation distance; `None` before it was first loaded.
+    pub fn distances(&self, world: WorldId) -> Option<(u8, u8)> {
+        let d = self.get(world)?;
+        let view = d.view_distance.load(Ordering::Acquire);
+        let simulation = d.simulation_distance.load(Ordering::Acquire);
+        (view > 0 && simulation > 0).then_some((view, simulation))
+    }
+
+    /// Records a world's view distance (its world applies it).
+    pub(crate) fn set_view_distance(&self, world: WorldId, distance: u8) {
+        if let Some(d) = self.get(world) {
+            d.view_distance.store(distance, Ordering::Release);
+        }
+    }
+
+    /// Records a world's simulation distance (its world applies it).
+    pub(crate) fn set_simulation_distance(&self, world: WorldId, distance: u8) {
+        if let Some(d) = self.get(world) {
+            d.simulation_distance.store(distance, Ordering::Release);
+        }
     }
 
     /// The key of a world's dimension (also of an unloaded extra world).
