@@ -1097,6 +1097,42 @@ mod hook_reads {
             "every handler could read the level"
         );
     }
+
+    /// Per spawn event: whether the lent level reads its chunk and whether the entities hold
+    /// the new entity.
+    #[derive(Default)]
+    struct Spawns(Mutex<Vec<(bool, bool)>>);
+
+    impl GameHooks for Spawns {
+        fn wants(&self, kind: u32) -> bool {
+            kind == soulshale_abi::event::ENTITY_SPAWN
+        }
+
+        fn event(&self, world: HookWorld<'_>, event: &mut Event) {
+            let [x, y, z] = event.to.pos;
+            let pos = BlockPos::containing(x, y, z);
+            let block = world.level.and_then(|l| l.loaded_block(pos)).is_some();
+            let entities = world.entities.or(world.level.map(|l| &l.entities));
+            let entity = entities.is_some_and(|e| e.store.by_uuid(event.entity).is_some());
+            self.0.lock().unwrap().push((block, entity));
+        }
+    }
+
+    #[test]
+    fn spawn_events_lend_the_level() {
+        let mut level = flat_level();
+        let hooks = std::sync::Arc::new(Spawns::default());
+        level.set_hooks(hooks.clone());
+        let at = Vec3::new(0.5, -59.0, 0.5);
+        // In the level, with the level's entities lent out (`with_spawn_world`) and in a mob
+        // environment.
+        crate::block::tnt::spawn_primed(&mut level, at, None, Some(|_| 80));
+        crate::experience_orb::award(&mut level, at, 3);
+        crate::level::mob_env::with_mob_env(&mut level, |level, ents, _, _| {
+            crate::experience_orb::spawn(ents, Some(level), level.network_ids(), at, Vec3::ZERO, 1);
+        });
+        assert_eq!(*hooks.0.lock().unwrap(), vec![(true, true); 3]);
+    }
 }
 
 /// Microbenchmark of a TNT chain like `cargo xtask bench`'s `tnt` scenario: a 16 × 10 × 16

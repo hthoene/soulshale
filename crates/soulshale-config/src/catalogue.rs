@@ -170,6 +170,13 @@ rules! {
             /// Seconds between further warnings while the server hangs.
             warning_interval: u32 = "warning-interval", Setting, range = [1, 3600], vanilla = 5;
         }
+        /// The server log.
+        logging: LoggingRules = "logging" {
+            /// Also write the console's log lines, without colours, to `logs/latest.log` like
+            /// Vanilla; at the start the previous file is compressed to
+            /// `logs/<yyyy-MM-dd>-<n>.log.gz`. Plugins that read or share the server log need it.
+            file: bool = "file", Setting, restart = true, vanilla = true;
+        }
         /// Limits against abuse.
         security: SecurityRules = "security" {
             /// Logins accepted into the game per tick. Protects the tick from join floods.

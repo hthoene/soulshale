@@ -16,7 +16,7 @@ use soulshale_nbt::Tag;
 use soulshale_plugin_host::WorldTask;
 use soulshale_plugin_host::v2::chunks::{ChunkRead, ChunkWrite};
 
-use super::PluginWorld;
+use super::{PluginWorld, ReadWorld};
 use crate::global::Global;
 use crate::world::{ServerWorld, WorldId};
 
@@ -155,6 +155,27 @@ thread_local! {
 pub(super) fn read_chunk(w: &mut PluginWorld<'_>, read: &mut ChunkRead<'_>) -> Result<()> {
     let level = w.0.level_mut();
     let pos = chunk(level, read.x, read.z, read.load)?;
+    read_sections(level, pos, read)
+}
+
+/// `chunks.read` in a read-only view (an event fired while the world ticks): a chunk that is
+/// loaded reads as from its owner; one that would have to be loaded first is `WRONG_OWNER`.
+pub(super) fn read_loaded(w: &impl ReadWorld, read: &mut ChunkRead<'_>) -> Result<()> {
+    let level = w.level()?;
+    let limit = 30_000_000 >> 4;
+    if read.x.abs() > limit || read.z.abs() > limit {
+        return Err(status::INVALID_ARGUMENT);
+    }
+    let pos = ChunkPos::new(read.x, read.z);
+    match level.chunks.chunk(pos) {
+        Some(_) => read_sections(level, pos, read),
+        None if read.load => Err(status::WRONG_OWNER),
+        None => Err(status::NOT_FOUND),
+    }
+}
+
+/// Fills a batch read from the loaded chunk at `pos`.
+fn read_sections(level: &Level, pos: ChunkPos, read: &mut ChunkRead<'_>) -> Result<()> {
     let proto = level.chunks.chunk(pos).ok_or(status::NOT_FOUND)?;
     let chunk = &proto.chunk;
     let min = chunk.min_section();
@@ -313,3 +334,6 @@ pub(super) fn write_chunk(w: &mut PluginWorld<'_>, write: &ChunkWrite<'_>) -> Re
     }
     Ok(u32::try_from(changed).unwrap_or(u32::MAX))
 }
+
+#[cfg(test)]
+mod tests;

@@ -1161,8 +1161,7 @@ pub fn on_mob_killed(t: &mut Tick<'_, '_>) {
                         },
                         slime,
                     );
-                    t.ents
-                        .spawned(id, soulshale_abi::spawn_reason::TRIGGERED, 0);
+                    t.spawned(id, soulshale_abi::spawn_reason::TRIGGERED, 0);
                 }
             }
             MobEffect::WEAVING if t.env.rules.bool(crate::survival::rules::Rule::MOB_GRIEFING) => {
@@ -1245,9 +1244,7 @@ pub fn player_death_effects(level: &mut Level, id: EntityId, cramming: i32) {
                         },
                         slime,
                     );
-                    level
-                        .entities
-                        .spawned(slime_id, soulshale_abi::spawn_reason::TRIGGERED, 0);
+                    level.spawned(slime_id, soulshale_abi::spawn_reason::TRIGGERED, 0);
                 }
             }
             MobEffect::WEAVING => {

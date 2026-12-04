@@ -1404,8 +1404,7 @@ fn skeleton_trap(t: &mut Tick<'_, '_>) {
         let id = crate::mob::spawn(t.ents, &network_ids, uuid, hp, constructor_rot(seed), sk);
         // `startRiding(horse)`: `AbstractHorse.addPassenger` turns it the horse's old way.
         crate::riding::start_riding(t.ents, t.env, id, horse, false);
-        t.ents
-            .spawned(id, soulshale_abi::spawn_reason::TRIGGERED, 0);
+        t.spawned(id, soulshale_abi::spawn_reason::TRIGGERED, 0);
     };
     // The visual-only bolt comes first (its random takes the next entity seed).
     crate::lightning::spawn_in(t.ents, &network_ids, pos, true);
@@ -1432,10 +1431,7 @@ fn skeleton_trap(t: &mut Tick<'_, '_>) {
             constructor_rot(seed),
             horse,
         );
-        if !t
-            .ents
-            .spawned(id, soulshale_abi::spawn_reason::TRIGGERED, 0)
-        {
+        if !t.spawned(id, soulshale_abi::spawn_reason::TRIGGERED, 0) {
             continue;
         }
         if let Some(mut e) = t.ents.store.get_mut(id) {

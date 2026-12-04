@@ -129,7 +129,7 @@ pub fn spawn_crystal(
         y_head_rot: y_rot,
     };
     let id = ents.spawn_special(new, SpecialData::EndCrystal(Box::new(crystal)));
-    ents.spawned(id, soulshale_abi::spawn_reason::DEFAULT, 0);
+    ents.spawned(Some(level), id, soulshale_abi::spawn_reason::DEFAULT, 0);
     id
 }
 
@@ -163,13 +163,13 @@ pub fn spawn_fireball(
             tick_count: 0,
         })),
     );
-    ents.launched(id, Some(owner));
+    ents.launched(Some(level), id, Some(owner));
     id
 }
 
 /// Adds an area effect cloud at `pos`.
 pub fn spawn_cloud(level: &Level, ents: &mut Entities, pos: Vec3, cloud: CloudData) -> EntityId {
-    crate::effect::cloud::spawn_cloud(ents, level.network_ids(), pos, cloud)
+    crate::effect::cloud::spawn_cloud(ents, Some(level), level.network_ids(), pos, cloud)
 }
 
 fn crystal_mut(ents: &mut Entities, id: EntityId) -> Option<&mut Crystal> {

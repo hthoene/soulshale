@@ -387,6 +387,7 @@ fn command_shorthands_decode() {
         ("dyed_color", "[1.0f,0.0f,0.5f]"),
         ("profile", r#"{name:"Notch"}"#),
         ("profile", r#""Notch""#),
+        ("profile", r#"{id:[1,2,3,4],name:"Notch"}"#),
         (
             "fireworks",
             r#"{flight_duration:2,explosions:[{shape:"star",colors:[I;255]}]}"#,

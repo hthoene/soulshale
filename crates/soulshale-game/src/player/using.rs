@@ -1134,6 +1134,7 @@ fn crossbow_shoot(
     let mut broke = false;
     crate::crossbow::shoot(
         ents,
+        env.hook_world.level,
         network_ids,
         env.out,
         &mut own,
@@ -1322,6 +1323,7 @@ fn shoot_bow(
     let pickup = if free { 2 } else { 1 };
     crate::mob::projectile::shoot_arrow(
         ents,
+        env.hook_world.level,
         network_ids,
         eye,
         dir,

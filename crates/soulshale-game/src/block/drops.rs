@@ -387,7 +387,6 @@ fn add_item(
         ItemData::new(stack, pickup_delay, thrower, item_random),
     );
     level
-        .entities
         .spawned(id, soulshale_abi::spawn_reason::DEFAULT, 0)
         .then_some(id)
 }

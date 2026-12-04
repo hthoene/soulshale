@@ -464,7 +464,15 @@ fn tick_egg_or_bottle(t: &mut MissileTick<'_, '_>) {
             _ => velocity * -1.0,
         };
         let network_ids = std::sync::Arc::clone(t.level.network_ids_arc());
-        crate::experience_orb::award_in(t.ents, &network_ids, t.env.random, at, direction, amount);
+        crate::experience_orb::award_in(
+            t.ents,
+            Some(t.level),
+            &network_ids,
+            t.env.random,
+            at,
+            direction,
+            amount,
+        );
     }
     if let Some(d) = t.data() {
         d.random_state = random.state();

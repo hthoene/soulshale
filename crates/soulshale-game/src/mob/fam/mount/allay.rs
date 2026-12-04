@@ -619,8 +619,7 @@ fn duplicate(ix: &mut Interact<'_, '_>) {
         child,
     );
     let parent = ix.ents.store.get(ix.target).map_or(0, |e| e.uuid());
-    ix.ents
-        .spawned(id, soulshale_abi::spawn_reason::BREEDING, parent);
+    ix.spawned(id, soulshale_abi::spawn_reason::BREEDING, parent);
 }
 
 /// The synched data: dancing 16, can duplicate 17.

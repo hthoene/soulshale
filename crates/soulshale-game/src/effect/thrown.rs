@@ -63,8 +63,10 @@ pub fn kind_of(stack: &ItemStack) -> Option<EntityTypeId> {
 /// `ThrowablePotionItem.asProjectile` at `at` (a dispenser, an ominous item spawner) and
 /// `Projectile.spawnProjectileUsingShoot` along `dir`: a potion of one of `stack` without an
 /// owner. Returns the potion entity.
+#[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub fn spawn_shot(
     ents: &mut Entities,
+    level: Option<&crate::level::Level>,
     network_ids: &NetworkIds,
     at: Vec3,
     stack: &ItemStack,
@@ -94,7 +96,7 @@ pub fn spawn_shot(
             has_been_shot: false,
         })),
     );
-    ents.launched(id, None).then_some(id)
+    ents.launched(level, id, None).then_some(id)
 }
 
 /// `ThrowablePotionItem.use` (with the throw sound of `SplashPotionItem` /
@@ -102,6 +104,7 @@ pub fn spawn_shot(
 /// stack unless the thrower has infinite materials. Returns the potion entity.
 pub fn throw(
     ents: &mut Entities,
+    level: Option<&crate::level::Level>,
     env: &mut Env<'_>,
     network_ids: &NetworkIds,
     thrower: EntityId,
@@ -164,7 +167,7 @@ pub fn throw(
             has_been_shot: false,
         })),
     );
-    if !ents.launched(id, Some(thrower)) {
+    if !ents.launched(level, id, Some(thrower)) {
         return None;
     }
     if !infinite {

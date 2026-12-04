@@ -1247,8 +1247,7 @@ fn open_with(
     let local = plugin_items.unwrap_or(local);
     let data = match kind {
         // `DataSlot.standalone()` starts at 0; a changed input sets -1.
-        MenuKind::Stonecutter | MenuKind::Loom => vec![0],
-        MenuKind::Anvil | MenuKind::Smithing => vec![0],
+        MenuKind::Stonecutter | MenuKind::Loom | MenuKind::Anvil | MenuKind::Smithing => vec![0],
         MenuKind::Enchantment => vec![0, 0, 0, 0, -1, -1, -1, -1, -1, -1],
         _ => Vec::new(),
     };

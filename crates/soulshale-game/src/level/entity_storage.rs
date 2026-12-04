@@ -26,7 +26,7 @@ use soulshale_base::{BlockPos, ChunkPos, Vec3};
 use soulshale_data::entity::{EntityTypeId, ids};
 use soulshale_nbt::{Budget, Compound, List, Tag};
 use soulshale_world::chunks::Visibility;
-use soulshale_world::entity::{EntityFlags, EntityId, NewEntity, Rotation};
+use soulshale_world::entity::{EntityFlags, EntityId, NetworkIds, NewEntity, Rotation};
 
 use super::Level;
 use crate::entities::PERSISTENT_DATA;
@@ -183,6 +183,41 @@ impl Level {
         ok
     }
 
+    /// The spawn event of an entity just added to this level's entities
+    /// ([`crate::entities::Entities::spawned`]); plugins read the whole level. A cancelled spawn
+    /// removes the entity again. Returns whether it stays. Without listeners one branch.
+    pub fn spawned(&mut self, id: EntityId, reason: u32, parent: u128) -> bool {
+        if self
+            .entities
+            .spawn_event(crate::hooks::HookWorld::of(self), id, reason, parent)
+        {
+            return true;
+        }
+        self.entities.despawn(id);
+        false
+    }
+
+    /// Runs `f` with this level's entities and their network ids. While a plugin listens to
+    /// spawn or launch events the entities are taken out and `f` gets the level for the
+    /// plugins' reads ([`crate::entities::Entities::spawned`]); else `None`, at no cost.
+    pub fn with_spawn_world<R>(
+        &mut self,
+        f: impl FnOnce(&mut crate::entities::Entities, Option<&Level>, &NetworkIds) -> R,
+    ) -> R {
+        let ents = &self.entities;
+        if ents.hooks_for(soulshale_abi::event::ENTITY_SPAWN).is_none()
+            && ents
+                .hooks_for(soulshale_abi::event::PROJECTILE_LAUNCH)
+                .is_none()
+        {
+            return f(&mut self.entities, None, &self.network_ids);
+        }
+        let mut ents = std::mem::take(&mut self.entities);
+        let r = f(&mut ents, Some(self), &self.network_ids);
+        self.entities = ents;
+        r
+    }
+
     /// [`Self::load_entity`] of an entity new to the world (placed with a structure): the
     /// plugins' spawn event fires for it and its passengers with `reason`
     /// (`soulshale_abi::spawn_reason`); the ones a plugin cancels are not added.
@@ -195,7 +230,7 @@ impl Level {
             .is_some()
         {
             for id in loaded {
-                if !self.entities.spawned(id, reason, 0) {
+                if !self.spawned(id, reason, 0) {
                     self.entity_nbt.remove(&id);
                 }
             }

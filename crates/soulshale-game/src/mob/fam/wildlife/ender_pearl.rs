@@ -44,6 +44,7 @@ pub const TICKET_RADIUS: i32 = 2;
 /// player has infinite materials, and the cooldown. Returns `false` while the item cools down.
 pub fn throw(
     ents: &mut Entities,
+    level: Option<&crate::level::Level>,
     env: &mut Env<'_>,
     network_ids: &NetworkIds,
     player: EntityId,
@@ -113,7 +114,7 @@ pub fn throw(
         },
         data,
     );
-    if !ents.launched(id, Some(player)) {
+    if !ents.launched(level, id, Some(player)) {
         // Bukkit's cancelled launch: the pearl stays in the hand, no cooldown.
         return true;
     }

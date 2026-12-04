@@ -406,6 +406,7 @@ pub struct Target {
 #[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub fn shoot(
     ents: &mut Entities,
+    level: Option<&crate::level::Level>,
     network_ids: &NetworkIds,
     out: &mut Vec<Effect>,
     random: &mut LegacyRandom,
@@ -462,7 +463,7 @@ pub fn shoot(
                 power,
                 uncertainty,
             );
-            ents.launched(id, Some(shooter.id));
+            ents.launched(level, id, Some(shooter.id));
         } else {
             // `Arrow(owner)`: players' arrows can be picked up, free ones in creative only.
             let pickup = if !shooter.player {
@@ -476,6 +477,7 @@ pub fn shoot(
                 .map_or(0, |d| d.enchants.piercing_count(weapon, projectile, random));
             let arrow = crate::mob::projectile::shoot_arrow(
                 ents,
+                level,
                 network_ids,
                 start,
                 to_vec3(dir),
@@ -648,6 +650,7 @@ pub fn mob_shoot(t: &mut crate::mob::Tick<'_, '_>, target: Option<EntityId>, pow
     let level_random = &mut *t.env.random;
     shoot(
         t.ents,
+        Some(t.level),
         &network_ids,
         t.env.out,
         &mut random,

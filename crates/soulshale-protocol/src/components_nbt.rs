@@ -1046,27 +1046,6 @@ fn unpack_pos(v: i64) -> [i32; 3] {
     [part(0, 38), part(52, 52), part(26, 38)]
 }
 
-fn uuid_from_tag(tag: &Tag) -> Result<u128> {
-    match tag {
-        Tag::IntArray(a) => {
-            let [a, b, c, d] = <[i32; 4]>::try_from(a.as_slice())
-                .map_err(|_| Error::Invalid("uuid int array length"))?;
-            let bytes = [a, b, c, d].map(i32::to_be_bytes).concat();
-            let bytes = <[u8; 16]>::try_from(bytes.as_slice())
-                .map_err(|_| Error::Invalid("uuid int array length"))?;
-            Ok(u128::from_be_bytes(bytes))
-        }
-        Tag::String(s) => {
-            let hex: String = s.chars().filter(|c| *c != '-').collect();
-            if hex.len() != 32 {
-                return Err(Error::Invalid("uuid string"));
-            }
-            u128::from_str_radix(&hex, 16).map_err(|_| Error::Invalid("uuid string"))
-        }
-        _ => Err(Error::Invalid("expected uuid")),
-    }
-}
-
 // ---- conversion -----------------------------------------------------------------------------
 
 struct Conv<'n> {
@@ -1966,6 +1945,9 @@ fn component_type(r: &mut Reader<'_>) -> Result<u16> {
         .filter(|&t| usize::from(t) < crate::components::TYPE_COUNT)
         .ok_or(Error::Invalid("component type"))
 }
+
+mod uuid;
+use uuid::uuid_from_tag;
 
 #[cfg(test)]
 mod tests;

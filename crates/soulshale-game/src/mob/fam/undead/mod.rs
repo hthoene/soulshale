@@ -360,10 +360,7 @@ pub fn convert_to(
     }
     let id = crate::mob::spawn(t.ents, t.level.network_ids(), uuid, pos, rot, new);
     let old_uuid = t.core().uuid();
-    if !t
-        .ents
-        .spawned(id, soulshale_abi::spawn_reason::CONVERSION, old_uuid)
-    {
+    if !t.spawned(id, soulshale_abi::spawn_reason::CONVERSION, old_uuid) {
         return None;
     }
     if let Some(mut e) = t.ents.store.get_mut(id) {
@@ -416,7 +413,7 @@ pub fn spawn_extras(
         } else {
             super::SpawnReason::Jockey
         };
-        ents.spawned(other, reason.abi(), parent);
+        ents.spawned(Some(level), other, reason.abi(), parent);
     }
 }
 

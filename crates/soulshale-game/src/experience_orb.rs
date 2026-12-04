@@ -130,13 +130,25 @@ pub fn award(level: &mut Level, pos: Vec3, amount: i32) {
 /// `ExperienceOrb.awardWithDirection`: the amount in Vanilla's orb sizes, each merged into an
 /// orb of the same size nearby or spawned.
 pub fn award_with_direction(level: &mut Level, pos: Vec3, direction: Vec3, amount: i32) {
-    let (entities, network_ids, random) = level.entity_parts();
-    award_in(entities, network_ids, random, pos, direction, amount);
+    let mut random = level.lend_random();
+    level.with_spawn_world(|entities, level, network_ids| {
+        award_in(
+            entities,
+            level,
+            network_ids,
+            &mut random,
+            pos,
+            direction,
+            amount,
+        );
+    });
+    level.restore_random(random);
 }
 
 /// [`award_with_direction`] on the parts of a level: its entities, network ids and random.
 pub fn award_in<R: RandomSource>(
     entities: &mut Entities,
+    level: Option<&crate::level::Level>,
     network_ids: &NetworkIds,
     random: &mut R,
     pos: Vec3,
@@ -147,7 +159,7 @@ pub fn award_in<R: RandomSource>(
         let value = experience_value(amount);
         amount -= value;
         if !try_merge_to_existing(entities, random, pos, value) {
-            spawn(entities, network_ids, pos, direction, value);
+            spawn(entities, level, network_ids, pos, direction, value);
         }
     }
 }
@@ -198,6 +210,7 @@ fn can_merge(entities: &Entities, orb: EntityId, group: i32, value: i32) -> bool
 /// `new ExperienceOrb(level, pos, roughly, value)` and `addFreshEntity`.
 pub(crate) fn spawn(
     entities: &mut Entities,
+    level: Option<&crate::level::Level>,
     network_ids: &NetworkIds,
     pos: Vec3,
     direction: Vec3,
@@ -243,7 +256,7 @@ pub(crate) fn spawn(
     data.random_state = random_state;
     data.fresh = true;
     let id = entities.spawn_experience_orb(new, data);
-    entities.spawned(id, soulshale_abi::spawn_reason::DEFAULT, 0);
+    entities.spawned(level, id, soulshale_abi::spawn_reason::DEFAULT, 0);
     id
 }
 
@@ -1097,15 +1110,31 @@ mod tests {
         let pos = Vec3::new(0.5, 64.0, 0.5);
         // Spawn 40 orbs of value 1: one per merge group (network ids are consecutive).
         for _ in 0..40 {
-            spawn(&mut entities, &ids, pos, Vec3::default(), 1);
+            spawn(&mut entities, None, &ids, pos, Vec3::default(), 1);
         }
         let before = entities.experience_orbs.iter().count();
-        award_in(&mut entities, &ids, &mut random, pos, Vec3::default(), 1);
+        award_in(
+            &mut entities,
+            None,
+            &ids,
+            &mut random,
+            pos,
+            Vec3::default(),
+            1,
+        );
         assert_eq!(entities.experience_orbs.iter().count(), before);
         let total: i32 = entities.experience_orbs.iter().map(|(_, d)| d.count).sum();
         assert_eq!(total, 41);
         // Another value never merges.
-        award_in(&mut entities, &ids, &mut random, pos, Vec3::default(), 3);
+        award_in(
+            &mut entities,
+            None,
+            &ids,
+            &mut random,
+            pos,
+            Vec3::default(),
+            3,
+        );
         assert_eq!(entities.experience_orbs.iter().count(), before + 1);
     }
 

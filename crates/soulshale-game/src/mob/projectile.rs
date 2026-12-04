@@ -7,9 +7,8 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
-use soulshale_base::math::ceil;
 use soulshale_base::random::{LegacyRandom, RandomSource};
-use soulshale_base::{Aabb, BlockPos, Vec3};
+use soulshale_base::{Aabb, BlockPos, Vec3, math::ceil};
 use soulshale_data::block::BlockState;
 use soulshale_data::entity::ids as entity_ids;
 use soulshale_protocol::packets::play::clientbound::SoundSource;
@@ -196,6 +195,7 @@ pub fn shoot(
 #[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub fn shoot_arrow(
     ents: &mut Entities,
+    level: Option<&Level>,
     network_ids: &soulshale_world::entity::NetworkIds,
     start: Vec3,
     dir: Vec3,
@@ -234,7 +234,7 @@ pub fn shoot_arrow(
         new.flags.set(EntityFlags::ON_FIRE, true);
     }
     let id = ents.spawn_arrow(new, data);
-    ents.launched(id, owner);
+    ents.launched(level, id, owner);
     queue_projectile_spawned(ents, id, ammo, weapon);
     id
 }
@@ -428,7 +428,7 @@ pub fn skeleton_shoot(t: &mut Tick<'_, '_>, target: EntityId, power: f32) {
         new.flags.set(EntityFlags::ON_FIRE, true);
     }
     let arrow = t.ents.spawn_arrow(new, data);
-    t.ents.launched(arrow, Some(id));
+    t.ents.launched(Some(t.level), arrow, Some(id));
     let weapon = t.ents.arrow(arrow).and_then(|a| a.weapon.clone());
     queue_projectile_spawned(t.ents, arrow, &ammo, weapon.as_ref());
     run_projectile_spawned(t.level, t.ents, t.env, t.cx);

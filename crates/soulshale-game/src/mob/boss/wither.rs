@@ -14,6 +14,7 @@
 
 use std::sync::OnceLock;
 
+use soulshale_abi::spawn_reason;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 use soulshale_base::{Aabb, BlockPos, Direction, Vec3};
 use soulshale_data::block::{BlockState, ids as block_ids};
@@ -320,9 +321,7 @@ pub fn check_spawn(
         },
         m,
     );
-    level
-        .entities
-        .spawned(id, soulshale_abi::spawn_reason::TRIGGERED, 0);
+    level.spawned(id, soulshale_abi::spawn_reason::TRIGGERED, 0);
     // `SUMMONED_ENTITY` for the players within 50 blocks of the wither's box.
     if let Some(b) = level.entities.store.get(id).map(|e| e.aabb()) {
         let near = crate::mob::animal::players_in(&level.entities, &b.inflate(50.0, 50.0, 50.0));
@@ -950,7 +949,7 @@ pub fn spawn_skull(
             tick_count: 0,
         })),
     );
-    ents.launched(id, Some(owner));
+    ents.launched(Some(level), id, Some(owner));
     id
 }
 
@@ -1316,7 +1315,7 @@ pub fn on_death(
     data.age = -6000;
     let id = ents.spawn_item(level.network_ids().next(), uuid, pos, velocity, y_rot, data);
     let parent = ents.store.get(target).map_or(0, |e| e.uuid());
-    ents.spawned(id, soulshale_abi::spawn_reason::DEFAULT, parent);
+    ents.spawned(Some(level), id, spawn_reason::DEFAULT, parent);
 }
 
 /// `tickDeath`: the bar leaves the players when the wither is removed.

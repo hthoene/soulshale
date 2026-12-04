@@ -101,7 +101,6 @@ pub fn strike(level: &mut Level, column: BlockPos, input: StrikeInput) -> Option
     );
     let id = spawn(level, at, trap);
     level
-        .entities
         .spawned(id, soulshale_abi::spawn_reason::DEFAULT, 0)
         .then_some(id)
 }

@@ -393,7 +393,8 @@ fn string_list(tag: Option<&Tag>) -> Option<Vec<String>> {
 }
 
 impl Spawn {
-    fn from_nbt(spawn: &Compound) -> Spawn {
+    /// Reads a `spawn` compound (`LevelData.RespawnData`).
+    pub fn from_nbt(spawn: &Compound) -> Spawn {
         let float = |name| match spawn.get(name) {
             Some(Tag::Float(v)) if v.is_finite() => *v,
             _ => 0.0,
@@ -413,7 +414,8 @@ impl Spawn {
         }
     }
 
-    fn to_nbt(&self) -> Compound {
+    /// The `spawn` compound.
+    pub fn to_nbt(&self) -> Compound {
         Compound::with_capacity(4)
             .with("dimension", self.dimension.as_str())
             .with("pos", self.pos.to_vec())

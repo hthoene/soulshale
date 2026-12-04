@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use soulshale_base::hash::FxHashMap;
-use soulshale_base::random::{LegacyRandom, RandomSource};
+use soulshale_base::random::LegacyRandom;
 use soulshale_base::{BlockPos, ChunkPos, Vec3};
 use soulshale_chunk::HeightmapKind;
 use soulshale_data::block::BlockState;
@@ -947,8 +947,11 @@ impl WorldSurvival {
         }
         // The End fight is the world's: it takes these before its next tick.
         level.output().dragon_events.append(&mut cx.dragon_events);
-        let (entities, network_ids, random) = level.entity_parts();
-        deliver_simple(&out, entities, network_ids, random, global);
+        let mut random = level.lend_random();
+        level.with_spawn_world(|entities, level, network_ids| {
+            deliver_simple(&out, entities, level, network_ids, &mut random, global);
+        });
+        level.restore_random(random);
         for effect in &out {
             if let Effect::GameEvent {
                 event,
@@ -1042,7 +1045,7 @@ impl WorldSurvival {
                 soulshale_game::hooks::HookWorld::entities(entities),
             );
         };
-        deliver_simple(&out, entities, &global.network_ids, random, global);
+        deliver_simple(&out, entities, None, &global.network_ids, random, global);
         collect_game_events(&out, events);
         done
     }
@@ -1078,7 +1081,7 @@ impl WorldSurvival {
         if self.effects.is_empty() {
             return;
         }
-        let (entities, _, random) = world.entity_parts();
+        let (entities, _, _) = world.entity_parts();
         let effects = std::mem::take(&mut self.effects);
         collect_game_events(&effects, &mut self.game_events);
         self.build_grid(entities);
@@ -1094,7 +1097,11 @@ impl WorldSurvival {
         }
         out.flush(entities);
         self.outgoing = out;
-        spawn_drops(&effects, entities, &global.network_ids, random, global);
+        let mut random = world.lend_random();
+        world.with_spawn_world(|entities, level, ids| {
+            spawn_drops(&effects, entities, level, ids, &mut random, global);
+        });
+        world.restore_random(random);
     }
 
     /// [`WorldSurvival::deliver`] to a crowd: the packets are framed once on the tick thread,
@@ -1452,6 +1459,7 @@ fn near_rows(
 fn deliver_simple(
     effects: &[Effect],
     entities: &mut Entities,
+    level: Option<&soulshale_game::level::Level>,
     network_ids: &soulshale_world::entity::NetworkIds,
     random: &mut LegacyRandom,
     global: &Global,
@@ -1539,7 +1547,7 @@ fn deliver_simple(
             | Effect::RespawnShoulder { .. } => {}
         }
     }
-    spawn_drops(effects, entities, network_ids, random, global);
+    spawn_drops(effects, entities, level, network_ids, random, global);
 }
 
 /// A game event for the world to post: the event, its position and context.
@@ -1563,26 +1571,6 @@ fn collect_game_events(effects: &[Effect], out: &mut Vec<PendingGameEvent>) {
     }
 }
 
-/// `ExperienceOrb.award` of an [`Effect::Experience`]: the merge group comes from the level
-/// `random`, the new orbs' yaw and motion from the orbs' own random.
-fn award_experience(
-    effect: &Effect,
-    entities: &mut Entities,
-    network_ids: &soulshale_world::entity::NetworkIds,
-    random: &mut LegacyRandom,
-) {
-    if let Effect::Experience { pos, amount } = *effect {
-        soulshale_game::experience_orb::award_in(
-            entities,
-            network_ids,
-            random,
-            pos,
-            Vec3::default(),
-            amount,
-        );
-    }
-}
-
 /// [`Effect::To`] for a player that left the world: it reaches the player in its new world
 /// (the boss bars' removal once they notice it is gone).
 fn send_departed(
@@ -1595,98 +1583,6 @@ fn send_departed(
         && let Some((sink, _)) = global.players.connection(crate::player_list::Uuid(uuid))
     {
         sink.send_shared(packet);
-    }
-}
-
-/// The item entities of [`Effect::DropItem`]s (`addFreshEntity`) and the experience orbs of
-/// [`Effect::Experience`]s. `random` is the level random.
-fn spawn_drops(
-    effects: &[Effect],
-    entities: &mut Entities,
-    network_ids: &soulshale_world::entity::NetworkIds,
-    random: &mut LegacyRandom,
-    global: &Global,
-) {
-    for effect in effects {
-        if let Effect::PearlsVanish(uuid) = *effect
-            && global
-                .level
-                .rules()
-                .bool(soulshale_game::survival::rules::Rule::ENDER_PEARLS_VANISH_ON_DEATH)
-        {
-            for index in global.dimensions.worlds().map(|w| w.0) {
-                global.run_in_world(crate::world::WorldId(index), move |world| {
-                    world.discard_pearls_of(uuid);
-                });
-            }
-        }
-        award_experience(effect, entities, network_ids, random);
-        if let Effect::SpawnMob {
-            kind,
-            pos,
-            y_rot,
-            velocity,
-        } = effect
-            && let Some(kind) = soulshale_game::mob::Kind::of(*kind)
-        {
-            let (uuid, seed) = soulshale_game::experience_orb::with_entity_random(|r| {
-                (soulshale_game::mob::random_uuid(r), r.next_long())
-            });
-            let rot = soulshale_world::entity::Rotation {
-                y_rot: *y_rot,
-                x_rot: 0.0,
-                y_head_rot: *y_rot,
-            };
-            let data = soulshale_game::mob::MobData::new(kind, seed);
-            let id = soulshale_game::mob::spawn(entities, network_ids, uuid, *pos, rot, data);
-            if let Some(mut e) = entities.store.get_mut(id) {
-                e.set_velocity(*velocity);
-            }
-            entities.spawned(id, soulshale_abi::spawn_reason::TRIGGERED, 0);
-        }
-        if let Effect::RespawnShoulder { tag, pos, owner } = effect {
-            // `EntityType.create(tag, LOAD)`, `setOwner`, `setPos`, `addWithUUID`.
-            let seed = soulshale_game::experience_orb::with_entity_random(|r| r.next_long());
-            if let Some(mut loaded) = soulshale_game::mob::nbt::load_mob(tag, seed) {
-                loaded.data.owner = Some(*owner);
-                let id = soulshale_game::mob::spawn(
-                    entities,
-                    network_ids,
-                    loaded.uuid,
-                    *pos,
-                    loaded.rot,
-                    loaded.data,
-                );
-                if let Some(mut e) = entities.store.get_mut(id) {
-                    e.set_velocity(loaded.velocity);
-                }
-            }
-        }
-        if let Effect::DropItem {
-            uuid,
-            random: item_random,
-            pos,
-            velocity,
-            y_rot,
-            pickup_delay,
-            stack,
-        } = effect
-        {
-            let id = entities.spawn_item(
-                network_ids.next(),
-                *uuid,
-                *pos,
-                *velocity,
-                *y_rot,
-                soulshale_game::item_entity::ItemData::new(
-                    stack.clone(),
-                    *pickup_delay,
-                    None,
-                    *item_random,
-                ),
-            );
-            entities.spawned(id, soulshale_abi::spawn_reason::DEFAULT, 0);
-        }
     }
 }
 
@@ -1772,6 +1668,10 @@ fn weather_change_event(global: &Global, dimension: &str, random: &mut LegacyRan
         data.thundering = old.1;
     }
 }
+
+mod drops;
+
+use drops::spawn_drops;
 
 #[cfg(test)]
 mod tests;

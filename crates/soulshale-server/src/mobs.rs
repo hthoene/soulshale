@@ -2057,7 +2057,7 @@ fn entity_action(
         }
         EntityAction::BindToFence(pos) => {
             if usable {
-                soulshale_game::mob::tame::bind_player_mobs(ents, env, network_ids, player, pos);
+                tame::bind_player_mobs(ents, Some(level), env, network_ids, player, pos);
             }
         }
         EntityAction::StartFallFlying => {

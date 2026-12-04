@@ -253,7 +253,12 @@ pub(crate) fn shear(
         },
         cow,
     );
-    if ents.spawned(id, soulshale_abi::spawn_reason::CONVERSION, parent) {
+    if ents.spawned(
+        Some(level),
+        id,
+        soulshale_abi::spawn_reason::CONVERSION,
+        parent,
+    ) {
         if let Some(mut e) = ents.store.get_mut(id) {
             e.set_velocity(velocity);
         }

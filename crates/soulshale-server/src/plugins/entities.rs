@@ -21,7 +21,8 @@ use soulshale_plugin_host::v2::{
 use soulshale_plugin_host::{Location as HostLocation, Text};
 
 use super::{
-    LevelView, PluginWorld, ReadWorld, entity_actions, entity_ops, entity_props, player_props,
+    LevelView, PluginWorld, ReadWorld, entity_actions, entity_objects, entity_ops, entity_props,
+    player_props,
 };
 
 /// The largest radius of `near` in blocks.
@@ -335,6 +336,9 @@ fn in_box(
 }
 
 fn get(w: &impl ReadWorld, entity: Uuid, p: u32) -> Result<Value> {
+    if let Some(r) = entity_objects::get(w, entity.to_u128(), p) {
+        return r.map_err(err);
+    }
     let v = match player_prop(p) {
         Some(v1) => player_props::player_get(w, entity.to_u128(), v1),
         None => entity_props::entity_get(w, entity.to_u128(), p),
@@ -565,6 +569,9 @@ impl EntitiesWrite for PluginWorld<'_> {
     }
 
     fn set(&mut self, entity: Uuid, p: u32, value: &Value) -> Result<()> {
+        if let Some(r) = entity_objects::set(self, entity.to_u128(), p, value) {
+            return r.map_err(err);
+        }
         let v = number(value)?;
         match player_prop(p) {
             Some(v1) => player_props::player_set(self, entity.to_u128(), v1, v),
@@ -612,6 +619,12 @@ impl EntitiesWrite for PluginWorld<'_> {
     }
 
     fn act(&mut self, entity: Uuid, spec: &ActionSpec) -> Result<Value> {
+        if (spec.size as usize) < size_of::<ActionSpec>() {
+            return Err(Error::invalid("the action spec is too small"));
+        }
+        if let Some(r) = entity_objects::act(self, entity.to_u128(), spec) {
+            return r.map_err(err);
+        }
         entity_actions::act(self, entity.to_u128(), spec).map_err(err)
     }
 

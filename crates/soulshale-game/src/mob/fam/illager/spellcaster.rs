@@ -300,7 +300,7 @@ fn summon_vexes(t: &mut Tick<'_, '_>) {
             },
             vex,
         );
-        t.ents.spawned(
+        t.spawned(
             id,
             soulshale_abi::spawn_reason::MOB_SUMMONED,
             owner_uuid.unwrap_or(0),

@@ -1409,10 +1409,7 @@ fn spawn_ominous_item_spawner(level: &mut Level, pos: BlockPos) {
             tick_count: 0,
         })),
     );
-    if !level
-        .entities
-        .spawned(id, soulshale_abi::spawn_reason::DEFAULT, 0)
-    {
+    if !level.spawned(id, soulshale_abi::spawn_reason::DEFAULT, 0) {
         return;
     }
     let r = level.random();

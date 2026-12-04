@@ -1019,10 +1019,9 @@ impl WorldAction {
                     crate::block::contact::step_on(level, pos, id);
                 }
             }
-            WorldAction::SpawnCloud(pos, ref data) => {
-                let ids = std::sync::Arc::clone(level.network_ids_arc());
-                crate::effect::cloud::spawn_cloud(&mut level.entities, &ids, pos, (**data).clone());
-            }
+            WorldAction::SpawnCloud(pos, ref data) => level.with_spawn_world(|ents, level, ids| {
+                crate::effect::cloud::spawn_cloud(ents, level, ids, pos, (**data).clone());
+            }),
             WorldAction::PlayerDeathEffects(player, cramming) => {
                 crate::effect::living::player_death_effects(level, player, cramming);
             }

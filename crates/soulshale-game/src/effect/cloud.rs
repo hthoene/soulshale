@@ -204,7 +204,7 @@ pub fn potion_hit(
             let at = hit_entity
                 .and_then(|e| ents.store.get(e).map(|e| e.pos()))
                 .unwrap_or(center);
-            spawn_lingering(ents, level.network_ids(), at, owner, stack);
+            spawn_lingering(ents, Some(level), level.network_ids(), at, owner, stack);
         } else {
             splash(
                 level, ents, env, cx, projectile, owner, stack, &contents, potion_box, margin,
@@ -402,6 +402,7 @@ fn is_affected_by_potions(ents: &Entities, id: EntityId) -> bool {
 /// ticks and by 0.5 per use, after a wait of 10 ticks.
 pub fn spawn_lingering(
     ents: &mut Entities,
+    level: Option<&crate::level::Level>,
     network_ids: &NetworkIds,
     pos: Vec3,
     owner: Option<EntityId>,
@@ -426,7 +427,7 @@ pub fn spawn_lingering(
         .map(|v| v.into_owned().into_boxed_slice()),
         ..CloudData::default()
     };
-    let id = spawn_cloud(ents, network_ids, pos, data);
+    let id = spawn_cloud(ents, level, network_ids, pos, data);
     let custom_data = crate::item_nbt::effective_component(
         stack,
         soulshale_protocol::components::ids::CUSTOM_DATA,
@@ -461,6 +462,7 @@ pub fn owner(ents: &mut Entities, id: EntityId) -> Option<EntityId> {
 /// Adds an area effect cloud.
 pub fn spawn_cloud(
     ents: &mut Entities,
+    level: Option<&crate::level::Level>,
     network_ids: &NetworkIds,
     pos: Vec3,
     data: CloudData,
@@ -475,7 +477,7 @@ pub fn spawn_cloud(
     if let Some(mut e) = ents.store.get_mut(id) {
         e.set_dims(dims_of(radius));
     }
-    ents.spawned(id, soulshale_abi::spawn_reason::DEFAULT, parent);
+    ents.spawned(level, id, soulshale_abi::spawn_reason::DEFAULT, parent);
     id
 }
 

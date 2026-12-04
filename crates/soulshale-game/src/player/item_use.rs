@@ -197,12 +197,21 @@ pub fn use_item(
             Used::Pass
         }
     } else if crate::effect::thrown::kind_of(&stack).is_some() {
-        crate::effect::thrown::throw(ents, env, network_ids, player, &mut stack, creative);
+        crate::effect::thrown::throw(
+            ents,
+            Some(level),
+            env,
+            network_ids,
+            player,
+            &mut stack,
+            creative,
+        );
         award_used(ents, player, item);
         Used::Success
     } else if name == crate::mob::fam::wildlife::ender_pearl::ITEM {
         if crate::mob::fam::wildlife::ender_pearl::throw(
             ents,
+            Some(level),
             env,
             network_ids,
             player,

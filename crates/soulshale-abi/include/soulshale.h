@@ -160,6 +160,7 @@ typedef struct SsRayHit SsRayHit;
 typedef struct SsMoveQuery SsMoveQuery;
 typedef struct SsMoveResult SsMoveResult;
 typedef struct SsLight SsLight;
+typedef struct SsBellState SsBellState;
 typedef struct SsChunkSection SsChunkSection;
 typedef struct SsChunkData SsChunkData;
 typedef struct SsChunkRequestSpec SsChunkRequestSpec;
@@ -4715,6 +4716,28 @@ struct SsLight {
 };
 
 /**
+ * Since 2.3. A bell's state (`BellBlockEntity`).
+ */
+struct SsBellState {
+    /**
+     * 1 while it swings (`shaking`).
+     */
+    uint32_t shaking;
+    /**
+     * Ticks since it was rung while it swings (`ticks`).
+     */
+    int32_t shaking_ticks;
+    /**
+     * 1 while raiders near it make it resonate (`resonating`).
+     */
+    uint32_t resonating;
+    /**
+     * Ticks it resonated (`resonationTicks`).
+     */
+    int32_t resonating_ticks;
+};
+
+/**
  * One 16×16×16 section of a `ChunkData`: block states as a palette with 4096
  * indices, and the 64 biomes.
  */
@@ -6302,7 +6325,7 @@ struct SsServer {
  */
 #define SS_ENTITIES_NAME "soulshale.entities"
 #define SS_ENTITIES_MAJOR 2
-#define SS_ENTITIES_MINOR 4
+#define SS_ENTITIES_MINOR 6
 struct SsEntities {
     uint32_t size;
     uint16_t major;
@@ -6717,7 +6740,7 @@ struct SsWorlds {
  */
 #define SS_BLOCKS_NAME "soulshale.blocks"
 #define SS_BLOCKS_MAJOR 2
-#define SS_BLOCKS_MINOR 2
+#define SS_BLOCKS_MINOR 3
 struct SsBlocks {
     uint32_t size;
     uint16_t major;
@@ -6814,6 +6837,25 @@ struct SsBlocks {
      * bell's facing). Writes whether it rang; a block that is no bell does not.
      */
     SsStatus (*ring_bell)(SsContext *ctx, SsWorldHandle world, SsBlockPos pos, SsUuid entity, uint32_t face, SsBool *out);
+    /**
+     * Since 2.3. The state of the bell at `pos`; `status::NOT_FOUND` for a block that is
+     * no bell.
+     */
+    SsStatus (*bell)(SsContext *ctx, SsWorldHandle world, SsBlockPos pos, SsBellState *out);
+    /**
+     * Since 2.3. Releases the bees of the beehive or bee nest at `pos` as Paper's
+     * `releaseBees(state, BEE_RELEASED, true)`: `releaseOccupant` also at night, in rain
+     * and with a blocked front. Writes the bees that came out;
+     * `status::NOT_FOUND` for a block that is no hive.
+     */
+    SsStatus (*release_bees)(SsContext *ctx, SsWorldHandle world, SsBlockPos pos, const SsListSink_Uuid *out);
+    /**
+     * Since 2.3. The bee `bee` of the same world enters the hive at `pos` as `addOccupant`
+     * (it leaves its vehicle, passengers and lead and is saved into the hive). Writes
+     * false when the hive is full; `status::NOT_FOUND` for a block that is no hive,
+     * `status::INVALID_ARGUMENT` for an entity that is no bee.
+     */
+    SsStatus (*add_bee)(SsContext *ctx, SsWorldHandle world, SsBlockPos pos, SsUuid bee, SsBool *out);
 };
 
 /**
@@ -6861,7 +6903,9 @@ struct SsChunks {
      * Reads whole sections of a chunk (`ChunkData`: blocks as palette and indices,
      * biomes, block entities). `status::NOT_LOADED` for a chunk that is not loaded (see
      * `batch_flag::LOAD`), `status::INVALID_ARGUMENT` for a section outside the
-     * world's height.
+     * world's height. A read-only context (an event fired while the world ticks, such as a
+     * chunk's load event) reads a chunk that is loaded too; one that `LOAD` would
+     * have to load first is `status::WRONG_OWNER` there.
      */
     SsStatus (*read)(SsContext *ctx, SsWorldHandle world, SsChunkData *data);
     /**
@@ -8204,6 +8248,16 @@ struct SsMaps {
 #define SS_PROP_PLAYER_SATURATED_REGEN_RATE 80u
 #define SS_PROP_PLAYER_UNSATURATED_REGEN_RATE 81u
 #define SS_PROP_PLAYER_STARVATION_RATE 82u
+#define SS_PROP_HOOK_STATE 128u
+#define SS_PROP_HOOK_OPEN_WATER 129u
+#define SS_PROP_HOOK_HOOKED 130u
+#define SS_PROP_HOOK_LURE_TIME 131u
+#define SS_PROP_HOOK_BITE_TIME 132u
+#define SS_PROP_EYE_TARGET 133u
+#define SS_PROP_EYE_SIGNAL_TO 134u
+#define SS_PROP_EYE_LIFE 135u
+#define SS_PROP_EYE_DROP 136u
+#define SS_PROP_BOAT_STATUS 137u
 
 /**
  * How `prop::ITEM_USE_END` ends an item use.
@@ -8227,6 +8281,11 @@ struct SsMaps {
 #define SS_ENTITY_ACTION_VILLAGER_WAKE_UP 9u
 #define SS_ENTITY_ACTION_VILLAGER_SLEEP 10u
 #define SS_ENTITY_ACTION_VILLAGER_ZOMBIFY 11u
+#define SS_ENTITY_ACTION_LEASH 32u
+#define SS_ENTITY_ACTION_PLAYER_SLEEP 33u
+#define SS_ENTITY_ACTION_PLAYER_WAKE_UP 34u
+#define SS_ENTITY_ACTION_HOOK_PULL 35u
+#define SS_ENTITY_ACTION_DRAGON_PART 36u
 
 /**
  * Flags of `EffectSpec::flags`.

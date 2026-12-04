@@ -1,0 +1,125 @@
+//! The entities a world's effects add after the tick: item entities, experience orbs and
+//! mobs (`addFreshEntity`), with the plugins' spawn events.
+
+use soulshale_base::Vec3;
+use soulshale_base::random::{LegacyRandom, RandomSource};
+use soulshale_game::entities::Entities;
+use soulshale_game::level::Level;
+use soulshale_game::survival::Effect;
+
+use crate::global::Global;
+
+/// The item entities of [`Effect::DropItem`]s (`addFreshEntity`) and the experience orbs of
+/// [`Effect::Experience`]s. `random` is the level random.
+pub(super) fn spawn_drops(
+    effects: &[Effect],
+    entities: &mut Entities,
+    level: Option<&Level>,
+    network_ids: &soulshale_world::entity::NetworkIds,
+    random: &mut LegacyRandom,
+    global: &Global,
+) {
+    for effect in effects {
+        if let Effect::PearlsVanish(uuid) = *effect
+            && global
+                .level
+                .rules()
+                .bool(soulshale_game::survival::rules::Rule::ENDER_PEARLS_VANISH_ON_DEATH)
+        {
+            for index in global.dimensions.worlds().map(|w| w.0) {
+                global.run_in_world(crate::world::WorldId(index), move |world| {
+                    world.discard_pearls_of(uuid);
+                });
+            }
+        }
+        award_experience(effect, entities, level, network_ids, random);
+        if let Effect::SpawnMob {
+            kind,
+            pos,
+            y_rot,
+            velocity,
+        } = effect
+            && let Some(kind) = soulshale_game::mob::Kind::of(*kind)
+        {
+            let (uuid, seed) = soulshale_game::experience_orb::with_entity_random(|r| {
+                (soulshale_game::mob::random_uuid(r), r.next_long())
+            });
+            let rot = soulshale_world::entity::Rotation {
+                y_rot: *y_rot,
+                x_rot: 0.0,
+                y_head_rot: *y_rot,
+            };
+            let data = soulshale_game::mob::MobData::new(kind, seed);
+            let id = soulshale_game::mob::spawn(entities, network_ids, uuid, *pos, rot, data);
+            if let Some(mut e) = entities.store.get_mut(id) {
+                e.set_velocity(*velocity);
+            }
+            entities.spawned(level, id, soulshale_abi::spawn_reason::TRIGGERED, 0);
+        }
+        if let Effect::RespawnShoulder { tag, pos, owner } = effect {
+            // `EntityType.create(tag, LOAD)`, `setOwner`, `setPos`, `addWithUUID`.
+            let seed = soulshale_game::experience_orb::with_entity_random(RandomSource::next_long);
+            if let Some(mut loaded) = soulshale_game::mob::nbt::load_mob(tag, seed) {
+                loaded.data.owner = Some(*owner);
+                let id = soulshale_game::mob::spawn(
+                    entities,
+                    network_ids,
+                    loaded.uuid,
+                    *pos,
+                    loaded.rot,
+                    loaded.data,
+                );
+                if let Some(mut e) = entities.store.get_mut(id) {
+                    e.set_velocity(loaded.velocity);
+                }
+            }
+        }
+        if let Effect::DropItem {
+            uuid,
+            random: item_random,
+            pos,
+            velocity,
+            y_rot,
+            pickup_delay,
+            stack,
+        } = effect
+        {
+            let id = entities.spawn_item(
+                network_ids.next(),
+                *uuid,
+                *pos,
+                *velocity,
+                *y_rot,
+                soulshale_game::item_entity::ItemData::new(
+                    stack.clone(),
+                    *pickup_delay,
+                    None,
+                    *item_random,
+                ),
+            );
+            entities.spawned(level, id, soulshale_abi::spawn_reason::DEFAULT, 0);
+        }
+    }
+}
+
+/// `ExperienceOrb.award` of an [`Effect::Experience`]: the merge group comes from the level
+/// `random`, the new orbs' yaw and motion from the orbs' own random.
+pub(super) fn award_experience(
+    effect: &Effect,
+    entities: &mut Entities,
+    level: Option<&Level>,
+    network_ids: &soulshale_world::entity::NetworkIds,
+    random: &mut LegacyRandom,
+) {
+    if let Effect::Experience { pos, amount } = *effect {
+        soulshale_game::experience_orb::award_in(
+            entities,
+            level,
+            network_ids,
+            random,
+            pos,
+            Vec3::default(),
+            amount,
+        );
+    }
+}

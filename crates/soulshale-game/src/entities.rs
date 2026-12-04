@@ -350,9 +350,37 @@ impl Entities {
 
     /// `addFreshEntity`'s spawn event (`soulshale_abi::event::ENTITY_SPAWN`) of an entity just
     /// added with a reason of `soulshale_abi::spawn_reason`; `parent` is the parent or spawner
-    /// entity (0 for none). A cancelled spawn removes the entity again (it was never sent to a
-    /// client). Returns whether the entity stays. Without listeners one branch.
-    pub fn spawned(&mut self, id: EntityId, reason: u32, parent: u128) -> bool {
+    /// entity (0 for none). `level` is the level these entities were taken out of (plugins
+    /// read its blocks and chunks); use [`crate::level::Level::spawned`] while they are in it.
+    /// A cancelled spawn removes the entity again (it was never sent to a client). Returns
+    /// whether the entity stays. Without listeners one branch.
+    pub fn spawned(
+        &mut self,
+        level: Option<&crate::level::Level>,
+        id: EntityId,
+        reason: u32,
+        parent: u128,
+    ) -> bool {
+        let world = crate::hooks::HookWorld {
+            level,
+            entities: Some(self),
+        };
+        if self.spawn_event(world, id, reason, parent) {
+            return true;
+        }
+        self.despawn(id);
+        false
+    }
+
+    /// The spawn event of [`Self::spawned`] with what plugins may read; whether the entity may
+    /// stay (the caller removes it otherwise).
+    pub(crate) fn spawn_event(
+        &self,
+        world: crate::hooks::HookWorld<'_>,
+        id: EntityId,
+        reason: u32,
+        parent: u128,
+    ) -> bool {
         let Some(hooks) = self.hooks_for(soulshale_abi::event::ENTITY_SPAWN) else {
             return true;
         };
@@ -371,23 +399,25 @@ impl Entities {
             to: crate::hooks::Place::looking(e.pos(), r.y_rot, r.x_rot),
             ..crate::hooks::Event::new(soulshale_abi::event::ENTITY_SPAWN)
         };
-        hooks.event(crate::hooks::HookWorld::entities(self), &mut ev);
-        if ev.cancelled {
-            self.despawn(id);
-            return false;
-        }
-        true
+        hooks.event(world, &mut ev);
+        !ev.cancelled
     }
 
     /// A projectile just added by `shooter` (`Projectile.spawnProjectile`): the spawn event
     /// (`soulshale_abi::spawn_reason::DEFAULT`), then the launch event
-    /// (`soulshale_abi::event::PROJECTILE_LAUNCH`). Either cancelled removes the projectile
-    /// again. Returns whether it stays. Without listeners two branches.
-    pub fn launched(&mut self, id: EntityId, shooter: Option<EntityId>) -> bool {
+    /// (`soulshale_abi::event::PROJECTILE_LAUNCH`); `level` as in [`Self::spawned`]. Either
+    /// cancelled removes the projectile again. Returns whether it stays. Without listeners two
+    /// branches.
+    pub fn launched(
+        &mut self,
+        level: Option<&crate::level::Level>,
+        id: EntityId,
+        shooter: Option<EntityId>,
+    ) -> bool {
         let shooter = shooter
             .and_then(|s| self.store.get(s))
             .map_or(0, |e| e.uuid());
-        if !self.spawned(id, soulshale_abi::spawn_reason::DEFAULT, shooter) {
+        if !self.spawned(level, id, soulshale_abi::spawn_reason::DEFAULT, shooter) {
             return false;
         }
         let Some(hooks) = self.hooks_for(soulshale_abi::event::PROJECTILE_LAUNCH) else {
@@ -403,7 +433,11 @@ impl Entities {
             to: crate::hooks::Place::at(e.pos()),
             ..crate::hooks::Event::new(soulshale_abi::event::PROJECTILE_LAUNCH)
         };
-        hooks.event(crate::hooks::HookWorld::entities(self), &mut ev);
+        let world = crate::hooks::HookWorld {
+            level,
+            entities: Some(self),
+        };
+        hooks.event(world, &mut ev);
         if ev.cancelled {
             self.despawn(id);
             return false;

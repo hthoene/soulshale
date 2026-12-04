@@ -666,8 +666,9 @@ pub fn notify_trade_in_level(
 /// `addFreshEntity(new ExperienceOrb(level, x, y, z, popXp))`: one orb of the whole value, not
 /// split or merged like `ExperienceOrb.award`.
 fn pop_orb(level: &mut Level, pos: Vec3, value: i32) {
-    let (entities, network_ids, _) = level.entity_parts();
-    crate::experience_orb::spawn(entities, network_ids, pos, Vec3::ZERO, value);
+    level.with_spawn_world(|entities, level, network_ids| {
+        crate::experience_orb::spawn(entities, level, network_ids, pos, Vec3::ZERO, value);
+    });
 }
 
 // --- Starting a trade ----------------------------------------------------------------------------

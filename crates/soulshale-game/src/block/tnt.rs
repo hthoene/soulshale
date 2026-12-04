@@ -193,9 +193,7 @@ pub(crate) fn spawn_primed(
     let parent = owner
         .and_then(|o| level.entities.store.get(o))
         .map_or(0, |e| e.uuid());
-    level
-        .entities
-        .spawned(id, soulshale_abi::spawn_reason::DEFAULT, parent);
+    level.spawned(id, soulshale_abi::spawn_reason::DEFAULT, parent);
     id
 }
 
