@@ -14,7 +14,9 @@ use soulshale_protocol::{Inbound, InboundReceiver};
 
 use crate::block::technical;
 
+mod client_events;
 mod place_recipe;
+pub use client_events::{client_options, client_options_event};
 use soulshale_protocol::packets::play::serverbound::{
     ClientCommandAction, PlayerAction, SeenAdvancementsAction,
 };
@@ -329,6 +331,9 @@ impl From<&ClientInfo> for ClientInformation {
             },
             chat_visibility: info.chat_visibility,
             allows_listing: info.allows_listing,
+            chat_colors: info.chat_colors,
+            text_filtering: info.text_filtering,
+            particle_status: info.particle_status,
         }
     }
 }
@@ -397,6 +402,7 @@ impl Connection {
             }
         }
         self.taken = taken;
+        self.client_loaded_event(play);
         if disconnected {
             return Handled::Disconnected;
         }
@@ -489,58 +495,6 @@ impl Connection {
             self.player_move(before, moves, &mut state.body, play);
         }
         Ok(())
-    }
-
-    /// Bukkit's `PlayerMoveEvent` after a movement packet that moved or turned the player
-    /// (not while a teleport waits for its confirmation, nor for passengers): cancelled, the
-    /// player goes back to where it was (the move counts for nothing); a changed destination
-    /// teleports it there.
-    fn player_move(
-        &mut self,
-        before: super::movement::Body,
-        moves: usize,
-        body: &mut super::movement::Body,
-        play: &PlayContext<'_>,
-    ) {
-        use soulshale_abi::{event, move_flag as event_move};
-        if !play.hooks.wants(event::PLAYER_MOVE)
-            || self.movement.passenger
-            || self.movement.awaiting_teleport()
-            || (body.pos == before.pos && body.y_rot == before.y_rot && body.x_rot == before.x_rot)
-        {
-            return;
-        }
-        let from = crate::hooks::Place::looking(before.pos, before.y_rot, before.x_rot);
-        let to = crate::hooks::Place::looking(body.pos, body.y_rot, body.x_rot);
-        let Some(ev) = super::player_event(
-            play.hooks,
-            play.level.hook_world(),
-            event::PLAYER_MOVE,
-            play.actor.uuid,
-            |e| {
-                e.from = from;
-                e.to = to;
-                if body.on_ground {
-                    e.flags |= event_move::ON_GROUND;
-                }
-                if body.horizontal_collision {
-                    e.flags |= event_move::HORIZONTAL_COLLISION;
-                }
-            },
-        ) else {
-            return;
-        };
-        let sink = self.sink.as_ref();
-        if ev.cancelled {
-            self.movement.moves.truncate(moves);
-            self.movement
-                .teleport(body, before.pos, before.y_rot, before.x_rot, sink);
-        } else if ev.to != to
-            && ev.to.world.is_none()
-            && let Some((pos, y_rot, x_rot)) = super::movement::checked_place(&ev.to)
-        {
-            self.movement.teleport(body, pos, y_rot, x_rot, sink);
-        }
     }
 
     fn handle_packet_inner(
@@ -690,6 +644,7 @@ impl Connection {
                         );
                     }
                     state.shift_key_down = p.0.shift;
+                    Self::input_event(play, p.0);
                     self.vehicle.input = p.0;
                 }
             }
@@ -895,7 +850,7 @@ impl Connection {
                         play.inventory.selected_item(),
                         None,
                     );
-                if swing {
+                if swing && Self::arm_swing_event(play) {
                     // `handlePunch`: the main hand's `attack_animation`.
                     play.swings
                         .push((Hand::MainHand, crate::player::play::Swing::Attack));
@@ -950,6 +905,7 @@ impl Connection {
                 if let Some(book) = play.recipe_book.as_deref_mut() {
                     book.set_settings(p.book_type, p.open, p.filtering);
                 }
+                Self::recipe_book_settings_event(play, p.book_type, p.open, p.filtering);
             }
             ServerboundPlay::ContainerClose(_) => {
                 // `doCloseContainer`: whatever menu is open (Vanilla does not check the id).

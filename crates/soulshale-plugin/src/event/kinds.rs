@@ -394,6 +394,106 @@ impl EventKind for PlayerAdvancementCriterion {
     type Event<'a> = AdvancementCriterionEvent<'a>;
 }
 
+///  Since 2.3. A player's client sent its options: language, view distance, chat,
+///  skin parts, main hand (`ClientOptionsEvent`).
+#[derive(Debug)]
+pub enum PlayerClientOptions {}
+
+impl EventKind for PlayerClientOptions {
+    const KIND: u32 = abi::events::event::PLAYER_CLIENT_OPTIONS;
+    type Event<'a> = ClientOptionsEvent<'a>;
+}
+
+///  Since 2.3. A player's client loaded the world after joining or respawning, or the
+///  server stopped waiting for it (`ClientLoadedEvent`).
+#[derive(Debug)]
+pub enum PlayerClientLoaded {}
+
+impl EventKind for PlayerClientLoaded {
+    const KIND: u32 = abi::events::event::PLAYER_CLIENT_LOADED;
+    type Event<'a> = ClientLoadedEvent<'a>;
+}
+
+///  Since 2.3. A player pressed or released movement keys
+///  (`InputEvent`).
+#[derive(Debug)]
+pub enum PlayerInput {}
+
+impl EventKind for PlayerInput {
+    const KIND: u32 = abi::events::event::PLAYER_INPUT;
+    type Event<'a> = InputEvent<'a>;
+}
+
+///  Since 2.3. A player swings its arm (a left click)
+///  (`ArmSwingEvent`); cancellable.
+#[derive(Debug)]
+pub enum PlayerArmSwing {}
+
+impl EventKind for PlayerArmSwing {
+    const KIND: u32 = abi::events::event::PLAYER_ARM_SWING;
+    type Event<'a> = ArmSwingEvent<'a>;
+}
+
+///  Since 2.3. A player attacked or used an entity id the server does not know
+///  (`UnknownEntityEvent`).
+#[derive(Debug)]
+pub enum PlayerUseUnknownEntity {}
+
+impl EventKind for PlayerUseUnknownEntity {
+    const KIND: u32 = abi::events::event::PLAYER_USE_UNKNOWN_ENTITY;
+    type Event<'a> = UnknownEntityEvent<'a>;
+}
+
+///  Since 2.3. A player opened, closed or filtered a recipe book
+///  (`RecipeBookSettingsEvent`).
+#[derive(Debug)]
+pub enum PlayerRecipeBookSettings {}
+
+impl EventKind for PlayerRecipeBookSettings {
+    const KIND: u32 = abi::events::event::PLAYER_RECIPE_BOOK_SETTINGS;
+    type Event<'a> = RecipeBookSettingsEvent<'a>;
+}
+
+///  Since 2.3. A player's connection closed after it joined
+///  (`ConnectionCloseEvent`), after `PLAYER_LEAVE`.
+#[derive(Debug)]
+pub enum PlayerConnectionClose {}
+
+impl EventKind for PlayerConnectionClose {
+    const KIND: u32 = abi::events::event::PLAYER_CONNECTION_CLOSE;
+    type Event<'a> = ConnectionCloseEvent<'a>;
+}
+
+///  Since 2.3. Where a joining player appears is decided
+///  (`SpawnLocationEvent`); runs on the global owner.
+#[derive(Debug)]
+pub enum PlayerSpawnLocation {}
+
+impl EventKind for PlayerSpawnLocation {
+    const KIND: u32 = abi::events::event::PLAYER_SPAWN_LOCATION;
+    type Event<'a> = SpawnLocationEvent<'a>;
+}
+
+///  Since 2.3. The console or RCON is about to run a command
+///  (`ServerCommandEvent`); cancellable.
+#[derive(Debug)]
+pub enum ServerCommand {}
+
+impl EventKind for ServerCommand {
+    const KIND: u32 = abi::events::event::SERVER_COMMAND;
+    type Event<'a> = ServerCommandEvent<'a>;
+}
+
+///  Since 2.3. A player or the console ran a command the server does not know
+///  (`UnknownCommandEvent`).
+#[derive(Debug)]
+pub enum UnknownCommand {}
+
+impl EventKind for UnknownCommand {
+    const KIND: u32 = abi::events::event::UNKNOWN_COMMAND;
+    type Event<'a> = UnknownCommandEvent<'a>;
+}
+
 ///  An entity is about to take damage (`EntityDamageEvent`); cancellable.
 #[derive(Debug)]
 pub enum EntityDamage {}

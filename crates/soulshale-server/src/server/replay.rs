@@ -1317,11 +1317,10 @@ impl Server {
             stats: None,
             advancements: None,
             address: "replay".to_owned(),
-            inbox: Arc::new(std::sync::Mutex::new(
-                soulshale_game::player::chat::ChatInbox::default(),
-            )),
+            inbox: Arc::default(),
             transferred: false,
             details: None,
+            spawn_at: None,
         };
         self.place_new_player(arrival, "127.0.0.1".to_owned());
         let inventory = inventory.to_vec();

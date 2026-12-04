@@ -37,7 +37,6 @@ use soulshale_game::survival::blocks::BlockAccess;
 use soulshale_game::survival::damage::DamageSource;
 use soulshale_game::survival::rules::{Difficulty, Rule};
 use soulshale_game::vehicle::{self, BoatKind};
-use soulshale_protocol::packets::play::serverbound::Hand;
 use soulshale_world::entity::EntityId;
 
 use crate::global::Global;
@@ -57,7 +56,9 @@ impl BlockAccess for NoBlocks {
 }
 
 mod gravity;
+mod player_events;
 mod saved;
+use player_events::{player_entity_event, unknown_entity_event};
 use saved::{FightData, RaidsData, TraderSavedData};
 
 /// The mob state of one world.
@@ -1792,49 +1793,6 @@ fn environment(
     env
 }
 
-/// Bukkit's `PlayerInteractEntityEvent` (with the hand and the packet's offset from the
-/// target; the event gets the point clicked in the world) or, without, the attack of `target`
-/// (`PLAYER_ATTACK_ENTITY`); `true` when a plugin cancelled it.
-fn player_entity_event(
-    hooks: &dyn soulshale_game::hooks::GameHooks,
-    ents: &Entities,
-    player: EntityId,
-    target: EntityId,
-    interact: Option<(Hand, Vec3)>,
-) -> bool {
-    use soulshale_abi::event;
-    let kind = match interact {
-        Some(_) => event::PLAYER_INTERACT_ENTITY,
-        None => event::PLAYER_ATTACK_ENTITY,
-    };
-    if !hooks.wants(kind) {
-        return false;
-    }
-    let (Some(pe), Some(te)) = (ents.store.get(player), ents.store.get(target)) else {
-        return false;
-    };
-    let hand = interact.map_or(Hand::MainHand, |(hand, _)| hand);
-    let stack = soulshale_game::mob::animal::held(ents, player, hand);
-    let mut ev = soulshale_game::hooks::Event {
-        entity: pe.uuid(),
-        entity_type: "minecraft:player".to_owned(),
-        other: te.uuid(),
-        other_type: te.kind().name().to_owned(),
-        key: soulshale_game::item::item_id(&stack).name().to_owned(),
-        item: soulshale_game::hooks::item_snbt(&stack),
-        ..soulshale_game::hooks::Event::new(kind)
-    };
-    if let Some((hand, at)) = interact {
-        ev.cause = match hand {
-            Hand::MainHand => soulshale_abi::hand::MAIN,
-            Hand::OffHand => soulshale_abi::hand::OFF,
-        };
-        ev.to = soulshale_game::hooks::Place::at(te.pos() + at);
-    }
-    hooks.event(soulshale_game::hooks::HookWorld::entities(ents), &mut ev);
-    ev.cancelled
-}
-
 /// `summon_entity` with `join_team`: the summoned entity joins the team of the entity the
 /// effect ran on, if it has one (`addPlayerToTeam(spawned.getScoreboardName(), team)`).
 fn join_team_of(level: &Level, global: &Global, entity: EntityId, summoned: EntityId) {
@@ -1886,6 +1844,7 @@ fn entity_action(
     let usable = ents
         .player(player)
         .is_some_and(|p| p.game_mode != GameMode::Spectator && !p.survival.is_dead_or_dying());
+    unknown_entity_event(env.hooks, ents, player, &action);
     match action {
         EntityAction::Attack {
             entity: network_id,

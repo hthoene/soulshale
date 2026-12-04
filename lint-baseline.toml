@@ -40,7 +40,7 @@
 "crates/soulshale-game/src/mob/path.rs" = 2906
 "crates/soulshale-game/src/mob/projectile.rs" = 1582
 "crates/soulshale-game/src/mob/spawn.rs" = 2897
-"crates/soulshale-game/src/player/connection.rs" = 1794
+"crates/soulshale-game/src/player/connection.rs" = 1750
 "crates/soulshale-game/src/player/play.rs" = 2964
 "crates/soulshale-game/src/player/play/item_use.rs" = 1554
 "crates/soulshale-game/src/recipe/mod.rs" = 2327
@@ -53,10 +53,10 @@
 "crates/soulshale-protocol/src/text.rs" = 2028
 "crates/soulshale-server/src/commands/gametest.rs" = 2953
 "crates/soulshale-server/src/commands/items.rs" = 2142
-"crates/soulshale-server/src/mobs.rs" = 2341
-"crates/soulshale-server/src/players.rs" = 2251
-"crates/soulshale-server/src/server.rs" = 3187
-"crates/soulshale-server/src/server/replay.rs" = 2402
+"crates/soulshale-server/src/mobs.rs" = 2300
+"crates/soulshale-server/src/players.rs" = 2220
+"crates/soulshale-server/src/server.rs" = 3166
+"crates/soulshale-server/src/server/replay.rs" = 2401
 "crates/soulshale-server/src/survival.rs" = 1777
 "crates/soulshale-server/src/world.rs" = 1916
 "crates/soulshale-server/src/world/travel.rs" = 2155
@@ -1453,7 +1453,7 @@
 "clippy::wildcard_imports" = 1
 
 [lints."crates/soulshale-game/src/player/connection.rs"]
-"clippy::float_cmp" = 4
+"clippy::float_cmp" = 2
 "clippy::needless_pass_by_value" = 2
 "clippy::semicolon_if_nothing_returned" = 2
 "clippy::single_match_else" = 1

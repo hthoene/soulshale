@@ -125,6 +125,16 @@ typedef struct SsPortalCreateEvent SsPortalCreateEvent;
 typedef struct SsWorldLoadEvent SsWorldLoadEvent;
 typedef struct SsOverloadEvent SsOverloadEvent;
 typedef struct SsFormResponseEvent SsFormResponseEvent;
+typedef struct SsClientOptionsEvent SsClientOptionsEvent;
+typedef struct SsClientLoadedEvent SsClientLoadedEvent;
+typedef struct SsInputEvent SsInputEvent;
+typedef struct SsArmSwingEvent SsArmSwingEvent;
+typedef struct SsUnknownEntityEvent SsUnknownEntityEvent;
+typedef struct SsRecipeBookSettingsEvent SsRecipeBookSettingsEvent;
+typedef struct SsConnectionCloseEvent SsConnectionCloseEvent;
+typedef struct SsSpawnLocationEvent SsSpawnLocationEvent;
+typedef struct SsServerCommandEvent SsServerCommandEvent;
+typedef struct SsUnknownCommandEvent SsUnknownCommandEvent;
 typedef struct SsCommandNode SsCommandNode;
 typedef struct SsCommandSpec SsCommandSpec;
 typedef struct SsSender SsSender;
@@ -3582,6 +3592,265 @@ struct SsFormResponseEvent {
 };
 
 /**
+ * `PLAYER_CLIENT_OPTIONS`. Since 2.3.
+ */
+struct SsClientOptionsEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * The language, e.g. `en_us`.
+     */
+    SsStr locale;
+    /**
+     * The view distance in chunks.
+     */
+    int32_t view_distance;
+    /**
+     * The chat visibility, Vanilla's id: 0 full, 1 system messages only, 2 hidden.
+     */
+    uint32_t chat_visibility;
+    /**
+     * Whether chat colors are shown.
+     */
+    SsBool chat_colors;
+    /**
+     * The shown skin parts, Vanilla's bit mask (cape 1, jacket 2, left sleeve 4,
+     * right sleeve 8, left pants 16, right pants 32, hat 64).
+     */
+    uint32_t skin_parts;
+    /**
+     * The main hand, Vanilla's id: 0 left, 1 right.
+     */
+    uint32_t main_hand;
+    /**
+     * Whether text filtering is on.
+     */
+    SsBool text_filtering;
+    /**
+     * Whether the player may be listed in the server list's player sample.
+     */
+    SsBool server_listings;
+    /**
+     * The particle status, Vanilla's id: 0 all, 1 decreased, 2 minimal.
+     */
+    uint32_t particle_status;
+};
+
+/**
+ * `PLAYER_CLIENT_LOADED`. Since 2.3.
+ */
+struct SsClientLoadedEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * Whether the server stopped waiting for the client (no `player_loaded` in time).
+     */
+    SsBool timed_out;
+};
+
+/**
+ * `PLAYER_INPUT`. Since 2.3.
+ */
+struct SsInputEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * The keys held now (`input_key` bits).
+     */
+    uint32_t keys;
+};
+
+/**
+ * `PLAYER_ARM_SWING`. Since 2.3.
+ */
+struct SsArmSwingEvent {
+    /**
+     * Header; cancellable: nobody sees the swing.
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * The hand, one of `hand`.
+     */
+    uint32_t hand;
+};
+
+/**
+ * `PLAYER_USE_UNKNOWN_ENTITY`. Since 2.3.
+ */
+struct SsUnknownEntityEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * The entity id the client sent (no entity of the server has it, e.g. one a
+     * plugin only sent to the client).
+     */
+    int32_t entity_id;
+    /**
+     * Whether the player attacked it (else it interacted).
+     */
+    SsBool attack;
+    /**
+     * The hand, one of `hand` (the main hand for an attack).
+     */
+    uint32_t hand;
+    /**
+     * Where the player clicked, relative to the entity's position; zero for an attack.
+     */
+    SsVec3 point;
+};
+
+/**
+ * `PLAYER_RECIPE_BOOK_SETTINGS`. Since 2.3.
+ */
+struct SsRecipeBookSettingsEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * The book, Vanilla's id: 0 crafting, 1 furnace, 2 blast furnace, 3 smoker.
+     */
+    uint32_t book;
+    /**
+     * Whether the book is open.
+     */
+    SsBool open;
+    /**
+     * Whether it shows only craftable recipes.
+     */
+    SsBool filtering;
+};
+
+/**
+ * `PLAYER_CONNECTION_CLOSE`. Since 2.3.
+ */
+struct SsConnectionCloseEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * Its name.
+     */
+    SsStr name;
+    /**
+     * Its IP address.
+     */
+    SsStr address;
+};
+
+/**
+ * `PLAYER_SPAWN_LOCATION`. Since 2.3.
+ */
+struct SsSpawnLocationEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SsEventHeader header;
+    /**
+     * The player.
+     */
+    SsUuid player;
+    /**
+     * Its name.
+     */
+    SsStr name;
+    /**
+     * Whether the server has no saved data of the player (its first join).
+     */
+    SsBool new_player;
+    /**
+     * Where the player appears: its saved place, else the world spawn (a new player
+     * then lands around it); changeable (a new player lands exactly there).
+     */
+    SsLocation location;
+};
+
+/**
+ * `SERVER_COMMAND`. Since 2.3.
+ */
+struct SsServerCommandEvent {
+    /**
+     * Header; cancellable: the command does not run.
+     */
+    SsEventHeader header;
+    /**
+     * Who runs it, one of `command_sender`.
+     */
+    uint32_t sender;
+    /**
+     * The command line without `/`.
+     */
+    SsStr command;
+    /**
+     * Replaces the command line that runs (plain).
+     */
+    const SsTextOut *command_out;
+};
+
+/**
+ * `UNKNOWN_COMMAND`. Since 2.3.
+ */
+struct SsUnknownCommandEvent {
+    /**
+     * Header (not cancellable).
+     */
+    SsEventHeader header;
+    /**
+     * The player who ran it; nil for the console.
+     */
+    SsUuid player;
+    /**
+     * The command line without `/`.
+     */
+    SsStr command;
+    /**
+     * The error message as a JSON text component.
+     */
+    SsStr message;
+    /**
+     * Replaces the error message; an empty text sends none.
+     */
+    const SsTextOut *message_out;
+};
+
+/**
  * One node of a command tree.
  */
 struct SsCommandNode {
@@ -6236,7 +6505,7 @@ struct SsData {
  */
 #define SS_EVENTS_NAME "soulshale.events"
 #define SS_EVENTS_MAJOR 2
-#define SS_EVENTS_MINOR 2
+#define SS_EVENTS_MINOR 3
 struct SsEvents {
     uint32_t size;
     uint16_t major;
@@ -8061,6 +8330,16 @@ struct SsMaps {
 #define SS_EVENT_PLAYER_EGG_THROW 295u
 #define SS_EVENT_PLAYER_RECIPE_BOOK_CLICK 296u
 #define SS_EVENT_PLAYER_ADVANCEMENT_CRITERION 297u
+#define SS_EVENT_PLAYER_CLIENT_OPTIONS 298u
+#define SS_EVENT_PLAYER_CLIENT_LOADED 299u
+#define SS_EVENT_PLAYER_INPUT 300u
+#define SS_EVENT_PLAYER_ARM_SWING 301u
+#define SS_EVENT_PLAYER_USE_UNKNOWN_ENTITY 302u
+#define SS_EVENT_PLAYER_RECIPE_BOOK_SETTINGS 303u
+#define SS_EVENT_PLAYER_CONNECTION_CLOSE 304u
+#define SS_EVENT_PLAYER_SPAWN_LOCATION 305u
+#define SS_EVENT_SERVER_COMMAND 306u
+#define SS_EVENT_UNKNOWN_COMMAND 307u
 #define SS_EVENT_ENTITY_DAMAGE 513u
 #define SS_EVENT_ENTITY_DEATH 514u
 #define SS_EVENT_ENTITY_SPAWN 515u
@@ -8315,6 +8594,24 @@ struct SsMaps {
  * Special slots.
  */
 #define SS_SLOT_OUTSIDE -999
+
+/**
+ * The keys a player holds (`InputEvent::keys`), as the client's `player_input`
+ * reports them. Since 2.3.
+ */
+#define SS_INPUT_KEY_FORWARD 1u
+#define SS_INPUT_KEY_BACKWARD 2u
+#define SS_INPUT_KEY_LEFT 4u
+#define SS_INPUT_KEY_RIGHT 8u
+#define SS_INPUT_KEY_JUMP 16u
+#define SS_INPUT_KEY_SNEAK 32u
+#define SS_INPUT_KEY_SPRINT 64u
+
+/**
+ * Who runs a server command (`ServerCommandEvent::sender`). Since 2.3.
+ */
+#define SS_COMMAND_SENDER_CONSOLE 0u
+#define SS_COMMAND_SENDER_RCON 1u
 
 /**
  * Command node kinds (`CommandNode::kind`).

@@ -131,6 +131,17 @@ const V2_ONLY: &[(u32, u32)] = &[
     (171, v2::PLAYER_RECIPE_BOOK_CLICK),
     (172, v2::PLAYER_ADVANCEMENT_CRITERION),
     (173, v2::BLOCK_RECEIVE_GAME_EVENT),
+    // Connections, clients and commands (2.3): slots 256 to 319.
+    (256, v2::PLAYER_CLIENT_OPTIONS),
+    (257, v2::PLAYER_CLIENT_LOADED),
+    (258, v2::PLAYER_INPUT),
+    (259, v2::PLAYER_ARM_SWING),
+    (260, v2::PLAYER_USE_UNKNOWN_ENTITY),
+    (261, v2::PLAYER_RECIPE_BOOK_SETTINGS),
+    (262, v2::PLAYER_CONNECTION_CLOSE),
+    (263, v2::PLAYER_SPAWN_LOCATION),
+    (264, v2::SERVER_COMMAND),
+    (265, v2::UNKNOWN_COMMAND),
 ];
 
 /// The host's slot of a built-in event of ABI 2 only, by its ABI 2 kind (above the ABI 1

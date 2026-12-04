@@ -16,6 +16,7 @@ soulshale_abi::soulshale_events!(crate::v2::generate::host_interface {
     global EventsGlobal, read EventsRead, write EventsWrite, host EventsHost;
 });
 
+mod client;
 pub(crate) mod convert;
 pub(crate) mod game;
 mod only_v2;

@@ -294,7 +294,7 @@ fn more(
                 }
             );
         }
-        _ => {}
+        _ => super::client::fire(e, text, c, conv, h),
     }
 }
 

@@ -110,6 +110,36 @@ decl! {
             /// Since 2.2. A player is about to be granted a criterion of an advancement
             /// ([`AdvancementCriterionEvent`](crate::v2::events::AdvancementCriterionEvent)); cancellable.
             PLAYER_ADVANCEMENT_CRITERION = 0x129,
+            /// Since 2.3. A player's client sent its options: language, view distance, chat,
+            /// skin parts, main hand ([`ClientOptionsEvent`](crate::v2::events::ClientOptionsEvent)).
+            PLAYER_CLIENT_OPTIONS = 0x12A,
+            /// Since 2.3. A player's client loaded the world after joining or respawning, or the
+            /// server stopped waiting for it ([`ClientLoadedEvent`](crate::v2::events::ClientLoadedEvent)).
+            PLAYER_CLIENT_LOADED = 0x12B,
+            /// Since 2.3. A player pressed or released movement keys
+            /// ([`InputEvent`](crate::v2::events::InputEvent)).
+            PLAYER_INPUT = 0x12C,
+            /// Since 2.3. A player swings its arm (a left click)
+            /// ([`ArmSwingEvent`](crate::v2::events::ArmSwingEvent)); cancellable.
+            PLAYER_ARM_SWING = 0x12D,
+            /// Since 2.3. A player attacked or used an entity id the server does not know
+            /// ([`UnknownEntityEvent`](crate::v2::events::UnknownEntityEvent)).
+            PLAYER_USE_UNKNOWN_ENTITY = 0x12E,
+            /// Since 2.3. A player opened, closed or filtered a recipe book
+            /// ([`RecipeBookSettingsEvent`](crate::v2::events::RecipeBookSettingsEvent)).
+            PLAYER_RECIPE_BOOK_SETTINGS = 0x12F,
+            /// Since 2.3. A player's connection closed after it joined
+            /// ([`ConnectionCloseEvent`](crate::v2::events::ConnectionCloseEvent)), after `PLAYER_LEAVE`.
+            PLAYER_CONNECTION_CLOSE = 0x130,
+            /// Since 2.3. Where a joining player appears is decided
+            /// ([`SpawnLocationEvent`](crate::v2::events::SpawnLocationEvent)); runs on the global owner.
+            PLAYER_SPAWN_LOCATION = 0x131,
+            /// Since 2.3. The console or RCON is about to run a command
+            /// ([`ServerCommandEvent`](crate::v2::events::ServerCommandEvent)); cancellable.
+            SERVER_COMMAND = 0x132,
+            /// Since 2.3. A player or the console ran a command the server does not know
+            /// ([`UnknownCommandEvent`](crate::v2::events::UnknownCommandEvent)).
+            UNKNOWN_COMMAND = 0x133,
             /// An entity is about to take damage ([`EntityDamageEvent`](crate::v2::events::EntityDamageEvent)); cancellable.
             ENTITY_DAMAGE = 0x201,
             /// A mob died ([`EntityDeathEvent`](crate::v2::events::EntityDeathEvent)).

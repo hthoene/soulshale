@@ -39,6 +39,7 @@ mod chunk_batch;
 mod chunk_requests;
 mod chunk_state;
 mod chunks;
+mod client_events;
 mod commands;
 mod data;
 mod dialogs;
@@ -75,6 +76,9 @@ mod worlds;
 pub(crate) use bedrock_forms::BedrockForms;
 pub(crate) use chunk_requests::tick_chunk_runtime;
 pub(crate) use chunk_state::PluginTickets;
+pub(crate) use client_events::{
+    UnknownCommandMessage, connection_close, server_command, spawn_location, unknown_command,
+};
 pub(crate) use items::Stacks;
 pub(crate) use player_events::{
     game_mode_change, login, new_component, player_kick, player_message, plugin_game_mode,

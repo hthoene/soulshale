@@ -31,7 +31,8 @@ pub mod world;
 pub use chunks::{ChunkSource, PlayerChunks};
 pub use connection::{
     AdminRequest, AttackPose, ChatContext, ChatRequest, Connection, EntityAction, Handled,
-    PlayerChatState, PlayerState, SignedCommand, VehicleInput, effective_view_distance,
+    PlayerChatState, PlayerState, SignedCommand, VehicleInput, client_options,
+    client_options_event, effective_view_distance,
 };
 pub use movement::{Body, Kick, MoveContext, MoveRequest, Movement};
 pub use sink::PacketSink;
@@ -86,6 +87,12 @@ pub struct ClientInformation {
     pub allows_listing: bool,
     /// Which chat the player wants to see.
     pub chat_visibility: ChatVisibility,
+    /// Whether chat colors are shown.
+    pub chat_colors: bool,
+    /// Whether text filtering is on.
+    pub text_filtering: bool,
+    /// Which particles the client shows.
+    pub particle_status: soulshale_protocol::packets::common::ParticleStatus,
 }
 
 impl Default for ClientInformation {
@@ -98,6 +105,9 @@ impl Default for ClientInformation {
             main_hand: MainHand::Right,
             allows_listing: false,
             chat_visibility: ChatVisibility::Full,
+            chat_colors: true,
+            text_filtering: false,
+            particle_status: soulshale_protocol::packets::common::ParticleStatus::All,
         }
     }
 }

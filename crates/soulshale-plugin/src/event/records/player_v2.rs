@@ -453,3 +453,518 @@ impl<'a> AdvancementCriterionEvent<'a> {
         unsafe { crate::text::str(self.raw.criterion) }
     }
 }
+
+///  `PLAYER_CLIENT_OPTIONS`. Since 2.3.
+///
+/// The record of [`PlayerClientOptions`](super::super::PlayerClientOptions).
+#[derive(Debug)]
+pub struct ClientOptionsEvent<'a> {
+    raw: &'a mut abi::events::ClientOptionsEvent,
+}
+
+impl<'a> Event<'a> for ClientOptionsEvent<'a> {
+    type Raw = abi::events::ClientOptionsEvent;
+
+    fn wrap(raw: &'a mut abi::events::ClientOptionsEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> ClientOptionsEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::ClientOptionsEvent {
+        self.raw
+    }
+
+    ///  The player.
+    pub fn player(&self) -> abi::Uuid {
+        self.raw.player
+    }
+
+    ///  The language, e.g. `en_us`.
+    pub fn locale(&self) -> &'a str {
+        // SAFETY: the host's strings are valid during the handler.
+        unsafe { crate::text::str(self.raw.locale) }
+    }
+
+    ///  The view distance in chunks.
+    pub fn view_distance(&self) -> i32 {
+        self.raw.view_distance
+    }
+
+    ///  The chat visibility, Vanilla's id: 0 full, 1 system messages only, 2 hidden.
+    pub fn chat_visibility(&self) -> u32 {
+        self.raw.chat_visibility
+    }
+
+    ///  Whether chat colors are shown.
+    pub fn chat_colors(&self) -> bool {
+        self.raw.chat_colors != 0
+    }
+
+    ///  The shown skin parts, Vanilla's bit mask (cape 1, jacket 2, left sleeve 4,
+    ///  right sleeve 8, left pants 16, right pants 32, hat 64).
+    pub fn skin_parts(&self) -> u32 {
+        self.raw.skin_parts
+    }
+
+    ///  The main hand, Vanilla's id: 0 left, 1 right.
+    pub fn main_hand(&self) -> u32 {
+        self.raw.main_hand
+    }
+
+    ///  Whether text filtering is on.
+    pub fn text_filtering(&self) -> bool {
+        self.raw.text_filtering != 0
+    }
+
+    ///  Whether the player may be listed in the server list's player sample.
+    pub fn server_listings(&self) -> bool {
+        self.raw.server_listings != 0
+    }
+
+    ///  The particle status, Vanilla's id: 0 all, 1 decreased, 2 minimal.
+    pub fn particle_status(&self) -> u32 {
+        self.raw.particle_status
+    }
+}
+
+///  `PLAYER_CLIENT_LOADED`. Since 2.3.
+///
+/// The record of [`PlayerClientLoaded`](super::super::PlayerClientLoaded).
+#[derive(Debug)]
+pub struct ClientLoadedEvent<'a> {
+    raw: &'a mut abi::events::ClientLoadedEvent,
+}
+
+impl<'a> Event<'a> for ClientLoadedEvent<'a> {
+    type Raw = abi::events::ClientLoadedEvent;
+
+    fn wrap(raw: &'a mut abi::events::ClientLoadedEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> ClientLoadedEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::ClientLoadedEvent {
+        self.raw
+    }
+
+    ///  The player.
+    pub fn player(&self) -> abi::Uuid {
+        self.raw.player
+    }
+}
+
+///  `PLAYER_INPUT`. Since 2.3.
+///
+/// The record of [`PlayerInput`](super::super::PlayerInput).
+#[derive(Debug)]
+pub struct InputEvent<'a> {
+    raw: &'a mut abi::events::InputEvent,
+}
+
+impl<'a> Event<'a> for InputEvent<'a> {
+    type Raw = abi::events::InputEvent;
+
+    fn wrap(raw: &'a mut abi::events::InputEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> InputEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::InputEvent {
+        self.raw
+    }
+
+    ///  The player.
+    pub fn player(&self) -> abi::Uuid {
+        self.raw.player
+    }
+
+    ///  The keys held now (`input_key` bits).
+    pub fn keys(&self) -> u32 {
+        self.raw.keys
+    }
+}
+
+///  `PLAYER_ARM_SWING`. Since 2.3.
+///
+/// The record of [`PlayerArmSwing`](super::super::PlayerArmSwing).
+#[derive(Debug)]
+pub struct ArmSwingEvent<'a> {
+    raw: &'a mut abi::events::ArmSwingEvent,
+}
+
+impl<'a> Event<'a> for ArmSwingEvent<'a> {
+    type Raw = abi::events::ArmSwingEvent;
+
+    fn wrap(raw: &'a mut abi::events::ArmSwingEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> ArmSwingEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::ArmSwingEvent {
+        self.raw
+    }
+
+    ///  The player.
+    pub fn player(&self) -> abi::Uuid {
+        self.raw.player
+    }
+
+    ///  The hand, one of `hand`.
+    pub fn hand(&self) -> u32 {
+        self.raw.hand
+    }
+}
+
+///  `PLAYER_USE_UNKNOWN_ENTITY`. Since 2.3.
+///
+/// The record of [`PlayerUseUnknownEntity`](super::super::PlayerUseUnknownEntity).
+#[derive(Debug)]
+pub struct UnknownEntityEvent<'a> {
+    raw: &'a mut abi::events::UnknownEntityEvent,
+}
+
+impl<'a> Event<'a> for UnknownEntityEvent<'a> {
+    type Raw = abi::events::UnknownEntityEvent;
+
+    fn wrap(raw: &'a mut abi::events::UnknownEntityEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> UnknownEntityEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::UnknownEntityEvent {
+        self.raw
+    }
+
+    ///  The player.
+    pub fn player(&self) -> abi::Uuid {
+        self.raw.player
+    }
+
+    ///  The entity id the client sent (no entity of the server has it, e.g. one a
+    ///  plugin only sent to the client).
+    pub fn entity_id(&self) -> i32 {
+        self.raw.entity_id
+    }
+
+    ///  Whether the player attacked it (else it interacted).
+    pub fn attack(&self) -> bool {
+        self.raw.attack != 0
+    }
+
+    ///  The hand, one of `hand` (the main hand for an attack).
+    pub fn hand(&self) -> u32 {
+        self.raw.hand
+    }
+
+    ///  Where the player clicked, relative to the entity's position; zero for an attack.
+    pub fn point(&self) -> abi::Vec3 {
+        self.raw.point
+    }
+}
+
+///  `PLAYER_RECIPE_BOOK_SETTINGS`. Since 2.3.
+///
+/// The record of [`PlayerRecipeBookSettings`](super::super::PlayerRecipeBookSettings).
+#[derive(Debug)]
+pub struct RecipeBookSettingsEvent<'a> {
+    raw: &'a mut abi::events::RecipeBookSettingsEvent,
+}
+
+impl<'a> Event<'a> for RecipeBookSettingsEvent<'a> {
+    type Raw = abi::events::RecipeBookSettingsEvent;
+
+    fn wrap(raw: &'a mut abi::events::RecipeBookSettingsEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> RecipeBookSettingsEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::RecipeBookSettingsEvent {
+        self.raw
+    }
+
+    ///  The player.
+    pub fn player(&self) -> abi::Uuid {
+        self.raw.player
+    }
+
+    ///  The book, Vanilla's id: 0 crafting, 1 furnace, 2 blast furnace, 3 smoker.
+    pub fn book(&self) -> u32 {
+        self.raw.book
+    }
+
+    ///  Whether the book is open.
+    pub fn open(&self) -> bool {
+        self.raw.open != 0
+    }
+
+    ///  Whether it shows only craftable recipes.
+    pub fn filtering(&self) -> bool {
+        self.raw.filtering != 0
+    }
+}
+
+///  `PLAYER_CONNECTION_CLOSE`. Since 2.3.
+///
+/// The record of [`PlayerConnectionClose`](super::super::PlayerConnectionClose).
+#[derive(Debug)]
+pub struct ConnectionCloseEvent<'a> {
+    raw: &'a mut abi::events::ConnectionCloseEvent,
+}
+
+impl<'a> Event<'a> for ConnectionCloseEvent<'a> {
+    type Raw = abi::events::ConnectionCloseEvent;
+
+    fn wrap(raw: &'a mut abi::events::ConnectionCloseEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> ConnectionCloseEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::ConnectionCloseEvent {
+        self.raw
+    }
+
+    ///  The player.
+    pub fn player(&self) -> abi::Uuid {
+        self.raw.player
+    }
+
+    ///  Its name.
+    pub fn name(&self) -> &'a str {
+        // SAFETY: the host's strings are valid during the handler.
+        unsafe { crate::text::str(self.raw.name) }
+    }
+
+    ///  Its IP address.
+    pub fn address(&self) -> &'a str {
+        // SAFETY: the host's strings are valid during the handler.
+        unsafe { crate::text::str(self.raw.address) }
+    }
+}
+
+///  `PLAYER_SPAWN_LOCATION`. Since 2.3.
+///
+/// The record of [`PlayerSpawnLocation`](super::super::PlayerSpawnLocation).
+#[derive(Debug)]
+pub struct SpawnLocationEvent<'a> {
+    raw: &'a mut abi::events::SpawnLocationEvent,
+}
+
+impl<'a> Event<'a> for SpawnLocationEvent<'a> {
+    type Raw = abi::events::SpawnLocationEvent;
+
+    fn wrap(raw: &'a mut abi::events::SpawnLocationEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> SpawnLocationEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::SpawnLocationEvent {
+        self.raw
+    }
+
+    ///  The player.
+    pub fn player(&self) -> abi::Uuid {
+        self.raw.player
+    }
+
+    ///  Its name.
+    pub fn name(&self) -> &'a str {
+        // SAFETY: the host's strings are valid during the handler.
+        unsafe { crate::text::str(self.raw.name) }
+    }
+
+    ///  Whether the server has no saved data of the player (its first join).
+    pub fn new_player(&self) -> bool {
+        self.raw.new_player != 0
+    }
+
+    ///  Where the player appears: its saved place, else the world spawn (a new player
+    ///  then lands around it); changeable (a new player lands exactly there).
+    pub fn location(&self) -> abi::Location {
+        self.raw.location
+    }
+
+    /// Changes `location`.
+    pub fn set_location(&mut self, value: abi::Location) {
+        self.raw.location = value;
+    }
+}
+
+///  `SERVER_COMMAND`. Since 2.3.
+///
+/// The record of [`ServerCommand`](super::super::ServerCommand).
+#[derive(Debug)]
+pub struct ServerCommandEvent<'a> {
+    raw: &'a mut abi::events::ServerCommandEvent,
+}
+
+impl<'a> Event<'a> for ServerCommandEvent<'a> {
+    type Raw = abi::events::ServerCommandEvent;
+
+    fn wrap(raw: &'a mut abi::events::ServerCommandEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> ServerCommandEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::ServerCommandEvent {
+        self.raw
+    }
+
+    ///  Who runs it, one of `command_sender`.
+    pub fn sender(&self) -> u32 {
+        self.raw.sender
+    }
+
+    ///  The command line without `/`.
+    pub fn command(&self) -> &'a str {
+        // SAFETY: the host's strings are valid during the handler.
+        unsafe { crate::text::str(self.raw.command) }
+    }
+
+    ///  Replaces the command line that runs (plain).
+    pub fn set_command(&mut self, text: &crate::Text) {
+        crate::event::set_text(self.raw.command_out, text);
+    }
+}
+
+///  `UNKNOWN_COMMAND`. Since 2.3.
+///
+/// The record of [`UnknownCommand`](super::super::UnknownCommand).
+#[derive(Debug)]
+pub struct UnknownCommandEvent<'a> {
+    raw: &'a mut abi::events::UnknownCommandEvent,
+}
+
+impl<'a> Event<'a> for UnknownCommandEvent<'a> {
+    type Raw = abi::events::UnknownCommandEvent;
+
+    fn wrap(raw: &'a mut abi::events::UnknownCommandEvent) -> Self {
+        Self { raw }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> UnknownCommandEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::UnknownCommandEvent {
+        self.raw
+    }
+
+    ///  The player who ran it; nil for the console.
+    pub fn player(&self) -> abi::Uuid {
+        self.raw.player
+    }
+
+    ///  The command line without `/`.
+    pub fn command(&self) -> &'a str {
+        // SAFETY: the host's strings are valid during the handler.
+        unsafe { crate::text::str(self.raw.command) }
+    }
+
+    ///  The error message as a JSON text component.
+    pub fn message(&self) -> &'a str {
+        // SAFETY: the host's strings are valid during the handler.
+        unsafe { crate::text::str(self.raw.message) }
+    }
+
+    ///  Replaces the error message; an empty text sends none.
+    pub fn set_message(&mut self, text: &crate::Text) {
+        crate::event::set_text(self.raw.message_out, text);
+    }
+}

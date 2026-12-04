@@ -721,7 +721,7 @@ impl ServerWorld {
         let state = crate::border::level_packets(&self.level.border, global);
         // `PrepareSpawnTask`: a new player lands around the world spawn
         // (`PlayerSpawnFinder.findSpawn`).
-        let fresh = arrival.saved.is_none().then(|| {
+        let fresh = (arrival.saved.is_none() && arrival.spawn_at.is_none()).then(|| {
             let (spawn, _) = effective_spawn(&self.level, self.players.level.spawn);
             let radius = global
                 .level
