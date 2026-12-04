@@ -1,4 +1,4 @@
-abi 2.5
+abi 2.6
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 const event::PLAYER_JOIN: u32 = 257
 const event::PLAYER_LEAVE: u32 = 258

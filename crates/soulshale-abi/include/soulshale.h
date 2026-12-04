@@ -190,6 +190,8 @@ typedef struct SsObjectiveInfo SsObjectiveInfo;
 typedef struct SsScoreInfo SsScoreInfo;
 typedef struct SsBossBarState SsBossBarState;
 typedef struct SsBossBarInfo SsBossBarInfo;
+typedef struct SsEntityBarState SsEntityBarState;
+typedef struct SsEntityBarInfo SsEntityBarInfo;
 typedef struct SsServerStats SsServerStats;
 typedef struct SsAccessEntry SsAccessEntry;
 typedef struct SsDamageSpec SsDamageSpec;
@@ -576,6 +578,9 @@ typedef struct SsListSink_CriterionProgress { uint32_t size; void *state; void (
 
 /** Receives a list one element after another. */
 typedef struct SsListSink_DataValue { uint32_t size; void *state; void (*push)(void *state, const SsDataValue *item); } SsListSink_DataValue;
+
+/** Receives a list one element after another. */
+typedef struct SsListSink_EntityBarInfo { uint32_t size; void *state; void (*push)(void *state, const SsEntityBarInfo *item); } SsListSink_EntityBarInfo;
 
 /** Receives a list one element after another. */
 typedef struct SsListSink_EntityInfo { uint32_t size; void *state; void (*push)(void *state, const SsEntityInfo *item); } SsListSink_EntityInfo;
@@ -5607,6 +5612,58 @@ struct SsBossBarInfo {
 };
 
 /**
+ * The boss bar of an entity (`entity_bar`, `set_entity_bar`). Since 2.1.
+ */
+struct SsEntityBarState {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Its progress, 0 to 1.
+     */
+    float progress;
+    /**
+     * One of `bossbar_color`.
+     */
+    uint32_t color;
+    /**
+     * One of `bossbar_style`.
+     */
+    uint32_t style;
+    /**
+     * `bossbar_flag` bits.
+     */
+    uint32_t flags;
+    /**
+     * Visible.
+     */
+    SsBool visible;
+};
+
+/**
+ * The boss bar of an entity with its name and players (`entity_bar`). Since 2.1.
+ */
+struct SsEntityBarInfo {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * Its name as JSON text.
+     */
+    SsStr name;
+    /**
+     * Its state.
+     */
+    SsEntityBarState state;
+    /**
+     * The players it is shown to.
+     */
+    SsItems_Uuid players;
+};
+
+/**
  * What `stats` reports.
  */
 struct SsServerStats {
@@ -7612,7 +7669,7 @@ struct SsData {
  */
 #define SS_EVENTS_NAME "soulshale.events"
 #define SS_EVENTS_MAJOR 2
-#define SS_EVENTS_MINOR 5
+#define SS_EVENTS_MINOR 6
 struct SsEvents {
     uint32_t size;
     uint16_t major;
@@ -7991,7 +8048,7 @@ struct SsScoreboard {
  */
 #define SS_BOSS_BARS_NAME "soulshale.bossbars"
 #define SS_BOSS_BARS_MAJOR 2
-#define SS_BOSS_BARS_MINOR 0
+#define SS_BOSS_BARS_MINOR 1
 struct SsBossBars {
     uint32_t size;
     uint16_t major;
@@ -8029,6 +8086,25 @@ struct SsBossBars {
      * unknown key.
      */
     SsStatus (*info)(SsPluginId plugin, SsStr key, const SsListSink_BossBarInfo *out);
+    /**
+     * Since 2.1. The boss bar of an entity (a wither's, the ender dragon's of its fight)
+     * with its name and players (one element); `status::NOT_FOUND` for an entity
+     * without one.
+     */
+    SsStatus (*entity_bar)(SsContext *ctx, SsUuid entity, const SsListSink_EntityBarInfo *out);
+    /**
+     * Since 2.1. Changes the boss bar of an entity. The game changes it on as Vanilla
+     * does: the progress follows the entity's health, the players those near it.
+     */
+    SsStatus (*set_entity_bar)(SsContext *ctx, SsUuid entity, const SsEntityBarState *state);
+    /**
+     * Since 2.1. Renames the boss bar of an entity (until the entity is renamed).
+     */
+    SsStatus (*set_entity_bar_name)(SsContext *ctx, SsUuid entity, SsText name);
+    /**
+     * Since 2.1. Shows (non-zero) or hides the boss bar of an entity for a player.
+     */
+    SsStatus (*show_entity_bar)(SsContext *ctx, SsUuid entity, SsUuid player, SsBool shown);
 };
 
 /**
@@ -8498,7 +8574,7 @@ struct SsWorlds {
  */
 #define SS_BLOCKS_NAME "soulshale.blocks"
 #define SS_BLOCKS_MAJOR 2
-#define SS_BLOCKS_MINOR 3
+#define SS_BLOCKS_MINOR 4
 struct SsBlocks {
     uint32_t size;
     uint16_t major;
@@ -8614,6 +8690,17 @@ struct SsBlocks {
      * `status::INVALID_ARGUMENT` for an entity that is no bee.
      */
     SsStatus (*add_bee)(SsContext *ctx, SsWorldHandle world, SsBlockPos pos, SsUuid bee, SsBool *out);
+    /**
+     * Since 2.4. Whether a face of a state gives a support (`isFaceSturdy` on an empty
+     * level; `face` from `face`, `support` from `support_type`).
+     */
+    SsStatus (*face_sturdy)(SsPluginId plugin, SsBlockState state, uint32_t face, uint32_t support, SsBool *out);
+    /**
+     * Since 2.4. The collision boxes of a state at `pos` without an entity
+     * (`getCollisionShape`), relative to the block's corner: the random offset of bamboo
+     * and pointed dripstone at `pos` included.
+     */
+    SsStatus (*state_shape)(SsPluginId plugin, SsBlockState state, SsBlockPos pos, const SsListSink_Aabb *out);
 };
 
 /**
@@ -10236,6 +10323,13 @@ struct SsMaps {
 #define SS_BOSSBAR_STYLE_NOTCHED_20 4u
 
 /**
+ * Flags of an entity's boss bar (`EntityBarState::flags`). Since 2.1.
+ */
+#define SS_BOSSBAR_FLAG_DARKEN_SCREEN 1u
+#define SS_BOSSBAR_FLAG_PLAY_MUSIC 2u
+#define SS_BOSSBAR_FLAG_CREATE_FOG 4u
+
+/**
  * The server's access lists (`access_set`, `access_get`).
  */
 #define SS_ACCESS_LIST_OPERATOR 0u
@@ -10544,6 +10638,13 @@ struct SsMaps {
 #define SS_TICK_KIND_SCHEDULED 0u
 #define SS_TICK_KIND_RANDOM 1u
 #define SS_TICK_KIND_FLUID 2u
+
+/**
+ * Which support of a face `face_sturdy` checks (`SupportType`). Since 2.4.
+ */
+#define SS_SUPPORT_TYPE_FULL 0u
+#define SS_SUPPORT_TYPE_CENTER 1u
+#define SS_SUPPORT_TYPE_RIGID 2u
 
 /**
  * How far a chunk is loaded, Vanilla's `FullChunkStatus`.

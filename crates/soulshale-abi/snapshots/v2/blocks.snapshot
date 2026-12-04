@@ -1,4 +1,4 @@
-abi 2.3
+abi 2.4
 const set_mode::UPDATE: u32 = 0
 const set_mode::NO_PHYSICS: u32 = 1
 const block_limits::MAX_BOX_VOLUME: u32 = 16777216
@@ -13,6 +13,9 @@ const signal_kind::DIRECT: u32 = 3
 const tick_kind::SCHEDULED: u32 = 0
 const tick_kind::RANDOM: u32 = 1
 const tick_kind::FLUID: u32 = 2
+const support_type::FULL: u32 = 0
+const support_type::CENTER: u32 = 1
+const support_type::RIGID: u32 = 2
 struct Light size=8 align=4
   sky: u32 @0
   block: u32 @4
@@ -21,7 +24,7 @@ struct BellState size=16 align=4
   shaking_ticks: i32 @4
   resonating: u32 @8
   resonating_ticks: i32 @12
-struct Blocks size=184 align=8
+struct Blocks size=200 align=8
   parse_state(plugin:PluginId,text:Str)->BlockState [global] @8
   state_text(plugin:PluginId,state:BlockState)->Str [global] @16
   state_type(plugin:PluginId,state:BlockState)->Key [global] @24
@@ -44,3 +47,5 @@ struct Blocks size=184 align=8
   bell(ctx:Ctx,world:WorldHandle,pos:BlockPos)->BellState [read(world,pos)] @160
   release_bees(ctx:Ctx,world:WorldHandle,pos:BlockPos)->Each<Uuid> [write(world,pos)] @168
   add_bee(ctx:Ctx,world:WorldHandle,pos:BlockPos,bee:Uuid)->Bool [write(world,pos)] @176
+  face_sturdy(plugin:PluginId,state:BlockState,face:u32,support:u32)->Bool [global] @184
+  state_shape(plugin:PluginId,state:BlockState,pos:BlockPos)->Each<Aabb> [global] @192

@@ -50,6 +50,15 @@ decl! {
             /// The fluid's scheduled tick (`FluidState.tick`).
             FLUID = 2,
         }
+        /// Which support of a face `face_sturdy` checks (`SupportType`). Since 2.4.
+        pub mod support_type: u32 {
+            /// The whole face.
+            FULL = 0,
+            /// The centre of the face (a lantern hangs from it).
+            CENTER = 1,
+            /// The rim of the face (a bell's support).
+            RIGID = 2,
+        }
     }
     structs {
         /// The light at a position.
@@ -80,7 +89,7 @@ interface! {
     /// Blocks on their owner. States are numeric ([`BlockState`]); `parse_state` and
     /// `state_text` convert them from and to text. Block arrays over a [`BlockBox`] are indexed
     /// `((y - min.y) * size_z + (z - min.z)) * size_x + (x - min.x)`.
-    pub interface Blocks = "soulshale.blocks" (2, 3), export soulshale_blocks {
+    pub interface Blocks = "soulshale.blocks" (2, 4), export soulshale_blocks {
         /// The state of a text (`minecraft:stone`, `minecraft:oak_log[axis=x]`).
         fn parse_state(plugin: PluginId, text: Str) -> BlockState [global];
         /// The text of a state, e.g. `minecraft:oak_log[axis=y]`.
@@ -148,6 +157,13 @@ interface! {
         /// false when the hive is full; [`status::NOT_FOUND`] for a block that is no hive,
         /// [`status::INVALID_ARGUMENT`] for an entity that is no bee.
         fn add_bee(ctx: Ctx, world: WorldHandle, pos: BlockPos, bee: Uuid) -> Bool [write(world, pos)];
+        /// Since 2.4. Whether a face of a state gives a support (`isFaceSturdy` on an empty
+        /// level; `face` from [`face`], `support` from [`support_type`]).
+        fn face_sturdy(plugin: PluginId, state: BlockState, face: u32, support: u32) -> Bool [global];
+        /// Since 2.4. The collision boxes of a state at `pos` without an entity
+        /// (`getCollisionShape`), relative to the block's corner: the random offset of bamboo
+        /// and pointed dripstone at `pos` included.
+        fn state_shape(plugin: PluginId, state: BlockState, pos: BlockPos) -> Each<Aabb> [global];
     }
 }
 

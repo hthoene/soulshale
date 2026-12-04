@@ -20,14 +20,11 @@ use soulshale_base::{Aabb, BlockPos, Direction, Vec3};
 use soulshale_data::block::{BlockState, ids as block_ids};
 use soulshale_data::entity::ids as entity_ids;
 use soulshale_nbt::{Compound, Tag};
-use soulshale_protocol::packets::play::clientbound::{BossBarColor, BossBarFlags, BossBarOverlay};
-use soulshale_protocol::text::Component;
 use soulshale_world::entity::{EntityId, NewEntity, Rotation};
 use soulshale_worldgen::behaviour::StateExt;
 
 use super::data;
 use super::special::{SpecialData, SpecialTick};
-use crate::boss_bar::BossBar;
 use crate::effect::{EffectInstance, MobEffect};
 use crate::entities::Entities;
 use crate::level::explosion::BlockResistance;
@@ -43,8 +40,6 @@ use crate::mob::{
 use crate::survival::damage::{DamageSource, tag};
 use crate::survival::player::Env;
 use crate::survival::rules::{Difficulty, Rule};
-mod bar;
-use bar::sync_bar;
 
 /// `INVULNERABLE_TICKS`: the charge-up after summoning.
 pub const INVULNERABLE_TICKS: i32 = 220;
@@ -1143,46 +1138,9 @@ fn global_spawn_event(t: &mut Tick<'_, '_>) {
 
 // --- Boss bar -------------------------------------------------------------------------------
 
-fn new_bar(id: u128) -> BossBar {
-    BossBar::new(
-        id,
-        Component::translatable(Kind::Wither.translation_key(), Vec::new()),
-        BossBarColor::Purple,
-        BossBarOverlay::Progress,
-    )
-    .with_flags(BossBarFlags {
-        darken_screen: true,
-        play_music: false,
-        create_fog: false,
-    })
-}
-
-/// `bossEvent.setProgress`.
-fn set_bar_progress(t: &mut Tick<'_, '_>, progress: f32) {
-    let id = t.id;
-    let bar_id = state(t.mob_ref()).map_or(0, |s| s.bar_id);
-    let bar = t.cx.boss_bars.entry(id).or_insert_with(|| new_bar(bar_id));
-    bar.set_progress(progress, t.env.out);
-}
-
-/// Removes the boss bars of entities that are gone (removed, died or unloaded) from their
-/// players. Run once per tick after the entity tick.
-pub fn sweep_boss_bars(
-    cx: &mut MobContext,
-    ents: &Entities,
-    out: &mut Vec<crate::survival::Effect>,
-) {
-    if cx.boss_bars.is_empty() {
-        return;
-    }
-    cx.boss_bars.retain(|&id, bar| {
-        let alive = ents.mob(id).is_some_and(|m| !m.removed);
-        if !alive {
-            bar.remove_all_players(out);
-        }
-        alive
-    });
-}
+mod bar;
+pub use bar::{bar_seed, plugin_bar, sweep_boss_bars};
+use bar::{set_bar_progress, sync_bar};
 
 // --- Damage and death -----------------------------------------------------------------------
 

@@ -6,7 +6,7 @@
 [lines]
 "crates/soulshale-bedrock/src/items.rs" = 1615
 "crates/soulshale-bedrock/src/packets.rs" = 2639
-"crates/soulshale-bedrock/src/session.rs" = 2169
+"crates/soulshale-bedrock/src/session.rs" = 2173
 "crates/soulshale-bedrock/src/session/play.rs" = 2395
 "crates/soulshale-config/src/migrate.rs" = 1733
 "crates/soulshale-game/src/advancements/predicate.rs" = 2848
@@ -43,7 +43,8 @@
 "crates/soulshale-game/src/player/play.rs" = 2941
 "crates/soulshale-game/src/player/play/item_use.rs" = 1554
 "crates/soulshale-game/src/recipe/mod.rs" = 2327
-"crates/soulshale-game/src/survival/player.rs" = 4652
+"crates/soulshale-game/src/survival/player.rs" = 4686
+"crates/soulshale-multiversion/src/legacy.rs" = 1539
 "crates/soulshale-multiversion/src/step.rs" = 2617
 "crates/soulshale-protocol/src/components.rs" = 1615
 "crates/soulshale-protocol/src/components_nbt.rs" = 1953

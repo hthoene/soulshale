@@ -50,7 +50,7 @@ pub use advancements::{AdvancementsGlobal, AdvancementsRead};
 pub use ai::{AiRead, AiWrite};
 pub use bedrock::BedrockGlobal;
 pub use blocks::{BlocksGlobal, BlocksRead, BlocksWrite};
-pub use bossbars::BossBarsGlobal;
+pub use bossbars::{BossBarsGlobal, BossBarsRead, BossBarsWrite};
 pub use chunks::{ChunksGlobal, ChunksRead, ChunksWrite};
 pub use commands::CommandsGlobal;
 pub use data::DataGlobal;
@@ -242,13 +242,13 @@ super_traits! {
 super_traits! {
     /// The `[read]` functions of every interface, answered by a world (or a read-only view of
     /// it while it ticks).
-    WorldRead: Owned, AdvancementsRead, AiRead, BlocksRead, ChunksRead, EntitiesRead, InventoriesRead,
+    WorldRead: Owned, AdvancementsRead, AiRead, BlocksRead, BossBarsRead, ChunksRead, EntitiesRead, InventoriesRead,
         LootRead, PlayersRead, RaidsRead, RecipesRead, WorldsRead
 }
 
 super_traits! {
     /// Every owner-bound function, answered by a world its owner lends for a callback.
-    World: WorldRead, AiWrite, BlocksWrite, ChunksWrite, EntitiesWrite, InventoriesWrite,
+    World: WorldRead, AiWrite, BlocksWrite, BossBarsWrite, ChunksWrite, EntitiesWrite, InventoriesWrite,
         PlayersWrite, RaidsWrite, RecipesWrite, WorldsWrite
 }
 

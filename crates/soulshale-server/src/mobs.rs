@@ -55,6 +55,7 @@ impl BlockAccess for NoBlocks {
     }
 }
 
+mod bosses;
 mod gravity;
 mod player_events;
 mod saved;
@@ -333,18 +334,6 @@ impl WorldMobs {
         self.apply_explosion_hurts(level, survival, global, dimension);
         self.apply_actions(level, survival, global, dimension);
         survival.deliver(level, global);
-    }
-
-    /// Hands the fight's changed state to its saved data.
-    fn store_fight(&mut self) {
-        if let (Some(fight), Some(data)) = (&mut self.fight, &self.fight_data)
-            && fight.take_dirty()
-        {
-            *data
-                .0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(fight.save());
-        }
     }
 
     /// What the dragon and the crystals reported, handed to the fight.

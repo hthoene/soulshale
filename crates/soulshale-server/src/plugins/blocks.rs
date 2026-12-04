@@ -2,11 +2,11 @@
 //! of states, block entities, biomes and light.
 
 use soulshale_abi::v2::blocks::{
-    BellState, Light, block_limits, destroy_flag, set_mode, signal_kind, tick_kind,
+    BellState, Light, block_limits, destroy_flag, set_mode, signal_kind, support_type, tick_kind,
 };
 use soulshale_abi::v2::{
-    BlockBox, BlockPos, BlockState, ItemStack as Handle, Key, Uuid, WorldHandle, block_state,
-    status,
+    Aabb, BlockBox, BlockPos, BlockState, ItemStack as Handle, Key, Uuid, Vec3, WorldHandle,
+    block_state, status,
 };
 use soulshale_base::Direction;
 use soulshale_nbt::Tag;
@@ -98,6 +98,53 @@ impl BlocksGlobal for Services {
 
     fn state_type(&self, _caller: &Caller<'_>, state: BlockState) -> Result<Key> {
         keys::intern(self::state(state)?.block().name())
+    }
+
+    fn face_sturdy(
+        &self,
+        _caller: &Caller<'_>,
+        state: BlockState,
+        face: u32,
+        support: u32,
+    ) -> Result<bool> {
+        use soulshale_worldgen::behaviour::{SupportType, is_face_sturdy};
+        let support = match support {
+            support_type::FULL => SupportType::Full,
+            support_type::CENTER => SupportType::Center,
+            support_type::RIGID => SupportType::Rigid,
+            _ => return Err(Error::invalid("unknown support type")),
+        };
+        Ok(is_face_sturdy(
+            self::state(state)?,
+            self::face(face)?,
+            support,
+        ))
+    }
+
+    fn state_shape(
+        &self,
+        _caller: &Caller<'_>,
+        state: BlockState,
+        pos: BlockPos,
+        out: &mut dyn FnMut(&Aabb),
+    ) -> Result<()> {
+        let state = self::state(state)?;
+        let (dx, dz) = soulshale_game::mob::physics::collision_offset(state, pos.x, pos.z);
+        for b in state.collision_shape() {
+            out(&Aabb {
+                min: Vec3 {
+                    x: b[0] + dx,
+                    y: b[1],
+                    z: b[2] + dz,
+                },
+                max: Vec3 {
+                    x: b[3] + dx,
+                    y: b[4],
+                    z: b[5] + dz,
+                },
+            });
+        }
+        Ok(())
     }
 }
 

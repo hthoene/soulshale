@@ -35,6 +35,15 @@ decl! {
             /// 20 notches.
             NOTCHED_20 = 4,
         }
+        /// Flags of an entity's boss bar ([`EntityBarState::flags`]). Since 2.1.
+        pub mod bossbar_flag: u32 {
+            /// Darkens the sky (the wither's bar).
+            DARKEN_SCREEN = 1,
+            /// Plays the boss music (the ender dragon's bar).
+            PLAY_MUSIC = 2,
+            /// Creates fog (the ender dragon's bar).
+            CREATE_FOG = 4,
+        }
     }
     structs {
         /// A boss bar's state (`get`, `set`).
@@ -65,6 +74,32 @@ decl! {
             /// The players it is shown to.
             pub players: Items<Uuid>,
         }
+        /// The boss bar of an entity (`entity_bar`, `set_entity_bar`). Since 2.1.
+        pub struct EntityBarState {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Its progress, 0 to 1.
+            pub progress: f32,
+            /// One of [`bossbar_color`].
+            pub color: u32,
+            /// One of [`bossbar_style`].
+            pub style: u32,
+            /// [`bossbar_flag`] bits.
+            pub flags: u32,
+            /// Visible.
+            pub visible: Bool,
+        }
+        /// The boss bar of an entity with its name and players (`entity_bar`). Since 2.1.
+        pub struct EntityBarInfo {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// Its name as JSON text.
+            pub name: Str,
+            /// Its state.
+            pub state: EntityBarState,
+            /// The players it is shown to.
+            pub players: Items<Uuid>,
+        }
     }
 }
 
@@ -73,7 +108,7 @@ output_by_pointer!(BossBarState);
 interface! {
     /// Custom boss bars. A key is `namespace:path`; without a namespace the plugin's id. From
     /// any thread.
-    pub interface BossBars = "soulshale.bossbars" (2, 0), export soulshale_bossbars {
+    pub interface BossBars = "soulshale.bossbars" (2, 1), export soulshale_bossbars {
         /// Creates a boss bar with a name.
         fn create(plugin: PluginId, key: Str, name: Text) [global];
         /// Removes a boss bar.
@@ -91,6 +126,17 @@ interface! {
         /// A boss bar with its name and players (one element); [`status::NOT_FOUND`] for an
         /// unknown key.
         fn info(plugin: PluginId, key: Str) -> Each<BossBarInfo> [global];
+        /// Since 2.1. The boss bar of an entity (a wither's, the ender dragon's of its fight)
+        /// with its name and players (one element); [`status::NOT_FOUND`] for an entity
+        /// without one.
+        fn entity_bar(ctx: Ctx, entity: Uuid) -> Each<EntityBarInfo> [read(entity)];
+        /// Since 2.1. Changes the boss bar of an entity. The game changes it on as Vanilla
+        /// does: the progress follows the entity's health, the players those near it.
+        fn set_entity_bar(ctx: Ctx, entity: Uuid, state: In<EntityBarState>) [write(entity)];
+        /// Since 2.1. Renames the boss bar of an entity (until the entity is renamed).
+        fn set_entity_bar_name(ctx: Ctx, entity: Uuid, name: Text) [write(entity)];
+        /// Since 2.1. Shows (non-zero) or hides the boss bar of an entity for a player.
+        fn show_entity_bar(ctx: Ctx, entity: Uuid, player: Uuid, shown: Bool) [write(entity)];
     }
 }
 
