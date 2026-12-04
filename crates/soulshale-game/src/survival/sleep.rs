@@ -182,7 +182,7 @@ fn use_bed(level: &mut Level, player: EntityId, pos: BlockPos, hooks: &dyn GameH
         }
         return;
     }
-    if let Err(Some(message)) = start_sleep_in_bed(level, player, state, &rule, pos, hooks) {
+    if let Err(Some(message)) = start_sleep_in_bed(level, player, state, &rule, pos, false, hooks) {
         send_overlay(level, player, *message);
     }
 }
@@ -322,13 +322,47 @@ fn free_at(level: &Level, pos: BlockPos) -> bool {
             .is_none_or(|d| d.block_in_tag(block.0, "minecraft:causes_suffocation")))
 }
 
-/// `ServerPlayer.startSleepInBed`: `Err` with the message of the problem.
+/// A plugin's `startSleepInBed(pos, force)` (Bukkit's `HumanEntity.sleep`) on the bed at `pos`
+/// (its head, as a bed use takes it): `force` ignores the time of day and monsters nearby.
+/// Returns whether the player sleeps in it now.
+pub fn plugin_sleep(
+    level: &mut Level,
+    player: EntityId,
+    pos: BlockPos,
+    force: bool,
+    hooks: &dyn GameHooks,
+) -> bool {
+    let mut state = level.block(pos);
+    if !bed::is_bed(state) {
+        return false;
+    }
+    let mut pos = pos;
+    if state.value("part") != Some("head") {
+        let [x, _, z] = bed::facing(state).normal();
+        pos = pos.offset(x, 0, z);
+        state = level.block(pos);
+        if !bed::is_bed(state) {
+            return false;
+        }
+    }
+    let rule = bed::bed_rule(level, state, pos).into_owned();
+    let result = start_sleep_in_bed(level, player, state, &rule, pos, force, hooks);
+    result.is_ok()
+        && level
+            .entities
+            .player(player)
+            .is_some_and(|p| p.survival.sleeping_pos == Some(pos))
+}
+
+/// `ServerPlayer.startSleepInBed`: `Err` with the message of the problem; `force` (a plugin's)
+/// ignores the time of day and monsters nearby.
 fn start_sleep_in_bed(
     level: &mut Level,
     player: EntityId,
     state: BlockState,
     rule: &BedRule,
     pos: BlockPos,
+    force: bool,
     hooks: &dyn GameHooks,
 ) -> Result<(), Option<Box<Component>>> {
     let (Some(e), Some(p)) = (
@@ -343,7 +377,7 @@ fn start_sleep_in_bed(
     let (at, rot, uuid) = (e.pos(), e.rot(), e.uuid());
     let creative = p.game_mode == GameMode::Creative;
     let dark = bed::is_dark_outside(level);
-    let can_sleep = rule.can_sleep.test(dark);
+    let can_sleep = rule.can_sleep.test(dark || force);
     let can_set_spawn = rule.can_set_spawn.test(dark);
     let facing = bed::facing(state);
     // `bedInRange`: the head or the foot within 3 blocks (2 up and down).
@@ -378,7 +412,7 @@ fn start_sleep_in_bed(
     if !can_sleep {
         return Err(rule.error_message.clone().map(Box::new));
     }
-    if !creative && monsters_near(level, player, pos) {
+    if !creative && !force && monsters_near(level, player, pos) {
         return Err(Some(Box::new(translatable("block.minecraft.bed.not_safe"))));
     }
     if hooks.bed_enter(uuid, pos, state) && start_sleeping(level, player, pos) {

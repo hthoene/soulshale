@@ -207,6 +207,26 @@ fn beehive<'a>(t: &'a Tick<'_, '_>) -> Option<&'a Beehive> {
     beehive::hive(t.level, pos)
 }
 
+/// `addOccupant(bee)` of the hive at `hive` (not full): the bee leaves its vehicle,
+/// passengers and lead, is saved and leaves the world; the hive takes it in right after this
+/// tick.
+pub fn enter_hive(t: &mut Tick<'_, '_>, hive: BlockPos) {
+    // `stopRiding`, `ejectPassengers`, `dropLeash`.
+    let id = t.id;
+    crate::riding::stop_riding(t.ents, t.env, id);
+    crate::riding::eject_passengers(t.ents, t.env, id);
+    crate::mob::tame::drop_leash(t.ents, t.env, id, true);
+    let data = crate::mob::nbt::save_mob(&t.core(), t.mob_ref());
+    let flower = st(t.mob_ref()).flower_pos;
+    t.cx.actions.push(WorldAction::EnterHive {
+        hive,
+        bee: t.id,
+        data: Box::new(data),
+        flower,
+    });
+    t.mob().removed = true;
+}
+
 /// `isHiveValid`.
 fn is_hive_valid(t: &Tick<'_, '_>) -> bool {
     beehive(t).is_some()
@@ -632,20 +652,7 @@ pub(super) fn start(t: &mut Tick<'_, '_>, g: &mut Goal) {
             if let Some(hive) = st(t.mob_ref()).hive_pos
                 && beehive(t).is_some_and(|h| !h.is_full())
             {
-                // `stopRiding`, `ejectPassengers`, `dropLeash`.
-                let id = t.id;
-                crate::riding::stop_riding(t.ents, t.env, id);
-                crate::riding::eject_passengers(t.ents, t.env, id);
-                crate::mob::tame::drop_leash(t.ents, t.env, id, true);
-                let data = crate::mob::nbt::save_mob(&t.core(), t.mob_ref());
-                let flower = st(t.mob_ref()).flower_pos;
-                t.cx.actions.push(WorldAction::EnterHive {
-                    hive,
-                    bee: t.id,
-                    data: Box::new(data),
-                    flower,
-                });
-                t.mob().removed = true;
+                enter_hive(t, hive);
             }
         }
         Goal::BeeLocateHive => {
