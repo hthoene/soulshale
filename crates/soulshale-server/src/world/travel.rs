@@ -102,6 +102,9 @@ pub(crate) struct Traveller {
     /// The vehicle (by UUID) it rides again on arrival: it came along with it through a portal
     /// (`teleportCrossDimension`, `startRiding(newEntity, true, false)`).
     mount: Option<u128>,
+    /// Network ids the player tracked in `from` (`removePlayerImmediately` → `ChunkMap.removeEntity`
+    /// runs after `ClientboundRespawnPacket` on cross-dimension travel).
+    removed_entities: Vec<i32>,
 }
 
 /// Where a traveller goes in its new world.

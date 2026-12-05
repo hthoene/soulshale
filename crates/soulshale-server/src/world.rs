@@ -10,6 +10,7 @@ use soulshale_config::WorldRules;
 use soulshale_game::entities::Entities;
 use soulshale_game::level::Level;
 use soulshale_game::level::tiles::{Phases, TileRun};
+use soulshale_game::survival::rules::{Difficulty, Rule};
 use soulshale_world::chunks::{Chunks, FULL_LEVEL, MAX_FOCUS, MAX_TICKET_LEVEL, TicketId};
 use soulshale_world::entity::EntityId;
 use soulshale_world::tracking::{EntityTracker, TrackerInput, TrackerOutput, Viewer};
@@ -994,14 +995,13 @@ impl ServerWorld {
             );
             lap!(self, Functions);
         }
+        let (level, survival, dim) = (&mut self.level, &mut self.survival, &self.dimension);
+        self.mobs
+            .flush_dragon_events(level, survival, ctx.global, dim);
         // The rules block behaviour reads (sculk shriekers).
-        self.level.settings.peaceful =
-            ctx.global.level.difficulty() == soulshale_game::survival::rules::Difficulty::Peaceful;
-        self.level.settings.spawn_wardens = ctx
-            .global
-            .level
-            .rules()
-            .bool(soulshale_game::survival::rules::Rule::SPAWN_WARDENS);
+        let state = &ctx.global.level;
+        self.level.settings.peaceful = state.difficulty() == Difficulty::Peaceful;
+        self.level.settings.spawn_wardens = state.rules().bool(Rule::SPAWN_WARDENS);
         self.level.set_handling_tick(true);
         if ctx.runs_normally {
             // `advanceWeatherCycle`, then `tickTime`: the overworld advances the shared game

@@ -8,6 +8,24 @@ use soulshale_world::entity::EntityId;
 use super::WorldMobs;
 
 impl WorldMobs {
+    /// Delivers dragon events queued outside the entity tick (such as `/kill` on the dragon
+    /// before the tick starts), so the fight's block changes and drops happen before chunk
+    /// ticks and `ServerChunkCache.tick` broadcast changes.
+    pub(crate) fn flush_dragon_events(
+        &mut self,
+        level: &mut soulshale_game::level::Level,
+        survival: &mut crate::survival::WorldSurvival,
+        global: &crate::global::Global,
+        dimension: &str,
+    ) {
+        let pending = std::mem::take(&mut level.output().dragon_events);
+        if !pending.is_empty() {
+            self.cx.dragon_events.extend(pending);
+            self.apply_actions(level, survival, global, dimension);
+            survival.deliver(level, global);
+        }
+    }
+
     /// Hands the fight's changed state to its saved data.
     pub(super) fn store_fight(&mut self) {
         if let (Some(fight), Some(data)) = (&mut self.fight, &self.fight_data)

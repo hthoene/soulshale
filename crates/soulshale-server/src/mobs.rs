@@ -297,11 +297,7 @@ impl WorldMobs {
         global: &Global,
         dimension: &str,
     ) {
-        let pending = std::mem::take(&mut level.output().dragon_events);
-        if !pending.is_empty() {
-            self.cx.dragon_events.extend(pending);
-            self.apply_actions(level, survival, global, dimension);
-        }
+        self.flush_dragon_events(level, survival, global, dimension);
         let Some(fight) = &mut self.fight else {
             self.cx.dragon_fight = None;
             return;

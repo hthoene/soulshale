@@ -17,8 +17,10 @@ use soulshale_game::player::{Body, ChunkView, effective_view_distance, join};
 use soulshale_game::portal::{self, EntryPortal};
 use soulshale_game::survival::rules::Rule;
 use soulshale_protocol::packets::play::clientbound::{
-    Respawn, SetChunkCacheRadius, SetExperience, SetHeldSlot, SetSimulationDistance, relative,
+    RemoveEntities, Respawn, SetChunkCacheRadius, SetExperience, SetHeldSlot,
+    SetSimulationDistance, relative,
 };
+use soulshale_protocol::types::VarIntList;
 use soulshale_world::chunks::FULL_LEVEL;
 use soulshale_world::entity::{EntityFlags, Rotation};
 use soulshale_worldgen::behaviour::HorizontalAxis;
@@ -295,6 +297,11 @@ impl ServerWorld {
                 }
             }
             sink.send(&respawn);
+            if !traveller.removed_entities.is_empty() {
+                sink.send(&RemoveEntities {
+                    ids: VarIntList(std::mem::take(&mut traveller.removed_entities)),
+                });
+            }
             sink.send(&difficulty);
             // `TeleportTransition.missingRespawnBlock` out of the End: the bed or anchor is gone.
             if spawn_route && landing.missing {

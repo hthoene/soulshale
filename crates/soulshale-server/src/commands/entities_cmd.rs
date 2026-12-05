@@ -578,13 +578,20 @@ pub(crate) fn kill_any(
     }
 }
 
-/// Runs `f` on the level of another world on its thread, without waiting.
+/// Runs `f` on the level of `world`: at once when `world` is at hand in `env`, otherwise on
+/// its thread without waiting.
 pub(crate) fn on_level(
-    env: &Env<'_>,
+    env: &mut Env<'_>,
     world: crate::world::WorldId,
     f: impl FnOnce(&mut soulshale_game::level::Level, &Global, &str) + Send + 'static,
 ) {
-    let Some(global) = env.global.arc() else {
+    let global = env.global;
+    if let Some(level) = env.level_of(world) {
+        let dimension = global.dimensions.name_or_overworld(world);
+        f(level, global, dimension);
+        return;
+    }
+    let Some(global) = global.arc() else {
         return;
     };
     env.global.run_in_world(world, move |w| {

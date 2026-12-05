@@ -1,3 +1,0 @@
-tick = 30
-cause = "/kill @e[type=minecraft:ender_dragon] run as the server in the overworld does not kill the dragon in the End: it stays alive, so the exit portal, the dragon egg, the gateway and the dropped torches never come (client view #196)"
-owner = "game-systems-developer #208"

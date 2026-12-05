@@ -750,6 +750,16 @@ impl ServerWorld {
             true,
             &soulshale_game::hooks::NoHooks,
         );
+        // On cross-dimension travel (`ServerPlayer.teleportCrossDimension`), `removePlayerImmediately`
+        // runs after `ClientboundRespawnPacket`, so carry the tracked ids to send after `Respawn`.
+        // `respawn` already sent them before `Respawn` (`PlayerList.respawn`).
+        let removed_entities = if matches!(route, Route::Respawn { .. }) {
+            Vec::new()
+        } else {
+            let mut seen = Vec::new();
+            self.tracker.seen_of(id, &mut seen);
+            seen.into_iter().map(|n| n.0).collect()
+        };
         // No world saves it until it arrives: a stop meanwhile must not restore older data.
         self.players.save_player(&self.level, None, id);
         let entity = self.level.entities.store.get(id)?;
@@ -780,6 +790,7 @@ impl ServerWorld {
             tags,
             persistent,
             mount: None,
+            removed_entities,
         })
     }
 

@@ -595,7 +595,7 @@ impl DragonFight {
                 y_rot: yaw,
                 x_rot: 0.0,
                 // The head keeps the constructor's rotation (`snapTo` turns body and yaw only).
-                y_head_rot: 0.0,
+                y_head_rot: crate::mob::constructor_y_rot(seed),
             },
             mob,
         );
