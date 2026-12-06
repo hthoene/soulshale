@@ -428,8 +428,15 @@ impl<'a> WorldGenRegion<'a> {
         self.chunks[self.index(quart_x >> 2, quart_z >> 2)].noise_biome(quart_x, quart_y, quart_z)
     }
 
-    /// `getBiome(pos)` through the region's `BiomeManager`.
+    /// `getBiome(pos)`: the per-block biome of the chunk holding `pos`, which 26.4 reads at the
+    /// Y clamped to the chunk's height (`ChunkAccess.getBiome`), else through the region's
+    /// `BiomeManager`.
     pub fn biome(&self, pos: BlockPos) -> BiomeId {
+        let pos = if self.has_chunk(pos.x >> 4, pos.z >> 4) {
+            BlockPos::new(pos.x, pos.y.clamp(self.min_y(), self.max_y()), pos.z)
+        } else {
+            pos
+        };
         // The zoom picks one of the eight quarts around `pos`: when they all hold the same
         // biome (everywhere but near biome borders), that is the answer without its hashing.
         let (qx, qy, qz) = (

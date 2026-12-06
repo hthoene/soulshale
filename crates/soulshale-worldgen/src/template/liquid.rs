@@ -64,7 +64,6 @@ pub fn place_liquid(
         waterlogged
     };
     level.set_block(pos, new_state, flags::ALL);
-    // `Fluids.WATER`.
-    level.schedule_fluid_tick(pos, 2);
+    level.schedule_fluid_tick(pos, crate::feature::kinds::terrain::fluid_water());
     true
 }

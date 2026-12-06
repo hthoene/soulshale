@@ -1085,6 +1085,10 @@ impl TerrainGenerator {
         mut hook: Option<(TerrainSteps, TerrainHook<'_>)>,
     ) {
         let steps = hook.as_ref().map_or(TerrainSteps::ALL, |(steps, _)| *steps);
+        // 26.4's per-block biomes (`ChunkGenerator.createBiomes`) decide the features a
+        // decoration runs: their palettes need the neighbours' noise biomes, which this stage
+        // has.
+        chunk.set_palette_biomes(neighbours.palette_biomes(self.biome_manager, chunk.pos()));
         let TerrainScratch {
             ctx,
             bounds,

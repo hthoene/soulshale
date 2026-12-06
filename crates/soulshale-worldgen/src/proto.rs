@@ -120,6 +120,10 @@ pub struct ProtoChunk {
     lazy_wg: Option<Box<[OnceLock<[i32; 256]>; 2]>>,
     /// Positions (`BlockPos.asLong` layout is not needed: x, y, z) marked for post-processing.
     post_processing: Vec<(i32, i32, i32)>,
+    /// The biomes in the palettes of Vanilla's per-block biome sections
+    /// (`collectBiomesInPalette`), set by the terrain stage: `None` before it, or for a chunk
+    /// whose generation state came from storage.
+    palette_biomes: Option<Box<[BiomeId]>>,
     /// Block entity data by position (`setBlockEntityNbt`, `DUMMY` placeholders included).
     block_entities: FxHashMap<BlockPos, Compound>,
     block_ticks: ProtoTicks<BlockId>,
@@ -299,6 +303,7 @@ impl ProtoChunk {
             final_heightmaps_exact: false,
             lazy_wg: None,
             post_processing: Vec::new(),
+            palette_biomes: None,
             block_entities: FxHashMap::default(),
             block_ticks: ProtoTicks::default(),
             fluid_ticks: ProtoTicks::default(),
@@ -329,6 +334,7 @@ impl ProtoChunk {
             final_heightmaps_exact: false,
             lazy_wg: None,
             post_processing: Vec::new(),
+            palette_biomes: None,
             block_entities: FxHashMap::default(),
             block_ticks: ProtoTicks::default(),
             fluid_ticks: ProtoTicks::default(),
@@ -1058,6 +1064,17 @@ impl ProtoChunk {
         if !self.is_outside(y) {
             self.post_processing.push((x, y, z));
         }
+    }
+
+    /// The biomes in the palettes of Vanilla's per-block biome sections, once the terrain
+    /// stage set them ([`Self::set_palette_biomes`]).
+    pub fn palette_biomes(&self) -> Option<&[BiomeId]> {
+        self.palette_biomes.as_deref()
+    }
+
+    /// Sets [`Self::palette_biomes`].
+    pub fn set_palette_biomes(&mut self, biomes: Vec<BiomeId>) {
+        self.palette_biomes = Some(biomes.into_boxed_slice());
     }
 
     /// Positions marked for post-processing, in marking order (duplicates possible).

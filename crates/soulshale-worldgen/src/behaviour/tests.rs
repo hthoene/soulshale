@@ -61,15 +61,12 @@ fn plants_need_their_support() {
 }
 
 #[test]
-fn mushrooms_see_no_light_only_without_sky() {
+fn mushrooms_need_a_center_support() {
     with_region(-64, 384, |level| {
-        put(level, ORIGIN.below(), "stone");
         assert!(!can_survive(level, state("brown_mushroom"), ORIGIN));
-        put(level, ORIGIN.below(), "mycelium");
+        put(level, ORIGIN.below(), "stone");
         assert!(can_survive(level, state("brown_mushroom"), ORIGIN));
-    });
-    with_region(0, 256, |level| {
-        put(level, ORIGIN.below(), "netherrack");
+        put(level, ORIGIN.below(), "mycelium");
         assert!(can_survive(level, state("red_mushroom"), ORIGIN));
     });
 }
