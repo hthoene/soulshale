@@ -42,7 +42,7 @@ impl Decode for Intent {
 pub struct Intention {
     #[field(varint)]
     pub protocol_version: i32,
-    #[field(max_len = 255)]
+    #[field(max_len = 1024)]
     pub host: String,
     pub port: u16,
     pub intent: Intent,

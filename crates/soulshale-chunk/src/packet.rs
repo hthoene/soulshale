@@ -5,6 +5,8 @@
 //! packet body after the packet id; framing, the id and compression belong to the protocol layer.
 
 use crate::chunk::Chunk;
+use crate::container::{BlockBiomes, PalettedContainer};
+use crate::section::Section;
 use crate::light::{ChunkLight, LightNibbles, NIBBLE_BYTES};
 use crate::wire::{self, write_varint};
 
@@ -45,13 +47,27 @@ pub struct BlockEntityWire<'a> {
     pub nbt: &'a [u8],
 }
 
-/// Bytes of the section data (`calculateChunkSize`).
+/// Bytes of the section data (`calculateChunkSize`), biomes per cell taken as per block.
 pub fn chunk_data_size(chunk: &Chunk) -> usize {
     chunk.sections().iter().map(|s| s.serialized_size()).sum()
 }
 
+/// A section's biomes per block (26.4 wire) without the zoom: every block takes the biome of
+/// its 4³ cell. For tools and benchmarks; the server zooms like Vanilla.
+pub fn cell_block_biomes(section: &Section) -> PalettedContainer<BlockBiomes> {
+    let biomes = section.biomes();
+    if let Some(single) = biomes.single() {
+        return PalettedContainer::new(single);
+    }
+    let values: Vec<u16> = (0..4096_u32)
+        .map(|i| biomes.get_at((i & 15) >> 2, (i >> 8) >> 2, ((i >> 4) & 15) >> 2))
+        .collect();
+    PalettedContainer::from_values(&values)
+}
+
 /// Appends the body of `level_chunk_with_light`: position, heightmaps, section data, block
-/// entities and light. Sections that share an `Arc` are encoded from the same memory.
+/// entities and light. Sections that share an `Arc` are encoded from the same memory. Biomes
+/// go out per cell's block ([`cell_block_biomes`]).
 pub fn encode_chunk_with_light(
     out: &mut Vec<u8>,
     x: i32,
@@ -59,21 +75,29 @@ pub fn encode_chunk_with_light(
     chunk: &Chunk,
     block_entities: &[BlockEntityWire<'_>],
 ) {
-    encode_chunk_with_sections(out, x, z, chunk, chunk.sections(), block_entities);
+    let biomes: Vec<_> = chunk.sections().iter().map(|s| cell_block_biomes(s)).collect();
+    encode_chunk_with_sections(out, x, z, chunk, chunk.sections(), &biomes, block_entities);
 }
 
 /// Like [`encode_chunk_with_light`], with `sections` sent instead of the chunk's own (one per
-/// section of the chunk), e.g. sections with blocks hidden from clients.
+/// section of the chunk), e.g. sections with blocks hidden from clients, and the per-block
+/// biomes of each section (26.4 wire, `LevelChunkSection.biomes`).
 pub fn encode_chunk_with_sections(
     out: &mut Vec<u8>,
     x: i32,
     z: i32,
     chunk: &Chunk,
     sections: &[std::sync::Arc<crate::section::Section>],
+    biomes: &[PalettedContainer<BlockBiomes>],
     block_entities: &[BlockEntityWire<'_>],
 ) {
     debug_assert_eq!(sections.len(), chunk.sections().len());
-    let data_size: usize = sections.iter().map(|s| s.serialized_size()).sum();
+    debug_assert_eq!(biomes.len(), sections.len());
+    let data_size: usize = sections
+        .iter()
+        .zip(biomes)
+        .map(|(s, b)| s.serialized_size() - s.biomes().serialized_size() + b.serialized_size())
+        .sum();
     out.reserve(
         64 + 3 * 300 + data_size + block_entities.len() * 8 + light_size_hint(chunk.light()),
     );
@@ -92,8 +116,8 @@ pub fn encode_chunk_with_sections(
 
     write_varint(out, data_size as u32);
     let start = out.len();
-    for section in sections {
-        section.write(out);
+    for (section, biomes) in sections.iter().zip(biomes) {
+        section.write_with_biomes(out, biomes);
     }
     debug_assert_eq!(out.len() - start, data_size);
 

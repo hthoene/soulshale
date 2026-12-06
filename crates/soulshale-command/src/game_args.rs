@@ -83,11 +83,11 @@ const STAT_TYPES: [(&str, &str); 9] = [
 /// The registry a `ResourceOrIdArgument` type refers to.
 fn inline_registry(ty: &ArgumentType) -> Option<&'static str> {
     Some(match ty {
-        ArgumentType::LootTable => "minecraft:loot_table",
+        ArgumentType::LootTable { .. } => "minecraft:loot_table",
         ArgumentType::LootPredicate => "minecraft:predicate",
         ArgumentType::LootModifier => "minecraft:item_modifier",
-        ArgumentType::ContextFloatProvider => "minecraft:context_float_provider",
-        ArgumentType::ContextIntProvider => "minecraft:context_int_provider",
+        ArgumentType::ContextFloatProvider { .. } => "minecraft:context_float_provider",
+        ArgumentType::ContextIntProvider { .. } => "minecraft:context_int_provider",
         ArgumentType::Dialog => "minecraft:dialog",
         ArgumentType::Feature => "minecraft:worldgen/feature",
         _ => return None,
@@ -311,11 +311,11 @@ pub(crate) fn parse(
             }
             ArgValue::String(pattern)
         }
-        ArgumentType::LootTable
+        ArgumentType::LootTable { .. }
         | ArgumentType::LootPredicate
         | ArgumentType::LootModifier
-        | ArgumentType::ContextFloatProvider
-        | ArgumentType::ContextIntProvider
+        | ArgumentType::ContextFloatProvider { .. }
+        | ArgumentType::ContextIntProvider { .. }
         | ArgumentType::Dialog
         | ArgumentType::Feature => {
             let registry = inline_registry(ty).unwrap_or("minecraft:empty");
@@ -1144,7 +1144,7 @@ mod tests {
 
     #[test]
     fn inline_or_ids() {
-        let (v, c) = ok(ArgumentType::LootTable, "chests/a rest");
+        let (v, c) = ok(ArgumentType::LootTable { context: "minecraft:chest" }, "chests/a rest");
         assert_eq!(
             (g(v), c),
             (
@@ -1153,7 +1153,7 @@ mod tests {
             )
         );
         assert_eq!(
-            err(ArgumentType::LootTable, "chests/b"),
+            err(ArgumentType::LootTable { context: "minecraft:chest" }, "chests/b"),
             ("argument.resource_or_id.no_such_element", Some(8))
         );
         let (v, _) = ok(

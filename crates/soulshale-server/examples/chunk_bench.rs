@@ -656,12 +656,19 @@ fn anti_xray(chunks: &Chunks, radius: i32) {
                 let masked = engine
                     .as_ref()
                     .and_then(|e| e.mask(chunks, pos, &chunk.chunk));
+                let biomes: Vec<_> = chunk
+                    .chunk
+                    .sections()
+                    .iter()
+                    .map(|s| soulshale_chunk::packet::cell_block_biomes(s))
+                    .collect();
                 soulshale_chunk::packet::encode_chunk_with_sections(
                     &mut body,
                     pos.x,
                     pos.z,
                     &chunk.chunk,
                     masked.as_deref().unwrap_or(chunk.chunk.sections()),
+                    &biomes,
                     &[],
                 );
                 bytes += body.len();

@@ -37,10 +37,10 @@ pub(crate) enum Out {
     Batch(Vec<u8>, Option<usize>, BatchMark),
     /// An encoded packet body the listeners of the packet tap do not see.
     Untapped(Vec<u8>),
-    /// Compression on from here (sent after `login_compression`).
+    /// Compression on from here (after `login_acknowledged`).
     Compression(i32),
-    /// Encryption on from here (after the key exchange).
-    Encryption([u8; 16]),
+    /// Encryption with this key and IV from here on (the 26.4 login).
+    Encryption([u8; 16], [u8; 16]),
     /// Translate every packet from here for a client of an older version.
     Adapter(Box<ClientboundHalf>),
     /// The protocol state of the packets from here (for the packet tap).
@@ -792,8 +792,8 @@ impl Wire {
                 encoder.set_compression(t);
                 true
             }
-            Out::Encryption(secret) => {
-                encoder.enable_encryption(&secret);
+            Out::Encryption(key, iv) => {
+                encoder.enable_encryption_iv(&key, &iv);
                 true
             }
             Out::Resume(state) => {
@@ -1161,7 +1161,7 @@ pub(crate) async fn virtual_writer(
                     continue;
                 }
                 Out::Compression(_)
-                | Out::Encryption(_)
+                | Out::Encryption(..)
                 | Out::Resume(_)
                 | Out::State(_)
                 | Out::Player(..)

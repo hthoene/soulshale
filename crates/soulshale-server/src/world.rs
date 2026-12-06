@@ -312,6 +312,7 @@ impl ServerWorld {
         let mut packets = ChunkPackets::default();
         packets.set_anti_xray(&rules.anti_xray, &dimension);
         packets.set_rules(&rules.chunks);
+        packets.set_biome_zoom_seed(soulshale_worldgen::biome::obfuscate_seed(level.seed()));
         let rule_simulation_distance =
             u8::try_from(level.chunks.settings().simulation_distance).unwrap_or(10);
         let rule_view_distance = u8::try_from(level.chunks.settings().view_distance).unwrap_or(10);

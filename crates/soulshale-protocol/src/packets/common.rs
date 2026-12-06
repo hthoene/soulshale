@@ -386,6 +386,9 @@ macro_rules! common_clientbound {
             pub host: String,
             #[field(varint)]
             pub port: i32,
+            /// Properties the client sends on in the transfer handshake (26.4).
+            #[field(max_len = 1024)]
+            pub properties: Vec<$crate::types::StringPair>,
         }
 
         /// `update_tags`: tags of every networked registry.

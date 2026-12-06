@@ -90,6 +90,33 @@ impl Strategy for Biomes {
     }
 }
 
+/// Biomes of a section per block (26.4 wire, `Strategy.createForBiomes`): 16³ entries; one
+/// value at 0 bits, a palette for 1..=8 bits (taken as is), the global palette above.
+#[derive(Debug)]
+pub enum BlockBiomes {}
+
+impl Strategy for BlockBiomes {
+    const AXIS_BITS: u32 = 4;
+
+    #[inline]
+    fn indirect_bits(bits: u8) -> Option<u8> {
+        match bits {
+            0..=8 => Some(bits.max(1)),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    fn global_bits() -> u8 {
+        facts::biome_global_bits()
+    }
+
+    #[inline]
+    fn global_count() -> u32 {
+        facts::biome_count()
+    }
+}
+
 /// The stored representation, exactly what goes on the wire.
 #[derive(Clone, PartialEq, Eq)]
 pub enum ContainerData {

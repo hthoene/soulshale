@@ -82,6 +82,7 @@ packet_set! {
         CustomQueryAnswer(login::CustomQueryAnswer),
         LoginAcknowledged(login::LoginAcknowledged),
         CookieResponse(login::CookieResponse),
+        OptionsApplied(login::OptionsApplied),
     }
 }
 
@@ -192,9 +193,10 @@ packet_set! {
     /// Clientbound login packets (for the test client).
     ClientboundLogin {
         LoginDisconnect(login::LoginDisconnect),
-        EncryptionRequest(login::EncryptionRequest),
+        KeyRequest(login::KeyRequest),
         LoginFinished(login::LoginFinished),
-        LoginCompression(login::LoginCompression),
+        SetupCompression(login::SetupCompression),
+        ApplyOptions(login::ApplyOptions),
         CustomQuery(login::CustomQuery),
         CookieRequest(login::CookieRequest),
     }

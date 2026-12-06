@@ -330,14 +330,19 @@ fn loot_tail(node: Builder<CommandId>, target: LootTarget) -> Builder<CommandId>
             .then(literal("offhand").executes(id(tool(LootTool::OffHand))))
     };
     node.then(
-        literal("fish").then(argument("loot_table", ArgumentType::LootTable).then(tools(
+        literal("fish").then(argument(
+            "loot_table",
+            ArgumentType::LootTable {
+                context: "minecraft:fishing",
+            },
+        ).then(tools(
             argument("pos", ArgumentType::BlockPos),
             LootSource::Fish,
         ))),
     )
     .then(
         literal("loot")
-            .then(argument("loot_table", ArgumentType::LootTable).executes(id(LootSource::Loot))),
+            .then(argument("loot_table", ArgumentType::LootTable { context: "minecraft:chest" }).executes(id(LootSource::Loot))),
     )
     .then(
         literal("kill").then(

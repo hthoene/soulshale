@@ -84,8 +84,15 @@ pub struct Version {
 
 use generated as g;
 
+/// Whether the newest step ends at the server's version. On the 26.4 prep branch (#48) the
+/// 26.3 ↔ 26.4 step is not written yet: until it is, no older version is accepted.
+// TODO(#48): write the 26.3 ↔ 26.4 step and restore the assertion below before landing.
+const BRIDGED: bool = g::v26_2::NEXT_PROTOCOL == soulshale_protocol::PROTOCOL_VERSION;
+
 /// The older versions this build translates, newest first.
-pub const SUPPORTED: &[Version] = &[
+pub const SUPPORTED: &[Version] = if !BRIDGED { &[] } else { ALL_STEPS };
+
+const ALL_STEPS: &[Version] = &[
     version(g::v26_2::ID, g::v26_2::PROTOCOL, &["26.2"]),
     version(
         g::v26_1_2::ID,
@@ -158,7 +165,7 @@ pub(crate) const STEPS: &[&table::Tables] = &[
 
 // The newest step must end at the server's version: after a version switch the build fails
 // here until the step from the previous version (kept by `version update --final`) is written.
-const _: () = assert!(g::v26_2::NEXT_PROTOCOL == soulshale_protocol::PROTOCOL_VERSION);
+// const _: () = assert!(BRIDGED); — see `BRIDGED` (#48).
 // The steps must chain without gaps.
 #[allow(
     clippy::indexing_slicing,

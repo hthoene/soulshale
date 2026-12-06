@@ -49,13 +49,12 @@ pub(crate) struct Prepared {
 }
 
 /// What the players of the world `(dimension, dimension type)` are told of it: `levels` all
-/// dimension keys, `seed` its seed, `spawn` its spawn.
+/// dimension keys, `spawn` its spawn.
 pub(crate) fn level_info(
     config: &Config,
     packs: Option<&LoadedPacks>,
     levels: Vec<Identifier>,
     (dimension, kind): (&str, &str),
-    seed: i64,
     is_flat: bool,
     spawn: (Vec3, f32),
 ) -> LevelInfo {
@@ -74,7 +73,6 @@ pub(crate) fn level_info(
         dimension: Identifier::new(dimension).unwrap_or_else(|_| Identifier::vanilla("overworld")),
         dimension_type: i32::try_from(registry_index(packs, "minecraft:dimension_type", kind))
             .unwrap_or(0),
-        hashed_seed: soulshale_worldgen::biome::obfuscate_seed(seed),
         is_flat,
         sea_level: 63,
         spawn,
@@ -296,7 +294,6 @@ pub(crate) fn prepare(
                 packs.as_ref(),
                 levels.clone(),
                 (dimension, kind),
-                world_gen.seed_of(dimension),
                 is_flat,
                 spawn,
             );

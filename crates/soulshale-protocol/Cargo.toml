@@ -16,6 +16,7 @@ soulshale-nbt.workspace = true
 soulshale-macros.workspace = true
 aes.workspace = true
 libdeflater.workspace = true
+ring.workspace = true
 serde_json.workspace = true
 
 # SEC-07: input-handling crate. Cargo cannot extend `[lints] workspace = true`,

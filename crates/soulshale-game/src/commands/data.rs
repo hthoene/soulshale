@@ -42,9 +42,9 @@ fn providers(
 fn compute(id: impl Fn(ComputeType) -> CommandId, scale: bool) -> Builder<CommandId> {
     let float = id(ComputeType::Float);
     let integer = id(ComputeType::Integer);
-    let providers = |node: Builder<CommandId>| {
+    let providers = |node: Builder<CommandId>, context: &'static str| {
         let mut float_provider =
-            argument("provider", ArgumentType::ContextFloatProvider).executes(float);
+            argument("provider", ArgumentType::ContextFloatProvider { context }).executes(float);
         if scale {
             float_provider = float_provider.then(
                 argument(
@@ -59,13 +59,19 @@ fn compute(id: impl Fn(ComputeType) -> CommandId, scale: bool) -> Builder<Comman
         }
         node.then(literal("float").then(float_provider)).then(
             literal("integer")
-                .then(argument("provider", ArgumentType::ContextIntProvider).executes(integer)),
+                .then(argument("provider", ArgumentType::ContextIntProvider { context }).executes(integer)),
         )
     };
     literal("compute")
-        .then(providers(literal("default")))
-        .then(literal("block").then(providers(argument("computePos", ArgumentType::BlockPos))))
-        .then(literal("entity").then(providers(argument("computeTarget", entity()))))
+        .then(providers(literal("default"), "minecraft:command_compute_default"))
+        .then(literal("block").then(providers(
+            argument("computePos", ArgumentType::BlockPos),
+            "minecraft:command_compute_position",
+        )))
+        .then(literal("entity").then(providers(
+            argument("computeTarget", entity()),
+            "minecraft:command_compute_entity",
+        )))
 }
 
 /// `ComputeCommand.register`.

@@ -10,6 +10,8 @@ use soulshale_base::{BlockPos, ChunkPos, SectionPos};
 use soulshale_game::entities::Entities;
 use soulshale_game::level::{Level, LevelOutput, SectionChanges};
 use soulshale_protocol::SharedPacket;
+use soulshale_protocol::packets::play::clientbound::AddEntityMotion;
+use soulshale_protocol::types::LpVec3;
 use soulshale_protocol::codec::{write_varint, write_varlong};
 use soulshale_protocol::ids::play::clientbound as ids;
 use soulshale_world::chunks::LightChange;
@@ -435,13 +437,31 @@ fn block_event(pos: BlockPos, block: u16, a: i32, b: i32) -> Arc<SharedPacket> {
     Arc::new(SharedPacket::new(body))
 }
 
-/// `ServerLevel.explode`: the explosion packet to every player within 64 blocks of the centre,
-/// each with its own knockback.
+/// `ServerLevel.explode`: `add_entity_motion` to each player that controls something the
+/// explosion pushed (`ServerExplosion.hurtEntities`, sent while the explosion runs), then the
+/// explosion packet to every player within 64 blocks of the centre.
 fn send_explosion(
     entities: &Entities,
     explosion: &soulshale_game::level::explosion::ExplosionEvent,
 ) {
+    for &(controller, pushed, k) in &explosion.hit_players {
+        let Some(player) = entities.all_players().find(|(id, _)| *id == controller) else {
+            continue;
+        };
+        let Some(entity) = entities.store.get(pushed) else {
+            continue;
+        };
+        player.1.connection.sink.send_shared(&Arc::new(SharedPacket::of(&AddEntityMotion {
+            entity_id: entity.as_ref().network_id().0,
+            impulse: LpVec3(soulshale_protocol::types::Vec3 {
+                x: k.x,
+                y: k.y,
+                z: k.z,
+            }),
+        })));
+    }
     let center = explosion.center;
+    let packet = explode_packet(explosion);
     for (id, player) in entities.all_players() {
         let Some(entity) = entities.store.get(id) else {
             continue;
@@ -449,23 +469,12 @@ fn send_explosion(
         if entity.pos().distance_to_sqr(center) >= 4096.0 {
             continue;
         }
-        let knockback = explosion
-            .hit_players
-            .iter()
-            .find(|(hit, _)| *hit == id)
-            .map(|(_, k)| *k);
-        player
-            .connection
-            .sink
-            .send_shared(&explode_packet(explosion, knockback));
+        player.connection.sink.send_shared(&packet);
     }
 }
 
 /// `explode` (`ClientboundExplodePacket`) with Vanilla's default particles and sound.
-fn explode_packet(
-    explosion: &soulshale_game::level::explosion::ExplosionEvent,
-    knockback: Option<soulshale_base::Vec3>,
-) -> Arc<SharedPacket> {
+fn explode_packet(explosion: &soulshale_game::level::explosion::ExplosionEvent) -> Arc<SharedPacket> {
     use soulshale_data::registry::{PARTICLE_TYPE, SOUND_EVENT};
     let particle = |name: &str| i32::from(PARTICLE_TYPE.id(name).unwrap_or(0));
     let mut body = Vec::with_capacity(96);
@@ -475,15 +484,6 @@ fn explode_packet(
     }
     body.extend_from_slice(&explosion.radius.to_be_bytes());
     body.extend_from_slice(&explosion.block_count.to_be_bytes());
-    match knockback {
-        Some(k) => {
-            body.push(1);
-            for v in [k.x, k.y, k.z] {
-                body.extend_from_slice(&v.to_be_bytes());
-            }
-        }
-        None => body.push(0),
-    }
     if let Some(look) = &explosion.look {
         // An enchantment's `explode`: its particles and sound.
         let main = if explosion.small {
@@ -491,8 +491,11 @@ fn explode_packet(
         } else {
             &look.large
         };
+        // Optional particle and optional sound: both present.
+        body.push(1);
         write_varint(&mut body, main.kind);
         body.extend_from_slice(&main.options);
+        body.push(1);
         match SOUND_EVENT.id(&look.sound) {
             Some(id) => write_varint(&mut body, i32::from(id) + 1),
             None => {
@@ -514,7 +517,6 @@ fn explode_packet(
             body.extend_from_slice(&speed.to_be_bytes());
             write_varint(&mut body, *weight);
         }
-        body.push(1);
         return Arc::new(SharedPacket::new(body));
     }
     // `isSmall() ? EXPLOSION : EXPLOSION_EMITTER` (simple particles without options).
@@ -524,8 +526,10 @@ fn explode_packet(
         (false, true) => "minecraft:explosion",
         (false, false) => "minecraft:explosion_emitter",
     };
+    body.push(1);
     write_varint(&mut body, particle(main));
     // `SoundEvents.GENERIC_EXPLODE` (or the wind burst) as a registry holder.
+    body.push(1);
     let sound = SOUND_EVENT
         .id(explosion
             .wind_sound
@@ -545,8 +549,6 @@ fn explode_packet(
             write_varint(&mut body, 1);
         }
     }
-    // `playSound`: the source is not silent.
-    body.push(1);
     Arc::new(SharedPacket::new(body))
 }
 

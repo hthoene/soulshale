@@ -13,15 +13,21 @@ pub struct Hello {
     pub profile_id: Uuid,
 }
 
-/// `key`: the RSA-encrypted shared secret and challenge (128 bytes each for a 1024-bit key).
+/// `key` (serverbound): the client's X25519 public key (X.509 DER) and its 32-byte integrity
+/// digest (`SessionKeys.computeIntegrityDigest`), the rest of the packet.
 #[derive(Debug, Clone, PartialEq, Eq, Packet)]
 #[packet(state = Login, dir = Serverbound, name = "key")]
 pub struct Key {
-    #[field(max_len = 512)]
-    pub shared_secret: RawBytes,
-    #[field(max_len = 512)]
-    pub challenge: RawBytes,
+    #[field(max_len = 384)]
+    pub client_key: RawBytes,
+    #[field(rest, max_len = 32)]
+    pub signature: RawBytes,
 }
+
+/// `options_applied`: the client turned on what `apply_options` asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Packet)]
+#[packet(state = Login, dir = Serverbound, name = "options_applied")]
+pub struct OptionsApplied;
 
 /// `custom_query_answer`: answer to a login plugin request (proxy forwarding).
 #[derive(Debug, Clone, PartialEq, Eq, Packet)]
@@ -55,31 +61,49 @@ pub struct LoginDisconnect {
     pub reason: JsonComponent,
 }
 
-/// `hello` (clientbound): encryption request.
+/// `key` (clientbound): the key exchange request: the session salt, the server name, the
+/// server's X25519 public key (X.509 DER) and whether the session server is asked.
 #[derive(Debug, Clone, PartialEq, Eq, Packet)]
-#[packet(state = Login, dir = Clientbound, name = "hello")]
-pub struct EncryptionRequest {
+#[packet(state = Login, dir = Clientbound, name = "key")]
+pub struct KeyRequest {
+    pub salt: i64,
     #[field(max_len = 20)]
     pub server_id: String,
-    #[field(max_len = 512)]
-    pub public_key: RawBytes,
-    #[field(max_len = 512)]
-    pub challenge: RawBytes,
+    #[field(max_len = 384)]
+    pub server_key: RawBytes,
     pub should_authenticate: bool,
 }
 
-/// `login_finished`: the authenticated profile and the server's session id.
+/// Connection option flags of `apply_options` and `login_finished` (`ConnectionOptionsPacket`).
+pub mod options {
+    /// Encryption with the negotiated session keys.
+    pub const ENCRYPTION: u8 = 1;
+    /// Compression with the threshold of `setup_compression`.
+    pub const COMPRESSION: u8 = 2;
+}
+
+/// `apply_options`: turn on the flagged options now (encryption); the client answers with
+/// `options_applied` before it encrypts.
+#[derive(Debug, Clone, PartialEq, Eq, Packet)]
+#[packet(state = Login, dir = Clientbound, name = "apply_options")]
+pub struct ApplyOptions {
+    pub options: u8,
+}
+
+/// `login_finished`: the authenticated profile, the server's session id and the options both
+/// ends turn on after `login_acknowledged` (compression).
 #[derive(Debug, Clone, PartialEq, Eq, Packet)]
 #[packet(state = Login, dir = Clientbound, name = "login_finished")]
 pub struct LoginFinished {
     pub profile: GameProfile,
     pub session_id: Uuid,
+    pub options: u8,
 }
 
-/// `login_compression`: compression threshold for everything after this packet.
+/// `setup_compression`: the threshold compression will use once `login_finished` turns it on.
 #[derive(Debug, Clone, PartialEq, Eq, Packet)]
-#[packet(state = Login, dir = Clientbound, name = "login_compression")]
-pub struct LoginCompression {
+#[packet(state = Login, dir = Clientbound, name = "setup_compression")]
+pub struct SetupCompression {
     #[field(varint)]
     pub threshold: i32,
 }

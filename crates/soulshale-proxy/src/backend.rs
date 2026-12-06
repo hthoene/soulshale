@@ -143,6 +143,7 @@ async fn login(name: Arc<str>, address: &str, player: &Player) -> Result<Backend
     tx.flush(flush_timeout).await.map_err(io)?;
     let mut answer = Vec::new();
     let mut linked = false;
+    let mut threshold = -1;
     loop {
         let packet = loop {
             if let Some(frame) = rx.decoder.next_frame().map_err(fail)? {
@@ -200,11 +201,9 @@ async fn login(name: Arc<str>, address: &str, player: &Player) -> Result<Backend
                     payload: None,
                 })
                 .map_err(fail)?,
-            ClientboundLogin::LoginCompression(c) => {
-                rx.decoder.set_compression(c.threshold);
-                tx.encoder.set_compression(c.threshold);
-            }
-            ClientboundLogin::EncryptionRequest(_) => {
+            // 26.4: announced here, turned on after `login_acknowledged`.
+            ClientboundLogin::SetupCompression(c) => threshold = c.threshold,
+            ClientboundLogin::ApplyOptions(_) | ClientboundLogin::KeyRequest(_) => {
                 return Err(
                     "the server is in online mode without proxy forwarding (configure modern \
                      forwarding with the proxy's secret)"
@@ -221,6 +220,10 @@ async fn login(name: Arc<str>, address: &str, player: &Player) -> Result<Backend
                 }
                 tx.send(&LoginAcknowledged).map_err(fail)?;
                 tx.flush(flush_timeout).await.map_err(io)?;
+                if f.options & soulshale_protocol::packets::login::options::COMPRESSION != 0 {
+                    rx.decoder.set_compression(threshold);
+                    tx.encoder.set_compression(threshold);
+                }
                 // From here on the backend sends configuration and play packets.
                 rx.set_state(State::Play);
                 // Passing frames on is only valid with the threshold the client uses.
@@ -344,7 +347,7 @@ mod tests {
     use std::io::{Read, Write};
 
     use soulshale_protocol::frame::{FrameDecoder, FrameEncoder};
-    use soulshale_protocol::packets::login::{CustomQuery, LoginCompression, LoginFinished};
+    use soulshale_protocol::packets::login::{CustomQuery, LoginFinished, SetupCompression, options};
     use soulshale_protocol::sets::ServerboundLogin;
     use soulshale_protocol::types::{Identifier, Uuid};
 
@@ -420,10 +423,8 @@ mod tests {
             }
             out.clear();
             encoder
-                .packet(&LoginCompression { threshold }, &mut out)
+                .packet(&SetupCompression { threshold }, &mut out)
                 .unwrap();
-            encoder.set_compression(threshold);
-            decoder.set_compression(threshold);
             encoder
                 .packet(
                     &LoginFinished {
@@ -433,6 +434,7 @@ mod tests {
                             properties: Vec::new(),
                         },
                         session_id: Uuid(0),
+                        options: options::COMPRESSION,
                     },
                     &mut out,
                 )
@@ -442,6 +444,8 @@ mod tests {
                 ServerboundLogin::decode(&next(&mut socket, &mut decoder)).unwrap(),
                 ServerboundLogin::LoginAcknowledged(_)
             ));
+            encoder.set_compression(threshold);
+            decoder.set_compression(threshold);
             link
         });
         (address, thread)

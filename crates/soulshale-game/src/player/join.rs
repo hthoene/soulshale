@@ -29,8 +29,6 @@ pub struct LevelInfo {
     pub dimension: Identifier,
     /// Network id of the world's dimension type.
     pub dimension_type: i32,
-    /// First 8 bytes of the SHA-256 of the seed (`BiomeManager.obfuscateSeed`).
-    pub hashed_seed: i64,
     /// Superflat world.
     pub is_flat: bool,
     /// Sea level.
@@ -186,10 +184,8 @@ pub fn spawn_info(level: &LevelInfo, player: &PlayerData) -> SpawnInfo {
     SpawnInfo {
         dimension_type: level.dimension_type,
         dimension: level.dimension.clone(),
-        hashed_seed: level.hashed_seed,
         game_mode: game_mode(player.game_mode),
         previous_game_mode: player.previous_game_mode.map(game_mode),
-        is_debug: false,
         is_flat: level.is_flat,
         last_death_location: player.survival.last_death.as_ref().and_then(|(dim, pos)| {
             Some(GlobalPos {

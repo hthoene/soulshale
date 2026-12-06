@@ -1016,12 +1016,14 @@ pub fn encode_update(message: &Message, entities: &Entities) -> Option<Encoded> 
             velocity: _,
             y_rot,
             x_rot,
+            y_head_rot,
             on_ground,
         } => one(SharedPacket::of(&EntityPositionSync {
             entity_id: id,
             path: PositionPath::Linear(wire_vec(pos)),
             y_rot,
             x_rot,
+            y_head_rot,
             on_ground,
         })),
         EntityUpdate::Pos {

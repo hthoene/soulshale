@@ -53,9 +53,16 @@ pub(crate) struct ChunkPackets {
     when_full: bool,
     /// `performance.chunks.trim-block-entities`.
     trim_block_entities: bool,
+    /// The level's `biomeZoomSeed`: chunk packets carry biomes per block (26.4).
+    biome_zoom_seed: i64,
 }
 
 impl ChunkPackets {
+    /// Sets the zoom seed of the level's biomes (`BiomeManager.obfuscateSeed(seed)`).
+    pub(crate) fn set_biome_zoom_seed(&mut self, seed: i64) {
+        self.biome_zoom_seed = seed;
+    }
+
     /// Drops the encoded chunk packets; they are encoded again when a player needs them.
     pub(crate) fn release_memory(&mut self) {
         *self.cache.get_mut() = FxHashMap::default();
@@ -252,6 +259,7 @@ impl ChunkPackets {
             when_full: self.when_full,
             trim_block_entities: self.trim_block_entities,
             anti_xray: self.anti_xray.as_ref(),
+            biome_zoom_seed: self.biome_zoom_seed,
         }
     }
 
@@ -283,6 +291,7 @@ impl ChunkPackets {
             when_full: self.when_full,
             trim_block_entities: self.trim_block_entities,
             anti_xray: self.anti_xray.as_ref(),
+            biome_zoom_seed: self.biome_zoom_seed,
         };
         {
             let frozen = Frozen {
@@ -396,9 +405,89 @@ struct Encoder<'a> {
     /// [`ChunkPackets::trim_block_entities`].
     trim_block_entities: bool,
     anti_xray: Option<&'a crate::anti_xray::AntiXray>,
+    biome_zoom_seed: i64,
 }
 
 impl Encoder<'_> {
+    /// The biomes of a chunk's sections per block, as Vanilla 26.4 stores and sends them
+    /// (`CachedChunkBiomeResolver`: `BiomeManager.getBiome` over the noise biomes). A section
+    /// whose noise biomes and their neighbours (one cell around) are one biome needs no
+    /// zoom. Neighbour chunks that are not loaded count as their nearest cell in this chunk.
+    // TODO(#48): stopgap until the chunk model stores biomes per block like Vanilla 26.4.
+    fn block_biomes(
+        &self,
+        pos: ChunkPos,
+        chunk: &soulshale_chunk::Chunk,
+    ) -> Vec<soulshale_chunk::PalettedContainer<soulshale_chunk::container::BlockBiomes>> {
+        use soulshale_chunk::PalettedContainer;
+        let min_section = chunk.min_section();
+        let own = chunk.biome_sections();
+        let count = i32::try_from(own.len()).unwrap_or(0);
+        let (min_qy, max_qy) = (min_section * 4, (min_section + count) * 4 - 1);
+        let (base_x, base_z) = (pos.x * 4, pos.z * 4);
+        // The 3×3 chunks around, for the cells one beyond the edges.
+        let near: [Option<&soulshale_chunk::Chunk>; 9] = std::array::from_fn(|i| {
+            let (dx, dz) = (i as i32 % 3 - 1, i as i32 / 3 - 1);
+            if dx == 0 && dz == 0 {
+                Some(chunk)
+            } else {
+                self.chunks
+                    .chunk(ChunkPos::new(pos.x + dx, pos.z + dz))
+                    .map(|c| &c.chunk)
+                    .filter(|c| c.min_section() == min_section)
+            }
+        });
+        let noise = |qx: i32, qy: i32, qz: i32| -> u16 {
+            let qy = qy.clamp(min_qy, max_qy);
+            let (dx, dz) = ((qx >> 2) - pos.x, (qz >> 2) - pos.z);
+            let at = |c: &soulshale_chunk::Chunk, qx: i32, qz: i32| {
+                let index = usize::try_from((qy >> 2) - min_section).unwrap_or(0);
+                c.biome_sections().get(index).map_or(0, |s| {
+                    s.biomes()
+                        .get_at((qx & 3) as u32, (qy & 3) as u32, (qz & 3) as u32)
+                })
+            };
+            let slot = (dx.clamp(-1, 1) + 1 + (dz.clamp(-1, 1) + 1) * 3) as usize;
+            match near.get(slot).copied().flatten() {
+                Some(c) if dx.abs() <= 1 && dz.abs() <= 1 => at(c, qx, qz),
+                _ => at(
+                    chunk,
+                    qx.clamp(base_x, base_x + 3),
+                    qz.clamp(base_z, base_z + 3),
+                ),
+            }
+        };
+        let manager = soulshale_worldgen::biome::BiomeManager::new(self.biome_zoom_seed);
+        let mut out = Vec::with_capacity(own.len());
+        let mut values = vec![0_u16; 4096];
+        for i in 0..count {
+            let sy = min_section + i;
+            let first = noise(base_x - 1, sy * 4 - 1, base_z - 1);
+            let uniform = (-1..=4).all(|dy| {
+                (-1..=4).all(|dz| {
+                    (-1..=4).all(|dx| noise(base_x + dx, sy * 4 + dy, base_z + dz) == first)
+                })
+            });
+            if uniform {
+                out.push(PalettedContainer::new(first));
+                continue;
+            }
+            let mut resolve = |qx: i32, qy: i32, qz: i32| noise(qx, qy, qz);
+            for (index, value) in values.iter_mut().enumerate() {
+                let index = index as i32;
+                let (x, y, z) = (index & 15, index >> 8, (index >> 4) & 15);
+                *value = manager.get_biome(
+                    pos.x * 16 + x,
+                    sy * 16 + y,
+                    pos.z * 16 + z,
+                    &mut resolve,
+                );
+            }
+            out.push(PalettedContainer::from_values(&values));
+        }
+        out
+    }
+
     fn is_ready(&self, pos: ChunkPos) -> bool {
         if self.when_full {
             self.chunks.is_loaded_full(pos)
@@ -482,6 +571,7 @@ impl Encoder<'_> {
                 })
             })
             .collect();
+        let biomes = self.block_biomes(pos, &chunk.chunk);
         let mut body = Vec::with_capacity(16 * 1024);
         soulshale_protocol::codec::write_varint(&mut body, LevelChunkWithLight::ID);
         soulshale_chunk::packet::encode_chunk_with_sections(
@@ -490,6 +580,7 @@ impl Encoder<'_> {
             pos.z,
             &chunk.chunk,
             masked.as_deref().unwrap_or(chunk.chunk.sections()),
+            &biomes,
             &block_entities,
         );
         Some(Arc::new(SharedPacket::new(body)))

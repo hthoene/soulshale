@@ -283,6 +283,8 @@ pub enum EntityUpdate {
         y_rot: f32,
         /// Pitch in degrees.
         x_rot: f32,
+        /// Head yaw in degrees.
+        y_head_rot: f32,
         /// On ground.
         on_ground: bool,
     },

@@ -1015,7 +1015,7 @@ fn lower(ground: &mut HashMap<(i32, i32), Ground>, pos: BlockPos) {
 fn delta_blocks(delta: &VecDelta) -> [f64; 3] {
     let steps: &[[i16; 3]] = match delta {
         VecDelta::Linear(d) => std::slice::from_ref(d),
-        VecDelta::Stepped(s) => {
+        VecDelta::Stepped(s, _) => {
             return s.iter().fold([0.0; 3], |mut a, (_, d)| {
                 (0..3).for_each(|i| a[i] += f64::from(d[i]) / 4096.0);
                 a
@@ -1232,21 +1232,26 @@ impl Conn {
             profile_id: Uuid::offline(name),
         })?;
         self.flush().await?;
+        let mut threshold = None;
         loop {
             let frame = self.next_frame().await?;
             match ClientboundLogin::decode(&frame).map_err(|e| format!("login: {e}"))? {
-                ClientboundLogin::LoginCompression(c) => {
-                    self.encoder.set_compression(c.threshold);
-                    self.decoder.set_compression(c.threshold);
-                }
-                ClientboundLogin::LoginFinished(_) => {
+                // Announced first; both ends compress after `login_acknowledged`.
+                ClientboundLogin::SetupCompression(c) => threshold = Some(c.threshold),
+                ClientboundLogin::LoginFinished(f) => {
                     self.queue(&LoginAcknowledged)?;
+                    self.flush().await?;
+                    if f.options & soulshale_protocol::packets::login::options::COMPRESSION != 0 {
+                        let t = threshold.unwrap_or(0);
+                        self.encoder.set_compression(t);
+                        self.decoder.set_compression(t);
+                    }
                     break;
                 }
                 ClientboundLogin::LoginDisconnect(d) => {
                     return Err(format!("login refused: {}", d.reason.0.plain()));
                 }
-                ClientboundLogin::EncryptionRequest(_) => {
+                ClientboundLogin::KeyRequest(_) | ClientboundLogin::ApplyOptions(_) => {
                     return Err("server is in online mode".into());
                 }
                 ClientboundLogin::CustomQuery(q) => self.queue(&CustomQueryAnswer {
@@ -1398,7 +1403,7 @@ impl Conn {
                     let s = EntityPositionSync::decode(&mut r)?;
                     let p = match s.path {
                         PositionPath::Linear(p) => p,
-                        PositionPath::Stepped(steps) => match steps.last() {
+                        PositionPath::Stepped(steps, _) => match steps.last() {
                             Some((p, _)) => *p,
                             None => continue,
                         },

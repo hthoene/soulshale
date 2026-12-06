@@ -1151,6 +1151,7 @@ fn send_changes(
             velocity: core.velocity[row],
             y_rot: rot.y_rot,
             x_rot: rot.x_rot,
+            y_head_rot: rot.y_head_rot,
             on_ground: flags.contains(EntityFlags::ON_GROUND),
         };
         out.push(id, network_id, update, span);
@@ -1274,6 +1275,7 @@ fn send_changes(
                             velocity: core.velocity[row],
                             y_rot: rot.y_rot,
                             x_rot: rot.x_rot,
+                            y_head_rot: rot.y_head_rot,
                             on_ground,
                         });
                         sent_pos = true;

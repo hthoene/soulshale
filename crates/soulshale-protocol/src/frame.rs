@@ -98,7 +98,16 @@ impl FrameDecoder {
     /// Turns on decryption. Bytes already buffered but not yet consumed were received after the
     /// switch and are decrypted now.
     pub fn enable_encryption(&mut self, secret: &[u8; 16]) {
-        let mut cipher = Cfb8::new(secret);
+        self.enable_cipher(Cfb8::new(secret));
+    }
+
+    /// Turns on decryption with a key and IV of its own (the 26.4 login); bytes already
+    /// buffered are decrypted too.
+    pub fn enable_encryption_iv(&mut self, key: &[u8; 16], iv: &[u8; 16]) {
+        self.enable_cipher(Cfb8::with_iv(key, iv));
+    }
+
+    fn enable_cipher(&mut self, mut cipher: Cfb8) {
         if let Some(rest) = self.buf.get_mut(self.pos..self.end) {
             cipher.decrypt(rest);
         }
@@ -357,6 +366,11 @@ impl FrameEncoder {
     /// Turns on encryption for everything appended from now on.
     pub fn enable_encryption(&mut self, secret: &[u8; 16]) {
         self.cipher = Some(Cfb8::new(secret));
+    }
+
+    /// Turns on encryption with a key and IV of its own (the 26.4 login).
+    pub fn enable_encryption_iv(&mut self, key: &[u8; 16], iv: &[u8; 16]) {
+        self.cipher = Some(Cfb8::with_iv(key, iv));
     }
 
     /// Sets the compression threshold (negative = off).

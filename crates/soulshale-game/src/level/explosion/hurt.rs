@@ -19,8 +19,8 @@ impl Level {
         radius: f32,
         style: ExplosionStyle,
         destroys: bool,
-    ) -> Vec<(EntityId, Vec3)> {
-        let mut hit_players = Vec::new();
+    ) -> Vec<(EntityId, EntityId, Vec3)> {
+        let mut hit_players: Vec<(EntityId, EntityId, Vec3)> = Vec::new();
         let source_kind = source
             .and_then(|s| self.entities.store.get(s))
             .map(|e| e.kind());
@@ -261,14 +261,34 @@ impl Level {
                     }
                 }
             }
-            let player = self.entities.player(id);
-            if let Some(p) = player {
-                // `hitPlayers`: not a creative player who flies.
-                if !(p.game_mode == soulshale_config::GameMode::Creative && p.survival.flying) {
-                    hit_players.push((id, knockback));
-                }
-                // A client moves the player by the packet, unless the server moves it itself.
-                if !p.survival.simulate_movement {
+            // `isPushedByExplosions`: passengers stay, and so do creative players who fly.
+            if self.entities.vehicle_of(id).is_some()
+                || self.entities.player(id).is_some_and(|p| {
+                    p.game_mode == soulshale_config::GameMode::Creative && p.survival.flying
+                })
+            {
+                continue;
+            }
+            // `getControllingPassengerOrSelf() instanceof ServerPlayer`: that player's client
+            // gets the knockback (`ClientboundAddEntityMotionPacket`) and moves the entity,
+            // unless the server simulates it (`canSimulateMovement`).
+            let controller = if self.entities.player(id).is_some() {
+                Some(id)
+            } else {
+                self.entities
+                    .passengers_of(id)
+                    .first()
+                    .copied()
+                    .filter(|&p| self.entities.player(p).is_some())
+            };
+            if let Some(controller) = controller {
+                hit_players.push((controller, id, knockback));
+                let simulated = controller == id
+                    && self
+                        .entities
+                        .player(id)
+                        .is_some_and(|p| p.survival.simulate_movement);
+                if !simulated {
                     continue;
                 }
             }

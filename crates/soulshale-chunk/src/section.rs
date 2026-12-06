@@ -234,6 +234,18 @@ impl Section {
         self.biomes.write(out);
     }
 
+    /// Appends the 26.4 wire form: like [`Self::write`] with the biomes per block.
+    pub fn write_with_biomes(
+        &self,
+        out: &mut Vec<u8>,
+        biomes: &crate::container::PalettedContainer<crate::container::BlockBiomes>,
+    ) {
+        out.extend_from_slice(&self.summary.non_air.to_be_bytes());
+        out.extend_from_slice(&self.summary.fluids.to_be_bytes());
+        self.blocks.write(out);
+        biomes.write(out);
+    }
+
     /// Reads the wire form; the summary is recomputed, the sent counts are ignored.
     pub fn read(input: &mut &[u8]) -> Result<Self, DecodeError> {
         wire::read_array::<4>(input)?;
