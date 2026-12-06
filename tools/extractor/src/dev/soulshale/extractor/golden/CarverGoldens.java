@@ -26,9 +26,9 @@ import net.minecraft.world.level.biome.FixedBiomeSource;
 import net.minecraft.world.level.chunk.CarvingMask;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
+import net.minecraft.world.level.levelgen.VerticalAnchor;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.RandomSupport;
-import net.minecraft.world.level.levelgen.WorldGenerationContext;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.carver.WorldCarver;
 import net.minecraft.world.level.levelgen.heightproviders.HeightProvider;
@@ -57,9 +57,9 @@ public final class CarverGoldens {
     Holder<net.minecraft.world.level.biome.Biome> plains =
         lookup.lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS);
 
-    WorldGenerationContext overworld =
+    VerticalAnchor.Context overworld =
         context(new FixedBiomeSource(plains), settings.getOrThrow(NoiseGeneratorSettings.OVERWORLD), -64, 384);
-    WorldGenerationContext nether =
+    VerticalAnchor.Context nether =
         context(new FixedBiomeSource(plains), settings.getOrThrow(NoiseGeneratorSettings.NETHER), 0, 256);
 
     JsonObject root = new JsonObject();
@@ -94,27 +94,27 @@ public final class CarverGoldens {
     return root;
   }
 
-  private static WorldGenerationContext context(
+  private static VerticalAnchor.Context context(
       FixedBiomeSource biomes, Holder<NoiseGeneratorSettings> settings, int minY, int height) {
     NoiseBasedChunkGenerator generator = new NoiseBasedChunkGenerator(biomes, settings);
-    return new WorldGenerationContext(generator, LevelHeightAccessor.create(minY, height));
+    return VerticalAnchor.Context.from(generator, LevelHeightAccessor.create(minY, height));
   }
 
-  private static JsonObject contextJson(WorldGenerationContext context) {
+  private static JsonObject contextJson(VerticalAnchor.Context context) {
     JsonObject o = new JsonObject();
-    o.addProperty("min_gen_y", context.getMinGenY());
-    o.addProperty("gen_depth", context.getGenDepth());
+    o.addProperty("min_gen_y", context.minY());
+    o.addProperty("gen_depth", context.height());
     o.addProperty("sea_level", context.seaLevel());
     return o;
   }
 
   /** The carver loop of {@code generateCarvers} for one chunk, every source chunk using {@code list}. */
   private static JsonObject run(
-      String set, List<WorldCarver> list, long seed, int[] c, WorldGenerationContext context) throws Exception {
+      String set, List<WorldCarver> list, long seed, int[] c, VerticalAnchor.Context context) throws Exception {
     ChunkPos pos = new ChunkPos(c[0], c[1]);
     WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(RandomSupport.generateUniqueSeed()));
-    int maxY = context.getMinGenY() + context.getGenDepth() - 1 - 7;
-    CarvingMask mask = new CarvingMask(context.getMinGenY() + 1, maxY);
+    int maxY = context.minY() + context.height() - 1 - 7;
+    CarvingMask mask = new CarvingMask(context.minY() + 1, maxY);
     for (int dx = -8; dx <= 8; dx++) {
       for (int dz = -8; dz <= 8; dz++) {
         ChunkPos sourcePos = new ChunkPos(pos.x() + dx, pos.z() + dz);
@@ -138,7 +138,10 @@ public final class CarverGoldens {
     }
     long[] visitHash = {0};
     JsonArray segments = new JsonArray();
-    mask.visit(
+    visit(
+        bits,
+        mask.minY(),
+        mask.maxY() - mask.minY() + 1,
         (x, z, bottomY, topY) -> {
           visitHash[0] = (((visitHash[0] * 31 + x) * 31 + z) * 31 + bottomY) * 31 + topY;
           if (segments.size() < SAMPLE_SEGMENTS) {
@@ -163,6 +166,28 @@ public final class CarverGoldens {
     o.addProperty("visit_hash", visitHash[0]);
     o.add("segments", segments);
     return o;
+  }
+
+  private interface Visitor {
+    void visitColumn(int x, int z, int bottomY, int topY);
+  }
+
+  /**
+   * 26.3's {@code CarvingMask.visit} (removed in 26.4; the mask layout is unchanged): carved runs
+   * of each column in bit order, index {@code (z + (x << 4)) * height + y - minY}.
+   */
+  private static void visit(BitSet mask, int minY, int height, Visitor visitor) {
+    int start = mask.nextSetBit(0);
+    while (start != -1) {
+      int end = mask.nextClearBit(start) - 1;
+      for (int column = start / height; column <= end / height; column++) {
+        int base = column * height;
+        int bottomY = Math.max(start - base, 0) + minY;
+        int topY = Math.min(end - base, height - 1) + minY;
+        visitor.visitColumn(column >> 4 & 15, column & 15, bottomY, topY);
+      }
+      start = mask.nextSetBit(end + 1);
+    }
   }
 
   private static final String[] INT_PROVIDERS = {
@@ -207,7 +232,7 @@ public final class CarverGoldens {
 
   private static final int SAMPLES = 24;
 
-  private static JsonObject providers(WorldGenerationContext overworld, WorldGenerationContext nether) {
+  private static JsonObject providers(VerticalAnchor.Context overworld, VerticalAnchor.Context nether) {
     JsonObject root = new JsonObject();
     JsonArray ints = new JsonArray();
     for (String json : INT_PROVIDERS) {
@@ -253,7 +278,7 @@ public final class CarverGoldens {
       JsonObject o = new JsonObject();
       o.addProperty("json", json);
       JsonArray values = new JsonArray();
-      for (WorldGenerationContext context : new WorldGenerationContext[] {overworld, nether}) {
+      for (VerticalAnchor.Context context : new VerticalAnchor.Context[] {overworld, nether}) {
         for (long seed : SEEDS) {
           RandomSource random = new LegacyRandomSource(seed);
           for (int i = 0; i < SAMPLES; i++) {

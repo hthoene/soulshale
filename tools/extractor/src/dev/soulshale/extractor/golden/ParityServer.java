@@ -117,7 +117,9 @@ public final class ParityServer extends MinecraftServer {
         new Services(null, null, null, new NoNames(), null),
         LoggingLevelLoadListener.forDedicatedServer(),
         false,
-        new NotificationManager());
+        new NotificationManager(),
+        // Minimum time between key pair rotations of the 26.4 login; the harness never logs in.
+        0L);
   }
 
   /**

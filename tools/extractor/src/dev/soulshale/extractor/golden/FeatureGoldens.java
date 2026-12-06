@@ -64,7 +64,7 @@ import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeManager;
-import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
@@ -243,8 +243,8 @@ public final class FeatureGoldens {
     final NoiseBasedChunkGenerator generator;
     final RandomState randomState;
     final DimensionType dimensionType;
-    /** {@code ServerLevel.uncachedBiomeResolver()}. */
-    final BiomeResolver biomes;
+    /** The biome source's uncached noise biomes ({@code ServerLevel.uncachedBiomeResolver}'s source). */
+    final NoiseBiomeResolver biomes;
     final FakeLevel level;
 
     World(Dimension dimension, long seed) throws Exception {
@@ -276,7 +276,7 @@ public final class FeatureGoldens {
       };
       this.settings = settings.value();
       this.generator = new NoiseBasedChunkGenerator(source, settings);
-      this.randomState = RandomState.create(lookup.lookupOrThrow(Registries.NOISE), seed, settings.value());
+      this.randomState = RandomState.createForTesting(lookup.lookupOrThrow(Registries.NOISE), seed, settings.value());
       this.dimensionType = lookup.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(dimension.type()).value();
       this.biomes = source.createUncachedResolver(randomState);
       this.level = FakeLevel.create(this);
@@ -711,49 +711,32 @@ public final class FeatureGoldens {
   private static Map<Long, ProtoChunk> terrain(World world, ChunkPos center, int radius) throws Exception {
     LevelHeightAccessor height = LevelHeightAccessor.create(world.dimension.minY(), world.dimension.height());
     Map<Long, ProtoChunk> all = new HashMap<>();
+    for (int dz = -radius - 2; dz <= radius + 2; dz++) {
+      for (int dx = -radius - 2; dx <= radius + 2; dx++) {
+        ChunkPos pos = new ChunkPos(center.x() + dx, center.z() + dz);
+        ProtoChunk chunk = new ProtoChunk(pos, UpgradeData.EMPTY, height, factory, null);
+        GenSteps.noiseBiomes(world.generator, world.randomState, chunk, factory);
+        all.put(pos.pack(), chunk);
+      }
+    }
+    Map<Long, ProtoChunk> upscaled = new HashMap<>();
     for (int dz = -radius - 1; dz <= radius + 1; dz++) {
       for (int dx = -radius - 1; dx <= radius + 1; dx++) {
         ChunkPos pos = new ChunkPos(center.x() + dx, center.z() + dz);
         ProtoChunk chunk = new ProtoChunk(pos, UpgradeData.EMPTY, height, factory, null);
-        world.generator.createBiomes(world.randomState, Blender.empty(), null, chunk).join();
-        chunk.setPersistedStatus(ChunkStatus.BIOMES);
-        all.put(pos.pack(), chunk);
+        chunk.setNoiseBiomeChunk(all.get(pos.pack()).getNoiseBiomeChunk());
+        GenSteps.biomes(world.generator, world.randomState, chunk, all);
+        upscaled.put(pos.pack(), chunk);
       }
     }
-    BiomeManager biomeManager = new BiomeManager(
-        (qx, qy, qz) -> all.get(ChunkPos.pack(qx >> 2, qz >> 2)).getNoiseBiome(qx, qy, qz),
-        BiomeManager.obfuscateSeed(world.seed));
-    Field pickerField = NoiseBasedChunkGenerator.class.getDeclaredField("globalFluidPicker");
-    pickerField.setAccessible(true);
-    @SuppressWarnings("unchecked")
-    Aquifer.FluidPicker picker = ((Supplier<Aquifer.FluidPicker>) pickerField.get(world.generator)).get();
-    MaterialRule materialRule = world.settings.materialRule().value();
-    Method doFill = generatorMethod("doFill", NoiseChunk.class, ChunkAccess.class);
-    Method buildSurface = generatorMethod("buildSurface", ChunkAccess.class, NoiseChunk.class, RandomState.class,
-        BiomeManager.class, Set.class, MaterialRule.class);
-    Method generateCarvers = generatorMethod("generateCarvers", ChunkAccess.class, Blender.class, NoiseChunk.class,
-        RandomState.class, BiomeManager.class, net.minecraft.server.level.WorldGenRegion.class, MaterialRule.class);
-
     Map<Long, ProtoChunk> out = new HashMap<>();
     for (int dz = -radius; dz <= radius; dz++) {
       for (int dx = -radius; dx <= radius; dx++) {
         ChunkPos pos = new ChunkPos(center.x() + dx, center.z() + dz);
-        ProtoChunk chunk = all.get(pos.pack());
-        Set<Holder<Biome>> possibleBiomes = new HashSet<>();
-        for (int oz = -1; oz <= 1; oz++) {
-          for (int ox = -1; ox <= 1; ox++) {
-            all.get(ChunkPos.pack(pos.x() + ox, pos.z() + oz)).collectBiomesInPalette(possibleBiomes);
-          }
-        }
-        DensityVolume volume = new DensityVolume(16, world.settings.noiseSettings().height(), 16,
-            pos.getMinBlockX(), world.settings.noiseSettings().minY(), pos.getMinBlockZ());
-        try (NoiseChunk noiseChunk = new NoiseChunk(world.randomState, null, world.settings, picker, Blender.empty(), volume)) {
-          doFill.invoke(world.generator, noiseChunk, chunk);
-          buildSurface.invoke(world.generator, chunk, noiseChunk, world.randomState, biomeManager, possibleBiomes, materialRule);
-          generateCarvers.invoke(world.generator, chunk, Blender.empty(), noiseChunk, world.randomState, biomeManager, null, materialRule);
-        }
-        chunk.setPersistedStatus(ChunkStatus.TERRAIN);
-        Heightmap.primeHeightmaps(chunk, FINAL_HEIGHTMAPS);
+        ProtoChunk chunk = upscaled.get(pos.pack());
+        GenSteps.terrain(world.generator, world.randomState, chunk, net.minecraft.world.level.levelgen.Beardifier.EMPTY,
+            chunk.collectBiomesInPalette(new HashSet<>()), true);
+        chunk.setNoiseBiomeChunk(null);
         out.put(pos.pack(), chunk);
       }
     }
@@ -946,7 +929,8 @@ public final class FeatureGoldens {
     final Map<Long, ProtoChunk> chunks;
     final ChunkPos center;
     final WorldGenLevel proxy;
-    final BiomeManager biomeManager;
+    /** {@code ServerLevel.getUncachedBiome}: the zoom over the uncached noise biomes. */
+    final BiomeManager uncachedBiomes;
     final RandomSource random;
     final AtomicLong subTickCount = new AtomicLong();
     final WorldGenTickAccess<Block> blockTicks;
@@ -974,7 +958,7 @@ public final class FeatureGoldens {
       this.dependencies = dependencies;
       this.proxy = (WorldGenLevel) Proxy.newProxyInstance(
           WorldGenLevel.class.getClassLoader(), new Class<?>[] {WorldGenLevel.class}, this);
-      this.biomeManager = new BiomeManager(proxy, BiomeManager.obfuscateSeed(world.seed));
+      this.uncachedBiomes = new BiomeManager(world.biomes, BiomeManager.obfuscateSeed(world.seed));
       this.random = world.randomState.getOrCreateRandomFactory(Identifier.withDefaultNamespace("worldgen_region_random"))
           .at(center.getWorldPosition());
       this.blockTicks = new WorldGenTickAccess<>(pos -> chunk(pos).getBlockTicks());
@@ -1136,10 +1120,8 @@ public final class FeatureGoldens {
           return 0;
         case "getLightEngine":
           return lightEngine();
-        case "getBiomeManager":
-          return biomeManager;
-        case "getUncachedNoiseBiome":
-          return world.biomes.getNoiseBiome((int) args[0], (int) args[1], (int) args[2]);
+        case "getUncachedBiome":
+          return uncachedBiomes.getBiome((int) args[0], (int) args[1], (int) args[2]);
         case "destroyBlock":
           if (n == 4) {
             BlockPos pos = (BlockPos) args[0];
@@ -1255,7 +1237,7 @@ public final class FeatureGoldens {
 
     @SuppressWarnings("DataFlowIssue")
     private FakeLevel() {
-      super(null, null, null, null, null, null, false, 0L, null, false);
+      super(null, null, null, null, null, null, null, false);
     }
 
     static FakeLevel create(World world) throws Exception {

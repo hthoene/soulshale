@@ -37,7 +37,7 @@ import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.Strategy;
 import net.minecraft.world.level.chunk.UpgradeData;
-import net.minecraft.world.level.levelgen.Aquifer;
+import net.minecraft.world.level.levelgen.Beardifier;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseChunk;
@@ -50,9 +50,10 @@ import net.minecraft.resources.ResourceKey;
 
 /**
  * Per-stage chunk goldens: Vanilla's {@code NoiseBasedChunkGenerator} on fresh proto chunks
- * without structures or blending. The biomes stage runs for the 3×3 area around each chunk; the
- * terrain stage runs its three steps (noise fill, material rules, carvers) one after another
- * through the generator's own private methods, recording the chunk after each.
+ * without structures or blending. Noise biomes run for the 3×3 area around each chunk and the
+ * chunk's biomes are upscaled from them; the terrain stage (noise, material rules and carvers in
+ * one pass since 26.4) is recorded once without the carving mask ({@code surface}) and once with
+ * it ({@code carvers}), each on its own chunk.
  */
 public final class ChunkGoldens {
   private record Dimension(
@@ -88,7 +89,7 @@ public final class ChunkGoldens {
             lookup.lookupOrThrow(Registries.MULTI_NOISE_BIOME_SOURCE_PARAMETER_LIST).getOrThrow(MultiNoiseBiomeSourceParameterLists.OVERWORLD));
       };
       NoiseBasedChunkGenerator generator = new NoiseBasedChunkGenerator(source, settings);
-      RandomState randomState = RandomState.create(lookup.lookupOrThrow(Registries.NOISE), dimension.seed(), settings.value());
+      RandomState randomState = RandomState.createForTesting(lookup.lookupOrThrow(Registries.NOISE), dimension.seed(), settings.value());
       for (int[] c : dimension.chunks()) {
         out.add(chunk(dimension, generator, settings.value(), randomState, factory, new ChunkPos(c[0], c[1])));
       }
@@ -111,9 +112,7 @@ public final class ChunkGoldens {
         plains = list.get(i);
       }
     }
-    return new PalettedContainerFactory(
-        Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY), Blocks.AIR.defaultBlockState(), null,
-        Strategy.createForBiomes(ids), plains, null);
+    return GenSteps.factory(ids, plains);
   }
 
   private static JsonObject chunk(
@@ -125,8 +124,7 @@ public final class ChunkGoldens {
       for (int dx = -1; dx <= 1; dx++) {
         ChunkPos pos = new ChunkPos(center.x() + dx, center.z() + dz);
         ProtoChunk chunk = new ProtoChunk(pos, UpgradeData.EMPTY, height, factory, null);
-        generator.createBiomes(randomState, Blender.empty(), null, chunk).join();
-        chunk.setPersistedStatus(net.minecraft.world.level.chunk.status.ChunkStatus.BIOMES);
+        GenSteps.noiseBiomes(generator, randomState, chunk, factory);
         area.put(pos.pack(), chunk);
       }
     }
@@ -139,43 +137,34 @@ public final class ChunkGoldens {
     o.addProperty("x", center.x());
     o.addProperty("z", center.z());
     o.addProperty("biomes", biomeHash(chunk));
-
-    Set<Holder<Biome>> possibleBiomes = new HashSet<>();
-    for (ProtoChunk c : area.values()) {
-      c.collectBiomesInPalette(possibleBiomes);
-    }
-    BiomeManager biomeManager = new BiomeManager(
-        (qx, qy, qz) -> area.get(ChunkPos.pack(qx >> 2, qz >> 2)).getNoiseBiome(qx, qy, qz),
-        BiomeManager.obfuscateSeed(dimension.seed()));
-
-    Field pickerField = NoiseBasedChunkGenerator.class.getDeclaredField("globalFluidPicker");
-    pickerField.setAccessible(true);
-    @SuppressWarnings("unchecked")
-    Aquifer.FluidPicker picker = ((Supplier<Aquifer.FluidPicker>) pickerField.get(generator)).get();
-    DensityVolume volume = new DensityVolume(16, settings.noiseSettings().height(), 16,
-        center.getMinBlockX(), settings.noiseSettings().minY(), center.getMinBlockZ());
-    MaterialRule materialRule = settings.materialRule().value();
-
-    Method doFill = method("doFill", NoiseChunk.class, ChunkAccess.class);
-    Method buildSurface = method("buildSurface", ChunkAccess.class, NoiseChunk.class, RandomState.class,
-        BiomeManager.class, Set.class, MaterialRule.class);
-    Method generateCarvers = method("generateCarvers", ChunkAccess.class, Blender.class, NoiseChunk.class,
-        RandomState.class, BiomeManager.class, net.minecraft.server.level.WorldGenRegion.class, MaterialRule.class);
-    try (NoiseChunk noiseChunk = new NoiseChunk(randomState, null, settings, picker, Blender.empty(), volume)) {
-      doFill.invoke(generator, noiseChunk, chunk);
-      o.add("noise", snapshot(chunk));
-      buildSurface.invoke(generator, chunk, noiseChunk, randomState, biomeManager, possibleBiomes, materialRule);
-      o.add("surface", snapshot(chunk));
-      generateCarvers.invoke(generator, chunk, Blender.empty(), noiseChunk, randomState, biomeManager, null, materialRule);
-      o.add("carvers", snapshot(chunk));
-    }
+    // Terrain before carvers and with them, each on its own copy of the chunk's biomes.
+    ProtoChunk surface = new ProtoChunk(center, UpgradeData.EMPTY, height, factory, null);
+    GenSteps.biomes(generator, randomState, surface, area);
+    GenSteps.biomes(generator, randomState, chunk, area);
+    o.addProperty("block_biomes", blockBiomeHash(chunk));
+    GenSteps.terrain(generator, randomState, surface, Beardifier.EMPTY,
+        surface.collectBiomesInPalette(new HashSet<>()), false);
+    o.add("surface", snapshot(surface));
+    GenSteps.terrain(generator, randomState, chunk, Beardifier.EMPTY,
+        chunk.collectBiomesInPalette(new HashSet<>()), true);
+    o.add("carvers", snapshot(chunk));
     return o;
   }
 
-  private static Method method(String name, Class<?>... types) throws NoSuchMethodException {
-    Method m = NoiseBasedChunkGenerator.class.getDeclaredMethod(name, types);
-    m.setAccessible(true);
-    return m;
+  /** Hash of the per-block biome ids (Java string hash of the name) in y, z, x order. */
+  static long blockBiomeHash(ChunkAccess chunk) {
+    long hash = 0;
+    int minX = chunk.getPos().getMinBlockX();
+    int minZ = chunk.getPos().getMinBlockZ();
+    for (int y = chunk.getMinY(); y < chunk.getMinY() + chunk.getHeight(); y++) {
+      for (int z = 0; z < 16; z++) {
+        for (int x = 0; x < 16; x++) {
+          String name = chunk.getBiome(minX + x, y, minZ + z).unwrapKey().orElseThrow().identifier().toString();
+          hash = hash * 31 + name.hashCode();
+        }
+      }
+    }
+    return hash;
   }
 
   /** Hash of the biome ids (Java string hash of the name) in section, y, z, x order. */
@@ -185,7 +174,7 @@ public final class ChunkGoldens {
     for (int qy = minQuart; qy < minQuart + (chunk.getHeight() >> 2); qy++) {
       for (int qz = 0; qz < 4; qz++) {
         for (int qx = 0; qx < 4; qx++) {
-          String name = chunk.getNoiseBiome((chunk.getPos().x() << 2) + qx, qy, (chunk.getPos().z() << 2) + qz)
+          String name = chunk.getNoiseBiomeChunk().getNoiseBiome((chunk.getPos().x() << 2) + qx, qy, (chunk.getPos().z() << 2) + qz)
               .unwrapKey().orElseThrow().identifier().toString();
           hash = hash * 31 + name.hashCode();
         }

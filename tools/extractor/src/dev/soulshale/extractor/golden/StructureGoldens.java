@@ -57,6 +57,9 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.UpgradeData;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.ticks.ProtoChunkTicks;
+import java.util.Arrays;
 import net.minecraft.world.level.chunk.status.ChunkPyramid;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Aquifer;
@@ -287,11 +290,23 @@ public final class StructureGoldens {
       return chunk;
     }
 
-    ProtoChunk biomes(int x, int z) {
+    ProtoChunk noiseBiomes(int x, int z) {
       ProtoChunk chunk = references(x, z);
+      if (!reached(chunk, ChunkStatus.NOISE_BIOMES)) {
+        GenSteps.noiseBiomes(w.world.generator, w.world.randomState, chunk, FeatureGoldens.factory);
+      }
+      return chunk;
+    }
+
+    ProtoChunk biomes(int x, int z) {
+      ProtoChunk chunk = noiseBiomes(x, z);
       if (!reached(chunk, ChunkStatus.BIOMES)) {
-        w.world.generator.createBiomes(w.world.randomState, Blender.empty(), null, chunk).join();
-        chunk.setPersistedStatus(ChunkStatus.BIOMES);
+        for (int dz = -1; dz <= 1; dz++) {
+          for (int dx = -1; dx <= 1; dx++) {
+            noiseBiomes(x + dx, z + dz);
+          }
+        }
+        GenSteps.biomes(w.world.generator, w.world.randomState, chunk, chunks);
       }
       return chunk;
     }
@@ -302,15 +317,7 @@ public final class StructureGoldens {
       if (reached(chunk, ChunkStatus.TERRAIN)) {
         return chunk;
       }
-      Set<Holder<Biome>> possibleBiomes = new HashSet<>();
-      for (int dz = -1; dz <= 1; dz++) {
-        for (int dx = -1; dx <= 1; dx++) {
-          biomes(x + dx, z + dz).collectBiomesInPalette(possibleBiomes);
-        }
-      }
-      BiomeManager biomeManager = new BiomeManager(
-          (qx, qy, qz) -> chunks.get(ChunkPos.pack(qx >> 2, qz >> 2)).getNoiseBiome(qx, qy, qz),
-          BiomeManager.obfuscateSeed(w.spec.seed()));
+      Set<Holder<Biome>> possibleBiomes = chunk.collectBiomesInPalette(new HashSet<>());
       ChunkPos pos = chunk.getPos();
       Region region = new Region(w.world, chunks, pos, TERRAIN_DEPS);
       StructureManager structureManager = new StructureManager(region.proxy, w.options, null);
@@ -332,28 +339,19 @@ public final class StructureGoldens {
         beardifierJson(beardifier, json);
         out.add("beardifier", json);
       }
-      DensityVolume volume = new DensityVolume(16, w.world.settings.noiseSettings().height(), 16,
-          pos.getMinBlockX(), w.world.settings.noiseSettings().minY(), pos.getMinBlockZ());
-      MaterialRule materialRule = w.world.settings.materialRule().value();
-      try (NoiseChunk noiseChunk =
-          new NoiseChunk(w.world.randomState, beardifier, w.world.settings, picker, Blender.empty(), volume)) {
-        doFill.invoke(w.world.generator, noiseChunk, chunk);
-        if (out != null) {
-          out.add("noise", ChunkGoldens.snapshot(chunk));
-        }
-        buildSurface.invoke(w.world.generator, chunk, noiseChunk, w.world.randomState, biomeManager, possibleBiomes,
-            materialRule);
-        if (out != null) {
-          out.add("surface", ChunkGoldens.snapshot(chunk));
-        }
-        generateCarvers.invoke(w.world.generator, chunk, Blender.empty(), noiseChunk, w.world.randomState,
-            biomeManager, null, materialRule);
-        if (out != null) {
-          out.add("carvers", ChunkGoldens.snapshot(chunk));
-        }
+      if (out != null) {
+        // Terrain without the carving mask, on a copy of the chunk's biomes.
+        LevelChunkSection[] sections = Arrays.stream(chunk.getSections()).map(LevelChunkSection::copy)
+            .toArray(LevelChunkSection[]::new);
+        ProtoChunk surface = new ProtoChunk(pos, UpgradeData.EMPTY, sections, new ProtoChunkTicks<>(),
+            new ProtoChunkTicks<>(), w.height, FeatureGoldens.factory, null);
+        GenSteps.terrain(w.world.generator, w.world.randomState, surface, beardifier, possibleBiomes, false);
+        out.add("surface", ChunkGoldens.snapshot(surface));
       }
-      chunk.setPersistedStatus(ChunkStatus.TERRAIN);
-      Heightmap.primeHeightmaps(chunk, FeatureGoldens.FINAL_HEIGHTMAPS);
+      GenSteps.terrain(w.world.generator, w.world.randomState, chunk, beardifier, possibleBiomes, true);
+      if (out != null) {
+        out.add("carvers", ChunkGoldens.snapshot(chunk));
+      }
       return chunk;
     }
 
@@ -388,7 +386,7 @@ public final class StructureGoldens {
   public static Map<String, JsonObject> extractFiles() throws Exception {
     FeatureGoldens.init();
     StructurePieceSerializationContext context = new StructurePieceSerializationContext(
-        FeatureGoldens.resources, FeatureGoldens.registryAccess, FeatureGoldens.templates);
+        FeatureGoldens.registryAccess, FeatureGoldens.templates);
     List<SWorld> worlds = new ArrayList<>();
     for (int i = 0; i < WORLDS.length; i++) {
       worlds.add(new SWorld(i, WORLDS[i]));
