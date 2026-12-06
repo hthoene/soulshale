@@ -11,7 +11,7 @@ use soulshale_data::block::{BlockId, BlockState, ids};
 use super::column::Column;
 use super::{HORIZONTAL, direction_name, is, is_water, random_direction, state_field};
 use crate::Error;
-use crate::blocks::BlockSet;
+use crate::blocks::{BlockSet, parse_block_state};
 use crate::carver::providers::{
     FloatProvider, IntProvider, normal, random_between, random_between_inclusive,
 };
@@ -79,13 +79,19 @@ impl SpeleothemBlocks {
         tip_direction: Direction,
         height: i32,
         merged_tip: bool,
+        attach_base: bool,
     ) {
         if !self.is_base(level.block(start.relative(tip_direction.opposite()))) {
             return;
         }
         let mut pos = start;
+        let mut first = true;
         let mut place = |thickness: &str, level: &mut WorldGenRegion<'_>| {
             let mut state = self.pointed_block(tip_direction, thickness);
+            // `BaseBlockTransformer.SET_ATTACHED` on the column's base (26.4).
+            if std::mem::replace(&mut first, false) && attach_base {
+                state = state.with("attached", "true").unwrap_or(state);
+            }
             if is(state, self.pointed) {
                 let water = if is_water(level.fluid(pos)) {
                     "true"
@@ -236,7 +242,7 @@ impl FeatureType for SpeleothemFeature {
         } else {
             1
         };
-        self.blocks.grow(level, origin, tip, height, false);
+        self.blocks.grow(level, origin, tip, height, false, false);
         true
     }
 }
@@ -286,6 +292,64 @@ pub struct SpeleothemClusterFeature {
     max_distance_from_edge_affecting_chance_of_speleothem: i32,
     max_distance_from_center_affecting_height_bias: i32,
     base_stone_overworld: BlockSet,
+    options: PlacementOptions,
+}
+
+/// `SpeleothemClusterFeature.PlacementMode`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PlacementMode {
+    FloorAndCeiling,
+    FloorOnly,
+    CeilingOnly,
+}
+
+/// `SpeleothemClusterFeature.PlacementOptions` (26.4).
+#[derive(Clone, Copy, Debug)]
+struct PlacementOptions {
+    mode: PlacementMode,
+    /// `base_block_transformer` is `set_attached`.
+    attach_base: bool,
+    allow_water: bool,
+}
+
+impl PlacementOptions {
+    /// `PlacementOptions.DEFAULT`.
+    const DEFAULT: Self = Self {
+        mode: PlacementMode::FloorAndCeiling,
+        attach_base: false,
+        allow_water: true,
+    };
+
+    fn parse(json: Option<&Value>) -> Result<Self, Error> {
+        let Some(json) = json else {
+            return Ok(Self::DEFAULT);
+        };
+        let text = |name: &str| -> Result<&str, Error> {
+            field(json, name)?
+                .as_str()
+                .ok_or_else(|| Error::new(format!("placement_options: {name} is not a string")))
+        };
+        Ok(Self {
+            mode: match text("placement_mode")? {
+                "floor_and_ceiling" => PlacementMode::FloorAndCeiling,
+                "floor_only" => PlacementMode::FloorOnly,
+                "ceiling_only" => PlacementMode::CeilingOnly,
+                other => return Err(Error::new(format!("unknown placement_mode {other}"))),
+            },
+            attach_base: match text("base_block_transformer")? {
+                "none" => false,
+                "set_attached" => true,
+                other => {
+                    return Err(Error::new(format!(
+                        "unknown base_block_transformer {other}"
+                    )));
+                }
+            },
+            allow_water: field(json, "allow_water_placement")?
+                .as_bool()
+                .ok_or_else(|| Error::new("placement_options: allow_water_placement"))?,
+        })
+    }
 }
 
 impl FeatureType for SpeleothemClusterFeature {
@@ -329,6 +393,7 @@ impl FeatureType for SpeleothemClusterFeature {
                 64,
             )?,
             base_stone_overworld: parser.block_tag("minecraft:base_stone_overworld"),
+            options: PlacementOptions::parse(json.get("placement_options"))?,
         })
     }
 
@@ -384,30 +449,54 @@ impl SpeleothemClusterFeature {
     ) {
         let pos = spot.pos;
         let at_y = |y: i32| BlockPos::new(pos.x, y, pos.z);
-        let Some(base_column) = Column::scan(
+        let allow_water = self.options.allow_water;
+        let can_place = |s: BlockState| {
+            if allow_water {
+                is_empty_or_water(s)
+            } else {
+                s.is_air()
+            }
+        };
+        let Some(scanned) = Column::scan(
             level,
             pos,
             self.floor_to_ceiling_search_range,
-            is_empty_or_water,
+            can_place,
             |s| !is_empty_or_water(s),
         ) else {
             return;
         };
-        let ceiling = base_column.ceiling;
-        let base_floor = base_column.floor;
+        // `filterPlacementColumn`.
+        let placement = Column {
+            floor: scanned
+                .floor
+                .filter(|_| self.options.mode != PlacementMode::CeilingOnly),
+            ceiling: scanned
+                .ceiling
+                .filter(|_| self.options.mode != PlacementMode::FloorOnly),
+        };
+        let ceiling = placement.ceiling;
+        let base_floor = placement.floor;
         if ceiling.is_none() && base_floor.is_none() {
             return;
         }
+        // `getMaxHeightForThisColumn`.
+        let max_for_column = match scanned.height() {
+            Some(h) if self.options.mode != PlacementMode::FloorAndCeiling => {
+                spot.cluster_height.min(h)
+            }
+            _ => spot.cluster_height,
+        };
         let want_pool = random.next_float() < spot.chance_of_water;
         let column = match base_floor {
             Some(floor_y) if want_pool && self.can_place_pool(level, at_y(floor_y)) => {
                 level.set_block(at_y(floor_y), ids::WATER.default_state(), flags::CLIENTS);
                 Column {
                     floor: Some(floor_y - 1),
-                    ceiling,
+                    ceiling: placement.ceiling,
                 }
             }
-            _ => base_column,
+            _ => placement,
         };
         let floor = column.floor;
 
@@ -422,8 +511,10 @@ impl SpeleothemClusterFeature {
                     Direction::Up,
                 );
                 let max_height = match floor {
-                    Some(floor_y) => spot.cluster_height.min(ceiling_y - floor_y),
-                    None => spot.cluster_height,
+                    Some(floor_y) if self.options.mode == PlacementMode::FloorAndCeiling => {
+                        spot.cluster_height.min(ceiling_y - floor_y)
+                    }
+                    _ => max_for_column,
                 };
                 self.speleothem_height(random, spot.dx, spot.dz, spot.density, max_height)
             }
@@ -444,19 +535,13 @@ impl SpeleothemClusterFeature {
                     let diff = self.max_stalagmite_stalactite_height_diff;
                     0.max(stalactite_height + random_between_inclusive(random, -diff, diff))
                 } else {
-                    self.speleothem_height(
-                        random,
-                        spot.dx,
-                        spot.dz,
-                        spot.density,
-                        spot.cluster_height,
-                    )
+                    self.speleothem_height(random, spot.dx, spot.dz, spot.density, max_for_column)
                 }
             }
             _ => 0,
         };
 
-        let (actual_stalactite, actual_stalagmite) = match (ceiling, floor) {
+        let (mut actual_stalactite, mut actual_stalagmite) = match (ceiling, floor) {
             (Some(ceiling_y), Some(floor_y))
                 if ceiling_y - stalactite_height <= floor_y + stalagmite_height =>
             {
@@ -471,6 +556,28 @@ impl SpeleothemClusterFeature {
             }
             _ => (stalactite_height, stalagmite_height),
         };
+        // `getAvailableSpeleothemHeight` (26.4).
+        let available = |level: &WorldGenRegion<'_>, start: BlockPos, dir: Direction, want: i32| {
+            let mut pos = start;
+            let mut n = 0;
+            while n < want && can_place(level.block(pos)) {
+                n += 1;
+                pos = pos.relative(dir);
+            }
+            n
+        };
+        if let Some(ceiling_y) = ceiling {
+            actual_stalactite = available(
+                level,
+                at_y(ceiling_y - 1),
+                Direction::Down,
+                actual_stalactite,
+            );
+        }
+        if let Some(floor_y) = floor {
+            actual_stalagmite =
+                available(level, at_y(floor_y + 1), Direction::Up, actual_stalagmite);
+        }
 
         let merge_tips = random.next_boolean()
             && actual_stalactite > 0
@@ -483,6 +590,7 @@ impl SpeleothemClusterFeature {
                 Direction::Down,
                 actual_stalactite,
                 merge_tips,
+                self.options.attach_base,
             );
         }
         if let Some(floor_y) = floor {
@@ -492,6 +600,7 @@ impl SpeleothemClusterFeature {
                 Direction::Up,
                 actual_stalagmite,
                 merge_tips,
+                self.options.attach_base,
             );
         }
     }
@@ -582,9 +691,11 @@ impl SpeleothemClusterFeature {
     }
 }
 
-/// `large_dripstone`: a big stalactite and stalagmite pair, optionally bent by wind.
+/// `large_speleothem` (26.4, `large_dripstone` before): a big stalactite and stalagmite pair
+/// of `base_block`, optionally bent by wind.
 #[derive(Debug)]
 pub struct LargeDripstoneFeature {
+    base_block: BlockState,
     replaceable_blocks: BlockSet,
     floor_to_ceiling_search_range: i32,
     column_radius: IntProvider,
@@ -609,9 +720,12 @@ impl FeatureType for LargeDripstoneFeature {
         let ratio = float_field(json, "max_column_radius_to_cave_height_ratio")?;
         let min_bluntness_for_wind = float_field(json, "min_bluntness_for_wind")?;
         if !(0.1..=1.0).contains(&ratio) || !(0.0..=5.0).contains(&min_bluntness_for_wind) {
-            return Err(Error::new("large_dripstone: value out of range"));
+            return Err(Error::new("large_speleothem: value out of range"));
         }
         Ok(Self {
+            base_block: parse_block_state(field(json, "base_block")?)?
+                .block()
+                .default_state(),
             replaceable_blocks: parser.block_set(field(json, "replaceable_blocks")?)?,
             floor_to_ceiling_search_range: search_range,
             column_radius: IntProvider::from_json_in_range(field(json, "column_radius")?, 1, 16)?,
@@ -650,7 +764,7 @@ impl FeatureType for LargeDripstoneFeature {
             origin,
             self.floor_to_ceiling_search_range,
             is_empty_or_water,
-            |s| is(s, ids::DRIPSTONE_BLOCK) || replaceable.contains(s) || is(s, ids::LAVA),
+            |s| s.block() == self.base_block.block() || replaceable.contains(s) || is(s, ids::LAVA),
         );
         let Some(Column {
             floor: Some(floor_y),
@@ -699,10 +813,22 @@ impl FeatureType for LargeDripstoneFeature {
         let stalactite_embedded = stalactite.move_back_until_base_is_inside_stone(level, &wind);
         let stalagmite_embedded = stalagmite.move_back_until_base_is_inside_stone(level, &wind);
         if stalactite_embedded {
-            stalactite.place_blocks(level, random, &wind, &self.base_stone_overworld);
+            stalactite.place_blocks(
+                level,
+                random,
+                &wind,
+                &self.base_stone_overworld,
+                self.base_block,
+            );
         }
         if stalagmite_embedded {
-            stalagmite.place_blocks(level, random, &wind, &self.base_stone_overworld);
+            stalagmite.place_blocks(
+                level,
+                random,
+                &wind,
+                &self.base_stone_overworld,
+                self.base_block,
+            );
         }
         true
     }
@@ -783,8 +909,8 @@ impl LargeDripstone {
         random: &mut R,
         wind: &WindOffsetter,
         base_stone_overworld: &BlockSet,
+        dripstone: BlockState,
     ) {
-        let dripstone = ids::DRIPSTONE_BLOCK.default_state();
         let step = if self.pointing_up {
             Direction::Up
         } else {

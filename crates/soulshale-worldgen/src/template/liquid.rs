@@ -1,6 +1,5 @@
 //! `LiquidBlockContainer.placeLiquid` for the blocks templates waterlog.
 
-
 use soulshale_base::BlockPos;
 use soulshale_data::block::{BlockState, ids};
 use soulshale_data::fluid::FluidState;

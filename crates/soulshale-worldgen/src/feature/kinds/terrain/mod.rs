@@ -7,6 +7,7 @@
 
 mod blob;
 mod column;
+mod crevasse;
 mod fluid;
 mod geode;
 mod ice;
@@ -19,6 +20,7 @@ mod simple;
 mod speleothem;
 
 pub use blob::{BlockBlobFeature, DiskFeature, ReplaceBlobsFeature};
+pub use crevasse::CrevasseFeature;
 pub use fluid::{LakeFeature, SpringFeature, UnderwaterMagmaFeature};
 pub use geode::GeodeFeature;
 pub use ice::{BlueIceFeature, IcebergFeature, SnowAndFreezeFeature, SpikeFeature};

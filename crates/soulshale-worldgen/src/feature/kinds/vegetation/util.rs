@@ -18,7 +18,6 @@ pub(crate) const HORIZONTAL: [Direction; 4] = [
     Direction::West,
 ];
 
-
 /// `Util.shuffle(list, random)`: Vanilla's Fisher–Yates variant (swap from the end).
 pub(crate) fn shuffle<T, R: RandomSource>(list: &mut [T], random: &mut R) {
     for i in (2..=list.len()).rev() {
