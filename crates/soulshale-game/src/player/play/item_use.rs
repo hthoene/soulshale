@@ -577,7 +577,7 @@ fn fire_charge(ctx: &mut PlayContext<'_>, click: Click) -> Used {
 }
 
 /// `FireChargeItem.playSound`.
-fn play_fire_charge_sound(level: &mut Level, pos: BlockPos) {
+pub(crate) fn play_fire_charge_sound(level: &mut Level, pos: BlockPos) {
     use soulshale_base::random::RandomSource;
     let a = level.random().next_float();
     let b = level.random().next_float();

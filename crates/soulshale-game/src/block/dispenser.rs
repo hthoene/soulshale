@@ -386,21 +386,23 @@ fn dispense(
     behaviour: Behaviour,
 ) -> ItemStack {
     let mut success = true;
-    let launch = (behaviour == Behaviour::Projectile).then(|| projectile_config(&stack).4);
+    let projectile = (behaviour == Behaviour::Projectile).then(|| stack.clone());
     let result = execute(level, source, stack, behaviour, &mut success);
-    let sound = match launch {
-        // `ProjectileDispenseBehavior.playSound`.
-        Some(event) => event,
-        None if success => DISPENSE_SUCCESS,
-        None => DISPENSE_FAIL,
-    };
-    level.level_event(None, sound, source.pos, 0);
+    // 26.4 `DispenseBehavior.dispense`: the animation, then the behaviour's sound.
     level.level_event(
         None,
         DISPENSE_ANIMATION,
         source.pos,
         direction_3d(source.facing),
     );
+    match projectile {
+        // `ShootProjectileDispenseBehavior.playSuccessSound`.
+        Some(stack) => play_launch_sound(level, source, &stack),
+        None => {
+            let sound = if success { DISPENSE_SUCCESS } else { DISPENSE_FAIL };
+            level.level_event(None, sound, source.pos, 0);
+        }
+    }
     result
 }
 
@@ -1472,10 +1474,39 @@ fn projectile_config(stack: &ItemStack) -> (f64, f64, f32, f32, i32) {
         || id == items::SPLASH_POTION
         || id == items::LINGERING_POTION
     {
-        (0.7, 0.1, 6.0 * 0.5, 1.1 * 1.25, 1002)
+        (f64::from(0.7_f32), 0.1, 6.0 * 0.5, 1.1 * 1.25, 1002)
     } else {
-        (0.7, 0.1, 6.0, 1.1, 1002)
+        // `scale` is `0.7F` widened to a double.
+        (f64::from(0.7_f32), 0.1, 6.0, 1.1, 1002)
     }
+}
+
+/// `ShootProjectileDispenseBehavior.playSuccessSound`: the launch sound half a block out of
+/// the dispenser's face, its volume and pitch sampled from the level random.
+fn play_launch_sound(level: &mut Level, source: Source, stack: &ItemStack) {
+    let id = item::item_id(stack);
+    let (name, volume, pitch) = if id == items::FIRE_CHARGE {
+        // `trapezoid(0.8, 1.2, plateau 0)`.
+        let a = level.random().next_float();
+        let b = level.random().next_float();
+        ("entity.blaze.shoot", 2.0, 0.8 + a * 0.2 + b * 0.2)
+    } else if id == items::WIND_CHARGE {
+        // `uniform(1/3, 0.5)` (`Mth.randomBetween`).
+        let a = level.random().next_float();
+        let (min, max) = (0.333_333_34_f32, 0.5_f32);
+        ("entity.wind_charge.throw", 0.5, a * (max - min) + min)
+    } else if id == items::FIREWORK_ROCKET {
+        ("entity.firework_rocket.shoot", 1.0, 1.2)
+    } else {
+        ("block.dispenser.launch", 1.0, 1.2)
+    };
+    let [sx, sy, sz] = source.facing.normal();
+    let at = Vec3::new(
+        f64::from(source.pos.x) + 0.5 + 0.5 * f64::from(sx),
+        f64::from(source.pos.y) + 0.5 + 0.5 * f64::from(sy),
+        f64::from(source.pos.z) + 0.5 + 0.5 * f64::from(sz),
+    );
+    level.play_sound(None, at.x, at.y, at.z, sound_id(name), SOUND_BLOCKS, volume, pitch);
 }
 
 /// `ProjectileDispenseBehavior.execute`: `asProjectile` at the dispense position, then
