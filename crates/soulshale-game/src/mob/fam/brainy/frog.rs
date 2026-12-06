@@ -28,7 +28,7 @@ use crate::mob::{Kind, MobData, Tick};
 use crate::player::encode::DataWriter;
 
 /// `Frog`: water costs 4, trapdoors are off limits.
-pub const MALUS: &MalusTable = &[(PathType::Water, 4.0), (PathType::Trapdoor, -1.0)];
+pub const MALUS: &MalusTable = &[(PathType::Water, 4.0), (PathType::DropDown, -1.0)];
 
 /// `FrogAttackablesSensor.requires`.
 pub const SENSOR_MEMORIES: &[M] = &[
@@ -398,7 +398,7 @@ pub fn acceptable_landing(t: &Tick<'_, '_>, pos: BlockPos) -> bool {
     let pt = crate::mob::path::path_type_static(t.level, t.level.min_y(), pos.x, pos.y, pos.z);
     let pt_below =
         crate::mob::path::path_type_static(t.level, t.level.min_y(), below.x, below.y, below.z);
-    if pt != PathType::Trapdoor && (!bs.is_air() || pt_below != PathType::Trapdoor) {
+    if pt != PathType::DropDown && (!bs.is_air() || pt_below != PathType::DropDown) {
         super::goat::default_landing(t, pos)
     } else {
         true

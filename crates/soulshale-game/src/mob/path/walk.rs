@@ -95,7 +95,7 @@ impl PathFinder {
     pub(super) fn jump_size(&mut self, eval: &Eval<'_>, px: i32, py: i32, pz: i32) -> i32 {
         let above = self.cached_type(eval, px, py + 1, pz);
         let current = self.cached_type(eval, px, py, pz);
-        if Self::malus(eval, above) >= 0.0 && current != PathType::StickyHoney {
+        if Self::malus(eval, above) >= 0.0 && current != PathType::Sticky {
             floor(f64::from(eval.mob.max_up_step.max(1.0)))
         } else {
             0
@@ -321,7 +321,7 @@ impl PathFinder {
             && jump_size > 0
             && (t != PathType::Fence || eval.mob.can_walk_over_fences)
             && t != PathType::UnpassableRail
-            && t != PathType::Trapdoor
+            && t != PathType::DropDown
             && t != PathType::PowderSnow
         {
             best = self.try_jump_on(eval, x, y, z, jump_size, node_height, dir, current);

@@ -596,17 +596,12 @@ fn spread_to(
         Container::Closed => {}
         Container::None => {
             if !state.is_air() {
-                // `beforeDestroyingBlock`.
-                match kind {
-                    Kind::Water => drops::drop_resources_by(
-                        level,
-                        pos,
-                        state,
-                        None,
-                        Some(pos.relative(direction.opposite())),
-                    ),
-                    Kind::Lava => level.level_event(None, LAVA_FIZZ, pos, 0),
+                // `beforeDestroyingBlock` (lava fizzes), then 26.4 `level.destroyBlock(pos,
+                // true)`: break particles, drops and updates for both fluids.
+                if kind == Kind::Lava {
+                    level.level_event(None, LAVA_FIZZ, pos, 0);
                 }
+                level.destroy_block(pos, true, None);
             }
             level.set_block_and_update(pos, target.block_state());
         }

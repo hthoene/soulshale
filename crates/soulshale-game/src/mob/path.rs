@@ -32,7 +32,7 @@ pub enum PathType {
     Open,
     Walkable,
     WalkableDoor,
-    Trapdoor,
+    DropDown,
     PowderSnow,
     OnTopOfPowderSnow,
     Fence,
@@ -50,10 +50,10 @@ pub enum PathType {
     DoorIronClosed,
     Breach,
     Leaves,
-    StickyHoney,
-    Cocoa,
+    Sticky,
+    AvoidInAir,
     DamageCautious,
-    OnTopOfTrapdoor,
+    OnTopOfDropDown,
     BigMobsCloseToDanger,
 }
 
@@ -64,7 +64,7 @@ impl PathType {
         match self {
             Blocked | PowderSnow | Fence | Lava | UnpassableRail | Damaging | DoorWoodClosed
             | DoorIronClosed | Leaves => -1.0,
-            Water | WaterBorder | FireInNeighbor | DamagingInNeighbor | StickyHoney => 8.0,
+            Water | WaterBorder | FireInNeighbor | DamagingInNeighbor | Sticky => 8.0,
             Fire => 16.0,
             Breach | BigMobsCloseToDanger => 4.0,
             _ => 0.0,
@@ -79,7 +79,7 @@ impl PathType {
             Open,
             Walkable,
             WalkableDoor,
-            Trapdoor,
+            DropDown,
             PowderSnow,
             OnTopOfPowderSnow,
             Fence,
@@ -97,10 +97,10 @@ impl PathType {
             DoorIronClosed,
             Breach,
             Leaves,
-            StickyHoney,
-            Cocoa,
+            Sticky,
+            AvoidInAir,
             DamageCautious,
-            OnTopOfTrapdoor,
+            OnTopOfDropDown,
             BigMobsCloseToDanger,
         ];
         ALL.get(usize::from(v)).copied().unwrap_or(Blocked)

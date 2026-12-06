@@ -562,7 +562,7 @@ impl FamilyHooks for Hooks {
             (PathType::Fire, -1.0),
             (PathType::Water, -1.0),
             (PathType::WaterBorder, 16.0),
-            (PathType::Cocoa, -1.0),
+            (PathType::AvoidInAir, -1.0),
             (PathType::Fence, -1.0),
         ];
         match kind {

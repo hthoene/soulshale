@@ -237,7 +237,7 @@ impl FamilyHooks for Hooks {
             (PathType::Fire, -1.0),
             (PathType::Water, 0.0),
         ];
-        const BREEZE: &MalusTable = &[(PathType::OnTopOfTrapdoor, -1.0), (PathType::Fire, -1.0)];
+        const BREEZE: &MalusTable = &[(PathType::OnTopOfDropDown, -1.0), (PathType::Fire, -1.0)];
         const COPPER_GOLEM: &MalusTable = &[
             (PathType::FireInNeighbor, 16.0),
             (PathType::DamagingInNeighbor, 16.0),

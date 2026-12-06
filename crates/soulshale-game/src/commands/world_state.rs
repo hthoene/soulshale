@@ -65,7 +65,7 @@ pub(super) fn register_locate(d: &mut Dispatcher<CommandId>) {
                 literal("structure").then(
                     argument(
                         "structure",
-                        ArgumentType::ResourceOrTagKey {
+                        ArgumentType::ResourceOrTag {
                             registry: "minecraft:worldgen/structure",
                         },
                     )
