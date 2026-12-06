@@ -47,7 +47,9 @@ pub struct NoiseGeneratorSettings {
     pub min_y: i32,
     /// `noise.height`.
     pub height: i32,
-    pub default_block: BlockState,
+    /// `default_block`: only in settings before 26.4, where the material rule ends in the
+    /// solid block instead ([`crate::material::MaterialSystem::default_block`]).
+    pub default_block: Option<BlockState>,
     pub default_fluid: BlockState,
     pub router: NoiseRouter,
     /// The `material_rule` value: a `worldgen/material_rule` id or an inline rule.
@@ -173,7 +175,10 @@ impl NoiseGeneratorSettings {
         Ok(Self {
             min_y,
             height,
-            default_block: parse_block_state(field(json, "default_block")?)?,
+            default_block: json
+                .get("default_block")
+                .map(parse_block_state)
+                .transpose()?,
             default_fluid: parse_block_state(field(json, "default_fluid")?)?,
             router,
             material_rule: field(json, "material_rule")?.clone(),

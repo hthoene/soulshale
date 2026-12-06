@@ -361,11 +361,10 @@ impl<'a> DensityParser<'a> {
             "interval_select" => self.interval_select(map)?,
             "cache" => Kind::Cache(self.function_field(map, "input")?),
             "blend_density" => Kind::BlendDensity(self.function_field(map, "input")?),
-            "interpolated" => Kind::Interpolated {
-                input: self.function_field(map, "input")?,
-                cell_size_xz: positive_i32_field(map, "cell_size_xz")?,
-                cell_size_y: positive_i32_field(map, "cell_size_y")?,
-            },
+            "upscale" => self.upscale(map)?,
+            "domain_warp" => {
+                return Err(err("domain_warp is not supported yet".to_owned()));
+            }
             "slice" => Kind::Slice {
                 axis: axis(str_field(map, "axis")?)?,
                 coordinate: i32_field(map, "coordinate")?,
@@ -409,6 +408,33 @@ impl<'a> DensityParser<'a> {
             other => return Err(err(format!("unknown type {other}"))),
         };
         Ok(DensityFunction::new(kind))
+    }
+
+    /// `UpscaleFunction.CODEC`: an axis-wise upscale of its input. Only `interpolate_linear`
+    /// with the same cell size on X and Z (what Vanilla's data uses) is supported.
+    fn upscale(&mut self, map: &Map<String, Value>) -> Result<Kind, Error> {
+        let axis = |name: &str| -> Result<i32, Error> {
+            let spec = field(map, name)?
+                .as_object()
+                .ok_or_else(|| err(format!("{name} must be an object")))?;
+            let mode = str_field(spec, "mode")?;
+            let mode = mode.strip_prefix("minecraft:").unwrap_or(mode);
+            if mode != "interpolate_linear" {
+                return Err(err(format!("upscale mode {mode} is not supported yet")));
+            }
+            positive_i32_field(spec, "cell_size")
+        };
+        let (x, y, z) = (axis("x")?, axis("y")?, axis("z")?);
+        if x != z {
+            return Err(err(format!(
+                "upscale with different X ({x}) and Z ({z}) cell sizes is not supported yet"
+            )));
+        }
+        Ok(Kind::Interpolated {
+            input: self.function_field(map, "input")?,
+            cell_size_xz: x,
+            cell_size_y: y,
+        })
     }
 
     /// `IntervalSelectFunction.CODEC` with its validation.

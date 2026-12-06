@@ -894,7 +894,7 @@ impl TerrainGenerator {
             let value = density[volume.index(0, y, 0)];
             let state = aquifer
                 .compute_substance(&self.program, &mut ctx, x, block_y, z, f64::from(value))
-                .unwrap_or(self.settings.default_block);
+                .unwrap_or(self.material.default_block());
             if let Some(column) = column.as_deref_mut() {
                 column[y as usize] = state;
             }
@@ -1200,7 +1200,7 @@ impl TerrainGenerator {
         let density = &mut density[..volume.len()];
         self.program
             .sample_volume(ctx, self.final_density, density, volume);
-        let default_block = self.settings.default_block;
+        let default_block = self.material.default_block();
         // Every row is written per column before the column is read.
         if states.len() < volume.size_y as usize {
             states.resize(volume.size_y as usize, BlockState::AIR);

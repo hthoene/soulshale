@@ -157,6 +157,12 @@ impl MaterialSystem {
     ) -> Result<Self, Error> {
         let rules =
             MaterialRules::parse(packs, &settings.material_rule, &|name| biomes.id_of(name))?;
+        let default_block = settings
+            .default_block
+            .or_else(|| rules.trailing_block())
+            .ok_or_else(|| {
+                Error::new("noise settings: no default_block and no trailing block material rule")
+            })?;
         let mut parser = DensityParser::new(packs);
         let mut compile = |json: &serde_json::Value| -> Result<FnId, Error> {
             Ok(compiler.compile(&parser.parse(json)?))
@@ -195,7 +201,7 @@ impl MaterialSystem {
         Ok(Self {
             bounds_scratch: ScratchPool::default(),
             ore_buffers: ScratchPool::new(64),
-            default_block: settings.default_block,
+            default_block,
             sea_level: settings.sea_level,
             generator_min_y: settings.min_y,
             generator_height: settings.height,
@@ -232,6 +238,12 @@ impl MaterialSystem {
             packed_ice: default_state("minecraft:packed_ice"),
             fold_cache: Mutex::default(),
         })
+    }
+
+    /// The block solid noise fills (settings' `default_block`, else the material rule's
+    /// trailing block).
+    pub fn default_block(&self) -> BlockState {
+        self.default_block
     }
 
     /// `getSeaLevel()`.
