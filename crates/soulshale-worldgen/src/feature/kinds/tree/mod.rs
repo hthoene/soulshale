@@ -184,7 +184,7 @@ impl Tree {
         ) else {
             return false;
         };
-        let shape = leaves::update_leaves(
+        let mut shape = leaves::update_leaves(
             ctx.level,
             &self.blocks,
             &bounds,
@@ -192,6 +192,13 @@ impl Tree {
             &decorations,
             &roots,
         );
+        for pos in foliage.iter() {
+            shape.fill(
+                (pos.x - bounds.min().x) as usize,
+                (pos.y - bounds.min().y) as usize,
+                (pos.z - bounds.min().z) as usize,
+            );
+        }
         leaves::update_shape_at_edge(ctx.level, flags::ALL, &shape, bounds.min());
         true
     }
