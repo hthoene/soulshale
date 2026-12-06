@@ -1,11 +1,9 @@
 //! `LiquidBlockContainer.placeLiquid` for the blocks templates waterlog.
 
-use std::sync::OnceLock;
 
 use soulshale_base::BlockPos;
 use soulshale_data::block::{BlockState, ids};
 use soulshale_data::fluid::FluidState;
-use soulshale_data::registry::Registry;
 
 use crate::feature::region::{WorldGenRegion, flags};
 
@@ -15,12 +13,9 @@ pub fn is_source(fluid: FluidState) -> bool {
     !fluid.is_empty() && fluid.info().source
 }
 
-/// `fluidState.is(Fluids.WATER)`: still (source) water.
+/// `fluidState.isSourceOfType(Fluids.WATER)` (pre-26.4 `is(Fluids.WATER)`).
 pub fn is_water(fluid: FluidState) -> bool {
-    static WATER: OnceLock<Option<u16>> = OnceLock::new();
-    let water = *WATER
-        .get_or_init(|| Registry::by_name("minecraft:fluid").and_then(|r| r.id("minecraft:water")));
-    !fluid.is_empty() && Some(fluid.info().fluid) == water
+    crate::feature::kinds::terrain::is_still_water(fluid)
 }
 
 /// `state.getBlock() instanceof LiquidBlockContainer`: every `SimpleWaterloggedBlock` (the

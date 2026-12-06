@@ -15,7 +15,7 @@ use crate::proto::ProtoChunk;
 use crate::random_state::RandomState;
 use crate::test_support::packs;
 
-use super::{FLUID_FLOWING_WATER, FLUID_WATER, shuffle};
+use super::shuffle;
 use soulshale_base::random::RandomSource;
 
 const TREE_LIKE: [&str; 7] = [
@@ -132,14 +132,4 @@ fn shuffle_matches_util_shuffle() {
         expected.swap(i as usize - 1, j);
     }
     assert_eq!(list, expected);
-}
-
-#[test]
-fn fluid_ids_match_registry() {
-    let fluids = soulshale_data::registry::Registry::by_name("minecraft:fluid").unwrap();
-    assert_eq!(fluids.id("minecraft:water"), Some(FLUID_WATER));
-    assert_eq!(
-        fluids.id("minecraft:flowing_water"),
-        Some(FLUID_FLOWING_WATER)
-    );
 }
