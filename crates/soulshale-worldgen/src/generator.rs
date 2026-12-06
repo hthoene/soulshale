@@ -11,7 +11,6 @@
 //! caller-owned chunks, so a scheduler (or a future accelerated backend) can amortise setup over
 //! a batch and complete batches asynchronously on its own threads.
 
-use std::cell::RefCell;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -29,10 +28,10 @@ use crate::aquifer::{Aquifer, AquiferFunctions, GlobalFluidPicker, SurfaceLevelC
 use crate::biome::climate::{ClimateCache, ClimateSampler};
 use crate::biome::{BiomeManager, BiomeRegistry, BiomeSource};
 use crate::blocks::BlockSet;
-use crate::carver::{CarverId, CarverPlans, CarverRegistry, carve_chunk};
+use crate::carver::{CarverId, CarverPlans, CarverRegistry, CarvingMask, carve_chunk};
 use crate::density::{ContextSampler, CornerCache, DensityCompiler, FnId, Program, SamplerContext};
 use crate::feature::{FeatureSet, region::FarBlocks};
-use crate::material::MaterialSystem;
+use crate::material::{ColumnTerrain, MaterialSystem};
 use crate::proto::{ProtoChunk, WgHeightmap};
 use crate::random::WorldgenRandom;
 use crate::random_state::RandomState;
@@ -200,8 +199,6 @@ pub struct TerrainGenerator {
     structures: StructureRegistry,
     /// The template cache the features and structures read through.
     templates: Arc<StructureTemplateManager>,
-    grass_block: BlockId,
-    mycelium: BlockId,
     dirt: BlockId,
     /// The compiled `spawn_target` of the settings.
     spawn_target: Vec<SpawnTarget>,
@@ -455,8 +452,6 @@ impl TerrainGenerator {
             features,
             structures,
             templates,
-            grass_block: block("minecraft:grass_block")?,
-            mycelium: block("minecraft:mycelium")?,
             dirt: block("minecraft:dirt")?,
             spawn_target,
             origin: OnceLock::new(),
@@ -907,6 +902,18 @@ impl TerrainGenerator {
         None
     }
 
+    /// The biome of the block `(x, y, z)` of chunk `pos`: 26.4's per-block biomes
+    /// (`CachedChunkBiomeResolver.getBiome`), the zoomed noise biome over the chunk and its
+    /// eight neighbours (`neighbours`).
+    pub fn block_biome(
+        &self,
+        neighbours: &NeighbourBiomes,
+        pos: ChunkPos,
+        (x, y, z): (i32, i32, i32),
+    ) -> soulshale_chunk::BiomeId {
+        neighbours.zoomed_biome(self.biome_manager, pos, None, (x, y, z))
+    }
+
     /// [`Stage::Biomes`] for a batch (`ChunkGenerator.createBiomes`).
     pub fn generate_biomes(&self, batch: &mut [ProtoChunk]) {
         for chunk in batch {
@@ -1120,7 +1127,21 @@ impl TerrainGenerator {
             hook(TerrainStep::Noise, chunk);
         }
 
+        // The noise's column tops and fluid marks, before the rules and carving change them
+        // (Vanilla's `NoiseChunk` columns).
+        let mut tops = [0; 256];
+        for (i, top) in tops.iter_mut().enumerate() {
+            *top = chunk.height_at(WgHeightmap::WorldSurface, i & 15, i >> 4) + 1;
+        }
+        let noise_marks = chunk.take_post_processing();
         if steps.surface {
+            let (min_y, height) = (chunk.min_y(), chunk.height());
+            let mut fluid_marks = vec![0u64; (256 * height.max(0) as usize).div_ceil(64)];
+            for &(x, y, z) in &noise_marks {
+                let bit = (((x & 15) * 16 + (z & 15)) * height + (y - min_y)) as usize;
+                fluid_marks[bit / 64] |= 1 << (bit % 64);
+            }
+            let mask = steps.carvers.then(|| self.carving_mask(chunk)).flatten();
             let possible = neighbours.possible_biomes();
             let only = match possible.as_slice() {
                 [biome] => Some(*biome),
@@ -1128,6 +1149,14 @@ impl TerrainGenerator {
             };
             let biome_at = |x: i32, y: i32, z: i32| {
                 neighbours.zoomed_biome(self.biome_manager, pos, only, (x, y, z))
+            };
+            let mut terrain = ColumnTerrain {
+                mask: mask.as_ref(),
+                aquifer: &mut aquifer,
+                uncarvable: &self.uncarvable,
+                dirt: self.dirt,
+                tops: &tops,
+                fluid_marks: &fluid_marks,
             };
             self.material.build_surface(
                 &self.program,
@@ -1137,14 +1166,16 @@ impl TerrainGenerator {
                 &volume,
                 &biome_at,
                 &possible,
+                &mut terrain,
             );
+        } else {
+            for (x, y, z) in noise_marks {
+                chunk.mark_post_processing(x, y, z);
+            }
         }
         observe(TerrainStep::Surface, chunk, dense);
         if let Some((_, hook)) = hook.as_mut() {
             hook(TerrainStep::Surface, chunk);
-        }
-        if steps.carvers {
-            self.carve(chunk, &mut aquifer, ctx);
         }
         chunk.finish_terrain();
         if let Some((_, hook)) = hook.as_mut() {
@@ -1280,13 +1311,13 @@ impl TerrainGenerator {
         }
     }
 
-    /// `generateCarvers` and `applyCarvingMask`.
-    fn carve(&self, chunk: &mut ProtoChunk, aquifer: &mut Aquifer, ctx: &mut SamplerContext) {
+    /// `generateCarvingMask`: the carving mask of the carvers of the 17 × 17 chunks around
+    /// `chunk`, `None` if it is empty. Each source chunk's carvers come from the biome of an
+    /// uncached resolver at its corner, queried in Vanilla's loop order.
+    fn carving_mask(&self, chunk: &ProtoChunk) -> Option<CarvingMask> {
         let pos = chunk.pos();
         let context =
             WorldGenerationContext::for_settings(&self.settings, chunk.min_y(), chunk.height());
-        // The carvers' biomes come from an uncached resolver at each source chunk's corner,
-        // queried in Vanilla's loop order.
         let mut resolver = self
             .biome_source
             .create_uncached_resolver(&self.program, &self.climate);
@@ -1316,60 +1347,7 @@ impl TerrainGenerator {
             &context,
             Some(&self.carver_plans),
         );
-        if mask.is_empty() {
-            return;
-        }
-
-        // `biomeManager.withDifferentSource(biomeResolver)`.
-        let resolver = RefCell::new(resolver);
-        let biome_at = |x: i32, y: i32, z: i32| {
-            self.biome_manager
-                .get_biome(x, y, z, &mut *resolver.borrow_mut())
-        };
-        let (min_x, min_z) = (pos.x << 4, pos.z << 4);
-        mask.visit(|x, z, bottom, top| {
-            let mut has_grass = false;
-            let (world_x, world_z) = (min_x + x, min_z + z);
-            for world_y in (bottom..=top).rev() {
-                let current = chunk.block(world_x, world_y, world_z);
-                if self.uncarvable.contains(current) {
-                    continue;
-                }
-                let block = current.block();
-                if block == self.grass_block || block == self.mycelium {
-                    has_grass = true;
-                }
-                let Some(state) =
-                    aquifer.compute_substance(&self.program, ctx, world_x, world_y, world_z, 0.0)
-                else {
-                    continue;
-                };
-                chunk.set_block(world_x, world_y, world_z, state);
-                let fluid = !state.fluid_state().is_empty();
-                if fluid && aquifer.should_schedule_fluid_update() {
-                    chunk.mark_post_processing(world_x, world_y, world_z);
-                }
-                if has_grass && chunk.block(world_x, world_y - 1, world_z).block() == self.dirt {
-                    let top_material = self.material.top_material(
-                        &self.program,
-                        ctx,
-                        chunk,
-                        &self.biomes,
-                        &biome_at,
-                        world_x,
-                        world_y - 1,
-                        world_z,
-                        fluid,
-                    );
-                    if let Some(top_material) = top_material {
-                        chunk.set_block(world_x, world_y - 1, world_z, top_material);
-                        if !top_material.fluid_state().is_empty() {
-                            chunk.mark_post_processing(world_x, world_y - 1, world_z);
-                        }
-                    }
-                }
-            }
-        });
+        (!mask.is_empty()).then_some(mask)
     }
 }
 

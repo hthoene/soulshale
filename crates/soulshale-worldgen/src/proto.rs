@@ -733,12 +733,24 @@ impl ProtoChunk {
     }
 
     /// Ends the terrain stage: primes the final heightmaps from the blocks
-    /// (`Heightmap.primeHeightmaps`); from now on block changes update them instead of the
+    /// (`Heightmap.primeHeightmaps`) and copies them into the world generation ones; from now on block changes update them instead of the
     /// world generation heightmaps.
     pub fn finish_terrain(&mut self) {
         self.terrain_done = true;
         self.prime(&FINAL);
         self.final_heightmaps_exact = true;
+        // `Heightmap.copyHeightmap` into the world generation heightmaps.
+        for (from, to) in [
+            (HeightmapKind::WorldSurface, HeightmapKind::WorldSurfaceWg),
+            (HeightmapKind::OceanFloor, HeightmapKind::OceanFloorWg),
+        ] {
+            self.heightmaps[to.id() as usize] = self.heightmaps[from.id() as usize];
+        }
+    }
+
+    /// Forgets the post-processing marks (to record them again in another order).
+    pub fn take_post_processing(&mut self) -> Vec<(i32, i32, i32)> {
+        std::mem::take(&mut self.post_processing)
     }
 
     /// The final heightmap `kind` (first free Y per column `x + z * 16`) when it is known to

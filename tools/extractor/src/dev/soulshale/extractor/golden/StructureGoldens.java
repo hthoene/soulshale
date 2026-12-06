@@ -237,24 +237,9 @@ public final class StructureGoldens {
   private static final class Pipeline {
     final SWorld w;
     final Map<Long, ProtoChunk> chunks = new HashMap<>();
-    final Method doFill;
-    final Method buildSurface;
-    final Method generateCarvers;
-    final Aquifer.FluidPicker picker;
 
-    Pipeline(SWorld w) throws Exception {
+    Pipeline(SWorld w) {
       this.w = w;
-      doFill = FeatureGoldens.generatorMethod("doFill", NoiseChunk.class, ChunkAccess.class);
-      buildSurface = FeatureGoldens.generatorMethod("buildSurface", ChunkAccess.class, NoiseChunk.class,
-          RandomState.class, BiomeManager.class, Set.class, MaterialRule.class);
-      generateCarvers = FeatureGoldens.generatorMethod("generateCarvers", ChunkAccess.class, Blender.class,
-          NoiseChunk.class, RandomState.class, BiomeManager.class, net.minecraft.server.level.WorldGenRegion.class,
-          MaterialRule.class);
-      Field pickerField = NoiseBasedChunkGenerator.class.getDeclaredField("globalFluidPicker");
-      pickerField.setAccessible(true);
-      @SuppressWarnings("unchecked")
-      Supplier<Aquifer.FluidPicker> supplier = (Supplier<Aquifer.FluidPicker>) pickerField.get(w.world.generator);
-      picker = supplier.get();
     }
 
     ProtoChunk get(int x, int z) {
@@ -345,6 +330,8 @@ public final class StructureGoldens {
             .toArray(LevelChunkSection[]::new);
         ProtoChunk surface = new ProtoChunk(pos, UpgradeData.EMPTY, sections, new ProtoChunkTicks<>(),
             new ProtoChunkTicks<>(), w.height, FeatureGoldens.factory, null);
+        // The copied sections hold the chunk's per-block biomes.
+        surface.setPersistedStatus(ChunkStatus.BIOMES);
         GenSteps.terrain(w.world.generator, w.world.randomState, surface, beardifier, possibleBiomes, false);
         out.add("surface", ChunkGoldens.snapshot(surface));
       }
@@ -825,8 +812,8 @@ public final class StructureGoldens {
         + "that Beardifier.forStructuresInChunk got from StructureManager.startsForStructure, sorted (Vanilla's "
         + "order follows a HashMap of Structure objects and changes between JVM runs; the float sum of the "
         + "contributions follows it, but the recorded chunks gave the same blocks in either order), rigids, "
-        + "junctions: number of entries, affected_box or null}, then noise/surface/carvers snapshots in the format of chunk.json, taken after doFill, "
-        + "buildSurface and generateCarvers of a NoiseChunk built with that Beardifier (no blending). Starts come "
+        + "junctions: number of entries, affected_box or null}, then surface/carvers snapshots in the format of chunk.json: the 26.4 single-pass terrain "
+        + "step with that Beardifier (no blending), without and with the carving mask. Starts come "
         + "from createStructures on fresh chunks; the references of the chunk from createReferences.");
     root.add("chunks", chunks);
     return root;

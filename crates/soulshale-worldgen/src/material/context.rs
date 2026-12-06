@@ -108,6 +108,12 @@ impl Drop for MaterialRuleContext<'_> {
 }
 
 impl<'a> MaterialRuleContext<'a> {
+    /// The program and sampler context the rules sample through (for the aquifer of carved
+    /// blocks, which shares the chunk's caches).
+    pub(super) fn program_and_samplers(&mut self) -> (&Program, &mut SamplerContext) {
+        (self.program, &mut *self.samplers)
+    }
+
     /// The context plus `ruleSource.compile(context)`: `rules` is the rule tree folded with
     /// `biome_folds` (`MaterialRules::biome_folds`), and ore vein densities are prefilled over
     /// `expected_volume`, in the rule tree's compile order.
