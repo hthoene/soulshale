@@ -760,22 +760,29 @@ impl Digging {
                 return false;
             }
         }
-        let pitch = ctx.level.random_float() * 0.4 + 0.8;
-        let sound = soulshale_data::registry::SOUND_EVENT
-            .id("minecraft:item.flintandsteel.use")
-            .unwrap_or(0);
-        ctx.level.play_sound(
-            Some(ctx.actor.network_id),
-            Vec3::new(
-                f64::from(target.x) + 0.5,
-                f64::from(target.y) + 0.5,
-                f64::from(target.z) + 0.5,
-            ),
-            sound,
-            SoundSource::Blocks,
-            1.0,
-            pitch,
-        );
+        // `FlintAndSteelItem.playSound` (26.4): for everyone, in the player's sound source; a
+        // lit block hears it before it lights, placed fire after it is set.
+        let play_use_sound = |ctx: &mut PlayContext<'_>| {
+            let pitch = ctx.level.random_float() * 0.4 + 0.8;
+            let sound = soulshale_data::registry::SOUND_EVENT
+                .id("minecraft:item.flintandsteel.use")
+                .unwrap_or(0);
+            ctx.level.play_sound(
+                None,
+                Vec3::new(
+                    f64::from(target.x) + 0.5,
+                    f64::from(target.y) + 0.5,
+                    f64::from(target.z) + 0.5,
+                ),
+                sound,
+                SoundSource::Players,
+                1.0,
+                pitch,
+            );
+        };
+        if lightable {
+            play_use_sound(ctx);
+        }
         let new_state = if lightable {
             state.with("lit", "true").unwrap_or(state)
         } else {
@@ -791,6 +798,7 @@ impl Digging {
         };
         ctx.level.game_event(event, pos, ctx.actor.entity, None);
         if !lightable {
+            play_use_sound(ctx);
             // `PLACED_BLOCK` of the placed fire, before the damage.
             let stack = match hand {
                 Hand::MainHand => ctx.inventory.selected_item().clone(),

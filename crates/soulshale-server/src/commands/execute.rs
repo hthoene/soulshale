@@ -883,6 +883,7 @@ fn summon_one(
             ),
             owner: None,
             explosion_power: power,
+            fluid_tracked: false,
             fall_distance: match nbt.get("fall_distance") {
                 Some(Tag::Double(v)) => *v,
                 _ => 0.0,

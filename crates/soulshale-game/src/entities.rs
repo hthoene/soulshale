@@ -109,6 +109,8 @@ pub struct PrimedTntData {
     pub explosion_power: f32,
     /// `fallDistance`.
     pub fall_distance: f64,
+    /// The last fluid update kept a fluid tracker (not saved; see `FluidContact::tracked`).
+    pub fluid_tracked: bool,
     /// `stuckSpeedMultiplier`: cobweb or powder snow slow the next move.
     pub stuck: Vec3,
     /// `usedPortal`: it came through a portal (not saved), so its explosion spares nether

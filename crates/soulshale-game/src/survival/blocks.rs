@@ -307,6 +307,12 @@ impl FluidContact {
     pub fn in_lava(&self) -> bool {
         self.lava_height > 0.0
     }
+
+    /// Whether `EntityFluidInteraction` keeps a fluid tracker after this update: the entity
+    /// touches a fluid or has its eyes in one (the tracker survives the next update too).
+    pub fn tracked(&self) -> bool {
+        self.in_water() || self.in_lava() || self.eye_in_water || self.eye_in_lava
+    }
 }
 
 fn floor(v: f64) -> i32 {

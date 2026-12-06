@@ -55,6 +55,8 @@ pub struct ExperienceOrbData {
     pub random_state: i64,
     /// `fallDistance`.
     pub fall_distance: f64,
+    /// The last fluid update kept a fluid tracker (not saved; see `FluidContact::tracked`).
+    pub fluid_tracked: bool,
     /// Made by `new ExperienceOrb(level, pos, roughly, value)` and not ticked yet: its
     /// `unstuckIfPossible` is due (see [`unstuck_if_possible`]).
     pub fresh: bool,
@@ -75,6 +77,7 @@ impl ExperienceOrbData {
             fire_ticks: 0,
             random_state: 0,
             fall_distance: 0.0,
+            fluid_tracked: false,
             fresh: false,
             stuck: Vec3::ZERO,
         }
@@ -444,7 +447,9 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     if in_water {
         data.fall_distance = 0.0;
     }
-    v = currents.apply(v, in_water, contact.in_lava(), lava_current_scale(level));
+    let fluids = (in_water, contact.in_lava());
+    v = currents.apply(v, fluids, data.fluid_tracked, lava_current_scale(level));
+    data.fluid_tracked = contact.tracked();
     let colliding = collides_any(level, id, &aabb);
     if contact.eye_in_water {
         // `setUnderwaterMovement` (float constants).
@@ -539,8 +544,9 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     v = Vec3::new(v.x * factor, v.y, v.z * factor);
     // `checkFallDamage`: the fall distance of the move, the landing.
     let mut fall_distance = data.fall_distance;
-    if !in_water && movement.y < 0.0 {
-        let ya = f64::from(movement.y as f32);
+    // `updateFallDistanceAndCheckFallDamage` (26.4): the height moved, in double.
+    let ya = new_pos.y - pos.y;
+    if !in_water && ya < 0.0 {
         fall_distance -= ya;
     }
     let on_ground = if fall_speed != 0.0 {

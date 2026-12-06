@@ -220,6 +220,7 @@ pub(crate) fn spawn_primed(
             owner,
             explosion_power: DEFAULT_POWER,
             fall_distance: 0.0,
+            fluid_tracked: false,
             stuck: Vec3::ZERO,
             used_portal: false,
             tick_count: 0,
@@ -330,8 +331,7 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     // `checkFallDamage` in `move`.
     let mut fall_distance = if in_water { 0.0 } else { data.fall_distance };
     if !in_water && moved.movement_y < 0.0 {
-        let ya = f64::from(moved.movement_y as f32);
-        fall_distance -= ya;
+        fall_distance -= moved.movement_y;
     }
     let landed = on_ground && fall_distance > 0.0;
     if on_ground {
@@ -469,7 +469,7 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
 
 /// `Entity.updateFluidInteraction` of a primed TNT at its current place: in water its fall
 /// distance resets; the currents of water and lava push `velocity`.
-fn push_by_fluids(level: &mut Level, id: EntityId, mut velocity: Vec3) -> Vec3 {
+fn push_by_fluids(level: &mut Level, id: EntityId, velocity: Vec3) -> Vec3 {
     let Some(entity) = level.entities.store.get(id) else {
         return velocity;
     };
@@ -481,14 +481,17 @@ fn push_by_fluids(level: &mut Level, id: EntityId, mut velocity: Vec3) -> Vec3 {
         aabb,
         eye,
     );
-    if contact.in_water()
-        && let Some(d) = level.entities.primed_tnt_mut(id)
-    {
-        d.fall_distance = 0.0;
+    let mut was_tracked = false;
+    if let Some(d) = level.entities.primed_tnt_mut(id) {
+        if contact.in_water() {
+            d.fall_distance = 0.0;
+        }
+        was_tracked = d.fluid_tracked;
+        d.fluid_tracked = contact.tracked();
     }
     let scale = crate::experience_orb::lava_current_scale(level);
-    velocity = currents.apply(velocity, contact.in_water(), contact.in_lava(), scale);
-    velocity
+    let fluids = (contact.in_water(), contact.in_lava());
+    currents.apply(velocity, fluids, was_tracked, scale)
 }
 
 /// `PrimedTnt.explode`: power 4 at a sixteenth of its height, breaking blocks like TNT
@@ -528,7 +531,7 @@ fn explode(level: &mut Level, id: EntityId, pos: Vec3, data: PrimedTntData, fire
 struct Moved {
     horizontal: bool,
     vertical: bool,
-    /// The y of the collided movement.
+    /// The height the move went (`to.y - from.y` of the recorded move, 26.4).
     movement_y: f64,
 }
 
@@ -626,7 +629,7 @@ fn move_self(
     Moved {
         horizontal,
         vertical,
-        movement_y: movement.y,
+        movement_y: new_pos.y - pos.y,
     }
 }
 

@@ -135,13 +135,8 @@ pub(super) fn can_survive(state: BlockState, pos: BlockPos, level: &dyn BlockRea
                 vegetation_survives(state, pos, level)
             }
         }
-        K::MushroomBlock => {
-            let below_pos = below(pos);
-            let below_state = level.state(below_pos);
-            // The raw brightness below 13 is taken as met.
-            tags::OVERRIDES_MUSHROOM_LIGHT_REQUIREMENT.has(below_state)
-                || may_place_on(state.block(), below_state, below_pos, level)
-        }
+        // `MushroomBlock.canSurvive` (26.4): the block below supports its centre, at any light.
+        K::MushroomBlock => util::can_support_center(level, below(pos), Direction::Up),
         // `PitcherCropBlock.canSurvive`: the light check of the lower half is taken as met.
         K::DoublePlantBlock | K::TallFlowerBlock | K::PitcherCropBlock => {
             double_plant_survives(state, pos, level)

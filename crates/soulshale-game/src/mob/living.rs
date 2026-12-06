@@ -830,9 +830,7 @@ fn check_fall_damage(
     on_state: BlockState,
     on_pos: BlockPos,
 ) {
-    if !t.mob_ref().fluids.in_water() {
-        update_fluids(t);
-    }
+    // 26.4 no longer updates the fluids here (`LivingEntity.checkFallDamage`).
     if on_ground {
         let distance = t.mob_ref().fall_distance;
         if distance > 0.0 {
@@ -845,8 +843,7 @@ fn check_fall_damage(
         }
     }
     if !t.mob_ref().fluids.in_water() && ya < 0.0 {
-        // `fallDistance -= (float) ya`.
-        let ya = f64::from(ya as f32);
+        // `updateFallDistanceAndCheckFallDamage` (26.4): in double.
         t.mob().fall_distance -= ya;
     }
     if on_ground {

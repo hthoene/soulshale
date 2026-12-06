@@ -412,11 +412,12 @@ fn tick_move(level: &mut Level, id: EntityId) -> Option<Resume> {
     }
     // `Entity.checkFallDamage`: falling blocks never update their water state.
     let on_pos = BlockPos::containing(new_pos.x, new_pos.y - f64::from(0.2_f32), new_pos.z);
-    if moved.y < 0.0 {
-        let dy = f64::from(moved.y as f32);
-        if let Some(d) = level.entities.falling_block_mut(id) {
-            d.fall_distance -= dy;
-        }
+    // `updateFallDistanceAndCheckFallDamage` (26.4): the height moved, in double.
+    let dy = new_pos.y - pos.y;
+    if dy < 0.0
+        && let Some(d) = level.entities.falling_block_mut(id)
+    {
+        d.fall_distance -= dy;
     }
     if on_ground {
         let distance = level

@@ -794,9 +794,10 @@ pub(super) fn move_cart(c: &mut Cart<'_, '_>, delta: Vec3, path: Option<&mut Vec
     let effect_state = c.level.block(effect_pos);
     // `checkFallDamage`.
     let m = c.data_mut();
-    if !m.in_water && movement.y < 0.0 {
-        let ya = movement.y as f32;
-        m.fall_distance -= f64::from(ya);
+    // `updateFallDistanceAndCheckFallDamage` (26.4): the height moved, in double.
+    let ya = new_pos.y - pos.y;
+    if !m.in_water && ya < 0.0 {
+        m.fall_distance -= ya;
     }
     if below {
         let fall = m.fall_distance;

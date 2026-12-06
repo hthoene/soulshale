@@ -45,6 +45,8 @@ pub struct ItemData {
     pub random: i64,
     /// `wasTouchingWater`: the item touched water at its last fluid update (not saved).
     pub in_water: bool,
+    /// The last fluid update kept a fluid tracker (not saved; see `FluidContact::tracked`).
+    pub fluid_tracked: bool,
     /// `stuckSpeedMultiplier`: a cobweb or powder snow slows the next move (not saved).
     pub stuck: Vec3,
     /// `finalMovementsThisTick`: the way of the last move, walked again while the item rests
@@ -87,6 +89,7 @@ impl ItemData {
             stuck: Vec3::ZERO,
             last_movement: None,
             fall_distance: 0.0,
+            fluid_tracked: false,
             no_physics: false,
             supporting: None,
             ground_no_blocks: false,
@@ -241,7 +244,9 @@ fn update_fluid_interaction(
     } else {
         0.002_333_333_333_333_333_5
     };
-    *velocity = currents.apply(*velocity, in_water, contact.in_lava(), scale);
+    let fluids = (in_water, contact.in_lava());
+    *velocity = currents.apply(*velocity, fluids, data.fluid_tracked, scale);
+    data.fluid_tracked = contact.tracked();
     (in_water || contact.in_lava(), splash)
 }
 
@@ -1065,8 +1070,11 @@ pub fn tick(
         }
         // `checkFallDamage` (not in `noPhysics` moves).
         if !no_physics {
-            if !data.in_water && moved.movement.y < 0.0 {
-                data.fall_distance -= moved.movement.y;
+            // `updateFallDistanceAndCheckFallDamage` (26.4): the height the recorded move
+            // went, in double.
+            let ya = if moved.applied { moved.pos.y - old.y } else { 0.0 };
+            if !data.in_water && ya < 0.0 {
+                data.fall_distance -= ya;
             }
             if out.on_ground {
                 if data.fall_distance > 0.0 {

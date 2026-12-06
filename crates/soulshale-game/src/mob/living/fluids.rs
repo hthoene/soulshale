@@ -31,6 +31,7 @@ pub(super) fn update_fluids(t: &mut Tick<'_, '_>) {
     let first_tick = t.mob_ref().tick_count <= 1;
     let m = t.mob();
     let was_in_water = m.fluids.in_water();
+    let was_tracked = m.fluids.tracked();
     m.fluids = contact;
     if let Some(r) = &mut m.move_ctl.rabbit {
         r.in_water = contact.in_water();
@@ -49,7 +50,8 @@ pub(super) fn update_fluids(t: &mut Tick<'_, '_>) {
         } else {
             0.002_333_333_333_333_333_5
         };
-        let v = currents.apply(t.velocity(), contact.in_water(), contact.in_lava(), scale);
+        let fluids = (contact.in_water(), contact.in_lava());
+        let v = currents.apply(t.velocity(), fluids, was_tracked, scale);
         t.set_velocity(v);
     }
 }
@@ -369,9 +371,16 @@ impl Currents {
     /// `EntityFluidInteraction.applyCurrentsTo` (26.4) for an entity that is no player and
     /// touches water (`in_water`) or lava (`in_lava`): the impulses of both fluids summed
     /// (lava with `lava_scale`) and added to `old` by [`apply_fluid_impulse`]. `old` unchanged
-    /// when it touches neither.
-    pub fn apply(self, old: Vec3, in_water: bool, in_lava: bool, lava_scale: f64) -> Vec3 {
-        if !in_water && !in_lava {
+    /// without a fluid tracker: it touches neither and `was_tracked` (the last update kept no
+    /// tracker, [`crate::survival::blocks::FluidContact::tracked`]) is false.
+    pub fn apply(
+        self,
+        old: Vec3,
+        (in_water, in_lava): (bool, bool),
+        was_tracked: bool,
+        lava_scale: f64,
+    ) -> Vec3 {
+        if !in_water && !in_lava && !was_tracked {
             return old;
         }
         let mut impulse = Vec3::ZERO;

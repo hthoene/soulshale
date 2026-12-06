@@ -370,9 +370,7 @@ fn check_fall_damage(
     on_ground: bool,
     crouching: bool,
 ) {
-    if !player.survival.fluids.in_water() {
-        update_fluids(entity, player, env);
-    }
+    // 26.4 no longer updates the fluids here (`LivingEntity.checkFallDamage`).
     let pos = entity.as_ref().pos();
     let on_pos = BlockPos::new(
         soulshale_base::math::floor(pos.x),
