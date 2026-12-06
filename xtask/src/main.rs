@@ -4,7 +4,7 @@
 //! cargo xtask vanilla update [<version>] [--jar <server.jar>]
 //! cargo xtask vanilla export <dir>
 //! cargo xtask version check
-//! cargo xtask version update <version> [--final] [--bulk] [--no-test]
+//! cargo xtask version update <version> [--final [--allow-snapshot]] [--bulk] [--no-test]
 //! cargo xtask multiversion add <version>
 //! cargo xtask multiversion real-clients [--versions a,b] [--jobs N] [--port N] [--binary FILE]
 //! cargo xtask codegen [--check]
@@ -95,7 +95,7 @@ pub const USAGE: &str = "usage:
       Compare the pinned version (data/vanilla/version.toml) with the latest release in Mojang's
       version manifest; fails if a newer release exists (in GitHub Actions also sets the step
       output `newer`).
-  cargo xtask version update <version> [--final] [--bulk] [--no-test]
+  cargo xtask version update <version> [--final [--allow-snapshot]] [--bulk] [--no-test]
       Prepare the switch to another version (release, pre-release or snapshot): extract the
       pinned and the new jar, store the new data in the data cache and pin it, record all
       repository goldens (--bulk also the bulk goldens and runs the ignored tests) and run the

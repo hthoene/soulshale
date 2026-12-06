@@ -237,6 +237,9 @@ fn step_sound_event(
     volume: f32,
     pitch: f32,
 ) {
+    if sound.0 == i32::from(soulshale_data::block::NO_SOUND) {
+        return;
+    }
     let seed = crate::survival::sound_seed();
     crate::survival::play_sound_event(
         env.out,

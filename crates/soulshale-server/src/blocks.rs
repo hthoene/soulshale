@@ -513,6 +513,9 @@ impl PlayLevel for WorldLevel<'_> {
         volume: f32,
         pitch: f32,
     ) {
+        if sound == soulshale_data::block::NO_SOUND {
+            return;
+        }
         // `Level.playSound` seeds from `threadSafeRandom`, never from the level random.
         let seed = soulshale_game::survival::sound_seed();
         self.effects.sounds.push(SoundEffect {

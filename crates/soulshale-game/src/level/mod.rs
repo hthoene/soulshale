@@ -1141,6 +1141,9 @@ impl Level {
         volume: f32,
         pitch: f32,
     ) {
+        if sound == soulshale_data::block::NO_SOUND {
+            return;
+        }
         let seed = self.sound_seeds.next_long();
         self.play_seeded_sound(except, x, y, z, sound, source, volume, pitch, seed);
     }

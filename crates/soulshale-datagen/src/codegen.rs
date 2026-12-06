@@ -583,6 +583,10 @@ fn blocks(data: &Path, regs: &Value) -> Result<String> {
 /// A block's `SoundType` as a literal with sound event ids.
 fn sound_type(s: &Value, sound_ids: &HashMap<String, usize>) -> Result<String> {
     let id = |k: &str| -> Result<usize> {
+        // An unset slot (26.4 block sound sets) plays nothing.
+        if s[k].is_null() {
+            return Ok(usize::from(u16::MAX));
+        }
         let n = s[k].as_str().ok_or_else(|| format!("sound {k}"))?;
         sound_ids
             .get(n)

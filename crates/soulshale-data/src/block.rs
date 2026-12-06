@@ -51,7 +51,11 @@ pub struct BlockInfo {
     pub sound: u16,
 }
 
-/// A block sound type (`SoundType`): sound event ids (`minecraft:sound_event`).
+/// Sound slot of a [`SoundType`] that plays nothing (an unset slot of a block sound set).
+pub const NO_SOUND: u16 = u16::MAX;
+
+/// A block sound type (`SoundType`): sound event ids (`minecraft:sound_event`), or
+/// [`NO_SOUND`] for a slot that plays nothing.
 #[derive(Debug, PartialEq)]
 pub struct SoundType {
     pub volume: f32,
