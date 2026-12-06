@@ -227,7 +227,8 @@ pub fn patched(stack: &ItemStack, type_id: u16) -> Patched<'_> {
 #[derive(Debug, Clone)]
 pub struct Equippable {
     pub slot: EquipmentSlot,
-    pub equip_sound: crate::consumable::Sound,
+    /// `None`: the item makes no sound when equipped.
+    pub equip_sound: Option<crate::consumable::Sound>,
     /// Entity types that can wear it (`None`: all).
     pub allowed_entities: Option<crate::consumable::HolderSet>,
     pub dispensable: bool,
@@ -235,7 +236,7 @@ pub struct Equippable {
     pub damage_on_hurt: bool,
     pub equip_on_interact: bool,
     pub can_be_sheared: bool,
-    pub shearing_sound: crate::consumable::Sound,
+    pub shearing_sound: Option<crate::consumable::Sound>,
 }
 
 impl Equippable {
@@ -244,7 +245,7 @@ impl Equippable {
         use crate::consumable::{read_bool, read_holder_set};
         let mut r = Reader::new(data);
         let slot = EquipmentSlot::from_id(u8::try_from(r.varint().ok()?).ok()?)?;
-        let equip_sound = crate::consumable::read_sound(&mut r)?;
+        let equip_sound = read_optional_sound(&mut r)?;
         for _ in 0..2 {
             if read_bool(&mut r)? {
                 r.string(32767).ok()?;
@@ -264,7 +265,7 @@ impl Equippable {
             damage_on_hurt: read_bool(&mut r)?,
             equip_on_interact: read_bool(&mut r)?,
             can_be_sheared: read_bool(&mut r)?,
-            shearing_sound: crate::consumable::read_sound(&mut r)?,
+            shearing_sound: read_optional_sound(&mut r)?,
         })
     }
 
@@ -280,6 +281,15 @@ impl Equippable {
                         .is_some_and(|v| v.contains(&entity_type))
                 }),
         }
+    }
+}
+
+/// `SoundEvent.STREAM_CODEC.apply(ByteBufCodecs::optional)`.
+fn read_optional_sound(r: &mut Reader<'_>) -> Option<Option<crate::consumable::Sound>> {
+    if crate::consumable::read_bool(r)? {
+        crate::consumable::read_sound(r).map(Some)
+    } else {
+        Some(None)
     }
 }
 
@@ -814,25 +824,33 @@ mod tests {
         let e = equippable(&helmet).expect("helmet equippable");
         assert_eq!(e.slot, EquipmentSlot::Head);
         assert!(e.swappable && e.damage_on_hurt && !e.can_be_sheared);
-        assert_eq!(e.equip_sound, "minecraft:item.armor.equip_diamond");
+        assert_eq!(
+            e.equip_sound.as_deref(),
+            Some("minecraft:item.armor.equip_diamond")
+        );
         // Carpets (direct allowed entities: no tags needed without data packs).
         let carpet = ItemStack::new(items::WHITE_CARPET.0, 1);
         let c = equippable(&carpet).expect("carpet equippable");
         assert_eq!(c.slot, EquipmentSlot::Body);
         assert!(c.can_be_sheared && !c.equip_on_interact);
-        assert_eq!(c.shearing_sound, "minecraft:item.llama_carpet.unequip");
+        assert_eq!(
+            c.shearing_sound.as_deref(),
+            Some("minecraft:item.llama_carpet.unequip")
+        );
         let llama = soulshale_data::entity::ids::LLAMA.0;
         assert!(c.can_be_equipped_by(llama));
         assert!(!c.can_be_equipped_by(soulshale_data::entity::ids::HORSE.0));
         // A patched equippable puts a stick on the head; a removed one keeps a helmet in hand.
         let mut stick = ItemStack::new(items::STICK.0, 1);
         let mut wire = vec![4u8]; // slot: head
+        wire.push(1); // an equip sound
         wire.push(0); // inline sound event
         let name = "minecraft:item.armor.equip_generic";
         wire.push(u8::try_from(name.len()).unwrap());
         wire.extend_from_slice(name.as_bytes());
         wire.extend([0, 0, 0, 0]); // no range, asset, overlay, allowed entities
         wire.extend([1, 1, 1, 0, 0]); // dispensable, swappable, damage on hurt, interact, shear
+        wire.push(1); // a shearing sound
         let sound = soulshale_data::registry::SOUND_EVENT.id(name).unwrap();
         soulshale_protocol::codec::write_varint(&mut wire, i32::from(sound) + 1);
         stick.set_component(ids::EQUIPPABLE, wire.into_boxed_slice());

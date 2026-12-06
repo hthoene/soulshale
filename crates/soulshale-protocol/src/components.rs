@@ -7,7 +7,8 @@
 //!
 //! Every type of `minecraft:data_component_type` is covered. Types that Vanilla registers
 //! without a stream codec (`custom_data`, `intangible_projectile`, `map_decorations`,
-//! `debug_stick_state`, `recipes`, `lock`, `container_loot`) still go on the wire: Vanilla
+//! `debug_stick_state`, `recipes`, `lock`, `container_loot`, `dispense_behavior`) still go on
+//! the wire: Vanilla
 //! falls back to `ByteBufCodecs.fromCodecWithRegistries`, one NBT tag that the receiver parses
 //! with the type's persistent codec. Their tags are checked against the shape of that codec.
 
@@ -973,14 +974,14 @@ impl<'a> Validator<'a, '_> {
             }
             "equippable" => {
                 self.enum_id(EQUIPMENT_SLOT, "equipment slot")?;
-                self.sound()?;
+                self.optional(Self::sound)?; // equip sound
                 self.optional(|v| v.identifier().map(drop))?; // asset id
                 self.optional(|v| v.identifier().map(drop))?; // camera overlay
                 self.optional(|v| v.holder_set("minecraft:entity_type"))?;
                 for _ in 0..5 {
                     self.bool()?;
                 }
-                self.sound()
+                self.optional(Self::sound) // shearing sound
             }
             "repairable" => self.holder_set("minecraft:item"),
             "death_protection" => self.consume_effects(),
@@ -1212,6 +1213,10 @@ impl<'a> Validator<'a, '_> {
                 let tag = self.tag()?;
                 check_container_loot(&tag)
             }
+            "dispense_behavior" => {
+                let tag = self.tag()?;
+                check_dispense_behavior(&tag)
+            }
 
             _ => Err(Error::Invalid("component type without codec")),
         }
@@ -1315,6 +1320,22 @@ fn check_container_loot(tag: &Tag) -> Result<()> {
     match c.get("seed") {
         None => Ok(()),
         seed => number_of(seed),
+    }
+}
+
+/// `DispenseBehavior.CODEC`: a `minecraft:dispense_behavior` entry, or an inline list of
+/// behaviours dispatched by `type`.
+fn check_dispense_behavior(tag: &Tag) -> Result<()> {
+    match tag {
+        Tag::List(list) => list.0.iter().try_for_each(|t| {
+            let c = compound_of(t)?;
+            identifier_of(
+                c.get("type")
+                    .ok_or(Error::Invalid("dispense behavior type"))?,
+            )
+            .map(drop)
+        }),
+        _ => identifier_of(tag).map(drop),
     }
 }
 

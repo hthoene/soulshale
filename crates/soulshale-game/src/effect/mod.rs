@@ -122,6 +122,7 @@ impl MobEffect {
     pub const OOZING: MobEffect = MobEffect(37);
     pub const INFESTED: MobEffect = MobEffect(38);
     pub const BREATH_OF_THE_NAUTILUS: MobEffect = MobEffect(39);
+    pub const FREEZING: MobEffect = MobEffect(40);
 
     /// The number of effects.
     pub const COUNT: usize = EFFECTS.len();
@@ -208,7 +209,7 @@ const fn e(name: &'static str, category: Category, color: i32) -> EffectInfo {
 use Category::{Beneficial as B, Harmful as H, Neutral as N};
 
 /// `MobEffects` in registration order (the registry ids).
-static EFFECTS: [EffectInfo; 40] = [
+static EFFECTS: [EffectInfo; 41] = [
     EffectInfo {
         modifiers: &[m(A::MOVEMENT_SPEED, "minecraft:effect.speed", 0.2, Total)],
         ..e("speed", B, 3_402_751)
@@ -342,6 +343,12 @@ static EFFECTS: [EffectInfo; 40] = [
         ..e("infested", H, 9_214_860)
     },
     e("breath_of_the_nautilus", B, 65_518),
+    // TODO(#48): its tick (`FreezingMobEffect`: `freezeForTicks(1)` every tick) is not built yet.
+    EffectInfo {
+        particle: Particle::Simple("minecraft:freezing"),
+        sound_on_added: Some("minecraft:event.mob_effect.freezing"),
+        ..e("freezing", H, 10_415_854)
+    },
 ];
 
 /// The effect table, for the tests and the command layer.

@@ -13,7 +13,7 @@ pub const BASE_COLOR: i32 = -13_083_194;
 type E = (MobEffect, i32, i32);
 
 /// `Potions` in registry order: the effects (effect, duration, amplifier) of each potion.
-static POTIONS: [&[E]; 46] = {
+static POTIONS: [&[E]; 48] = {
     use MobEffect as M;
     [
         &[],                                               // water
@@ -62,6 +62,8 @@ static POTIONS: [&[E]; 46] = {
         &[(M::WEAVING, 3600, 0)],                          // weaving
         &[(M::OOZING, 3600, 0)],                           // oozing
         &[(M::INFESTED, 3600, 0)],                         // infested
+        &[(M::FREEZING, 900, 0)],                          // freezing
+        &[(M::FREEZING, 1800, 0)],                         // long_freezing
     ]
 };
 

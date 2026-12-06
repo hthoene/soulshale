@@ -658,7 +658,9 @@ pub fn set_slot(
         return;
     };
     let equip = !stack.is_empty() && !is_hand(slot);
-    let sound = equip.then(|| crate::block::dispenser::equip_sound(&stack));
+    let sound = equip
+        .then(|| crate::block::dispenser::equip_sound(&stack))
+        .flatten();
     m.equipment.set(slot, stack);
     let silent = m.silent;
     let Some(e) = ents.store.get(id) else {

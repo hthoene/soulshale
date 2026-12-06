@@ -598,6 +598,7 @@ fn shear_equipment(
     // `playSound(shearingSound)`: the mob's sound source, its random draws no pitch.
     if let Some(m) = ents.mob(target)
         && !m.silent
+        && let Some(sound) = sound
         && let Some(pos) = ents.store.get(target).map(|e| e.pos())
     {
         let seed = crate::survival::sound_seed();

@@ -136,9 +136,9 @@ fn data_ids(m: &MobData) -> Vec<u8> {
 #[test]
 fn synched_data_ids() {
     let husk = MobData::new(Kind::Husk, 1);
-    assert_eq!(data_ids(&husk), vec![16, 17, 18]);
+    assert_eq!(data_ids(&husk), vec![16, 17, 18, 19]);
     let zv = MobData::new(Kind::ZombieVillager, 1);
-    assert_eq!(data_ids(&zv), vec![16, 17, 18, 19, 20, 21]);
+    assert_eq!(data_ids(&zv), vec![16, 17, 18, 19, 20, 21, 22]);
 }
 
 #[test]

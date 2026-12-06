@@ -159,7 +159,7 @@ fn recipes_load_every_type() {
     let data = install_data();
     let r = &data.recipes;
     assert!(r.broken.is_empty(), "{:?}", r.broken);
-    assert_eq!(r.crafting.len(), 1266);
+    assert_eq!(r.crafting.len(), 1287);
     assert!(r.cooking.len() > 100);
     assert!(r.stonecutting.len() > 300);
     assert!(r.smithing.len() > 25);

@@ -655,11 +655,7 @@ fn schema(name: &str) -> Option<S> {
             const {
                 S::Record(&[
                     req("slot", S::Enum(&SLOTS)),
-                    def(
-                        "equip_sound",
-                        SOUND,
-                        D::Str("minecraft:item.armor.equip_generic"),
-                    ),
+                    opt("equip_sound", SOUND),
                     opt("asset_id", S::Id),
                     opt("camera_overlay", S::Id),
                     opt("allowed_entities", S::HolderSet("minecraft:entity_type")),
@@ -668,11 +664,7 @@ fn schema(name: &str) -> Option<S> {
                     def("damage_on_hurt", S::Bool, D::Bool(true)),
                     def("equip_on_interact", S::Bool, D::Bool(false)),
                     def("can_be_sheared", S::Bool, D::Bool(false)),
-                    def(
-                        "shearing_sound",
-                        SOUND,
-                        D::Str("minecraft:item.shears.snip"),
-                    ),
+                    opt("shearing_sound", SOUND),
                 ])
             }
         }
@@ -902,7 +894,8 @@ fn schema(name: &str) -> Option<S> {
         // No stream codec: the persistent tag itself goes on the wire.
         "custom_data" | "bucket_entity_data" => const { S::CustomData },
         "intangible_projectile" | "lock" => const { S::Compound },
-        "map_decorations" | "debug_stick_state" | "recipes" | "container_loot" => const { S::Tag },
+        "map_decorations" | "debug_stick_state" | "recipes" | "container_loot"
+        | "dispense_behavior" => const { S::Tag },
         _ => return None,
     })
 }

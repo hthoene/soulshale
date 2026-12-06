@@ -377,7 +377,9 @@ pub fn swap_with_equipment(
         }
     }
     // `onEquipItem`: the equip sound.
-    if let Some(pos) = ents.store.get(player).map(|e| e.pos()) {
+    if let Some(sound) = sound
+        && let Some(pos) = ents.store.get(player).map(|e| e.pos())
+    {
         play_sound(
             env.out,
             None,

@@ -14,15 +14,17 @@ pub fn encode_data(w: &mut DataWriter<'_>, m: &MobData) {
     w.boolean(16, m.baby, false);
     w.int(17, 0, 0);
     w.boolean(18, z.is_some_and(|z| z.converting), false);
+    // TODO(#48): 26.4's frostbite conversion (`DATA_FROSTBITE_CONVERSION_ID`) is not built yet.
+    w.boolean(19, false, false);
     if m.kind == Kind::ZombieVillager {
         let z = z.cloned().unwrap_or_default();
-        w.boolean(19, z.curing, false);
-        w.raw(20, serializer::VILLAGER_DATA, false, |o| {
+        w.boolean(20, z.curing, false);
+        w.raw(21, serializer::VILLAGER_DATA, false, |o| {
             soulshale_protocol::codec::write_varint(o, i32::from(z.villager_type));
             soulshale_protocol::codec::write_varint(o, i32::from(z.profession));
             soulshale_protocol::codec::write_varint(o, z.villager_level.max(1));
         });
-        w.boolean(21, z.data_finalized, false);
+        w.boolean(22, z.data_finalized, false);
     }
 }
 

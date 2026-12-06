@@ -293,6 +293,7 @@ const SAMPLES: &[(&str, &str)] = &[
         "{a:{type:\"minecraft:red_x\",x:1.0d,z:2.0d,rotation:180.0f}}",
     ),
     ("debug_stick_state", "{\"minecraft:oak_log\":\"axis\"}"),
+    ("dispense_behavior", "\"minecraft:default\""),
     ("compostable", "{layers:\"minecraft:some_provider\"}"),
     ("cooking_fuel", "{burn_time:200,speed_multiplier:\"x:y\"}"),
     (

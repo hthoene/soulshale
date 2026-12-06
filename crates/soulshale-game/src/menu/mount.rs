@@ -157,19 +157,19 @@ fn on_equip(
         return;
     };
     let equippable = item::equippable(new).filter(|e| e.slot == slot);
-    let sound = equippable.as_ref().filter(|_| !m.silent).map(|e| {
+    // `getEquipSound(...).ifPresent`: an item without equip sound plays none.
+    let sound = equippable.as_ref().filter(|_| !m.silent).and_then(|e| {
+        let own = e.equip_sound.as_deref()?;
         let seed = m.random.next_long();
         let sound = if matches!(
             item::patched(new, soulshale_protocol::components::ids::EQUIPPABLE),
             item::Patched::Value(_)
         ) {
-            soulshale_data::registry::SOUND_EVENT
-                .id(&e.equip_sound)
-                .unwrap_or(0)
+            soulshale_data::registry::SOUND_EVENT.id(own).unwrap_or(0)
         } else {
             crate::block::sound_id(equip_sound(m, slot, new))
         };
-        (sound, seed)
+        Some((sound, seed))
     });
     let equippable = equippable.is_some();
     if let Some((sound, seed)) = sound {
