@@ -427,7 +427,8 @@ impl Encoder<'_> {
         let (base_x, base_z) = (pos.x * 4, pos.z * 4);
         // The 3×3 chunks around, for the cells one beyond the edges.
         let near: [Option<&soulshale_chunk::Chunk>; 9] = std::array::from_fn(|i| {
-            let (dx, dz) = (i as i32 % 3 - 1, i as i32 / 3 - 1);
+            let i = i32::try_from(i).unwrap_or(0);
+            let (dx, dz) = (i % 3 - 1, i / 3 - 1);
             if dx == 0 && dz == 0 {
                 Some(chunk)
             } else {
@@ -474,7 +475,7 @@ impl Encoder<'_> {
             }
             let mut resolve = |qx: i32, qy: i32, qz: i32| noise(qx, qy, qz);
             for (index, value) in values.iter_mut().enumerate() {
-                let index = index as i32;
+                let index = i32::try_from(index).unwrap_or(0);
                 let (x, y, z) = (index & 15, index >> 8, (index >> 4) & 15);
                 *value =
                     manager.get_biome(pos.x * 16 + x, sy * 16 + y, pos.z * 16 + z, &mut resolve);

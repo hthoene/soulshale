@@ -245,7 +245,7 @@ impl Equippable {
         use crate::consumable::{read_bool, read_holder_set};
         let mut r = Reader::new(data);
         let slot = EquipmentSlot::from_id(u8::try_from(r.varint().ok()?).ok()?)?;
-        let equip_sound = read_optional_sound(&mut r)?;
+        let equip_sound = read_optional_sound(&mut r).ok()?;
         for _ in 0..2 {
             if read_bool(&mut r)? {
                 r.string(32767).ok()?;
@@ -265,7 +265,7 @@ impl Equippable {
             damage_on_hurt: read_bool(&mut r)?,
             equip_on_interact: read_bool(&mut r)?,
             can_be_sheared: read_bool(&mut r)?,
-            shearing_sound: read_optional_sound(&mut r)?,
+            shearing_sound: read_optional_sound(&mut r).ok()?,
         })
     }
 
@@ -285,11 +285,11 @@ impl Equippable {
 }
 
 /// `SoundEvent.STREAM_CODEC.apply(ByteBufCodecs::optional)`.
-fn read_optional_sound(r: &mut Reader<'_>) -> Option<Option<crate::consumable::Sound>> {
-    if crate::consumable::read_bool(r)? {
-        crate::consumable::read_sound(r).map(Some)
+fn read_optional_sound(r: &mut Reader<'_>) -> Result<Option<crate::consumable::Sound>, ()> {
+    if crate::consumable::read_bool(r).ok_or(())? {
+        crate::consumable::read_sound(r).map(Some).ok_or(())
     } else {
-        Some(None)
+        Ok(None)
     }
 }
 

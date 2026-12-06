@@ -684,7 +684,10 @@ impl ArgumentType {
             Self::Time { min } => p("minecraft:time", ParserProps::Time { min: *min }),
             Self::Uuid => Parser::plain("minecraft:uuid"),
             Self::Identifier => Parser::plain("minecraft:resource_location"),
-            Self::Resource { registry } => p("minecraft:resource", registry_props(registry)),
+            // 26.4 dropped the key-only variants; the client checks the same registry.
+            Self::Resource { registry } | Self::ResourceKey { registry } => {
+                p("minecraft:resource", registry_props(registry))
+            }
             Self::EntityAnchor => Parser::plain("minecraft:entity_anchor"),
             Self::IntRange => Parser::plain("minecraft:int_range"),
             Self::FloatRange => Parser::plain("minecraft:float_range"),
@@ -714,14 +717,9 @@ impl ArgumentType {
             Self::ItemSlots => Parser::plain("minecraft:item_slots"),
             Self::Function => Parser::plain("minecraft:function"),
             Self::Dimension => Parser::plain("minecraft:dimension"),
-            Self::ResourceOrTag { registry } => {
+            Self::ResourceOrTag { registry } | Self::ResourceOrTagKey { registry } => {
                 p("minecraft:resource_or_tag", registry_props(registry))
             }
-            // 26.4 dropped the key-only variants; the client checks the same registry.
-            Self::ResourceOrTagKey { registry } => {
-                p("minecraft:resource_or_tag", registry_props(registry))
-            }
-            Self::ResourceKey { registry } => p("minecraft:resource", registry_props(registry)),
             Self::ResourceSelector { registry } => {
                 p("minecraft:resource_selector", registry_props(registry))
             }

@@ -111,7 +111,7 @@ impl Encode for Parser {
     fn encode(&self, out: &mut Vec<u8>) {
         write_varint(out, self.id());
         match &self.props {
-            ParserProps::None => {}
+            ParserProps::None | ParserProps::String(_) => {}
             ParserProps::Float { min, max } => {
                 out.push(bounds_flags(min.is_some(), max.is_some()));
                 min.iter().chain(max.iter()).for_each(|v| v.encode(out));
@@ -128,7 +128,6 @@ impl Encode for Parser {
                 out.push(bounds_flags(min.is_some(), max.is_some()));
                 min.iter().chain(max.iter()).for_each(|v| v.encode(out));
             }
-            ParserProps::String(_) => {}
             ParserProps::Entity {
                 single,
                 players_only,
@@ -282,7 +281,9 @@ impl Encode for Suggestions {
         );
         if let Self::Literal(values) = self {
             write_len(out, values.len());
-            values.iter().for_each(|v| v.encode(out));
+            for v in values {
+                v.encode(out);
+            }
         }
     }
 }

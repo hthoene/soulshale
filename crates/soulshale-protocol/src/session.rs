@@ -281,7 +281,8 @@ impl SessionKeys {
         let digest = self.integrity_digest();
         // `Arrays.hashCode(byte[])` seeds `java.util.Random`.
         let seed = digest.iter().fold(1_i32, |h, &b| {
-            h.wrapping_mul(31).wrapping_add(i32::from(b as i8))
+            h.wrapping_mul(31)
+                .wrapping_add(i32::from(i8::from_le_bytes([b])))
         });
         let mut random = JavaRandom::new(i64::from(seed));
         let mut s2c = [0; 16];
@@ -295,20 +296,24 @@ impl SessionKeys {
 /// Upper-case RFC 4648 base32hex without padding (the input is a multiple of 5 bytes).
 fn base32_hex(data: &[u8]) -> String {
     const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHIJKLMNOPQRSTUV";
-    let mut out = String::with_capacity(data.len() * 8 / 5 + 1);
+    let digit = |v: u32| {
+        let i = usize::try_from(v & 31).unwrap_or(0);
+        char::from(ALPHABET.get(i).copied().unwrap_or(b'0'))
+    };
+    let mut out = String::with_capacity(data.len().saturating_mul(2));
     let (mut buffer, mut bits) = (0_u32, 0_u32);
     for &b in data {
-        buffer = (buffer << 8) | u32::from(b);
-        bits += 8;
+        buffer = buffer.wrapping_shl(8) | u32::from(b);
+        bits = bits.saturating_add(8);
         while bits >= 5 {
-            bits -= 5;
-            out.push(char::from(ALPHABET[((buffer >> bits) & 31) as usize]));
+            bits = bits.saturating_sub(5);
+            out.push(digit(buffer.wrapping_shr(bits)));
         }
     }
     if bits > 0 {
-        out.push(char::from(ALPHABET[((buffer << (5 - bits)) & 31) as usize]));
+        out.push(digit(buffer.wrapping_shl(5_u32.saturating_sub(bits))));
         // Commons Codec pads to a multiple of 8 characters.
-        while out.len() % 8 != 0 {
+        while !out.len().is_multiple_of(8) {
             out.push('=');
         }
     }
@@ -328,15 +333,16 @@ impl JavaRandom {
 
     fn next_int(&mut self) -> i32 {
         self.0 = (self.0.wrapping_mul(Self::MULTIPLIER).wrapping_add(0xB)) & Self::MASK;
-        (self.0 >> 16) as i32
+        // The top 32 of the 48 bits, as Java's `(int) (seed >>> 16)`.
+        let [a, b, c, d, ..] = self.0.wrapping_shr(16).to_le_bytes();
+        i32::from_le_bytes([a, b, c, d])
     }
 
     fn next_bytes(&mut self, out: &mut [u8]) {
         for chunk in out.chunks_mut(4) {
-            let mut rnd = self.next_int();
+            let mut bytes = self.next_int().to_le_bytes().into_iter();
             for b in chunk {
-                *b = rnd as u8;
-                rnd >>= 8;
+                *b = bytes.next().unwrap_or(0);
             }
         }
     }

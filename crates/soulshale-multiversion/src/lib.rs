@@ -90,7 +90,7 @@ use generated as g;
 const BRIDGED: bool = g::v26_2::NEXT_PROTOCOL == soulshale_protocol::PROTOCOL_VERSION;
 
 /// The older versions this build translates, newest first.
-pub const SUPPORTED: &[Version] = if !BRIDGED { &[] } else { ALL_STEPS };
+pub const SUPPORTED: &[Version] = if BRIDGED { ALL_STEPS } else { &[] };
 
 const ALL_STEPS: &[Version] = &[
     version(g::v26_2::ID, g::v26_2::PROTOCOL, &["26.2"]),
