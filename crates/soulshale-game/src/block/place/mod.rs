@@ -299,6 +299,10 @@ fn group(kind: BlockKind) -> Group {
         | K::HalfTransparentBlock
         | K::HoneyBlock
         | K::IceBlock
+        // TODO(#48): 26.4 ice blocks; their own behaviour is not built yet.
+        | K::BrittleIceBlock
+        | K::IceCrystalBlock
+        | K::IcicleBlock
         | K::InfestedBlock
         | K::MagmaBlock
         | K::MudBlock

@@ -681,7 +681,7 @@ fn land(level: &mut Level, id: EntityId, l: Landing) -> (bool, Vec3) {
             let would_survive = level.can_survive(data.state, block_pos) && !would_continue;
             if may_replace && would_survive {
                 let mut state = data.state;
-                if level.fluid(block_pos).info().fluid == fluid::WATER
+                if level.fluid(block_pos).is_source_of(fluid::WATER)
                     && let Some(waterlogged) = state.with("waterlogged", "true")
                 {
                     state = waterlogged;

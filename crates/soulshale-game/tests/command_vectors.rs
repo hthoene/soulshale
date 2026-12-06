@@ -203,7 +203,7 @@ fn render(t: &CommandTree, i: i32, paths: &[String], depth: usize, out: &mut Str
             "argument {name} {} {:?} suggestions={:?}",
             parser.name,
             parser.props,
-            suggestions.as_ref().map(|s| s.as_str().to_owned())
+            suggestions.as_ref().map(|s| s.name().to_owned())
         ),
     };
     let redirect = n

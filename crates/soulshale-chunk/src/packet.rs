@@ -6,8 +6,8 @@
 
 use crate::chunk::Chunk;
 use crate::container::{BlockBiomes, PalettedContainer};
-use crate::section::Section;
 use crate::light::{ChunkLight, LightNibbles, NIBBLE_BYTES};
+use crate::section::Section;
 use crate::wire::{self, write_varint};
 
 /// One bit per section or light section; 256 bits cover the tallest dimension plus borders.
@@ -75,7 +75,11 @@ pub fn encode_chunk_with_light(
     chunk: &Chunk,
     block_entities: &[BlockEntityWire<'_>],
 ) {
-    let biomes: Vec<_> = chunk.sections().iter().map(|s| cell_block_biomes(s)).collect();
+    let biomes: Vec<_> = chunk
+        .sections()
+        .iter()
+        .map(|s| cell_block_biomes(s))
+        .collect();
     encode_chunk_with_sections(out, x, z, chunk, chunk.sections(), &biomes, block_entities);
 }
 

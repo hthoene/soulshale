@@ -2,7 +2,7 @@
 //! to suggest for their `<player>` arguments.
 
 use soulshale_protocol::commands::{CommandTree, Node, NodeKind, Parser, StringKind, Suggestions};
-use soulshale_protocol::types::{Identifier, Uuid};
+use soulshale_protocol::types::Uuid;
 
 use super::Worlds;
 use super::command::DIFFICULTIES;

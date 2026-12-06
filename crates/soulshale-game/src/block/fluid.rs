@@ -20,14 +20,10 @@ use crate::level::{Level, update};
 
 /// `Fluids.EMPTY`.
 pub const EMPTY: u16 = 0;
-/// `Fluids.FLOWING_WATER`.
-pub const FLOWING_WATER: u16 = 1;
-/// `Fluids.WATER`.
-pub const WATER: u16 = 2;
-/// `Fluids.FLOWING_LAVA`.
-pub const FLOWING_LAVA: u16 = 3;
-/// `Fluids.LAVA`.
-pub const LAVA: u16 = 4;
+/// `Fluids.WATER` (source and flowing states).
+pub const WATER: u16 = 1;
+/// `Fluids.LAVA` (source and flowing states).
+pub const LAVA: u16 = 2;
 
 /// `Direction.Plane.HORIZONTAL`.
 const HORIZONTAL: [Direction; 4] = [
@@ -59,8 +55,8 @@ enum Kind {
 impl Kind {
     fn of(fluid: u16) -> Option<Kind> {
         match fluid {
-            FLOWING_WATER | WATER => Some(Kind::Water),
-            FLOWING_LAVA | LAVA => Some(Kind::Lava),
+            WATER => Some(Kind::Water),
+            LAVA => Some(Kind::Lava),
             _ => None,
         }
     }
@@ -70,18 +66,22 @@ impl Kind {
         Kind::of(fluid.info().fluid) == Some(self)
     }
 
-    fn source(self) -> u16 {
+    /// Registry id of the fluid.
+    fn id(self) -> u16 {
         match self {
             Kind::Water => WATER,
             Kind::Lava => LAVA,
         }
     }
 
-    fn flowing(self) -> u16 {
-        match self {
-            Kind::Water => FLOWING_WATER,
-            Kind::Lava => FLOWING_LAVA,
-        }
+    /// `getSource()`.
+    fn source_state(self) -> FluidState {
+        fluid_state(self.id(), 8, true)
+    }
+
+    /// `getFlowing(amount)`: amount 8 is falling.
+    fn flowing_state(self, amount: i32) -> FluidState {
+        fluid_state(self.id(), amount, false)
     }
 
     /// `getDropOff`.
@@ -126,28 +126,19 @@ pub fn tick_delay(level: &Level, fluid: u16) -> i32 {
     }
 }
 
-/// The fluid state with these values (`getSource(falling)` / `getFlowing(amount, falling)`).
-fn fluid_state(fluid: u16, amount: i32, falling: bool) -> FluidState {
+/// The fluid state with these values (`source` and `level` of `FlowingFluid`).
+fn fluid_state(fluid: u16, amount: i32, source: bool) -> FluidState {
     static TABLE: OnceLock<FxHashMap<(u16, u8, bool), FluidState>> = OnceLock::new();
     let table = TABLE.get_or_init(|| {
         FLUID_STATES
             .iter()
             .enumerate()
-            .map(|(id, info)| {
-                (
-                    (info.fluid, info.amount, info.falling),
-                    FluidState(id as u8),
-                )
-            })
+            .map(|(id, info)| ((info.fluid, info.amount, info.source), FluidState(id as u8)))
             .collect()
     });
-    let amount = if matches!(fluid, WATER | LAVA) {
-        8
-    } else {
-        amount.clamp(0, 8) as u8
-    };
+    let amount = amount.clamp(0, 8) as u8;
     table
-        .get(&(fluid, amount, falling))
+        .get(&(fluid, amount, source))
         .copied()
         .unwrap_or(FluidState::EMPTY)
 }
@@ -223,11 +214,11 @@ fn can_hold_any_fluid(state: BlockState) -> bool {
 }
 
 /// `canHoldSpecificFluid(level, pos, state, fluid)`.
-fn can_hold_specific_fluid(state: BlockState, fluid: u16) -> bool {
+fn can_hold_specific_fluid(state: BlockState, fluid: FluidState) -> bool {
     match container(state.block()) {
         Container::None => true,
-        // `SimpleWaterloggedBlock.canPlaceLiquid`: `type == Fluids.WATER`.
-        Container::Waterlogged => fluid == WATER,
+        // `SimpleWaterloggedBlock.canPlaceLiquid`: `isSourceOfType(Fluids.WATER)`.
+        Container::Waterlogged => fluid.is_source_of(WATER),
         Container::Closed => false,
     }
 }
@@ -284,7 +275,7 @@ fn is_water_hole(kind: Kind, top: BlockState, bottom: BlockState) -> bool {
         return false;
     }
     kind.is_same(bottom.fluid_state())
-        || can_hold_any_fluid(bottom) && can_hold_specific_fluid(bottom, kind.flowing())
+        || can_hold_any_fluid(bottom) && can_hold_specific_fluid(bottom, kind.flowing_state(8))
 }
 
 /// `canMaybePassThrough(level, sourcePos, sourceState, direction, testPos, testState, testFluid)`.
@@ -316,7 +307,7 @@ fn new_liquid(level: &Level, kind: Kind, pos: BlockPos, state: BlockState) -> Fl
     if sources >= 2 && kind.can_convert_to_source(level) {
         let below = level.block(pos.below());
         if is_solid(below) || kind.is_source_of(below.fluid_state()) {
-            return fluid_state(kind.source(), 8, false);
+            return kind.source_state();
         }
     }
     let above = level.block(pos.above());
@@ -325,13 +316,13 @@ fn new_liquid(level: &Level, kind: Kind, pos: BlockPos, state: BlockState) -> Fl
         && kind.is_same(above_fluid)
         && can_pass_through_wall(Direction::Up, state, above)
     {
-        return fluid_state(kind.flowing(), 8, true);
+        return kind.flowing_state(8);
     }
     let amount = highest - kind.drop_off(level);
     if amount <= 0 {
         FluidState::EMPTY
     } else {
-        fluid_state(kind.flowing(), amount, false)
+        kind.flowing_state(amount)
     }
 }
 
@@ -382,7 +373,7 @@ fn spread_delay(
     old: FluidState,
     new: FluidState,
 ) -> i32 {
-    let delay = tick_delay(level, kind.source());
+    let delay = tick_delay(level, kind.id());
     if kind == Kind::Lava
         && !old.is_empty()
         && !new.is_empty()
@@ -413,7 +404,7 @@ fn spread(level: &mut Level, kind: Kind, pos: BlockPos, state: BlockState, fluid
             below_pos,
             new_type,
             Direction::Down,
-        ) && can_hold_specific_fluid(below, new_type)
+        ) && can_hold_specific_fluid(below, new)
         {
             if !may_flow(level, pos, below_pos, new) {
                 return;
@@ -499,7 +490,7 @@ fn get_spread(
             continue;
         }
         let new = new_liquid(level, kind, test_pos, test);
-        if !can_hold_specific_fluid(test, new.info().fluid) {
+        if !can_hold_specific_fluid(test, new) {
             continue;
         }
         let context = context.get_or_insert_with(SpreadContext::new);
@@ -555,7 +546,7 @@ fn slope_distance(
         let test = context.block(level, test_pos);
         // `canPassThrough(level, getFlowing(), ...)`.
         if !(can_maybe_pass_through(kind, state, direction, test)
-            && can_hold_specific_fluid(test, kind.flowing()))
+            && can_hold_specific_fluid(test, kind.flowing_state(8)))
         {
             continue;
         }
@@ -700,7 +691,7 @@ pub fn waterlogged(state: BlockState) -> bool {
 /// The random tick of fluids: only lava ticks randomly, to set fire (`LavaFluid.randomTick`).
 pub fn random_tick(level: &mut Level, pos: BlockPos, fluid: FluidState) {
     let kind = fluid.info().fluid;
-    if kind == LAVA || kind == FLOWING_LAVA {
+    if kind == LAVA {
         super::fire::lava_random_tick(level, pos, fluid);
     }
 }

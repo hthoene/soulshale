@@ -347,7 +347,9 @@ mod tests {
     use std::io::{Read, Write};
 
     use soulshale_protocol::frame::{FrameDecoder, FrameEncoder};
-    use soulshale_protocol::packets::login::{CustomQuery, LoginFinished, SetupCompression, options};
+    use soulshale_protocol::packets::login::{
+        CustomQuery, LoginFinished, SetupCompression, options,
+    };
     use soulshale_protocol::sets::ServerboundLogin;
     use soulshale_protocol::types::{Identifier, Uuid};
 

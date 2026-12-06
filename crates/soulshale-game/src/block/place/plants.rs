@@ -195,7 +195,7 @@ pub(super) fn can_survive(state: BlockState, pos: BlockPos, level: &dyn BlockRea
         K::FrogspawnBlock => {
             let below_pos = below(pos);
             let below_state = level.state(below_pos);
-            (below_state.fluid_state().info().fluid == util::fluid::WATER
+            (below_state.fluid_state().is_source_of(util::fluid::WATER)
                 || tags::SUPPORTS_FROGSPAWN.has(below_state))
                 && level.state(pos).fluid_state().is_empty()
         }
@@ -278,7 +278,7 @@ pub(super) fn destroy_extra(
             let bottom_pos = below(pos);
             let bottom = level.state(bottom_pos);
             if bottom.is(state.block()) && bottom.get("half") == Some(LOWER) {
-                let replacement = if bottom.fluid_state().info().fluid == util::fluid::WATER {
+                let replacement = if bottom.fluid_state().is_source_of(util::fluid::WATER) {
                     super::water()
                 } else {
                     BlockState::AIR
@@ -355,7 +355,7 @@ fn may_place_on(
                 || support.sturdy(Direction::Up, Support::Center)
         }
         K::LilyPadBlock => {
-            (support.fluid_state().info().fluid == util::fluid::WATER
+            (support.fluid_state().is_source_of(util::fluid::WATER)
                 || tags::SUPPORTS_LILY_PAD.has(support))
                 && level.state(above(support_pos)).fluid_state().is_empty()
         }

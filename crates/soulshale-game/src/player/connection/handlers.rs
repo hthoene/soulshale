@@ -95,6 +95,14 @@ impl Connection {
                     self.entity_actions.push(EntityAction::ReleaseUseItem);
                 }
             }
+            // `ServerPlayer.cancelUsingItem`: stops using without the release effect.
+            DigAction::CancelUseItem => {
+                if self.entity_actions.len() < 16 {
+                    self.entity_actions.push(EntityAction::StopUsing {
+                        main_hand_only: false,
+                    });
+                }
+            }
             DigAction::Stab => {
                 if self.entity_actions.len() < 16 {
                     self.entity_actions.push(EntityAction::Stab);

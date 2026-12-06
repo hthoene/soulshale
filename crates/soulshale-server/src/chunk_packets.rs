@@ -476,12 +476,8 @@ impl Encoder<'_> {
             for (index, value) in values.iter_mut().enumerate() {
                 let index = index as i32;
                 let (x, y, z) = (index & 15, index >> 8, (index >> 4) & 15);
-                *value = manager.get_biome(
-                    pos.x * 16 + x,
-                    sy * 16 + y,
-                    pos.z * 16 + z,
-                    &mut resolve,
-                );
+                *value =
+                    manager.get_biome(pos.x * 16 + x, sy * 16 + y, pos.z * 16 + z, &mut resolve);
             }
             out.push(PalettedContainer::from_values(&values));
         }

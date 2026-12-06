@@ -21,6 +21,7 @@ final class Fluids {
       o.addProperty("fluid", BuiltInRegistries.FLUID.getKey(s.getType()).toString());
       o.addProperty("amount", s.getAmount());
       o.addProperty("source", s.isSource());
+      o.addProperty("falling", s.isFalling());
       o.addProperty("own_height", s.getOwnHeight());
       o.addProperty("random_ticks", s.isRandomlyTicking());
       o.addProperty("explosion_resistance", s.getExplosionResistance());

@@ -140,7 +140,7 @@ fn entity_movement() {
     // Several steps become their sum.
     let stepped = encode_body(&MoveEntityPos {
         entity_id: 7,
-        delta: VecDelta::Stepped(vec![(1, [100, -20, 3]), (2, [50, 20, -3])]),
+        delta: VecDelta::Stepped(vec![(1, [100, -20, 3]), (2, [50, 20, -3])], false),
         on_ground: true,
     });
     let mut want = varint(id("move_entity_pos"));
@@ -166,18 +166,22 @@ fn entity_movement() {
     };
     let sync = encode_body(&EntityPositionSync {
         entity_id: 7,
-        path: PositionPath::Stepped(vec![
-            (
-                Vec3 {
-                    x: 0.5,
-                    y: 2.0,
-                    z: 3.0,
-                },
-                1,
-            ),
-            (end, 2),
-        ]),
+        path: PositionPath::Stepped(
+            vec![
+                (
+                    Vec3 {
+                        x: 0.5,
+                        y: 2.0,
+                        z: 3.0,
+                    },
+                    1,
+                ),
+                (end, 2),
+            ],
+            false,
+        ),
         y_rot: 90.0,
+        y_head_rot: 90.0,
         x_rot: 0.0,
         on_ground: false,
     });

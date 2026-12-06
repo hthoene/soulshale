@@ -57,13 +57,19 @@ fn compute(id: impl Fn(ComputeType) -> CommandId, scale: bool) -> Builder<Comman
                 .executes(float),
             );
         }
-        node.then(literal("float").then(float_provider)).then(
-            literal("integer")
-                .then(argument("provider", ArgumentType::ContextIntProvider { context }).executes(integer)),
-        )
+        node.then(literal("float").then(float_provider))
+            .then(
+                literal("integer").then(
+                    argument("provider", ArgumentType::ContextIntProvider { context })
+                        .executes(integer),
+                ),
+            )
     };
     literal("compute")
-        .then(providers(literal("default"), "minecraft:command_compute_default"))
+        .then(providers(
+            literal("default"),
+            "minecraft:command_compute_default",
+        ))
         .then(literal("block").then(providers(
             argument("computePos", ArgumentType::BlockPos),
             "minecraft:command_compute_position",

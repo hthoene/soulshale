@@ -110,11 +110,8 @@ impl Exchange {
         authenticate: bool,
     ) -> Result<Self, KeyError> {
         let rng = rand::SystemRandom::new();
-        let private =
-            EphemeralPrivateKey::generate(&X25519, &rng).map_err(|_| KeyError::Random)?;
-        let raw = private
-            .compute_public_key()
-            .map_err(|_| KeyError::Random)?;
+        let private = EphemeralPrivateKey::generate(&X25519, &rng).map_err(|_| KeyError::Random)?;
+        let raw = private.compute_public_key().map_err(|_| KeyError::Random)?;
         let mut public = [0; PUBLIC_KEY_LEN];
         let (prefix, key) = public.split_at_mut(X25519_SPKI_PREFIX.len());
         prefix.copy_from_slice(&X25519_SPKI_PREFIX);
@@ -283,9 +280,9 @@ impl SessionKeys {
     pub fn ivs(&self) -> ([u8; 16], [u8; 16]) {
         let digest = self.integrity_digest();
         // `Arrays.hashCode(byte[])` seeds `java.util.Random`.
-        let seed = digest
-            .iter()
-            .fold(1_i32, |h, &b| h.wrapping_mul(31).wrapping_add(i32::from(b as i8)));
+        let seed = digest.iter().fold(1_i32, |h, &b| {
+            h.wrapping_mul(31).wrapping_add(i32::from(b as i8))
+        });
         let mut random = JavaRandom::new(i64::from(seed));
         let mut s2c = [0; 16];
         let mut c2s = [0; 16];
@@ -355,7 +352,9 @@ mod tests {
         let client = Exchange::client("Steve", 1_073_742_176, server.salt(), true).expect("client");
         let (server_public, client_public) = (*server.public_key(), *client.public_key());
         let s = server.finish(&client_public, "Steve").expect("server keys");
-        let c = client.finish(&server_public, SERVER_NAME).expect("client keys");
+        let c = client
+            .finish(&server_public, SERVER_NAME)
+            .expect("client keys");
         assert_eq!(s.server_to_client(), c.server_to_client());
         assert_eq!(s.client_to_server(), c.client_to_server());
         assert!(s.verify_integrity(&c.integrity_digest()));
@@ -373,6 +372,9 @@ mod tests {
     #[test]
     fn rejects_other_keys() {
         let server = Exchange::server(1, false).expect("server");
-        assert_eq!(server.finish(&[0; 44], "x").err(), Some(KeyError::Malformed));
+        assert_eq!(
+            server.finish(&[0; 44], "x").err(),
+            Some(KeyError::Malformed)
+        );
     }
 }

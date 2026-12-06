@@ -5,7 +5,6 @@ use std::collections::{HashMap, VecDeque};
 use soulshale_protocol::commands::{
     CommandTree, Node as WireNode, NodeKind as WireKind, Suggestions,
 };
-use soulshale_protocol::types::Identifier;
 
 use crate::source::Source;
 use crate::tree::{Dispatcher, NodeId, NodeKind};

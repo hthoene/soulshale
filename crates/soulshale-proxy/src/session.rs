@@ -971,6 +971,7 @@ impl Session {
                 self.client_tx.send(&play::clientbound::Transfer {
                     host: host.to_string(),
                     port: i32::from(port),
+                    properties: Vec::new(),
                 })?;
                 Err(End::Transferred)
             }

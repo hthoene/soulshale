@@ -256,17 +256,30 @@ impl Suggestions {
     /// The suggestion type of a provider name; names the registry does not know ask the server.
     pub fn named(name: &str) -> Self {
         let id = COMMAND_SUGGESTION_TYPE.id(name).unwrap_or(0);
-        Self::Type(COMMAND_SUGGESTION_TYPE.name(id).unwrap_or("minecraft:ask_server"))
+        Self::Type(
+            COMMAND_SUGGESTION_TYPE
+                .name(id)
+                .unwrap_or("minecraft:ask_server"),
+        )
+    }
+}
+
+impl Suggestions {
+    /// The suggestion type's name.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Type(name) => name,
+            Self::Literal(_) => "minecraft:literal",
+        }
     }
 }
 
 impl Encode for Suggestions {
     fn encode(&self, out: &mut Vec<u8>) {
-        let name = match self {
-            Self::Type(name) => name,
-            Self::Literal(_) => "minecraft:literal",
-        };
-        write_varint(out, COMMAND_SUGGESTION_TYPE.id(name).map_or(0, i32::from));
+        write_varint(
+            out,
+            COMMAND_SUGGESTION_TYPE.id(self.name()).map_or(0, i32::from),
+        );
         if let Self::Literal(values) = self {
             write_len(out, values.len());
             values.iter().for_each(|v| v.encode(out));

@@ -1034,7 +1034,8 @@ impl Conn {
         if let Source::Tcp { decoder, .. } = &mut self.source {
             decoder.enable_encryption_iv(keys.client_to_server(), &c2s);
         }
-        self.out.control(Out::Encryption(*keys.server_to_client(), s2c));
+        self.out
+            .control(Out::Encryption(*keys.server_to_client(), s2c));
         Ok(profile)
     }
 

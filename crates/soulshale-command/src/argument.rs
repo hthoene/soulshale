@@ -741,9 +741,10 @@ impl ArgumentType {
                 "minecraft:context_float_provider",
                 ParserProps::Context(context),
             ),
-            Self::ContextIntProvider { context } => {
-                p("minecraft:context_int_provider", ParserProps::Context(context))
-            }
+            Self::ContextIntProvider { context } => p(
+                "minecraft:context_int_provider",
+                ParserProps::Context(context),
+            ),
             Self::SlotSource => p(
                 "minecraft:slot_source",
                 ParserProps::Context("minecraft:command_slot_source"),

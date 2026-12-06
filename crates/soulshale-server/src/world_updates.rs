@@ -10,10 +10,10 @@ use soulshale_base::{BlockPos, ChunkPos, SectionPos};
 use soulshale_game::entities::Entities;
 use soulshale_game::level::{Level, LevelOutput, SectionChanges};
 use soulshale_protocol::SharedPacket;
-use soulshale_protocol::packets::play::clientbound::AddEntityMotion;
-use soulshale_protocol::types::LpVec3;
 use soulshale_protocol::codec::{write_varint, write_varlong};
 use soulshale_protocol::ids::play::clientbound as ids;
+use soulshale_protocol::packets::play::clientbound::AddEntityMotion;
+use soulshale_protocol::types::LpVec3;
 use soulshale_world::chunks::LightChange;
 
 /// Range of level events and block events in blocks (`PlayerList.broadcast(..., 64.0, ...)`).
@@ -451,14 +451,18 @@ fn send_explosion(
         let Some(entity) = entities.store.get(pushed) else {
             continue;
         };
-        player.1.connection.sink.send_shared(&Arc::new(SharedPacket::of(&AddEntityMotion {
-            entity_id: entity.as_ref().network_id().0,
-            impulse: LpVec3(soulshale_protocol::types::Vec3 {
-                x: k.x,
-                y: k.y,
-                z: k.z,
-            }),
-        })));
+        player
+            .1
+            .connection
+            .sink
+            .send_shared(&SharedPacket::of(&AddEntityMotion {
+                entity_id: entity.network_id().0,
+                impulse: LpVec3(soulshale_protocol::types::Vec3 {
+                    x: k.x,
+                    y: k.y,
+                    z: k.z,
+                }),
+            }));
     }
     let center = explosion.center;
     let packet = explode_packet(explosion);
@@ -474,7 +478,9 @@ fn send_explosion(
 }
 
 /// `explode` (`ClientboundExplodePacket`) with Vanilla's default particles and sound.
-fn explode_packet(explosion: &soulshale_game::level::explosion::ExplosionEvent) -> Arc<SharedPacket> {
+fn explode_packet(
+    explosion: &soulshale_game::level::explosion::ExplosionEvent,
+) -> Arc<SharedPacket> {
     use soulshale_data::registry::{PARTICLE_TYPE, SOUND_EVENT};
     let particle = |name: &str| i32::from(PARTICLE_TYPE.id(name).unwrap_or(0));
     let mut body = Vec::with_capacity(96);

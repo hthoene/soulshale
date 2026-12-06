@@ -125,9 +125,7 @@ impl Builder {
             ("minecraft:bool", _) => ENUM | VALID | self.enumeration("Boolean", ["true", "false"]),
             ("minecraft:integer" | "minecraft:long", _) => simple(arg::INT),
             ("minecraft:float" | "minecraft:double", _) => simple(arg::FLOAT),
-            (_, ParserProps::String(StringKind::GreedyPhrase)) => {
-                simple(arg::RAW_TEXT)
-            }
+            (_, ParserProps::String(StringKind::GreedyPhrase)) => simple(arg::RAW_TEXT),
             ("minecraft:entity" | "minecraft:game_profile" | "minecraft:score_holder", _) => {
                 simple(arg::TARGET)
             }

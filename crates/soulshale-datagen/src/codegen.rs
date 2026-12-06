@@ -655,7 +655,10 @@ fn fluids(data: &Path, regs: &Value) -> Result<String> {
                 .ok_or_else(|| format!("unknown fluid {fluid}"))?,
             num(&s["amount"])?,
             s["source"].as_bool().unwrap_or(false),
-            s["properties"]["falling"] == "true",
+            // `isFalling()`; before 26.4 only the `falling` property.
+            s["falling"]
+                .as_bool()
+                .unwrap_or(s["properties"]["falling"] == "true"),
             f32_of(&s["own_height"]),
             s["random_ticks"].as_bool().unwrap_or(false),
             f32_of(&s["explosion_resistance"]),

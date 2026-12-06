@@ -21,14 +21,8 @@ impl Blocks for Stream {
 }
 
 fn facts() -> crate::survival::blocks::BlockFacts {
-    use crate::block::fluid::{FLOWING_LAVA, FLOWING_WATER, LAVA, WATER};
-    crate::survival::blocks::BlockFacts::new(
-        &[],
-        &[],
-        &[],
-        [FLOWING_WATER, WATER],
-        [FLOWING_LAVA, LAVA],
-    )
+    use crate::block::fluid::{LAVA, WATER};
+    crate::survival::blocks::BlockFacts::new(&[], &[], &[], [WATER, WATER], [LAVA, LAVA])
 }
 
 #[test]

@@ -190,7 +190,7 @@ fn should_freeze(level: &Level, biome_pos: BlockPos, pos: BlockPos) -> bool {
         return false;
     }
     let state = level.block(pos);
-    if state.fluid_state().info().fluid != fluid::WATER || !is_liquid(state) {
+    if !state.fluid_state().is_source_of(fluid::WATER) || !is_liquid(state) {
         return false;
     }
     let water = |p: BlockPos| fluid::is_water(level.fluid(p));

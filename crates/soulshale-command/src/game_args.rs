@@ -1144,7 +1144,12 @@ mod tests {
 
     #[test]
     fn inline_or_ids() {
-        let (v, c) = ok(ArgumentType::LootTable { context: "minecraft:chest" }, "chests/a rest");
+        let (v, c) = ok(
+            ArgumentType::LootTable {
+                context: "minecraft:chest",
+            },
+            "chests/a rest",
+        );
         assert_eq!(
             (g(v), c),
             (
@@ -1153,7 +1158,12 @@ mod tests {
             )
         );
         assert_eq!(
-            err(ArgumentType::LootTable { context: "minecraft:chest" }, "chests/b"),
+            err(
+                ArgumentType::LootTable {
+                    context: "minecraft:chest"
+                },
+                "chests/b"
+            ),
             ("argument.resource_or_id.no_such_element", Some(8))
         );
         let (v, _) = ok(
