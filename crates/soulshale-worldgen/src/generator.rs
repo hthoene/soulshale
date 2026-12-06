@@ -31,7 +31,7 @@ use crate::blocks::BlockSet;
 use crate::carver::{CarverId, CarverPlans, CarverRegistry, CarvingMask, carve_chunk};
 use crate::density::{ContextSampler, CornerCache, DensityCompiler, FnId, Program, SamplerContext};
 use crate::feature::{FeatureSet, region::FarBlocks};
-use crate::material::{ColumnTerrain, MaterialSystem};
+use crate::material::{ColumnTerrain, MaterialSystem, fluid_mark_bit};
 use crate::proto::{ProtoChunk, WgHeightmap};
 use crate::random::WorldgenRandom;
 use crate::random_state::RandomState;
@@ -1140,9 +1140,10 @@ impl TerrainGenerator {
         let noise_marks = chunk.take_post_processing();
         if steps.surface {
             let (min_y, height) = (chunk.min_y(), chunk.height());
-            let mut fluid_marks = vec![0u64; (256 * height.max(0) as usize).div_ceil(64)];
+            let mut fluid_marks =
+                vec![0u64; (256 * usize::try_from(height).unwrap_or(0)).div_ceil(64)];
             for &(x, y, z) in &noise_marks {
-                let bit = (((x & 15) * 16 + (z & 15)) * height + (y - min_y)) as usize;
+                let bit = fluid_mark_bit(x & 15, y, z & 15, min_y, height);
                 fluid_marks[bit / 64] |= 1 << (bit % 64);
             }
             let mask = steps.carvers.then(|| self.carving_mask(chunk)).flatten();

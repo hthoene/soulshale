@@ -50,6 +50,15 @@ impl BoundingBox {
             && pos.y <= self.max.y
     }
 
+    /// The offset of `pos` (inside the box) from the minimum corner.
+    pub fn local(&self, pos: BlockPos) -> (usize, usize, usize) {
+        (
+            (pos.x - self.min.x) as usize,
+            (pos.y - self.min.y) as usize,
+            (pos.z - self.min.z) as usize,
+        )
+    }
+
     /// `getXSpan()`, `getYSpan()`, `getZSpan()`.
     fn spans(&self) -> [usize; 3] {
         [
@@ -163,13 +172,7 @@ pub fn update_leaves(
     roots: &JavaHashSet,
 ) -> VoxelShape {
     let mut shape = VoxelShape::new(bounds.spans());
-    let local = |pos: BlockPos| {
-        (
-            (pos.x - bounds.min.x) as usize,
-            (pos.y - bounds.min.y) as usize,
-            (pos.z - bounds.min.z) as usize,
-        )
-    };
+    let local = |pos: BlockPos| bounds.local(pos);
     for pos in logs.iter().chain(decorations.iter()).chain(roots.iter()) {
         let (x, y, z) = local(pos);
         shape.fill(x, y, z);

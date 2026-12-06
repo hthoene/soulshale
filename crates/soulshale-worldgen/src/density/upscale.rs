@@ -6,6 +6,12 @@
 //! compiles to the specialised [`super::Op::Interpolated`]; every other combination runs the
 //! general port in `exec::upscale`.
 
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "cell sizes are in 1..=64 and positions within a cell in 0..cell size: exact as f32, never negative"
+)]
+
 use crate::interval::Interval;
 use soulshale_base::math::floor_div;
 
@@ -266,12 +272,13 @@ impl Upscaler {
     /// (Y fastest, then Z, then X).
     pub(crate) fn value(&self, [x, y, z]: [i32; 3], cell: &[f32]) -> f32 {
         let mut samples_x = [0.0_f32; 16];
-        for i in 0..self.stride_x {
-            samples_x[i] = self.tables[0][x as usize].multiply(cell, i, self.stride_x);
+        let (table_x, table_z) = (&self.tables[0][x as usize], &self.tables[2][z as usize]);
+        for (i, sample) in samples_x.iter_mut().enumerate().take(self.stride_x) {
+            *sample = table_x.multiply(cell, i, self.stride_x);
         }
         let mut samples_z = [0.0_f32; 4];
-        for i in 0..self.stride_z {
-            samples_z[i] = self.tables[2][z as usize].multiply(&samples_x, i, self.stride_z);
+        for (i, sample) in samples_z.iter_mut().enumerate().take(self.stride_z) {
+            *sample = table_z.multiply(&samples_x, i, self.stride_z);
         }
         self.tables[1][y as usize].multiply(&samples_z, 0, 1)
     }

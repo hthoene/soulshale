@@ -3,6 +3,7 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
+use soulshale_base::math::{ceil_f, f2i, f64_to_f32};
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::BlockState;
@@ -85,16 +86,6 @@ fn float_in(json: &Value, name: &str, min: f32, max: f32) -> Result<f32, Error> 
     }
 }
 
-/// `Mth.ceil(float)`.
-fn ceil_f(value: f32) -> i32 {
-    let truncated = value as i32;
-    if value > truncated as f32 {
-        truncated + 1
-    } else {
-        truncated
-    }
-}
-
 impl FeatureType for CrevasseFeature {
     fn parse(json: &Value, parser: &mut FeatureParser<'_>) -> Result<Self, Error> {
         Ok(Self {
@@ -124,18 +115,18 @@ impl FeatureType for CrevasseFeature {
         let yaw = ctx.random.next_float() * (std::f32::consts::PI * 2.0);
         let fill_depth = self.fill_depth.sample(ctx.random);
         let mut columns = Columns::default();
-        for direction in 0..2 {
+        for direction in [0.0_f32, 1.0] {
             self.append_branch_columns(
                 &mut columns,
                 ctx,
                 origin,
                 branch_length,
                 carve_depth,
-                yaw + direction as f32 * std::f32::consts::PI,
+                yaw + direction * std::f32::consts::PI,
             );
         }
-        self.remove_disconnected_columns(&mut columns, origin);
-        if (columns.len() as i32) < self.min_footprint {
+        Self::remove_disconnected_columns(&mut columns, origin);
+        if i32::try_from(columns.len()).is_ok_and(|len| len < self.min_footprint) {
             return false;
         }
         // `getFillLevel`.
@@ -190,7 +181,7 @@ impl CrevasseFeature {
 
     /// `removeDisconnectedColumns`: keeps the columns connected to the origin's without a
     /// steep step.
-    fn remove_disconnected_columns(&self, columns: &mut Columns, origin: BlockPos) {
+    fn remove_disconnected_columns(columns: &mut Columns, origin: BlockPos) {
         let Some(origin_column) = columns.get(&(origin.x, origin.z)).copied() else {
             columns.clear();
             return;
@@ -224,6 +215,10 @@ impl CrevasseFeature {
     }
 
     /// `appendBranchColumns`.
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "Java's int-to-float conversions of step counts, widths and block offsets: small, exact"
+    )]
     fn append_branch_columns(
         &self,
         columns: &mut Columns,
@@ -240,7 +235,7 @@ impl CrevasseFeature {
         for step in 0..branch_length {
             cursor_x += math_cos(f64::from(yaw));
             cursor_z += math_sin(f64::from(yaw));
-            let turn_direction = ctx.random.next_gaussian() as f32;
+            let turn_direction = f64_to_f32(ctx.random.next_gaussian());
             let turn_magnitude = ctx.random.next_float();
             yaw_acceleration =
                 yaw_acceleration * 0.5 + turn_direction * turn_magnitude * self.twistiness;
@@ -258,7 +253,7 @@ impl CrevasseFeature {
             let taper = 1.0 - progress * self.tapering;
             let radius = (self.max_width as f32 * 0.5 * taper).max(0.5);
             let radius_squared = radius * radius;
-            let max_depth = ((carve_depth as f32 * taper) as i32).max(1);
+            let max_depth = f2i(carve_depth as f32 * taper).max(1);
             let expanded = ceil_f(radius);
             for x in block_x - expanded..=block_x + expanded {
                 for z in block_z - expanded..=block_z + expanded {

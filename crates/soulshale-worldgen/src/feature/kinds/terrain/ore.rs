@@ -140,6 +140,10 @@ impl FeatureType for OreFeature {
         })
     }
 
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "ore sizes are in 0..=64 and point indices below them: exact as f32 and f64"
+    )]
     fn place(&self, ctx: &mut FeatureContext<'_, '_>, origin: BlockPos) -> bool {
         let size = self.config.size;
         let dir = ctx.random.next_float() * std::f32::consts::PI;
@@ -190,6 +194,10 @@ impl FeatureType for OreFeature {
 
 impl OreFeature {
     /// `doPlace`: `line` is `[x0, x1, y0, y1, z0, z1]`, `start` the grid's minimum X and Z.
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "ore sizes are in 0..=64 and point indices below them: exact as f32 and f64"
+    )]
     fn do_place(
         &self,
         ctx: &mut FeatureContext<'_, '_>,
@@ -212,10 +220,19 @@ impl OreFeature {
             *point = [xx, yy, zz, r];
             max_radius = max_radius.max(r);
         }
-        prune_contained(&mut data[..size], length(x1 - x0, y1 - y0, z1 - z0) / size as f64, max_radius);
+        prune_contained(
+            &mut data[..size],
+            length(x1 - x0, y1 - y0, z1 - z0) / size as f64,
+            max_radius,
+        );
 
         let FeatureContext { level, random, .. } = ctx;
-        let columns = OreColumns::new(&data[..size], start, size_xz, (level.min_y(), level.max_y()));
+        let columns = OreColumns::new(
+            &data[..size],
+            start,
+            size_xz,
+            (level.min_y(), level.max_y()),
+        );
         let min_section = level.min_y() >> 4;
         let mut placed = 0;
         // The chunk of the last column as `(x, z, slot if writable)`: a blob touches few chunks.
@@ -261,6 +278,10 @@ impl OreFeature {
 
 /// `doPlace`'s pruning: drops each point whose sphere another one along the line contains.
 /// `data` rows are x, y, z, radius; `step_dist` is the distance between neighbouring points.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "ore sizes are in 0..=64 and point indices below them: exact as f32 and f64"
+)]
 fn prune_contained(data: &mut [[f64; 4]], step_dist: f64, max_radius: f64) {
     for i in 0..data.len().saturating_sub(1) {
         let radius = data[i][3];

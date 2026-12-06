@@ -741,7 +741,8 @@ impl Program {
             | Op::SliceX { input, .. }
             | Op::SliceY { input, .. }
             | Op::SliceZ { input, .. }
-            | Op::SliceXz { input, .. } => out.push(input),
+            | Op::SliceXz { input, .. }
+            | Op::Upscale { input, .. } => out.push(input),
             Op::Lerp {
                 alpha,
                 first,
@@ -766,7 +767,6 @@ impl Program {
             Op::Spline { spline } => {
                 out.extend_from_slice(&self.splines[spline as usize].coordinates);
             }
-            Op::Upscale { input, .. } => out.push(input),
             Op::DomainWarp { table, .. } => match self.domain_warps[table as usize] {
                 DomainWarp::Const { input, .. } => out.push(input),
                 DomainWarp::FlatXz { input, x, z } => out.extend([input, x, z]),

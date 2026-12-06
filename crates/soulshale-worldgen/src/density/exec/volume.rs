@@ -12,7 +12,7 @@ use super::{
 };
 use crate::mth::{signum_f, upscale_alpha, upscale_linear};
 use crate::volume::DensityVolume;
-use soulshale_base::math::{floor_div, floor_mod};
+use soulshale_base::math::{f64_to_f32, floor_div, floor_mod};
 
 impl Program {
     /// `sampleVolume` of instruction `op`.
@@ -320,7 +320,7 @@ impl Program {
             Op::Negate { input } => self.unary_volume(ctx, input, out, v, mask, ops::negate),
             Op::Squeeze { input } => self.unary_volume(ctx, input, out, v, mask, ops::squeeze),
             Op::Log { input } => {
-                self.unary_volume(ctx, input, out, v, mask, |x| f64::from(x).ln() as f32);
+                self.unary_volume(ctx, input, out, v, mask, |x| f64_to_f32(f64::from(x).ln()));
             }
             Op::Sign { input } => self.unary_volume(ctx, input, out, v, mask, signum_f),
             Op::RoundToInteger { mode, input } => {
@@ -337,17 +337,17 @@ impl Program {
             }
             Op::Pow { base, exponent } => {
                 self.binary_volume(ctx, base, exponent, out, v, mask, |b, e| {
-                    java_pow(f64::from(b), f64::from(e)) as f32
+                    f64_to_f32(java_pow(f64::from(b), f64::from(e)))
                 });
             }
             Op::PowConstBase { base, exponent } => {
                 self.unary_volume(ctx, exponent, out, v, mask, |e| {
-                    java_pow(base, f64::from(e)) as f32
+                    f64_to_f32(java_pow(base, f64::from(e)))
                 });
             }
             Op::PowConstExponent { base, exponent } => {
                 self.unary_volume(ctx, base, out, v, mask, |b| {
-                    java_pow(f64::from(b), exponent) as f32
+                    f64_to_f32(java_pow(f64::from(b), exponent))
                 });
             }
             Op::Lerp {
@@ -1119,13 +1119,13 @@ impl Program {
                         .then(|| kept.columns.get(&(slot, block_x, block_z, cells.step_y)))
                         .flatten();
                     let start = cells.index(x, 0, z);
-                    for y in 0..rows {
+                    for (y, block_y) in (0..rows).zip(0_i32..) {
                         let i = start + y;
                         if needed.is_some_and(|needed| !needed[i]) {
                             continue;
                         }
                         let row = column.and_then(|c| {
-                            let row = (cells.block_y(y as i32) - c.min_y) / cells.step_y;
+                            let row = (cells.block_y(block_y) - c.min_y) / cells.step_y;
                             usize::try_from(row)
                                 .ok()
                                 .filter(|&r| c.known.get(r) == Some(&true))
@@ -1135,9 +1135,8 @@ impl Program {
                         } else {
                             missing[i] = true;
                             count += 1;
-                            let y = y as i32;
-                            low = [low[0].min(x), low[1].min(y), low[2].min(z)];
-                            high = [high[0].max(x), high[1].max(y), high[2].max(z)];
+                            low = [low[0].min(x), low[1].min(block_y), low[2].min(z)];
+                            high = [high[0].max(x), high[1].max(block_y), high[2].max(z)];
                         }
                     }
                 }
@@ -1271,8 +1270,8 @@ fn fill_cell(
             let v1 = upscale_linear(alpha_z, s10, s11);
             let step = (v1 - v0) * cell.size_y_inv;
             let start = v.index(out_x + x, out_y + y0, out_z + z);
-            for (row, slot) in out[start..start + rows].iter_mut().enumerate() {
-                *slot = v0 + step * (y0 + row as i32) as f32;
+            for (row, slot) in (0_i32..).zip(&mut out[start..start + rows]) {
+                *slot = v0 + step * (y0 + row) as f32;
             }
         }
     }

@@ -75,6 +75,10 @@ impl DensityVolume {
     /// then X: `y + (z + x * size_z) * size_y`). Buffers here keep the Z-major order above;
     /// the values do not depend on it.
     #[inline]
+    #[allow(
+        clippy::cast_sign_loss,
+        reason = "coordinates inside the volume and its sizes are non-negative"
+    )]
     pub const fn vanilla_index(&self, x: i32, y: i32, z: i32) -> usize {
         (y + (z + x * self.size_z) * self.size_y) as usize
     }

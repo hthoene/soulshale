@@ -5,7 +5,7 @@ use super::super::program::{DomainWarp, OpIndex, Program, UpscaleSpec};
 use super::super::upscale::Upscaler;
 use super::SamplerContext;
 use crate::volume::DensityVolume;
-use soulshale_base::math::{floor_div, floor_mod};
+use soulshale_base::math::{f2i, floor_div, floor_mod};
 
 impl Program {
     /// `UpscaleFunction.NearestNeighborSampler.sampleValue` / `Sampler.sampleValue`.
@@ -109,6 +109,10 @@ impl Program {
     }
 
     /// `Sampler.sampleAndUpscale` with `Upscaler.upscale` (`PolymorphicUpscaler.doUpscale`).
+    #[allow(
+        clippy::cast_sign_loss,
+        reason = "offsets within a cell: in 0..cell size, never negative"
+    )]
     pub(super) fn sample_and_upscale(
         &self,
         ctx: &mut SamplerContext,
@@ -244,8 +248,8 @@ impl Program {
                 x: ox,
                 z: oz,
             } => {
-                let dx = self.value(ctx, ox, x, y, z) as i32;
-                let dz = self.value(ctx, oz, x, y, z) as i32;
+                let dx = f2i(self.value(ctx, ox, x, y, z));
+                let dz = f2i(self.value(ctx, oz, x, y, z));
                 self.value(ctx, input, x + dx, 0, z + dz)
             }
             DomainWarp::General {
@@ -254,9 +258,9 @@ impl Program {
                 y: oy,
                 z: oz,
             } => {
-                let dx = self.value(ctx, ox, x, y, z) as i32;
-                let dy = self.value(ctx, oy, x, y, z) as i32;
-                let dz = self.value(ctx, oz, x, y, z) as i32;
+                let dx = f2i(self.value(ctx, ox, x, y, z));
+                let dy = f2i(self.value(ctx, oy, x, y, z));
+                let dz = f2i(self.value(ctx, oz, x, y, z));
                 self.value(ctx, input, x + dx, y + dy, z + dz)
             }
         }
@@ -310,7 +314,7 @@ impl Program {
                             1 => v.block_y(y),
                             _ => v.block_z(z),
                         };
-                        let value = block + buffer[i] as i32;
+                        let value = block + f2i(buffer[i]);
                         low[axis] = low[axis].min(value);
                         high[axis] = high[axis].max(value);
                         coordinates[i][axis] = value;
@@ -347,7 +351,10 @@ fn naive(len: usize, low: [i32; 3], high: [i32; 3]) -> bool {
         .checked_mul(size(1))
         .and_then(|xy| xy.checked_mul(size(2)))
     {
-        Some(count) => count > i64::from(i32::MAX) || count > len as i64 * 16,
+        Some(count) => {
+            count > i64::from(i32::MAX)
+                || count > i64::try_from(len).unwrap_or(i64::MAX).saturating_mul(16)
+        }
         None => false,
     }
 }

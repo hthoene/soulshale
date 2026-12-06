@@ -18,10 +18,10 @@ use super::rules::MaterialRules;
 use crate::Error;
 use crate::anchor::WorldGenerationContext;
 use crate::aquifer::Aquifer;
-use crate::blocks::BlockSet;
-use crate::carver::CarvingMask;
 use crate::biome::{BiomeData, BiomeRegistry};
+use crate::blocks::BlockSet;
 use crate::blocks::default_state;
+use crate::carver::CarvingMask;
 use crate::density::{DensityCompiler, DensityParser, FnId, Program, SamplerContext};
 use crate::noise::Noise;
 use crate::proto::{ProtoChunk, WgHeightmap};
@@ -55,9 +55,18 @@ pub struct ColumnTerrain<'a> {
     pub fluid_marks: &'a [u64],
 }
 
+/// The bit of the block at chunk-local `(x, z)` and height `y` in [`ColumnTerrain::fluid_marks`].
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "local x and z in 0..16 and y at or above min_y: never negative"
+)]
+pub(crate) fn fluid_mark_bit(x: i32, y: i32, z: i32, min_y: i32, height: i32) -> usize {
+    ((x * 16 + z) * height + (y - min_y)) as usize
+}
+
 impl ColumnTerrain<'_> {
     fn fluid_marked(&self, x: i32, y: i32, z: i32, min_y: i32, height: i32) -> bool {
-        let bit = ((x * 16 + z) * height + (y - min_y)) as usize;
+        let bit = fluid_mark_bit(x, y, z, min_y, height);
         self.fluid_marks
             .get(bit / 64)
             .is_some_and(|word| word >> (bit % 64) & 1 != 0)
@@ -635,7 +644,7 @@ impl MaterialSystem {
                     }
                 }
 
-                self.finish_column(&mut context, chunk, terrain, block_x, block_z);
+                Self::finish_column(&mut context, chunk, terrain, block_x, block_z);
                 if Some(surface_biome) == self.frozen_ocean
                     || Some(surface_biome) == self.deep_frozen_ocean
                 {
@@ -659,7 +668,6 @@ impl MaterialSystem {
     /// carved-out top block is evaluated again as a top block, and the column's fluids are
     /// marked for post-processing top down, as Vanilla marks them while it fills the column.
     fn finish_column(
-        &self,
         context: &mut MaterialRuleContext<'_>,
         chunk: &mut ProtoChunk,
         terrain: &mut ColumnTerrain<'_>,
@@ -668,7 +676,11 @@ impl MaterialSystem {
     ) {
         let (lx, lz) = (block_x & 15, block_z & 15);
         let (min_y, height) = (chunk.min_y(), chunk.height());
-        let top = chunk.height_at(WgHeightmap::WorldSurface, lx as usize, lz as usize);
+        let top = chunk.height_at(
+            WgHeightmap::WorldSurface,
+            lx.unsigned_abs() as usize,
+            lz.unsigned_abs() as usize,
+        );
         let mask = terrain
             .mask
             .filter(|mask| (min_y..=top).any(|y| mask.get(lx, y, lz)));
@@ -848,6 +860,10 @@ impl MaterialSystem {
     }
 
     /// `frozenOceanExtension`: icebergs in frozen oceans.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "hot per-column path: plain inputs"
+    )]
     fn frozen_ocean_extension(
         &self,
         min_surface_level: i32,
@@ -859,8 +875,7 @@ impl MaterialSystem {
         height: i32,
     ) {
         let (x, z) = (f64::from(block_x), f64::from(block_z));
-        let carved =
-            |y: i32| mask.is_some_and(|mask| mask.get(block_x & 15, y, block_z & 15));
+        let carved = |y: i32| mask.is_some_and(|mask| mask.get(block_x & 15, y, block_z & 15));
         let iceberg = java_min(
             (f64::from(self.iceberg_surface_noise.get(x, 0.0, z)) * 8.25).abs(),
             f64::from(self.iceberg_pillar_noise.get(x * 1.28, 0.0, z * 1.28) * 15.0),

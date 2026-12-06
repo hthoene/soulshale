@@ -193,11 +193,8 @@ impl Tree {
             &roots,
         );
         for pos in foliage.iter() {
-            shape.fill(
-                (pos.x - bounds.min().x) as usize,
-                (pos.y - bounds.min().y) as usize,
-                (pos.z - bounds.min().z) as usize,
-            );
+            let (x, y, z) = bounds.local(pos);
+            shape.fill(x, y, z);
         }
         leaves::update_shape_at_edge(ctx.level, flags::ALL, &shape, bounds.min());
         true

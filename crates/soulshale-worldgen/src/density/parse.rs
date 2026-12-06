@@ -411,7 +411,7 @@ impl<'a> DensityParser<'a> {
 
     /// `UpscaleFunction.CODEC`.
     fn upscale(&mut self, map: &Map<String, Value>) -> Result<Kind, Error> {
-        let axis = |name: &str| -> Result<UpscaleAxis, Error> {
+        let parse_axis = |name: &str| -> Result<UpscaleAxis, Error> {
             let spec = field(map, name)?
                 .as_object()
                 .ok_or_else(|| err(format!("{name} must be an object")))?;
@@ -424,7 +424,7 @@ impl<'a> DensityParser<'a> {
             }
             Ok(UpscaleAxis { mode, cell_size })
         };
-        let axes = [axis("x")?, axis("y")?, axis("z")?];
+        let axes = [parse_axis("x")?, parse_axis("y")?, parse_axis("z")?];
         Ok(Kind::Upscale {
             input: self.function_field(map, "input")?,
             axes,

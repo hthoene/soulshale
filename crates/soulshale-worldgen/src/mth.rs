@@ -44,6 +44,10 @@ pub fn lerp_f(alpha: f32, p0: f32, p1: f32) -> f32 {
 /// `Upscaler.Coefficients.computeTable`'s alpha of `i` in a cell of `cell_size`:
 /// `(float) i / cellSize`.
 #[inline]
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "cell sizes are in 1..=64 and i below them: exact as f32"
+)]
 pub fn upscale_alpha(i: i32, cell_size: i32) -> f32 {
     i as f32 / cell_size as f32
 }

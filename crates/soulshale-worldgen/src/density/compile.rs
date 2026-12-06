@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
+use soulshale_base::math::f2i;
 use soulshale_base::random::RandomSource;
 
 use super::function::{
@@ -124,7 +125,7 @@ impl<'a> DensityCompiler<'a> {
     }
 
     fn noise_index(&mut self, noise: Arc<Noise>) -> u32 {
-        let next = self.program.noises.len() as u32;
+        let next = table_index(&self.program.noises);
         let index = *self
             .noise_indices
             .entry(Arc::as_ptr(&noise))
@@ -393,7 +394,7 @@ impl<'a> DensityCompiler<'a> {
                     });
                 }
                 let functions = functions.iter().map(|f| self.compile_node(f)).collect();
-                let table = self.program.interval_selects.len() as u32;
+                let table = table_index(&self.program.interval_selects);
                 self.program.interval_selects.push(IntervalSelectTable {
                     thresholds: thresholds.iter().map(|t| t.0).collect(),
                     functions,
@@ -426,7 +427,7 @@ impl<'a> DensityCompiler<'a> {
                     });
                 }
                 let modes = axes.map(|a| a.mode);
-                let table = self.program.upscales.len() as u32;
+                let table = table_index(&self.program.upscales);
                 self.program.upscales.push(UpscaleSpec {
                     input,
                     axes: *axes,
@@ -443,36 +444,36 @@ impl<'a> DensityCompiler<'a> {
             } => {
                 let flat = input.domain_axes() & AXIS_Y == 0;
                 let compiled = self.compile_node(input);
-                let warp = match (
+                let constant = (
                     offset_x.as_constant(),
                     offset_y.as_constant(),
                     offset_z.as_constant(),
-                ) {
-                    (Some(ox), Some(oy), Some(oz)) => DomainWarp::Const {
+                );
+                let warp = if let (Some(ox), Some(oy), Some(oz)) = constant {
+                    DomainWarp::Const {
                         input: compiled,
-                        offset: [ox as i32, oy as i32, oz as i32],
-                    },
-                    _ => {
-                        let x = self.compile_node(offset_x);
-                        let z = self.compile_node(offset_z);
-                        if flat {
-                            DomainWarp::FlatXz {
-                                input: compiled,
-                                x,
-                                z,
-                            }
-                        } else {
-                            let y = self.compile_node(offset_y);
-                            DomainWarp::General {
-                                input: compiled,
-                                x,
-                                y,
-                                z,
-                            }
+                        offset: [f2i(ox), f2i(oy), f2i(oz)],
+                    }
+                } else {
+                    let x = self.compile_node(offset_x);
+                    let z = self.compile_node(offset_z);
+                    if flat {
+                        DomainWarp::FlatXz {
+                            input: compiled,
+                            x,
+                            z,
+                        }
+                    } else {
+                        let y = self.compile_node(offset_y);
+                        DomainWarp::General {
+                            input: compiled,
+                            x,
+                            y,
+                            z,
                         }
                     }
                 };
-                let table = self.program.domain_warps.len() as u32;
+                let table = table_index(&self.program.domain_warps);
                 self.program.domain_warps.push(warp);
                 self.push(Op::DomainWarp {
                     input: compiled,
@@ -715,7 +716,7 @@ impl<'a> DensityCompiler<'a> {
             points: Vec::new(),
         };
         table.root = self.flatten_spline(spline, &mut slots, &mut table);
-        let index = self.program.splines.len() as u32;
+        let index = table_index(&self.program.splines);
         self.program.splines.push(table);
         self.push(Op::Spline { spline: index })
     }
@@ -733,7 +734,7 @@ impl<'a> DensityCompiler<'a> {
         let coordinate = match slots.get(&m.coordinate) {
             Some(&slot) => slot,
             None => {
-                let slot = table.coordinates.len() as u32;
+                let slot = table_index(&table.coordinates);
                 let op = self.compile_node(&m.coordinate);
                 table.coordinates.push(op);
                 slots.insert(m.coordinate.clone(), slot);
@@ -745,7 +746,7 @@ impl<'a> DensityCompiler<'a> {
             .iter()
             .map(|v| self.flatten_spline(v, slots, table))
             .collect();
-        let first_point = table.points.len() as u32;
+        let first_point = table_index(&table.points);
         for (i, value) in values.into_iter().enumerate() {
             table.points.push(SplinePoint {
                 location: m.locations[i].0,
@@ -753,11 +754,11 @@ impl<'a> DensityCompiler<'a> {
                 value,
             });
         }
-        let index = table.multipoints.len() as u32;
+        let index = table_index(&table.multipoints);
         table.multipoints.push(SplineMultipoint {
             coordinate,
             first_point,
-            point_count: m.locations.len() as u32,
+            point_count: table_index(&m.locations),
         });
         SplineValue::Multipoint(index)
     }
@@ -800,4 +801,13 @@ fn existing_removed_axes(mut function: &DensityFunction) -> u8 {
         function = input;
     }
     axes
+}
+
+/// The index the next entry of a program table gets, as the ops store it.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "a program's tables hold at most one entry per density function node, far below u32::MAX"
+)]
+fn table_index<T>(table: &[T]) -> u32 {
+    table.len() as u32
 }
