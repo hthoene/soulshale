@@ -17,11 +17,13 @@ use super::program::{ContextField, GradientTiling, Op, OpIndex, Program};
 use super::spline::SplineProgram;
 
 use crate::mth::{
-    clamp_f, cube_f, floor_f, length3_f, lerp_f, lerp3_f, max_f, min_f, signum_f, sqrt_f, square_f,
+    clamp_f, cube_f, floor_f, length3_f, lerp_f, max_f, min_f, signum_f, sqrt_f, square_f,
+    upscale_alpha, upscale_linear,
 };
 use crate::noise::Noise;
 use crate::volume::DensityVolume;
 
+mod upscale;
 mod volume;
 #[allow(
     unused_imports,
@@ -612,6 +614,10 @@ impl Program {
             Op::Interpolated { cell_size_y, .. } if cell_size_y > 0 => {
                 period / gcd(period, cell_size_y) * cell_size_y
             }
+            Op::Upscale { table, .. } => {
+                let cell_size_y = self.upscales[table as usize].axes[1].cell_size;
+                period / gcd(period, cell_size_y) * cell_size_y
+            }
             _ => period,
         })
     }
@@ -919,6 +925,12 @@ impl Program {
                 cell_size_y,
                 ..
             } => self.interpolated_value(ctx, input, cell_size_xz, cell_size_y, x, y, z),
+            Op::Upscale { table, .. } => {
+                self.upscale_value(ctx, &self.upscales[table as usize], x, y, z)
+            }
+            Op::DomainWarp { table, .. } => {
+                self.domain_warp_value(ctx, &self.domain_warps[table as usize], x, y, z)
+            }
             Op::SliceX { input, x: sx } => self.value(ctx, input, sx, y, z),
             Op::SliceY { input, y: sy } => self.value(ctx, input, x, sy, z),
             Op::SliceZ { input, z: sz } => self.value(ctx, input, x, y, sz),
@@ -972,8 +984,8 @@ impl Program {
         value
     }
 
-    /// `InterpolatedFunction.Sampler.sampleValue`: trilinear interpolation of the cell corners,
-    /// sampled as a 2×2×2 volume.
+    /// `UpscaleFunction.Sampler.sampleValue` for `interpolate_linear` on every axis: the cell
+    /// corners sampled as a 2×2×2 volume and combined.
     #[allow(clippy::too_many_arguments, reason = "hot path: plain inputs")]
     fn interpolated_value(
         &self,
@@ -1005,19 +1017,12 @@ impl Program {
         let mut buffer = ctx.acquire(volume.len());
         self.volume(ctx, input, &mut buffer, &volume);
         let at = |x, y, z| buffer[volume.index(x, y, z)];
-        let value = lerp3_f(
-            x_in_cell as f32 / cell_xz as f32,
-            y_in_cell as f32 / cell_y as f32,
-            z_in_cell as f32 / cell_xz as f32,
-            at(0, 0, 0),
-            at(1, 0, 0),
-            at(0, 1, 0),
-            at(1, 1, 0),
-            at(0, 0, 1),
-            at(1, 0, 1),
-            at(0, 1, 1),
-            at(1, 1, 1),
-        );
+        // `PolymorphicUpscaler.upscaleValue`: X, then Z, then Y, each `c1 * a + c2 * b`.
+        let alpha_x = upscale_alpha(x_in_cell, cell_xz);
+        let alpha_z = upscale_alpha(z_in_cell, cell_xz);
+        let x_of = |y, z| upscale_linear(alpha_x, at(0, y, z), at(1, y, z));
+        let z_of = |y| upscale_linear(alpha_z, x_of(y, 0), x_of(y, 1));
+        let value = upscale_linear(upscale_alpha(y_in_cell, cell_y), z_of(0), z_of(1));
         ctx.release(buffer);
         value
     }

@@ -11,6 +11,7 @@ use super::function::{
     ShiftKind, SimpleKind, TilingMode, UnaryOp,
 };
 use super::spline::{Multipoint, Spline};
+use super::upscale::{UpscaleAxis, UpscaleMode};
 use crate::Error;
 use crate::noise::NormalNoise;
 
@@ -362,9 +363,7 @@ impl<'a> DensityParser<'a> {
             "cache" => Kind::Cache(self.function_field(map, "input")?),
             "blend_density" => Kind::BlendDensity(self.function_field(map, "input")?),
             "upscale" => self.upscale(map)?,
-            "domain_warp" => {
-                return Err(err("domain_warp is not supported yet".to_owned()));
-            }
+            "domain_warp" => self.domain_warp(map)?,
             "slice" => Kind::Slice {
                 axis: axis(str_field(map, "axis")?)?,
                 coordinate: i32_field(map, "coordinate")?,
@@ -410,30 +409,52 @@ impl<'a> DensityParser<'a> {
         Ok(DensityFunction::new(kind))
     }
 
-    /// `UpscaleFunction.CODEC`: an axis-wise upscale of its input. Only `interpolate_linear`
-    /// with the same cell size on X and Z (what Vanilla's data uses) is supported.
+    /// `UpscaleFunction.CODEC`.
     fn upscale(&mut self, map: &Map<String, Value>) -> Result<Kind, Error> {
-        let axis = |name: &str| -> Result<i32, Error> {
+        let axis = |name: &str| -> Result<UpscaleAxis, Error> {
             let spec = field(map, name)?
                 .as_object()
                 .ok_or_else(|| err(format!("{name} must be an object")))?;
             let mode = str_field(spec, "mode")?;
-            let mode = mode.strip_prefix("minecraft:").unwrap_or(mode);
-            if mode != "interpolate_linear" {
-                return Err(err(format!("upscale mode {mode} is not supported yet")));
+            let mode = UpscaleMode::by_name(mode.strip_prefix("minecraft:").unwrap_or(mode))
+                .ok_or_else(|| err(format!("unknown upscale mode {mode}")))?;
+            let cell_size = i32_field(spec, "cell_size")?;
+            if !(1..=64).contains(&cell_size) {
+                return Err(err(format!("cell_size {cell_size} is outside [1, 64]")));
             }
-            positive_i32_field(spec, "cell_size")
+            Ok(UpscaleAxis { mode, cell_size })
         };
-        let (x, y, z) = (axis("x")?, axis("y")?, axis("z")?);
-        if x != z {
-            return Err(err(format!(
-                "upscale with different X ({x}) and Z ({z}) cell sizes is not supported yet"
-            )));
-        }
-        Ok(Kind::Interpolated {
+        let axes = [axis("x")?, axis("y")?, axis("z")?];
+        Ok(Kind::Upscale {
             input: self.function_field(map, "input")?,
-            cell_size_xz: x,
-            cell_size_y: y,
+            axes,
+        })
+    }
+
+    /// `DomainWarpFunction.CODEC` with its validation (at least one non-zero offset).
+    fn domain_warp(&mut self, map: &Map<String, Value>) -> Result<Kind, Error> {
+        let input = self.function_field(map, "input")?;
+        let mut offset = |name: &str| -> Result<DensityFunction, Error> {
+            match map.get(name) {
+                Some(_) => self.function_field(map, name),
+                None => Ok(DensityFunction::constant(0.0)),
+            }
+        };
+        let (offset_x, offset_y, offset_z) = (
+            offset("offset_x")?,
+            offset("offset_y")?,
+            offset("offset_z")?,
+        );
+        if offset_x.is_zero() && offset_y.is_zero() && offset_z.is_zero() {
+            return Err(err(
+                "At least one of offset_x, offset_y, or offset_z must be specified".to_owned(),
+            ));
+        }
+        Ok(Kind::DomainWarp {
+            input,
+            offset_x,
+            offset_y,
+            offset_z,
         })
     }
 

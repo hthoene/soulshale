@@ -71,6 +71,28 @@ impl DensityVolume {
         (y + (x + z * self.size_x) * self.size_y) as usize
     }
 
+    /// The index of `(x, y, z)` in Vanilla's own buffer order since 26.4 (Y fastest, then Z,
+    /// then X: `y + (z + x * size_z) * size_y`). Buffers here keep the Z-major order above;
+    /// the values do not depend on it.
+    #[inline]
+    pub const fn vanilla_index(&self, x: i32, y: i32, z: i32) -> usize {
+        (y + (z + x * self.size_z) * self.size_y) as usize
+    }
+
+    /// `values` (in this volume's index order) reordered into Vanilla's buffer order
+    /// ([`Self::vanilla_index`]).
+    pub fn to_vanilla_order<T: Copy + Default>(&self, values: &[T]) -> Vec<T> {
+        let mut out = vec![T::default(); values.len()];
+        for z in 0..self.size_z {
+            for x in 0..self.size_x {
+                for y in 0..self.size_y {
+                    out[self.vanilla_index(x, y, z)] = values[self.index(x, y, z)];
+                }
+            }
+        }
+        out
+    }
+
     /// Block X of grid column `x`.
     #[inline]
     pub const fn block_x(&self, x: i32) -> i32 {
