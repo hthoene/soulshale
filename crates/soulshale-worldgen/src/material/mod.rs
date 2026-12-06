@@ -19,4 +19,4 @@ mod rules;
 mod system;
 
 pub use crate::anchor::{VerticalAnchor, WorldGenerationContext};
-pub use system::{CLAY_BAND_COUNT, MaterialSystem, generate_bands};
+pub use system::{CLAY_BAND_COUNT, ColumnTerrain, MaterialSystem, generate_bands};

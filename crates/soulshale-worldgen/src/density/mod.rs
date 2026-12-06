@@ -35,6 +35,7 @@ pub mod kernel;
 mod parse;
 mod program;
 mod spline;
+mod upscale;
 
 use std::sync::Arc;
 
@@ -51,6 +52,7 @@ pub use function::{Axis, DensityFunction, DistanceMetric, RoundMode};
 pub use parse::{DensityParser, DensityRegistries};
 pub use program::{ContextField, GradientTiling, IntervalSelectTable, Op, OpIndex, Program};
 pub use spline::{SplineMultipoint, SplinePoint, SplineProgram, SplineValue};
+pub use upscale::{UpscaleAxis, UpscaleMode};
 
 /// What compiling needs from the world (`DensityFunction.CompileContext`), implemented by
 /// [`crate::RandomState`].

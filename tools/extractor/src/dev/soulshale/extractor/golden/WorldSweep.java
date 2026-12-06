@@ -297,7 +297,7 @@ public final class WorldSweep {
       if (chunk == null) {
         chunk = new ProtoChunk(new ChunkPos(x, z), UpgradeData.EMPTY, height, FeatureGoldens.factory, null);
         generator.createStructures(FeatureGoldens.registryAccess, state, starter, chunk, FeatureGoldens.templates,
-            level);
+            level).join();
         chunk.setPersistedStatus(ChunkStatus.STRUCTURE_STARTS);
         chunks.put(ChunkPos.pack(x, z), chunk);
       }

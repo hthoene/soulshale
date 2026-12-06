@@ -15,7 +15,7 @@ use soulshale_nbt::Compound;
 use crate::Error;
 use crate::blocks::BlockSet;
 use crate::carver::providers::{IntProvider, next_int};
-use crate::feature::kinds::terrain::{FLUID_WATER, fluid_tick_kind};
+use crate::feature::kinds::terrain::{fluid_tick_kind, fluid_water};
 use crate::feature::region::{block_entity_type, entity_tag};
 use crate::feature::{WorldGenRegion, field, float_field};
 use crate::structure::piece::{PieceContext, set_loot_table};
@@ -417,7 +417,7 @@ impl OceanRuinPiece {
 
 /// `fluid.is(FluidTags.WATER)`.
 fn is_water(fluid: FluidState) -> bool {
-    fluid_tick_kind(fluid) == Some(FLUID_WATER)
+    fluid_tick_kind(fluid) == Some(fluid_water())
 }
 
 impl StructurePiece for OceanRuinPiece {

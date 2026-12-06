@@ -102,7 +102,7 @@ fn sample_volume(
 ) -> Vec<f32> {
     let mut out = vec![0.0; v.len()];
     program.sample_volume(ctx, f, &mut out, v);
-    out
+    v.to_vanilla_order(&out)
 }
 
 #[test]

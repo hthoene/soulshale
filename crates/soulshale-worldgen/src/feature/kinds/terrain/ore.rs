@@ -1,7 +1,7 @@
 //! `OreFeature` and `ScatteredOreFeature` with their shared `AbstractOreFeature` configuration.
 
 use serde_json::Value;
-use soulshale_base::math::{ceil_f, floor, lerp, sin};
+use soulshale_base::math::{ceil, ceil_f, floor, length, lerp, sin, square};
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_chunk::HeightmapKind;
@@ -76,7 +76,8 @@ impl OreConfig {
         })
     }
 
-    /// The first target that takes `state` at `pos`: `canPlaceOre` of the targets in order.
+    /// The replacement for `state` at `pos`: the first target whose test passes, kept when
+    /// `checkAirExposure` agrees (later targets are not tried).
     fn target_for<R: RandomSource>(
         &self,
         state: BlockState,
@@ -85,43 +86,24 @@ impl OreConfig {
         pos: BlockPos,
     ) -> Option<&BlockReplacement> {
         let interval = self.height_breaks.partition_point(|&y| y <= pos.y);
-        let Some(by_block) = &self.by_block[interval] else {
-            return self
+        let first = match &self.by_block[interval] {
+            Some(by_block) => {
+                let passing = by_block
+                    .get(usize::from(state.block().0))
+                    .copied()
+                    .unwrap_or(0);
+                (passing != 0).then(|| passing.trailing_zeros() as usize)
+            }
+            None => self
                 .targets
                 .iter()
-                .find(|target| self.can_place_ore(state, block_getter, random, target, pos));
+                .position(|target| target.target.test(state, pos, random)),
         };
-        let mut passing = by_block
-            .get(usize::from(state.block().0))
-            .copied()
-            .unwrap_or(0);
-        while passing != 0 {
-            let target = passing.trailing_zeros() as usize;
-            passing &= passing - 1;
-            // `canPlaceOre` after its test.
-            if should_skip_air_check(random, self.discard_chance_on_air_exposure)
-                || !is_adjacent_to_air(block_getter, pos)
-            {
-                return Some(&self.targets[target]);
-            }
-        }
-        None
-    }
-
-    /// `canPlaceOre(state, blockGetter, random, targetState, orePos)`.
-    fn can_place_ore<R: RandomSource>(
-        &self,
-        state: BlockState,
-        block_getter: impl Fn(BlockPos) -> BlockState,
-        random: &mut R,
-        target: &BlockReplacement,
-        pos: BlockPos,
-    ) -> bool {
-        if !target.target.test(state, pos, random) {
-            return false;
-        }
-        should_skip_air_check(random, self.discard_chance_on_air_exposure)
-            || !is_adjacent_to_air(block_getter, pos)
+        let target = &self.targets[first?];
+        // `checkAirExposure`.
+        (should_skip_air_check(random, self.discard_chance_on_air_exposure)
+            || !is_adjacent_to_air(block_getter, pos))
+        .then_some(target)
     }
 }
 
@@ -191,10 +173,8 @@ impl FeatureType for OreFeature {
             origin.z - spread_ceil - max_radius,
         );
         let size_xz = 2 * (spread_ceil + max_radius);
-        let size_y = 2 * (2 + max_radius);
-        // Any column of the box reaching `start.y` (Vanilla tests them in x, then z order and
-        // stops at the first).
-        let max = (start.x + size_xz, start.z + size_xz);
+        // `anyHeightMatches(OCEAN_FLOOR_WG, ..., yStart, MAX)` over the box's columns.
+        let max = (start.x + size_xz - 1, start.z + size_xz - 1);
         if ctx.level.any_height_at_least(
             HeightmapKind::OceanFloorWg,
             (start.x, start.z),
@@ -202,34 +182,26 @@ impl FeatureType for OreFeature {
             start.y,
         ) {
             let line = [x0, x1, y0, y1, z0, z1];
-            return self.do_place(ctx, line, start, size_xz, size_y);
+            return self.do_place(ctx, line, (start.x, start.z), size_xz);
         }
         false
     }
 }
 
 impl OreFeature {
-    /// `doPlace`: `line` is `[x0, x1, y0, y1, z0, z1]`.
+    /// `doPlace`: `line` is `[x0, x1, y0, y1, z0, z1]`, `start` the grid's minimum X and Z.
     fn do_place(
         &self,
         ctx: &mut FeatureContext<'_, '_>,
         line: [f64; 6],
-        start: BlockPos,
+        start: (i32, i32),
         size_xz: i32,
-        size_y: i32,
     ) -> bool {
         let [x0, x1, y0, y1, z0, z1] = line;
         let size = self.config.size as usize;
-        let mut placed = 0;
-        // Vanilla's `BitSet` of tested blocks, at index `row + dz * size_xz * size_y` with
-        // `row = dx + dy * size_xz` (`d` = offset from `start`). A radius stays below
-        // `size / 16 + 0.5 <= max_radius`, so `dx, dz <= size_xz <= 26` and
-        // `dy <= size_y - 2`: `row < size_xz * size_y` and an index has exactly one
-        // `(row, dz)`, including Vanilla's aliasing of `dx == size_xz` with the next row. One
-        // word per row with a bit per `dz` is the same set.
-        let mut tested = vec![0u64; (size_xz * size_y).max(0) as usize];
         // `data`: x, y, z, radius per point.
         let mut data = [[0.0f64; 4]; 64];
+        let mut max_radius = 0.0f64;
         for (i, point) in data.iter_mut().enumerate().take(size) {
             let step = i as f32 / size as f32;
             let xx = lerp(f64::from(step), x0, x1);
@@ -238,115 +210,143 @@ impl OreFeature {
             let ss = ctx.random.next_double() * size as f64 / 16.0;
             let r = (f64::from(sin(f64::from(std::f32::consts::PI * step)) + 1.0) * ss + 1.0) / 2.0;
             *point = [xx, yy, zz, r];
+            max_radius = max_radius.max(r);
         }
-
-        for i1 in 0..size.saturating_sub(1) {
-            if data[i1][3] <= 0.0 {
-                continue;
-            }
-            for i2 in i1 + 1..size {
-                if data[i2][3] <= 0.0 {
-                    continue;
-                }
-                let dx = data[i1][0] - data[i2][0];
-                let dy = data[i1][1] - data[i2][1];
-                let dz = data[i1][2] - data[i2][2];
-                let dr = data[i1][3] - data[i2][3];
-                if dr * dr > dx * dx + dy * dy + dz * dz {
-                    if dr > 0.0 {
-                        data[i2][3] = -1.0;
-                    } else {
-                        data[i1][3] = -1.0;
-                    }
-                }
-            }
-        }
+        prune_contained(&mut data[..size], length(x1 - x0, y1 - y0, z1 - z0) / size as f64, max_radius);
 
         let FeatureContext { level, random, .. } = ctx;
+        let columns = OreColumns::new(&data[..size], start, size_xz, (level.min_y(), level.max_y()));
         let min_section = level.min_y() >> 4;
-        // The chunk of the last block as `(x, z, slot if writable)`: a blob touches few chunks.
+        let mut placed = 0;
+        // The chunk of the last column as `(x, z, slot if writable)`: a blob touches few chunks.
         let mut chunk = (i32::MIN, i32::MIN, None);
-        // `yd * yd` and `zd * zd` of the current sphere per row: the same values Vanilla
-        // computes in its inner loops.
-        let (mut yd_sqrs, mut zd_sqrs) = (Vec::new(), Vec::new());
-        for &[xx, yy, zz, r] in &data[..size] {
-            if r < 0.0 {
-                continue;
-            }
-            let x_min = floor(xx - r).max(start.x);
-            let y_min = floor(yy - r).max(start.y);
-            let z_min = floor(zz - r).max(start.z);
-            let x_max = floor(xx + r).max(x_min);
-            let y_max = floor(yy + r).max(y_min);
-            let z_max = floor(zz + r).max(z_min);
-            let squares = |min: i32, max: i32, centre: f64, out: &mut Vec<f64>| {
-                out.clear();
-                out.extend((min..=max).map(|v| {
-                    let d = (f64::from(v) + 0.5 - centre) / r;
-                    d * d
-                }));
-            };
-            squares(y_min, y_max, yy, &mut yd_sqrs);
-            squares(z_min, z_max, zz, &mut zd_sqrs);
-            for x in x_min..=x_max {
-                let xd = (f64::from(x) + 0.5 - xx) / r;
-                let xd_sqr = xd * xd;
-                if xd_sqr >= 1.0 {
+        for grid_x in columns.touched_x.clone() {
+            let x = start.0 + grid_x;
+            for grid_z in columns.touched_z.clone() {
+                let index = (grid_x * size_xz + grid_z) as usize;
+                let (y_min, y_max) = (columns.min_y[index], columns.max_y[index]);
+                if y_min == i32::MAX {
                     continue;
                 }
-                for (y, &yd_sqr) in (y_min..).zip(&yd_sqrs) {
-                    let xyd_sqr = xd_sqr + yd_sqr;
-                    if xyd_sqr >= 1.0 || level.is_outside_build_height(y) {
-                        continue;
-                    }
+                let z = start.1 + grid_z;
+                if (chunk.0, chunk.1) != (x >> 4, z >> 4) {
+                    // `ensureCanWrite(pos)`: per chunk.
+                    chunk = (x >> 4, z >> 4, level.writable_chunk(x >> 4, z >> 4));
+                }
+                let Some(slot) = chunk.2 else {
+                    continue;
+                };
+                for y in y_min..=y_max {
                     let section = ((y >> 4) - min_section) as usize;
-                    // The Zs of this row inside the sphere, as bits of `dz`: a contiguous run,
-                    // as `zd_sqr` falls and then rises along the row (each rounding step of
-                    // its computation is monotonic), so the test holds between the first and
-                    // the last Z that pass it.
-                    let inside = |zd_sqr: &f64| xyd_sqr + *zd_sqr < 1.0;
-                    let Some(low) = zd_sqrs.iter().position(inside) else {
-                        continue;
-                    };
-                    let high = zd_sqrs.iter().rposition(inside).unwrap_or(low);
-                    let first = (z_min - start.z) as u32 + low as u32;
-                    let chord = (u64::MAX >> (63 - (high - low) as u32)) << first;
-                    let row = &mut tested[((x - start.x) + (y - start.y) * size_xz) as usize];
-                    let mut fresh = chord & !*row;
-                    *row |= chord;
-                    while fresh != 0 {
-                        let z = start.z + fresh.trailing_zeros() as i32;
-                        fresh &= fresh - 1;
-                        if (chunk.0, chunk.1) != (x >> 4, z >> 4) {
-                            // `ensureCanWrite(pos)`.
-                            chunk = (x >> 4, z >> 4, level.writable_chunk(x >> 4, z >> 4));
-                        }
-                        let Some(slot) = chunk.2 else {
-                            continue;
-                        };
-                        // The targets against the section's block; the first matching
-                        // replacement goes straight into the section.
-                        let pos = BlockPos::new(x, y, z);
-                        let state = level.chunk_at(slot).section_block(section, x, y, z);
-                        let shared = &**level;
-                        // `BulkSectionAccess.getBlockState`: air outside the build height.
-                        let block_getter = |p: BlockPos| shared.chunk(p).block(p.x, p.y, p.z);
-                        let target = self.config.target_for(state, block_getter, *random, pos);
-                        if let Some(replacement) = target.map(|target| target.state) {
-                            level.chunk_at_mut(slot).set_section_block(
-                                section,
-                                x,
-                                y,
-                                z,
-                                replacement,
-                            );
-                            placed += 1;
-                        }
+                    // The targets against the section's block; the first matching
+                    // replacement goes straight into the section.
+                    let pos = BlockPos::new(x, y, z);
+                    let state = level.chunk_at(slot).section_block(section, x, y, z);
+                    let shared = &**level;
+                    // `BulkSectionAccess.getBlockState`: air outside the build height.
+                    let block_getter = |p: BlockPos| shared.chunk(p).block(p.x, p.y, p.z);
+                    let target = self.config.target_for(state, block_getter, *random, pos);
+                    if let Some(replacement) = target.map(|target| target.state) {
+                        level
+                            .chunk_at_mut(slot)
+                            .set_section_block(section, x, y, z, replacement);
+                        placed += 1;
                     }
                 }
             }
         }
         placed > 0
+    }
+}
+
+/// `doPlace`'s pruning: drops each point whose sphere another one along the line contains.
+/// `data` rows are x, y, z, radius; `step_dist` is the distance between neighbouring points.
+fn prune_contained(data: &mut [[f64; 4]], step_dist: f64, max_radius: f64) {
+    for i in 0..data.len().saturating_sub(1) {
+        let radius = data[i][3];
+        if radius <= 0.0 {
+            continue;
+        }
+        for j in i + 1..data.len() {
+            let other = data[j][3];
+            if other <= 0.0 {
+                continue;
+            }
+            let dist = (j - i) as f64 * step_dist;
+            let dr = radius - other;
+            if dr * dr > dist * dist {
+                if dr <= 0.0 {
+                    data[i][3] = -1.0;
+                    break;
+                }
+                data[j][3] = -1.0;
+            }
+            if dist > max_radius {
+                break;
+            }
+        }
+    }
+}
+
+/// The Y range of ore per grid column (`columnMinY`/`columnMaxY`, `i32::MAX`/`MIN` where no
+/// sphere reaches) and the grid ranges the spheres touch.
+struct OreColumns {
+    min_y: Vec<i32>,
+    max_y: Vec<i32>,
+    touched_x: std::ops::RangeInclusive<i32>,
+    touched_z: std::ops::RangeInclusive<i32>,
+}
+
+impl OreColumns {
+    fn new(data: &[[f64; 4]], start: (i32, i32), size_xz: i32, build: (i32, i32)) -> Self {
+        let cells = (size_xz.max(0) * size_xz.max(0)) as usize;
+        let (mut min_y, mut max_y) = (vec![i32::MAX; cells], vec![i32::MIN; cells]);
+        let grid_max = (start.0 + size_xz - 1, start.1 + size_xz - 1);
+        let (mut touched_min_x, mut touched_max_x) = (size_xz, -1);
+        let (mut touched_min_z, mut touched_max_z) = (size_xz, -1);
+        for &[xx, yy, zz, r] in data {
+            if r < 0.0 {
+                continue;
+            }
+            let r_sq = square(r);
+            let x_min = floor(xx - r).max(start.0);
+            let z_min = floor(zz - r).max(start.1);
+            let x_max = floor(xx + r).min(grid_max.0).max(x_min);
+            let z_max = floor(zz + r).min(grid_max.1).max(z_min);
+            touched_min_x = touched_min_x.min(x_min - start.0);
+            touched_max_x = touched_max_x.max(x_max - start.0);
+            touched_min_z = touched_min_z.min(z_min - start.1);
+            touched_max_z = touched_max_z.max(z_max - start.1);
+            for x in x_min..=x_max {
+                let dx = f64::from(x) + 0.5 - xx;
+                let remaining_after_x = r_sq - dx * dx;
+                if remaining_after_x <= 0.0 {
+                    continue;
+                }
+                let row = (x - start.0) * size_xz - start.1;
+                for z in z_min..=z_max {
+                    let dz = f64::from(z) + 0.5 - zz;
+                    let remaining = remaining_after_x - dz * dz;
+                    if remaining <= 0.0 {
+                        continue;
+                    }
+                    let half_span = remaining.sqrt();
+                    let y_low = (floor(yy - 0.5 - half_span) + 1).max(build.0);
+                    let y_high = (ceil(yy - 0.5 + half_span) - 1).min(build.1);
+                    if y_low <= y_high {
+                        let index = (row + z) as usize;
+                        min_y[index] = min_y[index].min(y_low);
+                        max_y[index] = max_y[index].max(y_high);
+                    }
+                }
+            }
+        }
+        Self {
+            min_y,
+            max_y,
+            touched_x: touched_min_x..=touched_max_x,
+            touched_z: touched_min_z..=touched_max_z,
+        }
     }
 }
 

@@ -4,12 +4,13 @@ use super::super::function::Axis;
 use super::super::kernel::{Fused, MAX_LEAVES, ops};
 use super::super::program::{Op, OpIndex, Program};
 use super::super::spline::SplineProgram;
+use super::super::upscale::{UpscaleAxis, UpscaleMode};
 use super::{
     CornerColumn, Mask, SamplerContext, Scratch, distance, end_islands, gradient, in_range,
     java_pow, lerp_select, map_in_place, needed, on_border, refine, select_in_range, select_index,
     worth_masking,
 };
-use crate::mth::{lerp_f, signum_f};
+use crate::mth::{signum_f, upscale_alpha, upscale_linear};
 use crate::volume::DensityVolume;
 use soulshale_base::math::{floor_div, floor_mod};
 
@@ -522,17 +523,22 @@ impl Program {
                 input,
                 cell_size_xz,
                 cell_size_y,
-                cell_size_xz_inv,
                 cell_size_y_inv,
+                ..
             } => {
                 let cell = InterpolationCell {
                     input,
                     size_xz: cell_size_xz,
                     size_y: cell_size_y,
-                    size_xz_inv: cell_size_xz_inv,
                     size_y_inv: cell_size_y_inv,
                 };
                 self.interpolated_volume(ctx, &cell, out, v, mask);
+            }
+            Op::Upscale { table, .. } => {
+                self.upscale_volume(ctx, &self.upscales[table as usize], out, v);
+            }
+            Op::DomainWarp { table, .. } => {
+                self.domain_warp_volume(ctx, &self.domain_warps[table as usize], out, v);
             }
             Op::SliceX { input, x: sx } => {
                 if v.size_x == 1 && v.min_x == sx {
@@ -863,7 +869,7 @@ impl Program {
         }
     }
 
-    /// `InterpolatedFunction.Sampler.sampleVolume`; only the points of `mask` (if any) must be
+    /// `UpscaleFunction.Sampler.sampleVolume` (`interpolate_linear` on every axis); only the points of `mask` (if any) must be
     /// right.
     fn interpolated_volume(
         &self,
@@ -874,37 +880,48 @@ impl Program {
         mask: Mask<'_>,
     ) {
         let (xz, y) = (cell.size_xz, cell.size_y);
-        if (v.step_x == xz || v.size_x == 1)
-            && (v.step_y == y || v.size_y == 1)
-            && (v.step_z == xz || v.size_z == 1)
-            && floor_mod(v.min_x, xz) == 0
-            && floor_mod(v.min_y, y) == 0
-            && floor_mod(v.min_z, xz) == 0
-        {
-            self.volume_masked(ctx, cell.input, out, v, mask);
-        } else if v.step_x == 1 && v.step_y == 1 && v.step_z == 1 {
-            self.interpolate_block_step(ctx, cell, out, v, mask);
-        } else {
-            // `sampleWithNonBlockStep`: interpolate every block, then pick the volume's points.
-            let block_volume = DensityVolume::new(
-                v.size_x * v.step_x,
-                v.size_y * v.step_y,
-                v.size_z * v.step_z,
+        let linear = |cell_size| UpscaleAxis {
+            mode: UpscaleMode::InterpolateLinear,
+            cell_size,
+        };
+        let plans = (
+            linear(xz).plan(v.min_x, v.size_x, v.step_x),
+            linear(y).plan(v.min_y, v.size_y, v.step_y),
+            linear(xz).plan(v.min_z, v.size_z, v.step_z),
+        );
+        let (Some(px), Some(py), Some(pz)) = plans else {
+            // `sampleAndUpscaleFallback`: every block, then the volume's points.
+            let blocks = DensityVolume::new(
+                (v.size_x - 1) * v.step_x + 1,
+                (v.size_y - 1) * v.step_y + 1,
+                (v.size_z - 1) * v.step_z + 1,
                 v.min_x,
                 v.min_y,
                 v.min_z,
             );
-            let mut buffer = ctx.acquire(block_volume.len());
-            self.interpolate_block_step(ctx, cell, &mut buffer, &block_volume, None);
+            let mut buffer = ctx.acquire(blocks.len());
+            self.interpolated_volume(ctx, cell, &mut buffer, &blocks, None);
             for z in 0..v.size_z {
                 for x in 0..v.size_x {
                     for y in 0..v.size_y {
                         out[v.index(x, y, z)] =
-                            buffer[block_volume.index(x * v.step_x, y * v.step_y, z * v.step_z)];
+                            buffer[blocks.index(x * v.step_x, y * v.step_y, z * v.step_z)];
                     }
                 }
             }
             ctx.release(buffer);
+            return;
+        };
+        let aligned = [px.exactly_aligned, py.exactly_aligned, pz.exactly_aligned];
+        if aligned == [true; 3] {
+            self.volume_masked(ctx, cell.input, out, v, mask);
+        } else if aligned == [false; 3] && v.step_x == 1 && v.step_y == 1 && v.step_z == 1 {
+            // Linear on every axis with the function's own cell sizes.
+            self.interpolate_block_step(ctx, cell, out, v, mask);
+        } else {
+            // An aligned axis turns `nearest_neighbor` (cell size 1), which changes the
+            // arithmetic of the others (`fillCellZy`); or the cells are counted in volume steps.
+            self.sample_and_upscale(ctx, cell.input, [px, py, pz], out, v);
         }
     }
 
@@ -1214,12 +1231,12 @@ pub(super) struct InterpolationCell {
     pub(super) input: OpIndex,
     pub(super) size_xz: i32,
     pub(super) size_y: i32,
-    size_xz_inv: f32,
     size_y_inv: f32,
 }
 
-/// `InterpolatedFunction.Sampler.fillCell`: the part of one cell inside the output volume,
-/// interpolated in Z, then X, then stepped along Y (`value += valueStep`).
+/// `PolymorphicUpscaler.fillCell` for `interpolate_linear` on every axis: the part of one cell
+/// inside the output volume, combined along X, then Z (`Coefficients.Linear.multiply`), then
+/// stepped along Y (`v0 + valueStep * y`).
 fn fill_cell(
     cell: &InterpolationCell,
     out: &mut [f32],
@@ -1241,148 +1258,22 @@ fn fill_cell(
         return;
     }
     let rows = (y1 - y0 + 1) as usize;
-    let size_y = v.size_y as usize;
-    for z in z0..=z1 {
-        let output_z = out_z + z;
-        let alpha_z = z as f32 * cell.size_xz_inv;
-        let v00 = lerp_f(alpha_z, v000, v001);
-        let v01 = lerp_f(alpha_z, v010, v011);
-        let v10 = lerp_f(alpha_z, v100, v101);
-        let v11 = lerp_f(alpha_z, v110, v111);
-        // The first value and the step of one column.
-        let column = |x: i32| {
-            let alpha_x = x as f32 * cell.size_xz_inv;
-            let v0 = lerp_f(alpha_x, v00, v10);
-            let v1 = lerp_f(alpha_x, v01, v11);
+    for x in x0..=x1 {
+        let alpha_x = upscale_alpha(x, cell.size_xz);
+        // Per (y, z) corner pair: combined along X.
+        let s00 = upscale_linear(alpha_x, v000, v100);
+        let s10 = upscale_linear(alpha_x, v010, v110);
+        let s01 = upscale_linear(alpha_x, v001, v101);
+        let s11 = upscale_linear(alpha_x, v011, v111);
+        for z in z0..=z1 {
+            let alpha_z = upscale_alpha(z, cell.size_xz);
+            let v0 = upscale_linear(alpha_z, s00, s01);
+            let v1 = upscale_linear(alpha_z, s10, s11);
             let step = (v1 - v0) * cell.size_y_inv;
-            (v0 + step * y0 as f32, step)
-        };
-        let mut x = x0;
-        // Four neighbouring columns at a time: each column is its own chain of additions, so
-        // four chains advance together.
-        while x + 3 <= x1 {
-            let lanes = [column(x), column(x + 1), column(x + 2), column(x + 3)];
-            let mut values = lanes.map(|(value, _)| value);
-            let steps = lanes.map(|(_, step)| step);
-            let start = v.index(out_x + x, out_y + y0, output_z);
-            let mut columns = out[start..start + 3 * size_y + rows].chunks_mut(size_y);
-            #[allow(
-                clippy::expect_used,
-                reason = "the iterator yields exactly the four corner columns"
-            )]
-            let mut next = || columns.next().expect("four columns");
-            let (a, b, c, d) = (next(), next(), next(), next());
-            let (a, b, c, d) = (
-                &mut a[..rows],
-                &mut b[..rows],
-                &mut c[..rows],
-                &mut d[..rows],
-            );
-            fill_four_columns(&mut values, steps, [a, b, c, d]);
-            x += 4;
-        }
-        while x <= x1 {
-            let (mut value, step) = column(x);
-            let start = v.index(out_x + x, out_y + y0, output_z);
-            for slot in &mut out[start..start + rows] {
-                *slot = value;
-                value += step;
+            let start = v.index(out_x + x, out_y + y0, out_z + z);
+            for (row, slot) in out[start..start + rows].iter_mut().enumerate() {
+                *slot = v0 + step * (y0 + row as i32) as f32;
             }
-            x += 1;
-        }
-    }
-}
-
-/// Writes four columns of `fill_cell` (`rows` values each, as many as every column holds):
-/// each lane is one column's chain `value += step`, started at `values`, which are left at the
-/// values after the last row.
-#[inline(always)]
-fn fill_four_columns(values: &mut [f32; 4], steps: [f32; 4], columns: [&mut [f32]; 4]) {
-    let rows = columns[0].len();
-    let [a, b, c, d] = columns;
-    let (b, c, d) = (&mut b[..rows], &mut c[..rows], &mut d[..rows]);
-    let mut row = 0;
-    #[cfg(target_arch = "x86_64")]
-    {
-        use std::arch::x86_64::{
-            _mm_add_ps, _mm_loadu_ps, _mm_movehl_ps, _mm_movelh_ps, _mm_storeu_ps, _mm_unpackhi_ps,
-            _mm_unpacklo_ps,
-        };
-        // SAFETY: SSE is part of every x86-64 target; every store writes rows `row..row + 4`
-        // of a column, and `row + 4 <= rows`, the length of each.
-        unsafe {
-            let step = _mm_loadu_ps(steps.as_ptr());
-            let mut value = _mm_loadu_ps(values.as_ptr());
-            while row + 4 <= rows {
-                // Four rows of the four lanes, then transposed into four rows of each column.
-                let r0 = value;
-                let r1 = _mm_add_ps(r0, step);
-                let r2 = _mm_add_ps(r1, step);
-                let r3 = _mm_add_ps(r2, step);
-                value = _mm_add_ps(r3, step);
-                let t0 = _mm_unpacklo_ps(r0, r1);
-                let t1 = _mm_unpacklo_ps(r2, r3);
-                let t2 = _mm_unpackhi_ps(r0, r1);
-                let t3 = _mm_unpackhi_ps(r2, r3);
-                _mm_storeu_ps(a.as_mut_ptr().add(row), _mm_movelh_ps(t0, t1));
-                _mm_storeu_ps(b.as_mut_ptr().add(row), _mm_movehl_ps(t1, t0));
-                _mm_storeu_ps(c.as_mut_ptr().add(row), _mm_movelh_ps(t2, t3));
-                _mm_storeu_ps(d.as_mut_ptr().add(row), _mm_movehl_ps(t3, t2));
-                row += 4;
-            }
-            *values = std::mem::transmute::<std::arch::x86_64::__m128, [f32; 4]>(value);
-        }
-    }
-    #[cfg(target_arch = "aarch64")]
-    {
-        use std::arch::aarch64::{
-            vaddq_f32, vld1q_f32, vreinterpretq_f32_f64, vreinterpretq_f64_f32, vst1q_f32,
-            vzip1q_f32, vzip1q_f64, vzip2q_f32, vzip2q_f64,
-        };
-        // SAFETY: NEON is part of every aarch64 target; every store writes rows `row..row + 4`
-        // of a column, and `row + 4 <= rows`, the length of each.
-        unsafe {
-            let step = vld1q_f32(steps.as_ptr());
-            let mut value = vld1q_f32(values.as_ptr());
-            while row + 4 <= rows {
-                // Four rows of the four lanes, then transposed into four rows of each column.
-                let r0 = value;
-                let r1 = vaddq_f32(r0, step);
-                let r2 = vaddq_f32(r1, step);
-                let r3 = vaddq_f32(r2, step);
-                value = vaddq_f32(r3, step);
-                let t0 = vreinterpretq_f64_f32(vzip1q_f32(r0, r1));
-                let t1 = vreinterpretq_f64_f32(vzip1q_f32(r2, r3));
-                let t2 = vreinterpretq_f64_f32(vzip2q_f32(r0, r1));
-                let t3 = vreinterpretq_f64_f32(vzip2q_f32(r2, r3));
-                vst1q_f32(
-                    a.as_mut_ptr().add(row),
-                    vreinterpretq_f32_f64(vzip1q_f64(t0, t1)),
-                );
-                vst1q_f32(
-                    b.as_mut_ptr().add(row),
-                    vreinterpretq_f32_f64(vzip2q_f64(t0, t1)),
-                );
-                vst1q_f32(
-                    c.as_mut_ptr().add(row),
-                    vreinterpretq_f32_f64(vzip1q_f64(t2, t3)),
-                );
-                vst1q_f32(
-                    d.as_mut_ptr().add(row),
-                    vreinterpretq_f32_f64(vzip2q_f64(t2, t3)),
-                );
-                row += 4;
-            }
-            vst1q_f32(values.as_mut_ptr(), value);
-        }
-    }
-    for row in row..rows {
-        a[row] = values[0];
-        b[row] = values[1];
-        c[row] = values[2];
-        d[row] = values[3];
-        for (value, step) in values.iter_mut().zip(steps) {
-            *value += step;
         }
     }
 }

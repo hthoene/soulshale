@@ -17,6 +17,9 @@ use super::rule::{BelowSurface, FoldMode, FoldedRules, FoldedY, YBoundsInput};
 use super::rules::MaterialRules;
 use crate::Error;
 use crate::anchor::WorldGenerationContext;
+use crate::aquifer::Aquifer;
+use crate::blocks::BlockSet;
+use crate::carver::CarvingMask;
 use crate::biome::{BiomeData, BiomeRegistry};
 use crate::blocks::default_state;
 use crate::density::{DensityCompiler, DensityParser, FnId, Program, SamplerContext};
@@ -31,6 +34,44 @@ use crate::volume::DensityVolume;
 pub const CLAY_BAND_COUNT: usize = 192;
 /// `DimensionType.WAY_BELOW_MIN_Y`.
 const WAY_BELOW_MIN_Y: i32 = -2032 << 4;
+
+/// What 26.4's `ChunkTerrainBuilder.fillColumn` does besides the material rules: the carving
+/// mask applied while a column is filled, and the post-processing marks in its order.
+#[derive(Debug)]
+pub struct ColumnTerrain<'a> {
+    /// The chunk's carving mask, if a carver reached it.
+    pub mask: Option<&'a CarvingMask>,
+    /// The chunk's aquifer: `computeSubstance` of carved blocks at density 0.
+    pub aquifer: &'a mut Aquifer,
+    /// `#minecraft:uncarvable`.
+    pub uncarvable: &'a BlockSet,
+    /// `minecraft:dirt`: evaluated again as a top block below a carved-out top block.
+    pub dirt: BlockId,
+    /// Per column (`x + z * 16`, local): one above the highest block of the noise (the noise
+    /// chunk's column max Y + 1), before any rule or extension ran.
+    pub tops: &'a [i32; 256],
+    /// The noise fluids marked for post-processing (`scheduleFluidUpdateForIndex`): bit
+    /// `(x * 16 + z) * height + (y - min_y)` (local x and z).
+    pub fluid_marks: &'a [u64],
+}
+
+impl ColumnTerrain<'_> {
+    fn fluid_marked(&self, x: i32, y: i32, z: i32, min_y: i32, height: i32) -> bool {
+        let bit = ((x * 16 + z) * height + (y - min_y)) as usize;
+        self.fluid_marks
+            .get(bit / 64)
+            .is_some_and(|word| word >> (bit % 64) & 1 != 0)
+    }
+
+    /// `getSurfaceGradientX`/`Z` of the noise column tops.
+    fn gradients(&self, x: usize, z: usize) -> (i32, i32) {
+        let top = |x: usize, z: usize| self.tops[x + z * 16];
+        (
+            top((x + 1).min(15), z) - top(x.saturating_sub(1), z),
+            top(x, (z + 1).min(15)) - top(x, z.saturating_sub(1)),
+        )
+    }
+}
 
 /// The compiled density functions of one ore vein occurrence.
 #[derive(Clone, Copy, Debug)]
@@ -296,14 +337,15 @@ impl MaterialSystem {
         noise_volume: &DensityVolume,
         biome_at: &dyn Fn(i32, i32, i32) -> BiomeId,
         possible_biomes: &[BiomeId],
+        terrain: &mut ColumnTerrain<'_>,
     ) {
         let chunk_pos = chunk.pos();
         let min_block_x = chunk_pos.min_block_x();
         let min_block_z = chunk_pos.min_block_z();
         let min_y = chunk.min_y();
         let max_y = chunk.max_y();
-        let highest_section_y = chunk.highest_filled_section_index() + (min_y >> 4);
-        let max_block_y = highest_section_y * 16 + 15;
+        // `NoiseChunk.volumeWithBlocks()`: up to the highest block of the noise.
+        let max_block_y = terrain.tops.iter().copied().max().unwrap_or(min_y) - 1;
         let narrowed_volume = DensityVolume::new(
             noise_volume.size_x,
             (max_block_y - noise_volume.min_y + 1).max(1),
@@ -420,15 +462,14 @@ impl MaterialSystem {
             for z in 0..16 {
                 let block_x = min_block_x + x as i32;
                 let block_z = min_block_z + z as i32;
-                let starting_height = chunk.height_at(WgHeightmap::WorldSurface, x, z) + 1;
+                let starting_height = terrain.tops[x + z * 16];
                 let surface_biome = biome_at(block_x, starting_height, block_z);
                 if Some(surface_biome) == self.eroded_badlands {
                     self.eroded_badlands_extension(chunk, block_x, block_z, starting_height);
                 }
 
                 let height = chunk.height_at(WgHeightmap::WorldSurface, x, z) + 1;
-                let gradient_x = surface_gradient_x(chunk, x, z);
-                let gradient_z = surface_gradient_z(chunk, x, z);
+                let (gradient_x, gradient_z) = terrain.gradients(x, z);
                 context.update_xz(block_x, block_z, gradient_x, gradient_z);
                 let (floor_reach, ceiling_reach) = context.stone_depth_reach(rules.stone_depths());
                 let (quiet_runs, place_runs) = if context.column_ore_free() {
@@ -473,7 +514,8 @@ impl MaterialSystem {
                         _ => {
                             if next_ceiling_stone_y >= y {
                                 next_ceiling_stone_y = WAY_BELOW_MIN_Y;
-                                for lookahead_y in (end_y - 1..y).rev() {
+                                // `getCeilingBelowIndex`: none below the lowest block.
+                                for lookahead_y in (end_y..y).rev() {
                                     if kind_at(lookahead_y) != STONE {
                                         next_ceiling_stone_y = lookahead_y + 1;
                                         break;
@@ -593,6 +635,7 @@ impl MaterialSystem {
                     }
                 }
 
+                self.finish_column(&mut context, chunk, terrain, block_x, block_z);
                 if Some(surface_biome) == self.frozen_ocean
                     || Some(surface_biome) == self.deep_frozen_ocean
                 {
@@ -601,11 +644,94 @@ impl MaterialSystem {
                         min_surface_level,
                         biomes.get(surface_biome),
                         chunk,
+                        terrain.mask,
                         block_x,
                         block_z,
                         starting_height,
                     );
                 }
+            }
+        }
+    }
+
+    /// The rest of `fillColumn` after the rules ran down the column at `(block_x, block_z)`:
+    /// carved solid blocks become what the aquifer has there (unless uncarvable), dirt below a
+    /// carved-out top block is evaluated again as a top block, and the column's fluids are
+    /// marked for post-processing top down, as Vanilla marks them while it fills the column.
+    fn finish_column(
+        &self,
+        context: &mut MaterialRuleContext<'_>,
+        chunk: &mut ProtoChunk,
+        terrain: &mut ColumnTerrain<'_>,
+        block_x: i32,
+        block_z: i32,
+    ) {
+        let (lx, lz) = (block_x & 15, block_z & 15);
+        let (min_y, height) = (chunk.min_y(), chunk.height());
+        let top = chunk.height_at(WgHeightmap::WorldSurface, lx as usize, lz as usize);
+        let mask = terrain
+            .mask
+            .filter(|mask| (min_y..=top).any(|y| mask.get(lx, y, lz)));
+        let Some(mask) = mask else {
+            for y in (min_y..=top).rev() {
+                if terrain.fluid_marked(lx, y, lz, min_y, height) {
+                    chunk.mark_post_processing(block_x, y, block_z);
+                }
+            }
+            return;
+        };
+        let (mut solid_above, mut fluid_height) = (0, i32::MIN);
+        let mut next_ceiling = i32::MAX;
+        let mut carved_top = false;
+        for y in (min_y..=top).rev() {
+            let state = chunk.block(block_x, y, block_z);
+            let carved = mask.get(lx, y, lz);
+            if state.is_air() {
+                (solid_above, fluid_height) = (0, i32::MIN);
+                carved_top &= carved;
+                continue;
+            }
+            if !state.fluid_state().is_empty() {
+                if fluid_height == i32::MIN {
+                    fluid_height = y + 1;
+                }
+                if terrain.fluid_marked(lx, y, lz, min_y, height) {
+                    chunk.mark_post_processing(block_x, y, block_z);
+                }
+                carved_top &= carved;
+                continue;
+            }
+            if y <= next_ceiling {
+                next_ceiling = (min_y..y)
+                    .rev()
+                    .find(|&below| kind_of(chunk.block(block_x, below, block_z)) != STONE)
+                    .map_or(WAY_BELOW_MIN_Y, |below| below + 1);
+            }
+            solid_above += 1;
+            if carved && !terrain.uncarvable.contains(state) {
+                let (program, samplers) = context.program_and_samplers();
+                let substance = terrain
+                    .aquifer
+                    .compute_substance(program, samplers, block_x, y, block_z, 0.0);
+                if let Some(substance) = substance {
+                    carved_top |= solid_above == 1;
+                    chunk.set_block(block_x, y, block_z, substance);
+                    if !substance.fluid_state().is_empty()
+                        && terrain.aquifer.should_schedule_fluid_update()
+                    {
+                        chunk.mark_post_processing(block_x, y, block_z);
+                    }
+                    continue;
+                }
+            }
+            if carved_top {
+                if state.block() == terrain.dirt {
+                    context.update_y(1, y - next_ceiling + 1, fluid_height, y);
+                    if let Some(state) = context.try_apply(block_x, y, block_z) {
+                        set_column_block(chunk, block_x, y, block_z, state);
+                    }
+                }
+                carved_top = false;
             }
         }
     }
@@ -727,11 +853,14 @@ impl MaterialSystem {
         min_surface_level: i32,
         surface_biome: &BiomeData,
         chunk: &mut ProtoChunk,
+        mask: Option<&CarvingMask>,
         block_x: i32,
         block_z: i32,
         height: i32,
     ) {
         let (x, z) = (f64::from(block_x), f64::from(block_z));
+        let carved =
+            |y: i32| mask.is_some_and(|mask| mask.get(block_x & 15, y, block_z & 15));
         let iceberg = java_min(
             (f64::from(self.iceberg_surface_noise.get(x, 0.0, z)) * 8.25).abs(),
             f64::from(self.iceberg_pillar_noise.get(x * 1.28, 0.0, z * 1.28) * 15.0),
@@ -771,7 +900,7 @@ impl MaterialSystem {
                     && y > extension_bottom as i32
                     && y < sea_level
                     && random.next_double() > 0.15);
-            if place {
+            if place && !carved(y) {
                 if snow_depth <= max_snow_depth && y > min_snow_height {
                     set_column_block(chunk, block_x, y, block_z, self.snow_block);
                     snow_depth += 1;

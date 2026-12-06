@@ -227,7 +227,7 @@ public final class StructureGoldens {
     ProtoChunk starts(ChunkPos pos) {
       ProtoChunk chunk = new ProtoChunk(pos, UpgradeData.EMPTY, height, FeatureGoldens.factory, null);
       world.generator.createStructures(FeatureGoldens.registryAccess, state, starter, chunk, FeatureGoldens.templates,
-          spec.level());
+          spec.level()).join();
       chunk.setPersistedStatus(ChunkStatus.STRUCTURE_STARTS);
       return chunk;
     }
@@ -237,24 +237,9 @@ public final class StructureGoldens {
   private static final class Pipeline {
     final SWorld w;
     final Map<Long, ProtoChunk> chunks = new HashMap<>();
-    final Method doFill;
-    final Method buildSurface;
-    final Method generateCarvers;
-    final Aquifer.FluidPicker picker;
 
-    Pipeline(SWorld w) throws Exception {
+    Pipeline(SWorld w) {
       this.w = w;
-      doFill = FeatureGoldens.generatorMethod("doFill", NoiseChunk.class, ChunkAccess.class);
-      buildSurface = FeatureGoldens.generatorMethod("buildSurface", ChunkAccess.class, NoiseChunk.class,
-          RandomState.class, BiomeManager.class, Set.class, MaterialRule.class);
-      generateCarvers = FeatureGoldens.generatorMethod("generateCarvers", ChunkAccess.class, Blender.class,
-          NoiseChunk.class, RandomState.class, BiomeManager.class, net.minecraft.server.level.WorldGenRegion.class,
-          MaterialRule.class);
-      Field pickerField = NoiseBasedChunkGenerator.class.getDeclaredField("globalFluidPicker");
-      pickerField.setAccessible(true);
-      @SuppressWarnings("unchecked")
-      Supplier<Aquifer.FluidPicker> supplier = (Supplier<Aquifer.FluidPicker>) pickerField.get(w.world.generator);
-      picker = supplier.get();
     }
 
     ProtoChunk get(int x, int z) {
@@ -345,6 +330,8 @@ public final class StructureGoldens {
             .toArray(LevelChunkSection[]::new);
         ProtoChunk surface = new ProtoChunk(pos, UpgradeData.EMPTY, sections, new ProtoChunkTicks<>(),
             new ProtoChunkTicks<>(), w.height, FeatureGoldens.factory, null);
+        // The copied sections hold the chunk's per-block biomes.
+        surface.setPersistedStatus(ChunkStatus.BIOMES);
         GenSteps.terrain(w.world.generator, w.world.randomState, surface, beardifier, possibleBiomes, false);
         out.add("surface", ChunkGoldens.snapshot(surface));
       }
@@ -499,7 +486,7 @@ public final class StructureGoldens {
     return root;
   }
 
-  private static final String STARTS_FORMAT = "Vanilla 26.3 structure starts. worlds[i]: dimension, seed, min_y, "
+  private static final String STARTS_FORMAT = "Vanilla 26.4 structure starts. worlds[i]: dimension, seed, min_y, "
       + "height, origin (ChunkGeneratorStructureState.getDimensionOrigin), area [min_chunk_x, min_chunk_z, size_x, "
       + "size_z], stronghold_rings (getRingPositionsFor of the stronghold placement, all positions, null if none), "
       + "chunks (targeted chunks). For every chunk of the area (z outer, x inner) and then every targeted chunk, "
@@ -750,7 +737,7 @@ public final class StructureGoldens {
       }
     }
     JsonObject root = new JsonObject();
-    root.addProperty("format", "Vanilla 26.3 structure references. areas[i]: dimension, seed, min_y, height, "
+    root.addProperty("format", "Vanilla 26.4 structure references. areas[i]: dimension, seed, min_y, height, "
         + "structure (the area is centred on the chunk of its first start in structure_starts), area [min_chunk_x, "
         + "min_chunk_z, size_x, size_z]. chunks: every chunk of each area (z outer, x inner), one per line: {a: area "
         + "index, chunk: [x, z], references: {structure id (sorted): [[start chunk x, z], ...]}} after "
@@ -817,7 +804,7 @@ public final class StructureGoldens {
       }
     }
     JsonObject root = new JsonObject();
-    root.addProperty("format", "Vanilla 26.3 terrain with the Beardifier. chunks: one per line: dimension, seed, "
+    root.addProperty("format", "Vanilla 26.4 terrain with the Beardifier. chunks: one per line: dimension, seed, "
         + "min_y, height, structure and start [chunk x, z] (the first start of that structure in "
         + "structure_starts; the targets, all at the z of the centre of its first piece: the chunk of that centre, the "
         + "chunk west of it and the chunk of the block west of the start's bounding box, without repeats), x, z, "
@@ -825,8 +812,8 @@ public final class StructureGoldens {
         + "that Beardifier.forStructuresInChunk got from StructureManager.startsForStructure, sorted (Vanilla's "
         + "order follows a HashMap of Structure objects and changes between JVM runs; the float sum of the "
         + "contributions follows it, but the recorded chunks gave the same blocks in either order), rigids, "
-        + "junctions: number of entries, affected_box or null}, then noise/surface/carvers snapshots in the format of chunk.json, taken after doFill, "
-        + "buildSurface and generateCarvers of a NoiseChunk built with that Beardifier (no blending). Starts come "
+        + "junctions: number of entries, affected_box or null}, then surface/carvers snapshots in the format of chunk.json: the 26.4 single-pass terrain "
+        + "step with that Beardifier (no blending), without and with the carving mask. Starts come "
         + "from createStructures on fresh chunks; the references of the chunk from createReferences.");
     root.add("chunks", chunks);
     return root;
@@ -904,7 +891,7 @@ public final class StructureGoldens {
           (System.nanoTime() - started) / 1e9);
     }
     JsonObject root = new JsonObject();
-    root.addProperty("format", "Vanilla 26.3 decoration with structures. areas: one per line, one per structure "
+    root.addProperty("format", "Vanilla 26.4 decoration with structures. areas: one per line, one per structure "
         + "id (its first start in structure_starts): dimension, seed, min_y, height, structure, start [chunk x, z], "
         + "x, z (centre chunk: of the chunks intersecting a piece of the start, the one whose 3x3 area intersects "
         + "the most distinct piece types; ties: nearest to the start chunk, then smaller z, then smaller x). On "
@@ -1053,7 +1040,7 @@ public final class StructureGoldens {
       }
     }
     JsonObject root = new JsonObject();
-    root.addProperty("format", "Vanilla 26.3 whole starts of large structures. starts: one per line, for each "
+    root.addProperty("format", "Vanilla 26.4 whole starts of large structures. starts: one per line, for each "
         + "target (world 0 monument x3, mansion x2; world 2 bastion_remnant x1 per start pool variant: units, "
         + "hoglin_stable, treasure, bridge; world 3 end_city x4) its first starts found by a spiral over the "
         + "grid cells of its random spread structure set around the origin (cells whose potential chunk passes "

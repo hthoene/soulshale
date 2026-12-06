@@ -349,6 +349,11 @@ fn sin_table() -> &'static [f32; 65536] {
             // Vanilla: `(float) Math.sin(i / 10430.378350470453)`.
             *v = f64_to_f32((i as f64 / SIN_SCALE).sin());
         }
+        // 26.4 pins the quadrant points exactly.
+        table[0] = 0.0;
+        table[16384] = 1.0;
+        table[32768] = 0.0;
+        table[49152] = -1.0;
         table
     })
 }
@@ -417,16 +422,26 @@ pub fn atan2(mut y: f64, mut x: f64) -> f64 {
     d8
 }
 
-/// `Mth.sin(double)`: table-based, 65536 steps per turn.
+/// `Mth.sin(double)`: table-based, 65536 steps per turn, rounded to the nearest entry and
+/// odd (a negative angle reads the table at its absolute value).
 #[inline]
 pub fn sin(radians: f64) -> f32 {
-    sin_lookup(radians * SIN_SCALE)
+    if radians >= 0.0 {
+        sin_lookup(radians * SIN_SCALE + 0.5)
+    } else {
+        -sin_lookup(-radians * SIN_SCALE + 0.5)
+    }
 }
 
-/// `Mth.cos(double)`: table-based, 65536 steps per turn.
+/// `Mth.cos(double)`: table-based, 65536 steps per turn, rounded to the nearest entry and
+/// even.
 #[inline]
 pub fn cos(radians: f64) -> f32 {
-    sin_lookup(radians * SIN_SCALE + 16384.0)
+    if radians >= 0.0 {
+        sin_lookup(radians * SIN_SCALE + 16384.0 + 0.5)
+    } else {
+        sin_lookup(-radians * SIN_SCALE + 16384.0 + 0.5)
+    }
 }
 
 /// `Mth.getSeed(x, y, z)`: the positional seed used by random offsets and positional RNGs.

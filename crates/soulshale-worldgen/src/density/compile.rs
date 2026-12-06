@@ -11,8 +11,12 @@ use super::function::{
     ALL_AXES, AXIS_X, AXIS_Y, AXIS_Z, Axis, BinaryOp, DensityFunction, F32, Kind, ShiftKind,
     SimpleKind, TilingMode, UnaryOp,
 };
-use super::program::{ContextField, GradientTiling, IntervalSelectTable, Op, OpIndex, Program};
+use super::program::{
+    ContextField, DomainWarp, GradientTiling, IntervalSelectTable, Op, OpIndex, Program,
+    UpscaleSpec,
+};
 use super::spline::{Spline, SplineMultipoint, SplinePoint, SplineProgram, SplineValue};
+use super::upscale::{UpscaleMode, Upscaler};
 use super::{CompileContext, FnId};
 use crate::noise::{Noise, blended_fbm_set};
 use crate::random::AnyRandom;
@@ -404,18 +408,75 @@ impl<'a> DensityCompiler<'a> {
                 let input = self.compile_node(input);
                 self.push(Op::BlendDensity { input })
             }
-            Kind::Interpolated {
-                input,
-                cell_size_xz,
-                cell_size_y,
-            } => {
+            Kind::Upscale { input, axes } => {
+                let [x, y, z] = *axes;
                 let input = self.compile_node(input);
-                self.push(Op::Interpolated {
+                let linear = UpscaleMode::InterpolateLinear;
+                if x.mode == linear
+                    && y.mode == linear
+                    && z.mode == linear
+                    && x.cell_size == z.cell_size
+                {
+                    return self.push(Op::Interpolated {
+                        input,
+                        cell_size_xz: x.cell_size,
+                        cell_size_y: y.cell_size,
+                        cell_size_xz_inv: 1.0 / x.cell_size as f32,
+                        cell_size_y_inv: 1.0 / y.cell_size as f32,
+                    });
+                }
+                let modes = axes.map(|a| a.mode);
+                let table = self.program.upscales.len() as u32;
+                self.program.upscales.push(UpscaleSpec {
                     input,
-                    cell_size_xz: *cell_size_xz,
-                    cell_size_y: *cell_size_y,
-                    cell_size_xz_inv: 1.0 / *cell_size_xz as f32,
-                    cell_size_y_inv: 1.0 / *cell_size_y as f32,
+                    axes: *axes,
+                    nearest: modes.iter().all(|&m| m == UpscaleMode::NearestNeighbor),
+                    upscaler: Upscaler::new(modes, axes.map(|a| a.cell_size)),
+                });
+                self.push(Op::Upscale { input, table })
+            }
+            Kind::DomainWarp {
+                input,
+                offset_x,
+                offset_y,
+                offset_z,
+            } => {
+                let flat = input.domain_axes() & AXIS_Y == 0;
+                let compiled = self.compile_node(input);
+                let warp = match (
+                    offset_x.as_constant(),
+                    offset_y.as_constant(),
+                    offset_z.as_constant(),
+                ) {
+                    (Some(ox), Some(oy), Some(oz)) => DomainWarp::Const {
+                        input: compiled,
+                        offset: [ox as i32, oy as i32, oz as i32],
+                    },
+                    _ => {
+                        let x = self.compile_node(offset_x);
+                        let z = self.compile_node(offset_z);
+                        if flat {
+                            DomainWarp::FlatXz {
+                                input: compiled,
+                                x,
+                                z,
+                            }
+                        } else {
+                            let y = self.compile_node(offset_y);
+                            DomainWarp::General {
+                                input: compiled,
+                                x,
+                                y,
+                                z,
+                            }
+                        }
+                    }
+                };
+                let table = self.program.domain_warps.len() as u32;
+                self.program.domain_warps.push(warp);
+                self.push(Op::DomainWarp {
+                    input: compiled,
+                    table,
                 })
             }
             Kind::Slice {
