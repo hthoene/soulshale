@@ -255,6 +255,11 @@ fn spawn_golem(level: &mut Level, m: &Match, golem: MobData, spawn: BlockPos) ->
     }
     let uuid = super::new_uuid();
     let network_ids = std::sync::Arc::clone(level.network_ids_arc());
+    // `snapTo(x, y, z, 0, 0)` keeps the constructor's head yaw.
+    let rot = Rotation {
+        y_head_rot: golem.constructor_y_rot,
+        ..Rotation::default()
+    };
     let id = super::spawn(
         &mut level.entities,
         &network_ids,
@@ -264,7 +269,7 @@ fn spawn_golem(level: &mut Level, m: &Match, golem: MobData, spawn: BlockPos) ->
             f64::from(spawn.y) + 0.05,
             f64::from(spawn.z) + 0.5,
         ),
-        Rotation::default(),
+        rot,
         golem,
     );
     let spawned = level.spawned(id, soulshale_abi::spawn_reason::TRIGGERED, 0);

@@ -22,6 +22,7 @@ pub mod bit {
     pub const CANDIDATE_FOR_IRON_GOLEM_GIFT: u32 = 1 << 12;
     pub const ACCEPTS_IRON_GOLEM_GIFT: u32 = 1 << 13;
     pub const ILLAGER_FRIENDS: u32 = 1 << 14;
+    pub const DOES_NOT_BREAK_BRITTLE_ICE: u32 = 1 << 15;
 }
 
 /// The tags of the bits.
@@ -67,6 +68,10 @@ const NAMES: &[(&str, u32)] = &[
         bit::ACCEPTS_IRON_GOLEM_GIFT,
     ),
     ("minecraft:illager_friends", bit::ILLAGER_FRIENDS),
+    (
+        "minecraft:does_not_break_brittle_ice",
+        bit::DOES_NOT_BREAK_BRITTLE_ICE,
+    ),
 ];
 
 /// The tag bits of every entity type, by entity type id (empty without data packs).

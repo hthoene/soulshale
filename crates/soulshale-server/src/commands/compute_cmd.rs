@@ -90,27 +90,27 @@ pub(crate) fn run(
     let name = loot_cmd::resource_or_inline(args, "provider")?.0;
     let invalid = |value: String| match &name {
         Some(id) => CommandError::new(
-            "command.compute.result.named.invalid",
+            "commands.compute.result.named.invalid",
             vec![
                 ErrArg::Component(Box::new(Component::text(id.clone()))),
                 ErrArg::Str(value),
             ],
         ),
         None => CommandError::new(
-            "command.compute.result.unnamed.invalid",
+            "commands.compute.result.unnamed.invalid",
             vec![ErrArg::Str(value)],
         ),
     };
     let exact = |result: i32| match &name {
         Some(id) => Component::translatable_args(
-            "command.compute.result.named.exact",
+            "commands.compute.result.named.exact",
             vec![
                 Arg::Component(Box::new(Component::text(id.clone()))),
                 Arg::Int(result),
             ],
         ),
         None => Component::translatable_args(
-            "command.compute.result.unnamed.exact",
+            "commands.compute.result.unnamed.exact",
             vec![Arg::Int(result)],
         ),
     };
@@ -133,7 +133,7 @@ pub(crate) fn run(
             } else {
                 match &name {
                     Some(id) => Component::translatable_args(
-                        "command.compute.result.named.rounded",
+                        "commands.compute.result.named.rounded",
                         vec![
                             Arg::Component(Box::new(Component::text(id.clone()))),
                             Arg::Float(original),
@@ -141,7 +141,7 @@ pub(crate) fn run(
                         ],
                     ),
                     None => Component::translatable_args(
-                        "command.compute.result.unnamed.rounded",
+                        "commands.compute.result.unnamed.rounded",
                         vec![Arg::Float(original), Arg::Int(result)],
                     ),
                 }

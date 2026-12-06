@@ -12,13 +12,15 @@ use crate::level::game_event::{GameEventContext, events};
 /// Whether `stepOn` of the block changes the world (the mob tick queues a
 /// [`crate::mob::WorldAction::StepOn`] for it): sculk sensors and shriekers, redstone ore.
 pub fn has_step_on(block: BlockId) -> bool {
-    super::sculk::has_step_on(block) || is_redstone_ore(block)
+    super::sculk::has_step_on(block) || is_redstone_ore(block) || block == ids::BRITTLE_ICE
 }
 
 /// Whether an entity on `block` steps on it: sculk sensors and shriekers also when it is
 /// stepping carefully (sneaking), redstone ore only when not.
 pub fn steps_on(block: BlockId, careful: bool) -> bool {
-    super::sculk::has_step_on(block) || (!careful && is_redstone_ore(block))
+    super::sculk::has_step_on(block)
+        || (!careful && is_redstone_ore(block))
+        || block == ids::BRITTLE_ICE
 }
 
 fn is_redstone_ore(block: BlockId) -> bool {
@@ -44,6 +46,8 @@ pub fn step_on(level: &mut Level, pos: BlockPos, entity: EntityId) {
     if is_redstone_ore(state.block()) {
         // `RedStoneOreBlock.stepOn`.
         super::weather::redstone_ore_interact(level, state, pos);
+    } else if state.is(ids::BRITTLE_ICE) {
+        super::weather::brittle_ice_step_on(level, pos, entity);
     } else {
         super::sculk::step_on_block(level, pos, entity);
     }

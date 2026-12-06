@@ -275,7 +275,7 @@ pub(crate) fn encode_component(
             let rarity = ["common", "uncommon", "rare", "epic"]
                 .iter()
                 .position(|r| text == *r)
-                .ok_or_else(|| format!("Unknown element name:{text}"))?;
+                .ok_or_else(|| format!("Unknown element name: {text}"))?;
             write_varint(&mut out, count_int(rarity));
         }
         "minecraft:custom_data" => match value {

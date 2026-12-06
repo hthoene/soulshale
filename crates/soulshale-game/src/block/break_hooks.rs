@@ -188,8 +188,16 @@ fn spawn_infestation(level: &mut Level, pos: BlockPos) {
         f64::from(pos.y),
         f64::from(pos.z) + 0.5,
     );
-    let id =
-        crate::mob::spawn::add_mob(level, mob, at, 0.0, crate::mob::fam::SpawnReason::Triggered);
+    // `snapTo(x, y, z, 0, 0)` keeps the constructor's head yaw.
+    let look = (mob.constructor_y_rot, 0.0);
+    let id = crate::mob::spawn::add_mob_looking(
+        level,
+        mob,
+        at,
+        (0.0, look),
+        Vec::new(),
+        crate::mob::fam::SpawnReason::Triggered,
+    );
     // `silverfish.spawnAnim()`: entity event 20 (poof particles).
     level.broadcast_entity_event(id, crate::mob::living::event::SPAWN_POOF);
 }
@@ -198,7 +206,8 @@ fn spawn_infestation(level: &mut Level, pos: BlockPos) {
 /// leaves water above a block in `#ice_melts_when_destroyed_above` or a liquid (nothing where
 /// water evaporates).
 pub fn ice_player_destroy(level: &mut Level, state: BlockState, pos: BlockPos, tool: &ItemStack) {
-    if !(state.is(ids::ICE) || state.is(ids::FROSTED_ICE))
+    let brittle = state.is(ids::BRITTLE_ICE);
+    if !(state.is(ids::ICE) || state.is(ids::FROSTED_ICE) || brittle)
         || has_enchantment_tag(tool, "minecraft:prevents_ice_melting")
     {
         return;
@@ -212,7 +221,13 @@ pub fn ice_player_destroy(level: &mut Level, state: BlockState, pos: BlockPos, t
         || super::is_liquid(below)
         || below.is(ids::BUBBLE_COLUMN)
     {
-        level.set_block_and_update(pos, ids::WATER.default_state());
+        // `meltsInto`: air for brittle ice.
+        let melted = if brittle {
+            soulshale_data::block::BlockState::AIR
+        } else {
+            ids::WATER.default_state()
+        };
+        level.set_block_and_update(pos, melted);
     }
 }
 

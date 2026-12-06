@@ -734,10 +734,22 @@ fn schedule_if_spreading(level: &mut Level, state: BlockState, pos: BlockPos) {
     }
 }
 
-/// `LiquidBlock.shouldSpreadLiquid`: lava touching water hardens (plugins may cancel it:
-/// `BLOCK_FORM`).
+/// `LiquidBlock.shouldSpreadLiquid`: lava touching water hardens, water beside blue ice turns
+/// into brittle ice (26.4; plugins may cancel both: `BLOCK_FORM`).
 fn should_spread_liquid(level: &mut Level, state: BlockState, pos: BlockPos) -> bool {
     use soulshale_abi::event::BLOCK_FORM as FORM;
+    if Kind::Water.is_same(state.fluid_state()) {
+        for direction in HORIZONTAL {
+            if level.block(pos.relative(direction.opposite())).is(ids::BLUE_ICE) {
+                let ice = ids::BRITTLE_ICE.default_state();
+                if super::hook_events::allows(level, FORM, pos, ice) {
+                    level.set_block_and_update(pos, ice);
+                }
+                return false;
+            }
+        }
+        return true;
+    }
     if !Kind::Lava.is_same(state.fluid_state()) {
         return true;
     }

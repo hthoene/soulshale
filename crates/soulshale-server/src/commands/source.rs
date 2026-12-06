@@ -450,6 +450,9 @@ impl soulshale_command::Source for CommandSource {
             "minecraft:context_int_provider" => return game.loot.has_int_provider(id),
             "minecraft:context_float_provider" => return game.loot.has_float_provider(id),
             "minecraft:slot_source" => return game.loot.slot_source(id).is_some(),
+            "minecraft:advancement" => {
+                return self.global.systems.advancements().index(id).is_some();
+            }
             _ => {}
         }
         match self.global.registries.get(registry) {

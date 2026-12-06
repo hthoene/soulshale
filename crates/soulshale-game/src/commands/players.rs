@@ -36,7 +36,7 @@ pub(super) fn register_advancement(d: &mut Dispatcher<CommandId>) {
         let advancement = |mode| {
             argument(
                 "advancement",
-                ArgumentType::ResourceKey {
+                ArgumentType::Resource {
                     registry: "minecraft:advancement",
                 },
             )

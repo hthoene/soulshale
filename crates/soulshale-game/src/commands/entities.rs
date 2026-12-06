@@ -178,7 +178,7 @@ pub(super) fn register_effect(d: &mut Dispatcher<CommandId>) {
     let effect = || {
         argument(
             "effect",
-            ArgumentType::Resource {
+            ArgumentType::ResourceOrTag {
                 registry: "minecraft:mob_effect",
             },
         )
