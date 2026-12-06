@@ -639,9 +639,19 @@ pub fn travel(_t: &mut Tick<'_, '_>, _input: Vec3) -> bool {
     false
 }
 
-/// `MagmaCube.jumpInLiquid` in lava: a jump by the size.
+/// `MagmaCube.jumpInLiquid` in lava only: a jump by the size.
 pub fn jump_in_liquid(t: &mut Tick<'_, '_>) -> bool {
-    if t.mob_ref().kind != Kind::MagmaCube || !t.mob_ref().fluids.in_lava() {
+    if t.mob_ref().kind != Kind::MagmaCube {
+        return false;
+    }
+    // 26.4: the fluids to jump in are lava alone.
+    let threshold = if t.on_ground() {
+        crate::mob::living::fluids::fluid_jump_threshold(t)
+    } else {
+        0.0
+    };
+    let fluids = t.mob_ref().fluids;
+    if !(fluids.lava_height > threshold && fluids.water_height <= threshold) {
         return false;
     }
     let y = 0.22_f32 + size(t.mob_ref()) as f32 * 0.05;

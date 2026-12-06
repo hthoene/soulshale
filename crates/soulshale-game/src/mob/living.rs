@@ -29,7 +29,7 @@ mod air;
 use air::{m_air, set_air};
 
 mod block_effects;
-mod fluids;
+pub(crate) mod fluids;
 mod pushing;
 mod sounds;
 #[allow(
@@ -484,35 +484,26 @@ fn ai_step(t: &mut Tick<'_, '_>) {
             return;
         }
     }
-    // Jumping.
+    // Jumping (26.4): in the fluids deeper than the threshold (on the ground) or touched at
+    // all (in the air), else from the ground.
     if t.mob_ref().jumping {
         let fluids = t.mob_ref().fluids;
-        let height = if fluids.in_lava() {
-            fluids.lava_height
-        } else {
-            fluids.water_height
-        };
-        let in_water_with_height = fluids.in_water() && height > 0.0;
-        let threshold = fluid_jump_threshold(t);
         let on_ground = t.on_ground();
-        if !in_water_with_height || on_ground && height <= threshold {
-            if !fluids.in_lava() || on_ground && fluids.lava_height <= threshold {
-                if (on_ground || in_water_with_height && height <= threshold)
-                    && t.mob_ref().no_jump_delay == 0
-                {
-                    // Paper's `EntityJumpEvent`: a cancelled jump stops jumping.
-                    if crate::gameplay_actions::entity_jump(t.ents, t.id) {
-                        jump_from_ground(t);
-                        t.mob().no_jump_delay = 10;
-                    } else {
-                        t.mob().jumping = false;
-                    }
-                }
-            } else {
-                jump_in_liquid(t);
-            }
+        let threshold = if on_ground {
+            fluid_jump_threshold(t)
         } else {
+            0.0
+        };
+        if fluids.water_height > threshold || fluids.lava_height > threshold {
             jump_in_liquid(t);
+        } else if on_ground && t.mob_ref().no_jump_delay == 0 {
+            // Paper's `EntityJumpEvent`: a cancelled jump stops jumping.
+            if crate::gameplay_actions::entity_jump(t.ents, t.id) {
+                jump_from_ground(t);
+                t.mob().no_jump_delay = 10;
+            } else {
+                t.mob().jumping = false;
+            }
         }
     } else {
         t.mob().no_jump_delay = 0;

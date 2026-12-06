@@ -303,9 +303,14 @@ fn travel_in_fluid(t: &mut Tick<'_, '_>, input: Vec3) {
             t.set_velocity(Vec3::new(v.x, v.y - base_gravity / 4.0, v.z));
         }
     }
-    // `jumpOutOfFluid`.
+    // `jumpOutOfFluid`: 26.4 only while jumping, swimming or steered.
     let v = t.velocity();
-    if t.mob_ref().horizontal_collision {
+    let trying = t.mob_ref().jumping
+        || t.core()
+            .flags()
+            .contains(soulshale_world::entity::EntityFlags::SWIMMING)
+        || crate::mob::has_controlling_passenger(t.ents, t.id);
+    if trying && t.mob_ref().horizontal_collision {
         let probe = t
             .aabb()
             .offset(v.x, v.y + f64::from(0.6_f32) - t.pos().y + old_y, v.z);
