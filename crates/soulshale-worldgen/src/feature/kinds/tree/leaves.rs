@@ -170,58 +170,48 @@ pub fn update_leaves(
             (pos.z - bounds.min.z) as usize,
         )
     };
-    for pos in decorations.iter().chain(roots.iter()) {
-        if bounds.is_inside(pos) {
-            let (x, y, z) = local(pos);
-            shape.fill(x, y, z);
+    for pos in logs.iter().chain(decorations.iter()).chain(roots.iter()) {
+        let (x, y, z) = local(pos);
+        shape.fill(x, y, z);
+    }
+    // A breadth-first walk from the logs: each leaf block gets the distance of the level that
+    // reaches it first. Like Vanilla's `LongArrayList`s, both levels are stacks.
+    let mut to_check: Vec<BlockPos> = logs.iter().collect();
+    let mut next: Vec<BlockPos> = Vec::new();
+    let mut distance = 0;
+    while !to_check.is_empty() || !next.is_empty() {
+        if to_check.is_empty() {
+            to_check.append(&mut next);
+            distance += 1;
         }
-    }
-    let mut to_check: [JavaHashSet; MAX_DISTANCE] = Default::default();
-    for pos in logs.iter() {
-        to_check[0].insert(pos);
-    }
-    let mut smallest = 0;
-    loop {
-        while smallest < MAX_DISTANCE {
-            let Some(pos) = to_check[smallest].pop_first() else {
-                break;
-            };
-            if !bounds.is_inside(pos) {
+        let Some(pos) = to_check.pop() else {
+            break;
+        };
+        let neighbour_distance = distance + 1;
+        for direction in Direction::ALL {
+            let neighbour = pos.relative(direction);
+            if !bounds.is_inside(neighbour) {
                 continue;
             }
-            if smallest != 0 {
-                let state = level.block(pos);
+            let (nx, ny, nz) = local(neighbour);
+            if shape.is_full(nx, ny, nz) {
+                continue;
+            }
+            let state = level.block(neighbour);
+            if optional_distance(blocks, state).is_some_and(|d| d >= neighbour_distance) {
                 level.set_block(
-                    pos,
-                    IntProperty::distance().set(state, smallest as i32),
+                    neighbour,
+                    IntProperty::distance().set(state, neighbour_distance as i32),
                     TREE_UPDATE_FLAGS,
                 );
-            }
-            let (x, y, z) = local(pos);
-            shape.fill(x, y, z);
-            for direction in Direction::ALL {
-                let neighbour = pos.relative(direction);
-                if !bounds.is_inside(neighbour) {
-                    continue;
-                }
-                let (nx, ny, nz) = local(neighbour);
-                if shape.is_full(nx, ny, nz) {
-                    continue;
-                }
-                if let Some(distance) = optional_distance(blocks, level.block(neighbour)) {
-                    let new_distance = distance.min(smallest + 1);
-                    if new_distance < MAX_DISTANCE {
-                        to_check[new_distance].insert(neighbour);
-                        smallest = smallest.min(new_distance);
-                    }
+                shape.fill(nx, ny, nz);
+                if neighbour_distance + 1 < MAX_DISTANCE {
+                    next.push(neighbour);
                 }
             }
         }
-        if smallest >= MAX_DISTANCE {
-            return shape;
-        }
-        smallest += 1;
     }
+    shape
 }
 
 /// `StructureTemplate.updateShapeAtEdge(level, updateMode, shape, x, y, z)`: updates the shapes
