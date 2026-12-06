@@ -443,10 +443,9 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
         aabb,
         eye,
     );
+    // 26.4 no longer ends the fall here: the fluids' fall distance multiplier does.
     let in_water = contact.in_water();
-    if in_water {
-        data.fall_distance = 0.0;
-    }
+    let in_lava = contact.in_lava();
     let fluids = (in_water, contact.in_lava());
     v = currents.apply(v, fluids, data.fluid_tracked, lava_current_scale(level));
     data.fluid_tracked = contact.tracked();
@@ -462,11 +461,12 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     }
     let feet = BlockPos::new(floor(pos.x), floor(pos.y), floor(pos.z));
     if crate::block::fluid::is_lava(level.fluid(feet)) {
-        // `this.random`: the orb's own random.
-        let mut r = LegacyRandom::from_state(data.random_state);
+        // 26.4 `setSynchronizedRandomSeed`: a random seeded from the low UUID bits and the
+        // game time, not the orb's own one.
+        let low = level.entities.store.get(id).map_or(0, |e| e.uuid() as u64 as i64);
+        let mut r = LegacyRandom::new(low ^ level.game_time());
         let x = (r.next_float() - r.next_float()) * 0.2;
         let z = (r.next_float() - r.next_float()) * 0.2;
-        data.random_state = r.state();
         let y = 0.2_f32;
         v = Vec3::new(f64::from(x), f64::from(y), f64::from(z));
     }
@@ -542,13 +542,7 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
         0.999_999,
     ));
     v = Vec3::new(v.x * factor, v.y, v.z * factor);
-    // `checkFallDamage`: the fall distance of the move, the landing.
     let mut fall_distance = data.fall_distance;
-    // `updateFallDistanceAndCheckFallDamage` (26.4): the height moved, in double.
-    let ya = new_pos.y - pos.y;
-    if !in_water && ya < 0.0 {
-        fall_distance -= ya;
-    }
     let on_ground = if fall_speed != 0.0 {
         below
     } else {
@@ -558,10 +552,6 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
             .get(id)
             .is_some_and(|e| e.flags().contains(EntityFlags::ON_GROUND))
     };
-    let landed = on_ground && fall_distance > 0.0;
-    if on_ground {
-        fall_distance = 0.0;
-    }
     // `applyEffectsFromBlocks`: `stepOn` of the block below (`getOnPosLegacy`).
     let on = BlockPos::new(
         floor(new_pos.x),
@@ -584,6 +574,7 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     let mut bubbles = [None; 4];
     // `makeStuckInBlock` of cobweb and powder snow (the last one on the way).
     let mut stuck = None;
+    let mut water_visited = false;
     if let Some(dims) = dims {
         let way = [crate::survival::inside::Movement::plain(pos, new_pos)];
         let view = level.view();
@@ -602,6 +593,7 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
                     lava = true;
                 } else if facts().is_water(fluid) {
                     extinguish = true;
+                    water_visited = true;
                 }
             }
             if cell.in_block {
@@ -650,6 +642,21 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
             fall_distance = 0.0;
         }
     }
+    // 26.4 `updateFallDistanceAndCheckFallDamage`: the height moved times the fluids'
+    // multiplier (water touched ends the fall, lava halves it), then the landing.
+    let ya = new_pos.y - pos.y;
+    if ya < 0.0 {
+        fall_distance -= ya;
+    }
+    if water_visited || in_water {
+        fall_distance = 0.0;
+    } else if in_lava {
+        fall_distance *= 0.5;
+    }
+    let landed = on_ground && fall_distance > 0.0;
+    if on_ground {
+        fall_distance = 0.0;
+    }
     if !burn_effects(level, id, new_pos, fire, lava, extinguish) {
         return;
     }
@@ -687,9 +694,6 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
             e.set_flags(EntityFlags::HAS_IMPULSE, true);
         }
     }
-    if landed {
-        crate::block::contact::non_living_land(level, id, new_pos, on, crate::level::SOUND_AMBIENT);
-    }
     if on_ground
         && crate::block::contact::has_step_on(on_block)
         && level.entities.store.contains(id)
@@ -719,6 +723,10 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
                 return;
             }
         }
+    }
+    // The landing after the blocks acted (26.4).
+    if landed && level.entities.store.contains(id) {
+        crate::block::contact::non_living_land(level, id, new_pos, on, crate::level::SOUND_AMBIENT);
     }
     if expired {
         level.entities.despawn(id);

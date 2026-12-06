@@ -486,6 +486,8 @@ pub struct Inside {
     pub powder_snow: Option<BlockPos>,
     /// `WebBlock.entityInside`.
     pub cobweb: bool,
+    /// `visitedFluidDuringMovement` of water (26.4): the fall distance multiplier becomes 0.
+    pub water_visited: bool,
     steps: [StepEffects; Inside::STEPS],
     step_count: u8,
 }
@@ -740,6 +742,7 @@ impl Fold {
                 step.lava_pos.get_or_insert(cell.pos);
             } else if facts.is_water(fluid) {
                 step.extinguish = true;
+                self.out.water_visited = true;
             }
         }
     }

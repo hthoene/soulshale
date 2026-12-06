@@ -232,10 +232,8 @@ fn update_fluid_interaction(
     pos: Vec3,
     velocity: &mut Vec3,
 ) -> (bool, Option<Splash>) {
+    // 26.4 no longer ends the fall here: the fluids' fall distance multiplier does.
     let in_water = contact.in_water();
-    if in_water {
-        data.fall_distance = 0.0;
-    }
     let splash =
         (in_water && !data.in_water && !first_tick).then(|| water_splash(data, pos, *velocity));
     data.in_water = in_water;
@@ -303,7 +301,7 @@ fn inside_blocks_fire(
     world: &FireWorld<'_>,
     burn: &mut Burn,
     v: &mut Vec3,
-) {
+) -> bool {
     let dims = soulshale_world::entity::Dimensions {
         width: 0.25,
         height: 0.25,
@@ -356,8 +354,9 @@ fn inside_blocks_fire(
             burn.snowflake = Some(snow);
         }
     }
+    let water = inside.water_visited;
     if !inside.burns() && data.fire_ticks == 0 {
-        return;
+        return water;
     }
     let immune = fire_immune(data, world.types);
     let previous = data.fire_ticks;
@@ -415,6 +414,7 @@ fn inside_blocks_fire(
     if data.fire_ticks <= 0 && data.fire_ticks <= previous {
         data.fire_ticks = 0;
     }
+    water
 }
 
 /// `BubbleColumnBlock.entityInside`: the column pulls the item down or pushes it up, harder at
@@ -538,6 +538,19 @@ pub fn burn_effects(level: &mut crate::level::Level, id: EntityId, burn: Burn) {
             pitch,
         );
     }
+    if burn.bounced {
+        level.game_event(
+            crate::level::game_event::events().bounce,
+            pos,
+            crate::level::game_event::GameEventContext::of(Some(id)),
+        );
+    }
+    if let Some(on) = burn.step_on
+        && level.entities.store.contains(id)
+        && crate::block::contact::has_step_on(level.block(on).block())
+    {
+        crate::block::contact::step_on(level, on, id);
+    }
     // Paper's `EntityLandEvent`: cancelled, the landing does nothing.
     if let Some((at, on, distance)) = burn.landed
         && crate::gameplay_actions::entity_land(level, &level.entities, id, on, distance).is_some()
@@ -555,19 +568,6 @@ pub fn burn_effects(level: &mut crate::level::Level, id: EntityId, burn: Burn) {
             at,
             crate::level::game_event::GameEventContext::with_state(Some(id), on_state),
         );
-    }
-    if burn.bounced {
-        level.game_event(
-            crate::level::game_event::events().bounce,
-            pos,
-            crate::level::game_event::GameEventContext::of(Some(id)),
-        );
-    }
-    if let Some(on) = burn.step_on
-        && level.entities.store.contains(id)
-        && crate::block::contact::has_step_on(level.block(on).block())
-    {
-        crate::block::contact::step_on(level, on, id);
     }
     if let Some(splash) = burn.splash_after {
         splash_effects(level, id, splash);
@@ -987,6 +987,7 @@ pub fn tick(
         data.pickup_delay -= 1;
     }
     let old_velocity = v;
+    let (mut fall_y, mut water_visited, mut fall_check) = (0.0, false, false);
     // `getFluidHeight(tag) > 0.1F`.
     let deep = f64::from(0.1_f32);
     if contact.water_height > deep {
@@ -1068,22 +1069,8 @@ pub fn tick(
             out.on_ground = moved.hit_y && delta.y < 0.0;
             check_supporting_block(data, block, out.on_ground, out.pos, moved.movement);
         }
-        // `checkFallDamage` (not in `noPhysics` moves).
-        if !no_physics {
-            // `updateFallDistanceAndCheckFallDamage` (26.4): the height the recorded move
-            // went, in double.
-            let ya = if moved.applied { moved.pos.y - old.y } else { 0.0 };
-            if !data.in_water && ya < 0.0 {
-                data.fall_distance -= ya;
-            }
-            if out.on_ground {
-                if data.fall_distance > 0.0 {
-                    let on = on_pos(block, out.pos, data.supporting, 0.2);
-                    burn.landed = Some((out.pos, on, data.fall_distance));
-                }
-                data.fall_distance = 0.0;
-            }
-        }
+        // The height the recorded move went (`applyEffectsFromBlocks` sums it, 26.4).
+        fall_y = if moved.applied { moved.pos.y - old.y } else { 0.0 };
         // `restituteMovementAfterCollisions` without bounciness of its own: `-v * 0.0` keeps
         // Java's signed zeros; landing fast on a bouncy block (slime, beds, shelf mushrooms)
         // bounces it with 0.8 of the block's restitution.
@@ -1131,7 +1118,9 @@ pub fn tick(
             v = crate::block::contact::slime_step_on(v);
         }
         if !no_physics && let Some(movement) = data.last_movement {
-            inside_blocks_fire(data, movement, (out.pos, out.on_ground), fire, burn, &mut v);
+            water_visited =
+                inside_blocks_fire(data, movement, (out.pos, out.on_ground), fire, burn, &mut v);
+            fall_check = true;
         }
         // `Entity.move`: `getBlockSpeedFactor` (soul sand, honey) slows the horizontal motion.
         if !no_physics {
@@ -1173,7 +1162,30 @@ pub fn tick(
             v = crate::block::contact::slime_step_on(v);
         }
         if let Some(movement) = data.last_movement {
-            inside_blocks_fire(data, movement, (out.pos, out.on_ground), fire, burn, &mut v);
+            water_visited =
+                inside_blocks_fire(data, movement, (out.pos, out.on_ground), fire, burn, &mut v);
+            // The last move's fall counts again (`applyEffectsFromBlocksForLastMovements`).
+            fall_y = movement.to.y - movement.from.y;
+            fall_check = true;
+        }
+    }
+    // 26.4 `updateFallDistanceAndCheckFallDamage` after the blocks acted: the fall of the
+    // move times the fluids' multiplier (water touched ends it, lava halves it).
+    if fall_check {
+        if fall_y < 0.0 {
+            data.fall_distance -= fall_y;
+        }
+        if water_visited || contact.in_water() {
+            data.fall_distance = 0.0;
+        } else if contact.in_lava() {
+            data.fall_distance *= 0.5;
+        }
+        if out.on_ground {
+            if data.fall_distance > 0.0 {
+                let on = on_pos(block, out.pos, data.supporting, 0.2);
+                burn.landed = Some((out.pos, on, data.fall_distance));
+            }
+            data.fall_distance = 0.0;
         }
     }
     // `applyEffectsFromBlocks` on the way of the move, for a resting item on the way of its

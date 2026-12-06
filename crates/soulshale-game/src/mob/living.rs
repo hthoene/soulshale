@@ -822,15 +822,20 @@ fn java_equal(a: f64, b: f64) -> bool {
     (b - a).abs() < 1.0e-5
 }
 
+/// 26.4 `updateFallDistanceAndCheckFallDamage` (from `applyEffectsFromBlocks`): the fall of
+/// this tick's moves `ya`, scaled by the fluids' multiplier, then
 /// `LivingEntity.checkFallDamage` → `Entity.checkFallDamage` → `Block.fallOn`.
-fn check_fall_damage(
+pub(super) fn check_fall_damage(
     t: &mut Tick<'_, '_>,
-    ya: f64,
+    (ya, multiplier): (f64, f32),
     on_ground: bool,
     on_state: BlockState,
     on_pos: BlockPos,
 ) {
-    // 26.4 no longer updates the fluids here (`LivingEntity.checkFallDamage`).
+    if ya < 0.0 {
+        t.mob().fall_distance -= ya;
+    }
+    t.mob().fall_distance *= f64::from(multiplier);
     if on_ground {
         let distance = t.mob_ref().fall_distance;
         if distance > 0.0 {
@@ -841,10 +846,6 @@ fn check_fall_damage(
             }
             fall_particles(t, distance, on_state, on_pos);
         }
-    }
-    if !t.mob_ref().fluids.in_water() && ya < 0.0 {
-        // `updateFallDistanceAndCheckFallDamage` (26.4): in double.
-        t.mob().fall_distance -= ya;
     }
     if on_ground {
         let distance = t.mob_ref().fall_distance;

@@ -3,7 +3,7 @@
 use super::super::Tick;
 use super::super::physics;
 use super::{
-    block_speed_factor, check_fall_damage, check_supporting_block, fluid_jump_threshold,
+    block_speed_factor, check_supporting_block, fluid_jump_threshold,
     java_equal, move_self, movement_emission, on_pos, pos_below_affecting_movement,
     post_game_event,
 };
@@ -391,20 +391,8 @@ pub(super) fn move_and_collide(t: &mut Tick<'_, '_>, delta: Vec3) {
         &solid,
     );
     let length = movement.length_sqr();
-    // The height the recorded move went (`applyEffectsFromBlocks` sums the `to.y - from.y` of
-    // the moves for the fall distance, 26.4).
-    let mut fall_dy = 0.0;
     if length > 1.0e-7 || delta.length_sqr() - length < 1.0e-7 {
         let p = t.pos();
-        fall_dy = (p + movement).y - p.y;
-        // A fast fall through a `#fall_damage_resetting` block or into water ends the fall.
-        if t.mob_ref().fall_distance != 0.0 && length >= 1.0 {
-            let check = movement.length().min(8.0);
-            let to = p + movement.normalize() * check;
-            if physics::clip_fall_resetting(t.level, p, to).is_some() {
-                t.mob().fall_distance = 0.0;
-            }
-        }
         crate::survival::inside::record(
             &mut t.cx.movements,
             crate::survival::inside::Movement {
@@ -439,10 +427,6 @@ pub(super) fn move_and_collide(t: &mut Tick<'_, '_>, delta: Vec3) {
     }
     let effect_pos = on_pos(t, f64::from(0.2_f32));
     let effect_state = t.level.block(effect_pos);
-    check_fall_damage(t, fall_dy, t.on_ground(), effect_state, effect_pos);
-    if !t.exists() || t.mob_ref().removed {
-        return;
-    }
     if moved_vertically && vertical || horizontal {
         restitute_after_collisions(
             t,

@@ -1,7 +1,7 @@
 //! Effects of the blocks mobs stand in: freezing, honey and bubble columns.
 
 use super::super::{Tick, kinds};
-use super::{entity_event, hurt_self, ignite_self, on_pos, trample_turtle_egg};
+use super::{check_fall_damage, entity_event, hurt_self, ignite_self, on_pos, trample_turtle_egg};
 use crate::hook_events::Combuster;
 use crate::survival::blocks::inside_walk;
 use crate::survival::damage::DamageSource;
@@ -15,9 +15,12 @@ use soulshale_data::block::BlockState;
 /// ravagers), fire, lava, cobwebs and bubble columns.
 pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
     use soulshale_data::block::ids;
+    // `getOnPosLegacy` before anything acts: also where the fall lands.
+    let effect_pos = on_pos(t, f64::from(0.2_f32));
+    let effect_state = t.level.block(effect_pos);
     // `stepOn` of the block below (mobs are never careful).
     if t.on_ground() {
-        let on = on_pos(t, f64::from(0.2_f32));
+        let on = effect_pos;
         let block = t.level.block(on).block();
         if block == ids::TURTLE_EGG {
             trample_turtle_egg(t, 100);
@@ -126,6 +129,12 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
             actions.push(super::super::WorldAction::DestroyBlockBy(pos, true, id));
         }
     });
+    // 26.4: the fall of this tick's moves; `onInsideBlock` of a `#fall_damage_resetting`
+    // block the centre passes through ends the fall before it.
+    let fall_y: f64 = path.iter().map(|m| m.to.y - m.from.y).sum();
+    let fall_reset = path
+        .iter()
+        .any(|m| crate::mob::physics::passes_fall_resetting(t.level, m.from, m.to));
     path.clear();
     t.cx.movements = path;
     // A plugin's `EntityInsideBlockEvent` decided first: nothing acts on an entity gone since.
@@ -276,6 +285,25 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
             m.fire_ticks = 0;
         }
     }
+    // `makeStuckInBlock` inside the walk ends the fall (`WitherBoss` ignores it).
+    if fall_reset || (stuck.is_some() && kind != super::super::Kind::Wither) {
+        t.mob().fall_distance = 0.0;
+    }
+    // `EntityFluidInteraction.getFallDistanceMultiplier`: water touched ends the fall, lava
+    // halves it.
+    let fluids = t.mob_ref().fluids;
+    let multiplier = if inside.water_visited || fluids.in_water() {
+        0.0
+    } else if fluids.in_lava() {
+        0.5
+    } else {
+        1.0
+    };
+    let on_ground = t.on_ground();
+    check_fall_damage(t, (fall_y, multiplier), on_ground, effect_state, effect_pos);
+    if !t.exists() || t.mob_ref().removed {
+        return;
+    }
     // `isInRain`: the feet's block or the column at the top of the box.
     let p = t.pos();
     let feet = BlockPos::containing(p.x, p.y, p.z);
@@ -305,7 +333,6 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
     if let Some(s) = stuck
         && kind != super::super::Kind::Wither
     {
-        t.mob().fall_distance = 0.0;
         t.mob().stuck_speed = s;
     }
     // `HoneyBlock.entityInside` of each honey block touched.
