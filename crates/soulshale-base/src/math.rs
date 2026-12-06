@@ -85,26 +85,19 @@ pub const fn pack_degrees(degrees: f32) -> i8 {
     floor_f(degrees * 256.0 / 360.0) as i8
 }
 
-/// `Mth.clamp(double, double, double)`: `value < min ? min : Math.min(value, max)`.
+/// `Math.clamp(double, double, double)` (26.4 replaced `Mth.clamp` with it):
+/// `Math.min(max, Math.max(value, min))`, so `-0.0` clamped at `0.0` becomes `0.0`.
 ///
 /// Unlike [`f64::clamp`] it never panics and keeps Java's NaN behaviour.
 #[inline]
 pub fn clamp(value: f64, min: f64, max: f64) -> f64 {
-    if value < min {
-        min
-    } else {
-        java_min(value, max)
-    }
+    java_min(max, java_max(value, min))
 }
 
-/// `Mth.clamp(float, float, float)`.
+/// `Math.clamp(float, float, float)`.
 #[inline]
 pub fn clamp_f(value: f32, min: f32, max: f32) -> f32 {
-    if value < min {
-        min
-    } else {
-        f64_to_f32(java_min(f64::from(value), f64::from(max)))
-    }
+    f64_to_f32(clamp(f64::from(value), f64::from(min), f64::from(max)))
 }
 
 /// `Mth.clamp(int, int, int)`: `Math.min(Math.max(value, min), max)`.

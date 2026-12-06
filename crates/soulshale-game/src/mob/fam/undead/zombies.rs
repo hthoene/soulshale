@@ -642,7 +642,8 @@ pub fn drowned_throw_trident(t: &mut Tick<'_, '_>, target: EntityId, _power: f32
     super::trident::throw(
         t,
         start,
-        Vec3::new(xd, yd + dist * f64::from(0.2_f32), zd),
+        // `getTrajectoryCorrectionFactor`: the trident's gravity 0.05 times 4 (26.4).
+        Vec3::new(xd, yd + dist * (0.05 * 4.0), zd),
         item,
         uncertainty,
     );

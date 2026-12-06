@@ -333,7 +333,8 @@ pub fn skeleton_shoot(t: &mut Tick<'_, '_>, target: EntityId, power: f32) {
     let uncertainty = (14 - difficulty as i32 * 4) as f32;
     let (velocity, rot) = shoot(
         &mut own,
-        Vec3::new(xd, yd + dist * f64::from(0.2_f32), zd),
+        // `getTrajectoryCorrectionFactor`: the arrow's gravity 0.05 times 4 (26.4).
+        Vec3::new(xd, yd + dist * (0.05 * 4.0), zd),
         1.6,
         uncertainty,
     );

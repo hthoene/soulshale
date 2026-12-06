@@ -481,21 +481,13 @@ fn push_by_fluids(level: &mut Level, id: EntityId, mut velocity: Vec3) -> Vec3 {
         aabb,
         eye,
     );
-    if contact.in_water() {
-        if let Some(d) = level.entities.primed_tnt_mut(id) {
-            d.fall_distance = 0.0;
-        }
-        if let Some(pushed) = currents.water.push(velocity, 0.014) {
-            velocity = pushed;
-        }
-    }
-    if contact.in_lava()
-        && let Some(pushed) = currents
-            .lava
-            .push(velocity, crate::experience_orb::lava_current_scale(level))
+    if contact.in_water()
+        && let Some(d) = level.entities.primed_tnt_mut(id)
     {
-        velocity = pushed;
+        d.fall_distance = 0.0;
     }
+    let scale = crate::experience_orb::lava_current_scale(level);
+    velocity = currents.apply(velocity, contact.in_water(), contact.in_lava(), scale);
     velocity
 }
 

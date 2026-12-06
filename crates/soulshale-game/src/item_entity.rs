@@ -236,19 +236,12 @@ fn update_fluid_interaction(
     let splash =
         (in_water && !data.in_water && !first_tick).then(|| water_splash(data, pos, *velocity));
     data.in_water = in_water;
-    if in_water && let Some(pushed) = currents.water.push(*velocity, 0.014) {
-        *velocity = pushed;
-    }
-    if contact.in_lava() {
-        let scale = if fast_lava {
-            0.007
-        } else {
-            0.002_333_333_333_333_333_5
-        };
-        if let Some(pushed) = currents.lava.push(*velocity, scale) {
-            *velocity = pushed;
-        }
-    }
+    let scale = if fast_lava {
+        0.007
+    } else {
+        0.002_333_333_333_333_333_5
+    };
+    *velocity = currents.apply(*velocity, in_water, contact.in_lava(), scale);
     (in_water || contact.in_lava(), splash)
 }
 

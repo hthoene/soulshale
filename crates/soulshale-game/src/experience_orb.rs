@@ -443,15 +443,8 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     let in_water = contact.in_water();
     if in_water {
         data.fall_distance = 0.0;
-        if let Some(pushed) = currents.water.push(v, 0.014) {
-            v = pushed;
-        }
     }
-    if contact.in_lava()
-        && let Some(pushed) = currents.lava.push(v, lava_current_scale(level))
-    {
-        v = pushed;
-    }
+    v = currents.apply(v, in_water, contact.in_lava(), lava_current_scale(level));
     let colliding = collides_any(level, id, &aabb);
     if contact.eye_in_water {
         // `setUnderwaterMovement` (float constants).

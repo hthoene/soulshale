@@ -372,8 +372,8 @@ pub enum LeashRef {
     Knot(BlockPos),
 }
 
-/// `LivingEntity`'s constructor yaw: `random.nextFloat() * (float) (Math.PI * 2)`.
-const CONSTRUCTOR_YAW_SCALE: f32 = std::f32::consts::PI * 2.0;
+/// `LivingEntity`'s constructor yaw: `random.nextFloat() * 360.0F` (26.4; radians before).
+const CONSTRUCTOR_YAW_SCALE: f32 = 360.0;
 
 /// The yaw (and head yaw) `LivingEntity`'s constructor gives a mob created with `seed`: a
 /// mob placed with `snapTo(pos, yRot, xRot)` keeps it as its head yaw.
