@@ -176,7 +176,7 @@ public final class NoiseGoldens {
     if (settings.useLegacyRandomSource() != legacy) {
       throw new IllegalStateException("unexpected random source");
     }
-    RandomState state = RandomState.create(noises, seed, settings);
+    RandomState state = RandomState.createForTesting(noises, seed, settings);
     JsonObject e = new JsonObject();
     e.addProperty("seed", seed);
     e.addProperty("legacy", legacy);

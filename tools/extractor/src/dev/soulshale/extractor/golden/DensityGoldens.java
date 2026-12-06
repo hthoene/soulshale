@@ -93,6 +93,10 @@ public final class DensityGoldens {
         + yScale + "}";
   }
 
+  private static String axis(String mode, int cellSize) {
+    return "{\"mode\":\"" + mode + "\",\"cell_size\":" + cellSize + "}";
+  }
+
   private static String f(String type, String... fields) {
     StringBuilder b = new StringBuilder("{\"type\":\"minecraft:" + type + "\"");
     for (int i = 0; i < fields.length; i += 2) {
@@ -165,9 +169,30 @@ public final class DensityGoldens {
         "right", f("slice", "axis", "\"z\"", "coordinate", "-3", "input", f("slice", "axis", "\"x\"", "coordinate", "9", "input", d))));
     list.add(f("add", "left", f("slice", "axis", "\"x\"", "coordinate", "2", "input", f("slice", "axis", "\"z\"", "coordinate", "-6", "input", c)),
         "right", f("add", "left", f("slice", "axis", "\"y\"", "coordinate", "40", "input", d), "right", f("slice", "axis", "\"z\"", "coordinate", "7", "input", a))));
-    list.add(f("interpolated", "input", d, "cell_size_xz", "3", "cell_size_y", "5"));
-    list.add(f("add", "left", f("interpolated", "input", f("cache", "input", c), "cell_size_xz", "2", "cell_size_y", "4"),
+    list.add(f("upscale", "input", d, "x", axis("interpolate_linear", 3), "y", axis("interpolate_linear", 5),
+        "z", axis("interpolate_linear", 3)));
+    list.add(f("add", "left", f("upscale", "input", f("cache", "input", c), "x", axis("interpolate_linear", 2),
+            "y", axis("interpolate_linear", 4), "z", axis("interpolate_linear", 2)),
         "right", f("cache", "input", f("add", "left", gradientY, "right", "0.5"))));
+    list.add(f("upscale", "input", d, "x", axis("interpolate_linear", 4), "y", axis("interpolate_linear", 8),
+        "z", axis("interpolate_linear", 4)));
+    list.add(f("upscale", "input", c, "x", axis("interpolate_linear", 16), "y", axis("interpolate_linear", 1),
+        "z", axis("interpolate_linear", 16)));
+    list.add(f("upscale", "input", d, "x", axis("nearest_neighbor", 4), "y", axis("nearest_neighbor", 3),
+        "z", axis("nearest_neighbor", 5)));
+    list.add(f("upscale", "input", d, "x", axis("interpolate_cosine", 4), "y", axis("nearest_neighbor", 2),
+        "z", axis("interpolate_linear", 8)));
+    list.add(f("upscale", "input", d, "x", axis("interpolate_cubic", 4), "y", axis("b_spline_cubic", 4),
+        "z", axis("interpolate_cubic", 2)));
+    list.add(f("upscale", "input", c, "x", axis("b_spline_cubic", 3), "y", axis("interpolate_linear", 6),
+        "z", axis("interpolate_cosine", 5)));
+    list.add(f("domain_warp", "input", d, "offset_x", "3.0", "offset_y", "-2.0", "offset_z", "7.0"));
+    list.add(f("domain_warp", "input", c, "offset_x", f("mul", "left", a, "right", "12.0"),
+        "offset_z", f("mul", "left", b, "right", "-9.0")));
+    list.add(f("domain_warp", "input", b, "offset_x", f("mul", "left", c, "right", "5.0"),
+        "offset_z", f("mul", "left", a, "right", "3.0")));
+    list.add(f("domain_warp", "input", d, "offset_x", f("mul", "left", a, "right", "6.0"),
+        "offset_y", f("mul", "left", c, "right", "4.0"), "offset_z", "2.5"));
     list.add(f("spline", "spline", "0.75"));
     String spline = "{\"coordinate\":" + c + ",\"points\":[{\"location\":-0.5,\"value\":-1.0,\"derivative\":0.5},"
         + "{\"location\":0.0,\"value\":{\"coordinate\":" + a + ",\"points\":[{\"location\":0.0,\"value\":0.25,\"derivative\":1.5}]},\"derivative\":0.0},"
@@ -194,7 +219,7 @@ public final class DensityGoldens {
         .lookupOrThrow(Registries.NOISE_SETTINGS)
         .getOrThrow(ResourceKey.create(Registries.NOISE_SETTINGS, Identifier.withDefaultNamespace(settingsId)))
         .value();
-    RandomState state = RandomState.create(noises, seed, settings);
+    RandomState state = RandomState.createForTesting(noises, seed, settings);
     int minY = settings.noiseSettings().minY();
     int height = settings.noiseSettings().height();
 

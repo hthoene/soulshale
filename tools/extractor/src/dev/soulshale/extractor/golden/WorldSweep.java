@@ -50,6 +50,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.ProtoChunk;
@@ -75,7 +76,7 @@ import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 
 /**
- * World generation sweep (#223): Vanilla 26.3 generates whole areas of a world in-process, and
+ * World generation sweep (#223): Vanilla generates whole areas of a world in-process, and
  * Soulshale's {@code vanilla_sweep} test generates the same areas and compares them chunk by
  * chunk. Not a golden: nothing is committed, the output is written per run.
  *
@@ -100,9 +101,9 @@ import net.minecraft.world.level.levelgen.structure.StructureStart;
  * are not run).
  *
  * <p>File (gzip, big-endian {@code DataOutputStream}): int magic {@code 0x56535750}, int format
- * 1, UTF kind, long seed, int min y, int height, int min chunk x, int min chunk z, int size;
+ * 2, UTF kind, long seed, int min y, int height, int min chunk x, int min chunk z, int size;
  * then per chunk (z outer, x inner): int x, int z; per section 4096 shorts {@code
- * Block.getId} (y, z, x order); per section 64 biome indices as shorts (quart y, z, x order) where
+ * Block.getId} (y, z, x order); per section 4096 biome indices as shorts (y, z, x order; per-block biomes since 26.4, format 2) where
  * an index equal to the number of names so far is followed by the UTF name of the new biome; 4 ×
  * 256 ints {@code getHeight} of WORLD_SURFACE, OCEAN_FLOOR, MOTION_BLOCKING,
  * MOTION_BLOCKING_NO_LEAVES (z, x order); per section int count and long hash of the
@@ -145,7 +146,7 @@ public final class WorldSweep {
       try (OutputStream raw = Files.newOutputStream(file);
           DataOutputStream o = new DataOutputStream(new BufferedOutputStream(new GZIPOutputStream(raw, 1 << 16)))) {
         o.writeInt(0x56535750);
-        o.writeInt(1);
+        o.writeInt(2);
         o.writeUTF(kind);
         o.writeLong(seed);
         o.writeInt(sweep.dimension.minY());
@@ -217,10 +218,7 @@ public final class WorldSweep {
     final StructureManager starter;
     final Registry<Structure> structures;
     final Map<Long, ProtoChunk> chunks = new HashMap<>();
-    final Method doFill;
-    final Method buildSurface;
-    final Method generateCarvers;
-    final Aquifer.FluidPicker picker;
+    final Method doCreateNoiseBiomes;
 
     Sweep(String kind, long seed) throws Exception {
       this.seed = seed;
@@ -261,17 +259,9 @@ public final class WorldSweep {
       this.height = LevelHeightAccessor.create(dimension.minY(), dimension.height());
       this.options = new WorldOptions(seed, true, false);
       this.starter = new StructureManager(null, options, null);
-      doFill = FeatureGoldens.generatorMethod("doFill", NoiseChunk.class, ChunkAccess.class);
-      buildSurface = FeatureGoldens.generatorMethod("buildSurface", ChunkAccess.class, NoiseChunk.class,
-          RandomState.class, BiomeManager.class, Set.class, MaterialRule.class);
-      generateCarvers = FeatureGoldens.generatorMethod("generateCarvers", ChunkAccess.class, Blender.class,
-          NoiseChunk.class, RandomState.class, BiomeManager.class, net.minecraft.server.level.WorldGenRegion.class,
-          MaterialRule.class);
-      Field pickerField = NoiseBasedChunkGenerator.class.getDeclaredField("globalFluidPicker");
-      pickerField.setAccessible(true);
-      @SuppressWarnings("unchecked")
-      Supplier<Aquifer.FluidPicker> supplier = (Supplier<Aquifer.FluidPicker>) pickerField.get(world.generator);
-      picker = supplier.get();
+      doCreateNoiseBiomes = ChunkGenerator.class.getDeclaredMethod(
+          "doCreateNoiseBiomes", Blender.class, RandomState.class, ProtoChunk.class, PalettedContainerFactory.class);
+      doCreateNoiseBiomes.setAccessible(true);
     }
 
     /** Clears {@code Climate.RTree.lastResult} of this thread for a multi-noise biome source. */
@@ -330,19 +320,29 @@ public final class WorldSweep {
       return chunk;
     }
 
-    ProtoChunk biomes(int x, int z) throws Exception {
+    ProtoChunk noiseBiomes(int x, int z) throws Exception {
       ProtoChunk chunk = references(x, z);
-      if (!reached(chunk, ChunkStatus.BIOMES)) {
-        // `createBiomes` on this thread, as on a fresh worker thread: the climate search starts
-        // without the last result of another chunk (Soulshale keeps that cache per chunk;
+      if (!reached(chunk, ChunkStatus.NOISE_BIOMES)) {
+        // `createNoiseBiomes` on this thread, as on a fresh worker thread: the climate search
+        // starts without the last result of another chunk (Soulshale keeps that cache per chunk;
         // Vanilla's is per thread, so on exact climate ties its result depends on which chunk
         // the worker thread generated before).
         clearLastResult();
-        Method doCreateBiomes = ChunkGenerator.class.getDeclaredMethod(
-            "doCreateBiomes", Blender.class, RandomState.class, ChunkAccess.class);
-        doCreateBiomes.setAccessible(true);
-        doCreateBiomes.invoke(generator, Blender.empty(), world.randomState, chunk);
-        chunk.setPersistedStatus(ChunkStatus.BIOMES);
+        doCreateNoiseBiomes.invoke(generator, Blender.empty(), world.randomState, chunk, FeatureGoldens.factory);
+        chunk.setPersistedStatus(ChunkStatus.NOISE_BIOMES);
+      }
+      return chunk;
+    }
+
+    ProtoChunk biomes(int x, int z) throws Exception {
+      ProtoChunk chunk = noiseBiomes(x, z);
+      if (!reached(chunk, ChunkStatus.BIOMES)) {
+        for (int dz = -1; dz <= 1; dz++) {
+          for (int dx = -1; dx <= 1; dx++) {
+            noiseBiomes(x + dx, z + dz);
+          }
+        }
+        GenSteps.biomes(generator, world.randomState, chunk, chunks);
       }
       return chunk;
     }
@@ -352,38 +352,22 @@ public final class WorldSweep {
       if (reached(chunk, ChunkStatus.TERRAIN)) {
         return chunk;
       }
-      Set<Holder<Biome>> possibleBiomes = new HashSet<>();
-      for (int dz = -1; dz <= 1; dz++) {
-        for (int dx = -1; dx <= 1; dx++) {
-          biomes(x + dx, z + dz).collectBiomesInPalette(possibleBiomes);
-        }
-      }
+      Set<Holder<Biome>> possibleBiomes = chunk.collectBiomesInPalette(new HashSet<>());
       ChunkPos pos = chunk.getPos();
       Region region = new Region(world, chunks, pos, TERRAIN_DEPS);
       StructureManager structureManager = new StructureManager(region.proxy, options, null);
-      if (generator instanceof NoiseBasedChunkGenerator) {
-        BiomeManager biomeManager = new BiomeManager(
-            (qx, qy, qz) -> chunks.get(ChunkPos.pack(qx >> 2, qz >> 2)).getNoiseBiome(qx, qy, qz),
-            BiomeManager.obfuscateSeed(seed));
-        Beardifier beardifier = Beardifier.forStructuresInChunk(structureManager, pos);
-        DensityVolume volume = new DensityVolume(16, world.settings.noiseSettings().height(), 16,
-            pos.getMinBlockX(), world.settings.noiseSettings().minY(), pos.getMinBlockZ());
-        MaterialRule materialRule = world.settings.materialRule().value();
-        try (NoiseChunk noiseChunk =
-            new NoiseChunk(world.randomState, beardifier, world.settings, picker, Blender.empty(), volume)) {
-          doFill.invoke(generator, noiseChunk, chunk);
-          buildSurface.invoke(generator, chunk, noiseChunk, world.randomState, biomeManager, possibleBiomes,
-              materialRule);
-          generateCarvers.invoke(generator, chunk, Blender.empty(), noiseChunk, world.randomState, biomeManager,
-              null, materialRule);
-        }
+      if (generator instanceof NoiseBasedChunkGenerator noise) {
+        GenSteps.terrain(noise, world.randomState, chunk, Beardifier.forStructuresInChunk(structureManager, pos),
+            possibleBiomes, true);
       } else {
         // Flat: the layers; no surface and no carvers.
-        generator.buildTerrain(chunk, Blender.empty(), world.randomState, structureManager, null, null, possibleBiomes)
+        generator.buildTerrain(chunk, Blender.empty(), world.randomState, structureManager, null, possibleBiomes)
             .join();
+        Heightmap.primeHeightmaps(chunk, FeatureGoldens.FINAL_HEIGHTMAPS);
+        Heightmap.copyHeightmap(chunk, Heightmap.Types.WORLD_SURFACE, Heightmap.Types.WORLD_SURFACE_WG);
+        Heightmap.copyHeightmap(chunk, Heightmap.Types.OCEAN_FLOOR, Heightmap.Types.OCEAN_FLOOR_WG);
+        chunk.setPersistedStatus(ChunkStatus.TERRAIN);
       }
-      chunk.setPersistedStatus(ChunkStatus.TERRAIN);
-      Heightmap.primeHeightmaps(chunk, FeatureGoldens.FINAL_HEIGHTMAPS);
       return chunk;
     }
 
@@ -394,6 +378,7 @@ public final class WorldSweep {
         }
       }
       ProtoChunk chunk = get(x, z);
+      chunk.setNoiseBiomeChunk(null);
       Region region = new Region(world, chunks, chunk.getPos(), FEATURES_DEPS);
       Region server = new Region(world, chunks, chunk.getPos(), SERVER_DEPS);
       world.level.structures = new StructureManager(server.proxy, options, null);
@@ -419,13 +404,12 @@ public final class WorldSweep {
           }
         }
       }
-      int minQuartY = dimension.minY() >> 2;
+      int minY = dimension.minY();
       for (int s = 0; s < sections.length; s++) {
-        for (int qy = 0; qy < 4; qy++) {
-          for (int qz = 0; qz < 4; qz++) {
-            for (int qx = 0; qx < 4; qx++) {
-              Holder<Biome> biome = chunk.getNoiseBiome((pos.x() << 2) + qx, minQuartY + s * 4 + qy,
-                  (pos.z() << 2) + qz);
+        for (int y = 0; y < 16; y++) {
+          for (int z = 0; z < 16; z++) {
+            for (int x = 0; x < 16; x++) {
+              Holder<Biome> biome = chunk.getBiome(pos.getMinBlockX() + x, minY + s * 16 + y, pos.getMinBlockZ() + z);
               String name = biome.unwrapKey().orElseThrow().identifier().toString();
               Integer index = biomes.get(name);
               if (index == null) {
