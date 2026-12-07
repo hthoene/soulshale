@@ -3,6 +3,21 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## 0.1.0-beta.21
+
+### Performance and memory
+
+- Idle servers on hosts with transparent huge pages set to `always` (the default of several
+  server distributions) no longer grow to well over 100 MiB: Soulshale turns huge pages off for
+  itself on small memory budgets and while idle, without any speed loss. The new setting
+  `performance.memory.huge-pages` (`auto`, `always`, `never`) overrides the choice.
+- `soulshale memory` breaks the remaining memory down into program, allocator reserve, world
+  generators, huge pages and other data.
+
+### Fixes
+
+- A scheduled restart or update now also runs while the empty server is paused.
+
 ## 0.1.0-beta.20
 
 ### Fixes
