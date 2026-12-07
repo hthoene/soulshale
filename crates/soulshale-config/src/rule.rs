@@ -689,6 +689,48 @@ impl RuleValue for HardwareClass {
     }
 }
 
+/// Transparent huge pages of the process (`performance.memory.huge-pages`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum HugePages {
+    /// Off below a memory budget and while the server is empty, else as the system sets them.
+    #[default]
+    Auto,
+    /// As the system sets them (`/sys/kernel/mm/transparent_hugepage/enabled`).
+    System,
+    /// Off for the process.
+    Off,
+}
+
+impl HugePages {
+    const NAMES: [&'static str; 3] = ["auto", "system", "off"];
+
+    /// Its name in the configuration.
+    pub fn name(self) -> &'static str {
+        Self::NAMES[self as usize]
+    }
+}
+
+impl RuleValue for HugePages {
+    const SHAPE: ValueShape = ValueShape::one_of(&Self::NAMES);
+    fn from_toml(value: &toml::Value) -> Result<Self, String> {
+        match value
+            .as_str()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("auto") => Ok(HugePages::Auto),
+            Some("system") => Ok(HugePages::System),
+            Some("off") => Ok(HugePages::Off),
+            _ => Err(format!(
+                "expected \"auto\", \"system\" or \"off\", found {value}"
+            )),
+        }
+    }
+    fn to_toml(&self) -> toml::Value {
+        toml::Value::String(self.name().to_owned())
+    }
+}
+
 /// A list of strings (block ids, …), written as a TOML array or as one comma-separated string
 /// (for environment variables and panels).
 impl RuleValue for Vec<String> {

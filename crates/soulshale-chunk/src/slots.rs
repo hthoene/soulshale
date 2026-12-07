@@ -549,6 +549,12 @@ pub trait ChunkGenerator: Send + Sync {
     /// produces.
     fn trim_idle(&self) {}
 
+    /// Whether the generator's tables are in memory ([`ChunkGenerator::release_memory`] frees
+    /// them), for `soulshale memory`; generators without such tables say `false`.
+    fn tables_in_memory(&self) -> bool {
+        false
+    }
+
     /// Whether chunks get their first animals when they pass the spawn step
     /// (`ChunkGenerator.spawnOriginalMobs`): Vanilla's noise generator does unless its settings
     /// disable mob generation; flat and debug worlds do not.

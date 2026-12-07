@@ -213,6 +213,8 @@ fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
                 builder.memory_release(alloc::release_memory);
                 #[cfg(any(alloc = "jemalloc", alloc = "mimalloc"))]
                 builder.thread_memory_release(alloc::release_thread_memory);
+                #[cfg(alloc = "jemalloc")]
+                builder.memory_reserve(alloc::reserve);
                 if let Some(package) = handed.take() {
                     builder.adopt(package);
                 }

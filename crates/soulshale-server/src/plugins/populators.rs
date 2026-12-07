@@ -88,6 +88,10 @@ impl ChunkGenerator for Populating {
         self.inner.trim_idle();
     }
 
+    fn tables_in_memory(&self) -> bool {
+        self.inner.tables_in_memory()
+    }
+
     fn spawns_original_mobs(&self) -> bool {
         self.inner.spawns_original_mobs()
     }

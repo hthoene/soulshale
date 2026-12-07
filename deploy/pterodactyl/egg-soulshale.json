@@ -743,6 +743,16 @@
       "field_type": "text"
     },
     {
+      "name": "Performance: Memory › Huge Pages",
+      "description": "Transparent huge pages (Linux): where the system backs all memory with them (`enabled` = `always`, the default of some distributions), sparsely used memory of the allocator is filled up to whole 2 MiB pages over time, and an idle server can hold twice the memory it uses. `auto` turns them off for the process below a memory budget of 2 GiB and while the server is empty (after `release-when-empty`), and leaves them as the system sets them otherwise; `system` never changes them; `off` turns them off for the process. default: soulshale.toml decides, else the profile (paper profile: auto). soulshale.toml: performance.memory.huge-pages.",
+      "env_variable": "SOULSHALE_PERFORMANCE__MEMORY__HUGE_PAGES",
+      "default_value": "default",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|in:default,auto,system,off",
+      "field_type": "text"
+    },
+    {
       "name": "Performance: Sleep › After",
       "description": "Seconds without players after which the server sleeps (default 30 minutes); disabled never. Only a server that is paused (`pause-when-empty-seconds` of `server.properties` above 0) sleeps, at the earliest when it pauses, so no game time is lost: a paused server runs no ticks either. It stays awake while RCON, Query or the Bedrock frontend are on, and while plugins are loaded unless `with-plugins` is set. The startup log says whether and when it sleeps. Range: 1 to 86400. Also accepts disabled. Empty: soulshale.toml decides, else the profile (paper profile: 1800). soulshale.toml: performance.sleep.after.",
       "env_variable": "SOULSHALE_PERFORMANCE__SLEEP__AFTER",

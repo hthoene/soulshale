@@ -81,6 +81,20 @@ pub(crate) fn process() -> ProcessStats {
     platform_process()
 }
 
+/// Resident memory in transparent huge pages in bytes (Linux: `AnonHugePages`); `None` where
+/// the system does not tell. Walks the process's page tables, only on demand.
+pub(crate) fn huge_pages() -> Option<u64> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let rollup = std::fs::read_to_string("/proc/self/smaps_rollup").ok()?;
+    rollup
+        .lines()
+        .find_map(|line| line.strip_prefix("AnonHugePages:"))
+        .and_then(|kib| kib.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
+        .map(|kib| kib << 10)
+}
+
 #[cfg(not(any(target_os = "macos", windows)))]
 fn platform_process() -> ProcessStats {
     let mut stats = std::fs::read_to_string("/proc/self/status")
@@ -243,6 +257,8 @@ pub(crate) struct WorldMemory {
     pub(crate) chunks: usize,
     pub(crate) entities: usize,
     pub(crate) block_entities: usize,
+    /// The world generator's tables are in memory.
+    pub(crate) generator: bool,
 }
 
 /// One chunk of a top list.
@@ -300,6 +316,7 @@ pub(crate) fn snapshot(world: &ServerWorld, detail: Detail) -> WorldSnapshot {
                 chunks: level.chunks.memory_bytes(),
                 entities: entity_bytes(entities),
                 block_entities: level.block_entities.memory_bytes(),
+                generator: level.chunks.generator_in_memory(),
             });
         }
         Detail::Chunks | Detail::Entities(_) => {

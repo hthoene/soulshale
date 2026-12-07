@@ -43,17 +43,32 @@ static JEMALLOC_CONF: core::sync::atomic::AtomicPtr<core::ffi::c_char> =
 /// Chooses jemalloc's options for the memory limit before jemalloc starts (its own constructor
 /// runs after the numbered ones): the limit `performance.budget.memory` sets through its
 /// environment variable, else the cgroup's. A limit only the configuration file sets keeps
-/// [`JEMALLOC_OPTIONS`].
+/// [`JEMALLOC_OPTIONS`]. Where `performance.memory.huge-pages` turns transparent huge pages off
+/// (`off`, or `auto` below [`soulshale_server::budget::HUGE_PAGES_MIN_MEMORY`] on a system that
+/// backs all memory with them), they go off here already, so not even the start's memory is
+/// filled up to them.
 #[cfg(all(target_os = "linux", alloc = "jemalloc"))]
 #[used]
 #[unsafe(link_section = ".init_array.00100")]
 static JEMALLOC_TIER: extern "C" fn() = {
     extern "C" fn choose() {
-        if early_limit::memory_limit().is_some_and(|l| l < soulshale_server::budget::TINY_MEMORY) {
+        let limit = early_limit::memory_limit();
+        if limit.is_some_and(|l| l < soulshale_server::budget::TINY_MEMORY) {
             JEMALLOC_CONF.store(
                 JEMALLOC_TINY_OPTIONS.as_ptr().cast_mut(),
                 core::sync::atomic::Ordering::Relaxed,
             );
+        }
+        let huge_pages_off = match early_limit::huge_pages_env() {
+            Some(b"off") => true,
+            None | Some(b"auto" | b"default" | b"") => {
+                limit.is_some_and(|l| l < soulshale_server::budget::HUGE_PAGES_MIN_MEMORY)
+                    && early_limit::system_huge_pages_always()
+            }
+            Some(_) => false,
+        };
+        if huge_pages_off {
+            soulshale_server::budget::huge_pages_off_at_start();
         }
     }
     choose
@@ -84,6 +99,33 @@ mod early_limit {
             // v1 reports "no limit" as a huge number.
             number(&buf[..len]).filter(|&limit| limit < 1 << 60)
         })
+    }
+
+    /// `performance.memory.huge-pages` from its environment variable, trimmed and in lower
+    /// case (at most 8 bytes, longer values are not valid ones); the configuration file is read
+    /// later.
+    pub(super) fn huge_pages_env() -> Option<&'static [u8]> {
+        // SAFETY: as in `memory_limit`.
+        let var = unsafe { libc::getenv(c"SOULSHALE_PERFORMANCE__MEMORY__HUGE_PAGES".as_ptr()) };
+        if var.is_null() {
+            return None;
+        }
+        // SAFETY: a non-null result of `getenv` is a NUL-terminated string.
+        let value = unsafe { CStr::from_ptr(var) }.to_bytes().trim_ascii();
+        Some(match value {
+            v if v.eq_ignore_ascii_case(b"off") => b"off",
+            v if v.eq_ignore_ascii_case(b"auto") => b"auto",
+            v if v.eq_ignore_ascii_case(b"default") => b"default",
+            b"" => b"",
+            _ => b"other",
+        })
+    }
+
+    /// Whether the system backs all anonymous memory with transparent huge pages.
+    pub(super) fn system_huge_pages_always() -> bool {
+        let mut mode = [0u8; 64];
+        read(c"/sys/kernel/mm/transparent_hugepage/enabled", &mut mode)
+            .is_some_and(|len| mode[..len].windows(8).any(|w| w == b"[always]"))
     }
 
     /// The smallest `memory.max` or `memory.high` from the process's cgroup up to the root.
@@ -165,6 +207,43 @@ fn jemalloc_command(name: &core::ffi::CStr) {
             0,
         );
     }
+}
+
+/// Bytes of freed pages jemalloc keeps in its arenas for reuse (dirty and muzzy, all arenas):
+/// its background thread returns them about a second after they were freed. Readable without
+/// jemalloc's statistics.
+#[cfg(alloc = "jemalloc")]
+pub(crate) fn reserve() -> Option<u64> {
+    let read = |name: &core::ffi::CStr| -> Option<usize> {
+        let mut value = 0usize;
+        let mut len = core::mem::size_of::<usize>();
+        // SAFETY: `name` is a read-only `size_t` value, `value` a writable `size_t` of `len`
+        // bytes.
+        let failed = unsafe {
+            tikv_jemalloc_sys::mallctl(
+                name.as_ptr(),
+                (&raw mut value).cast(),
+                &raw mut len,
+                core::ptr::null_mut(),
+                0,
+            )
+        };
+        (failed == 0).then_some(value)
+    };
+    let mut epoch = 1u64;
+    // SAFETY: writing the `uint64_t` epoch refreshes the arena figures read below.
+    unsafe {
+        tikv_jemalloc_sys::mallctl(
+            c"epoch".as_ptr(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            (&raw mut epoch).cast(),
+            core::mem::size_of::<u64>(),
+        );
+    }
+    let page = read(c"arenas.page")?;
+    let pages = read(c"stats.arenas.4096.pdirty")? + read(c"stats.arenas.4096.pmuzzy")?;
+    u64::try_from(pages * page).ok()
 }
 
 /// mimalloc, with blocks of 128-512 KiB on pages of their own (#412).

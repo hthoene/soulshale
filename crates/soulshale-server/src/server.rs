@@ -1217,6 +1217,11 @@ impl Server {
         self.budget.limits()
     }
 
+    /// Bytes of freed memory the allocator keeps for reuse, if it tells.
+    pub(crate) fn memory_reserve(&self) -> Option<u64> {
+        self.budget.memory_reserve()
+    }
+
     /// Runs `each` on every loaded world between its ticks (on its thread), then `then` with
     /// the results in world order once every world ran it. Worlds that unload first never
     /// answer; `then` does not run then.

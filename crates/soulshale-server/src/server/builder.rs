@@ -22,6 +22,7 @@ pub struct ServerBuilder {
     pub(super) wrap_generator: Option<GeneratorWrap>,
     memory_release: Option<fn()>,
     thread_memory_release: Option<fn()>,
+    memory_reserve: Option<fn() -> Option<u64>>,
     /// [`ServerBuilder::sleep`].
     sleep: bool,
     /// [`ServerBuilder::inherit`].
@@ -57,6 +58,7 @@ impl ServerBuilder {
             wrap_generator: None,
             memory_release: None,
             thread_memory_release: None,
+            memory_reserve: None,
             sleep: false,
             inherited: None,
             handed: None,
@@ -80,6 +82,13 @@ impl ServerBuilder {
     /// long-lived thread then runs it at its next idle point after every memory release.
     pub fn thread_memory_release(&mut self, release: fn()) -> &mut Self {
         self.thread_memory_release = Some(release);
+        self
+    }
+
+    /// The allocator's way to tell how much freed memory it keeps for reuse, in bytes
+    /// (`soulshale memory`).
+    pub fn memory_reserve(&mut self, reserve: fn() -> Option<u64>) -> &mut Self {
+        self.memory_reserve = Some(reserve);
         self
     }
 
@@ -217,6 +226,9 @@ impl ServerBuilder {
             budget.set_memory_release(release);
         }
         budget.set_thread_memory_release(self.thread_memory_release.unwrap_or(|| {}));
+        if let Some(reserve) = self.memory_reserve {
+            budget.set_memory_reserve(reserve);
+        }
         log::info!("Hardware budget: {}", budget.describe());
         let workers = match config.server.threads.compute {
             0 => budget.default_workers(),

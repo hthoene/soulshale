@@ -81,6 +81,7 @@ impl Server {
     pub(super) fn release_memory_when_empty(&mut self) {
         if self.empty_ticks == 0 {
             self.memory_settle_ticks = 0;
+            self.budget.huge_pages().set_idle(false);
             return;
         }
         if self.memory_settle_ticks > 0 {
@@ -108,6 +109,8 @@ impl Server {
             return;
         }
         log::debug!("Server empty: releasing memory");
+        // Before the release, so what it frees is not filled up to huge pages again.
+        self.budget.huge_pages().set_idle(true);
         self.global.templates.trim();
         self.global.systems.release_advancements();
         self.compute.release_memory();
