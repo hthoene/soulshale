@@ -32,7 +32,7 @@
 #   the native example plugins and the Bukkit/Paper layer of the private repository
 #   soulshale-bukkit (JVM, HelloBukkit, VBench), both rebuilt by soulshale-autodeploy. Plugins are
 #   added and removed with `soulshale-plugin 30040 add|remove|list`. No other instance has the layer.
-# - Soulshale 30100: public server (#375; one persistent world, never reset, survival, difficulty
+# - Soulshale 30100: public server (#375; one world, reset every Monday 04:00 Berlin time, survival, difficulty
 #   normal, no whitelist, 50 slots, profile vanilla, spawn protection 128, session recording,
 #   daily backups kept 3 days; drop-in public.conf with tighter memory and CPU limits, no forced
 #   creative mode).
@@ -2322,7 +2322,7 @@ write_if_changed /etc/systemd/system/soulshale@30100.service.d/public.conf <<'EO
 Environment=SOULSHALE_DEBUG__SESSION_RECORDING=true
 # Session recordings need the world in Vanilla's region files.
 Environment=SOULSHALE_STORAGE__WORLD_FORMAT=anvil
-# The world is never reset: a backup every day (Soulshale's backup.*), the newest 3 kept.
+# A backup every day (Soulshale's backup.*), the newest 3 kept.
 Environment=SOULSHALE_BACKUP__INTERVAL=1440
 Environment=SOULSHALE_BACKUP__KEEP=3
 # Replaces the unit's ExecStartPre (testserver-creative): nobody is forced into creative here.
@@ -2343,8 +2343,8 @@ for kv in white-list=false enforce-whitelist=false gamemode=survival force-gamem
 done
 # Two lines with legacy colour codes, escaped for server.properties (\u00A7 = section sign):
 # "✦ Soulshale ✦ Minecraft 26.3" (gold, the name bold yellow, the version grey) and
-# "Persistent survival world" (green). Both fit the server list.
-motd30100='\u00A76\u2726 \u00A7e\u00A7lSoulshale\u00A76 \u2726 \u00A77Minecraft 26.3\n\u00A7aPersistent survival world'
+# "Survival world · resets every Monday" (green, the reset grey). Both fit the server list.
+motd30100='\u00A76\u2726 \u00A7e\u00A7lSoulshale\u00A76 \u2726 \u00A77Minecraft 26.3\n\u00A7aSurvival world \u00A77\u00B7 resets every Monday'
 if ! grep -qxF "motd=$motd30100" "$props30100"; then
     sed -i '/^motd=/d' "$props30100"
     printf 'motd=%s\n' "$motd30100" >> "$props30100"
@@ -2623,7 +2623,7 @@ EOF
 systemctl daemon-reload
 systemctl enable --quiet --now soulshale-replays-sync.timer
 
-echo "== no world resets (30100 keeps its world, with daily backups)"
+echo "== no daily world resets (30100: weekly reset of the private deployment, daily backups)"
 # The daily reset of 30100 is gone: its timer, units and script are removed. Earlier resets stay
 # archived in /var/lib/soulshale-world-archive/30100/.
 systemctl disable --quiet --now soulshale-world-reset@30100.timer 2> /dev/null || true
