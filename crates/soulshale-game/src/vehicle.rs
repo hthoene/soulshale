@@ -1137,9 +1137,12 @@ pub fn passenger_offset(
             offset += 0.2;
         }
     }
-    // `new Vec3(0, rideHeight, offset).yRot(-yRot * PI / 180)`.
-    let a = -y_rot * std::f32::consts::PI / 180.0;
-    let (sin, cos) = (f64::from(a.sin()), f64::from(a.cos()));
+    // `new Vec3(0, rideHeight, offset).yRot(-yRot * (float) (PI / 180))`.
+    let a = f64::from(-y_rot * crate::mob::DEG_TO_RAD);
+    let (sin, cos) = (
+        f64::from(soulshale_base::math::sin(a)),
+        f64::from(soulshale_base::math::cos(a)),
+    );
     let z = f64::from(offset);
     Vec3::new(z * sin, b.kind.ride_height(), z * cos)
 }

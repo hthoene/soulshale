@@ -306,7 +306,7 @@ impl<'t> Eval<'t, '_> {
                             if left == 0.0 && right == 0.0 {
                                 f32::NAN
                             } else {
-                                f64::from(left).powf(f64::from(right)) as f32
+                                soulshale_base::jmath::pow(f64::from(left), f64::from(right)) as f32
                             }
                         }
                         _ => left / right,

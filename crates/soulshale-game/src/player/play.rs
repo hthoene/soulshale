@@ -702,7 +702,7 @@ pub fn dig_effects(speed: f32, dig_speed: Option<i32>, fatigue: Option<i32>) -> 
             clippy::as_conversions,
             reason = "Java's primitive cast"
         )]
-        let scale = 0.3_f64.powi(amplifier.saturating_add(1)) as f32;
+        let scale = soulshale_base::jmath::pow(0.3, f64::from(amplifier.saturating_add(1))) as f32;
         speed *= scale;
     }
     speed

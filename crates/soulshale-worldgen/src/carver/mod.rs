@@ -701,7 +701,8 @@ impl RandomSource for CarverRandom {
             let y = 2.0 * self.next_double() - 1.0;
             let radius_squared = x * x + y * y;
             if radius_squared < 1.0 && radius_squared != 0.0 {
-                let multiplier = (-2.0 * radius_squared.ln() / radius_squared).sqrt();
+                let multiplier =
+                    (-2.0 * soulshale_base::jmath::log(radius_squared) / radius_squared).sqrt();
                 self.next_next_gaussian = Some(y * multiplier);
                 return x * multiplier;
             }

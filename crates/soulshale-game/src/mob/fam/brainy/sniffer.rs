@@ -203,13 +203,21 @@ fn can_sniff(t: &Tick<'_, '_>) -> bool {
         && crate::mob::tame::leash_holder(t.ents, t.id).is_none()
 }
 
-/// `getHeadBlock`: 2.25 ahead at the feet + 0.2.
+/// `getHeadBlock`: 2.25 along `getForward` (`Vec3.directionFromRotation`), at the feet + 0.2.
 fn head_block(t: &Tick<'_, '_>) -> BlockPos {
-    let y_rot = t.core().rot().y_rot;
-    let rad = f64::from(y_rot) * std::f64::consts::PI / 180.0;
-    let (sin, cos) = (rad.sin(), rad.cos());
+    use soulshale_base::math::{cos, sin};
+    let rot = t.core().rot();
+    let y = f64::from(-rot.y_rot * crate::mob::DEG_TO_RAD - std::f32::consts::PI);
+    let x = f64::from(-rot.x_rot * crate::mob::DEG_TO_RAD);
+    let x_cos = -cos(x);
+    let forward = Vec3::new(
+        f64::from(sin(y) * x_cos),
+        f64::from(sin(x)),
+        f64::from(cos(y) * x_cos),
+    );
     let p = t.pos();
-    BlockPos::containing(p.x - sin * 2.25, p.y + f64::from(0.2_f32), p.z + cos * 2.25)
+    let head = p + forward * 2.25;
+    BlockPos::containing(head.x, p.y + f64::from(0.2_f32), head.z)
 }
 
 fn explored(t: &Tick<'_, '_>) -> Vec<GlobalPos> {

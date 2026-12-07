@@ -711,10 +711,10 @@ fn apply_item_blocking(
     let pos = entity.as_ref().pos();
     let angle = match source.position {
         Some(at) => {
-            let head = f64::from(entity.as_ref().rot().y_head_rot) * std::f64::consts::PI / 180.0;
-            let view = Vec3::new(-head.sin(), 0.0, head.cos());
+            // `calculateViewVector(0, yHeadRot)`; `Math.acos` gives NaN past ±1, as in Vanilla.
+            let view = crate::mob::view_vector(0.0, entity.as_ref().rot().y_head_rot);
             let to = Vec3::new(at.x - pos.x, 0.0, at.z - pos.z).normalize();
-            to.dot(view).clamp(-1.0, 1.0).acos()
+            soulshale_base::jmath::acos(to.dot(view))
         }
         None => f64::from(std::f32::consts::PI),
     };

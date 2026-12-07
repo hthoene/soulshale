@@ -642,8 +642,8 @@ fn direction_within_radians(
     let y_radians = center + f64::from(2.0 * random.next_float() - 1.0) * max_radians;
     let dist = soulshale_base::math::lerp(random.next_double().sqrt(), 0.0, max_horizontal)
         * f64::from(std::f32::consts::SQRT_2);
-    let xt = -dist * y_radians.sin();
-    let zt = dist * y_radians.cos();
+    let xt = -dist * soulshale_base::jmath::sin(y_radians);
+    let zt = dist * soulshale_base::jmath::cos(y_radians);
     if xt.abs() > max_horizontal || zt.abs() > max_horizontal {
         return None;
     }
@@ -799,9 +799,9 @@ pub fn tick_move_control(t: &mut Tick<'_, '_>) {
         s
     };
     let phase = f64::from(t.mob_ref().tick_count + t.core().network_id().0);
-    let push = (phase * 0.5).sin() * 0.05;
+    let push = soulshale_base::jmath::sin(phase * 0.5) * 0.05;
     let (sin, cos) = java_sin_cos(rot.y_rot);
-    let y_push = (phase * 0.75).sin() * 0.05;
+    let y_push = soulshale_base::jmath::sin(phase * 0.75) * 0.05;
     let v = t.velocity();
     t.set_velocity(
         v + Vec3::new(
@@ -1055,7 +1055,10 @@ pub fn in_water_spawn_position_ok(level: &Level, pos: BlockPos) -> bool {
 /// `Math.sin` and `Math.cos` of `yRot * (float)(Math.PI / 180.0)`.
 fn java_sin_cos(y_rot: f32) -> (f64, f64) {
     let rad = f64::from(y_rot * (std::f64::consts::PI / 180.0) as f32);
-    (rad.sin(), rad.cos())
+    (
+        soulshale_base::jmath::sin(rad),
+        soulshale_base::jmath::cos(rad),
+    )
 }
 
 #[cfg(test)]

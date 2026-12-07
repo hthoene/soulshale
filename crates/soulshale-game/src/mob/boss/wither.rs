@@ -676,8 +676,8 @@ fn direction_within_radians(
     let y_radians = center + f64::from(2.0 * random.next_float() - 1.0) * max_radians;
     let dist = soulshale_base::math::lerp(random.next_double().sqrt(), 0.0, max_dist)
         * std::f64::consts::SQRT_2;
-    let xt = -dist * y_radians.sin();
-    let zt = dist * y_radians.cos();
+    let xt = -dist * soulshale_base::jmath::sin(y_radians);
+    let zt = dist * soulshale_base::jmath::cos(y_radians);
     if xt.abs() > max_dist || zt.abs() > max_dist {
         return None;
     }

@@ -594,6 +594,26 @@ fn version_numbers(version: &str) -> Vec<u64> {
 
 /// Whether the layer's `config.toml` sets `jvm.java-home`.
 fn configured_java_home(layer: &Path) -> bool {
+    configured_java_home_path(layer).is_some()
+}
+
+/// The `java` binary of the runtime installed for the layer in `plugins/bukkit/` (its
+/// `jvm.java-home` or `runtime/`), else of `$JAVA_HOME` or the `PATH`; `None` without one.
+/// Never downloads one.
+pub(crate) fn java_binary(plugins: &Path) -> Option<PathBuf> {
+    let layer = plugins.join("bukkit");
+    configured_java_home_path(&layer)
+        .or_else(|| runtime_home(&layer.join("runtime")))
+        .map(|home| {
+            home.join("bin")
+                .join(format!("java{}", std::env::consts::EXE_SUFFIX))
+        })
+        .filter(|java| java.is_file())
+        .or_else(soulshale_base::jmath::JavaMath::find_java)
+}
+
+/// The `jvm.java-home` the layer's `config.toml` sets, if any.
+fn configured_java_home_path(layer: &Path) -> Option<PathBuf> {
     fs::read_to_string(layer.join("config.toml"))
         .ok()
         .and_then(|text| text.parse::<soulshale_config::toml::Table>().ok())
@@ -602,9 +622,9 @@ fn configured_java_home(layer: &Path) -> bool {
                 .get("jvm")?
                 .get("java-home")?
                 .as_str()
-                .map(str::to_owned)
+                .map(PathBuf::from)
         })
-        .is_some_and(|home| !home.is_empty())
+        .filter(|home| !home.as_os_str().is_empty())
 }
 
 /// Whether `home` is a Java home with `libjvm` (`bin/server/jvm.dll` on Windows) of at least

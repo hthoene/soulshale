@@ -333,8 +333,9 @@ pub fn stand_up_position(
     };
     // `right.isFacingAngle(yaw)`.
     let (rx, rz) = dir_xz(right);
-    let a = yaw * crate::mob::DEG_TO_RAD;
-    let facing = f64::from(rx) * f64::from(-a.sin()) + f64::from(rz) * f64::from(a.cos()) > 0.0;
+    let a = f64::from(yaw * crate::mob::DEG_TO_RAD);
+    let (dx, dz) = (-soulshale_base::math::sin(a), soulshale_base::math::cos(a));
+    let facing = f64::from(rx) * f64::from(dx) + f64::from(rz) * f64::from(dz) > 0.0;
     let side = if facing { right.opposite() } else { right };
     let (fx, fz) = dir_xz(forward);
     let (sx, sz) = dir_xz(side);

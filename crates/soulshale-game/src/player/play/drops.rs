@@ -246,11 +246,11 @@ pub fn throw_motion(
     own_random: &mut i64,
 ) -> (Vec3, Vec3) {
     let y = pos.y + eye_height - f64::from(0.3_f32);
-    let deg = std::f64::consts::PI / 180.0;
-    let sin_x = sin(f64::from(x_rot) * deg);
-    let cos_x = cos(f64::from(x_rot) * deg);
-    let sin_y = sin(f64::from(y_rot) * deg);
-    let cos_y = cos(f64::from(y_rot) * deg);
+    let deg = crate::mob::DEG_TO_RAD;
+    let sin_x = sin(f64::from(x_rot * deg));
+    let cos_x = cos(f64::from(x_rot * deg));
+    let sin_y = sin(f64::from(y_rot * deg));
+    let cos_y = cos(f64::from(y_rot * deg));
     // The player's own random, not the level's.
     let mut r = soulshale_base::random::LegacyRandom::from_state(*own_random);
     let (dir, pow2, spread) = {
@@ -262,9 +262,11 @@ pub fn throw_motion(
     };
     *own_random = r.state();
     let velocity = Vec3::new(
-        f64::from(-sin_y * cos_x * 0.3) + f64::from(dir).cos() * f64::from(pow2),
+        f64::from(-sin_y * cos_x * 0.3)
+            + soulshale_base::jmath::cos(f64::from(dir)) * f64::from(pow2),
         f64::from(-sin_x * 0.3 + 0.1 + spread * 0.1),
-        f64::from(cos_y * cos_x * 0.3) + f64::from(dir).sin() * f64::from(pow2),
+        f64::from(cos_y * cos_x * 0.3)
+            + soulshale_base::jmath::sin(f64::from(dir)) * f64::from(pow2),
     );
     (Vec3::new(pos.x, y, pos.z), velocity)
 }

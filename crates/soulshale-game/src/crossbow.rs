@@ -269,12 +269,13 @@ pub fn shot_pitch(random: &mut LegacyRandom, index: usize) -> f32 {
 
 type V3 = [f32; 3];
 
+/// `Math.sin(float)`: `(float) java.lang.Math.sin(a)`.
 fn jsin(a: f32) -> f32 {
-    f64::from(a).sin() as f32
+    soulshale_base::jmath::sin(f64::from(a)) as f32
 }
 
 /// `Math.cosFromSin(sin, angle)`.
-fn cos_from_sin(sin: f32, angle: f32) -> f32 {
+pub(crate) fn cos_from_sin(sin: f32, angle: f32) -> f32 {
     const PI: f32 = std::f32::consts::PI;
     const PI2: f32 = PI * 2.0;
     const PI_HALF: f32 = PI * 0.5;
@@ -283,6 +284,18 @@ fn cos_from_sin(sin: f32, angle: f32) -> f32 {
     let mut b = a - ((a / PI2) as i32) as f32 * PI2;
     if b < 0.0 {
         b += PI2;
+    }
+    if b >= PI { -cos } else { cos }
+}
+
+/// `Math.cosFromSin(double sin, double angle)`.
+fn cos_from_sin_d(sin: f64, angle: f64) -> f64 {
+    use std::f64::consts::PI;
+    let cos = (1.0 - sin * sin).sqrt();
+    let a = angle + PI / 2.0;
+    let mut b = a - f64::from((a / (PI * 2.0)) as i32) * (PI * 2.0);
+    if b < 0.0 {
+        b += PI * 2.0;
     }
     if b >= PI { -cos } else { cos }
 }
@@ -363,9 +376,9 @@ fn shot_vector_at(x_rot: f32, y_rot: f32, original: Vec3, angle: f32) -> V3 {
 fn shot_vector_view(x_rot: f32, y_rot: f32, angle: f32) -> V3 {
     let up = up_vector(x_rot, y_rot);
     let half = f64::from(angle * crate::mob::DEG_TO_RAD) * 0.5;
-    let s = half.sin();
+    let s = soulshale_base::jmath::sin(half);
     let (qx, qy, qz) = ((up.x * s) as f32, (up.y * s) as f32, (up.z * s) as f32);
-    let qw = half.cos() as f32;
+    let qw = cos_from_sin_d(s, half) as f32;
     let [x, y, z] = to_v3(crate::mob::view_vector(x_rot, y_rot));
     let (xx, yy, zz, ww) = (qx * qx, qy * qy, qz * qz, qw * qw);
     let (xy, xz, yz, xw) = (qx * qy, qx * qz, qy * qz, qx * qw);

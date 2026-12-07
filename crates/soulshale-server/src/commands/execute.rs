@@ -179,8 +179,12 @@ fn facing(source: &CommandSource, at: Vec3) -> CommandSource {
     let from = source.anchor_pos();
     let (xd, yd, zd) = (at.x - from.x, at.y - from.y, at.z - from.z);
     let sd = (xd * xd + zd * zd).sqrt();
-    let x_rot = wrap_degrees(-(yd.atan2(sd).to_degrees() as f32));
-    let y_rot = wrap_degrees(zd.atan2(xd).to_degrees() as f32 - 90.0);
+    // `Mth.atan2(..) * 180.0F / (float)Math.PI`: the float constant folded, the product in
+    // double.
+    let to_degrees = f64::from(180.0_f32 / std::f32::consts::PI);
+    let atan2 = soulshale_base::math::atan2;
+    let x_rot = wrap_degrees((-(atan2(yd, sd) * to_degrees)) as f32);
+    let y_rot = wrap_degrees((atan2(zd, xd) * to_degrees) as f32 - 90.0);
     let mut out = source.clone();
     out.rot = (y_rot, x_rot);
     out

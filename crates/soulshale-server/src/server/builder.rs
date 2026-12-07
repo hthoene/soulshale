@@ -429,6 +429,13 @@ impl ServerBuilder {
             let templates = Arc::clone(&templates);
             let config = Arc::new(config.clone());
             let dense_chunks = budget.memory_plan().dense_chunks;
+            // Java's own `Math` results for the rare ulp-sensitive decisions (#300): only in the
+            // `vanilla` profile, with a runtime already installed; its JVM starts on first use.
+            let java_math = (config.profile == Profile::Vanilla)
+                .then(|| crate::plugins::java_binary(&dir.join("plugins")))
+                .flatten()
+                .and_then(|java| soulshale_base::jmath::JavaMath::new(&java))
+                .map(|t| Arc::new(t) as Arc<dyn soulshale_base::jmath::MathOracle>);
             move || -> Box<dyn ChunkGeneratorProvider> {
                 Box::new(crate::world_setup::BuiltInGenerators {
                     packs,
@@ -438,6 +445,7 @@ impl ServerBuilder {
                     templates: Arc::clone(&templates),
                     config: Arc::clone(&config),
                     dense_chunks,
+                    java_math: java_math.clone(),
                 })
             }
         };

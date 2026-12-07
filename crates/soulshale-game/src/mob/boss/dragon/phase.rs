@@ -636,7 +636,9 @@ fn strafe_tick(t: &mut Tick<'_, '_>) {
             )
             .normalize();
             let dot = dir.dot(aim) as f32;
-            let angle = (f64::from(dot).acos() * f64::from(57.295_776_f32)) as f32 + 0.5;
+            let angle = (soulshale_base::jmath::acos(f64::from(dot)) * f64::from(57.295_776_f32))
+                as f32
+                + 0.5;
             if st_ref(t).phases.strafe.fireball_charge >= 5 && (0.0..10.0).contains(&angle) {
                 let view = super::view_vector(0.0, yr);
                 let head = st_ref(t).parts[HEAD];
@@ -897,7 +899,8 @@ fn scanning_tick(t: &mut Tick<'_, '_>) {
         )
         .normalize();
         let dot = dir.dot(aim) as f32;
-        let angle = (f64::from(dot).acos() * f64::from(57.295_776_f32)) as f32 + 0.5;
+        let angle =
+            (soulshale_base::jmath::acos(f64::from(dot)) * f64::from(57.295_776_f32)) as f32 + 0.5;
         if !(0.0..=10.0).contains(&angle) {
             let head = st_ref(t).parts[HEAD];
             let (xa, za) = (tp.x - head.x, tp.z - head.z);

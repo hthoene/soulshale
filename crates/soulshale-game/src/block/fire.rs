@@ -346,8 +346,8 @@ pub fn can_spread_fire_around(level: &Level, pos: BlockPos) -> bool {
                 .is_some_and(|player| player.game_mode != GameMode::Spectator)
                 && ents.store.get(id).is_some_and(|e| {
                     let p = e.pos();
-                    ((p.x - x).powi(2) + (p.y - y).powi(2) + (p.z - z).powi(2)).sqrt()
-                        < f64::from(radius)
+                    let (dx, dy, dz) = (x - p.x, y - p.y, z - p.z);
+                    (dx * dx + dy * dy + dz * dz).sqrt() < f64::from(radius)
                 });
             found
         });
@@ -614,8 +614,8 @@ mod tests {
             player.game_mode != GameMode::Spectator
                 && level.entities.store.get(id).is_some_and(|e| {
                     let p = e.pos();
-                    ((p.x - x).powi(2) + (p.y - y).powi(2) + (p.z - z).powi(2)).sqrt()
-                        < f64::from(radius)
+                    let (dx, dy, dz) = (x - p.x, y - p.y, z - p.z);
+                    (dx * dx + dy * dy + dz * dz).sqrt() < f64::from(radius)
                 })
         })
     }

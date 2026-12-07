@@ -189,9 +189,18 @@ fn quaternion(tag: Option<&Tag>) -> Option<[f32; 4]> {
         return None;
     };
     let angle = float(c, "angle")?;
-    // `new Quaternionf(new AxisAngle4f(angle, axis))`: the axis as given.
+    // `new Quaternionf(new AxisAngle4f(angle, axis))`: the axis as given, the angle taken
+    // into `[0, 2π)`.
     let [x, y, z] = floats::<3>(c.get("axis"))?;
-    let (s, c) = ((angle * 0.5).sin(), (angle * 0.5).cos());
+    let tau = (std::f64::consts::PI * 2.0) as f32;
+    let angle = if angle < 0.0 {
+        tau + angle % tau
+    } else {
+        angle
+    } % tau;
+    let half = angle * 0.5;
+    let s = soulshale_base::jmath::sin(f64::from(half)) as f32;
+    let c = crate::crossbow::cos_from_sin(s, half);
     Some([x * s, y * s, z * s, c])
 }
 

@@ -191,7 +191,9 @@ fn pounce_pitch(t: &mut Tick<'_, '_>) {
             -1.0
         };
         // `Mth.RAD_TO_DEG`, a float constant.
-        let r = sign * (horizontal / len).acos() * f64::from(180.0_f32 / std::f32::consts::PI);
+        let r = sign
+            * soulshale_base::jmath::acos(horizontal / len)
+            * f64::from(180.0_f32 / std::f32::consts::PI);
         {
             rot.x_rot = nav::clamp_x_rot(r as f32);
         }
@@ -1211,8 +1213,8 @@ pub fn start(t: &mut Tick<'_, '_>, g: &mut Goal) {
 fn reset_look(t: &mut Tick<'_, '_>, rel_x: &mut f64, rel_z: &mut f64, look_time: &mut i32) {
     let r = &mut t.mob().random;
     let a = std::f64::consts::TAU * r.next_double();
-    *rel_x = a.cos();
-    *rel_z = a.sin();
+    *rel_x = soulshale_base::jmath::cos(a);
+    *rel_z = soulshale_base::jmath::sin(a);
     *look_time = reduced(80 + r.next_int_bounded(20));
 }
 

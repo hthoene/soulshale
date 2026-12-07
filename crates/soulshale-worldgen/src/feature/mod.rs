@@ -547,6 +547,18 @@ pub struct FeatureEnv {
     pub context: WorldGenerationContext,
     /// Placed features per biome id (`BiomeGenerationSettings.hasFeature`, for the biome filter).
     pub biome_feature_sets: Vec<FxHashSet<PlacedFeatureId>>,
+    /// Java's own `Math` results for the decisions on their last ulp (#300); set once, only in
+    /// the `vanilla` profile with a Java runtime at hand.
+    pub java_math: std::sync::OnceLock<std::sync::Arc<dyn soulshale_base::jmath::MathOracle>>,
+}
+
+impl FeatureEnv {
+    /// The Java `Math` oracle, if set.
+    pub fn java_math(&self) -> Option<&dyn soulshale_base::jmath::MathOracle> {
+        self.java_math
+            .get()
+            .map(|o| &**o as &dyn soulshale_base::jmath::MathOracle)
+    }
 }
 
 /// What a placing feature works with: the region, the dimension's feature data and the
@@ -819,6 +831,7 @@ impl FeatureSet {
                 registry,
                 context,
                 biome_feature_sets,
+                java_math: std::sync::OnceLock::new(),
             },
             steps,
             step_index,

@@ -433,9 +433,9 @@ pub fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
         let far = {
             let c = m.restrict_center;
             let r = f64::from(radius + 16);
-            f64::from(c.x - here.x).powi(2)
-                + f64::from(c.y - here.y).powi(2)
-                + f64::from(c.z - here.z).powi(2)
+            soulshale_base::math::square(f64::from(c.x - here.x))
+                + soulshale_base::math::square(f64::from(c.y - here.y))
+                + soulshale_base::math::square(f64::from(c.z - here.z))
                 >= r * r
         };
         if !m.has_restriction() || far || m.restrict_radius != radius {

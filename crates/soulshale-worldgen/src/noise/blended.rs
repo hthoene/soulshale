@@ -1,6 +1,8 @@
 //! The noise part of `BlendedNoise` (the legacy `old_blended_noise` terrain density): its three
 //! smeared Perlin stacks and their range.
 
+use soulshale_base::jmath;
+
 use super::perlin::SmearedPerlinNoise;
 use super::stack::{Layer, NoiseStack};
 use super::{Kind, Noise};
@@ -36,7 +38,7 @@ fn create_fbm(
     assert!(first_octave <= 0, "firstOctave>0");
     let octaves = -first_octave + 1;
     let mut factor = 1.0;
-    value_factor /= 2.0_f64.powf(f64::from(octaves)) - 1.0;
+    value_factor /= jmath::pow(2.0, f64::from(octaves)) - 1.0;
     let mut layers = Vec::with_capacity(octaves as usize);
     for _ in 0..octaves {
         layers.push(Layer {
@@ -82,7 +84,7 @@ pub fn blended_noise_range(y_scale: f64, smear_scale_multiplier: f64) -> Interva
     let smear_scale_y = BASE_SCALE * y_scale * smear_scale_multiplier;
     let octaves = -LIMIT_FIRST_OCTAVE + 1;
     let mut factor = 1.0;
-    let mut value_factor = f64::from(LIMIT_FACTOR) / (2.0_f64.powf(f64::from(octaves)) - 1.0);
+    let mut value_factor = f64::from(LIMIT_FACTOR) / (jmath::pow(2.0, f64::from(octaves)) - 1.0);
     let mut range = Interval::of_exact(0.0);
     for _ in 0..octaves {
         let layer = SmearedPerlinNoise::range_of(smear_scale_y * factor)

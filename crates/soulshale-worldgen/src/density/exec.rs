@@ -335,15 +335,7 @@ pub trait ContextSampler: Send + Sync + std::fmt::Debug {
     fn sample_volume(&self, out: &mut [f32], volume: &DensityVolume);
 }
 
-/// Java `Math.pow`: unlike C's `pow`, a NaN exponent and `(±1) ^ ±∞` give NaN.
-#[inline]
-fn java_pow(base: f64, exponent: f64) -> f64 {
-    if exponent.is_nan() || (exponent.is_infinite() && base.abs() == 1.0) {
-        f64::NAN
-    } else {
-        base.powf(exponent)
-    }
-}
+use soulshale_base::jmath::pow as java_pow;
 
 /// `DistanceMetric.compute(dx, dy, dz)`.
 #[inline]
@@ -791,7 +783,9 @@ impl Program {
             Op::Reciprocal { input } => 1.0 / self.value(ctx, input, x, y, z),
             Op::Negate { input } => -self.value(ctx, input, x, y, z),
             Op::Squeeze { input } => squeeze(self.value(ctx, input, x, y, z)),
-            Op::Log { input } => f64::from(self.value(ctx, input, x, y, z)).ln() as f32,
+            Op::Log { input } => {
+                soulshale_base::jmath::log(f64::from(self.value(ctx, input, x, y, z))) as f32
+            }
             Op::Sign { input } => signum_f(self.value(ctx, input, x, y, z)),
             Op::RoundToInteger { mode, input } => {
                 mode.round_to_integer(self.value(ctx, input, x, y, z))

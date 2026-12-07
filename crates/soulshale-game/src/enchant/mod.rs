@@ -160,9 +160,10 @@ impl LevelValue {
                 .and_then(|i| values.get(i))
                 .copied()
                 .unwrap_or_else(|| fallback.calculate(level)),
-            LevelValue::Exponent(base, power) => {
-                f64::from(base.calculate(level)).powf(f64::from(power.calculate(level))) as f32
-            }
+            LevelValue::Exponent(base, power) => soulshale_base::jmath::pow(
+                f64::from(base.calculate(level)),
+                f64::from(power.calculate(level)),
+            ) as f32,
         }
     }
 }
@@ -212,8 +213,10 @@ impl ValueEffect {
             ValueEffect::AllOf(list) => list.iter().fold(value, |acc, e| e.process(level, acc)),
             ValueEffect::Exponential(base, exponent) => {
                 (f64::from(value)
-                    * f64::from(base.calculate(level)).powf(f64::from(exponent.calculate(level))))
-                    as f32
+                    * soulshale_base::jmath::pow(
+                        f64::from(base.calculate(level)),
+                        f64::from(exponent.calculate(level)),
+                    )) as f32
             }
         }
     }

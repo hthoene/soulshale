@@ -159,9 +159,9 @@ pub fn gateway_order(seed: i64) -> Vec<i32> {
 pub fn gateway_pos(index: i32) -> BlockPos {
     let a = 2.0 * (-std::f64::consts::PI + std::f64::consts::PI / 20.0 * f64::from(index));
     BlockPos::new(
-        soulshale_base::math::floor(96.0 * a.cos()),
+        soulshale_base::math::floor(96.0 * soulshale_base::jmath::cos(a)),
         75,
-        soulshale_base::math::floor(96.0 * a.sin()),
+        soulshale_base::math::floor(96.0 * soulshale_base::jmath::sin(a)),
     )
 }
 
