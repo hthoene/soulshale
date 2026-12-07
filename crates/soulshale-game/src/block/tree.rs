@@ -231,6 +231,7 @@ impl TreeFeatures {
             registry: parser.finish(),
             context: WorldGenerationContext::new(min_y, height, sea_level),
             biome_feature_sets: Vec::new(),
+            trig: std::sync::OnceLock::new(),
         };
         Ok(Self {
             env,

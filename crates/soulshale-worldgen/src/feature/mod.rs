@@ -547,6 +547,18 @@ pub struct FeatureEnv {
     pub context: WorldGenerationContext,
     /// Placed features per biome id (`BiomeGenerationSettings.hasFeature`, for the biome filter).
     pub biome_feature_sets: Vec<FxHashSet<PlacedFeatureId>>,
+    /// Java's `Math.sin`/`Math.cos` for the decisions on their last ulp (#300); set once, only
+    /// in the `vanilla` profile with a Java runtime at hand.
+    pub trig: std::sync::OnceLock<std::sync::Arc<dyn crate::trig::TrigOracle>>,
+}
+
+impl FeatureEnv {
+    /// The oracle of [`Self::trig`], if set.
+    pub fn trig_oracle(&self) -> Option<&dyn crate::trig::TrigOracle> {
+        self.trig
+            .get()
+            .map(|o| &**o as &dyn crate::trig::TrigOracle)
+    }
 }
 
 /// What a placing feature works with: the region, the dimension's feature data and the
@@ -819,6 +831,7 @@ impl FeatureSet {
                 registry,
                 context,
                 biome_feature_sets,
+                trig: std::sync::OnceLock::new(),
             },
             steps,
             step_index,

@@ -3013,7 +3013,6 @@
 
 [lints."crates/soulshale-worldgen/src/mth.rs"]
 "clippy::cast_possible_truncation" = 3
-"clippy::doc_markdown" = 2
 
 [lints."crates/soulshale-worldgen/src/noise/blended.rs"]
 "clippy::cast_possible_truncation" = 2

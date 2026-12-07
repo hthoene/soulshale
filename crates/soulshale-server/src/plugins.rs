@@ -95,6 +95,7 @@ mod worlds;
 
 pub(crate) use bedrock_forms::BedrockForms;
 pub(crate) use bukkit_setup::jars_allowed as bukkit_jars_allowed;
+pub(crate) use bukkit_setup::java_binary;
 pub(crate) use chunk_requests::tick_chunk_runtime;
 pub(crate) use chunk_state::PluginTickets;
 pub(crate) use client_events::{

@@ -49,6 +49,7 @@ impl CommandFeature {
                 registry: parser.finish(),
                 context: generator.features().env.context,
                 biome_feature_sets: Vec::new(),
+                trig: generator.features().env.trig.clone(),
             },
             id,
         })

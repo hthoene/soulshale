@@ -14,7 +14,9 @@ use super::{Climates, is, state_field};
 use crate::Error;
 use crate::feature::region::{WorldGenRegion, flags};
 use crate::feature::{BlockPredicate, FeatureContext, FeatureParser, FeatureType, field};
-use crate::mth::{clamp_f, sin_cos_ulp_sensitive};
+
+use crate::mth::clamp_f;
+use crate::trig::{TrigOracle, UlpSensitiveSinCos};
 
 /// `blue_ice`: a cluster of blue ice next to packed ice below sea level.
 #[derive(Debug)]
@@ -80,8 +82,10 @@ pub struct IcebergFeature {
 }
 
 /// The shape parameters an iceberg rolls once.
-struct Shape {
+struct Shape<'o> {
     angle: f64,
+    /// `sin`/`cos` of `angle`.
+    rotation: UlpSensitiveSinCos<'o>,
     ellipse_a: i32,
     ellipse_c: i32,
     is_ellipse: bool,
@@ -98,6 +102,7 @@ impl FeatureType for IcebergFeature {
     fn place(&self, ctx: &mut FeatureContext<'_, '_>, origin: BlockPos) -> bool {
         let level = &mut *ctx.level;
         let random = &mut *ctx.random;
+        let oracle = ctx.env.trig_oracle();
         let origin = BlockPos::new(origin.x, level.sea_level(), origin.z);
         let snow_on_top = random.next_double() > 0.7;
         let angle = random.next_double() * 2.0 * PI;
@@ -118,6 +123,7 @@ impl FeatureType for IcebergFeature {
         let a = if is_ellipse { ellipse_a } else { 11 };
         let shape = Shape {
             angle,
+            rotation: UlpSensitiveSinCos::new(angle, oracle),
             ellipse_a,
             ellipse_c,
             is_ellipse,
@@ -194,7 +200,15 @@ impl FeatureType for IcebergFeature {
             random.next_double() > 0.7
         };
         if do_cut_out {
-            generate_cut_out(random, level, width, over_water_height, origin, &shape);
+            generate_cut_out(
+                random,
+                level,
+                width,
+                over_water_height,
+                origin,
+                &shape,
+                oracle,
+            );
         }
         true
     }
@@ -207,7 +221,7 @@ impl IcebergFeature {
         &self,
         level: &mut WorldGenRegion<'_>,
         random: &mut R,
-        shape: &Shape,
+        shape: &Shape<'_>,
         origin: BlockPos,
         height: i32,
         offset: [i32; 3],
@@ -216,13 +230,15 @@ impl IcebergFeature {
     ) {
         let [xo, y_off, zo] = offset;
         let signed_dist = if shape.is_ellipse {
+            // Compared with 0 here and with -0.5 below.
             signed_distance_ellipse(
                 xo,
                 zo,
                 (0, 0),
                 a,
                 ellipse_c(y_off, height, shape.ellipse_c),
-                shape.angle,
+                &shape.rotation,
+                &[0.0, -0.5],
             )
         } else {
             signed_distance_circle(xo, zo, radius, random)
@@ -246,7 +262,7 @@ impl IcebergFeature {
         &self,
         level: &mut WorldGenRegion<'_>,
         random: &mut R,
-        shape: &Shape,
+        shape: &Shape<'_>,
         pos: BlockPos,
         h_diff: i32,
         height: i32,
@@ -282,7 +298,8 @@ fn generate_cut_out<R: RandomSource>(
     width: i32,
     height: i32,
     origin: BlockPos,
-    shape: &Shape,
+    shape: &Shape<'_>,
+    oracle: Option<&dyn TrigOracle>,
 ) {
     let sign_x = if random.next_boolean() { -1 } else { 1 };
     let sign_z = if random.next_boolean() { -1 } else { 1 };
@@ -304,6 +321,7 @@ fn generate_cut_out<R: RandomSource>(
     } else {
         random.next_double() * 2.0 * PI
     };
+    let rotation = UlpSensitiveSinCos::new(angle, oracle);
     for y_off in 0..height - 3 {
         let radius = radius_round(random, y_off, height, width);
         carve(
@@ -312,7 +330,7 @@ fn generate_cut_out<R: RandomSource>(
             y_off,
             origin,
             false,
-            angle,
+            &rotation,
             local_origin,
             shape,
         );
@@ -326,7 +344,7 @@ fn generate_cut_out<R: RandomSource>(
             y_off,
             origin,
             true,
-            angle,
+            &rotation,
             local_origin,
             shape,
         );
@@ -342,16 +360,16 @@ fn carve(
     y_off: i32,
     origin: BlockPos,
     under_water: bool,
-    angle: f64,
+    rotation: &UlpSensitiveSinCos<'_>,
     local_origin: (i32, i32),
-    shape: &Shape,
+    shape: &Shape<'_>,
 ) {
     let a = radius + 1 + shape.ellipse_a / 3;
     let c = (radius - 3).min(3) + shape.ellipse_c / 2 - 1;
     for xo in -a..a {
         for zo in -a..a {
             // `signedDist < 0.0`: a NaN distance (`c` of 0 at the local origin) carves nothing.
-            let signed_dist = signed_distance_ellipse(xo, zo, local_origin, a, c, angle);
+            let signed_dist = signed_distance_ellipse(xo, zo, local_origin, a, c, rotation, &[0.0]);
             if signed_dist.is_nan() || signed_dist >= 0.0 {
                 continue;
             }
@@ -389,22 +407,26 @@ fn signed_distance_circle<R: RandomSource>(xo: i32, zo: i32, radius: i32, random
     f64::from(off) + xo * xo + zo * zo - radius * radius
 }
 
-/// `signedDistanceEllipse`.
+/// `signedDistanceEllipse`, which the caller only compares with `thresholds`.
+///
+/// `Math.sin/cos` can differ from ours by 1 ulp (#300), and with `a == c` the lattice points on
+/// the rim sit on that ulp: [`UlpSensitiveSinCos::eval`] decides those with Java's values.
 fn signed_distance_ellipse(
     xo: i32,
     zo: i32,
     origin: (i32, i32),
     a: i32,
     c: i32,
-    angle: f64,
+    rotation: &UlpSensitiveSinCos<'_>,
+    thresholds: &[f64],
 ) -> f64 {
     let (dx, dz) = (f64::from(xo - origin.0), f64::from(zo - origin.1));
-    // Known limit (#300): `Math.sin/cos` can differ from ours by 1 ulp, and with `a == c` the
-    // lattice points on the circle sit on that ulp, so now and then a block flips.
-    let (sin, cos) = sin_cos_ulp_sensitive(angle);
-    let u = (dx * cos - dz * sin) / f64::from(a);
-    let v = (dx * sin + dz * cos) / f64::from(c);
-    u * u + v * v - 1.0
+    let (a, c) = (f64::from(a), f64::from(c));
+    rotation.eval(thresholds, |sin, cos| {
+        let u = (dx * cos - dz * sin) / a;
+        let v = (dx * sin + dz * cos) / c;
+        u * u + v * v - 1.0
+    })
 }
 
 /// `heightDependentRadiusRound`.

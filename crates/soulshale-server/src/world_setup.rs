@@ -426,6 +426,8 @@ pub(crate) struct BuiltInGenerators {
     pub(crate) config: Arc<soulshale_config::Config>,
     /// Most chunks per world with dense blocks ([`crate::budget::MemoryPlan::dense_chunks`]).
     pub(crate) dense_chunks: usize,
+    /// Java's `Math.sin/cos` for the ulp-sensitive decisions (#300): `vanilla` profile only.
+    pub(crate) trig: Option<Arc<dyn soulshale_worldgen::trig::TrigOracle>>,
 }
 
 /// The generator settings of the extra worlds by dimension key, shared with the server.
@@ -505,6 +507,7 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
             let templates = Arc::clone(&self.templates);
             let feature_seed = self.config.world_rules(&dimension).generation.feature_seed;
             let dense_chunks = self.dense_chunks;
+            let trig = self.trig.clone();
             soulshale_worldgen::SharedTerrain::deferred(move || {
                 let started = std::time::Instant::now();
                 let spec = DimensionSpec {
@@ -544,6 +547,9 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
                     terrain.limit_dense_chunks(dense_chunks);
                     let seed = &terrain.features().feature_seed;
                     seed.store(feature_seed, std::sync::atomic::Ordering::Relaxed);
+                    if let Some(trig) = &trig {
+                        let _ = terrain.features().env.trig.set(Arc::clone(trig));
+                    }
                 }
                 terrain
             })
