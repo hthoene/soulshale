@@ -208,7 +208,7 @@ rules! {
         /// server runs. Vanilla has none.
         backup: BackupRules = "backup" {
             /// Minutes between backups; disabled makes none. The first one is made one interval
-            /// after the start.
+            /// after the newest backup in the folder, at the latest one interval after the start.
             interval: DisabledOr<u32> = "interval", Setting, range = [1, 525_600],
                 vanilla = DisabledOr::Disabled;
             /// Unnamed backups kept; older ones are deleted after a new one is complete, and

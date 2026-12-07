@@ -128,9 +128,22 @@ fn upload(global: &crate::global::Global, dir: &Path, remote: &Remote, stop: &At
 impl Server {
     /// Schedules the first automatic backup and tells the suggestions the backup folder.
     pub(super) fn init_backups(&mut self) {
-        self.next_backup = self.backup_due_after();
         let backups = settings(&self.config, &self.dir).directory;
         let level = self.config.properties.level_name.clone();
+        // One interval after the newest automatic backup, so that restarts more often than
+        // the interval do not postpone backups forever.
+        let minutes = self.config.server.backup.interval.get();
+        let interval = Duration::from_secs(u64::from(minutes.unwrap_or(0)) * 60);
+        let since_newest = minutes
+            .and_then(|_| {
+                soulshale_storage::backup::list(&backups, &level)
+                    .into_iter()
+                    .find(|b| b.label.is_none())
+            })
+            .and_then(|b| b.modified)
+            .and_then(|t| t.elapsed().ok());
+        self.next_backup =
+            Instant::now() + since_newest.map_or(interval, |age| interval.saturating_sub(age));
         self.global.operator.backups.set_location(backups, level);
     }
 
