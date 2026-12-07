@@ -3,9 +3,11 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
-## Unreleased
+## 0.1.0-beta.19
 
 ### Server and plugins
+
+- The Bukkit layer 0.1.28, built for the single plugin API version 1.
 
 - The proxy has its own Docker image, `thoenehannes/soulshale-proxy`, with the same tags as the
   server image; the proxy documentation shows a Compose setup with a proxy and two servers.
@@ -15,6 +17,23 @@ version shows its section.
   same interfaces, records and minor versions, and the old 1.x API is gone. Native plugins set
   `api = "1.0"` in `plugin.toml` and build against the 1.0 SDK; plugins built for another major
   version are refused at load.
+
+### Performance and memory
+
+- Small machines need less memory: below 384 MiB the server sizes world generation and its
+  workers from the memory limit, uses a single allocator arena, frees the Nether and End
+  generators after a minute without players, and can lower the view distance down to 2 under
+  memory pressure (and raise it again).
+- World generation uses correctly rounded math everywhere, so worlds are identical on every
+  system and closer to Vanilla; sin, cos and pow use the CPU's FMA instructions where present,
+  so generation is as fast as before.
+
+### Fixes
+
+- Players bounce on beds, slime blocks and shelf mushrooms like in Vanilla, and sprint jumps
+  push in the direction the player looks, so hunger matches Vanilla.
+- The first automatic backup is due one interval after the newest existing backup, so servers
+  that restart often still get their daily backup.
 
 ## 0.1.0-beta.18
 
