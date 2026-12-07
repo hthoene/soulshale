@@ -3,6 +3,16 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## 0.1.0-beta.20
+
+### Fixes
+
+- On machines with very little memory the view distance no longer jumps every few seconds
+  (which made the screen flicker): it is lowered once to what fits when memory stays short,
+  and raised again only after several calm minutes.
+- `/soul backup status` and the other backup outputs show times in readable units such as
+  "3 h 20 min", "2 days 4 h" or "3 weeks" instead of minutes only.
+
 ## 0.1.0-beta.19
 
 ### Server and plugins
