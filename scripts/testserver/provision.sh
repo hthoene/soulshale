@@ -1445,6 +1445,21 @@ print(json.dumps({"chunks": n}))
 ' "$(dir_of "$target")"
         ;;
     lock)
+        # While a run of the benchmark series is under way (soulshale-bench-auto), only its own
+        # steps get the lock: everybody else waits until the run is done, so a run is never cut
+        # up across nights or measured partly under other conditions.
+        case ${target:-} in
+            *" from /opt/soulshale-bench-auto/"*) ;;
+            *)
+                said=false
+                while pid=$(cat /run/soulshale-bench.series 2> /dev/null) && [ -n "$pid" ] \
+                    && kill -0 "$pid" 2> /dev/null; do
+                    $said || echo "busy the benchmark series (soulshale-bench-auto status) until its run is done"
+                    said=true
+                    sleep 20
+                done
+                ;;
+        esac
         exec 9>> /run/soulshale-bench.lock
         if ! flock -n 9; then
             echo "busy $(cat /run/soulshale-bench.owner 2> /dev/null)"
@@ -1777,8 +1792,10 @@ write_if_changed /usr/local/bin/soulshale-bench-auto 755 <<'EOF'
 #   and redstone again under the 1c1g profile (#222), then `cargo xtask loadtest --steps
 #   1000,2000,5000`. Scenarios that scatter on this VM (spread, weak) run 3 times each, the
 #   median counts (`bench --repeat`, #436). Everything holds the shared benchmark lock (`soulshale-bench lock`): a
-#   build or step starts only when the lock is free and nobody waits for it, a build stops as
-#   soon as someone waits, and after a step the run yields to a waiting run and resumes later.
+#   build or step starts only when the lock is free. While a tick works on a run it reserves
+#   the bench (/run/soulshale-bench.series): `soulshale-bench lock` lets only the series' own
+#   steps through, everybody else waits until the run is done (a run that started earlier gets
+#   the lock first, then the series waits for it). So a run is never split over two nights.
 # - run [--force]: starts a tick now (--force: a new run even when this code was benchmarked).
 # - status: the green dev commit, the last finished run, the current one and the lock.
 # Results: /opt/soulshale/bench/auto/runs/<time>-<code commit>/ (results.json: the whole run as
@@ -1868,6 +1885,19 @@ esac
 install -d "$state" "$out/runs"
 exec 9> "$state/lock"
 flock -n 9 || exit 0
+# The reservation of the bench for this tick (see `soulshale-bench lock`); it ends with the tick.
+series=/run/soulshale-bench.series
+echo $$ > "$series"
+trap '[ "$(cat "$series" 2> /dev/null)" = $$ ] && rm -f "$series"' EXIT
+# Waits until runs that took the lock before the reservation are done.
+wait_free() {
+    local said=false
+    until bench_free && ! waiting; do
+        $said || echo "waiting for the bench: $(owner)"
+        said=true
+        sleep 30
+    done
+}
 
 if [ ! -d "$src/.git" ]; then
     git clone --quiet "$repo" "$src" || { echo "cannot clone $repo"; exit 0; }
@@ -1889,10 +1919,7 @@ if [ ! -s "$state/current" ]; then
             exit 0
         fi
     fi
-    if ! bench_free || waiting; then
-        echo "new run for ${code:0:12} waits: the bench is busy ($(owner))"
-        exit 0
-    fi
+    wait_free
     dir=$out/runs/$(date -u +%Y%m%dT%H%M%SZ)-${code:0:12}
     install -d "$dir/steps" "$dir/logs"
     echo "$sha" > "$dir/sha"
@@ -1942,11 +1969,15 @@ build() {
     exec 8>&-
     return "$rc"
 }
-started=$SECONDS
-build
-case $? in
+while :; do
+    wait_free
+    started=$SECONDS
+    build
+    rc=$?
+    [ "$rc" = 2 ] || break
+done
+case $rc in
     0) [ $((SECONDS - started)) -gt 30 ] && echo "built ${code:0:12} in $((SECONDS - started)) s" ;;
-    2) echo "yielding: the bench is wanted ($(owner)); resuming later"; exit 0 ;;
     *)
         echo "FAILED: ${code:0:12} does not build, see $dir/logs/build.log; skipped until dev moves on"
         tail -n 30 "$dir/logs/build.log"
@@ -1977,10 +2008,7 @@ while :; do
     done_n=$(wc -l < "$dir/done.txt")
     [ "$done_n" -lt "$total" ] || break
     step=$(sed -n "$((done_n + 1))p" "$dir/steps.txt")
-    if ! bench_free || waiting; then
-        echo "yielding after $done_n of $total steps: the bench is wanted ($(owner)); resuming later"
-        exit 0
-    fi
+    wait_free
     started=$SECONDS
     read -r kind name server <<< "$step"
     if [ "$kind" = bench ] || [ "$kind" = weak ]; then
