@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Writes THIRD-PARTY-LICENSES: the licences and notices of everything the server binary is built
 from besides Soulshale itself, for the release archives, the bare binaries (embedded through
-SOULSHALE_THIRD_PARTY_LICENSES, see crates/soulshale/build.rs) and the Docker image.
+SOULSHALE_THIRD_PARTY_LICENSES, see crates/soulshale/build.rs) and the Docker images.
 
-    scripts/release/third-party-licenses.py [--target <triple>]... [--output <file>]
+    scripts/release/third-party-licenses.py [--crate soulshale|soulshale-proxy]
+        [--target <triple>]... [--output <file>]
 
-The crates come from the dependency graph of `soulshale` (all release features) for the given
-targets (default: every release target), read with cargo-about. Their licences must be in the
+The crates come from the dependency graph of `soulshale` (all release features; with --crate
+soulshale-proxy: of the proxy binary) for the given targets (default: every release target),
+read with cargo-about. Their licences must be in the
 allow list of deny.toml: a crate without a readable licence or with another one fails, so a new
 dependency cannot ship without its notice. Bundled C sources and the C library linked into the
 static builds are added from their own licence files.
@@ -42,7 +44,15 @@ BUNDLED = {
 RULE = "=" * 79
 
 
-def cargo_about(targets):
+# The binaries: their manifest, their release features and the name used in the header.
+BINARIES = {
+    "soulshale": ("crates/soulshale/Cargo.toml", ["--features", "release-allocator"], "server"),
+    "soulshale-proxy": ("crates/soulshale-proxy/Cargo.toml", [], "proxy"),
+}
+
+
+def cargo_about(targets, binary):
+    manifest, features, _ = BINARIES[binary]
     with open(ROOT / "deny.toml", "rb") as f:
         allow = tomllib.load(f)["licenses"]["allow"]
     config = {
@@ -60,8 +70,7 @@ def cargo_about(targets):
         out = Path(tmp) / "about.json"
         cmd = [
             "cargo", "about", "generate", "--format", "json", "--fail", "--locked",
-            "-c", str(path), "-m", str(ROOT / "crates/soulshale/Cargo.toml"),
-            "--features", "release-allocator", "-o", str(out),
+            "-c", str(path), "-m", str(ROOT / manifest), *features, "-o", str(out),
         ]
         try:
             subprocess.run(cmd, check=True, cwd=ROOT)
@@ -73,10 +82,10 @@ def cargo_about(targets):
         return json.loads(out.read_text(encoding="utf-8"))
 
 
-def manifest_dirs():
+def manifest_dirs(binary):
     meta = subprocess.run(
         ["cargo", "metadata", "--format-version", "1", "--locked",
-         "--manifest-path", str(ROOT / "crates/soulshale/Cargo.toml")],
+         "--manifest-path", str(ROOT / BINARIES[binary][0])],
         check=True, cwd=ROOT, capture_output=True,
     )
     return {
@@ -96,11 +105,12 @@ def section(title, body):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--crate", choices=sorted(BINARIES), default="soulshale", dest="binary")
     parser.add_argument("--target", action="append", dest="targets")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     targets = args.targets or RELEASE_TARGETS
-    about = cargo_about(targets)
+    about = cargo_about(targets, args.binary)
 
     crates = sorted(
         (c for c in about["crates"] if not own(c["package"])),
@@ -108,7 +118,7 @@ def main():
     )
     out = [
         "Third-party software in Soulshale\n\n"
-        "The Soulshale server binary contains the following third-party software. Each part is\n"
+        f"The Soulshale {BINARIES[args.binary][2]} binary contains the following third-party software. Each part is\n"
         "used under the licence named for it; the licence texts and notices follow below.\n"
         "Soulshale itself is licensed under the Apache License, Version 2.0 (LICENSE, NOTICE).\n\n"
         f"Built for: {', '.join(targets)}\n\n"
@@ -130,7 +140,7 @@ def main():
     if musl:
         out.append(section("musl libc", (release / "musl.txt").read_text(encoding="utf-8")))
 
-    dirs = manifest_dirs()
+    dirs = manifest_dirs(args.binary)
     for c in crates:
         p = c["package"]
         for rel in BUNDLED.get(p["name"], []):
@@ -141,7 +151,7 @@ def main():
             title = f"Bundled C sources of {p['name']} {p['version']} ({rel})"
             out.append(section(title, path.read_text(encoding="utf-8", errors="replace")))
     missing = set(BUNDLED) - {c["package"]["name"] for c in crates}
-    if missing and targets == RELEASE_TARGETS:
+    if missing and targets == RELEASE_TARGETS and args.binary == "soulshale":
         sys.exit(f"no longer a dependency: {', '.join(sorted(missing))}; "
                  "update BUNDLED in scripts/release/third-party-licenses.py")
 

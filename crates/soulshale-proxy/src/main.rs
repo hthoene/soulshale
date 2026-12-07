@@ -4,8 +4,22 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(all(target_env = "musl", target_arch = "x86_64"))]
+#[global_allocator]
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
+/// jemalloc returns freed pages after about 1 s from a background thread (as in the server).
+#[cfg(all(target_env = "musl", target_arch = "x86_64"))]
+#[unsafe(export_name = "_rjem_malloc_conf")]
+static JEMALLOC_CONF: &u8 = &b"background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0\0"[0];
+
+#[cfg(all(target_env = "musl", not(target_arch = "x86_64")))]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 const USAGE: &str = "\
 Usage: soulshale-proxy [--dir <path>]
+       soulshale-proxy --version
 
 Reads proxy.toml (written with defaults if missing) and the forwarding secret from <path>
 (default: current folder). Commands on standard input: help, glist, send, alert, kick,
@@ -20,6 +34,16 @@ fn main() -> ExitCode {
     let mut dir = PathBuf::from(".");
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
+        if matches!(arg.as_str(), "--version" | "-V" | "version") {
+            println!(
+                "Soulshale proxy {}\nby {}, {}, licensed under {}",
+                env!("CARGO_PKG_VERSION"),
+                env!("CARGO_PKG_AUTHORS"),
+                env!("CARGO_PKG_HOMEPAGE"),
+                env!("CARGO_PKG_LICENSE")
+            );
+            return ExitCode::SUCCESS;
+        }
         match (arg.as_str(), args.next()) {
             ("--dir", Some(path)) => dir = PathBuf::from(path),
             _ => {

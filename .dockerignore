@@ -2,6 +2,7 @@
 .git
 target/*
 !target/docker
+!target/docker-proxy
 fuzz
 run
 **/*.rs.bk

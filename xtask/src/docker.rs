@@ -1,4 +1,5 @@
-//! `cargo xtask docker`: builds the multi-arch server image from `Dockerfile` and pushes it.
+//! `cargo xtask docker`: builds the multi-arch server or proxy image from `Dockerfile` and
+//! pushes it.
 
 use std::io::Write as _;
 use std::path::Path;
@@ -36,33 +37,41 @@ const THIRD_PARTY_ENV: &str = "SOULSHALE_THIRD_PARTY_LICENSES";
 /// The glibc version the glibc build links against (zigbuild's target suffix).
 const GLIBC: &str = "2.28";
 
-/// `cargo xtask docker [--push] [--in-docker] [--tag <tag>]...`
+/// `cargo xtask docker [--proxy] [--push] [--in-docker] [--tag <tag>]...`
 pub fn run_docker(root: &Path, args: &[&str]) -> Result<()> {
+    let mut proxy = false;
     let mut push = false;
     let mut in_docker = false;
     let mut extra_tags = Vec::new();
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match *arg {
+            "--proxy" => proxy = true,
             "--push" => push = true,
             "--in-docker" => in_docker = true,
             "--tag" => extra_tags.push(*it.next().ok_or("--tag needs a value")?),
             _ => return Err(crate::USAGE.to_owned()),
         }
     }
-    let image = match std::env::var("SOULSHALE_IMAGE") {
+    let mut image = match std::env::var("SOULSHALE_IMAGE") {
         Ok(image) => image,
         Err(_) if push => {
             return Err("--push needs $SOULSHALE_IMAGE (<registry>/<name>)".to_owned());
         }
         Err(_) => DEFAULT_IMAGE.to_owned(),
     };
+    // The proxy image sits next to the server image: <registry>/<name>-proxy.
+    if proxy {
+        image.push_str("-proxy");
+    }
     let mut tags = vec!["dev".to_owned(), commit_tag(root)?];
     tags.extend(extra_tags.iter().map(|t| (*t).to_owned()));
 
     let docker_host = docker_host();
-    if !in_docker {
-        build_binaries(root)?;
+    match (in_docker, proxy) {
+        (true, _) => {}
+        (false, true) => build_proxy_binaries(root)?,
+        (false, false) => build_binaries(root)?,
     }
 
     let mut build = docker(docker_host.as_deref());
@@ -82,6 +91,9 @@ pub fn run_docker(root: &Path, args: &[&str]) -> Result<()> {
             "BINARY=prebuilt"
         },
     ]);
+    if proxy {
+        build.args(["--target", "proxy"]);
+    }
     for tag in &tags {
         build.args(["--tag", &format!("{image}:{tag}")]);
     }
@@ -229,6 +241,48 @@ fn build_binaries(root: &Path) -> Result<()> {
         ARCHES[0].0,
         V3_BINARY,
     )
+}
+
+/// Cross-compiles the static proxy binaries into `target/docker-proxy/<arch>/soulshale-proxy`,
+/// with the proxy's third-party licences in `<arch>/licenses/`.
+fn build_proxy_binaries(root: &Path) -> Result<()> {
+    let licenses = root.join("target/docker-proxy/THIRD-PARTY-LICENSES");
+    let mut about = Command::new("python3");
+    about.current_dir(root).args([
+        "scripts/release/third-party-licenses.py",
+        "--crate",
+        "soulshale-proxy",
+    ]);
+    for (_, triple, _) in ARCHES {
+        about.args(["--target", triple]);
+    }
+    run(about.arg("--output").arg(&licenses))?;
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let mut cmd = Command::new(&cargo);
+    cmd.current_dir(root)
+        .args(["zigbuild", "--release", "--locked", "-p", "soulshale-proxy"])
+        .env(ZIG_X86_CFLAGS.0, ZIG_X86_CFLAGS.1);
+    for (_, triple, _) in ARCHES {
+        cmd.args(["--target", triple]);
+    }
+    run(&mut cmd).map_err(|e| {
+        format!("{e}\n(needs cargo-zigbuild, zig and the musl targets: see docs/development.md)")
+    })?;
+    for (arch, triple, _) in ARCHES {
+        let dir = root.join("target/docker-proxy").join(arch);
+        let licenses_dir = dir.join("licenses");
+        std::fs::create_dir_all(&licenses_dir)
+            .map_err(|e| format!("{}: {e}", licenses_dir.display()))?;
+        std::fs::copy(&licenses, licenses_dir.join("THIRD-PARTY-LICENSES"))
+            .map_err(|e| format!("{}: {e}", licenses.display()))?;
+        let from = root
+            .join("target")
+            .join(triple)
+            .join("release/soulshale-proxy");
+        std::fs::copy(&from, dir.join("soulshale-proxy"))
+            .map_err(|e| format!("{}: {e}", from.display()))?;
+    }
+    Ok(())
 }
 
 /// `docker login` with the password from the environment, never on the command line.
