@@ -85,3 +85,39 @@ fn plugin_chunk_requests_resume_a_paused_server() {
     drop(server);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_restart_scheduled_while_paused_stops_the_server() {
+    let dir = std::env::temp_dir().join(format!("soulshale-pause-restart-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
+    fs::write(
+        dir.join("server.properties"),
+        "view-distance=2\nsimulation-distance=2\npause-when-empty-seconds=1\n",
+    )
+    .unwrap();
+    fs::write(dir.join(SOULSHALE_FILE), "profile = \"vanilla\"\n").unwrap();
+    let mut builder = ServerBuilder::new(&dir);
+    builder.vanilla_pack(VanillaPack::None).network(false);
+    builder.harness = true;
+    let mut server = builder.start().expect("server starts");
+
+    for _ in 0..30 {
+        server.pause_test_step();
+    }
+    let paused_at = server.tick_count;
+    server.pause_test_step();
+    assert_eq!(server.tick_count, paused_at, "an empty server pauses");
+
+    assert!(crate::operator::restart::schedule(
+        &server.global,
+        0,
+        "test"
+    ));
+    server.pause_test_step();
+    assert!(!server.running, "the paused server stops for the restart");
+    assert!(server.global.operator.restart.restarting());
+    drop(server);
+    let _ = fs::remove_dir_all(&dir);
+}
