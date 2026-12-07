@@ -507,7 +507,54 @@ pub(super) fn age_text(at: SystemTime) -> String {
     let secs = SystemTime::now()
         .duration_since(at)
         .map_or(0, |d| d.as_secs());
-    format!("{} ago", restart::duration_text(secs))
+    format!("{} ago", readable_duration(secs))
+}
+
+/// A duration in its largest fitting unit plus the next smaller one, if any: `45 s`, `12 min`,
+/// `3 h 20 min`, `2 days 4 h`, `3 weeks`, `1 month 2 weeks`. A month counts 30 days, a year 365.
+pub(super) fn readable_duration(secs: u64) -> String {
+    const MIN: u64 = 60;
+    const HOUR: u64 = 60 * MIN;
+    const DAY: u64 = 24 * HOUR;
+    const WEEK: u64 = 7 * DAY;
+    const MONTH: u64 = 30 * DAY;
+    const YEAR: u64 = 365 * DAY;
+    // (length, singular, plural), largest first.
+    const UNITS: [(u64, &str, &str); 7] = [
+        (YEAR, "year", "years"),
+        (MONTH, "month", "months"),
+        (WEEK, "week", "weeks"),
+        (DAY, "day", "days"),
+        (HOUR, "h", "h"),
+        (MIN, "min", "min"),
+        (1, "s", "s"),
+    ];
+    let unit = |n: u64, (_, one, many): (u64, &str, &str)| {
+        format!("{n} {}", if n == 1 { one } else { many })
+    };
+    let Some(i) = UNITS.iter().position(|&(len, ..)| secs >= len) else {
+        return unit(0, UNITS[6]);
+    };
+    let big = UNITS[i];
+    let mut text = unit(secs / big.0, big);
+    // The second unit is always the next smaller one, so the text never skips a unit.
+    if let Some(&small) = UNITS.get(i + 1) {
+        let rest = secs % big.0 / small.0;
+        if rest > 0 {
+            text.push(' ');
+            text.push_str(&unit(rest, small));
+        }
+    }
+    text
+}
+
+/// How long an operation took: tenths of a second below a minute, else [`readable_duration`].
+pub(super) fn took_text(took: Duration) -> String {
+    if took.as_secs() < 60 {
+        format!("{:.1} s", took.as_secs_f64())
+    } else {
+        readable_duration(took.as_secs())
+    }
 }
 
 /// `soulshale dump`: a zip for bug reports in `dumps/`.
@@ -539,4 +586,35 @@ fn dump(source: &CommandSource, global: &Global) -> Result<i32, CommandError> {
             ),
         });
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::readable_duration;
+
+    #[test]
+    fn durations_use_at_most_two_fitting_units() {
+        let cases = [
+            (0, "0 s"),
+            (1, "1 s"),
+            (45, "45 s"),
+            (60, "1 min"),
+            (61, "1 min 1 s"),
+            (12 * 60, "12 min"),
+            (1000 * 60, "16 h 40 min"),
+            (3600, "1 h"),
+            (3 * 3600 + 20 * 60 + 59, "3 h 20 min"),
+            (86_400, "1 day"),
+            (2 * 86_400 + 4 * 3600, "2 days 4 h"),
+            (8 * 86_400, "1 week 1 day"),
+            (21 * 86_400, "3 weeks"),
+            (30 * 86_400, "1 month"),
+            (60 * 86_400 + 15 * 86_400, "2 months 2 weeks"),
+            (365 * 86_400, "1 year"),
+            (400 * 86_400, "1 year 1 month"),
+        ];
+        for (secs, text) in cases {
+            assert_eq!(readable_duration(secs), text, "{secs} s");
+        }
+    }
 }
