@@ -105,7 +105,13 @@ fn own_format_session_is_recorded_as_anvil_and_replays() {
     let dir = std::env::temp_dir().join(format!("soulshale-session-own-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("server.properties"), "view-distance=2\n").unwrap();
+    // A flat world: noise generation of the spawn in a debug build can hold the join back for
+    // longer than the receive timeout on a busy machine, and this test is not about worldgen.
+    std::fs::write(
+        dir.join("server.properties"),
+        "view-distance=2\nlevel-type=minecraft:flat\n",
+    )
+    .unwrap();
     std::fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
     std::fs::write(
         dir.join("soulshale.toml"),
