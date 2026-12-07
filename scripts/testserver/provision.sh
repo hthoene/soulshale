@@ -32,17 +32,18 @@
 #   the native example plugins and the Bukkit/Paper layer of the private repository
 #   soulshale-bukkit (JVM, HelloBukkit, VBench), both rebuilt by soulshale-autodeploy. Plugins are
 #   added and removed with `soulshale-plugin 30040 add|remove|list`. No other instance has the layer.
-# - Soulshale 30100: public test server for friends (#375; own world, survival, difficulty normal,
-#   no whitelist, profile vanilla, session recording; drop-in public.conf with tighter memory and
-#   CPU limits, no forced creative mode; daily world reset at 05:00 Europe/Berlin).
+# - Soulshale 30100: public server (#375; one persistent world, never reset, survival, difficulty
+#   normal, no whitelist, 50 slots, profile vanilla, spawn protection 128, session recording,
+#   daily backups kept 3 days; drop-in public.conf with tighter memory and CPU limits, no forced
+#   creative mode).
 # - Soulshale 30101: replay viewer (#386; whitelisted test accounts only, OP 4): loads the recorded
 #   sessions of 30100 and 30001 from the library /var/lib/soulshale-replays (soulshale-replays-sync,
 #   every 15 min) into a world of its own and plays them (`/soulshale replay`).
 # - Join info on 30001, 30002, 30030, 30040, 30100 and 30101 (soulshale-join-notice@<port>): links,
-#   version and dev commit, profile, hardware share, distances, daily reset, recording notice and
+#   version and dev commit, profile, hardware share, distances, recording notice and
 #   how to report bugs, in chat for every player who joins.
 # - Tab-list footer on the same instances (soulshale-footer@<port>.timer, every minute): RAM, CPU
-#   over the last minute and the running session recording.
+#   over the last minute and the running session recording (not on 30100).
 # - Session recording on Soulshale 30001 and 30100 (drop-ins session-recording.conf and
 #   public.conf, #152): every player session goes to /opt/soulshale/<port>/recordings/<start>/ for
 #   `cargo xtask parity replay <port>:latest`; soulshale-disk-guard keeps them 7 days (near-empty
@@ -2321,6 +2322,9 @@ write_if_changed /etc/systemd/system/soulshale@30100.service.d/public.conf <<'EO
 Environment=SOULSHALE_DEBUG__SESSION_RECORDING=true
 # Session recordings need the world in Vanilla's region files.
 Environment=SOULSHALE_STORAGE__WORLD_FORMAT=anvil
+# The world is never reset: a backup every day (Soulshale's backup.*), the newest 3 kept.
+Environment=SOULSHALE_BACKUP__INTERVAL=1440
+Environment=SOULSHALE_BACKUP__KEEP=3
 # Replaces the unit's ExecStartPre (testserver-creative): nobody is forced into creative here.
 ExecStartPre=
 MemoryMax=1536M
@@ -2333,14 +2337,14 @@ install -d -o soulshale -g soulshale /opt/soulshale/30100
 props30100=/opt/soulshale/30100/server.properties
 [ -f "$props30100" ] || install -o soulshale -g soulshale -m 644 /dev/null "$props30100"
 for kv in white-list=false enforce-whitelist=false gamemode=survival force-gamemode=false \
-    difficulty=normal view-distance=10 simulation-distance=10; do
+    difficulty=normal view-distance=10 simulation-distance=10 spawn-protection=128 max-players=50; do
     grep -q "^${kv%%=*}=" "$props30100" && sed -i "s|^${kv%%=*}=.*|$kv|" "$props30100" \
         || echo "$kv" >> "$props30100"
 done
 # Two lines with legacy colour codes, escaped for server.properties (\u00A7 = section sign):
-# "✦ Soulshale ✦ Vanilla Minecraft, written in Rust" (gold, the name bold yellow) and
-# "Public test · sessions recorded anonymously" (grey and aqua). Both fit the server list.
-motd30100='\u00A76\u2726 \u00A7e\u00A7lSoulshale\u00A76 \u2726 Vanilla Minecraft, written in Rust\n\u00A77Public test \u00A78\u00B7 \u00A7bsessions recorded anonymously'
+# "✦ Soulshale ✦ Minecraft 26.3" (gold, the name bold yellow, the version grey) and
+# "Persistent survival world" (green). Both fit the server list.
+motd30100='\u00A76\u2726 \u00A7e\u00A7lSoulshale\u00A76 \u2726 \u00A77Minecraft 26.3\n\u00A7aPersistent survival world'
 if ! grep -qxF "motd=$motd30100" "$props30100"; then
     sed -i '/^motd=/d' "$props30100"
     printf 'motd=%s\n' "$motd30100" >> "$props30100"
@@ -2619,91 +2623,13 @@ EOF
 systemctl daemon-reload
 systemctl enable --quiet --now soulshale-replays-sync.timer
 
-echo "== daily world reset of the public server (Soulshale 30100, 05:00 Europe/Berlin)"
-# Warns in chat 10 min, 1 min and 10 s ahead, stops the server, archives the world as tar.zst in
-# /var/lib/soulshale-world-archive/<port>/ (newest 7 kept, resets.log: time, old and new seed)
-# and starts it with a new random seed. Everything outside the world folder stays: recordings/
-# (and with it the nightly replay's copy source), ops, whitelist, icon, configuration.
-write_if_changed /usr/local/bin/soulshale-world-reset 755 <<'EOF'
-#!/usr/bin/env bash
-# Usage: soulshale-world-reset <port> [--now]
-# Resets the world of Soulshale instance <port>: chat warnings 10 min, 1 min and 10 s ahead
-# (left out with --now), clean stop, the world folders archived to
-# /var/lib/soulshale-world-archive/<port>/<time>.tar.zst (newest 7 kept), start with a new random
-# seed (level-seed empty), a line in resets.log there. Waits for a running soulshale-autodeploy.
-# Installed by scripts/testserver/provision.sh.
-set -uo pipefail
-port=${1:?usage: soulshale-world-reset <port> [--now]}
-dir=/opt/soulshale/$port
-archive=/var/lib/soulshale-world-archive/$port
-install -d -m 750 "$archive"
-say() { soulshale-console "$port" "say $*" > /dev/null 2>&1 || true; }
-if [ "${2:-}" != --now ]; then
-    say "Daily world reset in 10 minutes: the world starts fresh with a new seed."
-    sleep 540
-    say "Daily world reset in 1 minute."
-    sleep 50
-    say "Daily world reset in 10 seconds."
-    sleep 10
-fi
-# Never while soulshale-autodeploy builds or restarts the instances (its lock).
-exec 9> /var/lib/soulshale-autodeploy/lock
-flock -w 1800 9 || { echo "soulshale-autodeploy holds its lock for 30 minutes, no reset" >&2; exit 1; }
-level=$(sed -n 's/^level-name=//p' "$dir/server.properties")
-level=${level:-world}
-old_seed=$(cat "$archive/seed" 2> /dev/null || echo unknown)
-systemctl stop "soulshale@$port"
-stamp=$(date -u '+%F_%H-%M')
-worlds=()
-for w in "$level" "${level}_nether" "${level}_the_end"; do
-    [ -d "$dir/$w" ] && worlds+=("$w")
-done
-if [ ${#worlds[@]} -gt 0 ]; then
-    if ! tar -C "$dir" -I 'zstd -T2 -10' -cf "$archive/$stamp.tar.zst.part" "${worlds[@]}"; then
-        rm -f "$archive/$stamp.tar.zst.part"
-        systemctl start "soulshale@$port"
-        echo "$(date -u '+%F %T UTC') FAILED: cannot archive the world, nothing reset" >> "$archive/resets.log"
-        exit 1
-    fi
-    mv "$archive/$stamp.tar.zst.part" "$archive/$stamp.tar.zst"
-    for w in "${worlds[@]}"; do rm -rf "${dir:?}/$w"; done
-fi
-sed -i 's/^level-seed=.*/level-seed=/' "$dir/server.properties"
-since=$(date '+%F %T')
-systemctl start "soulshale@$port"
-new_seed=unknown
-for _ in $(seq 120); do
-    seed=$(journalctl -q -u "soulshale@$port" --since "$since" -o cat \
-        | sed -n 's/.*New world: .*seed \(-\{0,1\}[0-9]*\).*/\1/p' | tail -n 1)
-    [ -n "$seed" ] && { new_seed=$seed; break; }
-    sleep 1
-done
-echo "$new_seed" > "$archive/seed"
-echo "$(date -u '+%F %T UTC') old-seed=$old_seed new-seed=$new_seed archive=$stamp.tar.zst" >> "$archive/resets.log"
-ls -1t "$archive"/*.tar.zst 2> /dev/null | tail -n +8 | xargs -r rm -f
-EOF
-write_if_changed /etc/systemd/system/soulshale-world-reset@.service <<'EOF'
-[Unit]
-Description=Daily world reset of Soulshale instance %i
-[Service]
-Type=oneshot
-ExecStart=/usr/local/bin/soulshale-world-reset %i
-TimeoutStartSec=1h
-Nice=10
-IOWeight=20
-EOF
-write_if_changed /etc/systemd/system/soulshale-world-reset@.timer <<'EOF'
-[Unit]
-Description=Daily world reset of Soulshale instance %i at 05:00 Europe/Berlin
-[Timer]
-# The reset itself is 10 minutes later, after the chat warnings.
-OnCalendar=*-*-* 04:50:00 Europe/Berlin
-AccuracySec=1s
-[Install]
-WantedBy=timers.target
-EOF
+echo "== no world resets (30100 keeps its world, with daily backups)"
+# The daily reset of 30100 is gone: its timer, units and script are removed. Earlier resets stay
+# archived in /var/lib/soulshale-world-archive/30100/.
+systemctl disable --quiet --now soulshale-world-reset@30100.timer 2> /dev/null || true
+rm -rf /usr/local/bin/soulshale-world-reset /etc/systemd/system/soulshale-world-reset@.service \
+    /etc/systemd/system/soulshale-world-reset@.timer /etc/systemd/system/soulshale-world-reset@30100.service.d
 systemctl daemon-reload
-systemctl enable --quiet --now soulshale-world-reset@30100.timer
 
 echo "== join info (soulshale-join-notice@<port>: info in chat for every player who joins)"
 # Soulshale has no join message setting yet: a watcher follows the instance's journal and sends
@@ -2830,11 +2756,6 @@ def message():
         lines.append(gap(indent) + [t(label, "gold")] + gap(label_w - px(label)) + [t(value, "white")])
     lines.append([t("")])
     notices = []
-    if subprocess.run(["systemctl", "is-enabled", "--quiet", f"soulshale-world-reset@{port}.timer"]).returncode == 0:
-        # 30100 is the lobby of the public proxy: only the lobby resets, players' own worlds stay.
-        reset = "Lobby resets daily at 05:00 (Berlin), your /world stays" if public \
-            else "World resets daily at 05:00 (Berlin)"
-        notices.append([t("⟳ ", "gold"), t(reset, "gray")])
     if "SOULSHALE_DEBUG__SESSION_RECORDING=true" in env:
         hover = t("Your gameplay is recorded to replay it against Vanilla\nand find differences. "
                   "No chat, names, UUIDs or\naddresses are stored.", "gray")
@@ -2988,7 +2909,8 @@ def main():
     if last_usage is not None and usage >= last_usage and 0 < now - last_time < 300:
         load = (usage - last_usage) / 1e6 / (now - last_time)
         parts += [t(" · ", "dark_gray"), t("CPU ", "gold"), t(f"{load:.1f} / {cores} cores", "white")]
-    if "SOULSHALE_DEBUG__SESSION_RECORDING=true" in show("Environment"):
+    # The public server (30100) shows only RAM and CPU.
+    if port != "30100" and "SOULSHALE_DEBUG__SESSION_RECORDING=true" in show("Environment"):
         base = f"/opt/soulshale/{port}/recordings"
         try:
             sessions = sorted(d for d in os.listdir(base) if os.path.isdir(f"{base}/{d}"))

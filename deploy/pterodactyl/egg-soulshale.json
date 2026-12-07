@@ -1964,7 +1964,7 @@
     },
     {
       "name": "Backup: Interval",
-      "description": "Minutes between backups; disabled makes none. The first one is made one interval after the start. Range: 1 to 525600. Also accepts disabled. Empty: soulshale.toml decides, else the profile (paper profile: disabled). soulshale.toml: backup.interval.",
+      "description": "Minutes between backups; disabled makes none. The first one is made one interval after the newest backup in the folder, at the latest one interval after the start. Range: 1 to 525600. Also accepts disabled. Empty: soulshale.toml decides, else the profile (paper profile: disabled). soulshale.toml: backup.interval.",
       "env_variable": "SOULSHALE_BACKUP__INTERVAL",
       "default_value": "",
       "user_viewable": true,
