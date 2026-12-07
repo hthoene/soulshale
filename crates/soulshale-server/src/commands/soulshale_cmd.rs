@@ -1337,6 +1337,7 @@ mod tests {
         assert_eq!(entity_lines[2], "Chunks with the most zombie:");
         let process = diagnostics::ProcessStats {
             rss: Some(64 << 20),
+            owned: None,
             peak: Some(80 << 20),
             threads: Some(8),
             cpu_seconds: Some(1.0),

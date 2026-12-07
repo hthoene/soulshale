@@ -211,10 +211,10 @@ impl Regulator {
 }
 
 /// The view distance under memory pressure (`performance.overload.memory-percent`): while
-/// the server's resident memory is above that share of the memory limit, the view distance
-/// goes down one chunk per `step-seconds` to `min-view-distance`; below the share minus 10 it
-/// comes back one chunk per two `step-seconds`. Reads the memory once a second, only when on
-/// and with a memory limit.
+/// the memory the server holds (resident memory without file pages) is above that share of
+/// the memory limit, the view distance goes down one chunk per `step-seconds` to
+/// `min-view-distance`; below the share minus 10 it comes back one chunk per two
+/// `step-seconds`. Reads the memory once a second, only when on and with a memory limit.
 ///
 /// On the tiny memory tier ([`crate::budget::MemoryPlan::relief_starts_low`]) it starts at
 /// `min-view-distance` and gives chunks back only while players are in the world: a join
@@ -245,7 +245,7 @@ impl MemoryRelief {
 
     /// Takes one tick: `Some` with the view distance to use when it changes. `view_distance`
     /// is the world's own, `limit` the memory limit in bytes, `occupied` whether players are in
-    /// the world, `rss` reads the resident memory.
+    /// the world, `rss` reads the memory the server holds.
     pub(crate) fn update(
         &mut self,
         tick: u64,
