@@ -19,6 +19,8 @@
 //! The JVM's code is GPLv2 with Classpath Exception: nothing of it is ported.
 
 mod fdlibm;
+#[cfg(target_arch = "x86_64")]
+mod fma;
 mod oracle;
 mod sensitive;
 
@@ -27,22 +29,35 @@ pub use sensitive::{
     TrigShift, UlpSensitiveSinCos, record_ulp_sensitive_inputs, set_trig_shift, trig_shift,
 };
 
+/// Calls the FMA kernel `$fma` where the CPU has FMA (`x86_64`), else pxfm's `$fallback`:
+/// both give the same correctly rounded bits.
+macro_rules! with_fma {
+    ($fma:ident, $fallback:path, $($arg:expr),+) => {{
+        #[cfg(target_arch = "x86_64")]
+        if fma::available() {
+            // SAFETY: `available` checked that the CPU has FMA.
+            return unsafe { fma::$fma($($arg),+) };
+        }
+        $fallback($($arg),+)
+    }};
+}
+
 /// `Math.sin`.
 #[inline]
 pub fn sin(x: f64) -> f64 {
-    pxfm::f_sin(x)
+    with_fma!(sin, pxfm::f_sin, x)
 }
 
 /// `Math.cos`.
 #[inline]
 pub fn cos(x: f64) -> f64 {
-    pxfm::f_cos(x)
+    with_fma!(cos, pxfm::f_cos, x)
 }
 
 /// `(Math.sin(x), Math.cos(x))`, faster than both calls.
 #[inline]
 pub fn sin_cos(x: f64) -> (f64, f64) {
-    pxfm::f_sincos(x)
+    with_fma!(sin_cos, pxfm::f_sincos, x)
 }
 
 /// `Math.tan`.
@@ -79,14 +94,21 @@ pub fn log10(x: f64) -> f64 {
 #[inline]
 #[allow(
     clippy::float_cmp,
-    reason = "Java's special case is a base of exactly ±1"
+    clippy::cast_possible_truncation,
+    reason = "Java's special case is a base of exactly ±1; `2^k` checks its integer exponent"
 )]
 pub fn pow(base: f64, exponent: f64) -> f64 {
     if exponent.is_nan() || (exponent.is_infinite() && base.abs() == 1.0) {
-        f64::NAN
-    } else {
-        pxfm::f_pow(base, exponent)
+        return f64::NAN;
     }
+    if base == 2.0 {
+        // `2^k` for a normal result is exact: build it.
+        let k = exponent as i32;
+        if f64::from(k) == exponent && (-1022..=1023).contains(&k) {
+            return f64::from_bits(u64::from((k + 1023).unsigned_abs()) << 52);
+        }
+    }
+    with_fma!(pow, pxfm::f_pow, base, exponent)
 }
 
 /// `Math.cbrt`.
