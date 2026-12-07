@@ -49,6 +49,13 @@ crates/soulshale-base/src/jmath/fdlibm.rs is ported from fdlibm 5.3 (https://www
 Copyright (C) 1993 by Sun Microsystems, Inc.: "Permission to use, copy, modify, and distribute
 this software is freely granted, provided that this notice is preserved."
 
+pxfm
+----
+crates/soulshale-base/src/jmath/fma.rs and crates/soulshale-base/src/jmath/fma/tables.rs port the
+fast paths and tables of the sine, cosine and power functions of pxfm 0.1.30
+(https://github.com/awxkee/pxfm), Copyright (c) Radzivon Bartoshyk, dual-licensed under the
+BSD-3-Clause and the Apache License 2.0, used here under the Apache License 2.0.
+
 Protocol descriptions
 ---------------------
 The Bedrock packet layouts (crates/soulshale-bedrock/src/packets.rs) follow the protocol as
