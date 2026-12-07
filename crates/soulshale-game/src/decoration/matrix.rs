@@ -83,7 +83,7 @@ impl Givens {
 
     fn pi_4() -> Givens {
         let half = std::f32::consts::FRAC_PI_4 / 2.0;
-        let sin = half.sin();
+        let sin = soulshale_base::jmath::sin(f64::from(half)) as f32;
         Givens {
             sin_half: sin,
             cos_half: (1.0 - sin * sin).sqrt(),
@@ -144,7 +144,7 @@ fn approx_givens(a11: f32, a12: f32, a22: f32) -> Givens {
 }
 
 fn qr_givens(a1: f32, a2: f32) -> Givens {
-    let p = f64::from(a1).hypot(f64::from(a2)) as f32;
+    let p = soulshale_base::jmath::hypot(f64::from(a1), f64::from(a2)) as f32;
     let mut sh = if p > 1.0e-6 { a2 } else { 0.0 };
     let mut ch = a1.abs() + p.max(1.0e-6);
     if a1 < 0.0 {

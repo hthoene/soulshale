@@ -2,6 +2,7 @@
 //! two ways Vanilla instantiates them.
 
 use serde_json::{Map, Value};
+use soulshale_base::jmath;
 use soulshale_base::random::{PositionalRandomFactory, RandomSource};
 
 use super::perlin::PerlinNoise;
@@ -95,12 +96,12 @@ fn build_octaves(
     normalize: bool,
     modifiers: &[f64],
 ) -> Vec<OctaveInfo> {
-    let mut frequency = 2.0_f64.powf(f64::from(base_octave));
+    let mut frequency = jmath::pow(2.0, f64::from(base_octave));
     let mut amplitude = base_amplitude;
     if normalize {
         amplitude = base_amplitude
-            * (0.5_f64.powf(f64::from(-(octave_count - 1)))
-                / (0.5_f64.powf(f64::from(-octave_count)) - 1.0));
+            * (jmath::pow(0.5, f64::from(-(octave_count - 1)))
+                / (jmath::pow(0.5, f64::from(-octave_count)) - 1.0));
     }
     let mut octaves = Vec::with_capacity(octave_count as usize);
     for i in 0..octave_count {

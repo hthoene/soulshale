@@ -19,9 +19,9 @@
 //!
 //! `Math.sin/cos` (#300): with a Java runtime at hand (`SOULSHALE_JAVA_HOME`, `JAVA_HOME` or the
 //! `PATH`) the generators decide ulp-sensitive cases with Java's values, as the `vanilla`
-//! profile does (`soulshale_worldgen::trig::JavaTrig`, `x86_64` only). Without one, an area that
+//! profile does (`soulshale_base::jmath::JavaMath`, `x86_64` only). Without one, an area that
 //! differs only because of a 1-ulp difference (it matches Vanilla once one ulp-sensitive result
-//! near the differences is shifted by 1 ulp, see `soulshale_worldgen::trig::math_sin`) is
+//! near the differences is shifted by 1 ulp, see `soulshale_base::jmath`) is
 //! listed as a known limit and does not fail.
 
 mod common;
@@ -33,6 +33,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use serde_json::{Value, json};
+use soulshale_base::jmath;
 use soulshale_base::math::java_string_hash;
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::HeightmapKind;
@@ -45,7 +46,7 @@ use soulshale_worldgen::settings::NoiseGeneratorSettings;
 use soulshale_worldgen::template::transform::direction_name;
 use soulshale_worldgen::template::{BoundingBox, StructureTemplateManager};
 use soulshale_worldgen::{
-    DimensionSpec, FlatSettings, ProtoChunk, TerrainGenerator, VanillaChunkGenerator, trig,
+    DimensionSpec, FlatSettings, ProtoChunk, TerrainGenerator, VanillaChunkGenerator,
 };
 
 /// The (sin, cos) ulp shifts the known-limit probe tries (#300).
@@ -301,8 +302,8 @@ fn generator(kind: &str, seed: i64, dir: PathBuf) -> Generators {
         biomes: names.iter().cloned().collect(),
         air: 0,
     };
-    if let Some(oracle) = java_trig() {
-        let _ = terrain.features().env.trig.set(oracle);
+    if let Some(oracle) = java_math() {
+        let _ = terrain.features().env.java_math.set(oracle);
     }
     let generator = VanillaChunkGenerator::new(terrain, world.clone());
     let terrain = generator.generator();
@@ -310,19 +311,19 @@ fn generator(kind: &str, seed: i64, dir: PathBuf) -> Generators {
 }
 
 /// Java's `Math.sin/cos` for the ulp-sensitive cases (#300), if a Java runtime is at hand.
-fn java_trig() -> Option<Arc<dyn trig::TrigOracle>> {
-    static ORACLE: std::sync::OnceLock<Option<Arc<dyn trig::TrigOracle>>> =
+fn java_math() -> Option<Arc<dyn jmath::MathOracle>> {
+    static ORACLE: std::sync::OnceLock<Option<Arc<dyn jmath::MathOracle>>> =
         std::sync::OnceLock::new();
     ORACLE
         .get_or_init(|| {
-            let java = trig::JavaTrig::find_java()?;
-            Some(Arc::new(trig::JavaTrig::new(&java)?) as Arc<dyn trig::TrigOracle>)
+            let java = jmath::JavaMath::find_java()?;
+            Some(Arc::new(jmath::JavaMath::new(&java)?) as Arc<dyn jmath::MathOracle>)
         })
         .clone()
 }
 
 /// Generates the area plus margins like `WorldSweep.java`; returns the chunks by position and
-/// the angles of `trig::UlpSensitiveSinCos` by the chunk whose features used them (#300).
+/// the angles of `jmath::UlpSensitiveSinCos` by the chunk whose features used them (#300).
 fn generate(
     generator: &dyn ChunkGenerator,
     x0: i32,
@@ -349,7 +350,7 @@ fn generate(
         .collect();
     generator.prepare();
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let shift = trig::trig_shift();
+    let shift = jmath::trig_shift();
     let neighbours_of = |snapshot: &[Arc<slots::ProtoChunk>], p: ChunkPos| {
         (-8..=8)
             .flat_map(|dz| (-8..=8).map(move |dx| (dx, dz)))
@@ -377,7 +378,7 @@ fn generate(
                     let snapshot = &snapshot;
                     let neighbours_of = &neighbours_of;
                     s.spawn(move || {
-                        trig::set_trig_shift(shift);
+                        jmath::set_trig_shift(shift);
                         part.iter()
                             .map(|&p| {
                                 let mut target = [slots::ProtoChunk::clone(&snapshot[index(p)])];
@@ -416,13 +417,13 @@ fn generate(
             let p = ChunkPos::new(x, z);
             let mut target = [slots::ProtoChunk::clone(&chunks[index(p)])];
             let mut neighbours = neighbours_of(&chunks, p);
-            trig::record_ulp_sensitive_inputs(true);
+            jmath::record_ulp_sensitive_inputs(true);
             generator.generate(
                 ChunkStatus::Features,
                 &mut target,
                 &mut Neighbours::new(&mut neighbours),
             );
-            trig_inputs.insert(p, trig::record_ulp_sensitive_inputs(false));
+            trig_inputs.insert(p, jmath::record_ulp_sensitive_inputs(false));
             let [mut t] = target;
             t.status = ChunkStatus::Features;
             chunks[index(p)] = Arc::new(t);
@@ -1040,7 +1041,7 @@ fn sweep_matches_vanilla() {
         // Known limit (#300) without Java: `Math.sin/cos` may differ from ours by 1 ulp. An area
         // that matches Vanilla exactly once one ulp-sensitive result of the features at the
         // differences is shifted by 1 ulp is reported, but does not fail.
-        let known_limit = if area.identical == area.chunks || java_trig().is_some() {
+        let known_limit = if area.identical == area.chunks || java_math().is_some() {
             None
         } else {
             let mut candidates: Vec<f64> = Vec::new();
@@ -1061,13 +1062,13 @@ fn sweep_matches_vanilla() {
                 .flat_map(|input| {
                     TRIG_ULP_SHIFTS
                         .into_iter()
-                        .map(move |(sin, cos)| trig::TrigShift { input, sin, cos })
+                        .map(move |(sin, cos)| jmath::TrigShift { input, sin, cos })
                 })
                 .find(|&shift| {
                     let (generator, terrain, ..) = self::generator(&kind, seed, dir.join("unused"));
-                    trig::set_trig_shift(Some(shift));
+                    jmath::set_trig_shift(Some(shift));
                     let (chunks, _) = generate(&*generator, x0, z0, size);
-                    trig::set_trig_shift(None);
+                    jmath::set_trig_shift(None);
                     let quiet = Compared {
                         verbose: 0,
                         ..compared
@@ -1135,7 +1136,7 @@ fn sweep_matches_vanilla() {
         "# World generation sweep against Vanilla\n\n{} areas, {failed} with differences, {known_limits} more \
          only from the known sin/cos ulp limit (#300; Java's sin/cos {}); Soulshale generated {gen_chunks} compared chunks (with margins) in {gen_time:.1} s.\n\nChunks/s: {}.\n\n{report}{}",
         files.len(),
-        if java_trig().is_some() {
+        if java_math().is_some() {
             "used"
         } else {
             "not available"

@@ -384,9 +384,8 @@ pub fn find_free_position(
                     preferred.y.clamp(y[0], y[1]),
                     preferred.z.clamp(z[0], z[1]),
                 );
-                let d = (p.x - preferred.x).powi(2)
-                    + (p.y - preferred.y).powi(2)
-                    + (p.z - preferred.z).powi(2);
+                let (dx, dy, dz) = (p.x - preferred.x, p.y - preferred.y, p.z - preferred.z);
+                let d = dx * dx + dy * dy + dz * dz;
                 if best.is_none_or(|(bd, _)| d < bd) {
                     best = Some((d, p));
                 }

@@ -32,7 +32,8 @@ fn kernel() -> &'static [f32] {
                     );
                     let distance_sqr = dx * dx + dy * dy + dz * dz;
                     kernel[(zi * KERNEL_SIZE * KERNEL_SIZE + xi * KERNEL_SIZE + yi) as usize] =
-                        std::f64::consts::E.powf(-distance_sqr / 16.0) as f32;
+                        soulshale_base::jmath::pow(std::f64::consts::E, -distance_sqr / 16.0)
+                            as f32;
                 }
             }
         }

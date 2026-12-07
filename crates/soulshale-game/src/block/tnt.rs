@@ -207,7 +207,11 @@ pub(crate) fn spawn_primed(
     // The entity takes its own random (not drawn from at creation).
     let _ = level.new_entity_random();
     let rot = level.random().next_double() * f64::from(std::f32::consts::TAU);
-    let velocity = Vec3::new(-rot.sin() * 0.02, f64::from(0.2_f32), -rot.cos() * 0.02);
+    let velocity = Vec3::new(
+        -soulshale_base::jmath::sin(rot) * 0.02,
+        f64::from(0.2_f32),
+        -soulshale_base::jmath::cos(rot) * 0.02,
+    );
     let fuse = fuse.map_or(DEFAULT_FUSE, |f| f(level));
     let network_id = level.network_ids().next();
     let mut new = NewEntity::new(entity_ids::TNT, network_id, insecure_uuid(), at);

@@ -715,7 +715,8 @@ pub(super) fn tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
                 t.core_mut().set_rot(Rotation { x_rot: x, ..rot });
             } else if v.length() > f64::from(1.0e-5_f32) {
                 let h = (v.x * v.x + v.z * v.z).sqrt();
-                let x = ((-v.y).atan2(h) * 180.0 / f64::from(std::f32::consts::PI)) as f32;
+                let x = (soulshale_base::jmath::atan2(-v.y, h)
+                    * f64::from(180.0_f32 / std::f32::consts::PI)) as f32;
                 t.core_mut().set_rot(Rotation { x_rot: x, ..rot });
             }
         }

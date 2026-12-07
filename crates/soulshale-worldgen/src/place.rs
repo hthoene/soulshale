@@ -49,7 +49,7 @@ impl CommandFeature {
                 registry: parser.finish(),
                 context: generator.features().env.context,
                 biome_feature_sets: Vec::new(),
-                trig: generator.features().env.trig.clone(),
+                java_math: generator.features().env.java_math.clone(),
             },
             id,
         })

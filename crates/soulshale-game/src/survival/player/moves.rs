@@ -320,7 +320,8 @@ fn player_walking_step_sound(
     if s.tick_count >= s.last_crystal_tick.saturating_add(20)
         && in_block_tag(on_state, "minecraft:crystal_sound_blocks")
     {
-        let decay = 0.997_f64.powi(s.tick_count - s.last_crystal_tick) as f32;
+        let decay =
+            soulshale_base::jmath::pow(0.997, f64::from(s.tick_count - s.last_crystal_tick)) as f32;
         s.crystal_intensity = (s.crystal_intensity * decay + 0.07).min(1.0);
         let pitch = 0.5 + s.crystal_intensity * s.random.next_float() * 1.2;
         let volume = 0.1 + s.crystal_intensity * 1.2;

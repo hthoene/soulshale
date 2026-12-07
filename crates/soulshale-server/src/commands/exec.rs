@@ -422,21 +422,24 @@ pub(crate) fn resolve_position(source: &CommandSource, coordinates: &Coordinates
             z.get(source.pos.z),
         ),
         Coordinates::Local([left, up, forwards]) => {
+            use soulshale_base::math::{cos, sin};
             let (y_rot, x_rot) = source.rot;
-            let (yaw, pitch) = (
-                f64::from(y_rot + 90.0).to_radians(),
-                f64::from(-x_rot).to_radians(),
-            );
-            let (yaw2, pitch2) = (yaw, f64::from(-x_rot + 90.0).to_radians());
+            let deg = (std::f64::consts::PI / 180.0) as f32;
+            let yaw = f64::from((y_rot + 90.0) * deg);
+            let pitch = f64::from(-x_rot * deg);
+            let pitch_up = f64::from((-x_rot + 90.0) * deg);
+            let (y_cos, y_sin) = (cos(yaw), sin(yaw));
+            let (x_cos, x_sin) = (cos(pitch), sin(pitch));
+            let (x_cos_up, x_sin_up) = (cos(pitch_up), sin(pitch_up));
             let forward = Vec3::new(
-                yaw.cos() * pitch.cos(),
-                pitch.sin(),
-                yaw.sin() * pitch.cos(),
+                f64::from(y_cos * x_cos),
+                f64::from(x_sin),
+                f64::from(y_sin * x_cos),
             );
             let upv = Vec3::new(
-                yaw2.cos() * pitch2.cos(),
-                pitch2.sin(),
-                yaw2.sin() * pitch2.cos(),
+                f64::from(y_cos * x_cos_up),
+                f64::from(x_sin_up),
+                f64::from(y_sin * x_cos_up),
             );
             let leftv = Vec3::new(
                 forward.y * upv.z - forward.z * upv.y,
@@ -446,9 +449,9 @@ pub(crate) fn resolve_position(source: &CommandSource, coordinates: &Coordinates
             let leftv = Vec3::new(-leftv.x, -leftv.y, -leftv.z);
             let origin = source.anchor_pos();
             Vec3::new(
-                origin.x + forward.x * forwards + upv.x * up + leftv.x * left,
-                origin.y + forward.y * forwards + upv.y * up + leftv.y * left,
-                origin.z + forward.z * forwards + upv.z * up + leftv.z * left,
+                origin.x + (forward.x * forwards + upv.x * up + leftv.x * left),
+                origin.y + (forward.y * forwards + upv.y * up + leftv.y * left),
+                origin.z + (forward.z * forwards + upv.z * up + leftv.z * left),
             )
         }
     }

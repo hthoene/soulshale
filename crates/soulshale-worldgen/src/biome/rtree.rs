@@ -23,6 +23,8 @@
 //! searched the same tree for something else just before (another chunk), which is
 //! scheduling-dependent and not reproducible in Vanilla either.
 
+use soulshale_base::jmath;
+
 use super::climate::{Parameter, distance};
 
 /// Number of dimensions of the parameter space (six climate values and the offset).
@@ -283,7 +285,8 @@ fn compare_spaces(
 /// `RTree.bucketize(nodes, childrenPerNode)`.
 fn bucketize(nodes: &[usize], children_per_node: usize) -> Vec<Vec<usize>> {
     let per_node = children_per_node as f64;
-    let expected = per_node.powf(((nodes.len() as f64 - 0.01).ln() / per_node.ln()).floor()) as i32;
+    let exponent = (jmath::log(nodes.len() as f64 - 0.01) / jmath::log(per_node)).floor();
+    let expected = jmath::pow(per_node, exponent) as i32;
     let expected = expected.max(1) as usize;
     nodes.chunks(expected).map(<[usize]>::to_vec).collect()
 }

@@ -218,7 +218,7 @@ impl Interval {
     }
 
     fn jpow(base: f32, exponent: f32) -> f32 {
-        f64::from(base).powf(f64::from(exponent)) as f32
+        soulshale_base::jmath::pow(f64::from(base), f64::from(exponent)) as f32
     }
 
     fn pow_value(base: f32, exponent: Self) -> Self {
@@ -307,7 +307,7 @@ impl Interval {
             return Self::NAI;
         }
         let clipped = Self::max_of(input, Self::of_exact(0.0));
-        Self::map_monotonic(clipped, |x| f64::from(x).ln() as f32)
+        Self::map_monotonic(clipped, |x| soulshale_base::jmath::log(f64::from(x)) as f32)
     }
 
     /// `mapMonotonic(input, op)`; NaN results give [`Interval::NAI`] (Vanilla throws).

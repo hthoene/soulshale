@@ -303,7 +303,7 @@ mod tests {
             registry: parser.finish(),
             context: generator.features().env.context,
             biome_feature_sets: Vec::new(),
-            trig: std::sync::OnceLock::new(),
+            java_math: std::sync::OnceLock::new(),
         };
         let base = terrain(&generator);
         for (config, id) in configs.iter().zip(ids) {

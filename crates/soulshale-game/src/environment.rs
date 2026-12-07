@@ -734,8 +734,14 @@ fn mcos(x: f32) -> f32 {
     soulshale_base::math::cos(f64::from(x))
 }
 
+/// `Math.pow`.
 fn pow(base: f64, exponent: f64) -> f64 {
-    base.powf(exponent)
+    soulshale_base::jmath::pow(base, exponent)
+}
+
+/// `Math.sin`.
+fn jsin(x: f64) -> f64 {
+    soulshale_base::jmath::sin(x)
 }
 
 /// `Ease.outBounce`.
@@ -771,7 +777,7 @@ fn named_easing(name: &str) -> Option<fn(f32) -> f32> {
                 1.0
             } else {
                 let x = f64::from(x);
-                (-pow(2.0, 10.0 * x - 10.0) * ((x * 10.0 - 10.75) * f64::from(C4)).sin()) as f32
+                (-pow(2.0, 10.0 * x - 10.0) * jsin((x * 10.0 - 10.75) * f64::from(C4))) as f32
             }
         },
         "in_expo" => |x| {
@@ -823,7 +829,7 @@ fn named_easing(name: &str) -> Option<fn(f32) -> f32> {
             } else {
                 let c5 = f64::from(PI * 4.0 / 9.0);
                 let xd = f64::from(x);
-                let sin = ((20.0 * xd - 11.125) * c5).sin();
+                let sin = jsin((20.0 * xd - 11.125) * c5);
                 if x < 0.5 {
                     (-(pow(2.0, 20.0 * xd - 10.0) * sin) / 2.0) as f32
                 } else {
@@ -884,7 +890,7 @@ fn named_easing(name: &str) -> Option<fn(f32) -> f32> {
                 1.0
             } else {
                 let x = f64::from(x);
-                (pow(2.0, -10.0 * x) * ((x * 10.0 - 0.75) * f64::from(C4)).sin() + 1.0) as f32
+                (pow(2.0, -10.0 * x) * jsin((x * 10.0 - 0.75) * f64::from(C4)) + 1.0) as f32
             }
         },
         "out_expo" => |x| {

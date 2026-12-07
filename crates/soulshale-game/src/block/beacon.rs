@@ -626,9 +626,8 @@ fn conduit_effects(level: &mut Level, pos: BlockPos, frame: u32) {
         let at = e.pos();
         let block = BlockPos::containing(at.x, at.y, at.z);
         // `closerThan(blockPosition, range)`: block centre distance below the range.
-        let d = |a: i32, b: i32| f64::from(a) - f64::from(b);
-        let dist =
-            d(pos.x, block.x).powi(2) + d(pos.y, block.y).powi(2) + d(pos.z, block.z).powi(2);
+        let d = |a: i32, b: i32| soulshale_base::math::square(f64::from(a) - f64::from(b));
+        let dist = d(pos.x, block.x) + d(pos.y, block.y) + d(pos.z, block.z);
         if dist >= r * r {
             continue;
         }
@@ -672,8 +671,8 @@ fn conduit_attack(level: &mut Level, pos: BlockPos, c: &mut Conduit) {
         };
         let p = e.pos();
         let b = BlockPos::containing(p.x, p.y, p.z);
-        let d = |a: i32, b: i32| f64::from(a) - f64::from(b);
-        d(pos.x, b.x).powi(2) + d(pos.y, b.y).powi(2) + d(pos.z, b.z).powi(2) < 64.0
+        let d = |a: i32, b: i32| soulshale_base::math::square(f64::from(a) - f64::from(b));
+        d(pos.x, b.x) + d(pos.y, b.y) + d(pos.z, b.z) < 64.0
     };
     let alive = |level: &Level, id: EntityId| -> bool {
         level

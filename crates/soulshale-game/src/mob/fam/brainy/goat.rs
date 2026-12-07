@@ -1038,15 +1038,21 @@ pub fn jump_vector_for_angle(
     let tp = Vec3::new(target.x - plane.x, target.y - plane.y, target.z - plane.z);
     let dir = Vec3::new(tp.x - mob.x, tp.y - mob.y, tp.z - mob.z);
     let angrad = f64::from(angle as f32 * std::f32::consts::PI / 180.0);
-    let xz = dir.z.atan2(dir.x);
+    let xz = soulshale_base::jmath::atan2(dir.z, dir.x);
     let r2 = dir.x * dir.x + dir.z * dir.z;
     let r = r2.sqrt();
     let y = dir.y;
     let g = t.mob_ref().attrs.gravity;
-    let sin2 = (2.0 * angrad).sin();
-    let cossq = angrad.cos().powi(2);
-    let (sina, cosa) = (angrad.sin(), angrad.cos());
-    let (sinxz, cosxz) = (xz.sin(), xz.cos());
+    let sin2 = soulshale_base::jmath::sin(2.0 * angrad);
+    let cossq = soulshale_base::math::square(soulshale_base::jmath::cos(angrad));
+    let (sina, cosa) = (
+        soulshale_base::jmath::sin(angrad),
+        soulshale_base::jmath::cos(angrad),
+    );
+    let (sinxz, cosxz) = (
+        soulshale_base::jmath::sin(xz),
+        soulshale_base::jmath::cos(xz),
+    );
     let v0sq = r2 * g / (r * sin2 - 2.0 * y * cossq);
     if v0sq < 0.0 {
         return None;
@@ -1072,7 +1078,7 @@ pub fn jump_vector_for_angle(
         };
         for _ in 0..samples - 1 {
             ri += r / f64::from(samples);
-            let yi = sina / cosa * ri - ri * ri * g / (2.0 * v0sq * cosa * cosa);
+            let yi = sina / cosa * ri - ri * ri * g / (2.0 * v0sq * (cosa * cosa));
             let sample = Vec3::new(mob.x + ri * cosxz, mob.y + yi, mob.z + ri * sinxz);
             if let Some(p) = prev
                 && !clear_transition(t, dims, p, sample)

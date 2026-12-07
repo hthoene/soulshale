@@ -333,7 +333,7 @@ pub fn ai_step(t: &mut Tick<'_, '_>) {
     let mut flap_speed = 0.2 / (horizontal as f32 * 10.0 + 1.0);
     #[allow(clippy::cast_possible_truncation, reason = "Java's primitive cast")]
     {
-        flap_speed *= 2.0_f64.powf(v.y) as f32;
+        flap_speed *= soulshale_base::jmath::pow(2.0, v.y) as f32;
     }
     {
         let sitting = st_ref(t).phase.is_sitting();

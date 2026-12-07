@@ -6,6 +6,7 @@
 //! plain `NoiseStack` otherwise; all three compute the same values. Here the layer type is a
 //! type parameter, so each stack runs its octaves' loops without dynamic dispatch.
 
+use soulshale_base::jmath;
 use soulshale_base::random::RandomSource;
 
 use super::perlin::PerlinNoise;
@@ -179,9 +180,9 @@ pub(super) fn legacy_nether_biome_stack(
         zero_octave_index >= octaves - 1,
         "Positive octaves are temporarily disabled"
     );
-    let mut factor = 2.0_f64.powf(f64::from(-zero_octave_index));
+    let mut factor = jmath::pow(2.0, f64::from(-zero_octave_index));
     let mut value_factor =
-        2.0_f64.powf(f64::from(octaves - 1)) / (2.0_f64.powf(f64::from(octaves)) - 1.0);
+        jmath::pow(2.0, f64::from(octaves - 1)) / (jmath::pow(2.0, f64::from(octaves)) - 1.0);
     let mut layers = Vec::with_capacity(non_zero);
     for (level, &amplitude) in levels.into_iter().zip(amplitudes) {
         if let Some(noise) = level {

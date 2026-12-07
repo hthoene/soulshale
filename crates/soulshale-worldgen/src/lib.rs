@@ -33,7 +33,6 @@ pub mod slot;
 mod spawn_finder;
 pub mod structure;
 pub mod template;
-pub mod trig;
 pub mod volume;
 
 pub use generator::{

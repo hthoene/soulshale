@@ -15,8 +15,6 @@ publish = false
 libdeflater.workspace = true
 # The terrain self-check reports differences (`SOULSHALE_VERIFY_TERRAIN`).
 log.workspace = true
-# Correctly rounded `Math.sin`/`Math.cos` (`mth`): deterministic on every platform and libc.
-pxfm.workspace = true
 rustc-hash.workspace = true
 # Doubles parsed correctly rounded, as Java does (the default parser can be one ulp off for 17
 # digits; the structure goldens need it). A normal, not a dev-dependency feature: one only for

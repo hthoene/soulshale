@@ -547,17 +547,17 @@ pub struct FeatureEnv {
     pub context: WorldGenerationContext,
     /// Placed features per biome id (`BiomeGenerationSettings.hasFeature`, for the biome filter).
     pub biome_feature_sets: Vec<FxHashSet<PlacedFeatureId>>,
-    /// Java's `Math.sin`/`Math.cos` for the decisions on their last ulp (#300); set once, only
-    /// in the `vanilla` profile with a Java runtime at hand.
-    pub trig: std::sync::OnceLock<std::sync::Arc<dyn crate::trig::TrigOracle>>,
+    /// Java's own `Math` results for the decisions on their last ulp (#300); set once, only in
+    /// the `vanilla` profile with a Java runtime at hand.
+    pub java_math: std::sync::OnceLock<std::sync::Arc<dyn soulshale_base::jmath::MathOracle>>,
 }
 
 impl FeatureEnv {
-    /// The oracle of [`Self::trig`], if set.
-    pub fn trig_oracle(&self) -> Option<&dyn crate::trig::TrigOracle> {
-        self.trig
+    /// The Java `Math` oracle, if set.
+    pub fn java_math(&self) -> Option<&dyn soulshale_base::jmath::MathOracle> {
+        self.java_math
             .get()
-            .map(|o| &**o as &dyn crate::trig::TrigOracle)
+            .map(|o| &**o as &dyn soulshale_base::jmath::MathOracle)
     }
 }
 
@@ -831,7 +831,7 @@ impl FeatureSet {
                 registry,
                 context,
                 biome_feature_sets,
-                trig: std::sync::OnceLock::new(),
+                java_math: std::sync::OnceLock::new(),
             },
             steps,
             step_index,

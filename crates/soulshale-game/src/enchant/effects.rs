@@ -130,9 +130,10 @@ impl LevelBased {
                 .ok()
                 .and_then(|i| values.get(i).copied())
                 .unwrap_or_else(|| fallback.calculate(level)),
-            LevelBased::Exponent { base, power } => {
-                f64::from(base.calculate(level)).powf(f64::from(power.calculate(level))) as f32
-            }
+            LevelBased::Exponent { base, power } => soulshale_base::jmath::pow(
+                f64::from(base.calculate(level)),
+                f64::from(power.calculate(level)),
+            ) as f32,
         }
     }
 }
@@ -189,8 +190,10 @@ impl ValueEffect {
             }
             ValueEffect::Exponential { base, exponent } => {
                 // `(float) (inputValue * Math.pow(base, exponent))` in double.
-                let pow =
-                    f64::from(base.calculate(level)).powf(f64::from(exponent.calculate(level)));
+                let pow = soulshale_base::jmath::pow(
+                    f64::from(base.calculate(level)),
+                    f64::from(exponent.calculate(level)),
+                );
 
                 (f64::from(value) * pow) as f32
             }

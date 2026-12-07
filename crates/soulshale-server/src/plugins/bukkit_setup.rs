@@ -609,7 +609,7 @@ pub(crate) fn java_binary(plugins: &Path) -> Option<PathBuf> {
                 .join(format!("java{}", std::env::consts::EXE_SUFFIX))
         })
         .filter(|java| java.is_file())
-        .or_else(soulshale_worldgen::trig::JavaTrig::find_java)
+        .or_else(soulshale_base::jmath::JavaMath::find_java)
 }
 
 /// The `jvm.java-home` the layer's `config.toml` sets, if any.

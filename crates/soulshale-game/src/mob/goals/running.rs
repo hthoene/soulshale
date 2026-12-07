@@ -52,8 +52,8 @@ pub(crate) fn start(t: &mut Tick<'_, '_>, g: &mut Goal) {
         }
         Goal::RandomLook { rel_x, rel_z, time } => {
             let rnd = std::f64::consts::TAU * t.mob().random.next_double();
-            *rel_x = rnd.cos();
-            *rel_z = rnd.sin();
+            *rel_x = soulshale_base::jmath::cos(rnd);
+            *rel_z = soulshale_base::jmath::sin(rnd);
             *time = 20 + random_int(t, 20);
         }
         Goal::Melee {

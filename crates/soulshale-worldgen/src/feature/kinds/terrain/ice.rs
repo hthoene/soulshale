@@ -16,7 +16,7 @@ use crate::feature::region::{WorldGenRegion, flags};
 use crate::feature::{BlockPredicate, FeatureContext, FeatureParser, FeatureType, field};
 
 use crate::mth::clamp_f;
-use crate::trig::{TrigOracle, UlpSensitiveSinCos};
+use soulshale_base::jmath::{MathOracle, UlpSensitiveSinCos};
 
 /// `blue_ice`: a cluster of blue ice next to packed ice below sea level.
 #[derive(Debug)]
@@ -102,7 +102,7 @@ impl FeatureType for IcebergFeature {
     fn place(&self, ctx: &mut FeatureContext<'_, '_>, origin: BlockPos) -> bool {
         let level = &mut *ctx.level;
         let random = &mut *ctx.random;
-        let oracle = ctx.env.trig_oracle();
+        let oracle = ctx.env.java_math();
         let origin = BlockPos::new(origin.x, level.sea_level(), origin.z);
         let snow_on_top = random.next_double() > 0.7;
         let angle = random.next_double() * 2.0 * PI;
@@ -299,7 +299,7 @@ fn generate_cut_out<R: RandomSource>(
     height: i32,
     origin: BlockPos,
     shape: &Shape<'_>,
-    oracle: Option<&dyn TrigOracle>,
+    oracle: Option<&dyn MathOracle>,
 ) {
     let sign_x = if random.next_boolean() { -1 } else { 1 };
     let sign_z = if random.next_boolean() { -1 } else { 1 };

@@ -2,6 +2,7 @@
 //! `LargeDripstoneFeature`, with the shared `SpeleothemUtils`.
 
 use serde_json::Value;
+use soulshale_base::jmath;
 use soulshale_base::math::{clamped_map, cos, d2i, floor, java_max, sin};
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction};
@@ -131,9 +132,9 @@ fn speleothem_height(xz_distance: f64, radius: f64, scale: f64, bluntness: f64) 
         xz_distance
     };
     let r = xz_distance / radius * 0.384;
-    let part1 = 0.75 * r.powf(1.333_333_333_333_333_3);
-    let part2 = r.powf(0.666_666_666_666_666_6);
-    let part3 = 0.333_333_333_333_333_3 * r.ln();
+    let part1 = 0.75 * jmath::pow(r, 1.333_333_333_333_333_3);
+    let part2 = jmath::pow(r, 0.666_666_666_666_666_6);
+    let part3 = 0.333_333_333_333_333_3 * jmath::log(r);
     let height = java_max(scale * (part1 - part2 - part3), 0.0);
     height / 0.384 * radius
 }

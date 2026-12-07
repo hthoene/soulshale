@@ -763,12 +763,12 @@ pub fn jump_vector_for_angle(
     let target = target - plane;
     let d = target - mob;
     let ang = angle as f32 * std::f32::consts::PI / 180.0;
-    let xz = d.z.atan2(d.x);
+    let xz = soulshale_base::jmath::atan2(d.z, d.x);
     let r2 = d.x * d.x + d.z * d.z;
     let r = r2.sqrt();
     let y = d.y;
-    let sin2 = f64::from(2.0 * ang).sin();
-    let cos_sqr = f64::from(ang).cos().powi(2);
+    let sin2 = soulshale_base::jmath::sin(f64::from(2.0 * ang));
+    let cos_sqr = soulshale_base::math::square(soulshale_base::jmath::cos(f64::from(ang)));
     let v0sqr = r2 * gravity / (r * sin2 - 2.0 * y * cos_sqr);
     if v0sqr < 0.0 {
         return None;
@@ -777,9 +777,15 @@ pub fn jump_vector_for_angle(
     if v0 > f64::from(max_velocity) {
         return None;
     }
-    let v0r = v0 * f64::from(ang).cos();
-    let v0y = v0 * f64::from(ang).sin();
-    Some(Vec3::new(v0r * xz.cos(), v0y, v0r * xz.sin()) * f64::from(0.95_f32))
+    let v0r = v0 * soulshale_base::jmath::cos(f64::from(ang));
+    let v0y = v0 * soulshale_base::jmath::sin(f64::from(ang));
+    Some(
+        Vec3::new(
+            v0r * soulshale_base::jmath::cos(xz),
+            v0y,
+            v0r * soulshale_base::jmath::sin(xz),
+        ) * f64::from(0.95_f32),
+    )
 }
 
 // --- The family's sensor --------------------------------------------------------------------

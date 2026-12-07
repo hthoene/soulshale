@@ -662,7 +662,7 @@
 "clippy::many_single_char_names" = 1
 
 [lints."crates/soulshale-game/src/block/sensor.rs"]
-"clippy::cast_possible_truncation" = 4
+"clippy::cast_possible_truncation" = 2
 "clippy::cast_precision_loss" = 1
 
 [lints."crates/soulshale-game/src/block/shelf.rs"]
@@ -1193,7 +1193,6 @@
 "clippy::many_single_char_names" = 2
 
 [lints."crates/soulshale-game/src/mob/fam/companion/llama.rs"]
-"clippy::manual_midpoint" = 2
 "clippy::many_single_char_names" = 1
 "clippy::nonminimal_bool" = 1
 
@@ -2772,7 +2771,7 @@
 [lints."crates/soulshale-worldgen/src/density/exec.rs"]
 "clippy::cast_possible_truncation" = 4
 "clippy::cast_precision_loss" = 23
-"clippy::float_cmp" = 5
+"clippy::float_cmp" = 4
 "clippy::inline_always" = 1
 "clippy::needless_bitwise_bool" = 1
 "clippy::single_match_else" = 1

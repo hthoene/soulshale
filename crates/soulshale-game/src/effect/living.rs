@@ -1346,7 +1346,8 @@ pub fn on_hurt(
             (look.y as f32) * 0.3 * 1.5,
             (look.z as f32) * 0.3,
         );
-        let (sin, cos) = angle.sin_cos();
+        let sin = soulshale_base::jmath::sin(f64::from(angle)) as f32;
+        let cos = crate::crossbow::cos_from_sin(sin, angle);
         // JOML `rotateY`: x' = cos*x + sin*z, z' = -sin*x + cos*z.
         let velocity = Vec3::new(
             f64::from(cos * x + sin * z),

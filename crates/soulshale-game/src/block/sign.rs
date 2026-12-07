@@ -286,7 +286,10 @@ pub fn facing_front(state: BlockState, pos: BlockPos, player: Vec3) -> bool {
     let dx = player.x - (f64::from(pos.x) + cx);
     let dz = player.z - (f64::from(pos.z) + cz);
     let sign = y_rotation(state);
-    let angle = (dz.atan2(dx) * 180.0 / std::f64::consts::PI) as f32 - 90.0;
+    // `Mth.atan2(zd, xd) * 180.0F / (float)Math.PI`: the float constant folded, the product in
+    // double.
+    let to_degrees = f64::from(180.0_f32 / std::f32::consts::PI);
+    let angle = (soulshale_base::math::atan2(dz, dx) * to_degrees) as f32 - 90.0;
     // `Mth.degreesDifferenceAbs`.
     let mut diff = (angle - sign) % 360.0;
     if diff >= 180.0 {
