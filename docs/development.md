@@ -217,6 +217,11 @@ required for pushing; without `--push` the image is called `soulshale`) with the
 the short commit hash (needs `PRIVATE_DOCKER_REPO_KEY`). Plain
 `docker build .` builds the binary inside the image instead.
 
+The proxy image is the Dockerfile's target `proxy`: the static `soulshale-proxy` (musl, with the
+server's allocators) and its own third-party licences on an empty base, nothing else.
+`cargo xtask docker --proxy [--push]` builds it as `$SOULSHALE_IMAGE-proxy`, `docker build
+--target proxy .` builds the binary inside the image. Usage and a Compose example: [Proxy](proxy.md#docker).
+
 Plugins: the static binaries cannot load libraries, so the image and the Linux release archives
 also ship `soulshale-gnu` (zigbuild `<arch>-unknown-linux-gnu.2.28`, feature `release-allocator`: the same allocator), and the
 image the glibc files it and a Java runtime load (from `debian:bookworm-slim`, copied without
@@ -434,9 +439,12 @@ To release: set the workspace version (and the `version` of every internal crate
   (`cosign verify-blob --bundle SHA256SUMS.sigstore.json --certificate-identity-regexp
   '^https://github.com/hthoene/soulshale/.github/workflows/release.yml@refs/tags/v'
   --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS`).
-- Its `docker` job builds the linux/amd64 and linux/arm64 image from the same Linux binaries
-  (`Dockerfile`, `BINARY=prebuilt`), checks it (`/licenses/`, `license --third-party`) and
-  pushes it to Docker Hub with the tags above, signed with keyless cosign (`cosign verify`
+- Its `docker` job builds the linux/amd64 and linux/arm64 images from the same Linux binaries
+  (`Dockerfile`, `BINARY=prebuilt`): the server image `<user>/soulshale` and the proxy image
+  `<user>/soulshale-proxy` (target `proxy`, from the static proxy binaries the build job makes
+  as artifacts `proxy-linux-<arch>`, which are not in the archives). It checks them
+  (`scripts/docker/check-image.sh`: `--version`, `/licenses/`, the server's
+  `license --third-party`) and pushes both to Docker Hub with the tags above, signed with keyless cosign (`cosign verify`
   against the workflow like above). The Docker Hub secrets `DOCKERHUB_USERNAME` and
   `DOCKERHUB_TOKEN` belong to the GitHub environment `docker-hub`. The channel tags `beta` and `latest` move only for
   the newest Minecraft version of `deploy/minecraft-versions.txt`, so an update for an older
@@ -450,7 +458,8 @@ To release: set the workspace version (and the `version` of every internal crate
 and `retag` it builds nothing and only points the moving tags, as the branch's `meta.sh` computes
 them, at the published image of that release (`gh workflow run docker.yml --ref dev -f
 release_tag=v0.1.0-beta.3+mc26.3 -f retag=true`). `-f dry_run=true` builds both platforms of the
-ref and checks the image without pushing. Publishing runs only from main or dev (environment
+ref and checks the image without pushing. `image` (`both`, the default, `server` or `proxy`)
+chooses the images of a run; each runs as a job of its own with the same rules. Publishing runs only from main or dev (environment
 `docker-hub`), signs the pushed image with keyless cosign and refuses to rebuild a release whose
 version tag (`<version>-mc<minecraft>`) is already on Docker Hub: published version tags never
 change, only `retag` moves the other tags.

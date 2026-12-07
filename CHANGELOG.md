@@ -7,6 +7,10 @@ version shows its section.
 
 ### Server and plugins
 
+- The proxy has its own Docker image, `thoenehannes/soulshale-proxy`, with the same tags as the
+  server image; the proxy documentation shows a Compose setup with a proxy and two servers.
+  `soulshale-proxy --version` prints its version.
+
 - The native plugin API has one stable version, 1.x: the former 2.x API is now 1.x, with the
   same interfaces, records and minor versions, and the old 1.x API is gone. Native plugins set
   `api = "1.0"` in `plugin.toml` and build against the 1.0 SDK; plugins built for another major
