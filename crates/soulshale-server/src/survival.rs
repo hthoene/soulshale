@@ -128,7 +128,6 @@ pub(crate) struct PortalRequests {
 }
 
 /// The survival state of one world.
-#[derive(Debug)]
 pub(crate) struct WorldSurvival {
     pub(crate) weather: LevelWeather,
     /// `canHaveWeather` ([`crate::dimensions::Dimensions::can_have_weather`]).
@@ -147,6 +146,8 @@ pub(crate) struct WorldSurvival {
     pub(crate) void_damage: soulshale_game::level::VoidDamage,
     /// `logicalHeight` of the dimension type.
     pub(crate) logical_height: i32,
+    /// The world's entity tracker (its `seen_by` are the receivers of tracking effects).
+    pub(crate) tracker: Box<dyn soulshale_world::tracking::EntityTracker>,
     /// Tracking range of players in blocks.
     player_range: i32,
     /// Player rows by chunk, rebuilt when effects are delivered.
@@ -161,6 +162,9 @@ pub(crate) struct WorldSurvival {
     inside_ahead: Vec<Vec<soulshale_game::survival::blocks::InsideAhead>>,
     /// The delivered packets per receiver.
     outgoing: Outgoing,
+    /// Tracking effects of entities the tracker has not paired yet (added since it ran):
+    /// delivered once it paired them ([`WorldSurvival::deliver_later`]).
+    later: Vec<Effect>,
     /// The compute pool for the parallel delivery to crowds (set by the world's tick).
     pub(crate) compute: Option<Compute>,
     /// What holds a player's place while plugins see the world from its tick (kept while
@@ -179,15 +183,9 @@ const RECEIVERS_PER_PART: usize = 128;
 /// Whom a packet effect of a parallel delivery reaches (see [`WorldSurvival::deliver`]).
 #[derive(Clone, Copy, Debug)]
 enum Reach {
-    /// The players tracking `entity` at `pos` (in `chunk`), and its own row if given.
-    Tracking {
-        entity: EntityId,
-        pos: Vec3,
-        chunk: ChunkPos,
-        own_row: Option<u32>,
-        /// `entity` is a vanished player: only receivers that see vanished players.
-        hidden: bool,
-    },
+    /// The players tracking an entity (and the entity itself): the sorted rows
+    /// `rows[start..end]` of the delivery.
+    Tracking { start: usize, end: usize },
     /// The players within `range` of `pos` but `except`.
     Nearby {
         pos: Vec3,
@@ -427,7 +425,7 @@ impl WorldSurvival {
         level: &LevelState,
         (min_y, _height): (i32, u32),
         logical_height: i32,
-        player_range: i32,
+        tracker: Box<dyn soulshale_world::tracking::EntityTracker>,
         climate: Option<Climate>,
     ) -> WorldSurvival {
         let overworld = dimension == "minecraft:overworld";
@@ -446,13 +444,15 @@ impl WorldSurvival {
             min_y,
             void_damage: soulshale_game::level::VoidDamage::default(),
             logical_height,
-            player_range: player_range.max(0),
+            player_range: tracker.range(soulshale_data::entity::ids::PLAYER).max(0),
+            tracker,
             grid: FxHashMap::default(),
             receivers: Vec::new(),
             scratch: Vec::new(),
             ticking: Vec::new(),
             inside_ahead: Vec::new(),
             outgoing: Outgoing::default(),
+            later: Vec::new(),
             compute: None,
             lend_spares: None,
         }
@@ -1042,6 +1042,11 @@ impl WorldSurvival {
         cx.despawn_removed(&mut level.entities);
         // The End fight is the world's: it takes these before its next tick.
         level.output().dragon_events.append(&mut cx.dragon_events);
+        // To the trackers with the world's next delivery.
+        let (tracking, out): (Vec<Effect>, Vec<Effect>) = out
+            .into_iter()
+            .partition(|e| matches!(e, Effect::Tracking { .. } | Effect::TrackingAt { .. }));
+        level.tracking_effects.extend(tracking);
         let mut random = level.lend_random();
         level.with_spawn_world(|entities, level, network_ids| {
             deliver_simple(&out, entities, level, network_ids, &mut random, global);

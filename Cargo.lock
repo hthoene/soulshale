@@ -2088,6 +2088,7 @@ name = "soulshale-test"
 version = "0.1.0-beta.17"
 dependencies = [
  "mimalloc",
+ "serde",
  "serde_json",
  "sha1",
  "soulshale-base",

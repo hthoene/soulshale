@@ -292,6 +292,7 @@ impl Bot {
         // time they entered; the chunk the bot stood in when they were last updated.
         let mut wanted: HashMap<(i32, i32), Instant> = HashMap::new();
         let mut wanted_center: Option<(i32, i32)> = None;
+        let mut near_wait = crate::near::NearWait::default();
         let mut tick = tokio::time::interval_at(
             tokio::time::Instant::now() + Duration::from_millis(self.rng.next_u64() % 50),
             tick_period(movement),
@@ -396,6 +397,7 @@ impl Bot {
                                 {
                                     v.push(since.elapsed().as_secs_f64() * 1e3);
                                 }
+                                near_wait.arrived((cx, cz), &self.metrics.near_chunk_ms);
                                 loaded.insert((cx, cz));
                                 self.metrics.chunks.fetch_add(1, Ordering::Relaxed);
                             }
@@ -536,6 +538,7 @@ impl Bot {
                             .fetch_add((wanted.len() - before) as u64, Ordering::Relaxed);
                         wanted_center = Some(center);
                     }
+                    near_wait.moved(center, &loaded, &self.metrics.near_chunk_ms);
                     if self.movement.has_changed().unwrap_or(false) {
                         let was_straight = matches!(movement, Movement::Straight { .. });
                         movement = *self.movement.borrow_and_update();
@@ -749,7 +752,7 @@ impl Bot {
                     {
                         next_chat += every;
                         let n = self.rng.next_u64() % 1000;
-                        conn.queue_body(&chat_body(&format!("hello from {} #{n}", self.name)))?;
+                        conn.queue_body(&crate::control::chat_body(&format!("hello from {} #{n}", self.name)))?;
                     }
                     conn.flush().await?;
                 }
@@ -1099,22 +1102,6 @@ pub(crate) fn body(id: i32) -> Vec<u8> {
     b
 }
 
-/// An unsigned `chat` message: message, timestamp, salt, no signature, no acknowledgements.
-pub(crate) fn chat_body(message: &str) -> Vec<u8> {
-    let mut b = body(ids::play::serverbound::CHAT);
-    write_str(&mut b, message);
-    let millis = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0));
-    millis.encode(&mut b);
-    0i64.encode(&mut b);
-    false.encode(&mut b);
-    write_varint(&mut b, 0);
-    b.extend_from_slice(&[0, 0, 0]);
-    b.push(0);
-    b
-}
-
 fn micros_since(start: Instant) -> u64 {
     u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX)
 }
@@ -1236,7 +1223,6 @@ impl Conn {
         loop {
             let frame = self.next_frame().await?;
             match ClientboundLogin::decode(&frame).map_err(|e| format!("login: {e}"))? {
-                // Announced first; both ends compress after `login_acknowledged`.
                 ClientboundLogin::SetupCompression(c) => threshold = Some(c.threshold),
                 ClientboundLogin::LoginFinished(f) => {
                     self.queue(&LoginAcknowledged)?;

@@ -570,6 +570,11 @@ impl WorldsRead for PluginWorld<'_> {
         if let Some(flag) = super::world_props::weather_flag(&self.1.level.weather(), prop) {
             return Ok(flag);
         }
+        if prop == world_prop::MAX_TNT_PER_TICK {
+            return Ok(super::world_props::tnt_limit(
+                self.0.mobs.max_tnt_per_tick(),
+            ));
+        }
         super::world_props::get(self, prop)
     }
 

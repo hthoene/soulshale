@@ -40,6 +40,14 @@ decl! {
             /// the rain flag and starts the thunder and clear weather durations at 0 (Bukkit's
             /// `setThundering`).
             THUNDERING = 9,
+            /// Since 2.13. How many primed TNT the world ticks per tick ([`value_tag::INT`];
+            /// Spigot's `maxTntTicksPerTick`, the world rule
+            /// `performance.explosions.max-tnt-per-tick`): the rest waits for a later tick.
+            /// 0 is no limit, which `prop` also reads while the rule is off (the `vanilla`
+            /// profile); a negative value is [`status::INVALID_ARGUMENT`]. Set, it applies to
+            /// this world from its next tick. Not saved: a config reload sets the rule's
+            /// value again.
+            MAX_TNT_PER_TICK = 10,
         }
         /// Since 2.10. Which points of interest `poi` finds (Paper's `PoiType.Occupancy`,
         /// Vanilla's `PoiManager.Occupancy`).
@@ -506,7 +514,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (2, 12), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (2, 13), export soulshale_worlds {
         /// The worlds, loaded or not, in index order.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
         /// What a world is (one element).

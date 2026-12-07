@@ -350,7 +350,7 @@ output_by_pointer!(PlayerInfo, PlayerState, PlayTimes, PlayerPosition);
 
 interface! {
     /// Online players.
-    pub interface Players = "soulshale.players" (2, 10), export soulshale_players {
+    pub interface Players = "soulshale.players" (2, 11), export soulshale_players {
         /// The online players.
         fn online(plugin: PluginId) -> Each<Uuid> [global];
         /// The UUID of an online player by name (case-insensitive); [`status::NOT_FOUND`] for
@@ -498,6 +498,12 @@ interface! {
         /// join messages keep that. An empty text shows its name again. Not saved; gone when
         /// the player leaves.
         fn set_display_name(plugin: PluginId, player: Uuid, name: Text) [global];
+        /// Since 2.11. The properties of an online player's profile (Paper's
+        /// `getPlayerProfile().getProperties()`): a JSON array of `{"name", "value",
+        /// "signature"}` (no `signature` for unsigned ones, `[]` for none), the format
+        /// `set_profile` takes and shows at once. `textures` carries the skin from the
+        /// session server or the proxy. [`status::NOT_FOUND`] for a player that is not online.
+        fn profile_properties(plugin: PluginId, player: Uuid) -> Str [global];
     }
 }
 

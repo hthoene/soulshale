@@ -478,6 +478,92 @@ impl EntityTracker for ChunkTracker {
         );
     }
 
+    fn pair_changes(&mut self, input: &TrackerInput<'_>, out: &mut TrackerOutput) {
+        let core = input.entities.core;
+        self.forget_removed(input.entities.store(), out);
+        // The viewers where they are now; their sections and views stay as the last update
+        // saw them, for its re-checks.
+        for state in self.viewers.iter_mut().flatten() {
+            state.present = false;
+        }
+        for viewer in input.viewers {
+            if let Some(row) = input.entities.row(viewer.entity)
+                && let Some(slot) = viewer_of(&self.viewer_slot, &self.viewers, viewer.entity)
+                && let Some(Some(state)) = self.viewers.get_mut(slot as usize)
+            {
+                state.row = u32::try_from(row).unwrap_or(u32::MAX);
+                state.pos = core.pos[row];
+                state.filtered = core.flags[row].contains(EntityFlags::VIEW_FILTERED);
+                state.present = true;
+            }
+        }
+        let ChunkTracker {
+            settings,
+            tracked,
+            viewer_slot,
+            viewers,
+            by_chunk,
+            nearby,
+            stamp,
+            crowd,
+            candidates,
+            added,
+            gone,
+            ..
+        } = self;
+        let mut pairing = Pairing {
+            input,
+            settings,
+            viewers,
+            crowd: crowd.as_deref_mut(),
+            added,
+            gone,
+        };
+        for row in 0..core.id.len() {
+            let id = core.id[row];
+            let i = index(id);
+            if tracked.len() <= i as usize {
+                tracked.resize_with(i as usize + 1, || None);
+            }
+            let slot = &mut tracked[i as usize];
+            if slot.as_ref().is_some_and(|t| t.id == id) {
+                continue;
+            }
+            if let Some(stale) = slot.take() {
+                let crowd = pairing.crowd.as_deref_mut();
+                forget(stale, by_chunk, viewer_slot, pairing.viewers, crowd, out);
+            }
+            let section = core.section[row];
+            let chunk = section.chunk();
+            by_chunk.entry(chunk.as_long()).or_default().push(i);
+            let entry = slot.insert(Tracked {
+                id,
+                row: u32::try_from(row).unwrap_or(u32::MAX),
+                stamp: *stamp,
+                network_id: core.network_id[row],
+                kind: core.kind[row],
+                section: Some(section),
+                chunk: Some(chunk),
+                seen_by: Vec::new(),
+                seen_slots: SlotSet::default(),
+                sync: SyncState::new(core, row),
+            });
+            candidates.clear();
+            if let Some(list) = nearby.get(&cell_of(chunk)) {
+                let viewers = &*pairing.viewers;
+                candidates.extend(list.iter().copied().filter(|&slot| {
+                    viewers
+                        .get(slot as usize)
+                        .and_then(Option::as_ref)
+                        .is_some_and(|state| state.present)
+                }));
+            }
+            if !candidates.is_empty() {
+                pairing.update(entry, row, candidates, out);
+            }
+        }
+    }
+
     fn update(&mut self, input: &TrackerInput<'_>, out: &mut TrackerOutput) {
         let store = input.entities.store();
         let core = input.entities.core;
@@ -1224,69 +1310,65 @@ fn send_changes(
             let mut sent_pos = false;
             let mut sent_rot = false;
             let mut packet = None;
-            if sync.tick_count > 0 {
-                let encode =
-                    |now: f64, base: f64| java_round(now * 4096.0) - java_round(base * 4096.0);
-                let dx = encode(pos.x, sync.base.x);
-                let dy = encode(pos.y, sync.base.y);
-                let dz = encode(pos.z, sync.base.z);
-                let short = |d: i64| i16::try_from(d).ok();
-                let deltas = short(dx).zip(short(dy)).zip(short(dz));
-                match deltas {
-                    Some(((dx, dy), dz))
-                        if !flags.contains(EntityFlags::PRECISE_POSITION)
-                            && sync.teleport_delay <= TELEPORT_DELAY
-                            && !sync.was_riding
-                            && sync.was_on_ground == on_ground =>
-                    {
-                        if send_pos && rot_changed {
-                            packet = Some(EntityUpdate::PosRot {
-                                dx,
-                                dy,
-                                dz,
-                                y_rot,
-                                x_rot,
-                                on_ground,
-                            });
-                            sent_pos = true;
-                            sent_rot = true;
-                        } else if send_pos {
-                            packet = Some(EntityUpdate::Pos {
-                                dx,
-                                dy,
-                                dz,
-                                on_ground,
-                            });
-                            sent_pos = true;
-                        } else if rot_changed {
-                            packet = Some(EntityUpdate::Rot {
-                                y_rot,
-                                x_rot,
-                                on_ground,
-                            });
-                            sent_rot = true;
-                        }
-                    }
-                    _ => {
-                        sync.was_on_ground = on_ground;
-                        sync.teleport_delay = 0;
-                        packet = Some(EntityUpdate::Sync {
-                            pos,
-                            velocity: core.velocity[row],
-                            y_rot: rot.y_rot,
-                            x_rot: rot.x_rot,
-                            y_head_rot: rot.y_head_rot,
+            let encode = |now: f64, base: f64| java_round(now * 4096.0) - java_round(base * 4096.0);
+            let dx = encode(pos.x, sync.base.x);
+            let dy = encode(pos.y, sync.base.y);
+            let dz = encode(pos.z, sync.base.z);
+            let short = |d: i64| i16::try_from(d).ok();
+            let deltas = short(dx).zip(short(dy)).zip(short(dz));
+            match deltas {
+                Some(((dx, dy), dz))
+                    if !flags.contains(EntityFlags::PRECISE_POSITION)
+                        && sync.teleport_delay <= TELEPORT_DELAY
+                        && !sync.was_riding
+                        && sync.was_on_ground == on_ground =>
+                {
+                    if send_pos && rot_changed {
+                        packet = Some(EntityUpdate::PosRot {
+                            dx,
+                            dy,
+                            dz,
+                            y_rot,
+                            x_rot,
                             on_ground,
                         });
                         sent_pos = true;
                         sent_rot = true;
+                    } else if send_pos {
+                        packet = Some(EntityUpdate::Pos {
+                            dx,
+                            dy,
+                            dz,
+                            on_ground,
+                        });
+                        sent_pos = true;
+                    } else if rot_changed {
+                        packet = Some(EntityUpdate::Rot {
+                            y_rot,
+                            x_rot,
+                            on_ground,
+                        });
+                        sent_rot = true;
                     }
                 }
+                _ => {
+                    sync.was_on_ground = on_ground;
+                    sync.teleport_delay = 0;
+                    packet = Some(EntityUpdate::Sync {
+                        pos,
+                        velocity: core.velocity[row],
+                        y_rot: rot.y_rot,
+                        x_rot: rot.x_rot,
+                        y_head_rot: rot.y_head_rot,
+                        on_ground,
+                    });
+                    sent_pos = true;
+                    sent_rot = true;
+                }
             }
-            if (flags.contains(EntityFlags::HAS_IMPULSE)
+            if flags.contains(EntityFlags::HAS_IMPULSE)
                 || info.track_deltas
-                || flags.contains(EntityFlags::FALL_FLYING))
-                && sync.tick_count > 0
+                || flags.contains(EntityFlags::FALL_FLYING)
             {
                 let velocity = core.velocity[row];
                 let change = velocity.distance_to_sqr(sync.movement);

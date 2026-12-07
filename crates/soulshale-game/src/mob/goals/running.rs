@@ -142,7 +142,7 @@ pub(crate) fn start(t: &mut Tick<'_, '_>, g: &mut Goal) {
             set_target_why(t, by, soulshale_abi::target_reason::RETALIATE);
             // `targetMob = mob.getTarget()`: none when the mob refused it (a creeper and a
             // goat) or a plugin cancelled it.
-            state.target_mob = t.mob_ref().target;
+            state.target_mob = t.target();
             *timestamp = t.mob_ref().last_hurt_by_mob_time;
             state.unseen_memory = 300;
             if *alert && let Some(by) = by {
@@ -187,7 +187,7 @@ pub(crate) fn stop(t: &mut Tick<'_, '_>, g: &mut Goal) {
         Goal::Stroll { .. } => t.nav().stop(),
         Goal::LookAtPlayer { look_at, .. } => *look_at = None,
         Goal::Melee { .. } => {
-            if let Some(target) = t.mob_ref().target
+            if let Some(target) = t.target()
                 && is_creative_or_spectator(t, target)
             {
                 set_target(t, None);
@@ -271,7 +271,7 @@ pub(crate) fn tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
         }
         Goal::Melee { .. } => melee_tick(t, g),
         Goal::Swell => {
-            let target = t.mob_ref().target;
+            let target = t.target();
             let dir = match target.and_then(|id| t.other(id).map(|o| (id, o))) {
                 Some((id, o)) => {
                     if distance_sqr(t, o.pos) > 49.0 || !has_line_of_sight(t, id) {
@@ -359,7 +359,7 @@ pub(crate) fn tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
             teleport_time,
             state,
         } => {
-            if t.mob_ref().target.is_none() {
+            if t.target().is_none() {
                 state.target_mob = None;
             }
             if let Some(id) = *pending {
@@ -417,7 +417,7 @@ fn melee_tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
     else {
         return;
     };
-    let Some(target) = t.mob_ref().target else {
+    let Some(target) = t.target() else {
         return;
     };
     let Some(o) = t.other(target) else {
@@ -476,7 +476,7 @@ fn bow_tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
     else {
         return;
     };
-    let Some(target) = t.mob_ref().target else {
+    let Some(target) = t.target() else {
         return;
     };
     let Some(o) = t.other(target) else {

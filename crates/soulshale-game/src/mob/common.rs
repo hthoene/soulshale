@@ -416,8 +416,7 @@ pub fn update_persistent_anger(t: &mut Tick<'_, '_>, stay_angry: bool, range: (i
         stop_being_angry(t.mob());
         return;
     }
-    // `getTarget` drops dead or removed targets.
-    let target = previous.filter(|&id| t.other(id).is_some());
+    let target = t.target().filter(|&id| t.other(id).is_some());
     if let Some(target) = target {
         let uuid = uuid_of(t, target);
         let new = anger_target.is_none() || anger_target != uuid;
@@ -620,7 +619,7 @@ pub fn can_use(t: &mut Tick<'_, '_>, g: &mut CommonGoal) -> bool {
             ok
         }
         CommonGoal::Ranged { target, .. } => {
-            let best = t.mob_ref().target.filter(|&id| t.other(id).is_some());
+            let best = t.target().filter(|&id| t.other(id).is_some());
             if best.is_some() {
                 *target = best;
             }

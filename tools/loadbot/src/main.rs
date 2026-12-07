@@ -44,6 +44,7 @@
 
 mod bot;
 mod control;
+mod near;
 
 use std::collections::HashMap;
 use std::io::BufRead;
@@ -134,9 +135,10 @@ impl Movement {
         ("elytra", 33.5),
         ("boat", 72.7),
     ];
-    /// Highest speed: 7.5 blocks per tick plus the climb stays under Vanilla's "moved too
-    /// quickly" limit of 10 blocks per movement packet.
-    const MAX_SPEED: f64 = 150.0;
+    /// Highest speed: 100 blocks per tick. Above 150 blocks per second (7.5 per tick plus the
+    /// climb) a move exceeds Vanilla's "moved too quickly" limit of 10 blocks per movement
+    /// packet: the server needs `movement.too-fast-check = false` (like a speed mod's player).
+    const MAX_SPEED: f64 = 2000.0;
 
     /// `random`, `still`, `survival`, `spread:<radius>`, `straight:<speed or preset>[:<turn s>]`
     /// or `cheat:<fly|speed|reach|killaura|nofall|timer>`.
@@ -224,6 +226,9 @@ pub struct Metrics {
     /// view once. Only chunks that arrived: a wait that ended unsent would only measure how
     /// long the chunk stayed in view.
     pub chunk_ms: Mutex<Vec<f64>>,
+    /// The same for the chunks within 6 of a bot (a square): from entering it until arrived,
+    /// 0 for a chunk that was there already.
+    pub near_chunk_ms: Mutex<Vec<f64>>,
     /// Chunks that entered a bot's view after its full view (the chunks `chunk_ms` waits
     /// for), and those of them that left the view again before they arrived.
     pub view_entered: AtomicU64,
@@ -294,6 +299,7 @@ impl Metrics {
             "join_ms": take(&self.join_ms),
             "full_view_ms": take(&self.full_view_ms),
             "chunk_ms": take(&self.chunk_ms),
+            "near_chunk_ms": take(&self.near_chunk_ms),
             "rtt_ms": take(&self.rtt_ms),
             "errors": errors,
         })

@@ -242,8 +242,10 @@ impl Chunks {
                 targets,
                 written,
                 relight,
+                patches,
             } => {
                 self.in_flight -= 1;
+                self.patch_finished(patches);
                 for mut target in targets {
                     target.status = status;
                     let pos = target.pos;

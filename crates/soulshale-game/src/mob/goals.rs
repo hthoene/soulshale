@@ -985,6 +985,13 @@ pub(super) fn attack_bounding_box(t: &Tick<'_, '_>) -> Aabb {
     )
 }
 
+/// The first check of `Mob.asValidTarget` for a target handed to another mob (it then
+/// tests its own `canAttack` on every `getTarget`): no creative or spectator player.
+pub(crate) fn valid_for_others(ents: &crate::entities::Entities, id: EntityId) -> bool {
+    ents.player(id)
+        .is_none_or(|p| !p.unseen_or_creative() && !p.survival.is_dead_or_dying())
+}
+
 fn is_creative_or_spectator(t: &Tick<'_, '_>, id: EntityId) -> bool {
     t.ents
         .player(id)
@@ -1036,6 +1043,8 @@ pub(crate) fn set_target_why(t: &mut Tick<'_, '_>, target: Option<EntityId>, rea
     {
         return false;
     }
+    // `asValidTarget`: a creative or spectator player, or what `canAttack` refuses, is none.
+    let target = target.filter(|&id| can_attack(t, id));
     let old = t.mob_ref().target;
     if !target_event(t.ents, t.id, old, target, reason) {
         return false;

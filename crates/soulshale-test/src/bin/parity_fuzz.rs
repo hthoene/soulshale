@@ -307,14 +307,15 @@ impl Recorders {
     }
 }
 
-/// Records the scenarios in Vanilla on the recorder JVMs; returns per scenario the trace text
-/// or the error.
+/// Records the scenarios in Vanilla on the recorder JVMs into `<dir>/<name>.trace.json`;
+/// returns per scenario whether it did ([`vanilla_trace`] reads one: the traces of a batch of
+/// long session segments do not fit into memory at once, #675).
 fn record_vanilla(
     args: &Args,
     recorders: &Recorders,
     dir: &Path,
     names: &[String],
-) -> Vec<Result<String, String>> {
+) -> Vec<Result<(), String>> {
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| {
         for slot in &recorders.0 {
@@ -362,11 +363,20 @@ fn record_vanilla(
             let error = dir.join(format!("{n}.trace.json.error"));
             if let Ok(e) = std::fs::read_to_string(&error) {
                 Err(e)
+            } else if trace.is_file() {
+                Ok(())
             } else {
-                std::fs::read_to_string(&trace).map_err(|e| format!("no Vanilla trace: {e}"))
+                Err("no Vanilla trace".to_owned())
             }
         })
         .collect()
+}
+
+/// The Vanilla trace [`record_vanilla`] recorded for `name` in `dir`.
+fn vanilla_trace(dir: &Path, name: &str) -> Result<Trace, String> {
+    let text = std::fs::read_to_string(dir.join(format!("{name}.trace.json")))
+        .map_err(|e| format!("no Vanilla trace: {e}"))?;
+    Trace::parse(&text).map_err(|e| format!("bad trace: {e}"))
 }
 
 /// Runs a scenario in Soulshale in `profile`.
@@ -437,29 +447,27 @@ fn evaluate(
                         let Some(name) = names.get(i) else {
                             return done;
                         };
-                        let outcome = match &vanilla[i] {
-                            Err(e) => Outcome::VanillaError(e.clone()),
-                            Ok(expected) => match Trace::parse(expected) {
-                                Err(e) => Outcome::VanillaError(format!("bad trace: {e}")),
-                                Ok(mut expected) => {
-                                    let world = Scenario::parse(name, &texts[i])
-                                        .map(|s| (s.world.generated, s.world.unordered_ticks));
-                                    let (generated, unordered) = world.unwrap_or_default();
-                                    if unordered {
-                                        expected.sort_ticks();
-                                    }
-                                    let mut runs = Runs::new(&args.profiles, unordered);
-                                    let expected = vec![expected];
-                                    let outcome = compare(&mut runs, &expected, name, &texts[i]);
-                                    if generated && matches!(outcome, Outcome::Diverges(..)) {
-                                        retry
-                                            .lock()
-                                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                            .insert(i, Retry { runs, expected });
-                                    }
-                                    outcome
+                        let expected = vanilla[i].clone().and_then(|()| vanilla_trace(dir, name));
+                        let outcome = match expected {
+                            Err(e) => Outcome::VanillaError(e),
+                            Ok(mut expected) => {
+                                let world = Scenario::parse(name, &texts[i])
+                                    .map(|s| (s.world.generated, s.world.unordered_ticks));
+                                let (generated, unordered) = world.unwrap_or_default();
+                                if unordered {
+                                    expected.sort_ticks();
                                 }
-                            },
+                                let mut runs = Runs::new(&args.profiles, unordered);
+                                let expected = vec![expected];
+                                let outcome = compare(&mut runs, &expected, name, &texts[i]);
+                                if generated && matches!(outcome, Outcome::Diverges(..)) {
+                                    retry
+                                        .lock()
+                                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                        .insert(i, Retry { runs, expected });
+                                }
+                                outcome
+                            }
                         };
                         done.push((i, outcome));
                     }
@@ -489,8 +497,8 @@ fn evaluate(
             let _ = std::fs::remove_file(dir.join(format!("{n}.trace.json.error")));
         }
         let recorded = record_vanilla(args, recorders, dir, &again);
-        for (i, text) in pending.into_iter().zip(recorded) {
-            let Some(mut trace) = text.ok().and_then(|t| Trace::parse(&t).ok()) else {
+        for (i, recorded) in pending.into_iter().zip(recorded) {
+            let Some(mut trace) = recorded.and_then(|()| vanilla_trace(dir, &names[i])).ok() else {
                 retry.remove(&i);
                 continue;
             };
@@ -702,7 +710,7 @@ fn resyncs(
     let mut out = Vec::new();
     for ((name, _, segment, tick), recorded) in diverged.into_iter().zip(recorded) {
         let dir = args.out.join("worlds").join(format!("{name}_vanilla"));
-        let start = match recorded.and_then(|_| {
+        let start = match recorded.and_then(|()| {
             soulshale_test::session::Start::checkpoint(segment.start.tick + u64::from(tick), &dir)
         }) {
             Ok(s) => s,

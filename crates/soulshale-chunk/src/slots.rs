@@ -556,6 +556,14 @@ pub trait ChunkGenerator: Send + Sync {
         true
     }
 
+    /// Whether the steps call plugin code (a plugin's generator): the world's chunk work then
+    /// runs on threads at the normal OS priority, below which the compute workers may run.
+    /// A plugin's threads, started from a step, inherit the priority, and steps of the world
+    /// that ran at the workers' priority would wait behind them.
+    fn runs_plugin_code(&self) -> bool {
+        false
+    }
+
     /// Whether the generator failed for good (a plugin's generator returned an error): the
     /// world starts no more generation steps (chunks that need one wait; stored chunks still
     /// load) and drops a step that ran while it failed, so no chunk is kept or saved with a

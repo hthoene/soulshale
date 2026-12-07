@@ -531,7 +531,7 @@ fn wants_to_swim(t: &Tick<'_, '_>) -> bool {
     if zs(m).is_some_and(|z| z.searching_for_land) {
         return true;
     }
-    m.target.is_some_and(|id| {
+    t.target().is_some_and(|id| {
         t.ents.mob(id).map_or_else(
             || {
                 t.ents
@@ -715,7 +715,7 @@ fn piglin_server_ai_step(t: &mut Tick<'_, '_>) {
     }
     let range = crate::mob::fam::anger_range(Kind::ZombifiedPiglin);
     common::update_persistent_anger(t, true, range);
-    if let Some(target) = t.mob_ref().target {
+    if let Some(target) = t.target() {
         let z = zs_mut(t.mob());
         if z.next_alert > 0 {
             z.next_alert -= 1;
@@ -820,7 +820,11 @@ pub fn reinforcements(h: &mut Hurt<'_, '_>) {
         return;
     }
     let kind = m.kind;
-    let Some(target) = m.target.or_else(|| super::living_cause(h, &source)) else {
+    let Some(target) = m
+        .target
+        .filter(|&id| crate::mob::goals::valid_for_others(h.ents, id))
+        .or_else(|| super::living_cause(h, &source))
+    else {
         return;
     };
     let chance = zs(m).map_or(0.0, |z| z.reinforcement);
@@ -879,7 +883,10 @@ pub fn reinforcements(h: &mut Hurt<'_, '_>) {
         {
             continue;
         }
-        crate::mob::goals::assign_target(&mut new, Some(target));
+        // `setTarget`: `asValidTarget` drops a creative or spectator attacker.
+        if crate::mob::goals::valid_for_others(h.ents, target) {
+            crate::mob::goals::assign_target(&mut new, Some(target));
+        }
         let mut ctx = SpawnContext::at(h.level, spawn, SpawnReason::Reinforcement);
         kinds::finalize_spawn(&mut new, &mut ctx, h.env.random);
         let z = zs_mut(&mut new);

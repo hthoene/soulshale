@@ -335,8 +335,7 @@ pub fn set_raw_peek(t: &mut Tick<'_, '_>, amount: u8) {
 }
 
 pub fn attack_can_use(t: &mut Tick<'_, '_>) -> bool {
-    t.mob_ref().target.is_some_and(|id| t.other(id).is_some())
-        && t.env.difficulty != Difficulty::Peaceful
+    t.target().is_some_and(|id| t.other(id).is_some()) && t.env.difficulty != Difficulty::Peaceful
 }
 
 /// `ShulkerAttackGoal.tick`: a bullet every one to five seconds within 20 blocks.
@@ -345,7 +344,7 @@ pub fn attack_tick(t: &mut Tick<'_, '_>, attack_time: &mut i32) {
         return;
     }
     *attack_time -= 1;
-    let Some(target) = t.mob_ref().target else {
+    let Some(target) = t.target() else {
         return;
     };
     let Some(o) = t.other(target) else {
@@ -390,7 +389,7 @@ fn shoot_bullet(t: &mut Tick<'_, '_>, target: EntityId, avoid_axis: u8) {
 }
 
 pub fn peek_can_use(t: &mut Tick<'_, '_>) -> bool {
-    if t.mob_ref().target.is_some() {
+    if t.target().is_some() {
         return false;
     }
     if t.mob().random.next_int_bounded(goals::reduced(40)) != 0 {

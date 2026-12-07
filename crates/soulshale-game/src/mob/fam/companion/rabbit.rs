@@ -270,7 +270,7 @@ pub fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
         }
         if t.mob_ref().variant == EVIL
             && st(t.mob_ref()).jump_delay_ticks == 0
-            && let Some(o) = t.mob_ref().target.and_then(|id| t.other(id))
+            && let Some(o) = t.target().and_then(|id| t.other(id))
             && o.pos.distance_to_sqr(t.pos()) < 16.0
         {
             face_point(t, o.pos.x, o.pos.z);

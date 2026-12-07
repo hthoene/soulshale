@@ -17,7 +17,7 @@ use super::{Goal, add_effect, rotlerp, st, st_mut};
 use crate::effect::MobEffect;
 use crate::item::ItemStack;
 use crate::level::Level;
-use crate::mob::animal::{Interaction, fill_held};
+use crate::mob::animal::{Interaction, fill_held_unlimited};
 use crate::mob::common::CommonGoal;
 use crate::mob::fam::{Interact, SpawnContext};
 use crate::mob::goals::{self, Goal as MobGoal, reduced};
@@ -726,7 +726,7 @@ pub(super) fn interact(ix: &mut Interact<'_, '_>) -> Interaction {
         );
     }
     crate::mob::animal::filled_bucket(ix.ents, ix.player, &bucket);
-    fill_held(ix.ents, ix.env, ix.player, ix.hand, bucket);
+    fill_held_unlimited(ix.ents, ix.env, ix.player, ix.hand, bucket);
     crate::mob::tame::drop_leash(ix.ents, ix.env, ix.target, true);
     if let Some(m) = ix.ents.mob_mut(ix.target) {
         m.removed = true;

@@ -5,7 +5,7 @@
 use soulshale_base::ChunkPos;
 use soulshale_base::hash::FxHashMap;
 use soulshale_config::WorldRules;
-use soulshale_world::chunks::{Chunks, Flyer, MAX_FOCUS, TicketId};
+use soulshale_world::chunks::{Chunks, MAX_FOCUS, TicketId};
 use soulshale_world::entity::EntityId;
 
 /// One player's step of [`super::ServerWorld::update_player_tickets`]: its load and simulation
@@ -206,50 +206,67 @@ impl LoadRates {
     }
 }
 
-/// The players' tickets at each view centre with the number of players there.
-type Centers = FxHashMap<ChunkPos, (u32, TicketId, TicketId)>;
-
-/// Where the moving players' views head ([`Chunks::set_focus`]) and the fast flyers among
-/// them ([`Chunks::set_flyers`], `performance.chunks.overload-flyer-radius`); reused per tick.
-#[derive(Debug, Default)]
-pub(super) struct Focus {
-    points: Vec<ChunkPos>,
-    flyers: Vec<Flyer>,
+/// The `spectatorsGenerateChunks` rule (`ChunkMap.skipPlayer`).
+pub(super) fn spectators_generate_chunks(global: &crate::global::Global) -> bool {
+    global
+        .level
+        .rules()
+        .bool(soulshale_game::survival::rules::Rule::SPECTATORS_GENERATE_CHUNKS)
 }
 
+impl super::ServerWorld {
+    /// Vanilla handles the players' packets between ticks and runs the chunk system after them
+    /// (`ServerChunkCache.move`, then `pollTask` → `runDistanceManagerUpdates`): a player that
+    /// entered another chunk has its tickets there before the next tick, and the chunks that
+    /// start ticking with them run their due ticks in it (#774). Throttled tickets follow in
+    /// [`super::ServerWorld::update_player_tickets`].
+    pub(super) fn move_tickets_after_packets(&mut self, global: &crate::global::Global) {
+        if self.load_rates.rate.is_some() {
+            return;
+        }
+        let spectators_generate_chunks = spectators_generate_chunks(global);
+        let mut moved = false;
+        for (id, player) in self.level.entities.all_players() {
+            let center = player.chunk_view.center;
+            let old = self.player_tickets.get(&id).copied();
+            if !player.connection.movement.chunk_move || old.is_none_or(|old| old == center) {
+                continue;
+            }
+            place_player_tickets(
+                &mut self.level.chunks,
+                &mut self.center_tickets,
+                &mut self.player_tickets,
+                id,
+                player,
+                spectators_generate_chunks,
+                Some(center),
+            );
+            moved = true;
+        }
+        if moved {
+            self.level.apply_tickets_between_ticks();
+        }
+    }
+}
+
+/// Where the moving players' views head ([`Chunks::set_focus`]); reused per tick.
+#[derive(Debug, Default)]
+pub(super) struct Focus(Vec<ChunkPos>);
+
 impl Focus {
-    /// Hands the focus points and fast flyers of this tick to the chunk system. A flyer that
-    /// shares its view centre (and with it its tickets) with another player is not one.
+    /// Hands the focus points of this tick to the chunk system.
     pub(super) fn update(
         &mut self,
         chunks: &mut Chunks,
         entities: &soulshale_game::entities::Entities,
-        (player_tickets, centers): (&FxHashMap<EntityId, ChunkPos>, &Centers),
-        radius: u8,
     ) {
-        self.points.clear();
-        self.flyers.clear();
-        for (id, player) in entities.all_players() {
-            let view = &player.connection.chunks;
-            let Some(focus) = view.focus() else {
-                continue;
-            };
-            if self.points.len() < MAX_FOCUS {
-                self.points.push(focus);
-            }
-            if radius > 0
-                && view.is_fast()
-                && let Some(&center) = player_tickets.get(&id)
-                && let Some(&(1, ticket, _)) = centers.get(&center)
-            {
-                self.flyers.push(Flyer {
-                    ticket,
-                    center,
-                    focus,
-                });
-            }
-        }
-        chunks.set_focus(&self.points);
-        chunks.set_flyers(radius, &self.flyers);
+        self.0.clear();
+        self.0.extend(
+            entities
+                .all_players()
+                .filter_map(|(_, player)| player.connection.chunks.focus())
+                .take(MAX_FOCUS),
+        );
+        chunks.set_focus(&self.0);
     }
 }

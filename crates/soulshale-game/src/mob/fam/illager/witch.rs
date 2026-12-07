@@ -101,7 +101,7 @@ pub fn ai_step_start(t: &mut Tick<'_, '_>) {
                 m.is_on_fire(),
                 fire,
                 m.health < m.max_health(),
-                m.target,
+                t.target(),
             )
         };
         let mut chosen = None;

@@ -100,7 +100,7 @@ pub fn move_control(t: &mut Tick<'_, '_>) {
     }
     let v = t.velocity() + delta * (ctl.speed_modifier * 0.05 / len);
     t.set_velocity(v);
-    let (dx, dz) = match t.mob_ref().target.and_then(|id| t.other(id)) {
+    let (dx, dz) = match t.target().and_then(|id| t.other(id)) {
         Some(o) => (o.pos.x - p.x, o.pos.z - p.z),
         None => (v.x, v.z),
     };
@@ -129,7 +129,7 @@ fn charging(m: &MobData) -> bool {
 }
 
 pub fn charge_can_use(t: &mut Tick<'_, '_>) -> bool {
-    let Some(target) = t.mob_ref().target else {
+    let Some(target) = t.target() else {
         return false;
     };
     let Some(o) = t.other(target) else {
@@ -147,11 +147,11 @@ pub fn charge_can_use(t: &mut Tick<'_, '_>) -> bool {
 pub fn charge_can_continue(t: &mut Tick<'_, '_>) -> bool {
     t.mob_ref().move_ctl.has_wanted()
         && charging(t.mob_ref())
-        && t.mob_ref().target.is_some_and(|id| t.other(id).is_some())
+        && t.target().is_some_and(|id| t.other(id).is_some())
 }
 
 pub fn charge_start(t: &mut Tick<'_, '_>) {
-    if let Some(o) = t.mob_ref().target.and_then(|id| t.other(id)) {
+    if let Some(o) = t.target().and_then(|id| t.other(id)) {
         t.mob()
             .move_ctl
             .set_wanted_position(Vec3::new(o.pos.x, o.eye_y, o.pos.z), 1.0);
@@ -161,7 +161,7 @@ pub fn charge_start(t: &mut Tick<'_, '_>) {
 }
 
 pub fn charge_tick(t: &mut Tick<'_, '_>) {
-    let Some(target) = t.mob_ref().target else {
+    let Some(target) = t.target() else {
         return;
     };
     let Some(o) = t.other(target) else {
@@ -203,7 +203,7 @@ pub fn random_move_tick(t: &mut Tick<'_, '_>) {
                 f64::from(pos.z) + 0.5,
             );
             t.move_ctl().set_wanted_position(at, 0.25);
-            if t.mob_ref().target.is_none() {
+            if t.target().is_none() {
                 t.mob().look.set_look_at(at, 180.0, 20.0);
             }
             break;

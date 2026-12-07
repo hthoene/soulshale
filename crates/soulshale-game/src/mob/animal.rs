@@ -528,6 +528,29 @@ pub fn fill_held(
     hand: Hand,
     filled: ItemStack,
 ) {
+    fill_held_with(ents, env, player, hand, filled, true);
+}
+
+/// `createFilledResult(.., false)` (bucketed mobs, stew): a creative player gets `filled`
+/// every time, not only once.
+pub fn fill_held_unlimited(
+    ents: &mut Entities,
+    env: &mut Env<'_>,
+    player: EntityId,
+    hand: Hand,
+    filled: ItemStack,
+) {
+    fill_held_with(ents, env, player, hand, filled, false);
+}
+
+fn fill_held_with(
+    ents: &mut Entities,
+    env: &mut Env<'_>,
+    player: EntityId,
+    hand: Hand,
+    filled: ItemStack,
+    limit_creative: bool,
+) {
     let creative = infinite(ents, player);
     let i = hand_index(ents, player, hand);
     let pos = ents.store.get(player).map_or(Vec3::ZERO, |e| e.pos());
@@ -536,7 +559,8 @@ pub fn fill_held(
     };
     let mut filled = filled;
     if creative {
-        if p.inventory.find_matching(&filled).is_none() {
+        // The held stack is kept; with infinite materials `add` never fails.
+        if !limit_creative || p.inventory.find_matching(&filled).is_none() {
             p.inventory.add(None, &mut filled, true);
         }
         return;
@@ -579,6 +603,10 @@ pub fn interact_on(
         .player(player)
         .is_none_or(|p| p.game_mode == GameMode::Spectator)
     {
+        // A spectator opens a container vehicle's menu (`entity instanceof MenuProvider`).
+        if ents.player(player).is_some() {
+            crate::minecart::open_container(ents, env, cx, player, target);
+        }
         return Interaction::Pass;
     }
     if ents.boat(target).is_some() {

@@ -9574,7 +9574,7 @@ struct SsCommands {
  */
 #define SS_PLAYERS_NAME "soulshale.players"
 #define SS_PLAYERS_MAJOR 2
-#define SS_PLAYERS_MINOR 10
+#define SS_PLAYERS_MINOR 11
 struct SsPlayers {
     uint32_t size;
     uint16_t major;
@@ -9814,6 +9814,14 @@ struct SsPlayers {
      * the player leaves.
      */
     SsStatus (*set_display_name)(SsPluginId plugin, SsUuid player, SsText name);
+    /**
+     * Since 2.11. The properties of an online player's profile (Paper's
+     * `getPlayerProfile().getProperties()`): a JSON array of `{"name", "value",
+     * "signature"}` (no `signature` for unsigned ones, `[]` for none), the format
+     * `set_profile` takes and shows at once. `textures` carries the skin from the
+     * session server or the proxy. `status::NOT_FOUND` for a player that is not online.
+     */
+    SsStatus (*profile_properties)(SsPluginId plugin, SsUuid player, SsStrBuf *out);
 };
 
 /**
@@ -10427,7 +10435,7 @@ struct SsAi {
  */
 #define SS_WORLDS_NAME "soulshale.worlds"
 #define SS_WORLDS_MAJOR 2
-#define SS_WORLDS_MINOR 12
+#define SS_WORLDS_MINOR 13
 struct SsWorlds {
     uint32_t size;
     uint16_t major;
@@ -10717,7 +10725,7 @@ struct SsWorlds {
  */
 #define SS_BLOCKS_NAME "soulshale.blocks"
 #define SS_BLOCKS_MAJOR 2
-#define SS_BLOCKS_MINOR 7
+#define SS_BLOCKS_MINOR 8
 struct SsBlocks {
     uint32_t size;
     uint16_t major;
@@ -13265,6 +13273,7 @@ struct SsWorldgen {
 #define SS_WORLD_PROP_DIFFICULTY 7u
 #define SS_WORLD_PROP_RAINING 8u
 #define SS_WORLD_PROP_THUNDERING 9u
+#define SS_WORLD_PROP_MAX_TNT_PER_TICK 10u
 
 /**
  * Since 2.10. Which points of interest `poi` finds (Paper's `PoiType.Occupancy`,
@@ -13404,10 +13413,12 @@ struct SsWorldgen {
 #define SS_QUERY_LIMITS_MAX_POI_RADIUS 256u
 
 /**
- * How blocks are changed (`set`, `set_box`).
+ * How blocks are changed (`set`, `set_box`): `UPDATE` or `NO_PHYSICS`, since 2.8
+ * optionally with `SKIP_BLOCK_ENTITY_DROPS`. Other bits are invalid.
  */
 #define SS_SET_MODE_UPDATE 0u
 #define SS_SET_MODE_NO_PHYSICS 1u
+#define SS_SET_MODE_SKIP_BLOCK_ENTITY_DROPS 256u
 
 /**
  * Limits of block boxes.

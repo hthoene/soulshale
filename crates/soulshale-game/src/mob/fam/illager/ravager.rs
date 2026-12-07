@@ -36,11 +36,12 @@ pub fn ai_step(t: &mut Tick<'_, '_>) {
         return;
     }
     let immobile = super::super::is_immobile(t.mob_ref());
+    let targets = t.target().is_some();
     let m = t.mob();
     if immobile {
         m.attrs.movement_speed = 0.0;
     } else {
-        let max = if m.target.is_some() { 0.35 } else { 0.3 };
+        let max = if targets { 0.35 } else { 0.3 };
         let base = m.attrs.movement_speed;
         m.attrs.movement_speed = base + 0.1 * (max - base);
     }

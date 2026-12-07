@@ -408,7 +408,7 @@ pub fn goal_can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             direction,
             do_merge,
         } => {
-            if t.mob_ref().target.is_some() || !t.nav_ref().is_done() {
+            if t.target().is_some() || !t.nav_ref().is_done() {
                 return false;
             }
             let griefing = t.env.rules.bool(Rule::MOB_GRIEFING);

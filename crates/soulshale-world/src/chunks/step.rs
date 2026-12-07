@@ -54,7 +54,7 @@ impl Chunks {
         };
         holder.busy = true;
         let mut neighbours = Vec::new();
-        let mut written = Vec::new();
+        let (mut written, mut finished) = (Vec::new(), Vec::new());
         for dz in -radius..=radius {
             for dx in -radius..=radius {
                 if dx == 0 && dz == 0 {
@@ -67,11 +67,26 @@ impl Chunks {
                 let Some(chunk) = holder.chunk.as_ref() else {
                     continue;
                 };
-                if dx.abs() <= write && dz.abs() <= write {
+                // A finished chunk (stored or promoted as full) is read-only for generation, as
+                // in Vanilla (`ImposterProtoChunk`, #774); one lit again keeps its stored status
+                // for the generator.
+                let relit_full = holder.relit_from == Some(ChunkStatus::Full);
+                let is_finished = chunk.status == ChunkStatus::Full || relit_full;
+                if !is_finished && dx.abs() <= write && dz.abs() <= write {
                     holder.busy = true;
                     written.push(other);
                 }
-                neighbours.push(Arc::clone(chunk));
+                let chunk = if relit_full && write > 0 {
+                    let mut stored = ProtoChunk::clone(chunk);
+                    stored.status = ChunkStatus::Full;
+                    Arc::new(stored)
+                } else {
+                    Arc::clone(chunk)
+                };
+                if is_finished && dx.abs() <= write && dz.abs() <= write {
+                    finished.push(Arc::clone(&chunk));
+                }
+                neighbours.push(chunk);
             }
         }
         self.in_flight += 1;
@@ -109,6 +124,7 @@ impl Chunks {
                             targets,
                             written: Vec::new(),
                             relight: Vec::new(),
+                            patches: Vec::new(),
                         });
                     }),
                 );
@@ -179,11 +195,13 @@ impl Chunks {
                             .iter()
                             .filter_map(|old| {
                                 let new = neighbours.iter().find(|n| n.pos == old.pos)?;
-                                let blocks = light_changes(&*light, old, new);
+                                let blocks = finished::light_changes(&*light, old, new);
                                 (!blocks.is_empty()).then_some((old.pos, blocks))
                             })
                             .collect();
                         drop(before);
+                        let patches = finished::patches(&finished, &neighbours);
+                        drop(finished);
                         let written = neighbours
                             .into_iter()
                             .filter(|n| written.contains(&n.pos))
@@ -193,71 +211,11 @@ impl Chunks {
                             targets,
                             written,
                             relight,
+                            patches,
                         });
                     }),
                 );
             }
         }
     }
-}
-
-/// The blocks of `new` whose change from `old` (the chunk before a job wrote it) can change
-/// light (`ProtoChunk.setBlockState`: `updateSectionStatus`, `checkBlock`).
-fn light_changes(light: &dyn LightEngine, old: &ProtoChunk, new: &ProtoChunk) -> Vec<BlockPos> {
-    let (pos, min_y) = (old.pos, old.chunk.min_y());
-    let mut changed = Vec::new();
-    if old.chunk.is_dense() || new.chunk.is_dense() {
-        // Section by section in entry order (`(y << 8) | (z << 4) | x`), as for paletted ones.
-        let both = old.chunk.dense_blocks().zip(new.chunk.dense_blocks());
-        let (mut a, mut b) = ([0u16; 4096], [0u16; 4096]);
-        for index in 0..old.chunk.section_count().min(new.chunk.section_count()) {
-            if both.is_some_and(|(before, after)| before.same_section(after, index)) {
-                continue;
-            }
-            let (before, after) = (
-                old.chunk.section_blocks(index),
-                new.chunk.section_blocks(index),
-            );
-            before.copy_to(&mut a);
-            after.copy_to(&mut b);
-            if a == b {
-                continue;
-            }
-            let base_y = min_y + index as i32 * 16;
-            for (cell, (&a, &b)) in a.iter().zip(&b).enumerate() {
-                if a != b && light.changes_light(a, b) {
-                    changed.push(BlockPos::new(
-                        pos.x * 16 + (cell & 15) as i32,
-                        base_y + (cell >> 8) as i32,
-                        pos.z * 16 + ((cell >> 4) & 15) as i32,
-                    ));
-                }
-            }
-        }
-        return changed;
-    }
-    for (index, (before, after)) in old
-        .chunk
-        .sections()
-        .iter()
-        .zip(new.chunk.sections())
-        .enumerate()
-    {
-        if Arc::ptr_eq(before, after) {
-            continue;
-        }
-        let base_y = min_y + index as i32 * 16;
-        before
-            .blocks()
-            .for_each_difference(after.blocks(), |cell, a, b| {
-                if light.changes_light(a, b) {
-                    changed.push(BlockPos::new(
-                        pos.x * 16 + (cell & 15) as i32,
-                        base_y + (cell >> 8) as i32,
-                        pos.z * 16 + ((cell >> 4) & 15) as i32,
-                    ));
-                }
-            });
-    }
-    changed
 }

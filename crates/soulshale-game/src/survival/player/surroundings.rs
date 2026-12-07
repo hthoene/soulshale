@@ -425,9 +425,9 @@ pub(super) fn apply_block_effects(
             // `BaseFireBlock.fireIgnite`, then the fire damage.
             let s = &mut player.survival;
             if s.fire_ticks < 0 {
-                s.fire_ticks += 1;
+                s.set_fire_ticks(s.fire_ticks + 1);
             } else {
-                s.fire_ticks += env.random.next_int_between(1, 3);
+                s.set_fire_ticks(s.fire_ticks + env.random.next_int_between(1, 3));
             }
             if s.fire_ticks >= 0 {
                 let by = step.fire_pos.map_or(Combuster::Other, Combuster::Block);
@@ -534,7 +534,7 @@ fn ignite_for_ticks(player: &mut PlayerData, ticks: i32) {
     let ticks = crate::mob::attack::burning_ticks(ticks, burning);
     let s = &mut player.survival;
     if s.fire_ticks < ticks {
-        s.fire_ticks = ticks;
+        s.set_fire_ticks(ticks);
     }
     // `clearFreeze`.
     s.ticks_frozen = 0;
@@ -549,7 +549,7 @@ pub fn thunder_hit(
     bolt: u128,
 ) {
     let s = &mut player.survival;
-    s.fire_ticks = s.fire_ticks.saturating_add(1);
+    s.set_fire_ticks(s.fire_ticks.saturating_add(1));
     if s.fire_ticks == 0 {
         combust(entity, player, env, 160, Combuster::Entity(bolt));
     }

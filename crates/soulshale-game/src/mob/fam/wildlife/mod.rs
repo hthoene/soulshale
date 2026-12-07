@@ -1467,7 +1467,7 @@ pub(crate) fn water_travel(t: &mut Tick<'_, '_>, input: Vec3, speed: f32, sink: 
         return;
     }
     let mut v = t.velocity() * 0.9;
-    if t.mob_ref().target.is_none() && sink {
+    if t.target().is_none() && sink {
         v = v + Vec3::new(0.0, -0.005, 0.0);
     }
     t.set_velocity(v);

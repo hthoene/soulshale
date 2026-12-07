@@ -914,14 +914,14 @@ pub fn goal_can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             let f = t.mob_ref().fluids;
             (f.in_water() || f.in_lava()) && cube_allowed(t, action::SLIME_SWIM, None)
         }
-        Goal::CubeAttack { .. } => t.mob_ref().target.is_some_and(|id| {
+        Goal::CubeAttack { .. } => t.target().is_some_and(|id| {
             goals::can_attack(t, id) && cube_allowed(t, action::SLIME_TARGET, Some(id))
         }),
         Goal::CubeRandomDirection { .. } => {
             let wanders = wanders(t);
             let m = t.mob_ref();
             wanders
-                && m.target.is_none()
+                && t.target().is_none()
                 && (t.on_ground()
                     || m.fluids.in_water()
                     || m.fluids.in_lava()
@@ -974,7 +974,7 @@ pub fn goal_can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
 pub fn goal_can_continue(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
     match g {
         Goal::CubeAttack { grow_tired } => {
-            let ok = t.mob_ref().target.is_some_and(|id| {
+            let ok = t.target().is_some_and(|id| {
                 goals::can_attack(t, id)
                     && cube_allowed(t, crate::gameplay_actions::action::SLIME_TARGET, Some(id))
             });
@@ -1031,7 +1031,7 @@ pub fn goal_tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
             set_wanted_movement(t.mob(), 1.2);
         }
         Goal::CubeAttack { .. } => {
-            if let Some(target) = t.mob_ref().target {
+            if let Some(target) = t.target() {
                 look_at(t, target);
             }
             let yaw = t.core().rot().y_rot;

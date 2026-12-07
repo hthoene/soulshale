@@ -266,6 +266,9 @@ pub struct Level {
     /// Players `pushEntitiesUp` moved while their data was out of the level (during packet
     /// handling) and how far up; [`crate::block::contact::push_up_deferred`] teleports them.
     pub pushed_up_players: Vec<(soulshale_world::entity::EntityId, f64)>,
+    /// Tracking effects of commands and plugins outside the world's delivery: the world
+    /// sends them to the entities' trackers with its next one.
+    pub tracking_effects: Vec<crate::survival::Effect>,
     /// The world border (`getWorldBorder`).
     pub border: border::WorldBorder,
     /// Force-loaded chunks (`getForceLoadedChunks`).
@@ -453,6 +456,7 @@ impl Level {
         let mut level = Level {
             chunks,
             entities,
+            tracking_effects: Vec::new(),
             updater: NeighborUpdater::new(settings.max_chained_neighbor_updates),
             settings,
             behaviours,

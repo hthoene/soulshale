@@ -398,7 +398,7 @@ pub(super) fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
     else {
         return false;
     };
-    *target = t.mob_ref().target;
+    *target = t.target();
     let Some(o) = target.and_then(|id| t.other(id)) else {
         return false;
     };

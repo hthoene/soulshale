@@ -233,7 +233,7 @@ impl Server {
             details: None,
             spawn_at: None,
         };
-        self.place_new_player(arrival, "127.0.0.1".to_owned());
+        self.place_new_player(arrival, std::net::SocketAddr::from(([127, 0, 0, 1], 0)));
         tx
     }
 }

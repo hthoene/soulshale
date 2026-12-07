@@ -40,6 +40,16 @@ impl Tick<'_, '_> {
             .expect("the ticking mob is in the mob store")
     }
 
+    /// `Mob.getTarget()`: the target through `asValidTarget`, so never a creative or
+    /// spectator player nor anything `canAttack` refuses (dead, peaceful, ...). The raw
+    /// field is `getTargetUnchecked`.
+    #[inline]
+    pub fn target(&self) -> Option<EntityId> {
+        self.mob_ref()
+            .target
+            .filter(|&id| super::goals::can_attack(self, id))
+    }
+
     /// The mob whose navigation and move control the ticking mob uses (`Mob.getNavigation`,
     /// `getMoveControl`): the mob vehicle it steers, down the chain, else itself.
     pub fn nav_owner(&self) -> EntityId {

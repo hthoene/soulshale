@@ -42,13 +42,17 @@ fn state(state: BlockState) -> Result<soulshale_data::block::BlockState> {
     plugin_state(state).ok_or_else(|| Error::invalid("unknown block state id"))
 }
 
-/// The update mode of a change.
-fn mode(mode: u32) -> Result<SetMode> {
-    match mode {
-        set_mode::UPDATE => Ok(SetMode::Update),
-        set_mode::NO_PHYSICS => Ok(SetMode::NoPhysics),
-        _ => Err(Error::invalid("unknown set mode")),
-    }
+/// The `setBlock` flags of a plugin's [`set_mode`]: a mode, optionally with
+/// [`set_mode::SKIP_BLOCK_ENTITY_DROPS`]; unknown modes and bits are invalid.
+fn mode_flags(mode: u32) -> Result<u32> {
+    let skip = mode & set_mode::SKIP_BLOCK_ENTITY_DROPS != 0;
+    let flags = match mode & !set_mode::SKIP_BLOCK_ENTITY_DROPS {
+        set_mode::UPDATE => set_flags(SetMode::Update),
+        set_mode::NO_PHYSICS => set_flags(SetMode::NoPhysics),
+        _ => return Err(Error::invalid("unknown set mode")),
+    };
+    let skip_flag = soulshale_game::level::update::SKIP_BLOCK_ENTITY_SIDEEFFECTS;
+    Ok(if skip { flags | skip_flag } else { flags })
 }
 
 /// A box a plugin passes as the host's type, with its volume: ordered and at most
@@ -469,7 +473,7 @@ impl BlocksWrite for PluginWorld<'_> {
         state: BlockState,
         mode: u32,
     ) -> Result<bool> {
-        let (state, flags) = (self::state(state)?, set_flags(self::mode(mode)?));
+        let (state, flags) = (self::state(state)?, mode_flags(mode)?);
         let pos = soulshale_base::BlockPos::new(pos.x, pos.y, pos.z);
         let level = self.0.level_mut();
         if !level.is_loaded(pos) {
@@ -486,7 +490,7 @@ impl BlocksWrite for PluginWorld<'_> {
         mode: u32,
     ) -> Result<u64> {
         let (area, volume) = checked_box(area)?;
-        let flags = set_flags(self::mode(mode)?);
+        let flags = mode_flags(mode)?;
         if states.len() != volume {
             return Err(Error::invalid("the states do not match the box's volume"));
         }
@@ -670,3 +674,47 @@ impl BlocksWrite for PluginWorld<'_> {
 }
 
 impl BlocksWrite for LevelView<'_> {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `set` replacing a filled chest: with [`set_mode::SKIP_BLOCK_ENTITY_DROPS`] the contents
+    /// are lost as on Bukkit's `Block.setType` (#834), without it they drop as in Vanilla.
+    #[test]
+    fn skip_block_entity_drops_bit() {
+        use soulshale_data::block::BlockId;
+        let mut level = crate::plugins::chunk_batch::tests::flat_level();
+        let chest = BlockId::by_name("minecraft:chest").expect("block");
+        let air = BlockId::by_name("minecraft:air").expect("block");
+        let nbt = soulshale_nbt::snbt::parse_compound(
+            "{Items:[{Slot:0b,id:\"minecraft:stone\",count:64}]}",
+        )
+        .expect("snbt");
+        let mut dropped = |at: soulshale_base::BlockPos, mode: u32| {
+            level.set_block(at, chest.default_state(), set_flags(SetMode::Update));
+            assert_eq!(block_spawn::merge_into(&mut level, at, &nbt), Ok(()));
+            let flags = mode_flags(mode).expect("mode");
+            assert!(level.set_block(at, air.default_state(), flags));
+            let around = soulshale_base::Aabb::new(
+                f64::from(at.x) - 2.0,
+                f64::from(at.y) - 2.0,
+                f64::from(at.z) - 2.0,
+                f64::from(at.x) + 3.0,
+                f64::from(at.y) + 3.0,
+                f64::from(at.z) + 3.0,
+            );
+            soulshale_game::block::plate::count_entities(&level, &around, false)
+        };
+        let skip = set_mode::UPDATE | set_mode::SKIP_BLOCK_ENTITY_DROPS;
+        assert_eq!(dropped(soulshale_base::BlockPos::new(2, -59, 2), skip), 0);
+        let no_physics = set_mode::NO_PHYSICS | set_mode::SKIP_BLOCK_ENTITY_DROPS;
+        assert_eq!(
+            dropped(soulshale_base::BlockPos::new(6, -59, 2), no_physics),
+            0
+        );
+        assert!(dropped(soulshale_base::BlockPos::new(10, -59, 2), set_mode::UPDATE) > 0);
+        assert!(mode_flags(1 << 9).is_err());
+        assert!(mode_flags(2 | set_mode::SKIP_BLOCK_ENTITY_DROPS).is_err());
+    }
+}

@@ -75,6 +75,7 @@ pub(crate) fn broadcast_game_mode(global: &Global, uuid: u128, mode: GameMode) {
 /// tab list update.
 fn apply_game_mode(
     level: &mut Level,
+    (global, world): (&Global, WorldId),
     uuid: u128,
     mode: GameMode,
     broadcast: impl FnOnce(),
@@ -86,7 +87,36 @@ fn apply_game_mode(
     let Some(player) = level.entities.player_mut(id) else {
         return false;
     };
-    set_game_mode(player, mode, near_ground, broadcast)
+    if !set_game_mode(player, mode, near_ground, broadcast) {
+        return false;
+    }
+    // `setGameMode(SPECTATOR)`: `stopRiding` and `stopUsingItem` (the shoulders empty and the
+    // camera resets in the next tick).
+    let using = player.survival.using_item.is_some();
+    if mode == GameMode::Spectator && (using || level.entities.vehicle_of(id).is_some()) {
+        let dimension = global.dimensions.name_or_overworld(world).to_owned();
+        crate::survival::WorldSurvival::with_entities(
+            level,
+            global,
+            &dimension,
+            |_, ents, e, _| {
+                soulshale_game::riding::stop_riding(ents, e, id);
+                soulshale_game::player::using::stop_current(ents, e, id);
+            },
+        );
+    }
+    true
+}
+
+/// [`apply_game_mode`] on the world of a player of another world, between its ticks.
+fn apply_in_world(global: &Global, target: &Target, mode: GameMode) {
+    let (uuid, world) = (target.uuid, target.world);
+    let Some(global_arc) = global.arc() else {
+        return;
+    };
+    global.run_in_world(world, move |w| {
+        apply_game_mode(w.level_mut(), (&global_arc, world), uuid, mode, || {});
+    });
 }
 
 /// `ServerPlayer.setGameMode` without feedback (`enforceGameTypeForPlayers`): whether the
@@ -109,15 +139,12 @@ pub(crate) fn enforce_game_mode(
         return false;
     }
     if target.entity.is_some() {
-        return apply_game_mode(level, target.uuid, mode, || {
+        return apply_game_mode(level, (global, target.world), target.uuid, mode, || {
             broadcast_game_mode(global, target.uuid, mode);
         });
     }
     broadcast_game_mode(global, target.uuid, mode);
-    let uuid = target.uuid;
-    global.run_in_world(target.world, move |w| {
-        apply_game_mode(w.level_mut(), uuid, mode, || {});
-    });
+    apply_in_world(global, target, mode);
     true
 }
 
@@ -143,7 +170,7 @@ pub(crate) fn game_mode(
             continue;
         }
         if target.entity.is_some() {
-            let changed = apply_game_mode(level, target.uuid, mode, || {
+            let changed = apply_game_mode(level, (global, target.world), target.uuid, mode, || {
                 broadcast_game_mode(global, target.uuid, mode);
             });
             if !changed {
@@ -152,10 +179,7 @@ pub(crate) fn game_mode(
         } else {
             // On another world: the tab list changes now, the player on its world.
             broadcast_game_mode(global, target.uuid, mode);
-            let uuid = target.uuid;
-            global.run_in_world(target.world, move |w| {
-                apply_game_mode(w.level_mut(), uuid, mode, || {});
-            });
+            apply_in_world(global, &target, mode);
         }
         count += 1;
         if source.uuid() == Some(target.uuid) {

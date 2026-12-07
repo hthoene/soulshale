@@ -19,6 +19,11 @@ note, `<level>/README-SOULSHALE.txt`, in every own-format world (rewritten at st
 its text changed) and removes it when the world is in the Anvil format. The other servers
 ignore it.
 
+Paper/Spigot plugins that read the region files themselves (Pl3xMap, BlueMap, squaremap,
+Dynmap's full render, Chunky's trim) find none in an own-format world; the server warns about
+them at startup. Use the Anvil format for such worlds (`storage.world-format = "anvil"` with
+`storage.convert-world = true`, or `soulshale convert --to anvil`).
+
 The own format keeps Anvil's 32 × 32 chunk grid per file, so conversion is 1:1 per file. Its
 records are zstd-compressed (`storage.compression-level`), and every record carries a
 checksum that is checked on every read. Each file has two copies of its index: a save writes

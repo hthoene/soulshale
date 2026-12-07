@@ -525,6 +525,8 @@ fn empty_hive(
     let Some(player_pos) = level.entities.store.get(player).map(|e| e.pos()) else {
         return;
     };
+    // `bee.setTarget(player)`: `asValidTarget` drops a creative or spectator player.
+    let valid = crate::mob::goals::valid_for_others(&level.entities, player);
     for id in released {
         let Some(bee_pos) = level.entities.store.get(id).map(|e| e.pos()) else {
             continue;
@@ -537,7 +539,7 @@ fn empty_hive(
         if let Some(m) = level.entities.mob_mut(id) {
             if sedated {
                 bee::set_stay_out_of_hive(m, 400);
-            } else {
+            } else if valid {
                 m.target = Some(player);
             }
         }
@@ -676,6 +678,10 @@ pub fn anger_nearby_bees(level: &mut Level, pos: BlockPos) {
         if level.entities.mob(id).is_some_and(|m| m.target.is_none()) {
             let i = level.random().next_int_bounded(players.len() as i32);
             let target = players[usize::try_from(i).unwrap_or(0)];
+            // `bee.setTarget`: `asValidTarget` drops a creative player.
+            if !crate::mob::goals::valid_for_others(&level.entities, target) {
+                continue;
+            }
             if let Some(m) = level.entities.mob_mut(id) {
                 m.target = Some(target);
             }

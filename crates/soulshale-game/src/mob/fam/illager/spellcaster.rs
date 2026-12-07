@@ -101,7 +101,7 @@ fn is_casting(m: &MobData) -> bool {
 
 /// `SpellcasterCastingSpellGoal.tick` (the evoker also looks at its wololo sheep).
 pub fn casting_tick(t: &mut Tick<'_, '_>) {
-    let look = t.mob_ref().target.or(if t.mob_ref().kind == Kind::Evoker {
+    let look = t.target().or(if t.mob_ref().kind == Kind::Evoker {
         st(t.mob_ref()).wololo_target
     } else {
         None
@@ -115,7 +115,7 @@ pub fn casting_tick(t: &mut Tick<'_, '_>) {
 }
 
 fn target_alive(t: &Tick<'_, '_>) -> Option<EntityId> {
-    t.mob_ref().target.filter(|&id| t.other(id).is_some())
+    t.target().filter(|&id| t.other(id).is_some())
 }
 
 fn base_can_use(t: &Tick<'_, '_>, s: &UseSpell) -> bool {
@@ -160,7 +160,7 @@ pub fn can_use(t: &mut Tick<'_, '_>, s: &mut UseSpell) -> bool {
             if !base_can_use(t, s) {
                 return false;
             }
-            let Some(target) = t.mob_ref().target else {
+            let Some(target) = t.target() else {
                 return false;
             };
             let net = t.ents.store.get(target).map_or(0, |e| e.network_id().0);
@@ -212,7 +212,7 @@ pub fn start(t: &mut Tick<'_, '_>, s: &mut UseSpell) {
     st_mut(t.mob()).spell = s.spell;
     dirty(t);
     if s.spell == spell::BLINDNESS
-        && let Some(target) = t.mob_ref().target
+        && let Some(target) = t.target()
     {
         s.last_target = t.ents.store.get(target).map_or(0, |e| e.network_id().0);
     }
@@ -239,7 +239,7 @@ pub fn tick(t: &mut Tick<'_, '_>, s: &mut UseSpell) {
                 dirty(t);
             }
             _ => {
-                if let Some(target) = t.mob_ref().target {
+                if let Some(target) = t.target() {
                     let me = t.id;
                     effects::living::add_to_entity_by(
                         t.level,
@@ -326,7 +326,7 @@ fn summon_vexes(t: &mut Tick<'_, '_>) {
 
 /// `EvokerAttackSpellGoal.performSpellCasting`: a line of fangs, or two rings up close.
 fn cast_fangs(t: &mut Tick<'_, '_>) {
-    let Some(target) = t.mob_ref().target else {
+    let Some(target) = t.target() else {
         return;
     };
     let Some(o) = t.other(target) else {
@@ -428,7 +428,7 @@ fn fang(t: &mut Tick<'_, '_>, x: f64, z: f64, min_y: f64, max_y: f64, angle: f32
 
 /// `EvokerWololoSpellGoal.canUse`: a blue sheep within 16 blocks.
 fn wololo_can_use(t: &mut Tick<'_, '_>, s: &UseSpell) -> bool {
-    if t.mob_ref().target.is_some() || is_casting(t.mob_ref()) {
+    if t.target().is_some() || is_casting(t.mob_ref()) {
         return false;
     }
     if t.mob_ref().tick_count < s.next_attack_tick {

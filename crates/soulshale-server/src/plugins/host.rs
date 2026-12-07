@@ -5,8 +5,9 @@ use soulshale_plugin_host::{ServerHost, WorldTask};
 use super::{BACKGROUND_PRIORITY, Services, chunk_state};
 
 impl ServerHost for Services {
+    /// Plugin code: on the plugin threads, see [`crate::compute::Scheduler::spawn_plugin`].
     fn spawn_background(&self, job: Box<dyn FnOnce() + Send>) {
-        self.compute.spawn_background(BACKGROUND_PRIORITY, job);
+        self.compute.spawn_plugin(BACKGROUND_PRIORITY, job);
     }
 
     fn shutdown(&self, reason: &str) {

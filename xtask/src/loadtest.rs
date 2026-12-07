@@ -25,8 +25,10 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::Result;
+pub(crate) use load::{load_sample, load_window};
 
 mod charts;
+mod load;
 #[allow(
     unused_imports,
     reason = "re-exports the split-off items to the sibling modules"
@@ -1127,6 +1129,7 @@ fn aggregate(
     let join = samples("join_ms", ramp_start);
     let full_view = samples("full_view_ms", ramp_start);
     let chunk_wait = samples("chunk_ms", from);
+    let near_wait = samples("near_chunk_ms", from);
     let rtt = samples("rtt_ms", from);
     let last = reports.last().map(|r| r.1.clone()).unwrap_or_default();
     // Peak and mean of the bots online in the window (a crashing server drops them all).
@@ -1189,6 +1192,8 @@ fn aggregate(
             "full_view_ms_p95": round(pct(&full_view, 95.0)),
             "chunk_ms_p50": round(pct(&chunk_wait, 50.0)),
             "chunk_ms_p95": round(pct(&chunk_wait, 95.0)),
+            "near_chunk_ms_p50": round(pct(&near_wait, 50.0)),
+            "near_chunk_ms_p95": round(pct(&near_wait, 95.0)),
             "rtt_ms_p50": round(pct(&rtt, 50.0)),
             "rtt_ms_p95": round(pct(&rtt, 95.0)),
             "rtt_ms_p99": round(pct(&rtt, 99.0)),
@@ -1430,53 +1435,6 @@ pub(crate) fn hardware(host: &str) -> Result<Value> {
         "same_machine": true,
     });
     Ok(hw)
-}
-
-/// Host load averages and the test server's CPU pressure counter now (`Null` when unknown).
-pub(crate) fn load_sample(host: &str) -> Value {
-    bench_json(host, &["load"]).unwrap_or(Value::Null)
-}
-
-/// The load between two samples: the host's load (mean of the 1-minute averages at both ends
-/// and the 5-minute one at the end), the share of time the test server's tasks waited for a
-/// CPU, the share of CPU time the hypervisor gave to other machines (steal), and whether the
-/// host was overloaded (load per host CPU above 1, or more than 5 % steal).
-pub(crate) fn load_window(before: &Value, after: &Value, hw: &Value) -> Value {
-    let (Some(t0), Some(t1)) = (before["t"].as_f64(), after["t"].as_f64()) else {
-        return Value::Null;
-    };
-    let loads: Vec<f64> = [&before["load1"], &after["load1"], &after["load5"]]
-        .iter()
-        .filter_map(|v| v.as_f64())
-        .collect();
-    let host_load = mean(&loads);
-    let pressure = match (
-        before["cpu_pressure_some_us"].as_f64(),
-        after["cpu_pressure_some_us"].as_f64(),
-    ) {
-        (Some(a), Some(b)) if t1 > t0 => Some((b - a) / ((t1 - t0) * 1e6) * 100.0),
-        _ => None,
-    };
-    let per_cpu = host_load
-        .zip(hw["host_cpus"].as_f64().filter(|n| *n > 0.0))
-        .map(|(l, n)| l / n);
-    let steal = match (
-        before["steal_s"].as_f64(),
-        after["steal_s"].as_f64(),
-        hw["cpus"].as_f64().filter(|n| *n > 0.0),
-    ) {
-        (Some(a), Some(b), Some(n)) if t1 > t0 => Some((b - a) / ((t1 - t0) * n) * 100.0),
-        _ => None,
-    };
-    json!({
-        "seconds": round(Some(t1 - t0)),
-        "host_load": round(host_load),
-        "host_load_per_cpu": round(per_cpu),
-        "cpu_pressure_percent": round(pressure),
-        "steal_percent": round(steal),
-        "unreliable": per_cpu.is_some_and(|l| l > OVERLOAD_PER_CPU)
-            || steal.is_some_and(|s| s > MAX_STEAL_PERCENT),
-    })
 }
 
 pub(crate) fn ssh(host: &str, command: &str) -> Result<()> {

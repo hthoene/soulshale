@@ -685,7 +685,7 @@ pub fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
                 && s.can_use(t, sit_target, MoveToBlock::default_next_start_tick)
         }
         Goal::Attack { target, .. } => {
-            *target = t.mob_ref().target;
+            *target = t.target();
             target.is_some()
         }
         Goal::CatTempt(s) => tempt_can_use(t, s, true),
@@ -713,7 +713,7 @@ pub fn can_continue(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             if o.pos.distance_to_sqr(t.pos()) > 225.0 {
                 return false;
             }
-            !t.nav_ref().is_done() || t.mob_ref().target.is_some()
+            !t.nav_ref().is_done() || t.target().is_some()
         }
         Goal::CatTempt(s) => tempt_can_continue(t, s, true),
         Goal::OcelotTempt(s) => tempt_can_continue(t, s, false),

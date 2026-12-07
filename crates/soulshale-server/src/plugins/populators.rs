@@ -92,6 +92,12 @@ impl ChunkGenerator for Populating {
         self.inner.spawns_original_mobs()
     }
 
+    /// The inner generator's: populators are filled in for every world (Vanilla's too), whose
+    /// work keeps the workers' priority.
+    fn runs_plugin_code(&self) -> bool {
+        self.inner.runs_plugin_code()
+    }
+
     fn failed(&self) -> bool {
         self.inner.failed()
     }

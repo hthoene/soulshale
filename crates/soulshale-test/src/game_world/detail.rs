@@ -212,7 +212,11 @@ pub(crate) fn entity_detail(
         .filter(|m| m.kind.family() != soulshale_game::mob::Family::Decor)
     {
         d.insert("rng".into(), json!(m.random.state()));
-        if let Some(t) = m.target {
+        // `Mob.getTarget()` (`asValidTarget`): no creative or spectator player.
+        if let Some(t) = m
+            .target
+            .filter(|&t| ents.player(t).is_none_or(|p| !p.unseen_or_creative()))
+        {
             let name = name_of(t).unwrap_or_else(|| {
                 ents.store
                     .get(t)
@@ -388,10 +392,7 @@ fn fam_goal_name(kind: Kind, goal: &FamGoal) -> &'static str {
         ("Illager", "HoldGround") => "HoldGroundAttackGoal",
         ("Illager", "HurtBy") => "HurtByTargetGoal",
         ("Illager", "LookAt") => "LookAtPlayerGoal",
-        ("Illager", "Stroll") => match kind {
-            Kind::Pillager | Kind::Witch => "WaterAvoidingRandomStrollGoal",
-            _ => "RandomStrollGoal",
-        },
+        ("Illager", "Stroll") => "RandomStrollGoal",
         ("Illager", "Locked") => common_name_of(word(2)),
         ("Illager", "Target") => match field("gate") {
             "WitchCanAttack" => "NearestAttackableWitchTargetGoal",

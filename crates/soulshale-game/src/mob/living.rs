@@ -70,6 +70,14 @@ pub fn entity_event(t: &mut Tick<'_, '_>, id: EntityId, event: i8) {
 
 /// `Mob.tick` (with the kind specific parts before and after `LivingEntity.tick`).
 pub fn tick(t: &mut Tick<'_, '_>) {
+    mob_tick(t);
+    // `Bee.tick` after `super.tick()`, also for a bee that went into its hive during it.
+    if t.exists() && t.mob_ref().kind == super::Kind::Bee {
+        super::fam::wildlife::bee::nectar_tick(t);
+    }
+}
+
+fn mob_tick(t: &mut Tick<'_, '_>) {
     // `Entity.baseTick`: `computeSpeed`.
     let pos = t.pos();
     let m = t.mob();
@@ -1159,7 +1167,7 @@ pub fn check_despawn(t: &mut Tick<'_, '_>) {
 /// `Mob.getMaxFallDistance`.
 pub fn max_fall_distance(t: &Tick<'_, '_>) -> i32 {
     let m = t.mob_ref();
-    if m.target.is_none() {
+    if t.target().is_none() {
         return 3;
     }
     if m.kind == super::Kind::Creeper {

@@ -16,7 +16,7 @@ use soulshale_game::player::PacketSink;
 use soulshale_game::survival::Effect;
 use soulshale_game::survival::rules::Rule;
 use soulshale_protocol::tap::BatchMark;
-use soulshale_world::entity::EntityId;
+use soulshale_world::entity::{EntityFlags, EntityId};
 use std::sync::Arc;
 
 impl WorldSurvival {
@@ -49,11 +49,29 @@ impl WorldSurvival {
     /// the players near the source only: all players when there are few, else the chunks in
     /// range.
     pub(crate) fn deliver(&mut self, world: &mut soulshale_game::level::Level, global: &Global) {
+        if !world.tracking_effects.is_empty() {
+            self.effects.append(&mut world.tracking_effects);
+        }
         if self.effects.is_empty() {
             return;
         }
         let (entities, _, _) = world.entity_parts();
-        let effects = std::mem::take(&mut self.effects);
+        let mut effects = std::mem::take(&mut self.effects);
+        // `addEntity` pairs an entity at once: what it does before the tracker paired it
+        // waits for that, so its viewers get it after the entity.
+        let tracker = &*self.tracker;
+        let later = &mut self.later;
+        effects.retain(|effect| {
+            let entity = match effect {
+                Effect::Tracking { entity, .. } | Effect::TrackingAt { entity, .. } => *entity,
+                _ => return true,
+            };
+            let waits = !tracker.tracks(entity) && entities.store.get(entity).is_some();
+            if waits {
+                later.push(effect.clone());
+            }
+            !waits
+        });
         collect_game_events(&effects, &mut self.game_events);
         self.build_grid(entities);
         let mut out = std::mem::take(&mut self.outgoing);
@@ -90,6 +108,7 @@ impl WorldSurvival {
         compute: &Compute,
     ) {
         let mut reaches: Vec<(Reach, usize, usize)> = Vec::new();
+        let (mut rows, mut near) = (Vec::new(), Vec::new());
         out.arena.clear();
         for effect in effects {
             let (reach, packet) = match effect {
@@ -97,22 +116,22 @@ impl WorldSurvival {
                     let Some((entity, pos, hidden, with_self)) = tracking(entities, effect) else {
                         continue;
                     };
-                    let own_row = if with_self
+                    let start = rows.len();
+                    self.tracking_rows(entities, entity, pos, hidden, &mut near);
+                    rows.extend_from_slice(&near);
+                    if with_self
                         && entities
                             .store
                             .get(entity)
                             .is_some_and(|s| s.kind() == ids::PLAYER)
+                        && let Some(row) = entities.player_index(entity)
                     {
-                        entities.player_index(entity)
-                    } else {
-                        None
-                    };
+                        rows.push(row);
+                    }
+                    rows[start..].sort_unstable();
                     let reach = Reach::Tracking {
-                        entity,
-                        pos,
-                        chunk: chunk_of(pos),
-                        own_row,
-                        hidden,
+                        start,
+                        end: rows.len(),
                     };
                     (reach, packet)
                 }
@@ -143,8 +162,9 @@ impl WorldSurvival {
                     continue;
                 }
                 Effect::Broadcast(_) | Effect::Died { .. } => {
-                    self.run_parts(&reaches, entities, out, compute);
+                    self.run_parts(&reaches, &rows, entities, out, compute);
                     reaches.clear();
+                    rows.clear();
                     out.arena.clear();
                     self.deliver_serial(std::slice::from_ref(effect), entities, global, out);
                     out.flush(entities);
@@ -155,8 +175,9 @@ impl WorldSurvival {
             out.packet(packet);
             if out.frame.is_empty() {
                 // Not framed: on its own after what is batched, like the serial delivery.
-                self.run_parts(&reaches, entities, out, compute);
+                self.run_parts(&reaches, &rows, entities, out, compute);
                 reaches.clear();
+                rows.clear();
                 out.arena.clear();
                 self.deliver_serial(std::slice::from_ref(effect), entities, global, out);
                 out.flush(entities);
@@ -166,15 +187,17 @@ impl WorldSurvival {
             out.arena.extend_from_slice(&out.frame);
             reaches.push((reach, start, out.arena.len()));
         }
-        self.run_parts(&reaches, entities, out, compute);
+        self.run_parts(&reaches, &rows, entities, out, compute);
         out.arena.clear();
     }
 
     /// The parallel parts of [`WorldSurvival::deliver_parts`] for `reaches` (framed in
-    /// `out.arena`): batches and queues the packets of every receiver.
+    /// `out.arena`, tracking receivers in `rows`): batches and queues the packets of every
+    /// receiver.
     fn run_parts(
         &self,
         reaches: &[(Reach, usize, usize)],
+        rows: &[u32],
         entities: &Entities,
         out: &mut Outgoing,
         compute: &Compute,
@@ -194,8 +217,7 @@ impl WorldSurvival {
             ..
         } = out;
         let (threshold, arena) = (*threshold, &*arena);
-        let (grid, receivers) = (&self.grid, &self.receivers);
-        let player_range = f64::from(self.player_range);
+        let (grid, receivers, tracking) = (&self.grid, &self.receivers, rows);
         compute.parts(&mut batches[..n], RECEIVERS_PER_PART, |offset, part| {
             let rows = offset..offset + part.len();
             let mut near = Vec::new();
@@ -210,37 +232,11 @@ impl WorldSurvival {
             for &(reach, start, end) in reaches {
                 let frame = &arena[start..end];
                 match reach {
-                    Reach::Tracking {
-                        entity,
-                        pos,
-                        chunk,
-                        own_row,
-                        hidden,
-                    } => {
-                        near_rows(grid, receivers.len(), pos, player_range, &mut near);
-                        for &row in &near {
-                            if !rows.contains(&(row as usize)) {
-                                continue;
-                            }
-                            let Some(&Receiver {
-                                view,
-                                pos: Some(at),
-                                sees,
-                            }) = receivers.get(row as usize)
-                            else {
-                                continue;
-                            };
-                            if view.entity == entity || hidden && !sees {
-                                continue;
-                            }
-                            let d = at - pos;
-                            if view.sees_chunk(chunk)
-                                && d.x * d.x + d.z * d.z <= player_range * player_range
-                            {
-                                add(row, frame);
-                            }
-                        }
-                        if let Some(row) = own_row {
+                    Reach::Tracking { start, end } => {
+                        let list = tracking.get(start..end).unwrap_or_default();
+                        let from = list.partition_point(|&r| (r as usize) < rows.start);
+                        let to = list.partition_point(|&r| (r as usize) < rows.end);
+                        for &row in list.get(from..to).unwrap_or_default() {
                             add(row, frame);
                         }
                     }
@@ -287,6 +283,75 @@ impl WorldSurvival {
         });
     }
 
+    /// Delivers the tracking effects that waited for the tracker to pair their entities
+    /// (after it ran); those of entities it did not pair are dropped like Vanilla's of an
+    /// entity nobody tracks.
+    pub(crate) fn deliver_later(
+        &mut self,
+        world: &mut soulshale_game::level::Level,
+        global: &Global,
+    ) {
+        if !self.later.is_empty() {
+            let mut later = std::mem::take(&mut self.later);
+            let tracker = &*self.tracker;
+            later.retain(|effect| match effect {
+                Effect::Tracking { entity, .. } | Effect::TrackingAt { entity, .. } => {
+                    tracker.tracks(*entity)
+                }
+                _ => false,
+            });
+            later.append(&mut self.effects);
+            self.effects = later;
+        }
+        self.deliver(world, global);
+    }
+
+    /// The rows of the players that get a tracking effect of `entity` at `pos` but `entity`
+    /// itself (`sendToTrackingPlayers`): those that saw it at the last tracker update, or for
+    /// an entity added since (`ChunkMap.addEntity` pairs it at once) the players within its
+    /// tracking range whose view holds its chunk.
+    fn tracking_rows(
+        &self,
+        entities: &Entities,
+        entity: EntityId,
+        pos: Vec3,
+        hidden: bool,
+        out: &mut Vec<u32>,
+    ) {
+        out.clear();
+        if self.tracker.tracks(entity) {
+            let seen_by = self.tracker.seen_by(entity).iter();
+            out.extend(
+                seen_by
+                    .filter(|&&viewer| viewer != entity)
+                    .filter_map(|&viewer| entities.player_index(viewer)),
+            );
+            return;
+        }
+        let range = match entities.store.get(entity) {
+            Some(e) if e.flags().contains(EntityFlags::HIDDEN_BY_DEFAULT) => return,
+            Some(e) => self.tracker.range(e.kind()),
+            None => self.player_range,
+        };
+        if range <= 0 {
+            return;
+        }
+        let (range, chunk) = (f64::from(range), chunk_of(pos));
+        near_rows(&self.grid, self.receivers.len(), pos, range, out);
+        out.retain(|&row| {
+            self.receivers.get(row as usize).is_some_and(|r| {
+                let Some(at) = r.pos else {
+                    return false;
+                };
+                let d = at - pos;
+                r.view.entity != entity
+                    && (r.sees || !hidden)
+                    && r.view.sees_chunk(chunk)
+                    && d.x * d.x + d.z * d.z <= range * range
+            })
+        });
+    }
+
     /// [`WorldSurvival::deliver`] on the tick thread, effect by effect.
     fn deliver_serial(
         &self,
@@ -302,26 +367,10 @@ impl WorldSurvival {
                     let Some((entity, pos, hidden, with_self)) = tracking(entities, effect) else {
                         continue;
                     };
-                    let chunk = chunk_of(pos);
-                    let range = f64::from(self.player_range);
-                    near_rows(&self.grid, self.receivers.len(), pos, range, &mut receivers);
+                    self.tracking_rows(entities, entity, pos, hidden, &mut receivers);
                     out.packet(packet);
                     for &row in &receivers {
-                        let Some(&Receiver {
-                            view,
-                            pos: Some(at),
-                            sees,
-                        }) = self.receivers.get(row as usize)
-                        else {
-                            continue;
-                        };
-                        if view.entity == entity || hidden && !sees {
-                            continue;
-                        }
-                        let d = at - pos;
-                        if view.sees_chunk(chunk) && d.x * d.x + d.z * d.z <= range * range {
-                            out.send_row(entities, row, packet);
-                        }
+                        out.send_row(entities, row, packet);
                     }
                     if with_self {
                         out.send(entities, entity, packet);

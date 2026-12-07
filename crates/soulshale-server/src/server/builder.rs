@@ -349,6 +349,9 @@ impl ServerBuilder {
         } else {
             format_plan.format
         };
+        if world_format == WorldFormat::Soulshale && config.server.plugins.enabled {
+            crate::plugins::region_readers::warn_own_format(&dir.join("plugins"), &level_name);
+        }
         let own_level = i32::from(config.server.storage.compression_level);
         let upgrades = match world_format {
             WorldFormat::Soulshale => {
@@ -463,9 +466,15 @@ impl ServerBuilder {
             .unwrap_or_else(|| (Box::new(BfsLightEngineProvider), Origin::BuiltIn));
         slot("light-engine", &origin);
         phases.lap("slots");
-        let executor = Arc::new(crate::world_setup::ComputeExecutor(
+        let executor = Arc::new(crate::world_setup::ComputeExecutor::new(
             compute.clone(),
             Arc::clone(&budget),
+            false,
+        ));
+        let plugin_executor = Arc::new(crate::world_setup::ComputeExecutor::new(
+            compute.clone(),
+            Arc::clone(&budget),
+            true,
         ));
 
         let clock = Clock::new();
@@ -643,6 +652,7 @@ impl ServerBuilder {
             generator: generator_provider,
             light: light_provider,
             executor: executor as Arc<dyn soulshale_world::chunks::Executor>,
+            plugin_executor: plugin_executor as Arc<dyn soulshale_world::chunks::Executor>,
             compression,
             own_level,
             save: save_settings,

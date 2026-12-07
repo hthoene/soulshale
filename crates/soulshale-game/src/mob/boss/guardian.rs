@@ -299,8 +299,8 @@ pub fn goal_can_use(t: &mut Tick<'_, '_>, g: &mut GuardianGoal) -> bool {
             if t.mob().random.next_float() >= 0.01 {
                 return false;
             }
-            if t.mob_ref().target.is_some() {
-                *look_at = t.mob_ref().target;
+            if t.target().is_some() {
+                *look_at = t.target();
             }
             *look_at = nearest_guardian(t, 12.0);
             look_at.is_some()
@@ -318,7 +318,7 @@ pub fn goal_can_use(t: &mut Tick<'_, '_>, g: &mut GuardianGoal) -> bool {
 }
 
 fn attack_can_use(t: &Tick<'_, '_>) -> bool {
-    t.mob_ref().target.is_some_and(|id| t.other(id).is_some())
+    t.target().is_some_and(|id| t.other(id).is_some())
 }
 
 /// `canContinueToUse`.
@@ -355,7 +355,7 @@ pub fn goal_start(t: &mut Tick<'_, '_>, g: &mut GuardianGoal) {
         GuardianGoal::Attack { attack_time } => {
             *attack_time = -10;
             t.nav().stop();
-            if let Some(target) = t.mob_ref().target {
+            if let Some(target) = t.target() {
                 look_at_entity(t, target, 90.0, 90.0);
             }
             // `needsSync`.
@@ -409,7 +409,7 @@ pub fn goal_tick(t: &mut Tick<'_, '_>, g: &mut GuardianGoal) {
 
 /// `GuardianAttackGoal.tick`: charges the beam, then hits with magic and a melee attack.
 fn attack_tick(t: &mut Tick<'_, '_>, attack_time: &mut i32) {
-    let Some(target) = t.mob_ref().target else {
+    let Some(target) = t.target() else {
         return;
     };
     t.nav().stop();
@@ -843,7 +843,7 @@ pub fn travel(t: &mut Tick<'_, '_>, input: Vec3) -> bool {
         return true;
     }
     let mut v = t.velocity() * 0.9;
-    if !state(t).moving && t.mob_ref().target.is_none() {
+    if !state(t).moving && t.target().is_none() {
         v = v + Vec3::new(0.0, -0.005, 0.0);
     }
     t.set_velocity(v);

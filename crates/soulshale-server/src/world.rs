@@ -13,7 +13,7 @@ use soulshale_game::level::tiles::{Phases, TileRun};
 use soulshale_game::survival::rules::{Difficulty, Rule};
 use soulshale_world::chunks::{Chunks, FULL_LEVEL, MAX_FOCUS, MAX_TICKET_LEVEL, TicketId};
 use soulshale_world::entity::EntityId;
-use soulshale_world::tracking::{EntityTracker, TrackerInput, TrackerOutput, Viewer};
+use soulshale_world::tracking::{TrackerOutput, Viewer};
 
 use crate::blocks::LevelEffects;
 use crate::chunk_packets::ChunkPackets;
@@ -122,9 +122,10 @@ pub struct ServerWorld {
     level: Level,
     /// Where the level's command blocks find the other worlds' levels during the tick.
     lent: Arc<crate::commands::LentLevels>,
-    tracker: Box<dyn EntityTracker>,
     /// The tracker's result of the last tick.
     entity_updates: TrackerOutput,
+    /// Entities in the store when the tracker last ran: more means some were added since.
+    tracked_len: usize,
     /// The gathered entity rows the tracker reads while the world has several partitions.
     flat_rows: soulshale_world::entity::FlatScratch,
     /// Buffers of the batched sending of `entity_updates`.
@@ -172,7 +173,7 @@ pub struct ServerWorld {
     /// of players there: equal tickets at one chunk give the same levels as one, so dense
     /// players crossing chunks do not recompute the levels of their whole view.
     center_tickets: FxHashMap<ChunkPos, (u32, TicketId, TicketId)>,
-    /// Where the moving players' views head and the fast flyers among them.
+    /// Where the moving players' views head ([`Chunks::set_focus`]); reused per tick.
     focus: tickets::Focus,
     /// `performance.chunks.player-max-load-rate`.
     load_rates: tickets::LoadRates,
@@ -288,7 +289,6 @@ impl ServerWorld {
         id: WorldId,
         dimension: String,
         rules: Arc<WorldRules>,
-        tracker: Box<dyn EntityTracker>,
         players: WorldPlayers,
         mut level: Level,
         survival: crate::survival::WorldSurvival,
@@ -323,8 +323,8 @@ impl ServerWorld {
             ticks: 0,
             level,
             lent: Arc::default(),
-            tracker,
             entity_updates: TrackerOutput::default(),
+            tracked_len: 0,
             flat_rows: soulshale_world::entity::FlatScratch::default(),
             fan_out: FanOut::default(),
             overload: Overload::default(),
@@ -445,12 +445,7 @@ impl ServerWorld {
             );
         }
         // Moving views order the chunk work ahead of them first.
-        self.focus.update(
-            chunks,
-            &self.level.entities,
-            (&self.player_tickets, &self.center_tickets),
-            self.rules.chunks.flyer_radius,
-        );
+        self.focus.update(chunks, &self.level.entities);
         let entities = &self.level.entities;
         let centers = &mut self.center_tickets;
         self.player_tickets.retain(|&id, &mut center| {
@@ -493,10 +488,7 @@ impl ServerWorld {
                 player.connection.sink.as_ref(),
             );
         }
-        let spectators_generate_chunks = global
-            .level
-            .rules()
-            .bool(soulshale_game::survival::rules::Rule::SPECTATORS_GENERATE_CHUNKS);
+        let spectators_generate_chunks = tickets::spectators_generate_chunks(global);
         let Some(player) = self.level.entities.player(id) else {
             return;
         };
@@ -516,7 +508,7 @@ impl ServerWorld {
         &self,
         entity: soulshale_world::entity::EntityId,
     ) -> &[soulshale_world::entity::EntityId] {
-        self.tracker.seen_by(entity)
+        self.survival.tracker.seen_by(entity)
     }
 
     /// The entities of this world.
@@ -701,11 +693,12 @@ impl ServerWorld {
             self.id,
             &mut WorldBlocks {
                 effects: &mut self.effects,
-                tracker: &*self.tracker,
+                tracker: &*self.survival.tracker,
             },
             ctx.compute,
         );
         self.effects.flush(&self.level.entities);
+        self.move_tickets_after_packets(ctx.global);
         // `handleTestInstanceBlockAction` of the players' packets.
         crate::commands::gametest::handle_actions(&mut crate::commands::Env {
             level: &mut self.level,
@@ -809,12 +802,7 @@ impl ServerWorld {
             );
             lap!(self, Raids);
         }
-        let spectators_generate_chunks = ctx
-            .global
-            .level
-            .rules()
-            .bool(soulshale_game::survival::rules::Rule::SPECTATORS_GENERATE_CHUNKS);
-        self.update_player_tickets(spectators_generate_chunks);
+        self.update_player_tickets(tickets::spectators_generate_chunks(ctx.global));
         let level = &mut self.level;
         // `/save-off` (`ServerLevel.noSave`): chunks without tickets stay loaded.
         level.chunks.set_no_save(
@@ -864,11 +852,15 @@ impl ServerWorld {
         }
         self.updates.chunk_source_tick(level);
         lap!(self, Chunks);
+        // `ServerChunkCache.tick` → `ChunkMap.tick`: the tracker sends what the entities did
+        // up to the last tick, before the block events and the entities tick.
+        self.track_entities(ctx.compute, ctx.global);
+        lap!(self, Tracking);
         if ctx.runs_normally {
-            level.run_block_events();
+            self.level.run_block_events();
             lap!(self, BlockEvents);
         }
-        level.set_handling_tick(false);
+        self.level.set_handling_tick(false);
         if ctx.runs_normally {
             self.ticks += 1;
             {
@@ -924,20 +916,8 @@ impl ServerWorld {
         self.packets.recompress(ctx.compute);
         self.updates.broadcast(&mut self.level, ctx.global, self.id);
         lap!(self, Chunks);
-        self.track_entities(ctx.compute);
-        WorldPlayers::send_entity_updates(
-            &self.level.entities,
-            &self.entity_updates,
-            ctx.compute,
-            &mut self.fan_out,
-            ctx.global.plugins.packet_tap(),
-        );
-        soulshale_game::minecart::steps_sent(
-            &mut self.level.entities,
-            self.entity_updates.steps_sent(),
-        );
-        self.players
-            .send_dirty_attributes(&self.level.entities, &*self.tracker);
+        // Entities added or removed since `ChunkMap.tick` pair at once (`addEntity`).
+        self.pair_entities(ctx.compute, ctx.global);
         lap!(self, Tracking);
         // `sendNextChunks` runs after `ChunkMap.tick`: entities in the chunks sent now are
         // still pending for this tick's tracking and become visible from the next one.
@@ -1006,12 +986,13 @@ impl ServerWorld {
             self.id,
             &mut WorldBlocks {
                 effects: &mut self.effects,
-                tracker: &*self.tracker,
+                tracker: &*self.survival.tracker,
             },
             ctx.compute,
         );
         self.effects.flush(&self.level.entities);
         crate::scoreboard::flush(ctx.global);
+        self.pair_entities(ctx.compute, ctx.global);
         // Joins whose spawn chunks became full this tick are placed now (Vanilla: between ticks).
         self.expire_prepared_spawns(ctx.tick);
         self.place_ready_spawns(ctx.global);
@@ -1215,26 +1196,6 @@ impl ServerWorld {
         }
     }
 
-    /// Runs the entity tracker over this tick's state and resets the per-tick sync state.
-    fn track_entities(&mut self, compute: &Compute) {
-        self.entity_updates.clear();
-        self.collect_viewers();
-        let entities = &self.level.entities;
-        let input = TrackerInput {
-            entities: entities.store.flat_rows(&mut self.flat_rows),
-            viewers: &self.viewers,
-            chunk_pending: &|player, chunk| WorldPlayers::chunk_pending(entities, player, chunk),
-            moved_viewers: &self.moved_viewers,
-            shown: &|viewer, uuid| Self::shown(entities, viewer, uuid),
-            update_scale: self.overload.scale,
-            threads: compute.phase_threads(),
-            fork: &|n, job| compute.for_each(n, job),
-        };
-        self.tracker.update(&input, &mut self.entity_updates);
-        self.level.entities.store.clear_removed();
-        self.level.entities.store.clear_sync_flags();
-    }
-
     /// Builds the generator ahead, off the tick, if it is not built (yet or again).
     pub(crate) fn prepare_generator(&mut self) {
         if std::mem::take(&mut self.memory_released) {
@@ -1247,7 +1208,7 @@ impl ServerWorld {
         self.level.chunks.release_memory(keep_generator);
         self.packets.release_memory();
         self.level.entities.shrink_to_fit();
-        self.tracker.release_memory();
+        self.survival.tracker.release_memory();
         self.entity_updates.release_memory();
         self.memory_released = !keep_generator;
     }

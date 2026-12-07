@@ -43,7 +43,7 @@ const SPEAR_MAX_FLEEING_TIME: i32 = 50;
 
 /// `ableToAttack`: a target and a kinetic weapon in the main hand.
 fn spear_able(t: &Tick<'_, '_>) -> bool {
-    t.mob_ref().target.is_some() && crate::spear::mob_holds_kinetic(t.mob_ref())
+    t.target().is_some() && crate::spear::mob_holds_kinetic(t.mob_ref())
 }
 
 pub(super) fn spear_can_use(t: &Tick<'_, '_>) -> bool {
@@ -75,7 +75,7 @@ pub(super) fn spear_tick(t: &mut Tick<'_, '_>, s: &mut SpearUse) {
     if !s.active {
         return;
     }
-    let Some(target) = t.mob_ref().target else {
+    let Some(target) = t.target() else {
         return;
     };
     let Some(o) = t.other(target) else {

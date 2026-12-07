@@ -53,6 +53,8 @@ pub struct PlayerEntry {
     pub inbox: Arc<Mutex<ChatInbox>>,
     /// The remote IP address (`getIpAddress`), for IP bans.
     pub ip: String,
+    /// The remote port (behind a forwarding proxy: of the proxy's connection, as on Paper).
+    pub port: u16,
     /// The client allows being listed in the server list sample (`allowsListing`).
     pub allows_listing: bool,
     /// Protocol, brand and packet counts of a network connection (`/soulshale debug`).
@@ -94,7 +96,11 @@ impl fmt::Debug for PlayerEntry {
 
 impl PlayerEntry {
     /// The entry of a player that joins into `world`.
-    pub(crate) fn joining(arrival: &crate::players::Arrival, world: WorldId, ip: String) -> Self {
+    pub(crate) fn joining(
+        arrival: &crate::players::Arrival,
+        world: WorldId,
+        address: std::net::SocketAddr,
+    ) -> Self {
         PlayerEntry {
             uuid: Uuid(arrival.uuid),
             name: arrival.profile.name.clone(),
@@ -111,7 +117,8 @@ impl PlayerEntry {
             },
             sink: Arc::clone(&arrival.sink),
             inbox: Arc::clone(&arrival.inbox),
-            ip,
+            ip: address.ip().to_string(),
+            port: address.port(),
             allows_listing: arrival.client.allows_listing,
             details: arrival.details.clone(),
             bedrock: arrival.virtual_connection && !arrival.memory_connection,

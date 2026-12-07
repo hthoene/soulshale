@@ -28,9 +28,6 @@ const MAX_UNACKNOWLEDGED_BATCHES: i32 = 10;
 /// Ticks after its last centre change a view still counts as moving (a flying player crosses
 /// a chunk every few ticks, a walking one about every 70).
 const MOVING_TICKS: u32 = 40;
-/// A view whose centre moves at least every this many ticks counts as fast (16 blocks per
-/// second: elytra, flying, riding; not walking or sprinting).
-const FAST_TICKS: u32 = 20;
 /// How far ahead of a moving view's centre its chunks are ordered from, in chunks.
 const MAX_LEAD: i32 = 4;
 /// Fast view fill: the first batch takes every ready chunk within this Chebyshev distance
@@ -152,6 +149,8 @@ pub struct PlayerChunks {
     /// Pending chunks the client still has from an earlier send ([`PlayerChunks::resend`]).
     refreshing: FxHashSet<ChunkPos>,
     memory_connection: bool,
+    /// All pending chunks go out at once (Vanilla's `memoryConnection`), not in batches.
+    all_at_once: bool,
     desired_chunks_per_tick: f32,
     batch_quota: f32,
     unacknowledged_batches: i32,
@@ -164,8 +163,6 @@ pub struct PlayerChunks {
     motion: (i32, i32),
     /// Ticks since the view centre last moved.
     still_ticks: u32,
-    /// Ticks between the last two moves of the view centre.
-    step_ticks: u32,
     /// `performance.chunks.fast-view-fill`.
     fast_fill: bool,
     /// `performance.chunks.min-chunks-per-tick`: the least chunks per tick, whatever the
@@ -206,6 +203,7 @@ impl PlayerChunks {
             pending: FxHashSet::default(),
             refreshing: FxHashSet::default(),
             memory_connection,
+            all_at_once: memory_connection,
             desired_chunks_per_tick: START_CHUNKS_PER_TICK,
             batch_quota: 0.0,
             unacknowledged_batches: 0,
@@ -214,7 +212,6 @@ impl PlayerChunks {
             sent_radius: None,
             motion: (0, 0),
             still_ticks: 0,
-            step_ticks: u32::MAX,
             fast_fill: false,
             min_rate: 0.0,
             max_moving_rate: 0.0,
@@ -248,6 +245,15 @@ impl PlayerChunks {
         self.memory_connection
     }
 
+    /// Sends the chunks of an in-process client in batches within the quota, as over a
+    /// network connection, and lets its view stand still (a parity client stands in for the
+    /// Vanilla recorder's player, whose connection is not a memory connection and which joins
+    /// where it stands: its first chunks are those nearest to it).
+    pub fn send_in_batches(&mut self) {
+        self.all_at_once = false;
+        self.motion = (0, 0);
+    }
+
     /// Where a moving view heads: its centre moved ahead in the direction of its last step
     /// (by up to a third of the view distance). `None` for a view that stands still or jumped.
     /// Chunks nearer to it are sent (and generated) first; Vanilla orders by the centre only,
@@ -266,12 +272,6 @@ impl PlayerChunks {
                 .z
                 .saturating_add(self.motion.1.saturating_mul(lead)),
         ))
-    }
-
-    /// Whether the view moves fast: its centre crossed its last two chunk borders within
-    /// [`FAST_TICKS`] each (`performance.chunks.overload-flyer-radius`).
-    pub fn is_fast(&self) -> bool {
-        self.motion != (0, 0) && self.still_ticks.max(self.step_ticks) <= FAST_TICKS
     }
 
     /// The current view.
@@ -364,7 +364,6 @@ impl PlayerChunks {
                 Some((dx, dz)) if dx.abs() <= 2 && dz.abs() <= 2 => (dx.signum(), dz.signum()),
                 _ => (0, 0),
             };
-            self.step_ticks = self.still_ticks;
             self.still_ticks = 0;
         }
         match previous {
@@ -402,7 +401,6 @@ impl PlayerChunks {
     pub fn reset(&mut self) {
         self.view = None;
         self.motion = (0, 0);
-        self.step_ticks = u32::MAX;
         self.pending.clear();
         self.refreshing.clear();
         self.sent_radius = None;
@@ -513,7 +511,7 @@ impl PlayerChunks {
             max = max.max(near);
         }
         let key = |pos: &ChunkPos| distance_squared(center, *pos);
-        if !self.memory_connection && chosen.len() > max {
+        if !self.all_at_once && chosen.len() > max {
             // The `max` nearest in linear time, then only those sorted.
             chosen.select_nth_unstable_by_key(max, key);
             chosen.truncate(max);

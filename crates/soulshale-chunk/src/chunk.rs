@@ -381,7 +381,9 @@ impl Chunk {
             let index = bits.trailing_zeros() as usize;
             bits &= bits - 1;
             if let Some(section) = self.sections.get(index) {
-                soulshale_base::prefetch::read(Arc::as_ptr(section));
+                // The whole section: its summary and block container may lie in different
+                // cache lines.
+                soulshale_base::prefetch::lines::<Section>(section);
             }
         }
     }

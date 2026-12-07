@@ -1023,16 +1023,6 @@
       "field_type": "text"
     },
     {
-      "name": "Performance: Chunks › Overload Flyer Radius",
-      "description": "Only while chunk loading and generation cannot keep up (all `max-jobs` busy with more waiting for over a second): a fast player (elytra, flying, riding, crossing a chunk at least every second) gets new chunks first within this many chunks around it and the point its view moves towards. The rest of its view fills in whenever jobs are free, and all of it once the overload is over. Chunks that other players, forced chunks, plugins or the spawn need are never held back. Deviation: under overload a fast flyer's view is smaller for a while and chunks out there load and tick later than nearest-first would give them; the world is the same. 0 (the `vanilla` and `technical` profiles) = Vanilla's nearest-first order. Applies to every world. Range: 0 to 32. Empty: soulshale.toml decides, else the profile (paper profile: 6). soulshale.toml: performance.chunks.overload-flyer-radius.",
-      "env_variable": "SOULSHALE_PERFORMANCE__CHUNKS__OVERLOAD_FLYER_RADIUS",
-      "default_value": "",
-      "user_viewable": true,
-      "user_editable": true,
-      "rules": "nullable|integer|between:0,32",
-      "field_type": "text"
-    },
-    {
       "name": "Performance: Chunks › Vanilla Feature Order",
       "description": "Decorates neighbouring chunks in Vanilla's order (features of chunks that must become full by ticket level, then position), so trees and leaf litter at chunk borders come out as on a Vanilla server that generated the same chunks in the same order. The order depends on when players load chunks, so Vanilla itself differs between runs there. Costs a fifth to a third of the generation throughput: chunks wait for earlier neighbours. `false`: features run as soon as a chunk's neighbours are ready. Applies to every world. default: soulshale.toml decides, else the profile (paper profile: false). soulshale.toml: performance.chunks.vanilla-feature-order.",
       "env_variable": "SOULSHALE_PERFORMANCE__CHUNKS__VANILLA_FEATURE_ORDER",

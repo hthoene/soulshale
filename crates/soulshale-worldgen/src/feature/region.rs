@@ -82,6 +82,10 @@ pub struct WorldGenRegion<'a> {
     far: Option<&'a dyn FarBlocks>,
     /// The plugins' transformers of the structure part being placed ([`Self::set_transform`]).
     transform: Option<Box<dyn soulshale_chunk::slots::StructureTransform>>,
+    /// The slots of finished chunks, as bits ([`Self::set_read_only`]).
+    read_only: u64,
+    /// The blocks written into read-only chunks past `setBlock` ([`Self::take_read_only_writes`]).
+    read_only_writes: Vec<(BlockPos, BlockState)>,
 }
 
 impl<'a> WorldGenRegion<'a> {
@@ -122,7 +126,45 @@ impl<'a> WorldGenRegion<'a> {
             live_changes: Vec::new(),
             far: None,
             transform: None,
+            read_only: 0,
+            read_only_writes: Vec::new(),
         }
+    }
+
+    /// Makes a finished chunk of the region read-only, as Vanilla's `ImposterProtoChunk`
+    /// without writes (a chunk stored or promoted as `full`): `setBlock` there still succeeds
+    /// but changes nothing, and the ticks, entities and post-processing marks it is given are
+    /// dropped. Its sections are its real ones (`getSection` goes through `getSections`): what
+    /// ores write into them stays ([`Self::take_read_only_writes`]).
+    pub fn set_read_only(&mut self, chunk_x: i32, chunk_z: i32) {
+        if let Some(slot) = self.slot(chunk_x, chunk_z).filter(|&slot| slot < 64) {
+            self.read_only |= 1 << slot;
+        }
+    }
+
+    /// Notes a block written straight into a section of a read-only chunk.
+    pub(crate) fn note_read_only_write(&mut self, pos: BlockPos, state: BlockState) {
+        self.read_only_writes.push((pos, state));
+    }
+
+    /// The blocks written into the sections of read-only chunks, in order.
+    pub fn take_read_only_writes(&mut self) -> Vec<(BlockPos, BlockState)> {
+        std::mem::take(&mut self.read_only_writes)
+    }
+
+    /// Whether the chunk in a slot ([`Self::writable_chunk`]) is read-only.
+    #[inline]
+    pub(crate) fn is_read_only_slot(&self, slot: usize) -> bool {
+        slot < 64 && (self.read_only >> slot) & 1 != 0
+    }
+
+    /// Whether the chunk holding `pos` is read-only ([`Self::set_read_only`]).
+    #[inline]
+    pub(crate) fn is_read_only(&self, pos: BlockPos) -> bool {
+        self.read_only != 0
+            && self
+                .slot(pos.x >> 4, pos.z >> 4)
+                .is_some_and(|slot| self.is_read_only_slot(slot))
     }
 
     /// Lets block and height reads beyond the region go to `far` (see [`FarBlocks`]).
@@ -345,6 +387,10 @@ impl<'a> WorldGenRegion<'a> {
     #[inline]
     pub fn block(&self, pos: BlockPos) -> BlockState {
         match self.slot(pos.x >> 4, pos.z >> 4) {
+            // A read-only chunk is a `LevelChunk`: air outside the build height.
+            Some(index) if self.read_only != 0 && self.is_read_only_slot(index) => {
+                self.chunks[index].block(pos.x, pos.y, pos.z)
+            }
             Some(index) => self.chunks[index].block_or_void(pos.x, pos.y, pos.z),
             None => self.far_block(pos),
         }
@@ -490,6 +536,16 @@ impl<'a> WorldGenRegion<'a> {
         if !self.ensure_can_write(pos) {
             return false;
         }
+        if self.is_read_only(pos) {
+            // `ImposterProtoChunk.setBlockState` writes nothing; the post-processing mark still
+            // goes to the chunk of its position.
+            if update_flags & flags::KNOWN_SHAPE == 0
+                && let Some(post) = crate::behaviour::post_process_pos(self, state, pos)
+            {
+                self.mark_post_processing(post);
+            }
+            return true;
+        }
         let state = if self.transform.is_some() {
             self.transformed(pos, state)
         } else {
@@ -556,7 +612,9 @@ impl<'a> WorldGenRegion<'a> {
         };
         let [x, _, z] = entity_pos(&entity);
         let pos = BlockPos::new(x.floor() as i32, 0, z.floor() as i32);
-        self.chunk_mut(pos).add_entity(entity);
+        if !self.is_read_only(pos) {
+            self.chunk_mut(pos).add_entity(entity);
+        }
         true
     }
 
@@ -580,6 +638,9 @@ impl<'a> WorldGenRegion<'a> {
 
     /// `ChunkAccess.markPosForPostProcessing(pos)` on the chunk holding `pos`.
     pub fn mark_post_processing(&mut self, pos: BlockPos) {
+        if self.is_read_only(pos) {
+            return;
+        }
         self.chunk_mut(pos)
             .mark_post_processing(pos.x, pos.y, pos.z);
     }
@@ -602,6 +663,9 @@ impl<'a> WorldGenRegion<'a> {
         if let Some(live) = self.live.as_deref_mut() {
             return live.schedule_block_tick(pos, block, 0);
         }
+        if self.is_read_only(pos) {
+            return;
+        }
         self.chunk_mut(pos)
             .block_ticks_mut()
             .schedule(block, pos, 0);
@@ -611,6 +675,9 @@ impl<'a> WorldGenRegion<'a> {
     pub fn schedule_fluid_tick(&mut self, pos: BlockPos, fluid: FluidTickKind) {
         if let Some(live) = self.live.as_deref_mut() {
             return live.schedule_fluid_tick(pos, fluid, 0);
+        }
+        if self.is_read_only(pos) {
+            return;
         }
         self.chunk_mut(pos)
             .fluid_ticks_mut()

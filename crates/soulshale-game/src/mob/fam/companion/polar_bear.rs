@@ -108,7 +108,7 @@ pub fn before_tick(t: &mut Tick<'_, '_>) {
         set_standing(t, false);
         return;
     };
-    let Some(o) = t.mob_ref().target.and_then(|id| t.other(id)) else {
+    let Some(o) = t.target().and_then(|id| t.other(id)) else {
         set_standing(t, false);
         return;
     };
@@ -138,9 +138,9 @@ pub fn before_tick(t: &mut Tick<'_, '_>) {
 /// `PolarBear.tick`: the anger; cubs only call for help, they never fight.
 pub fn ai_step(t: &mut Tick<'_, '_>) {
     crate::mob::common::update_persistent_anger(t, true, (400, 780));
-    if t.mob_ref().baby && t.mob_ref().target.is_some() {
+    if t.mob_ref().baby && t.target().is_some() {
         // `PolarBearHurtByTargetGoal`: a cub alerts the adults and stops.
-        if let Some(by) = t.mob_ref().target {
+        if let Some(by) = t.target() {
             alert_adults(t, by);
         }
         t.mob().target = None;

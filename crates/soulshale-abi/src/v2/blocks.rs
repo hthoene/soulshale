@@ -6,12 +6,18 @@ use super::prelude::*;
 decl! {
     types {}
     consts {
-        /// How blocks are changed (`set`, `set_box`).
+        /// How blocks are changed (`set`, `set_box`): `UPDATE` or `NO_PHYSICS`, since 2.8
+        /// optionally with `SKIP_BLOCK_ENTITY_DROPS`. Other bits are invalid.
         pub mod set_mode: u32 {
             /// Vanilla's `setBlock` with neighbour and shape updates.
             UPDATE = 0,
             /// Without neighbour and shape updates (no physics); clients still see the change.
             NO_PHYSICS = 1,
+            /// Since 2.8. A bit for `UPDATE` or `NO_PHYSICS`: a block entity the change removes
+            /// goes without its side effects (Vanilla's `UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS`),
+            /// as Bukkit's `Block.setType` removes it first: container contents, a furnace's
+            /// experience, a jukebox's record and a lectern's book are not dropped but lost.
+            SKIP_BLOCK_ENTITY_DROPS = 1 << 8,
         }
         /// Limits of block boxes.
         pub mod block_limits: u32 {
@@ -173,7 +179,7 @@ interface! {
     /// Blocks on their owner. States are numeric ([`BlockState`]); `parse_state` and
     /// `state_text` convert them from and to text. Block arrays over a [`BlockBox`] are indexed
     /// `((y - min.y) * size_z + (z - min.z)) * size_x + (x - min.x)`.
-    pub interface Blocks = "soulshale.blocks" (2, 7), export soulshale_blocks {
+    pub interface Blocks = "soulshale.blocks" (2, 8), export soulshale_blocks {
         /// The state of a text (`minecraft:stone`, `minecraft:oak_log[axis=x]`).
         fn parse_state(plugin: PluginId, text: Str) -> BlockState [global];
         /// The text of a state, e.g. `minecraft:oak_log[axis=y]`.

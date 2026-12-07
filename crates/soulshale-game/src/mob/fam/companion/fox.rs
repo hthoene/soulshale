@@ -489,7 +489,7 @@ pub fn ai_step(t: &mut Tick<'_, '_>) {
         st_mut(t.mob()).ticks_since_eaten += 1;
         let held = t.mob_ref().equipment.get(EquipmentSlot::MainHand).clone();
         let can_eat = is_consumable_food(&held)
-            && t.mob_ref().target.is_none()
+            && t.target().is_none()
             && t.on_ground()
             && !flag_of(t.mob_ref(), SLEEPING);
         if can_eat {
@@ -510,7 +510,7 @@ pub fn ai_step(t: &mut Tick<'_, '_>) {
                 crate::mob::living::entity_event(t, id, 45);
             }
         }
-        let target_alive = t.mob_ref().target.and_then(|id| t.other(id)).is_some();
+        let target_alive = t.target().and_then(|id| t.other(id)).is_some();
         if !target_alive {
             set_flag(t, CROUCHING, false);
             set_flag(t, INTERESTED, false);
@@ -524,7 +524,7 @@ pub fn ai_step(t: &mut Tick<'_, '_>) {
 /// `Fox.tick`: wakes up in water, when targeting or in thunder; faceplant particles.
 pub fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
     let in_water = t.mob_ref().fluids.in_water();
-    if in_water || t.mob_ref().target.is_some() || t.cx.env.thundering {
+    if in_water || t.target().is_some() || t.cx.env.thundering {
         set_flag(t, SLEEPING, false);
     }
     if in_water || flag_of(t.mob_ref(), SLEEPING) {
@@ -840,8 +840,9 @@ fn nearest_item(t: &Tick<'_, '_>) -> Option<Vec3> {
 }
 
 /// `FoxStrollThroughVillageGoal.canFoxMove`.
-fn can_fox_move(m: &MobData) -> bool {
-    !flag_of(m, SLEEPING) && !flag_of(m, SITTING) && !flag_of(m, DEFENDING) && m.target.is_none()
+fn can_fox_move(t: &Tick<'_, '_>) -> bool {
+    let m = t.mob_ref();
+    !flag_of(m, SLEEPING) && !flag_of(m, SITTING) && !flag_of(m, DEFENDING) && t.target().is_none()
 }
 
 /// `StrollThroughVillageGoal.canUse`: at night, now and then, a land spot nearer to the village
@@ -920,7 +921,7 @@ pub fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
     match g {
         Goal::StrollThroughVillage { interval, wanted } => {
             *wanted = stroll_through_village(t, *interval);
-            wanted.is_some() && can_fox_move(t.mob_ref())
+            wanted.is_some() && can_fox_move(t)
         }
         Goal::Float => {
             let f = t.mob_ref().fluids;
@@ -958,7 +959,7 @@ pub fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             {
                 return false;
             }
-            let Some(target) = m.target else {
+            let Some(target) = t.target() else {
                 return false;
             };
             let stalkable = t
@@ -980,7 +981,7 @@ pub fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             if st(m).crouch_amount != 5.0 {
                 return false;
             }
-            let Some(target) = m.target else {
+            let Some(target) = t.target() else {
                 return false;
             };
             let Some(o) = t.other(target) else {
@@ -995,7 +996,7 @@ pub fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             clear
         }
         Goal::SeekShelter { interval, wanted } => {
-            if flag_of(t.mob_ref(), SLEEPING) || t.mob_ref().target.is_some() {
+            if flag_of(t.mob_ref(), SLEEPING) || t.target().is_some() {
                 return false;
             }
             let pos = t.block_pos();
@@ -1036,7 +1037,7 @@ pub fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
         Goal::SearchForItems => {
             let m = t.mob_ref();
             if !m.equipment.get(EquipmentSlot::MainHand).is_empty()
-                || m.target.is_some()
+                || t.target().is_some()
                 || m.last_hurt_by_mob.is_some()
                 || !can_move(m)
             {
@@ -1052,7 +1053,7 @@ pub fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             m.last_hurt_by_mob.is_none()
                 && t.mob().random.next_float() < 0.02
                 && !flag_of(t.mob_ref(), SLEEPING)
-                && t.mob_ref().target.is_none()
+                && t.target().is_none()
                 && t.nav_ref().is_done()
                 && !alertable(t)
                 && !flag_of(t.mob_ref(), POUNCING)
@@ -1097,13 +1098,13 @@ pub fn can_continue(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             wanted.is_some()
                 && !t.nav_ref().is_done()
                 && t.nav_ref().target_pos() == *wanted
-                && can_fox_move(t.mob_ref())
+                && can_fox_move(t)
         }
         Goal::Faceplant { countdown } => flag_of(t.mob_ref(), FACEPLANTED) && *countdown > 0,
         Goal::Panic { .. } | Goal::SeekShelter { .. } => !t.nav_ref().is_done(),
         Goal::Avoid(cg) => crate::mob::common::can_continue(t, cg),
         Goal::Pounce => {
-            let Some(target) = t.mob_ref().target else {
+            let Some(target) = t.target() else {
                 return false;
             };
             if t.other(target).is_none() {
@@ -1141,7 +1142,7 @@ pub fn start(t: &mut Tick<'_, '_>, g: &mut Goal) {
             t.mob().jumping = true;
             set_flag(t, POUNCING, true);
             set_flag(t, INTERESTED, false);
-            if let Some(o) = t.mob_ref().target.and_then(|id| t.other(id)) {
+            if let Some(o) = t.target().and_then(|id| t.other(id)) {
                 t.mob()
                     .look
                     .set_look_at(Vec3::new(o.pos.x, o.eye_y, o.pos.z), 60.0, 30.0);
@@ -1220,7 +1221,7 @@ pub fn stop(t: &mut Tick<'_, '_>, g: &mut Goal) {
         Goal::Faceplant { .. } => set_flag(t, FACEPLANTED, false),
         Goal::Avoid(cg) => crate::mob::common::stop(t, cg),
         Goal::StalkPrey => {
-            let target = t.mob_ref().target.and_then(|id| t.other(id));
+            let target = t.target().and_then(|id| t.other(id));
             if let Some(o) = target
                 && path_clear(t, o.pos)
             {
@@ -1276,7 +1277,7 @@ pub fn tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
         Goal::Faceplant { countdown } => *countdown -= 1,
         Goal::Avoid(cg) => crate::mob::common::tick(t, cg),
         Goal::StalkPrey => {
-            let Some(o) = t.mob_ref().target.and_then(|id| t.other(id)) else {
+            let Some(o) = t.target().and_then(|id| t.other(id)) else {
                 return;
             };
             // `getMaxHeadYRot`, `getMaxHeadXRot`.
@@ -1292,7 +1293,7 @@ pub fn tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
             }
         }
         Goal::Pounce => {
-            let target = t.mob_ref().target;
+            let target = t.target();
             let o = target.and_then(|id| t.other(id));
             if let Some(o) = o {
                 t.mob()

@@ -1,7 +1,7 @@
 //! Control lines of the bots (`say` on stdin: chat, commands, block actions) and the
 //! `--log-chat` output.
 
-use soulshale_protocol::codec::write_str;
+use soulshale_protocol::codec::{Encode, write_str, write_varint};
 use soulshale_protocol::ids;
 use soulshale_protocol::packets::play::serverbound::{
     Attack, ContainerClick, ContainerClose, ContainerInput, DigAction, Hand, HashedStack, Input,
@@ -10,7 +10,7 @@ use soulshale_protocol::packets::play::serverbound::{
 };
 use soulshale_protocol::types::{BlockPos, LpVec3, Vec3};
 
-use crate::bot::{BotResult, Conn, body, chat_body, next};
+use crate::bot::{BotResult, Conn, body, next};
 
 /// The text of a `say` line for the bot `bot`: all of it, the rest after `@<bot> `, or `None`
 /// when it is addressed to another bot.
@@ -206,4 +206,20 @@ fn player_action(conn: &mut Conn, words: &[&str], sequence: &mut i32) -> BotResu
         _ => return Ok(false),
     }
     Ok(true)
+}
+
+/// An unsigned `chat` message: message, timestamp, salt, no signature, no acknowledgements.
+pub(crate) fn chat_body(message: &str) -> Vec<u8> {
+    let mut b = body(ids::play::serverbound::CHAT);
+    write_str(&mut b, message);
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0));
+    millis.encode(&mut b);
+    0i64.encode(&mut b);
+    false.encode(&mut b);
+    write_varint(&mut b, 0);
+    b.extend_from_slice(&[0, 0, 0]);
+    b.push(0);
+    b
 }

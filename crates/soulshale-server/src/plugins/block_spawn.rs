@@ -36,7 +36,7 @@ pub(super) fn merge_block_entity_nbt(
 }
 
 /// [`merge_block_entity_nbt`] on the level.
-fn merge_into(
+pub(super) fn merge_into(
     level: &mut soulshale_game::level::Level,
     pos: BlockPos,
     nbt: &Compound,

@@ -504,7 +504,7 @@ pub fn bucket_or_feed(ix: &mut Interact<'_, '_>) -> Interaction {
             );
         }
         crate::mob::animal::filled_bucket(ix.ents, ix.player, &stack);
-        crate::mob::animal::fill_held(ix.ents, ix.env, ix.player, ix.hand, stack);
+        crate::mob::animal::fill_held_unlimited(ix.ents, ix.env, ix.player, ix.hand, stack);
         if let Some(m) = ix.ents.mob_mut(ix.target) {
             m.removed = true;
         }

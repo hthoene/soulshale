@@ -114,7 +114,7 @@ fn holds_crossbow(m: &MobData) -> bool {
 }
 
 fn valid_target(t: &Tick<'_, '_>) -> bool {
-    t.mob_ref().target.is_some_and(|id| t.other(id).is_some())
+    t.target().is_some_and(|id| t.other(id).is_some())
 }
 
 pub fn crossbow_can_use(t: &mut Tick<'_, '_>) -> bool {
@@ -172,7 +172,7 @@ fn crossbow_use_tick(t: &mut Tick<'_, '_>, used: i32) {
 }
 
 pub fn crossbow_tick(t: &mut Tick<'_, '_>, c: &mut Crossbow) {
-    let Some(target) = t.mob_ref().target else {
+    let Some(target) = t.target() else {
         return;
     };
     let Some(o) = t.other(target) else {
@@ -249,7 +249,7 @@ pub fn crossbow_tick(t: &mut Tick<'_, '_>, c: &mut Crossbow) {
 /// `CrossbowAttackMob.performCrossbowAttack(mob, 1.6)`: the loaded crossbow fires at the
 /// target.
 pub fn perform_crossbow_attack(t: &mut Tick<'_, '_>, _target: EntityId) {
-    let target = t.mob_ref().target;
+    let target = t.target();
     crate::crossbow::mob_shoot(t, target, crate::crossbow::MOB_ARROW_POWER);
     // `onCrossbowAttackPerformed`.
     t.mob().no_action_time = 0;

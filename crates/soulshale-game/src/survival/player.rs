@@ -657,6 +657,8 @@ pub struct MoveRecord {
     /// The move passed the collision checks; a rejected move ("moved wrongly", into a block)
     /// sent the player back to `from` (`to == from`).
     pub accepted: bool,
+    /// `isSprinting` when the packet came (not after a later `STOP_SPRINTING` of the batch).
+    pub sprinting: bool,
 }
 
 pub(crate) fn block_pos(v: Vec3) -> BlockPos {
@@ -684,6 +686,15 @@ impl Survival {
     /// `isDeadOrDying`.
     pub fn is_dead_or_dying(&self) -> bool {
         self.health <= 0.0
+    }
+
+    /// `Player.setRemainingFireTicks`: an invulnerable player burns for one tick at most.
+    pub fn set_fire_ticks(&mut self, ticks: i32) {
+        self.fire_ticks = if self.abilities.invulnerable {
+            ticks.min(1)
+        } else {
+            ticks
+        };
     }
 
     /// `isHurt`.

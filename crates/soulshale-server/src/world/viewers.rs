@@ -3,9 +3,12 @@
 
 use soulshale_config::GameMode;
 use soulshale_world::entity::{EntityFlags, EntityId};
-use soulshale_world::tracking::Viewer;
+use soulshale_world::tracking::{TrackerInput, Viewer};
 
 use super::ServerWorld;
+use crate::compute::Compute;
+use crate::global::Global;
+use crate::players::WorldPlayers;
 
 impl ServerWorld {
     /// Fills this tick's viewers and the players that moved to another chunk (anew), and
@@ -76,14 +79,14 @@ impl ServerWorld {
     /// entity added since (`ChunkMap.addEntity` pairs it with the players at once) the players
     /// within its tracking range whose view holds its chunk.
     pub(crate) fn viewers_now(&self, entity: EntityId) -> Vec<EntityId> {
-        if self.tracker.tracks(entity) {
-            return self.tracker.seen_by(entity).to_vec();
+        if self.survival.tracker.tracks(entity) {
+            return self.survival.tracker.seen_by(entity).to_vec();
         }
         let ents = &self.level.entities;
         let Some(e) = ents.store.get(entity) else {
             return Vec::new();
         };
-        let range = f64::from(self.tracker.range(e.kind()));
+        let range = f64::from(self.survival.tracker.range(e.kind()));
         if range <= 0.0 || e.flags().contains(EntityFlags::HIDDEN_BY_DEFAULT) {
             return Vec::new();
         }
@@ -108,5 +111,80 @@ impl ServerWorld {
             })
             .map(|(id, _)| id)
             .collect()
+    }
+}
+
+impl ServerWorld {
+    /// `ChunkMap.tick`: runs the entity tracker over what the entities did up to the last tick
+    /// (pairs and `sendChanges`), sends its updates and resets the per-tick sync state.
+    pub(super) fn track_entities(&mut self, compute: &Compute, global: &Global) {
+        self.entity_updates.clear();
+        self.collect_viewers();
+        let entities = &self.level.entities;
+        let input = TrackerInput {
+            entities: entities.store.flat_rows(&mut self.flat_rows),
+            viewers: &self.viewers,
+            chunk_pending: &|player, chunk| WorldPlayers::chunk_pending(entities, player, chunk),
+            moved_viewers: &self.moved_viewers,
+            shown: &|viewer, uuid| Self::shown(entities, viewer, uuid),
+            update_scale: self.overload.scale,
+            threads: compute.phase_threads(),
+            fork: &|n, job| compute.for_each(n, job),
+        };
+        self.survival
+            .tracker
+            .update(&input, &mut self.entity_updates);
+        self.level.entities.store.clear_removed();
+        self.level.entities.store.clear_sync_flags();
+        self.tracked_len = self.level.entities.store.len();
+        self.send_tracked(compute, global);
+        soulshale_game::minecart::steps_sent(
+            &mut self.level.entities,
+            self.entity_updates.steps_sent(),
+        );
+        self.players
+            .send_dirty_attributes(&self.level.entities, &*self.survival.tracker);
+        self.survival.deliver_later(&mut self.level, global);
+    }
+
+    /// Pairs the entities added since the tracker last ran with their viewers and removes
+    /// those that left (`ChunkMap.addEntity` and `removeEntity` pair at once), then delivers
+    /// what waited for them.
+    pub(super) fn pair_entities(&mut self, compute: &Compute, global: &Global) {
+        let store = &self.level.entities.store;
+        if !store.removed().is_empty() || store.len() != self.tracked_len {
+            self.entity_updates.clear();
+            let entities = &self.level.entities;
+            let input = TrackerInput {
+                entities: entities.store.flat_rows(&mut self.flat_rows),
+                viewers: &self.viewers,
+                chunk_pending: &|player, chunk| {
+                    WorldPlayers::chunk_pending(entities, player, chunk)
+                },
+                moved_viewers: &[],
+                shown: &|viewer, uuid| Self::shown(entities, viewer, uuid),
+                update_scale: self.overload.scale,
+                threads: compute.phase_threads(),
+                fork: &|n, job| compute.for_each(n, job),
+            };
+            self.survival
+                .tracker
+                .pair_changes(&input, &mut self.entity_updates);
+            self.level.entities.store.clear_removed();
+            self.tracked_len = self.level.entities.store.len();
+            self.send_tracked(compute, global);
+        }
+        self.survival.deliver_later(&mut self.level, global);
+    }
+
+    /// Sends the tracker's updates to their viewers.
+    fn send_tracked(&mut self, compute: &Compute, global: &Global) {
+        WorldPlayers::send_entity_updates(
+            &self.level.entities,
+            &self.entity_updates,
+            compute,
+            &mut self.fan_out,
+            global.plugins.packet_tap(),
+        );
     }
 }

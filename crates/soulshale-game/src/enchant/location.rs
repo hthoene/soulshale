@@ -391,7 +391,7 @@ fn run_player_effect(
             let ticks = crate::mob::attack::burning_ticks(ticks, burning);
             let s = &mut l.player.survival;
             if s.fire_ticks < ticks {
-                s.fire_ticks = ticks;
+                s.set_fire_ticks(ticks);
             }
             s.ticks_frozen = 0;
         }

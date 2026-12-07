@@ -607,7 +607,9 @@ impl VanillaChunkGenerator {
     /// The structure starts of a chunk past `StructureStarts`: from its generation state, kept
     /// from earlier, or regenerated (chunks from storage that saved starts).
     fn starts_of(&self, chunk: &slots::ProtoChunk) -> ChunkStarts {
-        if !self.structures || chunk.status < ChunkStatus::StructureStarts {
+        // Without `generateStructures` only new starts are left out: the stored ones still get
+        // references and adapt the terrain around them (#774).
+        if chunk.status < ChunkStatus::StructureStarts {
             return ChunkStarts::new();
         }
         if let Some(state) = state(chunk) {
@@ -749,6 +751,7 @@ impl ChunkGenerator for VanillaChunkGenerator {
                     self.terrain
                         .get()
                         .generate_structure_references(&mut proto, &starts);
+
                     self.put(target, proto);
                 }
             }
@@ -879,6 +882,11 @@ impl VanillaChunkGenerator {
         neighbours: &mut Neighbours<'_>,
         steps: FeatureSteps,
     ) {
+        // `shouldGenerateStructures`: the pieces of stored starts are not placed without it.
+        let steps = FeatureSteps {
+            structures: steps.structures && self.structures,
+            ..steps
+        };
         let center = target.pos;
         let positions: [ChunkPos; 9] = std::array::from_fn(|i| {
             ChunkPos::new(center.x + i as i32 % 3 - 1, center.z + i as i32 / 3 - 1)
@@ -900,19 +908,40 @@ impl VanillaChunkGenerator {
         let structures = ReferencedStarts::collect_with(&area[4], |pos, s| {
             self.start_at(target, neighbours, pos, s)
         });
+        // Finished neighbours are read-only, as in Vanilla (`ImposterProtoChunk` of a chunk
+        // stored or promoted as `full`, #774): nothing of the decoration lands in them.
+        let finished: [bool; 9] = std::array::from_fn(|i| {
+            i != 4
+                && neighbours
+                    .get(positions[i])
+                    .is_some_and(|chunk| chunk.status == ChunkStatus::Full)
+        });
         let [a0, a1, a2, a3, a4, a5, a6, a7, a8] = &mut area;
         let far = FarNeighbours(neighbours);
-        self.terrain.get().generate_features_steps(
+        let into_finished = self.terrain.get().generate_features_steps(
             [a0, a1, a2, a3, a4, a5, a6, a7, a8],
             &structures,
             steps,
-            (Some(&far), self.structure_hook.get().map(|h| &**h)),
+            (
+                Some(&far),
+                self.structure_hook.get().map(|h| &**h),
+                finished,
+            ),
         );
         for (i, proto) in area.into_iter().enumerate() {
             if i == 4 {
                 self.put(target, proto);
-            } else if let Some(chunk) = neighbours.get_mut(positions[i]) {
+            } else if !finished[i]
+                && let Some(chunk) = neighbours.get_mut(positions[i])
+            {
                 self.put(chunk, proto);
+            }
+        }
+        // What went straight into the sections of finished chunks (ores) stays there.
+        for (pos, state) in into_finished {
+            if let Some(chunk) = neighbours.get_mut(ChunkPos::new(pos.x >> 4, pos.z >> 4)) {
+                let (x, z) = ((pos.x & 15).cast_unsigned(), (pos.z & 15).cast_unsigned());
+                let _ = chunk.chunk.set_block(x, pos.y, z, state.0);
             }
         }
     }

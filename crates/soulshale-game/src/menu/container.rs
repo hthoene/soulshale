@@ -688,6 +688,7 @@ fn open_with(
     // for a chest minecart, a hopper minecart and a chest boat.
     if let Storage::Entity(id) = request.storage {
         if who.spectator && crate::block::chest_loot::entity_has_loot(level, id) {
+            spectator_cant_open(sink);
             return;
         }
         crate::block::chest_loot::unpack_entity(level, id, request.player);

@@ -139,7 +139,12 @@ impl<'g> World<'g> {
             .collect::<Vec<_>>()
             .try_into()
             .expect("nine chunks");
-        generator.generate_features_steps(region, &structures, FeatureSteps::ALL, (None, hook));
+        generator.generate_features_steps(
+            region,
+            &structures,
+            FeatureSteps::ALL,
+            (None, hook, [false; 9]),
+        );
         area
     }
 }

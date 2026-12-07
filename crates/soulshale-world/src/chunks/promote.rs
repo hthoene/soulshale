@@ -72,6 +72,16 @@ impl Chunks {
         self.unpack_ticks = waiting;
     }
 
+    /// Vanilla's `runDistanceManagerUpdates` between ticks: the chunks take the levels of the
+    /// tickets moved since the last [`Chunks::tick`], and those that start ticking with them
+    /// have their stored ticks join the queues at the current game time, before the next tick
+    /// runs them (#774). Loading and generation wait for the next [`Chunks::tick`].
+    pub fn apply_tickets_between_ticks(&mut self) {
+        self.apply_level_changes();
+        self.start_ticking();
+        self.check_visibility();
+    }
+
     /// Whether a chunk that became live since the start of the last [`Chunks::tick`] was
     /// generated then rather than loaded (plugins' `ChunkLoadEvent.isNewChunk`).
     pub fn generated_now(&self, pos: ChunkPos) -> bool {

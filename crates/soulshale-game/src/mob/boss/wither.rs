@@ -494,7 +494,7 @@ pub fn goal_can_use(t: &mut Tick<'_, '_>, g: &mut WitherGoal) -> bool {
     match g {
         WitherGoal::DoNothing => invulnerable_ticks(t) > 0,
         WitherGoal::RangedAttack { target, .. } => {
-            let best = t.mob_ref().target.filter(|&id| t.other(id).is_some());
+            let best = t.target().filter(|&id| t.other(id).is_some());
             *target = best;
             best.is_some()
         }
@@ -560,7 +560,7 @@ pub fn goal_can_continue(t: &mut Tick<'_, '_>, g: &mut WitherGoal) -> bool {
         WitherGoal::RandomFly { .. } => !t.mob_ref().nav.is_done(),
         WitherGoal::NearestLiving { target_mob, .. } => {
             // `TargetGoal.canContinueToUse` without `mustSee`.
-            let Some(target) = t.mob_ref().target.or(*target_mob) else {
+            let Some(target) = t.target().or(*target_mob) else {
                 return false;
             };
             if !can_attack(t.ents, t.env, t.id, target) {
@@ -1057,7 +1057,7 @@ pub fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
             }
         }
     }
-    let target = t.mob_ref().target;
+    let target = t.target();
     set_alternative_target(t, 0, target);
     let destroy = state(t.mob_ref()).map_or(0, |s| s.destroy_blocks_tick);
     if destroy > 0 {

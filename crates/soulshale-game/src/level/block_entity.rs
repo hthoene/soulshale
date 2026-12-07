@@ -1235,6 +1235,26 @@ impl Level {
         true
     }
 
+    /// Brings the chunks to the levels of the tickets moved since the last chunk tick and lets
+    /// those that start ticking with them tick
+    /// ([`Chunks::apply_tickets_between_ticks`]), with what [`Level::tick_chunk_runtime`] and
+    /// [`Level::post_process`] do for chunks that became live. Only on the world's thread
+    /// between ticks.
+    ///
+    /// [`Chunks::apply_tickets_between_ticks`]: soulshale_world::chunks::Chunks::apply_tickets_between_ticks
+    pub fn apply_tickets_between_ticks(&mut self) {
+        self.chunks.apply_tickets_between_ticks();
+        let mut promoted = Vec::new();
+        self.chunks.take_promoted(&mut promoted);
+        for &chunk in &promoted {
+            self.take_generation_entities(chunk);
+            self.load_block_entities(chunk);
+        }
+        self.chunks_loaded_event(&promoted);
+        self.apply_visibility();
+        self.post_process();
+    }
+
     /// Fires `CHUNK_LOAD` for chunks that became live (`flags` 1: generated now).
     pub(super) fn chunks_loaded_event(&self, chunks: &[ChunkPos]) {
         let Some(hooks) = self.hooks_for(soulshale_abi::event::CHUNK_LOAD) else {

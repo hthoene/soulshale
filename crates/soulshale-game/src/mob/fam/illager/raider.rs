@@ -279,7 +279,7 @@ pub fn patrol_can_use(t: &mut Tick<'_, '_>, p: &Patrol) -> bool {
     let s = st(t.mob_ref());
     let on_cooldown = t.env.game_time < p.cooldown_until;
     s.patrolling
-        && t.mob_ref().target.is_none()
+        && t.target().is_none()
         && !has_controlling_passenger(t)
         && s.patrol_target.is_some()
         && !on_cooldown
@@ -421,7 +421,7 @@ fn nearby_raiders(t: &mut Tick<'_, '_>, out: &mut Vec<EntityId>) {
 
 pub fn hold_ground_start(t: &mut Tick<'_, '_>) {
     t.nav().stop();
-    let target = t.mob_ref().target;
+    let target = t.target();
     let mut raiders = Vec::new();
     nearby_raiders(t, &mut raiders);
     for id in raiders {
@@ -432,7 +432,7 @@ pub fn hold_ground_start(t: &mut Tick<'_, '_>) {
 }
 
 pub fn hold_ground_stop(t: &mut Tick<'_, '_>) {
-    let Some(target) = t.mob_ref().target else {
+    let Some(target) = t.target() else {
         return;
     };
     let mut raiders = Vec::new();
@@ -452,7 +452,7 @@ pub fn hold_ground_stop(t: &mut Tick<'_, '_>) {
 }
 
 pub fn hold_ground_tick(t: &mut Tick<'_, '_>, radius_sqr: f32) {
-    let Some(target) = t.mob_ref().target else {
+    let Some(target) = t.target() else {
         return;
     };
     let Some(o) = t.other(target) else {
@@ -581,8 +581,8 @@ pub fn look_at_can_use(t: &mut Tick<'_, '_>, l: &mut LookAt) -> bool {
     if t.mob().random.next_float() >= l.probability {
         return false;
     }
-    if t.mob_ref().target.is_some() {
-        l.look_at = t.mob_ref().target;
+    if t.target().is_some() {
+        l.look_at = t.target();
     }
     let d = f64::from(l.distance);
     let area = t.aabb().inflate(d, 3.0, d);
@@ -710,7 +710,7 @@ pub fn ai_step(t: &mut Tick<'_, '_>) {
             }
         }
         Some(_) => {
-            let fights = t.mob_ref().target.is_some_and(|target| {
+            let fights = t.target().is_some_and(|target| {
                 t.ents.player(target).is_some()
                     || t.ents
                         .mob(target)
@@ -890,7 +890,7 @@ fn ongoing_raid(t: &Tick<'_, '_>) -> Option<i32> {
 }
 
 pub fn pathfind_can_use(t: &mut Tick<'_, '_>) -> bool {
-    t.mob_ref().target.is_none()
+    t.target().is_none()
         && !has_controlling_passenger(t)
         && ongoing_raid(t).is_some()
         && !t.ents.poi.is_village(t.block_pos())
@@ -1012,7 +1012,7 @@ pub fn move_through_can_use(t: &mut Tick<'_, '_>, v: &mut MoveThroughVillage) ->
         return false;
     };
     v.poi = home;
-    t.mob_ref().target.is_none()
+    t.target().is_none()
 }
 
 pub fn move_through_can_continue(t: &mut Tick<'_, '_>, v: &MoveThroughVillage) -> bool {
@@ -1020,7 +1020,7 @@ pub fn move_through_can_continue(t: &mut Tick<'_, '_>, v: &MoveThroughVillage) -
         return false;
     }
     let width = f64::from(t.core().dims().width);
-    t.mob_ref().target.is_none() && !closer_to_center(v.poi, t.pos(), width + 1.0) && !v.stuck
+    t.target().is_none() && !closer_to_center(v.poi, t.pos(), width + 1.0) && !v.stuck
 }
 
 pub fn move_through_start(t: &mut Tick<'_, '_>, v: &mut MoveThroughVillage) {
@@ -1062,7 +1062,7 @@ pub fn move_through_tick(t: &mut Tick<'_, '_>, v: &mut MoveThroughVillage) {
 pub fn celebration_can_use(t: &mut Tick<'_, '_>) -> bool {
     let m = t.mob_ref();
     m.is_alive()
-        && m.target.is_none()
+        && t.target().is_none()
         && crate::raid::current_raid(t.ents, m).is_some_and(crate::raid::Raid::is_loss)
 }
 

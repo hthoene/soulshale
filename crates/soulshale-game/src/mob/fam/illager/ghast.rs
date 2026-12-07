@@ -66,7 +66,7 @@ pub fn set_charging(t: &mut Tick<'_, '_>, on: bool) {
 /// `Ghast.faceMovementDirection`.
 pub fn face_movement_direction(t: &mut Tick<'_, '_>) {
     let p = t.pos();
-    let y_rot = match t.mob_ref().target.and_then(|id| t.other(id)) {
+    let y_rot = match t.target().and_then(|id| t.other(id)) {
         None => {
             let v = t.velocity();
             Some(-(soulshale_base::math::atan2(v.x, v.z) as f32) * (180.0 / std::f32::consts::PI))
@@ -201,7 +201,7 @@ pub fn float_start(t: &mut Tick<'_, '_>) {
 
 /// `GhastShootFireballGoal.tick`.
 pub fn shoot_tick(t: &mut Tick<'_, '_>, charge_time: &mut i32) {
-    let Some(target) = t.mob_ref().target else {
+    let Some(target) = t.target() else {
         return;
     };
     let Some(o) = t.other(target) else {

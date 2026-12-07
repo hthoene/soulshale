@@ -145,7 +145,8 @@ pub fn base_tick_after_portal(
                 let source = DamageSource::of(env.types.on_fire);
                 hurt(entity, player, env, source, 1.0);
             }
-            player.survival.fire_ticks -= 1;
+            let ticks = player.survival.fire_ticks - 1;
+            player.survival.set_fire_ticks(ticks);
         }
     }
     {

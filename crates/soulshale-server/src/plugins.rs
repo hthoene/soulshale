@@ -82,6 +82,7 @@ mod populators;
 mod projectile_acts;
 mod raids;
 mod recipes;
+pub(crate) mod region_readers;
 mod scheduler;
 mod scoreboard;
 mod server;

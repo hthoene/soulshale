@@ -302,14 +302,14 @@ pub fn after_tick(t: &mut Tick<'_, '_>) {
             set(t, SITTING, false);
         }
     }
-    if t.mob_ref().target.is_none() {
+    if t.target().is_none() {
         let s = st_mut(t.mob());
         s.got_bamboo = false;
         s.did_bite = false;
     }
     let unhappy = st(t.mob_ref()).unhappy;
     if unhappy > 0 {
-        if let Some(o) = t.mob_ref().target.and_then(|id| t.other(id)) {
+        if let Some(o) = t.target().and_then(|id| t.other(id)) {
             crate::mob::kinds::look_at_entity(t, o, 90.0, 90.0);
         }
         if unhappy == 29 || unhappy == 14 {

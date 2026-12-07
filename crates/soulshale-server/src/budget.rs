@@ -370,6 +370,15 @@ impl Budget {
         }
     }
 
+    /// Whether the compute workers run below the normal priority (`compute-nice`,
+    /// `compute-idle`): plugin code then runs on threads of its own ([`ComputePool`]'s plugin
+    /// threads).
+    ///
+    /// [`ComputePool`]: crate::compute::ComputePool
+    pub(crate) fn lowers_workers(&self) -> bool {
+        cfg!(target_os = "linux") && (self.worker_nice > 0 || self.worker_idle)
+    }
+
     /// Called by every compute worker when it starts: lower OS priority, so the tick threads
     /// win the core whenever both want it.
     pub(crate) fn worker_started(&self) {

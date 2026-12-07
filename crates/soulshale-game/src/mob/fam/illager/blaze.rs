@@ -60,7 +60,7 @@ pub fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
         let offset = t.mob().random.triangle(0.5, 6.891) as f32;
         st_mut(t.mob()).allowed_height_offset = offset;
     }
-    let Some(target) = t.mob_ref().target else {
+    let Some(target) = t.target() else {
         return;
     };
     let Some(o) = t.other(target) else {
@@ -99,7 +99,7 @@ pub fn attack_can_use(t: &mut Tick<'_, '_>) -> bool {
 /// `BlazeAttackGoal.tick`: melee up close, three fireballs after a charge further away.
 pub fn attack_tick(t: &mut Tick<'_, '_>, a: &mut Attack) {
     a.attack_time -= 1;
-    let Some(target) = t.mob_ref().target else {
+    let Some(target) = t.target() else {
         return;
     };
     let Some(o) = t.other(target) else {

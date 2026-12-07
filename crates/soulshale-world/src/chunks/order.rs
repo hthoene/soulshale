@@ -148,7 +148,6 @@ impl super::Chunks {
                 };
                 if holder.status().is_some_and(|s| s >= ChunkStatus::Features)
                     || required_status(holder.level).is_none_or(|s| s < ChunkStatus::Features)
-                    || self.flyers.is_parked(other)
                 {
                     continue;
                 }

@@ -268,18 +268,6 @@ rules! {
             /// ticking a moment longer. "disabled" (every profile) = Vanilla.
             max_load_rate: DisabledOr<u16> = "player-max-load-rate", Performance,
                 range = [1, 10000], vanilla = DisabledOr::Disabled;
-            /// Only while chunk loading and generation cannot keep up (all `max-jobs` busy
-            /// with more waiting for over a second): a fast player (elytra, flying, riding,
-            /// crossing a chunk at least every second) gets new chunks first within this many
-            /// chunks around it and the point its view moves towards. The rest of its view
-            /// fills in whenever jobs are free, and all of it once the overload is over. Chunks
-            /// that other players, forced chunks, plugins or the spawn need are never held
-            /// back. Deviation: under overload a fast flyer's view is smaller for a while and
-            /// chunks out there load and tick later than nearest-first would give them; the
-            /// world is the same. 0 (the `vanilla` and `technical` profiles) = Vanilla's
-            /// nearest-first order.
-            flyer_radius: u8 = "overload-flyer-radius", Performance, range = [0, 32],
-                vanilla = 0, paper = 6, spigot = 6, performance = 6;
             /// Decorates neighbouring chunks in Vanilla's order (features of chunks that must
             /// become full by ticket level, then position), so trees and leaf litter at chunk
             /// borders come out as on a Vanilla server that generated the same chunks in the

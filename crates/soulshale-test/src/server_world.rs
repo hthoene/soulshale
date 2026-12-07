@@ -693,6 +693,13 @@ impl ServerWorld {
         // `getChunkSource().move(player)` after the recorder's `snapTo`: the view and the
         // tickets follow the player before the settle of the first tick.
         self.server.move_player(WorldId(0), id);
+        // The recorder's players are on embedded channels, not memory connections, and join
+        // where they stand: their chunks go out in batches within the quota (9 first, then
+        // the client's rate), nearest to them first.
+        let overworld = self.server.world(WorldId(0)).level_mut();
+        if let Some(player) = overworld.entities.player_mut(id) {
+            player.connection.chunks.send_in_batches();
+        }
         Ok(())
     }
 }

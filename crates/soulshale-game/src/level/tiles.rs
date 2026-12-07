@@ -39,12 +39,15 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
-use std::sync::{Mutex, PoisonError};
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use soulshale_base::hash::FxHashMap;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 use soulshale_base::{BlockPos, ChunkPos};
+use soulshale_chunk::section::Section;
+use soulshale_chunk::{HeightmapKind, ProtoChunk};
 use soulshale_data::block::BlockState;
 
 use super::Level;
@@ -462,14 +465,51 @@ impl Level {
             let mut rand_value = random.next_int();
             let mut out = Vec::new();
             sort_chunks(&mut chunks);
-            for chunk in chunks {
-                if level.chunks.is_random_ticking(chunk) {
-                    level.pick_random_ticks(chunk, speed, &mut random, &mut rand_value, &mut out);
+            let mut ticking = Vec::with_capacity(chunks.len());
+            level.chunks.random_ticking_of(&chunks, &mut ticking);
+            let mut drawn = VecDeque::with_capacity(PICK_LAG + 64);
+            for (i, &(chunk, full)) in ticking.iter().enumerate() {
+                // The chunks ahead start loading into the cache while this one draws: the
+                // chunk, its list of sections, the sections that may tick randomly.
+                for (ahead, stage) in [(8, 0), (5, 1), (3, 2)] {
+                    if let Some(&(_, Some(next))) = ticking.get(i + ahead) {
+                        match stage {
+                            0 => soulshale_base::prefetch::read(&raw const next.chunk),
+                            1 => next.chunk.prefetch_sections(),
+                            _ => next.chunk.prefetch_ticking_sections(),
+                        }
+                    }
                 }
+                level.draw_random_ticks(
+                    chunk,
+                    full,
+                    speed,
+                    &mut random,
+                    &mut rand_value,
+                    &mut drawn,
+                );
+                while drawn.len() > PICK_LAG {
+                    if let Some(d) = drawn.pop_front() {
+                        d.resolve(&mut out);
+                    }
+                }
+            }
+            for d in drawn {
+                d.resolve(&mut out);
             }
             out
         });
-        for pick in replies.into_iter().flat_map(|reply| reply.changes) {
+        let picks: Vec<Pick> = replies
+            .into_iter()
+            .flat_map(|reply| reply.changes)
+            .collect();
+        for (i, &pick) in picks.iter().enumerate() {
+            // The picks ahead start loading into the cache while this one ticks.
+            for (ahead, stage) in [(8, 0), (5, 1), (3, 2)] {
+                if let Some(&next) = picks.get(i + ahead) {
+                    self.prefetch_pick(next, stage);
+                }
+            }
             match pick {
                 Pick::Precipitation(pos) => self.tick_precipitation_at(pos),
                 Pick::Block(pos) => self.random_tick_at(pos),
@@ -477,41 +517,103 @@ impl Level {
         }
     }
 
-    /// `ServerLevel.tickChunk` without its effects: the positions it would tick.
-    fn pick_random_ticks(
-        &self,
+    /// Prefetch hint for a pick a few ahead, in stages: 0 its chunk, 1 the section of a block
+    /// pick or the heightmap of a precipitation pick, 2 the block. Only reads; the ticks
+    /// before it may change what it reads, which only costs the cache lines.
+    fn prefetch_pick(&self, pick: Pick, stage: u8) {
+        let (Pick::Precipitation(pos) | Pick::Block(pos)) = pick;
+        let Some(c) = self.chunks.chunk(pos.chunk()) else {
+            return;
+        };
+        let chunk = &c.chunk;
+        match (stage, pick) {
+            (0, _) => soulshale_base::prefetch::read(chunk),
+            (1, Pick::Block(_)) => {
+                let index = (pos.y >> 4) - (chunk.min_y() >> 4);
+                if let Ok(index) = usize::try_from(index) {
+                    chunk.prefetch_section(index);
+                }
+            }
+            (1, Pick::Precipitation(_)) => {
+                if let Some(map) = chunk.heightmaps().get(HeightmapKind::MotionBlocking) {
+                    map.prefetch();
+                }
+            }
+            (_, Pick::Block(_)) => {
+                chunk.prefetch_block((pos.x & 15) as u32, pos.y, (pos.z & 15) as u32);
+            }
+            (_, Pick::Precipitation(_)) => {}
+        }
+    }
+
+    /// `ServerLevel.tickChunk` without its effects: draws the positions it would tick into
+    /// `drawn`, in its order, and starts loading their blocks into the cache. The draws do
+    /// not depend on the blocks, so [`Drawn::resolve`] reads them later.
+    fn draw_random_ticks<'a>(
+        &'a self,
         chunk: ChunkPos,
+        full: Option<&'a Arc<ProtoChunk>>,
         speed: i32,
         random: &mut LegacyRandom,
         rand_value: &mut i32,
-        out: &mut Vec<Pick>,
+        drawn: &mut VecDeque<Drawn<'a>>,
     ) {
         let min_x = chunk.x * 16;
         let min_z = chunk.z * 16;
         for _ in 0..speed {
             if random.next_int_bounded(48) == 0 {
-                out.push(Pick::Precipitation(super::tick::random_pos(
+                drawn.push_back(Drawn::Precipitation(super::tick::random_pos(
                     rand_value, min_x, 0, min_z, 15,
                 )));
             }
         }
-        let Some(full) = self.chunks.chunk(chunk) else {
+        let Some(full) = full else {
             return;
         };
+        let sections = full.chunk.sections();
         let min_section = self.min_y >> 4;
-        for (index, section) in full.chunk.sections().iter().enumerate() {
-            if !section.summary().is_randomly_ticking() {
-                continue;
-            }
+        let mut from = 0;
+        while let Some(index) = full.chunk.next_randomly_ticking(from) {
+            from = index + 1;
+            let section: &Section = &sections[index];
             let min_y = (min_section + i32::try_from(index).unwrap_or(0)) * 16;
             for _ in 0..speed {
                 let pos = super::tick::random_pos(rand_value, min_x, min_y, min_z, 15);
-                let state = full
-                    .chunk
-                    .block((pos.x & 15) as u32, pos.y, (pos.z & 15) as u32);
-                let Some(state) = state.map(BlockState) else {
-                    continue;
-                };
+                section.prefetch_block(
+                    (pos.x & 15) as u32,
+                    (pos.y & 15) as u32,
+                    (pos.z & 15) as u32,
+                );
+                drawn.push_back(Drawn::Block(section, pos));
+            }
+        }
+    }
+}
+
+/// Positions drawn ahead of their block reads in a tile's random tick round: enough to cover
+/// the time their prefetched cache lines take to arrive.
+const PICK_LAG: usize = 24;
+
+/// A random tick position drawn by [`Level::draw_random_ticks`], its block not read yet.
+enum Drawn<'a> {
+    /// `tickPrecipitation` at this column.
+    Precipitation(BlockPos),
+    /// A random tick at this position of this section, if its block or fluid ticks randomly.
+    Block(&'a Section, BlockPos),
+}
+
+impl Drawn<'_> {
+    /// Adds the pick to `out` unless it is a block that does not tick randomly.
+    #[inline]
+    fn resolve(self, out: &mut Vec<Pick>) {
+        match self {
+            Drawn::Precipitation(pos) => out.push(Pick::Precipitation(pos)),
+            Drawn::Block(section, pos) => {
+                let state = BlockState(section.block(
+                    (pos.x & 15) as u32,
+                    (pos.y & 15) as u32,
+                    (pos.z & 15) as u32,
+                ));
                 if state.random_ticks() || state.fluid_state().info().random_ticks {
                     out.push(Pick::Block(pos));
                 }

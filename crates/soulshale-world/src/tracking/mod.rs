@@ -21,9 +21,18 @@ use crate::entity::{EntityId, FlatRows, NetworkId};
 pub use chunk::{ChunkTracker, ChunkTrackerProvider};
 
 /// The `entity-tracker` slot: one instance per world, owned by the world's thread.
-pub trait EntityTracker: Send {
+pub trait EntityTracker: Send + Sync {
     /// Computes this tick's visibility changes and movement updates. `out` is empty on entry.
     fn update(&mut self, input: &TrackerInput<'_>, out: &mut TrackerOutput);
+
+    /// Pairs the entities added since the last call with the viewers that see them and sends
+    /// `Remove` for those removed since (`ChunkMap.addEntity` / `removeEntity` pair at once,
+    /// while [`EntityTracker::update`] is Vanilla's `ChunkMap.tick` before the entities tick).
+    /// Runs later in the same tick, over the changes only: no movement, no update count. A
+    /// tracker without it pairs them at its next update.
+    fn pair_changes(&mut self, input: &TrackerInput<'_>, out: &mut TrackerOutput) {
+        let _ = (input, out);
+    }
 
     /// The players that saw `entity` at the last update (Vanilla's `ServerEntity.seenBy`), for
     /// packets about it (`sendToTrackingPlayers`): swings, item pickups, equipment.

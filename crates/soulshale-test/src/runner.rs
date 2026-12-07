@@ -17,7 +17,7 @@ use std::path::PathBuf;
 
 use crate::golden::{self, Keys};
 use crate::scenario::{OpKind, Scenario, Tier};
-use crate::trace::{Frame, Trace};
+use crate::trace::{Blocks, Frame, Trace};
 use crate::world::{Execution, ScenarioWorld, WorldFactory, parse_state, state_name};
 
 /// Differences listed per failing scenario.
@@ -57,9 +57,16 @@ pub fn stream(
     let mut trace = Trace::new(scenario.min, scenario.max);
     // Palette index per block state, filled as states show up.
     let mut cache = vec![u32::MAX; 1 << 16];
-    let frame = observe(world.as_mut(), scenario, &mut trace, &mut cache, 0)?;
-    // Frames without block changes share the blocks of the frame before (see `Frame::blocks`).
-    let mut last = std::sync::Arc::clone(&frame.blocks);
+    // Each frame shares the unchanged blocks of the frame before (see `Frame::blocks`).
+    let mut volume = Vec::new();
+    let frame = observe(
+        world.as_mut(),
+        scenario,
+        &mut trace,
+        (&mut cache, &mut volume, &Blocks::default()),
+        0,
+    )?;
+    let mut last = frame.blocks.clone();
     if !sink(&trace, frame)? {
         return Ok(trace);
     }
@@ -81,15 +88,17 @@ pub fn stream(
         }
         world.client_end()?;
         world.step();
-        let mut frame = observe(world.as_mut(), scenario, &mut trace, &mut cache, tick)?;
+        let mut frame = observe(
+            world.as_mut(),
+            scenario,
+            &mut trace,
+            (&mut cache, &mut volume, &last),
+            tick,
+        )?;
         if scenario.world.feedback {
             frame.feedback = feedback;
         }
-        if frame.blocks == last {
-            frame.blocks = std::sync::Arc::clone(&last);
-        } else {
-            last = std::sync::Arc::clone(&frame.blocks);
-        }
+        last.clone_from(&frame.blocks);
         if !sink(&trace, frame)? {
             break;
         }
@@ -190,12 +199,12 @@ fn observe(
     world: &mut dyn ScenarioWorld,
     scenario: &Scenario,
     trace: &mut Trace,
-    cache: &mut [u32],
+    (cache, blocks, last): (&mut [u32], &mut Vec<u32>, &Blocks),
     tick: u32,
 ) -> Result<Frame, String> {
     let light = scenario.world.observe_light;
     let volume: usize = trace.size().iter().product();
-    let mut blocks = Vec::with_capacity(volume);
+    blocks.clear();
     for i in 0..volume {
         let pos = trace.pos_of(i);
         let index = if world.is_loaded(pos) {
@@ -212,7 +221,7 @@ fn observe(
     }
     let mut frame = Frame {
         tick,
-        blocks: std::sync::Arc::new(blocks),
+        blocks: Blocks::new(blocks, last),
         ..Frame::default()
     };
     world.block_ticks(trace.min, trace.max, &mut frame.block_ticks);
@@ -478,14 +487,16 @@ fn check_where(tier: Tier, factory: WorldFactory, skip: &[&str]) -> Vec<String> 
         .map(|(_, s)| s)
         .collect();
     // Scenarios with a data pack change the installed game data (`install_game_data`, e.g.
-    // enchantment registry ids) that every server of the process reads: they run alone,
-    // after the others.
+    // enchantment registry ids) that every server of the process reads: they run alone in
+    // processes of their own, side by side with the others (`check_alone`).
     let (mut alone, mut todo): (Vec<&Scenario>, Vec<&Scenario>) =
         todo.into_iter().partition(|s| s.world.datapack.is_some());
-    // `cargo xtask parity quick` runs the two groups in two processes side by side.
-    match std::env::var("SOULSHALE_SCENARIO_ALONE").as_deref() {
+    // `cargo xtask parity quick` runs the two groups in two processes side by side; `serial`
+    // is a process of `check_alone`.
+    let mode = std::env::var("SOULSHALE_SCENARIO_ALONE");
+    match mode.as_deref() {
         Ok("skip") => alone.clear(),
-        Ok("only") => todo.clear(),
+        Ok("only" | "serial") => todo.clear(),
         Ok(v) => {
             return vec![format!(
                 "SOULSHALE_SCENARIO_ALONE={v}: expected skip or only"
@@ -493,10 +504,19 @@ fn check_where(tier: Tier, factory: WorldFactory, skip: &[&str]) -> Vec<String> 
         }
         Err(_) => {}
     }
+    // The libtest thread is named after the test: the processes of `check_alone` run it.
+    let test = std::thread::current()
+        .name()
+        .filter(|n| *n != "main" && mode.as_deref() != Ok("serial"))
+        .map(str::to_owned);
     // Scenarios are independent: run them on all cores, report in name order.
     let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let next = std::sync::atomic::AtomicUsize::new(0);
-    let mut results: Vec<(usize, String)> = std::thread::scope(|scope| {
+    let (mut results, alone_failed) = std::thread::scope(|scope| {
+        let alone_run = test.as_deref().filter(|_| !alone.is_empty()).map(|t| {
+            let alone = &alone;
+            scope.spawn(move || check_alone(alone, t, threads))
+        });
         let workers: Vec<_> = (0..threads.min(todo.len()))
             .map(|_| {
                 scope.spawn(|| {
@@ -513,16 +533,75 @@ fn check_where(tier: Tier, factory: WorldFactory, skip: &[&str]) -> Vec<String> 
                 })
             })
             .collect();
-        workers
+        let results: Vec<(usize, String)> = workers
             .into_iter()
             .flat_map(|w| w.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
+            .collect();
+        let alone_failed =
+            alone_run.map(|r| r.join().unwrap_or_else(|p| std::panic::resume_unwind(p)));
+        (results, alone_failed)
+    });
+    // Here, one after the other, when this process is one of `check_alone`'s (or the test has
+    // no name to run it by).
+    let alone_failed = alone_failed.unwrap_or_else(|| {
+        alone
+            .iter()
+            .filter_map(|s| check(s, factory).err().map(|e| format!("{}: {e}", s.name)))
             .collect()
     });
-    for (i, s) in alone.iter().enumerate() {
-        if let Err(e) = check(s, factory) {
-            results.push((todo.len().saturating_add(i), format!("{}: {e}", s.name)));
-        }
+    for (i, f) in alone_failed.into_iter().enumerate() {
+        results.push((todo.len().saturating_add(i), f));
     }
     results.sort_by_key(|r| r.0);
     results.into_iter().map(|r| r.1).collect()
+}
+
+/// Runs the data pack scenarios `alone` in child processes of this test binary side by side
+/// (`threads / 4`, at least 2): each runs test `test` for its share of them (every n-th in name
+/// order) with `SOULSHALE_SCENARIO_ALONE=serial`, one after the other in its own process.
+/// Returns one message per failing child, with its output.
+fn check_alone(alone: &[&Scenario], test: &str, threads: usize) -> Vec<String> {
+    let exe = match std::env::current_exe() {
+        Ok(e) => e,
+        Err(e) => return vec![format!("data pack scenarios: test binary: {e}")],
+    };
+    let parts = alone.len().min((threads / 4).max(2));
+    std::thread::scope(|scope| {
+        let runs: Vec<_> = (0..parts)
+            .map(|k| {
+                let names: Vec<&str> = alone
+                    .iter()
+                    .skip(k)
+                    .step_by(parts)
+                    .map(|s| s.name.as_str())
+                    .collect();
+                let mut cmd = std::process::Command::new(&exe);
+                cmd.args(["--exact", test, "--include-ignored", "--test-threads", "1"])
+                    .env("SOULSHALE_SCENARIO", names.join(","))
+                    .env("SOULSHALE_SCENARIO_ALONE", "serial")
+                    .env_remove("SOULSHALE_SCENARIO_SHARD")
+                    .stdin(std::process::Stdio::null());
+                scope.spawn(move || (names, cmd.output()))
+            })
+            .collect();
+        runs.into_iter()
+            .filter_map(|r| {
+                let (names, out) = r.join().unwrap_or_else(|p| std::panic::resume_unwind(p));
+                let names = names.join(", ");
+                match out {
+                    Ok(o) if o.status.success() => None,
+                    Ok(o) => Some(format!(
+                        "data pack scenarios {names} ({}):\n{}{}",
+                        o.status,
+                        String::from_utf8_lossy(&o.stdout),
+                        String::from_utf8_lossy(&o.stderr)
+                    )),
+                    Err(e) => Some(format!(
+                        "data pack scenarios {names}: {}: {e}",
+                        exe.display()
+                    )),
+                }
+            })
+            .collect()
+    })
 }

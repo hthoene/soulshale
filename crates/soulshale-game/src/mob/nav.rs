@@ -463,13 +463,7 @@ fn create_path_limited(
     }
     // Paper's `EntityPathfindEvent` of a new search; cancelled, no path.
     if let Some(&target) = targets.first()
-        && !crate::gameplay_actions::entity_pathfind(
-            t.level,
-            t.ents,
-            t.id,
-            target,
-            t.mob_ref().target,
-        )
+        && !crate::gameplay_actions::entity_pathfind(t.level, t.ents, t.id, target, t.target())
     {
         return Found::Path(None);
     }

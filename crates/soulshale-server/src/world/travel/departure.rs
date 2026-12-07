@@ -583,7 +583,7 @@ impl ServerWorld {
         // when the dimension stays, so everything the old player saw leaves it before the
         // respawn packet (else items out of range after the respawn stay as ghosts).
         let mut seen = Vec::new();
-        self.tracker.seen_of(id, &mut seen);
+        self.survival.tracker.seen_of(id, &mut seen);
         if !seen.is_empty()
             && let Some(player) = self.level.entities.player(id)
         {
@@ -769,7 +769,7 @@ impl ServerWorld {
             Vec::new()
         } else {
             let mut seen = Vec::new();
-            self.tracker.seen_of(id, &mut seen);
+            self.survival.tracker.seen_of(id, &mut seen);
             seen.into_iter().map(|n| n.0).collect()
         };
         // No world saves it until it arrives: a stop meanwhile must not restore older data.

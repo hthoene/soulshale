@@ -45,6 +45,15 @@ pub trait Scheduler: Send + Sync + 'static {
     /// submission order.
     fn spawn_background(&self, priority: u32, job: Job);
 
+    /// Queues a background job that runs plugin code (a plugin generator's chunk work, a
+    /// plugin's async task) on a thread at the normal OS priority: threads the plugin starts
+    /// from it inherit that priority instead of the workers' lower one, and the plugin's
+    /// threads never wait for a step that the plugin's other threads keep from the core.
+    /// Without such threads it is a background job.
+    fn spawn_plugin(&self, priority: u32, job: Job) {
+        self.spawn_background(priority, job);
+    }
+
     /// Runs one queued urgent job on the calling thread. Returns `false` if there was none.
     /// Threads that wait for a fork-join scope call this instead of idling.
     fn help(&self) -> bool;
@@ -180,14 +189,23 @@ impl Compute {
 
     /// Queues a background job; see [`Scheduler::spawn_background`].
     pub fn spawn_background(&self, priority: u32, job: impl FnOnce() + Send + 'static) {
+        self.scheduler
+            .spawn_background(priority, Self::with_game_data(job));
+    }
+
+    /// Queues a background job that runs plugin code; see [`Scheduler::spawn_plugin`].
+    pub fn spawn_plugin(&self, priority: u32, job: impl FnOnce() + Send + 'static) {
+        self.scheduler
+            .spawn_plugin(priority, Self::with_game_data(job));
+    }
+
+    /// `job` with the calling thread's game data bound while it runs.
+    fn with_game_data(job: impl FnOnce() + Send + 'static) -> Job {
         let game = soulshale_game::player::play::bound_game_data();
-        self.scheduler.spawn_background(
-            priority,
-            Box::new(move || {
-                let _game = soulshale_game::player::play::bind_game_data(game);
-                job();
-            }),
-        );
+        Box::new(move || {
+            let _game = soulshale_game::player::play::bind_game_data(game);
+            job();
+        })
     }
 
     /// Runs `job(0)`, …, `job(n - 1)` on [`Compute::phase_threads`] threads (the calling
@@ -360,6 +378,8 @@ enum Role {
     Worker,
     /// Urgent jobs only, at the priority the pool was started with.
     Helper,
+    /// Jobs of [`Scheduler::spawn_plugin`] only, at the priority the pool was started with.
+    Plugin,
 }
 
 impl fmt::Debug for ComputePool {
@@ -377,6 +397,11 @@ struct Shared {
     available: Condvar,
     /// Wakes tick helpers (urgent jobs).
     urgent_ready: Condvar,
+    /// Wakes the plugin threads ([`Scheduler::spawn_plugin`]).
+    plugin_ready: Condvar,
+    /// Plugin threads; 0 = plugin jobs are background jobs (the workers keep the normal
+    /// priority, or a pool without a budget).
+    plugin_threads: usize,
     /// Tick helpers; 0 = the workers take the urgent jobs.
     helpers: usize,
     /// Decides when background jobs may start ([`Budget::background_wait`]).
@@ -387,6 +412,8 @@ struct Shared {
 struct Queues {
     urgent: VecDeque<Job>,
     background: BinaryHeap<BackgroundJob>,
+    /// Jobs of [`Scheduler::spawn_plugin`] while the pool has plugin threads.
+    plugin: BinaryHeap<BackgroundJob>,
     next_seq: u64,
     stopping: bool,
     /// Workers started before this generation end after their job
@@ -450,10 +477,19 @@ impl ComputePool {
         budget: Option<Arc<Budget>>,
     ) -> io::Result<ComputePool> {
         let count = workers.max(1);
+        // As many plugin threads as workers, started here at the starting thread's priority:
+        // started later from a worker they would inherit its lower one.
+        let plugin_threads = if budget.as_ref().is_some_and(|b| b.lowers_workers()) {
+            count
+        } else {
+            0
+        };
         let shared = Arc::new(Shared {
             queues: Mutex::new(Queues::default()),
             available: Condvar::new(),
             urgent_ready: Condvar::new(),
+            plugin_ready: Condvar::new(),
+            plugin_threads,
             helpers,
             budget,
         });
@@ -465,6 +501,7 @@ impl ComputePool {
                     // before this notification can happen.
                     let _queues = shared.lock();
                     shared.available.notify_all();
+                    shared.plugin_ready.notify_all();
                 }
             }));
             let weak = Arc::downgrade(&shared);
@@ -473,10 +510,16 @@ impl ComputePool {
                     let _queues = shared.lock();
                     shared.available.notify_all();
                     shared.urgent_ready.notify_all();
+                    shared.plugin_ready.notify_all();
                 }
             }));
         }
-        let handles = spawn_threads(&shared, count, 0)?;
+        let mut handles = spawn_threads(&shared, count, 0)?;
+        // They outlive the worker generations of `release_memory`, which replaces workers
+        // from a worker.
+        for index in 0..plugin_threads {
+            handles.push(spawn_thread(&shared, Role::Plugin, index, 0)?);
+        }
         Ok(ComputePool {
             shared,
             workers: Mutex::new(handles),
@@ -510,6 +553,7 @@ fn spawn_thread(
     let name = match role {
         Role::Worker => format!("Compute #{index}"),
         Role::Helper => format!("Tick helper #{index}"),
+        Role::Plugin => format!("Plugin compute #{index}"),
     };
     thread::Builder::new().name(name).spawn(move || match role {
         Role::Worker => {
@@ -519,6 +563,7 @@ fn spawn_thread(
             worker(&shared, generation);
         }
         Role::Helper => helper(&shared, generation),
+        Role::Plugin => plugin_worker(&shared),
     })
 }
 
@@ -601,6 +646,43 @@ fn worker(shared: &Shared, generation: u64) {
     }
 }
 
+/// A plugin thread: runs the jobs of [`Scheduler::spawn_plugin`] when the budget lets
+/// background jobs start, like a worker but at the normal priority.
+fn plugin_worker(shared: &Shared) {
+    let mut queues = shared.lock();
+    loop {
+        if !queues.plugin.is_empty()
+            && let Some(wait) = shared.budget.as_ref().and_then(|b| b.background_wait())
+        {
+            queues = shared
+                .plugin_ready
+                .wait_timeout(queues, wait)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+            continue;
+        }
+        match queues.plugin.pop() {
+            Some(background) => {
+                drop(queues);
+                run_job(background.job);
+                queues = shared.lock();
+            }
+            None if queues.stopping => return,
+            None if release_due(shared) => {
+                drop(queues);
+                release_thread_memory(shared);
+                queues = shared.lock();
+            }
+            None => {
+                queues = shared
+                    .plugin_ready
+                    .wait(queues)
+                    .unwrap_or_else(PoisonError::into_inner);
+            }
+        }
+    }
+}
+
 /// Whether this thread, out of work, should first hand back what its allocator heap keeps
 /// ([`Budget::release_thread_memory`]).
 fn release_due(shared: &Shared) -> bool {
@@ -653,6 +735,19 @@ impl Scheduler for ComputePool {
         self.shared.available.notify_one();
     }
 
+    fn spawn_plugin(&self, priority: u32, job: Job) {
+        if self.shared.plugin_threads == 0 {
+            self.spawn_background(priority, job);
+            return;
+        }
+        let mut queues = self.shared.lock();
+        let seq = queues.next_seq;
+        queues.next_seq += 1;
+        queues.plugin.push(BackgroundJob { priority, seq, job });
+        drop(queues);
+        self.shared.plugin_ready.notify_one();
+    }
+
     fn help(&self) -> bool {
         let job = self.shared.lock().urgent.pop_front();
         match job {
@@ -701,6 +796,7 @@ impl Scheduler for ComputePool {
         self.shared.lock().stopping = true;
         self.shared.available.notify_all();
         self.shared.urgent_ready.notify_all();
+        self.shared.plugin_ready.notify_all();
         let handles =
             std::mem::take(&mut *self.workers.lock().unwrap_or_else(PoisonError::into_inner));
         for handle in handles {

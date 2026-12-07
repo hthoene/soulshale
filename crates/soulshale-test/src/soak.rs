@@ -146,7 +146,7 @@ impl Activity {
 }
 
 type LastFrame = (
-    std::sync::Arc<Vec<u32>>,
+    crate::trace::Blocks,
     std::collections::BTreeMap<String, u64>,
     Vec<String>,
     Vec<String>,
@@ -650,7 +650,7 @@ pub(crate) fn vanilla(
     let result: Result<bool, String> = (|| {
         let mut line = String::new();
         let mut trace: Option<Trace> = None;
-        let mut last: std::sync::Arc<Vec<u32>> = std::sync::Arc::default();
+        let mut last = crate::trace::Blocks::default();
         loop {
             line.clear();
             if reader

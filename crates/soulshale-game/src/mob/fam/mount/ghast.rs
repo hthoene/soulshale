@@ -584,7 +584,7 @@ pub fn look_control(t: &mut Tick<'_, '_>) -> bool {
     }
     // `Ghast.faceMovementDirection`: the yaw and body, not the head.
     let p = t.pos();
-    let towards = match t.mob_ref().target.and_then(|id| t.other(id)) {
+    let towards = match t.target().and_then(|id| t.other(id)) {
         None => Some(t.velocity()),
         Some(o) if o.pos.distance_to_sqr(p) < 4096.0 => Some(o.pos - p),
         Some(_) => None,

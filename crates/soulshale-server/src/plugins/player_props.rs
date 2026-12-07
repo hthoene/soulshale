@@ -321,7 +321,7 @@ pub(super) fn player_set(
             s.air = whole(value, i32::MIN..=s.max_air.unwrap_or(MAX_AIR).max(MAX_AIR))?;
             data_changed = true;
         }
-        player_prop::FIRE_TICKS => s.fire_ticks = whole(value, i32::MIN..=i32::MAX)?,
+        player_prop::FIRE_TICKS => s.set_fire_ticks(whole(value, i32::MIN..=i32::MAX)?),
         player_prop::SLEEPING_IGNORED => s.sleeping_ignored = whole(value, 0..=1)? == 1,
         player_prop::NO_DAMAGE_TICKS => s.damage_cooldown = whole(value, i32::MIN..=i32::MAX)?,
         _ => return Err(status::INVALID_ARGUMENT),

@@ -244,6 +244,9 @@ pub(crate) struct WorldFactory {
     pub(crate) generator: Box<dyn ChunkGeneratorProvider>,
     pub(crate) light: Box<dyn LightEngineProvider>,
     pub(crate) executor: Arc<dyn Executor>,
+    /// The executor of worlds whose generator runs plugin code
+    /// ([`soulshale_chunk::slots::ChunkGenerator::runs_plugin_code`]).
+    pub(crate) plugin_executor: Arc<dyn Executor>,
     pub(crate) compression: Compression,
     pub(crate) own_level: i32,
     pub(crate) save: SaveSettings,
@@ -290,7 +293,6 @@ impl WorldFactory {
         )
         .with_crowd(CrowdSettings::new(&rules.crowd));
         let tracker = self.tracker.create(&tracker_settings);
-        let player_range = tracker_settings.range(soulshale_data::entity::ids::PLAYER);
         let info = crate::world_setup::world_info(packs, place.dir.clone(), dimension, kind, seed)?;
         let index = id.0;
         let store = match &self.built_in_storage {
@@ -332,9 +334,13 @@ impl WorldFactory {
                     info.dir.join("unreadable"),
                 )),
             },
+            executor: Arc::clone(if generator.runs_plugin_code() {
+                &self.plugin_executor
+            } else {
+                &self.executor
+            }),
             generator,
             light: self.light.create(&info),
-            executor: Arc::clone(&self.executor),
         };
         let settings = ChunkSettings {
             view_distance: i32::from(view_distance),
@@ -426,7 +432,7 @@ impl WorldFactory {
                 .dimensions
                 .facts(id)
                 .map_or(i32::try_from(bounds.1).unwrap_or(384), |f| f.logical_height),
-            player_range,
+            tracker,
             climate,
         );
         let saved_tickets = crate::chunk_tickets::load(&data, &mut level);
@@ -447,7 +453,6 @@ impl WorldFactory {
             id,
             dimension.to_owned(),
             rules,
-            tracker,
             players,
             level,
             survival,

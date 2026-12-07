@@ -344,7 +344,7 @@ fn can_attack(t: &mut Tick<'_, '_>, target: EntityId) -> bool {
 }
 
 fn target_ok(t: &mut Tick<'_, '_>) -> bool {
-    t.mob_ref().target.is_some_and(|id| can_attack(t, id))
+    t.target().is_some_and(|id| can_attack(t, id))
 }
 
 /// `setAnchorAboveTarget`.
@@ -352,7 +352,7 @@ fn set_anchor_above_target(t: &mut Tick<'_, '_>) {
     if ps(t.mob_ref()).anchor.is_none() {
         return;
     }
-    let Some(target) = t.mob_ref().target.and_then(|id| t.other(id)) else {
+    let Some(target) = t.target().and_then(|id| t.other(id)) else {
         return;
     };
     let tp = BlockPos::containing(target.pos.x, target.pos.y, target.pos.z);
@@ -417,10 +417,10 @@ pub fn goal_can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
         }
         Goal::PhantomAttackStrategy { .. } => target_ok(t),
         Goal::PhantomSweep { .. } => {
-            t.mob_ref().target.is_some() && ps(t.mob_ref()).phase == AttackPhase::Swoop
+            t.target().is_some() && ps(t.mob_ref()).phase == AttackPhase::Swoop
         }
         Goal::PhantomCircle { .. } => {
-            t.mob_ref().target.is_none() || ps(t.mob_ref()).phase == AttackPhase::Circle
+            t.target().is_none() || ps(t.mob_ref()).phase == AttackPhase::Circle
         }
         _ => false,
     }
@@ -433,7 +433,7 @@ pub fn goal_can_continue(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             scared_of_cat,
             cat_search,
         } => {
-            let Some(target) = t.mob_ref().target else {
+            let Some(target) = t.target() else {
                 return false;
             };
             if t.other(target).is_none() {
@@ -541,7 +541,7 @@ pub fn goal_tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
             }
         }
         Goal::PhantomSweep { .. } => {
-            let Some(target) = t.mob_ref().target else {
+            let Some(target) = t.target() else {
                 return;
             };
             let Some(o) = t.other(target) else {

@@ -730,6 +730,7 @@ impl Movement {
                 on_ground,
                 moved_upwards,
                 accepted: false,
+                sprinting: false,
             });
             return;
         }
@@ -768,6 +769,7 @@ impl Movement {
             on_ground,
             moved_upwards,
             accepted: true,
+            sprinting: false,
         });
     }
 

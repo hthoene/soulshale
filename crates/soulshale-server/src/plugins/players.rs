@@ -219,7 +219,11 @@ impl PlayersGlobal for Services {
         }
         info.version = Str::new(&version);
         info.brand = Str::new(&brand);
-        info.address = Str::new(&entry.ip);
+        let address = match entry.ip.parse::<std::net::IpAddr>() {
+            Ok(ip) => std::net::SocketAddr::new(ip, entry.port).to_string(),
+            Err(_) => entry.ip.clone(),
+        };
+        info.address = Str::new(&address);
         let host = entry
             .details
             .as_ref()
@@ -568,6 +572,24 @@ impl PlayersGlobal for Services {
         name: Text<'_>,
     ) -> Result<()> {
         super::player_views::set_chat_name(self, player.to_u128(), name)
+    }
+
+    fn profile_properties(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<String> {
+        self.with_entry(player, |p| {
+            let list: Vec<serde_json::Value> = p
+                .info
+                .profile
+                .properties
+                .iter()
+                .map(|q| match &q.signature {
+                    Some(sig) => {
+                        serde_json::json!({"name": q.name, "value": q.value, "signature": sig})
+                    }
+                    None => serde_json::json!({"name": q.name, "value": q.value}),
+                })
+                .collect();
+            serde_json::Value::Array(list).to_string()
+        })
     }
 }
 

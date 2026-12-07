@@ -96,6 +96,11 @@ pub fn set_game_mode(
     if mode != ConfigGameMode::Spectator && near_ground {
         player.survival.flying = false;
     }
+    if mode == ConfigGameMode::Creative {
+        // `resetCurrentImpulseContext`.
+        player.survival.impulse_impact = None;
+        player.survival.impulse_grace = 0;
+    }
     // `updateEffectVisibility`: spectators turn invisible, others back.
     player.survival.effects.mark_dirty();
     let packet = abilities(&player.survival);

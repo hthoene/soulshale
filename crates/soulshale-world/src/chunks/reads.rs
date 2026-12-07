@@ -211,6 +211,11 @@ impl Chunks {
             if self.in_flight == 0 && self.check.is_empty() && self.relighting.is_empty() {
                 break false;
             }
+            // The tick waits anyway: it runs a queued job itself rather than waiting for a
+            // worker (lower priority, maybe without a core on a busy machine).
+            if tell && self.slots.executor.help() {
+                continue;
+            }
             match self
                 .done_rx
                 .get_mut()

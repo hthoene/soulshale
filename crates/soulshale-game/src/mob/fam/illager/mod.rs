@@ -952,7 +952,7 @@ impl FamilyHooks for Hooks {
             Goal::VexCopyOwner(_) => vex::copy_owner_can_use(t),
             Goal::GhastFloat => ghast::float_can_use(t),
             Goal::GhastLook => true,
-            Goal::GhastShoot { .. } => t.mob_ref().target.is_some(),
+            Goal::GhastShoot { .. } => t.target().is_some(),
             Goal::BlazeAttack(_) => blaze::attack_can_use(t),
             Goal::ShulkerAttack { .. } => shulker::attack_can_use(t),
             Goal::ShulkerPeek { .. } => shulker::peek_can_use(t),
@@ -984,7 +984,7 @@ impl FamilyHooks for Hooks {
             Goal::VexCharge => vex::charge_can_continue(t),
             Goal::VexRandomMove | Goal::GhastFloat => false,
             Goal::VexCopyOwner(state) => goals::target_can_continue(t, state),
-            Goal::ShulkerPeek { peek_time } => t.mob_ref().target.is_none() && *peek_time > 0,
+            Goal::ShulkerPeek { peek_time } => t.target().is_none() && *peek_time > 0,
             _ => Self::goal_can_use(t, g),
         }
     }
@@ -1083,7 +1083,7 @@ impl FamilyHooks for Hooks {
                 a.last_seen = 0;
             }
             Goal::ShulkerAttack { .. } => shulker::set_raw_peek(t, 0),
-            Goal::ShulkerPeek { .. } if t.mob_ref().target.is_none() => {
+            Goal::ShulkerPeek { .. } if t.target().is_none() => {
                 shulker::set_raw_peek(t, 0);
             }
             _ => {}

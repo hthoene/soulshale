@@ -305,17 +305,30 @@ impl SpawnPotentials {
 }
 
 /// `Level.hasNearbyAlivePlayer(x, y, z, range)`: a living non-spectator player closer than
-/// `range` (any distance for a negative range).
+/// `range` (any distance for a negative range). Only players within the range on X and Z can
+/// be closer, and outside a zone the player regions find all of them (`players_around`); the
+/// answer does not depend on the order, so it is Vanilla's without a look at every player
+/// (every spawner asks it every tick).
 pub fn has_nearby_alive_player(level: &Level, pos: Vec3, range: f64) -> bool {
-    level.entities.all_players().any(|(id, p)| {
-        if p.unseen() || p.survival.is_dead_or_dying() || !level.entities.affects_spawning(id) {
+    let ents = &level.entities;
+    let near = |id: EntityId, p: &crate::player::PlayerData| {
+        if p.unseen() || p.survival.is_dead_or_dying() || !ents.affects_spawning(id) {
             return false;
         }
-        let Some(e) = level.entities.store.get(id) else {
+        let Some(e) = ents.store.get(id) else {
             return false;
         };
         range < 0.0 || e.pos().distance_to_sqr(pos) < range * range
-    })
+    };
+    if range < 0.0 || ents.is_zone() {
+        return ents.all_players().any(|(id, p)| near(id, p));
+    }
+    let mut found = false;
+    ents.store.players_around(pos, range, |id| {
+        found = ents.player(id).is_some_and(|p| near(id, p));
+        found
+    });
+    found
 }
 
 /// The block's centre (`Vec3.atCenterOf`).

@@ -671,6 +671,11 @@ fn join_walk_see(dir: &str, release: &'static str) {
                 }
                 r.u8().unwrap();
                 assert_eq!(r.remaining(), 0, "{release} {n} layout");
+                // The tracker's periodic sync (tick 0 and every 60 ticks) may send
+                // a zero delta before the walk arrives.
+                if dx == 0 {
+                    return None;
+                }
                 assert_eq!(dx, 6144, "x delta in 1/4096 blocks");
                 Some(())
             }

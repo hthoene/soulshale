@@ -106,6 +106,18 @@ impl WorldMobs {
     pub(crate) fn set_spawn_flags(&mut self, flags: u32) {
         self.plugin.flags = flags & ALL;
     }
+
+    /// The world's `max-tnt-per-tick` (`None`: no limit).
+    pub(crate) fn max_tnt_per_tick(&self) -> Option<u32> {
+        self.rule_settings.max_tnt_per_tick
+    }
+
+    /// Sets the world's `max-tnt-per-tick` until the next config reload (Spigot's
+    /// `maxTntTicksPerTick`, written by plugins); it applies from the next tick.
+    pub(crate) fn set_max_tnt_per_tick(&mut self, limit: Option<u32>) {
+        self.rule_settings.max_tnt_per_tick = limit;
+        self.settings.max_tnt_per_tick = limit;
+    }
 }
 
 #[cfg(test)]

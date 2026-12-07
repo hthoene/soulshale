@@ -15,7 +15,7 @@ pub fn on_move(
         return;
     }
     let flags = entity.as_ref().flags();
-    let sprinting = flags.contains(EntityFlags::SPRINTING);
+    let sprinting = mv.sprinting;
     let crouching = flags.contains(EntityFlags::CROUCHING);
     if mv.was_on_ground && !mv.on_ground && mv.moved_upwards {
         // `ServerPlayer.jumpFromGround`.
@@ -683,7 +683,7 @@ fn movement_statistics(
     } else if mv.on_ground {
         let d = cm(dx * dx + dz * dz);
         if d > 0 {
-            if flags.contains(EntityFlags::SPRINTING) {
+            if mv.sprinting {
                 player.stats.award(custom::SPRINT_ONE_CM, d);
                 cause_food_exhaustion(
                     player,

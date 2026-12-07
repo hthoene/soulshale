@@ -120,8 +120,8 @@ fn can_use_goal(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             if random_float(t) >= *probability {
                 return false;
             }
-            if t.mob_ref().target.is_some() {
-                *look_at = t.mob_ref().target;
+            if t.target().is_some() {
+                *look_at = t.target();
             }
             *look_at = nearest_player(t, false, f64::from(*distance), true);
             look_at.is_some()
@@ -135,7 +135,7 @@ fn can_use_goal(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
                 return false;
             }
             let last = std::mem::replace(last_can_use, time);
-            let Some(target) = t.mob_ref().target else {
+            let Some(target) = t.target() else {
                 return false;
             };
             let Some(pos) = other_pos(t, target) else {
@@ -160,7 +160,7 @@ fn can_use_goal(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
         Goal::Swell => {
             let m = t.mob_ref();
             fam::classic::creeper(m).swell_dir > 0
-                || m.target.is_some_and(|target| {
+                || t.target().is_some_and(|target| {
                     other_pos(t, target).is_some_and(|p| distance_sqr(t, p) < 9.0)
                 })
         }
@@ -168,7 +168,7 @@ fn can_use_goal(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             if super::super::has_controlling_passenger(t.ents, t.id) {
                 return false;
             }
-            *target = t.mob_ref().target;
+            *target = t.target();
             let Some(pos) = target.and_then(|id| other_pos(t, id)) else {
                 return false;
             };
@@ -179,7 +179,7 @@ fn can_use_goal(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             random_int(t, reduced(5)) == 0
         }
         Goal::FleeSun { wanted, .. } => {
-            if t.mob_ref().target.is_some()
+            if t.target().is_some()
                 || !t.cx.env.is_bright_outside()
                 || !t.mob_ref().is_on_fire()
                 || !super::super::can_see_sky(t.level, t.block_pos())
@@ -207,7 +207,7 @@ fn can_use_goal(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
                     .get(crate::item::EquipmentSlot::Head)
                     .is_empty()
         }
-        Goal::Bow { .. } => t.mob_ref().target.is_some() && holds_bow(t.mob_ref()),
+        Goal::Bow { .. } => t.target().is_some() && holds_bow(t.mob_ref()),
         Goal::EatBlock { .. } => {
             let chance = if t.mob_ref().baby { 50 } else { 1000 };
             if random_int(t, g.adjusted(chance)) != 0 {
@@ -338,7 +338,7 @@ fn can_use_goal(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             }
         }
         Goal::EndermanFreeze { target } => {
-            *target = t.mob_ref().target;
+            *target = t.target();
             let Some(id) = *target else {
                 return false;
             };
@@ -419,7 +419,7 @@ fn can_continue_goal(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
                 set_target(t, None);
                 return false;
             }
-            let Some(target) = t.mob_ref().target else {
+            let Some(target) = t.target() else {
                 return false;
             };
             if t.other(target).is_none() {
@@ -433,7 +433,7 @@ fn can_continue_goal(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
         Goal::Swell => can_use(t, g),
         Goal::Leap { .. } => !t.on_ground(),
         Goal::Bow { .. } => {
-            (t.mob_ref().target.is_some() || !t.nav_ref().is_done()) && holds_bow(t.mob_ref())
+            (t.target().is_some() || !t.nav_ref().is_done()) && holds_bow(t.mob_ref())
         }
         Goal::EatBlock { tick } => *tick > 0,
         Goal::FollowParent { parent, .. } => {
@@ -509,7 +509,7 @@ fn holds_bow(m: &super::super::MobData) -> bool {
 
 /// `TargetGoal.canContinueToUse`.
 pub(crate) fn target_can_continue(t: &mut Tick<'_, '_>, state: &mut TargetState) -> bool {
-    let Some(target) = t.mob_ref().target.or(state.target_mob) else {
+    let Some(target) = t.target().or(state.target_mob) else {
         return false;
     };
     if !can_attack(t, target) {

@@ -97,7 +97,7 @@ pub(super) fn interact(ix: &mut Interact<'_, '_>) -> Interaction {
             st_mut(m).stew_effects = None;
         }
         stack.count = 1;
-        fill_held(ix.ents, ix.env, ix.player, ix.hand, stack);
+        crate::mob::animal::fill_held_unlimited(ix.ents, ix.env, ix.player, ix.hand, stack);
         sound_at(ix.ents, ix.env, ix.target, sound, SoundSource::Neutral, 1.0);
         return Interaction::Success;
     }

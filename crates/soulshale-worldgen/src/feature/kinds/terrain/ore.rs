@@ -267,6 +267,10 @@ impl OreFeature {
                         level
                             .chunk_at_mut(slot)
                             .set_section_block(section, x, y, z, replacement);
+                        // `getSection` of a read-only chunk is its own: the ore lands in it.
+                        if level.is_read_only_slot(slot) {
+                            level.note_read_only_write(pos, replacement);
+                        }
                         placed += 1;
                     }
                 }

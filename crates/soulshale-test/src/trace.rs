@@ -47,10 +47,13 @@
 //! - Light (scenarios with `"light": true`): `"light":[count,level,...]` in every frame, run-length
 //!   pairs over the region in y, z, x order; a level is `sky << 4 | block` as a client sees it.
 
+mod blocks;
+mod parse;
+
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::sync::Arc;
 
+pub use blocks::Blocks;
 use serde_json::{Map, Value};
 use soulshale_base::BlockPos;
 
@@ -148,9 +151,9 @@ impl EntityObs {
 #[derive(Clone, Debug, Default)]
 pub struct Frame {
     pub tick: u32,
-    /// Palette index per block of the region, y, z, x order; shared with the frame before when
-    /// no block changed (long replays of large regions would not fit into memory otherwise).
-    pub blocks: Arc<Vec<u32>>,
+    /// Palette index per block of the region, y, z, x order; shares its unchanged pages with
+    /// the frame before (long replays of large regions would not fit into memory otherwise).
+    pub blocks: Blocks,
     pub block_ticks: Vec<TickObs>,
     pub fluid_ticks: Vec<TickObs>,
     pub entities: Vec<EntityObs>,
@@ -233,34 +236,11 @@ impl Trace {
 
     /// Parses a trace written by the recorder or by [`Trace::to_json`].
     pub fn parse(text: &str) -> Result<Self, String> {
-        let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        if v.get("format").and_then(Value::as_u64) != Some(FORMAT) {
-            return Err(format!("trace format is not {FORMAT}"));
-        }
-        let region = v.get("region").ok_or("region is missing")?;
-        let mut trace = Self::new(pos(&region[0])?, pos(&region[1])?);
-        trace.blessed_for = v
-            .get("blessed_for")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        for s in v
-            .get("palette")
-            .and_then(Value::as_array)
-            .ok_or("palette")?
-        {
-            trace.intern(s.as_str().ok_or("palette entries are strings")?);
-        }
-        let mut last: Arc<Vec<u32>> = Arc::default();
-        for f in v.get("frames").and_then(Value::as_array).ok_or("frames")? {
-            let frame = trace.frame_of(f, &last)?;
-            last.clone_from(&frame.blocks);
-            trace.frames.push(frame);
-        }
-        Ok(trace)
+        parse::trace(text)
     }
 
     /// A frame of the trace from its JSON object; `last` holds the blocks of the frame before.
-    fn frame_of(&mut self, f: &Value, last: &Arc<Vec<u32>>) -> Result<Frame, String> {
+    fn frame_of(&mut self, f: &Value, last: &Blocks) -> Result<Frame, String> {
         let view = self.view_of(f)?;
         let trace = &*self;
         let volume: usize = trace.size().iter().product();
@@ -279,26 +259,31 @@ impl Trace {
                     .ok_or("run palette index")? as u32;
                 blocks.extend(std::iter::repeat_n(p, count));
             }
-            Arc::new(blocks)
+            if blocks.iter().any(|&b| b as usize >= trace.palette.len()) {
+                return Err(format!("frame {tick}: blocks do not match the palette"));
+            }
+            Blocks::new(&blocks, &Blocks::default())
         } else {
             let changes = f
                 .get("changes")
                 .and_then(Value::as_array)
                 .ok_or("changes")?;
-            if changes.is_empty() {
-                Arc::clone(last)
-            } else {
-                let mut blocks = Vec::clone(last);
-                for c in changes {
-                    let p = pos(c)?;
-                    let i = trace.index_of(p).ok_or("change outside the region")?;
-                    let state = c.get(3).and_then(Value::as_u64).ok_or("change state")?;
-                    *blocks.get_mut(i).ok_or("changes before a full frame")? = state as u32;
+            // The blocks of the frame before are checked already.
+            let mut blocks = last.clone();
+            for c in changes {
+                let p = pos(c)?;
+                let i = trace.index_of(p).ok_or("change outside the region")?;
+                let state = c.get(3).and_then(Value::as_u64).ok_or("change state")?;
+                if usize::try_from(state).map_or(true, |s| s >= trace.palette.len()) {
+                    return Err(format!("frame {tick}: blocks do not match the palette"));
                 }
-                Arc::new(blocks)
+                blocks
+                    .set(i, state as u32)
+                    .ok_or("changes before a full frame")?;
             }
+            blocks
         };
-        if blocks.len() != volume || blocks.iter().any(|&b| b as usize >= trace.palette.len()) {
+        if blocks.len() != volume {
             return Err(format!("frame {tick}: blocks do not match the region"));
         }
         let mut light = Vec::new();
@@ -411,7 +396,7 @@ impl Trace {
 
     /// The next frame of a streamed trace: adds the palette entries it carries; `last` holds
     /// the blocks of the frame before (empty before the first).
-    pub fn stream_frame(&mut self, line: &str, last: &Arc<Vec<u32>>) -> Result<Frame, String> {
+    pub fn stream_frame(&mut self, line: &str, last: &Blocks) -> Result<Frame, String> {
         let f: Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
         if let Some(added) = f.get("palette").and_then(Value::as_array) {
             for s in added {
@@ -431,7 +416,7 @@ impl Trace {
         let mut h = Checksum::default();
         h.add(u64::from(frame.tick));
         h.add(frame.blocks.len() as u64);
-        for &b in frame.blocks.iter() {
+        for b in frame.blocks.iter() {
             h.add(names[b as usize]);
         }
         for list in [&frame.block_ticks, &frame.fluid_ticks] {
@@ -513,7 +498,7 @@ impl Trace {
             let _ = write!(s, "{}\n\"{p}\"", if i == 0 { "" } else { "," });
         }
         s.push_str("],\n\"frames\":[");
-        let mut last: Option<&[u32]> = None;
+        let mut last: Option<&Blocks> = None;
         for (fi, f) in self.frames.iter().enumerate() {
             let _ = write!(
                 s,
@@ -526,9 +511,10 @@ impl Trace {
                     s.push_str(",\"blocks\":[");
                     let mut first = true;
                     let mut run = 0;
-                    for (i, &b) in f.blocks.iter().enumerate() {
+                    let mut blocks = f.blocks.iter().peekable();
+                    while let Some(b) = blocks.next() {
                         run += 1;
-                        if f.blocks.get(i + 1) != Some(&b) {
+                        if blocks.peek() != Some(&b) {
                             let _ = write!(s, "{}{run},{b}", if first { "" } else { "," });
                             first = false;
                             run = 0;
@@ -538,7 +524,7 @@ impl Trace {
                 Some(prev) => {
                     s.push_str(",\"changes\":[");
                     let mut first = true;
-                    for (i, (&b, &p)) in f.blocks.iter().zip(prev).enumerate() {
+                    for (i, (b, p)) in f.blocks.iter().zip(prev.iter()).enumerate() {
                         if b != p {
                             let q = self.pos_of(i);
                             let sep = if first { "" } else { "," };
@@ -548,7 +534,7 @@ impl Trace {
                     }
                 }
             }
-            last = Some(f.blocks.as_slice());
+            last = Some(&f.blocks);
             s.push_str("],\"block_ticks\":");
             write_ticks(&mut s, &f.block_ticks);
             s.push_str(",\"fluid_ticks\":");
@@ -655,7 +641,7 @@ impl Trace {
         }
         for (e, a) in self.frames.iter().zip(&actual.frames) {
             let t = e.tick;
-            for (i, (&eb, &ab)) in e.blocks.iter().zip(a.blocks.iter()).enumerate() {
+            for (i, (eb, ab)) in e.blocks.iter().zip(a.blocks.iter()).enumerate() {
                 let (es, as_) = (&self.palette[eb as usize], &actual.palette[ab as usize]);
                 if es != as_ {
                     let p = self.pos_of(i);

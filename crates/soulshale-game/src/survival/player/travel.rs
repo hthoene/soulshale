@@ -358,6 +358,7 @@ fn simulate_move(
             on_ground,
             moved_upwards: false,
             accepted: true,
+            sprinting: false,
         };
         let flying = player.survival.flying;
         movement_emission(entity, player, env, mv, crouching, !flying);

@@ -825,6 +825,10 @@ impl ChunkGenerator for PluginGenerator {
         }
     }
 
+    fn runs_plugin_code(&self) -> bool {
+        true
+    }
+
     fn failed(&self) -> bool {
         self.broken.load(Ordering::Acquire)
     }

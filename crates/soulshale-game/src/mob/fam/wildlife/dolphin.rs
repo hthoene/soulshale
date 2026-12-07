@@ -448,7 +448,7 @@ pub(super) fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
         Goal::DolphinSwimToTreasure { .. } => st(t.mob_ref()).got_fish && t.mob_ref().air >= 100,
         Goal::DolphinSwimWithPlayer { player, .. } => {
             *player = swimming_player(t);
-            player.is_some_and(|p| is_swimming(t, p) && t.mob_ref().target != Some(p))
+            player.is_some_and(|p| is_swimming(t, p) && t.target() != Some(p))
         }
         Goal::DolphinJump { interval, .. } => {
             if t.mob().random.next_int_bounded(*interval) != 0 {

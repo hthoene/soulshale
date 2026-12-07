@@ -591,6 +591,11 @@ impl Connection {
         });
         self.handle_packet_inner(packet, state, ctx, chat, play)?;
         if let Some((before, moves, floating)) = move_before {
+            // The world applies the moves after all of the tick's packets: each keeps the
+            // sprint state of its own packet.
+            for mv in self.movement.moves.iter_mut().skip(moves) {
+                mv.sprinting = state.sprinting;
+            }
             self.player_move(before, moves, floating, &mut state.body, play);
         }
         Ok(())

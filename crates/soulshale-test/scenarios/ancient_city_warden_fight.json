@@ -6,6 +6,7 @@
  },
  "dimensions": true,
  "client_view": "events",
+ "client_combat": true,
   "client_effects": true,
  "feedback": true,
  "difficulty": "normal",
