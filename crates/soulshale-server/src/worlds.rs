@@ -255,8 +255,8 @@ pub(crate) struct WorldFactory {
     pub(crate) scarce: bool,
     /// The memory limit in bytes ([`crate::budget::Limits::memory`]).
     pub(crate) memory_limit: Option<u64>,
-    /// [`crate::budget::MemoryPlan::relief_starts_low`].
-    pub(crate) relief_starts_low: bool,
+    /// What the memory limit allows ([`crate::budget::MemoryPlan`]).
+    pub(crate) memory_plan: crate::budget::MemoryPlan,
     pub(crate) harness: bool,
     pub(crate) behaviours: Arc<soulshale_game::block::Behaviours>,
     pub(crate) terrains: crate::world_setup::GeneratorsByDimension,
@@ -472,7 +472,7 @@ impl WorldFactory {
             world.players.own_spawn = crate::plugins::block_spawn::own_spawn(&world.data);
         }
         world.set_lent_levels(lent_levels);
-        world.set_memory_limit(self.memory_limit, self.relief_starts_low);
+        world.set_memory_limit(self.memory_limit, &self.memory_plan);
         let (view, simulation) = world.rule_distances();
         global.dimensions.set_view_distance(id, view);
         global.dimensions.set_simulation_distance(id, simulation);

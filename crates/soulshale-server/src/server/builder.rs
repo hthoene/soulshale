@@ -675,7 +675,7 @@ impl ServerBuilder {
             save: save_settings,
             scarce: budget.scarce(),
             memory_limit: budget.limits().memory,
-            relief_starts_low: budget.memory_plan().relief_starts_low,
+            memory_plan: *budget.memory_plan(),
             harness: self.harness,
             behaviours,
             terrains,

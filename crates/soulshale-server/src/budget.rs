@@ -36,13 +36,17 @@ const MAX_HOLD: Duration = Duration::from_millis(50);
 
 const AVAILABLE_CORES: &str = "available cores";
 
+/// The memory limit below which the tiny tier applies (the first of [`MEMORY_TIERS`]); the
+/// release builds' allocator also keeps less below it (`soulshale`'s `alloc.rs`).
+pub const TINY_MEMORY: u64 = 192 << 20;
+
 /// Memory limits below which the server sizes itself smaller (#852), each with what it changes,
 /// smallest first: the first tier whose limit lies above the server's applies. Without a limit
 /// and from the last one up, [`MemoryPlan::NORMAL`] keeps every value. Only how much memory
 /// work holds at once changes, never its result.
 const MEMORY_TIERS: [(u64, MemoryPlan); 2] = [
     (
-        192 << 20,
+        TINY_MEMORY,
         MemoryPlan {
             tier: "tiny",
             dense_chunks: 32,
@@ -51,6 +55,7 @@ const MEMORY_TIERS: [(u64, MemoryPlan); 2] = [
             packet_recompression: false,
             relief_starts_low: true,
             min_view_distance: 2,
+            release_empty_worlds: true,
         },
     ),
     (
@@ -63,6 +68,7 @@ const MEMORY_TIERS: [(u64, MemoryPlan); 2] = [
             packet_recompression: false,
             relief_starts_low: false,
             min_view_distance: 4,
+            release_empty_worlds: true,
         },
     ),
 ];
@@ -94,6 +100,10 @@ pub struct MemoryPlan {
     /// The lowest view distance memory pressure takes a world to on weak hardware
     /// (`performance.overload.min-view-distance`).
     pub min_view_distance: u8,
+    /// A world other than the spawn world frees its generator and what else it can build
+    /// again (up to about 20 MiB) after a minute without players, also while players are
+    /// elsewhere; a player who enters it has the generator built again ahead.
+    pub release_empty_worlds: bool,
 }
 
 impl MemoryPlan {
@@ -106,6 +116,7 @@ impl MemoryPlan {
         packet_recompression: true,
         relief_starts_low: false,
         min_view_distance: 4,
+        release_empty_worlds: false,
     };
 
     /// The plan of a memory limit in bytes.
@@ -773,6 +784,9 @@ mod tests {
         assert_eq!(MemoryPlan::of(Some(128 << 20)).tier, "tiny");
         assert!(MemoryPlan::of(Some(128 << 20)).relief_starts_low);
         assert_eq!(MemoryPlan::of(Some(128 << 20)).min_view_distance, 2);
+        assert!(MemoryPlan::of(Some(256 << 20)).release_empty_worlds);
+        assert!(!MemoryPlan::of(None).release_empty_worlds);
+        assert_eq!(MEMORY_TIERS[0].0, TINY_MEMORY);
         // Smaller limits never allow more.
         let mut plans: Vec<MemoryPlan> = MEMORY_TIERS.iter().map(|(_, plan)| *plan).collect();
         plans.push(MemoryPlan::NORMAL);

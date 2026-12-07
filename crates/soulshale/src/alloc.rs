@@ -21,8 +21,136 @@ static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 /// and skips the "muzzy" stage, so RSS follows the live data (#591: 8 MiB less at idle than
 /// jemalloc's defaults, ticks and chunk generation as fast as with mimalloc).
 #[cfg(alloc = "jemalloc")]
+const JEMALLOC_OPTIONS: &core::ffi::CStr =
+    c"background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0";
+
+/// [`JEMALLOC_OPTIONS`] below the tiny memory tier's limit
+/// ([`soulshale_server::budget::TINY_MEMORY`]): one arena instead of four per CPU the process
+/// may run on, and thread caches of fewer and only small blocks. A few MiB less metadata,
+/// fragmentation and cached blocks, which a server that small cannot spare; its one or two
+/// cores seldom allocate at the same time.
+#[cfg(all(target_os = "linux", alloc = "jemalloc"))]
+const JEMALLOC_TINY_OPTIONS: &core::ffi::CStr = c"background_thread:true,dirty_decay_ms:1000,\
+muzzy_decay_ms:0,narenas:1,tcache_max:4096,tcache_nslots_small_max:32,tcache_nslots_large:4";
+
+/// The options jemalloc reads when it starts (its `malloc_conf`): [`JEMALLOC_OPTIONS`], or
+/// [`JEMALLOC_TINY_OPTIONS`] as [`JEMALLOC_TIER`] chooses before.
+#[cfg(alloc = "jemalloc")]
 #[unsafe(export_name = "_rjem_malloc_conf")]
-static JEMALLOC_CONF: &u8 = &b"background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0\0"[0];
+static JEMALLOC_CONF: core::sync::atomic::AtomicPtr<core::ffi::c_char> =
+    core::sync::atomic::AtomicPtr::new(JEMALLOC_OPTIONS.as_ptr().cast_mut());
+
+/// Chooses jemalloc's options for the memory limit before jemalloc starts (its own constructor
+/// runs after the numbered ones): the limit `performance.budget.memory` sets through its
+/// environment variable, else the cgroup's. A limit only the configuration file sets keeps
+/// [`JEMALLOC_OPTIONS`].
+#[cfg(all(target_os = "linux", alloc = "jemalloc"))]
+#[used]
+#[unsafe(link_section = ".init_array.00100")]
+static JEMALLOC_TIER: extern "C" fn() = {
+    extern "C" fn choose() {
+        if early_limit::memory_limit().is_some_and(|l| l < soulshale_server::budget::TINY_MEMORY) {
+            JEMALLOC_CONF.store(
+                JEMALLOC_TINY_OPTIONS.as_ptr().cast_mut(),
+                core::sync::atomic::Ordering::Relaxed,
+            );
+        }
+    }
+    choose
+};
+
+/// The memory limit as the server's budget detects it, read before the allocator starts:
+/// nothing here allocates.
+#[cfg(all(target_os = "linux", alloc = "jemalloc"))]
+mod early_limit {
+    use core::ffi::CStr;
+
+    /// `performance.budget.memory` from its environment variable if set and not 0, else the
+    /// smallest `memory.max` or `memory.high` along the cgroup v2 path, else cgroup v1's limit.
+    pub(super) fn memory_limit() -> Option<u64> {
+        // SAFETY: reads the environment before any thread could change it; the result is a
+        // NUL-terminated string or null.
+        let var = unsafe { libc::getenv(c"SOULSHALE_PERFORMANCE__BUDGET__MEMORY".as_ptr()) };
+        if !var.is_null() {
+            // SAFETY: a non-null result of `getenv` is a NUL-terminated string.
+            let mib = number(unsafe { CStr::from_ptr(var) }.to_bytes());
+            if let Some(mib) = mib.filter(|&mib| mib > 0) {
+                return Some(mib << 20);
+            }
+        }
+        cgroup_v2().or_else(|| {
+            let mut buf = [0u8; 32];
+            let len = read(c"/sys/fs/cgroup/memory/memory.limit_in_bytes", &mut buf)?;
+            // v1 reports "no limit" as a huge number.
+            number(&buf[..len]).filter(|&limit| limit < 1 << 60)
+        })
+    }
+
+    /// The smallest `memory.max` or `memory.high` from the process's cgroup up to the root.
+    fn cgroup_v2() -> Option<u64> {
+        const ROOT: &[u8] = b"/sys/fs/cgroup";
+        let mut cgroups = [0u8; 4096];
+        let len = read(c"/proc/self/cgroup", &mut cgroups)?;
+        let path = cgroups[..len]
+            .split(|&b| b == b'\n')
+            .find_map(|line| line.strip_prefix(b"0::"))?;
+        let mut dir = path;
+        let mut smallest: Option<u64> = None;
+        loop {
+            for file in [b"/memory.max".as_slice(), b"/memory.high"] {
+                let mut name = [0u8; 4096];
+                let parts = [ROOT, dir, file];
+                if parts.iter().map(|p| p.len()).sum::<usize>() >= name.len() {
+                    return smallest;
+                }
+                let mut at = 0;
+                for part in parts {
+                    name[at..at + part.len()].copy_from_slice(part);
+                    at += part.len();
+                }
+                let mut value = [0u8; 32];
+                let limit = CStr::from_bytes_until_nul(&name)
+                    .ok()
+                    .and_then(|name| read(name, &mut value))
+                    .and_then(|len| number(&value[..len]));
+                if let Some(limit) = limit {
+                    smallest = Some(smallest.map_or(limit, |s| s.min(limit)));
+                }
+            }
+            match dir.iter().rposition(|&b| b == b'/') {
+                Some(slash) if !dir.is_empty() && dir != b"/" => dir = &dir[..slash],
+                _ => return smallest,
+            }
+        }
+    }
+
+    /// A decimal number with surrounding whitespace ("max" and other text: `None`).
+    fn number(bytes: &[u8]) -> Option<u64> {
+        core::str::from_utf8(bytes).ok()?.trim().parse().ok()
+    }
+
+    /// Reads up to `buf.len()` bytes of the file `path` into `buf`; the length read.
+    fn read(path: &CStr, buf: &mut [u8]) -> Option<usize> {
+        // SAFETY: `path` is NUL-terminated; the descriptor is closed below.
+        let fd = unsafe { libc::open(path.as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC) };
+        if fd < 0 {
+            return None;
+        }
+        let mut len = 0;
+        while len < buf.len() {
+            let rest = &mut buf[len..];
+            // SAFETY: `rest` is writable for `rest.len()` bytes.
+            let n = unsafe { libc::read(fd, rest.as_mut_ptr().cast(), rest.len()) };
+            match usize::try_from(n) {
+                Ok(n) if n > 0 => len += n,
+                _ => break,
+            }
+        }
+        // SAFETY: `fd` is the descriptor opened above, closed once.
+        unsafe { libc::close(fd) };
+        Some(len)
+    }
+}
 
 /// Runs a jemalloc control command that takes and returns nothing.
 #[cfg(alloc = "jemalloc")]

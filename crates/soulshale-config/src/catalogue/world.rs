@@ -690,9 +690,10 @@ rules! {
                 range = [2, 32], vanilla = DisabledOr::Value(5), paper = DisabledOr::Disabled,
                 performance = DisabledOr::Value(5);
             /// Share of the memory limit (`performance.budget.memory`, or the container's) in
-            /// percent above which the server's resident memory lowers the view distance one
-            /// chunk every `step-seconds`, down to `min-view-distance`; below this share minus
-            /// 10 it gives the chunks back one every two `step-seconds`. Checked once a second,
+            /// percent above which the memory the server holds (its resident memory without
+            /// the pages of program files) lowers the view distance one chunk every
+            /// `step-seconds`, down to `min-view-distance`; below this share minus 10 it gives
+            /// the chunks back one every two `step-seconds`. Checked once a second,
             /// only with a memory limit. Below 192 MiB of memory it starts at
             /// `min-view-distance` and gives chunks back only while players are in the world, as
             /// a join fills a whole view faster than the steps follow. "disabled": the view
