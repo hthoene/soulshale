@@ -33,6 +33,9 @@ impl Server {
         // Scheduled tasks run while paused too (a nightly backup of an empty server).
         crate::operator::schedule::tick(self);
         if joins {
+            // A restart scheduled while paused (an update of an empty server) still happens;
+            // the empty ticks go on counting while the game time stands.
+            crate::operator::restart::tick(self, self.empty_ticks);
             self.joins_this_tick = 0;
             self.accept_joins();
         }
@@ -220,7 +223,8 @@ impl Server {
             return;
         }
         // Asleep there is no connection to the relay: the tunnel (#673) keeps the server awake.
-        if self.tunnel().is_some() {
+        // A scheduled restart would be lost in the sleep: it runs first.
+        if self.tunnel().is_some() || self.global.operator.restart.plan().is_some() {
             return;
         }
         if self
