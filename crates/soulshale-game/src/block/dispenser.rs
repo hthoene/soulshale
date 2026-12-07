@@ -388,20 +388,26 @@ fn dispense(
     let mut success = true;
     let projectile = (behaviour == Behaviour::Projectile).then(|| stack.clone());
     let result = execute(level, source, stack, behaviour, &mut success);
-    // 26.4 `DispenseBehavior.dispense`: the animation, then the behaviour's sound.
-    level.level_event(
-        None,
-        DISPENSE_ANIMATION,
-        source.pos,
-        direction_3d(source.facing),
-    );
-    match projectile {
-        // `ShootProjectileDispenseBehavior.playSuccessSound`.
-        Some(stack) => play_launch_sound(level, source, &stack),
-        None => {
-            let sound = if success { DISPENSE_SUCCESS } else { DISPENSE_FAIL };
-            level.level_event(None, sound, source.pos, 0);
+    let animation = |level: &mut Level| {
+        level.level_event(
+            None,
+            DISPENSE_ANIMATION,
+            source.pos,
+            direction_3d(source.facing),
+        );
+    };
+    if success {
+        // 26.4 `DispenseBehavior.dispense`: the animation, then the behaviour's sound
+        // (`ShootProjectileDispenseBehavior.playSuccessSound` for projectiles).
+        animation(level);
+        match projectile {
+            Some(stack) => play_launch_sound(level, source, &stack),
+            None => level.level_event(None, DISPENSE_SUCCESS, source.pos, 0),
         }
+    } else {
+        // No behaviour took the item: the default fail click, then the animation.
+        level.level_event(None, DISPENSE_FAIL, source.pos, 0);
+        animation(level);
     }
     result
 }
@@ -470,7 +476,7 @@ fn execute(
             if crate::minecart::dispense(level, kind, source.pos, source.facing, &mut stack) {
                 stack
             } else {
-                dispense(level, source, stack, B::Default)
+                default_execute(level, source, stack)
             }
         }
         B::Boat => dispense_boat(level, source, stack),
@@ -523,14 +529,14 @@ fn execute(
                 }
                 consume_with_remainder(level, source, stack, ItemStack::new(items::BUCKET.0, 1))
             } else {
-                dispense(level, source, stack, B::Default)
+                default_execute(level, source, stack)
             }
         }
         B::PowderSnowBucket => {
             if place_powder_snow(level, target) {
                 consume_with_remainder(level, source, stack, ItemStack::new(items::BUCKET.0, 1))
             } else {
-                dispense(level, source, stack, B::Default)
+                default_execute(level, source, stack)
             }
         }
         B::EmptyBucket => match pickup_block(level, target, false) {
@@ -712,13 +718,13 @@ fn execute(
         B::Potion => {
             let water = soulshale_data::registry::POTION.id("minecraft:water");
             if water.is_none() || crate::recipe::potion_of(&stack) != water {
-                return dispense(level, source, stack, B::Default);
+                return default_execute(level, source, stack);
             }
             if !block_tags()
                 .convertible_to_mud
                 .contains(level.block(target))
             {
-                return dispense(level, source, stack, B::Default);
+                return default_execute(level, source, stack);
             }
             // `sendParticles(SPLASH, ...)` five times on top of the dispenser.
             let pos = source.pos;
@@ -753,7 +759,7 @@ fn dispense_boat(level: &mut Level, source: Source, mut stack: ItemStack) -> Ite
         .map(soulshale_data::entity::EntityTypeId)
         .and_then(crate::vehicle::BoatKind::of);
     let Some(kind) = entity else {
-        return dispense(level, source, stack, Behaviour::Default);
+        return default_execute(level, source, stack);
     };
     let [sx, sy, sz] = source.facing.normal();
     let just_outside = 0.5625 + f64::from(kind.kind.info().width) / 2.0;
@@ -765,7 +771,7 @@ fn dispense_boat(level: &mut Level, source: Source, mut stack: ItemStack) -> Ite
     let y_offset = if water(level.block(front)) {
         1.0
     } else if !level.block(front).is_air() || !water(level.block(front.below())) {
-        return dispense(level, source, stack, Behaviour::Default);
+        return default_execute(level, source, stack);
     } else {
         0.0
     };
@@ -1451,74 +1457,8 @@ mod equipment;
 mod hooked;
 mod projectile;
 
+use projectile::{play_launch_sound, shoot_projectile};
 pub use projectile::{projectile_item_config, spawn_projectile_item};
 
 #[cfg(test)]
 mod tests;
-
-// --- Projectiles -----------------------------------------------------------------------------
-
-/// `ProjectileItem.createDispenseConfig` of a dispensed projectile: the offset of the start
-/// from the dispenser's centre along its facing and up, the uncertainty, the power and the
-/// launch level event.
-fn projectile_config(stack: &ItemStack) -> (f64, f64, f32, f32, i32) {
-    let id = item::item_id(stack);
-    if id == items::FIREWORK_ROCKET {
-        // `getEntityJustOutsideOfBlockPos`.
-        (0.500_009_999_999_747_4, 0.0, 1.0, 0.5, 1004)
-    } else if id == items::WIND_CHARGE {
-        (1.0, 0.0, 6.666_666_5, 1.0, 1051)
-    } else if id == items::FIRE_CHARGE {
-        (1.0, 0.0, 6.666_666_5, 1.0, 1018)
-    } else if id == items::EXPERIENCE_BOTTLE
-        || id == items::SPLASH_POTION
-        || id == items::LINGERING_POTION
-    {
-        (f64::from(0.7_f32), 0.1, 6.0 * 0.5, 1.1 * 1.25, 1002)
-    } else {
-        // `scale` is `0.7F` widened to a double.
-        (f64::from(0.7_f32), 0.1, 6.0, 1.1, 1002)
-    }
-}
-
-/// `ShootProjectileDispenseBehavior.playSuccessSound`: the launch sound half a block out of
-/// the dispenser's face, its volume and pitch sampled from the level random.
-fn play_launch_sound(level: &mut Level, source: Source, stack: &ItemStack) {
-    let id = item::item_id(stack);
-    let (name, volume, pitch) = if id == items::FIRE_CHARGE {
-        // `trapezoid(0.8, 1.2, plateau 0)`.
-        let a = level.random().next_float();
-        let b = level.random().next_float();
-        ("entity.blaze.shoot", 2.0, 0.8 + a * 0.2 + b * 0.2)
-    } else if id == items::WIND_CHARGE {
-        // `uniform(1/3, 0.5)` (`Mth.randomBetween`).
-        let a = level.random().next_float();
-        let (min, max) = (0.333_333_34_f32, 0.5_f32);
-        ("entity.wind_charge.throw", 0.5, a * (max - min) + min)
-    } else if id == items::FIREWORK_ROCKET {
-        ("entity.firework_rocket.shoot", 1.0, 1.2)
-    } else {
-        ("block.dispenser.launch", 1.0, 1.2)
-    };
-    let [sx, sy, sz] = source.facing.normal();
-    let at = Vec3::new(
-        f64::from(source.pos.x) + 0.5 + 0.5 * f64::from(sx),
-        f64::from(source.pos.y) + 0.5 + 0.5 * f64::from(sy),
-        f64::from(source.pos.z) + 0.5 + 0.5 * f64::from(sz),
-    );
-    level.play_sound(None, at.x, at.y, at.z, sound_id(name), SOUND_BLOCKS, volume, pitch);
-}
-
-/// `ProjectileDispenseBehavior.execute`: `asProjectile` at the dispense position, then
-/// `spawnProjectileUsingShoot` along the facing.
-fn shoot_projectile(level: &mut Level, source: Source, stack: &ItemStack) {
-    let (scale, up, uncertainty, power, _) = projectile_config(stack);
-    let [sx, sy, sz] = source.facing.normal();
-    let (sx, sy, sz) = (f64::from(sx), f64::from(sy), f64::from(sz));
-    let at = Vec3::new(
-        f64::from(source.pos.x) + 0.5 + scale * sx,
-        f64::from(source.pos.y) + 0.5 + scale * sy + up,
-        f64::from(source.pos.z) + 0.5 + scale * sz,
-    );
-    let _ = spawn_projectile_item(level, at, source.facing, stack, power, uncertainty);
-}

@@ -608,7 +608,7 @@ fn schema(name: &str) -> Option<S> {
                 S::Record(&[
                     def("consume_seconds", S::Float, D::Float(1.6)),
                     def("animation", S::Enum(&ANIMATIONS), D::Str("eat")),
-                    def("sound", SOUND, D::Str("minecraft:entity.generic.eat")),
+                    opt("sound", SOUND),
                     def("has_consume_particles", S::Bool, D::Bool(true)),
                     def("on_consume_effects", CONSUME_EFFECTS, D::EmptyList),
                 ])

@@ -463,7 +463,11 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     if crate::block::fluid::is_lava(level.fluid(feet)) {
         // 26.4 `setSynchronizedRandomSeed`: a random seeded from the low UUID bits and the
         // game time, not the orb's own one.
-        let low = level.entities.store.get(id).map_or(0, |e| e.uuid() as u64 as i64);
+        let low = level.entities.store.get(id).map_or(0, |e| {
+            u64::try_from(e.uuid() & u128::from(u64::MAX))
+                .unwrap_or(0)
+                .cast_signed()
+        });
         let mut r = LegacyRandom::new(low ^ level.game_time());
         let x = (r.next_float() - r.next_float()) * 0.2;
         let z = (r.next_float() - r.next_float()) * 0.2;

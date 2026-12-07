@@ -4,9 +4,10 @@
 use soulshale_base::{Direction, Vec3};
 use soulshale_data::item::ids as items;
 
-use super::projectile_config;
+use super::{SOUND_BLOCKS, Source, sound_id};
 use crate::item::{self, ItemStack};
 use crate::level::Level;
+use soulshale_base::random::RandomSource;
 
 /// The dispense configuration of a projectile item (`ProjectileItem.createDispenseConfig`):
 /// uncertainty, power and the level event that replaces the dispense sound (if any).
@@ -160,4 +161,78 @@ fn shoot_missile(
         e.set_velocity(velocity);
         e.set_rot(rot);
     }
+}
+
+/// `ProjectileItem.createDispenseConfig` of a dispensed projectile: the offset of the start
+/// from the dispenser's centre along its facing and up, the uncertainty, the power and the
+/// launch level event.
+fn projectile_config(stack: &ItemStack) -> (f64, f64, f32, f32, i32) {
+    let id = item::item_id(stack);
+    if id == items::FIREWORK_ROCKET {
+        // `getEntityJustOutsideOfBlockPos`.
+        (0.500_009_999_999_747_4, 0.0, 1.0, 0.5, 1004)
+    } else if id == items::WIND_CHARGE {
+        (1.0, 0.0, 6.666_666_5, 1.0, 1051)
+    } else if id == items::FIRE_CHARGE {
+        (1.0, 0.0, 6.666_666_5, 1.0, 1018)
+    } else if id == items::EXPERIENCE_BOTTLE
+        || id == items::SPLASH_POTION
+        || id == items::LINGERING_POTION
+    {
+        (f64::from(0.7_f32), 0.1, 6.0 * 0.5, 1.1 * 1.25, 1002)
+    } else {
+        // `scale` is `0.7F` widened to a double.
+        (f64::from(0.7_f32), 0.1, 6.0, 1.1, 1002)
+    }
+}
+
+/// `ShootProjectileDispenseBehavior.playSuccessSound`: the launch sound half a block out of
+/// the dispenser's face, its volume and pitch sampled from the level random.
+pub(super) fn play_launch_sound(level: &mut Level, source: Source, stack: &ItemStack) {
+    let id = item::item_id(stack);
+    let (name, volume, pitch) = if id == items::FIRE_CHARGE {
+        // `trapezoid(0.8, 1.2, plateau 0)`.
+        let a = level.random().next_float();
+        let b = level.random().next_float();
+        ("entity.blaze.shoot", 2.0, 0.8 + a * 0.2 + b * 0.2)
+    } else if id == items::WIND_CHARGE {
+        // `uniform(1/3, 0.5)` (`Mth.randomBetween`).
+        let a = level.random().next_float();
+        let (min, max) = (0.333_333_34_f32, 0.5_f32);
+        ("entity.wind_charge.throw", 0.5, a * (max - min) + min)
+    } else if id == items::FIREWORK_ROCKET {
+        ("entity.firework_rocket.shoot", 1.0, 1.2)
+    } else {
+        ("block.dispenser.launch", 1.0, 1.2)
+    };
+    let [sx, sy, sz] = source.facing.normal();
+    let at = Vec3::new(
+        f64::from(source.pos.x) + 0.5 + 0.5 * f64::from(sx),
+        f64::from(source.pos.y) + 0.5 + 0.5 * f64::from(sy),
+        f64::from(source.pos.z) + 0.5 + 0.5 * f64::from(sz),
+    );
+    level.play_sound(
+        None,
+        at.x,
+        at.y,
+        at.z,
+        sound_id(name),
+        SOUND_BLOCKS,
+        volume,
+        pitch,
+    );
+}
+
+/// `ProjectileDispenseBehavior.execute`: `asProjectile` at the dispense position, then
+/// `spawnProjectileUsingShoot` along the facing.
+pub(super) fn shoot_projectile(level: &mut Level, source: Source, stack: &ItemStack) {
+    let (scale, up, uncertainty, power, _) = projectile_config(stack);
+    let [sx, sy, sz] = source.facing.normal();
+    let (sx, sy, sz) = (f64::from(sx), f64::from(sy), f64::from(sz));
+    let at = Vec3::new(
+        f64::from(source.pos.x) + 0.5 + scale * sx,
+        f64::from(source.pos.y) + 0.5 + scale * sy + up,
+        f64::from(source.pos.z) + 0.5 + scale * sz,
+    );
+    let _ = spawn_projectile_item(level, at, source.facing, stack, power, uncertainty);
 }

@@ -163,7 +163,7 @@ fn recipes_load_every_type() {
     assert!(r.cooking.len() > 100);
     assert!(r.stonecutting.len() > 300);
     assert!(r.smithing.len() > 25);
-    assert_eq!(r.brewing.len(), 279);
+    assert_eq!(r.brewing.len(), 292);
 }
 
 #[test]

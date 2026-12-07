@@ -942,7 +942,8 @@ impl<'a> Validator<'a, '_> {
             "consumable" => {
                 self.float()?;
                 self.enum_id(ITEM_USE_ANIMATION, "item use animation")?;
-                self.sound()?;
+                // 26.4: the sound is optional.
+                self.optional(Self::sound)?;
                 self.bool()?;
                 self.consume_effects()
             }

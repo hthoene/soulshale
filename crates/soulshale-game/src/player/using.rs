@@ -656,29 +656,28 @@ fn on_use_tick(
     }
 }
 
-/// `Consumable.emitParticlesAndSounds(random, user, stack, particleCount)` with the player's
-/// random: the volume and pitch draws, the draws of `spawnItemParticles` (the particles are
-/// the clients'), then the consume sound for everyone else.
+/// `Consumable.emitParticlesAndSounds` with the player's random: the particle draws, the
+/// volume and pitch draws of a present sound (26.4), then the sound for everyone else.
 fn emit(ents: &mut Entities, env: &mut Env<'_>, player: EntityId, c: &Consumable, particles: i32) {
     let Some(pos) = ents.store.get(player).map(|e| e.pos()) else {
         return;
     };
     let drawn = random(ents, player, |r| {
-        let eat_volume = if r.next_boolean() { 0.5 } else { 1.0 };
-        let eat_pitch = 1.0 + 0.2 * (r.next_float() - r.next_float());
-        let drink_pitch = r.next_float() * (1.0 - 0.9) + 0.9;
         if c.has_consume_particles {
             for _ in 0..particles.saturating_mul(4) {
                 r.next_float();
             }
         }
-        if c.drink {
-            (0.5, drink_pitch)
+        if c.sound.is_empty() {
+            None
+        } else if c.drink {
+            Some((0.5, r.next_float() * (1.0 - 0.9) + 0.9))
         } else {
-            (eat_volume, eat_pitch)
+            let volume = if r.next_boolean() { 0.5 } else { 1.0 };
+            Some((volume, 1.0 + 0.2 * (r.next_float() - r.next_float())))
         }
     });
-    let Some((volume, pitch)) = drawn else {
+    let Some(Some((volume, pitch))) = drawn else {
         return;
     };
     play_sound(
@@ -778,20 +777,23 @@ fn consume(
     // `FoodProperties.onConsume`: the consume sound for everyone, the food, the burp.
     if let Some(food) = crate::consumable::food(stack)
         && let Some((pitch, burp)) = random(ents, player, |r| {
-            let pitch = 1.0 + 0.4 * (r.next_float() - r.next_float());
+            let pitch =
+                (!c.sound.is_empty()).then(|| 1.0 + 0.4 * (r.next_float() - r.next_float()));
             (pitch, r.next_float() * (1.0 - 0.9) + 0.9)
         })
     {
-        play_sound(
-            env.out,
-            None,
-            pos,
-            &c.sound,
-            SoundSource::Neutral,
-            1.0,
-            pitch,
-            crate::survival::sound_seed(),
-        );
+        if let Some(pitch) = pitch {
+            play_sound(
+                env.out,
+                None,
+                pos,
+                &c.sound,
+                SoundSource::Neutral,
+                1.0,
+                pitch,
+                crate::survival::sound_seed(),
+            );
+        }
         // Bukkit's `FoodLevelChangeEvent`: cancelled, nothing is eaten (the item is used up).
         let food = food_event(ents, env, player, stack, food);
         if let (Some(food), Some(p)) = (food, ents.player_mut(player)) {

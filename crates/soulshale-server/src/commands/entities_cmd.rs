@@ -300,8 +300,13 @@ fn effect_give(
             Some(i32::try_from(effects.len()).unwrap_or(i32::MAX)),
         ));
     }
-    tracker.feedback(source, env, true, false, None, |single, count, total| {
-        match single {
+    tracker.feedback(
+        source,
+        env,
+        true,
+        false,
+        None,
+        |single, count, total| match single {
             Some(entity) => Component::translatable_args(
                 "commands.effect.give.success.single",
                 vec![Arg::Int(total), Arg::from(entity.clone())],
@@ -310,8 +315,8 @@ fn effect_give(
                 "commands.effect.give.success.multiple",
                 vec![Arg::Int(total), Arg::Int(count)],
             ),
-        }
-    })
+        },
+    )
 }
 
 /// `removeEffect` (with `only`) or `removeAllEffects` on a living entity, with Bukkit's
@@ -395,8 +400,13 @@ fn effect_clear(
             None,
         ));
     }
-    tracker.feedback(source, env, true, false, None, |single, count, total| {
-        match single {
+    tracker.feedback(
+        source,
+        env,
+        true,
+        false,
+        None,
+        |single, count, total| match single {
             Some(entity) => Component::translatable_args(
                 "commands.effect.clear.specific.success.single",
                 vec![Arg::Int(total), Arg::from(entity.clone())],
@@ -405,8 +415,8 @@ fn effect_clear(
                 "commands.effect.clear.specific.success.multiple",
                 vec![Arg::Int(total), Arg::Int(count)],
             ),
-        }
-    })
+        },
+    )
 }
 
 /// `SummonCommand.spawnEntity`.

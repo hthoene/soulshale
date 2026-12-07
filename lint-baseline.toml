@@ -662,7 +662,7 @@
 "clippy::many_single_char_names" = 1
 
 [lints."crates/soulshale-game/src/block/sensor.rs"]
-"clippy::cast_possible_truncation" = 4
+"clippy::cast_possible_truncation" = 2
 "clippy::cast_precision_loss" = 1
 
 [lints."crates/soulshale-game/src/block/shelf.rs"]
@@ -2783,7 +2783,6 @@
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-worldgen/src/density/compile.rs"]
-"clippy::cast_possible_truncation" = 7
 "clippy::cast_precision_loss" = 3
 "clippy::float_cmp" = 4
 "clippy::single_match_else" = 1
@@ -2791,7 +2790,7 @@
 
 [lints."crates/soulshale-worldgen/src/density/exec.rs"]
 "clippy::cast_possible_truncation" = 4
-"clippy::cast_precision_loss" = 23
+"clippy::cast_precision_loss" = 17
 "clippy::float_cmp" = 5
 "clippy::inline_always" = 1
 "clippy::needless_bitwise_bool" = 1
@@ -2800,16 +2799,12 @@
 "clippy::verbose_bit_mask" = 2
 
 [lints."crates/soulshale-worldgen/src/density/exec/volume.rs"]
-"clippy::cast_possible_truncation" = 6
-"clippy::cast_possible_wrap" = 2
-"clippy::cast_precision_loss" = 6
-"clippy::cast_sign_loss" = 20
+"clippy::cast_precision_loss" = 4
+"clippy::cast_sign_loss" = 19
 "clippy::float_cmp" = 2
-"clippy::inline_always" = 1
-"clippy::many_single_char_names" = 1
 "clippy::needless_bitwise_bool" = 2
 "clippy::semicolon_if_nothing_returned" = 1
-"clippy::similar_names" = 5
+"clippy::similar_names" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-worldgen/src/density/function.rs"]
@@ -2884,12 +2879,10 @@
 "clippy::single_match_else" = 1
 
 [lints."crates/soulshale-worldgen/src/feature/kinds/terrain/ore.rs"]
-"clippy::cast_possible_truncation" = 3
-"clippy::cast_possible_wrap" = 1
-"clippy::cast_precision_loss" = 6
+"clippy::cast_possible_truncation" = 1
+"clippy::cast_precision_loss" = 1
 "clippy::cast_sign_loss" = 5
 "clippy::manual_midpoint" = 2
-"clippy::similar_names" = 1
 
 [lints."crates/soulshale-worldgen/src/feature/kinds/terrain/rule_test.rs"]
 "clippy::needless_for_each" = 1

@@ -735,7 +735,10 @@ fn should_spread_liquid(level: &mut Level, state: BlockState, pos: BlockPos) -> 
     use soulshale_abi::event::BLOCK_FORM as FORM;
     if Kind::Water.is_same(state.fluid_state()) {
         for direction in HORIZONTAL {
-            if level.block(pos.relative(direction.opposite())).is(ids::BLUE_ICE) {
+            if level
+                .block(pos.relative(direction.opposite()))
+                .is(ids::BLUE_ICE)
+            {
                 let ice = ids::BRITTLE_ICE.default_state();
                 if super::hook_events::allows(level, FORM, pos, ice) {
                     level.set_block_and_update(pos, ice);

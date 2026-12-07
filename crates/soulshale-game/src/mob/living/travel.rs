@@ -3,9 +3,8 @@
 use super::super::Tick;
 use super::super::physics;
 use super::{
-    block_speed_factor, check_supporting_block, fluid_jump_threshold,
-    java_equal, move_self, movement_emission, on_pos, pos_below_affecting_movement,
-    post_game_event,
+    block_speed_factor, check_supporting_block, fluid_jump_threshold, java_equal, move_self,
+    movement_emission, on_pos, pos_below_affecting_movement, post_game_event,
 };
 use soulshale_base::{Aabb, BlockPos, Vec3};
 use soulshale_data::block::BlockState;

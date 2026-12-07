@@ -87,7 +87,8 @@ fn use_item_on(
         level.set_block(pos, BlockState::AIR, crate::level::update::ALL_IMMEDIATE);
         // 26.4: the item's own use sound after the block is gone.
         if id == items::FLINT_AND_STEEL {
-            let pitch = soulshale_base::random::RandomSource::next_float(level.random()) * 0.4 + 0.8;
+            let pitch =
+                soulshale_base::random::RandomSource::next_float(level.random()) * 0.4 + 0.8;
             let sound = super::sound_id("item.flintandsteel.use");
             level.play_block_sound(None, pos, sound, crate::level::SOUND_PLAYERS, 1.0, pitch);
         } else {

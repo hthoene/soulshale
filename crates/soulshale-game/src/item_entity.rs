@@ -23,6 +23,10 @@ pub const UNLIMITED_LIFETIME: i16 = -32768;
 
 /// The kind data of an item entity.
 #[derive(Clone, Debug)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent flags of Vanilla's ItemEntity and Entity fields"
+)]
 pub struct ItemData {
     /// The stack (`DATA_ITEM`).
     pub stack: ItemStack,
@@ -1070,7 +1074,11 @@ pub fn tick(
             check_supporting_block(data, block, out.on_ground, out.pos, moved.movement);
         }
         // The height the recorded move went (`applyEffectsFromBlocks` sums it, 26.4).
-        fall_y = if moved.applied { moved.pos.y - old.y } else { 0.0 };
+        fall_y = if moved.applied {
+            moved.pos.y - old.y
+        } else {
+            0.0
+        };
         // `restituteMovementAfterCollisions` without bounciness of its own: `-v * 0.0` keeps
         // Java's signed zeros; landing fast on a bouncy block (slime, beds, shelf mushrooms)
         // bounces it with 0.8 of the block's restitution.

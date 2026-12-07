@@ -184,11 +184,7 @@ fn mushroom_can_spread_to(level: &Level, pos: BlockPos) -> bool {
     let below = level.block(pos.below());
     super::place::tags::OVERRIDES_MUSHROOM_LIGHT_REQUIREMENT.has(below)
         || (level.raw_brightness(pos) < 13
-            && soulshale_worldgen::behaviour::can_support_center(
-                level,
-                pos.below(),
-                Direction::Up,
-            ))
+            && soulshale_worldgen::behaviour::can_support_center(level, pos.below(), Direction::Up))
 }
 
 fn random_offset(level: &mut Level, pos: BlockPos) -> BlockPos {
