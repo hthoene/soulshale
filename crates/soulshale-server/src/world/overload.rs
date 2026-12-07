@@ -211,10 +211,16 @@ impl Regulator {
 }
 
 /// The view distance under memory pressure (`performance.overload.memory-percent`): while
-/// the memory the server holds (resident memory without file pages) is above that share of
-/// the memory limit, the view distance goes down one chunk per `step-seconds` to
-/// `min-view-distance`; below the share minus 10 it comes back one chunk per two
-/// `step-seconds`. Reads the memory once a second, only when on and with a memory limit.
+/// the memory the server holds (resident memory without file pages) stays above that share
+/// of the memory limit for [`PRESSURE_SAMPLES`] seconds, the view distance goes down one chunk,
+/// at most one chunk per [`DOWN_GAP_SECS`] (per `step-seconds` while the memory is above the
+/// middle between the share and the limit), to `min-view-distance`. A chunk comes back only
+/// after the memory stayed below the share minus 10 for a whole calm period without
+/// interruption: [`FIRST_CALM_SECS`] until the first lowering, then [`CALM_SECS`], doubled up to
+/// [`MAX_CALM_SECS`] each time a raise brings the pressure back within [`RAISE_HOLD_SECS`].
+/// Every change of the view distance resets the client's render edge, so the dip after
+/// lowering (chunks freed) never raises at once and a raise that does not fit is not tried
+/// again soon. Reads the memory once a second, only when on and with a memory limit.
 ///
 /// On the tiny memory tier ([`crate::budget::MemoryPlan::relief_starts_low`]) it starts at
 /// `min-view-distance` and gives chunks back only while players are in the world: a join
@@ -230,7 +236,29 @@ pub(crate) struct MemoryRelief {
     starts_low: bool,
     /// The first step ran.
     started: bool,
+    /// Samples in a row above the share since the last change.
+    above: u32,
+    /// Samples in a row below the share minus 10 since the last change.
+    calm: u32,
+    /// Seconds of calm the next raise needs; 0 until the first lowering.
+    calm_needed: u32,
+    /// The last change was a raise.
+    raised: bool,
 }
+
+/// Seconds in a row above the share before the view distance goes down.
+const PRESSURE_SAMPLES: u32 = 3;
+/// Least seconds between a change and the next lowering (unless memory is critical).
+const DOWN_GAP_SECS: u32 = 60;
+/// Seconds of calm before a raise until the first lowering (the climb of a relief that
+/// starts low).
+const FIRST_CALM_SECS: u32 = 60;
+/// Seconds of calm before a raise after a lowering.
+const CALM_SECS: u32 = 300;
+/// The most seconds of calm a raise waits for after raises that brought pressure back.
+const MAX_CALM_SECS: u32 = 3600;
+/// A lowering within these seconds after a raise counts as caused by the raise.
+const RAISE_HOLD_SECS: u32 = 600;
 
 impl MemoryRelief {
     /// Starts lowered and holds while the world is empty (the tiny memory tier).
@@ -263,30 +291,54 @@ impl MemoryRelief {
         let most = view_distance.saturating_sub(rules.min_view_distance);
         if self.starts_low && !std::mem::replace(&mut self.started, true) && most > 0 {
             self.lowered = most;
-            self.since_change = 0;
-            return Some(view_distance - most);
+            return Some(self.change(view_distance, most, most));
         }
         if !tick.is_multiple_of(20) {
             return None;
         }
         let rss = rss()?;
-        let step = u32::from(rules.step_seconds.max(1)) * 20;
         let high = limit / 100 * u64::from(percent);
         let low = limit / 100 * u64::from(percent.saturating_sub(10));
-        let lowered = if rss > high && self.lowered < most && self.since_change >= step {
-            self.lowered + 1
-        } else if rss < low
-            && self.lowered > 0
-            && self.since_change >= step * 2
-            && (occupied || !self.starts_low)
+        self.above = if rss > high { self.above + 1 } else { 0 };
+        self.calm = if rss < low { self.calm + 1 } else { 0 };
+        let since = self.since_change / 20;
+        if self.raised && since >= RAISE_HOLD_SECS && self.calm_needed > CALM_SECS {
+            // The last raise held: the next one waits the base calm again.
+            self.calm_needed = CALM_SECS;
+        }
+        let critical = rss > high + (limit.saturating_sub(high)) / 2
+            && since >= u32::from(rules.step_seconds.max(1));
+        if self.above >= PRESSURE_SAMPLES
+            && self.lowered < most
+            && (since >= DOWN_GAP_SECS || critical)
         {
-            self.lowered - 1
+            self.calm_needed = if self.raised && since < RAISE_HOLD_SECS {
+                (self.calm_needed * 2).clamp(CALM_SECS, MAX_CALM_SECS)
+            } else {
+                self.calm_needed.max(CALM_SECS)
+            };
+            self.raised = false;
+            return Some(self.change(view_distance, most, self.lowered + 1));
+        }
+        let calm_needed = if self.calm_needed == 0 {
+            FIRST_CALM_SECS
         } else {
-            return None;
+            self.calm_needed
         };
+        if self.lowered > 0 && self.calm >= calm_needed && (occupied || !self.starts_low) {
+            self.raised = true;
+            return Some(self.change(view_distance, most, self.lowered - 1));
+        }
+        None
+    }
+
+    /// Sets the chunks the view distance is lowered by and starts the waits anew.
+    fn change(&mut self, view_distance: u8, most: u8, lowered: u8) -> u8 {
         self.lowered = lowered.min(most);
         self.since_change = 0;
-        Some(view_distance - self.lowered)
+        self.above = 0;
+        self.calm = 0;
+        view_distance - self.lowered
     }
 }
 
@@ -388,13 +440,61 @@ mod tests {
             assert_eq!(low.update(tick, &rules, limit, 10, false, free), None);
         }
         let mut distance = min;
-        for tick in step * 4..step * 40 {
+        for tick in step * 4..20 * 60 * 8 {
             if let Some(d) = low.update(tick, &rules, limit, 10, true, free) {
                 assert_eq!(d, distance + 1);
                 distance = d;
             }
         }
         assert_eq!(distance, 10);
+    }
+
+    /// Memory that grows with the view and swings like a collector (a dip after each change
+    /// as chunks are freed): the view distance settles instead of flapping, never comes back
+    /// within the calm period after a lowering, and a raise that brings pressure back waits
+    /// longer next time.
+    #[test]
+    fn memory_relief_settles_without_flapping() {
+        let mut rules = WorldRules::for_profile(Profile::Paper).overload;
+        rules.min_view_distance = 4;
+        let mib = 1u64 << 20;
+        let limit = 128 * mib;
+        let mut relief = MemoryRelief::default();
+        relief.start_low(true);
+        let mut distance = 10u8;
+        let mut changes: Vec<(u64, u8)> = Vec::new();
+        let mut since_change = 0u64;
+        for tick in 1..20 * 60 * 60 {
+            let second = tick / 20;
+            // About 60 MiB fixed, 0.8 MiB per chunk of view radius squared (8: 111 MiB above
+            // the 108.8 MiB share, 7: 99 MiB between, 6: 89 MiB below 96 MiB), a slow sawtooth of
+            // +-6 MiB and 30 s of a dip after each change.
+            let d = u64::from(distance);
+            let saw = (second % 600) * 12 * mib / 600;
+            let dip = if since_change < 30 * 20 { 20 * mib } else { 0 };
+            let rss = (60 * mib + d * d * 4 * mib / 5 + saw).saturating_sub(6 * mib + dip);
+            since_change += 1;
+            if let Some(d) = relief.update(tick, &rules, Some(limit), 10, true, || Some(rss)) {
+                changes.push((second, d));
+                distance = d;
+                since_change = 0;
+            }
+        }
+        let first_down = changes
+            .windows(2)
+            .position(|w| w[1].1 < w[0].1)
+            .map(|i| i + 1);
+        let first_down = first_down.unwrap_or(changes.len());
+        for w in changes[first_down..].windows(2) {
+            if w[1].1 > w[0].1 {
+                assert!(w[1].0 - w[0].0 >= u64::from(CALM_SECS), "{changes:?}");
+            } else {
+                assert!(w[1].0 - w[0].0 >= u64::from(DOWN_GAP_SECS), "{changes:?}");
+            }
+        }
+        // The climb 4..8, then at most a few tries of 8 in an hour.
+        assert!(changes.len() <= 10, "{changes:?}");
+        assert!(changes.iter().all(|c| c.1 <= 8), "{changes:?}");
     }
 
     /// Steps up one level per `step-seconds` under overload, back down with hysteresis.
