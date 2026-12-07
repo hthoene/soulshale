@@ -5,8 +5,8 @@
 //! group key must be unique across both sets. Performance knobs live under `performance.*`.
 
 use crate::rule::{
-    AutoOr, BackupFormat, DisabledOr, HardwareClass, PluginRuntime, RedstoneImplementation,
-    StorageLayout, VanillaOr, WorldFormat,
+    AutoOr, BackupFormat, DisabledOr, HardwareClass, HugePages, PluginRuntime,
+    RedstoneImplementation, StorageLayout, VanillaOr, WorldFormat,
 };
 use crate::rules;
 
@@ -112,6 +112,15 @@ rules! {
             /// behaviour does not change; disabled keeps everything in memory.
             release_when_empty: DisabledOr<u32> = "release-when-empty", Setting,
                 range = [1, 86_400], vanilla = DisabledOr::Value(60);
+            /// Transparent huge pages (Linux): where the system backs all memory with them
+            /// (`enabled` = `always`, the default of some distributions), sparsely used
+            /// memory of the allocator is filled up to whole 2 MiB pages over time, and an idle
+            /// server can hold twice the memory it uses. `auto` turns them off for the process
+            /// below a memory budget of 2 GiB and while the server is empty (after
+            /// `release-when-empty`), and leaves them as the system sets them otherwise;
+            /// `system` never changes them; `off` turns them off for the process.
+            huge_pages: HugePages = "huge-pages", Setting, restart = true,
+                vanilla = HugePages::Auto;
         }
         /// Sleep mode (Linux and other Unix systems): a paused empty server saves everything,
         /// stops like `/stop` and leaves only a small listener in its process (a few MiB, same

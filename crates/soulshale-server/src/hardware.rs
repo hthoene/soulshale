@@ -90,6 +90,9 @@ impl Hardware {
         if weak {
             budget.keep_rebuildable();
         }
+        budget
+            .huge_pages()
+            .setup(config.server.memory.huge_pages, budget.limits().memory);
         (Arc::new(budget), hardware)
     }
 

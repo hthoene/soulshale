@@ -681,6 +681,10 @@ impl ChunkGenerator for VanillaChunkGenerator {
         *self.kept_starts() = FxHashMap::default();
     }
 
+    fn tables_in_memory(&self) -> bool {
+        self.terrain.is_built()
+    }
+
     fn trim_idle(&self) {
         if let Some(terrain) = self.terrain.current() {
             terrain.release_scratch();

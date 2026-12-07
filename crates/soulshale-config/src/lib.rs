@@ -28,7 +28,7 @@ pub use properties::{
 };
 pub use rule::{
     AntiXrayMode, AutoOr, BackupFormat, ColdChunks, DisabledOr, GeneratorEngine, HardwareClass,
-    Kind, PluginRuntime, Profile, RedstoneImplementation, RuleInfo, RuleSet, RuleValue,
+    HugePages, Kind, PluginRuntime, Profile, RedstoneImplementation, RuleInfo, RuleSet, RuleValue,
     StorageLayout, ValueShape, ValueType, VanillaOr, WorldFormat,
 };
 pub use toml;

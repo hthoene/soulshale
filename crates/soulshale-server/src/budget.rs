@@ -230,6 +230,8 @@ pub struct Budget {
     /// Returns what the calling thread's allocator heap keeps (mimalloc: its free pages), for
     /// allocators that cannot do that for all threads at once.
     thread_release: OnceLock<fn()>,
+    /// Bytes of freed memory the allocator keeps for reuse (registered by the binary).
+    reserve: OnceLock<fn() -> Option<u64>>,
     /// Bumped by [`Budget::release_memory`]: threads that saw an older round run
     /// `thread_release` at their next idle point ([`Budget::release_thread_memory`]).
     release_round: AtomicU64,
@@ -237,6 +239,8 @@ pub struct Budget {
     idle_wakers: Mutex<Vec<Box<dyn Fn() + Send + Sync>>>,
     /// Idle releases keep what is slow to build or read again ([`Budget::keep_rebuildable`]).
     keep_rebuildable: AtomicBool,
+    /// `performance.memory.huge-pages`.
+    huge_pages: huge_pages::HugePageState,
 }
 
 thread_local! {
@@ -273,10 +277,17 @@ impl Budget {
             wake: OnceLock::new(),
             release: OnceLock::new(),
             thread_release: OnceLock::new(),
+            reserve: OnceLock::new(),
             release_round: AtomicU64::new(0),
             idle_wakers: Mutex::new(Vec::new()),
             keep_rebuildable: AtomicBool::new(false),
+            huge_pages: huge_pages::HugePageState::default(),
         }
+    }
+
+    /// Transparent huge pages of the process (`performance.memory.huge-pages`).
+    pub(crate) fn huge_pages(&self) -> &huge_pages::HugePageState {
+        &self.huge_pages
     }
 
     /// Weak hardware: the releases of an empty server keep what is slow to build or read again
@@ -340,6 +351,16 @@ impl Budget {
     /// [`Budget::release_memory`] has each thread run it once at its next idle point.
     pub fn set_thread_memory_release(&self, release: fn()) {
         let _ = self.thread_release.set(release);
+    }
+
+    /// Registers the allocator's way to tell how much freed memory it keeps for reuse.
+    pub fn set_memory_reserve(&self, reserve: fn() -> Option<u64>) {
+        let _ = self.reserve.set(reserve);
+    }
+
+    /// Bytes of freed memory the allocator keeps for reuse; `None` if it does not tell.
+    pub fn memory_reserve(&self) -> Option<u64> {
+        self.reserve.get().and_then(|reserve| reserve())
     }
 
     /// The per-thread release ([`Budget::set_thread_memory_release`]).
@@ -647,6 +668,9 @@ fn lower_thread_priority(nice: i32) {
 }
 
 /// Reading the limits of the process's cgroup (v2, and v1 as found in older containers).
+mod huge_pages;
+pub use huge_pages::{HUGE_PAGES_MIN_MEMORY, huge_pages_off_at_start};
+
 mod cgroup {
     use std::path::{Path, PathBuf};
 
