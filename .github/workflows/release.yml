@@ -4,7 +4,7 @@ name: Release
 # tag v<version>+mc<minecraft version> (e.g. v0.1.0-beta.1+mc26.3; docs/development.md,
 # "Releases"). Pre-release versions become GitHub pre-releases. A manual run is a dry run: it
 # builds and uploads the archives as workflow artifacts and publishes nothing. The Docker Hub
-# image is built from the same Linux binaries (job docker; pushed on a tag). On a tag, soulshale.exe is code-signed before the
+# image and the proxy image are built from the same Linux binaries (job docker; pushed on a tag). On a tag, soulshale.exe is code-signed before the
 # release is published (in the zip and as the bare soulshale-<version>-mc<mc>-windows-x86_64.exe;
 # every platform also gets its bare binary next to its archive) when the release-signing environment holds the signing secrets
 # (docs/development.md, "Signing the Windows build"); without them it is published unsigned.
@@ -76,6 +76,9 @@ jobs:
           - { os: linux, arch: x86_64, file: soulshale-gnu, runner: ubuntu-latest, target: x86_64-unknown-linux-gnu, glibc: ".2.28", features: release-allocator, zig: true, smoke: true, licences: x86_64-unknown-linux-musl x86_64-unknown-linux-gnu }
           - { os: linux, arch: aarch64, file: soulshale, runner: ubuntu-latest, target: aarch64-unknown-linux-musl, zig: true, licences: aarch64-unknown-linux-musl aarch64-unknown-linux-gnu }
           - { os: linux, arch: aarch64, file: soulshale-gnu, runner: ubuntu-latest, target: aarch64-unknown-linux-gnu, glibc: ".2.28", features: release-allocator, zig: true, licences: aarch64-unknown-linux-musl aarch64-unknown-linux-gnu }
+          # The static proxy binaries, only for the proxy image (artifacts proxy-linux-<arch>).
+          - { os: linux, arch: x86_64, file: soulshale-proxy, package: soulshale-proxy, runner: ubuntu-latest, target: x86_64-unknown-linux-musl, zig: true, smoke: true, licences: x86_64-unknown-linux-musl }
+          - { os: linux, arch: aarch64, file: soulshale-proxy, package: soulshale-proxy, runner: ubuntu-latest, target: aarch64-unknown-linux-musl, zig: true, licences: aarch64-unknown-linux-musl }
           - { os: windows, arch: x86_64, file: soulshale.exe, runner: windows-latest, target: x86_64-pc-windows-msvc, smoke: true, licences: x86_64-pc-windows-msvc }
           - { os: macos, arch: aarch64, file: soulshale, runner: macos-latest, target: aarch64-apple-darwin, smoke: true, licences: aarch64-apple-darwin }
           - { os: macos, arch: x86_64, file: soulshale, runner: macos-latest, target: x86_64-apple-darwin, licences: x86_64-apple-darwin }
@@ -143,7 +146,8 @@ jobs:
           if [[ "${{ runner.os }}" == Windows ]]; then file="$(cygpath -m "$file")" python=python; fi
           targets=()
           for target in ${{ matrix.licences }}; do targets+=(--target "$target"); done
-          "$python" scripts/release/third-party-licenses.py "${targets[@]}" --output "$file"
+          "$python" scripts/release/third-party-licenses.py --crate "${{ matrix.package || 'soulshale' }}" \
+              "${targets[@]}" --output "$file"
           echo "SOULSHALE_THIRD_PARTY_LICENSES=$file" >> "$GITHUB_ENV"
       - name: Build
         env:
@@ -156,26 +160,28 @@ jobs:
           [[ -n "${{ matrix.features }}" ]] && features=(--features "${{ matrix.features }}")
           # Only when set: an empty RUSTFLAGS would still replace the target's rustflags.
           [[ -n "$EXTRA_RUSTFLAGS" ]] && export RUSTFLAGS="$EXTRA_RUSTFLAGS"
-          cargo "$build" --release --locked -p soulshale ${features[@]+"${features[@]}"} \
+          exe="${{ matrix.package || 'soulshale' }}"
+          cargo "$build" --release --locked -p "$exe" ${features[@]+"${features[@]}"} \
               --target "${{ matrix.target }}${{ matrix.glibc }}"
-          exe=soulshale
           [[ "${{ matrix.os }}" == windows ]] && exe=soulshale.exe
           mkdir -p bin
           cp "target/${{ matrix.target }}/release/$exe" "bin/${{ matrix.file }}"
           cp "$SOULSHALE_THIRD_PARTY_LICENSES" bin/THIRD-PARTY-LICENSES
       # The native binaries must at least start, with the licences embedded: the notices and the
-      # generated third-party list.
+      # generated third-party list (the proxy embeds none: they come next to it).
       - name: Smoke test
         if: matrix.smoke
         run: |
           bin/${{ matrix.file }} --version
+          if [[ -n "${{ matrix.package }}" ]]; then exit 0; fi
           bin/${{ matrix.file }} --license > "$RUNNER_TEMP/license.txt"
           grep -q 'Apache License' "$RUNNER_TEMP/license.txt"
           bin/${{ matrix.file }} license --third-party > "$RUNNER_TEMP/embedded.txt"
           cmp "$RUNNER_TEMP/embedded.txt" bin/THIRD-PARTY-LICENSES
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: bin-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.file }}
+          # proxy-*: not part of the archives (package) and the size checks (size), which take bin-*.
+          name: ${{ matrix.package && format('proxy-{0}-{1}', matrix.os, matrix.arch) || format('bin-{0}-{1}-{2}', matrix.os, matrix.arch, matrix.file) }}
           path: bin/*
           if-no-files-found: error
 
@@ -248,16 +254,21 @@ jobs:
             cargo xtask size --binary "$dir/$file" --key "$os-$arch/$file" --warn
           done
 
-  # The Docker Hub image (linux/amd64, linux/arm64) from the Linux binaries of `build`
-  # (Dockerfile, BINARY=prebuilt), checked like docker.yml's dry run. Pushed on a tag when the
+  # The Docker Hub images (linux/amd64, linux/arm64) from the Linux binaries of `build`
+  # (Dockerfile, BINARY=prebuilt): the server image <user>/soulshale and the proxy image
+  # <user>/soulshale-proxy (target proxy), with the same tags, checked like docker.yml's dry run. Pushed on a tag when the
   # repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN are set; a manual run only checks.
   # Docker tags cannot hold the `+` of v<version>+mc<minecraft>, so scripts/release/meta.sh
   # computes them (docs/development.md, "Releases").
   docker:
-    name: ${{ needs.meta.outputs.publish == 'true' && 'Docker image' || 'Docker image (nothing pushed)' }}
+    name: ${{ needs.meta.outputs.publish == 'true' && 'Docker image' || 'Docker image (nothing pushed)' }} ${{ matrix.image }}
     needs: [meta, build]
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [server, proxy]
     # The Docker Hub secrets belong to the docker-hub environment; a manual run needs none.
     environment: ${{ needs.meta.outputs.publish == 'true' && 'docker-hub' || '' }}
     permissions:
@@ -266,6 +277,7 @@ jobs:
       id-token: write
     env:
       PUSH: ${{ needs.meta.outputs.publish == 'true' && secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+      IMAGE_NAME: ${{ matrix.image == 'proxy' && 'soulshale-proxy' || 'soulshale' }}
     steps:
       - name: Docker Hub secrets
         if: needs.meta.outputs.publish == 'true' && env.PUSH != 'true'
@@ -273,10 +285,22 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          pattern: bin-linux-*
+          pattern: ${{ matrix.image == 'proxy' && 'proxy-linux-*' || 'bin-linux-*' }}
           path: bin
-      # The layout of `cargo xtask docker`: target/docker/<arch>/ with the binaries and licenses/.
+      # The layout of `cargo xtask docker [--proxy]`: target/docker[-proxy]/<arch>/ with the
+      # binaries and licenses/.
       - name: Binaries for the image
+        if: matrix.image == 'proxy'
+        run: |
+          for pair in amd64:x86_64 arm64:aarch64; do
+            dest="target/docker-proxy/${pair%%:*}" src="bin/proxy-linux-${pair#*:}"
+            mkdir -p "$dest/licenses"
+            cp "$src/THIRD-PARTY-LICENSES" "$dest/licenses/"
+            install -m 755 "$src/soulshale-proxy" "$dest/soulshale-proxy"
+          done
+          find target/docker-proxy -type f | sort
+      - name: Binaries for the image
+        if: matrix.image == 'server'
         run: |
           for pair in amd64:x86_64 arm64:aarch64; do
             dest="target/docker/${pair%%:*}" arch="${pair#*:}"
@@ -307,7 +331,7 @@ jobs:
       - name: The version tag is not published yet
         if: env.PUSH == 'true'
         env:
-          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/soulshale
+          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}
           TAGS: ${{ steps.release.outputs.list }}
         run: |
           read -r version _ <<< "$TAGS"
@@ -319,7 +343,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
-          images: ${{ env.PUSH == 'true' && secrets.DOCKERHUB_USERNAME || 'soulshale' }}/soulshale
+          images: ${{ env.PUSH == 'true' && secrets.DOCKERHUB_USERNAME || 'soulshale' }}/${{ env.IMAGE_NAME }}
           tags: |
             ${{ steps.release.outputs.tags }}
             type=sha,format=short,enable=${{ env.PUSH != 'true' }}
@@ -330,22 +354,11 @@ jobs:
           context: .
           platforms: linux/amd64
           build-args: BINARY=prebuilt
+          target: ${{ matrix.image == 'proxy' && 'proxy' || '' }}
           load: true
-          tags: soulshale:check
+          tags: ${{ env.IMAGE_NAME }}:check
       - name: Check the image
-        run: |
-          docker run --rm --entrypoint /soulshale soulshale:check --version
-          docker run --rm --entrypoint /soulshale soulshale:check license --third-party > embedded.txt
-          head -n 1 embedded.txt | grep -qx 'Third-party software in Soulshale'
-          id="$(docker create soulshale:check)"
-          docker cp "$id:/licenses" licenses
-          docker rm "$id" > /dev/null
-          find licenses -type f | sort
-          for file in LICENSE NOTICE THIRD-PARTY-LICENSES THIRD-PARTY-IMAGE.txt \
-              debian/libc6/copyright debian/libgcc-s1/copyright; do
-            test -s "licenses/$file" || { echo "::error::/licenses/$file missing"; exit 1; }
-          done
-          cmp embedded.txt licenses/THIRD-PARTY-LICENSES
+        run: scripts/docker/check-image.sh "$IMAGE_NAME:check" "${{ matrix.image }}"
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         if: env.PUSH == 'true'
         with:
@@ -358,6 +371,7 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           build-args: BINARY=prebuilt
+          target: ${{ matrix.image == 'proxy' && 'proxy' || '' }}
           push: ${{ env.PUSH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -367,7 +381,7 @@ jobs:
       - name: Sign the image
         if: env.PUSH == 'true'
         env:
-          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/soulshale
+          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}
           DIGEST: ${{ steps.push.outputs.digest }}
         run: cosign sign --yes "$IMAGE@$DIGEST"
 

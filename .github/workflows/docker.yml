@@ -1,8 +1,9 @@
 name: Docker
 
-# Manual Docker Hub runs: rebuild or retag the image of an existing release, an image of a commit,
-# or a dry run. The image of a new release tag is built and pushed by release.yml (job docker)
-# from the release binaries. Needs the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN;
+# Manual Docker Hub runs: rebuild or retag the images of an existing release, images of a commit,
+# or a dry run, for the server image (<user>/soulshale), the proxy image (<user>/soulshale-proxy,
+# Dockerfile target proxy) or both (input image). The images of a new release tag are built and
+# pushed by release.yml (job docker) from the release binaries. Needs the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN;
 # without them the job skips. Publishing runs only from main or dev, with the secrets of the
 # docker-hub environment; a version tag that is already on Docker Hub is never built again (only
 # retagged), and every pushed image gets a keyless cosign signature. Daily images go to the private registry with
@@ -10,6 +11,12 @@ name: Docker
 on:
   workflow_dispatch:
     inputs:
+      image:
+        description: The images of this run.
+        type: choice
+        options: [both, server, proxy]
+        required: false
+        default: both
       release_tag:
         description: >-
           Publish the images of this existing release tag (e.g. v0.1.0-beta.1+mc26.3) again:
@@ -43,6 +50,10 @@ jobs:
     name: Dry run (nothing pushed)
     if: inputs.dry_run
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(inputs.image == 'both' && '["server","proxy"]' || format('["{0}"]', inputs.image)) }}
     # Compiles all binaries inside Docker.
     timeout-minutes: 120
     steps:
@@ -55,9 +66,10 @@ jobs:
           build-args: |
             BINARY=build
             SOULSHALE_COMMIT=${{ github.sha }}
+          target: ${{ matrix.image == 'proxy' && 'proxy' || '' }}
           push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha${{ matrix.image == 'proxy' && ',scope=proxy' || '' }}
+          cache-to: type=gha,mode=max${{ matrix.image == 'proxy' && ',scope=proxy' || '' }}
       # The amd64 image from the same build cache, loaded to look inside.
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
@@ -66,23 +78,12 @@ jobs:
           build-args: |
             BINARY=build
             SOULSHALE_COMMIT=${{ github.sha }}
+          target: ${{ matrix.image == 'proxy' && 'proxy' || '' }}
           load: true
-          tags: soulshale:dry-run
-          cache-from: type=gha
+          tags: soulshale-${{ matrix.image }}:dry-run
+          cache-from: type=gha${{ matrix.image == 'proxy' && ',scope=proxy' || '' }}
       - name: Check the image
-        run: |
-          docker run --rm --entrypoint /soulshale soulshale:dry-run --version
-          docker run --rm --entrypoint /soulshale soulshale:dry-run license --third-party > embedded.txt
-          head -n 1 embedded.txt | grep -qx 'Third-party software in Soulshale'
-          id="$(docker create soulshale:dry-run)"
-          docker cp "$id:/licenses" licenses
-          docker rm "$id" > /dev/null
-          find licenses -type f | sort
-          for file in LICENSE NOTICE THIRD-PARTY-LICENSES THIRD-PARTY-IMAGE.txt \
-              debian/libc6/copyright debian/libgcc-s1/copyright; do
-            test -s "licenses/$file" || { echo "::error::/licenses/$file missing"; exit 1; }
-          done
-          cmp embedded.txt licenses/THIRD-PARTY-LICENSES
+        run: scripts/docker/check-image.sh "soulshale-${{ matrix.image }}:dry-run" "${{ matrix.image }}"
 
   # A publishing run from another ref fails here, before any job enters the docker-hub environment.
   ref:
@@ -96,10 +97,14 @@ jobs:
           exit 1
 
   publish:
-    name: Build and push to Docker Hub
+    name: Build and push to Docker Hub (${{ matrix.image }})
     # The docker-hub environment (its secrets) only for main and dev.
     if: ${{ !inputs.dry_run && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(inputs.image == 'both' && '["server","proxy"]' || format('["{0}"]', inputs.image)) }}
     timeout-minutes: 120
     environment: docker-hub
     permissions:
@@ -108,6 +113,7 @@ jobs:
       id-token: write
     env:
       HAS_SECRETS: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+      IMAGE_NAME: ${{ matrix.image == 'proxy' && 'soulshale-proxy' || 'soulshale' }}
     steps:
       - name: Skip without Docker Hub secrets
         if: env.HAS_SECRETS != 'true'
@@ -122,7 +128,7 @@ jobs:
       # rules (and the licence files the Dockerfile needs) of the branch the workflow runs from.
       - name: Use this branch's Dockerfile and tag rules
         if: env.HAS_SECRETS == 'true' && inputs.release_tag != ''
-        run: git checkout "${{ github.sha }}" -- Dockerfile scripts/release/meta.sh scripts/release/third-party-licenses.py scripts/release/licenses scripts/docker/THIRD-PARTY-IMAGE.txt
+        run: git checkout "${{ github.sha }}" -- Dockerfile .dockerignore scripts/release/meta.sh scripts/release/third-party-licenses.py scripts/release/licenses scripts/docker/THIRD-PARTY-IMAGE.txt scripts/docker/THIRD-PARTY-IMAGE-PROXY.txt
       # release_tag must name a tag, not a branch or a commit.
       - name: The release tag exists
         if: env.HAS_SECRETS == 'true' && inputs.release_tag != ''
@@ -161,7 +167,7 @@ jobs:
       - name: The version tag is not published yet
         if: env.HAS_SECRETS == 'true' && !inputs.retag && steps.release.outputs.list != ''
         env:
-          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/soulshale
+          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}
           TAGS: ${{ steps.release.outputs.list }}
         run: |
           read -r version _ <<< "$TAGS"
@@ -174,7 +180,7 @@ jobs:
       - name: Point the moving tags at the published release image
         if: env.HAS_SECRETS == 'true' && inputs.retag && inputs.release_tag != ''
         env:
-          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/soulshale
+          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}
           TAGS: ${{ steps.release.outputs.list }}
         run: |
           read -r source rest <<< "$TAGS"
@@ -186,7 +192,7 @@ jobs:
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         if: env.HAS_SECRETS == 'true' && !inputs.retag
         with:
-          images: ${{ secrets.DOCKERHUB_USERNAME }}/soulshale
+          images: ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}
           tags: |
             ${{ steps.release.outputs.tags }}
             type=sha,format=short,enable=${{ github.event_name == 'workflow_dispatch' && inputs.release_tag == '' }}
@@ -202,6 +208,7 @@ jobs:
           build-args: |
             BINARY=build
             SOULSHALE_COMMIT=${{ steps.source.outputs.commit }}
+          target: ${{ matrix.image == 'proxy' && 'proxy' || '' }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -211,6 +218,6 @@ jobs:
       - name: Sign the image
         if: env.HAS_SECRETS == 'true' && !inputs.retag
         env:
-          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/soulshale
+          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}
           DIGEST: ${{ steps.push.outputs.digest }}
         run: cosign sign --yes "$IMAGE@$DIGEST"

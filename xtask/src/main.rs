@@ -31,7 +31,7 @@
 //! cargo xtask testserver [--host <host>] nightly [status | fetch [<run>]]
 //! cargo xtask testserver replays [list [<count>] | divergences | cost | status]
 //! cargo xtask testserver incidents [list [<count>] | show <id> | fetch [<id>...]]
-//! cargo xtask docker [--push] [--in-docker] [--tag <tag>]...
+//! cargo xtask docker [--proxy] [--push] [--in-docker] [--tag <tag>]...
 //! cargo xtask egg [--check] | egg smoke [--image <ref>]
 //! cargo xtask config-docs [--check]
 //! cargo xtask loadtest [--server soulshale|paper|folia|both] [--steps <n,...>] [--hold <s>] ...
@@ -307,10 +307,11 @@ pub const USAGE: &str = "usage:
       Crashes and suspicious disconnects that soulshale-incidents saved on the test server:
       list the newest (default 20), show one (summary and backtrace), or download bundles into
       target/incidents/<id>/ (without ids: all not downloaded yet).
-  cargo xtask docker [--push] [--in-docker] [--tag <tag>]...
+  cargo xtask docker [--proxy] [--push] [--in-docker] [--tag <tag>]...
       Build the server image (Dockerfile) for linux/amd64 and linux/arm64, tagged dev and the
       short commit hash, as $SOULSHALE_IMAGE (default soulshale; --push needs it set to
-      <registry>/<name>).
+      <registry>/<name>). --proxy builds the proxy image instead (target proxy), named
+      $SOULSHALE_IMAGE-proxy.
       The static binaries are cross-compiled here with cargo-zigbuild (--in-docker builds them
       in the image instead). Builds on $DOCKER_HOST, the local engine, or else the test server
       over SSH. --push logs in as $SOULSHALE_REGISTRY_USER (default deploy) with the password
