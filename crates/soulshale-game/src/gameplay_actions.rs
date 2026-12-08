@@ -348,6 +348,32 @@ pub fn fire(
     Some(a.fire(&*hooks, HookWorld::entities(entities)))
 }
 
+/// [`fire`] with `level` readable by the handlers too (its blocks): a mob's tick, which has
+/// the entities lent out of the level. Plugins read the world around the mob in its events
+/// (a protection plugin traces the block a wandering slime looks at).
+pub fn fire_split(
+    level: &crate::level::Level,
+    entities: &crate::entities::Entities,
+    action: u32,
+    id: soulshale_world::entity::EntityId,
+    build: impl FnOnce(Action) -> Action,
+) -> Option<Fired> {
+    let hooks = entities.hooks_for(kind_of(action))?;
+    let a = build(Action::of(entities, action, id)?);
+    Some(a.fire(&*hooks, HookWorld::split(level, entities)))
+}
+
+/// [`allowed`] with `level` readable by the handlers too ([`fire_split`]).
+pub fn allowed_split(
+    level: &crate::level::Level,
+    entities: &crate::entities::Entities,
+    action: u32,
+    id: soulshale_world::entity::EntityId,
+    build: impl FnOnce(Action) -> Action,
+) -> bool {
+    fire_split(level, entities, action, id, build).is_none_or(|f| !f.cancelled)
+}
+
 /// Bukkit's `HangingPlaceEvent` (`HANGING_PLACE`, face 6: `SELF`) of the leash knot `knot` a
 /// player just tied to the fence at `pos`: whether it stays; a cancelled one goes again.
 pub fn knot_placed(
