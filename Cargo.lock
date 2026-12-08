@@ -984,6 +984,7 @@ dependencies = [
 name = "loadbot"
 version = "0.1.0-beta.22"
 dependencies = [
+ "flate2",
  "serde_json",
  "soulshale-data",
  "soulshale-protocol",

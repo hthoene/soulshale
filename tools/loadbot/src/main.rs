@@ -296,6 +296,7 @@ impl Metrics {
             "packets_in": load(&self.packets_in),
             "packets_out": load(&self.packets_out),
             "cpu_ticks": process_cpu_ticks(),
+            "cpus": std::thread::available_parallelism().map_or(0, std::num::NonZero::get),
             "join_ms": take(&self.join_ms),
             "full_view_ms": take(&self.full_view_ms),
             "chunk_ms": take(&self.chunk_ms),
