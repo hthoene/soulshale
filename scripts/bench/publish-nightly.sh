@@ -6,8 +6,12 @@
 # 1. takes the run `latest` points to on the benchmark machine ($SOULSHALE_NIGHTLY_HOST, an ssh
 #    host); nothing to do when origin/dev already has it or an earlier call skipped it;
 # 2. runs the gate (`cargo xtask bench gate`, thresholds in benchmarks/gate.toml) in a worktree
-#    of origin/dev against the published results, for the 4c8g and the 1c1g results;
-# 3. normal: `cargo xtask bench publish` there, the 1c1g files into benchmarks/1c1g/, commits
+#    of origin/dev against the published results, for the 4c8g and the 1c1g results; a run
+#    measures only a few sections of the series (#896), the gate judges the scenarios of its
+#    steps, each against its own last published values;
+# 3. normal: `cargo xtask bench publish` there (the scenarios the run did not measure keep their
+#    last published results and dates in latest.json), the 1c1g files into benchmarks/1c1g/
+#    (results-1c1g.json likewise keeps the scenarios the run did not measure), commits
 #    on bench/results-<date> and pushes it; prints `PUBLISHED <branch>` (hand the branch to the
 #    normal landing). Not normal: publishes nothing, prints `SKIPPED` with the reasons, stores
 #    them as gate.txt in the run directory on the benchmark machine and exits with 3.
@@ -61,7 +65,14 @@ install -d "$work/run"
 for f in results.json results-1c1g.json done.txt README-1c1g.md history-1c1g.json; do
     if remote "test -f $dir/$f"; then remote "cat $dir/$f" > "$work/run/$f"; fi
 done
-[ -s "$work/run/results.json" ] || { echo "run $id has no results.json"; exit 1; }
+[ -s "$work/run/results.json" ] || [ -s "$work/run/results-1c1g.json" ] \
+    || { echo "run $id has no results.json"; exit 1; }
+# The 4c8g scenarios the run set out to measure (all of them in runs from before #896).
+scenarios=
+if [ -s "$work/run/done.txt" ]; then
+    scenarios=$(awk -F'\t' '{ split($1, s, " ") } s[1] == "bench" { print s[2] }' "$work/run/done.txt" \
+        | sort -u | paste -sd ,)
+fi
 
 tree=$work/tree
 if [ -d "$tree/.git" ] || [ -f "$tree/.git" ]; then
@@ -78,10 +89,17 @@ verdict=$work/run/gate.txt
 ok=true
 {
     echo "run $id (dev $(remote "cut -c1-12 $dir/code" 2> /dev/null || echo '?')), gated $(date -u '+%F %H:%M UTC')"
-    xtask bench gate "$work/run/results.json" --steps "$work/run/done.txt" 2>&1 || ok=false
+    steps=(--steps "$work/run/done.txt")
+    if [ -s "$work/run/results.json" ]; then
+        xtask bench gate "$work/run/results.json" "${steps[@]}" ${scenarios:+--scenarios "$scenarios"} 2>&1 || ok=false
+        steps=()
+    elif [ -n "$scenarios" ]; then
+        echo "no 4c8g results, but the run had the steps of $scenarios"
+        ok=false
+    fi
     if [ -s "$work/run/results-1c1g.json" ]; then
         echo "1c1g:"
-        xtask bench gate "$work/run/results-1c1g.json" --present-only \
+        xtask bench gate "$work/run/results-1c1g.json" --present-only "${steps[@]}" \
             --baseline "$tree/benchmarks/1c1g/results-1c1g.json" 2>&1 || ok=false
     fi
 } > "$verdict"
@@ -98,9 +116,13 @@ if $dry; then
     exit 0
 fi
 
-xtask bench publish "$work/run/results.json"
+if [ -s "$work/run/results.json" ]; then xtask bench publish "$work/run/results.json"; fi
 if [ -s "$work/run/results-1c1g.json" ]; then
-    for f in results-1c1g.json README-1c1g.md history-1c1g.json; do
+    one=$tree/benchmarks/1c1g/results-1c1g.json
+    jq -s '(.[1].scenarios // {}) as $old | .[0] | .scenarios = ($old + .scenarios)' \
+        "$work/run/results-1c1g.json" "$one" > "$work/run/merged-1c1g.json"
+    cp "$work/run/merged-1c1g.json" "$one"
+    for f in README-1c1g.md history-1c1g.json; do
         if [ -s "$work/run/$f" ]; then cp "$work/run/$f" "$tree/benchmarks/1c1g/$f"; fi
     done
 fi
@@ -111,7 +133,7 @@ git -C "$tree" commit --quiet -m "Benchmarks: publish the nightly run of $date o
 
 The run passed the publish gate (cargo xtask bench gate, benchmarks/gate.toml): its 4c8g
 results go into benchmarks/README.md and benchmarks/results/, the 1c1g results into
-benchmarks/1c1g/.
+benchmarks/1c1g/; scenarios it did not measure keep their last published results.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git -C "$tree" push --quiet --force origin "$branch"

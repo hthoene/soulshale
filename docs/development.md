@@ -197,9 +197,13 @@ machine's own noise.
 - `cargo xtask bench <scenarios> --publish` (clean checkout only) or, for a finished run,
   `cargo xtask bench publish <time|latest|path/to/results.json>` writes these files.
   `cargo xtask bench report` regenerates the README from them.
-- **Nightly, unattended:** the benchmark machine runs the whole series every night by itself
-  (`soulshale-bench-auto`, see `scripts/testserver/provision.sh`) and renders the results with
-  its own history (`bench publish`); it has no write access to the repository. A daily job
+- **Nightly, unattended:** the benchmark machine runs the series by itself
+  (`soulshale-bench-auto`, see `scripts/testserver/provision.sh`), a few sections per night in
+  rotation (`sections_per_night` in `/etc/soulshale-bench-auto.conf` on the machine, default 2 of
+  the 6 sections entities, dense, blocks, players, world and 1c1g; `soulshale-bench-auto status`
+  shows the next ones), and renders the results with its own history (`bench publish`); it has
+  no write access to the repository. Every scenario keeps the date of the run that measured it,
+  the gate judges only the scenarios a night measured. A daily job
   copies those results into `benchmarks/` of a fresh dev checkout, regenerates the READMEs with
   that checkout's `cargo xtask bench report`, commits them on the branch
   `bench/results-<date>` and hands it over; it lands on dev like any other branch. Changes
