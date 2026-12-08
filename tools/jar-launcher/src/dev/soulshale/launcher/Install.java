@@ -1,6 +1,8 @@
 // Copyright Hannes Thöne. Licensed under the Apache License, Version 2.0.
 package dev.soulshale.launcher;
 
+import java.io.BufferedInputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -14,11 +16,13 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
+import org.tukaani.xz.XZIOException;
+import org.tukaani.xz.XZInputStream;
 
 /**
- * Unpacks the programs of a platform into {@code <bin>/<release>/}, once: each is checked against
- * its SHA-256 while it is written, made executable, and the folder only takes its name when all
- * are in place. A folder that is complete is used as it is, so an update Soulshale installs there
+ * Unpacks the programs of a platform into {@code <bin>/<release>/}, once: they are decompressed
+ * from the platform's xz stream (see {@link Contents}), each is checked against its SHA-256 while
+ * it is written, made executable, and the folder only takes its name when all are in place. A folder that is complete is used as it is, so an update Soulshale installs there
  * itself ({@code updates.auto-update}) stays until another release of the jar starts. Folders of
  * other releases are removed.
  */
@@ -39,9 +43,7 @@ final class Install {
         try {
             removeTree(part);
             Files.createDirectories(part);
-            for (Contents.Program p : programs) {
-                unpack(platform, p, part.resolve(p.file));
-            }
+            unpack(platform, programs, part);
             removeTree(target);
             Files.move(part, target, StandardCopyOption.ATOMIC_MOVE);
             removeOthers(bin, target);
@@ -49,6 +51,9 @@ final class Install {
             throw new LaunchException("Cannot unpack Soulshale into " + target + ": " + e
                     + ". The server folder must be writable.");
         }
+        // The decoder's 64 MiB dictionary is garbage now: give the heap back, the JVM stays
+        // running next to the server.
+        System.gc();
         return program;
     }
 
@@ -61,25 +66,56 @@ final class Install {
         return true;
     }
 
-    private static void unpack(String platform, Contents.Program program, Path to)
+    /** Decompresses the programs of {@code platform} into {@code dir}, checking each. */
+    private static void unpack(String platform, List<Contents.Program> programs, Path dir)
             throws IOException, LaunchException {
-        MessageDigest digest = sha256();
+        String stream = platform + "/programs.xz";
         byte[] buffer = new byte[1 << 16];
-        try (InputStream in = Contents.open(platform + "/" + program.file);
-                OutputStream out = Files.newOutputStream(to)) {
-            int n;
-            while ((n = in.read(buffer)) != -1) {
-                digest.update(buffer, 0, n);
-                out.write(buffer, 0, n);
+        try (InputStream in = xz(stream)) {
+            for (Contents.Program program : programs) {
+                Path to = dir.resolve(program.file);
+                MessageDigest digest = sha256();
+                try (OutputStream out = Files.newOutputStream(to)) {
+                    long left = program.size;
+                    while (left > 0) {
+                        int n = in.read(buffer, 0, (int) Math.min(buffer.length, left));
+                        if (n == -1) {
+                            throw Contents.damaged(stream + " ends before " + program.file);
+                        }
+                        digest.update(buffer, 0, n);
+                        out.write(buffer, 0, n);
+                        left -= n;
+                    }
+                }
+                String actual = hex(digest.digest());
+                if (!actual.equals(program.sha256)) {
+                    throw Contents.damaged(platform + "/" + program.file + " has the SHA-256 "
+                            + actual + ", expected " + program.sha256);
+                }
+                if (!to.toFile().setExecutable(true, false)) {
+                    throw new IOException("cannot make " + to + " executable");
+                }
             }
+            if (in.read() != -1) {
+                throw Contents.damaged(stream + " holds more than its programs");
+            }
+        } catch (XZIOException | EOFException e) {
+            throw Contents.damaged(stream + ": " + e.getMessage());
+        } catch (OutOfMemoryError e) {
+            throw new LaunchException("Java has too little memory to unpack Soulshale (about 80"
+                    + " MiB are needed once, on the first start of a release). Allow Java more"
+                    + " memory, for example -Xmx128M.");
         }
-        String actual = hex(digest.digest());
-        if (!actual.equals(program.sha256)) {
-            throw Contents.damaged(platform + "/" + program.file + " has the SHA-256 " + actual
-                    + ", expected " + program.sha256);
-        }
-        if (!to.toFile().setExecutable(true, false)) {
-            throw new IOException("cannot make " + to + " executable");
+    }
+
+    /** The decompressing stream of an xz file of the jar. */
+    private static InputStream xz(String name) throws IOException, LaunchException {
+        InputStream raw = Contents.open(name);
+        try {
+            return new XZInputStream(new BufferedInputStream(raw, 1 << 16));
+        } catch (IOException | RuntimeException e) {
+            raw.close();
+            throw e;
         }
     }
 
