@@ -162,6 +162,10 @@ pub struct NetConfig {
     /// Runs on an I/O thread each time it runs out of work (the server hands back what the
     /// thread's allocator heap keeps). Default none.
     pub on_idle: Option<IdleHook>,
+    /// Held by the server while its tick runs: the connections' writers start at its end
+    /// instead of taking the core from it (machines with less than two cores). Default none:
+    /// a flush wakes its writer at once.
+    pub tick_gate: Option<std::sync::Arc<crate::TickGate>>,
     /// Connections on the game port that start with a plain HTTP request (`GET ` or `POST`)
     /// go here instead of being read as Minecraft: the Bedrock frontend's `NetherNet`
     /// signaling when Bedrock shares the Java port. Default none: every connection is
@@ -230,6 +234,7 @@ impl Default for NetConfig {
             code_of_conduct: std::collections::BTreeMap::new(),
             tap: std::sync::Arc::default(),
             on_idle: None,
+            tick_gate: None,
             http: None,
         }
     }

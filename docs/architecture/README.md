@@ -111,7 +111,8 @@ flowchart LR
   encoding, compression and parallel parts of a tick. On a machine with fewer than two cores
   background work runs only between ticks, so the tick stays smooth.
 - **Network I/O threads** read, decode, encode and write packets; **disk I/O threads**
-  (`storage.io-threads`) only read and write files.
+  (`storage.io-threads`) only read and write files. With fewer than two cores the writers
+  start when the tick is done (`TickGate`), not in the middle of it.
 
 ## A chunk's way to the player
 

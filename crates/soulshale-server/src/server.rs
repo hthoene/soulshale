@@ -503,8 +503,25 @@ impl Server {
         }
     }
 
-    /// Vanilla's `tickServer`: pause check, global pre-phase, world phase, global post-phase.
+    /// One tick; on scarce cores the connections' writers start once it is done
+    /// (`NetConfig::tick_gate`).
     fn tick_server(&mut self) {
+        let gate = self
+            .net
+            .as_ref()
+            .and_then(|net| net.network.tick_gate())
+            .cloned();
+        if let Some(gate) = &gate {
+            gate.hold();
+        }
+        self.tick_game();
+        if let Some(gate) = gate {
+            gate.release();
+        }
+    }
+
+    /// Vanilla's `tickServer`: pause check, global pre-phase, world phase, global post-phase.
+    fn tick_game(&mut self) {
         let clock = self.global.clock;
         let started = clock.now();
         self.budget.enter_tick();

@@ -11,6 +11,7 @@ use crate::sent_log::SentLog;
 use crate::urgent::Urgent;
 
 mod session;
+mod tick_gate;
 pub(crate) use session::Session;
 use soulshale_multiversion::ClientboundHalf;
 use soulshale_protocol::compress::Codec;
@@ -22,6 +23,7 @@ use soulshale_protocol::{Direction, Packet, SharedPacket, State};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
+pub use tick_gate::TickGate;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{Notify, mpsc};
 
@@ -118,6 +120,20 @@ pub(crate) struct Flushes {
     /// Set by the first flush: from then on the writer waits for flushes.
     deferred: AtomicBool,
     notify: Notify,
+    /// Holds the flushes while the server's tick runs ([`crate::NetConfig::tick_gate`]).
+    gate: Option<Arc<TickGate>>,
+    /// Waits for the gate's release.
+    gated: AtomicBool,
+}
+
+impl Flushes {
+    /// Wakes the writer for a flush: now, or when the gate opens.
+    fn wake(self: &Arc<Self>) {
+        match &self.gate {
+            Some(gate) => gate.wake(self),
+            None => self.notify.notify_one(),
+        }
+    }
 }
 
 /// Most bytes one packet counts against the outbound limit: a single large packet (a big
@@ -140,11 +156,18 @@ const FLUSH_FALLBACK: Duration = Duration::from_millis(250);
 const CONGESTED_SHARE: usize = 4;
 
 impl Outbound {
-    pub(crate) fn new(max_bytes: usize, connection: u64) -> (Self, OutReceiver, Arc<AtomicUsize>) {
+    pub(crate) fn new(
+        max_bytes: usize,
+        connection: u64,
+        gate: Option<Arc<TickGate>>,
+    ) -> (Self, OutReceiver, Arc<AtomicUsize>) {
         let (tx, rx) = mpsc::unbounded_channel();
         let queued = Arc::new(AtomicUsize::new(0));
         let closed = Arc::new(AtomicBool::new(false));
-        let flushes = Arc::new(Flushes::default());
+        let flushes = Arc::new(Flushes {
+            gate,
+            ..Flushes::default()
+        });
         let congested = Arc::new(AtomicBool::new(false));
         let cause = Arc::new(OnceLock::new());
         let urgent = Arc::new(Urgent::default());
@@ -209,7 +232,7 @@ impl Outbound {
         let tag = self.session.as_ref().map_or(0, |s| s.id);
         let sent = self.tx.send(Queued::Msg(tag, msg)).is_ok();
         if total >= FLUSH_BYTES && self.flushes.deferred.load(Ordering::Relaxed) {
-            self.flushes.notify.notify_one();
+            self.flushes.wake();
         }
         sent
     }
@@ -220,7 +243,7 @@ impl Outbound {
     pub fn flush(&self) {
         self.flushes.deferred.store(true, Ordering::Relaxed);
         if self.queued.load(Ordering::Relaxed) > 0 {
-            self.flushes.notify.notify_one();
+            self.flushes.wake();
         }
     }
 
