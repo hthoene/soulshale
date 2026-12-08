@@ -3,7 +3,20 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
-## Unreleased
+## 0.1.0-beta.25
+
+### Plugins
+
+- Bukkit layer 0.1.30. Plugins built for older Paper versions keep working where Paper 26.3
+  changed a method's signature: their calls are redirected when they load (for example the slime
+  events, damage type tags and older Adventure chat methods). This ends the error flood with
+  PlotSquared when slimes move.
+- `Vex.getOwner()` and `LightningStrike.spigot()` work.
+- Plugins can read blocks around a mob in the events of its own movement (for example PlotSquared's
+  slime handler) instead of failing with "not allowed from this thread".
+- An error that repeats on every event is logged once in full, then summarised.
+- When the Java runtime of the plugins ends the process, a line in the log says so, and its crash
+  report goes to `logs/`.
 
 ### Installation
 

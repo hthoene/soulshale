@@ -6,10 +6,10 @@
 # `java` of the layer's plugin.toml, the oldest Java the layer runs on: auto-setup and the
 # server jar read it from here, no other place names it.
 # Written by scripts/release/pin-bukkit-layer.sh <version> (checks the release's attestation).
-version 0.1.29
+version 0.1.30
 java 25
-d85e054aaf259c78a8ad1a5a5cf6b6f044db6e310dba512c95d7692e521bc966  soulshale-bukkit-0.1.29-aarch64-apple-darwin.tar.gz
-4061b4e3aedbf537a5043da74f69a6306f2b8e4c4af95354fbc56fd575e66ec4  soulshale-bukkit-0.1.29-aarch64-unknown-linux-gnu.tar.gz
-c4de3326ca34f96a68665028df82e8ce8af379a7d5db55277146b2c243e72a60  soulshale-bukkit-0.1.29-x86_64-apple-darwin.tar.gz
-f40c59f4a8f0a0089570a190d1eb7db74c684796ec86c74f2c4943b979eea881  soulshale-bukkit-0.1.29-x86_64-pc-windows-msvc.tar.gz
-a2f4809456f9007dd58563c994b268bbfff76e0fe133f52ed8a4789140b8783a  soulshale-bukkit-0.1.29-x86_64-unknown-linux-gnu.tar.gz
+1c92f40258a173cb1bf75005927c311a2bed945b9d21731b6320fd25d77d1fe3  soulshale-bukkit-0.1.30-aarch64-apple-darwin.tar.gz
+97217cb539afa6afad750ae0629c8303c06403871fac6985619790f9ac0797d4  soulshale-bukkit-0.1.30-aarch64-unknown-linux-gnu.tar.gz
+5935090c0d7c6cbf9af5c51d52ac856e3184417ff00bf65178e990521ad16ff1  soulshale-bukkit-0.1.30-x86_64-apple-darwin.tar.gz
+83b33988a9a574d4ed6539ab4043eca175f75961df65f648e104dff6131f6108  soulshale-bukkit-0.1.30-x86_64-pc-windows-msvc.tar.gz
+1429392e7ca489b48178c1166c9684bc985c2c149853f4a6d0ed79aea278c7d0  soulshale-bukkit-0.1.30-x86_64-unknown-linux-gnu.tar.gz
