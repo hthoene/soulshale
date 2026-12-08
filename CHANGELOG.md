@@ -3,6 +3,21 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## 0.1.0-beta.24
+
+### Installation
+
+- New: `soulshale-<version>-mc<mc>.jar` for hosts that only start a server jar. Start it like any
+  server jar (`java -jar soulshale-….jar`); it unpacks the Soulshale program for the machine,
+  checks it and runs it, passing the console through.
+- When the Java that starts the jar is new enough for the Bukkit layer, plugins use it, so no
+  second Java runtime is downloaded.
+
+### Build
+
+- Release and CI builds fetch Vanilla data once per run and retry downloads for several minutes,
+  with a mirror for Maven artifacts, so a short rate limit no longer fails a build.
+
 ## 0.1.0-beta.23
 
 ### Plugins
