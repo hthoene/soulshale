@@ -8,6 +8,7 @@ kept with the code:
 |---|---|
 | [Configuration reference](configuration.md) | Every `server.properties` key and `soulshale.toml` rule with its values in each profile. Generated from `soulshale-config` by `cargo xtask config-docs` (also part of `cargo xtask egg`). |
 | [Soulshale commands](commands.md) | `/soulshale` (`/soul`): version, status, TPS, tick times, profiler, chunks, entities, memory, config reload and player debug, with their permission nodes. |
+| [Hosts that only allow a jar](server-jar.md) | The release's server jar: `java -jar` starts the program for the machine, console, stop, Java for Paper plugins, updates. |
 | [Moving from Paper or Spigot](migration.md) | What the first start in a Paper, Spigot or Bukkit server folder takes over: settings, worlds and plugins. |
 | [Play with friends without port forwarding](tunnel.md) | The tunnel through a relay: `/soulshale tunnel`, the key, and pointing a server at an own relay. |
 | [Voice chat](voice.md) | The built-in proximity voice chat for the Simple Voice Chat mod: `[voice]`, who hears whom, proxies and the tunnel. |

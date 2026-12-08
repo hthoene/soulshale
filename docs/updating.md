@@ -106,4 +106,6 @@ starts and the console says why. To go back by hand, move `<name>.old` back to `
 
 On Windows the program cannot replace its own process: at the start the updated program runs
 in a child process with the same console, and the first process waits for it and exits with its
-exit code. In a container, the program belongs to the image: update the image instead.
+exit code. In a container, the program belongs to the image: update the image instead. Under
+the [server jar](server-jar.md) the program it unpacked is updated; uploading the jar of a newer
+release replaces it.

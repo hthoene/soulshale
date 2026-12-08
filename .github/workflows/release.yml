@@ -11,7 +11,8 @@ name: Release
 # A tag also gets build provenance attestations of every release file and a keyless Sigstore
 # signature of SHA256SUMS (SHA256SUMS.sigstore.json) and of the Docker image. Next to the
 # per-platform files, soulshale-<version>-mc<mc>-all-platforms.zip holds the binaries of every
-# platform (Windows signed) in one download (scripts/release/all-platforms.sh).
+# platform (Windows signed) in one download (scripts/release/all-platforms.sh), and
+# soulshale-<version>-mc<mc>.jar starts the right one of them with `java -jar` (job jar).
 #
 # Only a pushed v* tag publishes, signs or pushes (meta's output `publish`); a manual run is a dry
 # run on any ref, also on a tag. Tag builds restore no caches: what they publish is built only
@@ -520,9 +521,36 @@ jobs:
         run: |
           "signed=${{ steps.secrets.outputs.enabled }}" >> $env:GITHUB_OUTPUT
 
+  # The server jar for hosts that only start jars (scripts/release/server-jar.sh, docs/server-jar.md):
+  # the launcher of tools/jar-launcher with the programs of every platform's archive (Windows
+  # signed on a tag), started once as a smoke test. Its artifact soulshale-jar joins the release
+  # files in `publish` (SHA256SUMS, attestation); a dry run keeps it as that artifact.
+  jar:
+    name: Server jar
+    needs: [package, sign]
+    # Also when sign was skipped (no tag); never when it failed.
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: soulshale-*
+          path: dist
+          merge-multiple: true
+      # The runner's JDK 21 (jar --date needs 19 or newer); the launcher is compiled for Java 8.
+      - name: Build the jar
+        run: JAVA_HOME="$JAVA_HOME_21_X64" scripts/release/server-jar.sh dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: soulshale-jar
+          path: dist/*.jar
+          if-no-files-found: error
+
   publish:
     name: ${{ needs.meta.outputs.publish == 'true' && 'Publish the release' || 'Dry run (nothing published)' }}
-    needs: [meta, package, sign]
+    needs: [meta, package, sign, jar]
     # Also when sign was skipped (no tag); never when it failed.
     if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-latest
@@ -575,7 +603,7 @@ jobs:
             else
               signature="\`soulshale.exe\` is not code-signed in this release; Windows SmartScreen may warn on the first start."
             fi
-            echo "Download the archive for your system, unpack it (Linux and macOS: \`tar -xf <file>.tar.xz\`) and start \`soulshale\` (\`soulshale.exe\` on Windows); the README.txt inside explains the first start. Or download only the program without unpacking (\`${NAME}-<os>-<arch>\`, Windows: \`${NAME}-windows-x86_64.exe\`), put it into its own folder and start it there; the first start writes LICENSE, NOTICE, THIRD-PARTY-LICENSES and README.txt next to it, \`--license\` prints the licence and \`--license --third-party\` the licences of the third-party software in it. On Linux and macOS make it executable once with \`chmod +x <file>\`; on macOS the binary is not signed, so also run \`xattr -d com.apple.quarantine <file>\` (or open it once with right-click > Open). Plugins on Linux need the archive (it holds \`soulshale-gnu\`). All systems in one file: \`${NAME}-all-platforms.zip\` (one folder per system with its programs, README.txt for all). Licence: [LICENSE](https://github.com/${REPO}/blob/${TAG}/LICENSE), [NOTICE](https://github.com/${REPO}/blob/${TAG}/NOTICE). Docker: \`docker pull thoenehannes/soulshale:${VERSION}-mc${MC}\`. Checksums: SHA256SUMS (signed with Sigstore: SHA256SUMS.sigstore.json; build provenance: \`gh attestation verify <file> --repo ${REPO}\`). $signature"
+            echo "Download the archive for your system, unpack it (Linux and macOS: \`tar -xf <file>.tar.xz\`) and start \`soulshale\` (\`soulshale.exe\` on Windows); the README.txt inside explains the first start. Or download only the program without unpacking (\`${NAME}-<os>-<arch>\`, Windows: \`${NAME}-windows-x86_64.exe\`), put it into its own folder and start it there; the first start writes LICENSE, NOTICE, THIRD-PARTY-LICENSES and README.txt next to it, \`--license\` prints the licence and \`--license --third-party\` the licences of the third-party software in it. On Linux and macOS make it executable once with \`chmod +x <file>\`; on macOS the binary is not signed, so also run \`xattr -d com.apple.quarantine <file>\` (or open it once with right-click > Open). Plugins on Linux need the archive (it holds \`soulshale-gnu\`). All systems in one file: \`${NAME}-all-platforms.zip\` (one folder per system with its programs, README.txt for all). Hosts that only start a jar: \`${NAME}.jar\` (\`java -jar ${NAME}.jar nogui\` starts the program for the machine; [docs](https://github.com/${REPO}/blob/${TAG}/docs/server-jar.md)). Licence: [LICENSE](https://github.com/${REPO}/blob/${TAG}/LICENSE), [NOTICE](https://github.com/${REPO}/blob/${TAG}/NOTICE). Docker: \`docker pull thoenehannes/soulshale:${VERSION}-mc${MC}\`. Checksums: SHA256SUMS (signed with Sigstore: SHA256SUMS.sigstore.json; build provenance: \`gh attestation verify <file> --repo ${REPO}\`). $signature"
             # The version's section of CHANGELOG.md, without its heading.
             changes="$(awk -v v="## $VERSION" '$0 == v { on = 1; next } on && /^## / { exit } on' CHANGELOG.md)"
             if [[ -n "${changes//[[:space:]]/}" ]]; then
