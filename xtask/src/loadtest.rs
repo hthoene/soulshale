@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 use crate::Result;
 pub(crate) use load::{load_sample, load_window};
 
+mod bots;
 mod charts;
 mod load;
 #[allow(
@@ -524,13 +525,6 @@ impl Collected {
             _ => None,
         })
     }
-
-    /// Bots online in the newest report and bots that joined or failed so far.
-    pub(crate) fn bots_online(&self) -> (u64, u64) {
-        let last = self.bots.last().map(|(_, v)| v.clone()).unwrap_or_default();
-        let field = |k: &str| last.get(k).and_then(Value::as_u64).unwrap_or(0);
-        (field("online"), field("joined") + field("failed"))
-    }
 }
 
 /// The package of a plugin folder that is a crate (`Cargo.toml` in it), to build its library.
@@ -757,6 +751,8 @@ pub(crate) struct Session {
     monitor: Child,
     bot: Child,
     bot_in: ChildStdin,
+    /// Set when [`Session::wait_online`] gave up because the load bots were at their CPU limit.
+    pub(crate) bots_saturated: Option<String>,
 }
 
 impl Session {
@@ -817,6 +813,7 @@ impl Session {
             monitor,
             bot,
             bot_in,
+            bots_saturated: None,
         })
     }
 
@@ -828,25 +825,6 @@ impl Session {
     /// Sends a control command to the load bot (`target <n>`, `movement <spec>`, ...).
     pub(crate) fn bot(&mut self, command: &str) -> Result<()> {
         writeln!(self.bot_in, "{command}").map_err(|e| format!("loadbot: {e}"))
-    }
-
-    /// Waits until `n` bots are online; gives up after 30 s without join progress. Returns
-    /// whether all are online.
-    pub(crate) fn wait_online(&self, n: u64) -> Result<bool> {
-        let mut last_progress = (0u64, Instant::now());
-        loop {
-            std::thread::sleep(Duration::from_secs(1));
-            let (online, settled) = self.data.lock().map_err(|_| "poisoned")?.bots_online();
-            if online >= n {
-                return Ok(true);
-            }
-            if settled != last_progress.0 {
-                last_progress = (settled, Instant::now());
-            } else if last_progress.1.elapsed() > Duration::from_secs(30) {
-                println!("   no join progress for 30 s at {online}/{n} players");
-                return Ok(false);
-            }
-        }
     }
 
     /// The metrics of a window (see [`aggregate`]).
@@ -891,8 +869,13 @@ pub(crate) fn ramp(o: &Options, session: &mut Session) -> Result<Vec<Value>> {
         let mut step = session.window(n, ramp_start, hold_start, hold_end)?;
         step["movement"] = json!(spec);
         step["ramp_s"] = round(Some(ramp_end - ramp_start));
+        // The most bots online at any time of the step: what a step that broke off reached
+        // (its hold window may have none left).
+        step["peak_players"] =
+            session.window(n, ramp_start, ramp_start, hold_end)?["players"].clone();
         let during_ramp = session.window(n, ramp_start, ramp_start, ramp_end)?;
         step["ramp_mspt_max"] = during_ramp["mspt"]["max"].clone();
+        step["ramp_bots_cpu_percent"] = during_ramp["bots"]["cpu_percent"].clone();
         let players = step["players"].as_f64().unwrap_or(0.0);
         if let (Some(idle), Some(rss)) = (idle_rss, step["server"]["rss_mib"].as_f64())
             && players > 0.0
@@ -919,7 +902,21 @@ pub(crate) fn ramp(o: &Options, session: &mut Session) -> Result<Vec<Value>> {
         );
         let alive = step["server"]["rss_mib"].as_f64().unwrap_or(0.0) > 0.0;
         let reached = players * 100 >= n * 95;
+        step["server_stopped"] = json!(!alive);
+        if let Some(why) = session.bots_saturated.take() {
+            step["bots_saturated"] = json!(why);
+        }
+        // A load bot that ended (out of memory, crashed) took its bots with it: no result of
+        // the server.
+        let bots_ended = session.bots_ended();
+        if let Some(status) = &bots_ended {
+            step["bots_ended"] = json!(status);
+        }
         steps.push(step);
+        if bots_ended.is_some() {
+            println!("   the load bot ended; ramp stopped");
+            break;
+        }
         if !alive {
             println!("   server is not running any more; ramp stopped");
             break;
