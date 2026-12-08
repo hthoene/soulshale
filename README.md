@@ -44,6 +44,8 @@ Or get your own free Soulshale test server at [megapanel.cloud](https://megapane
 - **Older Java clients** from 1.20 to 26.2 can join.
 - **Bedrock players** can join (built in).
 - **Paper and Spigot plugins**: put the jars into `plugins/` (optional, still beta).
+  The [Bukkit layer](https://github.com/hthoene/soulshale-bukkit) can also be used by other
+  servers; its interface is still being reworked for that, so expect changes.
 - **Native plugins** in Rust or C with a stable API.
 - **Vanilla, Paper and Spigot worlds** open as they are.
 - **Profiles**: `paper` (default) or `vanilla` for the most exact Vanilla behaviour.
