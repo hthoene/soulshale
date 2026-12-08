@@ -35,6 +35,13 @@ fn measure_once(ctx: &mut Ctx, scenario: &Scenario, server: &str) -> Value {
     if result["status"].is_null() {
         result["status"] = json!("ok");
     }
+    // Soulshale's rule profile, checked at every start (`start`): the gate compares a profile
+    // variant only with a published result that was checked the same way.
+    if result["status"] == "ok"
+        && let Ok((Target::Soulshale, Some(profile))) = target_of(server)
+    {
+        result["profile"] = json!(profile);
+    }
     result["limits"] = ctx.limits.take();
     result["load"] =
         loadtest::load_window(&before, &loadtest::load_sample(&ctx.host), &ctx.hardware);
