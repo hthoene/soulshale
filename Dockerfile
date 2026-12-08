@@ -31,8 +31,9 @@ ARG ZIGBUILD_SHA256_AARCH64=70bb4c9cc71a6d16211b9079996e3cd588671053312adeff4d04
 ARG CARGO_ABOUT_VERSION=0.9.3
 ARG CARGO_ABOUT_SHA256_X86_64=3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
 ARG CARGO_ABOUT_SHA256_AARCH64=eb4d9ff6ebd2518152a8308729431a04b3836e71d2bd5ead7aea69f91a71162e
-# make: the build of jemalloc (the allocator of the static x86-64 builds).
-RUN apt-get update && apt-get install -y --no-install-recommends curl xz-utils ca-certificates python3 make \
+# make: the build of jemalloc (the allocator of the static x86-64 builds). Downloads are tried
+# again on failure (a short outage or rate limit must not fail the image); the checksums stay.
+RUN apt-get -o Acquire::Retries=5 update && apt-get -o Acquire::Retries=5 install -y --no-install-recommends curl xz-utils ca-certificates python3 make \
     && rm -rf /var/lib/apt/lists/* \
     && arch="$(uname -m)" \
     && case "${arch}" in \
@@ -41,19 +42,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl xz-utils c
       *) echo "unsupported build architecture ${arch}" >&2; exit 1 ;; \
     esac \
     && about="cargo-about-${CARGO_ABOUT_VERSION}-${arch}-unknown-linux-musl" \
-    && curl -fsSL -o /tmp/about.tar.gz "https://github.com/EmbarkStudios/cargo-about/releases/download/${CARGO_ABOUT_VERSION}/${about}.tar.gz" \
+    && curl -fsSL --retry 8 --retry-all-errors -o /tmp/about.tar.gz "https://github.com/EmbarkStudios/cargo-about/releases/download/${CARGO_ABOUT_VERSION}/${about}.tar.gz" \
     && echo "${about_sha}  /tmp/about.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/about.tar.gz --strip-components=1 -C /usr/local/cargo/bin "${about}/cargo-about" \
-    && curl -fsSL -o /tmp/zig.tar.xz "https://ziglang.org/download/${ZIG_VERSION}/zig-${arch}-linux-${ZIG_VERSION}.tar.xz" \
+    && curl -fsSL --retry 8 --retry-all-errors -o /tmp/zig.tar.xz "https://ziglang.org/download/${ZIG_VERSION}/zig-${arch}-linux-${ZIG_VERSION}.tar.xz" \
     && echo "${zig_sha}  /tmp/zig.tar.xz" | sha256sum -c - \
     && tar -xJf /tmp/zig.tar.xz -C /opt && ln -s /opt/zig-*/zig /usr/local/bin/zig \
     && zigbuild="cargo-zigbuild-${arch}-unknown-linux-gnu" \
-    && curl -fsSL -o /tmp/zigbuild.tar.xz "https://github.com/rust-cross/cargo-zigbuild/releases/download/v${ZIGBUILD_VERSION}/${zigbuild}.tar.xz" \
+    && curl -fsSL --retry 8 --retry-all-errors -o /tmp/zigbuild.tar.xz "https://github.com/rust-cross/cargo-zigbuild/releases/download/v${ZIGBUILD_VERSION}/${zigbuild}.tar.xz" \
     && echo "${zigbuild_sha}  /tmp/zigbuild.tar.xz" | sha256sum -c - \
     && tar -xJf /tmp/zigbuild.tar.xz --strip-components=1 -C /usr/local/cargo/bin "${zigbuild}/cargo-zigbuild" \
     && rm /tmp/about.tar.gz /tmp/zig.tar.xz /tmp/zigbuild.tar.xz \
     && rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl \
        x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+# More tries for crate downloads (cargo waits longer each time and honours Retry-After).
+ENV CARGO_NET_RETRY=10
 WORKDIR /src
 COPY . .
 # The commit shown by `soulshale --version` (the build context has no .git).

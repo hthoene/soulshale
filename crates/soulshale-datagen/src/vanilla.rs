@@ -10,6 +10,7 @@ use serde_json::Value;
 use sha1::{Digest, Sha1};
 
 use crate::Result;
+pub use crate::fetch::{download, http_json};
 use crate::jdk::exe;
 pub use crate::jdk::{java_home, java_tool};
 use crate::normalize::VersionInfo;
@@ -233,7 +234,7 @@ pub fn extractor_sources(root: &Path, extractor: Extractor) -> Result<Vec<PathBu
     Ok(sources)
 }
 
-/// ASM (BSD-3-Clause) for the remapper, from Maven Central: artifact, SHA-1.
+/// ASM (BSD-3-Clause) for the remapper, from Maven Central or its mirror: artifact, SHA-1.
 const ASM: &[(&str, &str)] = &[
     ("asm", "2ceea6ab43bcae1979b2a6d85fc0ca429877e5ab"),
     ("asm-commons", "ab35de4c537184a09339069f1a3b3aacf2289149"),
@@ -258,10 +259,10 @@ fn remap(
     for (artifact, sha1) in ASM {
         let file = tools.join(format!("{artifact}-{ASM_VERSION}.jar"));
         if !file.exists() || sha1_file(&file)? != *sha1 {
-            download(
-                &format!(
-                    "https://repo1.maven.org/maven2/org/ow2/asm/{artifact}/{ASM_VERSION}/{artifact}-{ASM_VERSION}.jar"
-                ),
+            crate::fetch::download_any(
+                &crate::fetch::maven_central(&format!(
+                    "org/ow2/asm/{artifact}/{ASM_VERSION}/{artifact}-{ASM_VERSION}.jar"
+                )),
                 &file,
             )?;
             if sha1_file(&file)? != *sha1 {
@@ -328,57 +329,6 @@ pub fn str_at<'a>(v: &'a Value, path: &[&str]) -> Result<&'a str> {
         .fold(v, |v, k| &v[*k])
         .as_str()
         .ok_or_else(|| format!("missing {} in Mojang metadata", path.join(".")))
-}
-
-pub fn http_json(url: &str) -> Result<Value> {
-    let body = retry(url, || curl(url, None))?;
-    serde_json::from_slice(&body).map_err(|e| format!("{url}: {e}"))
-}
-
-pub fn download(url: &str, to: &Path) -> Result<()> {
-    let tmp = to.with_extension("part");
-    retry(url, || curl(url, Some(&tmp)))?;
-    std::fs::rename(&tmp, to).map_err(|e| format!("{}: {e}", to.display()))
-}
-
-/// Fetches `url` (following redirects) with the system `curl`, into `to` or returned. An HTTP
-/// client crate here would be compiled a second time for every build script that uses this
-/// crate, at the start of every cold build.
-fn curl(url: &str, to: Option<&Path>) -> Result<Vec<u8>> {
-    let mut cmd = Command::new("curl");
-    cmd.args(["--fail", "--silent", "--show-error", "--location"]);
-    if let Some(to) = to {
-        cmd.arg("--output").arg(to);
-    }
-    let out = cmd
-        .arg(url)
-        .output()
-        .map_err(|e| format!("curl (needed to download {url}): {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "{url}: curl failed ({}): {}",
-            out.status,
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    Ok(out.stdout)
-}
-
-/// Runs a network request up to seven times (1, 2, 4, 8, 16, 32 s apart): neither a dropped
-/// connection nor a short rate limit (HTTP 429 while many builds start at once) may fail a build.
-fn retry<T>(url: &str, mut f: impl FnMut() -> Result<T>) -> Result<T> {
-    let mut wait = std::time::Duration::from_secs(1);
-    for _ in 0..6 {
-        match f() {
-            Ok(v) => return Ok(v),
-            Err(e) => {
-                progress(&format!("{e}; retrying {url} in {wait:?}"));
-                std::thread::sleep(wait);
-                wait *= 2;
-            }
-        }
-    }
-    f()
 }
 
 pub fn sha1_file(path: &Path) -> Result<String> {

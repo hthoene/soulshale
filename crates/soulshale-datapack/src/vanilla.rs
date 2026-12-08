@@ -57,7 +57,7 @@ pub fn ensure_vanilla_pack(cache_dir: &Path, local_jar: Option<&Path>) -> Result
         "Unpacking the Vanilla data of Minecraft {VERSION_ID} into {} (first start only) ...",
         root.display()
     );
-    let filled = fill(&root, local_jar, &unique, &tmp);
+    let filled = with_retries(|| fill(&root, local_jar, &unique, &tmp));
     let (source, files) = match filled {
         Ok(filled) => filled,
         Err(e) => {
@@ -86,6 +86,31 @@ pub fn ensure_vanilla_pack(cache_dir: &Path, local_jar: Option<&Path>) -> Result
         return Err(io_err(&pack)(e));
     }
     Ok(pack)
+}
+
+/// The waits (seconds) before the retries of a failed download: a dropped connection or a busy
+/// server must not stop a first start or a test run. None without the `fetch` feature, whose
+/// download always fails.
+const RETRY_WAITS: &[u64] = if cfg!(feature = "fetch") {
+    &[5, 15, 45, 90]
+} else {
+    &[]
+};
+
+/// Runs `f` again after a download error ([`RETRY_WAITS`]); any other result is returned at once.
+fn with_retries<T>(mut f: impl FnMut() -> Result<T, Error>) -> Result<T, Error> {
+    for &wait in RETRY_WAITS {
+        match f() {
+            Err(Error::Download(e)) => {
+                log::warn!(
+                    "Downloading the Minecraft server jar failed ({e}); trying again in {wait} s"
+                );
+                std::thread::sleep(std::time::Duration::from_secs(wait));
+            }
+            other => return other,
+        }
+    }
+    f()
 }
 
 /// The bundler's entry with the server jar of this version.
@@ -187,7 +212,7 @@ pub fn ensure_server_jar(cache_dir: &Path, local_jar: Option<&Path>) -> Result<P
     }
     std::fs::create_dir_all(&root).map_err(io_err(&root))?;
     let tmp = root.join(format!("server-{VERSION_ID}.{}.jar", std::process::id()));
-    download(SERVER_JAR_URL, &tmp)?;
+    with_retries(|| download(SERVER_JAR_URL, &tmp))?;
     check_jar(&tmp, true)?;
     std::fs::rename(&tmp, &kept).map_err(io_err(&kept))?;
     Ok(kept)

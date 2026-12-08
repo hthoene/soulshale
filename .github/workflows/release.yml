@@ -32,6 +32,11 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # More tries for crate and toolchain downloads (cargo waits longer each time and honours
+  # Retry-After): a short outage or rate limit of crates.io or static.rust-lang.org must not fail
+  # one of the parallel builds.
+  CARGO_NET_RETRY: "10"
+  RUSTUP_MAX_RETRIES: "10"
 
 jobs:
   meta:
@@ -54,6 +59,36 @@ jobs:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: scripts/release/meta.sh ${TAG:+"$TAG"} | tee -a "$GITHUB_OUTPUT"
 
+  # The Vanilla data of every pinned version, extracted from Mojang's server jars (#213) once per
+  # run and handed to every build as an artifact (SOULSHALE_DATA_DIR, checked against the pins
+  # by the build): builds that each fetched the jars, a JDK and ASM at the same moment ran into
+  # rate limits. Not restored from a cache in a publishing run: a restored entry is trusted
+  # unchecked, so the release extracts its data itself.
+  vanilla-data:
+    name: Vanilla data
+    needs: meta
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - run: rustup toolchain install --profile minimal
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: needs.meta.outputs.publish != 'true'
+        with:
+          path: ${{ runner.temp }}/soulshale-cache/vanilla-data
+          key: vanilla-data-${{ hashFiles('data/**/version.toml', 'tools/extractor/src/**/*.java', 'crates/soulshale-datagen/src/**') }}
+          restore-keys: vanilla-data-
+      - name: Extract
+        env:
+          SOULSHALE_CACHE_DIR: ${{ runner.temp }}/soulshale-cache
+        run: cargo xtask vanilla export "$RUNNER_TEMP/vanilla-data"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: vanilla-data
+          path: ${{ runner.temp }}/vanilla-data
+          if-no-files-found: error
+          retention-days: 1
+
   # One job per binary, so the fat-LTO builds of a platform run side by side instead of one after
   # the other; `package` packs them. Linux: static musl binaries (jemalloc on x86_64, mimalloc on aarch64), cross-compiled with
   # cargo-zigbuild, so they run on any distribution; x86_64 also the x86-64-v3 build (AVX2),
@@ -62,7 +97,7 @@ jobs:
   # of a platform embeds the third-party licences of all of that platform's targets (`licences`).
   build:
     name: Build ${{ matrix.os }}-${{ matrix.arch }} ${{ matrix.file }}
-    needs: meta
+    needs: [meta, vanilla-data]
     runs-on: ${{ matrix.runner }}
     # A healthy cold build takes up to about 20 minutes; a stuck runner fails instead of
     # running into the 6-hour default (the failed job can then be re-run alone).
@@ -110,16 +145,11 @@ jobs:
           New-Item -ItemType Junction -Path target -Target "$env:DEV_DRIVE\target" | Out-Null
       # The pinned toolchain (rust-toolchain.toml), then the target for it.
       - run: rustup toolchain install --profile minimal && rustup target add ${{ matrix.target }}
-      # The Vanilla data the build extracts from Mojang's server jars (#213), one entry per
-      # pinned version and pipeline: restored instead of extracted again; a missing entry is
-      # extracted by the build and saved with the new key. Not in a publishing run: a restored
-      # entry is trusted unchecked, so the release extracts its data itself.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        if: needs.meta.outputs.publish != 'true'
+      # The Vanilla data of this run (job vanilla-data): the build downloads nothing from Mojang.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          path: ${{ runner.temp }}/soulshale-cache/vanilla-data
-          key: vanilla-data-${{ hashFiles('data/**/version.toml', 'tools/extractor/src/**/*.java', 'crates/soulshale-datagen/src/**') }}
-          restore-keys: vanilla-data-
+          name: vanilla-data
+          path: ${{ runner.temp }}/vanilla-data
       # Dry runs only: a publishing run compiles everything from source (restored build output
       # would go into the signed binaries unchecked).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -151,7 +181,7 @@ jobs:
           echo "SOULSHALE_THIRD_PARTY_LICENSES=$file" >> "$GITHUB_ENV"
       - name: Build
         env:
-          SOULSHALE_CACHE_DIR: ${{ runner.temp }}/soulshale-cache
+          SOULSHALE_DATA_DIR: ${{ runner.temp }}/vanilla-data
           EXTRA_RUSTFLAGS: ${{ matrix.rustflags }}
         run: |
           build=build
@@ -314,6 +344,12 @@ jobs:
           done
           find target/docker -type f | sort
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      # Before the first build: the base images are then pulled under the account's own limits.
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        if: env.PUSH == 'true'
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - id: release
         if: env.PUSH == 'true'
         env:
@@ -335,11 +371,19 @@ jobs:
           TAGS: ${{ steps.release.outputs.list }}
         run: |
           read -r version _ <<< "$TAGS"
-          if out="$(docker buildx imagetools inspect "$IMAGE:$version" 2>&1)"; then
-            echo "::error::$IMAGE:$version is already published and stays as it is."
-            exit 1
-          fi
-          grep -qi 'not found' <<< "$out" || { echo "$out"; echo "::error::could not check $IMAGE:$version"; exit 1; }
+          # Asked again after an answer that is neither the image nor "not found" (a network or
+          # registry hiccup).
+          for wait in 10 30 60 0; do
+            if out="$(docker buildx imagetools inspect "$IMAGE:$version" 2>&1)"; then
+              echo "::error::$IMAGE:$version is already published and stays as it is."
+              exit 1
+            fi
+            grep -qi 'not found' <<< "$out" && exit 0
+            echo "$out"
+            [[ "$wait" == 0 ]] || { echo "trying again in $wait s"; sleep "$wait"; }
+          done
+          echo "::error::could not check $IMAGE:$version"
+          exit 1
       - id: meta
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
@@ -359,11 +403,6 @@ jobs:
           tags: ${{ env.IMAGE_NAME }}:check
       - name: Check the image
         run: scripts/docker/check-image.sh "$IMAGE_NAME:check" "${{ matrix.image }}"
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
-        if: env.PUSH == 'true'
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
       # Both platforms; a manual run builds them without pushing.
       - id: push
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
@@ -383,7 +422,14 @@ jobs:
         env:
           IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}
           DIGEST: ${{ steps.push.outputs.digest }}
-        run: cosign sign --yes "$IMAGE@$DIGEST"
+        # Tried again on failure: the image is pushed by now, so a re-run of the job would stop at
+        # "already published" and leave it unsigned.
+        run: |
+          for wait in 15 45 120 0; do
+            cosign sign --yes "$IMAGE@$DIGEST" && exit 0
+            [[ "$wait" == 0 ]] || { echo "trying again in $wait s"; sleep "$wait"; }
+          done
+          exit 1
 
   # Signs soulshale.exe in the Windows archive (and puts the signed one in place of the bare
   # executable asset) with the Certum cloud certificate (SimplySign
@@ -442,7 +488,7 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP simplysign
           $msi = Join-Path $dir SimplySignDesktop.msi
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          Invoke-WebRequest -Uri $env:SIMPLYSIGN_MSI_URL -OutFile $msi
+          Invoke-WebRequest -Uri $env:SIMPLYSIGN_MSI_URL -OutFile $msi -MaximumRetryCount 5 -RetryIntervalSec 20
           $hash = (Get-FileHash -Algorithm SHA256 $msi).Hash.ToLowerInvariant()
           if ($hash -ne $env:SIMPLYSIGN_MSI_SHA256) { throw "SimplySign Desktop installer checksum mismatch: $hash" }
           $p = Start-Process msiexec.exe -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart') -Wait -PassThru
@@ -553,7 +599,12 @@ jobs:
       # SHA256SUMS signed apart from the release: `cosign verify-blob --bundle SHA256SUMS.sigstore.json`.
       - name: Sign SHA256SUMS
         if: needs.meta.outputs.publish == 'true'
-        run: cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS
+        run: |
+          for wait in 15 45 120 0; do
+            cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS && exit 0
+            [[ "$wait" == 0 ]] || { echo "trying again in $wait s"; sleep "$wait"; }
+          done
+          exit 1
       - name: Create the GitHub release
         if: needs.meta.outputs.publish == 'true'
         env:
@@ -565,6 +616,16 @@ jobs:
         run: |
           flags=()
           [[ "$PRERELEASE" == true ]] && flags+=(--prerelease) || flags+=(--latest)
-          gh release create "$TAG" dist/* "${flags[@]}" --verify-tag \
-              --title "Soulshale $VERSION for Minecraft $MC" \
-              --notes-file notes.md --generate-notes
+          # gh uploads the files to a draft and publishes it last. After a failure (an upload that
+          # broke off) the draft is deleted and the whole release is made again; a release that
+          # did get published is complete.
+          for wait in 20 60 180 0; do
+            gh release create "$TAG" dist/* "${flags[@]}" --verify-tag \
+                --title "Soulshale $VERSION for Minecraft $MC" \
+                --notes-file notes.md --generate-notes && exit 0
+            draft="$(gh release view "$TAG" --json isDraft -q .isDraft 2>/dev/null || true)"
+            [[ "$draft" == false ]] && { echo "the release was published"; exit 0; }
+            [[ "$draft" == true ]] && gh release delete "$TAG" --yes
+            [[ "$wait" == 0 ]] || { echo "trying again in $wait s"; sleep "$wait"; }
+          done
+          exit 1
