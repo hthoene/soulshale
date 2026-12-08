@@ -290,10 +290,10 @@ impl Budget {
         &self.huge_pages
     }
 
-    /// Weak hardware: the releases of an empty server keep what is slow to build or read again
-    /// there: the world generators (seconds of a slow core at the next join) and the program's
-    /// pages (read back at random from slow storage such as SD cards; the system still
-    /// reclaims them when it needs the memory).
+    /// Weak hardware with a slow core: the releases of an empty server keep what is slow to
+    /// build or read again there: the world generators (seconds of a slow core at the next
+    /// join) and the program's pages (read back at random from slow storage such as SD cards;
+    /// the system still reclaims them when it needs the memory).
     pub fn keep_rebuildable(&self) {
         self.keep_rebuildable.store(true, Ordering::Relaxed);
     }

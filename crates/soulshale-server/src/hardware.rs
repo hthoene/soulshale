@@ -87,7 +87,7 @@ impl Hardware {
             config.server.threads.compute_nice,
             config.server.threads.compute_idle,
         );
-        if weak {
+        if hardware.slow_core() {
             budget.keep_rebuildable();
         }
         budget
@@ -121,6 +121,14 @@ impl Hardware {
         hardware.source = source;
         hardware.class = classify(score, hardware.cores, memory);
         hardware
+    }
+
+    /// Weak because of a slow core (or set to weak, without a measurement): rebuilding the world
+    /// generators takes seconds there, and such devices often read the program from slow
+    /// storage. Weak only for few cores or little memory with a fast core (a small VPS or
+    /// container), it rebuilds and reads them as fast as normal hardware.
+    fn slow_core(&self) -> bool {
+        self.class == HardwareClass::Weak && self.score.is_none_or(|score| score < WEAK_SCORE)
     }
 
     /// Lowers the defaults the operator did not set when the hardware is weak and the profile
