@@ -162,6 +162,19 @@ fn check(
     findings
 }
 
+/// A published result of a Soulshale profile variant other than vanilla whose rule profile was
+/// not checked at its start: such runs may have measured the vanilla profile under the variant's
+/// name (a leftover `SOULSHALE_PROFILE` of a load test overrode the profile), so their values
+/// are no base for the band.
+fn unchecked_profile(server: &str, old: &Value) -> bool {
+    match super::servers::target_of(server) {
+        Ok((crate::loadtest::Target::Soulshale, Some(profile))) if profile != "vanilla" => {
+            old["profile"].as_str() != Some(profile)
+        }
+        _ => false,
+    }
+}
+
 /// The findings of one server's result in one scenario.
 fn result(
     limits: &Limits,
@@ -214,7 +227,10 @@ fn result(
         findings.push(format!("{at}: {} bot logins failed", failed_bots(r)));
     }
     let new = r["headline"].as_f64();
-    match (new, old["headline"].as_f64()) {
+    let base = old["headline"]
+        .as_f64()
+        .filter(|_| !unchecked_profile(server, old));
+    match (new, base) {
         (Some(new), Some(old)) if old != 0.0 => {
             let change = (new - old) / old.abs() * 100.0;
             let band = limits.band(name);
