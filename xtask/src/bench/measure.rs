@@ -482,13 +482,18 @@ fn players(
 
 /// Why a step that was not reached measured the load generator instead of the server: its load
 /// bot ended, or the bots used (almost) all of their `bot_cpus` CPUs while it ramped or held.
-/// A server that stopped failed whatever the bots did.
+/// A server that stopped failed whatever the bots did, and so did one that refused or timed out
+/// logins: busy bots there are a symptom of the overloaded server (resent movement, corrections),
+/// not the reason the ramp ended.
 fn generator_limit(step: &Value, bot_cpus: Option<f64>) -> Option<String> {
     if step["server_stopped"] == true {
         return None;
     }
     if let Some(status) = step["bots_ended"].as_str() {
         return Some(format!("the load bot ended ({status})"));
+    }
+    if step["bots"]["failed"].as_u64().unwrap_or(0) > 0 {
+        return None;
     }
     if let Some(why) = step["bots_saturated"].as_str() {
         return Some(why.to_owned());
