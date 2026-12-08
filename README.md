@@ -60,7 +60,7 @@ Or get your own free Soulshale test server at [megapanel.cloud](https://megapane
 | Start (existing world) | **0.5 s** | 13.6 s |
 
 All numbers, charts and how they were measured:
-[docs.soulshale.org/benchmarks](https://docs.soulshale.org/benchmarks).
+[soulshale.org/benchmarks](https://soulshale.org/benchmarks).
 
 ### Even on a Raspberry Pi Zero 2 W
 
