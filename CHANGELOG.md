@@ -3,6 +3,16 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## Unreleased
+
+### Installation
+
+- The server jar comes per system as well: `soulshale-<version>-mc<mc>-<os>-<arch>.jar` (for
+  example `…-linux-x86_64.jar`, 26 MB) holds only that system's programs. The jar for every
+  system stays and shrinks from 176 MB to 83 MB: the programs are packed with xz. The first start
+  of a release unpacks them in about two seconds; a jar for another system names the one to
+  download.
+
 ## 0.1.0-beta.24
 
 ### Installation

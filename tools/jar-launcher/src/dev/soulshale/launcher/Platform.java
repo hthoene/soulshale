@@ -11,18 +11,27 @@ final class Platform {
         return osName().startsWith("windows");
     }
 
-    /** This machine's platform, if the jar has programs for it. */
+    /**
+     * This machine's platform, if the jar has programs for it. Otherwise names the jar of the
+     * release for it, or, when the release has none, the systems it has builds for.
+     */
     static String current(Contents contents) throws LaunchException {
         String os = osName();
         String arch = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);
         String platform = os(os) + "-" + arch(arch);
-        if (contents.programs(platform).isEmpty()) {
-            throw new LaunchException("Soulshale has no build for this system ("
-                    + System.getProperty("os.name") + ", " + arch + "). This jar holds: "
-                    + String.join(", ", contents.platforms())
-                    + (arch.matches("x86|i[3-6]86") ? ". This Java is 32-bit: use a 64-bit Java." : "."));
+        if (!contents.programs(platform).isEmpty()) {
+            return platform;
         }
-        return platform;
+        String system = System.getProperty("os.name") + ", " + arch;
+        if (contents.releasePlatforms().contains(platform)) {
+            throw new LaunchException("This jar holds Soulshale for " + String.join(", ",
+                    contents.platforms()) + ", not for this system (" + system + "). Download "
+                    + contents.jarFor(platform) + " (or " + contents.jarForAll()
+                    + " for every system) from the same Soulshale release.");
+        }
+        throw new LaunchException("Soulshale has no build for this system (" + system
+                + "). Builds exist for: " + String.join(", ", contents.releasePlatforms())
+                + (arch.matches("x86|i[3-6]86") ? ". This Java is 32-bit: use a 64-bit Java." : "."));
     }
 
     private static String osName() {

@@ -98,7 +98,7 @@ It installs the newest release into `/opt/soulshale` as a service; run it again 
 docker run -d -p 25565:25565 -v soulshale-data:/data -e SOULSHALE_EULA=true thoenehannes/soulshale
 ```
 
-**Hosts that only start a jar:** upload `soulshale-<version>-mc<minecraft>.jar` from the release as the server jar ([details](docs/server-jar.md)).
+**Hosts that only start a jar:** upload `soulshale-<version>-mc<minecraft>-<os>-<arch>.jar` for the host's system (or `soulshale-<version>-mc<minecraft>.jar` for every system) from the release as the server jar ([details](docs/server-jar.md)).
 
 Installation, Pterodactyl, configuration and everything else:
 [docs.soulshale.org](https://docs.soulshale.org).

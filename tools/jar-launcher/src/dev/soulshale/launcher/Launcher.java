@@ -10,10 +10,10 @@ import java.util.Map;
 
 /**
  * Starts Soulshale from a server jar, for hosts that only start jars ({@code java -jar
- * soulshale.jar nogui}). The jar holds the release programs of every platform; those of this
- * machine are unpacked once into {@code .soulshale/bin/<release>/} of the server folder (the
- * working directory) and the program is started there with the jar's arguments. The JVM ends
- * with the server's exit code.
+ * soulshale.jar nogui}). The jar holds the release programs of every platform, or of one (the
+ * jar per platform); those of this machine are unpacked once into
+ * {@code .soulshale/bin/<release>/} of the server folder (the working directory) and the program
+ * is started there with the jar's arguments. The JVM ends with the server's exit code.
  */
 public final class Launcher {
     /** Starts every line this launcher prints itself. */
