@@ -3,6 +3,22 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## 0.1.0-beta.22
+
+### Performance and memory
+
+- Small servers with one fast core (for example a 1-CPU VPS) free their world generators and
+  unused program memory again while idle, so an empty server needs clearly less RAM. Slow cores
+  such as a Raspberry Pi keep them, as before, to avoid slow restarts of generation.
+- On machines with fewer than two cores, network sending now waits until the end of the tick
+  instead of interrupting it, which removes the occasional long ticks. Machines with two or more
+  cores are unchanged.
+
+### Fixes
+
+- The changelog of 0.1.0-beta.21 named the wrong values for `performance.memory.huge-pages`: they
+  are `auto`, `system` and `off`.
+
 ## 0.1.0-beta.21
 
 ### Performance and memory
