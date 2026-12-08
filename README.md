@@ -23,7 +23,7 @@
   <a href="https://discord.soulshale.org">Discord</a>
 </p>
 
-> **Beta.** Soulshale `0.1.0-beta.21` is a beta. Back up your worlds and report problems in the
+> **Beta.** Soulshale `0.1.0-beta.22` is a beta. Back up your worlds and report problems in the
 > [issues](https://github.com/hthoene/soulshale/issues) or on [Discord](https://discord.soulshale.org).
 
 > **Built with AI.** Soulshale is developed with AI. How we use it and how we keep the quality up:
@@ -37,7 +37,7 @@ Join the public test server with Minecraft: Java Edition 26.3 (or any version fr
 soulshale.org
 ```
 
-The test server runs the newest development build, and its world is reset every day.
+The test server runs the newest development build, and its world is reset every Monday.
 
 Or get your own free Soulshale test server at [megapanel.cloud](https://megapanel.cloud).
 
