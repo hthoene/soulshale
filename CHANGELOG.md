@@ -3,6 +3,14 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## 0.1.0-beta.23
+
+### Plugins
+
+- Bukkit layer 0.1.29: plugins that ask whether a block can be used or has collision
+  (`Material.isInteractable`, `hasCollision`), for example PlotSquared, no longer fail to start
+  with "needs a newer server". Error messages of the layer now name the right interface versions.
+
 ## 0.1.0-beta.22
 
 ### Performance and memory
