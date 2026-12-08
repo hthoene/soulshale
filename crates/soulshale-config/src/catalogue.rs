@@ -62,9 +62,9 @@ rules! {
                 vanilla = 0;
         }
         /// What the hardware allows. With less than two cores, background work (generation,
-        /// light, saving) runs only between ticks and below the CPU quota, so the tick stays
-        /// smooth; caches shrink under a memory limit. Only when work runs changes, never its
-        /// result.
+        /// light, saving) runs only between ticks and below the CPU quota, and the connections
+        /// write what a tick sent once it is done, so the tick stays smooth; caches shrink under
+        /// a memory limit. Only when work runs changes, never its result.
         budget: BudgetRules = "performance.budget" {
             /// CPU cores the server may use. 0 = detect: the cgroup CPU quota (`cpu.max`, Docker
             /// `--cpus`, Pterodactyl's CPU limit) and the CPU affinity.

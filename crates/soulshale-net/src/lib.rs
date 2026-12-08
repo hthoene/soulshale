@@ -50,7 +50,7 @@ pub use connections::{ConnectionError, Connections};
 pub use limits::{
     AddressMap, ConnectionGuard, ConnectionLimiter, ConnectionLimits, IpNet, Slot, ip_key,
 };
-pub use outbound::Outbound;
+pub use outbound::{Outbound, TickGate};
 pub use player::{ClientDetails, Injector, Joined, Latency, LoginCheck};
 pub use soulshale_protocol::{Inbound, SharedPacket};
 pub use status::{StatusCache, StatusInfo};
@@ -192,8 +192,11 @@ impl VirtualOpener {
         let (client_tx, from_server) = mpsc::channel(self.shared.config.max_inbound_packets.max(1));
         let tap = Arc::clone(&self.shared.config.tap);
         let connection = tap.next_connection();
-        let (out, out_rx, queued) =
-            Outbound::new(self.shared.config.max_outbound_bytes, connection);
+        let (out, out_rx, queued) = Outbound::new(
+            self.shared.config.max_outbound_bytes,
+            connection,
+            self.shared.config.tick_gate.clone(),
+        );
         let sent = out.sent_log();
         let conn = conn::Conn::virtual_(
             Arc::clone(&self.shared),
@@ -559,6 +562,11 @@ impl Network {
         }
     }
 
+    /// [`NetConfig::tick_gate`].
+    pub fn tick_gate(&self) -> Option<&Arc<TickGate>> {
+        self.shared.config.tick_gate.as_ref()
+    }
+
     /// Wakes the I/O threads, so each runs [`NetConfig::on_idle`] when it parks again.
     pub fn idle_waker(&self) -> Box<dyn Fn() + Send + Sync> {
         let runtime = self.runtime.handle().clone();
@@ -700,7 +708,11 @@ fn open_tcp(
     let (read, write) = socket.into_split();
     let tap = Arc::clone(&shared.config.tap);
     let connection = tap.next_connection();
-    let (out, out_rx, queued) = Outbound::new(shared.config.max_outbound_bytes, connection);
+    let (out, out_rx, queued) = Outbound::new(
+        shared.config.max_outbound_bytes,
+        connection,
+        shared.config.tick_gate.clone(),
+    );
     tokio::spawn(outbound::tcp_writer(
         write,
         out_rx,

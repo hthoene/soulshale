@@ -642,6 +642,8 @@ impl ServerBuilder {
                 let budget = Arc::clone(&budget);
                 soulshale_net::IdleHook(Arc::new(move || budget.release_thread_memory()))
             }),
+            // One core: the writers frame and compress after the tick, not in the middle of it.
+            budget.scarce().then(Arc::default),
             self.handed,
         )?;
         let _ = global.connections.set(net.network.connections());
