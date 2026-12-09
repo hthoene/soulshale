@@ -207,8 +207,8 @@ fn set_item(level: &mut Level, source: Source, stack: ItemStack) {
 pub enum Behaviour {
     /// `DefaultDispenseItemBehavior`: the item drops.
     Default,
-    /// An entity kind that is not simulated yet: projectiles, fireworks, fire and wind
-    /// charges, boats and armour stands. Falls back to [`Behaviour::Default`].
+    /// The armour stand (`Items.ARMOR_STAND`'s dispense behaviour): places one in front of the
+    /// dispenser. Projectiles, boats and minecarts have their own behaviours below.
     Entity,
     /// `SpawnEggItemBehavior`.
     SpawnEgg,
