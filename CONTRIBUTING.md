@@ -4,6 +4,16 @@ Thank you for helping. Issues and pull requests are welcome. Please read the
 [Code of Conduct](CODE_OF_CONDUCT.md) first, and report security problems privately as described
 in [SECURITY.md](SECURITY.md), never in a public issue.
 
+## What gets in
+
+The project owner ([@hthoene](https://github.com/hthoene)) decides what goes into Soulshale and
+how it changes.
+
+- **Bug fixes** are always welcome: open a pull request directly.
+- **Features and other changes** (new behaviour, new commands or options, changes to existing
+  behaviour, larger refactors) need agreement first: open an issue and describe what you want to
+  change. Pull requests for such changes without prior agreement may be closed.
+
 ## Branches
 
 `dev` is the development branch: base every pull request on `dev`. `main` is the release branch
