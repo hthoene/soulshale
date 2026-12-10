@@ -105,8 +105,10 @@ Installation, Pterodactyl, configuration and everything else:
 
 ## Contributing
 
-Issues and pull requests are welcome; base pull requests on `dev`. See
-[CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, see
+The project owner ([@hthoene](https://github.com/hthoene)) decides what goes into Soulshale and
+how it changes. Bug fixes are always welcome as pull requests. For features and other changes,
+open an issue and agree on them first; pull requests without that may be closed. Base pull
+requests on `dev`. See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, see
 [SECURITY.md](SECURITY.md).
 
 ## License
