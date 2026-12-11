@@ -66,6 +66,9 @@ final class ScenarioEntities {
    */
   boolean clientTickEnd = true;
 
+  /** The view distance the players' clients ask for (the scenario's {@code view_distance}). */
+  int viewDistance = 2;
+
   /**
    * Frames hold the players' sleeping position, sleep timer, pose id and respawn point ({@code
    * "sleep_state": true}).
@@ -198,7 +201,20 @@ final class ScenarioEntities {
     long seed = spec.has("seed") ? spec.get("seed").getAsLong() : 0;
     String name = spec.get("name").getAsString();
     CommonListenerCookie cookie =
-        CommonListenerCookie.createInitial(new GameProfile(uuid(index, seed), name), false);
+        new CommonListenerCookie(
+            new GameProfile(uuid(index, seed), name),
+            0,
+            new net.minecraft.server.level.ClientInformation(
+                "en_us",
+                viewDistance,
+                net.minecraft.world.entity.player.ChatVisiblity.FULL,
+                true,
+                0,
+                Player.DEFAULT_MAIN_HAND,
+                false,
+                false,
+                net.minecraft.server.level.ParticleStatus.ALL),
+            false);
     ParityHooks.seedNext(seed);
     ServerPlayer player =
         new ServerPlayer(server, level, cookie.gameProfile(), cookie.clientInformation());

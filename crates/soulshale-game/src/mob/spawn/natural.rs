@@ -662,7 +662,9 @@ fn shuffle<T>(chunks: &mut [T], random: &mut LegacyRandom) {
 }
 
 /// `collectSpawningChunks`: ticking chunks with a player within 128 blocks, shuffled with the
-/// level random (`Util.shuffle`). The checks of the chunks around the players run as a
+/// level random (`Util.shuffle`). A ticking chunk is one of the holder (`getTickingChunk`, the
+/// player tickets cover the view distance), not of the simulation distance: mobs also spawn
+/// out to 128 blocks when the simulation distance is smaller. The checks of the chunks around the players run as a
 /// parallel phase; their `canSpawnEntitiesInChunk` is kept for the tick ([`SpawnFlags`]), and
 /// the categories out of every player's reach ([`reach`]) for each spawning chunk
 /// (`Spawner::out_of_reach`, in the order of the chunks).
@@ -694,7 +696,7 @@ fn collect_spawning_chunks(
         let (reach, memo) = (&spawner.reach, &spawner.reach_memo);
         let flags = phases.map(&candidates, crate::level::tiles::PHASE_PART, |part, out| {
             out.extend(part.iter().map(|&c| {
-                let ticking = shared.is_block_ticking(c);
+                let ticking = shared.chunks.is_ticking_chunk(c);
                 let can_spawn = can_spawn_entities_in_chunk(shared, c);
                 let close = ticking && nearby.any_close_for_spawning(c);
                 let out_of_reach = if close && can_spawn && reach.on {

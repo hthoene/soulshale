@@ -1111,57 +1111,83 @@ pub fn despawns_in_peaceful(
 
 /// `Mob.checkDespawn`.
 pub fn check_despawn(t: &mut Tick<'_, '_>) {
+    despawn(t.ents, t.cx, t.env.difficulty, t.id);
+}
+
+/// `Mob.checkDespawn` of a mob that does not tick this time: Vanilla calls it for every entity
+/// of the tick list (entity ticking chunks) before it asks whether the entity is within the
+/// simulation distance, and Paper also for the mobs its activation range leaves inactive.
+/// Without it such mobs never despawn and fill the natural spawn caps. Returns whether the mob
+/// was removed.
+pub fn check_despawn_idle(
+    ents: &mut crate::entities::Entities,
+    cx: &super::MobContext,
+    difficulty: crate::survival::rules::Difficulty,
+    id: EntityId,
+) -> bool {
+    despawn(ents, cx, difficulty, id);
+    ents.mob(id).is_some_and(|m| m.removed)
+}
+
+fn despawn(
+    ents: &mut crate::entities::Entities,
+    cx: &super::MobContext,
+    difficulty: crate::survival::rules::Difficulty,
+    id: EntityId,
+) {
+    let (Some(m), Some(e)) = (ents.mob(id), ents.store.get(id)) else {
+        return;
+    };
     // `Mob.checkDespawn`: armor stands and mannequins are no `Mob`.
-    if t.mob_ref().kind.family() == super::Family::Decor {
+    if m.kind.family() == super::Family::Decor {
         return;
     }
-    if t.env.difficulty == crate::survival::rules::Difficulty::Peaceful
-        && despawns_in_peaceful(t.ents, t.id, t.mob_ref().kind)
+    let (kind, pos) = (e.kind(), e.pos());
+    if difficulty == crate::survival::rules::Difficulty::Peaceful
+        && despawns_in_peaceful(ents, id, m.kind)
     {
-        t.mob().removed = true;
-        t.mob().despawned = true;
+        remove_despawned(ents, id);
         return;
     }
-    if !t.cx.has_players {
+    if !cx.has_players {
         return;
     }
     // `isPersistenceRequired || requiresCustomPersistence` (a passenger or leashed).
-    let persistent = t.mob_ref().persistent
-        || super::fam::requires_custom_persistence(t.mob_ref())
-        || t.ents.vehicle_of(t.id).is_some()
-        || t.ents.is_leashed(t.id);
-    let category = super::spawn::Category::of(t.core().kind());
+    let persistent = m.persistent
+        || super::fam::requires_custom_persistence(m)
+        || ents.vehicle_of(id).is_some()
+        || ents.is_leashed(id);
+    let category = super::spawn::Category::of(kind);
     let despawn = f64::from(category.map_or(128, super::spawn::Category::despawn_distance));
-    let p = t.pos();
-    let hard = t.cx.settings.hard_despawn_range.unwrap_or(despawn);
-    let soft = t.cx.settings.soft_despawn_range;
+    let hard = cx.settings.hard_despawn_range.unwrap_or(despawn);
+    let soft = cx.settings.soft_despawn_range;
     // `getNearestPlayer(this, -1.0)`: the distance is only compared with the two ranges, so
     // players farther than both on an axis need not be found.
-    let r = hard.max(soft).max(128.0);
+    let reach = hard.max(soft).max(128.0);
     let mut nearest = f64::MAX;
-    t.ents.store.players_around(p, r, |player| {
-        if let Some(e) = t.ents.store.get(player) {
-            let d = e.pos().distance_to_sqr(p);
+    ents.store.players_around(pos, reach, |player| {
+        if let Some(e) = ents.store.get(player) {
+            let dist = e.pos().distance_to_sqr(pos);
             // `getNearestPlayer` skips spectators (looked up only for a closer player).
-            if d < nearest
-                && !t
-                    .ents
+            if dist < nearest
+                && !ents
                     .player(player)
                     .is_some_and(|p| p.game_mode == soulshale_config::GameMode::Spectator)
-                && t.ents.affects_spawning(player)
+                && ents.affects_spawning(player)
             {
-                nearest = d;
+                nearest = dist;
             }
         }
         false
     });
-    let far_away_ok = super::fam::remove_when_far_away_mob(t.mob_ref(), nearest);
+    let far_away_ok = super::fam::remove_when_far_away_mob(m, nearest);
     if !persistent && nearest > hard * hard && far_away_ok {
-        t.mob().removed = true;
-        t.mob().despawned = true;
+        remove_despawned(ents, id);
         return;
     }
-    let m = t.mob();
+    let Some(m) = ents.mob_mut(id) else {
+        return;
+    };
     if !persistent
         && m.no_action_time > 600
         && m.random.next_int_bounded(800) == 0
@@ -1172,6 +1198,13 @@ pub fn check_despawn(t: &mut Tick<'_, '_>) {
         m.despawned = true;
     } else if nearest < soft * soft {
         m.no_action_time = 0;
+    }
+}
+
+fn remove_despawned(ents: &mut crate::entities::Entities, id: EntityId) {
+    if let Some(m) = ents.mob_mut(id) {
+        m.removed = true;
+        m.despawned = true;
     }
 }
 

@@ -124,6 +124,9 @@ public final class ScenarioRecorder {
   /** View and simulation distance of scenarios across dimensions. */
   private static final int VIEW_DISTANCE = 2;
 
+  /** The server's view distance of the scenario ({@code "view_distance"}, default 2). */
+  private static int viewDistance = VIEW_DISTANCE;
+
   private static final String OVERWORLD = "minecraft:overworld";
 
   private ScenarioRecorder() {}
@@ -460,8 +463,10 @@ public final class ScenarioRecorder {
     JsonObject checkpointState = null;
     try {
       rules(server, scenario);
+      viewDistance =
+          scenario.has("view_distance") ? scenario.get("view_distance").getAsInt() : VIEW_DISTANCE;
       if (dimensions) {
-        server.getPlayerList().setViewDistance(VIEW_DISTANCE);
+        server.getPlayerList().setViewDistance(viewDistance);
         server.getPlayerList().setSimulationDistance(VIEW_DISTANCE);
       }
 
@@ -548,6 +553,7 @@ public final class ScenarioRecorder {
 
       timeAndDifficulty(server, level, scenario);
       entities = new ScenarioEntities(server, server.overworld());
+      entities.viewDistance = viewDistance;
       if (dimensions && snapshot != null && snapshotEntities) {
         // The snapshot's entities took the first ids while their chunks loaded: new entities
         // count on from the highest, like the server's level (an id taken twice would hide
@@ -956,7 +962,7 @@ public final class ScenarioRecorder {
    */
   private static void settlePlayers(ParityServer server, Map<ServerLevel, Area> areas)
       throws Exception {
-    int radius = VIEW_DISTANCE + 1;
+    int radius = viewDistance + 1;
     for (ServerLevel level : server.getAllLevels()) {
       for (net.minecraft.server.level.ServerPlayer p : level.players()) {
         int cx = p.getBlockX() >> 4;
