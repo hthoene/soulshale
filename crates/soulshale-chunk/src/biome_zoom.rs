@@ -91,12 +91,17 @@ impl ChunkBiomeZoom {
     pub fn section(&self, section_y: i32) -> PalettedContainer<BlockBiomes> {
         let min_quart_y = section_y * 4 - self.min_quart[1];
         let mut possible: Vec<BiomeId> = Vec::with_capacity(4);
+        let mut last = None;
         for x in 0..SIZE {
             for z in 0..SIZE {
-                for y in 0..6 {
-                    let biome = self.noise_at(x, min_quart_y + y - 1, z);
-                    if !possible.contains(&biome) {
-                        possible.push(biome);
+                // The six quarts of the column, consecutive in the area.
+                let from = self.index(x, min_quart_y - 1, z);
+                for &biome in &self.noise[from..from + 6] {
+                    if last != Some(biome) {
+                        last = Some(biome);
+                        if !possible.contains(&biome) {
+                            possible.push(biome);
+                        }
                     }
                 }
             }
