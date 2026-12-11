@@ -1,4 +1,4 @@
-//! The entity properties and actions of entities 2.13: more of the state Paper adds to
+//! The entity properties and actions of entities 1.13: more of the state Paper adds to
 //! Vanilla's (a fishing hook's distance and weather influence, a trader's drinks, a wither's
 //! portals, a bee's rolling override, a cube's wandering, a falling block's expiry, a
 //! phantom's spawning player, why an experience orb was added, a piglin's own items) and the

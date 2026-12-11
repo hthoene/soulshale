@@ -153,6 +153,8 @@ pub trait Lifecycle: 'static {
     const EXCLUSIVE_LIFECYCLE: bool;
     /// [`Plugin::REGION_SAFE`].
     const REGION_SAFE: bool;
+    /// Whether the host may call it on several threads at once ([`ConcurrentPlugin`]).
+    const CONCURRENT: bool;
     /// Creates the plugin.
     fn create(load: &mut Load<Self::Plugin, Self::Mode>) -> Result<Self::Plugin>;
     /// Enables it.
@@ -180,6 +182,7 @@ impl<P: Plugin> Lifecycle for AsSerialized<P> {
     type Mode = Serialized;
     const EXCLUSIVE_LIFECYCLE: bool = P::EXCLUSIVE_LIFECYCLE;
     const REGION_SAFE: bool = P::REGION_SAFE;
+    const CONCURRENT: bool = false;
 
     fn create(load: &mut Load<P, Serialized>) -> Result<P> {
         P::load(load)
@@ -207,6 +210,7 @@ impl<P: ConcurrentPlugin> Lifecycle for AsConcurrent<P> {
     type Mode = Concurrent;
     const EXCLUSIVE_LIFECYCLE: bool = P::EXCLUSIVE_LIFECYCLE;
     const REGION_SAFE: bool = P::REGION_SAFE;
+    const CONCURRENT: bool = true;
 
     fn create(load: &mut Load<P, Concurrent>) -> Result<P> {
         P::load(load)
@@ -260,6 +264,10 @@ pub fn info<L: Lifecycle>() -> *const abi::PluginInfo {
                 0
             } | if L::REGION_SAFE {
                 abi::plugin_flag::REGION_SAFE
+            } else {
+                0
+            } | if L::CONCURRENT {
+                abi::plugin_flag::CONCURRENT
             } else {
                 0
             },

@@ -1,4 +1,4 @@
-//! Builds the 2.0 example plugins (`examples/*`), the C example (when a C compiler is there)
+//! Builds the example plugins (`examples/*`), the C example (when a C compiler is there)
 //! and the conformance plugin as real libraries and loads them all into one host: every
 //! example registers its handlers, commands, permissions, providers and services through the
 //! C ABI, its commands reach the Brigadier tree, and `enable` runs. The conformance plugin
@@ -120,14 +120,15 @@ fn build_c(out: &Path) -> Option<PathBuf> {
 }
 
 #[test]
-fn examples_and_conformance_load_through_abi_2() {
+fn examples_and_conformance_load_through_the_abi() {
     let mut packages: Vec<String> = EXAMPLES
         .iter()
         .map(|e| format!("soulshale-example-{e}"))
         .collect();
     packages.push("soulshale-conformance".to_owned());
     build(&packages);
-    let dir = std::env::temp_dir().join(format!("soulshale-v2-examples-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("soulshale-plugin-examples-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let plugins = dir.join("plugins");
     let mut ids = Vec::new();
@@ -192,7 +193,7 @@ fn examples_and_conformance_load_through_abi_2() {
     }
     host.enable_all(&mut NoWorlds);
 
-    // A handler the conformance plugin added in `enable` (events 2.14) gets the event.
+    // A handler the conformance plugin added in `enable` (events 1.14) gets the event.
     host.player_chat(None, 1, "Alex", "hi");
 
     let results = std::fs::read_to_string(&results).expect("the conformance plugin ran");
@@ -215,6 +216,12 @@ fn examples_and_conformance_load_through_abi_2() {
     assert!(
         calls > 2 * 200,
         "both phases call every function ({calls} calls)"
+    );
+    let report = std::fs::read_to_string(dir.join("conformance-report.txt"))
+        .expect("the conformance plugin wrote its report");
+    assert!(
+        report.lines().any(|l| l.starts_with("soulshale.players")),
+        "the report lists the interfaces:\n{report}"
     );
     host.disable_all();
 }

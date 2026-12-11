@@ -1,4 +1,4 @@
-//! The entity properties of entities 2.8 of the world a plugin call runs on: Paper's spawn
+//! The entity properties of entities 1.8 of the world a plugin call runs on: Paper's spawn
 //! reason and origin, `noPhysics`, the default gravity, jumping, riptiding, a living entity's
 //! killer and idle ticks, a mob's head limits and aggression, the states of pandas, endermen,
 //! camels, allays and piglins, a fishing hook's wait times and lure angles, a bolt's cause, a
