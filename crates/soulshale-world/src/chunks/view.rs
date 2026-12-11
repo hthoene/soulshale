@@ -23,7 +23,7 @@ const _: () = {
     shareable::<Chunks>();
 };
 
-impl ChunkView<'_> {
+impl<'a> ChunkView<'a> {
     /// [`Chunks::change_epoch`] of the chunks this views.
     #[inline]
     pub fn change_epoch(&self) -> u64 {
@@ -52,6 +52,19 @@ impl ChunkView<'_> {
         self.holders
             .full_section(chunk, section_y)
             .map(soulshale_chunk::Section::summary)
+    }
+
+    /// The block container of section `section_y` of the full chunk at `chunk`, `None` outside
+    /// full chunks and the build height. Equal containers hold equal blocks.
+    #[inline]
+    pub fn section_blocks(
+        &self,
+        chunk: ChunkPos,
+        section_y: i32,
+    ) -> Option<&'a soulshale_chunk::PalettedContainer<soulshale_chunk::BlockStates>> {
+        self.holders
+            .full_section(chunk, section_y)
+            .map(soulshale_chunk::Section::blocks)
     }
 
     /// Whether a block of section `section_y` of the full chunk at `chunk` may match `test`

@@ -566,6 +566,59 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+  # The replay kit (`cargo xtask parity kit`): parity_fuzz and the compiled Vanilla recorder,
+  # so a machine that builds nothing can replay session recordings against Vanilla with the
+  # newest dev. Only for dev pushes (and manual runs), on its own runner beside the others; a
+  # failure does not fail the run (the machines keep the previous kit).
+  replay-kit:
+    name: Replay kit
+    needs: changes
+    if: needs.changes.outputs.check == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/dev'))
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.rustup/toolchains/1.*
+            ~/.rustup/update-hashes/1.*
+          key: rustup-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
+      - run: rustup toolchain install --profile minimal
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/soulshale/vanilla-data
+          key: vanilla-data-v2-${{ hashFiles('data/**/version.toml', 'tools/extractor/src/**/*.java', 'crates/soulshale-datagen/src/**') }}
+          restore-keys: vanilla-data-v2-
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "25"
+      # The pinned server jar, unpacked: fetched from Mojang once per version.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            target/vanilla/*/server.jar
+            target/vanilla/*/versions
+            target/vanilla/*/libraries
+          key: replay-kit-vanilla-${{ hashFiles('data/vanilla/version.toml') }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch' }}
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.19.0
+      - run: cargo xtask parity kit target/replay-kit
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: replay-kit
+          path: target/replay-kit
+          retention-days: 3
+          if-no-files-found: error
+
   deny:
     name: Dependencies (cargo-deny)
     needs: changes

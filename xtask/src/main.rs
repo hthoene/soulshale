@@ -15,6 +15,7 @@
 //! cargo xtask place-tags
 //! cargo xtask parity fuzz [--seed N] [--count N] [--minutes N] [--adopt]
 //! cargo xtask parity replay <recording dir | port:name | port:latest>... [--ticks N]
+//! cargo xtask parity kit <dir>
 //! cargo xtask parity soak [--jobs N] [--minutes N] [<scenario>...]
 //! cargo xtask parity quick
 //! cargo xtask parity worlds [--ticks N] [--jobs N] [--minutes N] [--heap SIZE] [--prepare-only] [<world>...]
@@ -170,6 +171,11 @@ pub const USAGE: &str = "usage:
       server into target/recordings/ first. --ticks replays only the first N ticks. Writes
       target/parity-fuzz/ (sessions/<name>.json, found/, summary.md with one line per
       session and the distinct divergences).
+  cargo xtask parity kit <dir>
+      The replay kit: everything a machine needs to replay session recordings against
+      Vanilla without building anything (parity_fuzz release-fast, the compiled recorder and
+      its agent, the pinned server jar's address, and `replay`, which fetches and unpacks that
+      jar once and runs parity_fuzz). CI uploads it for every dev push (artifact replay-kit).
   cargo xtask parity soak [--jobs N] [--minutes N] [<scenario>...]
       Soak parity runs (#166): the long scenarios of crates/soulshale-test/scenarios/soak/
       (game days with random ticks, mob spawning, day cycle and weather) against Vanilla.
@@ -558,6 +564,7 @@ fn main() -> ExitCode {
         ["place-tags"] => place_tags::run(&repo_root()),
         ["parity", "fuzz", rest @ ..] => parity::fuzz(&repo_root(), rest),
         ["parity", "replay", rest @ ..] => parity::replay(&repo_root(), rest),
+        ["parity", "kit", out] => parity::kit(&repo_root(), Path::new(out)),
         ["parity", "soak", rest @ ..] => parity::soak(&repo_root(), rest),
         ["parity", "quick"] => parity::quick(&repo_root(), &[]),
         ["parity", "quick", "--", beside @ ..] => parity::quick(&repo_root(), beside),

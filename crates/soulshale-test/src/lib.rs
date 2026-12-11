@@ -45,6 +45,7 @@ mod snapshot;
 pub mod soak;
 pub mod stream_identity;
 pub mod trace;
+pub mod vanilla_cache;
 pub mod world;
 pub mod zone_identity;
 

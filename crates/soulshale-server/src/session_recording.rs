@@ -20,7 +20,8 @@
 //!   the loaded packs (`/reload`, `/datapack enable|disable`) ends the session; the next one
 //!   starts at once with a copy of the new packs, so every session replays on exactly the
 //!   packs it ran with;
-//! - `meta.json`: `format`, `seed`, `day_time`, `game_time`, `weather`, `difficulty`,
+//! - `meta.json`: `format`, `minecraft` (the version the packets are of), `soulshale` (the
+//!   server's version), `seed`, `day_time`, `game_time`, `weather`, `difficulty`,
 //!   `datapacks` (the enabled packs in load order: `id`, and for a pack of the world's folder
 //!   `copy`, its name in `level/datapacks/`, and `sha256` of its content, or `error` when it
 //!   could not be copied); written
@@ -834,9 +835,16 @@ impl Session {
         };
         let packs = copy_packs(&start.packs, &dir.join("level").join("datapacks"));
         let meta_head = format!(
-            "{{\"format\":1,\"seed\":{},\"day_time\":{},\"game_time\":{},\"weather\":\"{}\",\
-             \"difficulty\":\"{}\",\"datapacks\":{packs}",
-            start.seed, start.day_time, start.game_time, start.weather, start.difficulty
+            "{{\"format\":1,\"minecraft\":\"{}\",\"soulshale\":\"{}\",\"seed\":{},\
+             \"day_time\":{},\"game_time\":{},\"weather\":\"{}\",\"difficulty\":\"{}\",\
+             \"datapacks\":{packs}",
+            soulshale_data::version::VERSION_ID,
+            env!("CARGO_PKG_VERSION"),
+            start.seed,
+            start.day_time,
+            start.game_time,
+            start.weather,
+            start.difficulty
         );
         std::fs::write(dir.join("meta.json"), format!("{meta_head}}}\n"))
             .map_err(|e| e.to_string())?;

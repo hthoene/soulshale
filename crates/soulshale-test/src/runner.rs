@@ -13,12 +13,17 @@
 //! [`check_quick`] is the quick tier (`cargo xtask parity quick`, part of the quick check): the
 //! fast scenarios without the slow ones listed in `scenarios/quick-skip.txt`.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
+
+use soulshale_base::{BlockPos, ChunkPos, jcast};
+use soulshale_chunk::{BlockStates, PalettedContainer};
+use soulshale_data::block::BlockState;
 
 use crate::golden::{self, Keys};
 use crate::scenario::{OpKind, Scenario, Tier};
 use crate::trace::{Blocks, Frame, Trace};
-use crate::world::{Execution, ScenarioWorld, WorldFactory, parse_state, state_name};
+use crate::world::{Execution, ScenarioWorld, SectionRead, WorldFactory, parse_state, state_name};
 
 /// Differences listed per failing scenario.
 const DIFF_LIMIT: usize = 30;
@@ -62,13 +67,19 @@ pub fn stream(
     let mut cache = vec![u32::MAX; 1 << 16];
     // Each frame shares the unchanged blocks of the frame before (see `Frame::blocks`).
     let mut volume = Vec::new();
+    let mut sections = Sections::new();
     let frame = observe(
         world.as_mut(),
         scenario,
         &mut trace,
-        (&mut cache, &mut volume, &Blocks::default()),
+        (&mut cache, &mut volume, &Blocks::default(), &mut sections),
         0,
     )?;
+    // The actions in tick order (stable: in their order within a tick); a long session
+    // replay has thousands.
+    let mut actions: Vec<&crate::scenario::Op> = scenario.actions.iter().collect();
+    actions.sort_by_key(|a| a.tick);
+    let mut actions = actions.into_iter().peekable();
     let mut last = frame.blocks.clone();
     if !sink(&trace, frame)? {
         return Ok(trace);
@@ -82,7 +93,10 @@ pub fn stream(
         world.client_begin()?;
         let mut acted = false;
         let mut feedback = Vec::new();
-        for op in scenario.actions.iter().filter(|a| a.tick == tick) {
+        while actions.peek().is_some_and(|a| a.tick < tick) {
+            actions.next();
+        }
+        while let Some(op) = actions.next_if(|a| a.tick == tick) {
             apply_in(world.as_mut(), scenario, op, true, &mut feedback)?;
             acted = true;
         }
@@ -95,7 +109,7 @@ pub fn stream(
             world.as_mut(),
             scenario,
             &mut trace,
-            (&mut cache, &mut volume, &last),
+            (&mut cache, &mut volume, &last, &mut sections),
             tick,
         )?;
         if scenario.world.feedback {
@@ -198,33 +212,34 @@ fn apply(
     Ok(())
 }
 
+/// What the frame before saw of each section of the region (chunk x, section y, chunk z):
+/// its block container, `None` while its chunk was not loaded ([`ScenarioWorld::section_blocks`]).
+type Sections = HashMap<(i32, i32, i32), Option<PalettedContainer<BlockStates>>>;
+
 fn observe(
     world: &mut dyn ScenarioWorld,
     scenario: &Scenario,
     trace: &mut Trace,
-    (cache, blocks, last): (&mut [u32], &mut Vec<u32>, &Blocks),
+    (cache, blocks, last, sections): (&mut [u32], &mut Vec<u32>, &Blocks, &mut Sections),
     tick: u32,
 ) -> Result<Frame, String> {
     let light = scenario.world.observe_light;
     let volume: usize = trace.size().iter().product();
-    blocks.clear();
-    for i in 0..volume {
-        let pos = trace.pos_of(i);
-        let index = if world.is_loaded(pos) {
-            let state = world.block(pos);
-            let slot = &mut cache[usize::from(state.0)];
-            if *slot == u32::MAX {
-                *slot = trace.intern(&state_name(state));
-            }
-            *slot
-        } else {
-            trace.intern(crate::scenario::UNLOADED)
-        };
-        blocks.push(index);
-    }
+    let blocks = if last.len() == volume {
+        rescan(&*world, trace, cache, last, sections)
+    } else {
+        blocks.clear();
+        for i in 0..volume {
+            let pos = trace.pos_of(i);
+            let read = read_block(&*world, pos);
+            blocks.push(index_of(trace, cache, read));
+        }
+        remember_sections(&*world, trace, sections);
+        Blocks::new(blocks, last)
+    };
     let mut frame = Frame {
         tick,
-        blocks: Blocks::new(blocks, last),
+        blocks,
         ..Frame::default()
     };
     world.block_ticks(trace.min, trace.max, &mut frame.block_ticks);
@@ -256,6 +271,111 @@ fn observe(
         world.select_dimension(&scenario.world.dimension)?;
     }
     Ok(frame)
+}
+
+/// What a position of the region reads as: its block state, `None` in a chunk that is not
+/// loaded ([`crate::scenario::UNLOADED`]).
+fn read_block(world: &dyn ScenarioWorld, pos: BlockPos) -> Option<BlockState> {
+    world.is_loaded(pos).then(|| world.block(pos))
+}
+
+/// The palette index of a read ([`read_block`]), adding the state to the palette if new.
+fn index_of(trace: &mut Trace, cache: &mut [u32], read: Option<BlockState>) -> u32 {
+    match read {
+        Some(state) => {
+            let slot = &mut cache[usize::from(state.0)];
+            if *slot == u32::MAX {
+                *slot = trace.intern(&state_name(state));
+            }
+            *slot
+        }
+        None => trace.intern(crate::scenario::UNLOADED),
+    }
+}
+
+/// The sections of the region, as chunk x, section y, chunk z.
+fn region_sections(trace: &Trace) -> impl Iterator<Item = (i32, i32, i32)> {
+    let (min, max) = (trace.min, trace.max);
+    ((min.z >> 4)..=(max.z >> 4)).flat_map(move |cz| {
+        ((min.x >> 4)..=(max.x >> 4))
+            .flat_map(move |cx| ((min.y >> 4)..=(max.y >> 4)).map(move |cy| (cx, cy, cz)))
+    })
+}
+
+/// Takes what every section of the region holds as the frame's ([`Sections`]).
+fn remember_sections(world: &dyn ScenarioWorld, trace: &Trace, sections: &mut Sections) {
+    sections.clear();
+    for key in region_sections(trace) {
+        match world.section_blocks(ChunkPos::new(key.0, key.2), key.1) {
+            SectionRead::Unknown => {}
+            SectionRead::Unloaded => {
+                sections.insert(key, None);
+            }
+            SectionRead::Blocks(now) => {
+                sections.insert(key, Some(now.clone()));
+            }
+        }
+    }
+}
+
+/// The blocks of the frame after `last`: only the sections whose content changed (or is not
+/// known) are read again; equal containers read the same. New palette entries are added in
+/// y, z, x order of their blocks, as a full read adds them.
+fn rescan(
+    world: &dyn ScenarioWorld,
+    trace: &mut Trace,
+    cache: &mut [u32],
+    last: &Blocks,
+    sections: &mut Sections,
+) -> Blocks {
+    let [sx, _, sz] = trace.size();
+    let (min, max) = (trace.min, trace.max);
+    let mut blocks = last.clone();
+    let mut changed: Vec<(usize, Option<BlockState>)> = Vec::new();
+    for key in region_sections(trace) {
+        let now = match world.section_blocks(ChunkPos::new(key.0, key.2), key.1) {
+            SectionRead::Unknown => {
+                sections.remove(&key);
+                None
+            }
+            SectionRead::Unloaded => Some(None),
+            SectionRead::Blocks(blocks) => Some(Some(blocks)),
+        };
+        if let Some(now) = now {
+            if sections
+                .get(&key)
+                .is_some_and(|before| before.as_ref() == now)
+            {
+                continue;
+            }
+            sections.insert(key, now.cloned());
+        }
+        let (cx, cy, cz) = key;
+        for y in min.y.max(cy << 4)..=max.y.min((cy << 4) + 15) {
+            for z in min.z.max(cz << 4)..=max.z.min((cz << 4) + 15) {
+                for x in min.x.max(cx << 4)..=max.x.min((cx << 4) + 15) {
+                    let read = read_block(world, BlockPos::new(x, y, z));
+                    let i = (jcast::index(y - min.y) * sz + jcast::index(z - min.z)) * sx
+                        + jcast::index(x - min.x);
+                    let known = match read {
+                        Some(state) => cache[usize::from(state.0)],
+                        None => u32::MAX,
+                    };
+                    if known == u32::MAX || last.get(i) != Some(known) {
+                        changed.push((i, read));
+                    }
+                }
+            }
+        }
+    }
+    changed.sort_unstable_by_key(|c| c.0);
+    for (i, read) in changed {
+        let index = index_of(trace, cache, read);
+        if last.get(i) != Some(index) {
+            let _ = blocks.set(i, index);
+        }
+    }
+    blocks
 }
 
 /// Path of the Vanilla golden of a scenario (repository or bulk tier).
