@@ -1,5 +1,7 @@
 //! Sampling whole volumes, cached and interpolated, with shared corners.
 
+use wide::f32x4;
+
 use super::super::function::Axis;
 use super::super::kernel::{Fused, MAX_LEAVES, ops};
 use super::super::program::{Op, OpIndex, Program};
@@ -1274,10 +1276,28 @@ fn fill_cell(
             let v1 = upscale_linear(alpha_z, s10, s11);
             let step = (v1 - v0) * cell.size_y_inv;
             let start = v.index(out_x + x, out_y + y0, out_z + z);
-            for (row, slot) in (0_i32..).zip(&mut out[start..start + rows]) {
-                *slot = v0 + step * jcast::i2f(y0 + row);
-            }
+            fill_column(&mut out[start..start + rows], v0, step, y0);
         }
+    }
+}
+
+/// `fillCellY` for `interpolate_linear`: `column[row] = v0 + step * (y0 + row)`, four rows at a
+/// time. Each value is its own product and sum, so the lanes give the same bits as the scalar
+/// loop.
+#[inline(always)]
+fn fill_column(column: &mut [f32], v0: f32, step: f32, y0: i32) {
+    let (quads, tail) = column.as_chunks_mut::<4>();
+    let first = jcast::i2f(y0);
+    let (v0x4, stepx4) = (f32x4::splat(v0), f32x4::splat(step));
+    // Small whole numbers: `+ 4.0` keeps them exact, as the scalar `(float) y` is.
+    let mut y = f32x4::new([first, first + 1.0, first + 2.0, first + 3.0]);
+    for quad in quads {
+        *quad = (v0x4 + stepx4 * y).to_array();
+        y += f32x4::splat(4.0);
+    }
+    let y = y.to_array()[0];
+    for (slot, offset) in tail.iter_mut().zip([0.0, 1.0, 2.0]) {
+        *slot = v0 + step * (y + offset);
     }
 }
 

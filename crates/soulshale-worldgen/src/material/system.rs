@@ -65,6 +65,41 @@ pub(crate) fn fluid_mark_bit(x: i32, y: i32, z: i32, min_y: i32, height: i32) ->
     ((x * 16 + z) * height + (y - min_y)) as usize
 }
 
+/// Calls `f` with every set bit of `words` in `from..=to` (bits past the words are clear),
+/// highest first.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "bit offsets within a word: below 64"
+)]
+pub(crate) fn for_each_set_bit_rev(
+    words: &[u64],
+    from: usize,
+    to: usize,
+    mut f: impl FnMut(usize),
+) {
+    if from > to {
+        return;
+    }
+    let (first, last) = (from / 64, to / 64);
+    for index in (first..=last).rev() {
+        let Some(&word) = words.get(index) else {
+            continue;
+        };
+        let mut word = word;
+        if index == last && to % 64 < 63 {
+            word &= (1u64 << (to % 64 + 1)) - 1;
+        }
+        if index == first {
+            word &= !0u64 << (from % 64);
+        }
+        while word != 0 {
+            let bit = 63 - word.leading_zeros() as usize;
+            f(index * 64 + bit);
+            word &= !(1u64 << bit);
+        }
+    }
+}
+
 impl ColumnTerrain<'_> {
     fn fluid_marked(&self, x: i32, y: i32, z: i32, min_y: i32, height: i32) -> bool {
         let bit = fluid_mark_bit(x, y, z, min_y, height);
@@ -686,20 +721,28 @@ impl MaterialSystem {
         );
         let mask = terrain
             .mask
-            .filter(|mask| (min_y..=top).any(|y| mask.get(lx, y, lz)));
+            .filter(|mask| mask.any_in_column(lx, lz, min_y, top));
         let Some(mask) = mask else {
-            for y in (min_y..=top).rev() {
-                if terrain.fluid_marked(lx, y, lz, min_y, height) {
-                    chunk.mark_post_processing(block_x, y, block_z);
-                }
+            // The marked fluids top down, straight from the set bits of the column.
+            if top >= min_y {
+                let base = fluid_mark_bit(lx, min_y, lz, min_y, height);
+                let last = fluid_mark_bit(lx, top, lz, min_y, height);
+                for_each_set_bit_rev(terrain.fluid_marks, base, last, |bit| {
+                    chunk.mark_post_processing(block_x, min_y + jcast::len(bit - base), block_z);
+                });
             }
             return;
         };
         let (mut solid_above, mut fluid_height) = (0, i32::MIN);
         let mut next_ceiling = i32::MAX;
         let mut carved_top = false;
+        // The column as it is before the walk: the walk only changes the block it is at, and
+        // reads that one and those below it.
+        let mut column = Vec::with_capacity(jcast::index(top - min_y + 1));
+        chunk.column_states(block_x, block_z, min_y, top, &mut column);
+        let state_at = |y: i32| column[jcast::index(y - min_y)];
         for y in (min_y..=top).rev() {
-            let state = chunk.block(block_x, y, block_z);
+            let state = state_at(y);
             let carved = mask.get(lx, y, lz);
             if state.is_air() {
                 (solid_above, fluid_height) = (0, i32::MIN);
@@ -719,7 +762,7 @@ impl MaterialSystem {
             if y <= next_ceiling {
                 next_ceiling = (min_y..y)
                     .rev()
-                    .find(|&below| kind_of(chunk.block(block_x, below, block_z)) != STONE)
+                    .find(|&below| kind_of(state_at(below)) != STONE)
                     .map_or(WAY_BELOW_MIN_Y, |below| below + 1);
             }
             solid_above += 1;
