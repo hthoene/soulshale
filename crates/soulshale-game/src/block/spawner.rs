@@ -717,7 +717,7 @@ fn delay(level: &mut Level, holder: Holder) {
                         event: 1,
                     },
                 );
-                level.output().nearby_packets.push((at, 160.0, packet));
+                level.output().push_nearby((at, 160.0, packet));
             }
         }
     }

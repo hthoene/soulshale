@@ -179,11 +179,9 @@ fn trigger_event(level: &mut Level, state: BlockState, pos: BlockPos, _: i32, pa
             f64::from(pos.y) + 0.5,
             f64::from(pos.z) + 0.5,
         );
-        level.output().nearby_packets.push((
-            at,
-            48.0,
-            soulshale_protocol::SharedPacket::of(&packet),
-        ));
+        level
+            .output()
+            .push_nearby((at, 48.0, soulshale_protocol::SharedPacket::of(&packet)));
         return true;
     }
     if sound == u16::MAX {

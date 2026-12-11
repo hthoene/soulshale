@@ -245,6 +245,45 @@ pub struct LevelOutput {
         f64,
         Arc<soulshale_protocol::SharedPacket>,
     )>,
+    /// The kinds of the events above in the order they happened: Vanilla sends each when it
+    /// happens. Events added without an entry follow those of their kind that have one.
+    pub order: Vec<EventKind>,
+    /// How many of [`Self::order`] happened before `broadcastChangedChunks`.
+    pub before_chunks: usize,
+}
+
+/// The kind of an event of [`LevelOutput`], for [`LevelOutput::order`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventKind {
+    /// [`LevelOutput::global_level_events`].
+    Global,
+    /// [`LevelOutput::level_events`].
+    Level,
+    /// [`LevelOutput::particles`].
+    Particles,
+    /// [`LevelOutput::explosions`].
+    Explosion,
+    /// [`LevelOutput::sounds`].
+    Sound,
+    /// [`LevelOutput::nearby_packets`].
+    Nearby,
+    /// [`LevelOutput::block_events`].
+    Block,
+}
+
+impl LevelOutput {
+    /// Adds a packet for the players near a position (position, range, packet).
+    pub fn push_nearby(
+        &mut self,
+        entry: (
+            soulshale_base::Vec3,
+            f64,
+            Arc<soulshale_protocol::SharedPacket>,
+        ),
+    ) {
+        self.nearby_packets.push(entry);
+        self.order.push(EventKind::Nearby);
+    }
 }
 
 /// The game state of one world.
@@ -1157,6 +1196,7 @@ impl Level {
             seed,
             except,
         });
+        self.output.order.push(EventKind::Sound);
     }
 
     /// `playSound(null, entity, sound, source, volume, pitch)`: a sound that follows the entity
@@ -1188,12 +1228,13 @@ impl Level {
             },
         );
         let range = f64::from(if volume > 1.0 { 16.0 * volume } else { 16.0 });
-        self.output().nearby_packets.push((pos, range, packet));
+        self.output().push_nearby((pos, range, packet));
     }
 
     /// `globalLevelEvent(event, pos, data)`.
     pub fn global_level_event(&mut self, event: i32, pos: BlockPos, data: i32) {
         self.output.global_level_events.push((event, pos, data));
+        self.output.order.push(EventKind::Global);
     }
 
     /// `levelEvent(source, event, pos, data)`.
@@ -1204,6 +1245,7 @@ impl Level {
             data,
             source,
         });
+        self.output.order.push(EventKind::Level);
     }
 
     /// Restarts the seeds of new entities' randoms from `seed` (on this thread, see

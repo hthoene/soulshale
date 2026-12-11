@@ -1336,6 +1336,8 @@ fn run_server_command_at(
                 signed: None,
             };
             run_line(&mut env, line, source);
+            drop(env);
+            world.pair_added(global);
         }
         Err(e) => {
             if matches!(source.kind, SourceKind::Console | SourceKind::Rcon(_)) {

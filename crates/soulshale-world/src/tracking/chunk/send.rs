@@ -5,7 +5,7 @@ use soulshale_base::math::java_round;
 
 use super::{Spans, SyncState, TELEPORT_DELAY, Tracked};
 use crate::entity::{CoreColumns, EntityFlags, Rotation};
-use crate::tracking::{EntityUpdate, TrackerOutput};
+use crate::tracking::{EntityUpdate, PathStep, TrackerOutput};
 
 /// The position sync of an entity with [`EntityFlags::POSITION_SYNC`].
 #[inline]
@@ -29,9 +29,39 @@ pub(super) fn position_sync(
         x_rot: rot.x_rot,
         y_head_rot: rot.y_head_rot,
         on_ground: flags.contains(EntityFlags::ON_GROUND),
+        step: None,
     };
     out.push(entry.id, entry.network_id, update, span);
     entry.sync.base = pos;
+}
+
+/// Living entities (`stepped`) track their path (`SteppedInterpolationTracker.updateTracking`):
+/// counts the tick and returns `stepped`.
+#[inline]
+pub(super) fn count_step(sync: &mut SyncState, stepped: bool) -> bool {
+    if stepped {
+        sync.since_step = sync.since_step.saturating_add(1);
+    }
+    stepped
+}
+
+/// `getPositionPath` of a living entity: one step after the ticks since the last update,
+/// then `clear`.
+#[inline]
+pub(super) fn take_step(
+    sync: &mut SyncState,
+    stepped: bool,
+    flags: EntityFlags,
+) -> Option<PathStep> {
+    if !stepped {
+        return None;
+    }
+    let step = (sync.since_step > 0).then_some(PathStep {
+        ticks: sync.since_step,
+        start_immediately: flags.contains(EntityFlags::HAS_IMPULSE),
+    });
+    sync.since_step = 0;
+    step
 }
 
 /// What [`move_packet`] reads of the entity this tick.
@@ -43,6 +73,8 @@ pub(super) struct Now {
     pub(super) y_rot: i8,
     pub(super) x_rot: i8,
     pub(super) rot_changed: bool,
+    /// The step of a living entity's path.
+    pub(super) step: Option<PathStep>,
 }
 
 /// The movement packet of an entity that is neither a passenger nor a minecart with steps,
@@ -63,6 +95,7 @@ pub(super) fn move_packet(
         y_rot,
         x_rot,
         rot_changed,
+        step,
     } = now;
     let mut sent_pos = false;
     let mut sent_rot = false;
@@ -88,6 +121,7 @@ pub(super) fn move_packet(
                     y_rot,
                     x_rot,
                     on_ground,
+                    step,
                 });
                 sent_pos = true;
                 sent_rot = true;
@@ -97,6 +131,7 @@ pub(super) fn move_packet(
                     dy,
                     dz,
                     on_ground,
+                    step,
                 });
                 sent_pos = true;
             } else if rot_changed {
@@ -118,6 +153,7 @@ pub(super) fn move_packet(
                 x_rot: rot.x_rot,
                 y_head_rot: rot.y_head_rot,
                 on_ground,
+                step,
             });
             sent_pos = true;
             sent_rot = true;

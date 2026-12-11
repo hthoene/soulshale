@@ -55,7 +55,7 @@ pub(crate) fn level_info(
     packs: Option<&LoadedPacks>,
     levels: Vec<Identifier>,
     (dimension, kind): (&str, &str),
-    is_flat: bool,
+    (is_flat, sea_level): (bool, i32),
     spawn: (Vec3, f32),
 ) -> LevelInfo {
     let properties = &config.properties;
@@ -74,7 +74,7 @@ pub(crate) fn level_info(
         dimension_type: i32::try_from(registry_index(packs, "minecraft:dimension_type", kind))
             .unwrap_or(0),
         is_flat,
-        sea_level: 63,
+        sea_level,
         spawn,
         max_players: properties.max_players,
         view_distance: i32::from(view_distance),
@@ -294,7 +294,7 @@ pub(crate) fn prepare(
                 packs.as_ref(),
                 levels.clone(),
                 (dimension, kind),
-                is_flat,
+                (is_flat, world_gen.sea_level_of(packs.as_ref(), dimension)),
                 spawn,
             );
             let mut players = WorldPlayers::new(level, player_store.clone());

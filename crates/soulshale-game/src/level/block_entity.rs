@@ -1325,6 +1325,14 @@ impl Level {
 /// `BlockEntity.getUpdateTag`: what clients see of a block entity, `None` for kinds whose
 /// client data is empty.
 pub fn update_tag(entity: &BlockEntity, state: BlockState) -> Option<Compound> {
+    // Vanilla's tags are hash maps: their entries go out in hash order.
+    let mut tag = update_tag_entries(entity, state)?;
+    tag.sort_java_hash_order_deep();
+    Some(tag)
+}
+
+/// The entries of [`update_tag`].
+fn update_tag_entries(entity: &BlockEntity, state: BlockState) -> Option<Compound> {
     match entity {
         BlockEntity::Sign(sign) => {
             let mut nbt = Compound::new();

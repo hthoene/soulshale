@@ -94,15 +94,15 @@ fn apply(level: &mut Level, out: Vec<Effect>, mut cx: MobContext) {
         match effect {
             Effect::Tracking { entity, packet, .. } => {
                 if let Some(pos) = level.entities.store.get(entity).map(|e| e.pos()) {
-                    level.output().nearby_packets.push((pos, 160.0, packet));
+                    level.output().push_nearby((pos, 160.0, packet));
                 }
             }
             Effect::TrackingAt { pos, packet, .. } => {
-                level.output().nearby_packets.push((pos, 160.0, packet));
+                level.output().push_nearby((pos, 160.0, packet));
             }
             Effect::Nearby {
                 pos, range, packet, ..
-            } => level.output().nearby_packets.push((pos, range, packet)),
+            } => level.output().push_nearby((pos, range, packet)),
             Effect::DropItem {
                 uuid,
                 random,

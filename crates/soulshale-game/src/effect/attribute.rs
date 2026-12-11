@@ -419,6 +419,51 @@ pub fn encode_update(
     out
 }
 
+/// One `update_attributes` body of the entity of `first` with the attributes of both, in id
+/// order (`second`'s where both have one): Vanilla syncs all of an entity's dirty attributes
+/// in one packet. `None` if a body does not parse.
+pub fn merge_updates(first: &[u8], second: &[u8]) -> Option<Vec<u8>> {
+    use soulshale_protocol::codec::{Reader, write_varint};
+    /// The entity and each attribute's id with its encoded entry.
+    type Entries<'a> = (i32, Vec<(i32, &'a [u8])>);
+    fn entries(body: &[u8]) -> Option<Entries<'_>> {
+        let mut r = Reader::new(body);
+        let entity = r.varint().ok()?;
+        let count = r.varint().ok()?;
+        let mut out = Vec::new();
+        for _ in 0..count {
+            let start = body.len() - r.remaining();
+            let id = r.varint().ok()?;
+            r.skip(8).ok()?;
+            for _ in 0..r.varint().ok()? {
+                let len = usize::try_from(r.varint().ok()?).ok()?;
+                r.skip(len).ok()?;
+                r.skip(8).ok()?;
+                r.varint().ok()?;
+            }
+            let end = body.len() - r.remaining();
+            out.push((id, body.get(start..end)?));
+        }
+        Some((entity, out))
+    }
+    let (entity, mut all) = entries(first)?;
+    let (_, more) = entries(second)?;
+    for (id, bytes) in more {
+        match all.iter_mut().find(|(a, _)| *a == id) {
+            Some(slot) => slot.1 = bytes,
+            None => all.push((id, bytes)),
+        }
+    }
+    all.sort_by_key(|(id, _)| *id);
+    let mut out = Vec::with_capacity(first.len() + second.len());
+    write_varint(&mut out, entity);
+    write_varint(&mut out, i32::try_from(all.len()).ok()?);
+    for (_, bytes) in all {
+        out.extend_from_slice(bytes);
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

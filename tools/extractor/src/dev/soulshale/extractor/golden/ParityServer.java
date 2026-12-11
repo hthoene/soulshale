@@ -16,6 +16,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.HolderGetter;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.HolderSet;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -26,6 +27,7 @@ import net.minecraft.server.TickTask;
 import net.minecraft.server.WorldLoader;
 import net.minecraft.server.WorldStem;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ThreadedLevelLightEngine;
 import net.minecraft.server.level.progress.LoggingLevelLoadListener;
 import net.minecraft.server.notifications.EmptyNotificationService;
@@ -445,6 +447,32 @@ public final class ParityServer extends MinecraftServer {
         }
       } while (engine.hasLightWork());
     }
+  }
+
+  /**
+   * Runs each light engine until the light work queued so far is done, then the main thread
+   * tasks it posted (the changed sections of the chunk holders).
+   *
+   * <p>As {@link #settleLight()} for the light of the levels' changes only: the task waited for
+   * is one of a player's chunk, which runs after the light work queued before it but not after
+   * that of chunks generating further out. The packets of a tick then carry the light of the
+   * changes of the tick before, as on a server with time left, instead of racing the thread.
+   */
+  public void settleChangedLight() {
+    for (ServerLevel level : getAllLevels()) {
+      ThreadedLevelLightEngine engine = level.getChunkSource().getLightEngine();
+      for (ServerPlayer player : level.players()) {
+        CompletableFuture<?> done =
+            engine.waitForPendingTasks(
+                SectionPos.blockToSectionCoord(player.getBlockX()),
+                SectionPos.blockToSectionCoord(player.getBlockZ()));
+        while (!done.isDone()) {
+          engine.tryScheduleUpdate();
+          Thread.onSpinWait();
+        }
+      }
+    }
+    drainTasks();
   }
 
   /** Runs pending server and chunk tasks until none is left. */

@@ -1241,6 +1241,7 @@ impl Session {
             let steps: Vec<[i16; 3]> = match d {
                 pcb::VecDelta::Linear(d) => vec![*d],
                 pcb::VecDelta::Stepped(s, _) => s.iter().map(|(_, d)| *d).collect(),
+                pcb::VecDelta::OneStep(_, d, _) => vec![*d],
             };
             for d in steps {
                 for (p, v) in e.pos.iter_mut().zip(d) {

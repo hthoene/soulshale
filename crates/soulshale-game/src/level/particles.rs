@@ -180,6 +180,7 @@ impl Level {
         self.output
             .particles
             .push(packet(particle, pos, count, dist, speed));
+        self.output.order.push(super::EventKind::Particles);
     }
 
     /// `broadcastEntityEvent(entity, event)` for the players near the entity.
@@ -192,7 +193,7 @@ impl Level {
         else {
             return;
         };
-        self.output.nearby_packets.push((
+        self.output.push_nearby((
             pos,
             160.0,
             soulshale_protocol::SharedPacket::of(
@@ -207,6 +208,7 @@ impl Level {
     /// `sendParticles` with all of the packet's fields.
     pub fn send_particles_packet(&mut self, packet: LevelParticles) {
         self.output.particles.push(packet);
+        self.output.order.push(super::EventKind::Particles);
     }
 }
 

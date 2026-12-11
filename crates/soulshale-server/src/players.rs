@@ -97,6 +97,8 @@ pub(crate) struct FanOut {
     last_sizes: Vec<Vec<usize>>,
     /// The synched data sent of each entity: `set_entity_data` carries only what changed.
     data: DataSync,
+    /// The attribute changes due this tick by entity, for [`EntityUpdate::Attributes`].
+    pub(crate) attributes: Vec<(EntityId, Arc<SharedPacket>)>,
 }
 
 impl FanOut {
@@ -222,6 +224,11 @@ impl FanOut {
                 self.data
                     .changes(entities, message.entity, message.network_id.0)
                     .map(|p| vec![p])
+            } else if matches!(message.update, EntityUpdate::Attributes) {
+                self.attributes
+                    .iter()
+                    .find(|(e, _)| *e == message.entity)
+                    .map(|(_, p)| vec![Arc::clone(p)])
             } else {
                 encode_update(message, entities)
             };
@@ -606,6 +613,25 @@ impl WorldPlayers {
         self.mark_dirty_attributes(entities);
     }
 
+    /// `setSprinting` of the players since the last tracking: their movement speed with the
+    /// sprinting modifier or without, for this tick's tracking.
+    pub(crate) fn sprint_attributes(&mut self, entities: &mut Entities) {
+        let (store, parts) = entities.split_parts();
+        for (id, player) in parts.iter_mut().flat_map(|p| p.players.iter_mut()) {
+            let Some(entity) = store.get(id) else {
+                continue;
+            };
+            let sprinting = entity.flags().contains(EntityFlags::SPRINTING);
+            let network_id = entity.network_id().0;
+            if let Some(update) =
+                soulshale_game::effect::living::player_sprint_update(network_id, player, sprinting)
+            {
+                self.dirty_attributes.push((id, update));
+            }
+        }
+        self.mark_dirty_attributes(entities);
+    }
+
     /// The movement speed instances the mobs' first `aiStep` created, for this tick's
     /// tracking.
     pub(crate) fn mob_speed_instances(&mut self, entities: &Entities, mobs: &[EntityId]) {
@@ -623,6 +649,43 @@ impl WorldPlayers {
         }
     }
 
+    /// The attribute changes of a player leaving for another world (the same
+    /// `ServerPlayer` sends them from there).
+    pub(crate) fn take_dirty_attributes(
+        &mut self,
+        id: EntityId,
+    ) -> Vec<soulshale_protocol::packets::play::clientbound::UpdateAttributes> {
+        let mut taken = Vec::new();
+        self.dirty_attributes.retain_mut(|(e, packet)| {
+            if *e != id {
+                return true;
+            }
+            taken.push(std::mem::replace(
+                packet,
+                soulshale_protocol::packets::play::clientbound::UpdateAttributes {
+                    body: Vec::new(),
+                },
+            ));
+            false
+        });
+        taken
+    }
+
+    /// The attribute changes a player brought from another world, for this world's tracking.
+    pub(crate) fn add_dirty_attributes(
+        &mut self,
+        entities: &mut Entities,
+        id: EntityId,
+        updates: Vec<soulshale_protocol::packets::play::clientbound::UpdateAttributes>,
+    ) {
+        if updates.is_empty() {
+            return;
+        }
+        self.dirty_attributes
+            .extend(updates.into_iter().map(|u| (id, u)));
+        self.mark_dirty_attributes(entities);
+    }
+
     /// Flags the entities with attribute changes waiting for the tracker.
     pub(crate) fn mark_dirty_attributes(&self, entities: &mut Entities) {
         for (id, _) in &self.dirty_attributes {
@@ -633,17 +696,17 @@ impl WorldPlayers {
     }
 
     /// `ServerEntity.sendDirtyEntityData`: the attribute changes of the entities the tracker
-    /// updated this tick (`due`) to them and their viewers; the others wait.
-    pub(crate) fn send_dirty_attributes(
+    /// updated this tick (`due`), one packet per entity, for the fan-out to send in the
+    /// tracker's order; the others wait.
+    pub(crate) fn take_due_attributes(
         &mut self,
         entities: &mut Entities,
-        tracker: &dyn soulshale_world::tracking::EntityTracker,
         due: &[EntityId],
-    ) {
+    ) -> Vec<(EntityId, Arc<SharedPacket>)> {
         if self.dirty_attributes.is_empty() {
-            return;
+            return Vec::new();
         }
-        let mut sent = Vec::new();
+        let mut sent: Vec<(EntityId, Vec<u8>)> = Vec::new();
         self.dirty_attributes.retain_mut(|(id, packet)| {
             if entities.store.get(*id).is_none() {
                 return false;
@@ -651,7 +714,18 @@ impl WorldPlayers {
             if !due.contains(id) {
                 return true;
             }
-            sent.push((*id, std::mem::take(&mut packet.body)));
+            let body = std::mem::take(&mut packet.body);
+            // All of an entity's dirty attributes go out in one packet (`getAttributesToSync`).
+            match sent.iter_mut().find(|(e, _)| e == id) {
+                Some((_, merged)) => {
+                    if let Some(both) =
+                        soulshale_game::effect::attribute::merge_updates(merged, &body)
+                    {
+                        *merged = both;
+                    }
+                }
+                None => sent.push((*id, body)),
+            }
             false
         });
         for (id, _) in &sent {
@@ -659,19 +733,16 @@ impl WorldPlayers {
                 entity.set_flags(EntityFlags::ATTRIBUTES_DIRTY, false);
             }
         }
-        for (id, body) in sent {
-            let packet = SharedPacket::of(
-                &soulshale_protocol::packets::play::clientbound::UpdateAttributes { body },
-            );
-            if let Some(p) = entities.player(id) {
-                p.connection.sink.send_shared(&packet);
-            }
-            for viewer in tracker.seen_by(id) {
-                if let Some(p) = entities.player(*viewer) {
-                    p.connection.sink.send_shared(&packet);
-                }
-            }
-        }
+        sent.into_iter()
+            .map(|(id, body)| {
+                (
+                    id,
+                    SharedPacket::of(
+                        &soulshale_protocol::packets::play::clientbound::UpdateAttributes { body },
+                    ),
+                )
+            })
+            .collect()
     }
 
     pub(crate) fn send_entity_updates(

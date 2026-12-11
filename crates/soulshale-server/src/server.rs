@@ -670,9 +670,14 @@ impl Server {
             level.clocks().tick(advance);
         }
         let interval = u64::from(self.config.server.survival.time_sync_interval.max(1));
-        if self.tick_count.is_multiple_of(interval) {
-            crate::survival::broadcast_all(&self.global, &crate::survival::game_time_sync(level));
-        }
+        let sync = if self.tick_count.is_multiple_of(interval) {
+            level.game_time()
+        } else {
+            i64::MIN
+        };
+        level
+            .time_sync
+            .store(sync, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Builds ahead, in the background, what a join needs and an empty server released: the

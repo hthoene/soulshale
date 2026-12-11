@@ -14,7 +14,7 @@ use std::sync::Arc;
 use soulshale_base::hash::FxHashMap;
 use soulshale_base::{BlockPos, ChunkPos, SectionPos};
 use soulshale_game::entities::Entities;
-use soulshale_game::level::{Level, LevelOutput, SectionChanges};
+use soulshale_game::level::{EventKind, Level, LevelOutput, SectionChanges};
 use soulshale_protocol::SharedPacket;
 use soulshale_protocol::codec::{write_varint, write_varlong};
 use soulshale_protocol::ids::play::clientbound as ids;
@@ -60,7 +60,9 @@ impl WorldUpdates {
     /// go out with this tick's [`Self::broadcast`]. Those of block events, the dragon fight,
     /// entities, block entities and players later in the tick go out the next tick.
     pub(crate) fn chunk_source_tick(&mut self, level: &mut Level) {
-        let changed = std::mem::take(&mut level.output().changed);
+        let out = level.output();
+        out.before_chunks = out.order.len();
+        let changed = std::mem::take(&mut out.changed);
         merge_changes(&mut self.ready, changed);
     }
 
@@ -76,10 +78,21 @@ impl WorldUpdates {
         let mut output = std::mem::take(level.output());
         let later = std::mem::replace(&mut output.changed, std::mem::take(&mut self.ready));
         self.encode_chunks(level, &mut output);
+        // `sendBlockUpdated` after `broadcastChangedChunks`: the block entity's data goes out
+        // with its block in the next tick's broadcast.
+        output.block_entity_updates.retain(|&pos| {
+            later
+                .get(&pos.section())
+                .is_none_or(|c| !c.positions().contains(&pos))
+        });
         let entities = &level.entities;
-        // Vanilla sends level events when they happen, before the chunk holders broadcast the
-        // block changes of the tick.
-        send_level_events(&mut output, entities, global, world);
+        let targets = EventTargets::new(entities, global, world);
+        let mut done = Sent::default();
+        // Vanilla sends events when they happen: those before `broadcastChangedChunks` (the
+        // players' packets, scheduled and random ticks) before the chunk holders broadcast the
+        // block changes of the tick, the block events and entities' after.
+        let before = output.before_chunks.min(output.order.len());
+        send_events_in_order(&output, &mut done, (0, before), &targets);
         if !self.per_chunk.is_empty() {
             for (_, player) in entities.all_players() {
                 let chunks = &player.connection.chunks;
@@ -130,11 +143,8 @@ impl WorldUpdates {
                 }
             }
         }
-        for event in output.block_events.drain(..) {
-            let packet = block_event(event.pos, event.block.0, event.a, event.b);
-            send_near(entities, event.pos, None, &packet);
-        }
-        send_sounds(&mut output, entities);
+        send_events_in_order(&output, &mut done, (before, output.order.len()), &targets);
+        send_rest_and_clear(&mut output, &mut done, &targets);
         // Hand the emptied buffers back to the level.
         let reuse = level.output();
         if reuse.changed.is_empty()
@@ -179,10 +189,16 @@ impl WorldUpdates {
             explosions: std::mem::take(&mut out.explosions),
             sounds: std::mem::take(&mut out.sounds),
             nearby_packets: std::mem::take(&mut out.nearby_packets),
+            order: std::mem::take(&mut out.order),
             ..LevelOutput::default()
         };
-        send_level_events(&mut output, &level.entities, global, world);
-        send_sounds(&mut output, &level.entities);
+        out.before_chunks = 0;
+        let targets = EventTargets::new(&level.entities, global, world);
+        let mut sent = Sent::default();
+        // Block events of the connection tick run with the next tick's.
+        output.order.retain(|&k| k != EventKind::Block);
+        send_events_in_order(&output, &mut sent, (0, output.order.len()), &targets);
+        send_rest_and_clear(&mut output, &mut sent, &targets);
     }
 
     /// Light updates first, then the changed blocks of each section, per chunk, each followed
@@ -677,53 +693,162 @@ pub(crate) fn level_event_packet(
     SharedPacket::new(body)
 }
 
-/// The global level events, level events and particles of `output`.
-fn send_level_events(
-    output: &mut LevelOutput,
-    entities: &Entities,
-    global: &crate::global::Global,
+/// How far [`send_events_in_order`] got through each kind of event of an output.
+#[derive(Debug, Default)]
+struct Sent {
+    global: usize,
+    level: usize,
+    particles: usize,
+    explosions: usize,
+    sounds: usize,
+    nearby: usize,
+    block: usize,
+}
+
+/// Where the events of an output go.
+struct EventTargets<'a> {
+    entities: &'a Entities,
+    global: &'a crate::global::Global,
     world: crate::world::WorldId,
-) {
-    if !output.global_level_events.is_empty() {
+    /// `globalSoundEvents`.
+    global_sounds: bool,
+}
+
+impl<'a> EventTargets<'a> {
+    fn new(
+        entities: &'a Entities,
+        global: &'a crate::global::Global,
+        world: crate::world::WorldId,
+    ) -> Self {
         let global_sounds = global
             .level
             .rules()
             .bool(soulshale_game::survival::rules::Rule::GLOBAL_SOUND_EVENTS);
-        for (event, pos, data) in output.global_level_events.drain(..) {
-            global_level_event(entities, global, world, global_sounds, (event, pos, data));
+        EventTargets {
+            entities,
+            global,
+            world,
+            global_sounds,
         }
-    }
-    for event in output.level_events.drain(..) {
-        let packet = level_event(event.event, event.pos, event.data);
-        send_near(entities, event.pos, event.source, &packet);
-    }
-    for particles in output.particles.drain(..) {
-        send_particles(entities, &particles);
     }
 }
 
-/// The explosions, sounds and nearby packets of `output`.
-fn send_sounds(output: &mut LevelOutput, entities: &Entities) {
-    for explosion in output.explosions.drain(..) {
-        send_explosion(entities, &explosion);
+/// Sends the events `output.order[from..to]` names, each the next of its kind: Vanilla sends
+/// them as they happen (level events, particles, explosions, sounds, entity packets and the
+/// block events that ran).
+fn send_events_in_order(
+    output: &LevelOutput,
+    sent: &mut Sent,
+    (from, to): (usize, usize),
+    targets: &EventTargets<'_>,
+) {
+    for &kind in output.order.get(from..to).unwrap_or(&[]) {
+        send_event(output, sent, kind, targets);
     }
-    for sound in output.sounds.drain(..) {
-        let packet = sound_packet(&sound);
-        // `SoundEvent.getRange(volume)`.
-        let range = if sound.volume > 1.0 {
-            16.0 * f64::from(sound.volume)
-        } else {
-            16.0
-        };
-        send_within(
-            entities,
-            (sound.x, sound.y, sound.z),
-            range,
-            sound.except,
-            &packet,
-        );
+}
+
+/// Sends the next event of `kind`, if there is one.
+fn send_event(output: &LevelOutput, sent: &mut Sent, kind: EventKind, targets: &EventTargets<'_>) {
+    let entities = targets.entities;
+    match kind {
+        EventKind::Global => {
+            if let Some(&event) = output.global_level_events.get(sent.global) {
+                sent.global += 1;
+                global_level_event(
+                    entities,
+                    targets.global,
+                    targets.world,
+                    targets.global_sounds,
+                    event,
+                );
+            }
+        }
+        EventKind::Level => {
+            if let Some(event) = output.level_events.get(sent.level) {
+                sent.level += 1;
+                let packet = level_event(event.event, event.pos, event.data);
+                send_near(entities, event.pos, event.source, &packet);
+            }
+        }
+        EventKind::Particles => {
+            if let Some(particles) = output.particles.get(sent.particles) {
+                sent.particles += 1;
+                send_particles(entities, particles);
+            }
+        }
+        EventKind::Explosion => {
+            if let Some(explosion) = output.explosions.get(sent.explosions) {
+                sent.explosions += 1;
+                send_explosion(entities, explosion);
+            }
+        }
+        EventKind::Sound => {
+            if let Some(sound) = output.sounds.get(sent.sounds) {
+                sent.sounds += 1;
+                let packet = sound_packet(sound);
+                // `SoundEvent.getRange(volume)`.
+                let range = if sound.volume > 1.0 {
+                    16.0 * f64::from(sound.volume)
+                } else {
+                    16.0
+                };
+                send_within(
+                    entities,
+                    (sound.x, sound.y, sound.z),
+                    range,
+                    sound.except,
+                    &packet,
+                );
+            }
+        }
+        EventKind::Nearby => {
+            if let Some((pos, range, packet)) = output.nearby_packets.get(sent.nearby) {
+                sent.nearby += 1;
+                send_within(entities, (pos.x, pos.y, pos.z), *range, None, packet);
+            }
+        }
+        EventKind::Block => {
+            if let Some(event) = output.block_events.get(sent.block) {
+                sent.block += 1;
+                let packet = block_event(event.pos, event.block.0, event.a, event.b);
+                send_near(entities, event.pos, None, &packet);
+            }
+        }
     }
-    for (pos, range, packet) in output.nearby_packets.drain(..) {
-        send_within(entities, (pos.x, pos.y, pos.z), range, None, &packet);
+}
+
+/// Sends the events no entry of `output.order` named, kind by kind, then empties the
+/// output's events (keeping their buffers).
+fn send_rest_and_clear(output: &mut LevelOutput, sent: &mut Sent, targets: &EventTargets<'_>) {
+    let rest = [
+        (
+            EventKind::Global,
+            output.global_level_events.len(),
+            sent.global,
+        ),
+        (EventKind::Level, output.level_events.len(), sent.level),
+        (EventKind::Particles, output.particles.len(), sent.particles),
+        (EventKind::Block, output.block_events.len(), sent.block),
+        (
+            EventKind::Explosion,
+            output.explosions.len(),
+            sent.explosions,
+        ),
+        (EventKind::Sound, output.sounds.len(), sent.sounds),
+        (EventKind::Nearby, output.nearby_packets.len(), sent.nearby),
+    ];
+    for (kind, len, done) in rest {
+        for _ in done..len {
+            send_event(output, sent, kind, targets);
+        }
     }
+    output.global_level_events.clear();
+    output.level_events.clear();
+    output.particles.clear();
+    output.block_events.clear();
+    output.explosions.clear();
+    output.sounds.clear();
+    output.nearby_packets.clear();
+    output.order.clear();
+    output.before_chunks = 0;
 }

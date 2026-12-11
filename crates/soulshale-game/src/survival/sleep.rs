@@ -520,7 +520,7 @@ pub fn stop_sleep_in_bed(
         return;
     };
     let (network_id, uuid, at, yaw) = (e.network_id().0, e.uuid(), e.pos(), e.rot().y_rot);
-    level.output().nearby_packets.push((
+    level.output().push_nearby((
         at,
         64.0,
         SharedPacket::of(&Animate {

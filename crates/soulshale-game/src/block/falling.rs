@@ -989,12 +989,12 @@ fn landed_packets(level: &mut Level, id: EntityId, pos: BlockPos) {
     };
     let range = f64::from(tracking_range());
     let out = level.output();
-    out.nearby_packets.push((
+    out.push_nearby((
         at,
         range,
         soulshale_protocol::SharedPacket::of(&BlockUpdate { pos: wire, state }),
     ));
-    out.nearby_packets.push((
+    out.push_nearby((
         at,
         range,
         soulshale_protocol::SharedPacket::of(&AddTransientBlock { pos: wire, state }),

@@ -200,6 +200,7 @@ impl Session {
                     pcb::PositionPath::Stepped(steps, _) => {
                         steps.last().map(|(p, _)| *p).unwrap_or_default()
                     }
+                    pcb::PositionPath::OneStep(p, ..) => *p,
                 };
                 if let Some(e) = self
                     .world

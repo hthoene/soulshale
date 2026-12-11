@@ -98,8 +98,7 @@ pub fn send_teleport_transition(
         let range = f64::from(kind.info().tracking_range.saturating_mul(16));
         level
             .output()
-            .nearby_packets
-            .push((old_pos, range, SharedPacket::of(&absolute)));
+            .push_nearby((old_pos, range, SharedPacket::of(&absolute)));
     }
 }
 

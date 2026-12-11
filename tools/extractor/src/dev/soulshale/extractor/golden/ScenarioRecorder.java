@@ -789,6 +789,8 @@ public final class ScenarioRecorder {
         server.step();
         if (settleLight) {
           server.settleLight();
+        } else {
+          server.settleChangedLight();
         }
         // The connection tick of the players (`ServerGamePacketListenerImpl.tick`), which the
         // server runs after the levels.

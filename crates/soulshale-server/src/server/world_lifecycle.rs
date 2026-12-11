@@ -352,7 +352,10 @@ impl Server {
             packs.as_deref(),
             levels,
             (key, kind),
-            world_gen.is_flat_of(key),
+            (
+                world_gen.is_flat_of(key),
+                world_gen.sea_level_of(packs.as_deref(), key),
+            ),
             spawn,
         );
         let players = crate::players::WorldPlayers::new(level, self.player_store.clone());

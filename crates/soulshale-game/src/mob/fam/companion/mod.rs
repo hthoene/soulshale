@@ -451,9 +451,10 @@ pub fn encode_tamable(w: &mut DataWriter<'_>, m: &MobData) {
     w.optional_uuid(19, m.owner);
 }
 
-/// A registry holder value (variants): always sent.
-pub fn encode_holder(w: &mut DataWriter<'_>, id: u8, serializer: i32, v: i32) {
-    w.varint(id, serializer, v, -1);
+/// A registry holder value (variants), sent when it is not the entity's default holder
+/// (`getDefaultOrAny` of `defineSynchedData`).
+pub fn encode_holder(w: &mut DataWriter<'_>, id: u8, serializer: i32, v: i32, default: i32) {
+    w.varint(id, serializer, v, default);
 }
 
 /// A `LONG` item.

@@ -375,6 +375,7 @@ impl Level {
             timer.record(event.pos, mark, || BlockCost::BlockEvent(state.block().0));
             if ran {
                 self.output.block_events.push(event);
+                self.output.order.push(super::EventKind::Block);
             }
         }
         // `blockEvents.addAll(blockEventsToReschedule)`.

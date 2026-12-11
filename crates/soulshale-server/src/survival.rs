@@ -390,9 +390,9 @@ pub(crate) fn clock_update(level: &LevelState, clock: usize) -> SetTime {
 }
 
 /// `forceGameTimeSynchronization`: the game time without clocks.
-pub(crate) fn game_time_sync(level: &LevelState) -> SetTime {
+pub(crate) fn game_time_sync(game_time: i64) -> SetTime {
     SetTime {
-        game_time: level.game_time(),
+        game_time,
         clocks: Vec::<ClockUpdate>::new(),
     }
 }

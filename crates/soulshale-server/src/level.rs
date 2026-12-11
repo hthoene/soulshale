@@ -118,6 +118,10 @@ pub struct LevelState {
     per_world: Option<SavedDataStore>,
     /// `false` after `/save-off`: autosaves skip the worlds' chunks (Vanilla's `noSave`).
     pub(crate) auto_save: AtomicBool,
+    /// The game time of this tick's sync (`forceGameTimeSynchronization`, before the levels
+    /// tick), `i64::MIN` when none is due: each world sends it to its players once their
+    /// packets are handled.
+    pub(crate) time_sync: AtomicI64,
     writer: FileWriter,
 }
 
@@ -226,6 +230,7 @@ impl LevelState {
             None => (DamageTypes::built_in(), BlockFacts::without_tags()),
         };
         LevelState {
+            time_sync: AtomicI64::new(i64::MIN),
             game_time: AtomicI64::new(game_time),
             clocks: Mutex::new(clocks),
             rules: RwLock::new(rules),

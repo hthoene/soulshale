@@ -101,7 +101,7 @@ pub(super) fn dispense_equipment(level: &mut Level, source: Source, stack: &mut 
                 slots,
             },
         );
-        level.output().nearby_packets.push((at, 160.0, packet));
+        level.output().push_nearby((at, 160.0, packet));
         if !silent {
             level.play_sound(
                 None,

@@ -613,7 +613,7 @@ fn lower(ground: &mut HashMap<(i32, i32), Ground>, pos: BlockPos) {
 /// Sum of the steps of a `move_entity_pos(_rot)` delta in blocks.
 fn delta_blocks(delta: &VecDelta) -> [f64; 3] {
     let steps: &[[i16; 3]] = match delta {
-        VecDelta::Linear(d) => std::slice::from_ref(d),
+        VecDelta::Linear(d) | VecDelta::OneStep(_, d, _) => std::slice::from_ref(d),
         VecDelta::Stepped(s, _) => {
             return s.iter().fold([0.0; 3], |mut a, (_, d)| {
                 (0..3).for_each(|i| a[i] += f64::from(d[i]) / 4096.0);
@@ -902,7 +902,7 @@ impl Conn {
                 id::ENTITY_POSITION_SYNC if entities => {
                     let s = EntityPositionSync::decode(&mut r)?;
                     let p = match s.path {
-                        PositionPath::Linear(p) => p,
+                        PositionPath::Linear(p) | PositionPath::OneStep(p, ..) => p,
                         PositionPath::Stepped(steps, _) => match steps.last() {
                             Some((p, _)) => *p,
                             None => continue,

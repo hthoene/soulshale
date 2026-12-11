@@ -214,6 +214,7 @@ impl ServerWorld {
             tags,
             persistent,
             mount,
+            attributes,
             ..
         } = traveller;
         let id = self.level.entities.spawn_player_as(
@@ -234,6 +235,8 @@ impl ServerWorld {
             entity.set_flags(EntityFlags::ON_GROUND, false);
             entity.mark_data_dirty();
         }
+        self.players
+            .add_dirty_attributes(&mut self.level.entities, id, attributes);
         // `sendPlayerPermissionLevel`: the operator level and the command tree.
         if let Some(source) =
             crate::commands::player_source(&self.level.entities, global, id, self.id)
@@ -258,9 +261,12 @@ impl ServerWorld {
         if keep_all != Some(true) {
             player.survival.equipment_modifiers =
                 soulshale_game::effect::attribute::Modifiers::default();
-            if let Some(update) =
-                soulshale_game::effect::living::player_equipment_update(network_id.0, player, true)
-            {
+            if let Some(update) = soulshale_game::effect::living::player_equipment_update(
+                network_id.0,
+                player,
+                true,
+                &[],
+            ) {
                 sink.send(&update);
             }
         }

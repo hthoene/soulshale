@@ -669,6 +669,21 @@ impl ServerWorld {
     /// connection tick.
     pub(crate) fn tick(&mut self, ctx: &mut TickContext<'_>) {
         let started = self.tick_network_in(ctx);
+        // Vanilla handles the packets between ticks: what they made goes out before the
+        // tick's time sync.
+        crate::world_updates::WorldUpdates::send_events(&mut self.level, ctx.global, self.id);
+        let sync = ctx
+            .global
+            .level
+            .time_sync
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if sync != i64::MIN {
+            let packet =
+                soulshale_protocol::SharedPacket::of(&crate::survival::game_time_sync(sync));
+            for (_, player) in self.level.entities.all_players() {
+                player.connection.sink.send_shared(&packet);
+            }
+        }
         self.tick_level_state(ctx);
         self.tick_chunk_source(ctx);
         self.tick_entity_phase(ctx);

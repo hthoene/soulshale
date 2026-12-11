@@ -60,6 +60,7 @@ impl ServerWorld {
             ctx.compute,
         );
         self.effects.flush(&self.level.entities);
+        self.pair_added(ctx.global);
         self.move_tickets_after_packets(ctx.global);
         // `handleTestInstanceBlockAction` of the players' packets.
         crate::commands::gametest::handle_actions(&mut crate::commands::Env {
@@ -104,6 +105,7 @@ impl ServerWorld {
         // `handleAttack`, `handleInteract`: their game events reach the listeners at once, so
         // a sculk sensor picks the vibration in this tick's block entity tick.
         self.post_survival_game_events();
+        self.pair_added(ctx.global);
         for id in self.players.take_respawns() {
             self.respawn(ctx, id);
         }

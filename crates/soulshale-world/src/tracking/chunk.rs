@@ -57,6 +57,8 @@ struct SyncState {
     movement: Vec3,
     was_on_ground: bool,
     was_riding: bool,
+    /// `SteppedInterpolationTracker.ticksSinceLastStep` of a living entity.
+    since_step: i32,
 }
 
 impl SyncState {
@@ -75,6 +77,7 @@ impl SyncState {
             movement: core.velocity[row],
             was_on_ground: core.flags[row].contains(EntityFlags::ON_GROUND),
             was_riding: false,
+            since_step: -1,
         }
     }
 }
@@ -1350,6 +1353,7 @@ fn send_changes(
 ) {
     let info = entry.kind.info();
     let flags = core.flags[row];
+    let stepped = send::count_step(&mut entry.sync, !info.attributes.is_empty());
     let sends = sends(entry, core, row, update_scale);
     let mut spans = Spans::default();
     if flags.contains(EntityFlags::POSITION_SYNC) {
@@ -1372,6 +1376,7 @@ fn send_changes(
         let x_rot = pack_degrees(rot.x_rot);
         let rot_changed = y_rot != sync.y_rot || x_rot != sync.x_rot;
         let mut send_data = flags.contains(EntityFlags::DATA_DIRTY);
+        let step = send::take_step(sync, stepped, flags);
 
         if flags.contains(EntityFlags::PASSENGER) {
             if rot_changed {
@@ -1430,6 +1435,7 @@ fn send_changes(
                 y_rot,
                 x_rot,
                 rot_changed,
+                step,
             };
             let (packet, sent_pos, sent_rot) =
                 send::move_packet(sync, flags, core, row, send_pos, now);
@@ -1467,6 +1473,8 @@ fn send_changes(
         }
         if flags.contains(EntityFlags::ATTRIBUTES_DIRTY) {
             out.push_attributes_due(id);
+            let span = spans.with_self(out, seen_by, id, is_viewer);
+            out.push(id, network_id, EntityUpdate::Attributes, span);
         }
 
         let y_head_rot = pack_degrees(rot.y_head_rot);

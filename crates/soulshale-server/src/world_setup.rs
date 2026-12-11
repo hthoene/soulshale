@@ -398,6 +398,22 @@ impl WorldGen {
         )
     }
 
+    /// The sea level of a dimension's generator (`ChunkGenerator.getSeaLevel`): its noise
+    /// settings', Vanilla's -63 for flat and other generators.
+    pub(crate) fn sea_level_of(&self, packs: Option<&LoadedPacks>, dimension: &str) -> i32 {
+        self.generator(dimension)
+            .and_then(|g| match g.get("settings")? {
+                serde_json::Value::String(id) => packs?
+                    .registry("minecraft:worldgen/noise_settings")?
+                    .get(id)
+                    .and_then(|entry| serde_json::from_str(entry.json.get()).ok()),
+                inline => Some(inline.clone()),
+            })
+            .and_then(|json: serde_json::Value| json.get("sea_level")?.as_i64())
+            .and_then(|v| i32::try_from(v).ok())
+            .unwrap_or(-63)
+    }
+
     /// Whether the overworld uses the flat generator (`is_flat` of the login packet).
     pub(crate) fn is_flat(&self) -> bool {
         self.is_flat_of("minecraft:overworld")
@@ -973,18 +989,7 @@ pub(crate) fn climate(
 ) -> Option<soulshale_game::block::weather::Climate> {
     let packs = packs?;
     let biomes = Arc::clone(biomes?);
-    let generator = world_gen.generator(dimension);
-    let sea_level = generator
-        .and_then(|g| match g.get("settings")? {
-            serde_json::Value::String(id) => packs
-                .registry("minecraft:worldgen/noise_settings")?
-                .get(id)
-                .and_then(|entry| serde_json::from_str(entry.json.get()).ok()),
-            inline => Some(inline.clone()),
-        })
-        .and_then(|json: serde_json::Value| json.get("sea_level")?.as_i64())
-        .and_then(|v| i32::try_from(v).ok())
-        .unwrap_or(-63);
+    let sea_level = world_gen.sea_level_of(Some(packs), dimension);
     Some(soulshale_game::block::weather::Climate {
         biomes,
         manager: soulshale_worldgen::biome::BiomeManager::for_world_seed(
