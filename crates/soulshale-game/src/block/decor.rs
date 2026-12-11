@@ -149,8 +149,8 @@ pub(super) fn skull_neighbor_changed(
     _source: BlockId,
     _moved: bool,
 ) {
-    let signal = level.has_neighbor_signal(pos);
     use soulshale_worldgen::behaviour::StateExt;
+    let signal = level.has_neighbor_signal(pos);
     if state.flag("powered") != signal {
         level.set_block(
             pos,

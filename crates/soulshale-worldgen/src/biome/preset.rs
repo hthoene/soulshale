@@ -8,6 +8,7 @@
 //! `q` exactly, so the list equals the one Vanilla builds (the goldens check a hash of it). The
 //! nether list is five literal entries, ported as code.
 
+use soulshale_base::jcast;
 use std::sync::OnceLock;
 
 use serde_json::Value;
@@ -108,7 +109,7 @@ fn parse_report(text: &str) -> Result<Vec<(ParameterPoint, String)>, Error> {
                 erosion: param("erosion")?,
                 depth: param("depth")?,
                 weirdness: param("weirdness")?,
-                offset: recover(offset as f32),
+                offset: recover(jcast::d2f(offset)),
             };
             Ok((point, biome.to_owned()))
         })
@@ -117,5 +118,5 @@ fn parse_report(text: &str) -> Result<Vec<(ParameterPoint, String)>, Error> {
 
 /// The quantized value `q` of a reported `unquantizeCoord(q)`.
 fn recover(value: f32) -> i64 {
-    (f64::from(value) * 10000.0).round() as i64
+    jcast::d2l((f64::from(value) * 10000.0).round())
 }

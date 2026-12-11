@@ -331,7 +331,7 @@ fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         }
     }
     if let Some(BlockEntity::Crafter(c)) = level.block_entity_mut(pos) {
-        for stack in c.items.iter_mut() {
+        for stack in &mut c.items {
             if !stack.is_empty() {
                 stack.shrink(1);
             }

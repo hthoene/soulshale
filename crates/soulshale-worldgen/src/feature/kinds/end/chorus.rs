@@ -1,6 +1,7 @@
 //! `chorus_plant` with `ChorusFlowerBlock.generatePlant` and
 //! `ChorusPlantBlock.getStateWithConnections`.
 
+use soulshale_base::jcast;
 use std::sync::LazyLock;
 
 use serde_json::Value;
@@ -123,7 +124,7 @@ impl ChorusPlantFeature {
                 stems += 1;
             }
             for _ in 0..stems {
-                let direction = HORIZONTAL[random.next_int_bounded(4) as usize];
+                let direction = HORIZONTAL[jcast::index(random.next_int_bounded(4))];
                 let target = current.offset(0, height, 0).relative(direction);
                 if (target.x - start.x).abs() < MAX_HORIZONTAL_SPREAD
                     && (target.z - start.z).abs() < MAX_HORIZONTAL_SPREAD

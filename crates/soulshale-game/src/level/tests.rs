@@ -1,4 +1,10 @@
 //! Deterministic simulation tests on a classic superflat world (grass at Y -61).
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "test data: golden counts, indices and hashes fit the target types"
+)]
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -644,7 +650,8 @@ fn note_block_plays_on_rising_signal() {
     // A steady signal does not play again.
     level.output().block_events.clear();
     tick(&mut level);
-    assert!(level.output().block_events.is_empty());
+    let got = &level.output().block_events;
+    assert!(got.is_empty(), "{got:?}");
 }
 
 #[test]

@@ -2,6 +2,7 @@
 //! area), used by `NoiseBasedChunkGenerator.getOrigin`.
 
 use soulshale_base::ChunkPos;
+use soulshale_base::jcast;
 
 use crate::biome::climate::{Parameter, quantize_coord};
 use crate::density::{FnId, Program, SamplerContext};
@@ -48,9 +49,9 @@ impl Finder<'_> {
         let (origin_x, origin_z) = (best.x, best.z);
         while radius <= max_radius {
             let x = origin_x
-                + (soulshale_base::jmath::sin(f64::from(angle)) * f64::from(radius)) as i32;
+                + jcast::d2i(soulshale_base::jmath::sin(f64::from(angle)) * f64::from(radius));
             let z = origin_z
-                + (soulshale_base::jmath::cos(f64::from(angle)) * f64::from(radius)) as i32;
+                + jcast::d2i(soulshale_base::jmath::cos(f64::from(angle)) * f64::from(radius));
             let candidate = self.fitness_at(x, z);
             if candidate.fitness < best.fitness {
                 best = candidate;

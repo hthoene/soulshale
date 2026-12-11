@@ -196,15 +196,13 @@ impl ContainerView<'_> {
                 .ok()
                 .and_then(|i| previous.get(i))
                 .copied();
-            match value.and_then(|v| self.menu.recipes.iter().position(|&p| p == v)) {
-                Some(index) => {
-                    self.set_selected(i32::try_from(index).unwrap_or(-1));
-                    value.and_then(|v| u32::try_from(v).ok())
-                }
-                None => {
-                    self.set_selected(-1);
-                    None
-                }
+            if let Some(index) = value.and_then(|v| self.menu.recipes.iter().position(|&p| p == v))
+            {
+                self.set_selected(i32::try_from(index).unwrap_or(-1));
+                value.and_then(|v| u32::try_from(v).ok())
+            } else {
+                self.set_selected(-1);
+                None
             }
         };
         match display {
@@ -283,6 +281,10 @@ impl ContainerView<'_> {
     }
 
     /// `LoomMenu.quickMoveStack`.
+    #[allow(
+        clippy::comparison_chain,
+        reason = "Vanilla's quickMoveStack branches, in Vanilla's order"
+    )]
     pub(super) fn loom_quick_move(
         &mut self,
         index: usize,
@@ -375,6 +377,10 @@ impl ContainerView<'_> {
     }
 
     /// `CartographyTableMenu.quickMoveStack`.
+    #[allow(
+        clippy::comparison_chain,
+        reason = "Vanilla's quickMoveStack branches, in Vanilla's order"
+    )]
     pub(super) fn cartography_quick_move(
         &mut self,
         index: usize,

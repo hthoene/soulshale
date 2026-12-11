@@ -391,7 +391,8 @@ fn loot_vanilla_block_tables() {
     assert!(survived < 5, "{survived}");
 
     // Blocks without a table drop nothing.
-    assert!(drops(&tables, BlockState::AIR, &empty, &[], None, 1).is_empty());
+    let got = &drops(&tables, BlockState::AIR, &empty, &[], None, 1);
+    assert!(got.is_empty(), "{got:?}");
 }
 
 /// Fills a container of `size` slots from `table` with the Vanilla registries.
@@ -426,7 +427,7 @@ fn loot_vanilla_container_tables() {
         .by_name
         .keys()
         .filter(|k| !k.starts_with("minecraft:blocks/"))
-        .map(|k| k.to_string())
+        .map(ToString::to_string)
         .collect();
     assert!(containers.len() > 60, "only {} tables", containers.len());
     let mut stored = 0;
@@ -497,7 +498,7 @@ fn loot_empty_set_drops_nothing() {
         None,
         1,
     );
-    assert!(d.is_empty());
+    assert!(d.is_empty(), "{d:?}");
 }
 
 #[test]
@@ -562,17 +563,15 @@ fn loot_custom_tables() {
         )),
         [("minecraft:cobblestone", 64), ("minecraft:cobblestone", 36)]
     );
-    assert!(
-        drops(
-            &tables,
-            state("minecraft:gravel", &[]),
-            &empty,
-            &[],
-            None,
-            1
-        )
-        .is_empty()
+    let got = drops(
+        &tables,
+        state("minecraft:gravel", &[]),
+        &empty,
+        &[],
+        None,
+        1,
     );
+    assert!(got.is_empty(), "{got:?}");
 
     let mut diamonds = 0;
     for seed in 0..200 {

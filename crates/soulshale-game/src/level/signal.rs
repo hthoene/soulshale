@@ -6,6 +6,7 @@
 //! from the data, except that redstone wire stops being a signal source while it computes its
 //! own power ([`Level::wire_signals`], `RedstoneWireBlock.shouldSignal`).
 
+use soulshale_base::jcast;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockState, flags, ids};
 use soulshale_worldgen::behaviour::StateExt;
@@ -277,10 +278,10 @@ pub fn power(state: BlockState) -> i32 {
 pub fn with_power(state: BlockState, power: i32) -> BlockState {
     if state.is(ids::REDSTONE_WIRE) {
         let property = soulshale_worldgen::behaviour::wire_properties().power;
-        return property.with_index(state, power.clamp(0, 15) as u16);
+        return property.with_index(state, jcast::i2c(power.clamp(0, 15)));
     }
     state
-        .with_index("power", power.clamp(0, 15) as u16)
+        .with_index("power", jcast::i2c(power.clamp(0, 15)))
         .unwrap_or(state)
 }
 

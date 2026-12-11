@@ -42,6 +42,7 @@ fn error(input: &str, level: u8) -> Option<(&'static str, Option<usize>)> {
 
 #[test]
 fn commands_resolve_like_vanilla() {
+    use soulshale_game::commands::{DataPackOp, PackPosition};
     assert_eq!(command("gamemode creative"), Some(CommandId::GameModeSelf));
     assert_eq!(
         command("gamemode survival Bob"),
@@ -78,7 +79,6 @@ fn commands_resolve_like_vanilla() {
     assert_eq!(command("kick Bob Bye bye"), Some(CommandId::Kick));
     assert_eq!(command("list uuids"), Some(CommandId::ListUuids));
     assert_eq!(command("help gamemode"), Some(CommandId::HelpCommand));
-    use soulshale_game::commands::{DataPackOp, PackPosition};
     assert_eq!(
         command("datapack enable \"file/a b\" before vanilla"),
         Some(CommandId::DataPack(DataPackOp::Enable(
@@ -118,7 +118,10 @@ fn redirects_carry_arguments_and_signable_messages() {
     assert_eq!(p.signable, [("message".to_owned(), "psst now".to_owned())]);
     let p = parse(&d, "time set 1d", 4).expect("time");
     assert_eq!(p.args.time("time"), Some(&24000));
-    assert!(p.signable.is_empty());
+    assert_eq!(
+        p.signable,
+        [] as [(std::string::String, std::string::String); 0]
+    );
 }
 
 #[test]
@@ -337,10 +340,9 @@ fn help_lines_like_vanilla() {
         .help_lines(Some("gamemode"), &Level(4))
         .expect("help gamemode");
     assert_eq!(gamemode, ["/gamemode <gamemode> [<target>]"]);
-    assert!(
-        d.help_lines(Some("tp"), &Level(4))
-            .expect("help tp")
-            .is_empty()
+    assert_eq!(
+        d.help_lines(Some("tp"), &Level(4)).expect("help tp"),
+        [] as [std::string::String; 0]
     );
     assert!(d.help_lines(Some("nothing"), &Level(4)).is_err());
 }
@@ -363,12 +365,15 @@ fn hostile_input_fails_cleanly() {
     assert!(parse(&d, "time add 99999999999999999999999d", 4).is_ok());
     assert!(parse(&d, "kick \"unterminated", 4).is_err());
     assert!(parse(&d, "msg Bob \u{1F600}\u{0}\u{7}", 0).is_ok());
-    assert!(
+    assert_eq!(
         d.suggest(&format!("/tp @e[nbt={}", "{a:".repeat(50_000)), &Level(4))
-            .list
-            .is_empty()
+            .list,
+        [] as [soulshale_command::Suggestion; 0]
     );
     // Suggestions for operator commands are not even parsed for players (SEC-11).
     let selector_spam = format!("/tp @e[{}", "tag=a,".repeat(10_000));
-    assert!(d.suggest(&selector_spam, &Level(0)).list.is_empty());
+    assert_eq!(
+        d.suggest(&selector_spam, &Level(0)).list,
+        [] as [soulshale_command::Suggestion; 0]
+    );
 }

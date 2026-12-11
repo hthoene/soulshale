@@ -685,7 +685,8 @@ mod tests {
         assert_eq!(passed.len(), 1);
         assert_eq!(passed[0].0, pos);
         assert!(passed[0].1 > 0, "entered on the way");
-        assert!(visited(&blocks, &[Movement::still(to)]).is_empty());
+        let got = &visited(&blocks, &[Movement::still(to)]);
+        assert!(got.is_empty(), "{got:?}");
         // The same way in two movements: the bush still acts once.
         let twice = [Movement::plain(from, to), Movement::plain(to, from)];
         assert_eq!(visited(&blocks, &twice).len(), 1);
@@ -706,7 +707,8 @@ mod tests {
             original: Some(delta),
         };
         assert_eq!(visited(&blocks, &[axes]).len(), 1);
-        assert!(visited(&blocks, &[Movement::still(to)]).is_empty());
+        let got = &visited(&blocks, &[Movement::still(to)]);
+        assert!(got.is_empty(), "{got:?}");
     }
 
     /// [`Blocks`] that tell when they change.

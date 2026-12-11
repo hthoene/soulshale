@@ -224,7 +224,7 @@ impl<'t> Eval<'t, '_> {
                 }
                 let component = enchantment_component(stack);
                 let mut list = crate::enchant::read(stack.component(component));
-                for (name, level) in enchantments.iter() {
+                for (name, level) in enchantments {
                     let value = self.int(level);
                     for id in (self.ctx.holder_set)("minecraft:enchantment", name) {
                         let current = list.iter().find(|(e, _)| *e == id).map_or(0, |e| e.1);
@@ -447,7 +447,7 @@ impl<'t> Eval<'t, '_> {
                         _ => Vec::new(),
                     }
                 };
-                for m in modifiers.iter() {
+                for m in modifiers {
                     // `Util.getRandom(slots, random)`, then the amount.
                     let len = i32::try_from(m.slots.len()).unwrap_or(i32::MAX);
                     let slot = usize::try_from(self.rng.next_int(len)).unwrap_or(0);
@@ -486,7 +486,7 @@ impl<'t> Eval<'t, '_> {
                 let saved = std::mem::take(&mut self.post);
                 let keep = std::mem::replace(&mut self.keep_empty, false);
                 let mark = self.out.len();
-                for entry in entries.iter() {
+                for entry in entries {
                     let mut chain = Vec::new();
                     let mut candidates = Vec::new();
                     self.expand(entry, &mut chain, &mut candidates);
@@ -688,7 +688,7 @@ impl<'t> Eval<'t, '_> {
                     .filter_map(Tag::as_str)
                     .map(qualify)
                     .collect();
-                for (name, shown) in toggles.iter() {
+                for (name, shown) in toggles {
                     let at = hidden.iter().position(|h| h == &**name);
                     match (at, shown) {
                         (None, false) => hidden.push(name.to_string()),

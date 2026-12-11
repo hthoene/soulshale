@@ -307,7 +307,7 @@ fn base_tick(t: &mut Tick<'_, '_>) {
         if t.ents
             .part_of(id)
             .and_then(|p| p.stuck_arrows.get(&id))
-            .is_some_and(|a| a.is_empty())
+            .is_some_and(super::projectile::StuckArrows::is_empty)
         {
             t.ents
                 .part_of_mut(id)
@@ -718,6 +718,7 @@ fn block_speed_factor(t: &Tick<'_, '_>) -> f32 {
 /// `canSpawnSprintParticle` → `spawnSprintParticle`: the particles are the client's, the
 /// server still draws their position.
 fn sprint_particle(t: &mut Tick<'_, '_>) {
+    use soulshale_data::block::BlockKind as K;
     // `canSpawnSprintParticle`: iron golems walking one in five ticks, rabbits never.
     let can = match t.mob_ref().kind {
         super::Kind::Rabbit => false,
@@ -739,7 +740,6 @@ fn sprint_particle(t: &mut Tick<'_, '_>) {
     if !can {
         return;
     }
-    use soulshale_data::block::BlockKind as K;
     let state = t.level.block(on_pos(t, f64::from(0.2_f32)));
     let invisible = matches!(
         state.block().info().kind,

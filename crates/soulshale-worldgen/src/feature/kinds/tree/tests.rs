@@ -2,6 +2,7 @@
 //! without panicking, and the common trees actually grow.
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::random::DecorationRandom;
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_data::block::{BlockState, ids};
@@ -129,8 +130,8 @@ fn shuffle_matches_util_shuffle() {
     shuffle(&mut list, &mut random);
     let mut expected = [0, 1, 2, 3, 4, 5];
     for i in (2..=6).rev() {
-        let j = reference.next_int_bounded(i) as usize;
-        expected.swap(i as usize - 1, j);
+        let j = jcast::index(reference.next_int_bounded(i));
+        expected.swap(jcast::index(i) - 1, j);
     }
     assert_eq!(list, expected);
 }

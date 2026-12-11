@@ -275,7 +275,8 @@ fn synched_data_ids() {
         vec![16, 17, 18]
     );
     // Pairing skips the defaults.
-    assert!(written_ids(&MobData::new(Kind::Shulker, 1), false).is_empty());
+    let got = &written_ids(&MobData::new(Kind::Shulker, 1), false);
+    assert!(got.is_empty(), "{got:?}");
 }
 
 fn types_with_magic() -> DamageTypes {

@@ -117,6 +117,11 @@ thread_local! {
 
 impl Network {
     /// The node at `pos`, added with its current power if it is new.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "redstone power, levels, map bytes and frequencies are small bounded values (0..=255)"
+    )]
     fn node(&mut self, level: &Level, pos: BlockPos) -> usize {
         if let Some(&i) = self.index.get(&pos) {
             return i as usize;
@@ -167,6 +172,11 @@ fn update_network(level: &mut Level, pos: BlockPos, removed: Option<i32>) {
     NETWORK.set(Some(net));
 }
 
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "redstone power, levels, map bytes and frequencies are small bounded values (0..=255)"
+)]
 fn run(level: &mut Level, net: &mut Network, pos: BlockPos, removed: Option<i32>) {
     if let Some(power) = removed {
         net.index.insert(pos, 0);

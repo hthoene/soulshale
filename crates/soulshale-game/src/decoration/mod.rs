@@ -13,6 +13,7 @@ pub mod hanging;
 pub mod matrix;
 pub mod stand;
 
+use soulshale_base::jcast;
 use soulshale_base::{BlockPos, Direction, Vec3};
 use soulshale_data::entity::{EntityTypeId, ids};
 use soulshale_nbt::{Compound, List, Tag};
@@ -1003,9 +1004,9 @@ pub fn break_in_level(level: &mut Level, id: EntityId) {
         Some(d) => {
             let [x, _, z] = d.normal();
             Vec3::new(
-                pos.x + f64::from(x as f32 * 0.15),
+                pos.x + f64::from(jcast::i2f(x) * 0.15),
                 pos.y,
-                pos.z + f64::from(z as f32 * 0.15),
+                pos.z + f64::from(jcast::i2f(z) * 0.15),
             )
         }
         None => pos,

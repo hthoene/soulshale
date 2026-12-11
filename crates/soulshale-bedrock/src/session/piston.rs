@@ -326,16 +326,10 @@ mod tests {
             p.resolve([0, 0, 0], east, false, true),
             vec![([2, 0, 0], stone)]
         );
-        assert!(
-            p.resolve([0, 0, 0], east, false, false).is_empty(),
-            "{:?}",
-            p.resolve([0, 0, 0], east, false, false)
-        );
+        let got = &p.resolve([0, 0, 0], east, false, false);
+        assert!(got.is_empty(), "{got:?}");
         // Obsidian does not move.
-        assert!(
-            p.resolve([0, 0, 4], [0, 0, 1], true, false).is_empty(),
-            "{:?}",
-            p.resolve([0, 0, 4], [0, 0, 1], true, false)
-        );
+        let got = &p.resolve([0, 0, 4], [0, 0, 1], true, false);
+        assert!(got.is_empty(), "{got:?}");
     }
 }

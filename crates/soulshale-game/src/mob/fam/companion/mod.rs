@@ -965,7 +965,7 @@ impl FamilyHooks for Hooks {
     ) {
         match parent.kind {
             Kind::Llama | Kind::TraderLlama => {
-                llama::breed_offspring(parent, partner, child, random)
+                llama::breed_offspring(parent, partner, child, random);
             }
             k if is_horse(k) => horse::breed_offspring(parent, partner, child, random),
             Kind::Wolf | Kind::Cat => {

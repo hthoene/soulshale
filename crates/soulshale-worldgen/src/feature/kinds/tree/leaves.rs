@@ -2,6 +2,7 @@
 //! (`TreeFeature.updateLeaves`) and the blocks at the tree's outer faces update their shapes
 //! (`StructureTemplate.updateShapeAtEdge`).
 
+use soulshale_base::jcast;
 use soulshale_base::{BlockPos, Direction};
 
 use super::{JavaHashSet, TREE_UPDATE_FLAGS, TreeBlocks};
@@ -53,9 +54,9 @@ impl BoundingBox {
     /// `getXSpan()`, `getYSpan()`, `getZSpan()`.
     fn spans(&self) -> [usize; 3] {
         [
-            (self.max.x - self.min.x + 1) as usize,
-            (self.max.y - self.min.y + 1) as usize,
-            (self.max.z - self.min.z + 1) as usize,
+            jcast::index(self.max.x - self.min.x + 1),
+            jcast::index(self.max.y - self.min.y + 1),
+            jcast::index(self.max.z - self.min.z + 1),
         ]
     }
 }
@@ -124,11 +125,11 @@ impl VoxelShape {
                         };
                         if !last_full && full {
                             let (x, y, z) = to_xyz(a, b, c);
-                            consumer(negative, x as i32, y as i32, z as i32);
+                            consumer(negative, jcast::len(x), jcast::len(y), jcast::len(z));
                         }
                         if last_full && !full {
                             let (x, y, z) = to_xyz(a, b, c - 1);
-                            consumer(positive, x as i32, y as i32, z as i32);
+                            consumer(positive, jcast::len(x), jcast::len(y), jcast::len(z));
                         }
                         last_full = full;
                     }
@@ -165,9 +166,9 @@ pub fn update_leaves(
     let mut shape = VoxelShape::new(bounds.spans());
     let local = |pos: BlockPos| {
         (
-            (pos.x - bounds.min.x) as usize,
-            (pos.y - bounds.min.y) as usize,
-            (pos.z - bounds.min.z) as usize,
+            jcast::index(pos.x - bounds.min.x),
+            jcast::index(pos.y - bounds.min.y),
+            jcast::index(pos.z - bounds.min.z),
         )
     };
     for pos in decorations.iter().chain(roots.iter()) {
@@ -193,7 +194,7 @@ pub fn update_leaves(
                 let state = level.block(pos);
                 level.set_block(
                     pos,
-                    IntProperty::distance().set(state, smallest as i32),
+                    IntProperty::distance().set(state, jcast::len(smallest)),
                     TREE_UPDATE_FLAGS,
                 );
             }

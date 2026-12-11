@@ -4,6 +4,7 @@
 mod common;
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::random::{PositionalRandomFactory, RandomSource as _};
 use soulshale_worldgen::RandomState;
 use soulshale_worldgen::biome::BiomeRegistry;
@@ -15,7 +16,7 @@ use soulshale_worldgen::random::AnyRandom;
 use soulshale_worldgen::settings::NoiseGeneratorSettings;
 
 fn int(v: &Value) -> i32 {
-    v.as_i64().expect("int") as i32
+    jcast::l2i(v.as_i64().expect("int"))
 }
 
 #[test]

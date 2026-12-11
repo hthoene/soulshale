@@ -3,6 +3,7 @@
 //! Placement, survival and shape updates of fire are shared block behaviour
 //! (`soulshale_worldgen::behaviour`); the portal check of `onPlace` is in [`super::portal`].
 
+use soulshale_base::jcast;
 use std::sync::OnceLock;
 
 use soulshale_abi::events::event::{BLOCK_BURN, BLOCK_FADE, BLOCK_SPREAD};
@@ -401,7 +402,7 @@ pub(super) fn tick(level: &mut Level, mut state: BlockState, pos: BlockPos) {
     if !infiniburn
         && level.is_raining()
         && is_near_rain(level, pos)
-        && level.random().next_float() < 0.2 + age as f32 * 0.03
+        && level.random().next_float() < 0.2 + jcast::i2f(age) * 0.03
     {
         if he::allows(level, BLOCK_FADE, pos, BlockState::AIR) {
             level.remove_block(pos, false);

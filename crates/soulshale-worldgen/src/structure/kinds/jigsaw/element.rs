@@ -2,6 +2,7 @@
 //! `LegacySinglePoolElement`, `ListPoolElement`, `FeaturePoolElement`, `EmptyPoolElement`) and
 //! the jigsaw blocks they expose to `JigsawPlacement`.
 
+use soulshale_base::jcast;
 use std::cmp::Reverse;
 use std::sync::Arc;
 
@@ -74,7 +75,7 @@ impl Jigsaw {
 /// `Util.shuffle(list, random)`.
 pub fn shuffle<T, R: RandomSource + ?Sized>(list: &mut [T], random: &mut R) {
     for i in (2..=list.len()).rev() {
-        let swap_to = random.next_int_bounded(i as i32) as usize;
+        let swap_to = jcast::index(random.next_int_bounded(jcast::len(i)));
         list.swap(i - 1, swap_to);
     }
 }
@@ -495,7 +496,7 @@ impl SinglePoolElement {
             n => {
                 let mut palette_random =
                     LegacyRandom::new(get_seed(position.x, position.y, position.z));
-                &self.jigsaws[palette_random.next_int_bounded(n as i32) as usize]
+                &self.jigsaws[jcast::index(palette_random.next_int_bounded(jcast::len(n)))]
             }
         };
         let start = out.len();

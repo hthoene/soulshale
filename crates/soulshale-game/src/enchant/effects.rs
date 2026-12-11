@@ -968,6 +968,13 @@ mod value_tests {
     /// `ScaleExponentially.process`: 10 · 2^3 = 80 (I4-11 of #272).
     #[test]
     fn world_effects_parse() {
+        fn unsupported(e: &EntityEffect) -> bool {
+            match e {
+                EntityEffect::AllOf(l) => l.iter().any(unsupported),
+                EntityEffect::Unsupported => true,
+                _ => false,
+            }
+        }
         let dir = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../soulshale-test/datapacks/enchant_effects/data/soulshale_test/enchantment/"
@@ -985,13 +992,6 @@ mod value_tests {
                 .chain(e.hit_block.iter().map(|c| &c.effect))
                 .collect();
             assert!(!effects.is_empty(), "{name}");
-            fn unsupported(e: &EntityEffect) -> bool {
-                match e {
-                    EntityEffect::AllOf(l) => l.iter().any(unsupported),
-                    EntityEffect::Unsupported => true,
-                    _ => false,
-                }
-            }
             assert!(
                 !effects.iter().any(|e| unsupported(e)),
                 "{name}: {effects:?}"

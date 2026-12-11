@@ -94,6 +94,10 @@ struct Parser<'a> {
 
 impl Parser<'_> {
     /// `MaterialRule.CODEC`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     fn rule(&mut self, json: &Value) -> Result<RuleId, Error> {
         if let Value::String(id) = json {
             return self.reference(RULE_REGISTRY, id, Self::rule);
@@ -137,6 +141,10 @@ impl Parser<'_> {
     }
 
     /// `MaterialCondition.CODEC`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     fn condition(&mut self, json: &Value) -> Result<CondId, Error> {
         if let Value::String(id) = json {
             return self.reference(CONDITION_REGISTRY, id, Self::condition);
@@ -351,6 +359,10 @@ mod tests {
     use super::*;
     use crate::test_support::packs;
 
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     fn biome_id(name: &str) -> Option<BiomeId> {
         packs()
             .registry(BIOME_REGISTRY)

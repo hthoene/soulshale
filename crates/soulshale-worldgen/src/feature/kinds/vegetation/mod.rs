@@ -5,6 +5,7 @@ mod patch;
 mod simple_block;
 pub(crate) mod util;
 
+use soulshale_base::jcast;
 use std::sync::LazyLock;
 
 use serde_json::Value;
@@ -247,7 +248,7 @@ impl FeatureType for BlockPileFeature {
                     let zd = origin.z - z;
                     let a = ctx.random.next_float() * 10.0;
                     let b = ctx.random.next_float() * 6.0;
-                    if ((xd * xd + zd * zd) as f32) <= a - b
+                    if jcast::i2f(xd * xd + zd * zd) <= a - b
                         || f64::from(ctx.random.next_float()) < 0.031
                     {
                         self.try_place_block(ctx, pos);

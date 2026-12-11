@@ -189,6 +189,10 @@ impl Level {
         self.updater.count = 0;
     }
 
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "the popped step is destructured in place; a borrow would copy every field out"
+    )]
     fn run_step(&mut self, step: Option<Step>) {
         #[cfg(test)]
         STEPS.with(|s| s.set(s.get() + 1));

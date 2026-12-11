@@ -266,7 +266,7 @@ impl SubPredicate {
                         visible: e.visible,
                     })
                     .collect();
-                potion_ok && effects.test(&all, |p, e| p.test(e))
+                potion_ok && effects.test(&all, super::MobEffectsPredicate::test)
             }
             SubPredicate::FireworkExplosion(test) => {
                 matches!(nbt(ids::FIREWORK_EXPLOSION), Some(soulshale_nbt::Tag::Compound(c)) if test.test(&c))
@@ -283,7 +283,7 @@ impl SubPredicate {
                     .map_or(0.0, f64::from);
                 explosions
                     .as_ref()
-                    .is_none_or(|e| e.test(&list, |t, c| t.test(c)))
+                    .is_none_or(|e| e.test(&list, super::ExplosionTest::test))
                     && flight.matches(duration)
             }
             SubPredicate::WritableBook(pages) => {

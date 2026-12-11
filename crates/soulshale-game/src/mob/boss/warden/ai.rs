@@ -423,7 +423,7 @@ pub fn behavior_stop(t: &mut Tick<'_, '_>, b: &mut Behavior, _now: i64) {
                     && let Some(p) = block_pos_of(t, e)
                 {
                     with_mem(t, |t, mem| {
-                        set_disturbance_location(t.ents, t.env, id, mem, p)
+                        set_disturbance_location(t.ents, t.env, id, mem, p);
                     });
                 }
             }

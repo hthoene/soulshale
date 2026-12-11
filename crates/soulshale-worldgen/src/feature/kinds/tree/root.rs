@@ -1,6 +1,7 @@
 //! Root placers (`rootplacers/`): Vanilla has one, the mangrove root placer.
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::random::{DecorationRandom, RandomSource};
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::BlockState;
@@ -142,7 +143,7 @@ impl RootPlacer {
         layer: i32,
     ) -> bool {
         let max_length = self.mangrove.max_root_length;
-        if layer == max_length || positions.len() > max_length as usize {
+        if layer == max_length || positions.len() > jcast::index(max_length) {
             return false;
         }
         let (candidates, count) =

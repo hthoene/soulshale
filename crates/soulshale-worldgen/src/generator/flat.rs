@@ -1,5 +1,7 @@
 //! Superflat terrain: its settings and the layers it builds.
 
+use soulshale_base::jcast;
+
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
 
@@ -22,8 +24,8 @@ impl FlatSettings {
     /// `FlatLevelGeneratorSettings.getDefault`: bedrock, two dirt, grass block in plains, with
     /// villages and strongholds.
     pub fn classic() -> Self {
-        let state = |id: BlockId| id.default_state();
         use soulshale_data::block::ids;
+        let state = |id: BlockId| id.default_state();
         Self {
             layers: vec![
                 state(ids::BEDROCK),
@@ -42,6 +44,10 @@ impl FlatSettings {
     }
 
     /// Parses the settings as `FlatLevelGeneratorSettings.CODEC` reads them.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub fn from_json(json: &Value) -> Result<Self, Error> {
         let mut layers = Vec::new();
         for layer in json
@@ -105,9 +111,9 @@ pub(super) struct FlatTerrain {
 impl FlatTerrain {
     /// `FlatLevelSource.getBaseHeight`.
     pub(super) fn base_height(&self, heightmap: HeightmapKind, level: LevelHeight) -> i32 {
-        let top = (self.layers.len() as i32 - 1).min(level.max_y());
+        let top = (jcast::len(self.layers.len()) - 1).min(level.max_y());
         for index in (0..=top).rev() {
-            if let Some(state) = self.layers[index as usize]
+            if let Some(state) = self.layers[jcast::index(index)]
                 && heightmap.matches(facts::block_flags(state.0))
             {
                 return level.min_y + index + 1;
@@ -118,12 +124,12 @@ impl FlatTerrain {
 
     /// `FlatLevelSource.buildTerrain`.
     pub(super) fn build(&self, chunk: &mut ProtoChunk) {
-        let rows = self.layers.len().min(chunk.height() as usize);
+        let rows = self.layers.len().min(jcast::index(chunk.height()));
         for (index, layer) in self.layers[..rows].iter().enumerate() {
             let Some(state) = *layer else {
                 continue;
             };
-            let y = chunk.min_y() + index as i32;
+            let y = chunk.min_y() + jcast::len(index);
             for z in 0..16 {
                 for x in 0..16 {
                     chunk.set_block(x, y, z, state);

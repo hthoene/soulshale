@@ -1,5 +1,9 @@
 //! Menu tests: crafting in the inventory and at a crafting table, furnace timing, container
 //! clicks, and dupe tests (random click sequences never create or destroy items).
+#![allow(
+    clippy::cast_possible_wrap,
+    reason = "test data: golden counts, indices and hashes fit the target types"
+)]
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -311,7 +315,7 @@ fn inventory_crafting_takes_ingredients_once() {
     // Nothing can be put into the result slot.
     inv.click(0, 0, ContainerInput::Pickup, SURVIVAL, &mut drops);
     assert_eq!(inv.menu.carried.count, 8);
-    assert!(drops.is_empty());
+    assert!(drops.is_empty(), "{drops:?}");
 }
 
 /// `ResultContainer.removeItem`: a right click (half) or a throw (one) on the result takes the
@@ -351,7 +355,7 @@ fn inventory_shift_crafting_crafts_everything() {
         .sum();
     assert_eq!(planks, 12);
     assert!(inv.craft.iter().all(ItemStack::is_empty));
-    assert!(drops.is_empty());
+    assert!(drops.is_empty(), "{drops:?}");
 }
 
 // --- Dupe tests ------------------------------------------------------------------------------
@@ -682,7 +686,7 @@ fn breaking_a_chest_drops_its_contents_and_closing_returns_the_carried_stack() {
     };
     super::container::close(&mut inv, &mut level, who, &mut drops, None);
     assert_eq!(inv.items[0].count, 20);
-    assert!(drops.is_empty());
+    assert!(drops.is_empty(), "{drops:?}");
 }
 
 #[test]
@@ -756,7 +760,7 @@ fn furnace_smelts_in_200_ticks_and_burns_coal() {
     assert_eq!(f.items[0].count, 1);
     assert!(f.items[1].is_empty(), "the coal burns");
     assert_eq!(f.lit_total_time, 1600);
-    assert!(level.block(pos).value("lit") == Some("true"));
+    assert_eq!(level.block(pos).value("lit"), Some("true"));
 }
 
 /// Opens a workstation menu at a block.
@@ -1066,7 +1070,10 @@ fn enchanting_table_enchants_with_lapis_and_levels() {
                 );
             }
             assert!(view.button(2, &mut Vec::new()));
-            assert!(!super::workstation::crafting_enchantments(view.item(0)).is_empty());
+            assert!(
+                !super::workstation::crafting_enchantments(view.item(0)).is_empty(),
+                "empty"
+            );
             assert_eq!(view.item(1).count, 2);
         },
     );

@@ -840,7 +840,7 @@ fn consume(
             status => {
                 // `apply_effects` rolls its probability with the player's random.
                 let roll = if matches!(status, ConsumeEffect::Apply(..)) {
-                    random(ents, player, |r| r.next_float()).unwrap_or(0.0)
+                    random(ents, player, soulshale_base::RandomSource::next_float).unwrap_or(0.0)
                 } else {
                     0.0
                 };
@@ -1453,7 +1453,7 @@ mod tests {
 
     #[test]
     fn bow_power_curve() {
-        assert!(bow_power(0) == 0.0);
+        assert_eq!(bow_power(0), 0.0);
         assert!((bow_power(10) - (0.25 + 1.0) / 3.0).abs() < 1e-6);
         assert!((bow_power(20) - 1.0).abs() < 1e-6);
         assert!((bow_power(100) - 1.0).abs() < 1e-6);

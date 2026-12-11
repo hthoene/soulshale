@@ -116,6 +116,8 @@ fn set_speed(t: &mut Tick<'_, '_>, speed: f32) {
 }
 
 pub fn tick_move_control(t: &mut Tick<'_, '_>) {
+    // `MoveControl.tick`: not `#doors` or `#fences`.
+    use crate::block::place::tags;
     // `PandaMoveControl.tick`: only when the panda can perform an action.
     if t.mob_ref().kind == super::super::Kind::Panda
         && !super::super::fam::companion::panda::can_perform(t)
@@ -207,8 +209,6 @@ pub fn tick_move_control(t: &mut Tick<'_, '_>) {
             let state = t.level.block(pos);
             let shape = state.collision_shape();
             let top = shape.iter().map(|b| b[4]).fold(f64::NEG_INFINITY, f64::max);
-            // `MoveControl.tick`: not `#doors` or `#fences`.
-            use crate::block::place::tags;
             let blocked = !shape.is_empty()
                 && p.y < top + f64::from(pos.y)
                 && !tags::DOORS.has(state)

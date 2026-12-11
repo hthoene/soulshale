@@ -230,6 +230,10 @@ impl ContainerView<'_> {
     /// `MerchantResultSlot.onTake`: the price is paid and the merchant notified. A cancelled
     /// `PLAYER_TRADE` takes the result (`taken`) back.
     pub(super) fn merchant_take_result(&mut self, taken: &mut ItemStack) {
+        use crate::advancements::trigger::{Event, TriggerKind};
+        // `notifyTrade`: `TRADE` with the merchant and the offer's result, then
+        // `TRADED_WITH_VILLAGER`.
+        use crate::advancements::award::Award;
         let crafted = std::mem::take(&mut self.menu.merchant.remove_count);
         let decided = self.menu.merchant.trade.take();
         let Some(active) = self.menu.merchant.active_offer else {
@@ -292,10 +296,6 @@ impl ContainerView<'_> {
             if merchant::notify_trade_in_level(self.level, id, active, pos, flags) {
                 self.menu.merchant.send_offers = true;
             }
-            // `notifyTrade`: `TRADE` with the merchant and the offer's result, then
-            // `TRADED_WITH_VILLAGER`.
-            use crate::advancements::award::Award;
-            use crate::advancements::trigger::{Event, TriggerKind};
             let merchant = crate::advancements::view::snapshot(&self.level.entities, id);
             self.inv.awards.push(Award::Trigger(Event::EntityItem(
                 TriggerKind::VILLAGER_TRADE,

@@ -252,6 +252,10 @@ pub struct Behaviours {
 
 impl Behaviours {
     /// Vanilla's behaviours.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub fn vanilla() -> Behaviours {
         let blocks = (0..BLOCK_COUNT)
             .map(|id| vanilla_behaviour(BlockId(id as u16)))

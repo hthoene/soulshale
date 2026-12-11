@@ -2,6 +2,7 @@
 //! two ways Vanilla instantiates them.
 
 use serde_json::{Map, Value};
+use soulshale_base::jcast;
 use soulshale_base::jmath;
 use soulshale_base::random::{PositionalRandomFactory, RandomSource};
 
@@ -84,7 +85,7 @@ fn amplitude_modifier(modifiers: &[f64], index: i32) -> f64 {
     if modifiers.is_empty() {
         1.0
     } else {
-        modifiers[index as usize]
+        modifiers[jcast::index(index)]
     }
 }
 
@@ -103,7 +104,7 @@ fn build_octaves(
             * (jmath::pow(0.5, f64::from(-(octave_count - 1)))
                 / (jmath::pow(0.5, f64::from(-octave_count)) - 1.0));
     }
-    let mut octaves = Vec::with_capacity(octave_count as usize);
+    let mut octaves = Vec::with_capacity(jcast::index(octave_count));
     for i in 0..octave_count {
         let modifier = amplitude_modifier(modifiers, i);
         if modifier != 0.0 {
@@ -164,8 +165,8 @@ fn field_f64(map: &Map<String, Value>, key: &str, default: f64) -> Result<f64, E
 fn as_int(value: &Value) -> Option<i32> {
     value
         .as_i64()
-        .map(|v| v as i32)
-        .or_else(|| value.as_f64().map(|v| v as i32))
+        .map(jcast::l2i)
+        .or_else(|| value.as_f64().map(jcast::d2i))
 }
 
 fn field_int(map: &Map<String, Value>, key: &str, default: Option<i32>) -> Result<i32, Error> {
@@ -178,7 +179,7 @@ fn field_int(map: &Map<String, Value>, key: &str, default: Option<i32>) -> Resul
     }
 }
 
-fn check_range<T: PartialOrd + std::fmt::Display>(
+fn check_range<T: PartialOrd + Copy + std::fmt::Display>(
     key: &str,
     value: T,
     min: T,
@@ -211,14 +212,14 @@ impl NormalNoise {
             "octave_count",
             field_int(map, "octave_count", Some(1))?,
             1,
-            MAX_OCTAVE_COUNT as i32,
+            jcast::len(MAX_OCTAVE_COUNT),
         )?;
         let normalize = match map.get("normalize") {
             None => Normalization::Enabled,
             Some(Value::Bool(true)) => Normalization::Enabled,
             Some(Value::Bool(false)) => Normalization::Disabled,
             // `Codec.BOOL` on a number: `byteValue() != 0`.
-            Some(v @ Value::Number(_)) if as_int(v).is_some_and(|i| i as i8 != 0) => {
+            Some(v @ Value::Number(_)) if as_int(v).is_some_and(|i| jcast::i2b(i) != 0) => {
                 Normalization::Enabled
             }
             Some(Value::Number(_)) => Normalization::Disabled,
@@ -246,7 +247,9 @@ impl NormalNoise {
             }
             Some(_) => return Err(Error::new("noise: amplitude_modifiers is not a list")),
         };
-        if !amplitude_modifiers.is_empty() && amplitude_modifiers.len() != octave_count as usize {
+        if !amplitude_modifiers.is_empty()
+            && amplitude_modifiers.len() != jcast::index(octave_count)
+        {
             return Err(Error::new(format!(
                 "amplitude_modifiers had size {}, but octave_count was {octave_count}",
                 amplitude_modifiers.len()
@@ -291,7 +294,7 @@ impl NormalNoise {
             amplitude_modifiers,
             octaves,
             normalization_factor: factor,
-            range: Interval::of_symmetric((target_amplitude * TARGET_DEVIATION * 6.0) as f32),
+            range: Interval::of_symmetric(jcast::d2f(target_amplitude * TARGET_DEVIATION * 6.0)),
         }
     }
 
@@ -309,7 +312,7 @@ impl NormalNoise {
             let seed = format!("octave_{}", octave.octave_index);
             let first_noise = PerlinNoise::new(&mut first.with_hash_of(&seed));
             let second_noise = PerlinNoise::new(&mut second.with_hash_of(&seed));
-            let value_factor = (self.normalization_factor * octave.amplitude) as f32;
+            let value_factor = jcast::d2f(self.normalization_factor * octave.amplitude);
             layers.push(Layer {
                 noise: first_noise,
                 frequency: octave.frequency,
@@ -330,14 +333,14 @@ impl NormalNoise {
     pub fn create_for_legacy_nether_biome(&self, random: &mut AnyRandom) -> Noise {
         let ones;
         let amplitudes = if self.amplitude_modifiers.is_empty() {
-            ones = vec![1.0; self.octave_count as usize];
+            ones = vec![1.0; jcast::index(self.octave_count)];
             &ones
         } else {
             &self.amplitude_modifiers
         };
         let first = legacy_nether_biome_stack(random, self.base_octave, amplitudes);
         let second = legacy_nether_biome_stack(random, self.base_octave, amplitudes);
-        let value_factor = (self.normalization_factor * self.base_amplitude) as f32;
+        let value_factor = jcast::d2f(self.normalization_factor * self.base_amplitude);
         let layers = first
             .into_scaled(1.0, value_factor)
             .chain(second.into_scaled(INPUT_FACTOR, value_factor))

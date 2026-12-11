@@ -15,6 +15,7 @@ pub mod siege;
 mod snapshot;
 
 use soulshale_abi::events::raid_stop_reason;
+use soulshale_base::jcast;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 use soulshale_base::{BlockPos, SectionPos, Vec3};
 use soulshale_chunk::HeightmapKind;
@@ -332,12 +333,11 @@ impl Raid {
         update_health: bool,
         out: &mut Vec<Effect>,
     ) {
-        let i = match self.groups.iter().position(|g| g.0 == wave) {
-            Some(i) => i,
-            None => {
-                self.groups.push((wave, Vec::new()));
-                self.groups.len() - 1
-            }
+        let i = if let Some(i) = self.groups.iter().position(|g| g.0 == wave) {
+            i
+        } else {
+            self.groups.push((wave, Vec::new()));
+            self.groups.len() - 1
         };
         let group = &mut self.groups[i].1;
         group.retain(|m| m.uuid != member.uuid && m.id != member.id);
@@ -720,14 +720,13 @@ impl Raids {
             let t = total * (1.0 / posses.len() as f64);
             BlockPos::containing(t.x, t.y, t.z)
         };
-        let (id, new) = match self.raid_id_at(center) {
-            Some(id) => (id, false),
-            None => {
-                let raid = Raid::new(center, difficulty);
-                let id = self.unique_id();
-                self.raids.push((id, raid));
-                (id, true)
-            }
+        let (id, new) = if let Some(id) = self.raid_id_at(center) {
+            (id, false)
+        } else {
+            let raid = Raid::new(center, difficulty);
+            let id = self.unique_id();
+            self.raids.push((id, raid));
+            (id, true)
         };
         let raid = self.get_mut(id)?;
         let mut triggered = false;
@@ -856,7 +855,7 @@ fn load_raid(c: &Compound) -> Option<(i32, Raid)> {
     raid.post_raid_ticks = int(c, "post_raid_ticks").unwrap_or(0);
     raid.total_health = match c.get("total_health") {
         Some(Tag::Float(v)) => *v,
-        Some(Tag::Double(v)) => *v as f32,
+        Some(Tag::Double(v)) => jcast::d2f(*v),
         _ => 0.0,
     };
     raid.num_groups = int(c, "group_count").unwrap_or(0);

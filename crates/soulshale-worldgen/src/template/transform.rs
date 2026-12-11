@@ -4,6 +4,7 @@
 //! [`rotate_state`] and [`mirror_state`] port every `Block.rotate`/`Block.mirror` override of
 //! Vanilla 26.3, keyed by the block's properties (see [`StateKind`]).
 
+use soulshale_base::jcast;
 use std::sync::OnceLock;
 
 use soulshale_base::random::RandomSource;
@@ -54,10 +55,11 @@ impl Rotation {
 
     /// `Rotation.getRandom(random)`: `values()[nextInt(4)]`.
     pub fn random<R: RandomSource + ?Sized>(random: &mut R) -> Self {
-        Self::ALL[random.next_int_bounded(4) as usize]
+        Self::ALL[jcast::index(random.next_int_bounded(4))]
     }
 
     /// `getRotated(rot)`: this rotation followed by `other`.
+    #[must_use]
     pub fn rotated(self, other: Self) -> Self {
         Self::ALL[(self as usize + other as usize) % 4]
     }
@@ -287,6 +289,10 @@ enum StateKind {
     FourWay,
 }
 
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "registry, table and node indices stay far below the id type's range"
+)]
 fn kinds() -> &'static [StateKind] {
     static KINDS: OnceLock<Vec<StateKind>> = OnceLock::new();
     KINDS.get_or_init(|| {
@@ -588,8 +594,8 @@ mod tests {
     use super::*;
     use crate::blocks::parse_block_state;
 
-    fn state(json: serde_json::Value) -> BlockState {
-        parse_block_state(&json).expect("state")
+    fn state(json: &serde_json::Value) -> BlockState {
+        parse_block_state(json).expect("state")
     }
 
     #[test]
@@ -612,7 +618,7 @@ mod tests {
 
     #[test]
     fn states_rotate_and_mirror() {
-        let stairs = state(serde_json::json!({
+        let stairs = state(&serde_json::json!({
             "Name": "minecraft:oak_stairs",
             "Properties": {"facing": "north", "shape": "outer_left"}
         }));
@@ -622,7 +628,7 @@ mod tests {
         assert_eq!(mirrored.value("facing"), Some("south"));
         assert_eq!(mirrored.value("shape"), Some("outer_right"));
 
-        let fence = state(serde_json::json!({
+        let fence = state(&serde_json::json!({
             "Name": "minecraft:oak_fence",
             "Properties": {"north": "true"}
         }));
@@ -630,7 +636,7 @@ mod tests {
         assert_eq!(fence.value("east"), Some("true"));
         assert_eq!(fence.value("north"), Some("false"));
 
-        let log = state(serde_json::json!({
+        let log = state(&serde_json::json!({
             "Name": "minecraft:oak_log",
             "Properties": {"axis": "x"}
         }));
@@ -640,7 +646,7 @@ mod tests {
         );
         assert_eq!(mirror_state(log, Mirror::FrontBack), log);
 
-        let sign = state(serde_json::json!({
+        let sign = state(&serde_json::json!({
             "Name": "minecraft:oak_sign",
             "Properties": {"rotation": "3"}
         }));
@@ -653,7 +659,7 @@ mod tests {
             Some("13")
         );
 
-        let jigsaw = state(serde_json::json!({
+        let jigsaw = state(&serde_json::json!({
             "Name": "minecraft:jigsaw",
             "Properties": {"orientation": "north_up"}
         }));
@@ -662,7 +668,7 @@ mod tests {
             Some("east_up")
         );
 
-        let rail = state(serde_json::json!({
+        let rail = state(&serde_json::json!({
             "Name": "minecraft:rail",
             "Properties": {"shape": "north_east"}
         }));
@@ -671,7 +677,7 @@ mod tests {
             Some("south_east")
         );
 
-        let fire = state(serde_json::json!({
+        let fire = state(&serde_json::json!({
             "Name": "minecraft:fire",
             "Properties": {"north": "true"}
         }));

@@ -456,6 +456,8 @@ impl ContainerView<'_> {
     /// `awardUsedRecipesAndPopExperience`: the experience, the used recipes unlocked and
     /// `recipe_crafted` for each with the furnace's items.
     fn furnace_take(&mut self, item: u16, count: i32) {
+        /// The most experience a plugin may give.
+        const MAX_XP: i64 = 100_000;
         if count > 0 && item != 0 {
             let stat = crate::stats::Stat::of(crate::stats::StatType::Crafted, item);
             self.inv.awards.push(Award::Stat(stat, count));
@@ -484,8 +486,6 @@ impl ContainerView<'_> {
             .hooks_for(soulshale_abi::events::event::FURNACE_EXTRACT)
         {
             let mut rewards = crate::block::furnace::pop_experience(self.level, pos);
-            /// The most experience a plugin may give.
-            const MAX_XP: i64 = 100_000;
             let taken = if item == 0 || count <= 0 {
                 ItemStack::EMPTY
             } else {

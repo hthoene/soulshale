@@ -363,7 +363,7 @@ pub fn apply_entity_data_component(ents: &mut Entities, id: EntityId, stack: &It
     // `entity.getType() == entityData.type()`.
     let kind = ents.store.get(id).map(|e| e.kind());
     if let Some(Tag::String(t)) = data.remove("id")
-        && kind.map(|k| k.name()) != Some(t.as_str())
+        && kind.map(soulshale_data::entity::EntityTypeId::name) != Some(t.as_str())
         && kind.map(|k| k.name().trim_start_matches("minecraft:")) != Some(t.as_str())
     {
         return;
@@ -1058,11 +1058,11 @@ fn breaking_particles(ents: &Entities, env: &mut Env<'_>, id: EntityId) {
 
 /// `Block.popResource(level, pos, stack)` from the entity context.
 fn pop_resource(env: &mut Env<'_>, pos: soulshale_base::BlockPos, stack: ItemStack) {
+    use soulshale_base::random::RandomSource;
     if stack.is_empty() {
         return;
     }
     let r = &mut *env.random;
-    use soulshale_base::random::RandomSource;
     let x = f64::from(pos.x) + 0.5 + (r.next_double() * 0.5 - 0.25);
     let y = f64::from(pos.y) + 0.5 + (r.next_double() * 0.5 - 0.25) - 0.125;
     let z = f64::from(pos.z) + 0.5 + (r.next_double() * 0.5 - 0.25);

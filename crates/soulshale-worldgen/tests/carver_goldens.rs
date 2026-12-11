@@ -1,9 +1,14 @@
 //! Carvers and value/height providers against Vanilla 26.3 (`CarverGoldens.java`).
+#![allow(
+    clippy::cast_possible_wrap,
+    reason = "test data: golden counts, indices and hashes fit the target types"
+)]
 
 mod common;
 
 use serde_json::Value;
 use soulshale_base::ChunkPos;
+use soulshale_base::jcast;
 use soulshale_base::random::LegacyRandom;
 use soulshale_worldgen::carver::providers::{FloatProvider, HeightProvider, IntProvider};
 use soulshale_worldgen::carver::{
@@ -16,9 +21,9 @@ fn int(v: &Value) -> i64 {
 
 fn context(json: &Value) -> WorldGenerationContext {
     WorldGenerationContext::new(
-        int(&json["min_gen_y"]) as i32,
-        int(&json["gen_depth"]) as i32,
-        int(&json["sea_level"]) as i32,
+        jcast::l2i(int(&json["min_gen_y"])),
+        jcast::l2i(int(&json["gen_depth"])),
+        jcast::l2i(int(&json["sea_level"])),
     )
 }
 
@@ -49,7 +54,7 @@ fn carving_masks_match_vanilla() {
         let set = run["set"].as_str().unwrap();
         let (_, ids, ctx) = sets.iter().find(|(n, _, _)| n == set).unwrap();
         let seed = int(&run["seed"]);
-        let pos = ChunkPos::new(int(&run["x"]) as i32, int(&run["z"]) as i32);
+        let pos = ChunkPos::new(jcast::l2i(int(&run["x"])), jcast::l2i(int(&run["z"])));
         let lookup = |_: ChunkPos| ids.as_slice();
         let mask = carve_chunk(&registry, &lookup, seed, pos, ctx, None);
         // The same from the shared per-source plans.
@@ -146,7 +151,9 @@ fn float_providers_match_vanilla() {
         for seed in seeds() {
             let mut random = LegacyRandom::new(seed);
             for _ in 0..24 {
-                samples.push(Value::from(provider.sample(&mut random).to_bits() as i32));
+                samples.push(Value::from(
+                    provider.sample(&mut random).to_bits().cast_signed(),
+                ));
             }
         }
         assert_eq!(Value::from(samples), entry["samples"], "{}", entry["json"]);
@@ -182,9 +189,13 @@ fn worldgen_random_keeps_its_gaussian_cache() {
         let mut random = CarverRandom::new();
         for i in 0..8 {
             random.set_large_feature_seed(seed + i, 3, -4);
-            samples.push(Value::from(normal.sample(&mut random).to_bits() as i32));
+            samples.push(Value::from(
+                normal.sample(&mut random).to_bits().cast_signed(),
+            ));
             if i % 3 == 0 {
-                samples.push(Value::from(normal.sample(&mut random).to_bits() as i32));
+                samples.push(Value::from(
+                    normal.sample(&mut random).to_bits().cast_signed(),
+                ));
             }
         }
     }

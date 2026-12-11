@@ -453,10 +453,10 @@ impl Placer<'_> {
                     return 0;
                 }
                 let child = pools.get(self.aliases.lookup(jigsaw.pool));
-                let child_size = child.map_or(0, |p| p.max_size());
+                let child_size = child.map_or(0, super::pools::StructureTemplatePool::max_size);
                 let fallback_size = child
                     .and_then(|p| pools.get(p.fallback()))
-                    .map_or(0, |p| p.max_size());
+                    .map_or(0, super::pools::StructureTemplatePool::max_size);
                 child_size.max(fallback_size)
             })
             .max()

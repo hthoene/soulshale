@@ -47,6 +47,10 @@ impl DamageSet {
         })
     }
 
+    #[allow(
+        clippy::option_option,
+        reason = "None: absent; Some(None): present but empty, like Vanilla's optional of an optional"
+    )]
     fn read_optional(r: &mut Reader<'_>) -> Option<Option<DamageSet>> {
         if read_bool(r)? {
             DamageSet::read(r).map(Some)

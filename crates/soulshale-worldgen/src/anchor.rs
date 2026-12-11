@@ -2,6 +2,7 @@
 //! positions in data that are relative to the generated height range or the sea level.
 
 use serde_json::Value;
+use soulshale_base::jcast;
 
 use crate::Error;
 use crate::settings::NoiseGeneratorSettings;
@@ -156,12 +157,12 @@ fn offset(json: &Value, name: &str) -> Result<i32, Error> {
 /// the low 32 bits of large integers. `None` for non-numbers and fractions beyond `i64`.
 pub(crate) fn codec_int(json: &Value) -> Option<i32> {
     if let Some(v) = json.as_i64() {
-        Some(v as i32)
+        Some(jcast::l2i(v))
     } else if let Some(v) = json.as_u64() {
-        Some(v as i32)
+        Some(jcast::l2i(v.cast_signed()))
     } else {
         let v = json.as_f64()?.trunc();
-        (v.abs() < 9.2e18).then_some(v as i64 as i32)
+        (v.abs() < 9.2e18).then_some(jcast::l2i(jcast::d2l(v)))
     }
 }
 

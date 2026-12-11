@@ -695,30 +695,27 @@ pub fn ai_step(t: &mut Tick<'_, '_>) {
     if !t.mob_ref().is_alive() || !st(t.mob_ref()).can_join_raid {
         return;
     }
-    match st(t.mob_ref()).raid {
-        None => {
-            if t.env.game_time % 20 == 0
-                && let Some((id, raid)) = t
-                    .ents
-                    .raids
-                    .nearby_raid(t.block_pos(), crate::raid::VALID_RAID_RADIUS_SQR)
-                && crate::raid::can_join_raid(t.mob_ref())
-            {
-                let wave = raid.groups_spawned;
-                let me = t.id;
-                crate::raid::join_existing(t.ents, id, wave, me, t.env.out);
-            }
+    if st(t.mob_ref()).raid.is_none() {
+        if t.env.game_time % 20 == 0
+            && let Some((id, raid)) = t
+                .ents
+                .raids
+                .nearby_raid(t.block_pos(), crate::raid::VALID_RAID_RADIUS_SQR)
+            && crate::raid::can_join_raid(t.mob_ref())
+        {
+            let wave = raid.groups_spawned;
+            let me = t.id;
+            crate::raid::join_existing(t.ents, id, wave, me, t.env.out);
         }
-        Some(_) => {
-            let fights = t.target().is_some_and(|target| {
-                t.ents.player(target).is_some()
-                    || t.ents
-                        .mob(target)
-                        .is_some_and(|m| m.kind == Kind::IronGolem)
-            });
-            if fights {
-                t.mob().no_action_time = 0;
-            }
+    } else {
+        let fights = t.target().is_some_and(|target| {
+            t.ents.player(target).is_some()
+                || t.ents
+                    .mob(target)
+                    .is_some_and(|m| m.kind == Kind::IronGolem)
+        });
+        if fights {
+            t.mob().no_action_time = 0;
         }
     }
 }
@@ -856,7 +853,11 @@ pub fn banner_can_continue(t: &mut Tick<'_, '_>, banner: &Option<EntityId>) -> b
     if t.ents.item(id).is_none() || t.cx.discarded.contains(&id) {
         return false;
     }
-    let done = t.nav_ref().path.as_ref().is_none_or(|p| p.is_done());
+    let done = t
+        .nav_ref()
+        .path
+        .as_ref()
+        .is_none_or(crate::mob::path::Path::is_done);
     !done && !cannot_pick_up_banner(t)
 }
 

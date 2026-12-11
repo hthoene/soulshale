@@ -580,22 +580,19 @@ fn can_bee_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             if cooldown_flower > 0 || flags & FLAG_HAS_NECTAR != 0 || t.cx.env.raining {
                 return false;
             }
-            match find_nearby_flower(t) {
-                Some(p) => {
-                    st_mut(t.mob()).flower_pos = Some(p);
-                    let at = Vec3::new(
-                        f64::from(p.x) + 0.5,
-                        f64::from(p.y) + 0.5,
-                        f64::from(p.z) + 0.5,
-                    );
-                    nav::move_to_pos(t, at, f64::from(1.2_f32));
-                    true
-                }
-                None => {
-                    let r = t.mob().random.next_int_between_inclusive(20, 60);
-                    st_mut(t.mob()).cooldown_flower = r;
-                    false
-                }
+            if let Some(p) = find_nearby_flower(t) {
+                st_mut(t.mob()).flower_pos = Some(p);
+                let at = Vec3::new(
+                    f64::from(p.x) + 0.5,
+                    f64::from(p.y) + 0.5,
+                    f64::from(p.z) + 0.5,
+                );
+                nav::move_to_pos(t, at, f64::from(1.2_f32));
+                true
+            } else {
+                let r = t.mob().random.next_int_between_inclusive(20, 60);
+                st_mut(t.mob()).cooldown_flower = r;
+                false
             }
         }
         Goal::BeeGoToKnownFlower { .. } => flower_pos.is_some_and(|f| {
@@ -672,12 +669,11 @@ pub(super) fn start(t: &mut Tick<'_, '_>, g: &mut Goal) {
             let hives = find_nearby_hives_with_space(t);
             if let Some(&first) = hives.first() {
                 let s = st_mut(t.mob());
-                match hives.iter().find(|p| !s.hive_blacklist.contains(p)) {
-                    Some(&p) => s.hive_pos = Some(p),
-                    None => {
-                        s.hive_blacklist.clear();
-                        s.hive_pos = Some(first);
-                    }
+                if let Some(&p) = hives.iter().find(|p| !s.hive_blacklist.contains(p)) {
+                    s.hive_pos = Some(p);
+                } else {
+                    s.hive_blacklist.clear();
+                    s.hive_pos = Some(first);
                 }
             }
         }
@@ -892,6 +888,8 @@ pub(super) fn tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
 /// `BeeGrowCropGoal.tick`: crops, stems, berries and cave vines below the bee grow a stage
 /// (`adjustedTickDelay(30)`: the goal is not ticked every tick).
 fn grow_crop(t: &mut Tick<'_, '_>) {
+    use soulshale_data::block::BlockKind as K;
+    use soulshale_worldgen::behaviour::StateExt;
     if t.mob().random.next_int_bounded(reduced(30)) != 0 {
         return;
     }
@@ -902,8 +900,6 @@ fn grow_crop(t: &mut Tick<'_, '_>) {
         if !block_tags().bee_growables.contains(state) {
             continue;
         }
-        use soulshale_data::block::BlockKind as K;
-        use soulshale_worldgen::behaviour::StateExt;
         let age = || state.int("age").unwrap_or(0);
         let block = state.block();
         // Crops, stems and berry bushes a stage; cave vines get berries

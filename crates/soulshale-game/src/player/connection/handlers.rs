@@ -52,7 +52,7 @@ impl Connection {
     /// `handlePlayerAction`.
     pub(super) fn handle_player_action(
         &mut self,
-        p: soulshale_protocol::packets::play::serverbound::PlayerActionPacket,
+        p: &soulshale_protocol::packets::play::serverbound::PlayerActionPacket,
         play: &mut PlayContext<'_>,
     ) {
         let spectator = play.actor.game_mode == soulshale_config::GameMode::Spectator;
@@ -125,7 +125,7 @@ impl Connection {
     /// `handleContainerClick` for the open container menu.
     fn container_menu_click(
         &mut self,
-        p: soulshale_protocol::packets::play::serverbound::ContainerClick,
+        p: &soulshale_protocol::packets::play::serverbound::ContainerClick,
         play: &mut PlayContext<'_>,
     ) {
         let sink = self.sink.as_ref();
@@ -246,6 +246,10 @@ impl Connection {
     }
 
     /// `handleContainerSlotStateChanged`: a crafter slot is enabled or disabled.
+    #[allow(
+        clippy::unused_self,
+        reason = "Vanilla instance method, kept as a method of its type like in Java"
+    )]
     pub(super) fn container_slot_state(
         &mut self,
         slot: i32,
@@ -275,6 +279,10 @@ impl Connection {
     }
 
     /// `handleSetBeaconPacket`: the powers of the open beacon menu.
+    #[allow(
+        clippy::unused_self,
+        reason = "Vanilla instance method, kept as a method of its type like in Java"
+    )]
     pub(super) fn set_beacon(
         &mut self,
         primary: Option<i32>,
@@ -340,6 +348,10 @@ impl Connection {
     }
 
     /// `handleRenameItem`: the anvil's name field.
+    #[allow(
+        clippy::unused_self,
+        reason = "Vanilla instance method, kept as a method of its type like in Java"
+    )]
     pub(super) fn rename_item(&mut self, name: &str, play: &mut PlayContext<'_>) {
         let actor = play.actor;
         let PlayContext {
@@ -382,7 +394,7 @@ impl Connection {
     /// `handleContainerClick`: clicks go to the open menu with that id.
     pub(super) fn container_click(
         &mut self,
-        p: soulshale_protocol::packets::play::serverbound::ContainerClick,
+        p: &soulshale_protocol::packets::play::serverbound::ContainerClick,
         play: &mut PlayContext<'_>,
     ) {
         if let Some(open) = &play.inventory.container {
@@ -482,10 +494,10 @@ impl Connection {
     /// `unpackAndApplyLastSeen`: a broken acknowledgement kicks the player.
     pub(super) fn apply_last_seen(
         &self,
-        update: &LastSeenUpdate,
+        update: LastSeenUpdate,
         chat: ChatContext<'_>,
     ) -> Result<Vec<MessageSignature>, Kick> {
-        let applied = self.chat.inbox().last_seen.apply_update(update);
+        let applied = self.chat.inbox().last_seen.apply_update(&update);
         applied.map_err(|e| {
             log::error!(
                 "Failed to validate message acknowledgements from {}: {e}",

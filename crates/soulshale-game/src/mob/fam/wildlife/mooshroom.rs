@@ -313,7 +313,7 @@ pub(super) fn thunder_hit(h: &mut Hurt<'_, '_>) {
         return;
     };
     let s = st_mut(m);
-    s.variant = if s.variant == 1 { 0 } else { 1 };
+    s.variant = i32::from(s.variant != 1);
     let silent = m.silent;
     let seed = crate::survival::sound_seed();
     let pos = h.ents.store.get(h.target).map(|e| e.pos());
@@ -345,7 +345,7 @@ pub(super) fn offspring(
 ) {
     let (a, b) = (st(parent).variant, st(partner).variant);
     let v = if a == b && random.next_int_bounded(1024) == 0 {
-        if a == 1 { 0 } else { 1 }
+        i32::from(a != 1)
     } else if random.next_boolean() {
         a
     } else {

@@ -372,11 +372,11 @@ fn vegetation_survives(state: BlockState, pos: BlockPos, level: &dyn BlockReader
 /// `DoublePlantBlock.canSurvive`: the lower half follows `VegetationBlock`, the upper half needs
 /// the lower half below.
 fn double_plant_survives(state: BlockState, pos: BlockPos, level: &dyn BlockReader) -> bool {
-    if state.get("half") != Some(UPPER) {
-        vegetation_survives(state, pos, level)
-    } else {
+    if state.get("half") == Some(UPPER) {
         let below_state = level.state(below(pos));
         below_state.is(state.block()) && below_state.get("half") == Some(LOWER)
+    } else {
+        vegetation_survives(state, pos, level)
     }
 }
 
@@ -604,7 +604,7 @@ mod tests {
         );
         out.clear();
         super::super::destroy_extra(upper, lower_pos.offset(0, 1, 0), &level, false, &mut out);
-        assert!(out.is_empty());
+        assert!(out.is_empty(), "{out:?}");
     }
 
     #[test]

@@ -479,7 +479,9 @@ impl Level {
         }
         let entity = source.and_then(|s| self.entities.store.get(s));
         let mut ev = crate::hooks::Event {
-            entity: entity.as_ref().map_or(0, |e| e.uuid()),
+            entity: entity
+                .as_ref()
+                .map_or(0, soulshale_world::entity::EntityRef::uuid),
             entity_type: entity
                 .as_ref()
                 .map_or_else(String::new, |e| e.kind().name().to_owned()),

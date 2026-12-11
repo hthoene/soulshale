@@ -563,7 +563,14 @@ impl FamilyHooks for Hooks {
                     return;
                 }
                 let p = t.pos();
-                if !crate::mob::fam::wildlife::closer_to_center(target, p, 10.0) {
+                if crate::mob::fam::wildlife::closer_to_center(target, p, 10.0) {
+                    let to = Vec3::new(
+                        f64::from(target.x),
+                        f64::from(target.y),
+                        f64::from(target.z),
+                    );
+                    nav::move_to_pos(t, to, 0.35);
+                } else {
                     let dir = Vec3::new(
                         f64::from(target.x) - p.x,
                         f64::from(target.y) - p.y,
@@ -571,13 +578,6 @@ impl FamilyHooks for Hooks {
                     )
                     .normalize();
                     let to = dir * 10.0 + p;
-                    nav::move_to_pos(t, to, 0.35);
-                } else {
-                    let to = Vec3::new(
-                        f64::from(target.x),
-                        f64::from(target.y),
-                        f64::from(target.z),
-                    );
                     nav::move_to_pos(t, to, 0.35);
                 }
             }

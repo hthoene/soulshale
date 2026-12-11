@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 use soulshale_base::BlockPos;
+use soulshale_base::jcast;
 use soulshale_data::block::{BlockId, BlockState};
 use soulshale_datapack::LoadedPacks;
 use soulshale_nbt::{Compound, List, Tag};
@@ -170,8 +171,8 @@ impl LinearChance {
     /// `rnd <= Mth.clampedLerp(Mth.inverseLerp(dist, minDist, maxDist), minChance, maxChance)`.
     fn test(&self, dist: i32, random: &mut dyn TemplateRandom) -> bool {
         let rnd = random.next_float();
-        let factor =
-            (dist as f32 - self.min_dist as f32) / (self.max_dist as f32 - self.min_dist as f32);
+        let factor = (jcast::i2f(dist) - jcast::i2f(self.min_dist))
+            / (jcast::i2f(self.max_dist) - jcast::i2f(self.min_dist));
         let chance = if factor < 0.0 {
             self.min_chance
         } else if factor > 1.0 {
@@ -221,10 +222,10 @@ impl PosRuleTest {
             }
             Self::AxisAlignedLinearPos { chance, axis } => {
                 let step = |a: usize| i32::from(*axis == a);
-                let xd = ((world.x - reference.x) * step(0)).abs() as f32;
-                let yd = ((world.y - reference.y) * step(1)).abs() as f32;
-                let zd = ((world.z - reference.z) * step(2)).abs() as f32;
-                chance.test((xd + yd + zd) as i32, random)
+                let xd = jcast::i2f(((world.x - reference.x) * step(0)).abs());
+                let yd = jcast::i2f(((world.y - reference.y) * step(1)).abs());
+                let zd = jcast::i2f(((world.z - reference.z) * step(2)).abs());
+                chance.test(jcast::f2i(xd + yd + zd), random)
             }
         }
     }

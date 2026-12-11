@@ -465,20 +465,16 @@ impl Movement {
     /// `updateAwaitingTeleport`: `true` while a teleport is unconfirmed (it is sent again
     /// after 20 ticks).
     fn update_awaiting_teleport(&mut self, body: &mut Body, sink: &dyn PacketSink) -> bool {
-        match self.awaiting_position {
-            Some(pos) => {
-                if self.tick_count.wrapping_sub(self.awaiting_teleport_time) > TELEPORT_RESEND_TICKS
-                {
-                    self.awaiting_teleport_time = self.tick_count;
-                    let (y_rot, x_rot) = (body.y_rot, body.x_rot);
-                    self.teleport(body, pos, y_rot, x_rot, sink);
-                }
-                true
-            }
-            None => {
+        if let Some(pos) = self.awaiting_position {
+            if self.tick_count.wrapping_sub(self.awaiting_teleport_time) > TELEPORT_RESEND_TICKS {
                 self.awaiting_teleport_time = self.tick_count;
-                false
+                let (y_rot, x_rot) = (body.y_rot, body.x_rot);
+                self.teleport(body, pos, y_rot, x_rot, sink);
             }
+            true
+        } else {
+            self.awaiting_teleport_time = self.tick_count;
+            false
         }
     }
 

@@ -1,6 +1,7 @@
 //! Repeaters and comparators (`DiodeBlock`, `RepeaterBlock`, `ComparatorBlock`), and the
 //! analog outputs a comparator reads from a block's state alone.
 
+use soulshale_base::jcast;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_world::ticks::TickPriority;
@@ -389,7 +390,7 @@ pub(super) fn state_analog_output(block: BlockId) -> Option<AnalogFn> {
     } else if block == ids::END_PORTAL_FRAME {
         |_, s, _, _| if s.flag("eye") { 15 } else { 0 }
     } else if block == ids::RESPAWN_ANCHOR {
-        |_, s, _, _| (s.int("charges").unwrap_or(0) as f32 / 4.0 * 15.0).floor() as i32
+        |_, s, _, _| jcast::f2i((jcast::i2f(s.int("charges").unwrap_or(0)) / 4.0 * 15.0).floor())
     } else if block == ids::BEEHIVE || block == ids::BEE_NEST {
         |_, s, _, _| s.int("honey_level").unwrap_or(0)
     } else if name.ends_with("copper_golem_statue") {

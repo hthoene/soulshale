@@ -93,8 +93,9 @@ impl Known {
 /// the world do not and are not kept).
 #[inline(always)]
 fn key_of(pos: BlockPos) -> Option<i64> {
-    let horizontal = (pos.x as u32).wrapping_add(1 << 25) | (pos.z as u32).wrapping_add(1 << 25);
-    let vertical = (pos.y as u32).wrapping_add(1 << 11);
+    let horizontal =
+        pos.x.cast_unsigned().wrapping_add(1 << 25) | pos.z.cast_unsigned().wrapping_add(1 << 25);
+    let vertical = pos.y.cast_unsigned().wrapping_add(1 << 11);
     (horizontal >> 26 | vertical >> 12 == 0).then(|| pos.as_long())
 }
 
@@ -269,6 +270,10 @@ impl RedstoneMemo {
     /// update there may do something (0: its block has no `neighborChanged`), if known under
     /// `key`.
     #[inline]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "bit packing: the low bits are meant"
+    )]
     pub(crate) fn neighbours(&mut self, key: (u64, u64), pos: BlockPos) -> Option<u8> {
         let facts = self.facts(key, pos);
         (facts & NEIGHBOURS_KNOWN != 0).then_some((facts >> NEIGHBOURS_SHIFT) as u8 & 63)
@@ -339,14 +344,20 @@ impl RedstoneMemo {
 
 /// The slot of a packed position in a table of `len` (a power of two) slots.
 #[inline(always)]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "bit packing: the low bits are meant"
+)]
 fn slot(packed: i64, len: usize) -> usize {
-    ((packed as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> (64 - len.trailing_zeros())) as usize
+    (packed.cast_unsigned().wrapping_mul(0x9E37_79B9_7F4A_7C15) >> (64 - len.trailing_zeros()))
+        as usize
         & (len - 1)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use soulshale_base::jcast;
 
     #[test]
     fn near_holds_the_positions_within_two_blocks() {
@@ -404,7 +415,7 @@ mod tests {
     #[test]
     fn a_thrashed_table_grows() {
         let mut memo = RedstoneMemo::default();
-        for i in 0..4 * SLOTS as i32 {
+        for i in 0..4 * jcast::len(SLOTS) {
             memo.put_inert((1, 1), BlockPos::new(i, 0, 0));
         }
         assert!(memo.slots.as_ref().is_some_and(|s| s.len() > SLOTS));

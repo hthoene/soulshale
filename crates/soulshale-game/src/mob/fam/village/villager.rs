@@ -1175,7 +1175,7 @@ pub fn cured(
     profession: u16,
     level: i32,
     finalized: bool,
-    gossips: Gossips,
+    gossips: &Gossips,
     offers: Option<crate::trading::MerchantOffers>,
     xp: i32,
 ) {
@@ -1184,7 +1184,7 @@ pub fn cured(
     s.villager.profession = profession;
     s.villager.level = level;
     s.villager.data_finalized = finalized;
-    s.villager.gossips.put_all(&gossips);
+    s.villager.gossips.put_all(gossips);
     s.merchant.offers = offers;
     s.merchant.villager_xp = xp;
     rebuild_brain(m, None);

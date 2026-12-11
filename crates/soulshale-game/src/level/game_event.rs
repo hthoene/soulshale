@@ -21,6 +21,7 @@
 //!   `eat`, `drink`, `equip`, `teleport`, `explode`, `prime_fuse`, `fluid_place/pickup`,
 //!   `lightning_strike`, `item_interact_*`, `elytra_glide`, `shear`.
 
+use soulshale_base::jcast;
 use std::sync::OnceLock;
 
 use soulshale_base::hash::FxHashMap;
@@ -155,6 +156,11 @@ pub fn events() -> &'static GameEvents {
 }
 
 /// `VibrationSystem.getGameEventFrequency(event)`: 0 for events without a frequency.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "redstone power, levels, map bytes and frequencies are small bounded values (0..=255)"
+)]
 pub fn frequency(event: u16) -> i32 {
     static TABLE: OnceLock<Vec<u8>> = OnceLock::new();
     let table = TABLE.get_or_init(|| {
@@ -239,7 +245,7 @@ pub fn resonance_event(frequency: i32) -> u16 {
         e.resonate_14,
         e.resonate_15,
     ];
-    all[(frequency.clamp(1, 15) - 1) as usize]
+    all[jcast::index(frequency.clamp(1, 15) - 1)]
 }
 
 /// `GameEvent.notificationRadius()`.
@@ -347,9 +353,9 @@ impl GameEventListeners {
 #[inline]
 pub(crate) fn containing(pos: Vec3) -> BlockPos {
     BlockPos::new(
-        pos.x.floor() as i32,
-        pos.y.floor() as i32,
-        pos.z.floor() as i32,
+        jcast::d2i(pos.x.floor()),
+        jcast::d2i(pos.y.floor()),
+        jcast::d2i(pos.z.floor()),
     )
 }
 

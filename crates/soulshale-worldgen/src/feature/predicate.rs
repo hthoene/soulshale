@@ -316,7 +316,7 @@ pub fn ordered_blocks(json: &Value, parser: &FeatureParser<'_>) -> Result<Vec<Bl
         .iter()
         .map(|name| {
             soulshale_data::block::BlockId::by_name(&qualify(name))
-                .map(|block| block.default_state())
+                .map(soulshale_data::block::BlockId::default_state)
                 .ok_or_else(|| Error::new(format!("unknown block {name}")))
         })
         .collect()

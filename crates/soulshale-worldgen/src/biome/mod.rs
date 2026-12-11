@@ -164,6 +164,10 @@ impl BiomeRegistry {
     }
 
     /// Protocol id of a registry id.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub fn id_of(&self, name: &str) -> Option<BiomeId> {
         self.biomes
             .iter()

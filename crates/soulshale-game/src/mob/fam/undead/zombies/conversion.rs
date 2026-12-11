@@ -177,7 +177,7 @@ fn finish_curing(t: &mut Tick<'_, '_>) {
                 z.profession,
                 z.villager_level,
                 z.data_finalized,
-                z.gossips.clone().unwrap_or_default(),
+                &z.gossips.clone().unwrap_or_default(),
                 z.offers.clone(),
                 z.villager_xp,
             );

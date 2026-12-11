@@ -62,8 +62,8 @@ impl WeatherData {
     pub fn advance(&mut self, random: &mut impl RandomSource) {
         if self.clear_weather_time > 0 {
             self.clear_weather_time -= 1;
-            self.thunder_time = if self.thundering { 0 } else { 1 };
-            self.rain_time = if self.raining { 0 } else { 1 };
+            self.thunder_time = i32::from(!self.thundering);
+            self.rain_time = i32::from(!self.raining);
             self.thundering = false;
             self.raining = false;
         } else {

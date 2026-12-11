@@ -2,6 +2,7 @@
 //! `SkeletonTrapGoal`) and `ZombieHorse`; the shared mount parts (`handleEating`, saddles,
 //! body armour, chests, taming by riding) are used by the llamas too.
 
+use soulshale_base::jcast;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 use soulshale_base::{Aabb, BlockPos, Vec3};
 use soulshale_nbt::{Compound, List, Tag};
@@ -1036,15 +1037,15 @@ pub fn offspring_attributes(
     let j = offspring_attribute(
         pa.jump_strength,
         pb.jump_strength,
-        f64::from(gen_jump(0.0) as f32),
-        f64::from(gen_jump(1.0) as f32),
+        f64::from(jcast::d2f(gen_jump(0.0))),
+        f64::from(jcast::d2f(gen_jump(1.0))),
         r,
     );
     let s = offspring_attribute(
         pa.movement_speed,
         pb.movement_speed,
-        f64::from(gen_speed(0.0) as f32),
-        f64::from(gen_speed(1.0) as f32),
+        f64::from(jcast::d2f(gen_speed(0.0))),
+        f64::from(jcast::d2f(gen_speed(1.0))),
         r,
     );
     set_max_health(child, h);

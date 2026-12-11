@@ -207,10 +207,10 @@ pub(super) fn start(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) {
         Behavior::Fam(FamBehavior::Brainy(f)) => crate::mob::fam::brainy::behavior_start(t, f, now),
         Behavior::Fam(FamBehavior::Mount(f)) => crate::mob::fam::mount::behavior_start(t, f, now),
         Behavior::Fam(FamBehavior::Village(f)) => {
-            crate::mob::fam::village::behavior_start(t, f, now)
+            crate::mob::fam::village::behavior_start(t, f, now);
         }
         Behavior::Fam(FamBehavior::Warden(f)) => {
-            crate::mob::boss::warden::ai::behavior_start(t, f, now)
+            crate::mob::boss::warden::ai::behavior_start(t, f, now);
         }
         _ => {}
     }
@@ -340,10 +340,10 @@ pub(super) fn tick(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) {
         Behavior::Fam(FamBehavior::Brainy(f)) => crate::mob::fam::brainy::behavior_tick(t, f, now),
         Behavior::Fam(FamBehavior::Mount(f)) => crate::mob::fam::mount::behavior_tick(t, f, now),
         Behavior::Fam(FamBehavior::Village(f)) => {
-            crate::mob::fam::village::behavior_tick(t, f, now)
+            crate::mob::fam::village::behavior_tick(t, f, now);
         }
         Behavior::Fam(FamBehavior::Warden(f)) => {
-            crate::mob::boss::warden::ai::behavior_tick(t, f, now)
+            crate::mob::boss::warden::ai::behavior_tick(t, f, now);
         }
         _ => {}
     }
@@ -387,10 +387,10 @@ pub(super) fn stop(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) {
         Behavior::Fam(FamBehavior::Brainy(f)) => crate::mob::fam::brainy::behavior_stop(t, f, now),
         Behavior::Fam(FamBehavior::Mount(f)) => crate::mob::fam::mount::behavior_stop(t, f, now),
         Behavior::Fam(FamBehavior::Village(f)) => {
-            crate::mob::fam::village::behavior_stop(t, f, now)
+            crate::mob::fam::village::behavior_stop(t, f, now);
         }
         Behavior::Fam(FamBehavior::Warden(f)) => {
-            crate::mob::boss::warden::ai::behavior_stop(t, f, now)
+            crate::mob::boss::warden::ai::behavior_stop(t, f, now);
         }
         _ => {}
     }

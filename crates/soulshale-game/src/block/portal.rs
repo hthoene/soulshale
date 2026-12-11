@@ -578,16 +578,16 @@ fn drop_previous_and_set(level: &mut Level, pos: BlockPos, block: BlockId) {
 /// The exit portal frame (`exitPortalPattern`) with its portal layer centred at `c`: the
 /// bedrock pillar above, the ring with its centre, and the disc below.
 pub fn portal_frame_at(level: &Level, c: BlockPos) -> bool {
+    const DISC: [&str; 7] = [
+        "       ", "  ###  ", " ##### ", " ##### ", " ##### ", "  ###  ", "       ",
+    ];
+    const RING: [&str; 7] = [
+        "  ###  ", " #   # ", "#     #", "#  #  #", "#     #", " #   # ", "  ###  ",
+    ];
     let bedrock = |p: BlockPos| level.block(p).block() == ids::BEDROCK;
     if !(1..=3).all(|dy| bedrock(c.offset(0, dy, 0))) || !bedrock(c) {
         return false;
     }
-    const RING: [&str; 7] = [
-        "  ###  ", " #   # ", "#     #", "#  #  #", "#     #", " #   # ", "  ###  ",
-    ];
-    const DISC: [&str; 7] = [
-        "       ", "  ###  ", " ##### ", " ##### ", " ##### ", "  ###  ", "       ",
-    ];
     for (layer, dy) in [(RING, 0), (DISC, -1)] {
         for (row, line) in layer.iter().enumerate() {
             for (col, ch) in line.bytes().enumerate() {
@@ -693,13 +693,12 @@ pub fn gateway_exit_chunks(level: &Level, entry: BlockPos) -> Vec<ChunkPos> {
 pub fn create_gateway_exit(level: &mut Level, entry: BlockPos) -> Option<BlockPos> {
     let (x, z) = exit_xz_tentative(level, entry).ok()?;
     let chunk = std::sync::Arc::clone(level.chunks.chunk(chunk_at(x, z))?);
-    let pos = match find_valid_spawn_in_chunk(level, &chunk) {
-        Some(pos) => pos,
-        None => {
-            let pos = BlockPos::containing(x + 0.5, 75.0, z + 0.5);
-            place_end_island(level, pos, &mut LegacyRandom::new(pos.as_long()));
-            pos
-        }
+    let pos = if let Some(pos) = find_valid_spawn_in_chunk(level, &chunk) {
+        pos
+    } else {
+        let pos = BlockPos::containing(x + 0.5, 75.0, z + 0.5);
+        place_end_island(level, pos, &mut LegacyRandom::new(pos.as_long()));
+        pos
     };
     let exit = find_tallest_block(level, pos, 16, true).offset(0, 10, 0);
     // `spawnGatewayPortal(..., EndGatewayFeature.knownExit(portalEntryPos, false))`.

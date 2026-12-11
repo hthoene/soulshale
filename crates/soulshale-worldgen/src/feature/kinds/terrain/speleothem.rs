@@ -2,6 +2,7 @@
 //! `LargeDripstoneFeature`, with the shared `SpeleothemUtils`.
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::jmath;
 use soulshale_base::math::{clamped_map, cos, d2i, floor, java_max, sin};
 use soulshale_base::random::RandomSource;
@@ -148,12 +149,12 @@ fn is_circle_mostly_embedded_in_stone(
     if is_empty_or_water_or_lava(level.block(center)) {
         return false;
     }
-    let increment = 6.0f32 / radius as f32;
-    let full_turn = (std::f64::consts::PI * 2.0) as f32;
+    let increment = 6.0f32 / jcast::i2f(radius);
+    let full_turn = jcast::d2f(std::f64::consts::PI * 2.0);
     let mut angle = 0.0f32;
     while angle < full_turn {
-        let dx = (cos(f64::from(angle)) * radius as f32) as i32;
-        let dz = (sin(f64::from(angle)) * radius as f32) as i32;
+        let dx = jcast::f2i(cos(f64::from(angle)) * jcast::i2f(radius));
+        let dz = jcast::f2i(sin(f64::from(angle)) * jcast::i2f(radius));
         if is_empty_or_water_or_lava(level.block(center.offset(dx, 0, dz))) {
             return false;
         }
@@ -510,16 +511,16 @@ impl SpeleothemClusterFeature {
             return 0;
         }
         let distance = dx.abs() + dz.abs();
-        let mean = clamped_map(
+        let mean = jcast::d2f(clamped_map(
             f64::from(distance),
             0.0,
             f64::from(self.max_distance_from_center_affecting_height_bias),
             f64::from(max_height) / 2.0,
             0.0,
-        ) as f32;
+        ));
         // `randomBetweenBiased` = `ClampedNormalFloat.sample(random, mean, deviation, 0, max)`
-        let value = normal(random, mean, self.height_deviation as f32);
-        clamp_f(value, 0.0, max_height as f32) as i32
+        let value = normal(random, mean, jcast::i2f(self.height_deviation));
+        jcast::f2i(clamp_f(value, 0.0, jcast::i2f(max_height)))
     }
 
     /// `canPlacePool`.
@@ -569,9 +570,9 @@ impl SpeleothemClusterFeature {
         dz: i32,
     ) -> f64 {
         let distance_from_edge = (x_radius - dx.abs()).min(z_radius - dz.abs());
-        let from_max = self.max_distance_from_edge_affecting_chance_of_speleothem as f32;
+        let from_max = jcast::i2f(self.max_distance_from_edge_affecting_chance_of_speleothem);
         let to_min = self.chance_of_speleothem_at_max_distance_from_center;
-        let factor = (distance_from_edge as f32 - 0.0) / (from_max - 0.0);
+        let factor = (jcast::i2f(distance_from_edge) - 0.0) / (from_max - 0.0);
         let chance = if factor < 0.0 {
             to_min
         } else if factor > 1.0 {
@@ -664,7 +665,8 @@ impl FeatureType for LargeDripstoneFeature {
         if column_height < 4 {
             return false;
         }
-        let by_height = (column_height as f32 * self.max_column_radius_to_cave_height_ratio) as i32;
+        let by_height =
+            jcast::f2i(jcast::i2f(column_height) * self.max_column_radius_to_cave_height_ratio);
         let (min_radius, max_radius) = (
             self.column_radius.min_inclusive(),
             self.column_radius.max_inclusive(),
@@ -793,8 +795,8 @@ impl LargeDripstone {
         };
         for dx in -self.radius..=self.radius {
             for dz in -self.radius..=self.radius {
-                let current_radius = sqrt_f((dx * dx + dz * dz) as f32);
-                if current_radius > self.radius as f32 {
+                let current_radius = sqrt_f(jcast::i2f(dx * dx + dz * dz));
+                if current_radius > jcast::i2f(self.radius) {
                     continue;
                 }
                 let mut height = self.height_at_radius(current_radius);
@@ -802,7 +804,7 @@ impl LargeDripstone {
                     continue;
                 }
                 if f64::from(random.next_float()) < 0.2 {
-                    height = (height as f32 * random_between(random, 0.8, 1.0)) as i32;
+                    height = jcast::f2i(jcast::i2f(height) * random_between(random, 0.8, 1.0));
                 }
                 let mut pos = self.root.offset(dx, 0, dz);
                 let mut has_been_out_of_stone = false;

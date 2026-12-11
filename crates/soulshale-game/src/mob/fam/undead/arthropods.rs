@@ -112,42 +112,41 @@ pub fn check_spawn_rules(
     reason: SpawnReason,
 ) -> bool {
     use super::zombies::{is_spawner, mob_rules, monster_rules};
-    match kind {
-        Kind::CaveSpider => monster_rules(kind, level, env, pos, random, reason),
-        _ => {
-            // `checkSilverfishSpawnRules` / `checkEndermiteSpawnRules`: any light, no
-            // player within 5 blocks.
-            if !mob_rules(kind, level, pos, reason) {
-                return false;
-            }
-            if is_spawner(reason) {
-                return true;
-            }
-            let c = Vec3::new(
-                f64::from(pos.x) + 0.5,
-                f64::from(pos.y) + 0.5,
-                f64::from(pos.z) + 0.5,
-            );
-            let area = soulshale_base::Aabb::new(
-                c.x - 5.0,
-                c.y - 5.0,
-                c.z - 5.0,
-                c.x + 5.0,
-                c.y + 5.0,
-                c.z + 5.0,
-            );
-            let ents = &level.entities;
-            let mut near = false;
-            ents.store.for_each_in(&area, true, |id| {
-                if let (Some(p), Some(e)) = (ents.player(id), ents.store.get(id))
-                    && !p.unseen()
-                    && e.pos().distance_to_sqr(c) < 25.0
-                {
-                    near = true;
-                }
-            });
-            !near
+    if kind == Kind::CaveSpider {
+        monster_rules(kind, level, env, pos, random, reason)
+    } else {
+        // `checkSilverfishSpawnRules` / `checkEndermiteSpawnRules`: any light, no
+        // player within 5 blocks.
+        if !mob_rules(kind, level, pos, reason) {
+            return false;
         }
+        if is_spawner(reason) {
+            return true;
+        }
+        let c = Vec3::new(
+            f64::from(pos.x) + 0.5,
+            f64::from(pos.y) + 0.5,
+            f64::from(pos.z) + 0.5,
+        );
+        let area = soulshale_base::Aabb::new(
+            c.x - 5.0,
+            c.y - 5.0,
+            c.z - 5.0,
+            c.x + 5.0,
+            c.y + 5.0,
+            c.z + 5.0,
+        );
+        let ents = &level.entities;
+        let mut near = false;
+        ents.store.for_each_in(&area, true, |id| {
+            if let (Some(p), Some(e)) = (ents.player(id), ents.store.get(id))
+                && !p.unseen()
+                && e.pos().distance_to_sqr(c) < 25.0
+            {
+                near = true;
+            }
+        });
+        !near
     }
 }
 
@@ -565,8 +564,8 @@ mod tests {
 
     #[test]
     fn host_blocks() {
-        let stone =
-            soulshale_data::block::BlockId::by_name("minecraft:stone").map(|b| b.default_state());
+        let stone = soulshale_data::block::BlockId::by_name("minecraft:stone")
+            .map(soulshale_data::block::BlockId::default_state);
         assert_eq!(
             stone.and_then(infested_of),
             Some("minecraft:infested_stone")

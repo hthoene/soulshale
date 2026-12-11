@@ -241,7 +241,9 @@ mod tests {
         ]);
         assert_eq!(t.translation, [1.0, 2.0, 3.0]);
         let mut s = t.scale;
-        s.iter_mut().for_each(|v| *v = v.abs());
+        for v in &mut s {
+            *v = v.abs();
+        }
         s.sort_by(f32::total_cmp);
         for (a, b) in s.iter().zip([2.0, 3.0, 4.0]) {
             assert!((a - b).abs() < 1.0e-4, "{s:?}");

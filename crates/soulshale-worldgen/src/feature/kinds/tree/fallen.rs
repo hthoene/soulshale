@@ -82,13 +82,13 @@ impl FallenTreeFeature {
             if !self.blocks.valid_tree_pos(level, pos) {
                 return false;
             }
-            if !is_over_solid_ground(level, pos) {
+            if is_over_solid_ground(level, pos) {
+                gap_in_ground = 0;
+            } else {
                 gap_in_ground += 1;
                 if gap_in_ground > 2 {
                     return false;
                 }
-            } else {
-                gap_in_ground = 0;
             }
             pos = pos.relative(direction);
         }

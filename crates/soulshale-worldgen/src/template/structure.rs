@@ -1,5 +1,6 @@
 //! `StructureTemplate`: a template loaded from a data pack's `.nbt` file and its placement.
 
+use soulshale_base::jcast;
 use std::sync::OnceLock;
 
 use rustc_hash::FxHashSet;
@@ -104,7 +105,7 @@ impl JigsawBlockInfo {
             _ => default.to_owned(),
         };
         let int = |name: &str| match nbt.get(name) {
-            Some(tag) => tag.as_i64().map_or(0, |v| v as i32),
+            Some(tag) => tag.as_i64().map_or(0, jcast::l2i),
             None => 0,
         };
         let joint_type = match nbt.get("joint").and_then(Tag::as_str) {
@@ -575,12 +576,11 @@ impl StructureTemplate {
                 vec![Vec::new(); self.palettes.len() - 1];
             let mut blocks = Vec::with_capacity(self.palettes[0].len());
             for (i, info) in self.palettes[0].blocks().enumerate() {
-                let id = match main.iter().position(|s| *s == info.state) {
-                    Some(id) => id,
-                    None => {
-                        main.push(info.state);
-                        main.len() - 1
-                    }
+                let id = if let Some(id) = main.iter().position(|s| *s == info.state) {
+                    id
+                } else {
+                    main.push(info.state);
+                    main.len() - 1
                 };
                 let mut block = Compound::new();
                 block.insert("pos", ints([info.pos.x, info.pos.y, info.pos.z]));
@@ -885,6 +885,11 @@ impl StructureTemplate {
     /// `placeInWorld(level, position, referencePos, settings, random, updateMode)`.
     ///
     /// Entities are not placed yet (they count for the return value as in Vanilla).
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
+    )]
     pub fn place_in_world(
         &self,
         level: &mut WorldGenRegion<'_>,
@@ -894,6 +899,13 @@ impl StructureTemplate {
         random: &mut dyn TemplateRandom,
         update_mode: i32,
     ) -> bool {
+        const FILL_DIRECTIONS: [Direction; 5] = [
+            Direction::Up,
+            Direction::North,
+            Direction::East,
+            Direction::South,
+            Direction::West,
+        ];
         let Some(palette) = settings.random_palette(&self.palettes, position, random) else {
             return false;
         };
@@ -952,13 +964,6 @@ impl StructureTemplate {
             }
         }
 
-        const FILL_DIRECTIONS: [Direction; 5] = [
-            Direction::Up,
-            Direction::North,
-            Direction::East,
-            Direction::South,
-            Direction::West,
-        ];
         let mut filled = true;
         while filled && !to_fill.is_empty() {
             filled = false;
@@ -1001,9 +1006,9 @@ impl StructureTemplate {
                 );
                 for &(pos, _) in &placed {
                     shape.fill(
-                        (pos.x - min_x) as usize,
-                        (pos.y - min_y) as usize,
-                        (pos.z - min_z) as usize,
+                        jcast::index(pos.x - min_x),
+                        jcast::index(pos.y - min_y),
+                        jcast::index(pos.z - min_z),
                     );
                 }
                 update_shape_at_edge(level, update_mode, &shape, min_x, min_y, min_z);
@@ -1165,7 +1170,11 @@ pub fn update_shape_at_edge(
 ) {
     let flags = update_mode & !1;
     shape.for_all_faces(|direction, x, y, z| {
-        let pos = BlockPos::new(start_x + x as i32, start_y + y as i32, start_z + z as i32);
+        let pos = BlockPos::new(
+            start_x + jcast::len(x),
+            start_y + jcast::len(y),
+            start_z + jcast::len(z),
+        );
         let neighbour_pos = pos.relative(direction);
         if !level.has_chunk(neighbour_pos.x >> 4, neighbour_pos.z >> 4) {
             return;

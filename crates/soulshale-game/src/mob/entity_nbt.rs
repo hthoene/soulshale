@@ -310,16 +310,15 @@ pub struct NbtAttribute {
 impl NbtAttributes {
     /// The entry of `attribute`, added with `base` if there is none.
     pub fn entry(&mut self, attribute: Attribute, base: f64) -> &mut NbtAttribute {
-        let i = match self.0.iter().position(|a| a.attribute == attribute) {
-            Some(i) => i,
-            None => {
-                self.0.push(NbtAttribute {
-                    attribute,
-                    base,
-                    modifiers: Vec::new(),
-                });
-                self.0.len() - 1
-            }
+        let i = if let Some(i) = self.0.iter().position(|a| a.attribute == attribute) {
+            i
+        } else {
+            self.0.push(NbtAttribute {
+                attribute,
+                base,
+                modifiers: Vec::new(),
+            });
+            self.0.len() - 1
         };
         &mut self.0[i]
     }

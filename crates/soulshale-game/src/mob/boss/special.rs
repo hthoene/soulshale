@@ -98,7 +98,7 @@ pub fn spawn_owner(data: &SpecialData) -> Option<EntityId> {
 pub fn entity_data(out: &mut Vec<u8>, data: &SpecialData, all: bool) {
     match data {
         SpecialData::EndCrystal(_) | SpecialData::DragonFireball(_) => {
-            dragon::crystal::entity_data(out, data, all)
+            dragon::crystal::entity_data(out, data, all);
         }
         SpecialData::WitherSkull(s) => wither::skull_entity_data(out, s, all),
         SpecialData::ThrownPotion(p) => crate::effect::thrown::entity_data(out, p, all),

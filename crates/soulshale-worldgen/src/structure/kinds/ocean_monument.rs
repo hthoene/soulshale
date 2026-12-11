@@ -5,6 +5,7 @@
 //! are placed by it, as in Vanilla. Elder guardians are recorded as entities (type and position);
 //! their `finalizeSpawn` makes its draws from the level's random.
 
+use soulshale_base::jcast;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -229,7 +230,7 @@ fn generate_room_graph<R: RandomSource>(random: &mut R) -> RoomGraph {
     let mut add = |rooms: &mut Vec<RoomDefinition>, x: i32, y: i32, z: i32| {
         let index = room_index(x, y, z);
         rooms.push(RoomDefinition::new(index));
-        grid[index as usize] = Some(rooms.len() - 1);
+        grid[jcast::index(index)] = Some(rooms.len() - 1);
     };
     for x in 0..5 {
         for z in 0..4 {
@@ -250,12 +251,12 @@ fn generate_room_graph<R: RandomSource>(random: &mut R) -> RoomGraph {
         clippy::expect_used,
         reason = "the monument's fixed grid has a room at every index used"
     )]
-    let at = |index: i32| grid[index as usize].expect("monument grid room");
+    let at = |index: i32| grid[jcast::index(index)].expect("monument grid room");
     let source = at(GRIDROOM_SOURCE_INDEX);
     for x in 0..5 {
         for z in 0..5 {
             for y in 0..3 {
-                let Some(room) = grid[room_index(x, y, z) as usize] else {
+                let Some(room) = grid[jcast::index(room_index(x, y, z))] else {
                     continue;
                 };
                 for direction in Direction::ALL {
@@ -264,7 +265,7 @@ fn generate_room_graph<R: RandomSource>(random: &mut R) -> RoomGraph {
                     if !(0..5).contains(&nx) || !(0..5).contains(&nz) || !(0..3).contains(&ny) {
                         continue;
                     }
-                    if let Some(neighbour) = grid[room_index(nx, ny, nz) as usize] {
+                    if let Some(neighbour) = grid[jcast::index(room_index(nx, ny, nz))] {
                         let direction = if nz == z {
                             direction
                         } else {
@@ -338,7 +339,7 @@ fn generate_room_graph<R: RandomSource>(random: &mut R) -> RoomGraph {
         let mut attempt_count = 0;
         while close_count < 2 && attempt_count < 5 {
             attempt_count += 1;
-            let f = random.next_int_bounded(6) as usize;
+            let f = jcast::index(random.next_int_bounded(6));
             if !rooms[id].has_opening[f] {
                 continue;
             }
@@ -571,11 +572,11 @@ impl MonumentRoom {
             make_bounding_box(0, 0, 0, orientation, width * 8, height * 4, depth * 8);
         match orientation {
             Direction::North => {
-                bounding_box.translate(room_x * 8, room_y * 4, -(room_z + depth) * 8 + 1)
+                bounding_box.translate(room_x * 8, room_y * 4, -(room_z + depth) * 8 + 1);
             }
             Direction::South => bounding_box.translate(room_x * 8, room_y * 4, room_z * 8),
             Direction::West => {
-                bounding_box.translate(-(room_z + depth) * 8 + 1, room_y * 4, room_x * 8)
+                bounding_box.translate(-(room_z + depth) * 8 + 1, room_y * 4, room_x * 8);
             }
             _ => bounding_box.translate(room_z * 8, room_y * 4, room_x * 8),
         }

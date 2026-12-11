@@ -38,7 +38,7 @@ pub fn shear_off_all_leash_connections(
         SoundSource::Players
     } else {
         ents.mob(id)
-            .map_or(SoundSource::Neutral, |m| m.sound_source())
+            .map_or(SoundSource::Neutral, super::super::MobData::sound_source)
     };
     let block = BlockPos::containing(pos.x, pos.y, pos.z);
     let at = Vec3::new(

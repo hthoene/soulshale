@@ -198,6 +198,7 @@ pub(super) fn set_held(t: &mut Tick<'_, '_>, stack: ItemStack, drop_chance: f32)
 
 /// `WorkAtComposter.useWorkstation`: bread from wheat, then seeds into the composter.
 fn use_composter(t: &mut Tick<'_, '_>, pos: BlockPos) {
+    const COMPOSTABLE: [u16; 2] = [items::WHEAT_SEEDS.0, items::BEETROOT_SEEDS.0];
     let mut state = t.level.block(pos);
     if state.block().name() != "minecraft:composter" {
         return;
@@ -244,7 +245,6 @@ fn use_composter(t: &mut Tick<'_, '_>, pos: BlockPos) {
         crate::mob::living::post_game_event(t, events.block_change, center, Some(state));
         play_block_sound(t, pos, "minecraft:block.composter.empty", false);
     }
-    const COMPOSTABLE: [u16; 2] = [items::WHEAT_SEEDS.0, items::BEETROOT_SEEDS.0];
     let mut total = 20;
     let mut seen = [0i32; 2];
     let mut temp = state;

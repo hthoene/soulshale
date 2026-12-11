@@ -100,8 +100,8 @@ pub fn new_entity_uuid() -> u128 {
 
 /// A random UUID (`Mth.createInsecureUUID`).
 pub fn random_uuid(random: &mut impl RandomSource) -> u128 {
-    let most = random.next_long() as u64 & !0xF000 | 0x4000;
-    let least = random.next_long() as u64 & 0x3FFF_FFFF_FFFF_FFFF | 0x8000_0000_0000_0000;
+    let most = random.next_long().cast_unsigned() & !0xF000 | 0x4000;
+    let least = random.next_long().cast_unsigned() & 0x3FFF_FFFF_FFFF_FFFF | 0x8000_0000_0000_0000;
     (u128::from(most) << 64) | u128::from(least)
 }
 

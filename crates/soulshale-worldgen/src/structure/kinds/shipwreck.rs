@@ -1,5 +1,6 @@
 //! Shipwrecks (`ShipwreckStructure`, `ShipwreckPieces`).
 
+use soulshale_base::jcast;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -101,10 +102,11 @@ impl StructureType for ShipwreckStructure {
             let offset =
                 BlockPos::new(ctx.chunk_pos.min_block_x(), 90, ctx.chunk_pos.min_block_z());
             // `ShipwreckPieces.addRandomPiece`.
-            let index = ctx
-                .random
-                .random
-                .next_int_bounded(self.templates.len() as i32) as usize;
+            let index = jcast::index(
+                ctx.random
+                    .random
+                    .next_int_bounded(jcast::len(self.templates.len())),
+            );
             let (name, template) = &self.templates[index];
             let mut piece =
                 ShipwreckPiece::new(name, template.get(), offset, rotation, self.is_beached);

@@ -12,10 +12,16 @@
 //! `SOULSHALE_STRUCTURE` (e.g. `minecraft:mansion`) limits both tests to one structure. Starts
 //! that other structures not ported in this tree may reach are reported as such (they still
 //! fail).
+#![allow(
+    clippy::cast_possible_wrap,
+    reason = "test data: golden counts, indices and hashes fit the target types"
+)]
 
 mod common;
 
+use soulshale_base::jcast;
 use std::collections::{BTreeSet, HashMap};
+use std::fmt::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use serde_json::{Value, json};
@@ -49,7 +55,7 @@ fn list(v: &Value) -> &[Value] {
 }
 
 fn chunk_pos(v: &Value) -> ChunkPos {
-    ChunkPos::new(int(&v[0]) as i32, int(&v[1]) as i32)
+    ChunkPos::new(jcast::l2i(int(&v[0])), jcast::l2i(int(&v[1])))
 }
 
 /// Whether `SOULSHALE_STRUCTURE` (qualified or not) selects the structure.
@@ -83,8 +89,8 @@ impl Generators {
                 let spec = DimensionSpec {
                     noise_settings: dimension,
                     biome_source: &source,
-                    min_y: int(&start["min_y"]) as i32,
-                    height: int(&start["height"]) as i32,
+                    min_y: jcast::l2i(int(&start["min_y"])),
+                    height: jcast::l2i(int(&start["height"])),
                     has_sky_light: dimension == "minecraft:overworld",
                 };
                 TerrainGenerator::new(common::packs(), spec, seed).expect("generator")
@@ -96,12 +102,12 @@ impl Generators {
 fn report(what: &str, total: usize, failures: &[(String, Vec<String>)]) {
     let mut text = format!("{what}: {} of {total} match", total - failures.len());
     for (name, diffs) in failures {
-        text += &format!("\n{name}:");
+        let _ = write!(text, "\n{name}:");
         for diff in diffs.iter().take(MAX_DIFFS) {
-            text += &format!("\n    {diff}");
+            let _ = write!(text, "\n    {diff}");
         }
         if diffs.len() > MAX_DIFFS {
-            text += &format!("\n    ... {} more", diffs.len() - MAX_DIFFS);
+            let _ = write!(text, "\n    ... {} more", diffs.len() - MAX_DIFFS);
         }
     }
     println!("{text}");
@@ -155,7 +161,7 @@ fn nbt_diff(path: &str, tag: &Tag, golden: &Value, lenient: bool, out: &mut Vec<
         Tag::Short(v) => golden.as_i64() == Some(i64::from(*v)),
         Tag::Int(v) => golden.as_i64() == Some(i64::from(*v)),
         Tag::Long(v) => golden.as_i64() == Some(*v),
-        Tag::Float(v) => golden.as_f64().is_some_and(|g| (g as f32) == *v),
+        Tag::Float(v) => golden.as_f64().is_some_and(|g| jcast::d2f(g) == *v),
         Tag::Double(v) => golden.as_f64() == Some(*v),
         Tag::String(v) => golden.as_str() == Some(v.as_str()),
         Tag::ByteArray(v) => ints(v.iter().map(|&b| i64::from(b)).collect()),
@@ -391,7 +397,7 @@ fn chunk_diff(chunk: &ProtoChunk, golden: &Value, out: &mut Vec<String>) {
         if hash != int(expected) {
             out.push(format!(
                 "{at} section {index} (y {}): blocks differ",
-                chunk.min_y() + index as i32 * 16
+                chunk.min_y() + jcast::len(index) * 16
             ));
         }
     }
@@ -410,7 +416,7 @@ fn chunk_diff(chunk: &ProtoChunk, golden: &Value, out: &mut Vec<String>) {
     }
     let mut marks = vec![(0_i64, 0_i64); chunk.sections().len()];
     for &(x, y, z) in chunk.post_processing() {
-        let packed = ((x & 15) | ((y & 15) << 4) | ((z & 15) << 8)) as i16;
+        let packed = jcast::i2s((x & 15) | ((y & 15) << 4) | ((z & 15) << 8));
         let entry = &mut marks[chunk.section_index(y)];
         entry.0 += 1;
         entry.1 = entry.1.wrapping_mul(31).wrapping_add(i64::from(packed));
@@ -456,7 +462,11 @@ fn block_entities_diff(chunk: &ProtoChunk, golden: &[Value], at: &str, out: &mut
     let mut expected: HashMap<BlockPos, &Value> = golden
         .iter()
         .map(|e| {
-            let pos = BlockPos::new(int(&e[0]) as i32, int(&e[1]) as i32, int(&e[2]) as i32);
+            let pos = BlockPos::new(
+                jcast::l2i(int(&e[0])),
+                jcast::l2i(int(&e[1])),
+                jcast::l2i(int(&e[2])),
+            );
             (pos, e)
         })
         .collect();

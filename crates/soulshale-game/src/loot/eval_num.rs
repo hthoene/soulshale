@@ -64,7 +64,7 @@ impl<'t> Eval<'t, '_> {
             }
             IntProvider::Aggregate(op, inputs) => match op {
                 Aggregate::Sum | Aggregate::Product | Aggregate::Average => {
-                    let mut value: i64 = if *op == Aggregate::Product { 1 } else { 0 };
+                    let mut value: i64 = i64::from(*op == Aggregate::Product);
                     let mut count: i64 = 0;
                     for input in inputs {
                         let v = i64::from(self.int_unsafe(input)?);
@@ -196,7 +196,7 @@ impl<'t> Eval<'t, '_> {
             }
             IntProvider::Dispatcher(d) => {
                 let (cases, default) = &**d;
-                for (cond, value) in cases.iter() {
+                for (cond, value) in cases {
                     if self.test(cond) {
                         return self.int_unsafe(value);
                     }
@@ -288,16 +288,15 @@ impl<'t> Eval<'t, '_> {
                     Unary::Sqrt => f64::from(v).sqrt() as f32,
                 }
             }
-            FloatProvider::Binary(op, operands) => match op {
-                Binary::Mod => {
+            FloatProvider::Binary(op, operands) => {
+                if op == &Binary::Mod {
                     let right = self.float_unsafe(&operands.1)?;
                     if right == 0.0 {
                         f32::NAN
                     } else {
                         self.float_unsafe(&operands.0)? % right
                     }
-                }
-                _ => {
+                } else {
                     let left = self.float_unsafe(&operands.0)?;
                     let right = self.float_unsafe(&operands.1)?;
                     match op {
@@ -312,7 +311,7 @@ impl<'t> Eval<'t, '_> {
                         _ => left / right,
                     }
                 }
-            },
+            }
             FloatProvider::FromInt(input) => self.int_unsafe(input)? as f32,
             FloatProvider::Storage(storage) => match self.stored(&storage.0) {
                 // `Number.floatValue()`.
@@ -337,7 +336,7 @@ impl<'t> Eval<'t, '_> {
             }
             FloatProvider::Dispatcher(d) => {
                 let (cases, default) = &**d;
-                for (cond, value) in cases.iter() {
+                for (cond, value) in cases {
                     if self.test(cond) {
                         return self.float_unsafe(value);
                     }
@@ -584,7 +583,7 @@ pub(super) fn copy_state(stack: &mut ItemStack, state: BlockState, properties: &
     for name in properties {
         if let Some(value) = state.value(name) {
             match pairs.iter_mut().find(|(k, _)| k == name.as_ref()) {
-                Some(pair) => pair.1 = value.to_owned(),
+                Some(pair) => value.clone_into(&mut pair.1),
                 None => pairs.push((name.to_string(), value.to_owned())),
             }
         }
@@ -627,7 +626,7 @@ pub(super) fn set_additional_trade_cost(stack: &mut ItemStack, cost: i32) {
 
 /// A parser for loot parts outside loot tables: named predicates and item modifiers are not
 /// available.
-fn standalone_parser<'n>(names: &'n HashMap<String, u32>) -> Parser<'n> {
+fn standalone_parser(names: &HashMap<String, u32>) -> Parser<'_> {
     static NO_TAGS: std::sync::OnceLock<LootTags> = std::sync::OnceLock::new();
     Parser {
         predicates: names,

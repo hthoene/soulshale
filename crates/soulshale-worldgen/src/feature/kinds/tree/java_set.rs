@@ -70,7 +70,7 @@ fn spread_hash(pos: BlockPos) -> i32 {
         .wrapping_add(pos.z.wrapping_mul(31))
         .wrapping_mul(31)
         .wrapping_add(pos.x);
-    h ^ ((h as u32) >> 16) as i32
+    h ^ (h.cast_unsigned() >> 16).cast_signed()
 }
 
 /// `HashMap.TreeNode.tieBreakOrder` for distinct positions with equal hashes (see the module
@@ -104,7 +104,7 @@ impl JavaHashSet {
 
     #[inline]
     fn bucket(&self, hash: i32) -> usize {
-        hash as u32 as usize & (self.heads.len() - 1)
+        hash.cast_unsigned() as usize & (self.heads.len() - 1)
     }
 
     #[inline]
@@ -117,6 +117,10 @@ impl JavaHashSet {
         &mut self.nodes[id as usize]
     }
 
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     fn push(&mut self, pos: BlockPos, hash: i32, next: u32, tree: bool) -> u32 {
         let id = self.nodes.len() as u32;
         self.nodes.push(Node {
@@ -266,7 +270,7 @@ impl JavaHashSet {
                 while node != NONE {
                     let n = *self.node(node);
                     self.node_mut(node).next = NONE;
-                    let (h, t) = if n.hash as u32 as usize & old_capacity == 0 {
+                    let (h, t) = if n.hash.cast_unsigned() as usize & old_capacity == 0 {
                         (&mut lo_head, &mut lo_tail)
                     } else {
                         (&mut hi_head, &mut hi_tail)
@@ -322,12 +326,10 @@ impl JavaHashSet {
                 let mut p = root;
                 loop {
                     let pn = *self.node(p);
-                    let dir = if pn.hash > hash {
-                        -1
-                    } else if pn.hash < hash {
-                        1
-                    } else {
-                        tie_break(pos, pn.pos)
+                    let dir = match pn.hash.cmp(&hash) {
+                        std::cmp::Ordering::Greater => -1,
+                        std::cmp::Ordering::Less => 1,
+                        std::cmp::Ordering::Equal => tie_break(pos, pn.pos),
                     };
                     let child = if dir <= 0 { pn.left } else { pn.right };
                     if child == NONE {
@@ -369,7 +371,7 @@ impl JavaHashSet {
             let next = self.node(node).next;
             let hash = self.node(node).hash;
             self.node_mut(node).next = NONE;
-            let (h, t, count) = if hash as u32 as usize & bit == 0 {
+            let (h, t, count) = if hash.cast_unsigned() as usize & bit == 0 {
                 (&mut lo_head, &mut lo_tail, &mut lo_count)
             } else {
                 (&mut hi_head, &mut hi_tail, &mut hi_count)
@@ -451,20 +453,18 @@ impl JavaHashSet {
         if self.chain_contains(head, hash, pos) {
             return false;
         }
-        let root = if self.node(head).parent != NONE {
-            self.root_of(head)
-        } else {
+        let root = if self.node(head).parent == NONE {
             head
+        } else {
+            self.root_of(head)
         };
         let mut p = root;
         loop {
             let pn = *self.node(p);
-            let dir = if pn.hash > hash {
-                -1
-            } else if pn.hash < hash {
-                1
-            } else {
-                tie_break(pos, pn.pos)
+            let dir = match pn.hash.cmp(&hash) {
+                std::cmp::Ordering::Greater => -1,
+                std::cmp::Ordering::Less => 1,
+                std::cmp::Ordering::Equal => tie_break(pos, pn.pos),
             };
             let child = if dir <= 0 { pn.left } else { pn.right };
             if child == NONE {
@@ -554,7 +554,7 @@ impl JavaHashSet {
             } else {
                 self.node_mut(pp).right = s;
             }
-            if sr != NONE { sr } else { p }
+            if sr == NONE { p } else { sr }
         } else if pl != NONE {
             pl
         } else if pr != NONE {

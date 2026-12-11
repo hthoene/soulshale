@@ -257,6 +257,15 @@ pub fn fluid_flow(
     fluid: soulshale_data::fluid::FluidState,
     water: bool,
 ) -> Vec3 {
+    // `Direction` 3D data values: north 2, south 3, west 4, east 5.
+    const FACES: [(i32, i32, u8); 4] = [
+        (0, -1, 1 << 2),
+        (1, 0, 1 << 5),
+        (0, 1, 1 << 3),
+        (-1, 0, 1 << 4),
+    ];
+    // `Direction.Plane.HORIZONTAL`: north, east, south, west.
+    const HORIZONTAL: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
     let same = |f: soulshale_data::fluid::FluidState| {
         if water {
             facts.is_water(f)
@@ -267,8 +276,6 @@ pub fn fluid_flow(
     // `affectsFlow`: empty or the same fluid.
     let affects = |f: soulshale_data::fluid::FluidState| f.is_empty() || same(f);
     let own = fluid.info().own_height;
-    // `Direction.Plane.HORIZONTAL`: north, east, south, west.
-    const HORIZONTAL: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
     let (mut fx, mut fz) = (0.0_f64, 0.0_f64);
     for (dx, dz) in HORIZONTAL {
         let n = BlockPos::new(pos.x + dx, pos.y, pos.z + dz);
@@ -325,13 +332,6 @@ pub fn fluid_flow(
             }
             state.misc().sturdy_full & face_bit != 0
         };
-        // `Direction` 3D data values: north 2, south 3, west 4, east 5.
-        const FACES: [(i32, i32, u8); 4] = [
-            (0, -1, 1 << 2),
-            (1, 0, 1 << 5),
-            (0, 1, 1 << 3),
-            (-1, 0, 1 << 4),
-        ];
         for (dx, dz, bit) in FACES {
             let p = BlockPos::new(pos.x + dx, pos.y, pos.z + dz);
             let up = BlockPos::new(p.x, p.y + 1, p.z);

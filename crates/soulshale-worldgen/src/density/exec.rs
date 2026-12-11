@@ -5,6 +5,7 @@
 //! block (`sampleValue`). Both follow the Vanilla samplers line by line, including the places
 //! where the two paths compute differently (interpolation, short-circuits, cache cells).
 
+use soulshale_base::jcast;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -226,7 +227,7 @@ impl CornerCache {
 /// on both sides).
 #[inline]
 fn on_border(x: i32, z: i32) -> bool {
-    x & 15 == 0 || z & 15 == 0
+    x.trailing_zeros() >= 4 || z.trailing_zeros() >= 4
 }
 
 impl SamplerContext {
@@ -364,19 +365,19 @@ pub(super) fn gradient(
             } else {
                 coordinate.min(max)
             };
-            from_value + clamped.wrapping_sub(from) as f32 * factor
+            from_value + jcast::i2f(clamped.wrapping_sub(from)) * factor
         }
         GradientTiling::Repeat { range } => {
-            from_value + floor_mod(coordinate.wrapping_sub(from), range) as f32 * factor
+            from_value + jcast::i2f(floor_mod(coordinate.wrapping_sub(from), range)) * factor
         }
         GradientTiling::MirroredRepeat { range } => {
             let relative = coordinate.wrapping_sub(from);
             let tile = floor_div(relative, range);
             let local = relative.wrapping_sub(tile.wrapping_mul(range));
             if tile & 1 == 0 {
-                from_value + local as f32 * factor
+                from_value + jcast::i2f(local) * factor
             } else {
-                from_value + range.wrapping_sub(local) as f32 * factor
+                from_value + jcast::i2f(range.wrapping_sub(local)) * factor
             }
         }
     }
@@ -394,12 +395,13 @@ fn end_island_height(noise: &Noise, section_x: i32, section_z: i32) -> f32 {
             let total_x = i64::from(chunk_x.wrapping_add(xo));
             let total_z = i64::from(chunk_z.wrapping_add(zo));
             if total_x * total_x + total_z * total_z > 4096
-                && noise.get2(total_x as f64, total_z as f64) < -0.9
+                && noise.get2(jcast::l2d(total_x), jcast::l2d(total_z)) < -0.9
             {
                 let island_size =
-                    ((total_x as f32).abs() * 3439.0 + (total_z as f32).abs() * 147.0) % 13.0 + 9.0;
-                let xd = sub_x.wrapping_sub(xo * 2) as f32;
-                let zd = sub_z.wrapping_sub(zo * 2) as f32;
+                    (jcast::l2f(total_x).abs() * 3439.0 + jcast::l2f(total_z).abs() * 147.0) % 13.0
+                        + 9.0;
+                let xd = jcast::i2f(sub_x.wrapping_sub(xo * 2));
+                let zd = jcast::i2f(sub_z.wrapping_sub(zo * 2));
                 let new_doffs = 100.0 - sqrt_f(xd * xd + zd * zd) * island_size;
                 doffs = max_f(doffs, clamp_f(new_doffs, -100.0, 80.0));
             }
@@ -416,7 +418,7 @@ fn end_islands(noise: &Noise, x: i32, z: i32) -> f32 {
 /// `RangeChoiceFunction`'s range test.
 #[inline]
 fn in_range(input: f32, min_inclusive: f32, max_exclusive: f32) -> bool {
-    (input >= min_inclusive) & (input < max_exclusive)
+    (input >= min_inclusive) && (input < max_exclusive)
 }
 
 /// Keeps `out[i]` where `input[i]` is in range ([`in_range`]), else takes `other[i]`.
@@ -501,19 +503,16 @@ fn needed(mask: Mask<'_>, index: usize) -> bool {
 /// number of needed points. Written without branches, so the loops vectorise.
 fn refine(mask: Mask<'_>, values: &[f32], test: impl Fn(f32) -> bool) -> (Vec<bool>, usize, usize) {
     let mut chosen = vec![false; values.len()];
-    let needed = match mask {
-        Some(mask) => {
-            for ((chosen, &m), &x) in chosen.iter_mut().zip(mask).zip(values) {
-                *chosen = m & test(x);
-            }
-            mask.iter().map(|&m| usize::from(m)).sum()
+    let needed = if let Some(mask) = mask {
+        for ((chosen, &m), &x) in chosen.iter_mut().zip(mask).zip(values) {
+            *chosen = m & test(x);
         }
-        None => {
-            for (chosen, &x) in chosen.iter_mut().zip(values) {
-                *chosen = test(x);
-            }
-            values.len()
+        mask.iter().map(|&m| usize::from(m)).sum()
+    } else {
+        for (chosen, &x) in chosen.iter_mut().zip(values) {
+            *chosen = test(x);
         }
+        values.len()
     };
     let count = chosen.iter().map(|&c| usize::from(c)).sum();
     (chosen, count, needed)
@@ -703,9 +702,9 @@ impl Program {
                 metric,
             } => distance(
                 metric,
-                px.wrapping_sub(x) as f32,
-                py.wrapping_sub(y) as f32,
-                pz.wrapping_sub(z) as f32,
+                jcast::i2f(px.wrapping_sub(x)),
+                jcast::i2f(py.wrapping_sub(y)),
+                jcast::i2f(pz.wrapping_sub(z)),
             ),
             Op::Gradient {
                 axis,
@@ -783,9 +782,9 @@ impl Program {
             Op::Reciprocal { input } => 1.0 / self.value(ctx, input, x, y, z),
             Op::Negate { input } => -self.value(ctx, input, x, y, z),
             Op::Squeeze { input } => squeeze(self.value(ctx, input, x, y, z)),
-            Op::Log { input } => {
-                soulshale_base::jmath::log(f64::from(self.value(ctx, input, x, y, z))) as f32
-            }
+            Op::Log { input } => jcast::d2f(soulshale_base::jmath::log(f64::from(
+                self.value(ctx, input, x, y, z),
+            ))),
             Op::Sign { input } => signum_f(self.value(ctx, input, x, y, z)),
             Op::RoundToInteger { mode, input } => {
                 mode.round_to_integer(self.value(ctx, input, x, y, z))
@@ -802,14 +801,16 @@ impl Program {
             Op::Pow { base, exponent } => {
                 let base = self.value(ctx, base, x, y, z);
                 let exponent = self.value(ctx, exponent, x, y, z);
-                java_pow(f64::from(base), f64::from(exponent)) as f32
+                jcast::d2f(java_pow(f64::from(base), f64::from(exponent)))
             }
-            Op::PowConstBase { base, exponent } => {
-                java_pow(base, f64::from(self.value(ctx, exponent, x, y, z))) as f32
-            }
-            Op::PowConstExponent { base, exponent } => {
-                java_pow(f64::from(self.value(ctx, base, x, y, z)), exponent) as f32
-            }
+            Op::PowConstBase { base, exponent } => jcast::d2f(java_pow(
+                base,
+                f64::from(self.value(ctx, exponent, x, y, z)),
+            )),
+            Op::PowConstExponent { base, exponent } => jcast::d2f(java_pow(
+                f64::from(self.value(ctx, base, x, y, z)),
+                exponent,
+            )),
             Op::Lerp {
                 alpha,
                 first,
@@ -1000,9 +1001,9 @@ impl Program {
         self.volume(ctx, input, &mut buffer, &volume);
         let at = |x, y, z| buffer[volume.index(x, y, z)];
         let value = lerp3_f(
-            x_in_cell as f32 / cell_xz as f32,
-            y_in_cell as f32 / cell_y as f32,
-            z_in_cell as f32 / cell_xz as f32,
+            jcast::i2f(x_in_cell) / jcast::i2f(cell_xz),
+            jcast::i2f(y_in_cell) / jcast::i2f(cell_y),
+            jcast::i2f(z_in_cell) / jcast::i2f(cell_xz),
             at(0, 0, 0),
             at(1, 0, 0),
             at(0, 1, 0),
@@ -1028,18 +1029,18 @@ impl Program {
         z: i32,
         upper_bound: f32,
     ) -> f32 {
-        let top_y = floor_f(upper_bound / cell_height as f32).wrapping_mul(cell_height);
+        let top_y = floor_f(upper_bound / jcast::i2f(cell_height)).wrapping_mul(cell_height);
         if top_y <= lower_bound {
-            return lower_bound as f32;
+            return jcast::i2f(lower_bound);
         }
         let mut probe_y = top_y;
         while probe_y >= lower_bound {
             if self.value(ctx, density, x, probe_y, z) > 0.0 {
-                return probe_y as f32;
+                return jcast::i2f(probe_y);
             }
             probe_y = probe_y.wrapping_sub(cell_height);
         }
-        lower_bound as f32
+        jcast::i2f(lower_bound)
     }
 
     /// `SplineFunction.Sampler.sampleValue` with a `PointSplineInput`: each coordinate is

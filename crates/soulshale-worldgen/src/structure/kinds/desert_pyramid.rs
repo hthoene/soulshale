@@ -1,6 +1,7 @@
 //! Desert pyramids (`DesertPyramidStructure`, `DesertPyramidPiece`).
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::random::{LegacyRandom, PositionalRandomFactory, RandomSource};
 use soulshale_base::{BlockPos, ChunkPos, Direction};
 use soulshale_data::block::{BlockState, ids};
@@ -71,10 +72,12 @@ impl StructureType for DesertPyramidStructure {
         // `Util.shuffle(list, random)`.
         let mut shuffled = unique.clone();
         for i in (2..=shuffled.len()).rev() {
-            let swap = positional.next_int_bounded(i as i32) as usize;
+            let swap = jcast::index(positional.next_int_bounded(jcast::len(i)));
             shuffled.swap(i - 1, swap);
         }
-        let mut to_place = unique.len().min(positional.next_int_between(5, 8) as usize);
+        let mut to_place = unique
+            .len()
+            .min(jcast::index(positional.next_int_between(5, 8)));
         for pos in shuffled {
             if to_place > 0 {
                 to_place -= 1;

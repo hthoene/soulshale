@@ -264,7 +264,7 @@ impl WorldAction {
                 );
             }
             WorldAction::BurningInCauldron(pos) => {
-                crate::block::cauldron::burning_inside(level, pos)
+                crate::block::cauldron::burning_inside(level, pos);
             }
             WorldAction::RingBell(pos, entity) => {
                 crate::block::bell::attempt_to_ring(level, entity, pos, None);
@@ -276,7 +276,7 @@ impl WorldAction {
                 flower,
             } => crate::block::beehive::add_occupant(level, hive, bee, data, flower),
             WorldAction::CreakingHurt(pos) => {
-                crate::block::creaking_heart::creaking_hurt(level, pos)
+                crate::block::creaking_heart::creaking_hurt(level, pos);
             }
             WorldAction::BreakDecoration(id) => crate::decoration::break_in_level(level, id),
             WorldAction::ContainerOpen(c, open, by) => {

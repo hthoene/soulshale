@@ -361,12 +361,11 @@ const LEGACY_WIRE_PREFIX: &str = "vanillite:";
 
 /// Stores a component value under `key` in its persistent form (or its wire bytes).
 pub fn save_component(out: &mut Compound, key: &str, type_id: u16, wire: &[u8]) {
-    match crate::item_nbt::component_to_nbt(type_id, wire) {
-        Some(tag) => out.insert(key, tag),
-        None => {
-            let bytes: Vec<i8> = wire.iter().map(|b| i8::from_ne_bytes([*b])).collect();
-            out.insert(format!("{WIRE_PREFIX}{key}"), Tag::ByteArray(bytes));
-        }
+    if let Some(tag) = crate::item_nbt::component_to_nbt(type_id, wire) {
+        out.insert(key, tag);
+    } else {
+        let bytes: Vec<i8> = wire.iter().map(|b| i8::from_ne_bytes([*b])).collect();
+        out.insert(format!("{WIRE_PREFIX}{key}"), Tag::ByteArray(bytes));
     }
 }
 
@@ -402,8 +401,8 @@ pub(crate) fn fastutil_map_order(keys: &[BlockPos]) -> Vec<usize> {
             .wrapping_add(pos.z.wrapping_mul(31))
             .wrapping_mul(31)
             .wrapping_add(pos.x)
-            .wrapping_mul(0x9E37_79B9_u32 as i32);
-        (h ^ ((h as u32) >> 16) as i32) as u32 as usize
+            .wrapping_mul((0x9E37_79B9_u32).cast_signed());
+        (h ^ (h.cast_unsigned() >> 16).cast_signed()).cast_unsigned() as usize
     };
     // `HashCommon.arraySize(expected, 0.75)` and `maxFill(n, 0.75)`.
     let array_size = |expected: usize| (expected * 4).div_ceil(3).next_power_of_two().max(2);

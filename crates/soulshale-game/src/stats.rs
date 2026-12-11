@@ -12,6 +12,7 @@
 )]
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_data::registry::{self, Registry};
@@ -407,17 +408,18 @@ impl StatsCounter {
         for (i, (kind, mut values)) in grouped.into_iter().enumerate() {
             values.sort_unstable();
             out.push_str(if i == 0 { "\n" } else { ",\n" });
-            out.push_str(&format!("    \"{}\": {{", kind.name()));
+            let _ = write!(out, "    \"{}\": {{", kind.name());
             for (j, (name, value)) in values.into_iter().enumerate() {
                 out.push_str(if j == 0 { "\n" } else { ",\n" });
-                out.push_str(&format!("      \"{name}\": {value}"));
+                let _ = write!(out, "      \"{name}\": {value}");
             }
             out.push_str("\n    }");
         }
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "\n  }},\n  \"DataVersion\": {}\n}}",
             soulshale_data::version::DATA_VERSION
-        ));
+        );
         out
     }
 
@@ -563,6 +565,7 @@ mod tests {
         assert_eq!(back.get(custom::PLAY_TIME), 20);
         let packet = stats.award_packet();
         assert_eq!(packet.stats.len(), 3);
-        assert!(stats.award_packet().stats.is_empty());
+        let got = &stats.award_packet().stats;
+        assert!(got.is_empty(), "{got:?}");
     }
 }

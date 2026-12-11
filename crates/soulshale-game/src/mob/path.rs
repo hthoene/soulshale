@@ -60,7 +60,11 @@ pub enum PathType {
 impl PathType {
     /// `getMalus()`: the default cost.
     pub fn malus(self) -> f32 {
-        use PathType::*;
+        use PathType::{
+            BigMobsCloseToDanger, Blocked, Breach, Damaging, DamagingInNeighbor, DoorIronClosed,
+            DoorWoodClosed, Fence, Fire, FireInNeighbor, Lava, Leaves, PowderSnow, StickyHoney,
+            UnpassableRail, Water, WaterBorder,
+        };
         match self {
             Blocked | PowderSnow | Fence | Lava | UnpassableRail | Damaging | DoorWoodClosed
             | DoorIronClosed | Leaves => -1.0,
@@ -73,7 +77,13 @@ impl PathType {
 
     fn from_u8(v: u8) -> PathType {
         // Only values written by `state_type` are stored.
-        use PathType::*;
+        use PathType::{
+            BigMobsCloseToDanger, Blocked, Breach, Cocoa, DamageCautious, Damaging,
+            DamagingInNeighbor, DoorIronClosed, DoorOpen, DoorWoodClosed, Fence, Fire,
+            FireInNeighbor, Lava, Leaves, OnTopOfPowderSnow, OnTopOfTrapdoor, Open, PowderSnow,
+            Rail, StickyHoney, Trapdoor, UnpassableRail, Walkable, WalkableDoor, Water,
+            WaterBorder,
+        };
         const ALL: [PathType; 27] = [
             Blocked,
             Open,

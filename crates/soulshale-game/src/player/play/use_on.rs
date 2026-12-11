@@ -239,7 +239,10 @@ impl Digging {
                         infinite: ctx.actor.creative(),
                         // `canEat(false)`: creative players are invulnerable.
                         can_eat: ctx.actor.creative()
-                            || ctx.food.as_deref().is_some_and(|f| f.needs_food()),
+                            || ctx
+                                .food
+                                .as_deref()
+                                .is_some_and(crate::survival::food::FoodData::needs_food),
                         game_master: ctx.actor.creative() && ctx.actor.permission_level >= 2,
                         main_hand: hand == Hand::MainHand,
                         off_hand_item: ctx.inventory.offhand.item,
@@ -571,7 +574,10 @@ impl Digging {
                     ctx.actor.game_mode,
                     GameMode::Creative | GameMode::Spectator
                 )
-                || ctx.food.as_deref().is_some_and(|f| f.needs_food())
+                || ctx
+                    .food
+                    .as_deref()
+                    .is_some_and(crate::survival::food::FoodData::needs_food)
         });
         if !can {
             return;
@@ -668,6 +674,10 @@ impl Digging {
     }
 
     /// Opens the menus and sign editors blocks asked for during a use.
+    #[allow(
+        clippy::unused_self,
+        reason = "Vanilla instance method, kept as a method of its type like in Java"
+    )]
     fn open_requested(&mut self, ctx: &mut PlayContext<'_>, sink: &dyn PacketSink) {
         let Some(level) = ctx.level.level_mut() else {
             return;
@@ -703,6 +713,10 @@ impl Digging {
 
     /// `FlintAndSteelItem.useOn`: lights a campfire, candle or candle cake, or places fire
     /// against the clicked face (lighting a nether portal frame).
+    #[allow(
+        clippy::unused_self,
+        reason = "Vanilla instance method, kept as a method of its type like in Java"
+    )]
     fn use_flint_and_steel(
         &mut self,
         ctx: &mut PlayContext<'_>,

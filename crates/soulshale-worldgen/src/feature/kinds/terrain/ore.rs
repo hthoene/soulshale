@@ -1,6 +1,7 @@
 //! `OreFeature` and `ScatteredOreFeature` with their shared `AbstractOreFeature` configuration.
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::math::{ceil_f, floor, lerp, sin};
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction};
@@ -31,6 +32,10 @@ struct OreConfig {
 
 impl OreConfig {
     /// `AbstractOreFeature.makeCodec`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
+    )]
     fn parse(json: &Value, parser: &FeatureParser<'_>) -> Result<Self, Error> {
         let size = int_field(json, "size")?;
         if !(0..=64).contains(&size) {
@@ -161,8 +166,8 @@ impl FeatureType for OreFeature {
     fn place(&self, ctx: &mut FeatureContext<'_, '_>, origin: BlockPos) -> bool {
         let size = self.config.size;
         let dir = ctx.random.next_float() * std::f32::consts::PI;
-        let spread_xy = size as f32 / 8.0;
-        let max_radius = ceil_f((size as f32 / 16.0 * 2.0 + 1.0) / 2.0);
+        let spread_xy = jcast::i2f(size) / 8.0;
+        let max_radius = ceil_f((jcast::i2f(size) / 16.0 * 2.0 + 1.0) / 2.0);
         let (sin_dir, cos_dir) = soulshale_base::jmath::sin_cos(f64::from(dir));
         let spread = f64::from(spread_xy);
         let x0 = f64::from(origin.x) + sin_dir * spread;
@@ -207,6 +212,11 @@ impl FeatureType for OreFeature {
 
 impl OreFeature {
     /// `doPlace`: `line` is `[x0, x1, y0, y1, z0, z1]`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
+    )]
     fn do_place(
         &self,
         ctx: &mut FeatureContext<'_, '_>,
@@ -216,7 +226,7 @@ impl OreFeature {
         size_y: i32,
     ) -> bool {
         let [x0, x1, y0, y1, z0, z1] = line;
-        let size = self.config.size as usize;
+        let size = jcast::index(self.config.size);
         let mut placed = 0;
         // Vanilla's `BitSet` of tested blocks, at index `row + dz * size_xz * size_y` with
         // `row = dx + dy * size_xz` (`d` = offset from `start`). A radius stays below
@@ -224,7 +234,7 @@ impl OreFeature {
         // `dy <= size_y - 2`: `row < size_xz * size_y` and an index has exactly one
         // `(row, dz)`, including Vanilla's aliasing of `dx == size_xz` with the next row. One
         // word per row with a bit per `dz` is the same set.
-        let mut tested = vec![0u64; (size_xz * size_y).max(0) as usize];
+        let mut tested = vec![0u64; jcast::index((size_xz * size_y).max(0))];
         // `data`: x, y, z, radius per point.
         let mut data = [[0.0f64; 4]; 64];
         for (i, point) in data.iter_mut().enumerate().take(size) {
@@ -296,7 +306,7 @@ impl OreFeature {
                     if xyd_sqr >= 1.0 || level.is_outside_build_height(y) {
                         continue;
                     }
-                    let section = ((y >> 4) - min_section) as usize;
+                    let section = jcast::index((y >> 4) - min_section);
                     // The Zs of this row inside the sphere, as bits of `dz`: a contiguous run,
                     // as `zd_sqr` falls and then rises along the row (each rounding step of
                     // its computation is monotonic), so the test holds between the first and
@@ -306,13 +316,13 @@ impl OreFeature {
                         continue;
                     };
                     let high = zd_sqrs.iter().rposition(inside).unwrap_or(low);
-                    let first = (z_min - start.z) as u32 + low as u32;
+                    let first = (z_min - start.z).cast_unsigned() + low as u32;
                     let chord = (u64::MAX >> (63 - (high - low) as u32)) << first;
-                    let row = &mut tested[((x - start.x) + (y - start.y) * size_xz) as usize];
+                    let row = &mut tested[jcast::index((x - start.x) + (y - start.y) * size_xz)];
                     let mut fresh = chord & !*row;
                     *row |= chord;
                     while fresh != 0 {
-                        let z = start.z + fresh.trailing_zeros() as i32;
+                        let z = start.z + fresh.trailing_zeros().cast_signed();
                         fresh &= fresh - 1;
                         if (chunk.0, chunk.1) != (x >> 4, z >> 4) {
                             // `ensureCanWrite(pos)`.
@@ -387,5 +397,5 @@ impl FeatureType for ScatteredOreFeature {
 
 /// `getRandomPlacementInOneAxisRelativeToOrigin`.
 fn axis_offset<R: RandomSource>(random: &mut R, max_distance: i32) -> i32 {
-    round_f((random.next_float() - random.next_float()) * max_distance as f32)
+    round_f((random.next_float() - random.next_float()) * jcast::i2f(max_distance))
 }

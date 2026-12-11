@@ -101,13 +101,13 @@ pub fn projectile_hit_block(
 
 /// The face of the block's collision shape the hit location lies on (the clip's direction).
 pub fn hit_face(state: BlockState, pos: BlockPos, at: Vec3) -> Direction {
+    const E: f64 = 1.0e-6;
     let l = at - Vec3::new(f64::from(pos.x), f64::from(pos.y), f64::from(pos.z));
     let mut best = (f64::MAX, Direction::Up);
     let mut boxes = state.collision_shape().to_vec();
     if boxes.is_empty() {
         boxes.push([0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
     }
-    const E: f64 = 1.0e-6;
     for b in boxes {
         let in_x = l.x >= b[0] - E && l.x <= b[3] + E;
         let in_y = l.y >= b[1] - E && l.y <= b[4] + E;

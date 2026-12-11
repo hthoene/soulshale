@@ -5,6 +5,7 @@
 //! jigsaw block of a reachable element names, the fallbacks and the alias targets. Pool and
 //! jigsaw names are resolved to ids at parse time, so placement does no string lookups.
 
+use soulshale_base::jcast;
 use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
@@ -75,7 +76,7 @@ impl StructureTemplatePool {
         if self.templates.is_empty() {
             return None;
         }
-        let index = random.next_int_bounded(self.templates.len() as i32) as usize;
+        let index = jcast::index(random.next_int_bounded(jcast::len(self.templates.len())));
         Some(&self.elements[self.templates[index] as usize])
     }
 
@@ -181,6 +182,10 @@ impl PoolsBuilder {
     }
 
     /// The id of a pool key (`ResourceKey<StructureTemplatePool>`); its entry is parsed later.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub fn named(&mut self, name: &str) -> PoolId {
         let name = qualify(name);
         if let Some(&id) = self.by_name.get(&name) {
@@ -235,6 +240,10 @@ impl PoolsBuilder {
     }
 
     /// An interned identifier.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub fn symbol(&mut self, name: &str) -> Symbol {
         let name = qualify(name);
         let next = Symbol(self.symbols.len() as u32);
@@ -242,6 +251,10 @@ impl PoolsBuilder {
     }
 
     /// A `Holder<StructureTemplatePool>` that must be bound: a registry key or an inline pool.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub fn holder(
         &mut self,
         json: &Value,
@@ -262,6 +275,10 @@ impl PoolsBuilder {
     }
 
     /// `StructureTemplatePool.DIRECT_CODEC`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     fn parse_pool(
         &mut self,
         json: &Value,
@@ -283,7 +300,7 @@ impl PoolsBuilder {
             let element = PoolElement::parse(field(entry, "element")?, None, parser, self)?;
             let index = elements.len() as u32;
             elements.push(Arc::new(element));
-            templates.extend(std::iter::repeat_n(index, weight as usize));
+            templates.extend(std::iter::repeat_n(index, jcast::index(weight)));
         }
         let max_size = elements
             .iter()

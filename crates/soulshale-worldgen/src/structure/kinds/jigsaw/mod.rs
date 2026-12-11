@@ -13,6 +13,7 @@ pub mod pools;
 
 use serde_json::Value;
 use soulshale_base::BlockPos;
+use soulshale_base::jcast;
 use soulshale_chunk::HeightmapKind;
 
 use self::pools::{PoolAliasBinding, PoolAliasLookup, PoolId, PoolsBuilder, Symbol, TemplatePools};
@@ -103,8 +104,8 @@ impl DimensionPadding {
     }
 
     /// `JigsawPlacement.isStartTooCloseToWorldHeightLimits(heightAccessor, padding, box)`.
-    fn is_start_too_close(&self, height: LevelHeight, bb: &BoundingBox) -> bool {
-        if *self == Self::default() {
+    fn is_start_too_close(self, height: LevelHeight, bb: &BoundingBox) -> bool {
+        if self == Self::default() {
             return false;
         }
         bb.min_y() < height.min_y + self.bottom || bb.max_y() > height.max_y() - self.top
@@ -151,10 +152,12 @@ impl StructureType for JigsawStructure {
                     })?)),
             ),
         };
-        let max_depth = field(json, "size")?
-            .as_i64()
-            .filter(|size| (0..=20).contains(size))
-            .ok_or_else(|| Error::new("size outside [0, 20]"))? as i32;
+        let max_depth = jcast::l2i(
+            field(json, "size")?
+                .as_i64()
+                .filter(|size| (0..=20).contains(size))
+                .ok_or_else(|| Error::new("size outside [0, 20]"))?,
+        );
         let start_height = HeightProvider::from_json(field(json, "start_height")?)?;
         let use_expansion_hack = field(json, "use_expansion_hack")?
             .as_bool()

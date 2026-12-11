@@ -648,6 +648,10 @@ struct Hit<'a> {
 
 /// The hit of `Player.attack` with damage to deal: knockback, critical and sweep attacks,
 /// the hurt and what follows it.
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "destructured into its fields like the locals of Vanilla"
+)]
 fn attack_hit(
     level: &Level,
     ents: &mut Entities,

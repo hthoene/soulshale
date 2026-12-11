@@ -5,6 +5,7 @@ use super::{
 };
 use crate::item::{self, ItemStack};
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_protocol::codec::write_varint;
 use soulshale_protocol::components::ids as components;
 
@@ -669,9 +670,9 @@ pub(crate) fn apply_dyes(current: Option<i32>, dyes: &[i32]) -> i32 {
     }
     let n = n.max(1);
     let (r, g, b) = (red / n, green / n, blue / n);
-    let average = intensity as f32 / n as f32;
-    let max = r.max(g).max(b) as f32;
-    let scale = |c: i32| (c as f32 * average / max) as i32;
+    let average = jcast::i2f(intensity) / jcast::i2f(n);
+    let max = jcast::i2f(r.max(g).max(b));
+    let scale = |c: i32| jcast::f2i(jcast::i2f(c) * average / max);
     (scale(r) << 16) | (scale(g) << 8) | scale(b)
 }
 
@@ -828,8 +829,6 @@ fn transmute(result: &TransmuteResult, input: &ItemStack, extra: i32) -> ItemSta
 
 /// `StackedItemContents.canCraft` for shapeless recipes: every ingredient gets its own stack.
 fn can_assign(ingredients: &[Ingredient], stacks: &[&ItemStack]) -> bool {
-    // Bipartite matching (at most 9 × 9) with augmenting paths.
-    let mut owner: Vec<Option<usize>> = vec![None; stacks.len()];
     fn augment(
         i: usize,
         ingredients: &[Ingredient],
@@ -857,6 +856,8 @@ fn can_assign(ingredients: &[Ingredient], stacks: &[&ItemStack]) -> bool {
         }
         false
     }
+    // Bipartite matching (at most 9 × 9) with augmenting paths.
+    let mut owner: Vec<Option<usize>> = vec![None; stacks.len()];
     for i in 0..ingredients.len() {
         let mut seen = vec![false; stacks.len()];
         if !augment(i, ingredients, stacks, &mut seen, &mut owner) {

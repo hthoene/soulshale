@@ -2,6 +2,7 @@
 //! places (possible sets, ring positions of concentric placements, the dimension origin).
 
 use soulshale_base::ChunkPos;
+use soulshale_base::jcast;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 
 use super::StructureSetId;
@@ -93,7 +94,7 @@ impl<'g> StructureState<'g> {
     }
 
     /// `generateRingPositions(set, placement)`; with `background` on threads of lower priority.
-    fn generate_ring_positions(&self, rings: &ConcentricRings, background: bool) -> Vec<ChunkPos> {
+    fn generate_ring_positions(self, rings: &ConcentricRings, background: bool) -> Vec<ChunkPos> {
         if rings.count == 0 {
             return Vec::new();
         }
@@ -107,7 +108,7 @@ impl<'g> StructureState<'g> {
         let mut position_in_circle = 0;
         let mut circle = 0;
         // The searches, each with its own fork of the random, in ring order.
-        let mut searches = Vec::with_capacity(count as usize);
+        let mut searches = Vec::with_capacity(jcast::index(count));
         for i in 0..count {
             let dist = f64::from(4 * distance + distance * circle * 6)
                 + (random.next_double() - 0.5) * (f64::from(distance) * 2.5);
@@ -167,7 +168,7 @@ impl<'g> StructureState<'g> {
     /// `biomeSource.findBiomeHorizontal(sectionToBlockCoord(x, 8), 0, sectionToBlockCoord(z, 8),
     /// 112, preferredBiomes::contains, random, randomState)`, as a chunk position.
     fn find_ring_biome(
-        &self,
+        self,
         rings: &ConcentricRings,
         chunk_x: i32,
         chunk_z: i32,

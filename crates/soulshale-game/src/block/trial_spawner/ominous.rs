@@ -157,7 +157,13 @@ fn position_to_spawn_item_spawner(level: &mut Level, pos: BlockPos) -> Option<Ve
     let mobs: Vec<EntityId> = mobs
         .iter()
         .filter_map(|(u, id)| id.or_else(|| find_mob(level, pos, *u)))
-        .filter(|&id| level.entities.mob(id).is_some_and(|m| m.is_alive()) && near(id))
+        .filter(|&id| {
+            level
+                .entities
+                .mob(id)
+                .is_some_and(crate::mob::MobData::is_alive)
+                && near(id)
+        })
         .collect();
     let r = level.random();
     let eligible = if r.next_boolean() { mobs } else { players };

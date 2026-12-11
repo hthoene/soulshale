@@ -1,6 +1,8 @@
 //! `CarvingMask` (`net.minecraft.world.level.chunk.CarvingMask`): the blocks of one chunk that
 //! carvers cut out, one bit per block between a minimum and a maximum Y.
 
+use soulshale_base::jcast;
+
 /// The carved blocks of one chunk (`CarvingMask`, Vanilla's only `CarverOutput`).
 ///
 /// Bits are stored column by column like Vanilla's `BitSet`
@@ -19,7 +21,7 @@ impl CarvingMask {
     pub fn new(min_y: i32, max_y: i32) -> Self {
         let height = max_y - min_y + 1;
         assert!(height > 0, "carving mask height must be positive");
-        let bits = 256 * height as usize;
+        let bits = 256 * jcast::index(height);
         Self {
             min_y,
             max_y,
@@ -30,7 +32,7 @@ impl CarvingMask {
 
     #[inline]
     fn index(&self, x: i32, y: i32, z: i32) -> usize {
-        (y - self.min_y + (z + (x << 4)) * self.height) as usize
+        jcast::index(y - self.min_y + (z + (x << 4)) * self.height)
     }
 
     /// `minY()`: the lowest Y carvers may cut.
@@ -102,15 +104,15 @@ impl CarvingMask {
         start: usize,
         end: usize,
     ) {
-        let height = self.height as usize;
+        let height = jcast::index(self.height);
         let start_column = start / height;
         let end_column = end / height;
         for column in start_column..=end_column {
-            let column_x = (column >> 4 & 15) as i32;
-            let column_z = (column & 15) as i32;
+            let column_x = jcast::len(column >> 4 & 15);
+            let column_z = jcast::len(column & 15);
             let base = column * height;
-            let bottom = start.saturating_sub(base) as i32 + self.min_y;
-            let top = (end - base).min(height - 1) as i32 + self.min_y;
+            let bottom = jcast::len(start.saturating_sub(base)) + self.min_y;
+            let top = jcast::len((end - base).min(height - 1)) + self.min_y;
             visitor(column_x, column_z, bottom, top);
         }
     }

@@ -6,6 +6,7 @@
 //! plain `NoiseStack` otherwise; all three compute the same values. Here the layer type is a
 //! type parameter, so each stack runs its octaves' loops without dynamic dispatch.
 
+use soulshale_base::jcast;
 use soulshale_base::jmath;
 use soulshale_base::random::RandomSource;
 
@@ -155,16 +156,18 @@ pub(super) fn legacy_nether_biome_stack(
     first_octave: i32,
     amplitudes: &[f64],
 ) -> NoiseStack<PerlinNoise> {
-    let octaves = amplitudes.len() as i32;
+    let octaves = jcast::len(amplitudes.len());
     let zero_octave_index = -first_octave;
     let mut levels: Vec<Option<PerlinNoise>> = (0..octaves).map(|_| None).collect();
     let zero_octave = PerlinNoise::new(random);
-    if (0..octaves).contains(&zero_octave_index) && amplitudes[zero_octave_index as usize] != 0.0 {
-        levels[zero_octave_index as usize] = Some(zero_octave);
+    if (0..octaves).contains(&zero_octave_index)
+        && amplitudes[jcast::index(zero_octave_index)] != 0.0
+    {
+        levels[jcast::index(zero_octave_index)] = Some(zero_octave);
     }
     for i in (0..zero_octave_index).rev() {
-        if i < octaves && amplitudes[i as usize] != 0.0 {
-            levels[i as usize] = Some(PerlinNoise::new(random));
+        if i < octaves && amplitudes[jcast::index(i)] != 0.0 {
+            levels[jcast::index(i)] = Some(PerlinNoise::new(random));
         } else {
             // `skipOctave`
             random.consume_count(262);
@@ -189,7 +192,7 @@ pub(super) fn legacy_nether_biome_stack(
             layers.push(Layer {
                 noise,
                 frequency: factor,
-                amplitude: (value_factor * amplitude) as f32,
+                amplitude: jcast::d2f(value_factor * amplitude),
             });
         }
         factor *= 2.0;

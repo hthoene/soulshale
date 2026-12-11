@@ -293,6 +293,10 @@ pub struct StructureRegistry {
 impl StructureRegistry {
     /// Parses every `worldgen/structure` and `worldgen/structure_set` entry; the sets with a
     /// structure in `possible_biomes` are the dimension's possible sets.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub fn load(
         packs: &LoadedPacks,
         biomes: &BiomeRegistry,
@@ -401,6 +405,10 @@ impl StructureRegistry {
     /// `ChunkGeneratorStructureState.createForFlat` with `structure_overrides`: only the sets
     /// named (registry ids, `#` tags resolved by `tags`), in that order, are possible, and of
     /// those only the ones with a structure in `possible_biomes`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub fn restrict_possible_sets(
         &mut self,
         names: &[String],
@@ -458,6 +466,10 @@ pub struct StructureParser<'a> {
 }
 
 impl<'a> StructureParser<'a> {
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub(crate) fn new(
         packs: &'a LoadedPacks,
         biomes: &'a BiomeRegistry,
@@ -485,6 +497,7 @@ impl<'a> StructureParser<'a> {
 
     /// Reads templates through `templates` (the cache of the generator) instead of an own
     /// cache.
+    #[must_use]
     pub fn with_templates(
         mut self,
         templates: &Arc<crate::template::StructureTemplateManager>,
@@ -579,6 +592,10 @@ impl<'a> StructureParser<'a> {
     }
 
     /// A `Holder<StructureSet>`: a registry id (parsed on first use) or an inline set.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub fn structure_set(&mut self, json: &Value) -> Result<StructureSetId, Error> {
         if let Some(name) = json.as_str() {
             let name = qualify(name);

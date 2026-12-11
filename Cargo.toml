@@ -154,6 +154,9 @@ struct_excessive_bools = "allow"
 # Ported `switch` statements keep one arm per Vanilla case, in Vanilla's order, so they can be
 # compared side by side; merging arms with equal bodies breaks that.
 match_same_arms = "allow"
+# Ported Vanilla conditions keep Java's form (`!(a && !b)`); rewriting them by De Morgan hides the
+# mapping and changes float comparisons with NaN (`!(x > 0)` is not `x <= 0`).
+nonminimal_bool = "allow"
 
 # Build profiles. See `docs/development.md` for when to use which.
 [profile.dev]

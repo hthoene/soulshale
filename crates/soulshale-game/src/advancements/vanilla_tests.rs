@@ -45,6 +45,20 @@ struct Tags(HashMap<(String, String), HashSet<String>>);
 
 impl Tags {
     fn load(pack: &Path) -> Tags {
+        fn flatten(
+            raw: &HashMap<(String, String), Vec<String>>,
+            key: &(String, String),
+            out: &mut HashSet<String>,
+        ) {
+            for v in raw.get(key).into_iter().flatten() {
+                match v.strip_prefix('#') {
+                    Some(t) => flatten(raw, &(key.0.clone(), t.to_owned()), out),
+                    None => {
+                        out.insert(v.clone());
+                    }
+                }
+            }
+        }
         let mut raw: HashMap<(String, String), Vec<String>> = HashMap::new();
         for (registry, dir) in [
             ("minecraft:entity_type", "entity_type"),
@@ -64,20 +78,6 @@ impl Tags {
                 raw.insert((registry.to_owned(), id), values);
             }
         }
-        fn flatten(
-            raw: &HashMap<(String, String), Vec<String>>,
-            key: &(String, String),
-            out: &mut HashSet<String>,
-        ) {
-            for v in raw.get(key).into_iter().flatten() {
-                match v.strip_prefix('#') {
-                    Some(t) => flatten(raw, &(key.0.clone(), t.to_owned()), out),
-                    None => {
-                        out.insert(v.clone());
-                    }
-                }
-            }
-        }
         let mut tags = HashMap::new();
         for key in raw.keys() {
             let mut out = HashSet::new();
@@ -91,7 +91,7 @@ impl Tags {
 struct Overworld<'a>(&'a Tags);
 
 impl World for Overworld<'_> {
-    fn dimension(&self) -> &str {
+    fn dimension(&self) -> &'static str {
         "minecraft:overworld"
     }
     fn block(&self, _: BlockPos) -> Option<BlockState> {
@@ -332,7 +332,8 @@ fn vanilla_advancements_through_scripted_events() {
     );
     assert_eq!(enchanted, ["minecraft:story/enchant_item#enchanted_item"]);
     let near = entity("minecraft:arrow", Vec3::new(5.0, 64.0, 0.0));
-    assert!(run.fire(at, None, Event::TargetHit(near, 15)).is_empty());
+    let got = &run.fire(at, None, Event::TargetHit(near, 15));
+    assert!(got.is_empty(), "{got:?}");
     let shot = entity("minecraft:arrow", Vec3::new(40.0, 64.0, 0.0));
     let bullseye = run.fire(at, None, Event::TargetHit(shot, 15));
     assert_eq!(bullseye, ["minecraft:adventure/bullseye#bullseye"]);
@@ -377,7 +378,8 @@ fn vanilla_advancements_through_scripted_events() {
         struck,
         ["minecraft:adventure/very_very_frightening#struck_villager"]
     );
-    assert!(run.fire(at, None, Event::SpearMobs(4)).is_empty());
+    let got = &run.fire(at, None, Event::SpearMobs(4));
+    assert!(got.is_empty(), "{got:?}");
     let speared = run.fire(at, None, Event::SpearMobs(5));
     assert_eq!(
         speared,
@@ -387,7 +389,8 @@ fn vanilla_advancements_through_scripted_events() {
         .unwrap()
         .default_state();
     let no_silk_touch = Event::BeeNestDestroyed(nest, stack("minecraft:iron_axe"), 3);
-    assert!(run.fire(at, None, no_silk_touch).is_empty());
+    let got = &run.fire(at, None, no_silk_touch);
+    assert!(got.is_empty(), "{got:?}");
     let hero = run.fire(at, None, Event::Player(TriggerKind::HERO_OF_THE_VILLAGE));
     assert_eq!(
         hero,
