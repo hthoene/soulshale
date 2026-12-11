@@ -3,6 +3,30 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## 0.1.0-beta.27
+
+### Fixes
+
+- Players are no longer disconnected with "Failed to decode packet" when an item with a hidden
+  tooltip is shown, such as the banner a raid captain wears.
+- Breaking blocks matches Vanilla: dig particles and sounds arrive on time and stop at full
+  progress, and an early finish after looking away breaks the block when Vanilla would.
+- Operators are no longer kicked for sending many commands at once, so schematics can be pasted
+  with commands.
+- Saved chunks, biome borders of worlds from before 26.4, recipe lists and the time sync match
+  Vanilla.
+- Many more packets reach clients in the same order and form as on Vanilla: events, attributes,
+  light updates, entity tracking and dimension changes.
+
+### Server
+
+- New servers show "A Soulshale Server" as their default message of the day.
+- An older Bukkit layer folder is moved away when the Open Bukkit Layer is installed, so only one
+  layer starts.
+- Every server thread has a fixed stack size, and a run that ended without a shutdown is noted
+  in the log on the next start.
+- Logins refused for another protocol version are logged with the client's version.
+
 ## 0.1.0-beta.26
 
 ### Minecraft 26.4
