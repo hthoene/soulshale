@@ -3,8 +3,8 @@
 //! `check` compares the pinned version (`data/vanilla/version.toml`) with the latest release in
 //! Mojang's version manifest. `update <id>` runs the whole data pipeline for another version
 //! (release or pre-release) in a separate git worktree `target/version/<id>/tree/` (data,
-//! generated code, goldens, test run) and writes a change report that lists what changed and
-//! which code areas need work. `--final` does the same in this checkout, for the real switch.
+//! generated code, block tags, packet test vectors, version texts, goldens, test run) and writes
+//! a change report that lists what changed, which code areas need work and the hand work left. `--final` does the same in this checkout, for the real switch.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -208,6 +208,10 @@ pub fn update(root: &Path, args: &[&str]) -> Result<()> {
         || steps.run("eggs and Minecraft versions", || {
             crate::egg::run(&tree, &[])
         }));
+    if data_ok {
+        let data = data.as_deref().unwrap_or(root);
+        regenerate(&mut steps, &tree, &new, data, &pinned);
+    }
     let after = data.as_deref().map(Snapshot::load).unwrap_or_default();
 
     // Goldens recorded with the new version, then the test suite against them.
@@ -235,17 +239,7 @@ pub fn update(root: &Path, args: &[&str]) -> Result<()> {
     r.push_str("\n## Data pack (built-in, `data/` in the server jar)\n\n");
     datapack_report(&old, &new, &mut r, &mut areas)?;
     r.push('\n');
-    let data_report = normalize::change_report(&before, &after);
-    data_areas(&data_report, &before, &after, &mut areas);
-    // The data report's own headings go one level down.
-    for line in data_report.lines().skip(1) {
-        if line.starts_with('#') {
-            r.push('#');
-        }
-        r.push_str(line);
-        r.push('\n');
-    }
-    removed_names(root, &before, &after, &mut r, &mut areas)?;
+    data_section(root, &before, &after, &mut r, &mut areas)?;
 
     goldens_section(
         &mut r, &mut areas, root, &tree, finalise, data_ok, goldens_ok,
@@ -268,6 +262,18 @@ pub fn update(root: &Path, args: &[&str]) -> Result<()> {
 
     r.push_str("\n## Affected code areas\n\n");
     areas.report(&mut r);
+    checklist(
+        &mut r,
+        &Switch {
+            old: &old,
+            new: &new,
+            before: &before,
+            after: &after,
+        },
+        &steps,
+        &areas,
+        finalise,
+    );
 
     let report = out_dir.join("change-report.md");
     write(&report, &r)?;
@@ -279,6 +285,39 @@ pub fn update(root: &Path, args: &[&str]) -> Result<()> {
         )),
         None => Ok(()),
     }
+}
+
+/// Files written by hand once but derived from the data: regenerated for the new version
+/// instead of left for the checklist.
+fn regenerate(steps: &mut Steps, tree: &Path, new: &Extracted, data: &Path, pinned: &str) {
+    steps.run("built-in block tags", || {
+        crate::place_tags::regen(tree, &new.inner_jar, &data.join("registries.json")).map(|_| ())
+    });
+    steps.run("version strings", || {
+        version_strings(tree, pinned, &new.info.id)
+    });
+    steps.run("packet test vectors", || crate::vectors::capture(tree));
+}
+
+/// The change report's sections on the data tables, with the areas they touch.
+fn data_section(
+    root: &Path,
+    before: &Snapshot,
+    after: &Snapshot,
+    r: &mut String,
+    areas: &mut Areas,
+) -> Result<()> {
+    let data_report = normalize::change_report(before, after);
+    data_areas(&data_report, before, after, areas);
+    // The data report's own headings go one level down.
+    for line in data_report.lines().skip(1) {
+        if line.starts_with('#') {
+            r.push('#');
+        }
+        r.push_str(line);
+        r.push('\n');
+    }
+    removed_names(root, before, after, r, areas)
 }
 
 /// The change report's title and summary.
@@ -338,6 +377,155 @@ fn steps_section(r: &mut String, steps: &Steps, new: &Extracted) {
             "none published (unobfuscated jar)"
         }
     );
+}
+
+/// Replaces the pinned version where texts name the supported one: the README (badge, join
+/// text, feature list) and the release and Docker examples of the workflows and the
+/// development guide. Other mentions of a version (history, comparisons) stay.
+fn version_strings(tree: &Path, old: &str, new: &str) -> Result<()> {
+    if old == new {
+        return Ok(());
+    }
+    let mut files = vec![tree.join("README.md"), tree.join("docs/development.md")];
+    let workflows = tree.join(".github/workflows");
+    if let Ok(entries) = std::fs::read_dir(&workflows) {
+        files.extend(
+            entries
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().is_some_and(|x| x == "yml")),
+        );
+    }
+    let pairs = [
+        ("mc", ""),
+        ("Minecraft-", "-"),
+        ("Minecraft ", ""),
+        ("Java Edition ", ""),
+    ];
+    for file in files.iter().filter(|f| f.exists()) {
+        let text = read(file)?;
+        let mut out = text.clone();
+        for (prefix, suffix) in pairs {
+            out = replace_version(
+                &out,
+                &format!("{prefix}{old}{suffix}"),
+                &format!("{prefix}{new}{suffix}"),
+            );
+        }
+        if out != text {
+            write(file, &out)?;
+        }
+    }
+    Ok(())
+}
+
+/// Replaces `from` by `to` where `from` is not part of a longer version (`26.4` in `26.4.1` or
+/// `26.41`) or of a longer word (`mc` in `xmc26.4`).
+fn replace_version(text: &str, from: &str, to: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(from) {
+        let before = text[..text.len() - rest.len() + at].chars().last();
+        let after = &rest[at + from.len()..];
+        let longer = after.starts_with(|c: char| c.is_ascii_digit())
+            || (after.starts_with('.') && after[1..].starts_with(|c: char| c.is_ascii_digit()));
+        let inside = before.is_some_and(char::is_alphanumeric);
+        out.push_str(&rest[..at]);
+        out.push_str(if longer || inside { from } else { to });
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The two versions of a switch: extractor outputs and data snapshots.
+struct Switch<'a> {
+    old: &'a Extracted,
+    new: &'a Extracted,
+    before: &'a Snapshot,
+    after: &'a Snapshot,
+}
+
+/// The change report's closing checklist: what the command did, and the hand work still left,
+/// derived from the changes found above.
+fn checklist(r: &mut String, s: &Switch<'_>, steps: &Steps, areas: &Areas, finalise: bool) {
+    let (old, new) = (&s.old.info.id, &s.new.info.id);
+    r.push_str("\n## Hand work checklist\n\n");
+    let done: Vec<&str> = steps
+        .0
+        .iter()
+        .filter(|x| x.1.is_ok())
+        .map(|x| x.0)
+        .collect();
+    let _ = writeln!(r, "Done by this command: {}.\n", done.join(", "));
+    let mut item = |text: String| {
+        let _ = writeln!(r, "- [ ] {text}");
+    };
+    for (step, result) in &steps.0 {
+        if result.is_err() {
+            item(format!(
+                "Fix the failed step `{step}` (see the pipeline steps; usually tools/extractor \
+                 or the golden harness against the changed game code) and run the command again."
+            ));
+        }
+    }
+    if !areas.0.is_empty() {
+        item(format!(
+            "Work through the {} affected code areas above until the build and `cargo test` pass \
+             against the new goldens; the decompiled Vanilla classes show the changed behaviour.",
+            areas.0.len()
+        ));
+    }
+    if s.old.info.protocol != s.new.info.protocol {
+        item(format!(
+            "Multi-version step for clients of {old}: \
+             `crates/soulshale-multiversion/src/v{}.rs` translates the packet, field, registry \
+             and chunk changes above between {old} and {new}; add it to the chain, then \
+             `cargo test -p soulshale-multiversion` and `cargo xtask multiversion real-clients`.",
+            old.replace(['.', '-'], "_")
+        ));
+    }
+    if s.before.data_version() != s.after.data_version() {
+        item(format!(
+            "World upgrade: port Vanilla's data fixes of data versions {} to {} into \
+             `crates/soulshale-storage/src/datafix/` (chunks, block entities, items, entities).",
+            s.before.data_version(),
+            s.after.data_version()
+        ));
+    }
+    for (what, names) in s.before.added_names(s.after) {
+        if names.is_empty() {
+            continue;
+        }
+        let guard = if what == "blocks" {
+            " `cargo test -p soulshale-worldgen behaviour::class` names the blocks of Vanilla \
+             classes the generation class table does not know yet."
+        } else {
+            ""
+        };
+        item(format!(
+            "Behaviour of the {} new {what}: {}.{guard}",
+            names.len(),
+            names_list(&names)
+        ));
+    }
+    item(format!(
+        "Bedrock: regenerate `crates/soulshale-bedrock/data/` with `tools/bedrock-data/generate.py` \
+         once the Java and Bedrock mappings for {new} are published; \
+         `cargo test -p soulshale-bedrock` fails until the tables cover every Java block state \
+         and item."
+    ));
+    item(format!(
+        "Open Bukkit Layer: a layer release built against the {new} server, pinned with \
+         `scripts/release/pin-openbukkit.sh <layer version>`."
+    ));
+    item("`cargo xtask lints` and `cargo xtask parity quick`.".to_owned());
+    item(if finalise {
+        "Commit the pins (`data/**/version.toml`), goldens, packet test vectors, block tags and \
+         version strings."
+            .to_owned()
+    } else {
+        format!("Switch for real: `cargo xtask version update {new} --final`.")
+    });
 }
 
 /// The change report's section on the goldens recorded with the new version.

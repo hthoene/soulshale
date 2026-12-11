@@ -2,8 +2,8 @@
 //! `/reload`) are compiled into [`PlaceTags`] bit sets; the built-in lists, resolved from
 //! Vanilla's data pack (`data/minecraft/tags/block`), serve only without data packs.
 //!
-//! The built-in lists are generated from the Vanilla tag files; regenerate rather than edit by
-//! hand.
+//! The built-in lists are generated from the Vanilla tag files: regenerate them with
+//! `cargo xtask place-tags` (also run by `cargo xtask version update`) rather than edit by hand.
 
 use std::collections::HashMap;
 

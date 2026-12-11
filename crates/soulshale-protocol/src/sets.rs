@@ -53,6 +53,11 @@ macro_rules! packet_set {
                 }
             }
 
+            /// Whether `id` decodes to a packet of its own (not to an unhandled one).
+            pub fn decodes(id: i32) -> bool {
+                false $(|| id == <$ty as Packet>::ID)*
+            }
+
             /// Vanilla name of the packet, for logs.
             pub fn name(&self) -> &'static str {
                 match self {
@@ -328,4 +333,77 @@ packet_set! {
         ResourcePackPop(play::clientbound::ResourcePackPop),
     }
     unhandled Unhandled
+}
+
+#[cfg(test)]
+mod coverage {
+    use super::*;
+    use crate::ids;
+
+    /// Serverbound packets (state, Vanilla name) that the server knowingly does not decode:
+    /// dropped as `Unhandled` in `play`, ending the connection in the other states.
+    const NOT_DECODED: &[(&str, &str)] = &[];
+
+    /// `decodes` of a packet set.
+    type Decodes = fn(i32) -> bool;
+
+    /// A new Vanilla version that adds a serverbound packet fails here until the packet is
+    /// decoded (and handled) or listed in [`NOT_DECODED`]; otherwise its clients would be
+    /// ignored or disconnected without anyone noticing.
+    #[test]
+    fn every_serverbound_packet_is_decoded_or_listed() {
+        let sets: [(&str, &[&str], Decodes); 5] = [
+            (
+                "handshake",
+                &ids::handshake::serverbound::NAMES,
+                ServerboundHandshake::decodes,
+            ),
+            (
+                "status",
+                &ids::status::serverbound::NAMES,
+                ServerboundStatus::decodes,
+            ),
+            (
+                "login",
+                &ids::login::serverbound::NAMES,
+                ServerboundLogin::decodes,
+            ),
+            (
+                "configuration",
+                &ids::configuration::serverbound::NAMES,
+                ServerboundConfiguration::decodes,
+            ),
+            (
+                "play",
+                &ids::play::serverbound::NAMES,
+                ServerboundPlay::decodes,
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (state, names, decodes) in sets {
+            for (id, &name) in names.iter().enumerate() {
+                let id = i32::try_from(id).expect("packet id");
+                let listed = NOT_DECODED.contains(&(state, name));
+                if !decodes(id) && !listed {
+                    wrong.push(format!(
+                        "not decoded and not listed: (\"{state}\", \"{name}\")"
+                    ));
+                }
+                if decodes(id) && listed {
+                    wrong.push(format!("decoded but listed: (\"{state}\", \"{name}\")"));
+                }
+            }
+        }
+        for (state, name) in NOT_DECODED {
+            let known = sets
+                .iter()
+                .any(|(s, names, _)| s == state && names.contains(name));
+            if !known {
+                wrong.push(format!(
+                    "listed but not in Vanilla: (\"{state}\", \"{name}\")"
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
 }
