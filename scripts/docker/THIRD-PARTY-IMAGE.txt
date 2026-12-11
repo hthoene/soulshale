@@ -10,7 +10,7 @@ libraries, unchanged:
   https://busybox.net/downloads/ (the version is shown by `busybox --help`).
 
 - The GNU C Library (glibc: ld-linux, libc, libm, libdl, libpthread, librt), for soulshale-gnu
-  and a Java runtime of the Bukkit layer, from Debian 12 (bookworm), package libc6. Licensed
+  and a Java runtime of the Open Bukkit Layer, from Debian 12 (bookworm), package libc6. Licensed
   under the GNU Lesser General Public License, version 2.1 or later; see debian/libc6/copyright.
   Source code: https://sources.debian.org/src/glibc/ (Debian 12 version).
 
@@ -21,5 +21,5 @@ libraries, unchanged:
 The full licence texts of the GNU licences are in debian/common-licenses/.
 
 What the server downloads for Paper and Spigot plugins comes with its own licence files: the
-Bukkit layer (GNU GPL 3.0) in plugins/bukkit/, the Java runtime (Eclipse Temurin, GNU GPL 2.0
+Open Bukkit Layer (GNU GPL 3.0) in plugins/openbukkit/, the Java runtime (Eclipse Temurin, GNU GPL 2.0
 with the Classpath Exception) in its folder.

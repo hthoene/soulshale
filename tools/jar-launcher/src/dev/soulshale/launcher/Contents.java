@@ -17,7 +17,7 @@ import java.util.Map;
  * What the jar holds, from its {@code soulshale/release.txt} (written by
  * scripts/release/server-jar.sh: {@code release <name>}, {@code platforms <platform>...} with every
  * platform of the release, then {@code <platform> <sha256> <size> <file>} per program of the
- * platforms in this jar) and {@code soulshale/bukkit-layer.txt} (the release's pin of the Bukkit
+ * platforms in this jar) and {@code soulshale/openbukkit.txt} (the release's pin of the Bukkit
  * layer). The programs of a platform are one xz stream, {@code <platform>/programs.xz}: the
  * programs one after the other in the order of their lines, so xz finds what they share.
  */
@@ -70,14 +70,14 @@ final class Contents {
             }
         }
         int layerJava = 0;
-        for (String line : lines("bukkit-layer.txt")) {
+        for (String line : lines("openbukkit.txt")) {
             if (line.matches("java [0-9]{1,4}")) {
                 layerJava = Integer.parseInt(line.substring("java ".length()));
             }
         }
         if (release == null || platforms.isEmpty() || layerJava == 0
                 || !releasePlatforms.containsAll(platforms.keySet())) {
-            throw damaged("release.txt or bukkit-layer.txt is incomplete");
+            throw damaged("release.txt or openbukkit.txt is incomplete");
         }
         return new Contents(release, releasePlatforms, platforms, layerJava);
     }
@@ -113,7 +113,7 @@ final class Contents {
         return programs == null ? Collections.<Program>emptyList() : programs;
     }
 
-    /** The oldest Java release the Bukkit layer runs on (the pin's {@code java} line). */
+    /** The oldest Java release the Open Bukkit Layer runs on (the pin's {@code java} line). */
     int layerJava() {
         return layerJava;
     }

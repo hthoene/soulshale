@@ -244,7 +244,7 @@ fn a_spigot_folder_keeps_its_layout_and_worlds() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// Soulshale's own folder with the `bukkit.yml` the Bukkit layer writes is no Spigot folder: a
+/// Soulshale's own folder with the `bukkit.yml` the Open Bukkit Layer writes is no Spigot folder: a
 /// deleted `soulshale.toml` comes back as the default one and the Nether stays put (#712).
 /// A real `CraftBukkit` folder whose Nether is in Vanilla's layout keeps it there too.
 #[test]

@@ -86,7 +86,7 @@ before)
     for f in /etc/systemd/system/*.wants/*$old* /etc/systemd/system/*$old* /usr/local/bin/$old*; do
         foreign "$f" || rm -rf "$f"
     done
-    # Key files of the users (the deploy key of the Bukkit layer), then the text that names the
+    # Key files of the users (the deploy key of the Open Bukkit Layer), then the text that names the
     # old paths: environment files, SSH keys and configurations.
     for f in /opt/$new*/.ssh/*$old*; do
         [ -e "$(newname "$f")" ] || mv "$f" "$(newname "$f")"

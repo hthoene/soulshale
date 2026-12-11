@@ -30,7 +30,7 @@
 #   movement checks off so fast flying is never teleported back; drop-in chunk-test.conf).
 # - Soulshale 30040: plugin test server (#192; own world, profile paper, drop-in plugins.conf) with
 #   the native example plugins and the Bukkit/Paper layer of the private repository
-#   soulshale-bukkit (JVM, HelloBukkit, VBench), both rebuilt by soulshale-autodeploy. Plugins are
+#   the Open Bukkit Layer (JVM, HelloBukkit, VBench), both rebuilt by soulshale-autodeploy. Plugins are
 #   added and removed with `soulshale-plugin 30040 add|remove|list`. No other instance has the layer.
 # - Soulshale 30100: public server (#375; one world, reset every Monday 04:00 Berlin time, survival, difficulty
 #   normal, no whitelist, 50 slots, profile vanilla, spawn protection 128, session recording,
@@ -3090,9 +3090,9 @@ for dir in /opt/soulshale/30[0-9][0-9][0-9]; do
         || install -o soulshale -g soulshale -m 644 /etc/soulshale-test/server-icon.png "$dir/server-icon.png"
 done
 
-echo "== plugin test server (Soulshale 30040: native example plugins and the Bukkit layer, #192)"
+echo "== plugin test server (Soulshale 30040: native example plugins and the Open Bukkit Layer, #192)"
 # Profile paper; the layer's JVM (libjvm of JDK 25) runs inside the server process. Only this
-# instance has plugins/bukkit: every other instance stays without JVM.
+# instance has plugins/openbukkit: every other instance stays without JVM.
 install -d /etc/systemd/system/soulshale@30040.service.d
 write_if_changed /etc/systemd/system/soulshale@30040.service.d/plugins.conf <<'EOF'
 [Service]
@@ -3115,7 +3115,7 @@ write_if_changed /usr/local/bin/soulshale-plugin 755 <<'EOF'
 # Manages the plugins of Soulshale instance <port> (/opt/soulshale/<port>/plugins). `add` takes a
 # local path or an http(s) URL of
 # - a Bukkit/Paper plugin (.jar with plugin.yml or paper-plugin.yml): plugins/<name>.jar, loaded by
-#   the Bukkit layer (plugins/bukkit, only on 30040),
+#   the Open Bukkit Layer (plugins/openbukkit, only on 30040),
 # - a native Soulshale plugin: a package file (.vlp) or a directory with plugin.toml and the
 #   library: plugins/<id>.vlp or plugins/<id>/ (an existing config.toml is kept).
 # `remove` takes a name of `list` and moves the plugin (with its data) to plugins/.removed/<time>/.
@@ -3240,13 +3240,13 @@ if [ ! -x /opt/soulshale-build/.cargo/bin/rustup ]; then
         "$init" -y --quiet --no-modify-path --profile minimal --default-toolchain none
     rm -rf "$(dirname "$init")"
 fi
-# soulshale-bukkit is private: the build user reads it with a read-only deploy key.
+# The Open Bukkit Layer repository is private: the build user reads it with a read-only deploy key.
 install -d -m 700 -o soulshale-build -g soulshale-build /opt/soulshale-build/.ssh
 if [ ! -f /opt/soulshale-build/.ssh/soulshale-bukkit ]; then
     runuser -u soulshale-build -- ssh-keygen -q -t ed25519 -N '' -C soulshale-test-autodeploy \
         -f /opt/soulshale-build/.ssh/soulshale-bukkit
     echo "new deploy key: add it once, read-only, with"
-    echo "  gh repo deploy-key add - -R hthoene/soulshale-bukkit -t soulshale-test-autodeploy <<< '$(cat /opt/soulshale-build/.ssh/soulshale-bukkit.pub)'"
+    echo "  gh repo deploy-key add - -R hthoene/open-bukkit-layer -t soulshale-test-autodeploy <<< '$(cat /opt/soulshale-build/.ssh/soulshale-bukkit.pub)'"
 fi
 install -d /var/lib/soulshale-autodeploy
 write_if_changed /usr/local/bin/soulshale-autodeploy 755 <<'EOF'
@@ -3254,9 +3254,9 @@ write_if_changed /usr/local/bin/soulshale-autodeploy 755 <<'EOF'
 # Usage: soulshale-autodeploy [run | status [<lines>]]
 # run (soulshale-autodeploy.timer, every 30 minutes): takes the newest dev commit whose CI
 # workflow passed (dev lands often, so the head itself is often still running or cancelled) and
-# the head of soulshale-bukkit's main branch. If one of them is newer than the deployed one, builds
+# the head of the Open Bukkit Layer's main branch. If one of them is newer than the deployed one, builds
 # soulshale, soulshale-proxy and the native example plugins (release-fast) in /opt/soulshale-build
-# and, when it changed, the Bukkit layer (/opt/soulshale-build/bukkit, scripts/build.sh), announces
+# and, when it changed, the Open Bukkit Layer (/opt/soulshale-build/bukkit, scripts/build.sh), announces
 # the restart in chat 10 s ahead, deploys 30001, 30002, 30030, 30040 (with its plugins), 30100,
 # 30101 and the proxy on 30010 (only those whose binary or plugins changed; ports listed in
 # /etc/soulshale-test/autodeploy-deferred get it staged instead) and rolls all of them back if one
@@ -3266,12 +3266,12 @@ write_if_changed /usr/local/bin/soulshale-autodeploy 755 <<'EOF'
 set -uo pipefail
 repo=https://github.com/hthoene/soulshale.git
 api=https://api.github.com/repos/hthoene/soulshale
-bukkit_repo=git@github.com:hthoene/soulshale-bukkit.git
+bukkit_repo=git@github.com:hthoene/open-bukkit-layer.git
 bukkit_branch=main
 ports=(30001 30002 30030 30040 30100 30101)
 declare -A motd=([30001]="Soulshale test: own worldgen" [30002]="Soulshale test: Paper world import"
     [30030]="Soulshale test: chunk generation, no movement checks"
-    [30040]="Soulshale test: plugins (native + Bukkit layer)")
+    [30040]="Soulshale test: plugins (native + Open Bukkit Layer)")
 # Instances without an entry keep the MOTD that provision.sh writes (30100: two coloured lines,
 # 30101: replay viewer).
 # The instance with plugins and the example plugins (directories in examples/) it gets.
@@ -3292,7 +3292,7 @@ log() {
 case "${1:-run}" in
     status)
         echo "deployed: $(cat "$state/deployed" 2> /dev/null || echo none)"
-        echo "bukkit layer: $(cat "$state/bukkit-deployed" 2> /dev/null || echo none)"
+        echo "Open Bukkit Layer: $(cat "$state/bukkit-deployed" 2> /dev/null || echo none)"
         soulshale-disk-guard short 2> /dev/null || true
         # Terrain self-check (#367, drop-in verify-terrain.conf): mismatches of the last 24 h.
         checks=
@@ -3372,7 +3372,7 @@ $new_dev || $new_bukkit || exit 0
 # Only the layer changed: the deployed dev commit is built again (no-op in the target dir).
 $new_dev || sha=${deployed:-$sha}
 
-log "building$($new_dev && echo " dev")$($new_bukkit && echo " bukkit layer ${bsha:0:12}")"
+log "building$($new_dev && echo " dev")$($new_bukkit && echo " Open Bukkit Layer ${bsha:0:12}")"
 started=$SECONDS
 # The example plugins are built in their own cargo run so they cannot change the server's features.
 if ! as_build bash -ec '
@@ -3407,9 +3407,9 @@ if $new_bukkit; then
         bukkit/scripts/build.sh
     ' build "$bukkit_repo" "$bukkit_branch" "$bsha" > "$state/bukkit-build.log" 2>&1; then
         bukkit_built=true
-        log "built the bukkit layer ${bsha:0:12} in $((SECONDS - started)) s"
+        log "built the Open Bukkit Layer ${bsha:0:12} in $((SECONDS - started)) s"
     else
-        log "FAILED: bukkit layer ${bsha:0:12} does not build, keeping the previous one; see $state/bukkit-build.log"
+        log "FAILED: Open Bukkit Layer ${bsha:0:12} does not build, keeping the previous one; see $state/bukkit-build.log"
         tail -n 30 "$state/bukkit-build.log"
         echo "$bsha" > "$state/bukkit-skipped"
     fi
@@ -3429,7 +3429,7 @@ for ex in "${native_examples[@]}"; do
     [ -f "$build/src/examples/$ex/config.toml" ] && cp "$build/src/examples/$ex/config.toml" "$plugins_new/$id/"
 done
 if $bukkit_built; then
-    rm -rf "$plugins_new/bukkit"
+    rm -rf "$plugins_new/openbukkit"
     cp -a "$build/bukkit/build/dist/plugins/." "$plugins_new/"
 fi
 
@@ -3489,7 +3489,7 @@ if [ ${#changed[@]} -eq 0 ] && ! $proxy_changed; then
 fi
 
 # Restarting the proxy disconnects the players of every server behind it.
-msg="Restart in 10 seconds: update to dev ${sha:0:7}$($bukkit_built && echo ", Bukkit layer ${bsha:0:7}")"
+msg="Restart in 10 seconds: update to dev ${sha:0:7}$($bukkit_built && echo ", Open Bukkit Layer ${bsha:0:7}")"
 if $proxy_changed; then
     for port in "${ports[@]}"; do
         is_deferred "$port" || soulshale-console "$port" "say $msg" > /dev/null 2>&1
@@ -3567,7 +3567,7 @@ if [ -n "$failed" ]; then
     exit 1
 fi
 commit_state
-log "ok: deployed to ${changed[*]}$($proxy_changed && echo ' proxy')$($bukkit_built && echo " (bukkit layer ${bsha:0:12})")"
+log "ok: deployed to ${changed[*]}$($proxy_changed && echo ' proxy')$($bukkit_built && echo " (Open Bukkit Layer ${bsha:0:12})")"
 EOF
 write_if_changed /etc/systemd/system/soulshale-autodeploy.service <<'EOF'
 [Unit]

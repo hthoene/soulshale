@@ -361,8 +361,8 @@ pub(crate) fn all() -> Vec<Scenario> {
         edit(
             "del-layer-config",
             "config",
-            "delete the Bukkit layer's config.toml",
-            |s| del(s, "plugins/bukkit/config.toml"),
+            "delete the Open Bukkit Layer's config.toml",
+            |s| del(s, "plugins/openbukkit/config.toml"),
             OK,
         ),
         edit(
@@ -381,8 +381,8 @@ pub(crate) fn all() -> Vec<Scenario> {
         edit(
             "del-layer",
             "folders",
-            "delete plugins/bukkit (the Bukkit layer)",
-            |s| del(s, "plugins/bukkit"),
+            "delete plugins/openbukkit (the Open Bukkit Layer)",
+            |s| del(s, "plugins/openbukkit"),
             OK,
         ),
         edit(
@@ -682,8 +682,8 @@ pub(crate) fn all() -> Vec<Scenario> {
         edit(
             "invalid-layer-config",
             "corrupt",
-            "the Bukkit layer's config.toml is no valid TOML",
-            |s| append_text(s, "plugins/bukkit/config.toml", "\n= broken [[\n"),
+            "the Open Bukkit Layer's config.toml is no valid TOML",
+            |s| append_text(s, "plugins/openbukkit/config.toml", "\n= broken [[\n"),
             starts_logged(&["config.toml"]),
         ),
         edit(

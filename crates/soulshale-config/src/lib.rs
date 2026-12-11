@@ -161,7 +161,7 @@ impl ExtraWorld {
 }
 
 /// The named plugin generator a `generator` value chooses: `plugin:<name>[:<id>]` gives
-/// `(name, id)`, `bukkit:<Plugin>[:<id>]` the Bukkit layer's generator `bukkit` with the id
+/// `(name, id)`, `bukkit:<Plugin>[:<id>]` the Open Bukkit Layer's generator `bukkit` with the id
 /// `<Plugin>[:<id>]`. `None` for any other value (a world type or a dimension key); an error
 /// for a malformed name.
 pub fn plugin_generator(value: &str) -> Option<Result<(&str, &str), String>> {

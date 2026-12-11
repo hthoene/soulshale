@@ -60,7 +60,7 @@ impl Timing {
     }
 }
 
-/// A plugin's measured time (the Paper/Spigot layer counts as one plugin with the plugins it
+/// A plugin's measured time (the Open Bukkit Layer counts as one plugin with the plugins it
 /// hosts).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginTime {

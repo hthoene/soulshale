@@ -1388,7 +1388,7 @@ pub(crate) fn answer_suggestions(entities: &mut Entities, global: &Global, world
 
 /// Tab completion of the server console: the start (byte offset in `input`, the command without
 /// a slash) of the range the suggestions replace, and their texts. The same tree and providers
-/// as for players (native plugins and the Bukkit layer included), from the console's level 4.
+/// as for players (native plugins and the Open Bukkit Layer included), from the console's level 4.
 pub fn console_suggestions(global: &Global, input: &str) -> (usize, Vec<String>) {
     let Some(arc) = global.arc() else {
         return (input.len(), Vec::new());

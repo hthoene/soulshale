@@ -181,7 +181,7 @@ fn other_hover(facts: &ServerFacts, worlds: &[WorldSnapshot]) -> Vec<String> {
     if facts.jvm {
         // The layer's JVM allocates outside Soulshale's accounting: its heap, code and
         // threads are part of the process's resident memory, so of "Other".
-        other.push("Includes the Bukkit layer's JVM (heap, code, threads)".to_owned());
+        other.push("Includes the Open Bukkit Layer's JVM (heap, code, threads)".to_owned());
     }
     other
 }

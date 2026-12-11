@@ -30,7 +30,7 @@ use crate::commands::CommandSource;
 pub(crate) enum Phase {
     /// The players' packets.
     NetworkIn,
-    /// Plugin tasks and movement events (also the Paper/Spigot layer).
+    /// Plugin tasks and movement events (also the Open Bukkit Layer).
     Plugins,
     /// Player moves, actions, respawns and travel.
     Players,

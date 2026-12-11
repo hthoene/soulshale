@@ -196,7 +196,7 @@ fn kept_jar(root: &Path) -> PathBuf {
 /// Returns Mojang's server jar of this version (the bundler jar with the inner server jar and
 /// its libraries): `local_jar` when given, else a copy kept in `<cache>/vanilla/`, downloaded
 /// once from the pinned URL. Both are checked against the pinned SHA-1. Used by plugins that
-/// load Mojang's classes on the user's machine (the Bukkit layer's NMS mode); the server itself
+/// load Mojang's classes on the user's machine (the Open Bukkit Layer's NMS mode); the server itself
 /// only needs the extracted data pack.
 ///
 /// Safe to call from several processes at once: the download goes to a temporary file that is

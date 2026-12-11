@@ -9,10 +9,10 @@ import java.nio.file.Paths;
 import java.util.Map;
 
 /**
- * The Java runtime of the Bukkit layer (Paper and Spigot plugins), which Soulshale starts inside
+ * The Java runtime of the Open Bukkit Layer (Paper and Spigot plugins), which Soulshale starts inside
  * its own process: when this JVM's Java is at least the release the layer needs, it is passed on
  * as {@code JAVA_HOME}, so no second runtime is downloaded. Otherwise Soulshale's
- * {@code plugins.bukkit.auto-setup} downloads one, as without the jar.
+ * {@code plugins.openbukkit.auto-setup} downloads one, as without the jar.
  */
 final class LayerJava {
     private LayerJava() {}
@@ -30,7 +30,7 @@ final class LayerJava {
         } else if (plugins) {
             System.out.println(Launcher.PREFIX + "This Java (" + feature + ") is older than Java "
                     + needed + ", which Paper/Spigot plugins need here: Soulshale downloads a"
-                    + " Java runtime for them into plugins/bukkit/runtime/. Where the host blocks"
+                    + " Java runtime for them into plugins/openbukkit/runtime/. Where the host blocks"
                     + " downloads, start this jar with Java " + needed + " or newer.");
         }
     }

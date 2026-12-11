@@ -1,5 +1,5 @@
 //! `soulshale plugins` (#568): the plugins with their state and version, and the manager of
-//! the plugins a plugin hosts (the Paper/Spigot layer's Java plugins): `reload` loads all of
+//! the plugins a plugin hosts (the Open Bukkit Layer's Java plugins): `reload` loads all of
 //! them anew while players stay online, `reload <plugin>`, `enable`, `disable` and `load
 //! <file>` act on one. The hosting plugin does the single operations and answers the sender
 //! itself; reloading all restarts it (`PluginHost::restart`).
@@ -84,7 +84,7 @@ pub(crate) fn run(
             .map_err(|e| err("unavailable", UNAVAILABLE, vec![Arg::String(e)]))?;
         return Ok(1);
     }
-    // What loads jars from disk checks `plugins.bukkit.pins` first, with the server's settings.
+    // What loads jars from disk checks `plugins.openbukkit.pins` first, with the server's settings.
     let handle = global
         .handle
         .get()
@@ -123,7 +123,7 @@ fn native_library(file: &str) -> bool {
 fn no_manager() -> Component {
     t(
         "no_manager",
-        "No installed plugin manages plugins while the server runs; Java plugins need the Bukkit layer. Other plugins load when the server starts",
+        "No installed plugin manages plugins while the server runs; Java plugins need the Open Bukkit Layer. Other plugins load when the server starts",
         vec![],
     )
 }
@@ -429,12 +429,12 @@ mod tests {
     #[test]
     fn reload_summary_counts_the_hosted_plugins_and_names_the_ones_off() {
         let entries = [
-            entry("soulshale-jvm", None, true),
+            entry("openbukkit-jvm", None, true),
             entry("LuckPerms", Some("Bukkit"), true),
             entry("Broken", Some("Paper"), false),
         ];
         let done = RestartDone {
-            plugin: "soulshale-jvm".into(),
+            plugin: "openbukkit-jvm".into(),
             result: Ok(()),
             elapsed: Duration::from_millis(2340),
         };
@@ -483,7 +483,7 @@ mod tests {
         assert_eq!(
             lines(&["Chunky.jar"], false),
             [
-                "No installed plugin manages plugins while the server runs; Java plugins need the Bukkit layer. Other plugins load when the server starts"
+                "No installed plugin manages plugins while the server runs; Java plugins need the Open Bukkit Layer. Other plugins load when the server starts"
             ]
         );
         assert_eq!(
