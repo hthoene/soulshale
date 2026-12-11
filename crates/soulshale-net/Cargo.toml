@@ -11,6 +11,8 @@ homepage.workspace = true
 publish = false
 
 [dependencies]
+# The fixed thread stack; on Unix also the process inheritance a player handover arrives through.
+soulshale-base.workspace = true
 soulshale-protocol.workspace = true
 soulshale-config.workspace = true
 soulshale-data.workspace = true
@@ -28,10 +30,6 @@ tokio-rustls.workspace = true
 ring.workspace = true
 ureq.workspace = true
 webpki-roots.workspace = true
-
-[target.'cfg(unix)'.dependencies]
-# The process inheritance a player handover arrives through.
-soulshale-base.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
