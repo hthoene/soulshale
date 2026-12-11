@@ -94,7 +94,7 @@ fn category(name: &str) -> i32 {
 }
 
 fn tag(i: &Ingredient) -> SlotDisplay {
-    SlotDisplay::Tag(i.items().into())
+    SlotDisplay::Tag(i.wire())
 }
 
 fn stack(s: &ItemStack) -> SlotDisplay {
@@ -273,7 +273,7 @@ impl Book {
     /// `RecipeManager.unpackRecipeInfo` over the loaded recipes.
     pub fn build(recipes: &Recipes, info: &HashMap<String, RecipeInfo>) -> Book {
         let mut book = Book::default();
-        let mut groups: HashMap<Box<str>, i32> = HashMap::new();
+        let mut groups: Vec<Option<Box<str>>> = Vec::new();
         let table = SlotDisplay::Item(items::CRAFTING_TABLE.0);
         for (i, r) in recipes.crafting.iter().enumerate() {
             let meta = info.get(&r.id).cloned().unwrap_or_default();
@@ -371,8 +371,41 @@ impl Book {
                 e.trim_pattern = pattern;
             }
         }
-        book.entries.shrink_to_fit();
+        book.sort(groups);
         book
+    }
+
+    /// Numbers the displays as Vanilla does: in the order of the recipe ids (`Identifier`
+    /// order, path first; a recipe's displays in its own order), and the groups as they come
+    /// up in it. `groups`: the group of each display.
+    fn sort(&mut self, groups: Vec<Option<Box<str>>>) {
+        let key = |id: &str| {
+            let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
+            (path.to_owned(), namespace.to_owned())
+        };
+        let mut order: Vec<(usize, BookEntry, Option<Box<str>>)> =
+            std::mem::take(&mut self.entries)
+                .into_iter()
+                .zip(groups)
+                .enumerate()
+                .map(|(i, (entry, group))| (i, entry, group))
+                .collect();
+        order.sort_by_cached_key(|(i, entry, _)| (key(&entry.id), *i));
+        let mut group_ids: HashMap<Box<str>, i32> = HashMap::new();
+        self.by_recipe.values_mut().for_each(Vec::clear);
+        for (_, mut entry, group) in order {
+            entry.group = group.map(|g| {
+                let next = i32::try_from(group_ids.len()).unwrap_or(i32::MAX);
+                *group_ids.entry(g).or_insert(next)
+            });
+            let display_id = i32::try_from(self.entries.len()).unwrap_or(i32::MAX);
+            self.by_recipe
+                .entry(entry.id.clone())
+                .or_default()
+                .push(display_id);
+            self.entries.push(entry);
+        }
+        self.entries.shrink_to_fit();
     }
 
     #[allow(clippy::too_many_arguments, reason = "one parameter per field")]
@@ -384,23 +417,18 @@ impl Book {
         meta: &RecipeInfo,
         category: i32,
         requirements: &[Ingredient],
-        groups: &mut HashMap<Box<str>, i32>,
+        groups: &mut Vec<Option<Box<str>>>,
     ) {
-        let group = meta.group.as_ref().map(|g| {
-            let next = i32::try_from(groups.len()).unwrap_or(i32::MAX);
-            *groups.entry(g.clone()).or_insert(next)
-        });
-        let ids = self.by_recipe.entry(Box::from(id)).or_default();
+        self.by_recipe.entry(Box::from(id)).or_default();
         self.notify.insert(Box::from(id), meta.notify);
         for display in displays {
-            let display_id = i32::try_from(self.entries.len()).unwrap_or(i32::MAX);
-            ids.push(display_id);
+            groups.push(meta.group.clone());
             self.entries.push(BookEntry {
                 recipe,
                 id: Box::from(id),
                 display,
                 trim_pattern: None,
-                group,
+                group: None,
                 category,
                 requirements: Some(requirements.to_vec()),
             });
@@ -466,7 +494,7 @@ impl Book {
             requirements: e
                 .requirements
                 .as_ref()
-                .map(|r| r.iter().map(|i| Box::from(i.items())).collect()),
+                .map(|r| r.iter().map(Ingredient::wire).collect()),
         })
     }
 }

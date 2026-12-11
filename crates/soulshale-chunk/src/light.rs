@@ -27,6 +27,49 @@ const fn nibble_index(x: u32, y: u32, z: u32) -> usize {
 }
 
 impl LightNibbles {
+    /// A new sky layer under the layers `above` (`SkyLightSectionStorage.createDataLayer`): the
+    /// bottom row of the next data above, full sky light above all data. An absent sky layer
+    /// reads as this.
+    pub fn sky_below(above: &[LightNibbles]) -> LightNibbles {
+        let next = above.iter().find_map(|layer| match layer {
+            LightNibbles::Absent => None,
+            other => Some(other),
+        });
+        match next {
+            None => LightNibbles::Uniform(15),
+            Some(LightNibbles::Data(data)) => {
+                let row = &data[..128];
+                let first = row[0];
+                if first & 15 == first >> 4 && row.iter().all(|&byte| byte == first) {
+                    return LightNibbles::Uniform(first & 15);
+                }
+                let mut bytes = [0; NIBBLE_BYTES];
+                for rows in bytes.as_chunks_mut::<128>().0 {
+                    rows.copy_from_slice(row);
+                }
+                LightNibbles::Data(Arc::new(bytes))
+            }
+            Some(other) => other.clone(),
+        }
+    }
+
+    /// Whether both hold the same levels (an absent layer reads as 0).
+    pub fn same_levels(&self, other: &LightNibbles) -> bool {
+        let uniform = |layer: &LightNibbles| match layer {
+            LightNibbles::Absent => Some(0),
+            LightNibbles::Uniform(level) => Some(*level),
+            LightNibbles::Data(_) => None,
+        };
+        match (self, other) {
+            (LightNibbles::Data(a), LightNibbles::Data(b)) => a == b,
+            (LightNibbles::Data(data), layer) | (layer, LightNibbles::Data(data)) => {
+                let byte = uniform(layer).unwrap_or(0) * 17;
+                data.iter().all(|&b| b == byte)
+            }
+            (a, b) => uniform(a) == uniform(b),
+        }
+    }
+
     /// Level at local coordinates; `Absent` reads as 0.
     #[inline]
     pub fn get(&self, x: u32, y: u32, z: u32) -> u8 {
@@ -225,7 +268,8 @@ impl ChunkLight {
 
     /// Raises every level of both light types to at least the level in `other` (same layout).
     /// An absent sky layer counts as full sky light and stays absent; an absent block layer
-    /// below or above the chunk (one it keeps no light in) stays absent as well.
+    /// below or above the chunk (one it keeps no light in) stays absent as well, and so does
+    /// one inside it that gets no light.
     pub fn merge_max(&mut self, other: &ChunkLight) {
         for (mine, theirs) in self.sky.iter_mut().zip(other.sky.iter()) {
             if *mine != LightNibbles::Absent {
@@ -234,10 +278,38 @@ impl ChunkLight {
         }
         let top = self.block.len() - 1;
         for (index, (mine, theirs)) in self.block.iter_mut().zip(other.block.iter()).enumerate() {
-            if (index == 0 || index == top) && *mine == LightNibbles::Absent {
+            if *mine == LightNibbles::Absent
+                && (index == 0 || index == top || *theirs == LightNibbles::Uniform(0))
+            {
                 continue;
             }
             mine.merge_max(theirs);
+        }
+    }
+
+    /// Whether both keep data for the same layers.
+    pub fn same_layers(&self, other: &ChunkLight) -> bool {
+        let kept = |layers: &[LightNibbles]| {
+            layers
+                .iter()
+                .map(|l| !matches!(l, LightNibbles::Absent))
+                .collect::<Vec<_>>()
+        };
+        kept(self.sky()) == kept(other.sky()) && kept(self.block()) == kept(other.block())
+    }
+
+    /// Takes the layers `other` keeps and this light lacks; with `remove`, the layers `other`
+    /// lacks go as well (same layout).
+    pub fn adopt_layers(&mut self, other: &ChunkLight, remove: bool) {
+        let mine = self.sky.iter_mut().chain(self.block.iter_mut());
+        for (mine, theirs) in mine.zip(other.sky.iter().chain(other.block.iter())) {
+            if *theirs == LightNibbles::Absent {
+                if remove {
+                    *mine = LightNibbles::Absent;
+                }
+            } else if *mine == LightNibbles::Absent {
+                *mine = theirs.clone();
+            }
         }
     }
 

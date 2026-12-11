@@ -29,6 +29,8 @@ impl Attribute {
     pub const TEMPT_RANGE: Attribute = Attribute(36);
     pub const WATER_MOVEMENT_EFFICIENCY: Attribute = Attribute(37);
     pub const BLOCK_BREAK_SPEED: Attribute = Attribute(7);
+    pub const BLOCK_INTERACTION_RANGE: Attribute = Attribute(8);
+    pub const ENTITY_INTERACTION_RANGE: Attribute = Attribute(13);
     pub const FALL_DAMAGE_MULTIPLIER: Attribute = Attribute(14);
     pub const FOLLOW_RANGE: Attribute = Attribute(16);
     pub const GRAVITY: Attribute = Attribute(18);
@@ -387,8 +389,8 @@ impl Modifiers {
     }
 }
 
-/// Encodes the `update_attributes` body for `attributes` of the entity `network_id`: per
-/// attribute its registry id, base value and modifiers (`AttributeSnapshot`).
+/// Encodes the `update_attributes` body for `attributes` of the entity `network_id`, in id
+/// order: per attribute its registry id, base value and modifiers (`AttributeSnapshot`).
 pub fn encode_update(
     network_id: i32,
     attributes: &[(Attribute, f64)],
@@ -398,7 +400,10 @@ pub fn encode_update(
     let mut out = Vec::with_capacity(16 + attributes.len() * 24);
     write_varint(&mut out, network_id);
     write_varint(&mut out, i32::try_from(attributes.len()).unwrap_or(0));
-    for &(attribute, base) in attributes {
+    // In id order: the recordings pin Vanilla's hash set order to it.
+    let mut sorted: Vec<&(Attribute, f64)> = attributes.iter().collect();
+    sorted.sort_by_key(|(a, _)| a.0);
+    for &&(attribute, base) in &sorted {
         write_varint(&mut out, i32::from(attribute.0));
         out.extend_from_slice(&base.to_be_bytes());
         let list: Vec<&Modifier> = modifiers.of(attribute).collect();

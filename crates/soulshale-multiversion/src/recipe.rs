@@ -404,8 +404,15 @@ impl Items<'_> {
                 }
             }
             "tag" => {
-                // Tag contents are unknown here (the server sends direct lists).
-                r.string(io::MAX_STRING)?;
+                let tag = r.string(io::MAX_STRING)?;
+                for &id in self.regs.item_tags.get(tag).into_iter().flatten() {
+                    let item = self.id("minecraft:item", id).unwrap_or(1);
+                    let mut s = Vec::with_capacity(5);
+                    write_varint(&mut s, 1);
+                    write_varint(&mut s, item);
+                    s.extend_from_slice(&[0, 0]);
+                    stacks.push(s);
+                }
             }
             "smithing_trim" => {
                 self.old_stacks(r, stacks, depth)?;

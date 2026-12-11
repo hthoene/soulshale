@@ -412,7 +412,7 @@ impl Cx<'_, '_> {
                 write_varint(out, kind);
                 legacy::nbt(r, out, named)?;
             }
-            Cb::UpdateTags => self.regs.tags(t, r, out)?,
+            Cb::UpdateTags => self.regs.update_tags(t, r, out)?,
             Cb::AwardStats => common::award_stats(t, r, out)?,
             Cb::Commands => common::commands(t, r, out)?,
             Cb::SetDefaultSpawnPosition if self.at(V1_21_9) => {

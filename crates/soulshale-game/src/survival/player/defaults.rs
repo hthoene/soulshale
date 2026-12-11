@@ -61,6 +61,8 @@ impl Default for Survival {
             equipment_modifiers: crate::effect::attribute::Modifiers::default(),
             attributes: crate::mob::entity_nbt::NbtAttributes::default(),
             equipment_dirty: false,
+            creative_ranges: None,
+            speed_instance: false,
             pending_teleports: Vec::new(),
             ticks_frozen: 0,
             in_powder_snow: false,

@@ -35,7 +35,7 @@ impl WorldPlayers {
             }
         }
         self.tick_players(level, global, blocks);
-        crate::progress::tick(
+        crate::progress::tick_location(
             level,
             global,
             world,
@@ -85,6 +85,26 @@ impl WorldPlayers {
                 global.players.broadcast_info(&update, None);
             }
         }
+    }
+
+    /// The progress part of the players' `ServerPlayer.tick` in the level tick, before the
+    /// entity tracking: statistics, advancement triggers (`TICK` and the checks), the recipes
+    /// they unlock and `advancements.flushDirty`.
+    pub(crate) fn tick_progress(
+        &mut self,
+        level: &mut Level,
+        global: &Global,
+        world: crate::world::WorldId,
+        compute: &Compute,
+    ) {
+        crate::progress::tick(
+            level,
+            global,
+            world,
+            self.level.dimension.as_str(),
+            compute,
+            &self.structures,
+        );
     }
 
     /// The floating part of the connection tick for the players that float

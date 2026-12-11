@@ -12,10 +12,10 @@
 //! Bedrock trim tags lets the client preview trims.
 
 use soulshale_protocol::item::ItemStack;
-use soulshale_protocol::recipe_display::{RecipeDisplay, RecipeDisplayEntry, SlotDisplay};
+use soulshale_protocol::recipe_display::{ItemSet, RecipeDisplay, RecipeDisplayEntry, SlotDisplay};
 
 use crate::io;
-use crate::items::Items;
+use crate::items::{Items, Tags};
 
 /// Most Bedrock recipes one Java display becomes.
 const MAX_VARIANTS: usize = 32;
@@ -76,8 +76,64 @@ pub struct Recipes {
 /// Most stonecutter recipes kept (vanilla has about 300).
 const MAX_STONECUTTER: usize = 4096;
 
+/// The items of an item set, those of its tag for a named one.
+fn set_items(set: &ItemSet, tags: &Tags) -> Box<[u16]> {
+    match &set.tag {
+        Some(tag) => tags.item_tag(tag).into(),
+        None => set.items.clone(),
+    }
+}
+
+/// Fills the items of the tags the slot displays and requirements of `entries` name.
+pub fn resolve_tags(entries: &mut [(RecipeDisplayEntry, u8)], tags: &Tags) {
+    fn display(d: &mut SlotDisplay, tags: &Tags) {
+        match d {
+            SlotDisplay::Tag(set) => set.items = set_items(set, tags),
+            SlotDisplay::Composite(list) => list.iter_mut().for_each(|d| display(d, tags)),
+            SlotDisplay::WithRemainder(a, b)
+            | SlotDisplay::Dyed(a, b)
+            | SlotDisplay::SmithingTrim(a, b, _) => {
+                display(a, tags);
+                display(b, tags);
+            }
+            SlotDisplay::OnlyWithComponent(d, _) | SlotDisplay::WithAnyPotion(d) => {
+                display(d, tags);
+            }
+            _ => {}
+        }
+    }
+    for (entry, _) in entries {
+        match &mut entry.display {
+            RecipeDisplay::Shapeless { ingredients, .. }
+            | RecipeDisplay::Shaped { ingredients, .. } => {
+                for d in ingredients.iter_mut() {
+                    display(d, tags);
+                }
+            }
+            RecipeDisplay::Furnace { ingredient, .. } => display(ingredient, tags),
+            RecipeDisplay::Stonecutter { input, .. } => display(input, tags),
+            RecipeDisplay::Smithing {
+                template,
+                base,
+                addition,
+                ..
+            } => {
+                for d in [template, base, addition] {
+                    display(d, tags);
+                }
+            }
+        }
+        for set in entry.requirements.iter_mut().flatten() {
+            set.items = set_items(set, tags);
+        }
+    }
+}
+
 /// Reads the stonecutter recipes of an `update_recipes` body (after the packet id).
-pub fn read_stonecutter(r: &mut soulshale_protocol::codec::Reader<'_>) -> Option<Vec<Stonecut>> {
+pub fn read_stonecutter(
+    r: &mut soulshale_protocol::codec::Reader<'_>,
+    tags: &Tags,
+) -> Option<Vec<Stonecut>> {
     use soulshale_protocol::codec::Decode;
     let sets = r.len_prefix("property sets", 256, 2).ok()?;
     for _ in 0..sets {
@@ -92,7 +148,10 @@ pub fn read_stonecutter(r: &mut soulshale_protocol::codec::Reader<'_>) -> Option
         .ok()?;
     let mut out = Vec::with_capacity(n);
     for _ in 0..n {
-        let input = soulshale_protocol::recipe_display::decode_holder_set(r).ok()?;
+        let input = set_items(
+            &soulshale_protocol::recipe_display::decode_holder_set(r).ok()?,
+            tags,
+        );
         let display = SlotDisplay::decode(r).ok()?;
         out.push(Stonecut {
             input,
@@ -116,7 +175,7 @@ fn options(d: &SlotDisplay, out: &mut Vec<u16>) {
     match d {
         SlotDisplay::Item(i) => out.push(*i),
         SlotDisplay::ItemStack(s) if !s.is_empty() => out.push(s.item),
-        SlotDisplay::Tag(items) => out.extend_from_slice(items),
+        SlotDisplay::Tag(set) => out.extend_from_slice(&set.items),
         SlotDisplay::Composite(list) => list.iter().for_each(|d| options(d, out)),
         SlotDisplay::WithRemainder(d, _)
         | SlotDisplay::OnlyWithComponent(d, _)
@@ -588,7 +647,7 @@ mod tests {
             display: RecipeDisplay::Shaped {
                 width: 2,
                 height: 2,
-                ingredients: vec![SlotDisplay::Tag(planks.into()); 4],
+                ingredients: vec![SlotDisplay::Tag(ItemSet::direct(planks)); 4],
                 result: SlotDisplay::ItemStack(ItemStack::new(item("minecraft:crafting_table"), 1)),
                 station: SlotDisplay::Item(item("minecraft:crafting_table")),
             },

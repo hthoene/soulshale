@@ -684,6 +684,8 @@ impl ServerWorld {
         self.packets.recompress(ctx.compute);
         self.updates.broadcast(&mut self.level, ctx.global, self.id);
         lap!(self, Chunks);
+        self.players
+            .tick_progress(&mut self.level, ctx.global, self.id, ctx.compute);
         // Entities added or removed since `ChunkMap.tick` pair at once (`addEntity`).
         self.pair_entities(ctx.compute, ctx.global);
         // `ChunkMap.sendEntityChanges`: what the entities did this tick.

@@ -423,6 +423,11 @@ pub struct Survival {
     pub attributes: crate::mob::entity_nbt::NbtAttributes,
     /// The location-based modifiers changed: the attributes are synced again.
     pub equipment_dirty: bool,
+    /// Whether the interaction ranges carry the creative mode modifiers as last sent; `None`
+    /// before the player's first tick created their instances.
+    pub creative_ranges: Option<bool>,
+    /// The movement speed instance exists (created in the player's first `aiStep`).
+    pub speed_instance: bool,
     /// `teleport_randomly` effects (diameter, directional particles) of a death protection
     /// used in a hurt, applied with the entities next ([`crate::player::chorus::
     /// apply_pending_teleports`]).

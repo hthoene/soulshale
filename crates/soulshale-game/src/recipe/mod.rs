@@ -48,20 +48,32 @@ mod parse;
 )]
 pub use parse::*;
 
-/// A set of items (`Ingredient`): sorted item ids.
+/// A set of items (`Ingredient`): sorted item ids, and the tag they came from (a named
+/// holder set, sent by name).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Ingredient(Box<[u16]>);
+pub struct Ingredient {
+    items: Box<[u16]>,
+    tag: Option<Box<str>>,
+}
 
 impl Ingredient {
     /// `Ingredient.test`.
     #[inline]
     pub fn test(&self, stack: &ItemStack) -> bool {
-        !stack.is_empty() && self.0.binary_search(&stack.item).is_ok()
+        !stack.is_empty() && self.items.binary_search(&stack.item).is_ok()
     }
 
     /// The items.
     pub fn items(&self) -> &[u16] {
-        &self.0
+        &self.items
+    }
+
+    /// The holder set as sent to clients.
+    pub fn wire(&self) -> soulshale_protocol::recipe_display::ItemSet {
+        soulshale_protocol::recipe_display::ItemSet {
+            tag: self.tag.clone(),
+            items: self.items.clone(),
+        }
     }
 }
 
@@ -1123,7 +1135,7 @@ impl Recipes {
                 .stonecutting
                 .iter()
                 .map(|r| StonecutterEntry {
-                    input: r.ingredient.items().iter().map(|&i| i32::from(i)).collect(),
+                    input: r.ingredient.wire(),
                     result: r.result.clone(),
                 })
                 .collect(),

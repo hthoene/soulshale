@@ -958,7 +958,7 @@ pub(crate) fn configuration_1_20_1(
                 let mut b = Vec::new();
                 write_varint(&mut b, id);
                 if kind == Cb::UpdateTags {
-                    regs.tags(t, r, &mut b)?;
+                    let _item_tags = regs.tags(t, r, &mut b)?;
                 } else {
                     b.extend_from_slice(r.take_rest());
                 }

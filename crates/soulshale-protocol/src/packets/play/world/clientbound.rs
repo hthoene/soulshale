@@ -317,8 +317,8 @@ manual_packet!(
 /// One stonecutter entry of `update_recipes`: the input items and the result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StonecutterEntry {
-    /// Item ids the recipe takes (an `Ingredient`, sent as a direct holder set).
-    pub input: Vec<i32>,
+    /// The items the recipe takes (an `Ingredient`).
+    pub input: crate::recipe_display::ItemSet,
     /// The result (`SlotDisplay.ItemStackSlotDisplay` of an `ItemStackTemplate`).
     pub result: ItemStack,
 }
@@ -348,11 +348,7 @@ impl Encode for UpdateRecipes {
         }
         write_len(out, self.stonecutter.len());
         for entry in &self.stonecutter {
-            // `ByteBufCodecs.holderSet`: size + 1, then the ids.
-            write_len(out, entry.input.len().saturating_add(1));
-            for item in &entry.input {
-                write_varint(out, *item);
-            }
+            crate::recipe_display::encode_holder_set(out, &entry.input);
             write_varint(out, SLOT_DISPLAY_ITEM_STACK);
             // `ItemStackTemplate`: item, count, component patch.
             let mut stack = Vec::new();

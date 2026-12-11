@@ -149,7 +149,7 @@ impl Session {
             ids::UPDATE_ATTRIBUTES => self.java_attributes(r),
             ids::BLOCK_EVENT => self.java_block_event(r),
             ids::UPDATE_RECIPES => {
-                if let Some(list) = crate::recipes::read_stonecutter(r) {
+                if let Some(list) = crate::recipes::read_stonecutter(r, self.enchantments.tags()) {
                     let items = self.version.palette.items();
                     let body = self.recipes.set_stonecutter(items, list);
                     self.send(id::CRAFTING_DATA, &body);
@@ -197,7 +197,8 @@ impl Session {
             // Bedrock has no header or footer in its player list.
             ids::TAB_LIST => {}
             ids::RECIPE_BOOK_ADD => {
-                if let Ok(book) = pcb::RecipeBookAdd::decode(r) {
+                if let Ok(mut book) = pcb::RecipeBookAdd::decode(r) {
+                    crate::recipes::resolve_tags(&mut book.entries, self.enchantments.tags());
                     let items = self.version.palette.items();
                     if let Some(body) = self.recipes.add(items, &book.entries, book.replace) {
                         self.send(id::CRAFTING_DATA, &body);

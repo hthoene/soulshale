@@ -1465,6 +1465,9 @@ fn send_changes(
             let span = spans.with_self(out, seen_by, id, is_viewer);
             out.push(id, network_id, EntityUpdate::Data, span);
         }
+        if flags.contains(EntityFlags::ATTRIBUTES_DIRTY) {
+            out.push_attributes_due(id);
+        }
 
         let y_head_rot = pack_degrees(rot.y_head_rot);
         if y_head_rot != sync.y_head_rot {

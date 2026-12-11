@@ -125,6 +125,13 @@ impl EntityFlags {
     /// A plugin locked the ticks it froze (Paper's `lockFreezeTicks`): powder snow neither
     /// adds to nor thaws them.
     pub const FREEZE_LOCKED: EntityFlags = EntityFlags(1 << 27);
+    /// Attribute changes wait for the entity's next update by the tracker
+    /// (`ServerEntity.sendDirtyEntityData` runs with its movement and data); the tracker
+    /// reports when it came ([`crate::tracking::TrackerOutput::attributes_due`]).
+    pub const ATTRIBUTES_DIRTY: EntityFlags = EntityFlags(1 << 28);
+    /// A mob's movement speed attribute instance exists (`updateFrozenEffectMovementSpeedPenalty`
+    /// creates it in the first `aiStep`): pairing sends it from then on.
+    pub const SPEED_INSTANCE: EntityFlags = EntityFlags(1 << 29);
 
     /// Shared flag `FLAG_ONFIRE`.
     pub const ON_FIRE: EntityFlags = EntityFlags(1 << 8);

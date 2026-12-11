@@ -85,7 +85,7 @@ pub(crate) fn empty_bucket_contents_by(
             Vec3::new(1.0, 1.0, 1.0),
             0.0,
         );
-        smoke.randomization = 1;
+        smoke.randomization = crate::level::particles::ALTERNATIVE;
         level.send_particles_packet(smoke);
         return true;
     }

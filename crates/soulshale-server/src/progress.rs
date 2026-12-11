@@ -383,6 +383,107 @@ pub(crate) fn tick(
     }
 }
 
+/// The triggers of the connection tick: those its packets fired (Vanilla runs them as the
+/// packet arrives) and `CriteriaTriggers.LOCATION` in the players' `doTick` (every 20 ticks of
+/// a player), after it moved them. What they complete is rewarded at once, their progress
+/// goes out with the next `flushDirty` of [`tick`].
+pub(crate) fn tick_location(
+    level: &mut Level,
+    global: &Global,
+    world: WorldId,
+    dimension: &str,
+    compute: &crate::compute::Compute,
+    caches: &StructureCaches,
+) {
+    // The damage and effects of the connection tick whose triggers need the entities.
+    let ids: Vec<EntityId> = level.entities.all_players().map(|(id, _)| id).collect();
+    for id in ids {
+        soulshale_game::advancements::view::resolve_combat(
+            &mut level.entities,
+            &global.level.damage_types,
+            id,
+        );
+    }
+    let due: Vec<EntityId> = level
+        .entities
+        .all_players()
+        .filter(|(_, p)| connection_due(p))
+        .map(|(id, _)| id)
+        .collect();
+    if due.is_empty() {
+        return;
+    }
+    let tags = global.systems.tags();
+    let no_biomes = Vec::new();
+    let biomes = global
+        .registries
+        .get("minecraft:worldgen/biome")
+        .unwrap_or(&no_biomes);
+    let spectators: Vec<EntityId> = level
+        .entities
+        .all_players()
+        .filter(|(_, p)| p.game_mode == GameMode::Spectator)
+        .map(|(id, _)| id)
+        .collect();
+    let mut players = level.entities.lend_players();
+    {
+        let ctx = Checks {
+            level: &*level,
+            global,
+            dimension,
+            tags: &tags,
+            biomes,
+            spectators: &spectators,
+        };
+        let mut rows: Vec<(EntityId, &mut PlayerData)> = players
+            .iter_mut()
+            .filter(|(_, p)| connection_due(p))
+            .collect();
+        let check = |_: usize, part: &mut [(EntityId, &mut PlayerData)]| {
+            let structures = RefCell::new(caches.take());
+            for (id, player) in part.iter_mut() {
+                let location = if location_due(player) {
+                    vec![Event::Location]
+                } else {
+                    Vec::new()
+                };
+                process_events(&ctx, &structures, *id, player, location);
+            }
+            caches.put(structures.into_inner());
+        };
+        compute.parts(&mut rows, PLAYERS_PER_PART, check);
+    }
+    level.entities.restore_players(players);
+    drop(tags);
+    let mut env = Env {
+        level,
+        global,
+        world,
+        others: Vec::new(),
+    };
+    for &id in &due {
+        let completed = env
+            .level
+            .entities
+            .player(id)
+            .is_some_and(|p| p.advancements.has_completed());
+        if completed {
+            grant_rewards(&mut env, id);
+        }
+    }
+    settle(&mut env, dimension);
+}
+
+/// Whether [`tick_location`] has triggers of a player to fire.
+fn connection_due(player: &PlayerData) -> bool {
+    player.advancements.has_events() || location_due(player)
+}
+
+/// Whether the `doTick` of a player fires its location triggers this tick.
+fn location_due(player: &PlayerData) -> bool {
+    player.survival.tick_count % 20 == 0 && player.advancements.listens(TriggerKind::LOCATION)
+}
+
 /// Rounds of the triggers that rewards fire at most ([`settle`]).
 const SETTLE_ROUNDS: usize = 16;
 
@@ -476,9 +577,6 @@ fn check_player(
     let mut extra = Vec::new();
     if a.listens(TriggerKind::TICK) {
         extra.push(Event::Tick);
-    }
-    if player.survival.tick_count % 20 == 0 && a.listens(TriggerKind::LOCATION) {
-        extra.push(Event::Location);
     }
     process_events(ctx, structures, id, player, extra);
 }

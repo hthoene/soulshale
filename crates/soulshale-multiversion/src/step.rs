@@ -434,7 +434,7 @@ impl Cx<'_, '_> {
             Cb::RegistryData if self.old() >= V1_20_5 => {
                 return self.regs.registry_data(self.t, r, out).map(Some);
             }
-            Cb::UpdateTags => self.regs.tags(self.t, r, out)?,
+            Cb::UpdateTags => self.regs.update_tags(self.t, r, out)?,
             Cb::Disconnect if self.json() => legacy::component(r, out, true)?,
             _ => return Ok(None),
         }

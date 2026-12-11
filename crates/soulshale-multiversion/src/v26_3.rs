@@ -329,7 +329,7 @@ impl Clientbound {
                 common::known_packs(r, out, g::NEXT_PROTOCOL, g::PROTOCOL)?;
             }
             ncc::REGISTRY_DATA => return self.regs.registry_data(&g::TABLES, r, out),
-            ncc::UPDATE_TAGS => self.regs.tags(&g::TABLES, r, out)?,
+            ncc::UPDATE_TAGS => self.regs.update_tags(&g::TABLES, r, out)?,
             ncc::TRANSFER => transfer(r, out)?,
             _ => out.extend_from_slice(r.take_rest()),
         }
@@ -627,7 +627,7 @@ impl Clientbound {
                 }
                 out.extend_from_slice(r.take_rest());
             }
-            npc::UPDATE_TAGS => self.regs.tags(&g::TABLES, r, out)?,
+            npc::UPDATE_TAGS => self.regs.update_tags(&g::TABLES, r, out)?,
             npc::AWARD_STATS => common::award_stats(&g::TABLES, r, out)?,
             npc::COMMANDS => commands(r, out)?,
             _ => out.extend_from_slice(r.take_rest()),

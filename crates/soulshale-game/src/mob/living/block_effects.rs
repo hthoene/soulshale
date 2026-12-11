@@ -191,16 +191,13 @@ fn snowflakes(t: &mut Tick<'_, '_>, snow: BlockPos) {
     let v = t.velocity();
     if (v.x != 0.0 || v.z != 0.0) && t.env.random.next_boolean() {
         let r = &mut *t.env.random;
-        let vx = f64::from((r.next_float() * 2.0 - 1.0) * 0.083_333_336);
-        let vz = f64::from((r.next_float() * 2.0 - 1.0) * 0.083_333_336);
+        let vx = (r.next_float() * 2.0 - 1.0) * 0.083_333_336;
+        let vz = (r.next_float() * 2.0 - 1.0) * 0.083_333_336;
         let p = t.pos();
-        t.cx.send_particles(
-            crate::level::particles::simple("minecraft:snowflake"),
-            Vec3::new(p.x, f64::from(snow.y + 1), p.z),
-            0,
-            Vec3::new(vx, f64::from(0.05_f32), vz),
-            1.0,
-        );
+        let packet =
+            crate::level::particles::snowflake(Vec3::new(p.x, f64::from(snow.y + 1), p.z), vx, vz);
+        t.cx.actions
+            .push(crate::mob::WorldAction::Particles(Box::new(packet)));
     }
 }
 

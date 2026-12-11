@@ -1351,20 +1351,30 @@ impl Entities {
 /// bucket of the spread `String.hashCode` in a table of the capacity the size needs (16,
 /// doubled past three quarters), then in insertion order.
 pub fn java_hash_set_order(items: &[String]) -> Vec<&String> {
+    let mut out: Vec<&String> = items.iter().collect();
+    java_hash_order_by(&mut out, |s| s.as_str());
+    out
+}
+
+/// Sorts `items` (in insertion order) into the iteration order of a Java `HashMap` or
+/// `HashSet` keyed by the string `key` gives ([`java_hash_set_order`]).
+pub fn java_hash_order_by<T>(items: &mut [T], key: impl Fn(&T) -> &str) {
+    java_hash_order_by_code(items, |item| {
+        soulshale_base::math::java_string_hash(key(item))
+    });
+}
+
+/// [`java_hash_order_by`] with the keys' `hashCode`.
+pub fn java_hash_order_by_code<T>(items: &mut [T], hash_code: impl Fn(&T) -> i32) {
     let mut capacity: usize = 16;
     while items.len() > capacity / 4 * 3 {
         capacity *= 2;
     }
-    let bucket = |s: &str| {
-        let h = s
-            .encode_utf16()
-            .fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(i32::from(c)));
+    let bucket = |h: i32| {
         let h = u32::from_ne_bytes(h.to_ne_bytes());
         usize::try_from(h ^ (h >> 16)).unwrap_or(0) & (capacity - 1)
     };
-    let mut out: Vec<&String> = items.iter().collect();
-    out.sort_by_key(|s| bucket(s));
-    out
+    items.sort_by_key(|item| bucket(hash_code(item)));
 }
 
 #[cfg(test)]

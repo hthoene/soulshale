@@ -84,6 +84,8 @@ pub struct ItemInfo {
 pub struct ItemModifier {
     /// Attribute id (index into `ATTRIBUTES`).
     pub attribute: u16,
+    /// The modifier's id, e.g. `minecraft:base_attack_damage`.
+    pub id: &'static str,
     pub amount: f64,
     /// `AttributeModifier.Operation` ordinal: add value, add multiplied base, add multiplied
     /// total.
