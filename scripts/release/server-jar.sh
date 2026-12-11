@@ -10,14 +10,16 @@
 # started once as a smoke test. Needs a JDK of Java 19 or newer (javac, jar --date), curl, xz,
 # unzip.
 #
-#   scripts/release/server-jar.sh <dist dir>
+#   scripts/release/server-jar.sh [--check] <dist dir>
 #
+# --check only names every platform archive that is missing (and fails if one is).
 # Reads <dist dir>/soulshale-<version>-mc<minecraft>-<os>-<arch>.<tar.xz|zip> and writes
 # <dist dir>/soulshale-<version>-mc<minecraft>.jar and
 # <dist dir>/soulshale-<version>-mc<minecraft>-<os>-<arch>.jar.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-dist="$(cd "$1" && pwd)"
+check=false
+[[ "${1:-}" == --check ]] && { check=true; shift; }
 platforms=(linux-x86_64 linux-aarch64 windows-x86_64 macos-aarch64 macos-x86_64)
 # XZ for Java from Maven Central (or its mirror), checked against this SHA-256.
 xz_jar="org/tukaani/xz/1.12/xz-1.12.jar"
@@ -26,6 +28,20 @@ mirrors=(https://repo1.maven.org/maven2 https://maven-central.storage-download.g
 
 version="" mc="" name=""
 eval "$("$root/scripts/release/meta.sh")"
+
+# Every platform's archive is there, or all that are missing are named.
+missing=()
+for platform in "${platforms[@]}"; do
+    archive="$1/$name-$platform.tar.xz"
+    [[ "$platform" == windows-* ]] && archive="$1/$name-$platform.zip"
+    [[ -f "$archive" ]] || missing+=("$platform ($(basename "$archive"))")
+done
+if ((${#missing[@]})); then
+    printf '::error::missing the release archive of %s\n' "${missing[@]}" >&2
+    exit 1
+fi
+"$check" && exit 0
+dist="$(cd "$1" && pwd)"
 jdk="${JAVA_HOME:+$JAVA_HOME/bin/}"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
@@ -50,7 +66,6 @@ pids=()
 for platform in "${platforms[@]}"; do
     archive="$dist/$name-$platform.tar.xz"
     [[ "$platform" == windows-* ]] && archive="$dist/$name-$platform.zip"
-    [[ -f "$archive" ]] || { echo "missing $archive" >&2; exit 1; }
     unpack="$stage/unpack/$platform"
     mkdir -p "$unpack" "$packed/soulshale/$platform"
     if [[ "$archive" == *.zip ]]; then
