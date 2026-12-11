@@ -431,6 +431,7 @@ impl Codec {
             extra,
             generation: None,
             noise_biomes,
+            retrogen_noise_biomes: None,
             biome_retrogen,
             block_entities_pending,
             blending,
@@ -1238,11 +1239,15 @@ fn from_anvil<S: Strategy>(
     result.map_err(decode)
 }
 
-/// The Anvil palette and packed data of a container (`None` data for a single value).
+/// The Anvil palette and packed data of a container (`None` data for a single value), as
+/// Vanilla's `pack` writes them: the palette in the order its values first occur, without
+/// entries no value uses.
 fn to_anvil<S: Strategy>(
     container: &PalettedContainer<S>,
     min_bits: u8,
 ) -> (Vec<u16>, Option<Vec<i64>>) {
+    let repacked = container.repacked();
+    let container = repacked.as_ref().unwrap_or(container);
     match container.data() {
         ContainerData::Single(value) => (vec![*value], None),
         ContainerData::Indirect {
@@ -1253,16 +1258,25 @@ fn to_anvil<S: Strategy>(
             (palette.clone(), Some(words_to_longs(data)))
         }
         _ => {
+            // The global form (more values than a local palette holds in memory).
+            let mut values = vec![0u16; S::ENTRIES];
+            container.copy_to(&mut values);
             let mut palette = Vec::new();
-            container.for_each_count(|value, _| palette.push(value));
-            palette.sort_unstable();
+            let mut index: FxHashMap<u16, u32> = FxHashMap::default();
+            let ids: Vec<u32> = values
+                .iter()
+                .map(|&value| {
+                    *index.entry(value).or_insert_with(|| {
+                        palette.push(value);
+                        (palette.len() - 1) as u32
+                    })
+                })
+                .collect();
             if palette.len() == 1 {
                 return (palette, None);
             }
             let bits = facts::ceil_log2(palette.len() as u32).max(min_bits);
-            let packed = bits::pack(S::ENTRIES, bits, |i| {
-                palette.binary_search(&container.get(i)).unwrap_or(0) as u32
-            });
+            let packed = bits::pack(S::ENTRIES, bits, |i| ids[i]);
             (palette, Some(words_to_longs(&packed)))
         }
     }

@@ -144,17 +144,24 @@ impl OwnCodec {
             out.extend_from_slice(&(extra.len() as u32).to_le_bytes());
             out.extend_from_slice(extra);
         }
-        // 4. Biome names, sections, light, block entities, ticks, post-processing.
-        // Every id on the wire gets a name, also palette entries no biome uses any more
-        // (#142: they were left out, so such records could not be read back).
+        // 4. Biome names, sections, light, block entities, ticks, post-processing. The
+        // containers are written as Vanilla loads them after a save (`repacked`); every id
+        // they hold gets a name, also palette entries no biome uses any more (#142: they
+        // were left out, so such records could not be read back).
+        let biome_sections: Vec<_> = c.sections().iter().map(|s| s.biomes().repacked()).collect();
+        let noise: Option<Vec<_>> = chunk
+            .noise_biomes
+            .as_deref()
+            .filter(|noise| noise.len() == c.sections().len())
+            .map(|noise| noise.iter().map(PalettedContainer::repacked).collect());
         let mut biomes: Vec<u16> = Vec::new();
         let mut add = |id: u16| {
             if !biomes.contains(&id) {
                 biomes.push(id);
             }
         };
-        for section in c.sections() {
-            match section.biomes().data() {
+        for (section, repacked) in c.sections().iter().zip(&biome_sections) {
+            match repacked.as_ref().unwrap_or(section.biomes()).data() {
                 ContainerData::Single(id) => add(*id),
                 ContainerData::Indirect { palette, .. } => palette.iter().for_each(|&id| add(id)),
                 ContainerData::Direct { bits, data } => {
@@ -162,8 +169,13 @@ impl OwnCodec {
                 }
             }
         }
-        for noise in chunk.noise_biomes.iter().flat_map(|n| n.iter()) {
-            noise.for_each_in_palette(&mut add);
+        if let (Some(stored), Some(repacked)) = (chunk.noise_biomes.as_deref(), &noise) {
+            for (container, repacked) in stored.iter().zip(repacked) {
+                repacked
+                    .as_ref()
+                    .unwrap_or(container)
+                    .for_each_in_palette(&mut add);
+            }
         }
         out.extend_from_slice(&(biomes.len() as u16).to_le_bytes());
         for id in biomes {
@@ -176,15 +188,21 @@ impl OwnCodec {
             out.extend_from_slice(&(name.len() as u16).to_le_bytes());
             out.extend_from_slice(name.as_bytes());
         }
-        for section in c.sections() {
-            section.blocks().write(&mut out);
-            section.biomes().write(&mut out);
+        for (section, repacked) in c.sections().iter().zip(&biome_sections) {
+            match section.blocks().repacked() {
+                Some(blocks) => blocks.write(&mut out),
+                None => section.blocks().write(&mut out),
+            }
+            repacked
+                .as_ref()
+                .unwrap_or(section.biomes())
+                .write(&mut out);
         }
-        match &chunk.noise_biomes {
-            Some(noise) if noise.len() == c.sections().len() => {
+        match (chunk.noise_biomes.as_deref(), &noise) {
+            (Some(stored), Some(repacked)) => {
                 out.push(1);
-                for biomes in noise.iter() {
-                    biomes.write(&mut out);
+                for (container, repacked) in stored.iter().zip(repacked) {
+                    repacked.as_ref().unwrap_or(container).write(&mut out);
                 }
             }
             _ => out.push(0),
@@ -349,6 +367,7 @@ impl OwnCodec {
             extra,
             generation: None,
             noise_biomes: noise_biomes.map(Arc::from),
+            retrogen_noise_biomes: None,
             biome_retrogen,
             block_entities_pending: status < ChunkStatus::Full || biome_retrogen,
             blending,
@@ -1026,13 +1045,27 @@ pub(crate) mod tests {
         let own = OwnCodec::new(info, DEFAULT_LEVEL);
         let (pos, bytes, _) = &chunks[0];
         let mut chunk = anvil.read_bytes(*pos, bytes).unwrap();
-        // Every section uses biome 0 and keeps 1 unused: the table holds 0 and 1.
+        // Every section uses biome 0 and, in its last entry, 1: the table holds 0 and 1. The
+        // writer leaves out unused entries, so the old record clears that last entry by hand
+        // (`unused`): its palette keeps 1 unused.
         for y in 0..chunk.chunk.sections().len() {
             let mut container = PalettedContainer::new(0);
-            container.set(0, 1);
-            container.set(0, 0);
+            container.set(BlockBiomes::ENTRIES - 1, 1);
             *chunk.chunk.section_mut(y).biomes_mut() = container;
         }
+        let unused = |raw: &[u8]| {
+            let words = bits::words_for(BlockBiomes::ENTRIES, 1);
+            let mut used = vec![1u8, 2, 0, 1];
+            used.resize(used.len() + (words - 1) * 8, 0);
+            used.extend_from_slice(&0x8000_0000_0000_0000_u64.to_be_bytes());
+            let mut raw = raw.to_vec();
+            let mut at = 0;
+            while let Some(found) = raw[at..].windows(used.len()).position(|w| w == used) {
+                at += found + used.len();
+                raw[at - 8] = 0;
+            }
+            raw
+        };
         let entry = |id: u16| {
             let name = info.biomes[usize::from(id)].as_bytes();
             let mut out = id.to_le_bytes().to_vec();
@@ -1049,16 +1082,17 @@ pub(crate) mod tests {
             let old = [&1u16.to_le_bytes()[..], &entry(0)].concat();
             [&raw[..at], &old, &raw[at + full.len()..]].concat()
         };
-        let raw = own.encode_raw(&chunk).1;
+        let raw = unused(&own.encode_raw(&chunk).1);
         let back = own.decode_raw(*pos, &old_table(&raw)).unwrap();
         for (a, b) in back.chunk.sections().iter().zip(chunk.chunk.sections()) {
-            for index in 0..Biomes::ENTRIES {
+            for index in 0..BlockBiomes::ENTRIES - 1 {
                 assert_eq!(a.biomes().get(index), b.biomes().get(index));
             }
+            assert_eq!(a.biomes().get(BlockBiomes::ENTRIES - 1), 0);
         }
         // Biome 1 in use: its name is needed.
         chunk.chunk.section_mut(0).biomes_mut().set(5, 1);
-        let raw = own.encode_raw(&chunk).1;
+        let raw = unused(&own.encode_raw(&chunk).1);
         let error = own.decode_raw(*pos, &old_table(&raw)).unwrap_err();
         assert!(
             error.to_string().contains("biome id 1 without a name"),

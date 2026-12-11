@@ -173,7 +173,10 @@ impl Chunks {
             // A loaded chunk lit again had this step before.
             let stored = holder.relit_from.is_some_and(|status| status >= next);
             if next == ChunkStatus::Full {
-                chunk.noise_biomes = None;
+                let noise = chunk.noise_biomes.take();
+                if holder.retrogen {
+                    chunk.retrogen_noise_biomes = noise;
+                }
                 if let Some(generation) = chunk.generation.take()
                     && Arc::strong_count(&generation.0) == 1
                 {
@@ -193,8 +196,40 @@ impl Chunks {
                 self.generated.push(pos);
             }
         }
+        if next == ChunkStatus::Full {
+            self.drop_retrogen_noise(pos);
+        }
         self.promote(pos);
         self.wake(pos);
+    }
+
+    /// Drops the noise biomes that `pos` and the full chunks around it kept for their
+    /// neighbours' retrogen ([`ProtoChunk::retrogen_noise_biomes`]) once no loaded neighbour
+    /// waits for it any more.
+    fn drop_retrogen_noise(&mut self, pos: ChunkPos) {
+        let map = self.holders.map_mut();
+        let around = |at: ChunkPos| {
+            (-1..=1).flat_map(move |dz| (-1..=1).map(move |dx| ChunkPos::new(at.x + dx, at.z + dz)))
+        };
+        for at in around(pos) {
+            let keeps = map
+                .get(&at)
+                .and_then(|h| h.chunk.as_ref())
+                .is_some_and(|c| c.retrogen_noise_biomes.is_some());
+            let waits = |other: ChunkPos| {
+                other != at
+                    && map
+                        .get(&other)
+                        .and_then(|h| h.chunk.as_ref())
+                        .is_some_and(|c| c.biome_retrogen)
+            };
+            if keeps
+                && !around(at).any(waits)
+                && let Some(chunk) = map.get_mut(&at).and_then(|h| h.chunk.as_mut())
+            {
+                Arc::make_mut(chunk).retrogen_noise_biomes = None;
+            }
+        }
     }
 
     /// The neighbours a step reads (copies), the positions it writes and the finished

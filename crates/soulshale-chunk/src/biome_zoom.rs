@@ -16,7 +16,7 @@ use soulshale_base::ChunkPos;
 
 use crate::container::{Biomes, BlockBiomes, PalettedContainer, Strategy};
 use crate::facts::BiomeId;
-use crate::slots::{ChunkStatus, ProtoChunk};
+use crate::slots::ProtoChunk;
 
 /// Quarts on each side beyond the chunk.
 const MARGIN: i32 = 1;
@@ -337,7 +337,8 @@ impl CellZoom {
 /// (Vanilla's `biomes` step for an upgraded chunk, `MoveNoiseBiomesFix`): a neighbour with
 /// noise biomes gives them, one without gives the biome of each quart's first block, a missing
 /// one (`neighbour` returns `None`) counts as the nearest quarts of `chunk`. Clears
-/// [`ProtoChunk::biome_retrogen`]; the noise biomes go once the chunk is past the features.
+/// [`ProtoChunk::biome_retrogen`]; the noise biomes stay for the neighbours' retrogen (Vanilla
+/// drops them once the chunk is full).
 pub fn retrogen<'a>(
     chunk: &mut ProtoChunk,
     biome_zoom_seed: i64,
@@ -368,18 +369,13 @@ pub fn retrogen<'a>(
         *chunk.chunk.biomes_mut(index) = zoom.section(min_section + index as i32);
     }
     chunk.biome_retrogen = false;
-    if chunk.status >= ChunkStatus::Features {
-        chunk.noise_biomes = None;
-    }
 }
 
 /// Zooms the biomes of a chunk still waiting for [`retrogen`] from its own noise biomes alone,
 /// so its blocks have biomes until the world zooms them with its neighbours; the noise biomes and
 /// the mark stay.
 pub fn provisional(chunk: &mut ProtoChunk, biome_zoom_seed: i64) {
-    let noise = chunk.noise_biomes.clone();
     retrogen(chunk, biome_zoom_seed, |_| None);
-    chunk.noise_biomes = noise;
     chunk.biome_retrogen = true;
 }
 
@@ -408,14 +404,18 @@ pub fn noise_sections(chunk: &ProtoChunk) -> Vec<PalettedContainer<Biomes>> {
         .collect()
 }
 
-/// `getNoiseBiome` of a stored chunk (Y clamped to it): its noise biomes, or without them the
-/// biome of the quart's first block.
+/// `getNoiseBiome` of a stored chunk (Y clamped to it): its noise biomes (also those it kept
+/// for its neighbours' retrogen), or without them the biome of the quart's first block.
 fn noise_biome(chunk: &ProtoChunk, qx: i32, qy: i32, qz: i32) -> BiomeId {
     let min_quart = chunk.chunk.min_section() * 4;
     let count = chunk.chunk.section_count() as i32;
     let qy = qy.clamp(min_quart, min_quart + count * 4 - 1);
     let index = ((qy >> 2) - chunk.chunk.min_section()) as usize;
-    match chunk.noise_biomes.as_deref().and_then(|n| n.get(index)) {
+    let noise = chunk
+        .noise_biomes
+        .as_deref()
+        .or(chunk.retrogen_noise_biomes.as_deref());
+    match noise.and_then(|n| n.get(index)) {
         Some(noise) => noise.get_at((qx & 3) as u32, (qy & 3) as u32, (qz & 3) as u32),
         None => chunk.chunk.biome_sections()[index].biome(
             ((qx & 3) << 2) as u32,

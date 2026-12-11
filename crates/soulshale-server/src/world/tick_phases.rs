@@ -89,8 +89,27 @@ impl ServerWorld {
         started
     }
 
-    /// The players' moves and actions, functions, then (running normally) weather, game time,
-    /// scheduled ticks and raids.
+    /// `MinecraftServer.forceGameTimeSynchronization` (every 20 ticks): Vanilla handles the
+    /// players' packets between ticks and runs the functions before it, so what they made goes
+    /// out first.
+    fn send_time_sync(&mut self, ctx: &TickContext<'_>) {
+        crate::world_updates::WorldUpdates::send_events(&mut self.level, ctx.global, self.id);
+        let sync = ctx
+            .global
+            .level
+            .time_sync
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if sync != i64::MIN {
+            let packet =
+                soulshale_protocol::SharedPacket::of(&crate::survival::game_time_sync(sync));
+            for (_, player) in self.level.entities.all_players() {
+                player.connection.sink.send_shared(&packet);
+            }
+        }
+    }
+
+    /// The players' moves and actions, functions, the time sync, then (running normally)
+    /// weather, game time, scheduled ticks and raids.
     #[inline]
     pub(super) fn tick_level_state(&mut self, ctx: &mut TickContext<'_>) {
         self.survival
@@ -122,6 +141,7 @@ impl ServerWorld {
             );
             lap!(self, Functions);
         }
+        self.send_time_sync(ctx);
         let (level, survival, dim) = (&mut self.level, &mut self.survival, &self.dimension);
         self.mobs
             .flush_dragon_events(level, survival, ctx.global, dim);
