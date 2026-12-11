@@ -347,7 +347,6 @@ pub(super) fn die(
             super::super::boss::warden::LevelAction::SculkDeath {
                 pos,
                 experience: reward,
-                player: None,
             },
         ));
     }

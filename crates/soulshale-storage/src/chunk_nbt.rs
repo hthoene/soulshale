@@ -430,6 +430,8 @@ impl Codec {
                 .ok_or_else(|| invalid(format!("chunk {pos:?}: unknown status {name}")))?,
             None => ChunkStatus::Empty,
         };
+        // `ChunkType.PROTOCHUNK`: its block entities are loaded pending.
+        let block_entities_pending = status < ChunkStatus::Full;
         let (status, biome_retrogen, retrogen) = biome_retrogen(status, retrogen, pos)?;
         if let Some(Tag::Compound(retrogen)) = retrogen {
             push_entry(&mut extra, "retrogen", &Tag::Compound(retrogen))?;
@@ -495,6 +497,7 @@ impl Codec {
             generation: None,
             noise_biomes,
             biome_retrogen,
+            block_entities_pending,
         };
         if chunk.biome_retrogen {
             // Until the world zooms them with the noise biomes around, the chunk's own.

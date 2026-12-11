@@ -444,6 +444,37 @@ pub(crate) fn fastutil_map_order(keys: &[BlockPos]) -> Vec<usize> {
     slots.into_iter().rev().flatten().collect()
 }
 
+/// The indices of `keys` in the order Vanilla creates pending block entities: put one after
+/// the other into the `ProtoChunk`'s `java.util.HashMap<BlockPos, _>` (a key already present
+/// keeps its place; 16 buckets, doubled beyond three quarters full), copied by `putAll` into
+/// the `LevelChunk`'s new map (`tableSizeFor(ceil(n / 0.75))` buckets) and iterated by bucket
+/// (`Vec3i.hashCode` spread by `HashMap.hash`), insertion order within a bucket. Buckets of
+/// eight or more, which Java turns into trees, do not occur for the block entities of a chunk.
+pub(crate) fn pending_map_order(keys: &[BlockPos]) -> Vec<usize> {
+    let hash = |pos: BlockPos| {
+        let h = pos
+            .y
+            .wrapping_add(pos.z.wrapping_mul(31))
+            .wrapping_mul(31)
+            .wrapping_add(pos.x)
+            .cast_unsigned();
+        (h ^ (h >> 16)) as usize
+    };
+    let mut seen = soulshale_base::hash::FxHashSet::default();
+    let mut order: Vec<usize> = (0..keys.len()).filter(|&i| seen.insert(keys[i])).collect();
+    let n = order.len();
+    let mut proto = 16;
+    while n * 4 > proto * 3 {
+        proto *= 2;
+    }
+    let level = (n * 4).div_ceil(3).next_power_of_two();
+    // Stable sorts: the proto map's order breaks the ties of the level chunk's buckets.
+    for buckets in [proto, level] {
+        order.sort_by_key(|&i| hash(keys[i]) & (buckets - 1));
+    }
+    order
+}
+
 // --- Pick block ------------------------------------------------------------------------------
 
 /// A `block_state` component value with one property.

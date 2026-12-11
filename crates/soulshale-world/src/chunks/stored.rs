@@ -38,6 +38,24 @@ impl Chunks {
         Some(&mut holder.chunk.meta_mut()?.block_entities)
     }
 
+    /// Whether the stored block entities of a full chunk are pending
+    /// ([`ProtoChunk::block_entities_pending`]); they are not from now on (the game creates
+    /// them as the chunk goes live, Vanilla's `postProcessGeneration`).
+    pub fn take_block_entities_pending(&mut self, pos: ChunkPos) -> bool {
+        if !self.meta(pos).is_some_and(|c| c.block_entities_pending) {
+            return false;
+        }
+        if let Some(c) = self
+            .holders
+            .map_mut()
+            .get_mut(&pos)
+            .and_then(|h| h.chunk.meta_mut())
+        {
+            c.block_entities_pending = false;
+        }
+        true
+    }
+
     /// The stored entities of a full chunk ([`ProtoChunk::entities`]): what it was loaded
     /// with, or what the game last wrote back.
     pub fn stored_entities(&self, pos: ChunkPos) -> &[Arc<[u8]>] {

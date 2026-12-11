@@ -1097,12 +1097,19 @@ impl Level {
     ///
     /// `runPostLoad` puts them into the chunk's `Object2ObjectOpenHashMap<BlockPos,
     /// BlockEntity>` in stored order, then `registerAllBlockEntitiesAfterLevelLoad` adds their tickers in the map's
-    /// iteration order: that is the order they tick in.
+    /// iteration order: that is the order they tick in. A chunk stored before `Full` has them
+    /// pending instead: `postProcessGeneration` creates them in the order of its
+    /// `java.util.HashMap`.
     pub(super) fn load_block_entities(&mut self, chunk: ChunkPos) {
         let Some(stored) = self.chunks.chunk(chunk).map(|c| c.block_entities.clone()) else {
             return;
         };
-        let order = fastutil_map_order(&stored.iter().map(|d| d.pos).collect::<Vec<_>>());
+        let positions = stored.iter().map(|d| d.pos).collect::<Vec<_>>();
+        let order = if self.chunks.take_block_entities_pending(chunk) {
+            pending_map_order(&positions)
+        } else {
+            fastutil_map_order(&positions)
+        };
         for data in order.into_iter().map(|i| &stored[i]) {
             let state = self.block(data.pos);
             if data.kind != Some(state.block().info().block_entity)

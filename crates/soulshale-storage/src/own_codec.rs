@@ -447,6 +447,7 @@ impl OwnCodec {
             generation: None,
             noise_biomes: noise_biomes.map(Arc::from),
             biome_retrogen,
+            block_entities_pending: status < ChunkStatus::Full || biome_retrogen,
         };
         if version < 3 && status > ChunkStatus::Biomes {
             // Until the world zooms them with the noise biomes around, the chunk's own.
