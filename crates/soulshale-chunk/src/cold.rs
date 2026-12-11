@@ -5,6 +5,10 @@
 //! value (container and summary as they are, read back without checks) and light layers with
 //! a full array. Everything else (uniform sections, biomes, heightmaps) stays in the chunk,
 //! which keeps its shape while packed: its biomes can still be read.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "bit packing: every narrowing cast takes a value masked or bounded to the target width"
+)]
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -355,7 +359,7 @@ impl Chunk {
             };
             *layer = LightNibbles::Data(data);
         }
-        debug_assert!(input.is_empty());
+        debug_assert_eq!(input, []);
     }
 }
 
@@ -370,7 +374,7 @@ mod tests {
         let mut chunk = Chunk::new(-64, 384, 1, AIR);
         for x in 0..16 {
             for z in 0..16 {
-                chunk.set_block(x, -64 + (x * z) as i32 % 20, z, STONE);
+                chunk.set_block(x, -64 + (x * z).cast_signed() % 20, z, STONE);
                 chunk.set_block(x, 10, z, if (x + z) % 3 == 0 { WATER } else { STONE });
             }
         }

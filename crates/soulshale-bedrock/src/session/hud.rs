@@ -100,11 +100,11 @@ const HALF_WIDTH: f64 = 0.3;
 /// player was inside and would leave (Java's border collides only with entities inside it, so
 /// a player outside after the border shrank may walk freely). `None` when the move is free.
 fn clamp_move(bounds: [f64; 4], from: [f64; 3], to: [f64; 3]) -> Option<[f64; 3]> {
+    // A little slack: the last position may already be clamped.
+    const SLACK: f64 = 1e-3;
     let [min_x, min_z, max_x, max_z] = bounds;
     let (lo_x, hi_x) = (min_x + HALF_WIDTH, max_x - HALF_WIDTH);
     let (lo_z, hi_z) = (min_z + HALF_WIDTH, max_z - HALF_WIDTH);
-    // A little slack: the last position may already be clamped.
-    const SLACK: f64 = 1e-3;
     let inside = from[0] >= lo_x - SLACK
         && from[0] <= hi_x + SLACK
         && from[2] >= lo_z - SLACK

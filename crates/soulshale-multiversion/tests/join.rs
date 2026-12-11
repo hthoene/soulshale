@@ -335,7 +335,7 @@ fn check_chunk(data: &[u8], v: &OldVersion) {
     }
     let len = usize::try_from(r.varint().unwrap()).unwrap();
     let mut s = Reader::new(r.take(len).unwrap());
-    let global = usize::BITS - (old_states - 1).leading_zeros();
+    let global = (old_states - 1).bit_width();
     while s.remaining() > 0 {
         s.take(if v.protocol >= 775 { 4 } else { 2 }).unwrap();
         for (entries, max_indirect) in [(4096usize, 8u8), (64, 3)] {

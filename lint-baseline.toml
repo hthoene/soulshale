@@ -10,11 +10,9 @@
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-bedrock/src/chunk.rs"]
-"clippy::single_match_else" = 2
 "clippy::verbose_bit_mask" = 1
 
 [lints."crates/soulshale-bedrock/src/client.rs"]
-"clippy::bool_to_int_with_if" = 1
 "clippy::unused_async" = 1
 "clippy::unused_async_trait_impl" = 1
 
@@ -22,34 +20,21 @@
 "clippy::assert_is_empty" = 1
 "clippy::needless_pass_by_value" = 1
 
-[lints."crates/soulshale-bedrock/src/entity.rs"]
-"clippy::items_after_statements" = 2
-"clippy::option_option" = 4
-
 [lints."crates/soulshale-bedrock/src/items.rs"]
-"clippy::inconsistent_struct_constructor" = 1
 "clippy::struct_field_names" = 1
 
 [lints."crates/soulshale-bedrock/src/items/tests.rs"]
 "clippy::assert_is_empty" = 1
 
 [lints."crates/soulshale-bedrock/src/login.rs"]
-"clippy::duration_suboptimal_units" = 1
 "clippy::unnecessary_wraps" = 1
 
 [lints."crates/soulshale-bedrock/src/nethernet.rs"]
 "clippy::doc_markdown" = 1
 "clippy::format_collect" = 1
 
-[lints."crates/soulshale-bedrock/src/packets/auth_input.rs"]
-"clippy::inconsistent_struct_constructor" = 1
-
 [lints."crates/soulshale-bedrock/src/packets/inventory.rs"]
-"clippy::bool_to_int_with_if" = 1
 "clippy::match_same_arms" = 1
-
-[lints."crates/soulshale-bedrock/src/packets/world.rs"]
-"clippy::single_match_else" = 1
 
 [lints."crates/soulshale-bedrock/src/png.rs"]
 "clippy::manual_midpoint" = 1
@@ -59,18 +44,7 @@
 "clippy::default_trait_access" = 3
 
 [lints."crates/soulshale-bedrock/src/recipes.rs"]
-"clippy::single_match_else" = 1
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-bedrock/src/session.rs"]
-"clippy::if_not_else" = 1
-"clippy::items_after_statements" = 1
-"clippy::single_match_else" = 1
-"clippy::struct_excessive_bools" = 3
-"clippy::wildcard_imports" = 1
-
-[lints."crates/soulshale-bedrock/src/session/combat.rs"]
-"clippy::struct_excessive_bools" = 1
 
 [lints."crates/soulshale-bedrock/src/session/connect.rs"]
 "clippy::assigning_clones" = 1
@@ -81,12 +55,8 @@
 [lints."crates/soulshale-bedrock/src/session/dialog.rs"]
 "clippy::manual_midpoint" = 1
 
-[lints."crates/soulshale-bedrock/src/session/heads.rs"]
-"clippy::single_match_else" = 1
-
 [lints."crates/soulshale-bedrock/src/session/hud.rs"]
 "clippy::assert_is_empty" = 1
-"clippy::items_after_statements" = 1
 
 [lints."crates/soulshale-bedrock/src/session/inbound.rs"]
 "clippy::default_trait_access" = 1
@@ -97,7 +67,6 @@
 
 [lints."crates/soulshale-bedrock/src/session/java.rs"]
 "clippy::match_same_arms" = 1
-"clippy::semicolon_if_nothing_returned" = 2
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-bedrock/src/session/piston.rs"]
@@ -107,99 +76,21 @@
 "clippy::match_same_arms" = 2
 
 [lints."crates/soulshale-bedrock/src/session/play/entities.rs"]
-"clippy::items_after_statements" = 1
-"clippy::redundant_closure_for_method_calls" = 1
 "clippy::too_many_lines" = 2
 
 [lints."crates/soulshale-bedrock/src/session/play/other.rs"]
 "clippy::match_same_arms" = 1
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-bedrock/src/session/play/state.rs"]
-"clippy::bool_to_int_with_if" = 1
-
-[lints."crates/soulshale-bedrock/src/session/scoreboard.rs"]
-"clippy::single_match_else" = 1
-
 [lints."crates/soulshale-bedrock/src/session/utility.rs"]
 "clippy::decimal_bitwise_operands" = 2
 "clippy::needless_pass_by_value" = 1
-"clippy::redundant_closure_for_method_calls" = 1
-
-[lints."crates/soulshale-bedrock/src/skin.rs"]
-"clippy::bool_to_int_with_if" = 1
-"clippy::doc_markdown" = 1
 
 [lints."crates/soulshale-bedrock/tests/gameplay.rs"]
-"clippy::manual_assert" = 1
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-bedrock/tests/hud.rs"]
-"clippy::cast_sign_loss" = 1
-"clippy::manual_assert" = 1
 
 [lints."crates/soulshale-bedrock/tests/join.rs"]
-"clippy::semicolon_if_nothing_returned" = 3
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-chunk/benches/chunk.rs"]
-"clippy::cast_possible_truncation" = 4
-"clippy::cast_possible_wrap" = 2
-"clippy::semicolon_if_nothing_returned" = 4
-
-[lints."crates/soulshale-chunk/src/bits.rs"]
-"clippy::cast_possible_truncation" = 11
-
-[lints."crates/soulshale-chunk/src/chunk.rs"]
-"clippy::cast_possible_truncation" = 4
-"clippy::cast_possible_wrap" = 9
-"clippy::cast_sign_loss" = 7
-"clippy::redundant_closure_for_method_calls" = 1
-
-[lints."crates/soulshale-chunk/src/cold.rs"]
-"clippy::assert_is_empty" = 1
-"clippy::cast_possible_truncation" = 6
-"clippy::cast_possible_wrap" = 1
-
-[lints."crates/soulshale-chunk/src/container.rs"]
-"clippy::cast_possible_truncation" = 25
-"clippy::manual_bit_width" = 1
-"clippy::single_match_else" = 1
-
-[lints."crates/soulshale-chunk/src/dense.rs"]
-"clippy::cast_possible_truncation" = 1
-"clippy::cast_sign_loss" = 2
-"clippy::needless_bitwise_bool" = 1
-
-[lints."crates/soulshale-chunk/src/facts.rs"]
-"clippy::cast_possible_truncation" = 2
-
-[lints."crates/soulshale-chunk/src/layout.rs"]
-"clippy::cast_possible_truncation" = 5
-
-[lints."crates/soulshale-chunk/src/light.rs"]
-"clippy::cast_possible_wrap" = 2
-"clippy::manual_is_variant_and" = 2
-"clippy::match_same_arms" = 1
-
-[lints."crates/soulshale-chunk/src/packet.rs"]
-"clippy::assert_is_empty" = 1
-"clippy::cast_possible_truncation" = 9
-"clippy::cast_sign_loss" = 4
-
-[lints."crates/soulshale-chunk/src/section.rs"]
-"clippy::cast_possible_truncation" = 2
-
-[lints."crates/soulshale-chunk/src/slots.rs"]
-"clippy::cast_possible_truncation" = 7
-"clippy::cast_possible_wrap" = 2
-"clippy::return_self_not_must_use" = 1
-
-[lints."crates/soulshale-chunk/src/store.rs"]
-"clippy::match_same_arms" = 1
-
-[lints."crates/soulshale-chunk/src/wire.rs"]
-"clippy::cast_possible_truncation" = 3
 
 [lints."crates/soulshale-game/src/advancements/mod.rs"]
 "clippy::items_after_statements" = 2
@@ -1251,67 +1142,24 @@
 "clippy::format_push_string" = 1
 "clippy::ref_option" = 1
 
-[lints."crates/soulshale-light/src/facts.rs"]
-"clippy::cast_possible_truncation" = 1
-"clippy::cast_sign_loss" = 1
-
-[lints."crates/soulshale-light/src/lib.rs"]
-"clippy::cast_possible_truncation" = 12
-"clippy::cast_possible_wrap" = 6
-"clippy::cast_sign_loss" = 2
-
 [lints."crates/soulshale-light/src/update.rs"]
-"clippy::cast_possible_truncation" = 29
-"clippy::cast_possible_wrap" = 15
-"clippy::cast_sign_loss" = 34
-"clippy::if_not_else" = 1
-"clippy::large_types_passed_by_value" = 1
-"clippy::single_match_else" = 1
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-light/tests/common/mod.rs"]
-"clippy::cast_possible_truncation" = 4
-"clippy::cast_possible_wrap" = 6
-"clippy::cast_precision_loss" = 2
-"clippy::cast_sign_loss" = 1
-
-[lints."crates/soulshale-light/tests/feature_writes.rs"]
-"clippy::cast_sign_loss" = 2
-
-[lints."crates/soulshale-light/tests/light_goldens.rs"]
-"clippy::cast_possible_truncation" = 5
-"clippy::redundant_closure_for_method_calls" = 2
-
-[lints."crates/soulshale-light/tests/update.rs"]
-"clippy::cast_possible_truncation" = 5
-"clippy::cast_possible_wrap" = 7
-"clippy::cast_sign_loss" = 6
-"clippy::unchecked_time_subtraction" = 2
-
 [lints."crates/soulshale-light/tests/vanilla_light_sweep.rs"]
-"clippy::cast_possible_truncation" = 13
-"clippy::cast_possible_wrap" = 8
-"clippy::cast_sign_loss" = 12
 "clippy::needless_for_each" = 1
-"clippy::redundant_closure_for_method_calls" = 1
 
 [lints."crates/soulshale-multiversion/src/chain.rs"]
 "clippy::mut_mut" = 4
 
 [lints."crates/soulshale-multiversion/src/common.rs"]
 "clippy::cast_possible_truncation" = 1
-"clippy::single_match_else" = 2
 
 [lints."crates/soulshale-multiversion/src/entity_data.rs"]
 "clippy::match_same_arms" = 3
 
-[lints."crates/soulshale-multiversion/src/lib.rs"]
-"clippy::match_bool" = 2
-
 [lints."crates/soulshale-multiversion/src/portable.rs"]
 "clippy::cast_possible_truncation" = 1
 "clippy::cast_precision_loss" = 1
-"clippy::single_match_else" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-multiversion/src/recipe.rs"]
@@ -1321,7 +1169,6 @@
 "clippy::cast_possible_truncation" = 3
 "clippy::cast_precision_loss" = 1
 "clippy::cast_sign_loss" = 3
-"clippy::semicolon_if_nothing_returned" = 1
 
 [lints."crates/soulshale-multiversion/src/step/entity.rs"]
 "clippy::cast_possible_truncation" = 1
@@ -1332,14 +1179,8 @@
 "clippy::match_same_arms" = 1
 "clippy::verbose_bit_mask" = 1
 
-[lints."crates/soulshale-multiversion/src/step/play.rs"]
-"clippy::items_after_statements" = 1
-
 [lints."crates/soulshale-multiversion/src/v26_2.rs"]
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-multiversion/tests/join.rs"]
-"clippy::manual_bit_width" = 1
 
 [lints."crates/soulshale-multiversion/tests/steps.rs"]
 "clippy::cast_possible_truncation" = 4
@@ -1756,108 +1597,22 @@
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-storage/src/chunk_nbt.rs"]
-"clippy::cast_possible_truncation" = 12
-"clippy::cast_possible_wrap" = 3
-"clippy::cast_sign_loss" = 1
-"clippy::needless_pass_by_value" = 3
-"clippy::single_match_else" = 3
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-storage/src/compression.rs"]
-"clippy::cast_possible_truncation" = 3
-
-[lints."crates/soulshale-storage/src/datafix/block_entity.rs"]
-"clippy::if_not_else" = 1
-"clippy::semicolon_if_nothing_returned" = 1
-
 [lints."crates/soulshale-storage/src/datafix/entity.rs"]
-"clippy::single_match_else" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-storage/src/datafix/item/stack.rs"]
-"clippy::semicolon_if_nothing_returned" = 1
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-storage/src/datafix/tests.rs"]
-"clippy::assert_is_empty" = 1
-"clippy::case_sensitive_file_extension_comparisons" = 1
-"clippy::doc_markdown" = 1
-"clippy::needless_raw_string_hashes" = 1
-"clippy::redundant_closure_for_method_calls" = 1
-
-[lints."crates/soulshale-storage/src/datafix/text.rs"]
-"clippy::needless_for_each" = 1
-"clippy::single_match_else" = 1
-
-[lints."crates/soulshale-storage/src/format.rs"]
-"clippy::case_sensitive_file_extension_comparisons" = 1
-"clippy::cast_possible_truncation" = 3
-"clippy::cast_possible_wrap" = 2
-"clippy::cast_precision_loss" = 2
-"clippy::default_trait_access" = 1
-"clippy::redundant_closure_for_method_calls" = 2
-
-[lints."crates/soulshale-storage/src/format/tests.rs"]
-"clippy::assert_is_empty" = 1
-"clippy::case_sensitive_file_extension_comparisons" = 2
-"clippy::cast_possible_truncation" = 4
-"clippy::cast_sign_loss" = 3
-
-[lints."crates/soulshale-storage/src/layout.rs"]
-"clippy::assert_is_empty" = 1
-"clippy::needless_pass_by_value" = 1
-
-[lints."crates/soulshale-storage/src/level_dat.rs"]
-"clippy::assigning_clones" = 1
-"clippy::single_match_else" = 1
-"clippy::struct_excessive_bools" = 1
 
 [lints."crates/soulshale-storage/src/lib.rs"]
 "clippy::unused_self" = 1
 
 [lints."crates/soulshale-storage/src/own_codec.rs"]
-"clippy::cast_lossless" = 1
-"clippy::cast_possible_truncation" = 21
-"clippy::cast_possible_wrap" = 3
-"clippy::cast_sign_loss" = 2
-"clippy::explicit_iter_loop" = 1
-"clippy::manual_bit_width" = 1
-"clippy::return_self_not_must_use" = 1
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-storage/src/region.rs"]
-"clippy::cast_possible_truncation" = 10
-"clippy::cast_possible_wrap" = 2
-"clippy::cast_sign_loss" = 2
-
-[lints."crates/soulshale-storage/src/saved_data.rs"]
-"clippy::unnecessary_literal_bound" = 1
 
 [lints."crates/soulshale-storage/src/service.rs"]
-"clippy::cast_possible_truncation" = 2
-"clippy::cast_possible_wrap" = 2
-"clippy::cast_sign_loss" = 2
-"clippy::nonminimal_bool" = 1
-"clippy::single_match_else" = 1
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-storage/src/service/tests.rs"]
-"clippy::cast_possible_truncation" = 4
-"clippy::cast_sign_loss" = 8
-
-[lints."crates/soulshale-storage/src/unreadable.rs"]
-"clippy::case_sensitive_file_extension_comparisons" = 1
-"clippy::match_same_arms" = 1
-
-[lints."crates/soulshale-storage/src/upgrade.rs"]
-"clippy::assert_is_empty" = 1
-"clippy::cast_possible_truncation" = 9
-"clippy::cast_sign_loss" = 1
-"clippy::single_match_else" = 1
-
-[lints."crates/soulshale-storage/src/vwr.rs"]
-"clippy::cast_possible_truncation" = 19
-"clippy::cast_possible_wrap" = 6
 
 [lints."crates/soulshale-test/src/bin/parity_fuzz.rs"]
 "clippy::cast_possible_truncation" = 2
@@ -2694,131 +2449,48 @@
 "clippy::borrow_as_ptr" = 1
 
 [lints."tools/loadbot/src/bot.rs"]
-"clippy::cast_possible_truncation" = 21
-"clippy::cast_precision_loss" = 3
-"clippy::cast_sign_loss" = 5
-"clippy::semicolon_if_nothing_returned" = 2
 "clippy::too_many_lines" = 1
-
-[lints."tools/loadbot/src/main.rs"]
-"clippy::assigning_clones" = 2
 
 [lints."tools/microbench/src/lib.rs"]
 "clippy::iter_not_returning_iterator" = 1
 
-[lints."xtask/src/bench.rs"]
-"clippy::assigning_clones" = 1
-"clippy::cast_possible_truncation" = 1
-"clippy::cast_precision_loss" = 1
-
 [lints."xtask/src/bench/publish.rs"]
-"clippy::manual_midpoint" = 1
 "clippy::needless_pass_by_value" = 1
 
 [lints."xtask/src/bench/report.rs"]
-"clippy::format_push_string" = 19
-"clippy::map_unwrap_or" = 1
 "clippy::too_many_lines" = 2
-
-[lints."xtask/src/bench/setups.rs"]
-"clippy::cast_sign_loss" = 2
-"clippy::uninlined_format_args" = 1
-
-[lints."xtask/src/clean.rs"]
-"clippy::cast_possible_truncation" = 1
-"clippy::cast_precision_loss" = 3
-"clippy::cast_sign_loss" = 1
-"clippy::duration_suboptimal_units" = 2
-"clippy::match_same_arms" = 1
-
-[lints."xtask/src/configdoc.rs"]
-"clippy::map_unwrap_or" = 1
-"clippy::match_same_arms" = 1
 
 [lints."xtask/src/coverage.rs"]
-"clippy::cast_precision_loss" = 2
-"clippy::duration_suboptimal_units" = 1
-"clippy::map_unwrap_or" = 1
 "clippy::needless_pass_by_value" = 1
-"clippy::redundant_closure_for_method_calls" = 5
-"clippy::too_many_lines" = 2
+"clippy::too_many_lines" = 1
 "clippy::unnecessary_wraps" = 1
 
 [lints."xtask/src/devenv.rs"]
-"clippy::match_same_arms" = 1
 "clippy::too_many_lines" = 1
 
 [lints."xtask/src/egg.rs"]
-"clippy::cast_precision_loss" = 1
-"clippy::doc_markdown" = 1
-"clippy::format_push_string" = 6
 "clippy::too_many_lines" = 1
 
 [lints."xtask/src/golden.rs"]
-"clippy::case_sensitive_file_extension_comparisons" = 2
-"clippy::format_collect" = 1
-"clippy::redundant_closure_for_method_calls" = 1
 "clippy::too_many_lines" = 1
 
 [lints."xtask/src/loadtest.rs"]
-"clippy::assigning_clones" = 1
-"clippy::cast_possible_truncation" = 2
-"clippy::cast_precision_loss" = 17
-"clippy::cast_sign_loss" = 2
-"clippy::format_push_string" = 2
 "clippy::too_many_lines" = 2
 
-[lints."xtask/src/loadtest/charts.rs"]
-"clippy::cast_precision_loss" = 1
-"clippy::format_push_string" = 14
-
-[lints."xtask/src/main.rs"]
-"clippy::map_unwrap_or" = 1
-"clippy::unnested_or_patterns" = 1
-
 [lints."xtask/src/merge.rs"]
-"clippy::case_sensitive_file_extension_comparisons" = 3
-"clippy::format_push_string" = 1
 "clippy::option_option" = 1
-"clippy::single_match_else" = 2
-
-[lints."xtask/src/parity.rs"]
-"clippy::if_not_else" = 1
 
 [lints."xtask/src/parity_worlds.rs"]
-"clippy::cast_possible_truncation" = 4
-"clippy::doc_markdown" = 2
 "clippy::format_collect" = 1
 "clippy::index_refutable_slice" = 1
-"clippy::map_unwrap_or" = 1
 "clippy::option_option" = 1
-"clippy::redundant_closure_for_method_calls" = 1
-"clippy::single_match_else" = 2
 "clippy::struct_field_names" = 1
 "clippy::too_many_lines" = 1
 
-[lints."xtask/src/parity_worlds/vanilla.rs"]
-"clippy::duration_suboptimal_units" = 2
-
 [lints."xtask/src/realclients.rs"]
 "clippy::assigning_clones" = 1
-"clippy::format_push_string" = 6
-"clippy::map_unwrap_or" = 4
 "clippy::needless_pass_by_value" = 1
-"clippy::single_match_else" = 1
-"clippy::uninlined_format_args" = 1
 
 [lints."xtask/src/version.rs"]
-"clippy::items_after_statements" = 1
-"clippy::match_same_arms" = 1
 "clippy::too_many_lines" = 1
 "clippy::unnecessary_wraps" = 1
-
-[lints."xtask/src/weak.rs"]
-"clippy::cast_precision_loss" = 9
-"clippy::map_unwrap_or" = 2
-"clippy::single_match_else" = 1
-
-[lints."xtask/src/worldgen.rs"]
-"clippy::cast_possible_wrap" = 1
-"clippy::semicolon_if_nothing_returned" = 3

@@ -223,7 +223,11 @@ impl Session {
                         rotation: u8::try_from(d.rot & 15).unwrap_or(0),
                         x: d.x.to_ne_bytes()[0],
                         y: d.y.to_ne_bytes()[0],
-                        label: d.name.as_ref().map(|n| n.plain()).unwrap_or_default(),
+                        label: d
+                            .name
+                            .as_ref()
+                            .map(soulshale_protocol::text::Component::plain)
+                            .unwrap_or_default(),
                         color,
                     })
                 })

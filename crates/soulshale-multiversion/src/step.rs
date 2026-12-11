@@ -421,7 +421,7 @@ impl Cx<'_, '_> {
     ) -> Result<Option<bool>> {
         match kind {
             Cb::SelectKnownPacks => {
-                common::known_packs(r, out, self.t.next_protocol, self.t.protocol)?
+                common::known_packs(r, out, self.t.next_protocol, self.t.protocol)?;
             }
             Cb::RegistryData if self.old() >= V1_20_5 => {
                 return self.regs.registry_data(self.t, r, out).map(Some);

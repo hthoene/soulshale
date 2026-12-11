@@ -182,20 +182,19 @@ struct Collected {
 pub fn run(root: &Path, args: &[&str]) -> Result<()> {
     let o = parse(args)?;
     // `--prebuilt`: binaries copied to a machine without the checkout, results next to them.
-    let (bin_dir, base) = match &o.prebuilt {
-        Some(dir) => (dir.clone(), dir.join("loadtest-weak")),
-        None => {
-            let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-            let mut build = vec!["build", "--locked", "--profile", o.profile, "-p", "loadbot"];
-            if o.binary.is_none() {
-                build.extend(["-p", "soulshale"]);
-            }
-            crate::devenv::run(Command::new(&cargo).current_dir(root).args(&build))?;
-            (
-                crate::target_dir(root).join(o.profile),
-                crate::target_dir(root).join("loadtest-weak"),
-            )
+    let (bin_dir, base) = if let Some(dir) = &o.prebuilt {
+        (dir.clone(), dir.join("loadtest-weak"))
+    } else {
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+        let mut build = vec!["build", "--locked", "--profile", o.profile, "-p", "loadbot"];
+        if o.binary.is_none() {
+            build.extend(["-p", "soulshale"]);
         }
+        crate::devenv::run(Command::new(&cargo).current_dir(root).args(&build))?;
+        (
+            crate::target_dir(root).join(o.profile),
+            crate::target_dir(root).join("loadtest-weak"),
+        )
     };
     let server_bin = o
         .binary
@@ -274,7 +273,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         start,
     };
     let result = run.measure(&o, &dir, &loadbot, &bot_cpus);
-    let cgroup = run.pid.map(cgroup_memory).unwrap_or(Value::Null);
+    let cgroup = run.pid.map_or(Value::Null, cgroup_memory);
     run.stop();
     let mut result = result?;
     result["commit"] = json!(commit);
@@ -879,9 +878,7 @@ fn sample(pid: u32, tick_log: &Path, start: Instant, data: &Mutex<Collected>) {
             .find_map(|l| l.strip_prefix("VmRSS:"))
             .and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
             .unwrap_or(0);
-        let cpu = std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .map(|s| stat_cpu(&s))
-            .unwrap_or(0);
+        let cpu = std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(0, |s| stat_cpu(&s));
         let mut new = String::new();
         if let Ok(mut f) = std::fs::File::open(tick_log)
             && f.seek(SeekFrom::Start(offset)).is_ok()

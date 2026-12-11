@@ -188,12 +188,11 @@ fn write_storage(out: &mut Vec<u8>, value: impl Fn(usize) -> u32) {
     for (i, slot) in indices.iter_mut().enumerate() {
         let v = value(i);
         if v != last.0 {
-            let p = match palette.iter().position(|&e| e == v) {
-                Some(p) => p,
-                None => {
-                    palette.push(v);
-                    palette.len().saturating_sub(1)
-                }
+            let p = if let Some(p) = palette.iter().position(|&e| e == v) {
+                p
+            } else {
+                palette.push(v);
+                palette.len().saturating_sub(1)
             };
             last = (v, u16::try_from(p).unwrap_or(0));
         }
@@ -450,19 +449,14 @@ pub fn translate(
         .map_or(0, |p| p.saturating_add(1));
     let mut payload = Vec::with_capacity(16 * 1024);
     for (i, t) in translated.iter().take(count).enumerate() {
-        match t {
-            Some(t) => payload.extend_from_slice(&t.sub_chunk),
-            None => {
-                let y = layout
-                    .bedrock_min_section
-                    .saturating_add(i32::try_from(i).unwrap_or(0));
-                payload.extend_from_slice(&[
-                    9,
-                    1,
-                    i8::try_from(y).map_or(0, |v| v.to_le_bytes()[0]),
-                ]);
-                write_storage(&mut payload, |_| map.air);
-            }
+        if let Some(t) = t {
+            payload.extend_from_slice(&t.sub_chunk);
+        } else {
+            let y = layout
+                .bedrock_min_section
+                .saturating_add(i32::try_from(i).unwrap_or(0));
+            payload.extend_from_slice(&[9, 1, i8::try_from(y).map_or(0, |v| v.to_le_bytes()[0])]);
+            write_storage(&mut payload, |_| map.air);
         }
     }
     let mut previous: Option<&[u8]> = None;

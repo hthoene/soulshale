@@ -139,7 +139,7 @@ pub(crate) fn read_root(pos: ChunkPos, nbt: &[u8]) -> io::Result<soulshale_nbt::
 
 impl AnvilCodec {
     /// The NBT of a record: a compression id byte, then the compressed NBT.
-    fn read_nbt(&self, pos: ChunkPos, record: &[u8]) -> io::Result<Vec<u8>> {
+    fn read_nbt(pos: ChunkPos, record: &[u8]) -> io::Result<Vec<u8>> {
         let Some((&id, data)) = record.split_first() else {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -157,7 +157,7 @@ impl AnvilCodec {
 
     /// The root compound of a record.
     fn read_root(&self, pos: ChunkPos, record: &[u8]) -> io::Result<soulshale_nbt::Compound> {
-        read_root(pos, &self.read_nbt(pos, record)?)
+        read_root(pos, &Self::read_nbt(pos, record)?)
     }
 
     /// A record of a root compound and its metadata.
@@ -186,7 +186,7 @@ impl AnvilCodec {
 
 impl ChunkCodec for AnvilCodec {
     fn decode(&self, pos: ChunkPos, _: &RecordMeta, record: &[u8]) -> io::Result<ProtoChunk> {
-        self.codec.read_bytes(pos, &self.read_nbt(pos, record)?)
+        self.codec.read_bytes(pos, &Self::read_nbt(pos, record)?)
     }
 
     fn encode(&self, chunk: &ProtoChunk) -> io::Result<(RecordMeta, Arc<[u8]>)> {

@@ -13,6 +13,7 @@
 //! through new terrain reuses them instead of allocating, and the pool caps how many chunks
 //! are dense at once (above the cap a chunk stays paletted, as without dense storage).
 
+use soulshale_base::jcast;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -204,7 +205,7 @@ impl DenseBlocks {
     /// chunk's bottom (below [`Self::height`]).
     #[inline(always)]
     pub fn index(&self, x: i32, row: usize, z: i32) -> usize {
-        ((row >> 4) << 12) | (((z & 15) as usize) << 8) | (((x & 15) as usize) << 4) | (row & 15)
+        ((row >> 4) << 12) | (jcast::index(z & 15) << 8) | (jcast::index(x & 15) << 4) | (row & 15)
     }
 
     /// The state at flat `index`.
@@ -295,7 +296,7 @@ impl DenseBlocks {
         match air_states() {
             Some([a, b, c]) => states
                 .iter()
-                .map(|&s| u16::from((s != a) & (s != b) & (s != c)))
+                .map(|&s| u16::from((s != a) && (s != b) && (s != c)))
                 .sum(),
             None => states.iter().map(|&s| Self::count(s)).sum(),
         }
@@ -347,7 +348,7 @@ fn air_states() -> Option<[u16; 3]> {
     static AIRS: OnceLock<Option<[u16; 3]>> = OnceLock::new();
     *AIRS.get_or_init(|| {
         let airs: Vec<u16> = (0..facts::block_state_count())
-            .map(|state| state as u16)
+            .filter_map(|state| u16::try_from(state).ok())
             .filter(|&state| facts::block_flags(state) & facts::AIR != 0)
             .collect();
         (1..=3)

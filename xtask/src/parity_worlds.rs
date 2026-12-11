@@ -334,7 +334,7 @@ fn read_manifest(path: &Path) -> Result<Vec<World>> {
             None => url
                 .rsplit('.')
                 .next()
-                .map(|x| x.to_ascii_lowercase())
+                .map(str::to_ascii_lowercase)
                 .filter(|x| ["litematic", "schem", "schematic", "nbt", "zip"].contains(&x.as_str()))
                 .map(|x| if x == "zip" { "world".to_owned() } else { x })
                 .ok_or(format!("world {name}: set format"))?,
@@ -363,12 +363,11 @@ fn read_manifest(path: &Path) -> Result<Vec<World>> {
         let json = |k: &str| -> Result<Vec<Value>> {
             e.get(k)
                 .and_then(toml::Value::as_array)
-                .map(|a| {
+                .map_or(Ok(Vec::new()), |a| {
                     a.iter()
                         .map(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
                         .collect()
                 })
-                .unwrap_or(Ok(Vec::new()))
         };
         let region = match e.get("region") {
             Some(r) => {
@@ -540,7 +539,7 @@ fn world_prep(work_dir: &Path, classpath: &str, args: &[&Path]) -> Result<String
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// `<word> x y z [rest]` lines of WorldPrep's output.
+/// `<word> x y z [rest]` lines of `WorldPrep`'s output.
 fn positions<'a>(text: &'a str, word: &str) -> Vec<(BlockPos3, &'a str)> {
     text.lines()
         .filter_map(|l| {
@@ -751,7 +750,7 @@ fn prepare(
     })
 }
 
-/// The `button x y z` lines of WorldPrep's output, absolute for a paste at `origin`.
+/// The `button x y z` lines of `WorldPrep`'s output, absolute for a paste at `origin`.
 fn buttons(text: &str, origin: BlockPos3) -> Vec<BlockPos3> {
     positions(text, "button")
         .into_iter()
@@ -826,26 +825,25 @@ fn list_files(dir: &Path, suffix: &str, out: &mut Vec<PathBuf>) {
 fn unpack_pack(zip: &Path, pack_path: Option<&str>, to: &Path) -> Result<()> {
     let file = std::fs::File::open(zip).map_err(|e| format!("{}: {e}", zip.display()))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("{}: {e}", zip.display()))?;
-    let prefix = match pack_path {
-        Some(p) => format!("{}/", p.trim_end_matches('/')),
-        None => {
-            let mut best: Option<String> = None;
-            for i in 0..archive.len() {
-                let name = archive
-                    .by_index(i)
-                    .map_err(|e| e.to_string())?
-                    .name()
-                    .map_err(|e| e.to_string())?
-                    .into_owned();
-                if let Some(dir) = name.strip_suffix("pack.mcmeta")
-                    && (dir.is_empty() || dir.ends_with('/'))
-                    && best.as_ref().is_none_or(|b| dir.len() < b.len())
-                {
-                    best = Some(dir.to_owned());
-                }
+    let prefix = if let Some(p) = pack_path {
+        format!("{}/", p.trim_end_matches('/'))
+    } else {
+        let mut best: Option<String> = None;
+        for i in 0..archive.len() {
+            let name = archive
+                .by_index(i)
+                .map_err(|e| e.to_string())?
+                .name()
+                .map_err(|e| e.to_string())?
+                .into_owned();
+            if let Some(dir) = name.strip_suffix("pack.mcmeta")
+                && (dir.is_empty() || dir.ends_with('/'))
+                && best.as_ref().is_none_or(|b| dir.len() < b.len())
+            {
+                best = Some(dir.to_owned());
             }
-            best.ok_or(format!("{}: no pack.mcmeta", zip.display()))?
         }
+        best.ok_or(format!("{}: no pack.mcmeta", zip.display()))?
     };
     let prefix = if prefix == "/" { String::new() } else { prefix };
     for i in 0..archive.len() {
@@ -1107,26 +1105,25 @@ pub(crate) fn free_port() -> Result<u16> {
 fn unpack_world(zip: &Path, world_path: Option<&str>, to: &Path) -> Result<()> {
     let file = std::fs::File::open(zip).map_err(|e| format!("{}: {e}", zip.display()))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("{}: {e}", zip.display()))?;
-    let prefix = match world_path {
-        Some(p) => format!("{}/", p.trim_end_matches('/')),
-        None => {
-            let mut best: Option<String> = None;
-            for i in 0..archive.len() {
-                let name = archive
-                    .by_index(i)
-                    .map_err(|e| e.to_string())?
-                    .name()
-                    .map_err(|e| e.to_string())?
-                    .into_owned();
-                if let Some(dir) = name.strip_suffix("level.dat")
-                    && (dir.is_empty() || dir.ends_with('/'))
-                    && best.as_ref().is_none_or(|b| dir.len() < b.len())
-                {
-                    best = Some(dir.to_owned());
-                }
+    let prefix = if let Some(p) = world_path {
+        format!("{}/", p.trim_end_matches('/'))
+    } else {
+        let mut best: Option<String> = None;
+        for i in 0..archive.len() {
+            let name = archive
+                .by_index(i)
+                .map_err(|e| e.to_string())?
+                .name()
+                .map_err(|e| e.to_string())?
+                .into_owned();
+            if let Some(dir) = name.strip_suffix("level.dat")
+                && (dir.is_empty() || dir.ends_with('/'))
+                && best.as_ref().is_none_or(|b| dir.len() < b.len())
+            {
+                best = Some(dir.to_owned());
             }
-            best.ok_or(format!("{}: no level.dat", zip.display()))?
         }
+        best.ok_or(format!("{}: no level.dat", zip.display()))?
     };
     let prefix = if prefix == "/" { String::new() } else { prefix };
     for i in 0..archive.len() {

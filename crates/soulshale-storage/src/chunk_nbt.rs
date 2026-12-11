@@ -10,7 +10,12 @@
 //!
 //! Block states in palettes are written like 26.x does: the default state of a block as its
 //! name, other states as `{id, properties}` (older `{Name, Properties}` entries are read too).
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "fixed-width fields of a file format: each length, index or hash is bounded to its field (or cut to it on purpose)"
+)]
 
+use soulshale_base::jcast;
 use std::borrow::Cow;
 use std::io;
 use std::sync::Arc;
@@ -169,6 +174,10 @@ fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
 }
 
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "a `map_err` callback takes the error by value"
+)]
 fn nbt_err(e: soulshale_nbt::Error) -> io::Error {
     invalid(format!("NBT: {e:?}"))
 }
@@ -201,9 +210,9 @@ impl Codec {
     }
 
     /// Decodes a chunk compound read for `pos`.
-    pub fn read(&self, pos: ChunkPos, root: Compound) -> io::Result<ProtoChunk> {
+    pub fn read(&self, pos: ChunkPos, root: &Compound) -> io::Result<ProtoChunk> {
         let mut bytes = Vec::new();
-        soulshale_nbt::write::write_named("", &root, &mut bytes).map_err(nbt_err)?;
+        soulshale_nbt::write::write_named("", root, &mut bytes).map_err(nbt_err)?;
         self.read_bytes(pos, &bytes)
     }
 
@@ -310,7 +319,7 @@ impl Codec {
                         if !section.unknown.is_empty() {
                             section_tags.push(TagType::Byte.id());
                             push_name(&mut section_tags, "Y");
-                            section_tags.push(y as u8);
+                            section_tags.push(y.to_le_bytes()[0]);
                             section_tags.extend_from_slice(&section.unknown);
                             section_tags.push(0);
                             section_tag_count += 1;
@@ -414,10 +423,10 @@ impl Codec {
                 let Tag::List(offsets) = section else {
                     continue;
                 };
-                let section_y = min_section + index as i32;
+                let section_y = min_section + jcast::len(index);
                 for packed in offsets.0.iter().filter_map(Tag::as_i64) {
                     // `ProtoChunk.unpackOffsetCoordinates`.
-                    let packed = packed as i32;
+                    let packed = jcast::l2i(packed);
                     post_processing.push(BlockPos::new(
                         pos.x * 16 + (packed & 15),
                         section_y * 16 + (packed >> 4 & 15),
@@ -505,15 +514,14 @@ impl Codec {
         }
         if failed.is_none() && (blocks.is_some() || biomes.is_some()) {
             let biomes = biomes.unwrap_or_else(|| PalettedContainer::new(self.info.default_biome));
-            match blocks {
-                Some((palette, data)) => match blocks_section(&palette, data, biomes) {
+            if let Some((palette, data)) = blocks {
+                match blocks_section(&palette, data, biomes) {
                     Ok(section) => parts.section = Some(section),
                     Err(e) => failed = Some(e),
-                },
-                None => {
-                    let blocks = PalettedContainer::new(self.info.air);
-                    parts.section = Some(Section::from_containers(blocks, biomes));
                 }
+            } else {
+                let blocks = PalettedContainer::new(self.info.air);
+                parts.section = Some(Section::from_containers(blocks, biomes));
             }
         }
         if let Some(e) = failed {
@@ -543,17 +551,16 @@ impl Codec {
                     let mut ids = Vec::with_capacity(n.min(4096));
                     for _ in 0..n {
                         let raw = c.skip(element)?;
-                        let id = match cache.get(&(kind, raw)) {
-                            Some(&id) => id,
-                            None => {
-                                let id = if kind == BLOCK_PALETTE {
-                                    self.block_state(element, raw)?
-                                } else {
-                                    self.biome(element, raw)?
-                                };
-                                cache.insert((kind, raw), id);
-                                id
-                            }
+                        let id = if let Some(&id) = cache.get(&(kind, raw)) {
+                            id
+                        } else {
+                            let id = if kind == BLOCK_PALETTE {
+                                self.block_state(element, raw)?
+                            } else {
+                                self.biome(element, raw)?
+                            };
+                            cache.insert((kind, raw), id);
+                            id
                         };
                         ids.push(id);
                     }
@@ -702,8 +709,8 @@ impl Codec {
         let mut sections = Vec::with_capacity(light.len());
         for light_index in 0..light.len() {
             let mut section = Compound::new();
-            let y = min_section + light_index as i32 - 1;
-            section.insert("Y", y as i8);
+            let y = min_section + jcast::len(light_index) - 1;
+            section.insert("Y", jcast::i2b(y));
             if let Some(blocks) = light_index
                 .checked_sub(1)
                 .and_then(|i| chunk.chunk.sections().get(i))
@@ -788,7 +795,7 @@ impl Codec {
                 {
                     // `ProtoChunk.packOffsetCoordinates`.
                     let packed = (pos.x & 15) | (pos.y & 15) << 4 | (pos.z & 15) << 8;
-                    list.push(Tag::Short(packed as i16));
+                    list.push(Tag::Short(jcast::i2s(packed)));
                 }
             }
             root.insert(
@@ -845,7 +852,7 @@ fn read_ticks(
                 pos,
                 delay,
                 // `TickPriority.byValue` clamps unknown values.
-                priority: priority.unwrap_or(0).clamp(-3, 3) as i8,
+                priority: jcast::i2b(priority.unwrap_or(0).clamp(-3, 3)),
             });
         }
     }
@@ -936,7 +943,7 @@ fn layer_bytes(layer: &LightNibbles, sky: bool) -> Option<Vec<i8>> {
     match layer {
         LightNibbles::Absent => None,
         LightNibbles::Uniform(0) if !sky => None,
-        other => Some(other.to_bytes().iter().map(|&b| b as i8).collect()),
+        other => Some(other.to_bytes().iter().map(|&b| b.cast_signed()).collect()),
     }
 }
 
@@ -1005,20 +1012,17 @@ fn from_anvil<S: Strategy>(
             0
         })
     };
-    let result = match wanted {
-        Some(target) => {
-            let mut value = value;
-            let packed = bits::pack(S::ENTRIES, target, |i| {
-                let v = value(i);
-                palette.iter().position(|&p| p == v).unwrap_or(0) as u32
-            });
-            PalettedContainer::from_parts(target, palette, &packed)
-        }
-        None => {
-            let mut value = value;
-            let packed = bits::pack(S::ENTRIES, S::global_bits(), |i| u32::from(value(i)));
-            PalettedContainer::from_parts(S::global_bits(), &[], &packed)
-        }
+    let result = if let Some(target) = wanted {
+        let mut value = value;
+        let packed = bits::pack(S::ENTRIES, target, |i| {
+            let v = value(i);
+            palette.iter().position(|&p| p == v).unwrap_or(0) as u32
+        });
+        PalettedContainer::from_parts(target, palette, &packed)
+    } else {
+        let mut value = value;
+        let packed = bits::pack(S::ENTRIES, S::global_bits(), |i| u32::from(value(i)));
+        PalettedContainer::from_parts(S::global_bits(), &[], &packed)
     };
     if bad {
         return Err(invalid("palette index out of range"));
@@ -1235,12 +1239,12 @@ pub(crate) mod tests {
     }
 
     /// Paths where two tags differ, with both values shortened.
-    pub(crate) fn diff(a: &Tag, b: &Tag, path: String, out: &mut Vec<String>) {
+    pub(crate) fn diff(a: &Tag, b: &Tag, path: &str, out: &mut Vec<String>) {
         match (a, b) {
             (Tag::Compound(a), Tag::Compound(b)) => {
                 for (name, tag) in a.iter() {
                     match b.get(name) {
-                        Some(other) => diff(tag, other, format!("{path}.{name}"), out),
+                        Some(other) => diff(tag, other, &format!("{path}.{name}"), out),
                         None => out.push(format!("{path}.{name}: only written")),
                     }
                 }
@@ -1250,7 +1254,7 @@ pub(crate) mod tests {
             }
             (Tag::List(a), Tag::List(b)) if a.0.len() == b.0.len() => {
                 for (i, (a, b)) in a.0.iter().zip(&b.0).enumerate() {
-                    diff(a, b, format!("{path}[{i}]"), out);
+                    diff(a, b, &format!("{path}[{i}]"), out);
                 }
             }
             (a, b) if a != b => {
@@ -1300,7 +1304,7 @@ pub(crate) mod tests {
             diff(
                 &Tag::Compound(without(&written, ignored)),
                 &Tag::Compound(without(root, ignored)),
-                String::new(),
+                "",
                 &mut diffs,
             );
             assert!(diffs.is_empty(), "{pos:?}: {diffs:#?}");
@@ -1329,10 +1333,8 @@ pub(crate) mod tests {
         let y = section.get("Y").cloned();
         section.insert("plugin:data", Compound::new().with("level", 7));
         root.insert("sections", List(sections));
-        let once = codec.write(&codec.read(*pos, root).unwrap()).unwrap();
-        let twice = codec
-            .write(&codec.read(*pos, once.clone()).unwrap())
-            .unwrap();
+        let once = codec.write(&codec.read(*pos, &root).unwrap()).unwrap();
+        let twice = codec.write(&codec.read(*pos, &once).unwrap()).unwrap();
         assert_eq!(once, twice);
         assert!(once.get(SECTION_TAGS).is_none());
         let Some(Tag::List(sections)) = once.get("sections") else {
@@ -1371,7 +1373,7 @@ pub(crate) mod tests {
             }
         }
         root.insert("sections", List(sections));
-        let written = codec.write(&codec.read(*pos, root).unwrap()).unwrap();
+        let written = codec.write(&codec.read(*pos, &root).unwrap()).unwrap();
         assert!(written.get("starlight.light_version").is_none());
         let Some(Tag::List(sections)) = written.get("sections") else {
             panic!("no sections written");
@@ -1399,7 +1401,7 @@ pub(crate) mod tests {
         heightmaps.insert("MOTION_BLOCKING", vec![0i64; 3]);
         heightmaps.insert("WORLD_SURFACE", vec![-1i64; 37]);
         root.insert("Heightmaps", heightmaps);
-        let chunk = codec.read(*pos, root).unwrap().chunk;
+        let chunk = codec.read(*pos, &root).unwrap().chunk;
         let mut primed = chunk.clone();
         primed.prime_heightmaps();
         for kind in [HeightmapKind::MotionBlocking, HeightmapKind::WorldSurface] {

@@ -32,9 +32,7 @@ async fn until(c: &mut Client, what: &str, pid: u32, mut f: impl FnMut(&[u8]) ->
             .next(TIMEOUT)
             .await
             .unwrap_or_else(|e| panic!("{what}: {e}"));
-        if p == id::DISCONNECT {
-            panic!("{what}: disconnected");
-        }
+        assert!(p != id::DISCONNECT, "{what}: disconnected");
         if p == pid && f(&body) {
             return body;
         }

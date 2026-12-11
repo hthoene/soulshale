@@ -43,9 +43,9 @@ const UNIT_DIRS: [&str; 4] = [".fingerprint", "build", "deps", "examples"];
 /// Directory depth searched below each root for profile directories.
 const MAX_DEPTH: usize = 7;
 /// Entries written this recently are never removed (a build or test may still use them).
-const RECENT: Duration = Duration::from_secs(30 * 60);
+const RECENT: Duration = Duration::from_mins(30);
 /// Minimum time between two `--auto` sweeps of one target directory.
-const AUTO_EVERY: Duration = Duration::from_secs(30 * 60);
+const AUTO_EVERY: Duration = Duration::from_mins(30);
 /// The stamp file of `--auto` in the target directory.
 const AUTO_STAMP: &str = ".clean-stale-stamp";
 
@@ -211,9 +211,8 @@ fn sweep_all(opts: &Options) -> u64 {
             Ok(None) if !opts.quiet => {
                 println!("{}: busy (cargo is building), skipped", profile.display());
             }
-            Ok(None) => {}
             Err(e) if !opts.quiet => eprintln!("{}: {e}", profile.display()),
-            Err(_) => {}
+            Ok(None) | Err(_) => {}
         }
     }
     if !opts.quiet {

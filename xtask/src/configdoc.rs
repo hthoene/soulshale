@@ -135,7 +135,7 @@ pub fn render() -> String {
                 .collect::<Vec<_>>()
                 .join(", "),
         };
-        let default = defaults.get(info.key).map(String::as_str).unwrap_or("");
+        let default = defaults.get(info.key).map_or("", String::as_str);
         let default = if default.is_empty() {
             "(empty)".to_owned()
         } else {
@@ -220,10 +220,9 @@ fn rules<R: RuleSet>(out: &mut String) {
         }
         let mut description = cell(info.doc);
         let ty = match info.value.ty {
-            ValueType::Bool => "",
+            ValueType::Bool | ValueType::Text => "",
             ValueType::Integer => "Integer",
             ValueType::Number => "Number",
-            ValueType::Text => "",
         };
         if !info.value.choices.is_empty() {
             let choices = info

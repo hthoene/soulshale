@@ -396,7 +396,7 @@ pub(super) fn comparison_base(past: &[f64]) -> Option<f64> {
     v.sort_by(f64::total_cmp);
     match v.len() {
         0 => None,
-        n if n % 2 == 0 => Some((v[n / 2 - 1] + v[n / 2]) / 2.0),
+        n if n % 2 == 0 => Some(v[n / 2 - 1].midpoint(v[n / 2])),
         n => Some(v[n / 2]),
     }
 }

@@ -254,8 +254,7 @@ pub fn testserver(root: &Path, args: &[&str]) -> Result<()> {
              echo; ss -ltnp | grep -E ':30[0-9]{3} ' || true; echo; soulshale-autodeploy status; \
              echo; echo 'incidents (cargo xtask testserver incidents):'; soulshale-incidents list 5",
         ),
-        ["incidents"] => ssh(&host, "soulshale-incidents list"),
-        ["incidents", "list"] => ssh(&host, "soulshale-incidents list"),
+        ["incidents"] | ["incidents", "list"] => ssh(&host, "soulshale-incidents list"),
         ["incidents", "list", count] => {
             let count: u32 = count.parse().map_err(|e| format!("count: {e}"))?;
             ssh(&host, &format!("soulshale-incidents list {count}"))

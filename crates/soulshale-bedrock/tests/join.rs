@@ -254,14 +254,14 @@ fn joins_walks_and_meets_java_players(version: &'static Version) {
                 }
             }
             ClientboundPlay::MoveEntityPos(m) if Some(m.entity_id) == bedrock_entity => {
-                moved = true
+                moved = true;
             }
             ClientboundPlay::MoveEntityPosRot(m) if Some(m.entity_id) == bedrock_entity => {
-                moved = true
+                moved = true;
             }
             ClientboundPlay::PlayerChat(c) => chatted |= c.content.contains("hello from bedrock"),
             ClientboundPlay::SystemChat(c) => {
-                chatted |= c.content.plain().contains("hello from bedrock")
+                chatted |= c.content.plain().contains("hello from bedrock");
             }
             _ => {}
         }

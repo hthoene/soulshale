@@ -143,6 +143,10 @@ enum Kind {
 }
 
 #[derive(Debug, Clone, Default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent state flags of the Bedrock session"
+)]
 struct Entity {
     pos: [f64; 3],
     yaw: f32,
@@ -181,6 +185,10 @@ struct Entity {
 
 /// The player's world on the Java side, after the Java `login`.
 #[derive(Debug)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent state flags of the Bedrock session"
+)]
 struct World {
     /// Java entity id of the first join: the Bedrock runtime id of the own player.
     entity_id: i32,
@@ -326,6 +334,10 @@ pub(crate) enum Link {
 }
 
 /// One player.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent state flags of the Bedrock session"
+)]
 pub(crate) struct Session {
     shared: Arc<Shared>,
     peer: SocketAddr,
@@ -619,14 +631,14 @@ impl Session {
         if self.closing.is_some() {
             return;
         }
-        if !self.name.is_empty() {
-            log::info!("Bedrock player {} disconnected: {message}", self.name);
-        } else {
+        if self.name.is_empty() {
             log::info!(
                 "Bedrock connection {} closed during {:?}: {message}",
                 self.shown(),
                 self.phase
             );
+        } else {
+            log::info!("Bedrock player {} disconnected: {message}", self.name);
         }
         self.send(id::DISCONNECT, &bp::disconnect(message));
         self.flush_batch();
@@ -1090,10 +1102,13 @@ impl Session {
     }
 
     fn send_abilities(&mut self) {
+        use bp::ability::{
+            ATTACK_MOBS, ATTACK_PLAYERS, BUILD, CONTAINERS, DOORS, FLYING, INSTABUILD,
+            INVULNERABLE, MAY_FLY, MINE, NO_CLIP,
+        };
         let Some(w) = &self.world else {
             return;
         };
-        use bp::ability::*;
         let mut values = BUILD | MINE | DOORS | CONTAINERS | ATTACK_PLAYERS | ATTACK_MOBS;
         let flags = w.abilities;
         if flags & 1 != 0 {
@@ -1337,22 +1352,19 @@ pub(crate) async fn run(
                     None => std::future::pending().await,
                 }
             } => {
-                match j {
-                    Some(body) => {
-                        s.java_packet(&body);
-                        if let Some(rx) = &mut java {
-                            for _ in 0..256 {
-                                match rx.try_recv() {
-                                    Ok(body) => s.java_packet(&body),
-                                    Err(_) => break,
-                                }
+                if let Some(body) = j {
+                    s.java_packet(&body);
+                    if let Some(rx) = &mut java {
+                        for _ in 0..256 {
+                            match rx.try_recv() {
+                                Ok(body) => s.java_packet(&body),
+                                Err(_) => break,
                             }
                         }
                     }
-                    None => {
-                        java = None;
-                        s.java_closed();
-                    }
+                } else {
+                    java = None;
+                    s.java_closed();
                 }
             }
             e = async {

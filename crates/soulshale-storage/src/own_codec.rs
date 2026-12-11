@@ -15,6 +15,10 @@
 //! Block state, block, fluid and block entity type ids are those of the record's data version;
 //! records of older versions are mapped on load ([`crate::upgrade`]). Biomes are kept by name,
 //! so data packs that change the biome registry do not shift them.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "fixed-width fields of a file format: each length, index or hash is bounded to its field (or cut to it on purpose)"
+)]
 
 use std::io;
 use std::sync::Arc;
@@ -86,6 +90,7 @@ impl OwnCodec {
     }
 
     /// The codec that also reads records of the older data versions of `upgrades`.
+    #[must_use]
     pub fn with_upgrades(mut self, upgrades: Arc<Upgrades>) -> Self {
         self.upgrades = upgrades;
         self
@@ -189,11 +194,11 @@ impl OwnCodec {
         }
         for ticks in [&chunk.block_ticks, &chunk.fluid_ticks] {
             out.extend_from_slice(&(ticks.len() as u32).to_le_bytes());
-            for tick in ticks.iter() {
+            for tick in ticks {
                 out.extend_from_slice(&tick.kind.to_le_bytes());
                 put_pos(&mut out, tick.pos);
                 out.extend_from_slice(&tick.delay.to_le_bytes());
-                out.push(tick.priority as u8);
+                out.push(tick.priority.cast_unsigned());
             }
         }
         out.extend_from_slice(&(chunk.post_processing.len() as u32).to_le_bytes());
@@ -360,7 +365,7 @@ impl OwnCodec {
                     kind: r.u16()?,
                     pos: r.pos()?,
                     delay: r.i32()?,
-                    priority: r.u8()? as i8,
+                    priority: (r.u8()?).cast_signed(),
                 };
                 // Ticks of blocks and fluids that are gone are dropped, as Vanilla does.
                 let kind = match ids {
@@ -461,7 +466,7 @@ fn remap_section(
     if packed.len() == 1 {
         return Ok(Section::from_parts(0, &packed, &[], biomes));
     }
-    let needed = (u32::BITS - (packed.len() as u32 - 1).leading_zeros()) as u8;
+    let needed = (packed.len() as u32 - 1).bit_width() as u8;
     let (bits, packed) = match BlockStates::indirect_bits(needed) {
         Some(bits) => (bits, packed),
         None => (BlockStates::global_bits(), Vec::new()),
@@ -689,9 +694,17 @@ impl ChunkCodec for OwnCodec {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    reason = "test data: small values built for the test"
+)]
 pub(crate) mod tests {
     use super::*;
     use crate::chunk_nbt::tests::{codec, diff, golden, without};
+    use soulshale_base::jcast;
     use soulshale_nbt::Tag;
 
     /// Vanilla's chunks go Anvil → own format → Anvil and come back as the same NBT; the own
@@ -717,7 +730,7 @@ pub(crate) mod tests {
             diff(
                 &Tag::Compound(without(&written, ignored)),
                 &Tag::Compound(without(root, ignored)),
-                String::new(),
+                "",
                 &mut diffs,
             );
             assert!(diffs.is_empty(), "{pos:?}: {diffs:#?}");
@@ -740,9 +753,9 @@ pub(crate) mod tests {
         let shifted = OwnCodec::new(&info, DEFAULT_LEVEL);
         let back = shifted.decode(*pos, &meta, &record).unwrap();
         let name = |info: &WorldInfo, c: &ProtoChunk, y: i32| {
-            info.biomes[usize::from(c.chunk.sections()[y as usize].biome(1, 2, 3))].clone()
+            info.biomes[usize::from(c.chunk.sections()[jcast::index(y)].biome(1, 2, 3))].clone()
         };
-        for y in 0..chunk.chunk.sections().len() as i32 {
+        for y in 0..jcast::len(chunk.chunk.sections().len()) {
             assert_eq!(name(anvil.info(), &chunk, y), name(&info, &back, y));
         }
     }
@@ -786,9 +799,12 @@ pub(crate) mod tests {
         let bottom = chunk.chunk.min_section() * 16;
         for i in 0..300u32 {
             let state = 1 + i as u16 * 7;
-            chunk
-                .chunk
-                .set_block(i % 16, bottom + (i / 256) as i32, (i / 16) % 16, state);
+            chunk.chunk.set_block(
+                i % 16,
+                bottom + (i / 256).cast_signed(),
+                (i / 16) % 16,
+                state,
+            );
         }
         let tick = |kind| SavedTick {
             kind,
@@ -800,7 +816,7 @@ pub(crate) mod tests {
         chunk.fluid_ticks = vec![tick(1)];
         for kind in [0, 3] {
             chunk.block_entities.push(BlockEntityData {
-                pos: BlockPos::new(pos.x * 16, bottom + kind as i32, pos.z * 16),
+                pos: BlockPos::new(pos.x * 16, bottom + i32::from(kind), pos.z * 16),
                 kind: Some(kind),
                 nbt: Arc::from(&[10u8, 0][..]),
             });

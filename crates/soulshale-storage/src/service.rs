@@ -20,6 +20,7 @@
 //! version of a chunk survives a power failure. Own-format files write their index at the
 //! commit (and before they are closed), so a crash leaves them exactly as of the last commit.
 
+use soulshale_base::jcast;
 use std::collections::BinaryHeap;
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -585,8 +586,8 @@ impl RegionStore {
 
 impl StoreInner {
     fn shard(&self, key: FileKey) -> &Shard {
-        let hash = (key.1 as u32).wrapping_mul(0x9E37_79B9)
-            ^ (key.2 as u32).wrapping_mul(0x85EB_CA6B)
+        let hash = key.1.cast_unsigned().wrapping_mul(0x9E37_79B9)
+            ^ key.2.cast_unsigned().wrapping_mul(0x85EB_CA6B)
             ^ key.0 as u32;
         &self.shards[(hash >> 7) as usize % SHARDS]
     }
@@ -765,22 +766,21 @@ impl StoreInner {
 
         let path = self.path(fk);
         let opened = region.is_none();
-        let region = match region {
-            Some(region) => Ok(Some(region)),
-            None => {
-                let create = writes.iter().any(|w| w.2.is_some());
-                if create && let Some(dir) = path.parent() {
-                    let _ = std::fs::create_dir_all(dir);
-                }
-                OpenFile::open(self.format, &path, create).map(|mut file| {
-                    if self.settings.sync
-                        && let Some(OpenFile::Anvil(region)) = &mut file
-                    {
-                        region.order_writes();
-                    }
-                    file
-                })
+        let region = if let Some(region) = region {
+            Ok(Some(region))
+        } else {
+            let create = writes.iter().any(|w| w.2.is_some());
+            if create && let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
             }
+            OpenFile::open(self.format, &path, create).map(|mut file| {
+                if self.settings.sync
+                    && let Some(OpenFile::Anvil(region)) = &mut file
+                {
+                    region.order_writes();
+                }
+                file
+            })
         };
         let (mut region, open_error) = match region {
             Ok(region) => (region, None),
@@ -791,8 +791,12 @@ impl StoreInner {
         }
         let error = |e: &io::Error| io::Error::new(e.kind(), format!("{}: {e}", path.display()));
         let base = ChunkPos::new(fk.1 * 32, fk.2 * 32);
-        let pos_of =
-            |slot: usize| ChunkPos::new(base.x + (slot & 31) as i32, base.z + (slot / 32) as i32);
+        let pos_of = |slot: usize| {
+            ChunkPos::new(
+                base.x + jcast::len(slot & 31),
+                base.z + jcast::len(slot / 32),
+            )
+        };
 
         let mut written: Vec<(usize, u64, io::Result<()>)> = Vec::with_capacity(writes.len());
         for (slot, seq, record) in writes {
@@ -876,7 +880,7 @@ impl StoreInner {
         file.region = region;
         let mut failed: Option<(usize, io::Error)> = None;
         for (slot, seq, result) in written {
-            if !file.writes.get(&slot).is_some_and(|w| w.seq == seq) {
+            if file.writes.get(&slot).is_none_or(|w| w.seq != seq) {
                 // A newer put of the key arrived meanwhile; it is written next.
                 file.dirty |= result.is_ok();
                 continue;

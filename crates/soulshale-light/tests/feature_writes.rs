@@ -46,9 +46,12 @@ impl ChunkGenerator for Canopy {
                         } else {
                             n.get_mut(pos).expect("written neighbour")
                         };
-                        chunk
-                            .chunk
-                            .set_block((x & 15) as u32, y, (z & 15) as u32, leaves);
+                        chunk.chunk.set_block(
+                            (x & 15).cast_unsigned(),
+                            y,
+                            (z & 15).cast_unsigned(),
+                            leaves,
+                        );
                     }
                 }
             }

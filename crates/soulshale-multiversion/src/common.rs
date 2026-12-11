@@ -298,18 +298,17 @@ pub(crate) fn sound(t: &Tables, r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result
         return Ok(());
     }
     let new = id.saturating_sub(1);
-    match t.older("minecraft:sound_event", new) {
-        Some(old) => write_varint(out, old.saturating_add(1)),
-        None => {
-            let name = t
-                .sound_added
-                .iter()
-                .find(|(i, _)| i32::from(*i) == new)
-                .map_or("minecraft:intentionally_empty", |(_, n)| *n);
-            write_varint(out, 0);
-            write_str(out, name);
-            out.push(0);
-        }
+    if let Some(old) = t.older("minecraft:sound_event", new) {
+        write_varint(out, old.saturating_add(1));
+    } else {
+        let name = t
+            .sound_added
+            .iter()
+            .find(|(i, _)| i32::from(*i) == new)
+            .map_or("minecraft:intentionally_empty", |(_, n)| *n);
+        write_varint(out, 0);
+        write_str(out, name);
+        out.push(0);
     }
     Ok(())
 }
@@ -396,18 +395,15 @@ pub(crate) fn commands(t: &Tables, r: &mut Reader<'_>, out: &mut Vec<u8>) -> Res
                     t.static_registries.contains(&registry)
                         || t.synchronized.iter().any(|(n, _)| *n == registry)
                 });
-                match t
+                if let Some(old) = t
                     .older("minecraft:command_argument_type", id)
                     .filter(|_| known)
                 {
-                    Some(old) => {
-                        write_varint(out, old);
-                        out.extend_from_slice(&props);
-                    }
-                    None => {
-                        write_varint(out, t.old_string_parser);
-                        write_varint(out, 2);
-                    }
+                    write_varint(out, old);
+                    out.extend_from_slice(&props);
+                } else {
+                    write_varint(out, t.old_string_parser);
+                    write_varint(out, 2);
                 }
                 if flags & CUSTOM_SUGGESTIONS != 0 {
                     io::string(r, out)?;

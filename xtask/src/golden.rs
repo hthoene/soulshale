@@ -101,7 +101,10 @@ struct Set {
 fn text_sha1(path: &Path) -> Result<String> {
     let mut h = Sha1::new();
     h.update(read(path)?.replace('\r', "").as_bytes());
-    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+    Ok(h.finalize().iter().fold(String::new(), |mut hex, b| {
+        let _ = write!(hex, "{b:02x}");
+        hex
+    }))
 }
 
 /// `FooBarGoldens` → `foo_bar`.
@@ -575,7 +578,7 @@ fn ticks_as_sets(mut trace: serde_json::Value) -> serde_json::Value {
     for frame in trace["frames"].as_array_mut().into_iter().flatten() {
         for key in ["block_ticks", "fluid_ticks"] {
             if let Some(ticks) = frame[key].as_array_mut() {
-                ticks.sort_by_cached_key(|t| t.to_string());
+                ticks.sort_by_cached_key(std::string::ToString::to_string);
             }
         }
     }

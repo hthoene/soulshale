@@ -69,10 +69,10 @@ pub fn read_auth_input(body: &[u8], v: &Version) -> Result<AuthInput> {
         }
     }
     Ok(AuthInput {
-        move_vector,
         pitch,
         yaw,
         position,
+        move_vector,
         head_yaw,
         flags,
         tick,

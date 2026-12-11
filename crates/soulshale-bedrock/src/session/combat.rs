@@ -39,6 +39,10 @@ pub(super) struct OffhandUse {
 
 /// The state of this module.
 #[derive(Debug)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent combat state flags"
+)]
 pub(super) struct Combat {
     /// The own `attack_speed` attribute.
     attack_speed: f64,

@@ -1214,11 +1214,11 @@ impl Conn {
                     self.queue(&csb::SelectKnownPacks { packs: p.packs })?;
                 }
                 ClientboundConfiguration::KeepAlive(k) => {
-                    self.queue(&csb::KeepAlive { id: k.id })?
+                    self.queue(&csb::KeepAlive { id: k.id })?;
                 }
                 ClientboundConfiguration::Ping(p) => self.queue(&csb::Pong { id: p.id })?,
                 ClientboundConfiguration::CodeOfConduct(_) => {
-                    self.queue(&csb::AcceptCodeOfConduct)?
+                    self.queue(&csb::AcceptCodeOfConduct)?;
                 }
                 ClientboundConfiguration::CookieRequest(c) => self.queue(&csb::CookieResponse {
                     key: c.key,

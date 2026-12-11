@@ -154,18 +154,15 @@ impl Items<'_> {
             return Ok(());
         }
         let item = r.varint()?;
-        match self.id("minecraft:item", item) {
-            Some(item) => {
-                write_varint(out, count);
-                write_varint(out, item);
-                self.patch(r, out)
-            }
-            None => {
-                // An item the target version lacks: nothing (clientbound items always map).
-                self.patch(r, &mut Vec::new())?;
-                write_varint(out, 0);
-                Ok(())
-            }
+        if let Some(item) = self.id("minecraft:item", item) {
+            write_varint(out, count);
+            write_varint(out, item);
+            self.patch(r, out)
+        } else {
+            // An item the target version lacks: nothing (clientbound items always map).
+            self.patch(r, &mut Vec::new())?;
+            write_varint(out, 0);
+            Ok(())
         }
     }
 

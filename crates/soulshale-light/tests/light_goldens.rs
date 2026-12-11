@@ -4,9 +4,17 @@
 //! block change, and must equal Vanilla's light in every section Vanilla keeps light for.
 //!
 //! The golden is part of the worldgen set: `cargo xtask golden regen LightGoldens`.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    reason = "test data: small values built for the test"
+)]
 
 mod common;
 
+use soulshale_base::jcast;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -58,8 +66,8 @@ fn generated_light_matches_vanilla() {
     let mut failures = Vec::new();
     for area in golden["areas"].as_array().expect("areas") {
         let center = ChunkPos::new(
-            area["center"][0].as_i64().unwrap() as i32,
-            area["center"][1].as_i64().unwrap() as i32,
+            jcast::l2i(area["center"][0].as_i64().unwrap()),
+            jcast::l2i(area["center"][1].as_i64().unwrap()),
         );
         let mut chunks = HashMap::new();
         for encoded in area["chunks"].as_array().expect("chunks") {
@@ -69,10 +77,18 @@ fn generated_light_matches_vanilla() {
             let root = soulshale_nbt::read::read_named(&mut bytes.as_slice(), &mut Budget::file())
                 .expect("chunk NBT");
             let pos = ChunkPos::new(
-                root.get("xPos").and_then(|t| t.as_i64()).unwrap() as i32,
-                root.get("zPos").and_then(|t| t.as_i64()).unwrap() as i32,
+                jcast::l2i(
+                    root.get("xPos")
+                        .and_then(soulshale_nbt::Tag::as_i64)
+                        .unwrap(),
+                ),
+                jcast::l2i(
+                    root.get("zPos")
+                        .and_then(soulshale_nbt::Tag::as_i64)
+                        .unwrap(),
+                ),
             );
-            chunks.insert(pos, codec.read(pos, root).expect("chunk"));
+            chunks.insert(pos, codec.read(pos, &root).expect("chunk"));
         }
         let world = common::World::from_fn(move |pos| chunks.get(&pos).cloned());
         for mode in [common::Mode::Generation, common::Mode::Relight] {
