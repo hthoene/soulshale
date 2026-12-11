@@ -16,9 +16,31 @@ thread_local! {
 /// `RandomSource.create()`).
 pub fn new_entity_seed() -> i64 {
     ENTITY_SEEDS.with_borrow_mut(|(stream, unique)| match stream {
-        Some(s) => s.next_long(),
+        Some(s) => {
+            let seed = s.next_long();
+            STREAM_SEED.set(Some(seed));
+            seed
+        }
         None => unique.next_long(),
     })
+}
+
+thread_local! {
+    /// The last seed the parity stream gave a new entity (on this thread), for its UUID.
+    static STREAM_SEED: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Mixed into a stream seed for the entity's UUID, so the UUID's random is not the entity's.
+const UUID_SALT: i64 = 0x5555_5555_5555_5555;
+
+/// In parity scenarios the UUID of the entity that just took a seed from the stream:
+/// `createInsecureUUID` of a random seeded with that seed and [`UUID_SALT`]. Vanilla's UUIDs
+/// come from a unique seed, and since 26.4 they seed what orbs and fishing hooks draw
+/// (`setSynchronizedRandomSeed`); the recorder pins them the same way.
+pub(crate) fn parity_uuid() -> Option<u128> {
+    STREAM_SEED
+        .take()
+        .map(|seed| random_uuid(&mut LegacyRandom::new(seed ^ UUID_SALT)))
 }
 
 /// A seed for what Vanilla draws from a new entity's random before the entity gets its seed
