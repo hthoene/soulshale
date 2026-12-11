@@ -31,6 +31,11 @@ pub enum Outcome {
 }
 
 impl Outcome {
+    /// Whether the server may load plugins (not after a warning: it starts without them).
+    pub fn plugins(&self) -> bool {
+        !matches!(self, Outcome::Warn(_))
+    }
+
     pub fn log(self) {
         match self {
             Outcome::None => {}
@@ -44,7 +49,7 @@ impl Outcome {
 /// `plugins.runtime` allows it. Where that is not possible the server starts without plugins.
 /// Runs first in `run`, while the process has one thread.
 #[cfg(all(target_os = "linux", target_env = "musl"))]
-pub fn dispatch(dir: &Path, version: &str) -> Outcome {
+pub fn dispatch(dir: &Path, version: &str, note: Option<&str>) -> Outcome {
     use soulshale_config::PluginRuntime;
     use soulshale_plugin_host::loader;
     use std::os::unix::process::CommandExt as _;
@@ -114,25 +119,24 @@ pub fn dispatch(dir: &Path, version: &str) -> Outcome {
     }
     let mut args = std::env::args_os();
     let arg0 = args.next().unwrap_or_else(|| gnu.clone().into_os_string());
-    let err = std::process::Command::new(&gnu)
-        .arg0(arg0)
-        .args(args)
-        .env(DISPATCHED, "1")
-        .exec();
+    let mut command = std::process::Command::new(&gnu);
+    command.arg0(arg0).args(args).env(DISPATCHED, "1");
+    if let Some(note) = note {
+        command.env(crate::update::NOTE, note);
+    }
+    let err = command.exec();
     without_plugins(format!("starting {} failed: {err}", gnu.display()))
 }
 
 /// Turns plugin loading off for this process and says why.
 #[cfg(all(target_os = "linux", target_env = "musl"))]
 fn without_plugins(why: String) -> Outcome {
-    // SAFETY: called from `dispatch`, before the process starts a second thread.
-    unsafe { std::env::set_var("SOULSHALE_PLUGINS__ENABLED", "false") };
     Outcome::Warn(format!("Starting without plugins: {why}"))
 }
 
 /// Builds that load plugins themselves: says when the static build started this one.
 #[cfg(not(all(target_os = "linux", target_env = "musl")))]
-pub fn dispatch(_dir: &Path, _version: &str) -> Outcome {
+pub fn dispatch(_dir: &Path, _version: &str, _note: Option<&str>) -> Outcome {
     if std::env::var_os(DISPATCHED).is_some() {
         Outcome::Info(format!(
             "Runtime: {GNU_BINARY}, started by the static build to load the plugins"

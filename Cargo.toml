@@ -61,6 +61,8 @@ libc = "0.2"
 libloading = "0.8"
 # Safe wrappers of the Unix system calls (no `unsafe` at the call sites).
 nix = { version = "0.32", default-features = false }
+# Socket options std does not offer (`TCP_NOTSENT_LOWAT`).
+socket2 = { version = "0.6", features = ["all"] }
 log = { version = "0.4", features = ["std"] }
 md5 = { package = "md-5", version = "0.11", default-features = false }
 rustc-hash = "2.1"
@@ -76,6 +78,10 @@ sha2 = { version = "0.11", features = ["oid"] }
 toml = "1"
 toml_edit = "0.25"
 windows-sys = "0.61"
+# Safe SIMD vectors (worldgen kernels): SSE2/NEON without `unsafe` at the call sites, and
+# conversions between arrays and AVX vectors.
+bytemuck = "1"
+wide = "1.7"
 
 # External crates: storage (soulshale-storage).
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }

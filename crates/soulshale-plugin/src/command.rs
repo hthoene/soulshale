@@ -396,14 +396,52 @@ pub enum Sender {
 
 /// The arguments of a command.
 trait Args {
-    fn raw_args(&self) -> &[cmd::CommandArg];
-    fn raw_sender(&self) -> cmd::Sender;
+    fn raw_args(&self) -> abi::Items<cmd::CommandArg>;
+    fn raw_sender(&self) -> *const cmd::Sender;
 
     fn find(&self, name: &str) -> Option<&cmd::CommandArg> {
-        // SAFETY: the host's names are valid for the call.
-        self.raw_args()
-            .iter()
+        let items = self.raw_args();
+        // They are `size` bytes apart (a newer host's records are longer); none when the host's
+        // records are shorter than this SDK's.
+        let stride = if items.len == 0 {
+            0
+        } else {
+            // SAFETY: the host's array of `len` records is valid for the call.
+            unsafe { (*items.ptr).size as usize }
+        };
+        let len = if stride >= size_of::<cmd::CommandArg>()
+            && stride.is_multiple_of(align_of::<cmd::CommandArg>())
+        {
+            items.len
+        } else {
+            0
+        };
+        (0..len)
+            // SAFETY: element `i` starts `i * stride` bytes in; it and its name are valid for
+            // the call.
+            .map(|i| unsafe { &*items.ptr.byte_add(i * stride) })
+            // SAFETY: the host's names are valid for the call.
             .find(|a| unsafe { str(a.name) } == name)
+    }
+
+    /// The sender; an unknown one (the console's rights) when the host's record is too short.
+    fn sender_record(&self) -> cmd::Sender {
+        let raw = self.raw_sender();
+        // SAFETY: the host's record is valid for the call; its size is read first.
+        match unsafe { raw.as_ref() } {
+            Some(s) if s.size as usize >= size_of::<cmd::Sender>() => *s,
+            _ => cmd::Sender {
+                size: abi::size_of::<cmd::Sender>(),
+                kind: cmd::sender::CONSOLE,
+                entity: Uuid::from_u128(0),
+                world: WorldHandle::NONE,
+                pos: Vec3 {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+            },
+        }
     }
 }
 
@@ -457,7 +495,7 @@ macro_rules! args_api {
 
             /// Who runs the command.
             pub fn sender(&self) -> Sender {
-                let s = self.raw_sender();
+                let s = self.sender_record();
                 match s.kind {
                     cmd::sender::PLAYER => Sender::Player(s.entity),
                     cmd::sender::COMMAND_BLOCK => Sender::CommandBlock(s.world, s.pos),
@@ -468,13 +506,13 @@ macro_rules! args_api {
 
             /// The sender's world, when it has one.
             pub fn world(&self) -> Option<WorldHandle> {
-                let w = self.raw_sender().world;
+                let w = self.sender_record().world;
                 (w.index != WorldHandle::NONE.index).then_some(w)
             }
 
             /// The sender's position.
             pub fn position(&self) -> Vec3 {
-                self.raw_sender().pos
+                self.sender_record().pos
             }
         }
     };
@@ -487,12 +525,11 @@ pub struct Invocation<'a> {
 }
 
 impl Args for Invocation<'_> {
-    fn raw_args(&self) -> &[cmd::CommandArg] {
-        // SAFETY: the host's list is valid for the call.
-        unsafe { crate::event::slice(self.raw.args) }
+    fn raw_args(&self) -> abi::Items<cmd::CommandArg> {
+        self.raw.args
     }
 
-    fn raw_sender(&self) -> cmd::Sender {
+    fn raw_sender(&self) -> *const cmd::Sender {
         self.raw.sender
     }
 }
@@ -532,12 +569,11 @@ pub struct SuggestRequest<'a> {
 }
 
 impl Args for SuggestRequest<'_> {
-    fn raw_args(&self) -> &[cmd::CommandArg] {
-        // SAFETY: the host's list is valid for the call.
-        unsafe { crate::event::slice(self.raw.args) }
+    fn raw_args(&self) -> abi::Items<cmd::CommandArg> {
+        self.raw.args
     }
 
-    fn raw_sender(&self) -> cmd::Sender {
+    fn raw_sender(&self) -> *const cmd::Sender {
         self.raw.sender
     }
 }

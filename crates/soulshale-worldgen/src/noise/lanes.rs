@@ -1,152 +1,83 @@
 //! Four `f32` lanes whose arithmetic is four scalar `f32` operations, lane by lane, with the
-//! same IEEE results (SSE2 on x86-64, which every x86-64 CPU has; NEON on aarch64, which every
-//! aarch64 CPU has; plain arrays elsewhere).
+//! same IEEE results, and the AVX2 check of the eight-lane kernels.
 
-// SSE and SSE2 are part of every x86-64 target; the intrinsics below rely on it.
-#[cfg(all(target_arch = "x86_64", not(target_feature = "sse2")))]
-compile_error!("x86-64 without SSE2");
-
-#[cfg(target_arch = "aarch64")]
-use std::arch::aarch64::{
-    float32x4_t, vaddq_f32, vdupq_n_f32, vld1q_f32, vmulq_f32, vst1q_f32, vsubq_f32,
-};
+/// Proof that the CPU supports AVX2: only [`avx2`] makes one, after checking. Code compiled
+/// for AVX2 (`#[target_feature(enable = "avx2")]`) takes one to be callable safely.
 #[cfg(target_arch = "x86_64")]
-use std::arch::x86_64::{__m128, _mm_add_ps, _mm_mul_ps, _mm_set_ps, _mm_set1_ps, _mm_sub_ps};
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Avx2(());
 
-/// Whether the CPU supports AVX2 and the AVX2 kernel is not switched off (checked once, then
-/// cached). `SOULSHALE_NOISE_LANES=sse` forces the SSE2 path every x86-64 CPU has, so the path
-/// of CPUs without AVX2 can be tested and measured on any machine (#291).
+/// An [`Avx2`] if the CPU supports AVX2 and the AVX2 kernel is not switched off (checked once,
+/// then cached). `SOULSHALE_NOISE_LANES=sse` forces the four-lane path every x86-64 CPU has, so
+/// the path of CPUs without AVX2 can be tested and measured on any machine (#291).
 #[cfg(target_arch = "x86_64")]
 #[inline]
-pub(crate) fn has_avx2() -> bool {
+pub(crate) fn avx2() -> Option<Avx2> {
     static AVX2: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *AVX2.get_or_init(|| {
+    let on = *AVX2.get_or_init(|| {
         std::env::var_os("SOULSHALE_NOISE_LANES").is_none_or(|lanes| lanes != "sse")
             && std::arch::is_x86_feature_detected!("avx2")
-    })
+    });
+    on.then_some(Avx2(()))
 }
 
-/// Four `f32` values.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct F32x4(
-    #[cfg(target_arch = "x86_64")] __m128,
-    #[cfg(target_arch = "aarch64")] float32x4_t,
-    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))] [f32; 4],
-);
-
+/// Arrays to AVX vectors and back: the same size, and every bit pattern is valid for both, so
+/// `bytemuck` converts them without `unsafe` (a plain move, like an unaligned load or store).
 #[cfg(target_arch = "x86_64")]
-impl F32x4 {
-    #[inline(always)]
-    pub fn new(values: [f32; 4]) -> Self {
-        // SAFETY: SSE is enabled on every x86-64 target (checked above).
-        Self(unsafe { _mm_set_ps(values[3], values[2], values[1], values[0]) })
+pub(crate) mod convert {
+    use std::arch::x86_64::{__m256, __m256i};
+
+    #[inline]
+    pub(crate) fn m256(values: [f32; 8]) -> __m256 {
+        bytemuck::cast(values)
     }
 
-    #[inline(always)]
-    pub fn splat(value: f32) -> Self {
-        // SAFETY: SSE is enabled on every x86-64 target (checked above).
-        Self(unsafe { _mm_set1_ps(value) })
+    #[inline]
+    pub(crate) fn from_m256(vector: __m256) -> [f32; 8] {
+        bytemuck::cast(vector)
     }
 
-    #[inline(always)]
-    pub fn to_array(self) -> [f32; 4] {
-        // SAFETY: `__m128` and `[f32; 4]` have the same size, and every bit pattern is valid
-        // for both.
-        unsafe { std::mem::transmute::<__m128, [f32; 4]>(self.0) }
-    }
-
-    #[inline(always)]
-    pub fn add(self, other: Self) -> Self {
-        // SAFETY: SSE is enabled on every x86-64 target (checked above).
-        Self(unsafe { _mm_add_ps(self.0, other.0) })
-    }
-
-    #[inline(always)]
-    pub fn sub(self, other: Self) -> Self {
-        // SAFETY: SSE is enabled on every x86-64 target (checked above).
-        Self(unsafe { _mm_sub_ps(self.0, other.0) })
-    }
-
-    #[inline(always)]
-    pub fn mul(self, other: Self) -> Self {
-        // SAFETY: SSE is enabled on every x86-64 target (checked above).
-        Self(unsafe { _mm_mul_ps(self.0, other.0) })
+    #[inline]
+    pub(crate) fn m256i(values: [i32; 8]) -> __m256i {
+        bytemuck::cast(values)
     }
 }
 
-// NEON is part of every aarch64 target (`neon` is a baseline feature); its `fadd`, `fsub` and
-// `fmul` round like the scalar instructions (no fused multiply-add is formed from them).
-#[cfg(target_arch = "aarch64")]
+/// Four `f32` values, in one vector register (`wide`: SSE2 on x86-64, NEON on aarch64), whose
+/// `fadd`, `fsub` and `fmul` round like the scalar instructions (no fused multiply-add is
+/// formed from them).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct F32x4(wide::f32x4);
+
 impl F32x4 {
     #[inline(always)]
     pub fn new(values: [f32; 4]) -> Self {
-        // SAFETY: NEON is enabled on every aarch64 target; `values` holds four `f32`s.
-        Self(unsafe { vld1q_f32(values.as_ptr()) })
+        Self(wide::f32x4::new(values))
     }
 
     #[inline(always)]
     pub fn splat(value: f32) -> Self {
-        // SAFETY: NEON is enabled on every aarch64 target.
-        Self(unsafe { vdupq_n_f32(value) })
+        Self(wide::f32x4::splat(value))
     }
 
     #[inline(always)]
     pub fn to_array(self) -> [f32; 4] {
-        let mut out = [0.0f32; 4];
-        // SAFETY: NEON is enabled on every aarch64 target; `out` holds four `f32`s.
-        unsafe { vst1q_f32(out.as_mut_ptr(), self.0) };
-        out
+        self.0.to_array()
     }
 
     #[inline(always)]
     pub fn add(self, other: Self) -> Self {
-        // SAFETY: NEON is enabled on every aarch64 target.
-        Self(unsafe { vaddq_f32(self.0, other.0) })
+        Self(self.0 + other.0)
     }
 
     #[inline(always)]
     pub fn sub(self, other: Self) -> Self {
-        // SAFETY: NEON is enabled on every aarch64 target.
-        Self(unsafe { vsubq_f32(self.0, other.0) })
+        Self(self.0 - other.0)
     }
 
     #[inline(always)]
     pub fn mul(self, other: Self) -> Self {
-        // SAFETY: NEON is enabled on every aarch64 target.
-        Self(unsafe { vmulq_f32(self.0, other.0) })
-    }
-}
-
-#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-impl F32x4 {
-    #[inline(always)]
-    pub fn new(values: [f32; 4]) -> Self {
-        Self(values)
-    }
-
-    #[inline(always)]
-    pub fn splat(value: f32) -> Self {
-        Self([value; 4])
-    }
-
-    #[inline(always)]
-    pub fn to_array(self) -> [f32; 4] {
-        self.0
-    }
-
-    #[inline(always)]
-    pub fn add(self, other: Self) -> Self {
-        Self(std::array::from_fn(|i| self.0[i] + other.0[i]))
-    }
-
-    #[inline(always)]
-    pub fn sub(self, other: Self) -> Self {
-        Self(std::array::from_fn(|i| self.0[i] - other.0[i]))
-    }
-
-    #[inline(always)]
-    pub fn mul(self, other: Self) -> Self {
-        Self(std::array::from_fn(|i| self.0[i] * other.0[i]))
+        Self(self.0 * other.0)
     }
 }
 

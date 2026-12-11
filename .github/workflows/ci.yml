@@ -140,6 +140,8 @@ jobs:
       - run: cargo fmt --check --manifest-path fuzz/Cargo.toml
       # No foreign licence headers, decompiler artefacts or Minecraft assets (#534); about 1 s.
       - run: python3 scripts/provenance.py headers
+      # The plugin ABI's C names have the prefix Soul/SOUL_; under 1 s.
+      - run: bash scripts/names.sh
 
   clippy:
     name: Clippy

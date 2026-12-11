@@ -127,6 +127,7 @@ fmt_log=$(mktemp)
 } >"$fmt_log" 2>&1 &
 fmt=$!
 step python3 scripts/provenance.py headers
+step bash scripts/names.sh
 step cargo xtask codegen --check
 step cargo xtask egg --check
 step cargo xtask golden check

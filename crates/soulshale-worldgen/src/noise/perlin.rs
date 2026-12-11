@@ -218,11 +218,10 @@ fn add_columns<P: Points>(
     row_of: impl FnMut(i32) -> (i32, f32, f32),
 ) {
     #[cfg(target_arch = "x86_64")]
-    if super::lanes::has_avx2() {
-        // SAFETY: the CPU supports AVX2.
-        unsafe {
-            avx2::add_columns(noise, buffer, volume, xz_scale, amplitude, points, row_of);
-        }
+    if let Some(avx2) = super::lanes::avx2() {
+        avx2::add_columns(
+            avx2, noise, buffer, volume, xz_scale, amplitude, points, row_of,
+        );
         return;
     }
     add_columns_4(noise, buffer, volume, xz_scale, amplitude, points, row_of);
@@ -366,14 +365,19 @@ fn add_columns_4<P: Points>(
 /// [`add_columns`] eight columns at a time, with the cell corners of all lanes computed in
 /// vectors too (AVX2: gathers from the permutation pairs, gradient components by permutes).
 #[cfg(target_arch = "x86_64")]
+#[allow(
+    unsafe_code,
+    reason = "entering the AVX2 kernel and its gather, both checked"
+)]
 mod avx2 {
     use std::arch::x86_64::{
         __m256, __m256i, _mm256_add_epi32, _mm256_add_ps, _mm256_and_si256, _mm256_blendv_ps,
-        _mm256_castsi256_ps, _mm256_i32gather_epi32, _mm256_loadu_ps, _mm256_loadu_si256,
-        _mm256_mul_ps, _mm256_permutevar8x32_ps, _mm256_set1_epi32, _mm256_set1_ps,
-        _mm256_setzero_ps, _mm256_slli_epi32, _mm256_srli_epi32, _mm256_storeu_ps, _mm256_sub_ps,
+        _mm256_castsi256_ps, _mm256_i32gather_epi32, _mm256_mul_ps, _mm256_permutevar8x32_ps,
+        _mm256_set1_epi32, _mm256_set1_ps, _mm256_setzero_ps, _mm256_slli_epi32, _mm256_srli_epi32,
+        _mm256_sub_ps,
     };
 
+    use super::super::lanes::{Avx2, convert};
     use super::{Column, DensityVolume, GRADIENT, GradientNoise, Points, Rows, column_at};
     use soulshale_base::jcast;
 
@@ -388,9 +392,7 @@ mod avx2 {
         #[target_feature(enable = "avx2")]
         fn of(component: usize) -> Self {
             let half = |from: usize| -> __m256 {
-                let values: [f32; 8] = std::array::from_fn(|i| GRADIENT[from + i][component]);
-                // SAFETY: `values` holds eight `f32`s.
-                unsafe { _mm256_loadu_ps(values.as_ptr()) }
+                convert::m256(std::array::from_fn(|i| GRADIENT[from + i][component]))
             };
             Self(half(0), half(8))
         }
@@ -416,23 +418,38 @@ mod avx2 {
         _mm256_add_ps(p0, _mm256_mul_ps(alpha, _mm256_sub_ps(p1, p0)))
     }
 
+    /// `pairs[index & 255]` per lane.
     #[inline]
     #[target_feature(enable = "avx2")]
-    fn load_i32(values: &[i32; LANES]) -> __m256i {
-        // SAFETY: `values` holds eight `i32`s.
-        unsafe { _mm256_loadu_si256(values.as_ptr().cast()) }
+    fn gather_pairs(pairs: &[u32; 256], index: __m256i) -> __m256i {
+        let index = _mm256_and_si256(index, _mm256_set1_epi32(0xFF));
+        // SAFETY: every index is masked to `0..256` just above, so each lane reads one `u32`
+        // inside `pairs` (the `i32` gather reads the same four bytes).
+        unsafe { _mm256_i32gather_epi32::<4>(pairs.as_ptr().cast::<i32>(), index) }
     }
 
+    /// See [`super::add_columns`]; `_avx2` proves the CPU runs the kernel.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the arguments of `super::add_columns`"
+    )]
     #[inline]
-    #[target_feature(enable = "avx2")]
-    fn load_f32(values: &[f32; LANES]) -> __m256 {
-        // SAFETY: `values` holds eight `f32`s.
-        unsafe { _mm256_loadu_ps(values.as_ptr()) }
-    }
-
-    /// See [`super::add_columns`].
-    #[target_feature(enable = "avx2")]
     pub(super) fn add_columns<P: Points>(
+        _avx2: Avx2,
+        noise: &GradientNoise,
+        buffer: &mut [f32],
+        volume: &DensityVolume,
+        xz_scale: f64,
+        amplitude: f32,
+        points: P,
+        row_of: impl FnMut(i32) -> (i32, f32, f32),
+    ) {
+        // SAFETY: an `Avx2` exists only on CPUs that support AVX2.
+        unsafe { kernel(noise, buffer, volume, xz_scale, amplitude, points, row_of) }
+    }
+
+    #[target_feature(enable = "avx2")]
+    fn kernel<P: Points>(
         noise: &GradientNoise,
         buffer: &mut [f32],
         volume: &DensityVolume,
@@ -450,14 +467,9 @@ mod avx2 {
         let mut rows = Rows::new(size_y);
         let amplitude = _mm256_set1_ps(amplitude);
         let (grad_x, grad_y, grad_z) = (Component::of(0), Component::of(1), Component::of(2));
-        let pairs = noise.pairs.as_ptr().cast::<i32>();
         let low_byte = _mm256_set1_epi32(0xFF);
         let low_nibble = _mm256_set1_epi32(15);
-        // `pairs[(index & 255)]` per lane.
-        let pair = |index: __m256i| -> __m256i {
-            // SAFETY: every index is masked to `0..256`, inside `pairs`.
-            unsafe { _mm256_i32gather_epi32::<4>(pairs, _mm256_and_si256(index, low_byte)) }
-        };
+        let pair = |index: __m256i| gather_pairs(&noise.pairs, index);
         for (group_index, group) in buffer[..columns * size_y]
             .chunks_mut(LANES * size_y)
             .enumerate()
@@ -495,11 +507,15 @@ mod avx2 {
                     alpha_z[l] = column.z.alpha;
                 }
             }
-            let (x0, x1, floor_z) = (load_i32(&x0), load_i32(&x1), load_i32(&floor_z));
-            let (rx, rz) = (load_f32(&rx), load_f32(&rz));
+            let (x0, x1, floor_z) = (
+                convert::m256i(x0),
+                convert::m256i(x1),
+                convert::m256i(floor_z),
+            );
+            let (rx, rz) = (convert::m256(rx), convert::m256(rz));
             let one = _mm256_set1_ps(1.0);
             let (rx1, rz1) = (_mm256_sub_ps(rx, one), _mm256_sub_ps(rz, one));
-            let (alpha_x, alpha_z) = (load_f32(&alpha_x), load_f32(&alpha_z));
+            let (alpha_x, alpha_z) = (convert::m256(alpha_x), convert::m256(alpha_z));
             let (mut xz, mut gy) = ([_mm256_setzero_ps(); 8], [_mm256_setzero_ps(); 8]);
             let mut last_floor_y = i32::MIN;
             for index_y in 0..size_y {
@@ -554,9 +570,7 @@ mod avx2 {
                     lerp2(corner(0, ry), corner(1, ry), corner(2, ry1), corner(3, ry1)),
                     lerp2(corner(4, ry), corner(5, ry), corner(6, ry1), corner(7, ry1)),
                 );
-                let mut values = [0.0f32; LANES];
-                // SAFETY: `values` holds eight `f32`s.
-                unsafe { _mm256_storeu_ps(values.as_mut_ptr(), _mm256_mul_ps(amplitude, value)) };
+                let values = convert::from_m256(_mm256_mul_ps(amplitude, value));
                 for (l, (need, value)) in needed.into_iter().zip(values).enumerate() {
                     if need {
                         group[l * size_y + index_y] += value;
@@ -830,9 +844,9 @@ mod tests {
     /// The eight-lane AVX2 path gives the bits of the four-lane path, with and without masks.
     #[test]
     fn avx2_columns_match_four_lanes() {
-        if !super::super::lanes::has_avx2() {
+        let Some(avx2_cpu) = super::super::lanes::avx2() else {
             return;
-        }
+        };
         let mut random = LegacyRandom::new(12345);
         let noise = PerlinNoise::new(&mut random);
         let smeared = SmearedPerlinNoise::new(&mut random, 0.37);
@@ -859,14 +873,31 @@ mod tests {
                         &noise.base
                     };
                     match (avx2, masked) {
-                        // SAFETY: AVX2 is available (checked above).
-                        (true, true) => unsafe {
-                            avx2::add_columns(n, &mut buffer, volume, scale, 0.75, &mask[..], row);
-                        },
-                        // SAFETY: as above.
-                        (true, false) => unsafe {
-                            avx2::add_columns(n, &mut buffer, volume, scale, 0.75, All, row);
-                        },
+                        (true, true) => {
+                            let mask = &mask[..];
+                            avx2::add_columns(
+                                avx2_cpu,
+                                n,
+                                &mut buffer,
+                                volume,
+                                scale,
+                                0.75,
+                                mask,
+                                row,
+                            );
+                        }
+                        (true, false) => {
+                            avx2::add_columns(
+                                avx2_cpu,
+                                n,
+                                &mut buffer,
+                                volume,
+                                scale,
+                                0.75,
+                                All,
+                                row,
+                            );
+                        }
                         (false, true) => {
                             add_columns_4(n, &mut buffer, volume, scale, 0.75, &mask[..], row);
                         }

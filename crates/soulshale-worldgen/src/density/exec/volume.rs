@@ -1,5 +1,7 @@
 //! Sampling whole volumes, cached and interpolated, with shared corners.
 
+use wide::f32x4;
+
 use super::super::function::Axis;
 use super::super::kernel::{Fused, MAX_LEAVES, ops};
 use super::super::program::{Op, OpIndex, Program};
@@ -1305,81 +1307,24 @@ fn fill_four_columns(values: &mut [f32; 4], steps: [f32; 4], columns: [&mut [f32
     let rows = columns[0].len();
     let [a, b, c, d] = columns;
     let (b, c, d) = (&mut b[..rows], &mut c[..rows], &mut d[..rows]);
-    let mut row = 0;
-    #[cfg(target_arch = "x86_64")]
-    {
-        use std::arch::x86_64::{
-            _mm_add_ps, _mm_loadu_ps, _mm_movehl_ps, _mm_movelh_ps, _mm_storeu_ps, _mm_unpackhi_ps,
-            _mm_unpacklo_ps,
-        };
-        // SAFETY: SSE is part of every x86-64 target; every store writes rows `row..row + 4`
-        // of a column, and `row + 4 <= rows`, the length of each.
-        unsafe {
-            let step = _mm_loadu_ps(steps.as_ptr());
-            let mut value = _mm_loadu_ps(values.as_ptr());
-            while row + 4 <= rows {
-                // Four rows of the four lanes, then transposed into four rows of each column.
-                let r0 = value;
-                let r1 = _mm_add_ps(r0, step);
-                let r2 = _mm_add_ps(r1, step);
-                let r3 = _mm_add_ps(r2, step);
-                value = _mm_add_ps(r3, step);
-                let t0 = _mm_unpacklo_ps(r0, r1);
-                let t1 = _mm_unpacklo_ps(r2, r3);
-                let t2 = _mm_unpackhi_ps(r0, r1);
-                let t3 = _mm_unpackhi_ps(r2, r3);
-                _mm_storeu_ps(a.as_mut_ptr().add(row), _mm_movelh_ps(t0, t1));
-                _mm_storeu_ps(b.as_mut_ptr().add(row), _mm_movehl_ps(t1, t0));
-                _mm_storeu_ps(c.as_mut_ptr().add(row), _mm_movelh_ps(t2, t3));
-                _mm_storeu_ps(d.as_mut_ptr().add(row), _mm_movehl_ps(t3, t2));
-                row += 4;
-            }
-            *values = std::mem::transmute::<std::arch::x86_64::__m128, [f32; 4]>(value);
-        }
+    let (a4, _) = a.as_chunks_mut::<4>();
+    let (b4, _) = b.as_chunks_mut::<4>();
+    let (c4, _) = c.as_chunks_mut::<4>();
+    let (d4, _) = d.as_chunks_mut::<4>();
+    let row = a4.len() * 4;
+    let step = f32x4::new(steps);
+    let mut value = f32x4::new(*values);
+    for (((a, b), c), d) in a4.iter_mut().zip(b4).zip(c4).zip(d4) {
+        // Four rows of the four lanes, then transposed into four rows of each column.
+        let r0 = value;
+        let r1 = r0 + step;
+        let r2 = r1 + step;
+        let r3 = r2 + step;
+        value = r3 + step;
+        let [ta, tb, tc, td] = f32x4::transpose([r0, r1, r2, r3]);
+        (*a, *b, *c, *d) = (ta.to_array(), tb.to_array(), tc.to_array(), td.to_array());
     }
-    #[cfg(target_arch = "aarch64")]
-    {
-        use std::arch::aarch64::{
-            vaddq_f32, vld1q_f32, vreinterpretq_f32_f64, vreinterpretq_f64_f32, vst1q_f32,
-            vzip1q_f32, vzip1q_f64, vzip2q_f32, vzip2q_f64,
-        };
-        // SAFETY: NEON is part of every aarch64 target; every store writes rows `row..row + 4`
-        // of a column, and `row + 4 <= rows`, the length of each.
-        unsafe {
-            let step = vld1q_f32(steps.as_ptr());
-            let mut value = vld1q_f32(values.as_ptr());
-            while row + 4 <= rows {
-                // Four rows of the four lanes, then transposed into four rows of each column.
-                let r0 = value;
-                let r1 = vaddq_f32(r0, step);
-                let r2 = vaddq_f32(r1, step);
-                let r3 = vaddq_f32(r2, step);
-                value = vaddq_f32(r3, step);
-                let t0 = vreinterpretq_f64_f32(vzip1q_f32(r0, r1));
-                let t1 = vreinterpretq_f64_f32(vzip1q_f32(r2, r3));
-                let t2 = vreinterpretq_f64_f32(vzip2q_f32(r0, r1));
-                let t3 = vreinterpretq_f64_f32(vzip2q_f32(r2, r3));
-                vst1q_f32(
-                    a.as_mut_ptr().add(row),
-                    vreinterpretq_f32_f64(vzip1q_f64(t0, t1)),
-                );
-                vst1q_f32(
-                    b.as_mut_ptr().add(row),
-                    vreinterpretq_f32_f64(vzip2q_f64(t0, t1)),
-                );
-                vst1q_f32(
-                    c.as_mut_ptr().add(row),
-                    vreinterpretq_f32_f64(vzip1q_f64(t2, t3)),
-                );
-                vst1q_f32(
-                    d.as_mut_ptr().add(row),
-                    vreinterpretq_f32_f64(vzip2q_f64(t2, t3)),
-                );
-                row += 4;
-            }
-            vst1q_f32(values.as_mut_ptr(), value);
-        }
-    }
+    *values = value.to_array();
     for row in row..rows {
         a[row] = values[0];
         b[row] = values[1];

@@ -43,7 +43,7 @@ pub struct ManagerRequest {
     /// The hosted plugin's name, or the file name of a jar for [`manager_op::LOAD`].
     pub name: abi::Str,
     /// Who asked; the plugin answers it.
-    pub sender: abi::commands::Sender,
+    pub sender: *const abi::commands::Sender,
 }
 
 /// The operations of [`ManagerRequest::op`].
@@ -164,11 +164,12 @@ impl PluginHost {
             .inner
             .plugin(local)
             .ok_or("the plugin manager is gone")?;
+        let raw_sender = crate::commands::encode_sender(&self.inner, sender);
         let request = ManagerRequest {
             size: abi::size_of::<ManagerRequest>(),
             op,
             name: abi::Str::new(name),
-            sender: crate::commands::encode_sender(&self.inner, sender),
+            sender: &raw const raw_sender,
         };
         // SAFETY: the plugin's function with a request that lives for the call.
         let result = plugin.call("the plugin manager", || unsafe {
