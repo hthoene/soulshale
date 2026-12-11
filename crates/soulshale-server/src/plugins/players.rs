@@ -897,6 +897,18 @@ impl PlayersWrite for PluginWorld<'_> {
         set_entity_hidden(self, player.to_u128(), entity.to_u128(), hidden)
     }
 
+    fn load_data(&mut self, player: AbiUuid) -> Result<()> {
+        let player = player.to_u128();
+        match self.0.reload_player(self.1, player) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(Error::not_found("no such player in this world")),
+            Err(e) => {
+                log::warn!("Cannot read the data of player {player:032x}: {e}");
+                Err(Error::new(status::ERROR, "cannot read the player's data"))
+            }
+        }
+    }
+
     fn open_merchant(&mut self, player: AbiUuid, merchant: AbiUuid, force: bool) -> Result<()> {
         open_merchant(self, player.to_u128(), merchant.to_u128(), force)
     }

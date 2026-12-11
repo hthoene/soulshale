@@ -163,6 +163,9 @@ struct Area {
     chunks: u64,
     cells: u64,
     sky_diffs: u64,
+    /// Sky layers Vanilla keeps no data for below one it keeps (huge empty areas far from any
+    /// block): the client reads them as the bottom row of the data above, and so do we.
+    no_data_sky: u64,
     block_diffs: u64,
     /// Snapshots compared and those with differences, by stage label.
     stages: BTreeMap<String, (u32, u32)>,
@@ -188,6 +191,12 @@ impl Area {
         for v in vanilla {
             let ours = chunks.get_mut(&v.pos).expect("compared chunk loaded");
             self.chunks += 1;
+            if info.has_sky_light {
+                let sky = &v.sky;
+                self.no_data_sky += (1..sky.len().saturating_sub(1))
+                    .filter(|&l| sky[l].is_none() && sky[l + 1..].iter().any(Option::is_some))
+                    .count() as u64;
+            }
             let light = ours.chunk.light();
             let kinds = [
                 ('s', client_layers(light.sky()), &v.sky),
@@ -626,7 +635,7 @@ fn light_sweep_matches_vanilla() {
     results.sort_by_key(|r| r.0);
 
     let mut report = String::from(
-        "| area | chunk snapshots | cells | sky differ | block differ | stages with differences |\n|---|---|---|---|---|---|\n",
+        "| area | chunk snapshots | cells | sky differ | block differ | sky sections without data | stages with differences |\n|---|---|---|---|---|---|---|\n",
     );
     let mut details = String::new();
     let mut failed = 0;
@@ -639,11 +648,12 @@ fn light_sweep_matches_vanilla() {
             .collect();
         let _ = writeln!(
             report,
-            "| {label} | {} | {} | {} | {} | {} |",
+            "| {label} | {} | {} | {} | {} | {} | {} |",
             area.chunks,
             area.cells,
             area.sky_diffs,
             area.block_diffs,
+            area.no_data_sky,
             if stages.is_empty() {
                 "-".to_owned()
             } else {

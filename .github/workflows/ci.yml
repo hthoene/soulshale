@@ -1,21 +1,23 @@
 name: CI
 
-# Changes to Markdown files or published benchmark results alone start no run (nothing checks
-# them); docs/configuration.md is generated from the configuration schema and checked, so it
-# still counts.
+# Every push and pull request starts a run, so every commit gets a result. When only Markdown
+# files or published benchmark results changed (nothing checks them), the changes job finds that
+# and the checks are skipped, which counts as passed; docs/configuration.md is generated from the
+# configuration schema and checked, so it still counts as a change to check.
 on:
   push:
     branches: [dev, main]
-    paths: ['**', '!**.md', '!benchmarks/**', 'docs/configuration.md']
   pull_request:
-    paths: ['**', '!**.md', '!benchmarks/**', 'docs/configuration.md']
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run. Pushes to dev and main each keep their own
+# run: a later push (also one that only changes unchecked paths) must not cancel the check of the
+# commit before it.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -31,12 +33,59 @@ env:
   RUSTUP_MAX_RETRIES: "10"
 
 jobs:
+  # Whether anything outside the unchecked paths changed: the pushed commits (from the previous
+  # tip) or the pull request's merge commit against its base. Unknown ranges (a new branch, a
+  # force push, workflow_dispatch) count as changed. Only trees are fetched, no file contents.
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      check: ${{ steps.diff.outputs.check }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: .github
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base=
+          case "$EVENT" in
+            pull_request) base=HEAD^1 ;;
+            push)
+              if [[ -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]] &&
+                git fetch -q --depth=1 --filter=blob:none origin "$BEFORE"; then
+                base="$BEFORE"
+              fi
+              ;;
+          esac
+          check=true
+          if [ -n "$base" ]; then
+            # A failing diff fails the job (and so the run) instead of skipping the checks.
+            files=$(git diff --name-only --no-renames "$base" HEAD)
+            check=false
+            while IFS= read -r file; do
+              case "$file" in
+                docs/configuration.md) check=true ;;
+                benchmarks/* | *.md) ;;
+                *) check=true ;;
+              esac
+            done <<<"$files"
+          fi
+          echo "check=$check" | tee -a "$GITHUB_OUTPUT"
+
   # The Vanilla data the build extracts from Mojang's server jars (#213): the current version and
   # the older ones of soulshale-multiversion. When the cache has no entry for this pipeline, this
   # job extracts it once and saves it before the other jobs start, so they never fetch the jars,
   # a JDK and ASM all at the same moment (rate limits); with the entry there it only looks it up.
   vanilla-data:
     name: Vanilla data
+    needs: changes
+    if: needs.changes.outputs.check == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -74,6 +123,8 @@ jobs:
 
   fmt:
     name: Format
+    needs: changes
+    if: needs.changes.outputs.check == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -447,6 +498,8 @@ jobs:
 
   deny:
     name: Dependencies (cargo-deny)
+    needs: changes
+    if: needs.changes.outputs.check == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0

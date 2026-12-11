@@ -159,6 +159,9 @@ fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
         .is_none_or(|config| config.server.logging.file)
     {
         logger::start_file(&dir);
+        // A fatal crash (also a Windows access violation or stack overflow) ends the process
+        // before the writer gets its line: the crash handler appends it itself.
+        soulshale_plugin_host::crash::log_fatal_to(&dir.join("logs").join("latest.log"));
     }
     license::write_missing(&dir);
     runtime.log();

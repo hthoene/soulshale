@@ -76,8 +76,11 @@ pub fn render() -> String {
          [Minecraft EULA](https://aka.ms/MinecraftEULA). `SOULSHALE_LOG` sets the log level \
          (`error` to `trace`, default `info`). The console shows colours (time and thread dim, \
          WARN yellow, ERROR red, the start, plugins, logins and the stop marked like the \
-         commands, `§` colour codes of chat, plugin messages and command output) on a terminal \
-         and in Pterodactyl's console, otherwise plain text; `logs/latest.log` is always plain. \
+         commands, `§` colour codes of chat, plugin messages and command output, and the ANSI \
+         colours plugins print themselves) on a terminal and in Pterodactyl's console, \
+         otherwise plain text; `logs/latest.log` is always plain. Other control characters in \
+         messages show as escapes (`\\u{1b}[2K`) instead of acting on the terminal; the \
+         carriage returns of Windows line ends are left out. \
          `SOULSHALE_COLOR=always` or `never` overrides that, `NO_COLOR` or `TERM=dumb` turns \
          colours off, `FORCE_COLOR` or `CLICOLOR_FORCE` on (a panel that reads a pipe).\n\n\
          ## Profiles\n\n\

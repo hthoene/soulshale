@@ -52,6 +52,11 @@ impl Conv {
         keys::intern(name).unwrap_or(key::NONE)
     }
 
+    /// The block state the server gave as one (`id`), else that of its text.
+    pub(crate) fn state_or(&self, id: Option<u32>, text: &str) -> BlockState {
+        id.unwrap_or_else(|| self.state(text))
+    }
+
     /// The block state of its text; [`block_state::NONE`] for none.
     pub(crate) fn state(&self, text: &str) -> BlockState {
         if text.is_empty() {

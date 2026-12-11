@@ -464,7 +464,7 @@ fn may_flow(level: &Level, from: BlockPos, to: BlockPos, new: FluidState) -> boo
     let mut ev = crate::hooks::Event {
         from: crate::hooks::Place::at(crate::level::game_event::center(from)),
         pos: to,
-        key: super::hook_events::state_text(level.block(to)),
+        key_state: Some(level.block(to)),
         state: Some(new.block_state()),
         ..crate::hooks::Event::new(soulshale_abi::events::event::BLOCK_FLUID_FLOW)
     };

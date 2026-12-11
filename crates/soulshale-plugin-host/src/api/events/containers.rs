@@ -138,7 +138,7 @@ pub(crate) fn fire(
         }
         event::ENCHANT_PREPARE => enchant_prepare(e, text, c, conv, h),
         event::FURNACE_START_SMELT | event::CAMPFIRE_START | event::BREWING_START => {
-            let (state, input) = (conv.state(e.state), conv.item(e.item));
+            let (state, input) = (conv.state_or(e.block_state, e.state), conv.item(e.item));
             let world = conv.world(e.world);
             let r = record!(
                 h,
@@ -157,7 +157,7 @@ pub(crate) fn fire(
         }
         event::CAMPFIRE_COOK => {
             let (state, input, result) = (
-                conv.state(e.state),
+                conv.state_or(e.block_state, e.state),
                 conv.item(e.other_item),
                 conv.item(e.item),
             );
@@ -464,7 +464,7 @@ fn menus(
             e.value = i64::from(r.selected);
         }
         event::ANVIL_DAMAGE => {
-            let state = conv.state(e.state);
+            let state = conv.state_or(e.block_state, e.state);
             let r = record!(
                 h,
                 c,
