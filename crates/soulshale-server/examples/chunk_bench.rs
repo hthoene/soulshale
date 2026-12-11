@@ -48,24 +48,12 @@ struct Timings {
 const LOAD: usize = 10;
 const SAVE: usize = 11;
 
-#[repr(C)]
-struct Timespec {
-    sec: i64,
-    nsec: i64,
-}
-
-unsafe extern "C" {
-    fn clock_gettime(clock: i32, ts: *mut Timespec) -> i32;
-}
-
 /// CPU time of the calling thread in nanoseconds (`CLOCK_THREAD_CPUTIME_ID`), so the numbers
 /// hold on a busy machine.
-#[allow(unsafe_code, reason = "reads the thread's CPU clock through libc")]
 fn thread_cpu_ns() -> u64 {
-    let mut ts = Timespec { sec: 0, nsec: 0 };
-    // SAFETY: `ts` is a valid, writable timespec; clock 3 is CLOCK_THREAD_CPUTIME_ID on Linux.
-    unsafe { clock_gettime(3, &mut ts) };
-    ts.sec as u64 * 1_000_000_000 + ts.nsec as u64
+    use nix::time::{ClockId, clock_gettime};
+    clock_gettime(ClockId::CLOCK_THREAD_CPUTIME_ID)
+        .map_or(0, |ts| ts.tv_sec() as u64 * 1_000_000_000 + ts.tv_nsec() as u64)
 }
 
 impl Timings {
