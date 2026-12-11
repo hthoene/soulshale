@@ -434,15 +434,7 @@ pub fn scenario_from(
     end_early(dir, untracked.as_ref(), cut, &mut actions, &mut ticks)?;
     let region = region(min, max);
     let mut description = description(dir, only, start, state, cut, &bedrock);
-    if let Some((t, what)) = &untracked {
-        let _ = write!(
-            description,
-            " {ENDS_UNTRACKED} {t}: changed outside the recording ({what})."
-        );
-    }
-    for note in &settings.notes {
-        let _ = write!(description, " {note}");
-    }
+    describe_end(&mut description, untracked.as_ref(), &settings.notes);
     let mut scenario = json!({
         "description": description,
         "world": {
@@ -475,6 +467,20 @@ pub fn scenario_from(
         scenario["world"]["level"] = json!(level.to_string_lossy());
     }
     Ok(scenario)
+}
+
+/// Adds to a scenario's `description` where it ends at an untracked change and the notes on
+/// what of the recorded settings it does not reproduce.
+fn describe_end(description: &mut String, untracked: Option<&(u32, String)>, notes: &[String]) {
+    if let Some((t, what)) = untracked {
+        let _ = write!(
+            description,
+            " {ENDS_UNTRACKED} {t}: changed outside the recording ({what})."
+        );
+    }
+    for note in notes {
+        let _ = write!(description, " {note}");
+    }
 }
 
 /// The players of the checkpoint `state` (not left out) into `entities` and the region.

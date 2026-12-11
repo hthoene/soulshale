@@ -784,16 +784,11 @@ impl Scenario {
             .and_then(|w| w.get("level"))
             .and_then(Value::as_str)
             .map(std::path::PathBuf::from);
-        if !dimensions
-            && (dimension != OVERWORLD
-                || !views.is_empty()
-                || datapack.is_some()
-                || level.is_some())
-        {
-            return Err(
-                "a region in another dimension, views, a data pack and world.level need \"dimensions\""
-                    .to_owned(),
-            );
+        if !dimensions && (dimension != OVERWORLD || !views.is_empty()) {
+            return Err(NEEDS_DIMENSIONS.to_owned());
+        }
+        if !dimensions && (datapack.is_some() || level.is_some()) {
+            return Err(NEEDS_DIMENSIONS.to_owned());
         }
         let progress_state = flag(&v, "progress_state", false);
         if progress_state && !dimensions {
@@ -911,6 +906,10 @@ impl Scenario {
         })
     }
 }
+
+/// The error of a scenario that uses what only the dimensions setup has.
+const NEEDS_DIMENSIONS: &str =
+    "a region in another dimension, views, a data pack and world.level need \"dimensions\"";
 
 /// The chunks of a region and one chunk around them.
 fn forced_around(min: BlockPos, max: BlockPos) -> Vec<ChunkPos> {
