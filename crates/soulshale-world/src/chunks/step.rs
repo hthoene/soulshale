@@ -26,6 +26,7 @@ impl Chunks {
                             self.generated_full.push(pos);
                         }
                         holder.relit_from = None;
+                        holder.retrogen = false;
                     }
                     holder.sync_full();
                     holder.touch(pos, &mut self.changed);
@@ -75,8 +76,8 @@ impl Chunks {
                 };
                 // A finished chunk (stored or promoted as full) is read-only for generation, as
                 // in Vanilla (`ImposterProtoChunk`, #774); one lit again keeps its stored status
-                // for the generator.
-                let relit_full = holder.relit_from == Some(ChunkStatus::Full);
+                // for the generator. One with biome retrogen is a proto chunk until it is full.
+                let relit_full = holder.relit_from == Some(ChunkStatus::Full) && !holder.retrogen;
                 let is_finished = chunk.status == ChunkStatus::Full || relit_full;
                 if !is_finished && dx.abs() <= write && dz.abs() <= write {
                     holder.busy = true;
