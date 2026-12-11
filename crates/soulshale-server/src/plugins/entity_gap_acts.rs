@@ -1,4 +1,4 @@
-//! The entity actions of entities 2.8 of the world a plugin call runs on: a warden's
+//! The entity actions of entities 1.8 of the world a plugin call runs on: a warden's
 //! disturbance, an enderman's teleports, wind charges and TNT minecarts exploding, ranged
 //! attacks, the entities on a player's shoulders, a player's block break and last death
 //! location, a firework attached to a glider, an allay's duplication, a painting or item frame

@@ -1,4 +1,4 @@
-/* The Soulshale plugin ABI 1.1, generated from soulshale-abi. Do not edit. */
+/* The Soulshale plugin ABI 1.2, generated from soulshale-abi. Do not edit. */
 /* SPDX-License-Identifier: Apache-2.0 */
 #ifndef SOULSHALE_H
 #define SOULSHALE_H
@@ -38,6 +38,7 @@ typedef struct SsEntityTypeInfo SsEntityTypeInfo;
 typedef struct SsAttributeInfo SsAttributeInfo;
 typedef struct SsBlockTypeInfo SsBlockTypeInfo;
 typedef struct SsItemTypeInfo SsItemTypeInfo;
+typedef struct SsGameInfo SsGameInfo;
 typedef struct SsBlockStateInfo SsBlockStateInfo;
 typedef struct SsSubscribeSpec SsSubscribeSpec;
 typedef struct SsCustomEvent SsCustomEvent;
@@ -496,6 +497,9 @@ typedef struct SsListSink_EntityInfo { uint32_t size; void *state; void (*push)(
 typedef struct SsListSink_FeatureBlock { uint32_t size; void *state; void (*push)(void *state, const SsFeatureBlock *item); } SsListSink_FeatureBlock;
 
 /** Receives a list one element after another. */
+typedef struct SsListSink_GameInfo { uint32_t size; void *state; void (*push)(void *state, const SsGameInfo *item); } SsListSink_GameInfo;
+
+/** Receives a list one element after another. */
 typedef struct SsListSink_GoalInfo { uint32_t size; void *state; void (*push)(void *state, const SsGoalInfo *item); } SsListSink_GoalInfo;
 
 /** Receives a list one element after another. */
@@ -548,6 +552,9 @@ typedef struct SsListSink_WorldInfo { uint32_t size; void *state; void (*push)(v
 
 /** Receives a list one element after another. */
 typedef struct SsListSink_i64 { uint32_t size; void *state; void (*push)(void *state, const int64_t *item); } SsListSink_i64;
+
+/** Receives a list one element after another. */
+typedef struct SsListSink_u32 { uint32_t size; void *state; void (*push)(void *state, const uint32_t *item); } SsListSink_u32;
 
 /**
  * Receives bytes (copied by the receiver before it returns).
@@ -1057,7 +1064,7 @@ struct SsPluginInfo {
      */
     uint32_t size;
     /**
-     * `ABI_MAJOR` (2).
+     * `ABI_MAJOR` (1).
      */
     uint16_t abi_major;
     /**
@@ -1303,6 +1310,11 @@ struct SsBlockTypeInfo {
      * Jump factor of entities on it.
      */
     float jump_factor;
+    /**
+     * Since 1.8. Its first block state: a type's states have consecutive ids,
+     * `first_state` to `first_state + state_count - 1`.
+     */
+    SsBlockState first_state;
 };
 
 /**
@@ -1342,7 +1354,35 @@ struct SsItemTypeInfo {
 
 /**
  * Static facts of a block state (`block_state_info`), from Vanilla's block data. Since 1.1.
+ * What the server is (`game`). Since 1.8.
  */
+struct SsGameInfo {
+    /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
+     * The data version of what it saves (`DataVersion`), e.g. 5023.
+     */
+    int32_t data_version;
+    /**
+     * The protocol version of the clients it serves (Minecraft Java Edition).
+     */
+    int32_t protocol;
+    /**
+     * The Minecraft version it implements, e.g. `26.3`.
+     */
+    SsStr minecraft;
+    /**
+     * The server software's name, e.g. `Soulshale`.
+     */
+    SsStr brand;
+    /**
+     * The server software's version.
+     */
+    SsStr version;
+};
+
 struct SsBlockStateInfo {
     /**
      * Size of this record in bytes.
@@ -8435,7 +8475,7 @@ struct SsMenuSpec {
      * (the workstations above and `minecraft:enchantment`): it works as one the block
      * opened (the anvil wears and breaks with use, the enchanting table counts the
      * bookshelves around it, the menu closes when the block is gone or the player
-     * walks away, as Vanilla's `stillValid`). Records before 2.3 end before it.
+     * walks away, as Vanilla's `stillValid`). Records before 1.3 end before it.
      */
     SsBool bound;
     /**
@@ -9379,6 +9419,7 @@ struct SsStructureTransformer {
 /**
  * The plugin's folder, the other plugins and services.
  */
+/* Tier: core. */
 #define SS_LIFECYCLE_NAME "soulshale.lifecycle"
 #define SS_LIFECYCLE_MAJOR 1
 #define SS_LIFECYCLE_MINOR 0
@@ -9413,9 +9454,10 @@ struct SsLifecycle {
 /**
  * Configuration, rules, registries, tags, keys and data packs.
  */
+/* Tier: core. */
 #define SS_DATA_NAME "soulshale.data"
 #define SS_DATA_MAJOR 1
-#define SS_DATA_MINOR 7
+#define SS_DATA_MINOR 8
 struct SsData {
     uint32_t size;
     uint16_t major;
@@ -9457,6 +9499,7 @@ struct SsData {
      * The value of a `soulshale.toml` rule as TOML text (e.g.
      * `chat.max-pending-messages`).
      */
+    /* Tier: extension. */
     SsStatus (*server_rule)(SsPluginId plugin, SsStr name, SsStrBuf *out);
     /**
      * The key of a name (`minecraft:stone`; without a namespace `minecraft`): the same key
@@ -9543,14 +9586,20 @@ struct SsData {
      * registry that is not data-driven.
      */
     SsStatus (*modify_registry)(SsPluginId plugin, const SsRegistryModifierSpec *spec);
+    /**
+     * Since 1.8. What the server is: Minecraft and data version, protocol, its name and
+     * version; one element.
+     */
+    SsStatus (*game)(SsPluginId plugin, const SsListSink_GameInfo *out);
 };
 
 /**
  * Subscribing to events, and plugin events.
  */
+/* Tier: core. */
 #define SS_EVENTS_NAME "soulshale.events"
 #define SS_EVENTS_MAJOR 1
-#define SS_EVENTS_MINOR 24
+#define SS_EVENTS_MINOR 25
 struct SsEvents {
     uint32_t size;
     uint16_t major;
@@ -9558,7 +9607,9 @@ struct SsEvents {
     /**
      * Adds a handler; writes its handle. In `load`, and since 1.14 also while the plugin
      * is enabled, from any thread: a dispatch that is running keeps its handlers, the
-     * next one of the kind calls the new handler too.
+     * next one of the kind calls the new handler too. Since 1.25
+     * `crate::status::UNSUPPORTED` for a built-in kind the server never fires
+     * (`Events::fired_kinds`).
      */
     SsStatus (*subscribe)(SsPluginId plugin, const SsSubscribeSpec *spec, uint64_t *out);
     /**
@@ -9577,11 +9628,17 @@ struct SsEvents {
      * it.
      */
     SsStatus (*fire)(SsPluginId plugin, SsContext *ctx, uint32_t kind, SsBytes data, SsBool *out);
+    /**
+     * Since 1.25. The built-in event kinds the server fires, in ascending order; the
+     * others never arrive. Plugin events (`Events::kind_of`) always do.
+     */
+    SsStatus (*fired_kinds)(SsPluginId plugin, const SsListSink_u32 *out);
 };
 
 /**
  * Command trees, running commands and permissions.
  */
+/* Tier: core. */
 #define SS_COMMANDS_NAME "soulshale.commands"
 #define SS_COMMANDS_MAJOR 1
 #define SS_COMMANDS_MINOR 2
@@ -9643,6 +9700,7 @@ struct SsCommands {
 /**
  * Online players.
  */
+/* Tier: core. */
 #define SS_PLAYERS_NAME "soulshale.players"
 #define SS_PLAYERS_MAJOR 1
 #define SS_PLAYERS_MINOR 11
@@ -9670,6 +9728,7 @@ struct SsPlayers {
     /**
      * What the server knows about an online player's client (one element).
      */
+    /* Tier: extension. */
     SsStatus (*client)(SsPluginId plugin, SsUuid player, const SsListSink_ClientInfo *out);
     /**
      * Sends a system message.
@@ -9755,7 +9814,7 @@ struct SsPlayers {
      * (`Player.hideEntity` / `showEntity`), in any world, also one whose
      * `super::entities::prop::VISIBLE_BY_DEFAULT` is off. Kept with the player while it
      * is online; the entity leaves or enters the player's view with the next tick. Since
-     * 2.4 a hidden player also leaves the viewer's player list, also when it joins later.
+     * 1.4 a hidden player also leaves the viewer's player list, also when it joins later.
      */
     SsStatus (*set_entity_hidden)(SsContext *ctx, SsUuid player, SsUuid entity, SsBool hidden);
     /**
@@ -9899,6 +9958,7 @@ struct SsPlayers {
  * Objectives, scores and teams of the main scoreboard. A holder is a player name or an
  * entity UUID as text. From any thread.
  */
+/* Tier: common. */
 #define SS_SCOREBOARD_NAME "soulshale.scoreboard"
 #define SS_SCOREBOARD_MAJOR 1
 #define SS_SCOREBOARD_MINOR 1
@@ -10003,6 +10063,7 @@ struct SsScoreboard {
  * Custom boss bars. A key is `namespace:path`; without a namespace the plugin's id. From
  * any thread.
  */
+/* Tier: common. */
 #define SS_BOSS_BARS_NAME "soulshale.bossbars"
 #define SS_BOSS_BARS_MAJOR 1
 #define SS_BOSS_BARS_MINOR 1
@@ -10067,6 +10128,7 @@ struct SsBossBars {
 /**
  * The server as a whole.
  */
+/* Tier: core. */
 #define SS_SERVER_NAME "soulshale.server"
 #define SS_SERVER_MAJOR 1
 #define SS_SERVER_MINOR 5
@@ -10141,6 +10203,7 @@ struct SsServer {
     /**
      * Since 1.2. Whether maintenance mode is on (`/soulshale maintenance`).
      */
+    /* Tier: extension. */
     SsStatus (*maintenance)(SsPluginId plugin, SsBool *out);
     /**
      * Since 1.2. Turns maintenance mode on (with a plain text reason, may be empty) or
@@ -10148,21 +10211,25 @@ struct SsServer {
      * `soulshale.command.maintenance.bypass` may join, players online stay. Applies with
      * the next tick (after `SERVER_MAINTENANCE`, which may cancel it).
      */
+    /* Tier: extension. */
     SsStatus (*set_maintenance)(SsPluginId plugin, SsBool on, SsStr reason);
     /**
      * Since 1.2. Schedules a restart in `seconds` with a countdown for the players, as
      * `/soulshale restart`: the server saves and exits with `restart.exit-code`. Replaces
      * a scheduled one. Applies with the next tick (after `SERVER_RESTART_SCHEDULE`).
      */
+    /* Tier: extension. */
     SsStatus (*schedule_restart)(SsPluginId plugin, uint32_t seconds, SsStr reason);
     /**
      * Since 1.2. Cancels a scheduled restart; whether one was scheduled.
      */
+    /* Tier: extension. */
     SsStatus (*cancel_restart)(SsPluginId plugin, SsBool *out);
     /**
      * Since 1.2. Starts a backup of the worlds (`backup.*`), as `/soulshale backup now`;
      * `SERVER_BACKUP_FINISH` tells when it is written. Does nothing while one runs.
      */
+    /* Tier: extension. */
     SsStatus (*start_backup)(SsPluginId plugin);
     /**
      * Since 1.2. Starts generating every chunk of the square of `2 * radius + 1` chunks
@@ -10170,14 +10237,17 @@ struct SsServer {
      * background without lag. `status::INVALID_ARGUMENT` for a radius below 1 or above
      * 1875000, `status::LIMIT` when the world has one running.
      */
+    /* Tier: extension. */
     SsStatus (*start_pregen)(SsPluginId plugin, SsWorldHandle world, int32_t center_x, int32_t center_z, int32_t radius);
     /**
      * Since 1.2. Cancels the chunk pregeneration of a world; whether one ran.
      */
+    /* Tier: extension. */
     SsStatus (*cancel_pregen)(SsPluginId plugin, SsWorldHandle world, SsBool *out);
     /**
      * Since 1.2. Whether a player is vanished (`/soulshale vanish`), online or not.
      */
+    /* Tier: extension. */
     SsStatus (*vanished)(SsPluginId plugin, SsUuid player, SsBool *out);
     /**
      * Since 1.2. Vanishes a player or shows it again, as `/soulshale vanish`: hidden
@@ -10185,6 +10255,7 @@ struct SsServer {
      * join and quit messages); kept across restarts. Applies with the next tick (after
      * `PLAYER_VANISH`).
      */
+    /* Tier: extension. */
     SsStatus (*set_vanished)(SsPluginId plugin, SsUuid player, SsBool vanished);
     /**
      * Since 1.3. The durations of the last 100 ticks in nanoseconds
@@ -10228,6 +10299,7 @@ struct SsServer {
 /**
  * Entities on their owner.
  */
+/* Tier: common. */
 #define SS_ENTITIES_NAME "soulshale.entities"
 #define SS_ENTITIES_MAJOR 1
 #define SS_ENTITIES_MINOR 15
@@ -10398,6 +10470,7 @@ struct SsEntities {
 /**
  * Mobs' AI and NPCs.
  */
+/* Tier: common. */
 #define SS_AI_NAME "soulshale.ai"
 #define SS_AI_MAJOR 1
 #define SS_AI_MINOR 1
@@ -10504,6 +10577,7 @@ struct SsAi {
 /**
  * The worlds.
  */
+/* Tier: core. */
 #define SS_WORLDS_NAME "soulshale.worlds"
 #define SS_WORLDS_MAJOR 1
 #define SS_WORLDS_MINOR 13
@@ -10794,6 +10868,7 @@ struct SsWorlds {
  * `state_text` convert them from and to text. Block arrays over a `BlockBox` are indexed
  * `((y - min.y) * size_z + (z - min.z)) * size_x + (x - min.x)`.
  */
+/* Tier: common. */
 #define SS_BLOCKS_NAME "soulshale.blocks"
 #define SS_BLOCKS_MAJOR 1
 #define SS_BLOCKS_MINOR 9
@@ -10973,6 +11048,7 @@ struct SsBlocks {
 /**
  * Chunks of a world.
  */
+/* Tier: common. */
 #define SS_CHUNKS_NAME "soulshale.chunks"
 #define SS_CHUNKS_MAJOR 1
 #define SS_CHUNKS_MINOR 4
@@ -11003,6 +11079,7 @@ struct SsChunks {
      * copy, cheap), any other its saved record. Writes the capture's handle.
      * `status::INVALID_ARGUMENT` outside the world's coordinate limits.
      */
+    /* Tier: extension. */
     SsStatus (*capture)(SsContext *ctx, SsWorldHandle world, int32_t x, int32_t z, uint64_t *out);
     /**
      * Completes a capture: the chunk as Vanilla's chunk NBT, as a region file holds it (a
@@ -11010,6 +11087,7 @@ struct SsChunks {
      * that was never saved or an unknown handle. Frees the handle, also on failure. From
      * any thread but a world's owner: it may wait for storage.
      */
+    /* Tier: extension. */
     SsStatus (*capture_nbt)(SsPluginId plugin, uint64_t capture, const SsByteSink *out);
     /**
      * Reads whole sections of a chunk (`ChunkData`: blocks as palette and indices,
@@ -11032,10 +11110,12 @@ struct SsChunks {
      * queued to the world's owner, runs between the world's ticks and the call waits.
      * `status::WRONG_OWNER` from a callback (waiting there could deadlock).
      */
+    /* Tier: extension. */
     SsStatus (*read_queued)(SsPluginId plugin, SsWorldHandle world, SsChunkData *data);
     /**
      * `write` from a thread that runs no plugin callback, as `read_queued`.
      */
+    /* Tier: extension. */
     SsStatus (*write_queued)(SsPluginId plugin, SsWorldHandle world, SsChunkData *data);
     /**
      * Loads a chunk without waiting, from any thread (1.1): the world loads it, or
@@ -11104,16 +11184,19 @@ struct SsChunks {
      * coordinate limits or `out` of another length; `status::WRONG_OWNER` from a
      * callback (waiting there could deadlock). Nothing is captured when it fails.
      */
+    /* Tier: extension. */
     SsStatus (*capture_queued)(SsPluginId plugin, SsWorldHandle world, SsItems_i64 chunks, SsItemsMut_u64 out);
     /**
      * Since 1.4. Frees a capture without completing it; nothing for an unknown handle.
      */
+    /* Tier: extension. */
     SsStatus (*release_capture)(SsPluginId plugin, uint64_t capture);
 };
 
 /**
  * Item stacks.
  */
+/* Tier: common. */
 #define SS_ITEMS_NAME "soulshale.items"
 #define SS_ITEMS_MAJOR 1
 #define SS_ITEMS_MINOR 1
@@ -11221,6 +11304,7 @@ struct SsItems {
  * (`container.0`, `weapon.mainhand`, `armor.head`, `enderchest.3`, ...); slots of menus
  * are numbered as click events report them.
  */
+/* Tier: common. */
 #define SS_INVENTORIES_NAME "soulshale.inventories"
 #define SS_INVENTORIES_MAJOR 1
 #define SS_INVENTORIES_MINOR 5
@@ -11372,6 +11456,7 @@ struct SsInventories {
  * (changes are applied together at the next tick). A plugin's recipes go when it is
  * disabled. From any thread.
  */
+/* Tier: common. */
 #define SS_RECIPES_NAME "soulshale.recipes"
 #define SS_RECIPES_MAJOR 1
 #define SS_RECIPES_MINOR 2
@@ -11433,6 +11518,7 @@ struct SsRecipes {
 /**
  * The advancements of the data packs and the progress of players.
  */
+/* Tier: common. */
 #define SS_ADVANCEMENTS_NAME "soulshale.advancements"
 #define SS_ADVANCEMENTS_MAJOR 1
 #define SS_ADVANCEMENTS_MINOR 1
@@ -11469,6 +11555,7 @@ struct SsAdvancements {
 /**
  * Tasks on owners.
  */
+/* Tier: core. */
 #define SS_SCHEDULER_NAME "soulshale.scheduler"
 #define SS_SCHEDULER_MAJOR 1
 #define SS_SCHEDULER_MINOR 0
@@ -11497,6 +11584,7 @@ struct SsScheduler {
 /**
  * Packets, plugin channels and transactions.
  */
+/* Tier: common. */
 #define SS_NETWORK_NAME "soulshale.network"
 #define SS_NETWORK_MAJOR 1
 #define SS_NETWORK_MINOR 3
@@ -11618,6 +11706,7 @@ struct SsNetwork {
 /**
  * Providers of replaceable systems.
  */
+/* Tier: common. */
 #define SS_SLOTS_NAME "soulshale.slots"
 #define SS_SLOTS_MAJOR 1
 #define SS_SLOTS_MINOR 0
@@ -11650,6 +11739,7 @@ struct SsSlots {
  * the host with the child's id and passes the contexts the host hands to the child's
  * callbacks; it runs the child's lifecycle itself.
  */
+/* Tier: extension. */
 #define SS_HOSTING_NAME "soulshale.hosting"
 #define SS_HOSTING_MAJOR 1
 #define SS_HOSTING_MINOR 1
@@ -11699,6 +11789,7 @@ struct SsHosting {
 /**
  * Bedrock players and forms.
  */
+/* Tier: extension. */
 #define SS_BEDROCK_NAME "soulshale.bedrock"
 #define SS_BEDROCK_MAJOR 1
 #define SS_BEDROCK_MINOR 0
@@ -11724,6 +11815,7 @@ struct SsBedrock {
 /**
  * Loot tables of the loaded data packs (Vanilla's and those of other packs).
  */
+/* Tier: common. */
 #define SS_LOOT_NAME "soulshale.loot"
 #define SS_LOOT_MAJOR 1
 #define SS_LOOT_MINOR 0
@@ -11743,6 +11835,7 @@ struct SsLoot {
 /**
  * The raids of a world.
  */
+/* Tier: common. */
 #define SS_RAIDS_NAME "soulshale.raids"
 #define SS_RAIDS_MAJOR 1
 #define SS_RAIDS_MINOR 0
@@ -11772,6 +11865,7 @@ struct SsRaids {
 /**
  * The server's maps (`filled_map` items name them by their `map_id`).
  */
+/* Tier: common. */
 #define SS_MAPS_NAME "soulshale.maps"
 #define SS_MAPS_MAJOR 1
 #define SS_MAPS_MINOR 0
@@ -11811,6 +11905,7 @@ struct SsMaps {
 /**
  * Callbacks into a plugin while chunks generate.
  */
+/* Tier: common. */
 #define SS_WORLDGEN_NAME "soulshale.worldgen"
 #define SS_WORLDGEN_MAJOR 1
 #define SS_WORLDGEN_MINOR 0
@@ -11855,6 +11950,7 @@ struct SsWorldgen {
  */
 #define SS_PLUGIN_FLAG_EXCLUSIVE_LIFECYCLE 1u
 #define SS_PLUGIN_FLAG_REGION_SAFE 2u
+#define SS_PLUGIN_FLAG_CONCURRENT 4u
 
 /**
  * Log levels.
@@ -12341,7 +12437,7 @@ struct SsWorldgen {
 
 /**
  * Since 1.2. Formats of `PlayerTextEvent::text_out` beyond `text_format`, for
- * `PLAYER_CHAT` only; hosts before 2.2 ignore them.
+ * `PLAYER_CHAT` only; hosts before 1.2 ignore them.
  */
 #define SS_CHAT_FORMAT_CHAT_LINE 2u
 

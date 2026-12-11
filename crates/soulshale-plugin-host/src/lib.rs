@@ -37,6 +37,7 @@ mod restart;
 mod scheduler;
 mod serial_lock;
 mod server;
+mod settings;
 mod timing;
 
 pub use timing::PluginTime;
@@ -65,6 +66,7 @@ pub use restart::{MANAGER_SERVICE, ManagerRequest, ManagerTable, RestartDone, ma
 pub use scheduler::{ChunkRequest, ChunkRequestDone};
 use serial_lock::SerialLock;
 pub use server::ServerHost;
+pub use settings::{Game, ServerJar, Settings};
 
 /// A message for players.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -229,42 +231,6 @@ pub struct PluginEntry {
     /// Why it is disabled when the server knows (a failed load, a crash), or, while it is
     /// enabled, what of it failed (its world generator); else empty.
     pub reason: String,
-}
-
-/// Settings of the host (`plugins.*` in `soulshale.toml`).
-#[derive(Clone, Debug, Default)]
-pub struct Settings {
-    /// Load plugins at all.
-    pub enabled: bool,
-    /// Start without a plugin that crashed the server at the last run (same build) until its
-    /// library changes, instead of loading it again.
-    pub skip_crashed: bool,
-    /// Development mode: `soulshale plugin reload <id>` loads a new build at runtime.
-    pub development: bool,
-    /// Pinned SHA-256 hashes: `id=hex,id=hex`.
-    pub pins: String,
-    /// Ids of packages that are not loaded (the caller logs why).
-    pub skip: Vec<String>,
-    /// The server's data version (providers and plugins built for another one are refused).
-    pub data_version: i32,
-    /// Provides Mojang's server jar (`vanilla_server_jar`); `None` when the server has none.
-    pub server_jar: Option<ServerJar>,
-    /// The server's packet protocol for packet listeners; `None` refuses them
-    /// ([`PacketProtocol`]).
-    pub packet_protocol: Option<Protocol>,
-    /// The data-driven registries plugins may change in `load` (`data.modify_registry`), e.g.
-    /// `minecraft:worldgen/biome`; empty refuses every change.
-    pub data_registries: Vec<String>,
-}
-
-/// Returns the path of Mojang's server jar, downloading it first when needed.
-#[derive(Clone)]
-pub struct ServerJar(pub Arc<dyn Fn() -> Result<PathBuf, String> + Send + Sync>);
-
-impl std::fmt::Debug for ServerJar {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("ServerJar")
-    }
 }
 
 const LOADING: u8 = 0;
@@ -573,6 +539,13 @@ impl Inner {
     }
 
     /// Whether `plugin` may register now: during `load`, or its own development reload.
+    pub(crate) fn fires(&self, kind: u32) -> bool {
+        self.settings
+            .fired_events
+            .as_ref()
+            .is_none_or(|kinds| kinds.contains(&kind))
+    }
+
     pub(crate) fn may_register(&self, plugin: &Plugin) -> bool {
         self.phase.load(Ordering::Acquire) == LOADING
             || plugin.child_loading.load(Ordering::Acquire)
@@ -833,7 +806,7 @@ impl PluginHost {
                 sha256: package.sha256.clone(),
                 info,
                 tag: crash::Tag::new(&manifest.id, &package.sha256),
-                serialized: (manifest.threading == Threading::Serialized).then(SerialLock::default),
+                serialized: info.serialized(manifest).then(SerialLock::default),
                 enabled: AtomicBool::new(true),
                 refused: Mutex::default(),
                 timing: timing::Timing::default(),
@@ -1085,8 +1058,7 @@ impl PluginHost {
             sha256: package.sha256.clone(),
             info,
             tag: crash::Tag::new(id, &package.sha256),
-            serialized: (package.manifest.threading == Threading::Serialized)
-                .then(SerialLock::default),
+            serialized: info.serialized(&package.manifest).then(SerialLock::default),
             enabled: AtomicBool::new(true),
             refused: Mutex::default(),
             timing: timing::Timing::default(),

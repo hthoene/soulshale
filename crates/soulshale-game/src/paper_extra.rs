@@ -1,4 +1,4 @@
-//! More of the entity state Paper adds to Vanilla's (entities 2.8): why and where an entity
+//! More of the entity state Paper adds to Vanilla's (entities 1.8): why and where an entity
 //! was added to its world (`getEntitySpawnReason`, `getOrigin`, saved under Paper's keys), a
 //! fishing hook's wait times and lure angles (`FishHook.setMinWaitTime`, ...) and a player's own
 //! settings (`setViewDistance`, `setFlyingFallDamage`, the transfer flag and the blocks a

@@ -1,4 +1,4 @@
-//! The entity properties Paper adds to Vanilla's (entities 2.7): `COLLIDABLE`, `AWARE`,
+//! The entity properties Paper adds to Vanilla's (entities 1.7): `COLLIDABLE`, `AWARE`,
 //! `INCENDIARY`, `MAX_AIR` and the collidable exemptions (`COLLIDABLE_EXEMPT`), a horse's
 //! maximum temper, an item's mob pickup, an armor stand's ticking and moving and a minecart's
 //! speed and motion factors, and whether an entity is saved with its chunk (`SAVED`, 2.9). The

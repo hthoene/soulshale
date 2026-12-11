@@ -154,6 +154,13 @@ pub(crate) fn load<T>(
                 .chain(soulshale_data::dynamic_registries::DIMENSION.iter())
                 .map(|r| (*r).to_owned())
                 .collect(),
+            game: soulshale_plugin_host::Game {
+                minecraft: soulshale_data::version::VERSION_ID.to_owned(),
+                protocol: soulshale_data::version::PROTOCOL_VERSION,
+                brand: "Soulshale".to_owned(),
+                version: env!("CARGO_PKG_VERSION").to_owned(),
+            },
+            fired_events: None,
         },
     );
     tap.install(Arc::new(packet_bridge::Bridge(host.downgrade())));

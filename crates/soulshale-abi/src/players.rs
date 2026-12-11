@@ -411,7 +411,7 @@ interface! {
         /// (`Player.hideEntity` / `showEntity`), in any world, also one whose
         /// [`super::entities::prop::VISIBLE_BY_DEFAULT`] is off. Kept with the player while it
         /// is online; the entity leaves or enters the player's view with the next tick. Since
-        /// 2.4 a hidden player also leaves the viewer's player list, also when it joins later.
+        /// 1.4 a hidden player also leaves the viewer's player list, also when it joins later.
         fn set_entity_hidden(ctx: Ctx, player: Uuid, entity: Uuid, hidden: Bool) [write(player)];
         /// Since 1.2. Shows the player a dialog, as `/dialog show`: a registered dialog's id
         /// (e.g. `minecraft:server_links`) or an inline dialog definition as SNBT (a compound,

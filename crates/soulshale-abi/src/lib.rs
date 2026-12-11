@@ -96,13 +96,14 @@ pub mod scheduler;
 pub mod scoreboard;
 pub mod server;
 pub mod slots;
+pub mod tiers;
 pub mod worldgen;
 pub mod worlds;
 
 /// Major version of the ABI (the root table and the info record).
 pub const ABI_MAJOR: u16 = 1;
 /// Minor version of the root table and the info record.
-pub const ABI_MINOR: u16 = 1;
+pub const ABI_MINOR: u16 = 2;
 
 /// The symbol every plugin library exports (type [`EntryFn`]).
 pub const ENTRY_SYMBOL: &str = "soulshale_plugin_abi";
@@ -326,6 +327,10 @@ decl! {
             /// through tasks. The entity phase runs tiled only while every plugin with an
             /// event handler has this flag; hosts that predate it ignore it.
             REGION_SAFE = 2,
+            /// Since ABI 1.2. The plugin may be called on several threads at once
+            /// (`threading = "concurrent"` in `plugin.toml`, which hosts that read no manifest
+            /// cannot see): without it the host calls the plugin on one thread at a time.
+            CONCURRENT = 4,
         }
         /// Log levels.
         pub mod log_level: u32 {
@@ -660,7 +665,7 @@ decl! {
         pub struct PluginInfo {
             /// Size of this record in bytes.
             pub size: u32,
-            /// [`ABI_MAJOR`] (2).
+            /// [`ABI_MAJOR`] (1).
             pub abi_major: u16,
             /// [`ABI_MINOR`] the plugin was built against (the minimum it needs).
             pub abi_minor: u16,
