@@ -58,6 +58,100 @@ pub fn replay(root: &Path, args: &[&str]) -> Result<()> {
     driver(root, &pass, None)
 }
 
+/// `cargo xtask parity kit <dir>`: the replay kit (see the usage). `replay` builds the class
+/// path like [`golden::harness`]: the classes first, then the server jar and its libraries in
+/// path order.
+pub fn kit(root: &Path, out: &Path) -> Result<()> {
+    let key = golden::Key::current(root)?;
+    let (_, agent, work_dir) = recorder(root)?;
+    let classes = work_dir.join("golden-classes");
+    run(
+        Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned()))
+            .current_dir(root)
+            .args([
+                "build",
+                "--locked",
+                "--profile",
+                "release-fast",
+                "-p",
+                "soulshale-test",
+            ])
+            .args(["--bin", "parity_fuzz"]),
+    )?;
+    remove_dir(out)?;
+    std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let copy = |from: &Path, to: &str| {
+        std::fs::copy(from, out.join(to))
+            .map(|_| ())
+            .map_err(|e| format!("{}: {e}", from.display()))
+    };
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map_or_else(|| root.join("target"), std::path::PathBuf::from);
+    copy(&target.join("release-fast/parity_fuzz"), "parity_fuzz")?;
+    copy(&agent, "golden-agent.jar")?;
+    run(Command::new("cp")
+        .arg("-r")
+        .arg(&classes)
+        .arg(out.join("classes")))?;
+    let commit = Command::new("git")
+        .current_dir(root)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .map_err(|e| format!("git: {e}"))?;
+    let env = format!(
+        "MINECRAFT={}\nJAR_URL={}\nJAR_SHA1={}\nCOMMIT={}\n",
+        key.minecraft,
+        key.jar_url,
+        key.jar_sha1,
+        String::from_utf8_lossy(&commit.stdout).trim()
+    );
+    std::fs::write(out.join("kit.env"), env).map_err(|e| e.to_string())?;
+    let script = out.join("replay");
+    std::fs::write(&script, KIT_REPLAY).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| e.to_string())?;
+    }
+    println!(
+        "replay kit for Minecraft {} in {}",
+        key.minecraft,
+        out.display()
+    );
+    Ok(())
+}
+
+/// The kit's `replay` script.
+const KIT_REPLAY: &str = r#"#!/usr/bin/env bash
+# replay <out dir> <parity_fuzz arguments>...: replays with this kit (cargo xtask parity kit),
+# e.g. `replay out --session <recording dir> --segments`. The pinned Vanilla server is
+# downloaded (SHA-1 checked) and unpacked once into $SOULSHALE_REPLAY_VANILLA/<version>/, which
+# is also the recorder's work dir. Java from $JAVA (default: java on PATH).
+set -euo pipefail
+kit=$(cd "$(dirname "$0")" && pwd)
+out=${1:?usage: replay <out dir> <parity_fuzz arguments>...}
+shift
+. "$kit/kit.env"
+java=${JAVA:-java}
+vanilla=${SOULSHALE_REPLAY_VANILLA:?set SOULSHALE_REPLAY_VANILLA}/$MINECRAFT
+inner=$vanilla/versions/$MINECRAFT/server-$MINECRAFT.jar
+if [ ! -f "$inner" ]; then
+    mkdir -p "$vanilla"
+    curl -fsSL --retry 3 -o "$vanilla/server.jar.tmp" "$JAR_URL"
+    echo "$JAR_SHA1  $vanilla/server.jar.tmp" | sha1sum -c --quiet
+    mv "$vanilla/server.jar.tmp" "$vanilla/server.jar"
+    (cd "$vanilla" && "$java" -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --help > /dev/null)
+    [ -f "$inner" ] || { echo "replay: $inner missing after unpacking" >&2; exit 1; }
+fi
+cp=$kit/classes
+while IFS= read -r jar; do
+    cp+=:$jar
+done < <({ echo "$inner"; find "$vanilla/libraries" -name '*.jar'; } | LC_ALL=C sort)
+exec "$kit/parity_fuzz" --java "$java" --agent "$kit/golden-agent.jar" --classpath "$cp" \
+    --work-dir "$vanilla" --out "$out" "$@"
+"#;
+
 /// Copies a recording of the test server instance on `port` into `target/recordings/`.
 fn fetch_recording(root: &Path, port: &str, name: &str) -> Result<std::path::PathBuf> {
     let host = crate::devenv::host();

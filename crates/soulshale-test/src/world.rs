@@ -10,7 +10,7 @@ use soulshale_base::jcast;
 use std::collections::HashMap;
 
 use soulshale_base::{BlockPos, ChunkPos};
-use soulshale_chunk::{Chunk, facts};
+use soulshale_chunk::{BlockStates, Chunk, PalettedContainer, facts};
 use soulshale_data::block::{BlockId, BlockState};
 
 use crate::scenario::{EntitySpec, Hurt, WorldSpec};
@@ -23,6 +23,19 @@ pub enum Execution {
     Serial,
     /// Compute pool jobs run on worker threads.
     Parallel,
+}
+
+/// What a section of a scenario world holds ([`ScenarioWorld::section_blocks`]).
+#[derive(Debug)]
+pub enum SectionRead<'a> {
+    /// Not known: read its blocks.
+    Unknown,
+    /// Its chunk is not loaded ([`ScenarioWorld::is_loaded`]): every position reads as
+    /// [`crate::scenario::UNLOADED`].
+    Unloaded,
+    /// Its block container: every position reads as the container's block there, so equal
+    /// containers read the same.
+    Blocks(&'a PalettedContainer<BlockStates>),
 }
 
 /// A world a scenario runs in.
@@ -60,6 +73,13 @@ pub trait ScenarioWorld {
     /// [`crate::scenario::UNLOADED`].
     fn is_loaded(&self, _pos: BlockPos) -> bool {
         true
+    }
+
+    /// What section `section_y` of the chunk at `chunk` holds, so that a frame reads again
+    /// only the sections that changed since the frame before ([`SectionRead`]). The default
+    /// knows nothing: every frame reads every block.
+    fn section_blocks(&self, _chunk: ChunkPos, _section_y: i32) -> SectionRead<'_> {
+        SectionRead::Unknown
     }
 
     /// Adds (`forced`) or removes the forced tickets of chunks, then runs the chunk system

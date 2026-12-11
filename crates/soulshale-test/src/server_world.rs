@@ -39,7 +39,7 @@ use crate::game_world::{
 };
 use crate::scenario::{EntitySpec, OVERWORLD, WorldSpec};
 use crate::trace::{EntityObs, TickObs};
-use crate::world::{Execution, ScenarioWorld};
+use crate::world::{Execution, ScenarioWorld, SectionRead};
 
 mod folder;
 
@@ -843,6 +843,19 @@ impl ScenarioWorld for ServerWorld {
     fn is_loaded(&self, pos: BlockPos) -> bool {
         let level = self.level();
         level.is_loaded(pos) && level.chunks.chunk_now(pos.chunk())
+    }
+
+    fn section_blocks(&self, chunk: ChunkPos, section_y: i32) -> SectionRead<'_> {
+        let level = self.level();
+        let corner = BlockPos::new(chunk.x << 4, 0, chunk.z << 4);
+        if !self.is_loaded(corner) {
+            return SectionRead::Unloaded;
+        }
+        // `block` reads through the same view: `None` outside the build height.
+        match level.view().chunks().section_blocks(chunk, section_y) {
+            Some(blocks) => SectionRead::Blocks(blocks),
+            None => SectionRead::Unknown,
+        }
     }
 
     fn set_block_raw(&mut self, pos: BlockPos, state: BlockState) {
