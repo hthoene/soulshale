@@ -34,7 +34,7 @@ impl Chunks {
         let blocks = std::mem::take(&mut chunk.block_ticks);
         let fluids = std::mem::take(&mut chunk.fluid_ticks);
         if !chunk.post_processing.is_empty() {
-            self.post_process.push(pos);
+            self.post_process.push((pos, 0));
         }
         self.promoted.push(pos);
         self.ticking_changed = true;

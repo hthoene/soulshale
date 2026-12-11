@@ -10,6 +10,7 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
+use soulshale_base::hash::FxHashMap;
 use std::collections::HashMap;
 
 use serde_json::Value;
@@ -1075,9 +1076,10 @@ pub struct Sample<'a> {
 /// The compiled environment attribute layers of the server's data.
 #[derive(Clone, Debug, Default)]
 pub struct EnvironmentAttributes {
-    dimension_types: HashMap<String, DimensionLayers>,
-    biomes: HashMap<String, Box<[(u16, Modifier)]>>,
-    discrete_biomes: HashMap<String, Box<[(u16, DiscreteModifier)]>>,
+    // Fx: read by name several times per world and tick.
+    dimension_types: FxHashMap<String, DimensionLayers>,
+    biomes: FxHashMap<String, Box<[(u16, Modifier)]>>,
+    discrete_biomes: FxHashMap<String, Box<[(u16, DiscreteModifier)]>>,
     timelines: Vec<TimelineTracks>,
     /// The attributes some biome changes (`isAffectedByPosition`): discrete ones by index in
     /// the low 32 bits, float ones in the high 32 bits.
@@ -1150,8 +1152,8 @@ impl EnvironmentAttributes {
                 (id.to_owned(), layers)
             })
             .collect();
-        let mut discrete_biomes = HashMap::new();
-        let biomes: HashMap<String, Box<[(u16, Modifier)]>> = biomes
+        let mut discrete_biomes = FxHashMap::default();
+        let biomes: FxHashMap<String, Box<[(u16, Modifier)]>> = biomes
             .into_iter()
             .map(|(id, json)| {
                 let discrete = discrete_map(json.get("attributes"));

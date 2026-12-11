@@ -575,19 +575,27 @@ impl WorldSurvival {
         global: &Global,
         dimension: &str,
     ) {
+        let mut ids = std::mem::take(&mut self.ticking);
+        ids.clear();
+        ids.extend(
+            world
+                .entities
+                .all_players()
+                .filter(|(_, d)| !d.connection.movement.moves.is_empty())
+                .map(|(id, _)| id),
+        );
+        if ids.is_empty() {
+            // Nobody moved (a world without players): nothing to lend.
+            self.ticking = ids;
+            self.deliver(world, global);
+            return;
+        }
         let level = &global.level;
         let rules = level.rules().clone();
         let mut random = world.lend_random();
         // The entities are lent to the moves: the plugins' damage events (fall damage) see
         // the world.
         let mut ents = std::mem::take(&mut world.entities);
-        let mut ids = std::mem::take(&mut self.ticking);
-        ids.clear();
-        ids.extend(
-            ents.all_players()
-                .filter(|(_, d)| !d.connection.movement.moves.is_empty())
-                .map(|(id, _)| id),
-        );
         let mut gone = false;
         {
             let world: &soulshale_game::level::Level = world;
@@ -665,7 +673,11 @@ impl WorldSurvival {
         dimension: &str,
         portals: &mut PortalRequests,
     ) {
-        self.tick_players(level, cx, global, dimension, portals, None);
+        if level.entities.no_players() {
+            self.tick_without_players(level, global);
+        } else {
+            self.tick_players(level, cx, global, dimension, portals, None);
+        }
     }
 
     /// The rest of the tick of the player `id`, which a portal just brought to this world
@@ -686,6 +698,17 @@ impl WorldSurvival {
             &mut PortalRequests::default(),
             Some(id),
         );
+    }
+
+    /// [`Self::tick_players`] of a world without players: no player ticks, and nothing to
+    /// work ahead for.
+    fn tick_without_players(&mut self, world: &mut soulshale_game::level::Level, global: &Global) {
+        self.ticking.clear();
+        if !self.inside_ahead.is_empty() {
+            self.inside_ahead = Vec::new();
+        }
+        crate::scoreboard::update_criteria(global, &mut world.entities);
+        self.deliver(world, global);
     }
 
     /// [`Self::do_tick`], or with `arrived` only the rest of that player's tick.

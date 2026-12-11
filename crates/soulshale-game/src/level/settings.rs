@@ -346,51 +346,85 @@ impl LevelSettings {
     /// Takes the simulation's game rules from `rules`.
     pub fn apply_game_rules(&mut self, rules: &crate::survival::rules::GameRules) {
         use crate::survival::rules::Rule;
-        let get = |name: &str| Rule::by_name(name).map(|r| rules.get(r));
-        if let Some(v) = get("random_tick_speed") {
+        // Resolved once: this runs every tick in every world.
+        static NAMED: std::sync::OnceLock<[Option<Rule>; 13]> = std::sync::OnceLock::new();
+        let named = NAMED.get_or_init(|| {
+            [
+                "random_tick_speed",
+                "water_source_conversion",
+                "lava_source_conversion",
+                "block_drops",
+                "tnt_explodes",
+                "tnt_explosion_drop_decay",
+                "entity_drops",
+                "max_snow_accumulation_height",
+                "fire_spread_radius_around_player",
+                "spread_vines",
+                "mob_griefing",
+                "projectiles_can_break_blocks",
+                "players_sleeping_percentage",
+            ]
+            .map(Rule::by_name)
+        });
+        let [
+            random_tick_speed,
+            water_source_conversion,
+            lava_source_conversion,
+            block_drops,
+            tnt_explodes,
+            tnt_explosion_drop_decay,
+            entity_drops,
+            max_snow_accumulation_height,
+            fire_spread_radius,
+            spread_vines,
+            mob_griefing,
+            projectiles_can_break_blocks,
+            players_sleeping_percentage,
+        ] = named.map(|rule| rule.map(|r| rules.get(r)));
+        if let Some(v) = random_tick_speed {
             self.random_tick_speed = v;
         }
-        if let Some(v) = get("water_source_conversion") {
+        if let Some(v) = water_source_conversion {
             self.water_source_conversion = v != 0;
         }
-        if let Some(v) = get("lava_source_conversion") {
+        if let Some(v) = lava_source_conversion {
             self.lava_source_conversion = v != 0;
         }
-        if let Some(v) = get("block_drops") {
+        if let Some(v) = block_drops {
             self.block_drops = v != 0;
         }
-        if let Some(v) = get("tnt_explodes") {
+        if let Some(v) = tnt_explodes {
             self.tnt_explodes = v != 0;
         }
-        if let Some(v) = get("tnt_explosion_drop_decay") {
+        if let Some(v) = tnt_explosion_drop_decay {
             self.tnt_explosion_drop_decay = v != 0;
         }
         self.spawning_monsters = rules.bool(Rule::SPAWN_MOBS) && rules.bool(Rule::SPAWN_MONSTERS);
-        if let Some(v) = get("entity_drops") {
+        if let Some(v) = entity_drops {
             self.entity_drops = v != 0;
         }
-        if let Some(v) = get("max_snow_accumulation_height") {
+        if let Some(v) = max_snow_accumulation_height {
             self.max_snow_accumulation_height = v;
         }
-        if let Some(v) = get("fire_spread_radius_around_player") {
+        if let Some(v) = fire_spread_radius {
             self.fire_spread_radius = v;
         }
-        if let Some(v) = get("spread_vines") {
+        if let Some(v) = spread_vines {
             self.spread_vines = v != 0;
         }
         self.command_blocks_work = rules.bool(Rule::COMMAND_BLOCKS_WORK);
         self.max_command_sequence_length = rules.get(Rule::MAX_COMMAND_SEQUENCE_LENGTH);
         self.send_command_feedback = rules.bool(Rule::SEND_COMMAND_FEEDBACK);
-        if let Some(v) = get("mob_griefing") {
+        if let Some(v) = mob_griefing {
             self.mob_griefing = v != 0;
         }
         self.universal_anger = rules.bool(Rule::UNIVERSAL_ANGER);
-        if let Some(v) = get("projectiles_can_break_blocks") {
+        if let Some(v) = projectiles_can_break_blocks {
             self.projectiles_can_break_blocks = v != 0;
         }
         self.block_explosion_drop_decay = rules.bool(Rule::BLOCK_EXPLOSION_DROP_DECAY);
         self.mob_explosion_drop_decay = rules.bool(Rule::MOB_EXPLOSION_DROP_DECAY);
-        if let Some(v) = get("players_sleeping_percentage") {
+        if let Some(v) = players_sleeping_percentage {
             self.players_sleeping_percentage = v;
         }
     }

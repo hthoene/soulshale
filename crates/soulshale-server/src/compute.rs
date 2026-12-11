@@ -9,10 +9,11 @@
 //! the server creates threads for computation.
 
 use std::any::Any;
+use std::cell::Cell;
 use std::collections::{BinaryHeap, VecDeque};
 use std::marker::PhantomData;
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -382,6 +383,46 @@ enum Role {
     Plugin,
 }
 
+impl ComputePool {
+    /// Starts the plugin threads unless they run: false if they cannot, or not yet (asked
+    /// from a thread at the workers' lowered priority, which they would inherit; the job
+    /// runs as a background job then).
+    fn start_plugin_threads(&self) -> bool {
+        match self.shared.plugin_state.load(Ordering::Acquire) {
+            PLUGIN_THREADS_RUNNING => return true,
+            PLUGIN_THREADS_FAILED => return false,
+            _ if LOWERED.get() => return false,
+            _ => {}
+        }
+        let mut workers = self.workers.lock().unwrap_or_else(PoisonError::into_inner);
+        let state = self.shared.plugin_state.load(Ordering::Acquire);
+        if state != PLUGIN_THREADS_IDLE {
+            return state == PLUGIN_THREADS_RUNNING;
+        }
+        let mut started = 0;
+        for index in 0..self.shared.plugin_threads {
+            // They outlive the worker generations of `release_memory`.
+            match spawn_thread(&self.shared, Role::Plugin, index, 0) {
+                Ok(handle) => {
+                    workers.push(handle);
+                    started += 1;
+                }
+                Err(e) => {
+                    log::warn!("Cannot start the plugin compute threads: {e}");
+                    break;
+                }
+            }
+        }
+        let state = if started > 0 {
+            PLUGIN_THREADS_RUNNING
+        } else {
+            PLUGIN_THREADS_FAILED
+        };
+        self.shared.plugin_state.store(state, Ordering::Release);
+        started > 0
+    }
+}
+
 impl fmt::Debug for ComputePool {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ComputePool")
@@ -402,6 +443,9 @@ struct Shared {
     /// Plugin threads; 0 = plugin jobs are background jobs (the workers keep the normal
     /// priority, or a pool without a budget).
     plugin_threads: usize,
+    /// Whether the plugin threads run: started with the first plugin job, so a server without
+    /// plugin code has none ([`PLUGIN_THREADS_IDLE`] and the others).
+    plugin_state: AtomicU8,
     /// Tick helpers; 0 = the workers take the urgent jobs.
     helpers: usize,
     /// Decides when background jobs may start ([`Budget::background_wait`]).
@@ -477,8 +521,8 @@ impl ComputePool {
         budget: Option<Arc<Budget>>,
     ) -> io::Result<ComputePool> {
         let count = workers.max(1);
-        // As many plugin threads as workers, started here at the starting thread's priority:
-        // started later from a worker they would inherit its lower one.
+        // As many plugin threads as workers, at the normal priority (see
+        // `start_plugin_threads`).
         let plugin_threads = if budget.as_ref().is_some_and(|b| b.lowers_workers()) {
             count
         } else {
@@ -490,6 +534,7 @@ impl ComputePool {
             urgent_ready: Condvar::new(),
             plugin_ready: Condvar::new(),
             plugin_threads,
+            plugin_state: AtomicU8::new(PLUGIN_THREADS_IDLE),
             helpers,
             budget,
         });
@@ -514,18 +559,26 @@ impl ComputePool {
                 }
             }));
         }
-        let mut handles = spawn_threads(&shared, count, 0)?;
-        // They outlive the worker generations of `release_memory`, which replaces workers
-        // from a worker.
-        for index in 0..plugin_threads {
-            handles.push(spawn_thread(&shared, Role::Plugin, index, 0)?);
-        }
+        let handles = spawn_threads(&shared, count, 0)?;
         Ok(ComputePool {
             shared,
             workers: Mutex::new(handles),
             count,
         })
     }
+}
+
+/// No plugin job came yet: the plugin threads are not started.
+const PLUGIN_THREADS_IDLE: u8 = 0;
+/// The plugin threads run.
+const PLUGIN_THREADS_RUNNING: u8 = 1;
+/// The plugin threads could not start: plugin jobs are background jobs.
+const PLUGIN_THREADS_FAILED: u8 = 2;
+
+thread_local! {
+    /// Whether this thread runs at the workers' lowered priority: threads it starts would
+    /// inherit it.
+    static LOWERED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Starts the `workers` workers and the tick helpers of `generation`.
@@ -566,6 +619,7 @@ fn spawn_thread(
         Role::Worker => {
             if let Some(budget) = &shared.budget {
                 budget.worker_started();
+                LOWERED.set(budget.lowers_workers());
             }
             worker(&shared, generation);
         }
@@ -743,7 +797,7 @@ impl Scheduler for ComputePool {
     }
 
     fn spawn_plugin(&self, priority: u32, job: Job) {
-        if self.shared.plugin_threads == 0 {
+        if self.shared.plugin_threads == 0 || !self.start_plugin_threads() {
             self.spawn_background(priority, job);
             return;
         }

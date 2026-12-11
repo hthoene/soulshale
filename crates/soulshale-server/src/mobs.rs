@@ -67,7 +67,7 @@ use settings::{settings, spawn_intervals, spawn_limits};
 mod entity_action;
 pub use entity_action::player_entity_action;
 
-use environment::environment;
+use environment::{EnvMemo, environment, environment_with};
 
 use player_events::{player_entity_event, unknown_entity_event};
 use saved::{FightData, RaidsData, TraderSavedData};
@@ -102,6 +102,8 @@ pub(crate) struct WorldMobs {
     generated: Vec<(ChunkPos, u32)>,
     scratch: Vec<ChunkPos>,
     ticks: u64,
+    /// The environment [`Self::update_environment`] computed for the next mob tick.
+    env_memo: EnvMemo,
     /// The activation range state (`performance.activation-range`).
     activation: soulshale_game::mob::activation::Activation,
     /// The players of the tick that activate mobs, reused.
@@ -174,6 +176,7 @@ impl WorldMobs {
             generated: Vec::new(),
             scratch: Vec::new(),
             ticks: 0,
+            env_memo: None,
             activation: soulshale_game::mob::activation::Activation::default(),
             activation_players: Vec::new(),
             bolt_hits: Vec::new(),
@@ -525,13 +528,14 @@ impl WorldMobs {
     /// `updateSkyBrightness`: this tick's environment (sky darkness from the day time and the
     /// weather), which scheduled and random block ticks read (light checks, turtle eggs).
     pub(crate) fn update_environment(
-        &self,
+        &mut self,
         level: &mut Level,
         survival: &WorldSurvival,
         global: &Global,
         dimension: &str,
     ) {
-        let env = environment(global, dimension, survival, self.seed, level);
+        let memo = Some((&mut self.env_memo, self.ticks + 1));
+        let env = environment_with(global, dimension, survival, self.seed, level, memo);
         level.spawner_env.env = env;
         level.entities.day_time = env.day_time;
     }
@@ -776,7 +780,8 @@ impl WorldMobs {
             .entities
             .all_players()
             .any(|(_, p)| p.game_mode != GameMode::Spectator);
-        let env = environment(global, dimension, survival, self.seed, level);
+        let memo = Some((&mut self.env_memo, self.ticks));
+        let env = environment_with(global, dimension, survival, self.seed, level, memo);
         // `performance.mobs.parallel-pathfinding`: with one core or one tick thread the
         // searches run inline.
         let path_threads = survival
