@@ -652,7 +652,7 @@ view-distance = 8
 
 | Key | Kind | Restart | `vanilla` | `technical` | `paper` | `spigot` | `performance` | `crowd` | Description |
 |---|---|---|---|---|---|---|---|---|---|
-| `fast-break-check` | fix |  | `false` | `false` | `false` | `false` | `false` | `false` | Rejects a "stop digging" whose break progress stays short. Vanilla keeps such a dig pending without a limit and breaks the block once the time since the start covers the dig time (tool, Haste and Mining Fatigue, water, ground). On, the pending dig is rejected (the block is sent again, nothing drops) when it does not complete within the dig time seen so far plus one second. Instant mining, creative and normal digging with lag are not affected. Off in every profile, as Paper and Spigot have no such check. |
+| `fast-break-check` | fix |  | `false` | `false` | `false` | `false` | `false` | `false` | Rejects a "stop digging" whose break progress stays short. Vanilla keeps such a dig pending without a limit and breaks the block once the time since the start covers the dig time (tool, Haste and Mining Fatigue, water, ground). On, the pending dig is rejected (the block is sent again, nothing drops) when it does not complete within the dig time seen so far plus one second. Instant mining, creative and normal digging with lag are not affected. Off in every profile, as Paper and Spigot have no such check. Environment: `SOULSHALE_ANTICHEAT__DIGGING__FAST_BREAK_CHECK`. |
 
 #### `[anticheat.interaction]`
 
