@@ -175,7 +175,9 @@ pub fn tick_arrow(
 /// stops in the ground).
 #[inline]
 fn inside_collision(state: BlockState, block_pos: BlockPos, pos: Vec3) -> bool {
-    for b in state.collision_shape() {
+    let mut moved = Vec::new();
+    let offset = crate::mob::physics::collision_offset(state, block_pos.x, block_pos.z);
+    for b in crate::mob::physics::moved_shape(state.collision_shape(), offset, &mut moved) {
         let shape = Aabb::new(
             f64::from(block_pos.x) + b[0],
             f64::from(block_pos.y) + b[1],
