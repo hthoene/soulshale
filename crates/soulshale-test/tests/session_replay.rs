@@ -1,5 +1,6 @@
-//! Session recording on a world in the own format (#376): a player joins and walks, the
-//! snapshot ends up as verified Anvil files, and the recording replays as a scenario.
+//! Session recording on a world in the own format (#376) and in Spigot's layout: a player
+//! joins and walks, the snapshot ends up as Anvil files of the recorded dimension, and the
+//! recording replays as a scenario.
 
 #![allow(
     clippy::unwrap_used,
@@ -114,11 +115,11 @@ fn untracked_change_ends_replay(session: &Path, packets: &Path) {
     assert_eq!(json["ticks"], 4, "{json}");
 }
 
-#[test]
-fn own_format_session_is_recorded_as_anvil_and_replays() {
-    let dir = std::env::temp_dir().join(format!("soulshale-session-own-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+/// Starts a server in `dir` with the `[storage]` lines `storage`, lets a remote player join
+/// and walk, stops it and returns the recording and the player's start position.
+fn record_walk(dir: &Path, storage: &str) -> (std::path::PathBuf, soulshale_protocol::types::Vec3) {
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).unwrap();
     // A flat world: noise generation of the spawn in a debug build can hold the join back for
     // longer than the receive timeout on a busy machine, and this test is not about worldgen.
     std::fs::write(
@@ -129,8 +130,7 @@ fn own_format_session_is_recorded_as_anvil_and_replays() {
     std::fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
     std::fs::write(
         dir.join("soulshale.toml"),
-        "profile = \"vanilla\"\n[storage]\nworld-format = \"soulshale\"\n\
-         [debug]\nsession-recording = true\n",
+        format!("profile = \"vanilla\"\n[storage]\n{storage}\n[debug]\nsession-recording = true\n"),
     )
     .unwrap();
     let mut builder = ServerBuilder::new(&dir);
@@ -210,6 +210,14 @@ fn own_format_session_is_recorded_as_anvil_and_replays() {
         .collect();
     assert_eq!(recordings.len(), 1, "{recordings:?}");
     let session = &recordings[0];
+    (recordings[0].clone(), pos)
+}
+
+#[test]
+fn own_format_session_is_recorded_as_anvil_and_replays() {
+    let dir = std::env::temp_dir().join(format!("soulshale-session-own-{}", std::process::id()));
+    let (session, pos) = record_walk(&dir, "world-format = \"soulshale\"");
+    let session = &session;
     assert!(
         files(
             &dir.join("world/dimensions/minecraft/overworld/region"),
@@ -271,5 +279,45 @@ fn own_format_session_is_recorded_as_anvil_and_replays() {
     .expect("the session replays");
     assert!(trace.frames.len() > 1, "{} frames", trace.frames.len());
     untracked_change_ends_replay(session, &packets);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A world in Spigot's layout (`world_nether/`, `world_the_end/`) records like any other: the
+/// session's snapshot holds the recorded dimension's folders, which a Vanilla replay reads as
+/// its own overworld, without any setting.
+#[test]
+fn spigot_layout_session_replays() {
+    let dir = std::env::temp_dir().join(format!("soulshale-session-spigot-{}", std::process::id()));
+    let (session, _) = record_walk(&dir, "layout = \"spigot\"\nworld-format = \"anvil\"");
+    assert!(
+        dir.join("world_nether").is_dir(),
+        "not in the Spigot layout"
+    );
+    assert!(
+        files(&session.join("world/region"), "mca") > 0,
+        "no Anvil region files"
+    );
+    // The remote test client is recorded as a Bedrock player; replayed as a Java one.
+    let packets = session.join("packets.jsonl");
+    let text = std::fs::read_to_string(&packets).unwrap();
+    std::fs::write(
+        &packets,
+        text.replace("\"edition\":\"bedrock\"", "\"edition\":\"java\""),
+    )
+    .unwrap();
+    let json = soulshale_test::session::scenario(&session, None, None).expect("session scenario");
+    let snapshot = json["world"]["snapshot"].as_str().expect("a snapshot");
+    assert_eq!(
+        Path::new(snapshot),
+        std::fs::canonicalize(session.join("world")).unwrap()
+    );
+    let scenario = Scenario::parse("session_spigot_layout", &json.to_string()).expect("scenario");
+    let trace = soulshale_test::runner::record(
+        &scenario,
+        soulshale_test::server_world::factory,
+        Execution::Serial,
+    )
+    .expect("the session replays");
+    assert!(trace.frames.len() > 1, "{} frames", trace.frames.len());
     let _ = std::fs::remove_dir_all(&dir);
 }
