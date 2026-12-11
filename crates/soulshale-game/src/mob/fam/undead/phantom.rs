@@ -680,7 +680,10 @@ pub fn phantom_spawner_tick(
                 )
             });
             let p = Vec3::new(f64::from(at.x), f64::from(at.y), f64::from(at.z));
-            let id = crate::mob::spawn::add_mob_with(level, mob, p, 0.0, extra, SpawnReason::Event);
+            // `snapTo(pos, 0, 0)`: yaw 0; the head keeps the constructor's yaw.
+            let look = (0.0, (crate::mob::constructor_y_rot(seed), 0.0));
+            let id =
+                crate::mob::spawn::add_mob_looking(level, mob, p, look, extra, SpawnReason::Event);
             // Paper's `spawningEntity`: the player whose insomnia brought it.
             if let Some(uuid) = level.entities.store.get(player).map(|e| e.uuid()) {
                 level.entities.set_phantom_spawner(id, uuid);

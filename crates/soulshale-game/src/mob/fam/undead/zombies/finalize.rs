@@ -80,6 +80,7 @@ pub fn finalize_converted(m: &mut MobData, ctx: &mut SpawnContext<'_>, random: &
     ctx.own_state = random.state();
     let bonus = m.random.triangle(0.0, 0.114_850_000_000_000_01);
     m.attrs.follow_range *= 1.0 + bonus;
+    m.nav.update_max_visited_nodes(m.attrs.follow_range);
     m.left_handed = m.random.next_float() < 0.05;
     if m.kind == Kind::ZombieVillager {
         finalize_villager_type(m, ctx);
@@ -182,6 +183,7 @@ pub fn handle_attributes(
     let follow = random.next_double() * 1.5 * f64::from(special);
     if follow > 1.0 {
         m.attrs.follow_range *= 1.0 + follow;
+        m.nav.update_max_visited_nodes(m.attrs.follow_range);
         zs_mut(m).follow_bonus = follow;
     }
     if random.next_float() < special * 0.05 {

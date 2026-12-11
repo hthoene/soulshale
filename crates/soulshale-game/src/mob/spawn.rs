@@ -1216,13 +1216,14 @@ fn spawn_cat(
     if in_hut {
         cat.persistent = true;
     }
-    // `snapTo(BlockPos)`: the bottom centre.
+    // `snapTo(BlockPos, 0, 0)`: the bottom centre, yaw 0; the head keeps the constructor's yaw.
     let at = Vec3::new(
         f64::from(pos.x) + 0.5,
         f64::from(pos.y),
         f64::from(pos.z) + 0.5,
     );
-    add_mob_with(level, cat, at, 0.0, extra, SpawnReason::Event);
+    let look = (0.0, (crate::mob::constructor_y_rot(seed), 0.0));
+    add_mob_looking(level, cat, at, look, extra, SpawnReason::Event);
 }
 
 /// Counts the mobs per kind (for `/soulshale` style statistics and tests).

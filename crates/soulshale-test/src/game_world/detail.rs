@@ -402,6 +402,7 @@ fn fam_goal_name(kind: Kind, goal: &FamGoal) -> &'static str {
             _ => "NearestAttackableTargetGoal",
         },
         ("Illager", "WitchHeal") => "NearestHealableRaiderTargetGoal",
+        ("Illager", "MoveThroughVillage") => "RaiderMoveThroughVillageGoal",
         ("Illager", "Crossbow") => "RangedCrossbowAttackGoal",
         ("Illager", "SpellCasting") => match kind {
             Kind::Evoker => "EvokerCastingSpellGoal",
