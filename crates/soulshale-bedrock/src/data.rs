@@ -298,22 +298,37 @@ pub fn particle_name(java: &str) -> Option<&'static str> {
 mod tests {
     use super::*;
 
+    /// The tables are generated per Java version (`tools/bedrock-data/generate.py`): after a
+    /// switch to a new Java version this fails until they are generated again.
     #[test]
-    fn table_covers_java_26_4() {
+    fn tables_cover_every_java_block_state_and_item() {
+        use soulshale_data::block::{BlockId, STATE_COUNT};
         for p in [&V26_40, &V26_50, &V26_60, &V26_70] {
-            assert_eq!(p.blocks().len(), 37_840, "{}", p.name);
+            assert_eq!(
+                p.blocks().len(),
+                STATE_COUNT,
+                "{}: Bedrock block table of another Java version",
+                p.name
+            );
             assert_eq!(
                 p.items().len(),
                 soulshale_data::item::ITEMS.len(),
-                "{}",
+                "{}: Bedrock item table of another Java version",
                 p.name
             );
         }
         let b = V26_70.blocks();
-        // Java water (state 89) maps to Bedrock water, oak stairs waterlogged carry the flag.
-        assert_eq!(u32::from(b.entry(89) & !WATERLOGGED), b.water);
-        assert_ne!(b.entry(5463) & WATERLOGGED, 0);
-        assert_eq!(b.entry(5464) & WATERLOGGED, 0);
+        let state = |block: &str| BlockId::by_name(block).expect(block).default_state();
+        // Java water maps to Bedrock water, oak stairs waterlogged carry the flag.
+        assert_eq!(
+            u32::from(b.entry(u32::from(state("minecraft:water").0)) & !WATERLOGGED),
+            b.water
+        );
+        let stairs = state("minecraft:oak_stairs");
+        let wet = stairs.with("waterlogged", "true").expect("waterlogged");
+        let dry = stairs.with("waterlogged", "false").expect("waterlogged");
+        assert_ne!(b.entry(u32::from(wet.0)) & WATERLOGGED, 0);
+        assert_eq!(b.entry(u32::from(dry.0)) & WATERLOGGED, 0);
         assert_eq!(biome_id("minecraft:plains"), 1);
         assert!(sound_name("minecraft:block.stone.break").is_some());
         assert_eq!(

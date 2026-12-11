@@ -75,6 +75,11 @@ const ENTITY_STAND_INS: &[(&str, &[&str])] = &[
     ("minecraft:copper_golem", &["minecraft:iron_golem"]),
     ("minecraft:mannequin", &["minecraft:armor_stand"]),
     ("minecraft:sulfur_cube", &["minecraft:slime"]),
+    (
+        "minecraft:frostbite",
+        &["minecraft:stray", "minecraft:skeleton"],
+    ),
+    ("minecraft:ice_ball", &["minecraft:snowball"]),
     ("minecraft:cushion", &["minecraft:interaction"]),
     ("minecraft:bogged", &["minecraft:skeleton"]),
     ("minecraft:armadillo", &["minecraft:pig"]),

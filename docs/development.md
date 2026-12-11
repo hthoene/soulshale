@@ -97,11 +97,50 @@ still fails as soon as an even newer release appears. The final switch removes t
 | Command | What |
 |---|---|
 | `cargo xtask version check` | Fails if a newer release than the pinned one exists (a warning for the release named in `data/vanilla/port.toml`). |
-| `cargo xtask version update <id>` | Preview (any release, pre-release or snapshot): data (into the cache), pins, goldens and a test run in the worktree `target/version/<id>/tree/`, and the change report `target/version/<id>/change-report.md` (protocol, packet fields, registries, blocks, items, entities, data pack, goldens, failing tests, affected code areas). The pinned version stays. |
-| `cargo xtask version update <id> --final` | The switch itself (releases only): the same in this checkout, and removes `data/vanilla/port.toml` if it names `<id>`; commit the pins (`data/**/version.toml`) and goldens. |
+| `cargo xtask version update <id>` | Preview (any release, pre-release or snapshot): data (into the cache), pins, generated code, built-in block tags, packet test vectors, version texts, goldens and a test run in the worktree `target/version/<id>/tree/`, and the change report `target/version/<id>/change-report.md` (protocol, packet fields, registries, blocks, items, entities, data pack, goldens, failing tests, affected code areas, hand work checklist). The pinned version stays. |
+| `cargo xtask version update <id> --final` | The switch itself (releases only): the same in this checkout, and removes `data/vanilla/port.toml` if it names `<id>`. |
+| `cargo xtask place-tags` | Rewrite the built-in block tag lists (block ids) of `crates/soulshale-game/src/block/place/tags.rs` from the pinned version. |
+| `cargo xtask vectors` | Record the packet test vectors again from the pinned Vanilla server. |
 
 Golden harness sources that do not compile against the new jar are left out (with what needs
 them) and named in the report; porting them is part of the switch.
+
+### Switching to a new version
+
+1. Preview as soon as a pre-release or release candidate is out:
+   `cargo xtask version update <id>`, on a branch `version/<id>` (`--allow-snapshot` with
+   `--final` pins a pre-release there; the branch lands only after the release).
+2. The command does everything that follows from the data alone: extracts both server jars
+   with `tools/extractor`, stores and pins the new data, keeps the outgoing version for the
+   multi-version layer (`data/multiversion/<old>/version.toml`), generates the code, the
+   Pterodactyl eggs and the Minecraft version lists, rewrites the built-in block tags, the
+   version in the README and the release examples, records the packet test vectors and all
+   goldens from the new Vanilla server, builds and runs the tests.
+3. Work through the checklist at the end of the change report. It lists what is left for
+   the given version, typically:
+   - failed pipeline steps: the extractor or golden harness against changed game code;
+   - the affected code areas with their compile errors, failing tests and goldens
+     (worldgen, gameplay scenarios, data tables), compared with the decompiled Vanilla
+     classes;
+   - the multi-version step for clients of the outgoing version
+     (`crates/soulshale-multiversion/src/v<old>.rs`) when the protocol changed;
+   - Vanilla's data fixes between the two data versions
+     (`crates/soulshale-storage/src/datafix/`);
+   - the behaviour of new blocks, items and entity types;
+   - the Bedrock tables (`tools/bedrock-data/generate.py`) once the Java and Bedrock
+     mappings of the new version are published;
+   - a release of the Open Bukkit Layer for the new server (`scripts/release/pin-openbukkit.sh`);
+   - `cargo xtask lints` and `cargo xtask parity quick`.
+4. Commit the pins, goldens, vectors, block tags and version texts with the code changes.
+
+Tests that fail when a new version brings something nobody handled yet:
+
+| Test | Fails when |
+|---|---|
+| `soulshale-protocol` `sets::coverage` | a serverbound packet is neither decoded nor listed as knowingly not decoded |
+| `soulshale-worldgen` `behaviour::class` | a block is missing from the generation class table while other blocks of its Vanilla class are listed, or a new Vanilla block class has not been classified |
+| `soulshale-bedrock` `data::tests` | the Bedrock tables do not cover every Java block state and item |
+| `soulshale-multiversion` `steps::every_entity_type_reaches_every_version` | a new entity type has no stand-in for clients of an older supported version |
 
 ## Build profiles
 

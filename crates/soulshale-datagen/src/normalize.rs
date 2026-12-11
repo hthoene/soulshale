@@ -523,6 +523,21 @@ impl Snapshot {
             .unwrap_or_default()
     }
 
+    /// Names of the blocks, items and entity types that `new` adds, with what they are.
+    pub fn added_names(&self, new: &Snapshot) -> [(&'static str, Vec<String>); 3] {
+        let added = |old: &BTreeMap<String, Value>, new: &BTreeMap<String, Value>| {
+            new.keys()
+                .filter(|k| !old.contains_key(*k))
+                .cloned()
+                .collect()
+        };
+        [
+            ("blocks", added(&self.blocks, &new.blocks)),
+            ("items", added(&self.items, &new.items)),
+            ("entity types", added(&self.entities, &new.entities)),
+        ]
+    }
+
     /// (registry, entry) of every registry entry that `new` no longer has.
     pub fn removed_entries(&self, new: &Snapshot) -> Vec<(String, String)> {
         let mut out = Vec::new();

@@ -12,6 +12,7 @@
 //! cargo xtask golden regen [--all] [--bulk] [<name>...]
 //! cargo xtask golden bless <scenario>...
 //! cargo xtask vectors
+//! cargo xtask place-tags
 //! cargo xtask parity fuzz [--seed N] [--count N] [--minutes N] [--adopt]
 //! cargo xtask parity replay <recording dir | port:name | port:latest>... [--ticks N]
 //! cargo xtask parity soak [--jobs N] [--minutes N] [<scenario>...]
@@ -75,6 +76,7 @@ mod parity;
 mod parity_farms;
 mod parity_fluids;
 mod parity_worlds;
+mod place_tags;
 mod realclients;
 mod robustness;
 mod roundtrip;
@@ -110,12 +112,14 @@ pub const USAGE: &str = "usage:
       output `newer`).
   cargo xtask version update <version> [--final [--allow-snapshot]] [--bulk] [--no-test]
       Prepare the switch to another version (release, pre-release or snapshot): extract the
-      pinned and the new jar, store the new data in the data cache and pin it, record all
-      repository goldens (--bulk also the bulk goldens and runs the ignored tests) and run the
-      tests, all in the worktree target/version/<version>/tree, and write the change report
-      target/version/<version>/change-report.md (protocol, packet fields, registries, blocks,
-      items, entities, data pack, goldens, failing tests, affected code areas). --final does it
-      in this checkout instead (only for releases): the real switch. --no-test skips the tests.
+      pinned and the new jar, store the new data in the data cache and pin it, regenerate the
+      built-in block tags, the packet test vectors and the version texts (README, workflows),
+      record all repository goldens (--bulk also the bulk goldens and runs the ignored tests)
+      and run the tests, all in the worktree target/version/<version>/tree, and write the
+      change report target/version/<version>/change-report.md (protocol, packet fields,
+      registries, blocks, items, entities, data pack, goldens, failing tests, affected code
+      areas, hand work checklist). --final does it in this checkout instead (only for
+      releases): the real switch. --no-test skips the tests.
   cargo xtask multiversion add <version>...
       Extract older versions (releases or snapshots, 1.20.5 and later; obfuscated jars are
       remapped with Mojang's mappings) and keep what the multi-version layer needs to translate
@@ -287,6 +291,9 @@ pub const USAGE: &str = "usage:
       Record the packet test vectors (play packets, system chat texts, command trees and
       suggestions in crates/*/tests/vectors) again from the pinned Vanilla server, with two
       clients joining and playing; only files that exist are rewritten.
+  cargo xtask place-tags
+      Rewrite the built-in block tag lists (block ids) of
+      crates/soulshale-game/src/block/place/tags.rs from the pinned version's data pack.
   cargo xtask golden bless <scenario>...|all
       Run the scenarios in Soulshale and store their traces as the expected goldens in
       crates/soulshale-test/goldens/blessed/ (intended differences, non-vanilla profiles).
@@ -548,6 +555,7 @@ fn main() -> ExitCode {
         ["golden", "regen", rest @ ..] => golden::regen(&repo_root(), rest),
         ["golden", "bless", names @ ..] => golden::bless(&repo_root(), names),
         ["vectors"] => vectors::capture(&repo_root()),
+        ["place-tags"] => place_tags::run(&repo_root()),
         ["parity", "fuzz", rest @ ..] => parity::fuzz(&repo_root(), rest),
         ["parity", "replay", rest @ ..] => parity::replay(&repo_root(), rest),
         ["parity", "soak", rest @ ..] => parity::soak(&repo_root(), rest),
