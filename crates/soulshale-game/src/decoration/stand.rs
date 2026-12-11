@@ -732,7 +732,7 @@ pub fn hurt(
         return false;
     }
     let types = env.types;
-    let is = |t: u32| types.is(source.kind, t);
+    let is = |t: u64| types.is(source.kind, t);
     let mob_cause = source.cause.is_some_and(|c| ents.mob(c).is_some());
     if mob_cause && !env.rules.bool(crate::survival::rules::Rule::MOB_GRIEFING) {
         return false;

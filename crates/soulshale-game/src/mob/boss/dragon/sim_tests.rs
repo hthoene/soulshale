@@ -25,7 +25,7 @@ impl BlockAccess for NoBlocks {
 
 /// A few damage types with their tags.
 fn types() -> DamageTypes {
-    let t = |id: &str, tags: u32| DamageType {
+    let t = |id: &str, tags: u64| DamageType {
         id: id.to_owned(),
         msg_id: id.to_owned(),
         scaling: Scaling::Never,

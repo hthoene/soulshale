@@ -758,12 +758,15 @@ fn fire_effects(
     }
 }
 
-/// `instanceof AbstractArrow || instanceof WindCharge`: arrows, spectral arrows, tridents and
-/// the players' wind charges (not the breeze's).
+/// `instanceof AbstractArrow || instanceof WindCharge || instanceof IceBall`: arrows, spectral
+/// arrows, tridents, the players' wind charges (not the breeze's) and ice balls.
 pub fn is_arrow_or_wind_charge(ents: &Entities, id: EntityId) -> bool {
     ents.store.get(id).is_some_and(|e| {
         let k = e.kind();
-        is_arrow_kind(k) || k == entity_ids::TRIDENT || k == entity_ids::WIND_CHARGE
+        is_arrow_kind(k)
+            || k == entity_ids::TRIDENT
+            || k == entity_ids::WIND_CHARGE
+            || k == entity_ids::ICE_BALL
     })
 }
 

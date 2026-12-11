@@ -148,7 +148,7 @@ pub enum Behavior {
         speed: f32,
         mode: PanicMode,
         /// The damage type tag bits that cause panic.
-        causes: u32,
+        causes: u64,
         /// Run before `start` (`ArmadilloPanic`, the sniffer's reset).
         on_start: Option<fn(&mut Tick<'_, '_>)>,
     },

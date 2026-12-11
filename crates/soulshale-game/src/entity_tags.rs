@@ -11,7 +11,7 @@ pub mod bit {
     pub const CAN_BREATHE_UNDER_WATER: u32 = 1;
     pub const FALL_DAMAGE_IMMUNE: u32 = 1 << 1;
     pub const BURN_IN_DAYLIGHT: u32 = 1 << 2;
-    pub const FREEZE_IMMUNE_ENTITY_TYPES: u32 = 1 << 3;
+    pub const IMMUNE_TO_FREEZING: u32 = 1 << 3;
     pub const FREEZE_HURTS_EXTRA_TYPES: u32 = 1 << 4;
     pub const CAN_FLOAT_WHILE_RIDDEN: u32 = 1 << 5;
     pub const POWDER_SNOW_WALKABLE_MOBS: u32 = 1 << 6;
@@ -33,10 +33,7 @@ const NAMES: &[(&str, u32)] = &[
     ),
     ("minecraft:fall_damage_immune", bit::FALL_DAMAGE_IMMUNE),
     ("minecraft:burn_in_daylight", bit::BURN_IN_DAYLIGHT),
-    (
-        "minecraft:freeze_immune_entity_types",
-        bit::FREEZE_IMMUNE_ENTITY_TYPES,
-    ),
+    ("minecraft:immune_to_freezing", bit::IMMUNE_TO_FREEZING),
     (
         "minecraft:freeze_hurts_extra_types",
         bit::FREEZE_HURTS_EXTRA_TYPES,

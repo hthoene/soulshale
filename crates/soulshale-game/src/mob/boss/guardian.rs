@@ -1083,7 +1083,7 @@ mod tests {
     }
 
     fn types() -> DamageTypes {
-        let ty = |id: &str, tags: u32| DamageType {
+        let ty = |id: &str, tags: u64| DamageType {
             id: id.to_owned(),
             msg_id: String::new(),
             scaling: Scaling::Never,

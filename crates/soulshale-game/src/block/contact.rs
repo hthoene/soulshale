@@ -2,7 +2,7 @@
 //! `FarmlandBlock.fallOn` trampling.
 
 use soulshale_base::{Aabb, BlockPos, Vec3};
-use soulshale_data::block::{BlockId, ids};
+use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_world::entity::EntityId;
 use soulshale_worldgen::behaviour::StateExt;
 
@@ -236,6 +236,17 @@ pub fn honey_fall_on(level: &mut Level, entity: EntityId, source: u8) {
 /// `HIT_GROUND`.
 pub fn non_living_land(level: &mut Level, entity: EntityId, at: Vec3, on: BlockPos, source: u8) {
     let on_state = level.block(on);
+    non_living_land_on(level, entity, at, on_state, source);
+}
+
+/// [`non_living_land`] on `on_state`, the block below as it was before `stepOn`.
+pub fn non_living_land_on(
+    level: &mut Level,
+    entity: EntityId,
+    at: Vec3,
+    on_state: BlockState,
+    source: u8,
+) {
     if on_state.block() == ids::FARMLAND {
         let _ = soulshale_base::random::RandomSource::next_float(level.random());
     } else if on_state.block() == ids::HONEY_BLOCK {

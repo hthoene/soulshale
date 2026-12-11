@@ -49,6 +49,10 @@ impl KnotData {
 
 /// The kind data of a `falling_block` (`FallingBlockEntity`).
 #[derive(Clone, Debug, PartialEq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent flags of `FallingBlockEntity` as Vanilla keeps them"
+)]
 pub struct FallingBlockData {
     /// The falling block.
     pub state: BlockState,
@@ -67,6 +71,9 @@ pub struct FallingBlockData {
     pub cancel_drop: bool,
     /// `fallDistance`.
     pub fall_distance: f64,
+    /// The water tracker's `touchedWhileMoving`: a falling block never updates its fluids, so
+    /// water once touched on the way keeps its fall distance multiplier at 0.
+    pub water_touched: bool,
     /// `stuckSpeedMultiplier`: cobwebs and powder snow slow the next move.
     pub stuck: soulshale_base::Vec3,
     /// The seed of the entity's own random (`Entity.random`), drawn once by an anvil's chip
@@ -89,6 +96,7 @@ impl FallingBlockData {
             fall_hurt_max: 40,
             cancel_drop: false,
             fall_distance: 0.0,
+            water_touched: false,
             stuck: soulshale_base::Vec3::ZERO,
             seed,
             block_data: None,

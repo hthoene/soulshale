@@ -516,7 +516,7 @@
 "clippy::nonminimal_bool" = 1
 
 [lints."crates/soulshale-game/src/block/falling.rs"]
-"clippy::float_cmp" = 2
+"clippy::float_cmp" = 1
 
 [lints."crates/soulshale-game/src/block/fire.rs"]
 "clippy::cast_precision_loss" = 1
@@ -1029,7 +1029,6 @@
 "clippy::float_cmp" = 3
 "clippy::manual_midpoint" = 2
 "clippy::many_single_char_names" = 2
-"clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-game/src/mob/activation.rs"]
 "clippy::trivially_copy_pass_by_ref" = 1

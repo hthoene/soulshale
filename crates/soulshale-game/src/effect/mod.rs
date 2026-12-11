@@ -174,7 +174,10 @@ impl MobEffect {
             MobEffect::REGENERATION => every(50),
             MobEffect::POISON => every(25),
             MobEffect::WITHER => every(40),
-            MobEffect::HUNGER | MobEffect::ABSORPTION | MobEffect::BAD_OMEN => true,
+            MobEffect::HUNGER
+            | MobEffect::ABSORPTION
+            | MobEffect::BAD_OMEN
+            | MobEffect::FREEZING => true,
             MobEffect::RAID_OMEN => tick_count == 1,
             _ if self.is_instantaneous() => tick_count >= 1,
             _ => false,
@@ -367,34 +370,19 @@ pub fn entity_in_tag(kind: soulshale_data::entity::EntityTypeId, tag: &str) -> b
     })
 }
 
-/// `LivingEntity.canBeAffected` with the overrides of spiders, nautiluses, the Wither, wither
-/// skeletons and parched skeletons.
+/// `LivingEntity.canBeAffected`: the `#immune_to_<effect>` entity type tags.
 pub fn can_be_affected(kind: soulshale_data::entity::EntityTypeId, effect: MobEffect) -> bool {
-    let name = kind.name();
-    let refused = match effect {
-        MobEffect::POISON => matches!(
-            name,
-            "minecraft:spider"
-                | "minecraft:cave_spider"
-                | "minecraft:nautilus"
-                | "minecraft:zombie_nautilus"
-        ),
-        MobEffect::WITHER => matches!(name, "minecraft:wither" | "minecraft:wither_skeleton"),
-        MobEffect::WEAKNESS => name == "minecraft:parched",
-        _ => false,
+    let tag = match effect {
+        MobEffect::INFESTED => "minecraft:immune_to_infested",
+        MobEffect::FREEZING => "minecraft:immune_to_freezing",
+        MobEffect::OOZING => "minecraft:immune_to_oozing",
+        MobEffect::REGENERATION => "minecraft:immune_to_regeneration",
+        MobEffect::POISON => "minecraft:immune_to_poison",
+        MobEffect::WITHER => "minecraft:immune_to_wither",
+        MobEffect::WEAKNESS => "minecraft:immune_to_weakness",
+        _ => return true,
     };
-    if refused {
-        return false;
-    }
-    if entity_in_tag(kind, "minecraft:immune_to_infested") {
-        effect != MobEffect::INFESTED
-    } else if entity_in_tag(kind, "minecraft:immune_to_oozing") {
-        effect != MobEffect::OOZING
-    } else if entity_in_tag(kind, "minecraft:ignores_poison_and_regen") {
-        effect != MobEffect::REGENERATION && effect != MobEffect::POISON
-    } else {
-        true
-    }
+    !entity_in_tag(kind, tag)
 }
 
 /// `WitherBoss.addEffect` and `EnderDragon.addEffect`: these kinds refuse every effect (after

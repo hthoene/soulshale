@@ -380,7 +380,7 @@ pub fn ai_step(t: &mut Tick<'_, '_>) {
             ydd = (ydd / horizontal_dist).clamp(f64::from(-max), f64::from(max));
         }
         let v = t.velocity();
-        t.set_velocity(Vec3::new(v.x, v.y + ydd * 0.01, v.z));
+        t.set_velocity(Vec3::new(v.x, v.y + ydd * 0.1, v.z));
         let yr = soulshale_base::math::wrap_degrees_f(y_rot(t));
         set_y_rot(t, yr);
         let aim = (target - t.pos()).normalize();
@@ -840,9 +840,10 @@ pub fn filter_hurt(
     amount: f32,
 ) -> Result<f32, bool> {
     let _ = (level, cx);
-    let is_arrow_or_charge = source
-        .direct
-        .is_some_and(|d| crate::mob::projectile::is_arrow_or_wind_charge(ents, d));
+    // `AbstractDragonSittingPhase.onHurt`: `source.is(#cannot_hurt_perching_ender_dragon)`.
+    let is_arrow_or_charge = env
+        .types
+        .is(source.kind, tag::CANNOT_HURT_PERCHING_ENDER_DRAGON);
     let cause_is_player = source.cause.is_some_and(|c| ents.player(c).is_some());
     let sitting = ents
         .mob(target)
