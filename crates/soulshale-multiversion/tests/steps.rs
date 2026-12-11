@@ -335,6 +335,54 @@ fn new_entity_types_have_stand_ins_every_version() {
     }
 }
 
+/// Every entity type of the server's version reaches a client of every supported version, as
+/// itself or a stand-in: a new Minecraft version fails here until its new entity types have one.
+#[test]
+fn every_entity_type_reaches_every_version() {
+    let mut missing = Vec::new();
+    for v in soulshale_multiversion::SUPPORTED {
+        let ids = Ids::load(v.id);
+        let old_count = ids.old["minecraft:entity_type"]["entries"]
+            .as_array()
+            .unwrap()
+            .len();
+        let (_, mut c) = ids.halves();
+        let names = ids.new["minecraft:entity_type"]["entries"]
+            .as_array()
+            .unwrap();
+        for (id, name) in names.iter().enumerate() {
+            let id = i32::try_from(id).unwrap();
+            let mut new = varint(1000 + id);
+            new.extend([0x11; 16]);
+            new.extend(varint(id));
+            new.extend(f64s([1.0, 2.0, 3.0]));
+            new.push(0);
+            new.extend([4, 5, 6]);
+            new.push(0);
+            let Some(out) = cb(&mut c, &ids.new_cb("add_entity", &new)) else {
+                // Shows nothing but particles and its item, which older clients do not have.
+                if name != "minecraft:ominous_item_spawner" {
+                    missing.push(format!("{}: {name} not sent", v.id));
+                }
+                continue;
+            };
+            let mut r = soulshale_protocol::codec::Reader::new(&out);
+            r.varint().unwrap();
+            r.varint().unwrap();
+            r.skip(16).unwrap();
+            let sent = usize::try_from(r.varint().unwrap()).unwrap_or(usize::MAX);
+            if sent >= old_count {
+                missing.push(format!("{}: {name} sent with unknown type id {sent}", v.id));
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "entity types without a stand-in:\n{}",
+        missing.join("\n")
+    );
+}
+
 /// Items an older version lacks show as a related item rather than as stone.
 #[test]
 fn new_items_have_stand_ins() {

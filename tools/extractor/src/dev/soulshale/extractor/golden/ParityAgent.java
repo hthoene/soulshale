@@ -8,6 +8,7 @@ import java.lang.classfile.CodeTransform;
 import java.lang.classfile.MethodModel;
 import java.lang.classfile.MethodTransform;
 import java.lang.classfile.Opcode;
+import java.lang.classfile.instruction.FieldInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.classfile.instruction.ReturnInstruction;
 import java.lang.constant.ClassDesc;
@@ -62,6 +63,10 @@ import java.security.ProtectionDomain;
  *       changed from JVM run to JVM run (the client view compares them without order, but the
  *       recorded goldens changed with every recording); the hook's set visits the chunks by x,
  *       then z.
+ *   <li>the map {@code LivingEntity.activeEffects} (a {@code HashMap} keyed by {@code
+ *       Holder<MobEffect>}, hashed by identity) is wrapped by {@link ParityHooks#effectMap}: the
+ *       effects tick, send their packets and are saved in the order they were added, as in
+ *       Soulshale, not in an order that changes from JVM run to JVM run.
  * </ul>
  *
  * <p>Only Vanilla's randomness changes; no game logic does.
@@ -101,6 +106,7 @@ public final class ParityAgent {
                     orderedSet(bytes);
                 case "net/minecraft/world/entity/ai/village/poi/PoiSection" -> poiTypeMap(bytes);
                 case "net/minecraft/server/level/ServerChunkCache" -> broadcastSet(bytes);
+                case "net/minecraft/world/entity/LivingEntity" -> effectMap(bytes);
                 default -> null;
               };
             } catch (RuntimeException e) {
@@ -225,6 +231,24 @@ public final class ParityAgent {
               } else {
                 b.with(e);
               }
+            });
+    return cf.transformClass(model, t);
+  }
+
+  /** {@code putfield activeEffects}: the map goes through {@code ParityHooks.effectMap} first. */
+  private static byte[] effectMap(byte[] bytes) {
+    ClassFile cf = ClassFile.of();
+    ClassModel model = cf.parse(bytes);
+    ClassDesc map = ClassDesc.of("java.util.Map");
+    ClassTransform t =
+        ClassTransform.transformingMethodBodies(
+            (b, e) -> {
+              if (e instanceof FieldInstruction f
+                  && f.opcode() == Opcode.PUTFIELD
+                  && f.name().equalsString("activeEffects")) {
+                b.invokestatic(HOOKS, "effectMap", MethodTypeDesc.of(map, map));
+              }
+              b.with(e);
             });
     return cf.transformClass(model, t);
   }

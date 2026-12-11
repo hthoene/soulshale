@@ -13,7 +13,8 @@
 //!             [--seed N] [--count N] [--minutes N] [--jobs N] [--heap SIZE] [--shrink-rounds N]
 //!             [--replay <scenario.json>...] [--session <recording dir>... [--ticks N]]
 //!             [--coverage <coverage.json>] [--fluids <sites.json>|synthetic]
-//!             [--profiles vanilla,paper,performance] [--generate <family>... [--shard k/n]]
+//!             [--profiles vanilla,paper,performance] [--vanilla-cache <dir>]
+//!             [--generate <family>... [--shard k/n]]
 //! ```
 //!
 //! `--generate` writes the scenarios of a generated family ([`soulshale_test::generate`]:
@@ -51,9 +52,17 @@
 //! diverges after a resync says so. One JSON line per replayed scenario goes to
 //! `<out>/sessions.jsonl` (`session`, `scenario`, `segment`, `start`, `end`, `resyncs`,
 //! `result`: equal, diverges, vanilla-error, soulshale-error or bedrock-only, `divergence_tick`,
-//! `signature`, `text`, `bedrock_players`). Bedrock players are not replayed (#434): a session
-//! of Bedrock players alone is not replayed at all (`bedrock-only`), the text of the others
-//! names them.
+//! `signature`, `text`, `diff`: the first lines of the divergence, `bedrock_players`).
+//! Bedrock players are not replayed (#434): a session of Bedrock players alone is not
+//! replayed at all (`bedrock-only`), the text of the others names them.
+//!
+//! `--vanilla-cache <dir>` keeps every Vanilla trace by content
+//! ([`soulshale_test::vanilla_cache`]): a scenario recorded before with the same recorder is
+//! not recorded again, so replaying stored sessions with a new Soulshale build costs only
+//! Soulshale's side. `<out>/timings.json` says where the time went: `wall_ms`, `vanilla_ms`
+//! (recording, summed over the recorders) with `vanilla_setup_ms` (up to frame 0: server start
+//! and world load) and `vanilla_observe_ms` (recording the frames), `soulshale_ms`,
+//! `vanilla_recorded` and `vanilla_cached`.
 
 #![forbid(unsafe_code)]
 #![allow(
@@ -79,7 +88,9 @@ use soulshale_test::fuzz;
 use soulshale_test::runner;
 use soulshale_test::scenario::Scenario;
 use soulshale_test::trace::Trace;
+use soulshale_test::vanilla_cache::VanillaCache;
 use soulshale_test::world::Execution;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Differences kept per result.
 const DIFF_LIMIT: usize = 12;
@@ -112,6 +123,42 @@ struct Args {
     /// Generated families (`--generate`).
     generate: Vec<String>,
     shard: soulshale_test::generate::Shard,
+    /// Vanilla traces by content (`--vanilla-cache <dir>`).
+    vanilla_cache: Option<VanillaCache>,
+    /// Where the time went (`<out>/timings.json`).
+    stats: Stats,
+}
+
+/// Time spent and traces recorded or reused, summed over all scenarios.
+#[derive(Default)]
+struct Stats {
+    /// Recording in Vanilla: all, up to frame 0 (server start, world load), observing.
+    vanilla_ms: AtomicU64,
+    vanilla_setup_ms: AtomicU64,
+    vanilla_observe_ms: AtomicU64,
+    /// Running in Soulshale (all profiles).
+    soulshale_ms: AtomicU64,
+    vanilla_recorded: AtomicU64,
+    vanilla_cached: AtomicU64,
+}
+
+impl Stats {
+    fn add(counter: &AtomicU64, n: u64) {
+        counter.fetch_add(n, Ordering::Relaxed);
+    }
+
+    fn json(&self, wall: Duration) -> Value {
+        let get = |c: &AtomicU64| c.load(Ordering::Relaxed);
+        serde_json::json!({
+            "wall_ms": wall.as_millis() as u64,
+            "vanilla_ms": get(&self.vanilla_ms),
+            "vanilla_setup_ms": get(&self.vanilla_setup_ms),
+            "vanilla_observe_ms": get(&self.vanilla_observe_ms),
+            "soulshale_ms": get(&self.soulshale_ms),
+            "vanilla_recorded": get(&self.vanilla_recorded),
+            "vanilla_cached": get(&self.vanilla_cached),
+        })
+    }
 }
 
 fn args() -> Result<Args, String> {
@@ -137,7 +184,10 @@ fn args() -> Result<Args, String> {
         profiles: Vec::new(),
         generate: Vec::new(),
         shard: soulshale_test::generate::Shard::ALL,
+        vanilla_cache: None,
+        stats: Stats::default(),
     };
+    let mut cache_dir = None;
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
         if k == "--segments" {
@@ -147,6 +197,7 @@ fn args() -> Result<Args, String> {
         let mut v = || it.next().ok_or_else(|| format!("{k} needs a value"));
         match k.as_str() {
             "--resyncs" => a.resyncs = v()?.parse().map_err(|e| format!("--resyncs: {e}"))?,
+            "--vanilla-cache" => cache_dir = Some(PathBuf::from(v()?)),
             "--java" => a.java = v()?,
             "--agent" => a.agent = v()?,
             "--classpath" => a.classpath = v()?,
@@ -208,6 +259,9 @@ fn args() -> Result<Args, String> {
     }
     // Vanilla first: a divergence there is the one to shrink.
     a.profiles.sort_by_key(|p| p != "vanilla");
+    if let Some(dir) = cache_dir {
+        a.vanilla_cache = Some(VanillaCache::open(&dir, &a.java, &a.agent, &a.classpath)?);
+    }
     Ok(a)
 }
 
@@ -316,8 +370,8 @@ impl Recorder {
         })
     }
 
-    /// Records one scenario; `Err` if the JVM is gone.
-    fn record(&mut self, scenario: &Path, trace: &Path) -> Result<(), String> {
+    /// Records one scenario; `Err` if the JVM is gone. Its timing goes to `stats`.
+    fn record(&mut self, scenario: &Path, trace: &Path, stats: &Stats) -> Result<(), String> {
         use std::io::{BufRead, Write};
         let input = self.input.as_mut().ok_or("recorder: no stdin")?;
         writeln!(input, "{}\t{}", scenario.display(), trace.display())
@@ -332,6 +386,14 @@ impl Recorder {
                 .map_err(|e| format!("recorder: {e}"))?;
             if n == 0 {
                 return Err("the recorder JVM ended".to_owned());
+            }
+            if let Some(times) = line.trim_end().strip_prefix("@@time ") {
+                let ms: Vec<u64> = times.split(' ').filter_map(|t| t.parse().ok()).collect();
+                if let [total, setup, observe] = ms[..] {
+                    Stats::add(&stats.vanilla_ms, total);
+                    Stats::add(&stats.vanilla_setup_ms, setup);
+                    Stats::add(&stats.vanilla_observe_ms, observe);
+                }
             }
             if line.starts_with("@@done ") {
                 return Ok(());
@@ -372,16 +434,72 @@ impl Recorders {
 
 /// Records the scenarios in Vanilla on the recorder JVMs into `<dir>/<name>.trace.json`;
 /// returns per scenario whether it did ([`vanilla_trace`] reads one: the traces of a batch of
-/// long session segments do not fit into memory at once, #675).
+/// long session segments do not fit into memory at once, #675). With `cached` (and
+/// `--vanilla-cache`) a trace recorded before for the same content is taken instead, and new
+/// ones are kept.
 fn record_vanilla(
     args: &Args,
     recorders: &Recorders,
     dir: &Path,
     names: &[String],
+    cached: bool,
 ) -> Vec<Result<(), String>> {
     // The recorder JVMs run in the Vanilla work directory: hand them absolute paths.
     let absolute = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
     let dir = absolute.as_path();
+    let cache = args.vanilla_cache.as_ref().filter(|_| cached);
+    let keys: Vec<Option<String>> = names
+        .iter()
+        .map(|n| {
+            let text = std::fs::read_to_string(dir.join(format!("{n}.json"))).ok()?;
+            cache?.key(&text)
+        })
+        .collect();
+    let todo: Vec<&String> = names
+        .iter()
+        .zip(&keys)
+        .filter(|(n, key)| {
+            let hit = key.as_ref().is_some_and(|k| {
+                cache.is_some_and(|c| c.fetch(k, &dir.join(format!("{n}.trace.json"))))
+            });
+            if hit {
+                Stats::add(&args.stats.vanilla_cached, 1);
+            }
+            !hit
+        })
+        .map(|(n, _)| n)
+        .collect();
+    record_all(args, recorders, dir, &todo);
+    if let Some(cache) = cache {
+        for (n, key) in names.iter().zip(&keys) {
+            let trace = dir.join(format!("{n}.trace.json"));
+            if let Some(key) = key
+                && todo.contains(&n)
+                && trace.is_file()
+                && let Err(e) = cache.store(key, &trace)
+            {
+                eprintln!("parity-fuzz: vanilla cache: {e}");
+            }
+        }
+    }
+    names
+        .iter()
+        .map(|n| {
+            let trace = dir.join(format!("{n}.trace.json"));
+            let error = dir.join(format!("{n}.trace.json.error"));
+            if let Ok(e) = std::fs::read_to_string(&error) {
+                Err(e)
+            } else if trace.is_file() {
+                Ok(())
+            } else {
+                Err("no Vanilla trace".to_owned())
+            }
+        })
+        .collect()
+}
+
+/// Records the scenarios `names` on the recorder JVMs (see [`record_vanilla`]).
+fn record_all(args: &Args, recorders: &Recorders, dir: &Path, names: &[&String]) {
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| {
         for slot in &recorders.0 {
@@ -413,8 +531,11 @@ fn record_vanilla(
                         let Some(r) = guard.as_mut() else {
                             break;
                         };
-                        match r.record(&scenario, &trace) {
-                            Ok(()) => break,
+                        match r.record(&scenario, &trace, &args.stats) {
+                            Ok(()) => {
+                                Stats::add(&args.stats.vanilla_recorded, 1);
+                                break;
+                            }
                             Err(_) => *guard = None,
                         }
                     }
@@ -422,20 +543,6 @@ fn record_vanilla(
             });
         }
     });
-    names
-        .iter()
-        .map(|n| {
-            let trace = dir.join(format!("{n}.trace.json"));
-            let error = dir.join(format!("{n}.trace.json.error"));
-            if let Ok(e) = std::fs::read_to_string(&error) {
-                Err(e)
-            } else if trace.is_file() {
-                Ok(())
-            } else {
-                Err("no Vanilla trace".to_owned())
-            }
-        })
-        .collect()
 }
 
 /// The Vanilla trace [`record_vanilla`] recorded for `name` in `dir`.
@@ -489,7 +596,7 @@ fn evaluate(
     }
     let names: Vec<String> = batch.iter().map(|b| b.0.clone()).collect();
     let started = Instant::now();
-    let vanilla = record_vanilla(args, recorders, dir, &names);
+    let vanilla = record_vanilla(args, recorders, dir, &names, true);
     let vanilla_time = started.elapsed();
     // Soulshale runs as many scenarios at once as there are recorders: the recorder JVMs stay
     // up meanwhile, and a Soulshale world per core next to them does not fit a small host (#347).
@@ -526,6 +633,7 @@ fn evaluate(
                                 let mut runs = Runs::new(&args.profiles, unordered);
                                 let expected = vec![expected];
                                 let outcome = compare(&mut runs, &expected, name, &texts[i]);
+                                Stats::add(&args.stats.soulshale_ms, runs.spent.as_millis() as u64);
                                 if generated && matches!(outcome, Outcome::Diverges(..)) {
                                     retry
                                         .lock()
@@ -562,7 +670,8 @@ fn evaluate(
             let _ = std::fs::remove_file(dir.join(format!("{n}.trace.json")));
             let _ = std::fs::remove_file(dir.join(format!("{n}.trace.json.error")));
         }
-        let recorded = record_vanilla(args, recorders, dir, &again);
+        // Recorded again: not the trace the cache holds.
+        let recorded = record_vanilla(args, recorders, dir, &again, false);
         for (i, recorded) in pending.into_iter().zip(recorded) {
             let Some(mut trace) = recorded.and_then(|()| vanilla_trace(dir, &names[i])).ok() else {
                 retry.remove(&i);
@@ -622,6 +731,8 @@ struct Runs {
     profiles: Vec<(String, Option<Result<Trace, String>>)>,
     /// `world.generated` or `world.unordered_ticks`: ticks compare as sets (#396, #499).
     generated: bool,
+    /// Time the Soulshale runs took.
+    spent: Duration,
 }
 
 impl Runs {
@@ -629,6 +740,7 @@ impl Runs {
         Self {
             profiles: profiles.iter().map(|p| (p.clone(), None)).collect(),
             generated,
+            spent: Duration::ZERO,
         }
     }
 }
@@ -637,6 +749,7 @@ impl Runs {
 /// none of them exactly (its difference from the recording it follows longest).
 fn compare(runs: &mut Runs, expected: &[Trace], name: &str, text: &str) -> Outcome {
     let generated = runs.generated;
+    let spent = &mut runs.spent;
     for (profile, run) in &mut runs.profiles {
         let tag = |s: String| {
             if profile == "vanilla" {
@@ -646,7 +759,9 @@ fn compare(runs: &mut Runs, expected: &[Trace], name: &str, text: &str) -> Outco
             }
         };
         let run = run.get_or_insert_with(|| {
+            let started = Instant::now();
             let mut run = run_soulshale(name, text, profile);
+            *spent += started.elapsed();
             if generated && let Ok(t) = &mut run {
                 t.sort_ticks();
             }
@@ -772,7 +887,7 @@ fn resyncs(
         let _ = std::fs::write(work.join(format!("{checkpoint}.json")), text);
         names.push(checkpoint);
     }
-    let recorded = record_vanilla(args, recorders, work, &names);
+    let recorded = record_vanilla(args, recorders, work, &names, true);
     let mut out = Vec::new();
     for ((name, _, segment, tick), recorded) in diverged.into_iter().zip(recorded) {
         let dir = args.out.join("worlds").join(format!("{name}_vanilla"));
@@ -1026,16 +1141,22 @@ fn session_text(outcome: &Outcome, segment: &Segment, marks: Option<&String>) ->
     result
 }
 
+/// The lines of a divergence's diff in its `sessions.jsonl` line.
+const SESSION_DIFF_LINES: usize = 8;
+
 /// The `sessions.jsonl` line (without the newline) of the session segment `segment`.
 fn session_line(name: &str, segment: &Segment, outcome: &Outcome, result: &str) -> String {
     let offset = segment.start.tick;
-    let (kind, tick, signature) = match &outcome {
-        Outcome::Same => ("equal", None, None),
-        Outcome::VanillaError(_) => ("vanilla-error", None, None),
-        Outcome::Diverges(t, sig, _) => {
-            ("diverges", Some(offset + u64::from(*t)), Some(sig.clone()))
-        }
-        Outcome::SoulshaleError(_) => ("soulshale-error", None, outcome.signature()),
+    let (kind, tick, signature, diff) = match &outcome {
+        Outcome::Same => ("equal", None, None, &[][..]),
+        Outcome::VanillaError(_) => ("vanilla-error", None, None, &[][..]),
+        Outcome::Diverges(t, sig, diff) => (
+            "diverges",
+            Some(offset + u64::from(*t)),
+            Some(sig.clone()),
+            &diff[..diff.len().min(SESSION_DIFF_LINES)],
+        ),
+        Outcome::SoulshaleError(_) => ("soulshale-error", None, outcome.signature(), &[][..]),
     };
     serde_json::json!({
         "session": segment.dir.display().to_string(),
@@ -1048,6 +1169,7 @@ fn session_line(name: &str, segment: &Segment, outcome: &Outcome, result: &str) 
         "divergence_tick": tick,
         "signature": signature,
         "text": result,
+        "diff": diff,
         "bedrock_players": segment.bedrock,
     })
     .to_string()
@@ -1282,6 +1404,10 @@ fn main() -> std::process::ExitCode {
         pending.extend(resyncs(&args, &recorders, &work, resync, &mut segments));
     }
     let _ = std::fs::write(args.out.join("sessions.jsonl"), &results);
+    let _ = std::fs::write(
+        args.out.join("timings.json"),
+        args.stats.json(started.elapsed()).to_string() + "\n",
+    );
     // The shrunk scenarios and the summary.
     let mut summary = format!(
         "# Parity fuzz{}\n\n{ran} scenarios (seeds from {}, profiles {}), {same} equal, {invalid} \

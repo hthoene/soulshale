@@ -14,7 +14,17 @@
 //!   in the background (verified like `ss world-format`), then the folder is renamed to `world/`;
 //! - `complete`: an empty file written once the session ended and nothing writes into the
 //!   folder any more (it can be uploaded or moved);
-//! - `meta.json`: `format`, `seed`, `day_time`, `game_time`, `weather`, `difficulty`; written
+//! - `level/datapacks/`: a copy of each data pack of the world's `datapacks/` folder that is
+//!   enabled at the start, named `<nnn>-<file name>` in load order (so a replay that enables
+//!   them as new packs, sorted by name, loads them in the same order). A reload that changes
+//!   the loaded packs (`/reload`, `/datapack enable|disable`) ends the session; the next one
+//!   starts at once with a copy of the new packs, so every session replays on exactly the
+//!   packs it ran with;
+//! - `meta.json`: `format`, `minecraft` (the version the packets are of), `soulshale` (the
+//!   server's version), `seed`, `day_time`, `game_time`, `weather`, `difficulty`,
+//!   `datapacks` (the enabled packs in load order: `id`, and for a pack of the world's folder
+//!   `copy`, its name in `level/datapacks/`, and `sha256` of its content, or `error` when it
+//!   could not be copied); written
 //!   again every minute, on a mark and at the end with `ticks` (so far), `ended`, `marked`,
 //!   `marks` (`[{"tick":t,"note":"..."}]`, `/soulshale session mark [<note>]`; the note is
 //!   not in the packets), `activity` (counts of what the Java players did, and its `score`, to pick
@@ -96,6 +106,11 @@ pub(crate) struct SessionStart {
     pub(crate) difficulty: &'static str,
     /// What else changes the simulation now ([`settings`]), a JSON object.
     pub(crate) settings: String,
+    /// The enabled data packs in load order: id and, for one of the world's folder, its
+    /// folder or zip file.
+    pub(crate) packs: Vec<(String, Option<PathBuf>)>,
+    /// The reloads applied so far (see `DataPacks::applied`).
+    pub(crate) packs_applied: u64,
 }
 
 /// The session recording of one world.
@@ -176,6 +191,8 @@ struct Session {
     last_untracked: Option<u64>,
     /// The anonymous ids of the recorded players that were operators when they joined.
     operators: Vec<String>,
+    /// The reloads applied when it started: another count ends it.
+    packs_applied: u64,
 }
 
 /// What the players of a session did: busy sessions can be picked first.
@@ -921,6 +938,33 @@ impl SessionRecording {
         Mark::Marked(session.tick)
     }
 
+    /// Before a session starts: a running one ends when the loaded data packs changed since
+    /// it started (`applied`, see `DataPacks::applied`).
+    pub(crate) fn packs_applied(&mut self, applied: u64) {
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|s| s.packs_applied != applied)
+        {
+            self.end("the data packs changed");
+        }
+    }
+
+    /// Ends the running session.
+    fn end(&mut self, why: &str) {
+        let Some(mut session) = self.session.take() else {
+            return;
+        };
+        let _ = session.out.flush();
+        session.write_meta(true);
+        log::info!(
+            "Session recording ended after {} ticks ({why}): {}",
+            session.tick,
+            session.dir.display()
+        );
+        self.finish(session.dir);
+    }
+
     /// After the tick's packets: the players that left; the session ends without players.
     pub(crate) fn end_tick(
         &mut self,
@@ -945,16 +989,7 @@ impl SessionRecording {
         session.tick += 1;
         let running = entities.all_players().any(|(_, p)| counts(p));
         if !running {
-            let _ = session.out.flush();
-            session.write_meta(true);
-            log::info!(
-                "Session recording ended after {} ticks: {}",
-                session.tick,
-                session.dir.display()
-            );
-            let dir = session.dir.clone();
-            self.session = None;
-            self.finish(dir);
+            self.end("no players");
         } else if session.tick.is_multiple_of(200) {
             let _ = session.out.flush();
             if session.tick.is_multiple_of(1200) {
@@ -998,9 +1033,13 @@ impl Session {
         } else {
             None
         };
+        let packs = copy_packs(&start.packs, &dir.join("level").join("datapacks"));
         let meta_head = format!(
-            "{{\"format\":1,\"seed\":{},\"day_time\":{},\"game_time\":{},\"weather\":\"{}\",\
-             \"difficulty\":\"{}\",\"server\":{server},\"settings\":{}",
+            "{{\"format\":1,\"minecraft\":\"{}\",\"soulshale\":\"{}\",\"seed\":{},\
+             \"day_time\":{},\"game_time\":{},\"weather\":\"{}\",\"difficulty\":\"{}\",\
+             \"server\":{server},\"settings\":{},\"datapacks\":{packs}",
+            soulshale_data::version::VERSION_ID,
+            env!("CARGO_PKG_VERSION"),
             start.seed,
             start.day_time,
             start.game_time,
@@ -1029,6 +1068,7 @@ impl Session {
             checkpointed: None,
             last_untracked: None,
             operators: Vec::new(),
+            packs_applied: start.packs_applied,
         };
         Ok((session, converting))
     }
@@ -1409,6 +1449,78 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
         if entry.file_type()?.is_file() {
             std::fs::copy(entry.path(), to.join(entry.file_name()))?;
         }
+    }
+    Ok(())
+}
+
+/// Copies the packs of the world's folder among `packs` into `to` (`<nnn>-<file name>`, in
+/// load order) and returns the `datapacks` entry of `meta.json` (a pack that cannot be copied
+/// has its `error` there).
+fn copy_packs(packs: &[(String, Option<PathBuf>)], to: &Path) -> serde_json::Value {
+    use sha2::Digest as _;
+    let mut out = Vec::new();
+    for (n, (id, file)) in packs.iter().enumerate() {
+        let Some(file) = file else {
+            out.push(serde_json::json!({"id": id}));
+            continue;
+        };
+        let name = file
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let copy = format!("{n:03}-{name}");
+        let mut hash = sha2::Sha256::new();
+        let copied = std::fs::create_dir_all(to)
+            .and_then(|()| copy_tree(file, &to.join(&copy), Path::new(""), &mut hash));
+        out.push(match copied {
+            Ok(()) => serde_json::json!({
+                "id": id,
+                "copy": copy,
+                "sha256": hash.finalize().iter().fold(String::new(), |mut out, b| {
+                    let _ = write!(out, "{b:02x}");
+                    out
+                }),
+            }),
+            // Removed or changed on disk since it was loaded: the replay cannot have it.
+            Err(e) => {
+                log::warn!("Session data pack {id}: {e}");
+                serde_json::json!({"id": id, "error": e.to_string()})
+            }
+        });
+    }
+    serde_json::Value::Array(out)
+}
+
+/// Copies the file or folder `from` to `to` (links are left out), hashing the relative path
+/// and content of each file in name order.
+fn copy_tree(from: &Path, to: &Path, rel: &Path, hash: &mut sha2::Sha256) -> std::io::Result<()> {
+    use sha2::Digest as _;
+    let kind = std::fs::symlink_metadata(from)?.file_type();
+    if kind.is_file() {
+        hash.update(rel.to_string_lossy().as_bytes());
+        hash.update([0]);
+        let mut src = std::fs::File::open(from)?;
+        let mut dst = std::fs::File::create(to)?;
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            let n = std::io::Read::read(&mut src, &mut buf)?;
+            let Some(chunk) = buf.get(..n).filter(|c| !c.is_empty()) else {
+                break;
+            };
+            hash.update(chunk);
+            dst.write_all(chunk)?;
+        }
+        return Ok(());
+    }
+    if !kind.is_dir() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(to)?;
+    let mut entries: Vec<_> = std::fs::read_dir(from)?.collect::<Result<_, _>>()?;
+    entries.sort_by_key(std::fs::DirEntry::file_name);
+    for entry in entries {
+        let name = entry.file_name();
+        copy_tree(&entry.path(), &to.join(&name), &rel.join(&name), hash)?;
     }
     Ok(())
 }

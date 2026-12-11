@@ -134,6 +134,14 @@ public final class ParityHooks {
                     ((Holder<PoiType>) k).value())));
   }
 
+  /**
+   * Replaces the {@code activeEffects} map of a new {@code LivingEntity}: its effects in the
+   * order they were added instead of their holders' identity hash order.
+   */
+  public static <K, V> java.util.Map<K, V> effectMap(java.util.Map<K, V> map) {
+    return new java.util.LinkedHashMap<>(map);
+  }
+
   /** Starts a scenario: unique seeds from the start, no entity stream yet. */
   public static synchronized void reset() {
     scenario = true;

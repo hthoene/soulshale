@@ -31,8 +31,8 @@ const GOLDEN_SRC: &str = "tools/extractor/src/dev/soulshale/extractor/golden";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Key {
     pub(crate) minecraft: String,
-    jar_sha1: String,
-    jar_url: String,
+    pub(crate) jar_sha1: String,
+    pub(crate) jar_url: String,
     harness: u32,
 }
 
@@ -629,7 +629,9 @@ pub(crate) fn agent_jar(classes: &Path, work_dir: &Path) -> Result<PathBuf> {
     )?;
     let jar = work_dir.join("golden-agent.jar");
     let mut cmd = Command::new(java_tool("jar"));
+    // A fixed date: the same classes give the same jar (the Vanilla trace cache's key).
     cmd.arg("--create")
+        .arg("--date=1980-01-01T00:00:02Z")
         .arg("--file")
         .arg(&jar)
         .arg("--manifest")

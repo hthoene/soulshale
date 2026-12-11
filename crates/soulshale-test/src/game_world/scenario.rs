@@ -5,7 +5,7 @@ use super::{
 };
 use crate::scenario::{EntitySpec, Hurt};
 use crate::trace::{EntityObs, TickObs};
-use crate::world::ScenarioWorld;
+use crate::world::{ScenarioWorld, SectionRead};
 use light::{storing_sections, visible_light};
 use soulshale_base::random::LegacyRandom;
 use soulshale_base::{BlockPos, ChunkPos, Vec3};
@@ -25,6 +25,17 @@ impl ScenarioWorld for GameWorld {
     /// Like the recorder's `getChunkNow`, which puts the chunk into the chunk cache.
     fn is_loaded(&self, pos: BlockPos) -> bool {
         self.level.is_loaded(pos) && self.level.chunks.chunk_now(pos.chunk())
+    }
+
+    fn section_blocks(&self, chunk: ChunkPos, section_y: i32) -> SectionRead<'_> {
+        if !self.is_loaded(BlockPos::new(chunk.x << 4, 0, chunk.z << 4)) {
+            return SectionRead::Unloaded;
+        }
+        // `block` reads through the same view: `None` outside the build height.
+        match self.level.view().chunks().section_blocks(chunk, section_y) {
+            Some(blocks) => SectionRead::Blocks(blocks),
+            None => SectionRead::Unknown,
+        }
     }
 
     fn set_forced(&mut self, chunks: &[ChunkPos], forced: bool) -> Result<(), String> {

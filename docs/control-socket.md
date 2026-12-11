@@ -20,7 +20,8 @@ answer. Answers have `"ok": true` or `"ok": false` with an `error`.
 | Request | Answer |
 |---|---|
 | `{"op":"state"}` | `state` (`starting`, `awake`, `asleep`, `stopping`), `players`; awake also `max_players`, `version`, `mc_version`, and over the last 100 ticks `tps` (at most the tick rate), `mspt_ms` (mean milliseconds per tick) and `tick_p95_ms`, plus the loaded `chunks` and `entities` of all worlds |
-| `{"op":"run","line":"gamerule keep_inventory true","source":"console"}` | `feedback`: the command's messages, one per entry. Runs like an RCON command at permission level 4; [blocked commands](commands.md#blocking-commands) are refused (`"error":"blocked on this server ..."`) unless `source` is `admin`, which runs at the level above. The line has no slash; control characters are removed, at most 1000 characters |
+| `{"op":"run","line":"gamerule keep_inventory true","source":"console"}` | `feedback`: the command's messages, one per entry. Runs like an RCON command at permission level 4; [blocked commands](commands.md#blocking-commands) are refused (`"error":"blocked on this server ..."`) unless `source` is `admin`, which runs at the level above. `admin` is only accepted from a client running as root or as the server's own user (checked with the socket's peer credentials); others get an error. The line has no slash; control characters are removed, at most 1000 characters. With `"colors":true` the feedback keeps its colours as `§` codes (`§a`, `§x§r§r§g§g§b§b`) |
+| `{"op":"suggest","line":"gamerule ke","source":"console"}` | Tab completion like the server console's: `suggestions` (texts, at most `commands.max-suggestions`) and `start`, the character offset in `line` where the range they replace begins (`{"start":9,"suggestions":["keep_inventory"]}`). Spaces at the end count (`"gamerule "` lists the rules). The same command tree and providers as for players, at permission level 4: [blocked commands](commands.md#blocking-commands) are never suggested unless `source` is `admin`. Never waits for a start or wakes a sleeping server: then the list is empty |
 | `{"op":"query","what":"ops"}` | `data`: `ops` `[{"name","level"}]`, `whitelist` `{"enabled","names"}`, `bans` (names), `difficulty` (`"normal"`), `gamerules` (`{"keep_inventory":false,...}`) |
 | `{"op":"save"}` | once everything is saved and written |
 | `{"op":"backup","name":"last-sleep"}` | `path`: the backup once written (with `backup.format = "zip"`: `backups/<level-name>-<time>-<name>.zip`, entries `world/...`). The name is optional (letters, digits, `-`, `_`); named backups are not rotated |
@@ -45,7 +46,14 @@ keeps the socket and answers `state` (`asleep`), `stop`, `move_out` (a stop) and
 (from `logs/latest.log`) itself. Any other request wakes the server, which then answers it on
 the same connection and sends it `wake`.
 
-`log` lines are plain text; with `log-ips=false` in `server.properties` every IP address in
+`log` lines are plain text. A line with colours (the server's coloured messages, plugin
+output with ANSI colours) has them in `colored` as well, as `§` codes:
+
+```json
+{"event":"log","line":"[10:21:09] [Server thread/INFO]: Saved the game","colored":"[10:21:09] [Server thread/INFO]: §aSaved the game"}
+```
+
+With `log-ips=false` in `server.properties` every IP address in
 them (and in the console and `logs/latest.log`) is replaced by `<ip hidden>`.
 
 With `debug.session-recording`, a finished session folder gets an empty file `complete` (after

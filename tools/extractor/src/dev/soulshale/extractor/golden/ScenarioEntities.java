@@ -113,6 +113,16 @@ final class ScenarioEntities {
   /** Also records the locator bar packets ({@code "client_waypoints"}). */
   boolean clientWaypoints;
 
+  /**
+   * Also records every clientbound play packet in the order sent ({@code "client_packets"},
+   * {@code "wire"} in the frames, see {@code packet_stream.rs} in {@code soulshale-test}).
+   */
+  boolean clientPackets;
+
+  /** The packets whose bodies the wire holds as length and hash only (chunk data, light). */
+  private static final java.util.Set<String> DIGESTED_PACKETS =
+      java.util.Set.of("level_chunk_with_light", "light_update", "chunks_biomes");
+
   private static final java.util.Set<String> EFFECT_PACKETS =
       java.util.Set.of("sound", "swing_animation");
 
@@ -608,18 +618,29 @@ final class ScenarioEntities {
               net.minecraft.network.RegistryFriendlyByteBuf.decorator(server.registryAccess()));
     }
     StringBuilder sb = new StringBuilder(",\"packets\":{");
+    StringBuilder wire = new StringBuilder(",\"wire\":{");
     boolean firstPlayer = true;
     for (Map.Entry<String, EmbeddedChannel> entry : channels.entrySet()) {
       EmbeddedChannel channel = entry.getValue();
       channel.flushOutbound();
       List<net.minecraft.network.protocol.Packet<?>> sent = new ArrayList<>();
+      // Every packet as the connection's encoder writes it: a bundle between two delimiters
+      // (null here).
+      List<net.minecraft.network.protocol.Packet<?>> wired = new ArrayList<>();
       Object m;
       while ((m = channel.readOutbound()) != null) {
         if (m instanceof net.minecraft.network.protocol.BundlePacket<?> bundle) {
           bundle.subPackets().forEach(sent::add);
+          wired.add(null);
+          bundle.subPackets().forEach(wired::add);
+          wired.add(null);
         } else if (m instanceof net.minecraft.network.protocol.Packet<?> packet) {
           sent.add(packet);
+          wired.add(packet);
         }
+      }
+      if (clientPackets) {
+        wire(wire, entry.getKey(), wired, firstPlayer);
       }
       sb.append(firstPlayer ? "" : ",").append('"').append(entry.getKey()).append("\":[");
       firstPlayer = false;
@@ -657,6 +678,10 @@ final class ScenarioEntities {
       }
       sb.append(']');
     }
+    sb.append('}');
+    if (clientPackets) {
+      sb.append(wire).append('}');
+    }
     // The client acknowledges every chunk batch it got, so chunks keep coming.
     for (ServerPlayer p : acknowledging) {
       handle(
@@ -664,7 +689,72 @@ final class ScenarioEntities {
           new net.minecraft.network.protocol.game.ServerboundChunkBatchReceivedPacket(
               CHUNKS_PER_TICK));
     }
-    return sb.append('}').toString();
+    return sb.toString();
+  }
+
+  /** The hex of the bundle delimiter's id (its body is empty). */
+  private String bundleDelimiter;
+
+  /**
+   * {@code "<player>":["<id + body hex>" or "<id hex>#<length>:<hash>", ...]}: every packet a
+   * player's connection sent, in order; the packets of {@link #DIGESTED_PACKETS} as the length
+   * and the 64-bit FNV-1a hash (hex) of their id and body.
+   */
+  private void wire(
+      StringBuilder sb,
+      String player,
+      List<net.minecraft.network.protocol.Packet<?>> packets,
+      boolean firstPlayer) {
+    if (bundleDelimiter == null) {
+      net.minecraft.network.protocol.game.GameProtocols.CLIENTBOUND_TEMPLATE.details().listPackets(
+          (type, id) -> {
+            if (type.id().getPath().equals("bundle_delimiter")) {
+              io.netty.buffer.ByteBuf b = io.netty.buffer.Unpooled.buffer();
+              net.minecraft.network.VarInt.write(b, id);
+              byte[] bytes = new byte[b.readableBytes()];
+              b.readBytes(bytes);
+              bundleDelimiter = java.util.HexFormat.of().formatHex(bytes);
+            }
+          });
+    }
+    sb.append(firstPlayer ? "" : ",").append('"').append(player).append("\":[");
+    for (int i = 0; i < packets.size(); i++) {
+      if (packets.get(i) == null) {
+        sb.append(i == 0 ? "\"" : ",\"").append(bundleDelimiter).append('"');
+        continue;
+      }
+      @SuppressWarnings("unchecked")
+      net.minecraft.network.protocol.Packet<
+              ? super net.minecraft.network.protocol.game.ClientGamePacketListener>
+          typed =
+              (net.minecraft.network.protocol.Packet<
+                      ? super net.minecraft.network.protocol.game.ClientGamePacketListener>)
+                  packets.get(i);
+      io.netty.buffer.ByteBuf buf = io.netty.buffer.Unpooled.buffer();
+      clientbound.codec().encode(buf, typed);
+      byte[] bytes = new byte[buf.readableBytes()];
+      buf.readBytes(bytes);
+      sb.append(i == 0 ? "\"" : ",\"");
+      if (DIGESTED_PACKETS.contains(typed.type().id().getPath())) {
+        int idLength = 1;
+        while ((bytes[idLength - 1] & 0x80) != 0) {
+          idLength++;
+        }
+        long hash = 0xcbf29ce484222325L;
+        for (byte b : bytes) {
+          hash = (hash ^ (b & 0xff)) * 0x100000001b3L;
+        }
+        sb.append(java.util.HexFormat.of().formatHex(bytes, 0, idLength))
+            .append('#')
+            .append(bytes.length)
+            .append(':')
+            .append(java.util.HexFormat.of().toHexDigits(hash));
+      } else {
+        sb.append(java.util.HexFormat.of().formatHex(bytes));
+      }
+      sb.append('"');
+    }
+    sb.append(']');
   }
 
   /** The chunk rate the scenario clients ask for ({@code chunk_batch_received}). */

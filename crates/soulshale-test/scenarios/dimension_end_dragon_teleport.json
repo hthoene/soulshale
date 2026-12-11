@@ -3,6 +3,7 @@
   "dimensions": true,
   "end": "normal",
   "client_view": true,
+  "client_packets": true,
   "dimension": "minecraft:the_end",
   "rules": {"spawn_monsters": "false"},
   "region": [[-3, 99, 13], [3, 103, 19]],

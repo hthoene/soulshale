@@ -10,6 +10,8 @@ use std::sync::OnceLock;
 use soulshale_data::block::{BLOCK_COUNT, BlockId, BlockState};
 
 mod blocks;
+#[cfg(test)]
+mod kinds;
 #[allow(
     unused_imports,
     reason = "re-exports the split-off items to the sibling modules"

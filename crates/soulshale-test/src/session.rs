@@ -11,6 +11,9 @@
 //! far that the region would exceed [`LARGE_REGION`] blocks is cut before that tick (a replay
 //! that observes more is too slow and too big for the recorder).
 //!
+//! A session with data packs (`level/datapacks/`, the enabled packs of the recorded world)
+//! replays with `dimensions` and them as `world.level`, so both servers load the same packs.
+//!
 //! Bedrock players (#434, [`bedrock_players`]) are left out like the other players of a
 //! scenario with `only`: their inputs come from the Bedrock frontend, not from a Java client,
 //! so Vanilla cannot judge them. The scenario lists them in `bedrock_players`; one without
@@ -321,7 +324,10 @@ pub fn scenario_from(
     let world = std::fs::canonicalize(&start.world)
         .map_err(|e| format!("{}: {e}", start.world.display()))?;
     let mut entities = Vec::new();
-    let settings = Settings::of(&meta, state);
+    let level = dir.join("level");
+    let packs_copied =
+        std::fs::read_dir(level.join("datapacks")).is_ok_and(|mut d| d.next().is_some());
+    let settings = Settings::of(&meta, state, packs_copied);
     let mut actions = settings.actions.clone();
     let mut last = 0u32;
     let (mut min, mut max) = ([i32::MAX; 3], [i32::MIN; 3]);
@@ -437,7 +443,7 @@ pub fn scenario_from(
     for note in &settings.notes {
         let _ = write!(description, " {note}");
     }
-    Ok(json!({
+    let mut scenario = json!({
         "description": description,
         "world": {
             "seed": meta["seed"].as_i64().unwrap_or(0),
@@ -462,7 +468,13 @@ pub fn scenario_from(
         "entities": entities,
         "actions": actions,
         "bedrock_players": bedrock,
-    }))
+    });
+    // The data packs the session ran with (`level/datapacks/`) are enabled on both servers.
+    if packs_copied {
+        scenario["dimensions"] = json!(true);
+        scenario["world"]["level"] = json!(level.to_string_lossy());
+    }
+    Ok(scenario)
 }
 
 /// The players of the checkpoint `state` (not left out) into `entities` and the region.
@@ -672,7 +684,7 @@ struct Settings {
 }
 
 impl Settings {
-    fn of(meta: &Value, state: &Value) -> Settings {
+    fn of(meta: &Value, state: &Value, packs_copied: bool) -> Settings {
         let server = &meta["server"];
         let now = if state["settings"].is_object() {
             &state["settings"]
@@ -767,7 +779,7 @@ impl Settings {
                     .any(|f| f.as_str() == Some(&format!("minecraft:{p}")))
             })
             .collect();
-        if !packs.is_empty() {
+        if !packs.is_empty() && !packs_copied {
             out.notes
                 .push(format!("Data packs not reproduced: {}.", packs.join(", ")));
         }

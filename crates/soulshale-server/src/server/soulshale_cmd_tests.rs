@@ -177,6 +177,80 @@ fn console_completion_suggests_from_the_tree() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// The control socket's `suggest`: character offsets, spaces at the end count, blocked commands
+/// only for the `admin` source; `run` with `colors` keeps the colours as `§` codes.
+#[test]
+fn control_socket_suggests_without_blocked_commands() {
+    let (dir, mut server) = start(
+        "control-suggest",
+        "profile = \"vanilla\"\n[commands]\nblocked = [\"stop\"]\n",
+    );
+    step(&mut server);
+    let ask = |server: &mut Server, request: serde_json::Value| {
+        let (tx, rx) = mpsc::channel();
+        server.handle().control(
+            &request,
+            Box::new(move |answer| {
+                let _ = tx.send(answer);
+            }),
+        );
+        step(server);
+        rx.recv_timeout(Duration::from_secs(5)).expect("an answer")
+    };
+    let answer = ask(
+        &mut server,
+        serde_json::json!({"op": "suggest", "line": "gamemode cr"}),
+    );
+    assert_eq!(answer["start"], 9);
+    assert_eq!(answer["suggestions"], serde_json::json!(["creative"]));
+    let answer = ask(
+        &mut server,
+        serde_json::json!({"op": "suggest", "line": "st"}),
+    );
+    assert!(
+        !answer["suggestions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s == "stop"),
+        "{answer}"
+    );
+    let answer = ask(
+        &mut server,
+        serde_json::json!({"op": "suggest", "line": "st", "source": "admin"}),
+    );
+    assert!(
+        answer["suggestions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s == "stop"),
+        "{answer}"
+    );
+    let answer = ask(
+        &mut server,
+        serde_json::json!({"op": "suggest", "line": "gamerule "}),
+    );
+    assert_eq!(answer["start"], 9);
+    assert!(
+        answer["suggestions"].as_array().unwrap().len() > 10,
+        "{answer}"
+    );
+    let answer = ask(
+        &mut server,
+        serde_json::json!({"op": "run", "line": "soulshale version", "colors": true}),
+    );
+    assert!(answer["feedback"].to_string().contains('§'), "{answer}");
+    let answer = ask(
+        &mut server,
+        serde_json::json!({"op": "run", "line": "soulshale version"}),
+    );
+    assert!(!answer["feedback"].to_string().contains('§'), "{answer}");
+    server.stop();
+    drop(server);
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_plugin_command_runs_at_once_with_its_result() {
     // A plugin's command runs now (`soulshale.commands.run`, #600): the result comes back at

@@ -2,6 +2,7 @@
   "description": "Client view (#196): a survival player stands in an overworld nether portal, waits the portal delay and travels to the Nether, where the exit portal is created: the client gets the respawn into the Nether and the blocks of the new portal.",
   "dimensions": true,
   "client_view": true,
+  "client_packets": true,
   "dimension": "minecraft:the_nether",
   "rules": {"spawn_monsters": "false"},
   "region": [[-6, 0, -6], [6, 10, 8]],

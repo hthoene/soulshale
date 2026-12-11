@@ -45,7 +45,10 @@ rules! {
             /// that wakes takes a core from a worker at once instead of waiting for the end of the
             /// worker's time slice. Workers still get every core nobody else wants, so
             /// generation runs as fast as before on a machine with spare cores. `false`: only
-            /// `compute-nice`. With less than two cores `compute-nice` applies anyway.
+            /// `compute-nice`. With less than two cores `compute-nice` applies anyway, and so it
+            /// does when the CPU budget is below the CPUs the server may run on (a CPU quota or
+            /// `performance.budget.cpu` on a larger machine): those cores are shared with other
+            /// processes, and idle-priority workers would lose them to every one of them.
             compute_idle: bool = "compute-idle", Setting, restart = true, vanilla = true;
             /// I/O threads of the network (connections, encryption, compression of outgoing
             /// packets). 0 = one per two cores, at least 2; 1 with less than two cores, so the

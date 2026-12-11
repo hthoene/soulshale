@@ -2,6 +2,7 @@
   "tier": "fast",
   "dimensions": true,
   "client_view": "events",
+  "client_packets": true,
   "client_effects": true,
   "client_particles": true,
   "level_rng": true,

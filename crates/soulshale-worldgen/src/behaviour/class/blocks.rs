@@ -37,6 +37,7 @@ pub(super) const CLASSES: &[(Class, &[&str])] = &[
             "large_amethyst_bud",
             "medium_amethyst_bud",
             "small_amethyst_bud",
+            "ice_crystal",
         ],
     ),
     (Class::Anvil, &["anvil", "chipped_anvil", "damaged_anvil"]),

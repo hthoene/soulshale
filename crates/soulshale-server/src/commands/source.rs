@@ -53,6 +53,8 @@ pub(crate) struct RconOutput {
     /// The control socket (`admin.control-socket`): its messages one per line, at the
     /// [`level`](Self::level) of the console or of its `admin` source.
     control: Option<u8>,
+    /// Its answer keeps the colours as `§` codes.
+    colors: bool,
 }
 
 impl RconOutput {
@@ -63,11 +65,13 @@ impl RconOutput {
         }
     }
 
-    /// The output of a command of the control socket ([`crate::control`]), run at `level`.
-    pub(crate) fn control(level: u8) -> Self {
+    /// The output of a command of the control socket ([`crate::control`]), run at `level`;
+    /// `colors` keeps the colours of its answer as `§` codes.
+    pub(crate) fn control(level: u8, colors: bool) -> Self {
         Self {
             address: "control".to_owned(),
             control: Some(level),
+            colors,
             ..Self::default()
         }
     }
@@ -96,7 +100,11 @@ impl RconOutput {
             if self.control.is_some() && !text.is_empty() {
                 text.push('\n');
             }
-            text.push_str(&global.english(message));
+            if self.colors {
+                text.push_str(&global.console_text(message));
+            } else {
+                text.push_str(&global.english(message));
+            }
         }
     }
 

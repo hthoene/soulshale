@@ -11,6 +11,8 @@
 //!   Vanilla's order).
 //! - [`runner`]: runs a scenario serially and in parallel (verify mode) and compares the trace
 //!   with its golden.
+//! - [`packet_stream`]: packet-exact client parity: the packets a scenario player got, in
+//!   order, byte for byte (`"client_packets"`).
 //! - [`fuzz`]: random scenarios with a packet-level player, and their shrinking (#132).
 //! - [`session`]: recorded server sessions as scenarios on their world snapshot (#152).
 //! - [`soak`]: long scenarios (game days) against Vanilla by per-tick checksums (#166).
@@ -35,6 +37,7 @@ pub mod fuzz;
 pub mod game_world;
 pub mod generate;
 pub mod golden;
+pub mod packet_stream;
 pub mod runner;
 pub mod scenario;
 pub mod server_world;
@@ -43,6 +46,7 @@ mod snapshot;
 pub mod soak;
 pub mod stream_identity;
 pub mod trace;
+pub mod vanilla_cache;
 pub mod world;
 pub mod zone_identity;
 

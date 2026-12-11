@@ -3,6 +3,7 @@
   "tier": "fast",
   "dimensions": true,
   "client_view": true,
+  "client_packets": true,
   "player_state": true,
   "region": [[-16, -61, -16], [31, -58, 31]],
   "ticks": 28,

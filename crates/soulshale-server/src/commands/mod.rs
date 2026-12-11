@@ -1397,6 +1397,12 @@ pub(crate) fn answer_suggestions(entities: &mut Entities, global: &Global, world
 /// a slash) of the range the suggestions replace, and their texts. The same tree and providers
 /// as for players (native plugins and the Open Bukkit Layer included), from the console's level 4.
 pub fn console_suggestions(global: &Global, input: &str) -> (usize, Vec<String>) {
+    suggestions_at(global, input, 4)
+}
+
+/// [`console_suggestions`] at the permission `level` (the control socket's `admin` source sees
+/// the blocked commands).
+pub(crate) fn suggestions_at(global: &Global, input: &str, level: u8) -> (usize, Vec<String>) {
     let Some(arc) = global.arc() else {
         return (input.len(), Vec::new());
     };
@@ -1404,7 +1410,7 @@ pub fn console_suggestions(global: &Global, input: &str) -> (usize, Vec<String>)
     let source = CommandSource::new(
         arc,
         SourceKind::Console,
-        4,
+        level,
         WorldId(0),
         pos,
         (0.0, 0.0),
