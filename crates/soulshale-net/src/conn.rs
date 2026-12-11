@@ -2,7 +2,7 @@
 //! play read loop that validates and forwards packets to the world.
 
 use crate::Shared;
-use crate::auth::{AuthResult, is_valid_player_name, server_hash};
+use crate::auth::{AuthResult, is_valid_player_name};
 use crate::connections::{Holds, LoginProfile};
 use crate::limits::{ByteBudget, ConnectionGuard, RateLimiter};
 use crate::outbound::{Out, Outbound};
@@ -166,6 +166,7 @@ pub(crate) use handover::{adopt, unix_millis};
 mod playing;
 
 mod handshake_tap;
+mod legacy_login;
 #[cfg(test)]
 use handshake_tap::handshake_protocol;
 use handshake_tap::tap_handshake;
@@ -995,47 +996,6 @@ impl Conn {
             self.shown()
         );
         Ok((profile, overridden))
-    }
-
-    /// Compression from here on, both ways.
-    fn compress(&mut self, threshold: i32) {
-        self.out.control(Out::Compression(threshold));
-        if let Source::Tcp { decoder, .. } = &mut self.source {
-            decoder.set_compression(threshold);
-        }
-    }
-
-    /// The online-mode login before 26.4, for clients of older versions: RSA key exchange,
-    /// the session server join with the server hash, encryption at once.
-    async fn legacy_encrypted_login(&mut self, name: String) -> Result<GameProfile> {
-        let shared = Arc::clone(&self.shared);
-        let keys = shared.keys.as_ref().ok_or(Error::Invalid("key pair"))?;
-        let challenge: [u8; 4] = rand_bytes();
-        self.out.send(&login::LegacyEncryptionRequest {
-            server_id: String::new(),
-            public_key: RawBytes(keys.public_der().to_vec()),
-            challenge: RawBytes(challenge.to_vec()),
-            should_authenticate: true,
-        });
-        // The client asks the session server now; open our connection to it meanwhile.
-        let auth = Arc::clone(&self.shared.authenticator);
-        drop(tokio::task::spawn_blocking(move || auth.prepare()));
-        let key = self.recv(login::LegacyKey::decode_packet).await?;
-        // RSA off the I/O threads, bounded in number and by the login deadline.
-        let rsa = Arc::clone(&shared);
-        let secret = crate::auth::off_io(&shared.rsa_permits, self.deadline, move || {
-            let keys = rsa.keys.as_ref().ok_or("key pair")?;
-            keys.decrypt_response(&key.shared_secret.0, &key.challenge.0, &challenge)
-        })
-        .await
-        .ok_or(End::Timeout)?
-        .map_err(Error::Invalid)?;
-        if let Source::Tcp { decoder, .. } = &mut self.source {
-            decoder.enable_encryption(&secret);
-        }
-        self.out.control(Out::LegacyEncryption(secret));
-        let hash = server_hash("", &secret, keys.public_der());
-        self.authenticate(name, hash).await
     }
 
     /// The online-mode login of 26.4 (`ServerLoginPacketListenerImpl.handleHello` to

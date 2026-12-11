@@ -657,8 +657,7 @@ fn on_use_tick(
     }
 }
 
-/// `Consumable.emitParticlesAndSounds` with the player's random: the particle draws, the
-/// volume and pitch draws of a present sound (26.4), then the sound for everyone else.
+/// `Consumable.emitParticlesAndSounds` with the player's random (sound draws only for a sound).
 fn emit(ents: &mut Entities, env: &mut Env<'_>, player: EntityId, c: &Consumable, particles: i32) {
     let Some(pos) = ents.store.get(player).map(|e| e.pos()) else {
         return;

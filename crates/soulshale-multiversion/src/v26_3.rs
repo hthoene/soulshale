@@ -239,7 +239,7 @@ impl ClientboundStep for Clientbound {
         let mut r = Reader::new(body);
         let id = r.varint()?;
         match state {
-            State::Login => return login(table, id, &mut r, out),
+            State::Login => return Ok(login(table, id, &mut r, out)),
             State::Play if id == npc::ADD_ENTITY_MOTION => {
                 // The impulse of the client's own player goes with the next `explode`.
                 let entity = r.varint()?;
@@ -294,25 +294,25 @@ impl ClientboundStep for Clientbound {
 /// Login: the 26.3 names of the RSA login packets the server sends translated clients, and
 /// `login_finished` without the connection options (26.3 turns compression on when
 /// `login_compression` arrives).
-fn login(table: &PacketTable, id: i32, r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<bool> {
+fn login(table: &PacketTable, id: i32, r: &mut Reader<'_>, out: &mut Vec<u8>) -> bool {
     let old = match id {
         nlc::KEY => g::old_login_clientbound::HELLO,
         nlc::SETUP_COMPRESSION => g::old_login_clientbound::LOGIN_COMPRESSION,
-        nlc::APPLY_OPTIONS => return Ok(false),
+        nlc::APPLY_OPTIONS => return false,
         nlc::LOGIN_FINISHED => {
             write_varint(out, g::old_login_clientbound::LOGIN_FINISHED);
             let rest = r.take_rest();
             out.extend_from_slice(rest.get(..rest.len().saturating_sub(1)).unwrap_or(&[]));
-            return Ok(true);
+            return true;
         }
         _ => match table.older(id) {
             Some(old) => old,
-            None => return Ok(false),
+            None => return false,
         },
     };
     write_varint(out, old);
     out.extend_from_slice(r.take_rest());
-    Ok(true)
+    true
 }
 
 /// `transfer`: 26.4 added the properties the client sends on; 26.3 has host and port.
@@ -343,7 +343,6 @@ impl Clientbound {
         out: &mut Vec<u8>,
         ctx: &Ctx<'_>,
     ) -> Result<bool> {
-        let maps = self.maps();
         match id {
             npc::LEVEL_CHUNK_WITH_LIGHT => {
                 io::bytes(r, out, 8)?;
@@ -422,7 +421,6 @@ impl Clientbound {
                 r.f32()?;
                 io::bytes(r, out, 1)?;
             }
-            npc::BLOCK_ENTITY_DATA => out.extend_from_slice(r.take_rest()),
             npc::UPDATE_MOB_EFFECT | npc::REMOVE_MOB_EFFECT => {
                 io::varint(r, out)?;
                 let Some(effect) = g::MOB_EFFECT.older(r.varint()?) else {
@@ -439,6 +437,20 @@ impl Clientbound {
                 write_varint(out, menu);
                 out.extend_from_slice(r.take_rest());
             }
+            _ => return self.play_world(id, r, out, ctx),
+        }
+        Ok(true)
+    }
+
+    fn play_world(
+        &mut self,
+        id: i32,
+        r: &mut Reader<'_>,
+        out: &mut Vec<u8>,
+        ctx: &Ctx<'_>,
+    ) -> Result<bool> {
+        let maps = self.maps();
+        match id {
             npc::UPDATE_ADVANCEMENTS => self.advancements(r, out)?,
             npc::MERCHANT_OFFERS => {
                 io::varint(r, out)?;
@@ -524,6 +536,20 @@ impl Clientbound {
                 out.extend_from_slice(&data.to_be_bytes());
                 io::bytes(r, out, 1)?;
             }
+            _ => return self.play_entities(id, r, out, ctx),
+        }
+        Ok(true)
+    }
+
+    fn play_entities(
+        &mut self,
+        id: i32,
+        r: &mut Reader<'_>,
+        out: &mut Vec<u8>,
+        ctx: &Ctx<'_>,
+    ) -> Result<bool> {
+        let maps = self.maps();
+        match id {
             npc::ADD_ENTITY => {
                 io::varint(r, out)?;
                 io::bytes(r, out, 16)?;
@@ -854,13 +880,11 @@ fn argument(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<()> {
                 "minecraft:pattern" => return Err(Error::Invalid("pattern argument")),
                 _ => true,
             };
-            match g::COMMAND_ARGUMENT_TYPE.older(id).filter(|_| known) {
-                Some(old) => old,
-                None => {
-                    string(out, 2);
-                    return Ok(());
-                }
-            }
+            let Some(old) = g::COMMAND_ARGUMENT_TYPE.older(id).filter(|_| known) else {
+                string(out, 2);
+                return Ok(());
+            };
+            old
         }
     };
     if old < 0 {

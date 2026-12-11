@@ -167,6 +167,7 @@ pub(crate) fn biome_sections(
 /// Biomes per block (26.4: 16³ entries, a palette up to 8 bits, else the global palette of
 /// `global_new` bits) → biomes per 4³ cell (`old`, 64 entries): each cell takes the biome of
 /// the block at its centre.
+#[allow(clippy::many_single_char_names, reason = "cell coordinates x, z, y")]
 pub(crate) fn block_biomes_to_cells(
     r: &mut Reader<'_>,
     out: &mut Vec<u8>,
@@ -198,12 +199,14 @@ pub(crate) fn block_biomes_to_cells(
         for (cell, value) in cells.iter_mut().enumerate() {
             // Cell index (y << 4 | z << 2 | x), block index (y << 8 | z << 4 | x).
             let (x, z, y) = (cell & 3, (cell >> 2) & 3, cell >> 4);
-            let block = ((y * 4 + 2) << 8) | ((z * 4 + 2) << 4) | (x * 4 + 2);
+            let block = (((y << 2) | 2) << 8) | (((z << 2) | 2) << 4) | ((x << 2) | 2);
+            let start = block.checked_div(per).unwrap_or(0).saturating_mul(8);
             let word = data
-                .get((block / per) * 8..(block / per) * 8 + 8)
+                .get(start..start.saturating_add(8))
                 .and_then(|w| <[u8; 8]>::try_from(w).ok())
                 .map_or(0, u64::from_be_bytes);
-            let shift = u32::try_from((block % per).saturating_mul(usize::from(bits))).unwrap_or(0);
+            let index = block.checked_rem(per).unwrap_or(0);
+            let shift = u32::try_from(index.saturating_mul(usize::from(bits))).unwrap_or(0);
             let raw = i32::try_from((word >> shift) & mask).unwrap_or(0);
             let id = match &palette {
                 Some(p) => usize::try_from(raw)
