@@ -35,6 +35,9 @@ impl ServerWorld {
             self.begin_profile_tick();
         }
         let started = Instant::now();
+        self.players
+            .recording
+            .packs_applied(ctx.global.packs.applied());
         if self.players.recording.wants_start(&self.level.entities) {
             self.start_session_recording(ctx.global);
         } else if let Some(players) = self.players.recording.checkpoint_due() {

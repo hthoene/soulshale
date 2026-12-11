@@ -11,6 +11,9 @@
 //! far that the region would exceed [`LARGE_REGION`] blocks is cut before that tick (a replay
 //! that observes more is too slow and too big for the recorder).
 //!
+//! A session with data packs (`level/datapacks/`, the enabled packs of the recorded world)
+//! replays with `dimensions` and them as `world.level`, so both servers load the same packs.
+//!
 //! Bedrock players (#434, [`bedrock_players`]) are left out like the other players of a
 //! scenario with `only`: their inputs come from the Bedrock frontend, not from a Java client,
 //! so Vanilla cannot judge them. The scenario lists them in `bedrock_players`; one without
@@ -364,7 +367,7 @@ pub fn scenario_from(
     }
     let region = region(min, max);
     let description = description(dir, only, start, state, cut, &bedrock);
-    Ok(json!({
+    let mut scenario = json!({
         "description": description,
         "world": {
             "seed": meta["seed"].as_i64().unwrap_or(0),
@@ -386,7 +389,14 @@ pub fn scenario_from(
         "entities": entities,
         "actions": actions,
         "bedrock_players": bedrock,
-    }))
+    });
+    // The data packs the session ran with (`level/datapacks/`) are enabled on both servers.
+    let level = dir.join("level");
+    if std::fs::read_dir(level.join("datapacks")).is_ok_and(|mut d| d.next().is_some()) {
+        scenario["dimensions"] = json!(true);
+        scenario["world"]["level"] = json!(level.to_string_lossy());
+    }
+    Ok(scenario)
 }
 
 /// The players of the checkpoint `state` (not left out) into `entities` and the region.

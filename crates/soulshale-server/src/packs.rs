@@ -36,6 +36,8 @@ pub(crate) struct DataPacks {
     reloading: Mutex<()>,
     /// Counts reloads, so a failed one restores the selection only if no other followed.
     generation: AtomicU64,
+    /// Counts the reloads applied: the loaded packs changed (session recordings start anew).
+    applied: AtomicU64,
     /// Reloads load on the calling thread (the parity harness, whose ticks must not depend on
     /// how fast a worker loads); they are still applied at the next global pre-phase.
     synchronous: bool,
@@ -100,6 +102,7 @@ pub(crate) fn select(
             loaded: None,
             reloading: Mutex::new(()),
             generation: AtomicU64::new(0),
+            applied: AtomicU64::new(0),
             synchronous: false,
             plugin_recipes: crate::plugin_recipes::PluginRecipes::default(),
         },
@@ -176,6 +179,24 @@ impl DataPacks {
             .collect()
     }
 
+    /// How many reloads were applied since the start.
+    pub(crate) fn applied(&self) -> u64 {
+        self.applied.load(Ordering::Acquire)
+    }
+
+    /// The selected packs in load order: id and, for a pack of the world's `datapacks`
+    /// folder, its folder or zip file.
+    pub(crate) fn selected_sources(&self) -> Vec<(String, Option<PathBuf>)> {
+        let repo = self.repository();
+        repo.selected_packs()
+            .into_iter()
+            .map(|p| {
+                let file = (p.source == repository::PackSource::World).then(|| p.path().to_owned());
+                (p.id.clone(), file)
+            })
+            .collect()
+    }
+
     /// The packs as loaded at start (`None` without the Vanilla pack).
     pub(crate) fn loaded(&self) -> Option<&Arc<LoadedPacks>> {
         self.loaded.as_ref()
@@ -246,10 +267,6 @@ impl DataPacks {
 
     /// The end of `reloadResources` on the server thread: the new tags and functions
     /// (`#minecraft:load` runs next tick); players and joining clients get the tags.
-    #[allow(
-        clippy::unused_self,
-        reason = "applies the reload of this pack state; the global holds what it swaps"
-    )]
     fn apply(&self, global: &Global, reloaded: Reloaded, network: Option<&soulshale_net::Network>) {
         if let Some((tags, network_tags)) = reloaded.tags {
             global.systems.set_tags(tags);
@@ -287,6 +304,7 @@ impl DataPacks {
             .systems
             .set_advancements(reloaded.advancements, reloaded.advancement_roots);
         crate::progress::reload_advancements(global);
+        self.applied.fetch_add(1, Ordering::AcqRel);
     }
 }
 

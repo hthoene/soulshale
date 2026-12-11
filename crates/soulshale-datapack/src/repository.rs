@@ -197,6 +197,13 @@ impl Pack {
         }
     }
 
+    /// The pack's folder or zip file.
+    pub fn path(&self) -> &Path {
+        match &self.location {
+            Location::Dir(path) | Location::Zip(path) => path,
+        }
+    }
+
     /// `Pack.open`: the pack's directory (a zip pack is extracted below `cache` first) and its
     /// overlay directories.
     pub fn open(&self, cache: &Path) -> Result<OpenedPack, Error> {

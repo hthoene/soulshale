@@ -77,6 +77,8 @@ impl ServerWorld {
                 soulshale_game::survival::rules::Difficulty::Normal => "normal",
                 soulshale_game::survival::rules::Difficulty::Hard => "hard",
             },
+            packs: global.packs.selected_sources(),
+            packs_applied: global.packs.applied(),
         }
     }
 }
