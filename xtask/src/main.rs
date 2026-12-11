@@ -42,6 +42,7 @@
 //! cargo xtask bench commands <scenario>
 //! cargo xtask lints
 //! cargo xtask size [--update] | size --binary <file> --key <os-arch/file> [--update] [--warn]
+//! cargo xtask idle-cpu [--binary <file>] [--loadbot <file>] [--seconds N]
 //! cargo xtask callgrind -p <package> (--test <name> | --bench <name> | --lib) [--base <rev>] [--set K=V,...]... [-- <args>]
 //! cargo xtask setup [--global] | regen
 //! cargo xtask clean-stale [--auto] [--dry-run] [--every MIN] [--<kind>-hours N] [--<kind>-gib N] [<dir>...]
@@ -65,6 +66,7 @@ mod devenv;
 mod docker;
 mod egg;
 mod golden;
+mod idlecpu;
 mod lints;
 mod loadtest;
 mod merge;
@@ -464,6 +466,14 @@ pub const USAGE: &str = "usage:
   cargo xtask size --binary <file> --key <os-arch/file> [--update] [--warn]
       The same for a prebuilt release binary against its [release] entry (release
       workflow); --warn reports growth as a warning instead of failing.
+  cargo xtask idle-cpu [--binary <file>] [--loadbot <file>] [--seconds N]
+      The busy-loop and idle-CPU guard (#975): two release-fast servers (vanilla profile,
+      small world), one with a player, the console, control socket, RCON and Query clients
+      (idle, half-closed, dropped) open, one that slept and a player's login woke. Measures
+      every thread's CPU time and context switches over N seconds (default 20) and fails when
+      a thread uses more than a few % of a core, never waits (almost only involuntary context
+      switches) or a server's total is over its budget; prints the threads. Builds both
+      binaries (release-fast) unless given. Linux only.
   cargo xtask callgrind -p <package> (--test <name> | --bench <name> | --lib) [--base <rev>]
                         [--profile <name>] [--set K=V[,K=V...]]... [--top N] [--jobs N]
                         [-- <test binary args>]
@@ -556,6 +566,7 @@ fn main() -> ExitCode {
         ["bench", rest @ ..] => bench::run(&repo_root(), rest),
         ["lints", rest @ ..] => lints::run(&repo_root(), rest),
         ["size", rest @ ..] => size::run(&repo_root(), rest),
+        ["idle-cpu", rest @ ..] => idlecpu::run(&repo_root(), rest),
         ["callgrind", rest @ ..] => callgrind::run(&repo_root(), rest),
         ["setup", rest @ ..] => merge::setup(rest),
         ["regen"] => merge::regen(&repo_root()),
