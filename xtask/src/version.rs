@@ -47,6 +47,22 @@ fn pinned(root: &Path) -> Result<String> {
         .ok_or_else(|| "version.toml: `id` is missing".to_owned())
 }
 
+/// A newer release the switch is being prepared for (`data/vanilla/port.toml`, `version = "<id>"`):
+/// `check` reports it as a warning instead of failing while the port is under way.
+fn port(root: &Path) -> Result<Option<String>> {
+    let path = root.join("data/vanilla/port.toml");
+    if !path.exists() {
+        return Ok(None);
+    }
+    let port: toml::Table = read(&path)?
+        .parse()
+        .map_err(|e| format!("port.toml: {e}"))?;
+    port.get("version")
+        .and_then(|v| v.as_str())
+        .map(|v| Some(v.to_owned()))
+        .ok_or_else(|| "port.toml: `version` is missing".to_owned())
+}
+
 fn release_time<'a>(manifest: &'a Value, id: &str) -> Option<&'a str> {
     manifest["versions"]
         .as_array()?
@@ -56,7 +72,8 @@ fn release_time<'a>(manifest: &'a Value, id: &str) -> Option<&'a str> {
 }
 
 /// `cargo xtask version check`: fails when Mojang has released a newer version than the pinned
-/// one. In GitHub Actions it also sets the step output `newer=<id>`.
+/// one, unless `data/vanilla/port.toml` names that very release (then a warning). In GitHub
+/// Actions a failure also sets the step output `newer=<id>`.
 pub fn check(root: &Path) -> Result<()> {
     let pinned = pinned(root)?;
     let manifest = vanilla::manifest()?;
@@ -64,6 +81,20 @@ pub fn check(root: &Path) -> Result<()> {
     let snapshot = str_at(&manifest, &["latest", "snapshot"])?;
     let pinned_time = release_time(&manifest, &pinned).unwrap_or_default();
     let latest_time = release_time(&manifest, latest).unwrap_or_default();
+    if latest != pinned && latest_time > pinned_time && port(root)?.as_deref() == Some(latest) {
+        // A warning annotation on the run, not a failure: the switch to this release is under
+        // way. A release newer than the one named in port.toml still fails below.
+        let prefix = if std::env::var_os("GITHUB_ACTIONS").is_some() {
+            "::warning::"
+        } else {
+            "warning: "
+        };
+        println!(
+            "{prefix}Minecraft {latest} was released {latest_time}; Soulshale is pinned to \
+             {pinned}, the switch to {latest} is in progress (data/vanilla/port.toml)."
+        );
+        return Ok(());
+    }
     if latest != pinned && latest_time > pinned_time {
         if let Some(out) = std::env::var_os("GITHUB_OUTPUT") {
             use std::io::Write as _;
@@ -159,7 +190,13 @@ pub fn update(root: &Path, args: &[&str]) -> Result<()> {
     let mut data = None;
     let data_ok = steps.run("normalise the data", || {
         data = Some(crate::data::store_full(root, &new)?);
-        write(&tree.join("data/vanilla/version.toml"), &new.info.to_toml())
+        write(&tree.join("data/vanilla/version.toml"), &new.info.to_toml())?;
+        // The port this switch finishes no longer needs the version check's exemption.
+        if finalise && port(root)?.as_deref() == Some(id.as_str()) {
+            let path = root.join("data/vanilla/port.toml");
+            std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        Ok(())
     }) && steps.run("codegen", || {
         crate::codegen::generate(data.as_deref().ok_or("no data")?).map(|_| ())
     }) && steps.run("eggs and Minecraft versions", || {
