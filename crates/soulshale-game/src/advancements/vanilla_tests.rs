@@ -116,7 +116,7 @@ fn entity(kind: &'static str, pos: Vec3) -> Box<EntityView<'static>> {
     Box::new(EntityView::new(kind, pos))
 }
 
-fn damage(kind: &str, tags: u32, cause: Option<Box<EntityView<'static>>>) -> DamageView {
+fn damage(kind: &str, tags: u64, cause: Option<Box<EntityView<'static>>>) -> DamageView {
     DamageView {
         kind: kind.to_owned(),
         tags,

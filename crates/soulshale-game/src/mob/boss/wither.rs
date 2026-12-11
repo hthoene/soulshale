@@ -1104,7 +1104,7 @@ fn destroy_blocks(t: &mut Tick<'_, '_>) {
             }
         }
     }
-    if destroyed {
+    if destroyed && !t.mob_ref().silent {
         t.cx.actions
             .push(WorldAction::LevelEvent(event::WITHER_BREAK_BLOCK, b, 0));
     }

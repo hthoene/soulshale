@@ -930,20 +930,28 @@ pub fn open_inventory_screen(ix: &mut Interact<'_, '_>) {
 
 /// `AbstractChestedHorse.getSlot(499).set(chest)` of a dispenser: a tame, living chested
 /// horse without a chest takes it (no sound). Whether it did.
-pub fn dispense_chest(ents: &mut crate::entities::Entities, id: EntityId) -> bool {
-    let Some(m) = ents.mob_mut(id) else {
-        return false;
-    };
+pub fn dispense_chest(ents: &mut crate::entities::Entities, id: EntityId) -> Option<&'static str> {
+    let m = ents.mob_mut(id)?;
     if !is_chested(m.kind) || !m.is_alive() || st(m).chest || !m.tame {
-        return false;
+        return None;
     }
     st_mut(m).chest = true;
     let size = inventory_size(m);
     st_mut(m).inventory.resize(size, ItemStack::default());
+    let sound = chest_equip_sound(m.kind);
     if let Some(mut e) = ents.store.get_mut(id) {
         e.mark_data_dirty();
     }
-    true
+    Some(sound)
+}
+
+/// `getChestEquipSound`.
+fn chest_equip_sound(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Mule => "minecraft:entity.mule.chest",
+        Kind::Llama | Kind::TraderLlama => "minecraft:entity.llama.chest",
+        _ => "minecraft:entity.donkey.chest",
+    }
 }
 
 /// `equipChest`.
@@ -954,11 +962,7 @@ fn equip_chest(ix: &mut Interact<'_, '_>) {
         let size = inventory_size(m);
         st_mut(m).inventory.resize(size, ItemStack::default());
     }
-    let s = match kind {
-        Some(Kind::Mule) => "minecraft:entity.mule.chest",
-        Some(Kind::Llama | Kind::TraderLlama) => "minecraft:entity.llama.chest",
-        _ => "minecraft:entity.donkey.chest",
-    };
+    let s = chest_equip_sound(kind.unwrap_or(Kind::Donkey));
     let pitch = ix.ents.mob_mut(ix.target).map_or(1.0, |m| {
         (m.random.next_float() - m.random.next_float()) * 0.2 + 1.0
     });

@@ -347,22 +347,22 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
 /// `Entity.getTicksRequiredToFreeze`.
 pub const TICKS_TO_FREEZE: i32 = 140;
 
-/// `LivingEntity.canFreeze`: not a `#freeze_immune_entity_types` kind and no
+/// `LivingEntity.canFreeze`: not an `#immune_to_freezing` kind, not on fire and no
 /// `#freeze_immune_wearables` (leather) armor.
 fn can_freeze(m: &super::super::MobData) -> bool {
+    use super::super::Kind;
     use crate::entity_tags::{bit, has, item_in_tag};
     use crate::item::EquipmentSlot;
     use soulshale_data::item::ids;
-    let immune = has(m.kind.type_id(), bit::FREEZE_IMMUNE_ENTITY_TYPES).unwrap_or(matches!(
-        m.kind,
-        super::super::Kind::Stray
-            | super::super::Kind::PolarBear
-            | super::super::Kind::SnowGolem
-            | super::super::Kind::Wither
-    ));
+    let immune = has(m.kind.type_id(), bit::IMMUNE_TO_FREEZING).unwrap_or(
+        matches!(m.kind, Kind::PolarBear | Kind::SnowGolem | Kind::Wither)
+            || super::super::fam::undead::is_undead(m.kind),
+    );
+    // `Skeleton.canFreeze` and `SulfurCube.canFreeze` with a body item.
     if immune
-        || (m.kind == super::super::Kind::SulfurCube
-            && super::super::fam::undead::cubes::has_body_item(m))
+        || m.kind == Kind::Skeleton
+        || (!m.kind.type_id().info().fire_immune && m.is_on_fire())
+        || (m.kind == Kind::SulfurCube && super::super::fam::undead::cubes::has_body_item(m))
     {
         return false;
     }
@@ -394,8 +394,8 @@ fn can_freeze(m: &super::super::MobData) -> bool {
 pub(super) fn tick_freezing(t: &mut Tick<'_, '_>) {
     use crate::effect::Operation;
     use crate::effect::attribute::Attribute;
-    // `canFreeze` is pure: only asked where its answer matters (it reads all armour slots).
-    if (!t.mob_ref().in_powder_snow || !can_freeze(t.mob_ref())) && !freeze_locked(t) {
+    let effect = t.mob_ref().effects.has(crate::effect::MobEffect::FREEZING);
+    if (!can_freeze(t.mob_ref()) || !t.mob_ref().in_powder_snow && !effect) && !freeze_locked(t) {
         let m = t.mob();
         let before = m.ticks_frozen;
         m.ticks_frozen = (m.ticks_frozen - 2).max(0);
@@ -403,14 +403,14 @@ pub(super) fn tick_freezing(t: &mut Tick<'_, '_>) {
             t.core_mut().mark_data_dirty();
         }
     }
-    // `removeFrost`, then `tryAddFrost` on a block that is not air.
-    let mut changed = t
-        .mob()
-        .effects
-        .modifiers
-        .remove(Attribute::MOVEMENT_SPEED, POWDER_SNOW_SPEED);
+    // `updateFrozenEffectMovementSpeedPenalty`.
     let frozen = t.mob_ref().ticks_frozen;
-    if frozen > 0 && !t.level.block(on_pos(t, f64::from(0.2_f32))).is_air() {
+    let mut changed = frozen <= 0
+        && t.mob()
+            .effects
+            .modifiers
+            .remove(Attribute::MOVEMENT_SPEED, POWDER_SNOW_SPEED);
+    if frozen > 0 {
         let percent = frozen.min(TICKS_TO_FREEZE) as f32 / TICKS_TO_FREEZE as f32;
         t.mob().effects.modifiers.set(
             Attribute::MOVEMENT_SPEED,
@@ -435,9 +435,19 @@ pub(super) fn tick_freezing(t: &mut Tick<'_, '_>) {
             kind,
             super::super::Kind::Strider | super::super::Kind::Blaze | super::super::Kind::MagmaCube
         ));
-        let amount = if extra { 5.0 } else { 1.0 };
+        let amount = if effect { 1.5 } else { 1.0 };
+        let amount = if extra { amount * 5.0 } else { amount };
         let source = DamageSource::of(t.env.types.freeze);
         hurt_self(t, source, amount);
+    }
+}
+
+/// `Entity.freezeForTicks` of a mob (`FreezingMobEffect`).
+pub fn freeze_for_ticks(t: &mut Tick<'_, '_>, ticks: i32) {
+    if can_freeze(t.mob_ref()) && !freeze_locked(t) {
+        let m = t.mob();
+        m.ticks_frozen = m.ticks_frozen.saturating_add(ticks).min(TICKS_TO_FREEZE);
+        t.core_mut().mark_data_dirty();
     }
 }
 

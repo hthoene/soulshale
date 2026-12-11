@@ -434,7 +434,7 @@ mod tests {
     /// The types the death message tests need (the built-in set lacks the entity sources).
     fn message_types() -> DamageTypes {
         use crate::survival::damage::{DamageType, Effects, Scaling};
-        let t = |id: &str, msg: &str, dm: DeathMessageType, tags: u32| DamageType {
+        let t = |id: &str, msg: &str, dm: DeathMessageType, tags: u64| DamageType {
             id: format!("minecraft:{id}"),
             msg_id: msg.to_owned(),
             scaling: Scaling::Never,

@@ -840,9 +840,10 @@ pub fn filter_hurt(
     amount: f32,
 ) -> Result<f32, bool> {
     let _ = (level, cx);
-    let is_arrow_or_charge = source
-        .direct
-        .is_some_and(|d| crate::mob::projectile::is_arrow_or_wind_charge(ents, d));
+    // `AbstractDragonSittingPhase.onHurt`: `source.is(#cannot_hurt_perching_ender_dragon)`.
+    let is_arrow_or_charge = env
+        .types
+        .is(source.kind, tag::CANNOT_HURT_PERCHING_ENDER_DRAGON);
     let cause_is_player = source.cause.is_some_and(|c| ents.player(c).is_some());
     let sitting = ents
         .mob(target)

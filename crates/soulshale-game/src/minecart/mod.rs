@@ -412,9 +412,6 @@ pub fn tick(
         // `lavaIgnite` (minecarts never burn: they do not tick fire), `lavaHurt`.
         let source = DamageSource::of(env.types.lava);
         hurt(ents, env, cx, id, source, 4.0);
-        if let Some(m) = ents.minecart_mut(id) {
-            m.fall_distance *= 0.5;
-        }
     }
     if let Some(m) = ents.minecart_mut(id) {
         m.first_tick = false;
@@ -452,9 +449,6 @@ fn update_fluids(ents: &mut Entities, env: &mut Env<'_>, id: EntityId) {
         .then(|| crate::mob::living::water_splash_draws(&mut m.random, velocity, info.width, 0.2));
     m.in_water = contact.in_water();
     m.in_lava = contact.in_lava();
-    if m.in_water {
-        m.fall_distance = 0.0;
-    }
     if let Some((volume, pitch)) = splash {
         crate::survival::play_sound(
             env.out,

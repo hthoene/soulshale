@@ -324,8 +324,14 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     if gravity != 0.0 {
         velocity = velocity + Vec3::new(0.0, -gravity, 0.0);
     }
-    // `wasTouchingWater` of the last `updateFluidInteraction`, which resets the fall distance.
-    let in_water = crate::experience_orb::touching_water(level, &aabb);
+    // The fluids of the last `updateFluidInteraction`: their fall distance multiplier.
+    let contact = crate::survival::blocks::fluid_contact(
+        &level.view(),
+        crate::survival::blocks::fluid_facts(),
+        aabb,
+        pos,
+    );
+    let (in_water, in_lava) = (contact.in_water(), contact.in_lava());
     // `Entity.move`: a stuck entity makes the slowed move and stands still.
     let (delta, current) = if data.stuck.length_sqr() > 1.0e-7 {
         if let Some(d) = level.entities.primed_tnt_mut(id) {
@@ -344,28 +350,14 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     };
     let (new_pos, dims) = (entity.pos(), entity.dims());
     let on_ground = entity.flags().contains(EntityFlags::ON_GROUND);
-    // `checkFallDamage` in `move`.
-    let mut fall_distance = if in_water { 0.0 } else { data.fall_distance };
-    if !in_water && moved.movement_y < 0.0 {
-        fall_distance -= moved.movement_y;
-    }
-    let landed = on_ground && fall_distance > 0.0;
-    if on_ground {
-        fall_distance = 0.0;
-    }
-    if let Some(d) = level.entities.primed_tnt_mut(id) {
-        d.fall_distance = fall_distance;
-    }
-    // `getOnPosLegacy()`.
+    // `applyEffectsFromBlocks`: `getOnPosLegacy()` and its state before `stepOn`.
     let on = BlockPos::new(
         floor(new_pos.x),
         floor(new_pos.y - f64::from(0.2_f32)),
         floor(new_pos.z),
     );
-    if landed {
-        super::contact::non_living_land(level, id, new_pos, on, crate::level::SOUND_NEUTRAL);
-    }
-    // `applyEffectsFromBlocks`: `stepOn` of the block below, then the blocks on the way.
+    let on_state = level.block(on);
+    // `stepOn` of the block below, then the blocks on the way.
     if on_ground && level.entities.store.contains(id) {
         super::contact::non_living_step_on(level, on, id);
     }
@@ -383,13 +375,20 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     // `makeStuckInBlock` of cobweb and powder snow on the way; the honey blocks touched.
     let mut stuck = None;
     let mut honey = [None; 4];
+    let mut water_visited = false;
     crate::survival::inside::Walker {
         blocks: &level.view(),
-        facts: None,
+        facts: Some(crate::survival::blocks::fluid_facts()),
         dims,
         fast_fall: false,
     }
     .walk(&[way], |cell| {
+        // `visitedFluidDuringMovement`.
+        if cell.in_fluid
+            && crate::survival::blocks::fluid_facts().is_water(cell.state.fluid_state())
+        {
+            water_visited = true;
+        }
         if cell.in_block
             && let Some(m) = falling::stuck_multiplier(cell.state.block())
         {
@@ -442,6 +441,31 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
         && let Some(mut e) = level.entities.store.get_mut(id)
     {
         e.set_velocity(v);
+    }
+    // 26.4 `updateFallDistanceAndCheckFallDamage`: the height moved times the fluids' fall
+    // distance multiplier (water touched ends the fall, lava halves it), then the landing.
+    let Some(d) = level.entities.primed_tnt_mut(id) else {
+        return;
+    };
+    let mut fall_distance = d.fall_distance;
+    if moved.movement_y < 0.0 {
+        fall_distance -= moved.movement_y;
+    }
+    if water_visited || in_water {
+        fall_distance = 0.0;
+    } else if in_lava {
+        fall_distance *= 0.5;
+    }
+    let landed = on_ground && fall_distance > 0.0;
+    d.fall_distance = if on_ground { 0.0 } else { fall_distance };
+    if landed {
+        super::contact::non_living_land_on(
+            level,
+            id,
+            new_pos,
+            on_state,
+            crate::level::SOUND_NEUTRAL,
+        );
     }
     let Some(entity) = level.entities.store.get(id) else {
         return;

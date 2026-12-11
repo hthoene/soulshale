@@ -602,7 +602,7 @@ pub struct SourceFacts {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DamageSourcePredicate {
     /// Tag bits with their expected value.
-    pub tags: Vec<(u32, bool)>,
+    pub tags: Vec<(u64, bool)>,
     pub is_direct: Option<bool>,
     pub direct_entity: Option<EntityPredicate>,
     pub source_entity: Option<EntityPredicate>,

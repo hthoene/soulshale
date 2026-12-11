@@ -150,12 +150,12 @@ pub fn block_loot(
     data.loot.roll_block(level, pos, &loot, random, out);
 }
 
-/// `spawnDestroyParticles`: `LevelEvent.PARTICLES_DESTROY_BLOCK` (none for fire; the straw bed
-/// sends its particles without the break sound).
+/// `spawnDestroyParticles`: `LevelEvent.PARTICLES_DESTROY_BLOCK` (the straw bed sends its
+/// particles without the break sound).
 pub fn destroy_particles(level: &mut Level, pos: BlockPos, state: BlockState) {
     if state.block() == soulshale_data::block::ids::STRAW_BED {
         level.level_event(None, 2014, pos, i32::from(state.0));
-    } else if !super::is_fire(state) {
+    } else {
         level.level_event(None, 2001, pos, i32::from(state.0));
     }
 }

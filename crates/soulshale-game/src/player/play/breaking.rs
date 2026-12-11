@@ -371,17 +371,13 @@ impl Digging {
             drop_resources(ctx, state, pos, &tool, None, None);
         }
         // `playerWillDestroy`: break particles and sound for everyone else, and the other half
-        // of double blocks. `BaseFireBlock` sends the extinguish sound to everyone instead.
-        if crate::block::is_fire(state) {
-            ctx.level.level_event(None, 1009, pos, 0);
-        } else {
-            ctx.level.level_event(
-                Some(ctx.actor.network_id),
-                events::PARTICLES_DESTROY_BLOCK,
-                pos,
-                i32::from(state.0),
-            );
-        }
+        // of double blocks.
+        ctx.level.level_event(
+            Some(ctx.actor.network_id),
+            events::PARTICLES_DESTROY_BLOCK,
+            pos,
+            i32::from(state.0),
+        );
         // `DoorBlock.playerWillDestroy`: also without the correct tool for drops the lower
         // half goes without dropping (`preventDropFromBottomPart`).
         let door = matches!(
