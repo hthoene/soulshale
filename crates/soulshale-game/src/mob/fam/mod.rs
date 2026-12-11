@@ -877,7 +877,44 @@ pub fn mob_spawn_part_last(kind: Kind) -> bool {
             | Kind::Axolotl
             | Kind::Fox
             | Kind::Panda
+            | Kind::Parrot
+            | Kind::Ocelot
+            | Kind::PolarBear
+            | Kind::Rabbit
+            | Kind::Pillager
+            | Kind::Evoker
+            | Kind::Illusioner
+            | Kind::Ravager
+            | Kind::Witch
+            | Kind::Piglin
+            | Kind::PiglinBrute
+            | Kind::Hoglin
+            | Kind::Zoglin
+            | Kind::Goat
+            | Kind::Frog
+            | Kind::Armadillo
+            | Kind::Sniffer
+            | Kind::HappyGhast
+            | Kind::Nautilus
+            | Kind::ZombieNautilus
+            | Kind::Squid
+            | Kind::GlowSquid
+            | Kind::Dolphin
+            | Kind::Turtle
+            | Kind::Strider
+            | Kind::Bee
+            | Kind::Mooshroom
+            | Kind::Villager
+            | Kind::WanderingTrader
+            | Kind::SulfurCube
     )
+}
+
+/// The kinds with draws of the level random on both sides of `super.finalizeSpawn`
+/// (`AgeableMob`'s babies or `PatrollingMonster`'s leaders before it, variants or equipment
+/// after it): their `finalize_spawn` runs [`crate::mob::kinds::mob_spawn_part`] itself.
+pub fn mob_spawn_part_inside(kind: Kind) -> bool {
+    matches!(kind, Kind::Cat | Kind::Vindicator)
 }
 
 pub fn finalize_spawn(m: &mut MobData, ctx: &mut SpawnContext<'_>) {

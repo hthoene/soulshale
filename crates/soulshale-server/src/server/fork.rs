@@ -126,6 +126,7 @@ impl Server {
             generate_structures: true,
             dimension_type: None,
             spawn: None,
+            base: String::new(),
         };
         let opened = if background {
             self.open_world_in_background(&spec, false)

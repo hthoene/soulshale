@@ -105,11 +105,6 @@ impl Connection {
             | DigAction::AbortDestroyBlock
             | DigAction::StopDestroyBlock => {
                 let pos = BlockPos::new(p.pos.x, p.pos.y, p.pos.z);
-                if self.inspector.on {
-                    let asks = p.action == DigAction::StartDestroyBlock;
-                    self.inspect_click(play, pos, None, p.sequence, asks);
-                    return;
-                }
                 self.play.handle_action(
                     play,
                     p.action,

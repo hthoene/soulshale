@@ -19,7 +19,6 @@ use soulshale_game::entities::PERSISTENT_DATA;
 use soulshale_game::inventory::{Drop, PlayerInventory};
 use soulshale_game::item::ItemStack;
 use soulshale_game::level::Level;
-use soulshale_game::level::block_log::Cause;
 use soulshale_game::player::encode::EQUIPMENT_SLOTS;
 use soulshale_game::player::join;
 use soulshale_game::player::play::{PlayContext, Swing, throw_item};
@@ -254,7 +253,6 @@ impl WorldPlayers {
             sink.send_shared(&packet);
         }
         // With join listeners the message goes out after them (they may change it).
-        let quiet = crate::operator::vanish::on_join(global, arrival.uuid, &mut player.connection);
         if let Some(pause) = resumed {
             log::info!(
                 "{name} is back after the restart ({:.1}s)",
@@ -267,8 +265,7 @@ impl WorldPlayers {
                 },
             );
         }
-        if !quiet
-            && resumed.is_none()
+        if resumed.is_none()
             && !global
                 .plugins
                 .wants(soulshale_abi::events::event::PLAYER_JOIN)
@@ -444,16 +441,13 @@ impl WorldPlayers {
                 .filter(|r| r.dimension == dimension_name)
                 .map(|r| r.pos);
             actor.leads_mobs = lead_holders.contains(&id);
-            actor.vanished = player.vanished();
             let op = actor.permission_level > 0;
             let protected = |pos: BlockPos| protection.protects(pos, op);
             let (aabb, dims) = (entity.aabb(), entity.dims());
             let mut drops: Vec<Drop> = Vec::new();
             let mut hands: Vec<(Hand, Swing)> = Vec::new();
             let may_fly = soulshale_game::player::floating::may_fly(player);
-            // The block log names the player as the cause of what its packets change.
             let player_uuid = chat.uuid;
-            let logged = level.log_cause_begin(|_| Cause::Player(player_uuid));
             let handled = {
                 let mut level = WorldLevel {
                     level: &mut *level,
@@ -579,8 +573,6 @@ impl WorldPlayers {
                 }
                 handled
             };
-            level.log_cause_end(logged);
-            crate::blocklog::inspect(global, world, player, player_uuid);
             self.recording.packets(id, player, &level.entities, global);
             swings.extend(hands.into_iter().map(|h| (id, h)));
             // `player-idle-timeout` (`ServerGamePacketListenerImpl.tick`; not while the end

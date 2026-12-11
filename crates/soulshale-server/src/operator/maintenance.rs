@@ -63,7 +63,7 @@ pub(crate) fn set(server: &mut Server, reason: Option<&str>, kick: bool) -> Outc
             return Outcome::Cancelled;
         }
         operator.set_maintenance_state(reason.map(str::to_owned));
-        operator.save(&global.players.vanished());
+        operator.save();
         *global
             .motd
             .lock()

@@ -15,7 +15,7 @@ mod sleep;
 mod terminal;
 mod update;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -57,13 +57,6 @@ Commands:
 
 Options of run, health, convert, export, backup, trim and upgrade-world:
   --dir <path>   Server folder with config files and worlds (default: current folder)
-
-Options of run:
-  --hosted                  Hosted mode for a hosting agent: Vanilla's behaviour locked,
-                            no plugins, commands under the hosted policy, sessions recorded,
-                            no IP addresses in the console (also SOULSHALE_HOSTED=true)
-  --control-socket <path>   Serve the control socket of a hosting agent at <path> (Unix;
-                            also SOULSHALE_CONTROL_SOCKET)
 
 Options of convert:
   --to <format>  soulshale or anvil (default: storage.world-format of soulshale.toml).
@@ -136,41 +129,24 @@ fn main() -> ExitCode {
     }
 }
 
-/// The options of `run`: the server folder and the control socket. `--hosted` switches
-/// hosted mode on for this process. Call it while the process has one thread.
-fn run_options(mut args: impl Iterator<Item = String>) -> Option<(PathBuf, Option<PathBuf>)> {
+/// The server folder of `run` (`--dir`); `None` after an invalid option.
+fn run_dir(mut args: impl Iterator<Item = String>) -> Option<PathBuf> {
     let mut dir = PathBuf::from(".");
-    let mut socket = std::env::var_os("SOULSHALE_CONTROL_SOCKET")
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from);
     while let Some(arg) = args.next() {
-        if arg == "--hosted" {
-            // SAFETY: the process has one thread yet.
-            unsafe { std::env::set_var(soulshale_config::hosted::HOSTED_ENV, "true") };
-            continue;
-        }
-        match (arg.as_str(), args.next()) {
-            ("--dir", Some(path)) => dir = PathBuf::from(path),
-            ("--control-socket", Some(path)) => socket = Some(PathBuf::from(path)),
-            _ => {
-                eprintln!("Invalid option {arg:?}\n\n{USAGE}");
-                return None;
-            }
+        if let ("--dir", Some(path)) = (arg.as_str(), args.next()) {
+            dir = PathBuf::from(path);
+        } else {
+            eprintln!("Invalid option {arg:?}\n\n{USAGE}");
+            return None;
         }
     }
-    if cfg!(not(unix)) && socket.is_some() {
-        eprintln!("The control socket needs a Unix system");
-        return None;
-    }
-    Some((dir, socket))
+    Some(dir)
 }
 
 fn run(args: impl Iterator<Item = String>) -> ExitCode {
-    let Some((dir, socket)) = run_options(args) else {
+    let Some(dir) = run_dir(args) else {
         return ExitCode::FAILURE;
     };
-    #[cfg(not(unix))]
-    let _ = socket;
     // A waiting update (`<program>.new`) replaces the program before anything else.
     if let update::Start::Exit(code) = update::on_start() {
         return code;
@@ -188,18 +164,14 @@ fn run(args: impl Iterator<Item = String>) -> ExitCode {
     #[cfg(unix)]
     let control_inherited = control::inherited();
     logger::init();
-    // An invalid configuration is reported by the server start; the file stays on then.
-    if soulshale_config::Config::peek(&dir)
-        .ok()
-        .is_none_or(|config| config.server.logging.file)
-    {
-        logger::start_file(&dir);
-        // A fatal crash (also a Windows access violation or stack overflow) ends the process
-        // before the writer gets its line: the crash handler appends it itself.
-        soulshale_plugin_host::crash::log_fatal_to(&dir.join("logs").join("latest.log"));
-    }
+    let config = start_logging(&dir);
+    #[cfg(not(unix))]
+    let _ = config;
     #[cfg(unix)]
-    let control = control::start(control_inherited, socket.as_deref());
+    let control = control::start(
+        control_inherited,
+        control_socket(config.as_ref(), &dir).as_deref(),
+    );
     #[cfg(unix)]
     let woke = woken.is_some();
     license::write_missing(&dir);
@@ -326,6 +298,30 @@ fn run(args: impl Iterator<Item = String>) -> ExitCode {
         terminal::hold_window();
         ExitCode::FAILURE
     }
+}
+
+/// Starts what the configuration asks of the log: `log-ips=false` leaves IP addresses out,
+/// `logging.file` writes `logs/latest.log`. The configuration, if it is valid.
+fn start_logging(dir: &Path) -> Option<soulshale_config::Config> {
+    // An invalid configuration is reported by the server start; the file stays on then.
+    let config = soulshale_config::Config::peek(dir).ok();
+    if config.as_ref().is_some_and(|c| !c.properties.log_ips) {
+        logger::hide_ips();
+    }
+    if config.as_ref().is_none_or(|c| c.server.logging.file) {
+        logger::start_file(dir);
+        // A fatal crash (also a Windows access violation or stack overflow) ends the process
+        // before the writer gets its line: the crash handler appends it itself.
+        soulshale_plugin_host::crash::log_fatal_to(&dir.join("logs").join("latest.log"));
+    }
+    config
+}
+
+/// The path of the control socket (`admin.control-socket`), if one is set.
+#[cfg(unix)]
+fn control_socket(config: Option<&soulshale_config::Config>, dir: &Path) -> Option<PathBuf> {
+    let path = &config?.server.admin.control_socket;
+    (!path.is_empty()).then(|| dir.join(path))
 }
 
 /// Ctrl-C and SIGTERM, installed before the server starts.

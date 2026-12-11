@@ -38,7 +38,10 @@ pub(super) fn spawn_world_thread(
         let _ = idle.send(WorldMsg::Task(Box::new(|_| {})));
     }));
     let name = format!("World {}", world.dimension());
+    let crash_context = format!("Ticking world {}", world.dimension());
     let id = world.id();
+    // Boxed and in an `Option`, so a lend can move it to the server thread and back cheaply.
+    let mut world = Some(Box::new(world));
     let thread_compute = compute.clone();
     let global = Arc::clone(global);
     let budget = Arc::clone(budget);
@@ -60,11 +63,13 @@ pub(super) fn spawn_world_thread(
             crash::report(
                 global.operator.dir(),
                 &global.version,
-                &format!("Ticking world {}", world.dimension()),
+                &crash_context,
                 payload.as_ref(),
             );
             let _ = server.send(ServerMsg::WorldCrashed(id));
-            crashed_loop(&mut world, &receiver, &server, &global);
+            if let Some(world) = world.as_deref_mut() {
+                crashed_loop(world, &receiver, &server, &global);
+            }
         }
     };
     let handle = compute
@@ -74,9 +79,10 @@ pub(super) fn spawn_world_thread(
     Ok(WorldThread { sender, handle })
 }
 
-/// The loop of a world thread: ticks on command and runs the world's tasks in between.
+/// The loop of a world thread: ticks on command and runs the world's tasks in between. Ends
+/// when the world does not come back from a lend (it always does: see [`lent::lend`]).
 fn world_loop(
-    world: &mut ServerWorld,
+    slot: &mut Option<Box<ServerWorld>>,
     receiver: &Receiver<WorldMsg>,
     server: &Sender<ServerMsg>,
     compute: &Compute,
@@ -86,6 +92,9 @@ fn world_loop(
 ) {
     for msg in receiver {
         heartbeat.enter(&global.clock);
+        let Some(world) = slot.as_deref_mut() else {
+            return;
+        };
         match msg {
             WorldMsg::Tick {
                 tick,
@@ -106,7 +115,11 @@ fn world_loop(
                 let _ = server.send(ServerMsg::WorldTicked(world.id(), outbox));
             }
             WorldMsg::Task(task) => task(world),
-            WorldMsg::Lend(reply) => lent::lend(world, reply, || heartbeat.leave()),
+            WorldMsg::Lend(reply) => {
+                if let Some(lent) = slot.take() {
+                    *slot = lent::lend(lent, reply, || heartbeat.leave());
+                }
+            }
             WorldMsg::Stop { save } => {
                 world.stop(global, save);
                 heartbeat.leave();

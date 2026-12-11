@@ -5,8 +5,10 @@
 #   for every old release in OLD_RELEASES, a world that release generated (`original/`) and the
 #   pinned server's `--forceUpgrade` of a copy without its chunk tickets (`run/world/`);
 # - SOULSHALE_COMPARE_* (soulshale-worldgen vanilla_world_compare) and SOULSHALE_LIGHT_*
-#   (soulshale-light vanilla_world_light): two worlds the pinned server generated from the same
-#   seed, with the compared area and one ring around it fully generated and never ticked.
+#   (soulshale-light vanilla_world_light): four worlds the pinned server generated from the same
+#   seed, with the compared area and one ring around it fully generated and never ticked. Vanilla
+#   decorates and lights neighbouring chunks in a run-dependent order, so the tests compare only
+#   what all four agree on.
 # Usage: scripts/reference-worlds.sh [out dir, default target/reference-worlds]. An existing
 # world is kept (delete the folder to make it again). Needs curl, python3 and Java 25
 # (SOULSHALE_JAVA_HOME, JAVA_HOME or java on PATH).
@@ -139,7 +141,8 @@ done
 
 # Frozen before the area loads: no block, fluid or random tick changes the generated chunks.
 x0=$((AREA[0] - 1)) z0=$((AREA[1] - 1)) x1=$((AREA[2] + 1)) z1=$((AREA[3] + 1))
-for name in a b; do
+GENERATED=(a b c d)
+for name in "${GENERATED[@]}"; do
     dir=$out/generated/$name
     [ -f "$dir/done" ] && continue
     rm -rf "$dir"
@@ -156,8 +159,10 @@ area=$(IFS=,; echo "${AREA[*]}")
 overworld=world/dimensions/minecraft/overworld
 echo "SOULSHALE_DATAFIX_REFERENCE=$(IFS=:; echo "${datafix[*]}")"
 echo "SOULSHALE_COMPARE_WORLD=$out/generated/a/$overworld"
-echo "SOULSHALE_COMPARE_AGREE=$out/generated/b/$overworld"
+agree=$(for name in "${GENERATED[@]:1}"; do printf '%s' "${sep:-}$out/generated/$name/$overworld"; sep=:; done)
+echo "SOULSHALE_COMPARE_AGREE=$agree"
 echo "SOULSHALE_COMPARE_SEED=$SEED"
 echo "SOULSHALE_COMPARE_AREA=$area"
 echo "SOULSHALE_LIGHT_WORLD=$out/generated/a/$overworld"
 echo "SOULSHALE_LIGHT_AREA=$area"
+echo "SOULSHALE_LIGHT_AGREE=$agree"

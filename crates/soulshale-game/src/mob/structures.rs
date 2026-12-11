@@ -175,14 +175,17 @@ fn parse_chunk(chunk: &ProtoChunk) -> ChunkStructures {
 }
 
 /// The structures whose starts reach into a loaded chunk (`StructureManager.startsForStructure`
-/// of all structures, Bukkit's `Chunk.getStructures`), each once with the box of its pieces;
-/// starts in chunks that are not loaded are left out. `None` when the chunk is not loaded.
+/// of all structures, Bukkit's `Chunk.getStructures`), each once with the box of its pieces.
+/// Starts are read from their chunks at `StructureStarts` or later, full or not
+/// ([`Chunks::structure_chunk`](soulshale_world::chunks::Chunks::structure_chunk)); starts in
+/// chunks that are not loaded at all are left out. `None` when the chunk is not loaded.
 pub fn chunk_structures(level: &Level, pos: ChunkPos) -> Option<Vec<(Box<str>, BlockBox)>> {
-    let own = parse_chunk(level.chunks.chunk(pos)?);
+    level.chunks.chunk(pos)?;
+    let own = parse_chunk(level.chunks.structure_chunk(pos)?);
     let mut out: Vec<(Box<str>, BlockBox)> = Vec::new();
     for (name, chunks) in &own.references {
         for &start_chunk in chunks {
-            let Some(chunk) = level.chunks.chunk(start_chunk) else {
+            let Some(chunk) = level.chunks.structure_chunk(start_chunk) else {
                 continue;
             };
             let starts = if start_chunk == pos {
@@ -202,9 +205,10 @@ pub fn chunk_structures(level: &Level, pos: ChunkPos) -> Option<Vec<(Box<str>, B
 }
 
 impl StructureIndex {
-    /// The structure data of a loaded chunk (`None` when it is not loaded).
+    /// The structure data of a loaded chunk at `StructureStarts` or later, full or not (`None`
+    /// otherwise): the starts of chunks around full ones that references point to.
     pub fn chunk(&mut self, level: &Level, pos: ChunkPos) -> Option<Arc<ChunkStructures>> {
-        let chunk = level.chunks.chunk(pos)?;
+        let chunk = level.chunks.structure_chunk(pos)?;
         let key = key_of(chunk);
         if let Some((k, s)) = self.chunks.get(&pos)
             && *k == key
@@ -213,8 +217,12 @@ impl StructureIndex {
         }
         let parsed = parse_chunk(chunk);
         if self.chunks.len() >= self.sweep_at.max(MIN_SWEEP) {
-            self.chunks
-                .retain(|&p, (k, _)| level.chunks.chunk(p).is_some_and(|c| key_of(c) == *k));
+            self.chunks.retain(|&p, (k, _)| {
+                level
+                    .chunks
+                    .structure_chunk(p)
+                    .is_some_and(|c| key_of(c) == *k)
+            });
             self.sweep_at = self.chunks.len() * 2;
         }
         let parsed = Arc::new(parsed);

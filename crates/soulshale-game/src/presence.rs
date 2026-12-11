@@ -25,8 +25,6 @@ pub struct RemotePlayer {
     pub spectator: bool,
     /// The world the player is in (the server's world number).
     pub world: u16,
-    /// Whether the player is vanished and sees vanished players (`/soulshale vanish`).
-    pub vanish: crate::player::chunks::Vanish,
 }
 
 /// What a player's world last published of it ([`Presence::publish`]).
@@ -119,7 +117,6 @@ pub fn publish(entities: &crate::entities::Entities, world: u16, tick: u64) {
                 alive: !p.survival.is_dead_or_dying(),
                 spectator: p.game_mode == soulshale_config::GameMode::Spectator,
                 world,
-                vanish: p.connection.chunks.vanish,
             },
         );
     }
@@ -141,7 +138,6 @@ mod tests {
             alive: true,
             spectator: false,
             world: 0,
-            vanish: crate::player::chunks::Vanish::default(),
         };
         p.publish(4, at(4.0));
         assert_eq!(p.read(5), Some(at(4.0)));

@@ -274,6 +274,7 @@ pub fn finalize_spawn(m: &mut MobData, ctx: &mut SpawnContext<'_>) {
         return;
     }
     super::ageable_group(m, ctx, true, 0.05);
+    crate::mob::kinds::mob_spawn_part(m);
     if let Some(v) = variants::pick(variants::Variant::Cat, ctx, &mut m.random) {
         m.variant = v;
     }

@@ -15,6 +15,8 @@ pub(super) struct WorldPrep {
 pub(super) struct NewSpawn {
     /// The flat layers' height (`getSpawnHeight`).
     pub(super) flat_height: Option<i32>,
+    /// Whether a plugin generates it (the search starts at chunk 0, 0).
+    pub(super) plugin_generator: bool,
     /// The dimension key the spawn is stored for.
     pub(super) key: String,
     /// Its `level.dat`, written with the spawn into `folder`.
@@ -35,7 +37,10 @@ impl WorldPrep {
         if let Some(new) = self.spawn {
             let (pos, yaw) = match new.fixed {
                 Some(([x, y, z], yaw)) => (soulshale_base::BlockPos::containing(x, y, z), yaw),
-                None => (world.search_initial_spawn(new.flat_height), 0.0),
+                None => (
+                    world.search_initial_spawn(new.flat_height, new.plugin_generator),
+                    0.0,
+                ),
             };
             world.players.level.spawn = (
                 soulshale_base::Vec3::new(

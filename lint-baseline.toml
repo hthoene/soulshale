@@ -1699,11 +1699,8 @@
 "clippy::too_many_lines" = 2
 
 [lints."crates/soulshale-worldgen/tests/vanilla_world_compare.rs"]
-"clippy::cast_possible_truncation" = 1
-"clippy::cast_possible_wrap" = 4
 "clippy::cast_precision_loss" = 2
-"clippy::cast_sign_loss" = 8
-"clippy::items_after_statements" = 1
+"clippy::cast_sign_loss" = 2
 "clippy::redundant_closure_for_method_calls" = 1
 "clippy::too_many_lines" = 1
 

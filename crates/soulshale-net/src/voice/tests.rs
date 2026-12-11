@@ -299,14 +299,12 @@ impl VoiceLink for FakeLink {
     fn message(&self, _text: &str) {}
 }
 
-fn link(world: u16, x: f64, vanished: bool) -> Arc<FakeLink> {
+fn link(world: u16, x: f64) -> Arc<FakeLink> {
     Arc::new(FakeLink {
         body: Mutex::new(Some(VoiceBody {
             world,
             pos: [x, 64.0, 0.0],
             spectator: false,
-            vanished,
-            sees_vanished: false,
         })),
         sent: Mutex::new(Vec::new()),
     })
@@ -401,8 +399,7 @@ fn sent_on(link: &FakeLink, channel: &str) -> Vec<u8> {
     }
 }
 
-/// Two players in range hear each other, one far away, one in another world and one vanished
-/// player's voice is not heard by those who cannot see vanished players.
+/// Players in range hear each other, not one far away or one in another world.
 #[test]
 fn relays_voices_in_range_only() {
     let voice = Voice::start(
@@ -423,11 +420,11 @@ fn relays_voices_in_range_only() {
     )
     .unwrap();
     let links = [
-        link(0, 0.0, false),
-        link(0, 30.0, false),
-        link(0, 100.0, false),
-        link(1, 0.0, false),
-        link(0, 10.0, true),
+        link(0, 0.0),
+        link(0, 30.0),
+        link(0, 100.0),
+        link(1, 0.0),
+        link(0, 10.0),
     ];
     for (i, l) in links.iter().enumerate() {
         voice.join(i as u128 + 1, format!("p{i}"), Arc::clone(l) as _);
@@ -454,10 +451,6 @@ fn relays_voices_in_range_only() {
     assert_eq!(packet, Vec::<Vec<u8>>::new());
     // Whispering reaches 24 blocks: nobody here.
     clients[0].send(&mic(true), server);
-    assert_eq!(clients[1].drain(), Vec::<Vec<u8>>::new());
-    // The vanished player at 10 blocks is not heard.
-    clients[4].send(&mic(false), server);
-    assert_eq!(clients[0].drain(), Vec::<Vec<u8>>::new());
     assert_eq!(clients[1].drain(), Vec::<Vec<u8>>::new());
     // A group: player 3 (other world) and player 1 talk inside it from anywhere.
     voice.message(
@@ -536,7 +529,7 @@ fn ten_talking() {
         Arc::new(NoHooks),
     )
     .unwrap();
-    let links: Vec<_> = (0..BOTS).map(|i| link(0, i as f64, false)).collect();
+    let links: Vec<_> = (0..BOTS).map(|i| link(0, i as f64)).collect();
     for (i, l) in links.iter().enumerate() {
         voice.join(i as u128 + 1, format!("bot{i}"), Arc::clone(l) as _);
     }

@@ -7,13 +7,15 @@ impl ServerWorld {
     /// generator's origin chunk, then the first chunk with a respawn column in a spiral of
     /// 11 × 11 chunks around it. `flat_height` is the flat layers' height. The chunks it
     /// generates are decorated in Vanilla's order in every profile, so the spawn and the
-    /// terrain around it are Vanilla's (#554).
+    /// terrain around it are Vanilla's (#554). A world of a plugin generator searches from
+    /// chunk 0, 0, as Bukkit's `CustomChunkGenerator` keeps `ChunkGenerator.getOrigin`.
     pub(crate) fn search_initial_spawn(
         &mut self,
         flat_height: Option<i32>,
+        plugin_generator: bool,
     ) -> soulshale_base::BlockPos {
         let ordered = self.level.chunks.set_vanilla_feature_order(true);
-        let spawn = self.spiral_spawn_search(flat_height);
+        let spawn = self.spiral_spawn_search(flat_height, plugin_generator);
         self.level.chunks.set_vanilla_feature_order(ordered);
         spawn
     }
@@ -22,18 +24,20 @@ impl ServerWorld {
     /// dimension type's ceiling (`hasCeiling`) decides where a column's search starts.
     pub(crate) fn search_dimension_spawn(&mut self, has_ceiling: bool) -> soulshale_base::BlockPos {
         self.level.spawner_env.env.has_ceiling = has_ceiling;
-        self.search_initial_spawn(None)
+        self.search_initial_spawn(None, false)
     }
 
     /// The search of [`ServerWorld::search_initial_spawn`].
-    fn spiral_spawn_search(&mut self, flat_height: Option<i32>) -> soulshale_base::BlockPos {
+    fn spiral_spawn_search(
+        &mut self,
+        flat_height: Option<i32>,
+        plugin_generator: bool,
+    ) -> soulshale_base::BlockPos {
         let level = &mut self.level;
-        let origin = level
-            .generation
-            .as_ref()
-            .map_or(soulshale_base::ChunkPos::new(0, 0), |g| {
-                g.terrain().origin()
-            });
+        let origin = match level.generation.as_ref() {
+            Some(g) if !plugin_generator => g.terrain().origin(),
+            _ => soulshale_base::ChunkPos::new(0, 0),
+        };
         let min_y = level.min_y();
         let mut height =
             flat_height.map_or(64, |layers| min_y + layers.min(level.max_y() - min_y + 1));

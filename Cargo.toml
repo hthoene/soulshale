@@ -59,6 +59,8 @@ ctrlc = { version = "3.5", features = ["termination"] }
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-always"] }
 libc = "0.2"
 libloading = "0.8"
+# Safe wrappers of the Unix system calls (no `unsafe` at the call sites).
+nix = { version = "0.32", default-features = false }
 log = { version = "0.4", features = ["std"] }
 md5 = { package = "md-5", version = "0.11", default-features = false }
 rustc-hash = "2.1"

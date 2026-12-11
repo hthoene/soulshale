@@ -2051,6 +2051,7 @@ dependencies = [
  "libc",
  "log",
  "lzma-rs",
+ "nix 0.32.0",
  "serde_json",
  "sha2",
  "soulshale-abi",

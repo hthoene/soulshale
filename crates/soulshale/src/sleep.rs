@@ -273,7 +273,7 @@ struct Sleeper {
     scratch: Vec<u8>,
     /// When a scheduled task wakes the server.
     wake_at: Option<std::time::SystemTime>,
-    /// The control socket of a hosting agent.
+    /// The control socket (`admin.control-socket`).
     control: Option<crate::control::Asleep>,
 }
 

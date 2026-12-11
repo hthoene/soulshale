@@ -15,7 +15,6 @@
 
 mod catalogue;
 pub mod edit;
-pub mod hosted;
 pub mod migrate;
 mod overrides;
 pub mod properties;
@@ -84,8 +83,6 @@ pub struct Config {
     pub extra_worlds: Vec<ExtraWorld>,
     /// The scheduled tasks (`[schedule]`); shared, so that a reload shows as a new pointer.
     pub schedule: std::sync::Arc<schedule::Schedule>,
-    /// Hosted mode ([`hosted`]): the profile and the keys of [`hosted::lock`] are fixed.
-    pub hosted: bool,
     /// Keys the operator set at the top level of the file or in an environment variable.
     explicit: BTreeSet<String>,
     /// Keys the operator set in a world's section, by dimension.
@@ -344,7 +341,7 @@ impl Config {
     /// [`Config::from_parts`] without logging: the configuration and the file values that
     /// variables replace.
     fn build(
-        mut properties: ServerProperties,
+        properties: ServerProperties,
         mut table: toml::Table,
         env: &EnvOverrides,
     ) -> Result<(Config, Vec<Override>), String> {
@@ -366,7 +363,6 @@ impl Config {
             },
         };
         let profile = match profile_name {
-            _ if env.hosted => hosted::PROFILE,
             Some(name) => Profile::parse(&name).ok_or_else(|| {
                 format!(
                     "unknown profile {name:?} (vanilla, technical, paper, spigot, performance or crowd)"
@@ -449,9 +445,6 @@ impl Config {
             env.apply(rules)?;
         }
         overrides.extend(shadowed.report(profile, &server, &world_defaults, &worlds));
-        if env.hosted {
-            hosted::lock(&mut properties, &mut server);
-        }
         for (place, rules) in std::iter::once(("", &world_defaults))
             .chain(worlds.iter().map(|(d, r)| (d.as_str(), r)))
         {
@@ -482,7 +475,6 @@ impl Config {
             worlds,
             extra_worlds,
             schedule,
-            hosted: env.hosted,
             explicit,
             explicit_worlds,
         };
@@ -604,8 +596,6 @@ fn set_rule<R: RuleSet>(rules: &mut R, key: &str, value: &toml::Value) -> Result
 #[derive(Clone, Debug, Default)]
 pub struct EnvOverrides {
     profile: Option<String>,
-    /// [`hosted::HOSTED_ENV`] is on.
-    hosted: bool,
     values: BTreeMap<String, String>,
 }
 
@@ -626,7 +616,6 @@ impl EnvOverrides {
                 .get("SOULSHALE_PROFILE")
                 .filter(|p| *p != KEEP)
                 .cloned(),
-            hosted: hosted::is_on(vars.get(hosted::HOSTED_ENV).map(String::as_str)),
             values: BTreeMap::new(),
         };
         for rule in ServerRules::RULES.iter().chain(WorldRules::RULES) {

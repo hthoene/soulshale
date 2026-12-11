@@ -210,7 +210,6 @@ typedef struct SsMaintenanceEvent SsMaintenanceEvent;
 typedef struct SsRestartEvent SsRestartEvent;
 typedef struct SsBackupEvent SsBackupEvent;
 typedef struct SsPregenEvent SsPregenEvent;
-typedef struct SsVanishEvent SsVanishEvent;
 typedef struct SsCommandNode SsCommandNode;
 typedef struct SsCommandSpec SsCommandSpec;
 typedef struct SsSender SsSender;
@@ -708,6 +707,15 @@ typedef SsStatus (*SsGeneratorStepsFn)(void *instance, SsGenStepMask *out);
  * batch of chunks.
  */
 typedef SsStatus (*SsGeneratorStepFn)(void *instance, uint32_t step, SsItems_GenChunk chunks);
+
+/**
+ * Writes the biomes the plugin's biome step gives at `positions` to `out` (one
+ * `GenWorld::biomes` id per position; `out` is pre-filled with the world's default
+ * biome). Positions are the lowest corners of 4×4×4 cells, which the built-in
+ * structures check (starts, stronghold rings) as Bukkit's custom biome source answers
+ * them. Called from many threads at once.
+ */
+typedef SsStatus (*SsGeneratorBiomesFn)(void *instance, SsItems_BlockPos positions, SsItemsMut_u32 out);
 
 /**
  * Populates a batch of generated chunks: their blocks are filled in, changes are kept.
@@ -6318,24 +6326,6 @@ struct SsPregenEvent {
 };
 
 /**
- * Since 1.9. `PLAYER_VANISH`.
- */
-struct SsVanishEvent {
-    /**
-     * Header; cancellable: the player stays as it is.
-     */
-    SsEventHeader header;
-    /**
-     * The player.
-     */
-    SsUuid player;
-    /**
-     * Whether it vanishes (false: it is shown again).
-     */
-    SsBool vanished;
-};
-
-/**
  * One node of a command tree.
  */
 struct SsCommandNode {
@@ -9121,6 +9111,13 @@ struct SsGeneratorSpec {
      * when that does not run). Called from many threads at once.
      */
     SsGeneratorStepFn run_step;
+    /**
+     * The biomes of the plugin's biome step at single cells, for the built-in
+     * structures of an instance with its own `BIOMES` part and built-in `STRUCTURES`;
+     * null: those ask the built-in biome source. Records that end before this field
+     * have none.
+     */
+    SsGeneratorBiomesFn biomes;
 };
 
 /**
@@ -9599,7 +9596,7 @@ struct SsData {
 /* Tier: core. */
 #define SS_EVENTS_NAME "soulshale.events"
 #define SS_EVENTS_MAJOR 1
-#define SS_EVENTS_MINOR 25
+#define SS_EVENTS_MINOR 26
 struct SsEvents {
     uint32_t size;
     uint16_t major;
@@ -10156,7 +10153,7 @@ struct SsBossBars {
 /* Tier: core. */
 #define SS_SERVER_NAME "soulshale.server"
 #define SS_SERVER_MAJOR 1
-#define SS_SERVER_MINOR 5
+#define SS_SERVER_MINOR 6
 struct SsServer {
     uint32_t size;
     uint16_t major;
@@ -10269,19 +10266,6 @@ struct SsServer {
      */
     /* Tier: extension. */
     SsStatus (*cancel_pregen)(SsPluginId plugin, SsWorldHandle world, SsBool *out);
-    /**
-     * Since 1.2. Whether a player is vanished (`/soulshale vanish`), online or not.
-     */
-    /* Tier: extension. */
-    SsStatus (*vanished)(SsPluginId plugin, SsUuid player, SsBool *out);
-    /**
-     * Since 1.2. Vanishes a player or shows it again, as `/soulshale vanish`: hidden
-     * from players without `soulshale.command.vanish.see` (world, tab list, server list,
-     * join and quit messages); kept across restarts. Applies with the next tick (after
-     * `PLAYER_VANISH`).
-     */
-    /* Tier: extension. */
-    SsStatus (*set_vanished)(SsPluginId plugin, SsUuid player, SsBool vanished);
     /**
      * Since 1.3. The durations of the last 100 ticks in nanoseconds
      * (`MinecraftServer.tickTimesNanos`, Paper's `getTickTimes`): entry `tick % 100` is
@@ -10605,7 +10589,7 @@ struct SsAi {
 /* Tier: core. */
 #define SS_WORLDS_NAME "soulshale.worlds"
 #define SS_WORLDS_MAJOR 1
-#define SS_WORLDS_MINOR 13
+#define SS_WORLDS_MINOR 14
 struct SsWorlds {
     uint32_t size;
     uint16_t major;
@@ -11734,7 +11718,7 @@ struct SsNetwork {
 /* Tier: common. */
 #define SS_SLOTS_NAME "soulshale.slots"
 #define SS_SLOTS_MAJOR 1
-#define SS_SLOTS_MINOR 0
+#define SS_SLOTS_MINOR 1
 struct SsSlots {
     uint32_t size;
     uint16_t major;
@@ -12392,7 +12376,6 @@ struct SsWorldgen {
 #define SS_EVENT_SERVER_RESTART_CANCEL 2563u
 #define SS_EVENT_SERVER_BACKUP_START 2564u
 #define SS_EVENT_SERVER_BACKUP_FINISH 2565u
-#define SS_EVENT_PLAYER_VANISH 2566u
 #define SS_EVENT_FIRST_CUSTOM 65536u
 
 /**
@@ -13584,6 +13567,9 @@ struct SsWorldgen {
 #define SS_WORLD_CREATE_FLAG_NO_STRUCTURES 2u
 #define SS_WORLD_CREATE_FLAG_EXISTING 4u
 #define SS_WORLD_CREATE_FLAG_SPAWN 8u
+#define SS_WORLD_CREATE_FLAG_FLAT_BASE 16u
+#define SS_WORLD_CREATE_FLAG_AMPLIFIED_BASE 32u
+#define SS_WORLD_CREATE_FLAG_LARGE_BIOMES_BASE 64u
 
 /**
  * Flags of `WorldInfo`.

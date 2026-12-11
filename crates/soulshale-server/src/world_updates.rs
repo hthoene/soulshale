@@ -364,12 +364,8 @@ fn send_within(
     except: Option<soulshale_world::entity::EntityId>,
     packet: &Arc<SharedPacket>,
 ) {
-    // What a vanished player causes reaches only the players that see vanished players.
-    let hidden = except
-        .and_then(|e| entities.player(e))
-        .is_some_and(soulshale_game::player::PlayerData::vanished);
     for (id, player) in entities.all_players() {
-        if Some(id) == except || hidden && !player.connection.chunks.vanish.sees {
+        if Some(id) == except {
             continue;
         }
         let Some(entity) = entities.store.get(id) else {

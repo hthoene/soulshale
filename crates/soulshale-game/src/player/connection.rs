@@ -35,7 +35,6 @@ use soulshale_protocol::packets::play::serverbound::Hand;
 
 mod guard;
 mod handlers;
-pub mod inspect;
 
 pub use guard::InteractionGuard;
 
@@ -327,8 +326,6 @@ pub struct Connection {
     /// Where the other worlds see the player (shared through the player list).
     pub presence: Arc<crate::presence::Presence>,
     pub paper: crate::paper_extra::PaperPlayer,
-    /// The block log's inspector mode (`/soul inspect`).
-    pub inspector: inspect::Inspector,
     /// Where the player stood and looked when the packets of this tick dropped stacks: the
     /// first index into the tick's drops with that pose (Vanilla throws them right away).
     drop_poses: Vec<(usize, Vec3, f32, f32)>,
@@ -402,7 +399,6 @@ impl Connection {
             recorded: None,
             presence: Arc::default(),
             paper: crate::paper_extra::PaperPlayer::default(),
-            inspector: inspect::Inspector::default(),
             drop_poses: Vec::new(),
         }
     }
@@ -888,10 +884,6 @@ impl Connection {
                     let entity_item = crate::player::item_use::uses_entities_on_block(stack);
                     let at = BlockPos::new(p.pos.x, p.pos.y, p.pos.z);
                     let placed = at.relative(crate::player::play::direction_wrapped(p.face));
-                    if self.inspector.on {
-                        self.inspect_click(play, at, Some(placed), p.sequence, true);
-                        return Ok(());
-                    }
                     // Lecterns that held a book before the use: their book is not one the use
                     // put there, so it is not resolved for this player.
                     let mut had_book = |pos: BlockPos| {
@@ -1072,7 +1064,6 @@ impl Connection {
                         spectator: play.actor.game_mode == soulshale_config::GameMode::Spectator,
                         infinite,
                         disconnected: false,
-                        vanished: play.actor.vanished,
                     };
                     if let Some(level) = play.level.level_mut() {
                         crate::menu::container::close(play.inventory, level, who, play.drops, None);

@@ -695,9 +695,6 @@ decl! {
             SERVER_BACKUP_START = 0xA04,
             /// Since 1.9. A backup ended ([`BackupEvent`](crate::events::BackupEvent)). Runs on the global owner.
             SERVER_BACKUP_FINISH = 0xA05,
-            /// Since 1.9. A player is about to vanish or to be shown again
-            /// ([`VanishEvent`](crate::events::VanishEvent)); cancellable. Runs on the global owner.
-            PLAYER_VANISH = 0xA06,
             /// The first kind `kind_of` hands out to plugin events ([`CustomEvent`](crate::events::CustomEvent)).
             FIRST_CUSTOM = 0x10000,
         }

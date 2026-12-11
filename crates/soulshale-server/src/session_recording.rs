@@ -13,7 +13,7 @@
 //!   world in the own format they are copied into `world-own/` first and converted to Anvil
 //!   in the background (verified like `ss world-format`), then the folder is renamed to `world/`;
 //! - `complete`: an empty file written once the session ended and nothing writes into the
-//!   folder any more (for a hosting agent that uploads finished sessions);
+//!   folder any more (it can be uploaded or moved);
 //! - `meta.json`: `format`, `seed`, `day_time`, `game_time`, `weather`, `difficulty`; written
 //!   again every minute, on a mark and at the end with `ticks` (so far), `ended`, `marked`,
 //!   `marks` (`[{"tick":t,"note":"..."}]`, `/soulshale session mark [<note>]`; the note is

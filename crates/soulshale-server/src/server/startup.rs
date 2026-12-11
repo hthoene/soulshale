@@ -93,16 +93,18 @@ pub(super) fn open_tick_log() -> Option<std::io::BufWriter<std::fs::File>> {
 
 /// `MinecraftServer.setInitialSpawn` of a new world: the generator's origin chunk (the noise
 /// spawn search), then the first chunk with a respawn column in a spiral of 11 × 11 chunks
-/// around it. `flat_height` is the flat generator's layer height (`getSpawnHeight`).
+/// around it. `flat_height` is the flat generator's layer height (`getSpawnHeight`);
+/// `plugin_generator` whether a plugin generates the overworld.
 pub(super) fn initial_spawn(
     worlds: &mut [ServerWorld],
     global: &crate::global::Global,
     flat_height: Option<i32>,
+    plugin_generator: bool,
 ) {
     let Some(world) = worlds.first_mut() else {
         return;
     };
-    let spawn = world.search_initial_spawn(flat_height);
+    let spawn = world.search_initial_spawn(flat_height, plugin_generator);
     log::info!(
         "Spawn of the new world: {}, {}, {}",
         spawn.x,

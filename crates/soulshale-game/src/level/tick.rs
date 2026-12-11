@@ -57,11 +57,9 @@ impl Level {
             if state.block().0 == kind
                 && let Some(tick) = self.behaviours.get(state.block()).tick
             {
-                let scope = self.log_cause_begin_if(|| super::block_log::block_tick_cause(state));
                 let mark = timer.start();
                 tick(self, state, pos);
                 timer.record(pos, mark, || BlockCost::BlockTick(kind));
-                self.log_cause_end(scope);
             }
         }
         self.chunks
@@ -71,11 +69,9 @@ impl Level {
             let state = self.block(pos);
             let fluid = state.fluid_state();
             if !fluid.is_empty() && fluid.info().fluid == kind {
-                let scope = self.log_cause_begin(|_| super::block_log::fluid_cause(fluid));
                 let mark = timer.start();
                 fluid::tick(self, pos, state, fluid);
                 timer.record(pos, mark, || BlockCost::FluidTick(kind));
-                self.log_cause_end(scope);
             }
         }
     }
@@ -306,9 +302,7 @@ impl Level {
         }
         let fluid = state.fluid_state();
         if fluid.info().random_ticks {
-            let scope = self.log_cause_begin(|_| super::block_log::fluid_cause(fluid));
             fluid::random_tick(self, pos, fluid);
-            self.log_cause_end(scope);
         }
     }
 
@@ -376,11 +370,9 @@ impl Level {
             let Some(trigger) = self.behaviours.get(state.block()).trigger_event else {
                 continue;
             };
-            let scope = self.log_cause_begin_if(|| super::block_log::block_event_cause(state));
             let mark = timer.start();
             let ran = trigger(self, state, event.pos, event.a, event.b);
             timer.record(event.pos, mark, || BlockCost::BlockEvent(state.block().0));
-            self.log_cause_end(scope);
             if ran {
                 self.output.block_events.push(event);
             }

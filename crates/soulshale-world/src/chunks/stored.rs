@@ -63,6 +63,17 @@ impl Chunks {
         self.meta(pos)
     }
 
+    /// A loaded chunk at `StructureStarts` or later, full or not, for reading its stored
+    /// structure data ([`ProtoChunk::extra`]) without unpacking: Vanilla reads starts with
+    /// `getChunk(x, z, STRUCTURE_STARTS)`, which the chunks around full ones (up to 11 away)
+    /// already are.
+    pub fn structure_chunk(&self, pos: ChunkPos) -> Option<&ProtoChunk> {
+        self.holders
+            .get(&pos)
+            .and_then(|h| h.chunk.meta())
+            .filter(|c| c.status >= ChunkStatus::StructureStarts)
+    }
+
     /// Whether a loaded full chunk went live ([`Chunks::take_promoted`]): a stored full chunk
     /// whose level asks for less waits for its level ([`Holder::unpromoted`]).
     pub fn is_promoted(&self, pos: ChunkPos) -> bool {

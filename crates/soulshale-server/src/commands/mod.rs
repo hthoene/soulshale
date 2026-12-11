@@ -8,7 +8,7 @@ mod admin_cmd;
 mod advancement_cmd;
 mod backup_cmd;
 mod bans;
-pub(crate) mod blocklog_cmd;
+mod blocked;
 mod blocks_cmd;
 mod border_cmd;
 mod bossbar_cmd;
@@ -73,6 +73,7 @@ use soulshale_world::entity::EntityId;
 
 pub(crate) use advancement_cmd::perform_on as perform_advancement;
 pub(crate) use bans::ban_reason;
+pub(crate) use blocked::{BLOCKED_LEVEL, blocked_by};
 pub(crate) use blocks_cmd::{fill_biome_box, resend_biomes};
 pub(crate) use data::{apply_entity_nbt, entity_nbt};
 pub(crate) use data_cmd::merge_compound;
@@ -98,19 +99,21 @@ use crate::world::{ServerWorld, WorldId};
 /// The command tree of the server: built once, shared by all worlds.
 pub(crate) type CommandDispatcher = soulshale_command::Dispatcher<CommandId>;
 
-/// Builds the dispatcher with the configured limits; in hosted mode with its command policy
-/// ([`crate::hosted::restrict`]).
+/// Builds the dispatcher with the configured limits, commands and `commands.blocked`.
 pub(crate) fn build_dispatcher(
     limits: soulshale_command::limits::Limits,
-    bukkit_commands: bool,
-    hosted: bool,
+    config: &soulshale_config::Config,
 ) -> CommandDispatcher {
     let mut dispatcher = CommandDispatcher::new();
     dispatcher.set_limits(limits);
-    soulshale_game::commands::register_server(&mut dispatcher, bukkit_commands);
-    if hosted {
-        crate::hosted::restrict(&mut dispatcher);
-    }
+    let server = &config.server;
+    let options = soulshale_game::commands::ServerCommands {
+        bukkit: server.commands.bukkit_commands,
+        session: server.debug.session_recording,
+        replay: !server.debug.replay_library.is_empty(),
+    };
+    soulshale_game::commands::register_server(&mut dispatcher, options);
+    blocked::block(&mut dispatcher, &server.commands.blocked);
     dispatcher
 }
 
@@ -378,25 +381,13 @@ pub(crate) fn install_map_explorer(global: &Global) {
     }));
 }
 
-/// The local time zone's offset from UTC at the Unix time `secs` (`localtime_r`), for the
-/// command block output stamps.
+/// The local time zone's offset from UTC at the Unix time `secs` (the system's time zone, as
+/// `localtime_r` sees it), for the command block output stamps; 0 outside jiff's range.
 #[cfg(unix)]
-#[allow(
-    clippy::useless_conversion,
-    clippy::as_conversions,
-    clippy::cast_possible_truncation,
-    reason = "`c_long` is `i32` on 32-bit targets; the offset fits in i32"
-)]
 pub(crate) fn local_offset(secs: i64) -> i64 {
-    let time = secs as libc::time_t;
-    let mut tm = std::mem::MaybeUninit::<libc::tm>::zeroed();
-    // SAFETY: `localtime_r` only reads `time` and writes the broken-down time into `tm`.
-    let filled = unsafe { !libc::localtime_r(&raw const time, tm.as_mut_ptr()).is_null() };
-    if !filled {
-        return 0;
-    }
-    // SAFETY: `localtime_r` filled `tm` (and it was zeroed before).
-    i64::from(unsafe { tm.assume_init() }.tm_gmtoff)
+    jiff::Timestamp::from_second(secs).map_or(0, |time| {
+        i64::from(jiff::tz::TimeZone::system().to_offset(time).seconds())
+    })
 }
 
 /// Installs the local time zone of the command block output stamps.

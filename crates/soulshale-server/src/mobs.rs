@@ -1015,7 +1015,6 @@ impl WorldMobs {
         rules: &soulshale_game::survival::rules::GameRules,
     ) {
         let actions = std::mem::take(&mut self.cx.actions);
-        level.note_mob_causes(&mut self.cx.block_causes);
         self.deferred_actions += actions.len() as u64;
         for action in actions {
             match action {

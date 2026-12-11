@@ -50,8 +50,8 @@ pub(crate) struct RconOutput {
     answered: std::sync::atomic::AtomicBool,
     /// The client's `host:port` (`RemoteServerCommandEvent`'s address).
     address: String,
-    /// The control socket of a hosting agent: its messages one per line, at the
-    /// [`level`](Self::level) of the console or of the hosting's admin.
+    /// The control socket (`admin.control-socket`): its messages one per line, at the
+    /// [`level`](Self::level) of the console or of its `admin` source.
     control: Option<u8>,
 }
 
@@ -63,7 +63,7 @@ impl RconOutput {
         }
     }
 
-    /// The output of a command of the control socket ([`crate::hosted`]), run at `level`.
+    /// The output of a command of the control socket ([`crate::control`]), run at `level`.
     pub(crate) fn control(level: u8) -> Self {
         Self {
             address: "control".to_owned(),
@@ -244,12 +244,10 @@ impl soulshale_command::Source for CommandSource {
     }
 
     fn online_player_names(&self) -> Vec<String> {
-        let known = crate::operator::vanish::known_to(&self.global, self.receiver_uuid());
         self.global
             .players
             .snapshot()
             .into_iter()
-            .filter(|p| known(p.uuid.0))
             .map(|p| p.name)
             .collect()
     }
@@ -303,14 +301,8 @@ impl soulshale_command::Source for CommandSource {
             super::config_cmd::suggest(provider, &self.global, builder);
             return;
         }
-        if provider == suggest::SOULSHALE_BLOCKLOG_FILTER {
-            super::blocklog_cmd::suggest(&self.global, builder);
-            return;
-        }
         let access = &self.global.access;
-        let known = crate::operator::vanish::known_to(&self.global, self.receiver_uuid());
-        let mut online = self.global.players.snapshot();
-        online.retain(|p| known(p.uuid.0));
+        let online = self.global.players.snapshot();
         let names: Vec<String> = match provider {
             suggest::OP_CANDIDATES => online
                 .into_iter()

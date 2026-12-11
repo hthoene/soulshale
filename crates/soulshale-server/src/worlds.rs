@@ -87,6 +87,9 @@ pub(crate) struct WorldSpec {
     pub(crate) dimension_type: Option<String>,
     /// The spawn of a new world (position, yaw) instead of the search; `None`: searched.
     pub(crate) spawn: Option<([f64; 3], f32)>,
+    /// The world type (`flat`, `amplified`, `large_biomes`) a plugin generator's built-in
+    /// parts are, as Bukkit's `WorldCreator.type` on Paper; empty for `normal`.
+    pub(crate) base: String,
 }
 
 impl WorldSpec {
@@ -117,6 +120,7 @@ impl WorldSpec {
             spawn: world.spawn.filter(|(pos, yaw)| {
                 yaw.is_finite() && pos.iter().all(|c| c.is_finite() && c.abs() < 3.0e7)
             }),
+            base: world.base.to_owned(),
         })
     }
 
@@ -131,6 +135,7 @@ impl WorldSpec {
             generate_structures: world.generate_structures,
             dimension_type: None,
             spawn: None,
+            base: String::new(),
         })
     }
 
@@ -169,11 +174,19 @@ impl WorldSpec {
             let json: serde_json::Value = serde_json::from_str(entry.json.get()).ok()?;
             json.get("dimensions")?.get(kind)?.get("generator").cloned()
         };
-        let generator = match self.generator.as_str() {
-            // A plugin generator: `world_gen_settings.dat` keeps Vanilla's terrain, so Vanilla
-            // and other servers open the world (Bukkit keeps its plugin generator in bukkit.yml).
+        // A plugin generator: `world_gen_settings.dat` keeps the built-in generator of its world
+        // type, which its built-in parts are, so Vanilla and other servers open the world
+        // (Bukkit keeps its plugin generator in bukkit.yml).
+        let base = match self.generator.as_str() {
+            g if soulshale_config::plugin_generator(g).is_some() => match self.base.as_str() {
+                t @ ("flat" | "amplified" | "large_biomes") => t,
+                _ => "normal",
+            },
+            g => g,
+        };
+        let plugin = base != self.generator.as_str();
+        let mut generator = match base {
             "normal" | "" => preset("minecraft:normal"),
-            g if soulshale_config::plugin_generator(g).is_some() => preset("minecraft:normal"),
             "amplified" => preset("minecraft:amplified"),
             "large_biomes" => preset("minecraft:large_biomes"),
             "flat" => {
@@ -204,6 +217,16 @@ impl WorldSpec {
             ),
             other => return Err(format!("unknown generator {other:?}")),
         };
+        // Paper's custom generator takes the structure sets of a normal world, whatever the
+        // flat preset overrides.
+        if plugin
+            && let Some(settings) = generator
+                .as_mut()
+                .and_then(|g| g.get_mut("settings"))
+                .and_then(serde_json::Value::as_object_mut)
+        {
+            settings.remove("structure_overrides");
+        }
         if packs.is_some() && generator.is_none() {
             return Err(format!(
                 "generator {} has no {} dimension",

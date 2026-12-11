@@ -1,5 +1,5 @@
-//! The operator subcommands of `soulshale`: `players`, `ping`, `worlds`, `save`, `vanish`,
-//! `maintenance`, `restart`, `backup`, `pregen` and `dump`. What changes the server runs on the
+//! The operator subcommands of `soulshale`: `players`, `ping`, `worlds`, `maintenance`,
+//! `restart`, `backup` (with `backup save`), `pregen` and `dump`. What changes the server runs on the
 //! global owner and answers a moment later; what only reads costs nothing while nobody asks.
 
 use std::fmt::Write as _;
@@ -17,7 +17,7 @@ use super::soulshale_cmd::{arg, count, err, name, not_running, plain, short, t, 
 use super::soulshale_debug::{client_short, client_text, ping_value};
 use super::source::CommandSource;
 use crate::global::Global;
-use crate::operator::{maintenance, restart, vanish};
+use crate::operator::{maintenance, restart};
 use crate::player_list::Uuid;
 use crate::server::Server;
 use crate::world::WorldId;
@@ -34,8 +34,7 @@ pub(crate) fn run(
         SoulshaleOp::Players => Ok(players(source, global, page(parsed))),
         SoulshaleOp::Ping => ping(parsed, source, env),
         SoulshaleOp::Worlds => worlds(source, global),
-        SoulshaleOp::SaveStatus => save_status(source, global),
-        SoulshaleOp::Vanish => vanish_cmd(parsed, source, env),
+        SoulshaleOp::BackupSave => save_status(source, global),
         SoulshaleOp::Maintenance
         | SoulshaleOp::MaintenanceOn
         | SoulshaleOp::MaintenanceKick
@@ -151,16 +150,13 @@ fn players(source: &CommandSource, global: &Global, page: usize) -> i32 {
             let _ = write!(hover, "\n{}", p.ip);
         }
         hover.push_str("\nClick for details");
-        let mut line = style::item(style::name(p.name.clone()))
+        let line = style::item(style::name(p.name.clone()))
             .append(style::separator())
             .append(ping_value(p.sink.latency_ms()))
             .append(style::separator())
             .append(style::value(client_short(p.bedrock, p.details.as_deref())))
             .append(style::separator())
             .append(style::colored(short(world), style::TEXT));
-        if global.players.is_vanished(p.uuid.0) {
-            line = line.append(style::colored(" (vanished)", style::DECOR));
-        }
         reply(
             source,
             style::run(
@@ -321,7 +317,7 @@ fn worlds(source: &CommandSource, global: &Global) -> Result<i32, CommandError> 
     })
 }
 
-/// `soulshale save [status]`: what the worlds still have to write.
+/// `soulshale backup save`: what the worlds still have to write.
 fn save_status(source: &CommandSource, global: &Global) -> Result<i32, CommandError> {
     on_server(global, source, |server, source| {
         let auto = server
@@ -386,40 +382,6 @@ fn save_status(source: &CommandSource, global: &Global) -> Result<i32, CommandEr
                 );
             }
         });
-    })
-}
-
-/// `soulshale vanish [<player>]`: vanishes the player (itself without an argument) or shows
-/// it again; another player needs `soulshale.command.vanish.others`.
-fn vanish_cmd(
-    parsed: &Parsed<CommandId>,
-    source: &CommandSource,
-    env: &mut Env<'_>,
-) -> Result<i32, CommandError> {
-    let (uuid, who) = if let Some(selector) = parsed.args.selector("player") {
-        let target = super::select::single(env, source, selector)?;
-        if target.uuid != source.uuid().unwrap_or(0) && !source.meets(&vanish::others_requirement())
-        {
-            return Err(err("vanish.others", "You may not vanish other players"));
-        }
-        (target.uuid, target.name.clone())
-    } else {
-        let uuid = source
-            .uuid()
-            .ok_or_else(|| err("vanish.player", "Only players can vanish"))?;
-        (uuid, source.display_name().plain())
-    };
-    on_server(env.global, source, move |server, source| {
-        let global = server.global();
-        let vanished = !global.players.is_vanished(uuid);
-        let line = match vanish::set(global, uuid, vanished) {
-            vanish::Outcome::Cancelled => {
-                style::error(t("vanish.cancelled", "A plugin prevented it", vec![]))
-            }
-            _ if vanished => style::success(t("vanish.on", "%s is vanished", vec![name(who)])),
-            _ => style::success(t("vanish.off", "%s is visible again", vec![name(who)])),
-        };
-        reply(source, line);
     })
 }
 

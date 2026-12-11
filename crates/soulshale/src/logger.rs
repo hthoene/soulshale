@@ -85,10 +85,11 @@ impl Sites {
 struct ConsoleLogger {
     level: LevelFilter,
     color: bool,
-    /// Hosted mode: every line plain and without IP addresses
-    /// ([`soulshale_server::hosted::redact_ips`]).
-    hosted: bool,
 }
+
+/// `log-ips=false`: IP addresses are left out of every line
+/// ([`soulshale_server::control::redact_ips`]).
+static HIDE_IPS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 impl Log for ConsoleLogger {
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
@@ -147,19 +148,13 @@ impl ConsoleLogger {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
         let tap = TAP.get();
-        if self.hosted || tap.is_some() {
+        if HIDE_IPS.load(std::sync::atomic::Ordering::Relaxed) {
+            return self.write_hidden(secs, record, tap);
+        }
+        if let Some(tap) = tap {
             let mut line = String::with_capacity(128);
             let _ = write_line(&mut line, false, secs, record);
-            if self.hosted {
-                let line = soulshale_server::hosted::redact_ips(&line).into_owned();
-                if let Some(tap) = tap {
-                    tap(line.trim_end_matches('\n'));
-                }
-                return Self::write_plain(line);
-            }
-            if let Some(tap) = tap {
-                tap(line.trim_end_matches('\n'));
-            }
+            tap(line.trim_end_matches('\n'));
         }
         let file = FILE.get().map(|file| {
             let mut line = String::with_capacity(128);
@@ -191,17 +186,34 @@ impl ConsoleLogger {
 }
 
 impl ConsoleLogger {
-    /// A finished plain line to the console and the file.
-    fn write_plain(line: String) {
+    /// [`Self::write`] with the IP addresses left out of the console, the file and the tap.
+    fn write_hidden(&self, secs: u64, record: &Record<'_>, tap: Option<&Tap>) {
+        let hide = |line: String| match soulshale_server::control::redact_ips(&line) {
+            std::borrow::Cow::Borrowed(_) => line,
+            std::borrow::Cow::Owned(hidden) => hidden,
+        };
+        let mut plain = String::with_capacity(128);
+        let _ = write_line(&mut plain, false, secs, record);
+        let plain = hide(plain);
+        if let Some(tap) = tap {
+            tap(plain.trim_end_matches('\n'));
+        }
+        let console = if self.color {
+            let mut line = String::with_capacity(128);
+            let _ = write_line(&mut line, true, secs, record);
+            hide(line)
+        } else {
+            plain.clone()
+        };
         let mut printer = PRINTER.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(printer) = printer.as_mut() {
-            let _ = printer.print(line.clone());
+            let _ = printer.print(console);
         } else {
-            let _ = std::io::stderr().lock().write_all(line.as_bytes());
+            let _ = std::io::stderr().lock().write_all(console.as_bytes());
         }
         drop(printer);
         if let Some(file) = FILE.get() {
-            file.line(line);
+            file.line(plain);
         }
     }
 }
@@ -676,15 +688,9 @@ pub fn init() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(LevelFilter::Info);
-    let hosted = soulshale_config::hosted::is_on(
-        std::env::var(soulshale_config::hosted::HOSTED_ENV)
-            .ok()
-            .as_deref(),
-    );
     let logger = Box::leak(Box::new(ConsoleLogger {
         level,
-        color: color() && !hosted,
-        hosted,
+        color: color(),
     }));
     if log::set_logger(logger).is_ok() {
         log::set_max_level(level);
@@ -701,6 +707,11 @@ pub fn start_file(dir: &Path) {
         }
         Err(e) => log::warn!("Cannot start the log file writer: {e}"),
     }
+}
+
+/// Leaves IP addresses out of every line from now on (`log-ips=false`).
+pub fn hide_ips() {
+    HIDE_IPS.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Gives every log line from now on also to `tap` (once per process).

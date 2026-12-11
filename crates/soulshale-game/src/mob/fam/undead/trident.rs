@@ -634,7 +634,6 @@ mod tests {
                     alive: true,
                     spectator: false,
                     world: 1,
-                    vanish: crate::player::chunks::Vanish::default(),
                 })
             }
         }

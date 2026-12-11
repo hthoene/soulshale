@@ -327,6 +327,7 @@ impl Server {
                 data.write(folder).map_err(|e| StartError::io(folder, &e))?;
             }
         }
+        let plugin_generator = crate::generator_choice::is_plugin(&generator);
         let spawn = saved_spawn
             .as_ref()
             .map_or((soulshale_base::Vec3::ZERO, 0.0), |s| {
@@ -372,6 +373,7 @@ impl Server {
         let prep = WorldPrep {
             spawn: saved_spawn.is_none().then(|| NewSpawn {
                 flat_height: world_gen.flat_spawn_height_of(key),
+                plugin_generator,
                 key: key.to_owned(),
                 level_data: level_data
                     .unwrap_or_else(|| soulshale_storage::level_dat::LevelData::new(&name)),

@@ -511,11 +511,7 @@ impl ServerBuilder {
 
         let clock = Clock::new();
         let max_players = usize::try_from(config.properties.max_players).unwrap_or(0);
-        let mut commands = crate::commands::build_dispatcher(
-            command_limits(&config),
-            config.server.commands.bukkit_commands,
-            config.hosted,
-        );
+        let mut commands = crate::commands::build_dispatcher(command_limits(&config), &config);
         crate::plugins::command_tree::register(
             &mut commands,
             &plugins.command_trees(),
@@ -607,7 +603,6 @@ impl ServerBuilder {
             operator,
             this: this.clone(),
         });
-        crate::operator::vanish::restore(&global);
         phases.lap("global");
         let services =
             crate::plugins::Services::new(&global, &compute, &config, &dir, &player_store);
@@ -714,6 +709,7 @@ impl ServerBuilder {
         };
         let mut worlds = Vec::with_capacity(dimensions.len());
         let mut generators_stored = false;
+        let mut plugin_overworld = false;
         for (id, dimension, kind) in dimensions.iter() {
             let players = world_players
                 .next()
@@ -732,6 +728,9 @@ impl ServerBuilder {
             if store {
                 global.level.set_generator(dimension, &generator);
                 generators_stored = true;
+            }
+            if worlds.is_empty() {
+                plugin_overworld = crate::generator_choice::is_plugin(&generator);
             }
             let place = crate::worlds::WorldPlace {
                 dir: layout.dimension_dir(&dir, &level_name, dimension),
@@ -752,7 +751,12 @@ impl ServerBuilder {
             global.level.save_level_dat();
         }
         if !spawn_known {
-            startup::initial_spawn(&mut worlds, &global, world_gen.flat_spawn_height());
+            startup::initial_spawn(
+                &mut worlds,
+                &global,
+                world_gen.flat_spawn_height(),
+                plugin_overworld,
+            );
         }
         phases.lap("initial spawn");
         startup::prepare_dimensions(&mut worlds, &global);

@@ -111,7 +111,7 @@ pub(crate) fn names(
             |players| {
                 players
                     .values()
-                    .filter(|p| p.name != me && !p.vanished)
+                    .filter(|p| p.name != me)
                     .map(|p| p.name.clone())
                     .collect()
             },

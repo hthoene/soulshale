@@ -72,7 +72,7 @@ fn performance_falls_back_to_paper() {
     assert!(vanilla.exploits.tnt_duplication);
     assert!(!paper.exploits.tnt_duplication);
     assert_eq!(performance.exploits, paper.exploits);
-    assert_eq!(performance.anti_xray.engine_mode, AntiXrayMode::Hide);
+    assert_eq!(performance.anti_xray.engine_mode, AntiXrayMode::Disabled);
     assert!(
         ServerRules::for_profile(Profile::Performance)
             .commands
@@ -155,5 +155,31 @@ fn paper_overload_steps_are_farm_safe() {
     assert_eq!(
         performance.overload.min_simulation_distance,
         DisabledOr::Value(5)
+    );
+}
+
+/// Keys of removed rules (now Vanilla game rules or `server.properties` keys) are ignored with
+/// a warning: a configuration that still sets them loads, top level and per world.
+#[test]
+fn removed_keys_still_load() {
+    use crate::{Config, EnvOverrides, ServerProperties};
+    let text = "[movement]\ntoo-fast-check = false\nelytra-too-fast-check = false\n\
+                flying-kick = false\nwrong-movement-check = false\n\
+                [performance.simulation]\nmax-chained-neighbor-updates = 10\n\
+                [worlds.\"minecraft:overworld\".movement]\ntoo-fast-check = false\n";
+    let config = Config::from_parts(
+        ServerProperties::default(),
+        text.parse().unwrap(),
+        &EnvOverrides::from_vars([(
+            "SOULSHALE_MOVEMENT__FLYING_KICK".to_owned(),
+            "false".to_owned(),
+        )]),
+    )
+    .unwrap();
+    assert!(
+        !config
+            .world_rules("minecraft:overworld")
+            .movement
+            .wrong_movement_check
     );
 }

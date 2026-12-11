@@ -45,8 +45,6 @@ All of them take effect after a restart.
 - Players hear the players of the same world within `max-distance` (whispering:
   `whisper-distance`). Players in other worlds or dimensions are never heard.
 - Spectators are silent unless `spectator-interaction` is on.
-- A vanished player (`/soulshale vanish`) is heard only by players who see vanished players, and
-  does not show up in the voice chat's player list of the others.
 - A player who turned the voice chat off in the mod neither hears nor is heard.
 - Groups: a **normal** group talks only inside the group, and its members still hear the players
   around them; an **open** group is also heard by the players around it; an **isolated** group
