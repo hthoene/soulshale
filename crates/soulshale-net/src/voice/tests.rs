@@ -1,6 +1,8 @@
 //! The voice protocol against packets the Simple Voice Chat mod's own code wrote (recorded with
 //! the secret [`SECRET`] for the player [`PLAYER`]), and the routing over real sockets.
 
+#![allow(clippy::disallowed_methods, reason = "tests start plain threads")]
+
 use std::net::UdpSocket;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

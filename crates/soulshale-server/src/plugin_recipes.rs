@@ -153,10 +153,7 @@ pub(crate) fn changed(global: &Global) {
         work();
         return;
     }
-    if let Err(e) = std::thread::Builder::new()
-        .name("Plugin recipes".to_owned())
-        .spawn(work)
-    {
+    if let Err(e) = soulshale_base::thread::named("Plugin recipes".to_owned()).spawn(work) {
         log::warn!("Could not rebuild the plugin recipes: {e}");
     }
 }

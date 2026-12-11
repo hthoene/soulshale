@@ -485,9 +485,13 @@ fn prepare(
     phases: &mut crate::startup::StartupPhases,
 ) -> Result<(crate::net::Prepared, ServicesKeys), StartError> {
     // Mojang's profile key signers are fetched while the data packs load.
-    let services_keys = (env.config.properties.online_mode && network).then(|| {
-        std::thread::spawn(|| soulshale_net::services::fetch_profile_keys(Duration::from_secs(10)))
-    });
+    let services_keys = (env.config.properties.online_mode && network)
+        .then(|| {
+            soulshale_base::thread::named("Profile keys".to_owned())
+                .spawn(|| soulshale_net::services::fetch_profile_keys(Duration::from_secs(10)))
+                .ok()
+        })
+        .flatten();
     let prepared = crate::net::prepare(
         env.config,
         env.dir,

@@ -244,9 +244,8 @@ impl Server {
         };
         let global = Arc::clone(&self.global);
         let name = name.to_owned();
-        let spawned = std::thread::Builder::new()
-            .name(format!("Delete fork {name}"))
-            .spawn(move || {
+        let spawned =
+            soulshale_base::thread::named(format!("Delete fork {name}")).spawn(move || {
                 match std::fs::remove_dir_all(&dir) {
                     Ok(()) => {
                         log::info!("Deleted the fork {name}");
@@ -353,17 +352,15 @@ impl Server {
         let global = Arc::clone(&self.global);
         let name = job.info.name.clone();
         let thread_report = Arc::clone(report);
-        let spawned = std::thread::Builder::new()
-            .name(format!("Fork {name}"))
-            .spawn(move || {
-                // A crashed world drops the sender: the copy takes what is on disk.
-                let _ = wait.recv();
-                writer.flush();
-                let copied = copy_files(&dir, &job, &thread_report);
-                handle.run_global(move |server| {
-                    server.finish_fork(&job, copied, &thread_report);
-                });
+        let spawned = soulshale_base::thread::named(format!("Fork {name}")).spawn(move || {
+            // A crashed world drops the sender: the copy takes what is on disk.
+            let _ = wait.recv();
+            writer.flush();
+            let copied = copy_files(&dir, &job, &thread_report);
+            handle.run_global(move |server| {
+                server.finish_fork(&job, copied, &thread_report);
             });
+        });
         if let Err(e) = spawned {
             global.operator.forks.end();
             report(Step::Failed {

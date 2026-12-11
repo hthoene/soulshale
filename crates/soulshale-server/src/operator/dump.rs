@@ -252,13 +252,11 @@ pub(crate) fn create(server: &Server, then: impl FnOnce(Result<PathBuf, String>)
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
     };
-    let spawned = std::thread::Builder::new()
-        .name("Dump".to_owned())
-        .spawn(move || {
-            if let Some(then) = take(&in_thread) {
-                then(write(&facts));
-            }
-        });
+    let spawned = soulshale_base::thread::named("Dump".to_owned()).spawn(move || {
+        if let Some(then) = take(&in_thread) {
+            then(write(&facts));
+        }
+    });
     if let Err(e) = spawned {
         log::error!("Cannot start the dump thread: {e}");
         if let Some(then) = take(&then) {

@@ -239,6 +239,26 @@ pub struct PluginEntry {
     pub reason: String,
 }
 
+/// Stack of the threads the host starts for plugin code: the server's fixed stack
+/// (`soulshale_base::thread::STACK`, which this published crate cannot depend on; a test of the
+/// server keeps both equal).
+pub const THREAD_STACK: usize = if cfg!(target_pointer_width = "64") {
+    16 << 20
+} else {
+    4 << 20
+};
+
+/// A builder for a host thread named `name` with [`THREAD_STACK`].
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the host's own thread builder, see THREAD_STACK"
+)]
+pub(crate) fn thread(name: String) -> std::thread::Builder {
+    std::thread::Builder::new()
+        .name(name)
+        .stack_size(THREAD_STACK)
+}
+
 const LOADING: u8 = 0;
 const RUNNING: u8 = 1;
 
@@ -1396,6 +1416,7 @@ mod tests {
         assert!(lock.lock().is_some());
         let other = Arc::clone(&lock);
         let (tx, rx) = std::sync::mpsc::channel();
+        #[allow(clippy::disallowed_methods, reason = "a test thread")]
         let thread = std::thread::spawn(move || {
             let held = other.lock();
             let _ = tx.send(held.is_some());
@@ -1426,6 +1447,7 @@ mod tests {
         );
         let both_in = Arc::new(Barrier::new(2));
         let (tx, rx) = std::sync::mpsc::channel();
+        #[allow(clippy::disallowed_methods, reason = "test threads")]
         let world = |name: &str, own: &Arc<SerialLock>, other: &Arc<SerialLock>| {
             let (own, other) = (Arc::clone(own), Arc::clone(other));
             let (both_in, tx) = (Arc::clone(&both_in), tx.clone());

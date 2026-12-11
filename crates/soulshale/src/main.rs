@@ -13,6 +13,7 @@ mod runtime;
 #[cfg(unix)]
 mod sleep;
 mod terminal;
+mod unclean;
 mod update;
 
 use std::path::{Path, PathBuf};
@@ -244,6 +245,7 @@ fn run(
     }
     #[cfg(unix)]
     warn_if_root();
+    let running = unclean::Running::start(&dir, handed.is_some());
 
     let mut handed = match handed {
         Some(Ok(package)) => Some(package),
@@ -261,10 +263,8 @@ fn run(
     #[cfg(unix)]
     let server_control = control.clone();
     // The tick loop runs on a thread named like Vanilla's, so log lines show "Server thread".
-    let server_thread = std::thread::Builder::new()
-        .name("Server thread".to_owned())
-        .stack_size(soulshale_server::compute::TICK_THREAD_STACK)
-        .spawn(move || {
+    let server_thread =
+        soulshale_base::thread::named("Server thread".to_owned()).spawn(move || {
             let signals = server_signals;
             let server = loop {
                 let mut builder = ServerBuilder::new(dir.clone());
@@ -324,6 +324,7 @@ fn run(
         Ok(Ok(Some(Ended::Sleep(handover)))) if !signals.stop_requested() => {
             terminal::finish();
             let control = control.as_ref().map(|c| c.sleep());
+            running.ended();
             log::logger().flush();
             return sleep::enter(handover, control);
         }
@@ -343,6 +344,7 @@ fn run(
     if let Some(control) = &control {
         control.stopped();
     }
+    running.ended();
     log::logger().flush();
     if let Some(code) = exit_code {
         // 0, or `restart.exit-code` after `/soulshale restart`.

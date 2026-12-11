@@ -200,8 +200,7 @@ fn unpack(archive: &Path, dir: &Path, program: &Path, siblings: &[&str]) -> Resu
     }
     let file = fs::File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
     let (reader, mut writer) = std::io::pipe().map_err(|e| e.to_string())?;
-    let unxz = std::thread::Builder::new()
-        .name("Update unpack".to_owned())
+    let unxz = soulshale_base::thread::named("Update unpack".to_owned())
         .spawn(move || {
             let mut input = std::io::BufReader::new(file);
             lzma_rs::xz_decompress(&mut input, &mut writer).map_err(|e| e.to_string())

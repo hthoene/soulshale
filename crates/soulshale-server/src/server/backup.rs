@@ -240,44 +240,42 @@ impl Server {
         );
         let writer = self.global.level.writer().clone();
         let global = Arc::clone(&self.global);
-        let thread = std::thread::Builder::new()
-            .name("Backup".to_owned())
-            .spawn(move || {
-                // A crashed world drops the sender; the backup is made anyway.
-                let _ = wait.recv();
-                writer.flush();
-                log::info!("Backing up level '{level_name}'");
-                let started = Instant::now();
-                let archive = soulshale_storage::backup::create_backup(
-                    &level_name,
-                    label.as_deref(),
-                    &base,
-                    &sources,
-                    &settings,
-                )
-                .map_err(|e| e.to_string());
-                match &archive {
-                    Ok(path) => log::info!(
-                        "Backup saved to {} ({:.1}s)",
-                        path.display(),
-                        started.elapsed().as_secs_f64()
-                    ),
-                    Err(e) => log::error!("Backup of level '{level_name}' failed: {e}"),
-                }
-                let written = archive.is_ok();
-                if let Some(then) = then {
-                    then(archive.clone());
-                }
-                crate::operator::backup_finished(&global, archive, started.elapsed());
-                if let Some(remote) = remote.filter(|_| written) {
-                    upload(
-                        &global,
-                        &settings.directory,
-                        &remote,
-                        &global.operator.backups.stop,
-                    );
-                }
-            });
+        let thread = soulshale_base::thread::named("Backup".to_owned()).spawn(move || {
+            // A crashed world drops the sender; the backup is made anyway.
+            let _ = wait.recv();
+            writer.flush();
+            log::info!("Backing up level '{level_name}'");
+            let started = Instant::now();
+            let archive = soulshale_storage::backup::create_backup(
+                &level_name,
+                label.as_deref(),
+                &base,
+                &sources,
+                &settings,
+            )
+            .map_err(|e| e.to_string());
+            match &archive {
+                Ok(path) => log::info!(
+                    "Backup saved to {} ({:.1}s)",
+                    path.display(),
+                    started.elapsed().as_secs_f64()
+                ),
+                Err(e) => log::error!("Backup of level '{level_name}' failed: {e}"),
+            }
+            let written = archive.is_ok();
+            if let Some(then) = then {
+                then(archive.clone());
+            }
+            crate::operator::backup_finished(&global, archive, started.elapsed());
+            if let Some(remote) = remote.filter(|_| written) {
+                upload(
+                    &global,
+                    &settings.directory,
+                    &remote,
+                    &global.operator.backups.stop,
+                );
+            }
+        });
         match thread {
             Ok(thread) => self.backup = Some(thread),
             Err(e) => {

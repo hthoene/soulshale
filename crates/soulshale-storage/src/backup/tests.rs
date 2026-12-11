@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_methods, reason = "tests start plain threads")]
+
 use super::*;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read};

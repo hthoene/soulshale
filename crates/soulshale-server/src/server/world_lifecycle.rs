@@ -163,13 +163,8 @@ impl Server {
         self.preparing.insert(key.clone(), id);
         let preparing = key.clone();
         let handle = self.handle();
-        // The spawn search and the chunks it generates run here as on the server thread at
-        // the start, so with its stack rather than the default 2 MiB: frames are larger on
-        // Windows, and an overflow there ends the process without a report.
-        let spawned = std::thread::Builder::new()
-            .name(format!("Prepare world {name}"))
-            .stack_size(crate::compute::TICK_THREAD_STACK)
-            .spawn(move || {
+        let spawned =
+            soulshale_base::thread::named(format!("Prepare world {name}")).spawn(move || {
                 let prepared = prep.run(&mut world).map(|()| {
                     world.set_off_tick(false);
                     world

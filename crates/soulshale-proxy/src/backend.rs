@@ -361,6 +361,7 @@ mod tests {
     fn fake_backend(offer: bool, threshold: i32) -> (String, std::thread::JoinHandle<Option<i32>>) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap().to_string();
+        #[allow(clippy::disallowed_methods, reason = "a test thread")]
         let thread = std::thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
             let secret = Secret::new(SECRET).unwrap();

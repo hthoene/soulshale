@@ -137,9 +137,8 @@ impl Watchdog {
             .ok()
             .filter(|&ms| ms > 0)
             .map(|ms| ms.saturating_mul(1_000_000));
-        let handle = std::thread::Builder::new()
-            .name("Server Watchdog".to_owned())
-            .spawn(move || {
+        let handle =
+            soulshale_base::thread::named("Server Watchdog".to_owned()).spawn(move || {
                 let mut last_warning = 0u64;
                 loop {
                     match stopped.recv_timeout(Duration::from_secs(1)) {
@@ -172,12 +171,10 @@ impl Watchdog {
 /// for it at most `time`.
 fn run_emergency(emergency: Box<dyn FnOnce(&str) + Send>, details: String, time: Duration) {
     let (done, finished) = mpsc::channel::<()>();
-    let spawned = std::thread::Builder::new()
-        .name("Emergency save".to_owned())
-        .spawn(move || {
-            emergency(&details);
-            let _ = done.send(());
-        });
+    let spawned = soulshale_base::thread::named("Emergency save".to_owned()).spawn(move || {
+        emergency(&details);
+        let _ = done.send(());
+    });
     if spawned.is_ok() && finished.recv_timeout(time).is_err() {
         log::error!("The emergency save did not finish in time");
     }

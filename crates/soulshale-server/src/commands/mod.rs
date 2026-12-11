@@ -1102,22 +1102,20 @@ pub(crate) fn run_rcon_command(
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
     };
-    let spawned = std::thread::Builder::new()
-        .name("RCON answer".to_owned())
-        .spawn(move || {
-            let Some((out, reply)) = take(&in_thread) else {
-                return;
-            };
-            let deadline = std::time::Instant::now() + RCON_WAIT;
-            while Arc::strong_count(&out) > 1 && std::time::Instant::now() < deadline {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            let mut text = out.answer();
-            if Arc::strong_count(&out) > 1 {
-                text.push_str("\n(continues in the background; the rest goes to the server log)");
-            }
-            reply(text);
-        });
+    let spawned = soulshale_base::thread::named("RCON answer".to_owned()).spawn(move || {
+        let Some((out, reply)) = take(&in_thread) else {
+            return;
+        };
+        let deadline = std::time::Instant::now() + RCON_WAIT;
+        while Arc::strong_count(&out) > 1 && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let mut text = out.answer();
+        if Arc::strong_count(&out) > 1 {
+            text.push_str("\n(continues in the background; the rest goes to the server log)");
+        }
+        reply(text);
+    });
     if let Err(e) = spawned {
         log::warn!("Cannot start the thread of an RCON answer: {e}");
         if let Some((out, reply)) = take(&slot) {
