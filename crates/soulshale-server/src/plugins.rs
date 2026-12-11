@@ -40,11 +40,13 @@ mod bossbars;
 mod builtin_entries;
 mod bukkit_setup;
 mod chunk_batch;
+pub(crate) mod chunk_generator;
 mod chunk_requests;
 mod chunk_state;
 pub(crate) mod chunks;
 mod client_events;
 mod combat_props;
+pub(crate) mod command_tree;
 mod commands;
 mod data;
 mod dialogs;
@@ -71,6 +73,7 @@ mod network;
 mod npcs;
 mod object_state_props;
 mod owners;
+mod packet_bridge;
 mod paper_props;
 mod physics;
 mod player_events;
@@ -87,6 +90,7 @@ mod scheduler;
 mod scoreboard;
 mod server;
 mod slot_moves;
+pub(crate) mod structure_hook;
 mod world_effects;
 mod world_extras;
 mod world_props;
@@ -112,15 +116,15 @@ pub(crate) use populators::with_populators;
 /// Priority of plugin background jobs in the compute pool (after urgent world work).
 const BACKGROUND_PRIORITY: u32 = 1 << 20;
 
-/// Loads the plugins of `dir/plugins` with the `plugins.*` settings. `prepared` runs when the
-/// Bukkit layer and its Java runtime are installed, before the plugins load; its result is
-/// returned with them.
+/// Loads the plugins of `dir/plugins` with the `plugins.*` settings, with the packet tap the
+/// network layer asks about every packet. `prepared` runs when the Bukkit layer and its Java
+/// runtime are installed, before the plugins load; its result is returned with them.
 pub(crate) fn load<T>(
     dir: &std::path::Path,
     config: &Config,
     pack: &crate::net::VanillaPack,
     prepared: impl FnOnce() -> T,
-) -> (PluginHost, T) {
+) -> (PluginHost, Arc<soulshale_protocol::tap::PacketTap>, T) {
     let rules = &config.server.plugins;
     let mut skip = Vec::new();
     if rules.enabled {
@@ -131,6 +135,7 @@ pub(crate) fn load<T>(
         }
     }
     let prepared = prepared();
+    let tap = Arc::new(soulshale_protocol::tap::PacketTap::new());
     let host = PluginHost::load(
         &dir.join("plugins"),
         Settings {
@@ -141,9 +146,25 @@ pub(crate) fn load<T>(
             skip,
             data_version: soulshale_data::version::DATA_VERSION,
             server_jar: hosting::server_jar(dir, pack),
+            packet_protocol: Some(soulshale_plugin_host::Protocol(Arc::new(
+                packet_bridge::TapProtocol(Arc::clone(&tap)),
+            ))),
+            data_registries: soulshale_data::dynamic_registries::WORLD
+                .iter()
+                .chain(soulshale_data::dynamic_registries::DIMENSION.iter())
+                .map(|r| (*r).to_owned())
+                .collect(),
+            game: soulshale_plugin_host::Game {
+                minecraft: soulshale_data::version::VERSION_ID.to_owned(),
+                protocol: soulshale_data::version::PROTOCOL_VERSION,
+                brand: "Soulshale".to_owned(),
+                version: env!("CARGO_PKG_VERSION").to_owned(),
+            },
+            fired_events: None,
         },
     );
-    (host, prepared)
+    tap.install(Arc::new(packet_bridge::Bridge(host.downgrade())));
+    (host, tap, prepared)
 }
 
 /// Paper's `PlayerAdvancementCriterionGrantEvent` for a player's advancements: asks the

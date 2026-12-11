@@ -46,6 +46,13 @@ impl Entry {
         self.flags & plugin_flag::EXCLUSIVE_LIFECYCLE != 0
     }
 
+    /// Whether the host calls the plugin on one thread at a time: unless its manifest or its
+    /// info ([`plugin_flag::CONCURRENT`]) says it may be called concurrently.
+    pub(crate) fn serialized(&self, manifest: &Manifest) -> bool {
+        manifest.threading == loader::Threading::Serialized
+            && self.flags & plugin_flag::CONCURRENT == 0
+    }
+
     /// Whether the plugin's handlers may run in the zones of a tiled entity phase
     /// ([`plugin_flag::REGION_SAFE`]).
     pub(crate) fn region_safe(&self) -> bool {

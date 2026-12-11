@@ -177,6 +177,9 @@ decl! {
             pub speed_factor: f32,
             /// Jump factor of entities on it.
             pub jump_factor: f32,
+            /// Since 1.8. Its first block state: a type's states have consecutive ids,
+            /// `first_state` to `first_state + state_count - 1`.
+            pub first_state: BlockState,
         }
         /// Static facts of an item type (`item_type`).
         pub struct ItemTypeInfo {
@@ -197,6 +200,21 @@ decl! {
             pub equip_slot: u32,
         }
         /// Static facts of a block state (`block_state_info`), from Vanilla's block data. Since 1.1.
+        /// What the server is (`game`). Since 1.8.
+        pub struct GameInfo {
+            /// Size of this record in bytes.
+            pub size: u32,
+            /// The data version of what it saves (`DataVersion`), e.g. 5023.
+            pub data_version: i32,
+            /// The protocol version of the clients it serves (Minecraft Java Edition).
+            pub protocol: i32,
+            /// The Minecraft version it implements, e.g. `26.3`.
+            pub minecraft: Str,
+            /// The server software's name, e.g. `Soulshale`.
+            pub brand: Str,
+            /// The server software's version.
+            pub version: Str,
+        }
         pub struct BlockStateInfo {
             /// Size of this record in bytes.
             pub size: u32,
@@ -238,7 +256,7 @@ output_by_pointer!(
 
 interface! {
     /// Configuration, rules, registries, tags, keys and data packs.
-    pub interface Data = "soulshale.data" (1, 7), export soulshale_data {
+    pub interface Data = "soulshale.data" (1, 8), export soulshale_data {
         /// Loads `config.toml` from the data folder; writes `defaults` there first when the
         /// file does not exist. Keys are read with the `config_*` functions.
         fn config_load(plugin: PluginId, defaults: Str) [host];
@@ -316,6 +334,9 @@ interface! {
         /// registries, like Vanilla, so `run` never runs again. [`status::NOT_FOUND`] for a
         /// registry that is not data-driven.
         fn modify_registry(plugin: PluginId, spec: In<RegistryModifierSpec>) [host];
+        /// Since 1.8. What the server is: Minecraft and data version, protocol, its name and
+        /// version; one element.
+        fn game(plugin: PluginId) -> Each<GameInfo> [host];
     }
 }
 

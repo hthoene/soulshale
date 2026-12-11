@@ -46,7 +46,6 @@ pub mod slots;
 pub mod worldgen;
 pub mod worlds;
 
-pub use crate::packets::{receivable, sendable};
 pub use advancements::{AdvancementsGlobal, AdvancementsRead};
 pub use ai::{AiRead, AiWrite};
 pub use bedrock::BedrockGlobal;
@@ -68,6 +67,7 @@ pub use recipes::{RecipesGlobal, RecipesRead, RecipesWrite};
 pub use scheduler::SchedulerGlobal;
 pub use scoreboard::ScoreboardGlobal;
 pub use server::ServerGlobal;
+pub use worldgen::{StructureDecision, StructureHook, StructurePart, StructureTransformers};
 pub use worlds::{WorldsGlobal, WorldsRead, WorldsWrite};
 
 /// Why a host function failed: a status code and a message for `last_error`.
@@ -222,6 +222,11 @@ pub trait Owned {
     fn handle(&self) -> WorldHandle;
     /// Whether this world owns `subject` now.
     fn owns(&self, subject: &Subject) -> bool;
+    /// The answer of a `[write]` function this world does not implement: `UNSUPPORTED`; a
+    /// view that cannot write (a read-only view of a ticking world) answers `WRONG_OWNER`.
+    fn missing_write(&self) -> Error {
+        Error::unsupported()
+    }
 }
 
 macro_rules! super_traits {

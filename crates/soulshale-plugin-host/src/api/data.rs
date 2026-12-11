@@ -220,4 +220,17 @@ impl DataHost for HostCall<'_> {
     fn modify_registry(&self, spec: &RegistryModifierSpec) -> Result<()> {
         self.inner.add_registry_modifier(self.plugin, spec)
     }
+
+    fn game(&self, out: &mut dyn FnMut(&GameInfo)) -> Result<()> {
+        let settings = &self.inner.settings;
+        out(&GameInfo {
+            size: soulshale_abi::size_of::<GameInfo>(),
+            data_version: settings.data_version,
+            protocol: settings.game.protocol,
+            minecraft: Str::new(&settings.game.minecraft),
+            brand: Str::new(&settings.game.brand),
+            version: Str::new(&settings.game.version),
+        });
+        Ok(())
+    }
 }

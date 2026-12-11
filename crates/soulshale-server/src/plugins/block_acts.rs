@@ -1,4 +1,4 @@
-//! The block actions of blocks 2.7 (`Blocks::act`): what Paper's block states do with the
+//! The block actions of blocks 1.7 (`Blocks::act`): what Paper's block states do with the
 //! block in the world, through the game's own code (jukeboxes, decorated pots, sculk
 //! catalysts and shriekers, creaking hearts).
 

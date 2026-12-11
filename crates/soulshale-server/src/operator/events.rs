@@ -1,4 +1,4 @@
-//! The operator tools' plugin events (events 2.9), fired on the global owner. Without
+//! The operator tools' plugin events (events 1.9), fired on the global owner. Without
 //! subscribers each costs one mask test.
 
 use soulshale_abi::events::event as slot;

@@ -1,4 +1,4 @@
-//! The block position properties of blocks 2.6 and 2.7: the height adjusted temperature, a
+//! The block position properties of blocks 1.6 and 1.7: the height adjusted temperature, a
 //! sign's editor, a container lid a plugin keeps open, whether a chest or ender chest is
 //! blocked, and the Paper state of furnaces, campfires, brewing stands, sculk sensors and
 //! creaking hearts.
@@ -58,7 +58,7 @@ pub(super) fn get(w: &impl ReadWorld, pos: BlockPos, prop: u32) -> Result<Value>
     }
 }
 
-/// The Paper state of block entities (blocks 2.7).
+/// The Paper state of block entities (blocks 1.7).
 fn paper_state(level: &Level, pos: soulshale_base::BlockPos, prop: u32) -> Result<Value> {
     let entity = level.block_entity(pos);
     match (prop, entity) {
@@ -120,7 +120,7 @@ fn at_least(value: &Value, min: i32) -> Result<i32> {
     })
 }
 
-/// Sets the Paper state of a block entity (blocks 2.7); what Paper saves goes to the block
+/// Sets the Paper state of a block entity (blocks 1.7); what Paper saves goes to the block
 /// entity's foreign keys.
 fn set_paper_state(
     level: &mut Level,

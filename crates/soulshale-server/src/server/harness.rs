@@ -168,7 +168,7 @@ impl Server {
         name: &str,
         uuid: u128,
     ) -> soulshale_protocol::InboundSender {
-        self.join_unread(name, uuid, None)
+        self.join_unread(name, uuid, None, 2)
     }
 
     /// [`Server::join_without_network`] with the packets the player gets going to `sink`
@@ -179,7 +179,19 @@ impl Server {
         uuid: u128,
         sink: Arc<dyn soulshale_game::player::sink::PacketSink>,
     ) -> soulshale_protocol::InboundSender {
-        self.join_unread(name, uuid, Some(sink))
+        self.join_unread(name, uuid, Some(sink), 2)
+    }
+
+    /// [`Server::join_without_network`] (or [`Server::join_into_sink`] with `sink`) of a client
+    /// that asks for `view_distance` chunks (`ClientInformation.viewDistance`).
+    pub fn join_with_view_distance(
+        &mut self,
+        name: &str,
+        uuid: u128,
+        sink: Option<Arc<dyn soulshale_game::player::sink::PacketSink>>,
+        view_distance: u8,
+    ) -> soulshale_protocol::InboundSender {
+        self.join_unread(name, uuid, sink, view_distance)
     }
 }
 
@@ -191,6 +203,7 @@ impl Server {
         name: &str,
         uuid: u128,
         sink: Option<Arc<dyn soulshale_game::player::sink::PacketSink>>,
+        view_distance: u8,
     ) -> soulshale_protocol::InboundSender {
         /// A connection nobody reads.
         struct Unread;
@@ -216,7 +229,10 @@ impl Server {
                 name: name.to_owned(),
                 properties: Vec::new(),
             },
-            client: soulshale_game::player::ClientInformation::default(),
+            client: soulshale_game::player::ClientInformation {
+                view_distance,
+                ..Default::default()
+            },
             game_mode: soulshale_config::GameMode::Survival,
             sink: sink.unwrap_or_else(|| Arc::new(Unread)),
             inbound,

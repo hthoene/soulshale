@@ -13,7 +13,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use soulshale_abi::{self as abi, Status, status};
-use soulshale_protocol::text::style;
 
 use crate::{GlobalWorlds, Inner, Plugin, PluginHost, Sender, context};
 
@@ -274,8 +273,8 @@ impl PluginHost {
             if enabled == status::OK {
                 log::info!(
                     "{} plugin {} {}",
-                    style::console(style::SUCCESS, "Enabled"),
-                    style::console(style::NAME, &id),
+                    crate::console::success("Enabled"),
+                    crate::console::name(&id),
                     plugin.manifest.version
                 );
                 Ok(())

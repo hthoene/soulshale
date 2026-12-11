@@ -26,6 +26,7 @@ pub mod eula;
 mod generator_choice;
 mod global;
 mod hardware;
+pub mod hosted;
 mod level;
 mod mobs;
 mod net;

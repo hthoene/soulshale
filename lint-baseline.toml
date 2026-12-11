@@ -1873,9 +1873,6 @@
 "clippy::doc_markdown" = 1
 "clippy::format_collect" = 1
 
-[lints."crates/soulshale-plugin-host/src/commands.rs"]
-"clippy::cast_possible_truncation" = 5
-
 [lints."crates/soulshale-plugin-host/src/crash.rs"]
 "clippy::borrow_as_ptr" = 4
 
@@ -1884,9 +1881,6 @@
 
 [lints."crates/soulshale-plugin-host/src/generator.rs"]
 "clippy::borrow_as_ptr" = 4
-"clippy::cast_possible_truncation" = 18
-"clippy::cast_possible_wrap" = 3
-"clippy::many_single_char_names" = 1
 
 [lints."crates/soulshale-plugin-host/src/lib.rs"]
 "clippy::assert_is_empty" = 1
@@ -3373,7 +3367,7 @@
 [lints."crates/soulshale/src/main.rs"]
 "clippy::redundant_closure_for_method_calls" = 1
 "clippy::semicolon_if_nothing_returned" = 1
-"clippy::single_match_else" = 2
+"clippy::single_match_else" = 1
 
 [lints."crates/soulshale/src/terminal.rs"]
 "clippy::borrow_as_ptr" = 1

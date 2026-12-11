@@ -202,7 +202,7 @@ pub(crate) fn each<T>(
 /// The Rust type of a parameter type of a definition.
 #[doc(hidden)]
 #[macro_export]
-macro_rules! __v2_rust_ty {
+macro_rules! __soulshale_rust_ty {
     (Str) => { &str };
     (Bytes) => { &[u8] };
     (Text) => { $crate::Text<'_> };
@@ -219,7 +219,7 @@ macro_rules! __v2_rust_ty {
 /// The Rust type of a result type of a definition.
 #[doc(hidden)]
 #[macro_export]
-macro_rules! __v2_rust_ret {
+macro_rules! __soulshale_rust_ret {
     (Str) => { String };
     (Bytes) => { Vec<u8> };
     (Bool) => { bool };
@@ -343,19 +343,22 @@ macro_rules! split {
     };
     ([$g:ident $r:ident $w:ident $h:ident] $gf:tt $rf:tt $wf:tt $hf:tt) => {
         $crate::api::generate::traits! {
-            /// The functions of this interface the server answers (`[global]`).
-            pub $g decl (&self, caller: &$crate::api::Caller<'_>) $gf
+            /// The functions of this interface the server answers (`[global]`). A function the
+            /// server does not implement answers `UNSUPPORTED`.
+            pub $g unsupported (&self, caller: &$crate::api::Caller<'_>) $gf
         }
         $crate::api::generate::traits! {
             /// The functions of this interface the owner of their subject answers read-only
-            /// (`[read]`).
-            pub $r decl (&self) $rf
+            /// (`[read]`). A function the world does not implement answers `UNSUPPORTED`.
+            pub $r unsupported (&self) $rf
         }
         $crate::api::generate::traits! {
             /// The functions of this interface the owner of their subject answers (`[write]`).
-            /// A view that cannot write (the read-only view events get while a world ticks)
-            /// keeps the default bodies, which answer `WRONG_OWNER`.
-            pub $w wrong_owner (&mut self) $wf
+            /// A function the world does not implement answers
+            /// [`Owned::missing_write`](crate::api::Owned::missing_write): `UNSUPPORTED`, or
+            /// `WRONG_OWNER` for a view that cannot write (the read-only view events get while a
+            /// world ticks).
+            pub $w missing_write (&mut self) $wf : $crate::api::Owned
         }
         $crate::api::generate::traits! {
             /// The functions of this interface the plugin host answers itself (`[host]`).
@@ -366,12 +369,12 @@ macro_rules! split {
 
 /// A trait of an interface, none without functions.
 macro_rules! traits {
-    ($(#[$m:meta])* pub $name:ident $mode:ident $recv:tt []) => {};
+    ($(#[$m:meta])* pub $name:ident $mode:ident $recv:tt [] $(: $sup:path)?) => {};
     ($(#[$m:meta])* host $name:ident []) => {};
-    ($(#[$m:meta])* pub $name:ident $mode:ident $recv:tt [$($f:tt)+]) => {
+    ($(#[$m:meta])* pub $name:ident $mode:ident $recv:tt [$($f:tt)+] $(: $sup:path)?) => {
         $(#[$m])*
         #[allow(clippy::wrong_self_convention, reason = "the function names come from the definition")]
-        pub trait $name {
+        pub trait $name $(: $sup)? {
             $( $crate::api::generate::method! { $mode $recv $f } )+
         }
     };
@@ -384,29 +387,44 @@ macro_rules! traits {
     };
 }
 
-/// A trait method of a definition: `decl` without a body, `wrong_owner` with a default body
-/// that answers `WRONG_OWNER`.
+/// A trait method of a definition: `decl` without a body, `unsupported` with a default body
+/// that answers `UNSUPPORTED`, `missing_write` with one that answers
+/// [`Owned::missing_write`](crate::api::Owned::missing_write).
 macro_rules! method {
+    (unsupported ($($recv:tt)*) { $(#[$m:meta])* fn $f:ident ( $($p:ident : $pt:ident $(< $pa:ident >)?),* ) -> Each<$et:ident> }) => {
+        $(#[$m])*
+        #[allow(unused_variables, reason = "the default answers without its arguments")]
+        fn $f($($recv)*, $($p: $crate::__soulshale_rust_ty!($pt $(< $pa >)?),)* out: &mut dyn FnMut(&$et)) -> $crate::api::Result<()> {
+            Err($crate::api::Error::unsupported())
+        }
+    };
+    (unsupported ($($recv:tt)*) { $(#[$m:meta])* fn $f:ident ( $($p:ident : $pt:ident $(< $pa:ident >)?),* ) $(-> $rty:ident $(< $rarg:ident >)?)? }) => {
+        $(#[$m])*
+        #[allow(unused_variables, reason = "the default answers without its arguments")]
+        fn $f($($recv)*, $($p: $crate::__soulshale_rust_ty!($pt $(< $pa >)?),)*) -> $crate::api::Result<$crate::__soulshale_ret_or_unit!($($rty $(< $rarg >)?)?)> {
+            Err($crate::api::Error::unsupported())
+        }
+    };
     (decl ($($recv:tt)*) { $(#[$m:meta])* fn $f:ident ( $($p:ident : $pt:ident $(< $pa:ident >)?),* ) -> Each<$et:ident> }) => {
         $(#[$m])*
-        fn $f($($recv)*, $($p: $crate::__v2_rust_ty!($pt $(< $pa >)?),)* out: &mut dyn FnMut(&$et)) -> $crate::api::Result<()>;
+        fn $f($($recv)*, $($p: $crate::__soulshale_rust_ty!($pt $(< $pa >)?),)* out: &mut dyn FnMut(&$et)) -> $crate::api::Result<()>;
     };
     (decl ($($recv:tt)*) { $(#[$m:meta])* fn $f:ident ( $($p:ident : $pt:ident $(< $pa:ident >)?),* ) $(-> $rty:ident $(< $rarg:ident >)?)? }) => {
         $(#[$m])*
-        fn $f($($recv)*, $($p: $crate::__v2_rust_ty!($pt $(< $pa >)?),)*) -> $crate::api::Result<$crate::__v2_ret_or_unit!($($rty $(< $rarg >)?)?)>;
+        fn $f($($recv)*, $($p: $crate::__soulshale_rust_ty!($pt $(< $pa >)?),)*) -> $crate::api::Result<$crate::__soulshale_ret_or_unit!($($rty $(< $rarg >)?)?)>;
     };
-    (wrong_owner ($($recv:tt)*) { $(#[$m:meta])* fn $f:ident ( $($p:ident : $pt:ident $(< $pa:ident >)?),* ) -> Each<$et:ident> }) => {
+    (missing_write $recv:tt { $(#[$m:meta])* fn $f:ident ( $($p:ident : $pt:ident $(< $pa:ident >)?),* ) -> Each<$et:ident> }) => {
         $(#[$m])*
-        fn $f($($recv)*, $($p: $crate::__v2_rust_ty!($pt $(< $pa >)?),)* out: &mut dyn FnMut(&$et)) -> $crate::api::Result<()> {
-            let _ = ($($p,)* out);
-            Err($crate::api::Error::wrong_owner())
+        #[allow(unused_variables, reason = "the default answers without its arguments")]
+        fn $f(&mut self, $($p: $crate::__soulshale_rust_ty!($pt $(< $pa >)?),)* out: &mut dyn FnMut(&$et)) -> $crate::api::Result<()> {
+            Err(self.missing_write())
         }
     };
-    (wrong_owner ($($recv:tt)*) { $(#[$m:meta])* fn $f:ident ( $($p:ident : $pt:ident $(< $pa:ident >)?),* ) $(-> $rty:ident $(< $rarg:ident >)?)? }) => {
+    (missing_write $recv:tt { $(#[$m:meta])* fn $f:ident ( $($p:ident : $pt:ident $(< $pa:ident >)?),* ) $(-> $rty:ident $(< $rarg:ident >)?)? }) => {
         $(#[$m])*
-        fn $f($($recv)*, $($p: $crate::__v2_rust_ty!($pt $(< $pa >)?),)*) -> $crate::api::Result<$crate::__v2_ret_or_unit!($($rty $(< $rarg >)?)?)> {
-            let _ = ($($p,)*);
-            Err($crate::api::Error::wrong_owner())
+        #[allow(unused_variables, reason = "the default answers without its arguments")]
+        fn $f(&mut self, $($p: $crate::__soulshale_rust_ty!($pt $(< $pa >)?),)*) -> $crate::api::Result<$crate::__soulshale_ret_or_unit!($($rty $(< $rarg >)?)?)> {
+            Err(self.missing_write())
         }
     };
 }
@@ -425,9 +443,9 @@ macro_rules! host_method {
 /// The Rust result type, `()` for none.
 #[doc(hidden)]
 #[macro_export]
-macro_rules! __v2_ret_or_unit {
+macro_rules! __soulshale_ret_or_unit {
     () => { () };
-    ($($t:tt)+) => { $crate::__v2_rust_ret!($($t)+) };
+    ($($t:tt)+) => { $crate::__soulshale_rust_ret!($($t)+) };
 }
 
 /// The C function of a definition.
@@ -510,84 +528,3 @@ macro_rules! first_ty {
 }
 
 pub(crate) use {conv, first_ty, host_interface, host_method, method, shim, split, traits};
-
-/// Implements a trait of an interface for a type with every function answering
-/// `UNSUPPORTED`: for test fakes and hosts that offer only part of the API.
-///
-/// ```ignore
-/// soulshale_plugin_host::unsupported!(
-///     soulshale_abi::soulshale_bossbars, soulshale_abi::bossbars,
-///     global, api::BossBarsGlobal, FakeServer
-/// );
-/// ```
-#[macro_export]
-macro_rules! unsupported {
-    ($definition:path, $module:path, $owner:ident, $tr:path, $ty:ty) => {
-        const _: () = {
-            #[allow(
-                unused_imports,
-                clippy::wildcard_imports,
-                reason = "the generated code names the definition's types"
-            )]
-            use soulshale_abi::*;
-            #[allow(
-                unused_imports,
-                clippy::wildcard_imports,
-                reason = "the generated code names the definition's types"
-            )]
-            use $module::*;
-    $definition!($crate::__v2_unsupported { $owner [$tr] [$ty] [] });
-        };
-    };
-}
-
-/// The callback of [`unsupported!`]: collects the functions of one owner, then implements them.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __v2_unsupported {
-    ($owner:ident $tr:tt $ty:tt [$($acc:tt)*] interface $table:ident { $($fns:tt)* }) => {
-        $crate::__v2_unsupported! { @munch $owner $tr $ty [$($acc)*] $($fns)* }
-    };
-    (@munch $owner:ident $tr:tt $ty:tt [$($acc:tt)*]
-        $(#[doc = $d:literal])* fn $f:ident ( $first:ident : $fty:ident $(, $p:ident : $pt:ident $(< $pa:ident >)? )* ) $(-> $rty:ident $(< $rarg:ident >)?)? [ $kind:ident $($s:tt)* ];
-        $($rest:tt)*
-    ) => {
-        $crate::__v2_unsupported! { @pick $owner $kind $tr $ty [$($acc)*] { fn $f ( $($p : $pt $(< $pa >)?),* ) $(-> $rty $(< $rarg >)?)? } $($rest)* }
-    };
-    (@munch $owner:ident [$($tr:tt)*] [$($ty:tt)*] [$($acc:tt)*]) => {
-        impl $($tr)* for $($ty)* {
-            $( $crate::__v2_unsupported! { @method $owner $acc } )*
-        }
-    };
-    (@pick global global $tr:tt $ty:tt [$($acc:tt)*] $f:tt $($rest:tt)*) => {
-        $crate::__v2_unsupported! { @munch global $tr $ty [$($acc)* $f] $($rest)* }
-    };
-    (@pick read read $tr:tt $ty:tt [$($acc:tt)*] $f:tt $($rest:tt)*) => {
-        $crate::__v2_unsupported! { @munch read $tr $ty [$($acc)* $f] $($rest)* }
-    };
-    (@pick write write $tr:tt $ty:tt [$($acc:tt)*] $f:tt $($rest:tt)*) => {
-        $crate::__v2_unsupported! { @munch write $tr $ty [$($acc)* $f] $($rest)* }
-    };
-    (@pick $owner:ident $other:ident $tr:tt $ty:tt [$($acc:tt)*] $f:tt $($rest:tt)*) => {
-        $crate::__v2_unsupported! { @munch $owner $tr $ty [$($acc)*] $($rest)* }
-    };
-    (@method global { fn $f:ident ( $($p:ident : $pt:ident $(< $pa:ident >)?),* ) $(-> $($ret:tt)+)? }) => {
-        $crate::__v2_unsupported! { @body (&self, _: &$crate::api::Caller<'_>) $f ( $($p : $pt $(< $pa >)?),* ) $(-> $($ret)+)? }
-    };
-    (@method read { fn $f:ident ( $($p:ident : $pt:ident $(< $pa:ident >)?),* ) $(-> $($ret:tt)+)? }) => {
-        $crate::__v2_unsupported! { @body (&self) $f ( $($p : $pt $(< $pa >)?),* ) $(-> $($ret)+)? }
-    };
-    (@method write { fn $f:ident ( $($p:ident : $pt:ident $(< $pa:ident >)?),* ) $(-> $($ret:tt)+)? }) => {
-        $crate::__v2_unsupported! { @body (&mut self) $f ( $($p : $pt $(< $pa >)?),* ) $(-> $($ret)+)? }
-    };
-    (@body ($($recv:tt)*) $f:ident ( $($p:ident : $pt:ident $(< $pa:ident >)?),* ) -> Each<$et:ident>) => {
-        fn $f($($recv)*, $(_: $crate::__v2_rust_ty!($pt $(< $pa >)?),)* _: &mut dyn FnMut(&$et)) -> $crate::api::Result<()> {
-            Err($crate::api::Error::unsupported())
-        }
-    };
-    (@body ($($recv:tt)*) $f:ident ( $($p:ident : $pt:ident $(< $pa:ident >)?),* ) $(-> $rty:ident $(< $rarg:ident >)?)?) => {
-        fn $f($($recv)*, $(_: $crate::__v2_rust_ty!($pt $(< $pa >)?),)*) -> $crate::api::Result<$crate::__v2_ret_or_unit!($($rty $(< $rarg >)?)?)> {
-            Err($crate::api::Error::unsupported())
-        }
-    };
-}

@@ -122,7 +122,7 @@ pub(super) fn natural_look(seed: i64) -> (f32, f32) {
 }
 
 /// [`add_mob_with`] for a mob whose head and body yaw (`look`) are not its yaw.
-pub(super) fn add_mob_looking(
+pub(crate) fn add_mob_looking(
     level: &mut Level,
     mob: MobData,
     pos: Vec3,

@@ -1,4 +1,4 @@
-//! The projectile actions of entities 2.13 of the world a plugin call runs on: a projectile
+//! The projectile actions of entities 1.13 of the world a plugin call runs on: a projectile
 //! hitting an entity now, whether it could hit one, a thrown potion breaking, a TNT minecart
 //! exploding with a given power and a fishing hook waiting anew or reeled in. Each runs the
 //! game's own code path.

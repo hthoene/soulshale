@@ -133,8 +133,9 @@ impl Chunks {
     }
 
     /// Whether a chunk is full and loaded to block ticking (Vanilla's ticking chunk: its
-    /// ticking future completes once the 3 × 3 chunks around it are full).
-    pub(super) fn is_ticking_chunk(&self, pos: ChunkPos) -> bool {
+    /// ticking future completes once the 3 × 3 chunks around it are full; `getTickingChunk`).
+    /// The holder level counts, not the simulation distance.
+    pub fn is_ticking_chunk(&self, pos: ChunkPos) -> bool {
         self.holders
             .get(&pos)
             .is_some_and(|h| h.level <= BLOCK_TICKING_LEVEL && h.is_full())

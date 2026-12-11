@@ -108,6 +108,18 @@ jobs:
           restore-keys: goldens-
       - name: Record missing bulk goldens
         run: cargo xtask golden regen --bulk
+      # The Vanilla worlds of the comparison tests (old releases upgraded by Vanilla's
+      # --forceUpgrade for the data fixers, worlds of the pinned release for world generation
+      # and light): made from Mojang's server jars when missing, never skipped; the cache only
+      # saves the time to make them again.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            target/reference-worlds/datafix
+            target/reference-worlds/generated
+          key: reference-worlds-${{ hashFiles('data/vanilla/version.toml', 'scripts/reference-worlds.sh') }}
+      - name: Vanilla reference worlds
+        run: scripts/reference-worlds.sh >> "$GITHUB_ENV"
       - name: All tests including ignored ones
         run: cargo nextest run --workspace --all-features --locked --profile nightly --run-ignored all --no-tests=warn
 

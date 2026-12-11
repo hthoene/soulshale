@@ -86,7 +86,6 @@ pub(crate) use player_data::add_experience;
 pub(crate) use select::{find_uuid, local as local_target};
 pub(crate) use soulshale_cmd::profile_finished;
 pub(crate) use sound::{send_post_effects, sound_source};
-#[cfg(test)]
 pub(crate) use source::RconOutput;
 pub(crate) use source::{CommandSource, RconReply, SourceKind};
 pub(crate) use survival::{Weather, clock_changed, on_game_rule_changed, set_weather};
@@ -98,7 +97,8 @@ use crate::world::{ServerWorld, WorldId};
 /// The command tree of the server: built once, shared by all worlds.
 pub(crate) type CommandDispatcher = soulshale_command::Dispatcher<CommandId>;
 
-/// Builds the dispatcher with the configured limits and commands.
+/// Builds the dispatcher with the configured limits and commands; in hosted mode with its
+/// command policy ([`crate::hosted::restrict`]).
 pub(crate) fn build_dispatcher(
     limits: soulshale_command::limits::Limits,
     config: &soulshale_config::Config,
@@ -112,6 +112,9 @@ pub(crate) fn build_dispatcher(
         replay: !server.debug.replay_library.is_empty(),
     };
     soulshale_game::commands::register_server(&mut dispatcher, options);
+    if config.hosted {
+        crate::hosted::restrict(&mut dispatcher);
+    }
     dispatcher
 }
 
@@ -1029,10 +1032,10 @@ pub(crate) fn run_rcon_command(
     others: OtherLevels<'_>,
     global: &Global,
     line: &str,
-    address: String,
+    out: source::RconOutput,
     reply: Box<dyn FnOnce(String) + Send>,
 ) {
-    let out = Arc::new(source::RconOutput::new(address));
+    let out = Arc::new(out);
     let pos = global.systems.spawn();
     let kind = SourceKind::Rcon(Arc::clone(&out));
     run_server_command_at(world, others, global, line, kind, pos, None);
@@ -1316,7 +1319,11 @@ fn run_server_command_at(
     let Some(arc) = global.arc() else {
         return;
     };
-    let mut source = CommandSource::new(arc, kind, 4, world.id(), pos, (0.0, 0.0), None);
+    let level = match &kind {
+        SourceKind::Rcon(out) => out.level(),
+        _ => 4,
+    };
+    let mut source = CommandSource::new(arc, kind, level, world.id(), pos, (0.0, 0.0), None);
     source.feedback = feedback;
     if let Some(out) = &source.feedback {
         source.callback = engine::Callback::Record(Arc::clone(out));
