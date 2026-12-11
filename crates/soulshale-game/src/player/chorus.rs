@@ -114,12 +114,22 @@ pub fn teleport_randomly(
     };
     // The client keeps its motion (`DELTA`); a player the server moves itself starts from rest
     // like Vanilla's (recorded in the `item_food` golden).
-    if ents
+    let simulated = ents
         .player(player)
-        .is_some_and(|p| p.survival.simulate_movement)
-        && let Some(mut e) = ents.store.get_mut(player)
-    {
+        .is_some_and(|p| p.survival.simulate_movement);
+    if simulated && let Some(mut e) = ents.store.get_mut(player) {
         e.set_velocity(Vec3::ZERO);
+    } else if !simulated {
+        // `teleportTo(x, y, z)` keeps `firstGood`, so `tickPlayer`'s `absSnapTo(firstGood)`
+        // after the player's tick puts a client's player back where it was: the server takes
+        // the destination only when the client confirms the teleport.
+        if let Some(p) = ents.player_mut(player) {
+            p.connection.movement.reset_position(old);
+        }
+        if let Some(mut e) = ents.store.get_mut(player) {
+            e.set_pos(old);
+            e.set_old_pos();
+        }
     }
     let network_id = ents.store.get(player).map_or(0, |e| e.network_id().0);
     // `broadcastEntityEvent(46)`: the teleport particles.

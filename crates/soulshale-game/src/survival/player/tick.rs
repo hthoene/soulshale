@@ -134,6 +134,7 @@ pub fn base_tick_after_portal(
     let abilities = player.survival.abilities;
     let mut result = TickResult::Alive;
     let id = entity.as_ref().id();
+    sprint_particle(entity, player, env, spectator);
     player.survival.in_powder_snow = false;
     update_fluids(entity, player, env);
     update_swimming(entity, player, env);
@@ -509,4 +510,62 @@ pub fn do_tick_end(
         entity.mark_data_dirty();
     }
     result
+}
+
+/// `Entity.baseTick`: `canSpawnSprintParticle` → `spawnSprintParticle`. The particles are the
+/// client's, but the server still draws their position from the player's random.
+fn sprint_particle(
+    entity: &EntityMut<'_>,
+    player: &mut PlayerData,
+    env: &Env<'_>,
+    spectator: bool,
+) {
+    let flags = entity.as_ref().flags();
+    let fluids = player.survival.fluids;
+    if !flags.contains(EntityFlags::SPRINTING)
+        || flags.contains(EntityFlags::CROUCHING)
+        || fluids.in_water()
+        || fluids.in_lava()
+        || spectator
+        || player.survival.is_dead_or_dying()
+    {
+        return;
+    }
+    // `getOnPosLegacy()`: the supporting block's column 0.2 below the feet.
+    let pos = entity.as_ref().pos();
+    let y = soulshale_base::math::floor(pos.y - f64::from(0.2_f32));
+    let mut at = BlockPos::new(
+        soulshale_base::math::floor(pos.x),
+        y,
+        soulshale_base::math::floor(pos.z),
+    );
+    if flags.contains(EntityFlags::ON_GROUND) {
+        let b = entity.as_ref().aabb();
+        let test = soulshale_base::Aabb::new(
+            b.min_x,
+            b.min_y - 1.0e-6,
+            b.min_z,
+            b.max_x,
+            b.min_y,
+            b.max_z,
+        );
+        let blocks = MoveBlocks(env.blocks, env.border);
+        if let Some(s) = crate::mob::physics::supporting_block(&blocks, &test, pos, b.min_y) {
+            let tags = crate::block::block_tags();
+            let keeps = env.blocks.block_state(s).is_some_and(|state| {
+                tags.fences.contains(state)
+                    || tags.walls.contains(state)
+                    || soulshale_worldgen::behaviour::class_of_block(state.block())
+                        == soulshale_worldgen::behaviour::Class::FenceGate
+            });
+            at = if keeps { s } else { BlockPos::new(s.x, y, s.z) };
+        }
+    }
+    let Some(state) = env.blocks.block_state(at) else {
+        return;
+    };
+    if !crate::mob::living::render_invisible(state) {
+        let r = &mut player.survival.random;
+        let _ = (r.next_double(), r.next_double());
+    }
 }
