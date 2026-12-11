@@ -85,10 +85,6 @@ pub use soulshale_abi as abi;
 pub use soulshale_abi::entities::prop;
 pub use soulshale_abi::size_of as record_size;
 pub use soulshale_abi::{Aabb, BlockBox, BlockPos, Location, Uuid, Vec3, WorldHandle};
-/// The protocol library behind typed packets (feature `packets`): packet types, codecs and
-/// text components of the Minecraft version this plugin is built for.
-#[cfg(feature = "packets")]
-pub use soulshale_protocol as protocol;
 pub use text::Text;
 pub use value::Value;
 pub use world::{BlockState, ChunkCapture, World, WorldMut};

@@ -40,7 +40,7 @@ soulshale-macros = { path = "crates/soulshale-macros", version = "0.1.0-beta.26"
 soulshale-multiversion = { path = "crates/soulshale-multiversion", version = "0.1.0-beta.26" }
 soulshale-nbt = { path = "crates/soulshale-nbt", version = "0.1.0-beta.26" }
 soulshale-net = { path = "crates/soulshale-net", version = "0.1.0-beta.26" }
-soulshale-plugin = { path = "crates/soulshale-plugin", version = "1.0.0" }
+soulshale-plugin = { path = "crates/soulshale-plugin", version = "1.0.1" }
 soulshale-plugin-host = { path = "crates/soulshale-plugin-host", version = "0.1.0-beta.26" }
 soulshale-protocol = { path = "crates/soulshale-protocol", version = "0.1.0-beta.26" }
 soulshale-proxy = { path = "crates/soulshale-proxy", version = "0.1.0-beta.26" }

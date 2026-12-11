@@ -128,6 +128,8 @@ fmt_log=$(mktemp)
 fmt=$!
 step python3 scripts/provenance.py headers
 step bash scripts/names.sh
+# Every publishable crate packages against crates.io (no unpublished dependency); seconds.
+step bash scripts/package-check.sh
 step cargo xtask codegen --check
 step cargo xtask egg --check
 step cargo xtask golden check

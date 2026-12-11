@@ -640,6 +640,9 @@ jobs:
         with:
           tool: cargo-deny,cargo-about
       - run: cargo deny --log-level warn --all-features check
+      # Every publishable crate packages against crates.io: none depends, even optionally, on a
+      # crate that is never published (scripts/package-check.sh, also in the quick check).
+      - run: bash scripts/package-check.sh
       # The third-party licences the releases ship (scripts/release/third-party-licenses.py):
       # fails when a dependency of the server has no readable or no allowed licence.
       - run: python3 scripts/release/third-party-licenses.py --output "$RUNNER_TEMP/THIRD-PARTY-LICENSES"

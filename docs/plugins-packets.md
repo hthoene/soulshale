@@ -20,8 +20,9 @@ network::listen(true, packet_state::PLAY, id).handle(|packet| {
 - `broadcast()` receives a packet sent to many players once, before it is encoded per player.
 - Listeners run on the network threads, in order per connection and direction, without the
   plugin's state. Keep them short.
-- With the SDK feature `packets`, `soulshale_plugin::protocol` decodes and encodes the typed
-  packets of the Minecraft version the plugin is built for.
+- Typed packets: `soulshale-protocol` decodes and encodes the packets of one Minecraft version.
+  It is not on crates.io; a plugin that wants it depends on it from the repository (a git
+  dependency on the server's release tag) and is then tied to that Minecraft version.
 
 `network::send` sends a packet to a player, `network::receive` handles one as if the player had
 sent it.
