@@ -99,6 +99,10 @@ pub enum EntityAction {
         hand: Hand,
         known_movement: Vec3,
         slot: usize,
+        /// The player's position and rotation (yaw, pitch) when the packet arrived: Vanilla
+        /// uses the item right then, before later moves of the tick.
+        pos: Vec3,
+        rot: (f32, f32),
     },
     /// `use_item_on` with an item that acts on entities (spawn eggs, leads on fences).
     UseItemOn {
@@ -923,6 +927,8 @@ impl Connection {
                             hand: p.hand,
                             known_movement: self.movement.known_movement,
                             slot: play.inventory.selected,
+                            pos: state.body.pos,
+                            rot: (state.body.y_rot, state.body.x_rot),
                         });
                     }
                 }
