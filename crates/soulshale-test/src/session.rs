@@ -272,6 +272,31 @@ pub fn scenario(dir: &Path, max_ticks: Option<u32>, only: Option<&str>) -> Resul
     scenario_from(dir, &Start::session(dir), None, max_ticks, only)
 }
 
+/// Ends the replay before an untracked change or the cut: drops the actions from there on.
+fn end_early(
+    dir: &Path,
+    untracked: Option<&(u32, String)>,
+    cut: Option<u32>,
+    actions: &mut Vec<Value>,
+    ticks: &mut u32,
+) -> Result<(), String> {
+    if let Some((t, what)) = untracked {
+        if *t <= 1 {
+            return Err(format!(
+                "{}: changed outside the recording at its start ({what}): not compared",
+                dir.display()
+            ));
+        }
+        actions.retain(|a| a["tick"].as_u64().is_some_and(|a| a < u64::from(*t)));
+        *ticks = (*ticks).min(t - 1);
+    }
+    if let Some(cut) = cut {
+        actions.retain(|a| a["tick"].as_u64().is_some_and(|t| t < u64::from(cut)));
+        *ticks = (*ticks).min(cut.saturating_sub(1)).max(1);
+    }
+    Ok(())
+}
+
 /// The scenario of the recording in `dir` from `start` up to the recording tick `end`
 /// (exclusive; it then runs to that tick even without packets), else like [`scenario`].
 /// Scenario tick `t` plays the packets of recording tick `start.tick + t - 1`.
@@ -400,20 +425,7 @@ pub fn scenario_from(
     }
     .min(max_ticks.unwrap_or(u32::MAX))
     .max(1);
-    if let Some((t, what)) = &untracked {
-        if *t <= 1 {
-            return Err(format!(
-                "{}: changed outside the recording at its start ({what}): not compared",
-                dir.display()
-            ));
-        }
-        actions.retain(|a| a["tick"].as_u64().is_some_and(|a| a < u64::from(*t)));
-        ticks = ticks.min(t - 1);
-    }
-    if let Some(cut) = cut {
-        actions.retain(|a| a["tick"].as_u64().is_some_and(|t| t < u64::from(cut)));
-        ticks = ticks.min(cut.saturating_sub(1)).max(1);
-    }
+    end_early(dir, untracked.as_ref(), cut, &mut actions, &mut ticks)?;
     let region = region(min, max);
     let mut description = description(dir, only, start, state, cut, &bedrock);
     if let Some((t, what)) = &untracked {

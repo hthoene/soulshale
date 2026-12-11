@@ -344,8 +344,8 @@ impl<F: FnMut(&mut bool, &mut Conv, Handlers<'_>)> Fire for F {
 /// Builds a record with `header`, runs the handlers on it and takes back `cancelled`; evaluates
 /// to the record.
 ///
-/// The record is laid out field by field in zeroed memory: its padding stays zero, so the
-/// dispatch finds what the handlers changed by comparing its bytes ([`Inner::fire`]).
+/// The record is laid out field by field in zeroed memory: its padding stays zero, so a change
+/// of its bytes by the handlers counts as a change ([`note_out_write`], [`Inner::fire`]).
 macro_rules! record {
     ($handlers:expr, $cancelled:expr, $kind:expr, $($ty:ident)::+ { $($field:ident $(: $value:expr)?),* $(,)? }) => {{
         let init = $($ty)::+ {
@@ -359,14 +359,22 @@ macro_rules! record {
         };
         let mut slot = std::mem::MaybeUninit::<$($ty)::+>::zeroed();
         let ptr = slot.as_mut_ptr();
-        // SAFETY: `ptr` points to the slot; every field is written before it is read.
-        unsafe {
+        // SAFETY: `ptr` points to the zeroed slot; every field is written before the bytes are
+        // read or the handlers run, so all of them (padding too) are initialised, and the
+        // record is plain data. The byte copies do not outlive a handler call.
+        let record = unsafe {
             (&raw mut (*ptr).header).write(init.header);
             $((&raw mut (*ptr).$field).write(init.$field);)*
-        }
-        ($handlers)(ptr.cast());
-        // SAFETY: all fields are written above (the records are plain data).
-        let record = unsafe { slot.assume_init() };
+            let bytes = || {
+                std::slice::from_raw_parts(ptr.cast::<u8>(), size_of::<$($ty)::+>()).to_vec()
+            };
+            let before = bytes();
+            ($handlers)(ptr.cast());
+            if bytes() != before {
+                $crate::events::bus::note_out_write();
+            }
+            slot.assume_init()
+        };
         *$cancelled = record.header.cancelled != 0;
         record
     }};
@@ -396,21 +404,17 @@ impl Inner {
         };
         let here = world.as_deref_mut().map(|w| w.handle());
         let mut conv = Conv::new(self, first.plugin, here);
-        let mut changed = false;
         let mut handlers = |header: *mut abi::EventHeader| {
-            let before = record_payload(header).to_vec();
-            let out_writes = OUT_WRITES.with(Cell::get);
             for subscriber in list.iter() {
                 if Some(subscriber.plugin) != except {
                     self.call_handler(kind, subscriber, &mut world, header);
                 }
             }
-            changed |= record_payload(header) != before.as_slice()
-                || OUT_WRITES.with(Cell::get) != out_writes;
         };
         let before = cancelled;
+        let out_writes = OUT_WRITES.with(Cell::get);
         event.fire(&mut cancelled, &mut conv, &mut handlers);
-        if changed || cancelled != before {
+        if OUT_WRITES.with(Cell::get) != out_writes || cancelled != before {
             self.event_changes.fetch_add(1, Ordering::Relaxed);
         }
         cancelled
@@ -457,25 +461,16 @@ impl Inner {
 }
 
 thread_local! {
-    /// Writes of handlers into out records that change the simulation (items, command text)
-    /// on this thread, to find events whose handlers changed something.
+    /// Changes of handlers to event records and writes into out records that change the
+    /// simulation (items, command text) on this thread, to find events whose handlers changed
+    /// something.
     static OUT_WRITES: Cell<u64> = const { Cell::new(0) };
 }
 
-/// Notes a handler's write into an out record that changes the simulation.
+/// Notes a handler's change of an event record or write into an out record that changes the
+/// simulation.
 pub(crate) fn note_out_write() {
     OUT_WRITES.with(|w| w.set(w.get().wrapping_add(1)));
-}
-
-/// The bytes of an event record after its header (zeroed padding, [`record`]).
-fn record_payload<'a>(header: *mut abi::EventHeader) -> &'a [u8] {
-    // SAFETY: `header` starts the live record of this dispatch, `size` bytes long, laid out in
-    // zeroed memory by [`record`]; the slice is used before the next handler runs.
-    unsafe {
-        let size = (*header).size as usize;
-        let skip = size_of::<abi::EventHeader>().min(size);
-        std::slice::from_raw_parts(header.cast::<u8>().add(skip), size - skip)
-    }
 }
 
 impl crate::PluginHost {

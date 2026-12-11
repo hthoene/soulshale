@@ -133,7 +133,7 @@ fn record_walk(dir: &Path, storage: &str) -> (std::path::PathBuf, soulshale_prot
         format!("profile = \"vanilla\"\n[storage]\n{storage}\n[debug]\nsession-recording = true\n"),
     )
     .unwrap();
-    let mut builder = ServerBuilder::new(&dir);
+    let mut builder = ServerBuilder::new(dir);
     builder.network(false);
     let server = builder.start().expect("server starts");
     let opener = server.virtual_opener().expect("network");
@@ -209,7 +209,6 @@ fn record_walk(dir: &Path, storage: &str) -> (std::path::PathBuf, soulshale_prot
         .map(|e| e.path())
         .collect();
     assert_eq!(recordings.len(), 1, "{recordings:?}");
-    let session = &recordings[0];
     (recordings[0].clone(), pos)
 }
 

@@ -195,6 +195,29 @@ fn hit_block(
     pos
 }
 
+/// `isInWater`.
+fn in_water(t: &MissileTick<'_, '_>, aabb: Aabb, pos: Vec3) -> bool {
+    crate::survival::blocks::fluid_contact(
+        &t.level.view(),
+        crate::survival::blocks::fluid_facts(),
+        aabb,
+        pos,
+    )
+    .in_water()
+}
+
+/// The pitch and yaw a flying trident turns to along `movement`; a returning trident comes
+/// back handle first.
+fn flight_rotation(movement: Vec3, returning: bool) -> (f32, f32) {
+    let y_rot = if returning {
+        atan2_deg(-movement.x, -movement.z)
+    } else {
+        atan2_deg(movement.x, movement.z)
+    } as f32;
+    let hd = (movement.x * movement.x + movement.z * movement.z).sqrt();
+    (atan2_deg(movement.y, hd) as f32, y_rot)
+}
+
 /// `ThrownTrident.tick` with `AbstractArrow.tick`. The trident's own random (`random_state`)
 /// draws the factors of a fall out of the ground, the turn after it hit an entity and the
 /// pitch of the hit ground sound; everything else draws from the level random.
@@ -270,25 +293,11 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
         // (`isInWater` of the last `baseTick`: never in the first tick) the inertia comes
         // before the step, else after it.
         let movement = velocity;
-        let in_water = d.life > 1
-            && crate::survival::blocks::fluid_contact(
-                &t.level.view(),
-                crate::survival::blocks::fluid_facts(),
-                aabb,
-                pos,
-            )
-            .in_water();
+        let in_water = d.life > 1 && in_water(t, aabb, pos);
         if in_water {
             velocity = velocity * f64::from(0.99_f32);
         }
-        // A returning trident comes back handle first.
-        let y_rot = if no_physics {
-            atan2_deg(-movement.x, -movement.z)
-        } else {
-            atan2_deg(movement.x, movement.z)
-        } as f32;
-        let hd = (movement.x * movement.x + movement.z * movement.z).sqrt();
-        let x_rot = atan2_deg(movement.y, hd) as f32;
+        let (x_rot, y_rot) = flight_rotation(movement, no_physics);
         rot.x_rot = lerp_rotation(rot.x_rot, x_rot);
         rot.y_rot = lerp_rotation(rot.y_rot, y_rot);
         if !d.left_owner {
