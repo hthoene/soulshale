@@ -72,7 +72,7 @@ fn performance_falls_back_to_paper() {
     assert!(vanilla.exploits.tnt_duplication);
     assert!(!paper.exploits.tnt_duplication);
     assert_eq!(performance.exploits, paper.exploits);
-    assert_eq!(performance.anti_xray.engine_mode, AntiXrayMode::Hide);
+    assert_eq!(performance.anti_xray.engine_mode, AntiXrayMode::Disabled);
     assert!(
         ServerRules::for_profile(Profile::Performance)
             .commands

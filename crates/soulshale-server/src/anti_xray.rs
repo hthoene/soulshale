@@ -350,7 +350,7 @@ pub(crate) mod tests {
         FlatGenerator, LightEngine, Neighbours, NullCodec, NullStore, WorldInfo,
     };
     use soulshale_chunk::{ProtoChunk, Section, wire};
-    use soulshale_config::{Profile, RuleSet, WorldRules};
+    use soulshale_config::{AntiXrayMode, Profile, RuleSet, WorldRules};
     use soulshale_data::block::{BlockId, BlockState};
     use soulshale_world::chunks::{ChunkSettings, ChunkSlots, Chunks, InlineExecutor};
 
@@ -450,7 +450,8 @@ pub(crate) mod tests {
             chunks.set_block(pos, diamond).expect("set ore");
         }
         let mut packets = ChunkPackets::default();
-        let rules = WorldRules::for_profile(Profile::Paper);
+        let mut rules = WorldRules::for_profile(Profile::Paper);
+        rules.anti_xray.engine_mode = AntiXrayMode::Hide;
         packets.set_anti_xray(&rules.anti_xray, "minecraft:overworld");
         let mut changed = FxHashMap::default();
         packets.invalidate(&mut chunks, &[], &mut changed);
