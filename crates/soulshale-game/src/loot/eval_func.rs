@@ -572,7 +572,20 @@ impl<'t> Eval<'t, '_> {
                 edit,
             } => self.edit_component(stack, *component, default, edit),
             // `Noop`; the other kinds are applied by the earlier groups.
-            _ => {}
+            FuncKind::Ref(_) | FuncKind::Sequence(_) | FuncKind::SetCount { .. } => {}
+            FuncKind::ApplyBonus { .. } | FuncKind::ExplosionDecay => {}
+            FuncKind::LimitCount { .. } | FuncKind::CopyState { .. } | FuncKind::Discard => {}
+            FuncKind::EnchantedCountIncrease { .. } | FuncKind::FurnaceSmelt => {}
+            FuncKind::CopyComponents { .. } | FuncKind::CopyName(_) => {}
+            FuncKind::CopyCustomData { .. } | FuncKind::EnchantRandomly { .. } => {}
+            FuncKind::EnchantWithLevels { .. } | FuncKind::SetRandomDyes(_) => {}
+            FuncKind::SetRandomPotion(_) | FuncKind::SetEnchantments { .. } => {}
+            FuncKind::SetDamage { .. } | FuncKind::SetName { .. } | FuncKind::SetPotion(_) => {}
+            FuncKind::SetStewEffect(_) | FuncKind::SetInstrument(_) => {}
+            FuncKind::ExplorationMap(_) | FuncKind::SetOminousBottleAmplifier(_) => {}
+            FuncKind::SetComponents(_) | FuncKind::SetCustomData(_) => {}
+            FuncKind::SetLore { .. } | FuncKind::SetItem(_) | FuncKind::Filtered { .. } => {}
+            FuncKind::Noop => {}
         }
     }
 

@@ -579,7 +579,8 @@ fn local_menu_provider(
             title("container.cartography_table"),
         )),
         // The others are handled by `menu_provider_for`.
-        _ => None,
+        Kind::Chest | Kind::TrappedChest | Kind::Barrel | Kind::ShulkerBox => None,
+        Kind::Dispenser | Kind::Dropper | Kind::Hopper | Kind::EnderChest => None,
     }
 }
 

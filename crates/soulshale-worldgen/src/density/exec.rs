@@ -922,7 +922,21 @@ impl Program {
                 self.spline_value(ctx, &self.splines[spline as usize], x, y, z)
             }
             // Every other instruction is handled by `Self::value` and `Self::value_arith`.
-            _ => unreachable!("dispatched by Program::value"),
+            Op::Constant { .. } | Op::ContextBound { .. } | Op::Noise { .. } => unreachable!(),
+            Op::ShiftedNoiseXz { .. } | Op::ShiftedNoiseXyz { .. } => unreachable!(),
+            Op::ShiftB { .. } | Op::EndIslands { .. } => unreachable!(),
+            Op::DistanceToPoint { .. } | Op::Gradient { .. } | Op::Add { .. } => unreachable!(),
+            Op::Sub { .. } | Op::Mul { .. } | Op::Div { .. } | Op::Min { .. } => unreachable!(),
+            Op::Max { .. } | Op::ConstAdd { .. } | Op::ConstSub { .. } => unreachable!(),
+            Op::ConstMul { .. } | Op::ConstDiv { .. } | Op::ConstMin { .. } => unreachable!(),
+            Op::ConstMax { .. } | Op::Abs { .. } | Op::Square { .. } => unreachable!(),
+            Op::Cube { .. } | Op::Sqrt { .. } | Op::LeakyRelu { .. } => unreachable!(),
+            Op::Reciprocal { .. } | Op::Negate { .. } | Op::Squeeze { .. } => unreachable!(),
+            Op::Log { .. } | Op::Sign { .. } | Op::RoundToInteger { .. } => unreachable!(),
+            Op::Round { .. } | Op::Pow { .. } | Op::PowConstBase { .. } => unreachable!(),
+            Op::PowConstExponent { .. } | Op::Lerp { .. } => unreachable!(),
+            Op::LerpConstFirst { .. } | Op::LerpConstSecond { .. } => unreachable!(),
+            Op::Clamp { .. } => unreachable!(),
         }
     }
 

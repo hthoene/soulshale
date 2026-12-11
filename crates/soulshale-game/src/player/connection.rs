@@ -1196,7 +1196,40 @@ impl Connection {
             }
             // Keep-alives and ping requests are answered by the network task; custom payloads
             // and pongs are no-ops in Vanilla.
-            _ => {}
+            ServerboundPlay::AcceptTeleportation(_) | ServerboundPlay::Attack(_) => {}
+            ServerboundPlay::Interact(_) | ServerboundPlay::MoveVehicle(_) => {}
+            ServerboundPlay::PaddleBoat(_) | ServerboundPlay::SpectatorAction(_) => {}
+            ServerboundPlay::ContainerClick(_) | ServerboundPlay::ContainerClose(_) => {}
+            ServerboundPlay::ContainerButtonClick(_) => {}
+            ServerboundPlay::ContainerSlotStateChanged(_) | ServerboundPlay::RenameItem(_) => {}
+            ServerboundPlay::SelectTrade(_) | ServerboundPlay::SetBeacon(_) => {}
+            ServerboundPlay::SignUpdate(_) | ServerboundPlay::PlaceRecipe(_) => {}
+            ServerboundPlay::RecipeBookSeenRecipe(_) => {}
+            ServerboundPlay::RecipeBookChangeSettings(_) => {}
+            ServerboundPlay::PickItemFromBlock(_) | ServerboundPlay::PlayerAction(_) => {}
+            ServerboundPlay::Punch(_) | ServerboundPlay::SetCarriedItem(_) => {}
+            ServerboundPlay::SetCreativeModeSlot(_) | ServerboundPlay::UseItem(_) => {}
+            ServerboundPlay::UseItemOn(_) | ServerboundPlay::Chat(_) => {}
+            ServerboundPlay::ChatAck(_) | ServerboundPlay::ChatCommand(_) => {}
+            ServerboundPlay::ChatCommandSigned(_) | ServerboundPlay::ChatSessionUpdate(_) => {}
+            ServerboundPlay::CommandSuggestion(_) | ServerboundPlay::ClientCommand(_) => {}
+            ServerboundPlay::ChunkBatchReceived(_) | ServerboundPlay::ClientInformation(_) => {}
+            ServerboundPlay::ClientTickEnd(_) | ServerboundPlay::CustomPayload(_) => {}
+            ServerboundPlay::KeepAlive(_) | ServerboundPlay::MovePlayerPos(_) => {}
+            ServerboundPlay::MovePlayerPosRot(_) | ServerboundPlay::MovePlayerRot(_) => {}
+            ServerboundPlay::MovePlayerStatusOnly(_) | ServerboundPlay::PlayerCommand(_) => {}
+            ServerboundPlay::PlayerInput(_) | ServerboundPlay::PingRequest(_) => {}
+            ServerboundPlay::PlayerLoaded(_) | ServerboundPlay::Pong(_) => {}
+            ServerboundPlay::SeenAdvancements(_) | ServerboundPlay::SetCommandBlock(_) => {}
+            ServerboundPlay::SetCommandMinecart(_) | ServerboundPlay::SetStructureBlock(_) => {}
+            ServerboundPlay::SetJigsawBlock(_) | ServerboundPlay::JigsawGenerate(_) => {}
+            ServerboundPlay::SetTestBlock(_) | ServerboundPlay::TestInstanceBlockAction(_) => {}
+            ServerboundPlay::EditBook(_) | ServerboundPlay::SelectBundleItem(_) => {}
+            ServerboundPlay::PickItemFromEntity(_) | ServerboundPlay::PlayerAbilities(_) => {}
+            ServerboundPlay::ChangeDifficulty(_) | ServerboundPlay::LockDifficulty(_) => {}
+            ServerboundPlay::ChangeGameMode(_) | ServerboundPlay::SetGameRule(_) => {}
+            ServerboundPlay::BlockEntityTagQuery(_) | ServerboundPlay::EntityTagQuery(_) => {}
+            ServerboundPlay::TeleportToEntity(_) | ServerboundPlay::Unhandled { .. } => {}
         }
         Ok(())
     }

@@ -526,7 +526,27 @@ fn execute_other(
         | CommandId::ReturnFail
         | CommandId::ReturnRun
         | CommandId::DebugFunction => Err(CommandError::new("command.unknown.command", vec![])),
-        _ => Err(CommandError::new("command.unknown.command", vec![])),
+        // Handled by `execute`, which only passes the other commands here.
+        CommandId::Plugin(_) | CommandId::Advancement { .. } => already_dispatched(),
+        CommandId::GameModeSelf | CommandId::GameModeTargets => already_dispatched(),
+        CommandId::GameRuleQuery(_) | CommandId::GameRuleSet(_) => already_dispatched(),
+        CommandId::Help | CommandId::HelpCommand | CommandId::Kick => already_dispatched(),
+        CommandId::KillSelf | CommandId::KillTargets | CommandId::List => already_dispatched(),
+        CommandId::ListUuids | CommandId::Msg | CommandId::Say => already_dispatched(),
+        CommandId::Seed | CommandId::TeleportToLocation => already_dispatched(),
+        CommandId::TeleportToEntity | CommandId::TeleportTargetsToLocation => already_dispatched(),
+        CommandId::TeleportTargetsToEntity | CommandId::TimeSet => already_dispatched(),
+        CommandId::TimeSetMarker | CommandId::TimeAdd => already_dispatched(),
+        CommandId::TimePause | CommandId::TimeResume | CommandId::TimeRate => already_dispatched(),
+        CommandId::TimeQueryTime | CommandId::TimeQueryTimeline => already_dispatched(),
+        CommandId::TimeQueryRepetition | CommandId::TimeQueryGameTime => already_dispatched(),
+        CommandId::WeatherClear | CommandId::WeatherRain => already_dispatched(),
+        CommandId::WeatherThunder | CommandId::Deop | CommandId::Op => already_dispatched(),
+        CommandId::SaveAll | CommandId::SaveAllFlush | CommandId::SaveOff => already_dispatched(),
+        CommandId::SaveOn | CommandId::Stop | CommandId::WhitelistOn => already_dispatched(),
+        CommandId::WhitelistOff | CommandId::WhitelistList => already_dispatched(),
+        CommandId::WhitelistAdd | CommandId::WhitelistRemove => already_dispatched(),
+        CommandId::WhitelistReload | CommandId::Scoreboard(_) => already_dispatched(),
     }
 }
 
@@ -725,4 +745,10 @@ fn plugin_command(
             Some(&mut view),
         )
         .ok_or_else(|| CommandError::new("command.failed", vec![]))
+}
+
+/// The result of a command `execute` already dispatched: never reached, kept for an exhaustive
+/// match.
+fn already_dispatched() -> Result<i32, CommandError> {
+    Err(CommandError::new("command.unknown.command", vec![]))
 }
