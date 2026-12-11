@@ -18,8 +18,9 @@
 //!
 //! A replay ends before the first `untracked` entry (a command of the server, an own or plugin
 //! command, a plugin call that may have changed the world or a player outside the recording):
-//! Vanilla cannot follow it from there, the next segment starts again from its checkpoint
-//! ([`ends_untracked`]).
+//! Vanilla cannot follow it from there ([`ends_untracked`]). The server writes a checkpoint
+//! right after such a change, and the comparison goes on from it as a segment of its own
+//! ([`resume_checkpoints`], also without `--segments`).
 //!
 //! Segments (#392): a recording with checkpoints (`checkpoints/<tick>/`, written by the server
 //! every few minutes) splits into segments, each from one checkpoint to the next, that replay
@@ -161,6 +162,21 @@ pub fn checkpoints(dir: &Path) -> Vec<u64> {
         .filter_map(|e| e.file_name().to_str()?.parse().ok())
         .collect();
     out.sort_unstable();
+    out
+}
+
+/// The checkpoints the replay goes on from after untracked changes: for each `untracked`
+/// entry the first checkpoint after it, in order.
+pub fn resume_checkpoints(dir: &Path) -> Vec<u64> {
+    let all = checkpoints(dir);
+    let text = std::fs::read_to_string(dir.join("packets.jsonl")).unwrap_or_default();
+    let mut out: Vec<u64> = text
+        .lines()
+        .filter(|l| l.contains("\"untracked\""))
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok()?["tick"].as_u64())
+        .filter_map(|u| all.iter().copied().find(|&c| c > u))
+        .collect();
+    out.dedup();
     out
 }
 

@@ -47,8 +47,12 @@
 //!     commands of a player below the game master level are not, they fail) with its root,
 //!     `console <root>`, `rcon <root>` or `server <root>` (the server's own, e.g. the replay
 //!     viewer's) for commands of the server and `plugin` for plugin calls that may change a
-//!     world (`[write]` functions) or events whose handlers changed whether they are cancelled;
-//! - `checkpoints/<tick>/` (`debug.session-checkpoint-minutes`): every few minutes the
+//!     world (`[write]` functions) or events whose handlers changed whether they are
+//!     cancelled, a field of their record, the items or the command text they return
+//!     (`PluginHost::interventions`). Packets plugin listeners cancel or replace need no
+//!     entry: the session records serverbound packets as the server got them;
+//! - `checkpoints/<tick>/` (`debug.session-checkpoint-minutes`): every few minutes, and as soon
+//!   as possible after an `untracked` entry (at most one per [`RESUME_GAP`] ticks), the
 //!   state before that tick's packets, from which the replay starts a segment of its own:
 //!   `world/` (`region/`, `entities/`, `poi/` in Anvil) with the full chunks within the view
 //!   distance of the recorded players, their block entities, entities and POI, and
@@ -163,6 +167,13 @@ struct Session {
     interventions: Option<u64>,
     /// The last `untracked` entry written (no repeats within a tick).
     untracked: Option<String>,
+    /// The first tick after an untracked change that has no checkpoint yet: a checkpoint
+    /// is written there (at most one per [`RESUME_GAP`] ticks) so the replay compares again.
+    resume: Option<u64>,
+    /// The tick of the last checkpoint.
+    checkpointed: Option<u64>,
+    /// The tick of the last `untracked` entry.
+    last_untracked: Option<u64>,
     /// The anonymous ids of the recorded players that were operators when they joined.
     operators: Vec<String>,
 }
@@ -263,6 +274,8 @@ const LEFT_OUT: &[&str] = &[
 /// player. `execute` is kept when everything it runs is one of them.
 /// Marks one session keeps.
 const MAX_MARKS: usize = 100;
+/// The fewest ticks between two checkpoints written after untracked changes.
+const RESUME_GAP: u64 = 20;
 /// Characters of a mark's note.
 const MAX_MARK_NOTE: usize = 256;
 
@@ -536,13 +549,18 @@ impl SessionRecording {
 
     /// Whether a checkpoint is due before this tick's packets: the recorded players, or `None`.
     /// One whose predecessor is still being written is left out.
+    /// After an untracked change one is due as soon as possible (`resume`), whatever the
+    /// regular interval: the replay compares again from there.
     pub(crate) fn checkpoint_due(&mut self) -> Option<Vec<EntityId>> {
-        let session = self.session.as_ref()?;
-        if self.checkpoint_ticks == 0
-            || session.tick == 0
-            || !session.tick.is_multiple_of(self.checkpoint_ticks)
-            || session.players.is_empty()
-        {
+        let session = self.session.as_mut()?;
+        let regular = self.checkpoint_ticks != 0
+            && session.tick != 0
+            && session.tick.is_multiple_of(self.checkpoint_ticks);
+        let resume = session.resume.is_some_and(|t| session.tick >= t)
+            && session
+                .checkpointed
+                .is_none_or(|last| session.tick >= last + RESUME_GAP);
+        if !(regular || resume) || session.players.is_empty() {
             return None;
         }
         if self
@@ -550,15 +568,23 @@ impl SessionRecording {
             .as_ref()
             .is_some_and(|t| !t.is_finished())
         {
-            log::warn!(
-                "Session checkpoint at tick {} left out: the last one is still being written",
-                session.tick
-            );
+            if regular {
+                log::warn!(
+                    "Session checkpoint at tick {} left out: the last one is still being written",
+                    session.tick
+                );
+            }
             return None;
         }
         if let Some(done) = self.checkpointing.take() {
             let _ = done.join();
         }
+        // A change noted for this tick (a command before it) may come after the checkpoint.
+        session.resume = session
+            .last_untracked
+            .filter(|&t| t >= session.tick)
+            .map(|t| t + 1);
+        session.checkpointed = Some(session.tick);
         Some(session.players.iter().map(|p| p.0).collect())
     }
 
@@ -999,6 +1025,9 @@ impl Session {
             moved_tick: None,
             interventions: None,
             untracked: None,
+            resume: None,
+            checkpointed: None,
+            last_untracked: None,
             operators: Vec::new(),
         };
         Ok((session, converting))
@@ -1080,6 +1109,8 @@ impl Session {
             let _ = write!(line, ",\"player\":\"{p}\"");
         }
         line.push('}');
+        self.resume.get_or_insert(self.tick + 1);
+        self.last_untracked = Some(self.tick);
         if self.untracked.as_deref() != Some(line.as_str()) {
             self.write(&line);
             self.untracked = Some(line);

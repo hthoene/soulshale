@@ -493,8 +493,8 @@ pub(crate) struct Inner {
     pub(crate) tasks: scheduler::Tasks,
     pub(crate) server: OnceLock<Arc<dyn ServerHost>>,
     pub(crate) tick: AtomicU64,
-    /// Events whose handlers changed whether they are cancelled ([`PluginHost::interventions`]).
-    pub(crate) recancelled: AtomicU64,
+    /// Events and packets plugins changed ([`PluginHost::interventions`]).
+    pub(crate) event_changes: AtomicU64,
     /// Number of the next development copy of a library.
     dev_copies: AtomicU32,
 }
@@ -642,7 +642,7 @@ impl PluginHost {
             tasks: scheduler::Tasks::default(),
             server: OnceLock::new(),
             tick: AtomicU64::new(0),
-            recancelled: AtomicU64::new(0),
+            event_changes: AtomicU64::new(0),
             dev_copies: AtomicU32::new(0),
         });
         if index == hosts.len() {

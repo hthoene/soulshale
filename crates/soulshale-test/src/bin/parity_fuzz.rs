@@ -926,11 +926,13 @@ fn main() -> std::process::ExitCode {
                     })
                     .collect::<Vec<_>>()
                     .join("; ");
-                // The segments: from the start and from each checkpoint to the next.
+                // The segments: from the start and from each checkpoint to the next; without
+                // `--segments` still from the checkpoints after untracked changes, where the
+                // replay before them ends.
                 let checkpoints = if args.segments {
                     soulshale_test::session::checkpoints(dir)
                 } else {
-                    Vec::new()
+                    soulshale_test::session::resume_checkpoints(dir)
                 };
                 let mut bounds = vec![0];
                 bounds.extend(&checkpoints);

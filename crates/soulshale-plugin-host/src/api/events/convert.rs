@@ -221,6 +221,7 @@ unsafe extern "C" fn set_items(state: *mut c_void, items: Items<ItemStack>) {
         let Some(data) = (unsafe { state.cast::<ItemsData>().as_mut() }) else {
             return;
         };
+        crate::events::bus::note_out_write();
         let (Some(server), Some(plugin)) = (data.server.as_ref(), data.plugin.as_ref()) else {
             return;
         };

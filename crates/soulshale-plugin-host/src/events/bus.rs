@@ -6,6 +6,7 @@
 //! build its record once ([`Fire`]), runs the handlers on it in priority order and takes the
 //! changes back.
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 
@@ -363,9 +364,12 @@ impl<F: FnMut(&mut bool, &mut Conv, Handlers<'_>)> Fire for F {
 
 /// Builds a record with `header`, runs the handlers on it and takes back `cancelled`; evaluates
 /// to the record.
+///
+/// The record is laid out field by field in zeroed memory: its padding stays zero, so the
+/// dispatch finds what the handlers changed by comparing its bytes ([`Inner::fire`]).
 macro_rules! record {
     ($handlers:expr, $cancelled:expr, $kind:expr, $($ty:ident)::+ { $($field:ident $(: $value:expr)?),* $(,)? }) => {{
-        let mut record = $($ty)::+ {
+        let init = $($ty)::+ {
             header: soulshale_abi::EventHeader {
                 #[allow(clippy::cast_possible_truncation, reason = "event records are small")]
                 size: size_of::<$($ty)::+>() as u32,
@@ -374,7 +378,16 @@ macro_rules! record {
             },
             $($field $(: $value)?),*
         };
-        ($handlers)(std::ptr::from_mut(&mut record).cast());
+        let mut slot = std::mem::MaybeUninit::<$($ty)::+>::zeroed();
+        let ptr = slot.as_mut_ptr();
+        // SAFETY: `ptr` points to the slot; every field is written before it is read.
+        unsafe {
+            (&raw mut (*ptr).header).write(init.header);
+            $((&raw mut (*ptr).$field).write(init.$field);)*
+        }
+        ($handlers)(ptr.cast());
+        // SAFETY: all fields are written above (the records are plain data).
+        let record = unsafe { slot.assume_init() };
         *$cancelled = record.header.cancelled != 0;
         record
     }};
@@ -404,17 +417,22 @@ impl Inner {
         };
         let here = world.as_deref_mut().map(|w| w.handle());
         let mut conv = Conv::new(self, first.plugin, here);
+        let mut changed = false;
         let mut handlers = |header: *mut abi::EventHeader| {
+            let before = record_payload(header).to_vec();
+            let out_writes = OUT_WRITES.with(Cell::get);
             for subscriber in list.iter() {
                 if Some(subscriber.plugin) != except {
                     self.call_handler(kind, subscriber, &mut world, header);
                 }
             }
+            changed |= record_payload(header) != before.as_slice()
+                || OUT_WRITES.with(Cell::get) != out_writes;
         };
         let before = cancelled;
         event.fire(&mut cancelled, &mut conv, &mut handlers);
-        if cancelled != before {
-            self.recancelled.fetch_add(1, Ordering::Relaxed);
+        if changed || cancelled != before {
+            self.event_changes.fetch_add(1, Ordering::Relaxed);
         }
         cancelled
     }
@@ -459,9 +477,33 @@ impl Inner {
     }
 }
 
+thread_local! {
+    /// Writes of handlers into out records that change the simulation (items, command text)
+    /// on this thread, to find events whose handlers changed something.
+    static OUT_WRITES: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Notes a handler's write into an out record that changes the simulation.
+pub(crate) fn note_out_write() {
+    OUT_WRITES.with(|w| w.set(w.get().wrapping_add(1)));
+}
+
+/// The bytes of an event record after its header (zeroed padding, [`record`]).
+fn record_payload<'a>(header: *mut abi::EventHeader) -> &'a [u8] {
+    // SAFETY: `header` starts the live record of this dispatch, `size` bytes long, laid out in
+    // zeroed memory by [`record`]; the slice is used before the next handler runs.
+    unsafe {
+        let size = (*header).size as usize;
+        let skip = size_of::<abi::EventHeader>().min(size);
+        std::slice::from_raw_parts(header.cast::<u8>().add(skip), size - skip)
+    }
+}
+
 impl crate::PluginHost {
     /// A count that grows with every plugin call that may have changed a world or a player
-    /// (`[write]` functions) and every event whose handlers changed whether it is cancelled;
+    /// (`[write]` functions), every event whose handlers changed whether it is cancelled, a
+    /// field of its record or an out record that changes the simulation (packet listeners
+    /// need none: sessions record serverbound packets as the server got them, after them);
     /// it may also shrink (a reloaded plugin starts again from 0). For session recordings.
     pub fn interventions(&self) -> u64 {
         let plugins = self
@@ -473,7 +515,7 @@ impl crate::PluginHost {
             .iter()
             .map(|p| p.writes.load(Ordering::Relaxed))
             .fold(
-                self.inner.recancelled.load(Ordering::Relaxed),
+                self.inner.event_changes.load(Ordering::Relaxed),
                 u64::wrapping_add,
             )
     }

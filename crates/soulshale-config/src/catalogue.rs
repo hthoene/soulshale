@@ -552,8 +552,8 @@ rules! {
             /// messages are left out, and players get anonymous ids instead of their names,
             /// addresses and UUIDs. Where a command of the console, RCON or the server, an own
             /// or plugin command or a plugin may have changed the world or a player, the
-            /// recording notes it, and the replay compares only up to there and again from the
-            /// next checkpoint. `/soulshale session` exists only while this is on;
+            /// recording notes it and writes a checkpoint right after it, and the replay
+            /// compares up to there and again from that checkpoint. `/soulshale session` exists only while this is on;
             /// `/soulshale session mark [<note>]` marks the running session for checking;
             /// `meta.json` also counts
             /// what the players did (activity score), so busy sessions can be picked first. The
