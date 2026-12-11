@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use soulshale_game::player::PacketSink;
 use soulshale_net::{Injector, Latency, Outbound};
 use soulshale_protocol::SharedPacket;
+use soulshale_protocol::frame::for_each_body;
 use soulshale_protocol::packets::play::clientbound::Disconnect;
 use soulshale_protocol::tap::{BatchMark, packet_id};
 
@@ -33,7 +34,33 @@ impl NetSink {
 
     /// Whether a packet may go out now.
     fn passes(&self, body: &[u8]) -> bool {
-        passes_gate(self.playing.load(AtomicOrdering::Acquire), body)
+        passes_gate(self.playing.load(AtomicOrdering::Acquire), body) && self_check(body)
+    }
+}
+
+/// Debug builds: whether a packet with item stacks decodes with the server's own decoders,
+/// which follow Vanilla's codecs. One that does not is logged and dropped: the client would
+/// end the connection on it ("Failed to decode packet"). Release builds send everything.
+fn self_check(body: &[u8]) -> bool {
+    if !cfg!(debug_assertions) {
+        return true;
+    }
+    match soulshale_protocol::sets::check_item_packet(body) {
+        Ok(()) => true,
+        Err(e) => {
+            let name = packet_id(body)
+                .and_then(|id| usize::try_from(id).ok())
+                .and_then(|id| soulshale_protocol::ids::play::clientbound::NAMES.get(id))
+                .copied()
+                .unwrap_or("?");
+            let hex = body.iter().take(512).fold(String::new(), |mut s, b| {
+                use std::fmt::Write as _;
+                let _ = write!(s, "{b:02x}");
+                s
+            });
+            log::error!("Dropped clientbound {name} that does not decode ({e}): {hex}");
+            false
+        }
     }
 }
 
@@ -52,7 +79,9 @@ impl PacketSink for NetSink {
     }
 
     fn send_shared(&self, packet: &Arc<SharedPacket>) -> bool {
-        if !self.playing.load(AtomicOrdering::Acquire) {
+        if !self.playing.load(AtomicOrdering::Acquire)
+            || (cfg!(debug_assertions) && !self_check(packet.body()))
+        {
             return !self.out.is_closed();
         }
         self.out.send_shared(packet)
@@ -61,6 +90,24 @@ impl PacketSink for NetSink {
     fn send_batch(&self, frames: Vec<u8>, threshold: Option<usize>, mark: BatchMark) -> bool {
         if !self.playing.load(AtomicOrdering::Acquire) {
             return !self.out.is_closed();
+        }
+        if cfg!(debug_assertions) {
+            let mut valid = true;
+            let _ = for_each_body(&frames, threshold, |body| {
+                valid = self_check(body);
+                Ok(valid)
+            });
+            if !valid {
+                // Without the failing packets, one by one.
+                let mut open = true;
+                let _ = for_each_body(&frames, threshold, |body| {
+                    if self.passes(body) {
+                        open = self.out.send_body(body.to_vec());
+                    }
+                    Ok(open)
+                });
+                return open;
+            }
         }
         self.out.send_batch(frames, threshold, mark)
     }

@@ -350,3 +350,33 @@ fn kind_properties() {
     let xp = Hooks::experience_reward(&mut evoker);
     assert_eq!(xp, 10);
 }
+
+/// The ominous banner of a patrol leader decodes like Vanilla's: `tooltip_display` starts with
+/// the `split_lines` flag of 26.4 (without it the client reads the hidden list's count from the
+/// wrong byte and drops the connection on `set_equipment`).
+#[test]
+fn ominous_banner_goes_out_decodable() {
+    use soulshale_protocol::codec::Encode;
+    use soulshale_protocol::packets::play::clientbound::SetEquipment;
+    let banner = super::raider::ominous_banner();
+    let reg = &soulshale_data::registry::DATA_COMPONENT_TYPE;
+    let display = reg
+        .id("minecraft:tooltip_display")
+        .expect("tooltip_display");
+    let hidden = reg
+        .id("minecraft:banner_patterns")
+        .expect("banner_patterns");
+    let hidden = u8::try_from(hidden).expect("one-byte id");
+    assert_eq!(banner.component(display), Some(&[1, 0, 1, hidden][..]));
+    let packet = SetEquipment {
+        entity_id: 7,
+        slots: vec![(EquipmentSlot::Head.ordinal(), banner)],
+    };
+    let mut body = Vec::new();
+    soulshale_protocol::codec::write_varint(
+        &mut body,
+        <SetEquipment as soulshale_protocol::Packet>::ID,
+    );
+    packet.encode(&mut body);
+    assert_eq!(soulshale_protocol::sets::check_item_packet(&body), Ok(()));
+}
