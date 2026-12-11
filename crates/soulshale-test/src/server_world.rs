@@ -327,7 +327,9 @@ impl ServerWorld {
                 spec.server
                     .allow_flight
                     .map_or_else(String::new, |a| format!("allow-flight={a}\n")),
-                spec.server.max_chained_neighbor_updates.unwrap_or(1_000_000),
+                spec.server
+                    .max_chained_neighbor_updates
+                    .unwrap_or(1_000_000),
                 spec.server.entity_broadcast_range_percentage.unwrap_or(100),
             ),
         )

@@ -101,6 +101,19 @@ fn files(dir: &Path, ext: &str) -> usize {
         .count()
 }
 
+/// A change outside the recording (here a console command) ends the replay before it.
+fn untracked_change_ends_replay(session: &Path, packets: &Path) {
+    let java = std::fs::read_to_string(packets).unwrap();
+    std::fs::write(
+        packets,
+        format!("{java}{{\"tick\":4,\"untracked\":\"console fill\"}}\n"),
+    )
+    .unwrap();
+    let json = soulshale_test::session::scenario(session, None, None).expect("session scenario");
+    assert!(soulshale_test::session::ends_untracked(&json), "{json}");
+    assert_eq!(json["ticks"], 4, "{json}");
+}
+
 #[test]
 fn own_format_session_is_recorded_as_anvil_and_replays() {
     let dir = std::env::temp_dir().join(format!("soulshale-session-own-{}", std::process::id()));
@@ -257,16 +270,6 @@ fn own_format_session_is_recorded_as_anvil_and_replays() {
     )
     .expect("the session replays");
     assert!(trace.frames.len() > 1, "{} frames", trace.frames.len());
-
-    // A change outside the recording (here a console command) ends the replay before it.
-    let java = std::fs::read_to_string(&packets).unwrap();
-    std::fs::write(
-        &packets,
-        format!("{java}{{\"tick\":4,\"untracked\":\"console fill\"}}\n"),
-    )
-    .unwrap();
-    let json = soulshale_test::session::scenario(session, None, None).expect("session scenario");
-    assert!(soulshale_test::session::ends_untracked(&json), "{json}");
-    assert_eq!(json["ticks"], 4, "{json}");
+    untracked_change_ends_replay(session, &packets);
     let _ = std::fs::remove_dir_all(&dir);
 }
