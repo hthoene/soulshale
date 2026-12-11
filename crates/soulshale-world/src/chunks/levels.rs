@@ -56,9 +56,46 @@ pub const ENTITY_TICKING_LEVEL: u8 = 31;
 /// The ticket levels of one world.
 #[derive(Debug)]
 pub struct TicketLevels {
-    counts: FxHashMap<ChunkPos, Counts>,
+    /// The chunks some ticket reaches, by region of [`REGION_SIDE`] x [`REGION_SIDE`]
+    /// chunks: a ticket's square is a few regions, read and written row by row.
+    counts: FxHashMap<(i32, i32), Region>,
     /// Levels above this are not tracked (they read as [`UNLOADED`]).
     max: u8,
+}
+
+/// Chunks per side of a [`Region`] (a power of two).
+const REGION_SIDE: i32 = 16;
+
+/// The counts of the chunks of one region, with the number of chunks some ticket reaches; a
+/// region without any is dropped.
+#[derive(Debug)]
+struct Region {
+    cells: Box<[Counts]>,
+    used: u32,
+}
+
+impl Region {
+    fn new() -> Self {
+        Region {
+            cells: (0..REGION_SIDE * REGION_SIDE)
+                .map(|_| Counts::EMPTY)
+                .collect(),
+            used: 0,
+        }
+    }
+}
+
+/// The region of a chunk and its index there.
+#[inline]
+fn region_of(pos: ChunkPos) -> ((i32, i32), usize) {
+    let (x, z) = (pos.x & (REGION_SIDE - 1), pos.z & (REGION_SIDE - 1));
+    (
+        (
+            pos.x >> REGION_SIDE.trailing_zeros(),
+            pos.z >> REGION_SIDE.trailing_zeros(),
+        ),
+        (z * REGION_SIDE + x) as usize,
+    )
 }
 
 /// How many tickets give a chunk each level, with a bit per level that has any.
@@ -69,6 +106,11 @@ struct Counts {
 }
 
 impl Counts {
+    const EMPTY: Counts = Counts {
+        present: 0,
+        counts: [0; UNLOADED as usize],
+    };
+
     #[inline]
     fn lowest(&self) -> u8 {
         if self.present == 0 {
@@ -102,15 +144,28 @@ impl TicketLevels {
 
     /// Every tracked chunk with its level.
     pub fn iter(&self) -> impl Iterator<Item = (ChunkPos, u8)> + '_ {
-        self.counts
-            .iter()
-            .map(|(&pos, counts)| (pos, counts.lowest()))
+        self.counts.iter().flat_map(|(&(rx, rz), region)| {
+            region
+                .cells
+                .iter()
+                .zip(0..)
+                .filter_map(move |(counts, i): (&Counts, i32)| {
+                    let pos = ChunkPos::new(
+                        rx * REGION_SIDE + i % REGION_SIDE,
+                        rz * REGION_SIDE + i / REGION_SIDE,
+                    );
+                    (counts.present != 0).then(|| (pos, counts.lowest()))
+                })
+        })
     }
 
     /// The level of a chunk.
     #[inline]
     pub fn level(&self, pos: ChunkPos) -> u8 {
-        self.counts.get(&pos).map_or(UNLOADED, Counts::lowest)
+        let (region, index) = region_of(pos);
+        self.counts
+            .get(&region)
+            .map_or(UNLOADED, |r| r.cells[index].lowest())
     }
 
     /// Adds a ticket of `level` at `pos`.
@@ -200,17 +255,19 @@ impl TicketLevels {
     /// One ticket gives `pos` the level `new` instead of `old` ([`UNLOADED`]: none).
     #[inline]
     fn update(&mut self, pos: ChunkPos, old: u8, new: u8, changes: &mut Vec<LevelChange>) {
-        let counts = if new == UNLOADED {
-            match self.counts.get_mut(&pos) {
-                Some(counts) => counts,
+        let (key, index) = region_of(pos);
+        let region = if new == UNLOADED {
+            match self.counts.get_mut(&key) {
+                Some(region) => region,
                 None => return,
             }
         } else {
-            self.counts.entry(pos).or_insert_with(|| Counts {
-                present: 0,
-                counts: [0; UNLOADED as usize],
-            })
+            self.counts.entry(key).or_insert_with(Region::new)
         };
+        let counts = &mut region.cells[index];
+        if counts.present == 0 && new == UNLOADED {
+            return;
+        }
         let before = counts.lowest();
         if old != UNLOADED {
             let count = &mut counts.counts[usize::from(old)];
@@ -225,8 +282,13 @@ impl TicketLevels {
             counts.present |= 1 << new;
         }
         let after = counts.lowest();
-        if after == UNLOADED {
-            self.counts.remove(&pos);
+        if before == UNLOADED && after != UNLOADED {
+            region.used += 1;
+        } else if before != UNLOADED && after == UNLOADED {
+            region.used -= 1;
+            if region.used == 0 {
+                self.counts.remove(&key);
+            }
         }
         if after != before {
             changes.push(LevelChange {

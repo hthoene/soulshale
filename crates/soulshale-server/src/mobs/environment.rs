@@ -1,6 +1,7 @@
 //! The tick's environment of a world's mobs.
 
 use soulshale_game::level::Level;
+use soulshale_game::level::attributes::LevelEnvironment;
 use soulshale_game::mob::Environment;
 
 use super::dimension_facts;
@@ -16,6 +17,23 @@ pub(super) fn environment(
     survival: &WorldSurvival,
     seed: i64,
     level: &mut Level,
+) -> Environment {
+    environment_with(global, dimension, survival, seed, level, None)
+}
+
+/// The environment of one world tick, kept for the next call with the same `key` (the world
+/// tick) while the inputs stay the same: the world computes it before its mobs, which need
+/// it again.
+pub(super) type EnvMemo = Option<(u64, LevelEnvironment, Environment)>;
+
+/// [`environment`] through `memo` for the tick `key`.
+pub(super) fn environment_with(
+    global: &Global,
+    dimension: &str,
+    survival: &WorldSurvival,
+    seed: i64,
+    level: &mut Level,
+    memo: Option<(&mut EnvMemo, u64)>,
 ) -> Environment {
     let facts = dimension_facts(global, dimension);
     let (day, day_count) = {
@@ -44,6 +62,12 @@ pub(super) fn environment(
     level.attribute_inputs.weather =
         (facts.has_sky_light && !facts.has_ceiling && dimension != "minecraft:the_end")
             .then(|| (w.rain(), w.thunder()));
+    if let Some((Some((tick, inputs, env)), key)) = memo.as_ref().map(|(m, k)| (&**m, *k))
+        && *tick == key
+        && *inputs == level.attribute_inputs
+    {
+        return *env;
+    }
     let mut env = Environment {
         #[allow(
             clippy::cast_possible_truncation,
@@ -73,5 +97,15 @@ pub(super) fn environment(
         },
         |c| c.sea_level,
     );
+    if let Some((memo, key)) = memo {
+        match memo {
+            Some((tick, inputs, kept)) => {
+                *tick = key;
+                inputs.clone_from(&level.attribute_inputs);
+                *kept = env;
+            }
+            None => *memo = Some((key, level.attribute_inputs.clone(), env)),
+        }
+    }
     env
 }

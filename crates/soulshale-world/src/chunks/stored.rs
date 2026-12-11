@@ -214,7 +214,7 @@ impl Chunks {
                     chunk.fluid_ticks = fluids;
                     chunk.last_update = self.game_time;
                 }
-                self.post_process.retain(|&p| p != pos);
+                self.post_process.retain(|&(p, _)| p != pos);
                 self.visibility_check.push(pos);
             }
             if let Some(waiters) = self.waiters.remove(&pos) {

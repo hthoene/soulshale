@@ -1,5 +1,5 @@
 //! `updates`: tells the console when a newer Soulshale release is out and, with
-//! `updates.auto-update`, downloads it as `<program>.new` for the next start. A background
+//! `updates.auto-update`, downloads it as `<program>.new` for the next start. A short-lived
 //! thread asks GitHub's release list shortly after the start and then once a day; off, it
 //! does not run.
 
@@ -7,8 +7,8 @@ mod download;
 mod version;
 
 use std::collections::HashSet;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use soulshale_config::UpdateRules;
@@ -26,63 +26,81 @@ const DOWNLOADS: &str = "https://github.com/hthoene/soulshale/releases";
 const FIRST_CHECK: Duration = Duration::from_secs(30);
 /// Between checks.
 const INTERVAL: Duration = Duration::from_hours(24);
-/// How often a waiting thread looks whether it was turned off.
-const POLL: Duration = Duration::from_secs(60);
 /// Largest release list read.
 const MAX_LIST: u64 = 8 << 20;
 
-/// The running update check, while `updates.check` is on.
+/// The update check, while `updates.check` is on: [`Updates::tick`] starts a thread for each
+/// check when it is due, so no thread waits in between.
 #[derive(Debug, Default)]
 pub(crate) struct Updates {
-    running: Option<Arc<Shared>>,
+    running: Option<Running>,
 }
 
 #[derive(Debug)]
+struct Running {
+    /// When the next check starts.
+    next: Instant,
+    shared: Arc<Shared>,
+}
+
+#[derive(Debug, Default)]
 struct Shared {
-    on: AtomicBool,
     auto_update: AtomicBool,
+    /// A check thread runs.
+    busy: AtomicBool,
+    /// The releases told about already.
+    told: Mutex<HashSet<String>>,
 }
 
 impl Updates {
     /// Starts or stops the check for the current rules.
     pub(crate) fn apply(&mut self, rules: &UpdateRules) {
         match (&self.running, rules.check) {
-            (Some(shared), true) => shared
+            (Some(running), true) => running
+                .shared
                 .auto_update
                 .store(rules.auto_update, Ordering::Relaxed),
-            (Some(_), false) => self.stop(),
+            (Some(_), false) => self.running = None,
             (None, true) => {
-                let shared = Arc::new(Shared {
-                    on: AtomicBool::new(true),
-                    auto_update: AtomicBool::new(rules.auto_update),
+                let shared = Shared::default();
+                shared
+                    .auto_update
+                    .store(rules.auto_update, Ordering::Relaxed);
+                self.running = Some(Running {
+                    next: Instant::now() + FIRST_CHECK,
+                    shared: Arc::new(shared),
                 });
-                let thread = Arc::clone(&shared);
-                let spawned = std::thread::Builder::new()
-                    .name("Update check".to_owned())
-                    .spawn(move || run(&thread));
-                match spawned {
-                    Ok(_) => self.running = Some(shared),
-                    Err(e) => log::debug!("Update check not started: {e}"),
-                }
             }
             (None, false) => {}
         }
     }
 
-    fn stop(&mut self) {
-        if let Some(shared) = self.running.take() {
-            shared.on.store(false, Ordering::Relaxed);
+    /// Starts a check once it is due (after [`FIRST_CHECK`], then every [`INTERVAL`]).
+    pub(crate) fn tick(&mut self) {
+        let Some(running) = &mut self.running else {
+            return;
+        };
+        let now = Instant::now();
+        if now < running.next || running.shared.busy.load(Ordering::Acquire) {
+            return;
+        }
+        running.next = now + INTERVAL;
+        running.shared.busy.store(true, Ordering::Release);
+        let shared = Arc::clone(&running.shared);
+        let spawned = std::thread::Builder::new()
+            .name("Update check".to_owned())
+            .spawn(move || {
+                run(&shared);
+                shared.busy.store(false, Ordering::Release);
+            });
+        if let Err(e) = spawned {
+            running.shared.busy.store(false, Ordering::Release);
+            log::debug!("Update check not started: {e}");
         }
     }
 }
 
-impl Drop for Updates {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
-
-/// The thread: checks after [`FIRST_CHECK`] and then every [`INTERVAL`] until turned off.
+/// One check.
 fn run(shared: &Shared) {
     let running = Version::parse(env!("CARGO_PKG_VERSION"));
     let minecraft = Minecraft::parse(soulshale_data::version::VERSION_ID);
@@ -90,25 +108,13 @@ fn run(shared: &Shared) {
         log::debug!("Update check: the running version cannot be compared");
         return;
     };
-    let mut told = HashSet::new();
-    let mut wait = FIRST_CHECK;
-    loop {
-        let until = Instant::now() + wait;
-        loop {
-            if !shared.on.load(Ordering::Relaxed) {
-                return;
-            }
-            match until.checked_duration_since(Instant::now()) {
-                Some(left) if !left.is_zero() => std::thread::sleep(left.min(POLL)),
-                _ => break,
-            }
+    let auto_update = shared.auto_update.load(Ordering::Relaxed);
+    match releases() {
+        Ok(releases) => {
+            let mut told = shared.told.lock().unwrap_or_else(PoisonError::into_inner);
+            check(&releases, &running, &minecraft, &mut told, auto_update);
         }
-        let auto_update = shared.auto_update.load(Ordering::Relaxed);
-        match releases() {
-            Ok(releases) => check(&releases, &running, &minecraft, &mut told, auto_update),
-            Err(e) => log::debug!("Update check failed: {e}"),
-        }
-        wait = INTERVAL;
+        Err(e) => log::debug!("Update check failed: {e}"),
     }
 }
 

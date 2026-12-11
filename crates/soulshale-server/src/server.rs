@@ -947,6 +947,7 @@ impl Server {
     /// G2: player list and autosave.
     fn global_post_phase(&mut self) {
         let online = self.global.players.count();
+        self.tick_updates();
         let properties = &self.config.properties;
         if let Some(net) = self.net.as_mut() {
             net.set_online(online);
@@ -1003,6 +1004,13 @@ impl Server {
             self.start_backup(None);
         }
         crate::operator::tick(self, self.tick_count);
+    }
+
+    /// Starts a due update check (`updates`); paused servers check too.
+    pub(super) fn tick_updates(&mut self) {
+        if let Some(updates) = self.net.as_mut().and_then(|n| n.updates.as_mut()) {
+            updates.tick();
+        }
     }
 
     /// Runs messages between ticks until the next tick is due (Vanilla's `waitUntilNextTick`:

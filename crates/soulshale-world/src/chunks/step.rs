@@ -197,7 +197,8 @@ impl Chunks {
         radius: i32,
         write: i32,
     ) -> (Vec<Arc<ProtoChunk>>, Vec<ChunkPos>, Vec<Arc<ProtoChunk>>) {
-        let mut neighbours = Vec::new();
+        let side = usize::try_from(2 * radius + 1).unwrap_or(0);
+        let mut neighbours = Vec::with_capacity((side * side).saturating_sub(1));
         let (mut written, mut finished) = (Vec::new(), Vec::new());
         for dz in -radius..=radius {
             for dx in -radius..=radius {

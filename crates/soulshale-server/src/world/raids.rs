@@ -10,6 +10,14 @@ impl ServerWorld {
     /// `Raids.tick`'s start of pending raids, where `CAN_START_RAID` allows it at the raid's
     /// position.
     pub(super) fn start_pending_raids(&mut self, global: &Global) {
+        let pending = self
+            .level
+            .entities
+            .all_players()
+            .any(|(_, p)| p.survival.raid_omen.start_raid.is_some());
+        if !pending {
+            return;
+        }
         let constant = crate::mobs::dimension_facts(global, &self.dimension).can_start_raid;
         let mut ents = std::mem::take(&mut self.level.entities);
         let level = &self.level;

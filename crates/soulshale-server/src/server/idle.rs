@@ -32,6 +32,7 @@ impl Server {
         self.global_pre_phase();
         // Scheduled tasks run while paused too (a nightly backup of an empty server).
         crate::operator::schedule::tick(self);
+        self.tick_updates();
         if joins {
             // A restart scheduled while paused (an update of an empty server) still happens;
             // the empty ticks go on counting while the game time stands.
