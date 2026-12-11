@@ -2,8 +2,8 @@
 //! and transactions (a ping the client answers in order with its other packets).
 //!
 //! Bodies are raw (the id as a `VarInt`, then the fields) in the server's protocol version;
-//! clients of other versions are translated behind the listeners. With the feature `packets`
-//! the `protocol` crate decodes and encodes them.
+//! clients of other versions are translated behind the listeners. Plugins that want typed
+//! packets decode and encode them with the `soulshale-protocol` crate of the repository.
 
 use std::ffi::c_void;
 
