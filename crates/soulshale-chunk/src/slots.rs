@@ -315,8 +315,15 @@ pub struct ProtoChunk {
     pub generation: Option<GenerationState>,
     /// The noise biomes (one per 4×4×4 quart, bottom section first) of a chunk being generated
     /// (Vanilla's `NoiseBiomeChunk`): set by [`ChunkStatus::Biomes`], read by the terrain steps
-    /// of the chunk and its neighbours, dropped by the features step. Stored as `noise_biomes`.
+    /// of the chunk and its neighbours, dropped by the features step (a chunk loaded with
+    /// [`Self::biome_retrogen`] keeps them until it is full). Stored as `noise_biomes`.
     pub noise_biomes: Option<Arc<[PalettedContainer<Biomes>]>>,
+    /// The noise biomes a chunk loaded with [`Self::biome_retrogen`] had when it became full,
+    /// for neighbours whose own retrogen is still to come: Vanilla zooms every such chunk
+    /// before a neighbour can be full, so it always reads their noise biomes, never their
+    /// biomes per block. Read by [`crate::biome_zoom::retrogen`] only, not stored, dropped once
+    /// no loaded neighbour waits for its retrogen.
+    pub retrogen_noise_biomes: Option<Arc<[PalettedContainer<Biomes>]>>,
     /// The biomes per block still have to be zoomed from [`Self::noise_biomes`] and the noise
     /// biomes around (a chunk stored before biomes were kept per block, Vanilla's
     /// `MoveNoiseBiomesFix` retrogen); the next step with neighbours does it.
@@ -373,6 +380,7 @@ impl ProtoChunk {
             extra: None,
             generation: None,
             noise_biomes: None,
+            retrogen_noise_biomes: None,
             biome_retrogen: false,
             block_entities_pending: false,
             blending: None,

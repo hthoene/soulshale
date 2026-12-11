@@ -46,12 +46,16 @@ pub(super) fn ingredient(v: &Value, tag: &dyn Fn(&str) -> Vec<u16>) -> Result<In
         _ => return Err("bad ingredient".to_owned()),
     };
     items.retain(|&i| i != 0);
+    let stored = name.is_none().then(|| items.clone());
     items.sort_unstable();
     items.dedup();
     if items.is_empty() {
         return Err("empty ingredient".to_owned());
     }
     Ok(Ingredient {
+        listed: stored
+            .filter(|stored| *stored != items)
+            .map(Vec::into_boxed_slice),
         items: items.into_boxed_slice(),
         tag: name,
     })
@@ -266,5 +270,25 @@ impl ProviderContext<'_> {
             },
             _ => 1.0,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A direct list goes out as listed (Vanilla's `HolderSet.direct`); matching uses the
+    /// sorted set.
+    #[test]
+    fn listed_ingredient_keeps_its_order() {
+        let listed = serde_json::json!(["minecraft:iron_pickaxe", "minecraft:iron_shovel"]);
+        let ingredient = ingredient(&listed, &|_| Vec::new()).unwrap();
+        let (pickaxe, shovel) = (
+            item_id("minecraft:iron_pickaxe").unwrap(),
+            item_id("minecraft:iron_shovel").unwrap(),
+        );
+        assert!(shovel < pickaxe);
+        assert_eq!(&*ingredient.wire().items, &[pickaxe, shovel]);
+        assert_eq!(ingredient.items(), &[shovel, pickaxe]);
     }
 }

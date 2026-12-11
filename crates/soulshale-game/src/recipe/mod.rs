@@ -54,6 +54,9 @@ pub use parse::*;
 pub struct Ingredient {
     items: Box<[u16]>,
     tag: Option<Box<str>>,
+    /// A direct list in its stored order where that is not the sorted one: Vanilla sends the
+    /// holder set's contents as listed.
+    listed: Option<Box<[u16]>>,
 }
 
 impl Ingredient {
@@ -72,7 +75,7 @@ impl Ingredient {
     pub fn wire(&self) -> soulshale_protocol::recipe_display::ItemSet {
         soulshale_protocol::recipe_display::ItemSet {
             tag: self.tag.clone(),
-            items: self.items.clone(),
+            items: self.listed.as_ref().unwrap_or(&self.items).clone(),
         }
     }
 }

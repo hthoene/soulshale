@@ -60,7 +60,8 @@ pub enum SlotDisplay {
 pub struct ItemSet {
     /// The tag the set is (`HolderSet.Named`), `None` for a direct list.
     pub tag: Option<Box<str>>,
-    /// The items, sorted; those of the tag where known (a decoded tag holds none).
+    /// The items in the order sent (a direct list as listed); those of the tag where known (a
+    /// decoded tag holds none).
     pub items: Box<[u16]>,
 }
 

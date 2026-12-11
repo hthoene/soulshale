@@ -504,6 +504,42 @@ impl<S: Strategy> PalettedContainer<S> {
         }
     }
 
+    /// The container as Vanilla has it after a save and a load (`pack`, then `unpack`): the
+    /// palette in the order its values first occur, without entries no value uses, with the
+    /// fewest bits; `None` when that is the container as it is (the common case after a load,
+    /// checked in one pass over the indices).
+    pub fn repacked(&self) -> Option<Self> {
+        match &self.data {
+            ContainerData::Single(_) => return None,
+            ContainerData::Indirect {
+                bits,
+                palette,
+                data,
+            } => {
+                let needed = (palette.len().max(2) - 1).bit_width() as u8;
+                if palette.len() > 1 && S::indirect_bits(needed) == Some(*bits) {
+                    // In order: each index first occurs right after all lower ones.
+                    let (mut next, mut in_order) = (0u32, true);
+                    bits::for_each(data, *bits, S::ENTRIES, |_, id| {
+                        if id >= next {
+                            in_order &= id == next;
+                            next = id + 1;
+                        }
+                    });
+                    if in_order && next as usize == palette.len() {
+                        return None;
+                    }
+                }
+            }
+            ContainerData::Direct { .. } => {}
+        }
+        let mut values = vec![0u16; S::ENTRIES];
+        self.copy_to(&mut values);
+        let repacked = Self::from_values(&values);
+        // Above the indirect range the global form stays as it is.
+        (!matches!(repacked.data, ContainerData::Direct { .. })).then_some(repacked)
+    }
+
     /// The indirect form with `bits` bits per entry (an indirect bit count of `S`), `palette`
     /// in its order and the palette index of every entry (`S::ENTRIES` of them, in index
     /// order, each below `palette.len()`).
@@ -814,6 +850,31 @@ mod tests {
     use crate::test_support;
 
     type Blocks = PalettedContainer<BlockStates>;
+
+    /// A save and a load (`pack`, `unpack`) leave the palette in first-occurrence order
+    /// without unused entries; a packed container stays as it is.
+    #[test]
+    fn repacked_like_a_save_and_load() {
+        test_support::install();
+        let mut c = Blocks::new(0);
+        c.set(4095, 1);
+        c.set(7, 2);
+        c.set(9, 3);
+        c.set(9, 0);
+        let repacked = c.repacked().expect("out of order, with an unused entry");
+        match repacked.data() {
+            ContainerData::Indirect { bits, palette, .. } => {
+                assert_eq!((*bits, palette.as_slice()), (4, &[0, 2, 1][..]));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!((0..BlockStates::ENTRIES).all(|i| repacked.get(i) == c.get(i)));
+        assert!(repacked.repacked().is_none());
+        let mut one = Blocks::new(0);
+        one.set(3, 1);
+        one.set(3, 0);
+        assert_eq!(one.repacked().and_then(|r| r.single()), Some(0));
+    }
 
     #[test]
     fn grows_like_vanilla() {

@@ -226,6 +226,39 @@ fn chunks_of_26_3_keep_noise_biomes_until_zoomed() {
     }
 }
 
+/// The biome retrogen of a chunk reads a neighbour's noise biomes also once that neighbour
+/// was zoomed itself or became full: Vanilla zooms every such chunk before a neighbour can be
+/// full, so it never reads their biomes per block instead.
+#[test]
+fn biome_retrogen_reads_noise_biomes_of_zoomed_neighbours() {
+    use soulshale_chunk::biome_zoom::{obfuscate_seed, retrogen};
+    let chunks = golden_26_3();
+    let codec = codec(&chunks);
+    let (pos, bytes, _) = &chunks[0];
+    let center = codec.read_bytes(*pos, bytes).unwrap();
+    let mut waiting = codec.read_bytes(chunks[1].0, &chunks[1].1).unwrap();
+    waiting.pos = ChunkPos::new(pos.x, pos.z + 1);
+    let seed = obfuscate_seed(372);
+    let zoom = |neighbour: &ProtoChunk| {
+        let mut chunk = center.clone();
+        retrogen(&mut chunk, seed, |at| {
+            (at == neighbour.pos).then_some(neighbour)
+        });
+        let sections = chunk.chunk.biome_sections().to_vec();
+        let biomes = sections
+            .iter()
+            .flat_map(|s| (0..4096).map(move |i| s.biomes().get(i)));
+        biomes.collect::<Vec<_>>()
+    };
+    let expected = zoom(&waiting);
+    let mut zoomed = waiting.clone();
+    retrogen(&mut zoomed, seed, |_| None);
+    assert!(zoom(&zoomed) == expected, "a zoomed neighbour");
+    let mut full = zoomed;
+    full.retrogen_noise_biomes = full.noise_biomes.take();
+    assert!(zoom(&full) == expected, "a full neighbour");
+}
+
 /// Tags inside a section that are not decoded are kept, and a decoded chunk encodes the
 /// same after another round trip.
 #[test]
