@@ -2,8 +2,7 @@
 //! `aboveGroundTickCount` and their vehicle counterparts). A move the server takes while
 //! nothing is below the player (or the vehicle it steers) and no block is around it marks it
 //! floating; a connection tick counts the floating ticks, and more than
-//! `getMaximumFlyingTicks` disconnect the client. `allow-flight` or `movement.flying-kick =
-//! false` turn it off.
+//! `getMaximumFlyingTicks` disconnect the client. `allow-flight` turns it off.
 
 use soulshale_base::math::{ceil, floor};
 use soulshale_base::{Aabb, BlockPos};
@@ -36,7 +35,7 @@ pub struct Floating {
     /// `verticalCollisionBelow` of the last move of the vehicle the player steers.
     pub(crate) vehicle_below: bool,
     above_ground_vehicle_ticks: i32,
-    /// `allow-flight` or `movement.flying-kick = false`, as of the last vehicle move.
+    /// `allow-flight`, as of the last vehicle move.
     pub(crate) flight_allowed: bool,
 }
 

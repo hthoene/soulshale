@@ -144,12 +144,6 @@ rules! {
         }
         /// Server-side checks of player movement (Vanilla's `ServerGamePacketListenerImpl`).
         movement: MovementRules = "movement" {
-            /// Players that move faster than Vanilla allows are teleported back ("moved too
-            /// quickly"). Vanilla's `playerMovementCheck` game rule.
-            too_fast_check: bool = "too-fast-check", Security, vanilla = true;
-            /// The "moved too quickly" check also applies while gliding with an elytra.
-            /// Vanilla's `elytraMovementCheck` game rule.
-            elytra_too_fast_check: bool = "elytra-too-fast-check", Security, vanilla = true;
             /// The "moved too quickly" check counts the moves a client sent in real time.
             /// Vanilla allows one move's distance per move packet handled since the last tick,
             /// but counts a batch of more than 5 as a single packet: on a lagging server, or
@@ -172,9 +166,6 @@ rules! {
             /// through chunks it does not have.
             unsent_chunk_check: bool = "unsent-chunk-check", Fix,
                 vanilla = false, paper = true, spigot = true;
-            /// Players floating in the air (or steering a vehicle through it) longer than
-            /// Vanilla allows are kicked unless `allow-flight` is on.
-            flying_kick: bool = "flying-kick", Security, vanilla = true;
         }
         /// What portals do for the players of this world.
         portals: PortalRules = "portals" {
@@ -359,10 +350,6 @@ rules! {
             /// Scheduled fluid ticks run per tick.
             max_fluid_ticks: u32 = "max-fluid-ticks", Performance, range = [1, 1_000_000],
                 vanilla = 65536;
-            /// Chained neighbour and shape updates of one block change before the rest is
-            /// skipped; "vanilla" uses `max-chained-neighbor-updates` of server.properties.
-            max_chained_neighbor_updates: VanillaOr<u32> = "max-chained-neighbor-updates",
-                Performance, range = [1, 100_000_000], vanilla = VanillaOr::Vanilla;
             /// Chunks whose light is updated together after block changes, in one background
             /// job that recomputes only the cells the changes reach; the rest follows in the
             /// next job. Lower values split bursts into smaller jobs.

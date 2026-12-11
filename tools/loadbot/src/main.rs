@@ -137,7 +137,7 @@ impl Movement {
     ];
     /// Highest speed: 100 blocks per tick. Above 150 blocks per second (7.5 per tick plus the
     /// climb) a move exceeds Vanilla's "moved too quickly" limit of 10 blocks per movement
-    /// packet: the server needs `movement.too-fast-check = false` (like a speed mod's player).
+    /// packet: the server needs the game rule `player_movement_check` off (like a speed mod's player).
     const MAX_SPEED: f64 = 2000.0;
 
     /// `random`, `still`, `survival`, `spread:<radius>`, `straight:<speed or preset>[:<turn s>]`

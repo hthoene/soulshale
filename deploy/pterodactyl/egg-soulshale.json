@@ -1133,16 +1133,6 @@
       "field_type": "text"
     },
     {
-      "name": "Performance: Simulation › Max Chained Neighbor Updates",
-      "description": "Chained neighbour and shape updates of one block change before the rest is skipped; \"vanilla\" uses `max-chained-neighbor-updates` of server.properties. Applies to every world. Range: 1 to 100000000. Also accepts vanilla. Empty: soulshale.toml decides, else the profile (paper profile: vanilla). soulshale.toml: performance.simulation.max-chained-neighbor-updates.",
-      "env_variable": "SOULSHALE_PERFORMANCE__SIMULATION__MAX_CHAINED_NEIGHBOR_UPDATES",
-      "default_value": "",
-      "user_viewable": true,
-      "user_editable": true,
-      "rules": "nullable|string|regex:/^(?!vanilla[0-9])(vanilla)?[0-9]*$/",
-      "field_type": "text"
-    },
-    {
       "name": "Performance: Simulation › Max Relights Per Tick",
       "description": "Chunks whose light is updated together after block changes, in one background job that recomputes only the cells the changes reach; the rest follows in the next job. Lower values split bursts into smaller jobs. Applies to every world. Range: 1 to 65536. Empty: soulshale.toml decides, else the profile (paper profile: 1024). soulshale.toml: performance.simulation.max-relights-per-tick.",
       "env_variable": "SOULSHALE_PERFORMANCE__SIMULATION__MAX_RELIGHTS_PER_TICK",
@@ -2443,26 +2433,6 @@
       "field_type": "text"
     },
     {
-      "name": "Movement: Too Fast Check",
-      "description": "Players that move faster than Vanilla allows are teleported back (\"moved too quickly\"). Vanilla's `playerMovementCheck` game rule. Applies to every world. default: soulshale.toml decides, else the profile (paper profile: true). soulshale.toml: movement.too-fast-check.",
-      "env_variable": "SOULSHALE_MOVEMENT__TOO_FAST_CHECK",
-      "default_value": "default",
-      "user_viewable": true,
-      "user_editable": true,
-      "rules": "nullable|string|in:default,true,false",
-      "field_type": "text"
-    },
-    {
-      "name": "Movement: Elytra Too Fast Check",
-      "description": "The \"moved too quickly\" check also applies while gliding with an elytra. Vanilla's `elytraMovementCheck` game rule. Applies to every world. default: soulshale.toml decides, else the profile (paper profile: true). soulshale.toml: movement.elytra-too-fast-check.",
-      "env_variable": "SOULSHALE_MOVEMENT__ELYTRA_TOO_FAST_CHECK",
-      "default_value": "default",
-      "user_viewable": true,
-      "user_editable": true,
-      "rules": "nullable|string|in:default,true,false",
-      "field_type": "text"
-    },
-    {
       "name": "Movement: Too Fast Lag Compensation",
       "description": "The \"moved too quickly\" check counts the moves a client sent in real time. Vanilla allows one move's distance per move packet handled since the last tick, but counts a batch of more than 5 as a single packet: on a lagging server, or behind a link that delivers packets in bursts, a player flying fast is teleported back. Deviation: up to 20 packets of a batch count as long as the client sent no more moves than 20 per second of real time (with a burst of up to 20); a client that sends more is still counted like Vanilla. Applies to every world. default: soulshale.toml decides, else the profile (paper profile: true). soulshale.toml: movement.too-fast-lag-compensation.",
       "env_variable": "SOULSHALE_MOVEMENT__TOO_FAST_LAG_COMPENSATION",
@@ -2486,16 +2456,6 @@
       "name": "Movement: Unsent Chunk Check",
       "description": "Players that try to move into a chunk the server has not sent them yet (still loading or generating) are held where they are (teleported back) until it is there, so a fast flight (elytra, riptide) or a client that stopped waiting for its terrain never falls through the missing ground into the void or ends up inside the terrain once it arrives. Spectators are not held. Off in the `vanilla` and `technical` profiles: Vanilla accepts such moves, and its client glides on through chunks it does not have. Applies to every world. default: soulshale.toml decides, else the profile (paper profile: true). soulshale.toml: movement.unsent-chunk-check.",
       "env_variable": "SOULSHALE_MOVEMENT__UNSENT_CHUNK_CHECK",
-      "default_value": "default",
-      "user_viewable": true,
-      "user_editable": true,
-      "rules": "nullable|string|in:default,true,false",
-      "field_type": "text"
-    },
-    {
-      "name": "Movement: Flying Kick",
-      "description": "Players floating in the air (or steering a vehicle through it) longer than Vanilla allows are kicked unless `allow-flight` is on. Applies to every world. default: soulshale.toml decides, else the profile (paper profile: true). soulshale.toml: movement.flying-kick.",
-      "env_variable": "SOULSHALE_MOVEMENT__FLYING_KICK",
       "default_value": "default",
       "user_viewable": true,
       "user_editable": true,
