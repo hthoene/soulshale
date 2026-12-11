@@ -529,12 +529,15 @@ impl PlayerAdvancements {
 
     fn progress_entry(&self, index: u32) -> Option<AdvancementProgress> {
         let a = self.set.get(index)?;
+        let mut criteria: Vec<_> = (0u16..)
+            .zip(&a.criteria)
+            .map(|(c, criterion)| (criterion.name.clone(), self.criterion_time(index, c)))
+            .collect();
+        // `AdvancementProgress.criteria` is a `HashMap` filled in the requirements' order.
+        crate::entities::java_hash_order_by(&mut criteria, |(name, _)| name.as_str());
         Some(AdvancementProgress {
             id: Identifier::new(&a.id).ok()?,
-            criteria: (0u16..)
-                .zip(&a.criteria)
-                .map(|(c, criterion)| (criterion.name.clone(), self.criterion_time(index, c)))
-                .collect(),
+            criteria,
         })
     }
 
@@ -574,11 +577,15 @@ impl PlayerAdvancements {
                     }
                 }
             }
-            let progress: Vec<AdvancementProgress> = std::mem::take(&mut self.changed)
+            let mut progress: Vec<AdvancementProgress> = std::mem::take(&mut self.changed)
                 .into_iter()
                 .filter(|&i| self.is_visible(i))
                 .filter_map(|i| self.progress_entry(i))
                 .collect();
+            // The packet's lists are a `HashMap` and `HashSet`s by `Identifier`.
+            crate::entities::java_hash_order_by_code(&mut progress, |p| id_hash(&p.id));
+            crate::entities::java_hash_order_by_code(&mut added, |a| id_hash(&a.id));
+            crate::entities::java_hash_order_by_code(&mut removed, id_hash);
             if !progress.is_empty() || !added.is_empty() || !removed.is_empty() {
                 packet = Some(UpdateAdvancements {
                     reset: self.first_packet,
@@ -616,6 +623,13 @@ impl PlayerAdvancements {
                 .and_then(|a| Identifier::new(&a.id).ok()),
         })
     }
+}
+
+/// `Identifier.hashCode`.
+fn id_hash(id: &Identifier) -> i32 {
+    31i32
+        .wrapping_mul(soulshale_base::math::java_string_hash(id.namespace()))
+        .wrapping_add(soulshale_base::math::java_string_hash(id.path()))
 }
 
 #[cfg(test)]
