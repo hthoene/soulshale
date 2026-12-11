@@ -34,6 +34,8 @@
 //!   the players' clients got during the tick (see [`crate::client_view`]). The recorder
 //!   writes the raw packets instead (`"packets":{"<player>":["<id + body hex>", ...]}`);
 //!   parsing normalizes them.
+//! - Wire (scenarios with `"client_packets": true`): `"wire":{"<player>":["<id + body hex>",
+//!   ...]}`, every packet in order (see [`crate::packet_stream`]).
 //! - Block entities (scenarios with `"block_entities": true`, #244): `"block_entities":
 //!   ["x,y,z <nbt>", ...]`, sorted, the block entities of the region with the canonical text of
 //!   their full saved data ([`canonical_nbt`]).
@@ -176,7 +178,14 @@ pub struct Frame {
     pub feedback: Vec<String>,
     /// `score ...` and `storage ...` lines, sorted (`"scores"` scenarios).
     pub scores: Vec<String>,
+    /// Every packet the players' clients got during the tick, in order
+    /// (`"client_packets"` scenarios, see [`crate::packet_stream`]); compared by
+    /// [`crate::packet_stream::check`] only, not by [`Trace::diff`] or [`Trace::checksum`].
+    pub wire: Vec<String>,
 }
+
+/// A recorded wire packet: its bytes, or the digest text of a digested one.
+type WirePacket<'a> = Result<Vec<u8>, &'a str>;
 
 /// A recorded scenario run.
 #[derive(Clone, Debug)]
@@ -190,6 +199,8 @@ pub struct Trace {
     pub blessed_for: Option<String>,
     /// The players' clients of recorded raw packets.
     clients: crate::client_view::ClientViews,
+    /// The players' packet streams (`"wire"`, `"client_packets"` scenarios).
+    wires: crate::packet_stream::Wires,
 }
 
 impl Trace {
@@ -207,6 +218,7 @@ impl Trace {
                 .with_effects(true)
                 .with_particles(true)
                 .with_waypoints(true),
+            wires: crate::packet_stream::Wires::default(),
         }
     }
 
@@ -248,6 +260,7 @@ impl Trace {
     /// A frame of the trace from its JSON object; `last` holds the blocks of the frame before.
     fn frame_of(&mut self, f: &Value, last: &Blocks) -> Result<Frame, String> {
         let view = self.view_of(f)?;
+        let wire = self.wire_of(f)?;
         let trace = &*self;
         let volume: usize = trace.size().iter().product();
         let tick = f
@@ -316,6 +329,7 @@ impl Trace {
             light,
             level_rng: f.get("level_rng").and_then(Value::as_i64),
             view,
+            wire,
             block_entities: {
                 let mut list = f
                     .get("block_entities")
@@ -385,6 +399,43 @@ impl Trace {
                 .iter()
                 .map(|(n, p)| (*n, p.iter().map(Vec::as_slice).collect())),
         ))
+    }
+
+    /// The packet stream lines of a frame's recorded `"wire"` (see [`crate::packet_stream`]).
+    fn wire_of(&mut self, f: &Value) -> Result<Vec<String>, String> {
+        use crate::packet_stream::Recorded;
+        let Some(players) = f.get("wire").and_then(Value::as_object) else {
+            return Ok(Vec::new());
+        };
+        // Per player its packets: raw bytes, or the digest text of a digested packet.
+        let mut raw: Vec<(&str, Vec<WirePacket<'_>>)> = Vec::new();
+        for (name, packets) in players {
+            let packets = packets
+                .as_array()
+                .ok_or("wire packets per player are arrays")?
+                .iter()
+                .map(|p| {
+                    let p = p.as_str().ok_or("wire packets are strings")?;
+                    Ok(if p.contains('#') {
+                        Err(p)
+                    } else {
+                        Ok(unhex(p).ok_or("wire packets are hex")?)
+                    })
+                })
+                .collect::<Result<Vec<_>, &str>>()?;
+            raw.push((name, packets));
+        }
+        Ok(self.wires.frame(raw.iter().map(|(n, p)| {
+            (
+                *n,
+                p.iter()
+                    .map(|p| match p {
+                        Ok(b) => Recorded::Raw(b),
+                        Err(d) => Recorded::Digest(d),
+                    })
+                    .collect(),
+            )
+        })))
     }
 
     /// A streamed trace (`ScenarioRecorder --stream`) from its header line, without frames.
@@ -913,7 +964,7 @@ pub fn canonical_nbt(out: &mut String, tag: &soulshale_nbt::Tag) {
 }
 
 /// Bytes of a hex string.
-fn unhex(s: &str) -> Option<Vec<u8>> {
+pub(crate) fn unhex(s: &str) -> Option<Vec<u8>> {
     (0..s.len())
         .step_by(2)
         .map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok())

@@ -2,6 +2,7 @@
   "description": "Client view: a player watches water and lava spread on flat ground next to each other (cobblestone where they meet) and the water dry up; the client gets the block changes tick by tick.",
   "dimensions": true,
   "client_view": true,
+  "client_packets": true,
   "rules": {
     "spawn_monsters": "false"
   },

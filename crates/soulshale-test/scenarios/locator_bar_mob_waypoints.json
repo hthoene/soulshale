@@ -2,6 +2,7 @@
   "tier": "fast",
   "dimensions": true,
   "client_view": true,
+  "client_packets": true,
   "client_waypoints": true,
   "difficulty": "normal",
   "rules": {"spawn_monsters": "false"},

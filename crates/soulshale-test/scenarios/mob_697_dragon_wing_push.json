@@ -3,6 +3,7 @@
   "tier": "fast",
   "dimensions": true,
   "client_view": true,
+  "client_packets": true,
   "client_combat": true,
   "rules": {
     "spawn_monsters": "false",

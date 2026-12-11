@@ -6,6 +6,7 @@
   "region": [[-16, -61, -16], [31, -58, 31]],
   "ticks": 7,
   "client_view": true,
+  "client_packets": true,
   "entities": [
     {"name": "steve", "type": "minecraft:player", "pos": [1.5, -60.0, 2.5]}
   ],

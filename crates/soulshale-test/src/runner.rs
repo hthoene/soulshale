@@ -245,6 +245,9 @@ fn observe(
     if scenario.world.client_view {
         frame.view = world.client_view()?;
     }
+    if scenario.world.client_packets {
+        frame.wire = world.client_wire();
+    }
     for view in &scenario.world.views {
         world.select_dimension(&view.dimension)?;
         world.entities(view.min, view.max, &mut frame.entities);
@@ -390,7 +393,7 @@ pub fn check(scenario: &Scenario, factory: WorldFactory) -> Result<(), String> {
         .expect("a golden");
     let known = scenario.diverges.as_ref();
     if first == known.map(|d| d.tick) {
-        return Ok(());
+        return crate::packet_stream::check(scenario, expected, &serial, &parallel);
     }
     let diff = expected.diff(&serial, DIFF_LIMIT);
     match (known, first) {

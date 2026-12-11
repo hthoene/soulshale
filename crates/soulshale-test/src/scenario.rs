@@ -69,6 +69,8 @@
 //!   wobbles) the players got.
 //! - `client_waypoints`: with `client_view`, the view also holds the locator bar packets the
 //!   players got (`waypoint`).
+//! - `client_packets`: with `client_view`, the view also holds every packet the players got,
+//!   in order and byte for byte (see [`crate::packet_stream`]).
 //! - `client_view`: with `dimensions`, frames also hold what the players' clients received
 //!   (`"events"` instead of `true`: also their level and entity events)
 //!   during the tick, normalized (`view`, see [`crate::client_view`]): entities added and
@@ -350,6 +352,9 @@ pub struct WorldSpec {
     /// Whether the client view holds the locator bar packets (`"client_waypoints": true`; the
     /// recorder then records them).
     pub client_waypoints: bool,
+    /// Whether the client view holds every packet in order (`"client_packets": true`; the
+    /// recorder then records them as `"wire"`).
+    pub client_packets: bool,
     /// Whether the client view also holds level and entity events (`"client_view": "events"`).
     pub view_events: bool,
     /// Whether the End generates like a new Vanilla world (`"end": "normal"`).
@@ -788,6 +793,10 @@ impl Scenario {
         let client_effects = flag(&v, "client_effects", false);
         let client_particles = flag(&v, "client_particles", false);
         let client_waypoints = flag(&v, "client_waypoints", false);
+        let client_packets = flag(&v, "client_packets", false);
+        if client_packets && !client_view {
+            return Err("\"client_packets\" needs \"client_view\"".to_owned());
+        }
         let features = features(&v);
         if !features.is_empty() && dimensions {
             return Err("\"features\" cannot be used with \"dimensions\"".to_owned());
@@ -859,6 +868,7 @@ impl Scenario {
                 client_effects,
                 client_particles,
                 client_waypoints,
+                client_packets,
                 view_events,
                 normal_end,
                 features,

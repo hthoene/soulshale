@@ -629,6 +629,15 @@ public final class ScenarioRecorder {
           scenario.has("client_particles") && scenario.get("client_particles").getAsBoolean();
       entities.clientWaypoints =
           scenario.has("client_waypoints") && scenario.get("client_waypoints").getAsBoolean();
+      entities.clientPackets =
+          scenario.has("client_packets") && scenario.get("client_packets").getAsBoolean();
+      if (entities.clientPackets) {
+        // The server's tick count is 0 at frame 0, as in Soulshale's scenario world: the game
+        // time sync every 20 ticks (and all else it times) comes in the same ticks.
+        Field tickCount = net.minecraft.server.MinecraftServer.class.getDeclaredField("tickCount");
+        tickCount.setAccessible(true);
+        tickCount.setInt(server, 0);
+      }
       trace.frame(level, 0, true);
       int ticks = scenario.get("ticks").getAsInt();
       // `"checkpoint": {"tick": t, "dir": d}` (the resync of a session replay, #392): Vanilla's

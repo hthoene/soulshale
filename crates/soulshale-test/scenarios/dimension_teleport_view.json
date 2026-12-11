@@ -2,6 +2,7 @@
   "description": "Client view (#196): /tp moves a player from the overworld, where a pig stands next to it, to the Nether and back: the client gets the respawn packets of both dimension changes, loses the pig and gets it again.",
   "dimensions": true,
   "client_view": true,
+  "client_packets": true,
   "dimension": "minecraft:the_nether",
   "rules": {"spawn_monsters": "false"},
   "region": [[-2, 0, -2], [5, 10, 5]],

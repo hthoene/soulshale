@@ -3,6 +3,7 @@
   "tier": "fast",
   "dimensions": true,
   "client_view": true,
+  "client_packets": true,
   "client_effects": true,
   "level_rng": true,
   "time": 6000,

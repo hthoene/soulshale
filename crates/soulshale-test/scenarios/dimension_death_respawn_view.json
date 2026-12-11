@@ -2,6 +2,7 @@
   "description": "Client view (#196): a client player is teleported to the Nether and dies there (/kill at tick 10); its client asks to respawn (client_command at tick 15) and it respawns at the overworld spawn (respawn_radius 0): the client gets the death and the respawn into the overworld.",
   "dimensions": true,
   "client_view": true,
+  "client_packets": true,
   "dimension": "minecraft:the_nether",
   "rules": {"spawn_monsters": "false", "respawn_radius": "0"},
   "region": [[-2, 0, -2], [5, 10, 5]],
