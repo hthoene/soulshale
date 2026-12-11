@@ -321,6 +321,10 @@ pub struct ProtoChunk {
     /// biomes around (a chunk stored before biomes were kept per block, Vanilla's
     /// `MoveNoiseBiomesFix` retrogen); the next step with neighbours does it.
     pub biome_retrogen: bool,
+    /// The stored block entities are pending (Vanilla's `ProtoChunk.pendingBlockEntities`):
+    /// the chunk was stored at a status before `Full`, so when it becomes live they are
+    /// created in the order of a `java.util.HashMap` rather than of the chunk's fastutil map.
+    pub block_entities_pending: bool,
 }
 
 /// Generator-private data of a chunk being generated (e.g. Vanilla's world generation
@@ -354,6 +358,7 @@ impl ProtoChunk {
             generation: None,
             noise_biomes: None,
             biome_retrogen: false,
+            block_entities_pending: false,
         }
     }
 }

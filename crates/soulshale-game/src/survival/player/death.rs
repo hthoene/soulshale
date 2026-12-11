@@ -65,7 +65,6 @@ pub(super) fn die_start(
                 crate::mob::boss::warden::LevelAction::SculkDeath {
                     pos: entity.as_ref().pos(),
                     experience: reward,
-                    player: None,
                 },
             ));
     }

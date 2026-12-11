@@ -299,8 +299,8 @@ pub fn survives(level: &Level, ents: &Entities, id: EntityId) -> bool {
     }
 }
 
-/// `kill(level, attributedTo)` of a block-attached entity: `onKilled` (a framed map forgets
-/// the frame), then the removal.
+/// `kill(level, source)` of a block-attached entity: a framed map forgets the frame, then the
+/// removal and `ENTITY_DIE` with the entity itself as the source.
 pub fn kill(
     level: &Level,
     ents: &mut Entities,
@@ -316,6 +316,15 @@ pub fn kill(
         hanging::remove_framed_map(level, ents, id, &stack);
     }
     let _ = env;
+    if let Some(pos) = ents.store.get(id).map(|e| e.pos()) {
+        cx.actions.push(crate::mob::WorldAction::Level(
+            crate::mob::boss::warden::LevelAction::GameEvent {
+                event: crate::level::game_event::events().entity_die,
+                pos,
+                context: crate::level::game_event::GameEventContext::of(Some(id)),
+            },
+        ));
+    }
     cx.discarded.push(id);
 }
 
@@ -984,6 +993,12 @@ pub fn break_in_level(level: &mut Level, id: EntityId) {
         },
         None => None,
     };
+    // `kill`: `ENTITY_DIE` with the entity itself as the source, before `dropItem`.
+    level.game_event(
+        crate::level::game_event::events().entity_die,
+        pos,
+        crate::level::game_event::GameEventContext::of(Some(id)),
+    );
     level.entities.despawn(id);
     if !(silent || kind == ids::PAINTING && !drops) {
         level.play_sound(
