@@ -244,3 +244,50 @@ impl PluginGoal {
         action
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    static DROPS: AtomicUsize = AtomicUsize::new(0);
+
+    extern "C" fn count_drop(_: *mut std::ffi::c_void) {
+        DROPS.fetch_add(1, Ordering::SeqCst);
+    }
+
+    extern "C" fn never(_: *mut std::ffi::c_void, _: *const abi::GoalMob) -> soulshale_abi::Bool {
+        0
+    }
+
+    extern "C" fn idle(_: *mut std::ffi::c_void, _: *const abi::GoalMob, _: *mut abi::GoalAction) {}
+
+    /// A refused goal leaves its data to the caller: the host never calls its `drop`.
+    #[test]
+    fn a_refused_goal_does_not_free_the_callers_data() {
+        let mut spec = abi::GoalSpec {
+            size: 1,
+            priority: 0,
+            flags: 0,
+            target: 0,
+            can_use: never,
+            can_continue: None,
+            start: None,
+            stop: None,
+            tick: idle,
+            drop: Some(count_drop),
+            user: std::ptr::null_mut(),
+        };
+        // Too small.
+        assert!(PluginGoal::of_caller(&spec).is_err());
+        // Unknown flags.
+        spec.size = soulshale_abi::size_of::<abi::GoalSpec>();
+        spec.flags = 1 << 31;
+        assert!(PluginGoal::of_caller(&spec).is_err());
+        // No plugin call runs.
+        spec.flags = 0;
+        assert!(PluginGoal::of_caller(&spec).is_err());
+        assert_eq!(DROPS.load(Ordering::SeqCst), 0);
+    }
+}
