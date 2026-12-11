@@ -382,7 +382,11 @@ impl SubPredicate {
                     .as_ref()
                     .is_none_or(|c| c.test(&list, |p, s| p.test(s, world)))
             }
-            _ => false,
+            SubPredicate::Damage { .. } | SubPredicate::Enchantments { .. } => false,
+            SubPredicate::Potions(_) | SubPredicate::CustomData(_) => false,
+            SubPredicate::JukeboxPlayable(_) | SubPredicate::Trim { .. } => false,
+            SubPredicate::VillagerVariant(_) | SubPredicate::Present(_) => false,
+            SubPredicate::Unsupported => false,
         }
     }
 }
