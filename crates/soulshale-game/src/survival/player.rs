@@ -431,6 +431,9 @@ pub struct Survival {
     /// The sprinting speed modifier as last sent, and the client's sprint toggles counted
     /// then (`setSprinting` removes and adds it, which syncs the movement speed).
     pub sprint_modifier: (bool, u32),
+    /// The attribute changes of the player's effects this tick, for the tracking to send with
+    /// its other dirty attributes (`sendDirtyEntityData`).
+    pub attribute_updates: Vec<soulshale_protocol::packets::play::clientbound::UpdateAttributes>,
     /// `teleport_randomly` effects (diameter, directional particles) of a death protection
     /// used in a hurt, applied with the entities next ([`crate::player::chorus::
     /// apply_pending_teleports`]).

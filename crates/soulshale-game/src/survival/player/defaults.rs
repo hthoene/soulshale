@@ -63,6 +63,7 @@ impl Default for Survival {
             equipment_dirty: false,
             creative_ranges: None,
             sprint_modifier: (false, 0),
+            attribute_updates: Vec::new(),
             speed_instance: false,
             pending_teleports: Vec::new(),
             ticks_frozen: 0,

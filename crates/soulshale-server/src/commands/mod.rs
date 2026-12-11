@@ -579,6 +579,41 @@ pub(crate) fn send_permissions(
     sink.send(&tree_packet(global, source));
 }
 
+/// `sendPlayerPermissionLevel` of a player on its way into `world`, before it is in the
+/// world's entities (`ServerPlayer.teleport` sends it before the player moves).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the player's parts while it travels"
+)]
+pub(crate) fn send_traveller_permissions(
+    global: &Global,
+    sink: &Arc<dyn soulshale_game::player::PacketSink>,
+    entity_id: i32,
+    uuid: u128,
+    name: String,
+    world: WorldId,
+    pos: soulshale_base::Vec3,
+    rot: (f32, f32),
+) {
+    let Some(global_arc) = global.arc() else {
+        return;
+    };
+    let source = CommandSource::new(
+        global_arc,
+        SourceKind::Player {
+            uuid,
+            name,
+            sink: Arc::clone(sink),
+        },
+        permission_level(global, uuid),
+        world,
+        pos,
+        rot,
+        None,
+    );
+    send_permissions(global, sink.as_ref(), entity_id, &source);
+}
+
 /// `PlayerList.sendPlayerPermissionLevel` after `op`/`deop`: on the player's world.
 pub(crate) fn permissions_changed(global: &Global, uuid: u128) {
     let Some(entry) = global

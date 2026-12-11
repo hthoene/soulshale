@@ -919,9 +919,19 @@ impl Connection {
                             crate::player::movement::snap_rotation(&mut state.body, y_rot, x_rot);
                         }
                     }
+                    let before = stack.clone();
                     let handled = self
                         .play
                         .use_item(play, p.hand, p.sequence, p.y_rot, p.x_rot);
+                    // `ServerPlayerGameMode.useItem`: a use that changed the held stack sends
+                    // the whole inventory menu (`sendAllDataToRemote`).
+                    let after = match p.hand {
+                        Hand::MainHand => play.inventory.selected_item(),
+                        Hand::OffHand => &play.inventory.offhand,
+                    };
+                    if handled && !crate::item::matches(&before, after) {
+                        play.inventory.send_all(self.sink.as_ref());
+                    }
                     if !handled && self.entity_actions.len() < 16 {
                         self.entity_actions.push(EntityAction::UseItem {
                             hand: p.hand,

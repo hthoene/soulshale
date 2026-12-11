@@ -1458,6 +1458,12 @@ fn server_dir(spec: &WorldSpec) -> Result<PathBuf, String> {
         toml.push_str("\n[performance.tick]\nparallel-dimensions = false\n");
     }
     toml.push_str(&spec.config);
+    if spec.client_packets {
+        // The clients compare their packets with Vanilla's: the server's own commands that
+        // every player may run (Paper's `plugins` and `pl`, `soulshale` and `soul`) stay out
+        // of their command tree.
+        toml.push_str("\n[commands]\nblocked = [\"plugins\", \"pl\", \"soulshale\"]\n");
+    }
     std::fs::write(dir.join("soulshale.toml"), toml).map_err(io)?;
     std::fs::write(
         dir.join("server.properties"),

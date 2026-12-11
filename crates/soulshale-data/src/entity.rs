@@ -71,6 +71,13 @@ impl EntityTypeId {
         self.info().name
     }
 
+    /// `entity instanceof LivingEntity` by type: exactly the types with attributes (players,
+    /// armor stands, mannequins, every mob, also the `misc` ones like villagers and golems).
+    #[inline]
+    pub fn is_living(self) -> bool {
+        !self.info().attributes.is_empty()
+    }
+
     /// Looks an entity type up by its registry name.
     pub fn by_name(name: &str) -> Option<Self> {
         crate::registry::ENTITY_TYPE.id(name).map(Self)

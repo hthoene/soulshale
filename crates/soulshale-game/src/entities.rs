@@ -1366,8 +1366,14 @@ pub fn java_hash_order_by<T>(items: &mut [T], key: impl Fn(&T) -> &str) {
 
 /// [`java_hash_order_by`] with the keys' `hashCode`.
 pub fn java_hash_order_by_code<T>(items: &mut [T], hash_code: impl Fn(&T) -> i32) {
+    java_hash_order_sized(items, items.len(), hash_code);
+}
+
+/// [`java_hash_order_by_code`] for `items` of a `HashMap` that held up to `entries` entries
+/// (its table never shrinks).
+pub fn java_hash_order_sized<T>(items: &mut [T], entries: usize, hash_code: impl Fn(&T) -> i32) {
     let mut capacity: usize = 16;
-    while items.len() > capacity / 4 * 3 {
+    while entries.max(items.len()) > capacity / 4 * 3 {
         capacity *= 2;
     }
     let bucket = |h: i32| {

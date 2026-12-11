@@ -132,6 +132,10 @@ impl EntityFlags {
     /// A mob's movement speed attribute instance exists (`updateFrozenEffectMovementSpeedPenalty`
     /// creates it in the first `aiStep`): pairing sends it from then on.
     pub const SPEED_INSTANCE: EntityFlags = EntityFlags(1 << 29);
+    /// `verticalCollision` of the last move (set for item entities, whose tracker reads it).
+    pub const VERTICAL_COLLISION: EntityFlags = EntityFlags(1 << 30);
+    /// `horizontalCollision` of the last move (set for item entities, whose tracker reads it).
+    pub const HORIZONTAL_COLLISION: EntityFlags = EntityFlags(1 << 31);
 
     /// Shared flag `FLAG_ONFIRE`.
     pub const ON_FIRE: EntityFlags = EntityFlags(1 << 8);
@@ -316,6 +320,17 @@ pub struct CoreColumns {
 pub const NO_SEQ: u64 = u64::MAX;
 
 impl CoreColumns {
+    /// `getYHeadRot` as clients get it: only living entities have a head, the others send 0
+    /// (`Entity.getYHeadRot`).
+    #[inline]
+    pub fn head_rot(&self, row: usize) -> f32 {
+        if self.kind[row].is_living() {
+            self.rot[row].y_head_rot
+        } else {
+            0.0
+        }
+    }
+
     fn swap_remove(&mut self, row: usize) {
         self.id.swap_remove(row);
         self.network_id.swap_remove(row);

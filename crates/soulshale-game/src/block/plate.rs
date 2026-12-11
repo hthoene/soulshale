@@ -93,10 +93,9 @@ fn touch_box(pos: BlockPos) -> Aabb {
     Aabb::new(x + 0.0625, y, z + 0.0625, x + 0.9375, y + 0.25, z + 0.9375)
 }
 
-/// `entity instanceof LivingEntity` by type: exactly the types with attributes (players,
-/// armor stands, mannequins, every mob, also the `misc` ones like villagers and golems).
+/// `entity instanceof LivingEntity` by type ([`EntityTypeId::is_living`]).
 pub fn is_living(kind: EntityTypeId) -> bool {
-    !kind.info().attributes.is_empty()
+    kind.is_living()
 }
 
 /// `entity.isIgnoringBlockTriggers()` together with `EntitySelector.NO_SPECTATORS`: spectators,

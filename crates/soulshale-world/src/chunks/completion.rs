@@ -541,6 +541,8 @@ impl Chunks {
             }
             return;
         }
+        // The sections next to changed borders in the chunks around (`aroundAndAtBlockPos`).
+        let mut around: FxHashMap<ChunkPos, LightChange> = FxHashMap::default();
         for (pos, light) in light {
             let Some(holder) = self.holders.map_mut().get_mut(&pos) else {
                 continue;
@@ -548,7 +550,23 @@ impl Chunks {
             let Some(current) = holder.chunk.as_mut() else {
                 continue;
             };
-            let change = LightChange::between(current.chunk.light(), &light);
+            let mut change = LightChange::between(current.chunk.light(), &light);
+            let mut own = LightChange::default();
+            change.affected(current.chunk.light(), &light, |dx, dz, sky, index| {
+                let target = if dx == 0 && dz == 0 {
+                    &mut own
+                } else {
+                    around
+                        .entry(ChunkPos::new(pos.x + dx, pos.z + dz))
+                        .or_default()
+                };
+                if sky {
+                    target.sky.set(index);
+                } else {
+                    target.block.set(index);
+                }
+            });
+            change.add(&own);
             if change.is_empty() {
                 // Only the sky light sources' state or the kept layers changed: no light
                 // update to send; new layers go out with the chunk's next packet and save.
@@ -569,6 +587,16 @@ impl Chunks {
             *current.chunk.light_mut() = light;
             let full = current.status == ChunkStatus::Full;
             holder.touch(pos, &mut self.changed);
+            if full {
+                note_light(&mut self.light_changes, &mut self.light_stamp, pos, &change);
+            }
+        }
+        for (pos, change) in around {
+            let full = self
+                .holders
+                .get(&pos)
+                .and_then(|holder| holder.chunk.as_ref())
+                .is_some_and(|chunk| chunk.status == ChunkStatus::Full);
             if full {
                 note_light(&mut self.light_changes, &mut self.light_stamp, pos, &change);
             }
