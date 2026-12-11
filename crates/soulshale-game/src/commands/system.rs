@@ -980,8 +980,8 @@ fn with_build_info(node: Builder<CommandId>, op: TestOp) -> Builder<CommandId> {
                     max: Some(3),
                 },
             )
-                .executes(test_op(op))
-                .then(argument("testsPerRow", int()).executes(test_op(op))),
+            .executes(test_op(op))
+            .then(argument("testsPerRow", int()).executes(test_op(op))),
         )
     })
 }

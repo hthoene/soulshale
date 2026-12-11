@@ -62,12 +62,32 @@ const TEXT: [(&str, &str, &str); 10] = [
     ("list_uuids", "list uuids", "commands.list.nameAndId"),
     ("parse_error_context", "foo", "command.context.here"),
     ("parse_error_incomplete", "gamemode", "command.context.here"),
-    ("resource_not_found", "time query daytime", "command.context.here"),
+    (
+        "resource_not_found",
+        "time query daytime",
+        "command.context.here",
+    ),
     ("seed", "seed", "commands.seed.success"),
-    ("time_gametime", "time query gametime", "commands.time.query.gametime"),
-    ("time_long_arg", "time query minecraft:day", "commands.time.query.timeline"),
-    ("teleport_entity", "tp Bob Alice", "commands.teleport.success.entity"),
-    ("teleport_location", "tp 1.5 -60 3.5", "commands.teleport.success.location"),
+    (
+        "time_gametime",
+        "time query gametime",
+        "commands.time.query.gametime",
+    ),
+    (
+        "time_long_arg",
+        "time query minecraft:day",
+        "commands.time.query.timeline",
+    ),
+    (
+        "teleport_entity",
+        "tp Bob Alice",
+        "commands.teleport.success.entity",
+    ),
+    (
+        "teleport_location",
+        "tp 1.5 -60 3.5",
+        "commands.teleport.success.location",
+    ),
 ];
 
 /// The write half of a client: the stream and an encoder without compression.
@@ -215,9 +235,11 @@ impl Session {
         secs: u64,
         want: &dyn Fn(&ClientboundPlay, &[u8]) -> bool,
     ) -> R<Vec<u8>> {
-        let from_log = self.log[bot].iter().enumerate().skip(self.cursor[bot]).find(|(_, raw)| {
-            ClientboundPlay::decode(raw).is_ok_and(|p| want(&p, raw))
-        });
+        let from_log = self.log[bot]
+            .iter()
+            .enumerate()
+            .skip(self.cursor[bot])
+            .find(|(_, raw)| ClientboundPlay::decode(raw).is_ok_and(|p| want(&p, raw)));
         if let Some((i, raw)) = from_log {
             let raw = raw.clone();
             self.cursor[bot] = i + 1;
@@ -241,7 +263,9 @@ impl Session {
                 Err(e) => {
                     let n = self.undecodable;
                     self.undecodable += 1;
-                    let file = self.root.join(format!("target/vectors/undecodable-{n}.bin"));
+                    let file = self
+                        .root
+                        .join(format!("target/vectors/undecodable-{n}.bin"));
                     eprintln!(
                         "{}: undecodable packet ({}): {e:?}",
                         NAMES[from],
@@ -324,7 +348,15 @@ impl Session {
             let dx = f64::from(if step < 40 { step } else { 80 - step }) * 0.1;
             let yaw = (step * 9) as f32;
             match step % 3 {
-                0 => self.send(BOB, &sb::MovePlayerPos { x: x + dx, y, z, flags })?,
+                0 => self.send(
+                    BOB,
+                    &sb::MovePlayerPos {
+                        x: x + dx,
+                        y,
+                        z,
+                        flags,
+                    },
+                )?,
                 1 => self.send(
                     BOB,
                     &sb::MovePlayerRot {
@@ -393,7 +425,9 @@ fn main() -> std::process::ExitCode {
 
 fn run() -> R<()> {
     let mut args = std::env::args().skip(1);
-    let addr = args.next().ok_or("usage: capture_vectors <host:port> <repo root>")?;
+    let addr = args
+        .next()
+        .ok_or("usage: capture_vectors <host:port> <repo root>")?;
     let root = PathBuf::from(args.next().ok_or("missing repo root")?);
     let (tx, rx) = channel();
     let mut s = Session {
@@ -440,9 +474,12 @@ fn run() -> R<()> {
                 command: (*line).to_owned(),
             },
         )?;
-        let answer = s.wait(ALICE, file, 10, &|p, _| {
-            matches!(p, ClientboundPlay::CommandSuggestions(c) if c.id == id)
-        })?;
+        let answer = s.wait(
+            ALICE,
+            file,
+            10,
+            &|p, _| matches!(p, ClientboundPlay::CommandSuggestions(c) if c.id == id),
+        )?;
         s.game.insert((*file).to_owned(), answer);
     }
     s.send(
@@ -452,9 +489,12 @@ fn run() -> R<()> {
             command: "/msg ".into(),
         },
     )?;
-    let answer = s.wait(BOB, "suggest_sb00", 10, &|p, _| {
-        matches!(p, ClientboundPlay::CommandSuggestions(c) if c.id == 100)
-    })?;
+    let answer = s.wait(
+        BOB,
+        "suggest_sb00",
+        10,
+        &|p, _| matches!(p, ClientboundPlay::CommandSuggestions(c) if c.id == 100),
+    )?;
     s.game.insert("suggest_sb00".into(), answer);
 
     for (file, command, word) in TEXT {

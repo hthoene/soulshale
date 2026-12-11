@@ -988,7 +988,11 @@ fn container_and_book_items_down_every_step() {
             }
         };
         let shulker = |new: bool| {
-            let pr = if new { soulshale_protocol::PROTOCOL_VERSION } else { p };
+            let pr = if new {
+                soulshale_protocol::PROTOCOL_VERSION
+            } else {
+                p
+            };
             [
                 varint(1),
                 varint(item(new, "shulker_box")),

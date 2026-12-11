@@ -56,19 +56,13 @@ pub fn capture(root: &Path) -> Result<()> {
     }
     let log = dir.join("vanilla.log");
     println!("vectors: Vanilla {} on port {port}", key.minecraft);
-    vanilla_server(
-        &work,
-        &run_dir,
-        false,
-        &log,
-        &mut |_: &mut Exchange<'_>| {
-            run(Command::new("cargo")
-                .current_dir(root)
-                .arg("run")
-                .args(example)
-                .arg("--")
-                .arg(format!("127.0.0.1:{port}"))
-                .arg(root))
-        },
-    )
+    vanilla_server(&work, &run_dir, false, &log, &mut |_: &mut Exchange<'_>| {
+        run(Command::new("cargo")
+            .current_dir(root)
+            .arg("run")
+            .args(example)
+            .arg("--")
+            .arg(format!("127.0.0.1:{port}"))
+            .arg(root))
+    })
 }

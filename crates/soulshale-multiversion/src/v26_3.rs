@@ -127,7 +127,10 @@ fn equippable(value: &[u8], out: &mut Vec<u8>) -> Result<()> {
 /// An optional sound holder (26.4) as a required one (26.3): none is `intentionally_empty`.
 fn required_sound(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<()> {
     if r.u8()? == 0 {
-        write_varint(out, g::OLD_SOUND_EVENT_INTENTIONALLY_EMPTY.saturating_add(1));
+        write_varint(
+            out,
+            g::OLD_SOUND_EVENT_INTENTIONALLY_EMPTY.saturating_add(1),
+        );
         return Ok(());
     }
     if io::varint(r, out)? == 0 {
@@ -647,7 +650,10 @@ impl Clientbound {
         if play_sound {
             common::sound(&g::TABLES, r, out)?;
         } else {
-            write_varint(out, g::OLD_SOUND_EVENT_INTENTIONALLY_EMPTY.saturating_add(1));
+            write_varint(
+                out,
+                g::OLD_SOUND_EVENT_INTENTIONALLY_EMPTY.saturating_add(1),
+            );
         }
         let n = io::len(r, 1024, 2)?;
         let mut list = Vec::new();
@@ -827,7 +833,9 @@ fn argument(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<()> {
                     r.u8()?;
                     true
                 }
-                "minecraft:resource_or_tag" | "minecraft:resource" | "minecraft:resource_selector" => {
+                "minecraft:resource_or_tag"
+                | "minecraft:resource"
+                | "minecraft:resource_selector" => {
                     let registry = r.string(io::MAX_STRING)?;
                     write_str(&mut props, registry);
                     g::TABLES.static_registries.contains(&registry)
@@ -1091,7 +1099,14 @@ impl ServerboundStep for Serverbound {
             State::Play if id == ops::PLAYER_ACTION => {
                 // 26.4 inserted CANCEL_USE_ITEM at 7.
                 let action = r.varint()?;
-                write_varint(out, if action >= 7 { action.saturating_add(1) } else { action });
+                write_varint(
+                    out,
+                    if action >= 7 {
+                        action.saturating_add(1)
+                    } else {
+                        action
+                    },
+                );
                 out.extend_from_slice(r.take_rest());
             }
             State::Play if id == ops::SET_CREATIVE_MODE_SLOT => {

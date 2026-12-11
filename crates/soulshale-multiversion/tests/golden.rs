@@ -489,7 +489,13 @@ fn configuration() {
         body(id, &b)
     };
     assert_eq!(
-        cb(&mut c, &packs(cfg_new("select_known_packs"), soulshale_protocol::VERSION_ID)),
+        cb(
+            &mut c,
+            &packs(
+                cfg_new("select_known_packs"),
+                soulshale_protocol::VERSION_ID
+            )
+        ),
         Some(packs(cfg_old("select_known_packs"), "26.2"))
     );
     let sb_id = ids.old_packet("configuration", "serverbound", "select_known_packs");

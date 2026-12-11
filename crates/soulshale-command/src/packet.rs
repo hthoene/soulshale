@@ -90,7 +90,10 @@ impl<C: Copy> Dispatcher<C> {
                             n.suggests.map(Suggestions::named)
                         } else {
                             Some(Suggestions::Literal(
-                                n.literal_suggestions.iter().map(|&v| v.to_owned()).collect(),
+                                n.literal_suggestions
+                                    .iter()
+                                    .map(|&v| v.to_owned())
+                                    .collect(),
                             ))
                         },
                     },

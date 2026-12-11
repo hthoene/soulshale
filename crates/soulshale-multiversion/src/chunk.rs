@@ -206,7 +206,11 @@ pub(crate) fn block_biomes_to_cells(
             let shift = u32::try_from((block % per).saturating_mul(usize::from(bits))).unwrap_or(0);
             let raw = i32::try_from((word >> shift) & mask).unwrap_or(0);
             let id = match &palette {
-                Some(p) => usize::try_from(raw).ok().and_then(|i| p.get(i)).copied().unwrap_or(0),
+                Some(p) => usize::try_from(raw)
+                    .ok()
+                    .and_then(|i| p.get(i))
+                    .copied()
+                    .unwrap_or(0),
                 None => raw,
             };
             *value = map(id);
@@ -236,7 +240,13 @@ fn write_cells(out: &mut Vec<u8>, cells: &[i32; 64], kind: Kind) {
         for v in &palette {
             write_varint(out, *v);
         }
-        let index = |v: &i32| palette.iter().position(|p| p == v).and_then(|i| i32::try_from(i).ok()).unwrap_or(0);
+        let index = |v: &i32| {
+            palette
+                .iter()
+                .position(|p| p == v)
+                .and_then(|i| i32::try_from(i).ok())
+                .unwrap_or(0)
+        };
         (bits, cells.iter().map(index).collect())
     } else {
         let bits = kind.global_old.max(1);
