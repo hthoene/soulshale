@@ -262,11 +262,8 @@ pub fn test_combat(t: &mut Tick<'_, '_>, target: EntityId, range: f64, must_see:
         return false;
     };
     if range > 0.0 {
-        let invisible = t
-            .ents
-            .mob(target)
-            .is_some_and(|m| m.effects.has(crate::effect::MobEffect::INVISIBILITY));
-        let modifier = if invisible { 0.07 } else { 1.0 };
+        // `getVisibilityPercent`: the shared invisibility flag with the armour cover.
+        let modifier = super::brain::sensing::visibility_percent(t, target);
         let visible = (range * modifier).max(2.0);
         if t.pos().distance_to_sqr(e.pos()) > visible * visible {
             return false;

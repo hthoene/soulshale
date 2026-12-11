@@ -380,11 +380,7 @@ pub fn nearest_player(
                     if flags.contains(EntityFlags::CROUCHING) {
                         visibility *= 0.8;
                     }
-                    if flags.contains(EntityFlags::INVISIBLE)
-                        || p.survival
-                            .effects
-                            .has(crate::effect::MobEffect::INVISIBILITY)
-                    {
+                    if flags.contains(EntityFlags::INVISIBLE) {
                         visibility *= 0.7 * 0.1;
                     }
                     let d = (cond.range * visibility).max(2.0);

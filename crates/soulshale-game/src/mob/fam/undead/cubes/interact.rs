@@ -12,6 +12,7 @@ use crate::mob::equipment;
 use crate::mob::fam::Interact;
 use crate::mob::goals;
 use crate::mob::{Kind, MobData, Tick};
+use soulshale_base::random::RandomSource;
 use soulshale_base::{Aabb, BlockPos, Vec3};
 use soulshale_world::entity::EntityId;
 
@@ -60,6 +61,29 @@ pub fn interact(ix: &mut Interact<'_, '_>) -> Interaction {
             return Interaction::Pass;
         }
         prime(ix.level, ix.ents, ix.env, ix.target, false);
+        // 26.4: the item's use sound at the cube's block (`FlintAndSteelItem.playSound`,
+        // `FireChargeItem.playSound`), pitched with the level random.
+        let at = ix.ents.store.get(ix.target).map_or(Vec3::ZERO, |e| e.pos());
+        let b = BlockPos::containing(at.x, at.y, at.z);
+        let at = Vec3::new(
+            f64::from(b.x) + 0.5,
+            f64::from(b.y) + 0.5,
+            f64::from(b.z) + 0.5,
+        );
+        let (sound, source, pitch) = if name == "minecraft:flint_and_steel" {
+            let source = soulshale_protocol::packets::play::clientbound::SoundSource::Players;
+            (
+                "minecraft:item.flintandsteel.use",
+                source,
+                ix.env.random.next_float() * 0.4 + 0.8,
+            )
+        } else {
+            let (a, b) = (ix.env.random.next_float(), ix.env.random.next_float());
+            let source = soulshale_protocol::packets::play::clientbound::SoundSource::Blocks;
+            ("minecraft:item.firecharge.use", source, (a - b) * 0.2 + 1.0)
+        };
+        let seed = crate::survival::sound_seed();
+        crate::survival::play_sound(ix.env.out, None, at, sound, source, 1.0, pitch, seed);
         if name == "minecraft:flint_and_steel" {
             crate::mob::animal::hurt_held(ix.ents, ix.env, ix.player, ix.hand, 1);
         } else {
@@ -141,8 +165,8 @@ fn cubes_in(level: &Level, pos: BlockPos) -> Vec<EntityId> {
 }
 
 /// `SulfurCubeBlockDispenseItemBehavior.dispenseBlock`: the first sulfur cube in the block at
-/// `pos` that swallows one of `stack` (`equipItem`: not a baby, not the block it already
-/// holds, which pops out) takes it.
+/// `pos` that swallows one of `stack` (`equipItem`: not a baby, not primed, not the block it
+/// already holds, which pops out) takes it.
 pub fn dispense_swallow(level: &mut Level, pos: BlockPos, stack: &mut ItemStack) -> bool {
     let found = cubes_in(level, pos);
     if found.is_empty() {
@@ -153,7 +177,10 @@ pub fn dispense_swallow(level: &mut Level, pos: BlockPos, stack: &mut ItemStack)
             let Some(m) = ents.mob(id) else {
                 continue;
             };
-            if m.baby || has_body_item(m) && m.equipment.get(EquipmentSlot::Body).item == stack.item
+            // 26.4 `equipItem`: not while primed either.
+            if m.baby
+                || is_primed(m)
+                || has_body_item(m) && m.equipment.get(EquipmentSlot::Body).item == stack.item
             {
                 continue;
             }

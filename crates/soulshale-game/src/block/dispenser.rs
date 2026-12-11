@@ -398,10 +398,17 @@ fn dispense(
     };
     if success {
         // 26.4 `DispenseBehavior.dispense`: the animation, then the behaviour's sound
-        // (`ShootProjectileDispenseBehavior.playSuccessSound` for projectiles).
+        // (`ShootProjectileDispenseBehavior.playSuccessSound` for projectiles,
+        // `IgniteDispenseBehavior.playSuccessSound`: `FlintAndSteelItem.playSound` in front).
         animation(level);
         match projectile {
             Some(stack) => play_launch_sound(level, source, &stack),
+            None if behaviour == Behaviour::FlintAndSteel => {
+                let pitch = level.random().next_float() * 0.4 + 0.8;
+                let at = source.pos.relative(source.facing);
+                let sound = sound_id("item.flintandsteel.use");
+                level.play_block_sound(None, at, sound, SOUND_BLOCKS, 1.0, pitch);
+            }
             None => level.level_event(None, DISPENSE_SUCCESS, source.pos, 0),
         }
     } else {
