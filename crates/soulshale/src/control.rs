@@ -51,6 +51,8 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const START_WAIT: Duration = Duration::from_secs(600);
 /// How often the player count is looked at for `players` events.
 const PLAYER_POLL: Duration = Duration::from_secs(2);
+/// How long accepting waits after an error other than an interruption.
+const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -133,6 +135,12 @@ pub fn start(inherited: Inherited, socket: Option<&Path>) -> Option<Arc<Control>
             }
         },
     };
+    // The sleeping listener polls the socket nonblocking and hands it over that way; the
+    // accepting thread blocks on it.
+    if let Err(e) = listener.set_nonblocking(false) {
+        log::error!("Cannot use the control socket: {e}");
+        return None;
+    }
     let (tx, rx) = mpsc::channel();
     let control = Arc::new(Control {
         listener,
@@ -178,8 +186,14 @@ fn bind(path: &Path) -> io::Result<UnixListener> {
 impl Control {
     fn accept(self: Arc<Self>) {
         for stream in self.listener.incoming() {
-            let Ok(stream) = stream else {
-                continue;
+            let stream = match stream {
+                Ok(stream) => stream,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => {
+                    // Out of descriptors or the like: wait instead of spinning on it.
+                    std::thread::sleep(ACCEPT_RETRY);
+                    continue;
+                }
             };
             if lock(&self.clients).len() >= MAX_CLIENTS {
                 let _ = (&stream).write_all(b"{\"ok\":false,\"error\":\"too many clients\"}\n");
@@ -192,6 +206,10 @@ impl Control {
 
     /// Answers the requests of one client in order; `pending` came with a wake.
     fn serve(&self, stream: UnixStream, pending: Option<String>) {
+        // Accepted from a nonblocking listener, a stream may be nonblocking (BSD, macOS).
+        if stream.set_nonblocking(false).is_err() {
+            return;
+        }
         let Ok(writer) = stream.try_clone() else {
             return;
         };
@@ -516,7 +534,7 @@ impl Asleep {
         }
         if ready.first().copied().unwrap_or(false) {
             while let Ok((stream, _)) = self.listener.accept() {
-                if self.clients.len() >= MAX_CLIENTS {
+                if self.clients.len() >= MAX_CLIENTS || stream.set_nonblocking(false).is_err() {
                     continue;
                 }
                 let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
@@ -628,6 +646,30 @@ mod tests {
             asleep_answer(&mut client, r#"{"op":"stop"}"#),
             Some(AsleepWake::Stop)
         ));
+    }
+
+    #[test]
+    fn an_inherited_nonblocking_listener_blocks_again() {
+        let dir = std::env::temp_dir().join(format!("soulshale-control-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("control.sock");
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let inherited = Inherited {
+            listener: Some(listener.into()),
+            client: None,
+        };
+        let control = start(inherited, None).unwrap();
+        let flags = nix::fcntl::fcntl(control.listener.as_fd(), nix::fcntl::FcntlArg::F_GETFL);
+        let flags = nix::fcntl::OFlag::from_bits_truncate(flags.unwrap());
+        assert!(!flags.contains(nix::fcntl::OFlag::O_NONBLOCK));
+        let mut client = UnixStream::connect(&path).unwrap();
+        client.write_all(b"{\"op\":\"state\"}\n").unwrap();
+        let mut lines = BufReader::new(client).lines();
+        let answer = lines.find(|l| l.as_ref().is_ok_and(|l| !l.contains("\"event\"")));
+        assert!(answer.unwrap().unwrap().contains("starting"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
