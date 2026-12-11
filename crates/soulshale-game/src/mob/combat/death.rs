@@ -86,7 +86,7 @@ pub(super) fn mob_totem(
                 );
             }
             ConsumeEffect::PlaySound(s) => {
-                let source = ents.mob(target).map(|m| m.sound_source());
+                let source = ents.mob(target).map(super::super::MobData::sound_source);
                 if let (Some(at), Some(source)) = (ents.store.get(target).map(|e| e.pos()), source)
                 {
                     crate::totem::play_consume_sound(env.out, at, s, source);
@@ -483,10 +483,10 @@ pub fn create_wither_rose(
     pos: Vec3,
     killer: Option<EntityId>,
 ) {
+    use soulshale_data::block::ids;
     if !killer.is_some_and(|k| ents.mob(k).is_some_and(|m| m.kind == Kind::Wither)) {
         return;
     }
-    use soulshale_data::block::ids;
     let block_pos = soulshale_base::BlockPos::new(
         soulshale_base::math::floor(pos.x),
         soulshale_base::math::floor(pos.y),

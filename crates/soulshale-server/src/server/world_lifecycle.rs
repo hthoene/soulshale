@@ -103,7 +103,7 @@ impl Server {
                 if used && !place.in_default && !folder.join("level.dat").exists() {
                     return Err(StartError::Io(format!("{name}/ exists and holds no world")));
                 }
-                fs::create_dir_all(&folder).map_err(|e| StartError::io(&folder, e))?;
+                fs::create_dir_all(&folder).map_err(|e| StartError::io(&folder, &e))?;
                 let generator = spec
                     .generator_json(packs.as_deref(), &self.world_gen)
                     .map_err(StartError::Io)?;
@@ -112,7 +112,7 @@ impl Server {
                 let world_gen = crate::world_setup::WorldGen::create_single(
                     &folder,
                     (&key, kind),
-                    generator,
+                    generator.as_ref(),
                     seed,
                     spec.generate_structures,
                 )?;
@@ -303,7 +303,7 @@ impl Server {
             }
             other => other,
         }
-        .map_err(|e| StartError::io(folder, e))?;
+        .map_err(|e| StartError::io(folder, &e))?;
         let saved_spawn = level_data.as_ref().and_then(|l| l.spawn.clone());
         let generation = self.config.world_rules(key).generation;
         let (generator, store) = crate::generator_choice::resolve(
@@ -324,9 +324,10 @@ impl Server {
             data.set_generator(key, &generator);
             // A new world is written with its spawn below.
             if saved_spawn.is_some() {
-                data.write(folder).map_err(|e| StartError::io(folder, e))?;
+                data.write(folder).map_err(|e| StartError::io(folder, &e))?;
             }
         }
+        let plugin_generator = crate::generator_choice::is_plugin(&generator);
         let spawn = saved_spawn
             .as_ref()
             .map_or((soulshale_base::Vec3::ZERO, 0.0), |s| {
@@ -371,6 +372,7 @@ impl Server {
         let prep = WorldPrep {
             spawn: saved_spawn.is_none().then(|| NewSpawn {
                 flat_height: world_gen.flat_spawn_height_of(key),
+                plugin_generator,
                 key: key.to_owned(),
                 level_data: level_data
                     .unwrap_or_else(|| soulshale_storage::level_dat::LevelData::new(&name)),

@@ -145,7 +145,7 @@ fn tiled_spawns_do_not_depend_on_threads() {
     let (a, _) = spawned(60, Some(&tiles(inline)));
     let (b, _) = spawned(60, Some(&tiles(&threaded)));
     assert_eq!(a, b);
-    assert!(!a.is_empty());
+    assert!(!a.is_empty(), "empty");
 }
 
 /// With everything in one tile or too few chunks the tiled round is the world round.

@@ -561,7 +561,7 @@ impl Parser<'_> {
             };
             let min = 1i128
                 .checked_shl(bits.saturating_sub(1))
-                .map(|x| x.saturating_neg())
+                .map(i128::saturating_neg)
                 .ok_or_else(bad)?;
             let max = min
                 .checked_neg()
@@ -669,9 +669,18 @@ fn write_tag(tag: &Tag, out: &mut String) {
             quote(s, out);
             Ok(())
         }
-        Tag::ByteArray(v) => write_array(out, "B", v.iter().map(|x| format!("{x}B"))),
-        Tag::IntArray(v) => write_array(out, "I", v.iter().map(i32::to_string)),
-        Tag::LongArray(v) => write_array(out, "L", v.iter().map(|x| format!("{x}L"))),
+        Tag::ByteArray(v) => {
+            write_array(out, "B", v.iter().map(|x| format!("{x}B")));
+            Ok(())
+        }
+        Tag::IntArray(v) => {
+            write_array(out, "I", v.iter().map(i32::to_string));
+            Ok(())
+        }
+        Tag::LongArray(v) => {
+            write_array(out, "L", v.iter().map(|x| format!("{x}L")));
+            Ok(())
+        }
         Tag::List(l) => {
             out.push('[');
             for (i, item) in l.0.iter().enumerate() {
@@ -703,11 +712,7 @@ fn write_tag(tag: &Tag, out: &mut String) {
     };
 }
 
-fn write_array(
-    out: &mut String,
-    prefix: &str,
-    items: impl Iterator<Item = String>,
-) -> std::fmt::Result {
+fn write_array(out: &mut String, prefix: &str, items: impl Iterator<Item = String>) {
     out.push('[');
     out.push_str(prefix);
     out.push(';');
@@ -718,7 +723,6 @@ fn write_array(
         out.push_str(&item);
     }
     out.push(']');
-    Ok(())
 }
 
 fn is_simple_key(k: &str) -> bool {

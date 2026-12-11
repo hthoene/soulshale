@@ -1,6 +1,8 @@
 //! The Soulshale server binary: a thin CLI over `soulshale-server`.
 
 mod alloc;
+#[cfg(unix)]
+mod control;
 mod cpu;
 mod handover;
 mod health;
@@ -13,7 +15,7 @@ mod sleep;
 mod terminal;
 mod update;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -77,15 +79,26 @@ Environment:
                           (e.g. SOULSHALE_SERVER_PORT, SOULSHALE_MOTD)";
 
 fn main() -> ExitCode {
+    // What a previous program of this process handed over across `exec`.
+    #[cfg(unix)]
+    #[allow(unsafe_code, reason = "the process inheritance, made once")]
+    // SAFETY: the first thing `main` does: no other thread runs, and nothing owns an inherited
+    // descriptor yet. `run` drops it before the first thread starts.
+    let Some(inheritance) = (unsafe { soulshale_base::inherit::Inheritance::new() }) else {
+        return ExitCode::FAILURE;
+    };
     // The sleeping listener of `performance.sleep` touches nothing else.
     #[cfg(unix)]
-    if let Some(code) = sleep::sleeping() {
-        return code;
-    }
-    soulshale_config::adopt_legacy_env();
+    let inheritance = match sleep::sleeping(inheritance) {
+        Ok(code) => return code,
+        Err(inheritance) => inheritance,
+    };
     let mut args = std::env::args().skip(1);
     let command = args.next();
     match command.as_deref() {
+        #[cfg(unix)]
+        None | Some("run") => run(args, inheritance),
+        #[cfg(not(unix))]
         None | Some("run") => run(args),
         Some("health") => health::run(args, USAGE),
         Some("convert") => convert(args),
@@ -127,42 +140,97 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
+/// What the previous program of this process handed over: players, the update note (unless
+/// this process has its own), the sleeping listener's sockets and the control socket. Drops
+/// the inheritance: the first thread starts after this.
+#[cfg(unix)]
+fn take_over(
+    inheritance: soulshale_base::inherit::Inheritance,
+    update_note: Option<String>,
+) -> TakenOver {
+    let taken = TakenOver {
+        handed: soulshale_net::handover::Package::inherited(&inheritance),
+        update_note: update_note.or_else(|| update::take_note(&inheritance)),
+        woken: sleep::woken(&inheritance),
+        control_inherited: control::inherited(&inheritance),
+    };
+    drop(inheritance);
+    taken
+}
+
+/// See [`take_over`].
+#[cfg(unix)]
+struct TakenOver {
+    handed: Option<Result<soulshale_net::handover::Package, String>>,
+    update_note: Option<String>,
+    woken: Option<(soulshale_server::Inherited, &'static str)>,
+    control_inherited: control::Inherited,
+}
+
+/// Warns when the server runs as root.
+#[cfg(unix)]
+fn warn_if_root() {
+    if nix::unistd::geteuid().is_root() {
+        log::warn!(
+            "Running as root: a flaw in the server or a plugin would get full control of the \
+             machine. Start it as an unprivileged user."
+        );
+    }
+}
+
+/// The server folder of `run` (`--dir`); `None` after an invalid option.
+fn run_dir(mut args: impl Iterator<Item = String>) -> Option<PathBuf> {
     let mut dir = PathBuf::from(".");
     while let Some(arg) = args.next() {
-        match (arg.as_str(), args.next()) {
-            ("--dir", Some(path)) => dir = PathBuf::from(path),
-            _ => {
-                eprintln!("Invalid option {arg:?}\n\n{USAGE}");
-                return ExitCode::FAILURE;
-            }
+        if let ("--dir", Some(path)) = (arg.as_str(), args.next()) {
+            dir = PathBuf::from(path);
+        } else {
+            eprintln!("Invalid option {arg:?}\n\n{USAGE}");
+            return None;
         }
     }
+    Some(dir)
+}
+
+fn run(
+    args: impl Iterator<Item = String>,
+    #[cfg(unix)] inheritance: soulshale_base::inherit::Inheritance,
+) -> ExitCode {
+    let Some(dir) = run_dir(args) else {
+        return ExitCode::FAILURE;
+    };
     // A waiting update (`<program>.new`) replaces the program before anything else.
-    if let update::Start::Exit(code) = update::on_start() {
-        return code;
-    }
+    let update_note = match update::on_start() {
+        update::Start::Exit(code) => return code,
+        update::Start::Run(note) => note,
+    };
     // The CPU build first, then the plugin runtime: with plugins, the static build gives way to
     // `soulshale-gnu`. In this order the process that logs is the one that decided.
-    let baseline = cpu::dispatch();
-    let runtime = runtime::dispatch(&dir, &version());
-    // SAFETY: the process has one thread yet (the logger starts below).
-    let handed = unsafe { soulshale_net::handover::Package::inherited() };
+    let baseline = cpu::dispatch(update_note.as_deref());
+    let runtime = runtime::dispatch(&dir, &version(), update_note.as_deref());
+    let plugins = runtime.plugins();
     let program = handover::program();
-    let update_note = update::take_note();
     #[cfg(unix)]
-    let woken = sleep::woken();
+    let TakenOver {
+        handed,
+        update_note,
+        woken,
+        control_inherited,
+    } = take_over(inheritance, update_note);
+    #[cfg(not(unix))]
+    let (handed, update_note): (Option<Result<soulshale_net::handover::Package, String>>, _) =
+        (None, update_note.or_else(update::take_note));
     logger::init();
-    // An invalid configuration is reported by the server start; the file stays on then.
-    if soulshale_config::Config::peek(&dir)
-        .ok()
-        .is_none_or(|config| config.server.logging.file)
-    {
-        logger::start_file(&dir);
-        // A fatal crash (also a Windows access violation or stack overflow) ends the process
-        // before the writer gets its line: the crash handler appends it itself.
-        soulshale_plugin_host::crash::log_fatal_to(&dir.join("logs").join("latest.log"));
-    }
+    let config = start_logging(&dir);
+    #[cfg(not(unix))]
+    let _ = config;
+    #[cfg(unix)]
+    let control = control::start(
+        control_inherited,
+        control_socket(config.as_ref(), &dir).as_deref(),
+    );
+    #[cfg(unix)]
+    let woke = woken.is_some();
     license::write_missing(&dir);
     runtime.log();
     update::log_note(update_note);
@@ -176,13 +244,7 @@ fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
         None => log::info!("CPU build: {}", cpu::level()),
     }
     #[cfg(unix)]
-    // SAFETY: geteuid has no preconditions and cannot fail.
-    if unsafe { libc::geteuid() } == 0 {
-        log::warn!(
-            "Running as root: a flaw in the server or a plugin would get full control of the \
-             machine. Start it as an unprivileged user."
-        );
-    }
+    warn_if_root();
 
     let mut handed = match handed {
         Some(Ok(package)) => Some(package),
@@ -197,6 +259,8 @@ fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
     // as soon as it can save, like Vanilla's shutdown hook.
     let signals = Signals::install();
     let server_signals = Arc::clone(&signals);
+    #[cfg(unix)]
+    let server_control = control.clone();
     // The tick loop runs on a thread named like Vanilla's, so log lines show "Server thread".
     let server_thread = std::thread::Builder::new()
         .name("Server thread".to_owned())
@@ -206,6 +270,9 @@ fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
             let server = loop {
                 let mut builder = ServerBuilder::new(dir.clone());
                 builder.version(version());
+                if !plugins {
+                    builder.plugins(false);
+                }
                 #[cfg(unix)]
                 {
                     builder.sleep(true);
@@ -240,10 +307,14 @@ fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
             };
             let handle = server.handle();
             signals.running(&handle);
+            #[cfg(unix)]
+            if let Some(control) = &server_control {
+                control.running(&handle, woke);
+            }
             terminal::spawn_console(handle, early_console);
             Some(server.run_or_sleep())
         });
-    let exit_code = match server_thread.map(|thread| thread.join()) {
+    let exit_code = match server_thread.map(std::thread::JoinHandle::join) {
         Ok(Ok(Some(Ended::KeepPlayers(code, package)))) => {
             terminal::finish();
             handover::exec(package, program.as_deref());
@@ -253,8 +324,9 @@ fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
         #[cfg(unix)]
         Ok(Ok(Some(Ended::Sleep(handover)))) if !signals.stop_requested() => {
             terminal::finish();
+            let control = control.as_ref().map(|c| c.sleep());
             log::logger().flush();
-            return sleep::enter(handover);
+            return sleep::enter(handover, control);
         }
         Ok(Ok(Some(Ended::Sleep(_)))) => Some(0),
         Ok(Ok(None)) => None,
@@ -268,6 +340,10 @@ fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
         }
     };
     terminal::finish();
+    #[cfg(unix)]
+    if let Some(control) = &control {
+        control.stopped();
+    }
     log::logger().flush();
     if let Some(code) = exit_code {
         // 0, or `restart.exit-code` after `/soulshale restart`.
@@ -276,6 +352,30 @@ fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
         terminal::hold_window();
         ExitCode::FAILURE
     }
+}
+
+/// Starts what the configuration asks of the log: `log-ips=false` leaves IP addresses out,
+/// `logging.file` writes `logs/latest.log`. The configuration, if it is valid.
+fn start_logging(dir: &Path) -> Option<soulshale_config::Config> {
+    // An invalid configuration is reported by the server start; the file stays on then.
+    let config = soulshale_config::Config::peek(dir).ok();
+    if config.as_ref().is_some_and(|c| !c.properties.log_ips) {
+        logger::hide_ips();
+    }
+    if config.as_ref().is_none_or(|c| c.server.logging.file) {
+        logger::start_file(dir);
+        // A fatal crash (also a Windows access violation or stack overflow) ends the process
+        // before the writer gets its line: the crash handler appends it itself.
+        soulshale_plugin_host::crash::log_fatal_to(&dir.join("logs").join("latest.log"));
+    }
+    config
+}
+
+/// The path of the control socket (`admin.control-socket`), if one is set.
+#[cfg(unix)]
+fn control_socket(config: Option<&soulshale_config::Config>, dir: &Path) -> Option<PathBuf> {
+    let path = &config?.server.admin.control_socket;
+    (!path.is_empty()).then(|| dir.join(path))
 }
 
 /// Ctrl-C and SIGTERM, installed before the server starts.
@@ -356,7 +456,7 @@ fn convert(mut args: impl Iterator<Item = String>) -> ExitCode {
         match (arg.as_str(), args.next().as_deref()) {
             ("--dir", Some(path)) => dir = PathBuf::from(path),
             ("--to", Some("soulshale" | "vanillite")) => {
-                to = Some(soulshale_storage::WorldFormat::Soulshale)
+                to = Some(soulshale_storage::WorldFormat::Soulshale);
             }
             ("--to", Some("anvil")) => to = Some(soulshale_storage::WorldFormat::Anvil),
             _ => {
@@ -379,12 +479,11 @@ fn convert(mut args: impl Iterator<Item = String>) -> ExitCode {
 fn upgrade_world(mut args: impl Iterator<Item = String>) -> ExitCode {
     let mut dir = PathBuf::from(".");
     while let Some(arg) = args.next() {
-        match (arg.as_str(), args.next()) {
-            ("--dir", Some(path)) => dir = PathBuf::from(path),
-            _ => {
-                eprintln!("Invalid option {arg:?}\n\n{USAGE}");
-                return ExitCode::FAILURE;
-            }
+        if let ("--dir", Some(path)) = (arg.as_str(), args.next()) {
+            dir = PathBuf::from(path);
+        } else {
+            eprintln!("Invalid option {arg:?}\n\n{USAGE}");
+            return ExitCode::FAILURE;
         }
     }
     logger::init();

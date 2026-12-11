@@ -2,6 +2,7 @@
 //! sneaking), get statistics and advancements, one leaves and rejoins at the position it left
 //! with its advancements.
 
+use soulshale_base::jcast;
 use std::io::{self, Read, Write};
 use std::time::{Duration, Instant};
 
@@ -435,9 +436,9 @@ fn two_players_join_see_each_other_and_rejoin() {
         item: ItemStack::new(1, 64),
     });
     let below = WirePos {
-        x: (target.0.floor() as i32) + 2,
-        y: (target.1.floor() as i32) - 1,
-        z: target.2.floor() as i32,
+        x: jcast::d2i(target.0.floor()) + 2,
+        y: jcast::d2i(target.1.floor()) - 1,
+        z: jcast::d2i(target.2.floor()),
     };
     a.send(&UseItemOn {
         hand: Hand::MainHand,

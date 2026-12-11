@@ -47,6 +47,13 @@
 //! cargo xtask setup [--global] | regen
 //! cargo xtask clean-stale [--auto] [--dry-run] [--every MIN] [--<kind>-hours N] [--<kind>-gib N] [<dir>...]
 //! ```
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    reason = "developer tooling: measurements, statistics and charts are approximate numbers by nature"
+)]
 
 mod bench;
 mod callgrind;
@@ -499,7 +506,6 @@ pub const USAGE: &str = "usage:
       (SOULSHALE_NO_AUTO_CLEAN=1 turns that off).";
 
 fn main() -> ExitCode {
-    soulshale_config::adopt_legacy_env();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let against_vanilla = matches!(
@@ -515,7 +521,7 @@ fn main() -> ExitCode {
         eprintln!("error: {e}");
         return ExitCode::FAILURE;
     }
-    if !matches!(args.as_slice(), ["clean-stale", ..] | ["merge-driver", ..]) {
+    if !matches!(args.as_slice(), ["clean-stale" | "merge-driver", ..]) {
         clean::auto(&repo_root());
     }
     let result = match args.as_slice() {
@@ -611,8 +617,7 @@ fn vanilla_update(args: &[&str]) -> Result<()> {
 pub fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."))
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
 }
 
 /// Cargo's target directory of a checkout: `CARGO_TARGET_DIR` when set, else `<root>/target`.

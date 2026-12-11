@@ -18,9 +18,17 @@
 //! `SOULSHALE_SWEEP_FILTER=<text>` compares only the files whose name contains the text.
 //! `SOULSHALE_SWEEP_COLUMN=x,z[,y0,y1]` prints that column of both after every snapshot and the
 //! block changes within 16 blocks of it.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    reason = "test data: small values built for the test"
+)]
 
 mod common;
 
+use soulshale_base::jcast;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -223,15 +231,16 @@ impl Area {
                                 }
                                 if self.lines.len() < max_lines() && listed < LINES_PER_STAGE {
                                     listed += 1;
-                                    let wy = info.min_y + (layer as i32 - 1) * 16 + y as i32;
+                                    let wy =
+                                        info.min_y + (jcast::len(layer) - 1) * 16 + jcast::len(y);
                                     let state = ours
                                         .chunk
                                         .block(x as u32, wy, z as u32)
                                         .map_or_else(|| "-".to_owned(), state_name);
                                     self.lines.push(format!(
                                         "{batch} {stage}: {kind} {} {wy} {}: ours {a} vanilla {b} ({state})",
-                                        v.pos.x * 16 + x as i32,
-                                        v.pos.z * 16 + z as i32,
+                                        v.pos.x * 16 + jcast::len(x),
+                                        v.pos.z * 16 + jcast::len(z),
                                     ));
                                 }
                             }
@@ -295,9 +304,9 @@ fn print_column(
         }
     );
     for y in (y0..=y1).rev() {
-        let layer = ((y - info.min_y + 16) >> 4) as usize;
-        let ly = ((y - info.min_y) & 15) as usize;
-        let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
+        let layer = jcast::index((y - info.min_y + 16) >> 4);
+        let ly = jcast::index((y - info.min_y) & 15);
+        let (lx, lz) = (jcast::index(x & 15), jcast::index(z & 15));
         let state = ours
             .chunk
             .block(lx as u32, y, lz as u32)
@@ -340,7 +349,7 @@ fn world_info(kind: &str, min_y: i32, height: i32, has_sky: bool) -> WorldInfo {
         dimension: dimension.to_owned(),
         dir: PathBuf::new(),
         min_y,
-        height: height as u32,
+        height: height.cast_unsigned(),
         seed: 0,
         has_sky_light: has_sky,
         default_biome: 0,
@@ -394,14 +403,17 @@ fn forget_unkept(
                 continue;
             };
             let area: [Option<&Chunk>; 9] = std::array::from_fn(|i| {
-                let at = ChunkPos::new(center.x + i as i32 % 3 - 1, center.z + i as i32 / 3 - 1);
+                let at = ChunkPos::new(
+                    center.x + jcast::len(i) % 3 - 1,
+                    center.z + jcast::len(i) / 3 - 1,
+                );
                 if at == pos {
                     Some(&unloaded.chunk)
                 } else {
                     chunks.get(&at).map(|c| &c.chunk)
                 }
             });
-            let index = ((pos.z - center.z + 1) * 3 + (pos.x - center.x + 1)) as usize;
+            let index = jcast::index((pos.z - center.z + 1) * 3 + (pos.x - center.x + 1));
             let mut light = chunk.chunk.light().clone();
             if soulshale_chunk::light::forget_unkept_light(&mut light, &area, index) {
                 out.push((center, light));
@@ -424,10 +436,13 @@ fn restore_kept(
                 continue;
             };
             let area: [Option<&Chunk>; 9] = std::array::from_fn(|i| {
-                let at = ChunkPos::new(center.x + i as i32 % 3 - 1, center.z + i as i32 / 3 - 1);
+                let at = ChunkPos::new(
+                    center.x + jcast::len(i) % 3 - 1,
+                    center.z + jcast::len(i) / 3 - 1,
+                );
                 chunks.get(&at).map(|c| &c.chunk)
             });
-            let index = ((pos.z - center.z + 1) * 3 + (pos.x - center.x + 1)) as usize;
+            let index = jcast::index((pos.z - center.z + 1) * 3 + (pos.x - center.x + 1));
             let mut light = chunk.chunk.light().clone();
             if !soulshale_chunk::light::restore_kept_light(&mut light, &area, index).is_empty() {
                 out.push((center, light));
@@ -452,7 +467,7 @@ fn run_area(file: &Path) -> (String, Area) {
     let (x0, z0, size) = (r.i32(), r.i32(), r.i32());
     let label = format!("{kind} seed {seed} chunks {x0},{z0} +{size}");
     let info = world_info(&kind, min_y, height, has_sky);
-    let sections = (height / 16) as usize;
+    let sections = jcast::index(height / 16);
     let layers = sections + 2;
     let in_ring = |pos: ChunkPos, ring: i32| {
         pos.x >= x0 - ring
@@ -516,7 +531,7 @@ fn run_area(file: &Path) -> (String, Area) {
     let codec = Codec::new(&info);
     let mut saved = FxHashMap::default();
     let batches = r.i32();
-    for batch in 1..=batches as usize {
+    for batch in 1..=jcast::index(batches) {
         let stage = r.utf();
         let ops = r.i32();
         let mut changes = Vec::new();
@@ -524,7 +539,7 @@ fn run_area(file: &Path) -> (String, Area) {
             match r.u8() {
                 0 => {
                     let pos = BlockPos::new(r.i32(), r.i32(), r.i32());
-                    let state = r.i32() as u16;
+                    let state = jcast::i2c(r.i32());
                     if let Some(column) = env("SOULSHALE_SWEEP_COLUMN") {
                         let v: Vec<i32> = column
                             .split(',')
@@ -544,9 +559,9 @@ fn run_area(file: &Path) -> (String, Area) {
                         continue;
                     };
                     let old = Arc::make_mut(chunk).chunk.set_block(
-                        (pos.x & 15) as u32,
+                        (pos.x & 15).cast_unsigned(),
                         pos.y,
-                        (pos.z & 15) as u32,
+                        (pos.z & 15).cast_unsigned(),
                         state,
                     );
                     if let Some(old) = old
@@ -559,17 +574,15 @@ fn run_area(file: &Path) -> (String, Area) {
                     let pos = ChunkPos::new(r.i32(), r.i32());
                     if op == 1 {
                         let chunk = chunks.remove(&pos).expect("unloaded chunk loaded");
-                        forget_unkept(&chunks, &chunk)
-                            .into_iter()
-                            .for_each(|(at, light)| {
-                                *Arc::make_mut(chunks.get_mut(&at).unwrap())
-                                    .chunk
-                                    .light_mut() = light;
-                            });
+                        for (at, light) in forget_unkept(&chunks, &chunk) {
+                            *Arc::make_mut(chunks.get_mut(&at).unwrap())
+                                .chunk
+                                .light_mut() = light;
+                        }
                         saved.insert(pos, codec.write(&chunk).expect("save chunk"));
                     } else {
                         let root = saved.remove(&pos).expect("loaded chunk saved");
-                        let mut chunk = codec.read(pos, root).expect("load chunk");
+                        let mut chunk = codec.read(pos, &root).expect("load chunk");
                         if has_sky {
                             chunk.chunk.light_mut().reset_sky_sources();
                         }
@@ -610,7 +623,7 @@ fn light_sweep_matches_vanilla() {
     assert!(!files.is_empty(), "no *.bin.gz in {}", dir.display());
     let next = AtomicUsize::new(0);
     let threads = std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
+        .map_or(1, std::num::NonZero::get)
         .min(files.len());
     let mut results: Vec<(usize, String, Area)> = std::thread::scope(|s| {
         let handles: Vec<_> = (0..threads)

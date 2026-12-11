@@ -256,7 +256,7 @@ impl MinecartData {
             explosion_power: 4.0,
             explosion_speed_factor: 1.0,
             ignited_by: None,
-            command: Default::default(),
+            command: crate::block::technical::command_block::BaseCommandBlock::default(),
             last_activated: 0,
             extra: Compound::new(),
             spawner: (kind == MinecartKind::Spawner).then(Box::default),
@@ -1016,15 +1016,17 @@ pub fn menu_request(
     };
     let title = name
         .and_then(|n| crate::mob::nbt::component_tag(&n))
-        .map(|t| soulshale_protocol::text::Component::from_nbt(&t))
-        .unwrap_or_else(|| {
-            let type_name = e.kind().info().name;
-            let path = type_name.strip_prefix("minecraft:").unwrap_or(type_name);
-            soulshale_protocol::text::Component::translatable(
-                format!("entity.minecraft.{path}"),
-                Vec::new(),
-            )
-        });
+        .map_or_else(
+            || {
+                let type_name = e.kind().info().name;
+                let path = type_name.strip_prefix("minecraft:").unwrap_or(type_name);
+                soulshale_protocol::text::Component::translatable(
+                    format!("entity.minecraft.{path}"),
+                    Vec::new(),
+                )
+            },
+            |t| soulshale_protocol::text::Component::from_nbt(&t),
+        );
     let p = e.pos();
     Some(MenuRequest {
         player: Some(player),

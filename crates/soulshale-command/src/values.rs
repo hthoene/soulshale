@@ -85,12 +85,11 @@ pub fn normalize_identifier(raw: &str) -> Option<String> {
 pub fn parse_identifier(r: &mut StringReader<'_>) -> Result<String, CommandError> {
     let start = r.cursor();
     let raw = r.read_while(allowed_in_identifier);
-    match normalize_identifier(raw) {
-        Some(id) => Ok(id),
-        None => {
-            r.set_cursor(start);
-            Err(CommandError::new("argument.id.invalid", vec![]).at(r))
-        }
+    if let Some(id) = normalize_identifier(raw) {
+        Ok(id)
+    } else {
+        r.set_cursor(start);
+        Err(CommandError::new("argument.id.invalid", vec![]).at(r))
     }
 }
 

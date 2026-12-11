@@ -71,6 +71,7 @@ impl Tracking {
     }
 
     /// What `restoreFrom` keeps for the respawned player.
+    #[must_use]
     pub fn respawned(&self) -> Tracking {
         Tracking {
             entered_nether: self.entered_nether,

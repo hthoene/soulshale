@@ -45,6 +45,7 @@ ureq.workspace = true
 test-support = []
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+nix = { workspace = true, features = ["feature", "fs", "process", "time"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 lzma-rs.workspace = true

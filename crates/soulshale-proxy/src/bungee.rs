@@ -1,4 +1,4 @@
-//! The BungeeCord plugin message channel (`bungeecord:main`), which many backend plugins use to
+//! The `BungeeCord` plugin message channel (`bungeecord:main`), which many backend plugins use to
 //! ask the proxy about players and servers, move players and message other servers. A request
 //! arrives as a clientbound plugin message on the player's backend connection; the answer goes
 //! back on the same connection. The data is Java `DataOutput`: strings as a two-byte length and
@@ -123,9 +123,7 @@ fn handle_inner(shared: &Shared, me: &Me<'_>, data: &[u8]) -> Option<Reply> {
             let players = shared.players.lock().ok()?;
             let mut names: Vec<&str> = players
                 .values()
-                .filter(|p| {
-                    !p.vanished && (server == "ALL" || p.server.as_deref() == Some(server.as_str()))
-                })
+                .filter(|p| server == "ALL" || p.server.as_deref() == Some(server.as_str()))
                 .map(|p| p.name.as_str())
                 .collect();
             let out = Out::default().utf(&sub).utf(&server);

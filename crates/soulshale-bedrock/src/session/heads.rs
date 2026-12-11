@@ -36,26 +36,23 @@ fn placement(pos: [i32; 3], state: u32) -> Option<([f32; 3], f32)> {
     }
     let [x, y, z] = pos.map(|v| crate::num::f32_of(f64::from(v)));
     let (mut x, mut y, mut z) = (x + 0.5, y - 0.01, z + 0.5);
-    let yaw = match s.value("facing") {
-        Some(facing) => {
-            y += 0.25;
-            let (yaw, dx, dz) = match facing {
-                "north" => (180.0, 0.0, 0.24),
-                "south" => (0.0, 0.0, -0.24),
-                "west" => (90.0, 0.24, 0.0),
-                _ => (270.0, -0.24, 0.0),
-            };
-            x += dx;
-            z += dz;
-            yaw
-        }
-        None => {
-            let r = s
-                .value("rotation")
-                .and_then(|r| r.parse::<u8>().ok())
-                .unwrap_or(0);
-            (180.0 + f32::from(r) * 22.5) % 360.0
-        }
+    let yaw = if let Some(facing) = s.value("facing") {
+        y += 0.25;
+        let (yaw, dx, dz) = match facing {
+            "north" => (180.0, 0.0, 0.24),
+            "south" => (0.0, 0.0, -0.24),
+            "west" => (90.0, 0.24, 0.0),
+            _ => (270.0, -0.24, 0.0),
+        };
+        x += dx;
+        z += dz;
+        yaw
+    } else {
+        let r = s
+            .value("rotation")
+            .and_then(|r| r.parse::<u8>().ok())
+            .unwrap_or(0);
+        (180.0 + f32::from(r) * 22.5) % 360.0
     };
     Some(([x, y, z], yaw))
 }

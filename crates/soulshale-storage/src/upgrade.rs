@@ -40,8 +40,8 @@ pub fn id_table_path(level_dir: &Path, data_version: i32) -> PathBuf {
 pub fn id_table_text() -> String {
     let mut text = String::with_capacity(2 << 20);
     text.push_str("[block_states]\n");
-    for id in 0..STATE_COUNT {
-        let state = BlockState(id as u16);
+    for id in (0..STATE_COUNT).filter_map(|id| u16::try_from(id).ok()) {
+        let state = BlockState(id);
         text.push_str(state.block().name());
         let mut first = true;
         for (key, value) in state.properties() {
@@ -126,15 +126,12 @@ impl IdRemap {
             match section {
                 Some(3) => {
                     let (state, exact) = map_state(line);
-                    match state {
-                        Some(state) => {
-                            remap.changed_states += usize::from(!exact);
-                            states.push(state);
-                        }
-                        None => {
-                            remap.air_states += 1;
-                            states.push(air);
-                        }
+                    if let Some(state) = state {
+                        remap.changed_states += usize::from(!exact);
+                        states.push(state);
+                    } else {
+                        remap.air_states += 1;
+                        states.push(air);
                     }
                 }
                 Some(list) => {
@@ -275,7 +272,7 @@ impl Upgrades {
                 .map_err(context)?;
             let text = String::from_utf8(text)
                 .map_err(|_| context(io::Error::from(io::ErrorKind::InvalidData)))?;
-            let remap = IdRemap::parse(version as u32, &text)?;
+            let remap = IdRemap::parse(version.cast_unsigned(), &text)?;
             remap.log();
             remaps.push(remap);
         }
@@ -294,6 +291,13 @@ impl Upgrades {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    reason = "test data: small values built for the test"
+)]
 pub(crate) mod tests {
     use super::*;
 
@@ -357,7 +361,7 @@ pub(crate) mod tests {
             (0..BLOCK_ENTITY_TYPE.len() as u16).all(|id| remap.block_entity_type(id) == Some(id))
         );
         assert_eq!((remap.changed_states, remap.air_states), (0, 0));
-        assert!(remap.lost.is_empty());
+        assert_eq!(remap.lost, [] as [std::string::String; 0]);
     }
 
     #[test]

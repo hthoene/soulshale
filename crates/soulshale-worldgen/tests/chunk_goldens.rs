@@ -1,9 +1,14 @@
 //! Per-stage chunk parity with Vanilla: noise biomes, per-block biomes, then the terrain stage
 //! (26.4: noise, material rules and carving mask in one pass) without and with the carving mask, compared by per-section hashes recorded by
 //! `ChunkGoldens.java`.
+#![allow(
+    clippy::cast_possible_wrap,
+    reason = "test data: golden counts, indices and hashes fit the target types"
+)]
 
 mod common;
 
+use soulshale_base::jcast;
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
@@ -68,7 +73,7 @@ fn compare(chunk: &ProtoChunk, golden: &Value) -> Vec<String> {
         if hash != expected.as_i64().unwrap() {
             diffs.push(format!(
                 "section {index} (y {})",
-                chunk.min_y() + index as i32 * 16
+                chunk.min_y() + jcast::len(index) * 16
             ));
         }
     }
@@ -91,7 +96,7 @@ fn compare(chunk: &ProtoChunk, golden: &Value) -> Vec<String> {
     let mut lists: Vec<Vec<i16>> = vec![Vec::new(); chunk.sections().len()];
     for &(x, y, z) in chunk.post_processing() {
         let packed = (x & 15) | ((y & 15) << 4) | ((z & 15) << 8);
-        lists[chunk.section_index(y)].push(packed as i16);
+        lists[chunk.section_index(y)].push(jcast::i2s(packed));
     }
     for (index, (list, expected)) in lists
         .iter()
@@ -130,15 +135,15 @@ fn chunks_match_vanilla() {
                 let spec = DimensionSpec {
                     noise_settings: dimension,
                     biome_source: &source,
-                    min_y: case["min_y"].as_i64().unwrap() as i32,
-                    height: case["height"].as_i64().unwrap() as i32,
+                    min_y: jcast::l2i(case["min_y"].as_i64().unwrap()),
+                    height: jcast::l2i(case["height"].as_i64().unwrap()),
                     has_sky_light: dimension == "minecraft:overworld",
                 };
                 TerrainGenerator::new(packs, spec, seed).expect("generator")
             });
         let center = ChunkPos::new(
-            case["x"].as_i64().unwrap() as i32,
-            case["z"].as_i64().unwrap() as i32,
+            jcast::l2i(case["x"].as_i64().unwrap()),
+            jcast::l2i(case["z"].as_i64().unwrap()),
         );
         let label = format!("{dimension} seed {seed} chunk {} {}", center.x, center.z);
 
@@ -223,8 +228,8 @@ fn slot_chunk(neighbours_first: bool) {
         .expect("an overworld case");
     let seed = case["seed"].as_i64().unwrap();
     let (min_y, height) = (
-        case["min_y"].as_i64().unwrap() as i32,
-        case["height"].as_i64().unwrap() as i32,
+        jcast::l2i(case["min_y"].as_i64().unwrap()),
+        jcast::l2i(case["height"].as_i64().unwrap()),
     );
     let source = biome_source("minecraft:overworld");
     let spec = DimensionSpec {
@@ -245,7 +250,7 @@ fn slot_chunk(neighbours_first: bool) {
         dimension: "minecraft:overworld".to_owned(),
         dir: std::env::temp_dir(),
         min_y,
-        height: height as u32,
+        height: height.cast_unsigned(),
         seed,
         has_sky_light: true,
         default_biome: terrain.biomes().id_of("minecraft:plains").unwrap(),
@@ -254,8 +259,8 @@ fn slot_chunk(neighbours_first: bool) {
     };
     let generator = VanillaChunkGenerator::new(terrain, world);
     let center = ChunkPos::new(
-        case["x"].as_i64().unwrap() as i32,
-        case["z"].as_i64().unwrap() as i32,
+        jcast::l2i(case["x"].as_i64().unwrap()),
+        jcast::l2i(case["z"].as_i64().unwrap()),
     );
     let mut area: Vec<slots::ProtoChunk> = (0..25)
         .map(|i| generator.new_chunk(ChunkPos::new(center.x + i % 5 - 2, center.z + i / 5 - 2)))
@@ -322,6 +327,7 @@ fn slot_chunk(neighbours_first: bool) {
 /// players move fast), in a scattered order, is the terrain each chunk gets on its own (#367).
 #[test]
 fn concurrent_terrain_matches_alone() {
+    const SIDE: i32 = 10;
     use std::sync::Mutex;
 
     let packs = common::packs();
@@ -336,13 +342,12 @@ fn concurrent_terrain_matches_alone() {
     let seed = 367;
     let shared = TerrainGenerator::new(packs, spec, seed).expect("generator");
     let alone = TerrainGenerator::new(packs, spec, seed).expect("generator");
-    const SIDE: i32 = 10;
     let mut area: Vec<ProtoChunk> = (0..(SIDE + 2) * (SIDE + 2))
         .map(|i| shared.new_chunk(ChunkPos::new(i % (SIDE + 2) - 1, i / (SIDE + 2) - 1)))
         .collect();
     shared.generate_biomes(&mut area);
     let job = |x: i32, z: i32| {
-        let at = |dx: i32, dz: i32| ((z + 1 + dz) * (SIDE + 2) + x + 1 + dx) as usize;
+        let at = |dx: i32, dz: i32| jcast::index((z + 1 + dz) * (SIDE + 2) + x + 1 + dx);
         TerrainJob {
             chunk: area[at(0, 0)].clone(),
             neighbours: NeighbourBiomes::collect(|dx, dz| &area[at(dx, dz)]),

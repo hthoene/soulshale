@@ -1,6 +1,7 @@
 //! The Java LCG (`java.util.Random`), as Vanilla's `LegacyRandomSource` uses it.
 
 use super::{DOUBLE_MULTIPLIER, FLOAT_MULTIPLIER, Gaussian, PositionalRandomFactory, RandomSource};
+use crate::jcast;
 use crate::math::{get_seed, java_string_hash};
 
 const MULTIPLIER: i64 = 0x5_DEEC_E66D;
@@ -41,7 +42,7 @@ impl LegacyRandom {
     #[inline]
     pub fn next_bits(&mut self, bits: u32) -> i32 {
         self.seed = self.seed.wrapping_mul(MULTIPLIER).wrapping_add(INCREMENT) & MASK;
-        (self.seed >> (48 - bits)) as i32
+        jcast::l2i(self.seed >> (48 - bits))
     }
 }
 
@@ -69,7 +70,7 @@ impl RandomSource for LegacyRandom {
     fn next_int_bounded(&mut self, bound: i32) -> i32 {
         assert!(bound > 0, "bound must be positive");
         if bound & (bound - 1) == 0 {
-            return ((i64::from(bound) * i64::from(self.next_bits(31))) >> 31) as i32;
+            return jcast::l2i((i64::from(bound) * i64::from(self.next_bits(31))) >> 31);
         }
         loop {
             let bits = self.next_bits(31);
@@ -94,14 +95,14 @@ impl RandomSource for LegacyRandom {
 
     #[inline]
     fn next_float(&mut self) -> f32 {
-        self.next_bits(24) as f32 * FLOAT_MULTIPLIER
+        jcast::i2f(self.next_bits(24)) * FLOAT_MULTIPLIER
     }
 
     #[inline]
     fn next_double(&mut self) -> f64 {
         let hi = i64::from(self.next_bits(26));
         let lo = i64::from(self.next_bits(27));
-        ((hi << 27) + lo) as f64 * DOUBLE_MULTIPLIER
+        jcast::l2d((hi << 27) + lo) * DOUBLE_MULTIPLIER
     }
 
     fn next_gaussian(&mut self) -> f64 {

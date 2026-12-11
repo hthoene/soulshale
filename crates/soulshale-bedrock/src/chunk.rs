@@ -189,12 +189,11 @@ fn write_storage(out: &mut Vec<u8>, value: impl Fn(usize) -> u32) {
     for (i, slot) in indices.iter_mut().enumerate() {
         let v = value(i);
         if v != last.0 {
-            let p = match palette.iter().position(|&e| e == v) {
-                Some(p) => p,
-                None => {
-                    palette.push(v);
-                    palette.len().saturating_sub(1)
-                }
+            let p = if let Some(p) = palette.iter().position(|&e| e == v) {
+                p
+            } else {
+                palette.push(v);
+                palette.len().saturating_sub(1)
             };
             last = (v, u16::try_from(p).unwrap_or(0));
         }
@@ -442,19 +441,14 @@ pub fn translate(
         .map_or(0, |p| p.saturating_add(1));
     let mut payload = Vec::with_capacity(16 * 1024);
     for (i, t) in translated.iter().take(count).enumerate() {
-        match t {
-            Some(t) => payload.extend_from_slice(&t.sub_chunk),
-            None => {
-                let y = layout
-                    .bedrock_min_section
-                    .saturating_add(i32::try_from(i).unwrap_or(0));
-                payload.extend_from_slice(&[
-                    9,
-                    1,
-                    i8::try_from(y).map_or(0, |v| v.to_le_bytes()[0]),
-                ]);
-                write_storage(&mut payload, |_| map.air);
-            }
+        if let Some(t) = t {
+            payload.extend_from_slice(&t.sub_chunk);
+        } else {
+            let y = layout
+                .bedrock_min_section
+                .saturating_add(i32::try_from(i).unwrap_or(0));
+            payload.extend_from_slice(&[9, 1, i8::try_from(y).map_or(0, |v| v.to_le_bytes()[0])]);
+            write_storage(&mut payload, |_| map.air);
         }
     }
     let mut previous: Option<&[u8]> = None;
@@ -774,7 +768,9 @@ mod tests {
         let stone = u32::from(map.entry(1));
         let air = map.air;
         // Bedrock index x << 8 | z << 4 | y: y = 0 is stone for every column.
-        assert!((0..ENTRIES).all(|i| blocks[i] == if i & 15 == 0 { stone } else { air }));
+        assert!(
+            (0..ENTRIES).all(|i| blocks[i] == if i.trailing_zeros() >= 4 { stone } else { air })
+        );
         // 24 biome storages: one plains storage, then "same as before".
         assert_eq!(read_storage(&mut p)[0], 1);
         assert_eq!(p.rest(), [[0xffu8; 23].as_slice(), &[0]].concat());

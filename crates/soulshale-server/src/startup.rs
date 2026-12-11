@@ -2,6 +2,7 @@
 //! took, logged at debug level once the server is up (`SOULSHALE_LOG=debug`), and the lines of
 //! a start the console marks in the colours of the commands.
 
+use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use soulshale_protocol::text::style;
@@ -36,7 +37,7 @@ impl StartupPhases {
         for (name, took) in &self.laps {
             let ms = took.as_secs_f64() * 1000.0;
             if ms >= 1.0 {
-                line.push_str(&format!(" {name} {ms:.0},"));
+                let _ = write!(line, " {name} {ms:.0},");
             }
         }
         line.pop();

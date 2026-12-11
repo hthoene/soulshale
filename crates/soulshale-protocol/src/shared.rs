@@ -140,16 +140,15 @@ impl SharedPacket {
             return None;
         }
         let mut inflated = Vec::new();
-        let body = match self.body.get() {
-            Some(body) => body.as_slice(),
-            None => {
-                crate::frame::for_each_body(frame, Some(*threshold), |b| {
-                    inflated.extend_from_slice(b);
-                    Ok(false)
-                })
-                .ok()?;
-                inflated.as_slice()
-            }
+        let body = if let Some(body) = self.body.get() {
+            body.as_slice()
+        } else {
+            crate::frame::for_each_body(frame, Some(*threshold), |b| {
+                inflated.extend_from_slice(b);
+                Ok(false)
+            })
+            .ok()?;
+            inflated.as_slice()
         };
         if body.len() != self.len {
             return None;
@@ -233,7 +232,7 @@ impl SharedPacket {
             .translated
             .get_or_init(|| Box::new(std::array::from_fn(|_| OnceLock::new())));
         let mut build = Some(build);
-        for slot in slots.iter() {
+        for slot in slots {
             // Only the caller that fills an empty slot builds, so a slot of another version
             // leaves `build` for the next one.
             let (v, body) = slot.get_or_init(|| {

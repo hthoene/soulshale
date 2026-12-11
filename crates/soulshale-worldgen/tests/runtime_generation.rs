@@ -86,7 +86,9 @@ fn forced_area_decorates_in_vanilla_order() {
     }
     let block = |x: i32, y: i32, z: i32| {
         let chunk = chunks.chunk(ChunkPos::new(x >> 4, z >> 4)).expect("full");
-        let state = chunk.chunk.block((x & 15) as u32, y, (z & 15) as u32);
+        let state = chunk
+            .chunk
+            .block((x & 15).cast_unsigned(), y, (z & 15).cast_unsigned());
         state.map_or(BlockState::AIR, BlockState).block().name()
     };
     assert_eq!(block(4010, 66, -3986), "minecraft:leaf_litter");

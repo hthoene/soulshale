@@ -66,6 +66,9 @@ final class ScenarioEntities {
    */
   boolean clientTickEnd = true;
 
+  /** The view distance the players' clients ask for (the scenario's {@code view_distance}). */
+  int viewDistance = 2;
+
   /**
    * Frames hold the players' sleeping position, sleep timer, pose id and respawn point ({@code
    * "sleep_state": true}).
@@ -104,11 +107,17 @@ final class ScenarioEntities {
   /** Also records the sound and hand swing packets ({@code "client_effects"}). */
   boolean clientEffects;
 
+  /** Also records the particle and block event packets ({@code "client_particles"}). */
+  boolean clientParticles;
+
   /** Also records the locator bar packets ({@code "client_waypoints"}). */
   boolean clientWaypoints;
 
   private static final java.util.Set<String> EFFECT_PACKETS =
       java.util.Set.of("sound", "swing_animation");
+
+  private static final java.util.Set<String> PARTICLE_PACKETS =
+      java.util.Set.of("level_particles", "block_event");
 
   private static final java.util.Set<String> COMBAT_PACKETS =
       java.util.Set.of(
@@ -198,7 +207,20 @@ final class ScenarioEntities {
     long seed = spec.has("seed") ? spec.get("seed").getAsLong() : 0;
     String name = spec.get("name").getAsString();
     CommonListenerCookie cookie =
-        CommonListenerCookie.createInitial(new GameProfile(uuid(index, seed), name), false);
+        new CommonListenerCookie(
+            new GameProfile(uuid(index, seed), name),
+            0,
+            new net.minecraft.server.level.ClientInformation(
+                "en_us",
+                viewDistance,
+                net.minecraft.world.entity.player.ChatVisiblity.FULL,
+                true,
+                0,
+                Player.DEFAULT_MAIN_HAND,
+                false,
+                false,
+                net.minecraft.server.level.ParticleStatus.ALL),
+            false);
     ParityHooks.seedNext(seed);
     ServerPlayer player =
         new ServerPlayer(server, level, cookie.gameProfile(), cookie.clientInformation());
@@ -611,6 +633,7 @@ final class ScenarioEntities {
             && !(clientAttributes && path.equals("update_attributes"))
             && !(clientCombat && COMBAT_PACKETS.contains(path))
             && !(clientEffects && EFFECT_PACKETS.contains(path))
+            && !(clientParticles && PARTICLE_PACKETS.contains(path))
             && !(clientWaypoints && path.equals("waypoint"))) {
           continue;
         }

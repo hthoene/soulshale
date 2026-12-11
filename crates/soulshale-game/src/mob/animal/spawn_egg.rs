@@ -16,9 +16,9 @@ use soulshale_world::entity::{EntityId, NetworkIds, Rotation};
 /// The entity type a spawn egg spawns (`SpawnEggItem.getType`): the type of the stack's
 /// `entity_data` (a patched one may name any type), else the egg's own.
 pub fn spawn_egg_type(stack: &ItemStack) -> Option<EntityTypeId> {
+    use soulshale_protocol::components::ids;
     let name = item::item_id(stack).name();
     let base = name.strip_suffix("_spawn_egg")?;
-    use soulshale_protocol::components::ids;
     if let Some(wire) = stack.component(ids::ENTITY_DATA)
         && let Ok(soulshale_nbt::Tag::Compound(data)) = soulshale_protocol::components_nbt::to_nbt(
             ids::ENTITY_DATA,

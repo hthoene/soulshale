@@ -544,7 +544,7 @@ fn split(t: &mut Tick<'_, '_>) {
         // The head keeps the constructor's yaw; a size change (`onSyncedDataUpdated(ID_SIZE)`)
         // turns the body to it, then `snapTo` sets only the yaw.
         let head = crate::mob::constructor_y_rot(seed);
-        new.y_body_rot = if half != 1 { head } else { 0.0 };
+        new.y_body_rot = if half == 1 { 0.0 } else { head };
         let y_rot = t.mob().random.next_float() * 360.0;
         let at = Vec3::new(pos.x + f64::from(xd), pos.y + 0.5, pos.z + f64::from(zd));
         let uuid = crate::mob::new_uuid();

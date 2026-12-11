@@ -29,7 +29,7 @@ fn positions(count: usize) -> Vec<(u32, u32, u32)> {
             state ^= state << 13;
             state ^= state >> 7;
             state ^= state << 17;
-            let v = state as u32;
+            let v = u32::try_from(state & 0xFFFF_FFFF).unwrap_or_default();
             (v & 15, (v >> 4) & 15, (v >> 8) & 15)
         })
         .collect()
@@ -37,8 +37,8 @@ fn positions(count: usize) -> Vec<(u32, u32, u32)> {
 
 fn section_with(states: u16) -> Section {
     let mut section = Section::new(1, 0);
-    for (i, (x, y, z)) in positions(4096).into_iter().enumerate() {
-        section.set_block(x, y, z, 1 + (i as u16 % states));
+    for (i, (x, y, z)) in (0u16..).zip(positions(4096)) {
+        section.set_block(x, y, z, 1 + (i % states));
     }
     section
 }
@@ -78,30 +78,30 @@ fn access(c: &mut Bench) {
                     sum += u32::from(section.block(x, y, z));
                 }
                 black_box(sum)
-            })
+            });
         });
         c.bench_function(format!("section/set_4096/{name}"), |b| {
             b.iter_batched_ref(
                 || section.clone(),
                 |section| {
-                    for (i, &(x, y, z)) in positions.iter().enumerate() {
-                        section.set_block(x, y, z, 1 + (i as u16 % states));
+                    for (i, &(x, y, z)) in (0u16..).zip(positions.iter()) {
+                        section.set_block(x, y, z, 1 + (i % states));
                     }
                 },
                 BatchSize::SmallInput,
-            )
+            );
         });
     }
     c.bench_function("chunk/set_block_4096", |b| {
         b.iter_batched_ref(
             terrain_chunk,
             |chunk| {
-                for (i, &(x, y, z)) in positions.iter().enumerate() {
-                    chunk.set_block(x, y as i32 * 4 - 64 + z as i32, z, i as u16 % 13);
+                for (i, &(x, y, z)) in (0u16..).zip(positions.iter()) {
+                    chunk.set_block(x, y.cast_signed() * 4 - 64 + z.cast_signed(), z, i % 13);
                 }
             },
             BatchSize::SmallInput,
-        )
+        );
     });
 }
 
@@ -114,7 +114,7 @@ fn encode(c: &mut Bench) {
             out.clear();
             encode_chunk_with_light(&mut out, 3, -7, black_box(&chunk), &[]);
             black_box(out.len())
-        })
+        });
     });
 }
 

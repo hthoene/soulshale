@@ -39,7 +39,6 @@ impl WorldSurvival {
                     sent_radius: 0,
                 },
                 pos,
-                sees: player.connection.chunks.vanish.sees,
             });
         }
         self.grid.retain(|_, list| !list.is_empty());
@@ -113,11 +112,11 @@ impl WorldSurvival {
         for effect in effects {
             let (reach, packet) = match effect {
                 Effect::Tracking { packet, .. } | Effect::TrackingAt { packet, .. } => {
-                    let Some((entity, pos, hidden, with_self)) = tracking(entities, effect) else {
+                    let Some((entity, pos, with_self)) = tracking(entities, effect) else {
                         continue;
                     };
                     let start = rows.len();
-                    self.tracking_rows(entities, entity, pos, hidden, &mut near);
+                    self.tracking_rows(entities, entity, pos, &mut near);
                     rows.extend_from_slice(&near);
                     if with_self
                         && entities
@@ -145,7 +144,6 @@ impl WorldSurvival {
                         pos: *pos,
                         range: *range,
                         except: *except,
-                        hidden: hidden_player(entities, *except),
                     };
                     (reach, packet)
                 }
@@ -240,12 +238,7 @@ impl WorldSurvival {
                             add(row, frame);
                         }
                     }
-                    Reach::Nearby {
-                        pos,
-                        range,
-                        except,
-                        hidden,
-                    } => {
+                    Reach::Nearby { pos, range, except } => {
                         near_rows(grid, receivers.len(), pos, range, &mut near);
                         for &row in &near {
                             if !rows.contains(&(row as usize)) {
@@ -254,12 +247,11 @@ impl WorldSurvival {
                             let Some(&Receiver {
                                 view,
                                 pos: Some(at),
-                                sees,
                             }) = receivers.get(row as usize)
                             else {
                                 continue;
                             };
-                            if Some(view.entity) == except || hidden && !sees {
+                            if Some(view.entity) == except {
                                 continue;
                             }
                             let d = at - pos;
@@ -310,14 +302,7 @@ impl WorldSurvival {
     /// itself (`sendToTrackingPlayers`): those that saw it at the last tracker update, or for
     /// an entity added since (`ChunkMap.addEntity` pairs it at once) the players within its
     /// tracking range whose view holds its chunk.
-    fn tracking_rows(
-        &self,
-        entities: &Entities,
-        entity: EntityId,
-        pos: Vec3,
-        hidden: bool,
-        out: &mut Vec<u32>,
-    ) {
+    fn tracking_rows(&self, entities: &Entities, entity: EntityId, pos: Vec3, out: &mut Vec<u32>) {
         out.clear();
         if self.tracker.tracks(entity) {
             let seen_by = self.tracker.seen_by(entity).iter();
@@ -345,7 +330,6 @@ impl WorldSurvival {
                 };
                 let d = at - pos;
                 r.view.entity != entity
-                    && (r.sees || !hidden)
                     && r.view.sees_chunk(chunk)
                     && d.x * d.x + d.z * d.z <= range * range
             })
@@ -364,10 +348,10 @@ impl WorldSurvival {
         for effect in effects {
             match effect {
                 Effect::Tracking { packet, .. } | Effect::TrackingAt { packet, .. } => {
-                    let Some((entity, pos, hidden, with_self)) = tracking(entities, effect) else {
+                    let Some((entity, pos, with_self)) = tracking(entities, effect) else {
                         continue;
                     };
-                    self.tracking_rows(entities, entity, pos, hidden, &mut receivers);
+                    self.tracking_rows(entities, entity, pos, &mut receivers);
                     out.packet(packet);
                     for &row in &receivers {
                         out.send_row(entities, row, packet);
@@ -390,17 +374,15 @@ impl WorldSurvival {
                         &mut receivers,
                     );
                     out.packet(packet);
-                    let hidden = hidden_player(entities, *except);
                     for &row in &receivers {
                         let Some(&Receiver {
                             view,
                             pos: Some(at),
-                            sees,
                         }) = self.receivers.get(row as usize)
                         else {
                             continue;
                         };
-                        if Some(view.entity) == *except || hidden && !sees {
+                        if Some(view.entity) == *except {
                             continue;
                         }
                         let d = at - *pos;
@@ -487,27 +469,19 @@ fn near_rows(
     }
 }
 
-/// The source of a tracking effect: the entity, where it is, whether it is a hidden player and
-/// whether it gets the packet itself; `None` for an entity gone before the delivery.
-fn tracking(entities: &Entities, effect: &Effect) -> Option<(EntityId, Vec3, bool, bool)> {
+/// The source of a tracking effect: the entity, where it is and whether it gets the packet
+/// itself; `None` for an entity gone before the delivery.
+fn tracking(entities: &Entities, effect: &Effect) -> Option<(EntityId, Vec3, bool)> {
     match effect {
         Effect::Tracking {
             entity, with_self, ..
-        } => entities.store.get(*entity).map(|source| {
-            let hidden = hidden_player(entities, Some(*entity));
-            (*entity, source.pos(), hidden, *with_self)
-        }),
-        Effect::TrackingAt { entity, pos, .. } => Some((*entity, *pos, false, false)),
+        } => entities
+            .store
+            .get(*entity)
+            .map(|source| (*entity, source.pos(), *with_self)),
+        Effect::TrackingAt { entity, pos, .. } => Some((*entity, *pos, false)),
         _ => None,
     }
-}
-
-/// Whether `entity` is a vanished player: what it causes reaches only the players that see
-/// vanished players.
-fn hidden_player(entities: &Entities, entity: Option<EntityId>) -> bool {
-    entity
-        .and_then(|e| entities.player(e))
-        .is_some_and(soulshale_game::player::PlayerData::vanished)
 }
 
 /// Effects of a command, delivered by looking at all players of the world.
@@ -523,14 +497,11 @@ pub(super) fn deliver_simple(
     for effect in effects {
         match effect {
             Effect::Tracking { packet, .. } | Effect::TrackingAt { packet, .. } => {
-                let Some((entity, pos, hidden, with_self)) = tracking(entities, effect) else {
+                let Some((entity, pos, with_self)) = tracking(entities, effect) else {
                     continue;
                 };
                 let chunk = chunk_of(pos);
                 for (id, p) in entities.all_players() {
-                    if id != entity && hidden && !p.connection.chunks.vanish.sees {
-                        continue;
-                    }
                     let sees = soulshale_world::tracking::Viewer {
                         entity: id,
                         view_center: p.chunk_view.center,
@@ -549,9 +520,8 @@ pub(super) fn deliver_simple(
                 except,
                 packet,
             } => {
-                let hidden = hidden_player(entities, *except);
                 for (id, p) in entities.all_players() {
-                    if Some(id) == *except || hidden && !p.connection.chunks.vanish.sees {
+                    if Some(id) == *except {
                         continue;
                     }
                     if let Some(e) = entities.store.get(id) {

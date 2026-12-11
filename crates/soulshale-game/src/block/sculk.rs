@@ -8,6 +8,7 @@
 //! activates with a power that falls with the distance. The vibration particle goes to the players
 //! when a vibration is selected (wardens and allays send none yet).
 
+use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction, Vec3};
 use soulshale_data::block::{BlockId, BlockState, ids};
@@ -107,7 +108,7 @@ fn power(state: BlockState) -> i32 {
 
 fn with_power(state: BlockState, power: i32) -> BlockState {
     state
-        .with_index("power", power.clamp(0, 15) as u16)
+        .with_index("power", jcast::i2c(power.clamp(0, 15)))
         .unwrap_or(state)
 }
 
@@ -240,7 +241,7 @@ pub fn try_resonate_vibration(
                     ..source
                 },
             );
-            let pitch = super::note::pitch_from_note(TONES[frequency.clamp(0, 15) as usize]);
+            let pitch = super::note::pitch_from_note(TONES[jcast::index(frequency.clamp(0, 15))]);
             let sound = sound_id("block.amethyst_block.resonate");
             level.play_block_sound(None, neighbour, sound, SOUND_BLOCKS, 1.0, pitch);
         }
@@ -284,7 +285,7 @@ fn schedule_vibration(
     let source = context.source;
     let projectile_owner = super::sculk_vibration::event_projectile_owner(level, context);
     if let Some(BlockEntity::SculkSensor(sensor)) = level.block_entity_mut(pos) {
-        let distance = origin.distance_to_sqr(destination).sqrt() as f32;
+        let distance = jcast::d2f(origin.distance_to_sqr(destination).sqrt());
         sensor.vibration.add_candidate(
             Vibration {
                 event,
@@ -378,7 +379,7 @@ pub fn tick_block_entity(level: &mut Level, pos: BlockPos, _: BlockState) {
     if !super::sculk_vibration::adjacent_chunks_ticking(level, pos) {
         return;
     }
-    let distance = dist_sqr(origin, pos).sqrt() as f32;
+    let distance = jcast::d2f(dist_sqr(origin, pos).sqrt());
     let loaded = match level.block_entity(pos) {
         Some(BlockEntity::SculkSensor(sensor)) => sensor.loaded.as_deref(),
         _ => None,
@@ -414,7 +415,7 @@ fn on_receive_vibration(
     sensor.last_vibration_frequency = frequency;
     // `VibrationSystem.getRedstoneStrengthForDistance`.
     let scale = 15.0 / f64::from(sensor.listener_radius());
-    let power = (15 - (scale * f64::from(distance)).floor() as i32).max(1);
+    let power = (15 - jcast::d2i((scale * f64::from(distance)).floor())).max(1);
     activate(level, source, pos, state, power, frequency);
 }
 

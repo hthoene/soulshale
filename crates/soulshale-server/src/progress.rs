@@ -752,10 +752,7 @@ pub(crate) fn grant_rewards(env: &mut Env<'_>, id: EntityId) {
             }
         }
         if let Some(message) = message {
-            // A vanished player's advancement reaches only who sees vanished players.
-            global
-                .players
-                .broadcast_system_about(message, &[uuid], |_| true);
+            global.players.broadcast_system(message, false, None);
         }
     }
 }

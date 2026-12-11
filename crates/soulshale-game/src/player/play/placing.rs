@@ -20,6 +20,10 @@ use soulshale_protocol::packets::play::serverbound::Hand;
 
 impl Digging {
     /// `BlockItem.place`.
+    #[allow(
+        clippy::unused_self,
+        reason = "Vanilla instance method, kept as a method of its type like in Java"
+    )]
     pub(super) fn place_block(
         &mut self,
         ctx: &mut PlayContext<'_>,
@@ -27,6 +31,9 @@ impl Digging {
         stack: &ItemStack,
         place_ctx: &PlaceContext,
     ) -> bool {
+        // `canSurvive` with the light the placement rules take as met: crops and pitcher
+        // pods need light 8, mushrooms less than 13 (`getRawBrightness(pos, 0)`).
+        use soulshale_worldgen::behaviour::{Class, class_of_block};
         let target = place_ctx.pos;
         if target.y < ctx.level.min_y() || target.y > ctx.level.max_y() {
             return false;
@@ -119,9 +126,6 @@ impl Digging {
         let mut buildable = true;
         if let Some(level) = ctx.level.level_mut() {
             state = crate::block::creaking_heart::placement_state(level, state, target);
-            // `canSurvive` with the light the placement rules take as met: crops and pitcher
-            // pods need light 8, mushrooms less than 13 (`getRawBrightness(pos, 0)`).
-            use soulshale_worldgen::behaviour::{Class, class_of_block};
             if matches!(
                 class_of_block(state.block()),
                 Class::Crop | Class::Mushroom | Class::PitcherCrop

@@ -3,6 +3,7 @@
 
 #![allow(dead_code, reason = "shared by several test crates; each uses a part")]
 
+use soulshale_base::jcast;
 use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, Once};
@@ -32,7 +33,7 @@ pub fn world_info(dir: &Path) -> WorldInfo {
         dimension: "minecraft:overworld".to_owned(),
         dir: dir.to_owned(),
         min_y: MIN_Y,
-        height: (SECTIONS * 16) as u32,
+        height: u32::try_from(SECTIONS * 16).unwrap_or(u32::MAX),
         seed: 0,
         has_sky_light: true,
         default_biome: 0,
@@ -102,6 +103,7 @@ impl Stats {
 
 impl fmt::Display for Stats {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        #[allow(clippy::cast_precision_loss, reason = "a percentage for the test log")]
         let rate = |n: u64, d: u64| 100.0 - d as f64 * 100.0 / n.max(1) as f64;
         write!(
             f,
@@ -116,6 +118,33 @@ impl fmt::Display for Stats {
             self.block_differ,
             self.block
         )
+    }
+}
+
+/// The light a chunk stored for a cell (`kind` as in [`Diff`]), read like [`World::compare`]
+/// reads it: a sky layer Vanilla did not save repeats the bottom row of the next layer above.
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "a cell of the overworld's build height"
+)]
+pub fn stored_light(chunk: &ProtoChunk, kind: char, pos: [i32; 3]) -> u8 {
+    let layer = ((pos[1] - MIN_Y) >> 4) as usize + 1;
+    let (x, y, z) = (
+        (pos[0] & 15) as u32,
+        (pos[1] & 15) as u32,
+        (pos[2] & 15) as u32,
+    );
+    let layers = if kind == 's' {
+        chunk.chunk.light().sky()
+    } else {
+        chunk.chunk.light().block()
+    };
+    match &layers[layer] {
+        LightNibbles::Absent if kind == 's' => layers[layer + 1..]
+            .iter()
+            .find(|l| **l != LightNibbles::Absent)
+            .map_or(15, |l| l.get(x, 0, z)),
+        other => other.get(x, y, z),
     }
 }
 
@@ -154,6 +183,11 @@ impl World {
                     .expect("read chunk")
             }),
         }
+    }
+
+    /// The stored chunk at `pos`.
+    pub fn chunk(&self, pos: ChunkPos) -> Option<ProtoChunk> {
+        (self.load)(pos)
     }
 
     /// Chunks from a function.
@@ -204,8 +238,8 @@ impl World {
         let neighbours = Neighbours::new(&mut area);
         // Vanilla keeps light data for sections within one section of a non-air one.
         let filled = |pos: ChunkPos, section: i32| {
-            (0..SECTIONS as i32).contains(&section)
-                && !neighbours.get(pos).unwrap().chunk.sections()[section as usize]
+            (0..jcast::len(SECTIONS)).contains(&section)
+                && !neighbours.get(pos).unwrap().chunk.sections()[jcast::index(section)]
                     .summary()
                     .is_empty()
         };
@@ -228,7 +262,7 @@ impl World {
             .iter()
             .rposition(|s| !s.summary().is_empty());
         for section in 0..SECTIONS {
-            if !storing(section as i32) {
+            if !storing(jcast::len(section)) {
                 continue;
             }
             let layer = section + 1;
@@ -280,9 +314,9 @@ impl World {
                             on_diff(Diff {
                                 kind,
                                 pos: [
-                                    center.x * 16 + x as i32,
-                                    MIN_Y + section as i32 * 16 + y as i32,
-                                    center.z * 16 + z as i32,
+                                    center.x * 16 + x.cast_signed(),
+                                    MIN_Y + jcast::len(section) * 16 + y.cast_signed(),
+                                    center.z * 16 + z.cast_signed(),
                                 ],
                                 ours: a,
                                 vanilla: b,

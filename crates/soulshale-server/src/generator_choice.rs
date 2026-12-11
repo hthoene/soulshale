@@ -30,6 +30,11 @@ pub(crate) fn stored(
     })
 }
 
+/// Whether `record` names a plugin generator (Bukkit's `CustomChunkGenerator`).
+pub(crate) fn is_plugin(record: &GeneratorRecord) -> bool {
+    matches!(plugin_generator(&record.generator), Some(Ok(_)))
+}
+
 /// What the configuration asks for: an extra world's `generator` when it names a plugin
 /// generator, else `generation.generator`, else the plugin generator a Bukkit server gave the
 /// world in its `bukkit.yml` (`bukkit`, see [`bukkit_yml`]), with `generation.engine`.
@@ -64,12 +69,11 @@ pub(crate) fn bukkit_yml(server_dir: &Path, world: &str) -> Option<String> {
         return None;
     }
     let generator = format!("bukkit:{}", bukkit_yml_generator(&text, world)?);
-    match plugin_generator(&generator) {
-        Some(Ok(_)) => Some(generator),
-        _ => {
-            log::warn!("bukkit.yml: ignoring the generator {generator:?} of world {world}");
-            None
-        }
+    if let Some(Ok(_)) = plugin_generator(&generator) {
+        Some(generator)
+    } else {
+        log::warn!("bukkit.yml: ignoring the generator {generator:?} of world {world}");
+        None
     }
 }
 
@@ -224,7 +228,12 @@ pub(crate) fn create(
                  generator is there again (restart once its plugin loads)",
                 info.dimension
             );
-            Ok(plugins.missing_generator(info, &record.generator, format!("missing: {e}")))
+            Ok(crate::plugins::chunk_generator::missing_generator(
+                plugins,
+                info,
+                &record.generator,
+                format!("missing: {e}"),
+            ))
         }
         other => other,
     }
@@ -258,7 +267,7 @@ fn create_strict(
                     record.generator
                 ));
             };
-            named.create(info, name, id, built_in)
+            crate::plugins::chunk_generator::create_named(&named, info, name, id, built_in)
         }
         Some(Err(e)) => Err(e),
         None if !record.generator.is_empty() => Err(format!(

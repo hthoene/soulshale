@@ -546,14 +546,14 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     ));
     v = Vec3::new(v.x * factor, v.y, v.z * factor);
     let mut fall_distance = data.fall_distance;
-    let on_ground = if fall_speed != 0.0 {
-        below
-    } else {
+    let on_ground = if fall_speed == 0.0 {
         level
             .entities
             .store
             .get(id)
             .is_some_and(|e| e.flags().contains(EntityFlags::ON_GROUND))
+    } else {
+        below
     };
     // `applyEffectsFromBlocks`: `stepOn` of the block below (`getOnPosLegacy`).
     let on = BlockPos::new(

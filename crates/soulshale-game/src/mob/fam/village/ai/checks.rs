@@ -92,7 +92,11 @@ pub fn behavior_check(t: &mut Tick<'_, '_>, b: &mut Behavior) -> bool {
         Behavior::MakeLove { .. } => breeding_possible(t),
         Behavior::Celebrate => {
             let pos = t.block_pos();
-            let victory = t.ents.raids.raid_at(pos).is_some_and(|r| r.is_victory());
+            let victory = t
+                .ents
+                .raids
+                .raid_at(pos)
+                .is_some_and(crate::raid::Raid::is_victory);
             victory && no_blocks_above(t, pos)
         }
         _ => true,

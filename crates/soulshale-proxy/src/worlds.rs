@@ -221,9 +221,8 @@ impl Worlds {
     }
 
     /// How to reach and start world `name`, handing it a port if it has none; `None` if `name`
-    /// is no world, `Err` if every slot is taken. `visit` marks the world as used (not for a
-    /// vanished admin).
-    pub(crate) fn target(&self, name: &str, visit: bool) -> Option<Result<Target, String>> {
+    /// is no world, `Err` if every slot is taken. Marks the world as used.
+    pub(crate) fn target(&self, name: &str) -> Option<Result<Target, String>> {
         let owner = owner_of(name)?;
         let mut state = self.lock();
         if state.deleting.contains(&owner) {
@@ -233,9 +232,7 @@ impl Worlds {
         let settings = self.settings();
         let slots = settings.slots();
         let world = state.worlds.iter_mut().find(|w| w.owner == owner)?;
-        if visit {
-            world.last_used = now_secs();
-        }
+        world.last_used = now_secs();
         let port = if let Some(p) = world.port {
             p
         } else {

@@ -676,6 +676,10 @@ pub fn armor_values(player: &PlayerData) -> (f32, f32) {
 /// delay) takes what its damage reductions resolve for the angle of the hit, loses durability
 /// and is put on cool-down by a weapon that disables blocking. Returns the blocked damage
 /// and, while the item in use still has the component after the hit, its block sound.
+#[allow(
+    clippy::option_option,
+    reason = "None: absent; Some(None): present but empty, like Vanilla's optional of an optional"
+)]
 fn apply_item_blocking(
     entity: &mut EntityMut<'_>,
     player: &mut PlayerData,

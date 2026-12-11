@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 use soulshale_base::BlockPos;
+use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 
 use crate::Error;
@@ -101,8 +102,8 @@ impl FeatureType for SimpleRandomSelectorFeature {
     }
 
     fn place(&self, ctx: &mut FeatureContext<'_, '_>, origin: BlockPos) -> bool {
-        let index = ctx.random.next_int_bounded(self.features.len() as i32);
-        ctx.place_placed(self.features[index as usize], origin)
+        let index = ctx.random.next_int_bounded(jcast::len(self.features.len()));
+        ctx.place_placed(self.features[jcast::index(index)], origin)
     }
 }
 

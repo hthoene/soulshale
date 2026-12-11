@@ -9,6 +9,9 @@ pub mod bitset;
 pub mod date;
 pub mod fpenv;
 pub mod hash;
+#[cfg(unix)]
+pub mod inherit;
+pub mod jcast;
 pub mod jmath;
 pub mod math;
 mod mth_tables;

@@ -162,14 +162,13 @@ fn owner(ents: &Entities, d: &MissileData) -> Option<EntityId> {
 
 /// A damage source of the projectile and its owner.
 fn source(ents: &Entities, kind: DamageKind, me: EntityId, d: &MissileData) -> DamageSource {
-    match owner(ents, d) {
-        Some(o) => combat::entity_source(ents, kind, o, me),
-        None => {
-            let mut s = DamageSource::of(kind);
-            s.direct = Some(me);
-            s.position = ents.store.get(me).map(|e| e.pos());
-            s
-        }
+    if let Some(o) = owner(ents, d) {
+        combat::entity_source(ents, kind, o, me)
+    } else {
+        let mut s = DamageSource::of(kind);
+        s.direct = Some(me);
+        s.position = ents.store.get(me).map(|e| e.pos());
+        s
     }
 }
 
@@ -896,7 +895,7 @@ fn splash(t: &mut MissileTick<'_, '_>, d: &MissileData, p: Potion, at: Vec3) {
                 effect.effect,
                 MobEffect::INSTANT_HEALTH | MobEffect::INSTANT_DAMAGE
             ) {
-                instant(t, d, owner_id, target, effect, scale);
+                instant(t, d, owner_id, target, &effect, scale);
             } else {
                 let duration = (scale * f64::from(effect.duration) + 0.5) as i32;
                 if duration > 20 {
@@ -925,7 +924,7 @@ fn instant(
     d: &MissileData,
     owner_id: Option<EntityId>,
     target: EntityId,
-    effect: EffectInstance,
+    effect: &EffectInstance,
     scale: f64,
 ) {
     let harm = effect.effect == MobEffect::INSTANT_DAMAGE;

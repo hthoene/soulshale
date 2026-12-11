@@ -12,6 +12,7 @@
 //! with the world generation configuration and no side effects.
 
 use soulshale_abi::events::event::BLOCK_SPREAD;
+use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction, Vec3};
 use soulshale_data::block::{BlockId, BlockState, ids};
@@ -351,7 +352,8 @@ pub fn update_cursors(
             && let Some(faces) = faces
         {
             let particles =
-                (soulshale_base::jmath::log1p(charge as f64) / f64::from(2.3_f32)) as i32 + 1;
+                jcast::d2i(soulshale_base::jmath::log1p(f64::from(charge)) / f64::from(2.3_f32))
+                    + 1;
             level.level_event(None, CHARGE_EVENT, pos, (particles << 6) + i32::from(faces));
         }
     }
@@ -478,7 +480,7 @@ fn attempt_use_charge(
             if spread_veins && attempt_place_sculk(level, cursor.pos) {
                 cursor.charge - 1
             } else if level.random().next_int_bounded(CHARGE_DECAY_RATE) == 0 {
-                (cursor.charge as f32 * 0.5).floor() as i32
+                jcast::f2i((jcast::i2f(cursor.charge) * 0.5).floor())
             } else {
                 cursor.charge
             }
@@ -566,11 +568,11 @@ fn random_growth_state(level: &mut Level, pos: BlockPos) -> BlockState {
 
 /// `SculkBlock.getDecayPenalty`.
 fn decay_penalty(pos: BlockPos, origin: BlockPos, charge: i32) -> i32 {
-    let outer_distance = pos.dist_sqr(origin).sqrt() as f32 - NO_GROWTH_RADIUS as f32;
+    let outer_distance = jcast::d2f(pos.dist_sqr(origin).sqrt()) - jcast::i2f(NO_GROWTH_RADIUS);
     let outer = outer_distance * outer_distance;
-    let max_reach = ((24 - NO_GROWTH_RADIUS) * (24 - NO_GROWTH_RADIUS)) as f32;
+    let max_reach = jcast::i2f((24 - NO_GROWTH_RADIUS) * (24 - NO_GROWTH_RADIUS));
     let factor = (outer / max_reach).min(1.0);
-    1.max((charge as f32 * factor * 0.5) as i32)
+    1.max(jcast::f2i(jcast::i2f(charge) * factor * 0.5))
 }
 
 /// `SculkVeinBlock.attemptPlaceSculk`: a face on a replaceable block turns it into sculk.
@@ -644,7 +646,7 @@ const NON_CORNER_NEIGHBOURS: [[i32; 3]; 18] = {
 /// `Util.shuffle` with the level random.
 fn shuffle<T>(items: &mut [T], level: &mut Level) {
     for i in (2..=items.len()).rev() {
-        let swap_to = level.random().next_int_bounded(i as i32) as usize;
+        let swap_to = jcast::index(level.random().next_int_bounded(jcast::len(i)));
         items.swap(i - 1, swap_to);
     }
 }

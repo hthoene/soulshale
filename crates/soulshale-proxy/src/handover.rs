@@ -217,7 +217,7 @@ impl Handover {
 
 /// What a predecessor handed this process.
 #[derive(Debug, Default)]
-pub(crate) struct Inherited {
+pub struct Inherited {
     /// The listening socket.
     pub(crate) listener: Option<std::net::TcpListener>,
     /// The socket pair end to the predecessor.
@@ -230,37 +230,26 @@ pub(crate) struct Inherited {
 impl Inherited {
     /// Takes over the file descriptors named in [`ENV`], if a predecessor started this process.
     #[cfg(unix)]
-    pub(crate) fn take() -> Self {
-        use std::os::fd::{FromRawFd, OwnedFd, RawFd};
+    pub fn take(inheritance: &soulshale_base::inherit::Inheritance) -> Self {
+        use std::os::fd::RawFd;
         let mut inherited = Self::default();
-        let Ok(spec) = std::env::var(ENV) else {
+        let Some(spec) = inheritance.take_var(ENV) else {
             return inherited;
         };
-        let mut seen: Vec<RawFd> = Vec::new();
         for item in spec.split(';') {
             let Some((kind, value)) = item.split_once('=') else {
                 continue;
             };
             let (fd, name) = value.split_once(':').unwrap_or((value, ""));
-            let Ok(fd) = fd.parse::<RawFd>() else {
+            // Close-on-exec again (`take_fd`): the servers this process starts inherit neither
+            // the listening socket nor the console inputs of other servers.
+            let Some(owned) = fd
+                .parse::<RawFd>()
+                .ok()
+                .and_then(|fd| inheritance.take_fd(fd))
+            else {
                 continue;
             };
-            if fd <= 2 || seen.contains(&fd) {
-                continue;
-            }
-            seen.push(fd);
-            // SAFETY: the predecessor passed this descriptor to this process for this purpose
-            // only (it named it once in ENV, checked above); nothing else here owns it.
-            let owned = unsafe { OwnedFd::from_raw_fd(fd) };
-            // Inherited without close-on-exec: set it again, so the servers this process starts
-            // inherit neither the listening socket nor the console inputs of other servers.
-            // SAFETY: fcntl on a descriptor this process owns (above).
-            if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } == -1 {
-                log::warn!(
-                    "Cannot mark an inherited descriptor close-on-exec: {}",
-                    std::io::Error::last_os_error()
-                );
-            }
             match kind {
                 "listen" => inherited.listener = Some(owned.into()),
                 "channel" => inherited.channel = Some(owned.into()),
@@ -277,11 +266,6 @@ impl Inherited {
             inherited.inputs.len()
         );
         inherited
-    }
-
-    #[cfg(not(unix))]
-    pub(crate) fn take() -> Self {
-        Self::default()
     }
 
     /// Whether a predecessor started this process.
@@ -431,6 +415,27 @@ pub(crate) fn upgrade(_shared: &Arc<crate::Shared>) -> String {
 
 /// Starts the successor with the inherited descriptors and waits for it on a thread.
 #[cfg(unix)]
+/// Lets the child `command` starts inherit `fds` (open in this process until the spawn
+/// returns): they lose close-on-exec in the child only, so no other program this process
+/// starts meanwhile inherits them.
+#[allow(unsafe_code, reason = "clearing close-on-exec between fork and exec")]
+fn inherit_in_child(command: &mut std::process::Command, fds: Vec<std::os::fd::RawFd>) {
+    use std::os::unix::process::CommandExt as _;
+    // SAFETY: the closure runs in the child between fork and exec and only calls fcntl, which
+    // is async-signal-safe, on descriptors that are open in the parent (kept alive until spawn
+    // returns) and so in the child.
+    unsafe {
+        command.pre_exec(move || {
+            for fd in &fds {
+                if libc::fcntl(*fd, libc::F_SETFD, 0) == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+    }
+}
+
 fn start_successor(
     shared: &Arc<Shared>,
     program: &std::path::Path,
@@ -438,7 +443,6 @@ fn start_successor(
 ) -> Result<(), String> {
     use std::fmt::Write;
     use std::os::fd::AsRawFd;
-    use std::os::unix::process::CommandExt;
     if let Some(worlds) = &shared.worlds {
         // The successor reads them at its start.
         worlds.flush();
@@ -464,19 +468,7 @@ fn start_successor(
     }
     let mut command = std::process::Command::new(program);
     command.args(args).env(ENV, spec);
-    // SAFETY: the closure runs in the child between fork and exec and only calls fcntl, which
-    // is async-signal-safe, on descriptors that are open in the parent (kept alive until spawn
-    // returns) and so in the child.
-    unsafe {
-        command.pre_exec(move || {
-            for fd in &fds {
-                if libc::fcntl(*fd, libc::F_SETFD, 0) == -1 {
-                    return Err(std::io::Error::last_os_error());
-                }
-            }
-            Ok(())
-        });
-    }
+    inherit_in_child(&mut command, fds);
     let mut child = command
         .spawn()
         .map_err(|e| format!("cannot start {}: {e}", program.display()))?;

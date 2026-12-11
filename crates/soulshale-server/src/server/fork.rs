@@ -126,6 +126,7 @@ impl Server {
             generate_structures: true,
             dimension_type: None,
             spawn: None,
+            base: String::new(),
         };
         let opened = if background {
             self.open_world_in_background(&spec, false)
@@ -461,7 +462,7 @@ fn copy_files(server_dir: &Path, job: &Job, report: &Report) -> Result<u64, Stri
         crate::world_setup::WorldGen::create_single(
             &tmp,
             (&key, &source.kind),
-            source.generator.clone(),
+            source.generator.as_ref(),
             source.seed,
             source.generate_structures,
         )

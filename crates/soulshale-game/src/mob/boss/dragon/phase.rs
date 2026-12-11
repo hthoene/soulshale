@@ -791,10 +791,10 @@ fn takeoff_tick(t: &mut Tick<'_, '_>) {
     let mut target =
         i32::try_from(closest_node_to(t, -look.x * 40.0, 105.0, -look.z * 40.0)).unwrap_or(0);
     let outer = crystals_alive(t);
-    if !outer {
-        target = ((target - 12) & 7) + 12;
-    } else {
+    if outer {
         target = target.rem_euclid(12);
+    } else {
+        target = ((target - 12) & 7) + 12;
     }
     let end = usize::try_from(target).unwrap_or(0);
     let path = find_path(t, current, end, None);

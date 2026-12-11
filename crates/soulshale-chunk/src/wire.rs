@@ -1,4 +1,8 @@
 //! Minimal wire primitives (big-endian, Minecraft VarInt) for chunk encoding and decoding.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "bit packing: every narrowing cast takes a value masked or bounded to the target width"
+)]
 
 use std::fmt;
 

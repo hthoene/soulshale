@@ -196,7 +196,7 @@ impl Variants {
         let selectors = &self.selectors[v as usize];
         let mut best = i32::MIN;
         let mut matched: Vec<i32> = Vec::new();
-        for s in selectors.iter() {
+        for s in selectors {
             if s.priority < best {
                 break;
             }

@@ -29,6 +29,7 @@
 mod attached;
 mod building;
 pub use building::copper_chest_from_block;
+use soulshale_base::jcast;
 mod functional;
 mod plants;
 mod signal;
@@ -123,6 +124,7 @@ impl PlaceContext {
 
     /// `BlockPlaceContext.at(context, pos, direction)`: a context aimed at the `direction` face
     /// of `pos`.
+    #[must_use]
     pub fn at(&self, pos: BlockPos, direction: Direction, level: &dyn BlockReader) -> PlaceContext {
         let hit = Vec3::new(
             f64::from(pos.x) + 0.5 + f64::from(direction.step_x()) * 0.5,
@@ -195,7 +197,7 @@ impl PlaceContext {
 
     /// `Direction.orderedByNearest(player)`.
     pub fn ordered_by_nearest(&self) -> [Direction; 6] {
-        let to_rad = (std::f64::consts::PI / 180.0) as f32;
+        let to_rad = jcast::d2f(std::f64::consts::PI / 180.0);
         let pitch = self.x_rot * to_rad;
         let yaw = -self.y_rot * to_rad;
         let pitch_sin = soulshale_base::math::sin(f64::from(pitch));

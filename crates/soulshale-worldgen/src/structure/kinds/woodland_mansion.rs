@@ -7,6 +7,7 @@
 //! once the mob exists (assuming a difficulty other than peaceful and below hard, where
 //! `getSpecialMultiplier()` is 0).
 
+use soulshale_base::jcast;
 use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
@@ -282,7 +283,7 @@ struct SimpleGrid {
 impl SimpleGrid {
     fn new(width: i32, height: i32, value_if_outside: i32) -> Self {
         Self {
-            grid: vec![0; (width * height) as usize],
+            grid: vec![0; jcast::index(width * height)],
             width,
             height,
             value_if_outside,
@@ -296,7 +297,7 @@ impl SimpleGrid {
     /// `set(x, y, value)`.
     fn set(&mut self, x: i32, y: i32, value: i32) {
         if self.inside(x, y) {
-            self.grid[(x * self.height + y) as usize] = value;
+            self.grid[jcast::index(x * self.height + y)] = value;
         }
     }
 
@@ -312,7 +313,7 @@ impl SimpleGrid {
     /// `get(x, y)`.
     fn get(&self, x: i32, y: i32) -> i32 {
         if self.inside(x, y) {
-            self.grid[(x * self.height + y) as usize]
+            self.grid[jcast::index(x * self.height + y)]
         } else {
             self.value_if_outside
         }
@@ -434,8 +435,8 @@ impl MansionGrid {
                 .set_area(0, 0, width, height, cell::BLOCKED);
             return;
         }
-        let (room_x, room_y) =
-            potential_rooms[random.next_int_bounded(potential_rooms.len() as i32) as usize];
+        let (room_x, room_y) = potential_rooms
+            [jcast::index(random.next_int_bounded(jcast::len(potential_rooms.len())))];
         let room_data = self.floor_rooms[1].get(room_x, room_y);
         self.floor_rooms[1].set(room_x, room_y, room_data | cell::ROOM_STAIRS_FLAG);
         #[allow(
@@ -472,7 +473,7 @@ impl MansionGrid {
             self.floor_rooms[1].set(room_x, room_y, room_data);
         } else {
             let corridor_dir = potential_corridors
-                [random.next_int_bounded(potential_corridors.len() as i32) as usize];
+                [jcast::index(random.next_int_bounded(jcast::len(potential_corridors.len())))];
             let (dx, dz) = step(corridor_dir);
             recursive_corridor(
                 random,
@@ -668,6 +669,10 @@ impl Floor {
     }
 
     /// `get1x1Secret(random)`.
+    #[allow(
+        clippy::unused_self,
+        reason = "Vanilla instance method, kept as a method of its type like in Java"
+    )]
     fn get_1x1_secret<R: RandomSource>(self, random: &mut R) -> String {
         format!("1x1_as{}", random.next_int_bounded(4) + 1)
     }
@@ -715,6 +720,10 @@ impl Floor {
     }
 
     /// `get2x2Secret(random)`.
+    #[allow(
+        clippy::unused_self,
+        reason = "Vanilla instance method, kept as a method of its type like in Java"
+    )]
     fn get_2x2_secret(self) -> String {
         "2x2_s1".to_owned()
     }

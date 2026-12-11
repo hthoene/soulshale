@@ -2,6 +2,7 @@
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
+use soulshale_base::jcast;
 
 impl Chunks {
     /// Live chunks the next [`Chunks::tick`] unloads unless a ticket comes back meanwhile (the
@@ -60,6 +61,17 @@ impl Chunks {
     /// packed (its blocks, light and heightmaps must not be read).
     pub fn biome_chunk(&self, pos: ChunkPos) -> Option<&ProtoChunk> {
         self.meta(pos)
+    }
+
+    /// A loaded chunk at `StructureStarts` or later, full or not, for reading its stored
+    /// structure data ([`ProtoChunk::extra`]) without unpacking: Vanilla reads starts with
+    /// `getChunk(x, z, STRUCTURE_STARTS)`, which the chunks around full ones (up to 11 away)
+    /// already are.
+    pub fn structure_chunk(&self, pos: ChunkPos) -> Option<&ProtoChunk> {
+        self.holders
+            .get(&pos)
+            .and_then(|h| h.chunk.meta())
+            .filter(|c| c.status >= ChunkStatus::StructureStarts)
     }
 
     /// Whether a loaded full chunk went live ([`Chunks::take_promoted`]): a stored full chunk
@@ -262,15 +274,18 @@ impl Chunks {
                     continue;
                 }
                 let around: [Option<Arc<ProtoChunk>>; 9] = std::array::from_fn(|i| {
-                    let at =
-                        ChunkPos::new(center.x + i as i32 % 3 - 1, center.z + i as i32 / 3 - 1);
+                    let at = ChunkPos::new(
+                        center.x + jcast::len(i) % 3 - 1,
+                        center.z + jcast::len(i) / 3 - 1,
+                    );
                     if at == pos {
                         Some(Arc::clone(unloaded))
                     } else {
                         self.holders.get(&at).and_then(lit)
                     }
                 });
-                let unloaded_index = ((pos.z - center.z + 1) * 3 + (pos.x - center.x + 1)) as usize;
+                let unloaded_index =
+                    jcast::index((pos.z - center.z + 1) * 3 + (pos.x - center.x + 1));
                 let area: [Option<&soulshale_chunk::Chunk>; 9] =
                     std::array::from_fn(|i| around[i].as_ref().map(|c| &c.chunk));
                 let Some(mut light) = around[4].as_ref().map(|c| c.chunk.light().clone()) else {
@@ -313,11 +328,14 @@ impl Chunks {
                     continue;
                 }
                 let around: [Option<Arc<ProtoChunk>>; 9] = std::array::from_fn(|i| {
-                    let at =
-                        ChunkPos::new(center.x + i as i32 % 3 - 1, center.z + i as i32 / 3 - 1);
+                    let at = ChunkPos::new(
+                        center.x + jcast::len(i) % 3 - 1,
+                        center.z + jcast::len(i) / 3 - 1,
+                    );
                     self.holders.get(&at).and_then(lit)
                 });
-                let loaded_index = ((pos.z - center.z + 1) * 3 + (pos.x - center.x + 1)) as usize;
+                let loaded_index =
+                    jcast::index((pos.z - center.z + 1) * 3 + (pos.x - center.x + 1));
                 let area: [Option<&soulshale_chunk::Chunk>; 9] =
                     std::array::from_fn(|i| around[i].as_ref().map(|c| &c.chunk));
                 let Some(mut light) = around[4].as_ref().map(|c| c.chunk.light().clone()) else {

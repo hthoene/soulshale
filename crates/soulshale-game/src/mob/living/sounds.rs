@@ -130,11 +130,11 @@ fn walking_step_sound(t: &mut Tick<'_, '_>, pos: BlockPos, state: BlockState) {
 
 /// `Entity.playStepSound` (the block's step sound) and the kinds' overrides.
 fn play_step_sound(t: &mut Tick<'_, '_>, pos: BlockPos, state: BlockState) {
+    // The `step_sound` of the mob's sound variant.
     use super::super::Kind;
+    use super::super::variants::SoundVariant as V;
     let m = t.mob_ref();
     let baby = m.baby;
-    // The `step_sound` of the mob's sound variant.
-    use super::super::variants::SoundVariant as V;
     let variant = match m.kind {
         Kind::Pig => Some((V::Pig, m.sound_variant)),
         Kind::Chicken => Some((V::Chicken, m.sound_variant)),

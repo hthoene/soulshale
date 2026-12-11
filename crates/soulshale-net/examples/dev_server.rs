@@ -30,7 +30,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         description: Component::text("Soulshale").color(Color::Named(NamedColor::Gold)),
         ..StatusInfo::default()
     };
-    let (network, arrivals) = Network::start(config, status, configuration, None)?;
+    let (network, arrivals) = Network::start(config, &status, configuration, None)?;
     log::info!("dev server ready on {}", network.local_addr());
     let mut players = Vec::new();
     loop {

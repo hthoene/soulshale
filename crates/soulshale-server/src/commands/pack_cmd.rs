@@ -95,7 +95,7 @@ fn reload(source: &CommandSource, global: &Global) -> i32 {
         selected
     };
     source.send_success(global, tr("commands.reload.success", vec![]), true);
-    crate::packs::reload(global, ids, source.clone());
+    crate::packs::reload(global, &ids, source);
     0
 }
 
@@ -203,7 +203,7 @@ fn enable(
         true,
     );
     let size = count(selected.len());
-    crate::packs::reload(global, selected, source.clone());
+    crate::packs::reload(global, &selected, source);
     Ok(size)
 }
 
@@ -231,7 +231,7 @@ fn disable(
         true,
     );
     let size = count(selected.len());
-    crate::packs::reload(global, selected, source.clone());
+    crate::packs::reload(global, &selected, source);
     Ok(size)
 }
 

@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 use soulshale_base::ChunkPos;
+use soulshale_base::jcast;
 use soulshale_base::math::{cos, sin};
 use soulshale_base::random::{LegacyRandom, RandomSource};
 
@@ -38,7 +39,7 @@ fn get<'v>(json: &'v Value, name: &str) -> Result<&'v Value, Error> {
 fn float(json: &Value, name: &str) -> Result<f32, Error> {
     get(json, name)?
         .as_f64()
-        .map(|v| v as f32)
+        .map(jcast::d2f)
         .ok_or_else(|| Error::new(format!("canyon carver: {name} is not a number")))
 }
 
@@ -82,11 +83,12 @@ impl CanyonCarver {
         let x = f64::from(block_x(source, random.next_int_bounded(16)));
         let y = self.y.sample(random, context);
         let z = f64::from(block_z(source, random.next_int_bounded(16)));
-        let horizontal_rotation = random.next_float() * std::f64::consts::TAU as f32;
+        let horizontal_rotation = random.next_float() * jcast::d2f(std::f64::consts::TAU);
         let vertical_rotation = self.vertical_rotation.sample(random);
         let y_scale = f64::from(self.shape.y_scale.sample(random));
         let thickness = self.shape.thickness.sample(random);
-        let distance = (max_distance as f32 * self.shape.distance_factor.sample(random)) as i32;
+        let distance =
+            jcast::f2i(jcast::i2f(max_distance) * self.shape.distance_factor.sample(random));
         self.do_carve(
             context,
             random.next_long(),
@@ -134,7 +136,8 @@ impl CanyonCarver {
             let mut horizontal_radius = 1.5
                 + f64::from(
                     sin(f64::from(
-                        current_step as f32 * std::f64::consts::PI as f32 / distance as f32,
+                        jcast::i2f(current_step) * jcast::d2f(std::f64::consts::PI)
+                            / jcast::i2f(distance),
                     )) * thickness,
                 );
             let mut vertical_radius = horizontal_radius * y_scale;
@@ -142,8 +145,8 @@ impl CanyonCarver {
             vertical_radius = self.update_vertical_radius(
                 &mut random,
                 vertical_radius,
-                distance as f32,
-                current_step as f32,
+                jcast::i2f(distance),
+                jcast::i2f(current_step),
             );
             let xc = cos(f64::from(vertical_rotation));
             let xs = sin(f64::from(vertical_rotation));
@@ -181,7 +184,7 @@ impl CanyonCarver {
         context: &WorldGenerationContext,
         random: &mut LegacyRandom,
     ) -> Vec<f32> {
-        let depth = context.gen_depth().max(0) as usize;
+        let depth = jcast::index(context.gen_depth().max(0));
         let mut factors = Vec::with_capacity(depth);
         let mut width_factor = 1.0_f32;
         for y_index in 0..depth {

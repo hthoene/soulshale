@@ -4,6 +4,7 @@
 mod common;
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_data::block::BlockState;
 use soulshale_worldgen::RandomState;
 use soulshale_worldgen::aquifer::{Aquifer, AquiferFunctions, GlobalFluidPicker};
@@ -27,13 +28,13 @@ fn aquifer_matches_vanilla() {
         .expect("noise settings");
     let picker = GlobalFluidPicker::from_settings(&settings);
     let stride = int(&golden["sample_stride"]);
-    let carve_top = int(&golden["carve_top"]) as i32;
-    let carve_bottom = int(&golden["carve_bottom"]) as i32;
+    let carve_top = jcast::l2i(int(&golden["carve_top"]));
+    let carve_bottom = jcast::l2i(int(&golden["carve_bottom"]));
     let carve_columns: Vec<(i32, i32)> = golden["carve_columns"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|c| (int(&c[0]) as i32, int(&c[1]) as i32))
+        .map(|c| (jcast::l2i(int(&c[0])), jcast::l2i(int(&c[1]))))
         .collect();
 
     let mut failures = Vec::new();
@@ -55,7 +56,7 @@ fn aquifer_matches_vanilla() {
         let (random_state, program, final_density, functions) = world.as_ref().unwrap();
         let final_density = *final_density;
 
-        let (chunk_x, chunk_z) = (int(&chunk["x"]) as i32, int(&chunk["z"]) as i32);
+        let (chunk_x, chunk_z) = (jcast::l2i(int(&chunk["x"])), jcast::l2i(int(&chunk["z"])));
         let volume = DensityVolume::new(
             16,
             settings.height,
@@ -102,7 +103,7 @@ fn aquifer_matches_vanilla() {
                             Value::from(bx),
                             Value::from(by),
                             Value::from(bz),
-                            Value::from(d.to_bits() as i32),
+                            Value::from(d.to_bits().cast_signed()),
                             Value::from(id(state)),
                             Value::from(schedule),
                         ]));

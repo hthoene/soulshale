@@ -17,7 +17,12 @@
 //! is read from the stored light, the one after it from the blocks; the cells between them
 //! switch (sources removed are decreased, sources added increased, or both get a box). Columns
 //! of chunks without a change keep their sources.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "cell and section indices of a light region fit their packed u32 form"
+)]
 
+use soulshale_base::jcast;
 use std::sync::Arc;
 
 use soulshale_base::hash::FxHashMap;
@@ -145,12 +150,12 @@ fn view(light: &ChunkLight, kind: Kind, layer: usize) -> View<'_> {
 }
 
 /// The layer for `bytes`: without an array when every level is the same.
-fn layer_of(bytes: [u8; NIBBLE_BYTES]) -> LightNibbles {
+fn layer_of(bytes: &[u8; NIBBLE_BYTES]) -> LightNibbles {
     let first = bytes[0];
     if first & 15 == first >> 4 && bytes.iter().all(|&byte| byte == first) {
         LightNibbles::Uniform(first & 15)
     } else {
-        LightNibbles::Data(Arc::new(bytes))
+        LightNibbles::Data(Arc::new(*bytes))
     }
 }
 
@@ -175,7 +180,7 @@ pub(crate) fn update(
         area,
         facts: LightFacts::get(),
         min_y: any.chunk.min_y(),
-        height: any.chunk.section_count() as i32 * 16,
+        height: jcast::len(any.chunk.section_count()) * 16,
         fill_below: has_sky && below_world_data,
         store: FxHashMap::default(),
         light: FxHashMap::default(),
@@ -308,25 +313,25 @@ impl<'a> Queue<'a> {
         let slot = if key == self.last.0 {
             self.last.1
         } else {
-            let slot = match self.index.get(&key) {
-                Some(&slot) => slot,
-                None => {
-                    let slot = match update.slot(self.kind, key) {
-                        Some(slot) => {
-                            self.slots.push(slot);
-                            (self.slots.len() - 1) as u32
-                        }
-                        None => NOT_STORED,
-                    };
-                    self.index.insert(key, slot);
-                    slot
-                }
+            let slot = if let Some(&slot) = self.index.get(&key) {
+                slot
+            } else {
+                let slot = match update.slot(self.kind, key) {
+                    Some(slot) => {
+                        self.slots.push(slot);
+                        (self.slots.len() - 1) as u32
+                    }
+                    None => NOT_STORED,
+                };
+                self.index.insert(key, slot);
+                slot
             };
             self.last = (key, slot);
             slot
         };
         (slot != NOT_STORED).then(|| {
-            let index = (((cell[1] & 15) << 8) | ((cell[2] & 15) << 4) | (cell[0] & 15)) as usize;
+            let index =
+                jcast::index(((cell[1] & 15) << 8) | ((cell[2] & 15) << 4) | (cell[0] & 15));
             (slot, index)
         })
     }
@@ -444,11 +449,11 @@ impl<'a> Update<'a> {
         if cell[1] >= self.height {
             return self.store(pos)[1].then_some(0);
         }
-        let section = chunk.chunk.section_blocks((cell[1] >> 4) as usize);
+        let section = chunk.chunk.section_blocks(jcast::index(cell[1] >> 4));
         Some(section.block(
-            (cell[0] & 15) as u32,
-            (cell[1] & 15) as u32,
-            (cell[2] & 15) as u32,
+            (cell[0] & 15).cast_unsigned(),
+            (cell[1] & 15).cast_unsigned(),
+            (cell[2] & 15).cast_unsigned(),
         ))
     }
 
@@ -460,10 +465,10 @@ impl<'a> Update<'a> {
         let Some(chunk) = self.chunk(ChunkPos::new(cell[0] >> 4, cell[2] >> 4)) else {
             return 0;
         };
-        view(self.light_of(chunk), kind, ((cell[1] >> 4) + 1) as usize).get(
-            (cell[0] & 15) as usize,
-            (cell[1] & 15) as usize,
-            (cell[2] & 15) as usize,
+        view(self.light_of(chunk), kind, jcast::index((cell[1] >> 4) + 1)).get(
+            jcast::index(cell[0] & 15),
+            jcast::index(cell[1] & 15),
+            jcast::index(cell[2] & 15),
         )
     }
 
@@ -480,13 +485,13 @@ impl<'a> Update<'a> {
         if (key[1] < 0 && !store[0]) || (key[1] == sections && !store[1]) {
             return None;
         }
-        let layer = (key[1] + 1) as usize;
+        let layer = jcast::index(key[1] + 1);
         Some(Slot {
             chunk,
             layer,
             blocks: (0..sections)
                 .contains(&key[1])
-                .then(|| chunk.chunk.section_blocks(key[1] as usize)),
+                .then(|| chunk.chunk.section_blocks(jcast::index(key[1]))),
             levels: Box::new(view(self.light_of(chunk), kind, layer).to_bytes()),
             dirty: false,
         })
@@ -520,7 +525,7 @@ impl<'a> Update<'a> {
         let mut column_changed = [false; 256];
         for change in changes {
             if change.chunk() == pos {
-                let column = ((change.z & 15) * 16 + (change.x & 15)) as usize;
+                let column = jcast::index((change.z & 15) * 16 + (change.x & 15));
                 column_changed[column] = true;
                 bottom_changed[column] |= change.y == self.min_y;
             }
@@ -528,18 +533,18 @@ impl<'a> Update<'a> {
         let mut lowest = Box::new([0u16; 256]);
         for z in 0..16usize {
             for x in 0..16usize {
-                let mut new = lowest_source(self.facts, chunk, x as u32, z as u32) as i32;
+                let mut new = jcast::len(lowest_source(self.facts, chunk, x as u32, z as u32));
                 let mut old = self.height;
                 'scan: for section in (0..sections).rev() {
                     match &views[section] {
-                        View::Uniform(15) => old = section as i32 * 16,
+                        View::Uniform(15) => old = jcast::len(section) * 16,
                         View::Uniform(_) => break,
                         layer => {
                             for y in (0..16).rev() {
                                 if layer.get(x, y, z) != 15 {
                                     break 'scan;
                                 }
-                                old = section as i32 * 16 + y as i32;
+                                old = jcast::len(section) * 16 + jcast::len(y);
                             }
                         }
                     }
@@ -561,11 +566,16 @@ impl<'a> Update<'a> {
                         new = -16;
                     }
                 }
-                lowest[z * 16 + x] = (new + 16) as u16;
+                lowest[z * 16 + x] = jcast::i2c(new + 16);
                 if old == new {
                     continue;
                 }
-                switches.push([pos.x * 16 + x as i32, pos.z * 16 + z as i32, old, new]);
+                switches.push([
+                    pos.x * 16 + jcast::len(x),
+                    pos.z * 16 + jcast::len(z),
+                    old,
+                    new,
+                ]);
             }
         }
         self.lowest.insert(pos, lowest);
@@ -605,7 +615,7 @@ impl<'a> Update<'a> {
             let Some(chunk) = self.chunk(change.chunk()) else {
                 continue;
             };
-            let blocks = chunk.chunk.section_blocks(section as usize);
+            let blocks = chunk.chunk.section_blocks(jcast::index(section));
             if blocks.is_empty() {
                 return false;
             }
@@ -619,9 +629,9 @@ impl<'a> Update<'a> {
             let kept = states.iter().enumerate().any(|(cell, &state)| {
                 !air(state) && {
                     let pos = BlockPos::new(
-                        base[0] + (cell & 15) as i32,
-                        base[1] + (cell >> 8) as i32,
-                        base[2] + ((cell >> 4) & 15) as i32,
+                        base[0] + jcast::len(cell & 15),
+                        base[1] + jcast::len(cell >> 8),
+                        base[2] + jcast::len((cell >> 4) & 15),
                     );
                     changes
                         .binary_search_by_key(&(pos.x, pos.z, pos.y), |c| (c.x, c.z, c.y))
@@ -680,7 +690,7 @@ impl<'a> Update<'a> {
             let Some((slot, index)) = queue.at(self, cell) else {
                 continue;
             };
-            let column = ((pos.z & 15) * 16 + (pos.x & 15)) as usize;
+            let column = jcast::index((pos.z & 15) * 16 + (pos.x & 15));
             let source = self
                 .lowest
                 .get(&pos.chunk())
@@ -802,7 +812,7 @@ impl<'a> Update<'a> {
                 Kind::Sky => light.sky_mut(),
                 Kind::Block => light.block_mut(),
             };
-            layers[slot.layer] = layer_of(*slot.levels);
+            layers[slot.layer] = layer_of(&slot.levels);
         }
     }
 
@@ -877,7 +887,7 @@ impl<'a> Update<'a> {
         }
         // The buffer: the box and one cell around it.
         let origin = region.min.map(|c| c - 1);
-        let size = [0, 1, 2].map(|axis| (region.max[axis] - region.min[axis] + 3) as usize);
+        let size = [0, 1, 2].map(|axis| jcast::index(region.max[axis] - region.min[axis] + 3));
         let cells = size[0] * size[1] * size[2];
         let index = |x: usize, y: usize, z: usize| (y * size[2] + z) * size[0] + x;
         let inside = |x: usize, y: usize, z: usize| {
@@ -898,7 +908,7 @@ impl<'a> Update<'a> {
         } = &mut scratch;
 
         // The part of the buffer in each section of each chunk: (chunk, section, cell ranges).
-        let end = [0, 1, 2].map(|axis| origin[axis] + size[axis] as i32 - 1);
+        let end = [0, 1, 2].map(|axis| origin[axis] + jcast::len(size[axis]) - 1);
         let y_range = origin[1].max(-16)..=end[1].min(self.height + 15);
         let sections = self.height >> 4;
         let mut parts = Vec::new();
@@ -929,20 +939,20 @@ impl<'a> Update<'a> {
                 .filter(|&s| s < chunk.chunk.section_count())
                 .map(|s| chunk.chunk.section_blocks(s));
             let empty = blocks.is_none_or(|b| b.is_empty());
-            let layer = view(self.light_of(chunk), kind, (section + 1) as usize);
+            let layer = view(self.light_of(chunk), kind, jcast::index(section + 1));
             let lowest = self.lowest.get(&chunk.pos);
             for wy in from[1]..=to[1] {
                 for wz in from[2]..=to[2] {
                     for wx in from[0]..=to[0] {
                         let (lx, ly, lz) = (
-                            (wx - low[0]) as usize,
-                            (wy - low[1]) as usize,
-                            (wz - low[2]) as usize,
+                            jcast::index(wx - low[0]),
+                            jcast::index(wy - low[1]),
+                            jcast::index(wz - low[2]),
                         );
                         let (bx, by, bz) = (
-                            (wx - origin[0]) as usize,
-                            (wy - origin[1]) as usize,
-                            (wz - origin[2]) as usize,
+                            jcast::index(wx - origin[0]),
+                            jcast::index(wy - origin[1]),
+                            jcast::index(wz - origin[2]),
                         );
                         let cell = index(bx, by, bz);
                         let block = match blocks {
@@ -952,13 +962,7 @@ impl<'a> Update<'a> {
                         let stored = layer.get(lx, ly, lz);
                         state[cell] = block;
                         old[cell] = stored;
-                        let level = if !inside(bx, by, bz) {
-                            new[cell] = FIXED | stored;
-                            if stored > 1 {
-                                queue[usize::from(stored)].push(cell as u32);
-                            }
-                            continue;
-                        } else {
+                        let level = if inside(bx, by, bz) {
                             match kind {
                                 Kind::Block => LightFacts::light(block).0,
                                 Kind::Sky => {
@@ -969,6 +973,12 @@ impl<'a> Update<'a> {
                                     if source { 15 } else { 0 }
                                 }
                             }
+                        } else {
+                            new[cell] = FIXED | stored;
+                            if stored > 1 {
+                                queue[usize::from(stored)].push(cell as u32);
+                            }
+                            continue;
                         };
                         new[cell] = level;
                         if level > 1 {
@@ -983,7 +993,7 @@ impl<'a> Update<'a> {
         // the buffer whether it keeps light below the world (`None`: no chunk).
         let plane = size[0] * size[2];
         let (cx0, cz0) = (origin[0] >> 4, origin[2] >> 4);
-        let columns = ((end[0] >> 4) - cx0 + 1) as usize;
+        let columns = jcast::index((end[0] >> 4) - cx0 + 1);
         let fill = if kind == Kind::Sky && self.fill_below && origin[1] < 0 && end[1] >= 0 {
             let mut keeps = Vec::new();
             for cz in cz0..=end[2] >> 4 {
@@ -992,21 +1002,29 @@ impl<'a> Update<'a> {
                     keeps.push(self.chunk(pos).is_some().then(|| self.store(pos)[0]));
                 }
             }
-            Some(((-origin[1]) as usize, keeps))
+            Some((jcast::index(-origin[1]), keeps))
         } else {
             None
         };
         let chunk_of = |cell: usize| {
             let (x, z) = (cell % size[0], (cell / size[0]) % size[2]);
-            let (cx, cz) = ((origin[0] + x as i32) >> 4, (origin[2] + z as i32) >> 4);
-            ((cz - cz0) as usize * columns + (cx - cx0) as usize, x, z)
+            let (cx, cz) = (
+                (origin[0] + jcast::len(x)) >> 4,
+                (origin[2] + jcast::len(z)) >> 4,
+            );
+            (
+                jcast::index(cz - cz0) * columns + jcast::index(cx - cx0),
+                x,
+                z,
+            )
         };
 
         // `propagateIncrease`, highest level first. Fixed cells are never raised: their marked
         // level is above every level, and only cells of the box are not fixed.
         let offsets = Direction::ALL.map(|dir| {
             let [dx, dy, dz] = dir.normal();
-            dx as isize + (dz as isize + dy as isize * size[2] as isize) * size[0] as isize
+            dx as isize
+                + (dz as isize + dy as isize * size[2].cast_signed()) * size[0].cast_signed()
         });
         for level in (2..=15u8).rev() {
             while let Some(cell) = queue[usize::from(level)].pop() {
@@ -1074,29 +1092,30 @@ impl<'a> Update<'a> {
             }
             let cell_of = |wx: i32, wy: i32, wz: i32| {
                 index(
-                    (wx - origin[0]) as usize,
-                    (wy - origin[1]) as usize,
-                    (wz - origin[2]) as usize,
+                    jcast::index(wx - origin[0]),
+                    jcast::index(wy - origin[1]),
+                    jcast::index(wz - origin[2]),
                 )
             };
             let changed = (from[1]..=to[1]).any(|wy| {
                 (from[2]..=to[2]).any(|wz| {
                     let row = cell_of(from[0], wy, wz);
-                    let len = (to[0] - from[0] + 1) as usize;
+                    let len = jcast::index(to[0] - from[0] + 1);
                     new[row..row + len] != old[row..row + len]
                 })
             });
             if !changed {
                 continue;
             }
-            let layer_index = (section + 1) as usize;
+            let layer_index = jcast::index(section + 1);
             let mut bytes = view(self.light_of(chunk), kind, layer_index).to_bytes();
             for wy in from[1]..=to[1] {
                 for wz in from[2]..=to[2] {
                     for wx in from[0]..=to[0] {
                         let level = new[cell_of(wx, wy, wz)];
-                        let nibble =
-                            (((wy - low[1]) << 8) | ((wz - low[2]) << 4) | (wx - low[0])) as usize;
+                        let nibble = jcast::index(
+                            ((wy - low[1]) << 8) | ((wz - low[2]) << 4) | (wx - low[0]),
+                        );
                         let shift = (nibble & 1) * 4;
                         let byte = &mut bytes[nibble >> 1];
                         *byte = (*byte & !(15 << shift)) | (level << shift);
@@ -1111,7 +1130,7 @@ impl<'a> Update<'a> {
                 Kind::Sky => light.sky_mut(),
                 Kind::Block => light.block_mut(),
             };
-            layers[layer_index] = layer_of(bytes);
+            layers[layer_index] = layer_of(&bytes);
         }
         self.scratch = scratch;
     }
@@ -1142,7 +1161,7 @@ impl<'a> Update<'a> {
         let Some(chunk) = self.chunk(pos) else {
             return;
         };
-        let column = ((change.z & 15) * 16 + (change.x & 15)) as usize;
+        let column = jcast::index((change.z & 15) * 16 + (change.x & 15));
         if !self.light_of(chunk).sky_sources_reset(column) {
             return;
         }
@@ -1211,7 +1230,7 @@ impl<'a> Update<'a> {
             let layer = if above {
                 LightNibbles::Absent
             } else {
-                layer_of(view(current, Kind::Sky, section + 1).to_bytes())
+                layer_of(&view(current, Kind::Sky, section + 1).to_bytes())
             };
             self.light
                 .entry(pos)

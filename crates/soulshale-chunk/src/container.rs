@@ -5,6 +5,10 @@
 //! new palette holds the old values in order of their first appearance in the data (unused entries
 //! are dropped), then the new value. Containers never shrink on writes; [`PalettedContainer::from_parts`]
 //! and [`PalettedContainer::read`] build the representation Vanilla would read.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "bit packing: every narrowing cast takes a value masked or bounded to the target width"
+)]
 
 use std::fmt;
 use std::marker::PhantomData;
@@ -489,7 +493,7 @@ impl<S: Strategy> PalettedContainer<S> {
             }
             *slot = last_id;
         }
-        let needed = (usize::BITS - (palette.len() - 1).leading_zeros()) as u8;
+        let needed = (palette.len() - 1).bit_width() as u8;
         match S::indirect_bits(needed.max(1)) {
             Some(bits) => Self::wrap(ContainerData::Indirect {
                 bits,
@@ -519,46 +523,43 @@ impl<S: Strategy> PalettedContainer<S> {
     /// and add `value` to the new palette.
     fn grow(&mut self, requested: u8, value: u16) {
         let old = &self.data;
-        let new = match S::indirect_bits(requested) {
-            Some(bits) => {
-                let mut palette = Vec::with_capacity(1 << bits);
-                let data = match old {
-                    ContainerData::Single(current) => {
-                        palette.push(*current);
-                        bits::zeroed(S::ENTRIES, bits)
-                    }
-                    ContainerData::Indirect {
-                        bits: old_bits,
-                        palette: old_palette,
-                        data: old_data,
-                    } => {
-                        let mut remap = [u16::MAX; 256];
-                        let mut indices = vec![0u16; S::ENTRIES];
-                        bits::for_each(old_data, *old_bits, S::ENTRIES, |i, old_id| {
-                            let slot = &mut remap[old_id as usize];
-                            if *slot == u16::MAX {
-                                *slot = palette.len() as u16;
-                                palette.push(old_palette[old_id as usize]);
-                            }
-                            indices[i] = *slot;
-                        });
-                        bits::pack(S::ENTRIES, bits, |i| u32::from(indices[i]))
-                    }
-                    ContainerData::Direct { .. } => unreachable!("the global palette never grows"),
-                };
-                palette.push(value);
+        let new = if let Some(bits) = S::indirect_bits(requested) {
+            let mut palette = Vec::with_capacity(1 << bits);
+            let data = match old {
+                ContainerData::Single(current) => {
+                    palette.push(*current);
+                    bits::zeroed(S::ENTRIES, bits)
+                }
                 ContainerData::Indirect {
-                    bits,
-                    palette,
-                    data,
+                    bits: old_bits,
+                    palette: old_palette,
+                    data: old_data,
+                } => {
+                    let mut remap = [u16::MAX; 256];
+                    let mut indices = vec![0u16; S::ENTRIES];
+                    bits::for_each(old_data, *old_bits, S::ENTRIES, |i, old_id| {
+                        let slot = &mut remap[old_id as usize];
+                        if *slot == u16::MAX {
+                            *slot = palette.len() as u16;
+                            palette.push(old_palette[old_id as usize]);
+                        }
+                        indices[i] = *slot;
+                    });
+                    bits::pack(S::ENTRIES, bits, |i| u32::from(indices[i]))
                 }
+                ContainerData::Direct { .. } => unreachable!("the global palette never grows"),
+            };
+            palette.push(value);
+            ContainerData::Indirect {
+                bits,
+                palette,
+                data,
             }
-            None => {
-                let bits = S::global_bits();
-                ContainerData::Direct {
-                    bits,
-                    data: bits::pack(S::ENTRIES, bits, |i| u32::from(self.get(i))),
-                }
+        } else {
+            let bits = S::global_bits();
+            ContainerData::Direct {
+                bits,
+                data: bits::pack(S::ENTRIES, bits, |i| u32::from(self.get(i))),
             }
         };
         self.data = new;

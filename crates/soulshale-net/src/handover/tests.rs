@@ -7,7 +7,7 @@ use soulshale_protocol::sets::ClientboundPlay;
 use soulshale_protocol::types::Uuid;
 use std::io::Read;
 use std::net::{TcpListener, TcpStream, UdpSocket};
-use std::os::fd::{AsRawFd, IntoRawFd};
+use std::os::fd::{AsRawFd, OwnedFd};
 
 /// A connected pair: (the server's side, the client's side).
 fn pair() -> (TcpListener, TcpStream, TcpStream) {
@@ -73,16 +73,25 @@ fn package_survives_encoding() {
         started: 1_700_000_000_123,
     };
     let data = package.encode();
-    // The decoded package owns the descriptors now.
-    let listener_fd = package.listener.take().map(IntoRawFd::into_raw_fd);
-    let streams: Vec<i32> = std::mem::take(&mut package.connections)
-        .into_iter()
-        .map(|c| c.stream.into_raw_fd())
-        .collect();
-    let udp_fd = package.bedrock.take().map(|b| b.udp.into_raw_fd());
+    // The decoded package owns the descriptors now: it takes them from `owned` by number.
+    let mut owned: Vec<OwnedFd> = Vec::new();
+    owned.extend(package.listener.take().map(OwnedFd::from));
+    owned.extend(
+        std::mem::take(&mut package.connections)
+            .into_iter()
+            .map(|c| OwnedFd::from(c.stream)),
+    );
+    owned.extend(package.bedrock.take().map(|b| OwnedFd::from(b.udp)));
     drop(package);
+    let raw: Vec<i32> = owned.iter().map(AsRawFd::as_raw_fd).collect();
+    let [listener_fd, stream_fd, udp_fd] = <[i32; 3]>::try_from(raw).expect("three descriptors");
+    let (listener_fd, streams, udp_fd) = (Some(listener_fd), vec![stream_fd], Some(udp_fd));
 
-    let mut decoded = Package::decode(&data, -1).expect("decode");
+    let mut decoded = Package::decode(&data, |fd| {
+        let at = owned.iter().position(|o| o.as_raw_fd() == fd)?;
+        Some(owned.swap_remove(at))
+    })
+    .expect("decode");
     assert_eq!(decoded.started, 1_700_000_000_123);
     assert_eq!(
         decoded.listener.as_ref().map(AsRawFd::as_raw_fd),
@@ -113,7 +122,7 @@ fn package_of_format_1_is_read() {
     let mut data = b"SSHO\x01".to_vec();
     data.extend_from_slice(&(-1i32).to_be_bytes());
     data.push(0);
-    let package = Package::decode(&data, -1).expect("format 1");
+    let package = Package::decode(&data, |_| None).expect("format 1");
     assert!(package.listener.is_none() && package.bedrock.is_none());
     assert_eq!(package.players(), 0);
 }
@@ -125,19 +134,21 @@ fn package_of_another_format_is_refused() {
         *version = FORMAT.wrapping_add(7);
     }
     data.extend_from_slice(&(-1i32).to_be_bytes());
-    assert!(Package::decode(&data, -1).is_err());
+    assert!(Package::decode(&data, |_| None).is_err());
 }
 
 #[test]
-fn truncated_package_takes_no_foreign_descriptor() {
-    // A descriptor number of standard error or the memory file itself is never taken.
+fn truncated_package_is_refused() {
     let mut data = MAGIC.to_vec();
     data.extend_from_slice(&2i32.to_be_bytes());
-    let package = Package::decode(&data, -1);
+    let mut asked = Vec::new();
+    let package = Package::decode(&data, |fd| {
+        asked.push(fd);
+        None
+    });
     assert!(package.is_err());
-    // Standard error is still open.
-    // SAFETY: fcntl only reads the flags of descriptor 2.
-    assert!(unsafe { libc::fcntl(2, libc::F_GETFD) } >= 0);
+    // It asked for the listener it names before it found the package cut short.
+    assert_eq!(asked, [2]);
 }
 
 #[test]

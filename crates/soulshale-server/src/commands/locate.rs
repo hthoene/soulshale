@@ -329,12 +329,13 @@ fn closest_biome(
     allowed: &dyn Fn(u16) -> bool,
 ) -> Option<(BlockPos, u16)> {
     let source = terrain.biome_source();
+    let custom = terrain.custom_biomes().is_some();
     let candidates: Vec<u16> = source
         .possible_biomes()
         .into_iter()
         .filter(|&b| allowed(b))
         .collect();
-    if candidates.is_empty() {
+    if candidates.is_empty() && !custom {
         return None;
     }
     let mut resolver = source.create_caching_resolver(terrain.program(), terrain.climate());
@@ -348,10 +349,14 @@ fn closest_biome(
         let x = origin.x.saturating_add(sx.saturating_mul(horizontal));
         let z = origin.z.saturating_add(sz.saturating_mul(horizontal));
         ys.iter().find_map(|&y| {
-            let biome = resolver.noise_biome(x >> 2, y >> 2, z >> 2);
-            candidates
-                .contains(&biome)
-                .then(|| (BlockPos::new(x, y, z), biome))
+            // A plugin's biome source has its own possible biomes.
+            let (biome, found) = if let Some(biome) = terrain.custom_biome(x >> 2, y >> 2, z >> 2) {
+                (biome, allowed(biome))
+            } else {
+                let biome = resolver.noise_biome(x >> 2, y >> 2, z >> 2);
+                (biome, candidates.contains(&biome))
+            };
+            found.then(|| (BlockPos::new(x, y, z), biome))
         })
     })
 }
@@ -728,7 +733,9 @@ impl soulshale_game::map::Explorer for MapExplorer {
             .biome_source()
             .create_caching_resolver(terrain.program(), terrain.climate());
         Box::new(move |pos: BlockPos| {
-            let biome = resolver.noise_biome(pos.x >> 2, pos.y >> 2, pos.z >> 2);
+            let biome = terrain
+                .custom_biome(pos.x >> 2, pos.y >> 2, pos.z >> 2)
+                .unwrap_or_else(|| resolver.noise_biome(pos.x >> 2, pos.y >> 2, pos.z >> 2));
             let name = &terrain.biomes().get(biome).name;
             watery.is_some_and(|w| w.iter().any(|n| n == name))
         })
@@ -842,21 +849,18 @@ fn place_template(
         )
         .chunk(),
     );
-    let (area, placed) = match &generator {
-        Some(generator) => {
-            let mut area = PlaceArea::copy(env.level, generator, min, max);
-            let placed = area.run(generator, |region| {
-                template.place_in_world(region, pos, pos, &settings, &mut random, flags)
-            });
-            (area, placed)
-        }
-        None => {
-            let mut area = PlaceArea::copy_plain(env.level, min, max);
-            let placed = area.run_plain(env.level.seed(), |region| {
-                template.place_in_world(region, pos, pos, &settings, &mut random, flags)
-            });
-            (area, placed)
-        }
+    let (area, placed) = if let Some(generator) = &generator {
+        let mut area = PlaceArea::copy(env.level, generator, min, max);
+        let placed = area.run(generator, |region| {
+            template.place_in_world(region, pos, pos, &settings, &mut random, flags)
+        });
+        (area, placed)
+    } else {
+        let mut area = PlaceArea::copy_plain(env.level, min, max);
+        let placed = area.run_plain(env.level.seed(), |region| {
+            template.place_in_world(region, pos, pos, &settings, &mut random, flags)
+        });
+        (area, placed)
     };
     area.apply(env.level);
     if !placed {

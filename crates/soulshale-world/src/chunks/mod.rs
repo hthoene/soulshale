@@ -39,7 +39,6 @@
 //! Full chunks carry their scheduled block and fluid ticks in the world's [`LevelTicks`] while
 //! they are live; they go back into the chunk when it is saved or unloaded. Simulation tickets
 //! (Vanilla's `SimulationChunkTracker`) decide which chunks tick.
-
 mod cold;
 mod finished;
 mod guard;
@@ -57,6 +56,7 @@ mod spawn_counter;
 #[cfg(test)]
 mod step_tests;
 mod view;
+use soulshale_base::jcast;
 pub use view::ChunkView;
 use view::full_blocks_in;
 mod access;
@@ -1139,7 +1139,7 @@ impl Chunks {
     pub fn is_idle(&self) -> bool {
         self.in_flight == 0
             && self.encode_jobs == 0
-            && !(self.ticking_changed && !self.unpack_ticks.is_empty())
+            && (!self.ticking_changed || self.unpack_ticks.is_empty())
             && self.check.is_empty()
             && self.unload_candidates.is_empty()
             && self.visibility_changes.is_empty()
@@ -1191,6 +1191,10 @@ impl Chunks {
     }
 
     /// Advances a chunk by one step if it can.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "distances and scan positions are bounded by the view distance and the status list"
+    )]
     fn check_chunk(&mut self, pos: ChunkPos) -> Check {
         let Some(holder) = self.holders.get(&pos) else {
             return Check::Done;
@@ -1237,21 +1241,21 @@ impl Chunks {
         // blocked on and wraps around, so every neighbour is still checked once before the
         // step runs, but a chunk woken by each of its neighbours in turn does not scan the
         // whole square every time.
-        let radius = next.requirement_radius() as i32;
+        let radius = next.requirement_radius().cast_signed();
         let side = 2 * radius + 1;
-        let cells = (side * side) as usize;
+        let cells = jcast::index(side * side);
         let resume = if plan {
             0
         } else {
             usize::from(holder.scan_from).min(cells)
         };
         let mut needs = [None; 16];
-        for (distance, need) in needs.iter_mut().enumerate().take(radius as usize + 1) {
+        for (distance, need) in needs.iter_mut().enumerate().take(jcast::index(radius) + 1) {
             *need = next.direct_requirement_at(distance as u32);
         }
         let mut blocked = None;
         for i in (resume..cells).chain(0..resume) {
-            let (dz, dx) = (i as i32 / side - radius, i as i32 % side - radius);
+            let (dz, dx) = (jcast::len(i) / side - radius, jcast::len(i) % side - radius);
             if dx == 0 && dz == 0 {
                 continue;
             }
@@ -1301,7 +1305,7 @@ impl Chunks {
             self.enqueue(other);
             return Check::Blocked(other);
         }
-        let write = next.write_radius() as i32;
+        let write = next.write_radius().cast_signed();
         for dz in -write..=write {
             for dx in -write..=write {
                 let other = ChunkPos::new(pos.x + dx, pos.z + dz);

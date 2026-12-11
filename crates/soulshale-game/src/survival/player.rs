@@ -911,6 +911,7 @@ impl Survival {
     /// `restoreFrom` for a respawn after death: health, food and air start over; experience,
     /// score and the death location survive only as Vanilla keeps them.
     /// `keep_inventory` is the game rule or a spectator dying.
+    #[must_use]
     pub fn respawned(&self, keep_inventory: bool) -> Survival {
         // `restoreFrom`: the portal state and the credits carry over.
         let mut s = Survival {

@@ -752,7 +752,7 @@ pub(crate) fn clear(
 
 /// `TestCommand.stopTests`.
 pub(crate) fn stop(env: &mut Env<'_>) -> i32 {
-    with_tests(env, |tests, step| tests.clear(step));
+    with_tests(env, super::GameTests::clear);
     1
 }
 

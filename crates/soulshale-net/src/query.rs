@@ -1,4 +1,4 @@
-//! Query: Vanilla's GameSpy4 UDP listener (`QueryThreadGs4`) on the network runtime.
+//! Query: Vanilla's `GameSpy4` UDP listener (`QueryThreadGs4`) on the network runtime.
 //!
 //! A client asks for a challenge token (type 9) with a 4-byte session id, then for the basic
 //! (type 0, 11 bytes) or full stat (type 0 with 4 padding bytes, 15 bytes) with that token.
@@ -57,7 +57,7 @@ impl QueryPlayers {
     }
 
     /// Replaces the `plugins` field (Bukkit's `<server version>: <plugin> <version>; ...`).
-    pub fn set_plugins(&self, plugins: String) {
+    pub fn set_plugins(&self, plugins: &str) {
         *self.1.write().unwrap_or_else(PoisonError::into_inner) = plugins.replace('\0', "");
     }
 
@@ -304,7 +304,7 @@ mod tests {
     fn state() -> QueryState {
         let players = Arc::new(QueryPlayers::default());
         players.set(vec!["Alice".into(), "Bob".into()]);
-        players.set_plugins("Soulshale 1: A 1.0; B\x002.0".into());
+        players.set_plugins("Soulshale 1: A 1.0; B\x002.0");
         QueryState::new(
             QueryConfig {
                 bind: SocketAddr::from(([127, 0, 0, 1], 0)),

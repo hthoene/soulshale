@@ -78,8 +78,7 @@ impl LightNibbles {
             (_, Self::Absent) => {}
             (Self::Absent, _) => *self = other.clone(),
             (Self::Uniform(a), Self::Uniform(b)) => *self = Self::Uniform((*a).max(*b)),
-            (Self::Uniform(15), _) => {}
-            (_, Self::Uniform(0)) => {}
+            (Self::Uniform(15), _) | (_, Self::Uniform(0)) => {}
             (Self::Data(a), Self::Data(b)) if Arc::ptr_eq(a, b) => {}
             _ => {
                 let theirs = other.to_bytes();
@@ -272,7 +271,7 @@ pub fn forget_unkept_light(
     unloaded: usize,
 ) -> bool {
     let filled = |index: usize, section: isize| {
-        usize::try_from(section).ok().is_some_and(|section| {
+        usize::try_from(section).is_ok_and(|section| {
             area[index].is_some_and(|chunk| {
                 section < chunk.section_count() && !chunk.section_blocks(section).is_empty()
             })
@@ -287,7 +286,7 @@ pub fn forget_unkept_light(
     let top = light.len() - 1;
     let mut changed = false;
     for layer in 0..light.len() {
-        let section = layer as isize - 1;
+        let section = layer.cast_signed() - 1;
         if !kept(section, true) || kept(section, false) {
             continue;
         }
@@ -321,7 +320,7 @@ pub fn restore_kept_light(
     loaded: usize,
 ) -> crate::packet::SectionMask {
     let filled = |index: usize, section: isize| {
-        usize::try_from(section).ok().is_some_and(|section| {
+        usize::try_from(section).is_ok_and(|section| {
             area[index].is_some_and(|chunk| {
                 section < chunk.section_count() && !chunk.section_blocks(section).is_empty()
             })
@@ -336,7 +335,7 @@ pub fn restore_kept_light(
     let top = light.len() - 1;
     let mut restored = crate::packet::SectionMask::default();
     for layer in 0..light.len() {
-        let section = layer as isize - 1;
+        let section = layer.cast_signed() - 1;
         if !kept(section, true) || kept(section, false) {
             continue;
         }

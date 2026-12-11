@@ -1,8 +1,8 @@
-//! Plugin commands: trees copied at registration, added to the server's Brigadier tree before
-//! the server starts, and run through the plugin's callbacks.
+//! Plugin commands: trees copied at registration, handed to the server for its command tree
+//! ([`PluginHost::command_trees`]) and run through the plugin's callbacks.
 //!
-//! A command node of a plugin carries a key from [`PluginHost::register_commands`]'s mapping of
-//! `(tree << 16) | command number`; suggestion providers are named
+//! A node that runs a command carries the command key `(tree << 16) | command number`
+//! ([`CommandNode::executes`]); suggestion providers are named
 //! `soulshale-plugin:<tree>:<provider>`. A development reload keeps the trees and replaces the
 //! callbacks.
 
@@ -11,7 +11,6 @@ use std::sync::{Mutex, PoisonError, RwLock};
 
 use soulshale_abi::commands::{self as cmd, arg, node, sender};
 use soulshale_abi::{self as abi, status};
-use soulshale_command::{ArgumentType, Builder, Dispatcher, StringKind, argument, literal};
 
 use crate::api::Error;
 use crate::context::{CallCtx, str_checked};
@@ -106,8 +105,8 @@ struct Tree {
 #[derive(Debug, Default)]
 pub(crate) struct Commands {
     trees: RwLock<Vec<Tree>>,
-    /// How many trees the server's dispatcher has; trees after it were added after the start
-    /// and wait for [`PluginHost::add_late_commands`].
+    /// How many trees the server's command tree has; trees after it were added after the start
+    /// and wait for [`PluginHost::late_command_trees`].
     applied: AtomicUsize,
     /// Set by a registration after the start; one atomic load per tick otherwise.
     late: AtomicBool,
@@ -270,101 +269,72 @@ impl Commands {
     }
 }
 
-fn leak(s: String) -> &'static str {
-    Box::leak(s.into_boxed_str())
+/// A plugin's command tree, as the server adds it to its command tree.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CommandTree {
+    /// The id of the plugin that registered it.
+    pub plugin: String,
+    /// Whether no tree registered before it has a top-level command of the same name: such a
+    /// tree takes the name of a built-in command (which stays reachable as
+    /// `minecraft:<name>`), a later one is skipped when the name is taken.
+    pub first_of_name: bool,
+    /// The top-level command: always a literal.
+    pub root: CommandNode,
 }
 
-fn argument_type(node: &Node) -> ArgumentType {
-    let int = |v: Option<f64>| v.map(|v| v.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32);
-    match node.arg_type {
-        arg::BOOL => ArgumentType::Bool,
-        arg::INTEGER => ArgumentType::Integer {
-            min: int(node.min),
-            max: int(node.max),
-        },
-        arg::LONG => ArgumentType::Long {
-            min: node.min.map(|v| v as i64),
-            max: node.max.map(|v| v as i64),
-        },
-        arg::FLOAT => ArgumentType::Float {
-            min: node.min.map(|v| v as f32),
-            max: node.max.map(|v| v as f32),
-        },
-        arg::DOUBLE => ArgumentType::Double {
-            min: node.min,
-            max: node.max,
-        },
-        arg::WORD => ArgumentType::String(StringKind::SingleWord),
-        arg::STRING => ArgumentType::String(StringKind::QuotablePhrase),
-        arg::GREEDY_STRING => ArgumentType::String(StringKind::GreedyPhrase),
-        arg::PLAYER => ArgumentType::Entity {
-            single: true,
-            players_only: true,
-        },
-        arg::PLAYERS => ArgumentType::Entity {
-            single: false,
-            players_only: true,
-        },
-        arg::ENTITY => ArgumentType::Entity {
-            single: true,
-            players_only: false,
-        },
-        arg::ENTITIES => ArgumentType::Entity {
-            single: false,
-            players_only: false,
-        },
-        arg::VEC3 => ArgumentType::Vec3 { center: true },
-        arg::ROTATION => ArgumentType::Rotation,
-        arg::IDENTIFIER => ArgumentType::Identifier,
-        arg::BLOCK_STATE => ArgumentType::BlockState,
-        arg::ITEM_STACK => ArgumentType::ItemStack,
-        arg::COMPONENT => ArgumentType::Component,
-        arg::NBT_COMPOUND => ArgumentType::NbtCompound,
-        arg::GAME_MODE => ArgumentType::GameMode,
-        arg::TIME => ArgumentType::Time { min: 0 },
-        arg::UUID => ArgumentType::Uuid,
-        _ => ArgumentType::BlockPos,
-    }
+/// A node of a [`CommandTree`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct CommandNode {
+    /// The literal or the argument's name.
+    pub name: String,
+    /// The argument type, one of [`arg`]; `None` for a literal.
+    pub argument: Option<u32>,
+    /// The lowest value of a number argument.
+    pub min: Option<f64>,
+    /// The highest value of a number argument.
+    pub max: Option<f64>,
+    /// The permission level the node needs (0 to 4).
+    pub level: u8,
+    /// The permission node the node needs, if any.
+    pub permission: Option<String>,
+    /// The command key the server passes to [`PluginHost::execute_command`] when the line ends
+    /// here; `None` when it does not run anything.
+    pub executes: Option<u32>,
+    /// The suggestion provider of an argument, for [`PluginHost::suggest`].
+    pub suggests: Option<String>,
+    /// The nodes that follow.
+    pub children: Vec<CommandNode>,
 }
 
 impl PluginHost {
-    /// Adds the plugins' command trees to `dispatcher`; `key` maps a plugin command number to
-    /// the dispatcher's command key. A plugin's top-level name replaces a Vanilla command of
-    /// that name (renamed to `minecraft:<name>`), not an earlier plugin's.
-    pub fn register_commands<C: Copy>(
-        &self,
-        dispatcher: &mut Dispatcher<C>,
-        key: impl Fn(u32) -> C,
-    ) {
+    /// The plugins' command trees for the server's command tree, built before the server
+    /// starts (and again after [`Self::take_commands_rebuild`]).
+    pub fn command_trees(&self) -> Vec<CommandTree> {
         let commands = &self.inner.commands;
         let trees = commands
             .trees
             .read()
             .unwrap_or_else(PoisonError::into_inner);
-        self.add_trees(dispatcher, &trees, 0, &key);
+        let out = self.export_trees(&trees, 0);
         commands.applied.store(trees.len(), Ordering::Release);
+        out
     }
 
     /// Whether a removed child plugin's commands must leave the server's command tree: the
-    /// server builds it anew ([`Self::register_commands`]); true once per removal.
+    /// server builds it anew ([`Self::command_trees`]); true once per removal.
     pub fn take_commands_rebuild(&self) -> bool {
         self.inner.commands.rebuild.swap(false, Ordering::AcqRel)
     }
 
-    /// Whether plugins registered commands since the last [`Self::add_late_commands`].
+    /// Whether plugins registered commands since the last [`Self::late_command_trees`].
     pub fn late_commands_pending(&self) -> bool {
         self.inner.commands.late.load(Ordering::Acquire)
     }
 
-    /// The commands plugins registered after the start, collected since the last
-    /// call: a copy of `dispatcher` with their trees appended (existing nodes keep their ids),
-    /// or `None` when there are none. Callers serialize the calls (the server under the lock
-    /// of its command tree).
-    pub fn add_late_commands<C: Copy>(
-        &self,
-        dispatcher: &Dispatcher<C>,
-        key: impl Fn(u32) -> C,
-    ) -> Option<Dispatcher<C>> {
+    /// The command trees plugins registered after the start, collected since the last call;
+    /// `None` when there are none. The server appends them to its command tree. Callers
+    /// serialize the calls (the server under the lock of its command tree).
+    pub fn late_command_trees(&self) -> Option<Vec<CommandTree>> {
         let commands = &self.inner.commands;
         if !commands.late.swap(false, Ordering::AcqRel) {
             return None;
@@ -377,37 +347,27 @@ impl PluginHost {
         if from >= trees.len() {
             return None;
         }
-        let mut copy = dispatcher.clone();
-        self.add_trees(&mut copy, &trees, from, &key);
+        let out = self.export_trees(&trees, from);
         commands.applied.store(trees.len(), Ordering::Release);
-        Some(copy)
+        Some(out)
     }
 
-    fn add_trees<C: Copy>(
-        &self,
-        dispatcher: &mut Dispatcher<C>,
-        trees: &[Tree],
-        from: usize,
-        key: &impl Fn(u32) -> C,
-    ) {
+    fn export_trees(&self, trees: &[Tree], from: usize) -> Vec<CommandTree> {
+        let mut out = Vec::new();
         for (index, tree) in trees.iter().enumerate().skip(from) {
             let Some(root) = tree.nodes.first() else {
                 continue;
             };
+            let plugin = self.inner.plugin(tree.plugin);
             // Late trees of a plugin disabled before they were applied are dropped.
             if from > 0
-                && self
-                    .inner
-                    .plugin(tree.plugin)
+                && plugin
+                    .as_ref()
                     .is_some_and(|p| !p.enabled.load(Ordering::Acquire))
             {
                 continue;
             }
-            let id = self
-                .inner
-                .plugin(tree.plugin)
-                .map(|p| p.id().to_owned())
-                .unwrap_or_default();
+            let id = plugin.map(|p| p.id().to_owned()).unwrap_or_default();
             if !root.literal {
                 log::error!(
                     "[{id}] A command must start with a literal; /{} is skipped",
@@ -415,29 +375,18 @@ impl PluginHost {
                 );
                 continue;
             }
-            if dispatcher
-                .child(Dispatcher::<C>::ROOT, &root.name)
-                .is_some()
-            {
-                // Like Paper's command map: a plugin's command takes the label of a Vanilla
-                // one, which stays reachable as `minecraft:<label>`; an earlier plugin's
-                // command is kept.
-                let plugins_own = trees
-                    .iter()
-                    .take(index)
-                    .any(|t| t.nodes.first().is_some_and(|r| r.name == root.name));
-                let namespaced = format!("minecraft:{}", root.name);
-                if plugins_own || !dispatcher.rename_command(&root.name, &namespaced) {
-                    log::debug!(
-                        "[{id}] The command /{} already exists; the plugin's one is skipped",
-                        root.name
-                    );
-                    continue;
-                }
-            }
+            let first_of_name = !trees
+                .iter()
+                .take(index)
+                .any(|t| t.nodes.first().is_some_and(|r| r.name == root.name));
             let tree_index = u32::try_from(index).unwrap_or(0);
-            dispatcher.register(build(tree, 0, tree_index, key));
+            out.push(CommandTree {
+                plugin: id,
+                first_of_name,
+                root: export_node(tree, 0, tree_index),
+            });
         }
+        out
     }
 
     /// Runs plugin command `command` (the number given to the key mapping). `world` is the
@@ -468,10 +417,11 @@ impl PluginHost {
         let mut result = 0;
         let mut ctx = CallCtx::new(world, &plugin);
         let (raw_args, _entities) = encode_args(args);
+        let raw_sender = encode_sender(&self.inner, sender);
         let invocation = cmd::CommandInvocation {
             size: soulshale_abi::size_of::<cmd::CommandInvocation>(),
             command: number,
-            sender: encode_sender(&self.inner, sender),
+            sender: &raw const raw_sender,
             line: abi::Str::new(line),
             args: abi::Items::new(&raw_args),
         };
@@ -518,10 +468,11 @@ impl PluginHost {
         let mut ctx = CallCtx::new(None, &plugin);
         if let Some(suggest) = callbacks.suggest {
             let (raw_args, _entities) = encode_args(args);
+            let raw_sender = encode_sender(&self.inner, sender);
             let request = cmd::SuggestRequest {
                 size: soulshale_abi::size_of::<cmd::SuggestRequest>(),
                 provider: number,
-                sender: encode_sender(&self.inner, sender),
+                sender: &raw const raw_sender,
                 remaining: abi::Str::new(remaining),
                 args: abi::Items::new(&raw_args),
             };
@@ -559,46 +510,43 @@ unsafe extern "C" fn push_suggestion(state: *mut std::ffi::c_void, text: *const 
     });
 }
 
-fn build<C: Copy>(
-    tree: &Tree,
-    index: usize,
-    tree_index: u32,
-    key: &impl Fn(u32) -> C,
-) -> Builder<C> {
+fn export_node(tree: &Tree, index: usize, tree_index: u32) -> CommandNode {
     let Some(node) = tree.nodes.get(index) else {
-        return literal("");
+        return CommandNode {
+            name: String::new(),
+            argument: None,
+            min: None,
+            max: None,
+            level: 0,
+            permission: None,
+            executes: None,
+            suggests: None,
+            children: Vec::new(),
+        };
     };
-    let mut b = if node.literal {
-        literal(&node.name)
-    } else {
-        argument(&node.name, argument_type(node))
-    };
-    b = b.requires(node.level);
-    if let Some(permission) = &node.permission {
-        b = b.permission(leak(permission.clone()));
+    CommandNode {
+        name: node.name.clone(),
+        argument: (!node.literal).then_some(node.arg_type),
+        min: node.min,
+        max: node.max,
+        level: node.level,
+        permission: node.permission.clone(),
+        executes: (node.executes != 0).then_some((tree_index << 16) | node.executes),
+        suggests: (node.suggests != 0 && !node.literal)
+            .then(|| format!("{SUGGEST_PREFIX}{tree_index}:{}", node.suggests)),
+        children: tree
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| n.parent == Some(index))
+            .map(|(child, _)| export_node(tree, child, tree_index))
+            .collect(),
     }
-    if node.executes != 0 {
-        b = b.executes(key((tree_index << 16) | node.executes));
-    }
-    if node.suggests != 0 && !node.literal {
-        b = b.suggests(leak(format!(
-            "{SUGGEST_PREFIX}{tree_index}:{}",
-            node.suggests
-        )));
-    }
-    for (child, _) in tree
-        .nodes
-        .iter()
-        .enumerate()
-        .filter(|(_, n)| n.parent == Some(index))
-    {
-        b = b.then(build(tree, child, tree_index, key));
-    }
-    b
 }
 
 pub(crate) fn encode_sender(inner: &Inner, sender: &Sender) -> cmd::Sender {
     cmd::Sender {
+        size: soulshale_abi::size_of::<cmd::Sender>(),
         kind: if sender.kind != sender::CONSOLE {
             sender.kind
         } else if sender.player.is_some() {
@@ -635,6 +583,7 @@ fn encode_args(args: &[Arg]) -> (Vec<cmd::CommandArg>, Vec<Vec<abi::Uuid>>) {
         .zip(&entities)
         .map(|(a, entities)| {
             let mut r = cmd::CommandArg {
+                size: soulshale_abi::size_of::<cmd::CommandArg>(),
                 name: abi::Str::new(&a.name),
                 kind: arg::BOOL,
                 integer: 0,
@@ -709,18 +658,6 @@ mod tests {
         status::OK
     }
 
-    struct Op;
-
-    impl soulshale_command::Source for Op {
-        fn permission_level(&self) -> u8 {
-            4
-        }
-
-        fn online_player_names(&self) -> Vec<String> {
-            Vec::new()
-        }
-    }
-
     fn node(parent: Option<usize>, literal: bool, name: &str) -> Node {
         Node {
             parent,
@@ -757,110 +694,36 @@ mod tests {
     }
 
     #[test]
-    fn late_commands_are_appended_once_per_call() {
+    fn late_trees_are_handed_out_once_per_call() {
         let host = PluginHost::empty();
         push(&host, "early", false);
-        let mut dispatcher = Dispatcher::<u32>::new();
-        host.register_commands(&mut dispatcher, |n| n);
-        let early = dispatcher.find(&["early"]);
-        assert!(early.is_some());
-        assert!(host.add_late_commands(&dispatcher, |n| n).is_none());
+        let trees = host.command_trees();
+        assert_eq!(trees.len(), 1);
+        assert_eq!(trees[0].root.name, "early");
+        assert_eq!(trees[0].root.children[0].executes, Some(1));
+        assert!(host.late_command_trees().is_none());
 
         push(&host, "/set", true);
         push(&host, "worldedit:/set", true);
         push(&host, "early", true);
-        let next = host
-            .add_late_commands(&dispatcher, |n| n)
-            .expect("late trees are added");
-        assert_eq!(
-            next.find(&["early"]),
-            early,
-            "existing nodes keep their ids"
-        );
-        let set = next.find(&["/set"]).expect("/set is added");
-        assert_eq!(next.node(set).and_then(|n| n.command), Some(1 << 16 | 1));
-        assert!(next.find(&["worldedit:/set"]).is_some());
-        assert!(
-            dispatcher.find(&["/set"]).is_none(),
-            "the old tree is unchanged"
-        );
-        assert!(host.add_late_commands(&next, |n| n).is_none());
-    }
-
-    #[test]
-    fn a_parsed_command_runs_the_same_after_late_commands() {
-        let host = PluginHost::empty();
-        push(&host, "early", false);
-        let mut dispatcher = Dispatcher::<u32>::new();
-        host.register_commands(&mut dispatcher, |n| n);
-        // A compiled function keeps the parse of the old tree (node ids into it).
-        let compiled = dispatcher.parse_command("early abc", &Op).expect("parses");
-        push(&host, "late", true);
-        let next = host
-            .add_late_commands(&dispatcher, |n| n)
-            .expect("late trees are added");
-        for arg in compiled.args.iter() {
-            assert_eq!(
-                format!("{:?}", next.node(arg.node).map(|n| &n.kind)),
-                format!("{:?}", dispatcher.node(arg.node).map(|n| &n.kind)),
-            );
-        }
-        let again = next.parse_command("early abc", &Op).expect("parses");
-        assert_eq!(again.command, compiled.command);
-        assert_eq!(format!("{:?}", again.args), format!("{:?}", compiled.args));
-        assert!(next.parse_command("late x", &Op).is_ok());
+        let late = host
+            .late_command_trees()
+            .expect("late trees are handed out");
+        let names: Vec<_> = late.iter().map(|t| t.root.name.as_str()).collect();
+        assert_eq!(names, ["/set", "worldedit:/set", "early"]);
+        assert_eq!(late[0].root.executes, Some(1 << 16 | 1));
+        assert_eq!(late[0].root.children[0].argument, Some(arg::WORD));
+        assert!(late[0].first_of_name);
+        assert!(!late[2].first_of_name, "an earlier tree has the name");
+        assert!(host.late_command_trees().is_none());
     }
 
     #[test]
     fn invalid_trees_change_nothing() {
         let host = PluginHost::empty();
-        let mut dispatcher = Dispatcher::<u32>::new();
-        host.register_commands(&mut dispatcher, |n| n);
+        assert_eq!(host.command_trees().len(), 0);
         assert!(copy_nodes(&[]).is_err());
-        let commands = &host.inner.commands;
-        assert!(!commands.late.load(Ordering::Acquire));
-        assert!(host.add_late_commands(&dispatcher, |n| n).is_none());
-        // Late trees whose name exists already leave the tree as it was.
-        push(&host, "dup", false);
-        let mut dispatcher = Dispatcher::<u32>::new();
-        host.register_commands(&mut dispatcher, |n| n);
-        push(&host, "dup", true);
-        let next = host
-            .add_late_commands(&dispatcher, |n| n)
-            .expect("a copy is made");
-        assert_eq!(
-            format!("{:?}", next.find(&["dup", "word"])),
-            format!("{:?}", dispatcher.find(&["dup", "word"]))
-        );
-        assert_eq!(
-            next.parse_command("dup x", &Op).map(|p| p.command).ok(),
-            Some(1)
-        );
-    }
-
-    #[test]
-    fn a_plugin_command_takes_the_label_of_a_vanilla_one() {
-        let host = PluginHost::empty();
-        push(&host, "tp", false);
-        let mut dispatcher = Dispatcher::<u32>::new();
-        dispatcher.register(
-            literal("tp")
-                .then(argument("word", ArgumentType::String(StringKind::SingleWord)).executes(99)),
-        );
-        host.register_commands(&mut dispatcher, |n| n);
-        assert_eq!(
-            dispatcher
-                .parse_command("tp x", &Op)
-                .map(|p| p.command)
-                .ok(),
-            Some(1)
-        );
-        assert_eq!(
-            dispatcher
-                .parse_command("minecraft:tp x", &Op)
-                .map(|p| p.command)
-                .ok(),
-            Some(99)
-        );
+        assert!(!host.inner.commands.late.load(Ordering::Acquire));
+        assert!(host.late_command_trees().is_none());
     }
 }

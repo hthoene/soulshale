@@ -31,14 +31,14 @@ fn locate_pos(placement: &StructurePlacement, chunk: ChunkPos) -> BlockPos {
 /// (`createReference`: `checkStructurePresence` skips referenced starts, `tryAddReference`).
 fn generating_at(
     terrain: &TerrainGenerator,
-    state: &StructureState<'_>,
+    state: StructureState<'_>,
     set: StructureSetId,
     wanted: &[StructureId],
     chunk: ChunkPos,
     level: LevelHeight,
     claim: &mut dyn FnMut(ChunkPos, StructureId) -> bool,
 ) -> Option<(BlockPos, StructureId)> {
-    let id = terrain.structure_start_in(state, set, chunk, level)?;
+    let id = terrain.structure_start_in(&state, set, chunk, level)?;
     (wanted.contains(&id) && claim(chunk, id)).then(|| {
         (
             locate_pos(&terrain.structures().set(set).placement, chunk),
@@ -124,7 +124,7 @@ pub fn nearest_structure_claiming(
                     let dist = dist_sqr(center, origin);
                     if closest.as_ref().is_none_or(|(_, d)| dist < *d)
                         && let Some(found) =
-                            generating_at(terrain, &state, set, wanted, chunk, level, claim)
+                            generating_at(terrain, state, set, wanted, chunk, level, claim)
                     {
                         closest = Some((found, dist));
                     }
@@ -163,7 +163,7 @@ pub fn nearest_structure_claiming(
                     else {
                         continue;
                     };
-                    found = generating_at(terrain, &state, set, wanted, chunk, level, claim);
+                    found = generating_at(terrain, state, set, wanted, chunk, level, claim);
                     if found.is_some() {
                         break 'ring;
                     }

@@ -97,19 +97,9 @@ impl HugePageState {
 fn set_process_off(off: bool) {
     #[cfg(not(target_os = "linux"))]
     let _ = off;
+    // A failure (an old kernel) changes nothing.
     #[cfg(target_os = "linux")]
-    // SAFETY: `PR_SET_THP_DISABLE` takes plain integers and only changes whether the
-    // kernel backs this process's memory with huge pages; a failure (an old kernel)
-    // changes nothing.
-    unsafe {
-        libc::prctl(
-            libc::PR_SET_THP_DISABLE,
-            libc::c_ulong::from(off),
-            0 as libc::c_ulong,
-            0 as libc::c_ulong,
-            0 as libc::c_ulong,
-        );
-    }
+    let _ = nix::sys::prctl::set_thp_disable(off);
 }
 
 /// Whether the system backs all anonymous memory with huge pages.

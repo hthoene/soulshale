@@ -20,7 +20,7 @@ use crate::mob::variants;
 use crate::mob::{MobData, Tick, nav};
 use crate::player::encode::{DataWriter, serializer};
 
-/// `cat_variant` ids (alphabetical): all_black, black, british_shorthair, calico, jellie,
+/// `cat_variant` ids (alphabetical): `all_black`, black, `british_shorthair`, calico, jellie,
 /// persian, ragdoll, red, siamese, tabby, white.
 pub(crate) const CAT_VARIANTS: [&str; 11] = [
     "all_black",
@@ -274,6 +274,7 @@ pub fn finalize_spawn(m: &mut MobData, ctx: &mut SpawnContext<'_>) {
         return;
     }
     super::ageable_group(m, ctx, true, 0.05);
+    crate::mob::kinds::mob_spawn_part(m);
     if let Some(v) = variants::pick(variants::Variant::Cat, ctx, &mut m.random) {
         m.variant = v;
     }
@@ -284,14 +285,7 @@ pub fn finalize_spawn(m: &mut MobData, ctx: &mut SpawnContext<'_>) {
 /// A cat sound of its sound variant (`entity.cat.*`, `entity.cat_royal.*`,
 /// `entity.baby_cat.*`).
 pub fn cat_sound(m: &MobData, which: &str) -> &'static str {
-    if let Some(s) = variants::sound(
-        variants::SoundVariant::Cat,
-        st(m).sound_variant,
-        m.baby,
-        which,
-    ) {
-        return s;
-    }
+    static TABLE: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     // Without data packs: the built-in sound sets.
     const KEYS: [&str; 9] = [
         "ambient",
@@ -304,7 +298,14 @@ pub fn cat_sound(m: &MobData, which: &str) -> &'static str {
         "purreow",
         "stray_ambient",
     ];
-    static TABLE: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    if let Some(s) = variants::sound(
+        variants::SoundVariant::Cat,
+        st(m).sound_variant,
+        m.baby,
+        which,
+    ) {
+        return s;
+    }
     let table = TABLE.get_or_init(|| {
         let mut out = Vec::new();
         for prefix in ["cat", "cat_royal", "baby_cat"] {
@@ -578,6 +579,7 @@ fn lie_target(t: &Tick<'_, '_>, pos: BlockPos) -> bool {
 
 /// `CatSitOnBlockGoal.isValidTarget`: a closed chest, a lit furnace or a bed's foot.
 fn sit_target(t: &Tick<'_, '_>, pos: BlockPos) -> bool {
+    use crate::block::place::tags;
     if !t
         .level
         .block(BlockPos::new(pos.x, pos.y + 1, pos.z))
@@ -585,7 +587,6 @@ fn sit_target(t: &Tick<'_, '_>, pos: BlockPos) -> bool {
     {
         return false;
     }
-    use crate::block::place::tags;
     let state = t.level.block(pos);
     if !tags::CATS_CAN_SIT_ON.has(state) {
         return false;

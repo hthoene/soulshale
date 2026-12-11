@@ -341,12 +341,11 @@ impl Session {
                     return;
                 }
                 let shown_name = s.display.map(|c| c.plain());
-                let entry = match o.scores.get(&s.owner) {
-                    Some(e) => e.2,
-                    None => {
-                        board.next_entry = next;
-                        next
-                    }
+                let entry = if let Some(e) = o.scores.get(&s.owner) {
+                    e.2
+                } else {
+                    board.next_entry = next;
+                    next
                 };
                 o.scores
                     .insert(s.owner.clone(), (s.score, shown_name.clone(), entry));

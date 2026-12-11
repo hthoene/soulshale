@@ -3,6 +3,7 @@
 //! generation).
 
 use soulshale_base::BlockPos;
+use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_world::entity::EntityId;
@@ -59,7 +60,7 @@ fn works_above_note_block(instrument: &str) -> bool {
 
 /// `NoteBlock.getPitchFromNote(note)`.
 pub fn pitch_from_note(note: i32) -> f32 {
-    soulshale_base::jmath::pow(2.0, f64::from(note - 12) / 12.0) as f32
+    jcast::d2f(soulshale_base::jmath::pow(2.0, f64::from(note - 12) / 12.0))
 }
 
 /// `NoteBlock.neighborChanged`: a rising signal plays the note.

@@ -1,6 +1,7 @@
 //! `Beardifier`: the density the terrain stage adds around structures with terrain adaptation
 //! (`beardifier` in the noise router).
 
+use soulshale_base::jcast;
 use std::sync::OnceLock;
 
 use soulshale_base::{BlockPos, ChunkPos};
@@ -31,9 +32,11 @@ fn kernel() -> &'static [f32] {
                         f64::from(zi - KERNEL_RADIUS),
                     );
                     let distance_sqr = dx * dx + dy * dy + dz * dz;
-                    kernel[(zi * KERNEL_SIZE * KERNEL_SIZE + xi * KERNEL_SIZE + yi) as usize] =
-                        soulshale_base::jmath::pow(std::f64::consts::E, -distance_sqr / 16.0)
-                            as f32;
+                    kernel[jcast::index(zi * KERNEL_SIZE * KERNEL_SIZE + xi * KERNEL_SIZE + yi)] =
+                        jcast::d2f(soulshale_base::jmath::pow(
+                            std::f64::consts::E,
+                            -distance_sqr / 16.0,
+                        ));
                 }
             }
         }
@@ -170,12 +173,18 @@ impl Rigid {
         };
         match self.adjustment {
             TerrainAdjustment::None => 0.0,
-            TerrainAdjustment::Bury => bury_contribution(dx as f32, dy as f32 / 2.0, dz as f32),
+            TerrainAdjustment::Bury => {
+                bury_contribution(jcast::i2f(dx), jcast::i2f(dy) / 2.0, jcast::i2f(dz))
+            }
             TerrainAdjustment::BeardThin | TerrainAdjustment::BeardBox => {
                 beard_contribution(dx, dy, dz, dy_to_ground) * 0.8
             }
             TerrainAdjustment::Encapsulate => {
-                bury_contribution(dx as f32 / 2.0, dy as f32 / 2.0, dz as f32 / 2.0) * 0.8
+                bury_contribution(
+                    jcast::i2f(dx) / 2.0,
+                    jcast::i2f(dy) / 2.0,
+                    jcast::i2f(dz) / 2.0,
+                ) * 0.8
             }
         }
     }
@@ -329,18 +338,19 @@ fn beard_contribution(dx: i32, dy: i32, dz: i32, y_to_ground: i32) -> f32 {
     if !(in_range(xi) && in_range(yi) && in_range(zi)) {
         return 0.0;
     }
-    let dy_with_offset = y_to_ground as f32 + 0.5;
-    let distance_sqr =
-        (dx as f32) * (dx as f32) + dy_with_offset * dy_with_offset + (dz as f32) * (dz as f32);
-    let value = -dy_with_offset * fast_inv_sqrt(f64::from(distance_sqr / 2.0)) as f32 / 2.0;
-    value * kernel()[(zi * KERNEL_SIZE * KERNEL_SIZE + xi * KERNEL_SIZE + yi) as usize]
+    let dy_with_offset = jcast::i2f(y_to_ground) + 0.5;
+    let distance_sqr = jcast::i2f(dx) * jcast::i2f(dx)
+        + dy_with_offset * dy_with_offset
+        + jcast::i2f(dz) * jcast::i2f(dz);
+    let value = -dy_with_offset * jcast::d2f(fast_inv_sqrt(f64::from(distance_sqr / 2.0))) / 2.0;
+    value * kernel()[jcast::index(zi * KERNEL_SIZE * KERNEL_SIZE + xi * KERNEL_SIZE + yi)]
 }
 
 /// `Mth.fastInvSqrt(double)`.
 fn fast_inv_sqrt(x: f64) -> f64 {
     let half = 0.5 * x;
-    let i = 6_910_469_410_427_058_090_i64 - ((x.to_bits() as i64) >> 1);
-    let y = f64::from_bits(i as u64);
+    let i = 6_910_469_410_427_058_090_i64 - (x.to_bits().cast_signed() >> 1);
+    let y = f64::from_bits(i.cast_unsigned());
     y * (1.5 - half * y * y)
 }
 
@@ -370,7 +380,10 @@ mod tests {
     fn kernel_peaks_at_the_centre() {
         let k = kernel();
         let centre = (12 * 24 * 24 + 12 * 24 + 12) as usize;
-        assert_eq!(k[centre], (std::f64::consts::E.powf(-0.25 / 16.0)) as f32);
+        assert_eq!(
+            k[centre],
+            jcast::d2f(std::f64::consts::E.powf(-0.25 / 16.0))
+        );
         assert!(k.iter().all(|&v| v <= k[centre]));
         // dx 1, dy 11 (+0.5), dz 3, as Java computes it.
         let index = (15 * 24 * 24 + 13 * 24 + 23) as usize;

@@ -297,7 +297,7 @@ pub fn update(root: &Path, args: &[&str]) -> Result<()> {
                  that.\n\n",
             );
         }
-        golden_report(root, &tree, finalise, &mut r, &mut areas)?;
+        golden_report(root, &tree, finalise, &mut r, &mut areas);
     } else {
         r.push_str("not recorded (see the pipeline steps)\n");
     }
@@ -625,8 +625,7 @@ fn jar_data(jar: &Path) -> Result<BTreeMap<String, u32>> {
 fn datapack_group(path: &str) -> (String, String) {
     let parts: Vec<&str> = path.split('/').collect();
     let (body, ns) = match parts.as_slice() {
-        ["data", ns, rest @ ..] => (rest.to_vec(), *ns),
-        ["assets", ns, rest @ ..] => (rest.to_vec(), *ns),
+        ["data" | "assets", ns, rest @ ..] => (rest.to_vec(), *ns),
         _ => (parts.clone(), ""),
     };
     let depth = match body.first() {
@@ -657,13 +656,13 @@ fn datapack_report(
     r: &mut String,
     areas: &mut Areas,
 ) -> Result<()> {
-    let (o, n) = (jar_data(&old.inner_jar)?, jar_data(&new.inner_jar)?);
     #[derive(Default)]
     struct Diff {
         added: Vec<String>,
         removed: Vec<String>,
         changed: Vec<String>,
     }
+    let (o, n) = (jar_data(&old.inner_jar)?, jar_data(&new.inner_jar)?);
     let mut groups: BTreeMap<String, Diff> = BTreeMap::new();
     for path in o.keys().chain(n.keys()).collect::<BTreeSet<_>>() {
         let (group, name) = datapack_group(path);
@@ -876,16 +875,10 @@ fn removed_names(
 // ---------------------------------------------------------------------------------------------
 // Goldens
 
-fn golden_report(
-    root: &Path,
-    tree: &Path,
-    finalise: bool,
-    r: &mut String,
-    areas: &mut Areas,
-) -> Result<()> {
+fn golden_report(root: &Path, tree: &Path, finalise: bool, r: &mut String, areas: &mut Areas) {
     if finalise {
         r.push_str("recorded in place; `git diff --stat` shows which goldens changed\n");
-        return Ok(());
+        return;
     }
     for (dir, area) in GOLDEN_DIRS {
         let list = |base: &Path| -> BTreeMap<String, String> {
@@ -942,7 +935,6 @@ fn golden_report(
          `target/goldens/`.",
         rel(root, tree)
     );
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------

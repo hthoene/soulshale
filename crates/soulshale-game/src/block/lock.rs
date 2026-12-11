@@ -165,7 +165,7 @@ fn nbt_to_json(tag: &Tag) -> serde_json::Value {
 pub(crate) struct LockWorld;
 
 impl crate::advancements::predicate::World for LockWorld {
-    fn dimension(&self) -> &str {
+    fn dimension(&self) -> &'static str {
         ""
     }
     fn block(&self, _: BlockPos) -> Option<soulshale_data::block::BlockState> {

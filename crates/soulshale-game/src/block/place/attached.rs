@@ -572,17 +572,14 @@ fn speleothem_placement(
         }
     } else if !speleothem_with_direction(in_front, tip) {
         "tip"
+    } else if let Some("tip" | "tip_merge") = in_front.get("thickness") {
+        "frustum"
     } else {
-        match in_front.get("thickness") {
-            Some("tip") | Some("tip_merge") => "frustum",
-            _ => {
-                let behind = level.state(pos.relative(base));
-                if speleothem_with_direction(behind, tip) {
-                    "middle"
-                } else {
-                    "base"
-                }
-            }
+        let behind = level.state(pos.relative(base));
+        if speleothem_with_direction(behind, tip) {
+            "middle"
+        } else {
+            "base"
         }
     };
     Some(util::waterlogged(

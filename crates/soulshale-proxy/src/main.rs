@@ -30,7 +30,14 @@ Environment:
   SOULSHALE_PROXY_SECRET=<s>    forwarding secret instead of the secret file";
 
 fn main() -> ExitCode {
-    soulshale_config::adopt_legacy_env();
+    // What a previous proxy process handed this one (`proxy upgrade`).
+    #[cfg(unix)]
+    #[allow(unsafe_code, reason = "the process inheritance, made once")]
+    // SAFETY: the first thing `main` does: no other thread runs, and nothing owns an inherited
+    // descriptor yet. It is dropped before the proxy starts its threads.
+    let Some(inheritance) = (unsafe { soulshale_base::inherit::Inheritance::new() }) else {
+        return ExitCode::FAILURE;
+    };
     let mut dir = PathBuf::from(".");
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -44,12 +51,11 @@ fn main() -> ExitCode {
             );
             return ExitCode::SUCCESS;
         }
-        match (arg.as_str(), args.next()) {
-            ("--dir", Some(path)) => dir = PathBuf::from(path),
-            _ => {
-                eprintln!("{USAGE}");
-                return ExitCode::FAILURE;
-            }
+        if let ("--dir", Some(path)) = (arg.as_str(), args.next()) {
+            dir = PathBuf::from(path);
+        } else {
+            eprintln!("{USAGE}");
+            return ExitCode::FAILURE;
         }
     }
     env_logger::Builder::from_env(env_logger::Env::new().filter_or("SOULSHALE_LOG", "info")).init();
@@ -60,7 +66,15 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let proxy = match soulshale_proxy::Proxy::start(config) {
+    #[cfg(unix)]
+    let inherited = {
+        let inherited = soulshale_proxy::Inherited::take(&inheritance);
+        drop(inheritance);
+        inherited
+    };
+    #[cfg(not(unix))]
+    let inherited = soulshale_proxy::Inherited::default();
+    let proxy = match soulshale_proxy::Proxy::start_inherited(config, inherited) {
         Ok(p) => p,
         Err(e) => {
             log::error!("cannot start: {e}");
@@ -114,18 +128,17 @@ fn main() -> ExitCode {
 /// Waits until standard input has data; `false` once it belongs to a new process.
 #[cfg(unix)]
 fn stdin_ready(released: &AtomicBool) -> bool {
+    use std::os::fd::AsFd as _;
     loop {
         if released.load(Ordering::Acquire) {
             return false;
         }
-        let mut fd = libc::pollfd {
-            fd: 0,
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // SAFETY: `fd` is one valid pollfd that lives for the whole call.
-        let n = unsafe { libc::poll(&raw mut fd, 1, 500) };
-        if n != 0 {
+        let stdin = std::io::stdin();
+        let mut fds = [nix::poll::PollFd::new(
+            stdin.as_fd(),
+            nix::poll::PollFlags::POLLIN,
+        )];
+        if nix::poll::poll(&mut fds, 500_u16) != Ok(0) {
             // Data, end of input or an error: the read tells which.
             return !released.load(Ordering::Acquire);
         }

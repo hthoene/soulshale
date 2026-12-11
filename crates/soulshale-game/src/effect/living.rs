@@ -395,7 +395,9 @@ impl EffectHost for MobHost<'_, '_, '_> {
 
 /// `tickEffects` of a player, with the client sync.
 pub fn tick_player(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mut Env<'_>) {
-    if !player.survival.effects.is_empty() {
+    if player.survival.effects.is_empty() {
+        sync_player(entity, player, env);
+    } else {
         let mut host = PlayerHost {
             entity,
             player,
@@ -405,8 +407,6 @@ pub fn tick_player(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mu
         };
         active::tick(&mut host);
         sync_player(host.entity, host.player, host.env);
-    } else {
-        sync_player(entity, player, env);
     }
 }
 
@@ -934,6 +934,12 @@ pub fn apply_mob_modifiers(m: &mut crate::mob::MobData, dirty: &[Attribute]) -> 
         && let Some(b) = m.base_attrs.take()
     {
         m.attrs = *b;
+    }
+    if dirty
+        .iter()
+        .any(|&a| a == Attribute::FOLLOW_RANGE || a == Attribute::TEMPT_RANGE)
+    {
+        m.nav.update_max_visited_nodes(m.attrs.follow_range);
     }
     let max_absorption = m.effects.attribute(Attribute::MAX_ABSORPTION, 0.0) as f32;
     m.absorption = m.absorption.min(max_absorption);

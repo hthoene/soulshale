@@ -1,4 +1,4 @@
-//! The entity properties and actions of entities 2.11: Paper's friction state, a player's
+//! The entity properties and actions of entities 1.11: Paper's friction state, a player's
 //! enchantment seed, credits and warden spawn tracker, the combat tracker of living entities,
 //! a player's attack, attack strength, floating ticks, riptide spin and post effects, a mob's
 //! experience reward and daylight. Each reads or runs the game's own state and code.

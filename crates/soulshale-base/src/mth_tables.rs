@@ -1,5 +1,5 @@
 //! `Mth.ASIN_TAB` and `Mth.COS_TAB` as Java computes them (`Math.asin(i / 256.0)` and
-//! `Math.cos` of that) on a HotSpot JVM, as IEEE bit patterns. Rust's `asin`/`cos` differ from
+//! `Math.cos` of that) on a `HotSpot` JVM, as IEEE bit patterns. Rust's `asin`/`cos` differ from
 //! Java's in the last bit for a few entries, which shifts `Mth.atan2` results.
 //!
 //! Generated with `for (int i = 0; i < 257; i++) { double a = Math.asin(i / 256.0);

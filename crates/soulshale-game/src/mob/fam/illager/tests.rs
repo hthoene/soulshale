@@ -121,14 +121,12 @@ fn finalize_spawn_equips_weapons() {
 fn captains_carry_the_banner() {
     // Some seed rolls the 6 % captain chance.
     let mut found = false;
+    // The captain roll draws from the level random, shared by the spawns.
+    let mut level = soulshale_base::random::LegacyRandom::new(1);
     for seed in 0..400 {
         let mut p = MobData::new(Kind::Vindicator, seed);
         let mut ctx = SpawnContext::simple(Difficulty::Normal, SpawnReason::Natural);
-        super::super::super::kinds::finalize_spawn(
-            &mut p,
-            &mut ctx,
-            &mut soulshale_base::random::LegacyRandom::new(1),
-        );
+        super::super::super::kinds::finalize_spawn(&mut p, &mut ctx, &mut level);
         if st(&p).patrol_leader {
             let head = p.equipment.get(EquipmentSlot::Head);
             assert_eq!(crate::item::item_id(head).name(), "minecraft:white_banner");
@@ -277,7 +275,8 @@ fn synched_data_ids() {
         vec![16, 17, 18]
     );
     // Pairing skips the defaults.
-    assert!(written_ids(&MobData::new(Kind::Shulker, 1), false).is_empty());
+    let got = &written_ids(&MobData::new(Kind::Shulker, 1), false);
+    assert!(got.is_empty(), "{got:?}");
 }
 
 fn types_with_magic() -> DamageTypes {

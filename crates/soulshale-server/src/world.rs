@@ -64,6 +64,7 @@ mod portal_command;
 mod profile;
 mod raids;
 mod recording;
+mod refresh;
 mod tickets;
 mod tracker_overload;
 mod travel;
@@ -262,7 +263,7 @@ impl ServerWorld {
                     .drain(..)
                     .map(|(event, pos, affected)| (id, event, pos, affected)),
             );
-            actions.extend(p.take_world_actions().map(|a| (id, a)));
+            actions.extend(p.survival.world_actions.drain(..).map(|a| (id, a)));
         }
         // The players' contact with blocks: trampled farmland, redstone ore stepped on.
         for (id, action) in actions {
@@ -286,6 +287,11 @@ impl ServerWorld {
             };
             self.level.game_event(event, pos, context);
         }
+        self.post_survival_game_events();
+    }
+
+    /// The game events of the delivered survival effects (`ServerLevel.gameEvent`).
+    fn post_survival_game_events(&mut self) {
         for (event, pos, context) in std::mem::take(&mut self.survival.game_events) {
             self.level.game_event(event, pos, context);
         }
@@ -358,7 +364,7 @@ impl ServerWorld {
             effects: LevelEffects::default(),
             reported: RuleCounters::default(),
             scratch: Vec::new(),
-            tile_costs: Default::default(),
+            tile_costs: soulshale_game::level::tiles::TileCosts::default(),
             survival,
             mobs,
             player_scratch: Vec::new(),
@@ -739,6 +745,9 @@ impl ServerWorld {
             ctx.global,
             &self.dimension,
         );
+        // `handleAttack`, `handleInteract`: their game events reach the listeners at once, so
+        // a sculk sensor picks the vibration in this tick's block entity tick.
+        self.post_survival_game_events();
         for id in self.players.take_respawns() {
             self.respawn(ctx, id);
         }
@@ -1005,7 +1014,6 @@ impl ServerWorld {
         // Joins whose spawn chunks became full this tick are placed now (Vanilla: between ticks).
         self.expire_prepared_spawns(ctx.tick);
         self.place_ready_spawns(ctx.global);
-        crate::blocklog::tick_world(self, ctx.global);
         // One write per connection and tick.
         for (_, player) in self.level.entities.all_players() {
             player.connection.sink.flush();
@@ -1116,7 +1124,10 @@ impl ServerWorld {
         };
         let loads = now.sync_loads.count - self.reported.sync_loads.count;
         if loads > 0 {
-            let waited = now.sync_loads.waited - self.reported.sync_loads.waited;
+            let waited = now
+                .sync_loads
+                .waited
+                .saturating_sub(self.reported.sync_loads.waited);
             log::info!(
                 "{}: {loads} synchronous chunk loads blocked the tick for {} ms in the last minute",
                 self.dimension,

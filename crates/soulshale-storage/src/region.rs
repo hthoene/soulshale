@@ -9,7 +9,12 @@
 //! is positional, so one open instance serves reads and writes without seeking. Sectors a write
 //! replaces stay reserved until the next [`RegionFile::sync`] (or [`RegionFile::release_freed`]):
 //! until the new header is durable, the old record on disk must not be overwritten.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "fixed-width fields of a file format: each length, index or hash is bounded to its field (or cut to it on purpose)"
+)]
 
+use soulshale_base::jcast;
 use std::fs::{self, File, OpenOptions};
 use std::hash::{Hash, Hasher};
 use std::io;
@@ -131,7 +136,7 @@ const ANVIL_META: RecordMeta = RecordMeta {
 /// Index of a chunk in its region.
 #[inline]
 pub fn slot(pos: ChunkPos) -> usize {
-    ((pos.x & 31) + (pos.z & 31) * 32) as usize
+    jcast::index((pos.x & 31) + (pos.z & 31) * 32)
 }
 
 fn invalid(message: String) -> io::Error {
@@ -243,8 +248,8 @@ impl RegionFile {
     /// The chunk position of `slot` in a region.
     fn pos_of(slot: usize, region: (i32, i32)) -> ChunkPos {
         ChunkPos::new(
-            region.0 * 32 + (slot & 31) as i32,
-            region.1 * 32 + (slot / 32) as i32,
+            region.0 * 32 + jcast::len(slot & 31),
+            region.1 * 32 + jcast::len(slot / 32),
         )
     }
 
@@ -535,6 +540,13 @@ impl Drop for RegionFile {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    reason = "test data: small values built for the test"
+)]
 mod tests {
     use super::*;
 

@@ -11,6 +11,7 @@
 //! wear map-invisibility equipment), refreshed by each player's own inventory tick: the
 //! players may live on other world threads.
 
+use soulshale_base::jcast;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -569,7 +570,7 @@ pub fn static_decorations(stack: &ItemStack) -> Vec<(String, u16, f64, f64, f32)
                 kind,
                 number(e.get("x")),
                 number(e.get("z")),
-                number(e.get("rotation")) as f32,
+                jcast::d2f(number(e.get("rotation"))),
             ))
         })
         .collect()
@@ -884,10 +885,10 @@ pub fn render_biome_preview(
                 sample_y,
                 (start_z + row) * scale,
             );
-            is_watery[(row * 128 + column) as usize] = watery(pos);
+            is_watery[jcast::index(row * 128 + column)] = watery(pos);
         }
     }
-    let at = |x: i32, z: i32| is_watery[(z * 128 + x) as usize];
+    let at = |x: i32, z: i32| is_watery[jcast::index(z * 128 + x)];
     for mx in 1..127 {
         for mz in 1..127 {
             let mut water = 0;
@@ -904,7 +905,7 @@ pub fn render_biome_preview(
                 new = color::COLOR_ORANGE;
                 if water > 7 && mz % 2 == 0 {
                     let wave =
-                        (mx + (soulshale_base::math::sin(f64::from(mz)) * 7.0) as i32) / 8 % 5;
+                        (mx + jcast::f2i(soulshale_base::math::sin(f64::from(mz)) * 7.0)) / 8 % 5;
                     match wave {
                         0 | 4 => brightness = Brightness::Low,
                         1 | 3 => brightness = Brightness::Normal,
@@ -1011,7 +1012,7 @@ pub fn exploration_map(
     let id = map_id(&map)?;
     let mut watery = explorer.water_on_map_outlines(&terrain);
     maps.with(id, |data| {
-        render_biome_preview(data, sea_level, &mut *watery)
+        render_biome_preview(data, sea_level, &mut *watery);
     });
     add_target_decoration(&mut map, found, "+", &request.decoration);
     Some(map)

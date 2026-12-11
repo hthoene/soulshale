@@ -11,7 +11,7 @@ pub(super) fn bool_tag(v: bool) -> Tag {
     Tag::Byte(i8::from(v))
 }
 
-fn opt_component_nbt(c: &mut Compound, name: &str, v: &Option<Box<Component>>) {
+fn opt_component_nbt(c: &mut Compound, name: &str, v: Option<&Component>) {
     if let Some(v) = v {
         c.insert(name, v.to_nbt());
     }
@@ -42,7 +42,7 @@ pub(super) fn content_to_nbt(content: &Content, c: &mut Compound) {
         }
         Content::Selector { pattern, separator } => {
             c.insert("selector", pattern.as_str());
-            opt_component_nbt(c, "separator", separator);
+            opt_component_nbt(c, "separator", separator.as_deref());
         }
         Content::Keybind(k) => c.insert("keybind", k.as_str()),
         Content::Nbt {
@@ -59,7 +59,7 @@ pub(super) fn content_to_nbt(content: &Content, c: &mut Compound) {
             if *plain {
                 c.insert("plain", bool_tag(true));
             }
-            opt_component_nbt(c, "separator", separator);
+            opt_component_nbt(c, "separator", separator.as_deref());
             match source {
                 NbtSource::Entity(s) => c.insert("entity", s.as_str()),
                 NbtSource::Block(s) => c.insert("block", s.as_str()),
@@ -81,7 +81,7 @@ pub(super) fn content_to_nbt(content: &Content, c: &mut Compound) {
                     }
                 }
             }
-            opt_component_nbt(c, "fallback", fallback);
+            opt_component_nbt(c, "fallback", fallback.as_deref());
         }
     }
 }

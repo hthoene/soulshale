@@ -280,6 +280,7 @@ impl ServerWorld {
         spec: &WorldSpec,
         scheduler: Box<dyn soulshale_server::Scheduler>,
     ) -> Result<Self, String> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
         crate::assert_vanilla_environment();
         install();
         soulshale_game::mob::set_parity_shuffle_seed(Some(PARITY_SHUFFLE_SEED));
@@ -289,7 +290,6 @@ impl ServerWorld {
         if spec.weather != "clear" {
             return Err("scenarios across dimensions have clear weather".to_owned());
         }
-        static NEXT: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
             "soulshale-dimensions-{}-{}",
             std::process::id(),
@@ -314,10 +314,11 @@ impl ServerWorld {
         std::fs::write(
             dir.join("server.properties"),
             format!(
-                "level-seed={}\nview-distance={VIEW_DISTANCE}\nsimulation-distance={VIEW_DISTANCE}\n\
+                "level-seed={}\nview-distance={}\nsimulation-distance={VIEW_DISTANCE}\n\
                  online-mode=false\nmax-tick-time=-1\npause-when-empty-seconds=0\n\
                  spawn-protection=0\ngamemode=survival\ngenerate-structures={}\n",
                 spec.seed,
+                spec.view_distance,
                 spec.snapshot.is_none()
             ),
         )
@@ -399,6 +400,7 @@ impl ServerWorld {
             clients: crate::client_view::ClientViews::with_attributes(spec.client_attributes)
                 .with_combat(spec.client_combat)
                 .with_effects(spec.client_effects)
+                .with_particles(spec.client_particles)
                 .with_waypoints(spec.client_waypoints),
             use_echoes: Vec::new(),
             client_players: Vec::new(),
@@ -611,9 +613,19 @@ impl ServerWorld {
             let capture = Arc::new(Capture::default());
             self.captures
                 .push((spec.name.clone(), Arc::clone(&capture)));
-            self.server.join_into_sink(&spec.name, uuid, capture)
+            self.server.join_with_view_distance(
+                &spec.name,
+                uuid,
+                Some(capture as _),
+                u8::try_from(self.spec.view_distance).unwrap_or(2),
+            )
         } else {
-            self.server.join_without_network(&spec.name, uuid)
+            self.server.join_with_view_distance(
+                &spec.name,
+                uuid,
+                None,
+                u8::try_from(self.spec.view_distance).unwrap_or(2),
+            )
         };
         self.players.push((spec.name.clone(), tx));
         if spec.client {
@@ -981,7 +993,7 @@ impl ScenarioWorld for ServerWorld {
     /// other entities in the overworld.
     fn add_entities(&mut self, entities: &[EntitySpec], entity_seed: i64) -> Result<(), String> {
         for (i, spec) in entities.iter().enumerate() {
-            if spec.is_player() {
+            if spec.is_player() && spec.join.is_none() {
                 self.add_player(spec, i)?;
             }
         }
@@ -1016,6 +1028,10 @@ impl ScenarioWorld for ServerWorld {
         }
         self.level_mut().set_entity_seed(entity_seed);
         Ok(())
+    }
+
+    fn join(&mut self, spec: &EntitySpec, index: usize) -> Result<(), String> {
+        self.add_player(spec, index)
     }
 
     fn level_rng(&mut self) -> Option<i64> {
@@ -1196,7 +1212,7 @@ impl ScenarioWorld for ServerWorld {
                     soulshale_protocol::packets::play::serverbound::Interact {
                         entity_id,
                         hand: Hand::MainHand,
-                        location: Default::default(),
+                        location: soulshale_protocol::types::LpVec3::default(),
                         using_secondary_action: false,
                     },
                 ),

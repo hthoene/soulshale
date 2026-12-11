@@ -4,6 +4,7 @@
 //! Climate values are floats quantized to `long`s (`value * 10000`, truncated); every comparison
 //! and distance works on the quantized values with Java's wrapping `long` arithmetic.
 
+use soulshale_base::jcast;
 use std::fmt;
 use std::sync::{Mutex, PoisonError};
 
@@ -20,13 +21,13 @@ const QUANTIZATION_FACTOR: f32 = 10000.0;
 /// `Climate.quantizeCoord(coord)`: `(long)(coord * 10000.0F)` (saturating, NaN gives 0).
 #[inline]
 pub fn quantize_coord(coord: f32) -> i64 {
-    (coord * QUANTIZATION_FACTOR) as i64
+    jcast::f2l(coord * QUANTIZATION_FACTOR)
 }
 
 /// `Climate.unquantizeCoord(coord)`.
 #[inline]
 pub fn unquantize_coord(coord: i64) -> f32 {
-    coord as f32 / QUANTIZATION_FACTOR
+    jcast::l2f(coord) / QUANTIZATION_FACTOR
 }
 
 /// `Climate.target(temperature, humidity, continentalness, erosion, depth, weirdness)`.
@@ -85,6 +86,7 @@ impl Parameter {
 
     /// `span(other)`: the smallest interval containing both.
     #[inline]
+    #[must_use]
     pub fn union(&self, other: &Self) -> Self {
         Self {
             min: self.min.min(other.min),
@@ -200,7 +202,7 @@ impl ParameterPoint {
 
 /// A JSON number as Java's `Codec.FLOAT` reads it.
 pub(crate) fn json_f32(v: &Value) -> Option<f32> {
-    v.as_f64().map(|f| f as f32)
+    v.as_f64().map(jcast::d2f)
 }
 
 /// `ExtraCodecs.intervalCodec` bounds: a number, `[min, max]` or `{"min", "max"}`.
@@ -275,9 +277,9 @@ impl ClimateCache {
         sample: impl FnOnce() -> TargetPoint,
         search: impl FnOnce(&TargetPoint, Option<u32>) -> u32,
     ) -> u32 {
-        let hash = (quart_x as u32 as u64)
+        let hash = u64::from(quart_x.cast_unsigned())
             .wrapping_mul(0x9E37_79B9_7F4A_7C15)
-            .wrapping_add((quart_z as u32 as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F));
+            .wrapping_add(u64::from(quart_z.cast_unsigned()).wrapping_mul(0xC2B2_AE3D_27D4_EB4F));
         let shard = &self.shards[(hash >> 59) as usize % Self::SHARDS];
         let key = (quart_x, quart_z);
         let hint_key = hint_key(hint);
@@ -507,6 +509,10 @@ impl<T> ParameterList<T> {
 
     /// `tree.search(target, hint)`: the index of the closest value, the search starting from
     /// the leaf `hint` (a previous result).
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub fn search_index(&self, target: &TargetPoint, hint: Option<u32>) -> u32 {
         self.tree
             .search(&target.to_parameter_array(), hint.map(|i| i as usize)) as u32
@@ -524,6 +530,10 @@ impl<T> ParameterList<T> {
     /// does. With an empty cache the result is the first closest leaf in tree order. Use one cache
     /// per list.
     #[inline]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub fn find_value(&self, target: &TargetPoint, cache: &mut SearchCache) -> &T {
         let index = self
             .tree
@@ -549,6 +559,10 @@ impl<T> ParameterList<T> {
 
 impl DepthClasses {
     /// Groups the entries (`spaces`, searched by `tree`) by depth parameter.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     fn build(spaces: &[[Parameter; 7]], tree: &RTree) -> Option<Self> {
         let mut depths: Vec<Parameter> = Vec::new();
         for space in spaces {

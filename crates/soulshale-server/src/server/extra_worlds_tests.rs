@@ -202,7 +202,7 @@ fn extra_worlds_load_move_players_and_unload() {
 
     // A player goes into the lobby and back; a world with players stays loaded.
     let uuid = 0x1234;
-    let _inbound = server.join_unread("Traveller", uuid, None);
+    let _inbound = server.join_unread("Traveller", uuid, None, 2);
     for _ in 0..3 {
         server.step_once();
     }
@@ -327,6 +327,7 @@ fn new_worlds_prepare_off_the_server_thread() {
         generate_structures: true,
         dimension_type: None,
         spawn: None,
+        base: String::new(),
     };
     let void = server.open_world_in_background(&spec, true).unwrap();
     assert!(!server.global.dimensions.is_loaded(void));
@@ -348,6 +349,7 @@ fn new_worlds_prepare_off_the_server_thread() {
     let fixed = crate::worlds::WorldSpec {
         name: "Fixed".to_owned(),
         spawn: Some(([0.5, 96.0, 0.5], 90.0)),
+        base: String::new(),
         ..spec
     };
     let fixed = server.open_world_in_background(&fixed, true).unwrap();
@@ -383,6 +385,7 @@ fn global_callbacks_use_every_world_and_open_worlds_at_once() {
             structures: true,
             dimension_type: "",
             spawn: None,
+            base: "",
         };
         {
             let mut worlds = lent::LentWorlds::new(&mut server);
@@ -452,7 +455,7 @@ fn rcon_sees_commands_in_other_dimensions() {
             text.unwrap_or_else(|| panic!("{name}: `{line}` answered at once"))
         };
         let uuid = 0x4730;
-        let _inbound = server.join_unread("Traveller", uuid, None);
+        let _inbound = server.join_unread("Traveller", uuid, None, 2);
         for _ in 0..3 {
             server.step_once();
         }

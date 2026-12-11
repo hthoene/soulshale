@@ -2,6 +2,13 @@
 //! tie (stored ticks of different chunks share sub-tick values): fastutil's
 //! `Long2LongOpenHashMap` (`nextTickForContainer`) and `java.util.PriorityQueue`
 //! (`containersToTick`).
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "Java's HashCommon.mix and fastutil table sizing, ported cast for cast"
+)]
 
 /// `Hash.DEFAULT_LOAD_FACTOR`.
 const LOAD_FACTOR: f64 = 0.75;
@@ -11,9 +18,9 @@ const INITIAL_SIZE: usize = 16;
 /// `HashCommon.mix(long)`.
 #[inline]
 fn mix(x: i64) -> usize {
-    let h = x.wrapping_mul(0x9E37_79B9_7F4A_7C15_u64 as i64);
-    let h = h ^ ((h as u64) >> 32) as i64;
-    (h ^ ((h as u64) >> 16) as i64) as u64 as usize
+    let h = x.wrapping_mul((0x9E37_79B9_7F4A_7C15_u64).cast_signed());
+    let h = h ^ (h.cast_unsigned() >> 32) as i64;
+    (h ^ (h.cast_unsigned() >> 16) as i64) as u64 as usize
 }
 
 /// `HashCommon.arraySize(expected, f)`.
@@ -185,7 +192,7 @@ impl Long2LongMap {
     /// One pass of `Long2LongMaps.fastIterator` over the entries: `f` may change the value and
     /// returns whether the entry stays (`false`: `iterator.remove()`).
     pub(super) fn retain(&mut self, mut f: impl FnMut(i64, &mut i64) -> bool) {
-        let mut pos = self.n as isize;
+        let mut pos = self.n.cast_signed();
         let mut c = self.size;
         let mut must_return_null_key = self.contains_null_key;
         let mut wrapped: Vec<i64> = Vec::new();
@@ -199,7 +206,7 @@ impl Long2LongMap {
                 loop {
                     pos -= 1;
                     if pos < 0 {
-                        let k = wrapped[(-pos - 1) as usize];
+                        let k = wrapped[(-pos - 1).cast_unsigned()];
                         let mask = self.mask();
                         let mut p = mix(k) & mask;
                         while self.key[p] != k {
@@ -207,8 +214,8 @@ impl Long2LongMap {
                         }
                         break (p, true);
                     }
-                    if self.key[pos as usize] != 0 {
-                        break (pos as usize, false);
+                    if self.key[pos.cast_unsigned()] != 0 {
+                        break (pos.cast_unsigned(), false);
                     }
                 }
             };

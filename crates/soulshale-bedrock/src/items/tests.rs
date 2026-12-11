@@ -108,7 +108,7 @@ fn every_java_item_maps_to_a_bedrock_item() {
     let stone = ItemId::by_name("minecraft:stone").map_or(0, |i| i.0);
     let (id, _) = items.bedrock(stone);
     assert_ne!(items.block.get(usize::from(stone)), Some(&0));
-    assert!(!items.creative.is_empty());
+    assert!(!items.creative.is_empty(), "empty");
     assert!(items.creative(1, &Enchantments::default()).is_some());
     // Creative potions and enchanted books carry their Java components.
     let ench = Enchantments::from_names(&["minecraft:protection".to_owned()]);

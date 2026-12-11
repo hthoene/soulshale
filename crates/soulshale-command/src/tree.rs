@@ -307,33 +307,30 @@ impl<C: Copy> Dispatcher<C> {
             NodeKind::Argument { name, .. } => name.clone(),
             NodeKind::Root => String::new(),
         };
-        let id = match self.child(parent, &name) {
-            Some(existing) => {
-                if let Some(node) = self.nodes.get_mut(existing.0)
-                    && command.is_some()
-                {
-                    node.command = command;
-                }
-                existing
+        let id = if let Some(existing) = self.child(parent, &name) {
+            if let Some(node) = self.nodes.get_mut(existing.0)
+                && command.is_some()
+            {
+                node.command = command;
             }
-            None => {
-                let id = NodeId(self.nodes.len());
-                self.nodes.push(Node {
-                    kind,
-                    children: Vec::new(),
-                    requirement,
-                    command,
-                    redirect,
-                    modifier,
-                    forks,
-                    suggests,
-                    literal_suggestions,
-                });
-                if let Some(p) = self.nodes.get_mut(parent.0) {
-                    p.children.push(id);
-                }
-                id
+            existing
+        } else {
+            let id = NodeId(self.nodes.len());
+            self.nodes.push(Node {
+                kind,
+                children: Vec::new(),
+                requirement,
+                command,
+                redirect,
+                modifier,
+                forks,
+                suggests,
+                literal_suggestions,
+            });
+            if let Some(p) = self.nodes.get_mut(parent.0) {
+                p.children.push(id);
             }
+            id
         };
         for child in children {
             self.add_child(id, child);

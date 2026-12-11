@@ -24,6 +24,7 @@ pub enum HorizontalAxis {
 
 impl HorizontalAxis {
     /// The other horizontal axis.
+    #[must_use]
     pub fn other(self) -> Self {
         match self {
             Self::X => Self::Z,

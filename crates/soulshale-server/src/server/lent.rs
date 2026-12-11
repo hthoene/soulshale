@@ -13,36 +13,54 @@ use crate::global::Global;
 use crate::plugins::PluginWorld;
 use crate::world::{ServerWorld, WorldId};
 
-/// A world a world thread lent to the server thread. The thread waits until this is dropped.
+/// A world a world thread lent to the server thread: the world itself moves over, and dropping
+/// the value sends it back to its thread, which waits for it.
 pub(super) struct LentWorld {
-    world: *mut ServerWorld,
+    /// `None` only while it is dropped.
+    world: Option<Box<ServerWorld>>,
     id: WorldId,
-    /// Dropped with the value: wakes the waiting world thread.
-    _back: Sender<()>,
+    back: Sender<Box<ServerWorld>>,
 }
 
-// SAFETY: the world thread that owns the world does not touch it until the value is dropped
-// (it waits for `_back` to close), so the world is used by one thread at a time; `ServerWorld`
-// itself moves between threads (it is moved to its thread when that starts).
-unsafe impl Send for LentWorld {}
+impl LentWorld {
+    fn world(&mut self) -> Option<&mut ServerWorld> {
+        self.world.as_deref_mut()
+    }
+}
 
-/// Lends `world` until the server thread drops the [`LentWorld`] sent through `reply`. Runs on
-/// the world's thread between its messages.
-pub(super) fn lend(world: &mut ServerWorld, reply: Sender<LentWorld>, idle: impl FnOnce()) {
-    let (back, wait) = mpsc::channel::<()>();
+impl Drop for LentWorld {
+    fn drop(&mut self) {
+        if let Some(world) = self.world.take() {
+            // The thread waits for it; it is gone only when that thread is.
+            let _ = self.back.send(world);
+        }
+    }
+}
+
+/// Lends `world` until the server thread drops the [`LentWorld`] sent through `reply`, then
+/// returns it. Runs on the world's thread between its messages. `None` only if the lent world
+/// was never dropped (leaked), so the world is gone.
+pub(super) fn lend(
+    world: Box<ServerWorld>,
+    reply: Sender<LentWorld>,
+    idle: impl FnOnce(),
+) -> Option<Box<ServerWorld>> {
+    let (back, wait) = mpsc::channel();
     let lent = LentWorld {
         id: world.id(),
-        world: std::ptr::from_mut(world),
-        _back: back,
+        world: Some(world),
+        back,
     };
-    let sent = reply.send(lent).is_ok();
-    // The server counts replies until every sender is gone.
-    drop(reply);
-    if sent {
-        idle();
-        // Returns once the server dropped the lent world (the sender closed).
-        let _ = wait.recv();
+    match reply.send(lent) {
+        Ok(()) => {
+            // The server counts replies until every sender is gone.
+            drop(reply);
+            idle();
+        }
+        // Not sent: dropping it sends the world straight back.
+        Err(unsent) => drop(unsent),
     }
+    wait.recv().ok()
 }
 
 /// The worlds of a server for one batch of global callbacks.
@@ -93,7 +111,7 @@ impl<'a> LentWorlds<'a> {
         }
     }
 
-    /// Opens an extra world now; its WORLD_LOAD event waits for the next global phase (the
+    /// Opens an extra world now; its `WORLD_LOAD` event waits for the next global phase (the
     /// plugin that opens it is in a call).
     fn open_now(&mut self, creator: &WorldCreator<'_>, create: bool) -> Result<u32, Status> {
         let spec = crate::worlds::WorldSpec::from_creator(creator)?;
@@ -149,11 +167,10 @@ impl LentWorlds<'_> {
     pub(super) fn overworld_and_others(
         &mut self,
     ) -> Option<(&mut ServerWorld, crate::commands::OtherLevels<'_>)> {
-        let mut worlds = self.lent.iter_mut().map(|slot| {
-            // SAFETY: each lent world is a different world whose thread waits while it is lent
-            // (see `LentWorld`); the references live no longer than this borrow of `self`.
-            slot.as_mut().map(|lent| unsafe { &mut *lent.world })
-        });
+        let mut worlds = self
+            .lent
+            .iter_mut()
+            .map(|slot| slot.as_mut().and_then(LentWorld::world));
         let overworld = worlds.next().flatten()?;
         let others = std::iter::once(None)
             .chain(worlds.map(|w| w.map(ServerWorld::level_mut)))
@@ -180,12 +197,11 @@ impl GlobalWorlds for LentWorlds<'_> {
         };
         let world = match &mut self.server.worlds {
             Worlds::Sequential(worlds) => worlds.get_mut(index).and_then(Option::as_mut),
-            Worlds::Parallel(_) => match self.lent.get_mut(index).and_then(Option::as_mut) {
-                // SAFETY: the world's thread waits while the world is lent (see `LentWorld`),
-                // and `self` holds it no longer than this borrow.
-                Some(lent) => Some(unsafe { &mut *lent.world }),
-                None => None,
-            },
+            Worlds::Parallel(_) => self
+                .lent
+                .get_mut(index)
+                .and_then(Option::as_mut)
+                .and_then(LentWorld::world),
         };
         match world {
             Some(world) => f(&mut PluginWorld(world, &self.global)),

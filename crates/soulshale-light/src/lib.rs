@@ -32,10 +32,15 @@
 //! sky sources in every row or in none, so these rules give the same levels as plain
 //! propagation, cell by cell (the light sweep's sky platforms check it). Only the sections sent
 //! with data differ: ours are the ones up to the chunk's highest section with blocks.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "cell and section indices of a light region fit their packed u32 form"
+)]
 
 mod facts;
 mod update;
 
+use soulshale_base::jcast;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -80,7 +85,7 @@ impl BfsLightEngine {
                 }
                 let filled = (0..chunk.section_count())
                     .position(|index| !chunk.section_blocks(index).is_empty())?;
-                Some(filled as i32 - 1)
+                Some(jcast::len(filled) - 1)
             })
             .min()
             .unwrap_or(i32::MAX);
@@ -287,13 +292,15 @@ fn border_storage(chunks: &[Option<&Chunk>], size: usize) -> Vec<[bool; 2]> {
         .collect();
     (0..chunks.len())
         .map(|i| {
-            let (x, z) = ((i % size) as isize, (i / size) as isize);
+            let (x, z) = ((i % size).cast_signed(), (i / size).cast_signed());
             let mut store = [false; 2];
             for dz in -1..=1 {
                 for dx in -1..=1 {
                     let (nx, nz) = (x + dx, z + dz);
-                    if (0..size as isize).contains(&nx) && (0..size as isize).contains(&nz) {
-                        let f = filled[nz as usize * size + nx as usize];
+                    if (0..size.cast_signed()).contains(&nx)
+                        && (0..size.cast_signed()).contains(&nz)
+                    {
+                        let f = filled[nz.cast_unsigned() * size + nx.cast_unsigned()];
                         store[0] |= f[0];
                         store[1] |= f[1];
                     } else {
@@ -323,7 +330,7 @@ fn bottom_open(chunk: &Chunk) -> bool {
 /// Position of grid cell `i` (row-major, z then x).
 #[inline]
 fn grid_pos(origin: ChunkPos, size: i32, i: usize) -> ChunkPos {
-    let i = i as i32;
+    let i = jcast::len(i);
     ChunkPos::new(origin.x + i % size, origin.z + i / size)
 }
 

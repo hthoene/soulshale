@@ -217,9 +217,7 @@ pub fn breed(
     let pick = if horse_like {
         true
     } else {
-        ents.mob_mut(parent)
-            .map(|m| m.random.next_boolean())
-            .unwrap_or(true)
+        ents.mob_mut(parent).is_none_or(|m| m.random.next_boolean())
     };
     child.variant = if pick { va } else { vb };
     if kind == Kind::Sheep {
@@ -691,7 +689,7 @@ fn mob_interact(
     level: &Level,
     ents: &mut Entities,
     env: &mut Env<'_>,
-    _cx: &mut MobContext,
+    cx: &mut MobContext,
     player: EntityId,
     target: EntityId,
     hand: Hand,
@@ -735,7 +733,7 @@ fn mob_interact(
         return r;
     }
     // `mobInteract`.
-    let r = own_interact(level, ents, env, _cx, player, target, hand, sneaking, stack);
+    let r = own_interact(level, ents, env, cx, player, target, hand, sneaking, stack);
     if r.consumes() {
         interacted(ents, env);
     }
@@ -748,7 +746,7 @@ fn own_interact(
     level: &Level,
     ents: &mut Entities,
     env: &mut Env<'_>,
-    _cx: &mut MobContext,
+    cx: &mut MobContext,
     player: EntityId,
     target: EntityId,
     hand: Hand,
@@ -762,7 +760,7 @@ fn own_interact(
             level,
             ents,
             env,
-            cx: _cx,
+            cx,
             player,
             target,
             hand,

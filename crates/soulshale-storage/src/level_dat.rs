@@ -51,6 +51,10 @@ pub struct Spawn {
 
 /// The contents of `level.dat`'s `Data` compound.
 #[derive(Clone, Debug, PartialEq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the independent flags of Vanilla's level.dat"
+)]
 pub struct LevelData {
     /// `LevelName`.
     pub level_name: String,
@@ -286,33 +290,30 @@ impl LevelData {
         let legacy_difficulty = int(take("Difficulty"));
         let legacy_locked = take("DifficultyLocked");
         let legacy_hardcore = take("hardcore");
-        match take("difficulty_settings") {
-            Some(Tag::Compound(settings)) => {
-                if let Some(name) = settings.get("difficulty").and_then(Tag::as_str) {
-                    name.clone_into(&mut out.difficulty);
-                }
-                let flag = |name| {
-                    settings
-                        .get(name)
-                        .and_then(Tag::as_i64)
-                        .is_some_and(|v| v != 0)
-                };
-                out.hardcore = flag("hardcore");
-                out.difficulty_locked = flag("locked");
+        if let Some(Tag::Compound(settings)) = take("difficulty_settings") {
+            if let Some(name) = settings.get("difficulty").and_then(Tag::as_str) {
+                name.clone_into(&mut out.difficulty);
             }
-            _ => {
-                if let Some(id) = legacy_difficulty {
-                    out.difficulty = match id {
-                        0 => "peaceful",
-                        1 => "easy",
-                        3 => "hard",
-                        _ => "normal",
-                    }
-                    .to_owned();
+            let flag = |name| {
+                settings
+                    .get(name)
+                    .and_then(Tag::as_i64)
+                    .is_some_and(|v| v != 0)
+            };
+            out.hardcore = flag("hardcore");
+            out.difficulty_locked = flag("locked");
+        } else {
+            if let Some(id) = legacy_difficulty {
+                match id {
+                    0 => "peaceful",
+                    1 => "easy",
+                    3 => "hard",
+                    _ => "normal",
                 }
-                out.difficulty_locked = flag(legacy_locked, false);
-                out.hardcore = flag(legacy_hardcore, false);
+                .clone_into(&mut out.difficulty);
             }
+            out.difficulty_locked = flag(legacy_locked, false);
+            out.hardcore = flag(legacy_hardcore, false);
         }
         if data.get(SOULSHALE).is_none()
             && let Some(own) = data.remove(LEGACY)

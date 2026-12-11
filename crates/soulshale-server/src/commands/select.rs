@@ -445,15 +445,7 @@ pub(crate) fn select(
                 ..t
             })
     };
-    // Vanished players are out of reach of the players that do not see them (names,
-    // `@a`, `@p`, ...); the console, functions and command blocks reach everybody.
-    let known = crate::operator::vanish::known_to(global, source.receiver_uuid());
-    let shown = |t: &Target| !t.is_player() || known(t.uuid);
-    let players = || {
-        let mut online = online_players(entities, global, here);
-        online.retain(|p| known(p.uuid));
-        online
-    };
+    let players = || online_players(entities, global, here);
     if let Some(name) = &selector.player_name {
         // `getPlayerByName`, made unambiguous: the exact spelling, else the only player
         // spelt like it in another case.
@@ -477,10 +469,7 @@ pub(crate) fn select(
     }
     if let Some(uuid) = selector.uuid {
         if let Some(id) = find_uuid(entities, uuid) {
-            return local(entities, here, id)
-                .filter(shown)
-                .into_iter()
-                .collect();
+            return local(entities, here, id).into_iter().collect();
         }
         let other = env.other_levels().find_map(|(world, level)| {
             remote(&level.entities, world, find_uuid(&level.entities, uuid)?)
@@ -553,7 +542,6 @@ pub(crate) fn select(
                 continue;
             }
             if let Some(t) = local(entities, here, id)
-                && shown(&t)
                 && matches(selector, &t, &ctx)
             {
                 found.push(t);

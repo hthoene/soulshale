@@ -170,6 +170,10 @@ pub struct StateProperty {
 }
 
 /// `ceil(2^32 / d)` for a divisor `d` of at least 2, 0 for 1 ([`div`] then divides by 1).
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "`d` is at least 2, so the quotient is at most 2^31"
+)]
 const fn magic(d: u16) -> u32 {
     if d <= 1 {
         0
@@ -207,6 +211,10 @@ impl StateProperty {
 
     /// `(state - first_state) / stride % count` without a division.
     #[inline]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a remainder modulo the `u16` count fits a `u16`"
+    )]
     fn index_of(self, state: BlockState) -> u16 {
         let quotient = div(u32::from(state.0 - self.first_state), self.stride_magic);
         (quotient - div(quotient, self.count_magic) * u32::from(self.count)) as u16
@@ -441,7 +449,7 @@ mod tests {
         }
         for d in 1..=u16::MAX {
             let m = magic(d);
-            for x in [0, 1, d - 1, d, u32::from(u16::MAX) as u16] {
+            for x in [0, 1, d - 1, d, u16::MAX] {
                 assert_eq!(div(u32::from(x), m), u32::from(x / d), "{x} / {d}");
             }
         }

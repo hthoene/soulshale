@@ -12,6 +12,7 @@
 //! `target/real-clients/` (or `--work`). Needs Java, Xvfb and xdotool (ImageMagick `import` for
 //! the screenshots, optional). Not part of the quick check: a run takes minutes.
 
+use std::fmt::Write as _;
 use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -130,8 +131,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         if Command::new("which")
             .arg(tool)
             .output()
-            .map(|out| !out.status.success())
-            .unwrap_or(false)
+            .is_ok_and(|out| !out.status.success())
         {
             return Err(format!(
                 "{tool} not found: real clients need Xvfb and xdotool (apt install xvfb xdotool)"
@@ -160,20 +160,19 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         None => PathBuf::from("java"),
     };
 
-    let binary = match &o.binary {
-        Some(b) => b.clone(),
-        None => {
-            let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-            crate::devenv::run(Command::new(&cargo).current_dir(root).args([
-                "build",
-                "--locked",
-                "--profile",
-                &o.profile,
-                "-p",
-                "soulshale",
-            ]))?;
-            crate::target_dir(root).join(&o.profile).join("soulshale")
-        }
+    let binary = if let Some(b) = &o.binary {
+        b.clone()
+    } else {
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+        crate::devenv::run(Command::new(&cargo).current_dir(root).args([
+            "build",
+            "--locked",
+            "--profile",
+            &o.profile,
+            "-p",
+            "soulshale",
+        ]))?;
+        crate::target_dir(root).join(&o.profile).join("soulshale")
     };
     let binary =
         std::fs::canonicalize(&binary).map_err(|e| format!("{}: {e}", binary.display()))?;
@@ -427,8 +426,7 @@ impl Server {
             let exited = server
                 .child
                 .lock()
-                .map(|mut c| c.try_wait().ok().flatten().is_some())
-                .unwrap_or(true);
+                .map_or(true, |mut c| c.try_wait().ok().flatten().is_some());
             if exited {
                 break;
             }
@@ -513,8 +511,7 @@ impl Rcon {
         let id = rest
             .get(..4)
             .and_then(|b| b.try_into().ok())
-            .map(i32::from_le_bytes)
-            .unwrap_or(-1);
+            .map_or(-1, i32::from_le_bytes);
         let text = rest.get(8..len.saturating_sub(2)).unwrap_or_default();
         Ok((id, String::from_utf8_lossy(text).into_owned()))
     }
@@ -592,14 +589,14 @@ fn markdown(results: &[VersionResult]) -> String {
     }
     s.push('\n');
     for r in results {
-        s.push_str(&format!("| {} |", r.version));
+        let _ = write!(s, "| {} |", r.version);
         for step in STEPS {
             let cell = match r.steps.iter().find(|(n, _)| n == step) {
                 Some((_, Ok(_))) => "✅",
                 Some((_, Err(_))) => "❌",
                 None => "–",
             };
-            s.push_str(&format!(" {cell} |"));
+            let _ = write!(s, " {cell} |");
         }
         s.push('\n');
     }
@@ -608,17 +605,17 @@ fn markdown(results: &[VersionResult]) -> String {
         if failed.is_empty() && r.client_warnings.is_empty() && r.server_lines.is_empty() {
             continue;
         }
-        s.push_str(&format!("\n### {}\n", r.version));
+        let _ = write!(s, "\n### {}\n", r.version);
         for (n, x) in failed {
             if let Err(e) = x {
-                s.push_str(&format!("- {n}: {}\n", e.replace('\n', "\n  ")));
+                let _ = writeln!(s, "- {n}: {}", e.replace('\n', "\n  "));
             }
         }
         for w in r.client_warnings.iter().take(20) {
-            s.push_str(&format!("- client warning: `{w}`\n"));
+            let _ = writeln!(s, "- client warning: `{w}`");
         }
         for w in r.server_lines.iter().take(20) {
-            s.push_str(&format!("- server: `{w}`\n"));
+            let _ = writeln!(s, "- server: `{w}`");
         }
     }
     s
@@ -983,14 +980,14 @@ impl Session {
         // The window gets the keyboard focus (there is no window manager).
         let mut window = String::new();
         while window.is_empty() && start.elapsed() < Duration::from_secs(400) {
-            window = self
+            self
                 // By class: newer clients set a UTF-8 window name xdotool does not match.
                 .xdo(&["search", "--onlyvisible", "--class", "."])
                 .unwrap_or_default()
                 .lines()
                 .last()
                 .unwrap_or_default()
-                .to_owned();
+                .clone_into(&mut window);
             sleep_ms(500);
         }
         if window.is_empty() {
@@ -1009,7 +1006,7 @@ impl Session {
             format!("op {n}"),
             format!("gamemode survival {n}"),
             format!("clear {n}"),
-            format!("tp {n} {}.5 {y} 0.5", x),
+            format!("tp {n} {x}.5 {y} 0.5"),
         ])?;
         // The chunks around the platform load after the teleport.
         let start = Instant::now();
@@ -1110,7 +1107,7 @@ impl Session {
         )
     }
 
-    fn shift_click(&self, at: (String, String)) -> Result<()> {
+    fn shift_click(&self, at: &(String, String)) -> Result<()> {
         self.xdo(&[
             "mousemove",
             &at.0,
@@ -1140,7 +1137,7 @@ impl Session {
         self.screenshot("inventory");
         // Hotbar slot 0 of the inventory screen (176 × 166): shift-click moves the stack into
         // the main inventory.
-        self.shift_click(Self::slot(8, 142, 166))?;
+        self.shift_click(&Self::slot(8, 142, 166))?;
         sleep_ms(1000);
         self.key("Escape")?;
         sleep_ms(500);
@@ -1168,7 +1165,7 @@ impl Session {
         sleep_ms(1500);
         self.screenshot("chest");
         // Slot 0 of a single chest's screen (176 × 168).
-        self.shift_click(Self::slot(8, 18, 168))?;
+        self.shift_click(&Self::slot(8, 18, 168))?;
         sleep_ms(1000);
         self.key("Escape")?;
         sleep_ms(500);
@@ -1359,8 +1356,7 @@ fn start_xvfb() -> Result<(Child, String)> {
 /// Whether the answer of `list` names `name`.
 fn listed(list: &str, name: &str) -> bool {
     list.rsplit_once(':')
-        .map(|(_, names)| names.split(',').any(|n| n.trim() == name))
-        .unwrap_or(false)
+        .is_some_and(|(_, names)| names.split(',').any(|n| n.trim() == name))
 }
 
 fn sleep_ms(ms: u64) {

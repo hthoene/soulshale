@@ -48,14 +48,11 @@ pub(crate) fn resource_pack(p: &ServerProperties) -> Option<ResourcePackInfo> {
         let id = Uuid::from_name_bytes(url.as_bytes());
         log::warn!("resource-pack-id missing, using default of {id}");
         id
+    } else if let Some(id) = Uuid::parse(&p.resource_pack_id) {
+        id
     } else {
-        match Uuid::parse(&p.resource_pack_id) {
-            Some(id) => id,
-            None => {
-                log::warn!("Failed to parse '{}' into UUID", p.resource_pack_id);
-                return None;
-            }
-        }
+        log::warn!("Failed to parse '{}' into UUID", p.resource_pack_id);
+        return None;
     };
     Some(ResourcePackInfo {
         id,
@@ -241,14 +238,11 @@ fn admin_bind(bind: &str, server_ip: &str, port: i32, what: &str) -> Option<Sock
     let ip = if bind.is_empty() { server_ip } else { bind };
     let ip: IpAddr = if ip.is_empty() {
         IpAddr::from([0, 0, 0, 0])
+    } else if let Ok(ip) = ip.parse() {
+        ip
     } else {
-        match ip.parse() {
-            Ok(ip) => ip,
-            Err(_) => {
-                log::warn!("Invalid address {ip:?} for {what}; it stays off");
-                return None;
-            }
-        }
+        log::warn!("Invalid address {ip:?} for {what}; it stays off");
+        return None;
     };
     match u16::try_from(port) {
         Ok(port) if port > 0 => Some(SocketAddr::new(ip, port)),
@@ -376,7 +370,10 @@ mod tests {
         };
         assert_eq!(server_links(&p).len(), 1);
         p.bug_report_link = "javascript:alert(1)".into();
-        assert!(server_links(&p).is_empty());
+        assert_eq!(
+            server_links(&p),
+            [] as [soulshale_protocol::packets::common::ServerLink; 0]
+        );
     }
 
     #[test]

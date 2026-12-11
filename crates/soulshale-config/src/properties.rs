@@ -46,6 +46,11 @@ pub trait PropertyValue: Sized {
     fn parse(raw: &str) -> Option<Self>;
     /// Renders the value as written to the file.
     fn render(&self) -> String;
+    /// The nearest value within `[min, max]` if this one is outside; `None` if it is inside
+    /// (or the type has no order).
+    fn out_of_range(&self, _min: i64, _max: i64) -> Option<Self> {
+        None
+    }
 }
 
 impl PropertyValue for bool {
@@ -68,6 +73,11 @@ macro_rules! number_property_value {
             }
             fn render(&self) -> String {
                 self.to_string()
+            }
+            fn out_of_range(&self, min: i64, max: i64) -> Option<Self> {
+                let value = i64::from(*self);
+                let clamped = value.clamp(min, max);
+                (clamped != value).then(|| <$ty>::try_from(clamped).ok()).flatten()
             }
         }
     )*};
@@ -137,6 +147,26 @@ named_enum! {
 named_enum! {
     /// Compression of chunks in region files.
     RegionFileCompression { Deflate = "deflate", Lz4 = "lz4", None = "none" }
+}
+
+/// A parsed value within the property's range: one outside is replaced by the nearest bound
+/// with a warning (`simulation-distance=0` runs with 2).
+fn in_range<T: PropertyValue>(key: &str, value: T, range: Option<(i64, i64)>) -> T {
+    let Some((min, max)) = range else {
+        return value;
+    };
+    match value.out_of_range(min, max) {
+        Some(bound) => {
+            log::warn!(
+                "server.properties: {key}={} is outside the allowed range {min} to {max}, \
+                 using {}",
+                value.render(),
+                bound.render()
+            );
+            bound
+        }
+        None => value,
+    }
 }
 
 /// Picks a given value or the default. Internal to `properties!`.
@@ -210,7 +240,13 @@ macro_rules! properties {
                 $(
                     if let Some(raw) = map.get($key) {
                         match <$ty as PropertyValue>::parse(raw) {
-                            Some(value) => properties.$field = value,
+                            Some(value) => {
+                                properties.$field = in_range(
+                                    $key,
+                                    value,
+                                    pick!($(Some(($min, $max)))? ; None),
+                                );
+                            }
                             None => log::warn!(
                                 "server.properties: invalid value {raw:?} for {}, using {:?}",
                                 $key,
@@ -289,7 +325,9 @@ properties! {
     level_seed: String = "level-seed", String::new();
     /// World preset of new worlds.
     level_type: String = "level-type", "minecraft:normal".to_owned();
-    /// Log client IP addresses.
+    /// Log client IP addresses. `false`: Vanilla's login lines withhold them, and Soulshale
+    /// also leaves every other IP address out of the console, `logs/latest.log` and the control
+    /// socket (`<ip hidden>`), such as the answers of `ban-ip` and `banlist ips`.
     log_ips: bool = "log-ips", true;
     /// Maximum chained neighbour updates before skipping.
     max_chained_neighbor_updates: i32 = "max-chained-neighbor-updates", 1_000_000;

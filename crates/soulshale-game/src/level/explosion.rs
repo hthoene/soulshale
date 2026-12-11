@@ -481,7 +481,9 @@ impl Level {
         }
         let entity = source.and_then(|s| self.entities.store.get(s));
         let mut ev = crate::hooks::Event {
-            entity: entity.as_ref().map_or(0, |e| e.uuid()),
+            entity: entity
+                .as_ref()
+                .map_or(0, soulshale_world::entity::EntityRef::uuid),
             entity_type: entity
                 .as_ref()
                 .map_or_else(String::new, |e| e.kind().name().to_owned()),
@@ -528,7 +530,6 @@ impl Level {
         let Some(mut blast) = self.pending_blast.take() else {
             return;
         };
-        let scope = self.explosion_log_scope(blast.source);
         if blast.interaction != BlockInteraction::Keep {
             self.interact_with_blocks(
                 &mut blast.targets,
@@ -542,7 +543,6 @@ impl Level {
         if blast.fire {
             self.create_fire(&blast.targets);
         }
-        self.log_cause_end(scope);
     }
 
     /// `calculateExplodedPositions`: the blocks the rays reach, in the iteration order of

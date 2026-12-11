@@ -58,9 +58,9 @@ impl Server {
                     .and_then(|p| p.parse().ok())
                     .unwrap_or(1)
                     .max(1);
-                self.replay_list(&root, page)
+                Self::replay_list(&root, page)
             }
-            ["load", what] => match self.replay_find(&root, what) {
+            ["load", what] => match Self::replay_find(&root, what) {
                 Some((id, dir)) => match Recording::load(id.clone(), dir) {
                     Ok(recording) => {
                         let summary = format!(
@@ -145,7 +145,7 @@ impl Server {
         }
     }
 
-    pub(super) fn replay_find(&self, root: &Path, what: &str) -> Option<(String, PathBuf)> {
+    pub(super) fn replay_find(root: &Path, what: &str) -> Option<(String, PathBuf)> {
         let all = library(root);
         if let Ok(n) = what.parse::<usize>()
             && n >= 1
@@ -156,7 +156,7 @@ impl Server {
             .find(|(id, _)| id == what || id.ends_with(&format!("-{what}")))
     }
 
-    fn replay_list(&self, root: &Path, page: usize) -> Vec<Component> {
+    fn replay_list(root: &Path, page: usize) -> Vec<Component> {
         let all = library(root);
         if all.is_empty() {
             return vec![text(

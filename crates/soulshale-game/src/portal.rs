@@ -1015,20 +1015,19 @@ pub fn create_portal_by(
     }
     let obsidian = ids::OBSIDIAN.default_state();
     let found = full.or(partial).map(|(_, pos)| pos);
-    let corner = match found {
-        Some(pos) => pos,
-        None => {
-            let min_start = (min_y + 1).max(70);
-            let max_start = max_placeable - 9;
-            if max_start < min_start {
-                return None;
-            }
-            level.border.clamp_to_bounds(
-                f64::from(origin.x - dx),
-                f64::from(origin.y.clamp(min_start, max_start)),
-                f64::from(origin.z - dz),
-            )
+    let corner = if let Some(pos) = found {
+        pos
+    } else {
+        let min_start = (min_y + 1).max(70);
+        let max_start = max_placeable - 9;
+        if max_start < min_start {
+            return None;
         }
+        level.border.clamp_to_bounds(
+            f64::from(origin.x - dx),
+            f64::from(origin.y.clamp(min_start, max_start)),
+            f64::from(origin.z - dz),
+        )
     };
     if let Some(hooks) = level.hooks_for(soulshale_abi::events::event::PORTAL_CREATE) {
         let mut ev = crate::hooks::Event {
@@ -1041,27 +1040,25 @@ pub fn create_portal_by(
             return None;
         }
     }
-    let corner = match found {
-        Some(pos) => pos,
-        None => {
-            let start = corner;
-            let [sx, _, sz] = clockwise(direction).normal();
-            for side in -1..2 {
-                for width in 0..2 {
-                    for height in -1..3 {
-                        let state = if height < 0 {
-                            obsidian
-                        } else {
-                            BlockState::AIR
-                        };
-                        let pos =
-                            start.offset(dx * width + sx * side, height, dz * width + sz * side);
-                        level.set_block_and_update(pos, state);
-                    }
+    let corner = if let Some(pos) = found {
+        pos
+    } else {
+        let start = corner;
+        let [sx, _, sz] = clockwise(direction).normal();
+        for side in -1..2 {
+            for width in 0..2 {
+                for height in -1..3 {
+                    let state = if height < 0 {
+                        obsidian
+                    } else {
+                        BlockState::AIR
+                    };
+                    let pos = start.offset(dx * width + sx * side, height, dz * width + sz * side);
+                    level.set_block_and_update(pos, state);
                 }
             }
-            start
         }
+        start
     };
     for width in -1..3 {
         for height in -1..4 {
@@ -1179,14 +1176,14 @@ pub fn exit_portal_location(level: &Level) -> BlockPos {
 /// Whether an exit portal frame (`EnderDragonFight.exitPortalPattern`) is centred at `center`:
 /// the bedrock pillar, the ring with the rim and the bedrock base below.
 pub fn is_exit_portal_at(level: &Level, center: BlockPos) -> bool {
-    let bedrock =
-        |dx: i32, dy: i32, dz: i32| level.block(center.offset(dx, dy, dz)).is(ids::BEDROCK);
-    const RING: [&str; 7] = [
-        "  ###  ", " #   # ", "#     #", "#  #  #", "#     #", " #   # ", "  ###  ",
-    ];
     const BASE: [&str; 7] = [
         "       ", "  ###  ", " ##### ", " ##### ", " ##### ", "  ###  ", "       ",
     ];
+    const RING: [&str; 7] = [
+        "  ###  ", " #   # ", "#     #", "#  #  #", "#     #", " #   # ", "  ###  ",
+    ];
+    let bedrock =
+        |dx: i32, dy: i32, dz: i32| level.block(center.offset(dx, dy, dz)).is(ids::BEDROCK);
     let layer = |rows: &[&str; 7], dy: i32| {
         rows.iter().zip(-3..).all(|(row, dz)| {
             row.bytes()

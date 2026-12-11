@@ -43,7 +43,7 @@ fn vanilla_trades_load() {
     assert!(t.trades.iter().all(Option::is_some));
     assert!(t.sets.len() >= 68, "{}", t.sets.len());
     let set = &t.sets["minecraft:librarian/level_1"];
-    assert!(!set.trades.is_empty());
+    assert!(!set.trades.is_empty(), "empty");
     assert_eq!(
         set.random_sequence.as_deref(),
         Some("minecraft:trade_set/librarian/level_1")
@@ -92,12 +92,8 @@ fn nitwits_have_no_offers() {
     install_data();
     let mut level = crate::level::tests::flat_level();
     let id = villager(&mut level, "minecraft:nitwit", 1);
-    assert!(
-        merchant::offers_in_level(&mut level, id)
-            .expect("offers")
-            .0
-            .is_empty()
-    );
+    let offers = &merchant::offers_in_level(&mut level, id).expect("offers").0;
+    assert!(offers.is_empty(), "{offers:?}");
 }
 
 #[test]

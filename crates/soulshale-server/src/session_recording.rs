@@ -12,6 +12,8 @@
 //! - `world/`: `region/`, `entities/` and `poi/` of the overworld at the start (Anvil); of a
 //!   world in the own format they are copied into `world-own/` first and converted to Anvil
 //!   in the background (verified like `ss world-format`), then the folder is renamed to `world/`;
+//! - `complete`: an empty file written once the session ended and nothing writes into the
+//!   folder any more (it can be uploaded or moved);
 //! - `meta.json`: `format`, `seed`, `day_time`, `game_time`, `weather`, `difficulty`; written
 //!   again every minute, on a mark and at the end with `ticks` (so far), `ended`, `marked`,
 //!   `marks` (`[{"tick":t,"note":"..."}]`, `/soulshale session mark [<note>]`; the note is
@@ -93,6 +95,12 @@ pub(crate) struct SessionRecording {
 
 impl Drop for SessionRecording {
     fn drop(&mut self) {
+        // A session still running when the server stops ends here.
+        let running = self.session.take().map(|mut session| {
+            let _ = session.out.flush();
+            session.write_meta(true);
+            session.dir
+        });
         // A snapshot taken just before the server stops is still converted.
         if let Some(converting) = self.converting.take() {
             let _ = converting.join();
@@ -100,6 +108,19 @@ impl Drop for SessionRecording {
         if let Some(checkpointing) = self.checkpointing.take() {
             let _ = checkpointing.join();
         }
+        if let Some(dir) = running {
+            mark_complete(&dir);
+        }
+    }
+}
+
+/// File put into a session's folder once nothing writes into it any more (the snapshot is
+/// converted, the last checkpoint written): it can be uploaded or moved.
+pub(crate) const COMPLETE: &str = "complete";
+
+fn mark_complete(dir: &Path) {
+    if let Err(e) = std::fs::write(dir.join(COMPLETE), b"") {
+        log::warn!("Session {}: {e}", dir.display());
     }
 }
 
@@ -340,12 +361,11 @@ pub fn bedrock_players(packets: &str) -> Vec<String> {
         else {
             continue;
         };
-        let i = match moves.iter().position(|m| m.0 == player) {
-            Some(i) => i,
-            None => {
-                moves.push((player.to_owned(), 0, false));
-                moves.len() - 1
-            }
+        let i = if let Some(i) = moves.iter().position(|m| m.0 == player) {
+            i
+        } else {
+            moves.push((player.to_owned(), 0, false));
+            moves.len() - 1
         };
         match packet {
             "move_player_pos_rot" => moves[i].1 += 1,
@@ -478,6 +498,25 @@ impl SessionRecording {
         match thread {
             Ok(t) => self.checkpointing = Some(t),
             Err(e) => log::warn!("Session checkpoint at tick {tick}: {e}"),
+        }
+    }
+
+    /// Marks the ended session in `dir` [`COMPLETE`] once its snapshot conversion and last
+    /// checkpoint are written, on a thread of its own.
+    fn finish(&mut self, dir: PathBuf) {
+        let converting = self.converting.take();
+        let checkpointing = self.checkpointing.take();
+        let shown = dir.display().to_string();
+        let spawned = std::thread::Builder::new()
+            .name("session-finish".to_owned())
+            .spawn(move || {
+                for thread in [converting, checkpointing].into_iter().flatten() {
+                    let _ = thread.join();
+                }
+                mark_complete(&dir);
+            });
+        if let Err(e) = spawned {
+            log::warn!("Session {shown}: {e}");
         }
     }
 
@@ -714,7 +753,9 @@ impl SessionRecording {
                 session.tick,
                 session.dir.display()
             );
+            let dir = session.dir.clone();
             self.session = None;
+            self.finish(dir);
         } else if session.tick.is_multiple_of(200) {
             let _ = session.out.flush();
             if session.tick.is_multiple_of(1200) {

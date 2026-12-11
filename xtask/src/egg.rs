@@ -19,6 +19,7 @@
 //! rule a dropdown, everything else a text field; the order is the order of the egg.
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -443,7 +444,7 @@ pub fn render(root: &Path, kind: Egg) -> Result<String> {
         };
         let mut description = sentence(info.doc);
         if let Some((min, max)) = info.range {
-            description.push_str(&format!(" Range: {min} to {max}."));
+            let _ = write!(description, " Range: {min} to {max}.");
         }
         let minecraft = defaults.get(info.key).map_or("", String::as_str);
         let minecraft = if minecraft.is_empty() {
@@ -452,11 +453,12 @@ pub fn render(root: &Path, kind: Egg) -> Result<String> {
             minecraft
         };
         let keep = if fixed { KEEP } else { "Empty" };
-        description.push_str(&format!(
+        let _ = write!(
+            description,
             " {keep}: the value in server.properties (Minecraft's default: {minecraft}). \
              server.properties: {}.",
             info.key
-        ));
+        );
         entries.push(Entry {
             key: info.key.to_owned(),
             area: "Server".to_owned(),
@@ -700,7 +702,7 @@ fn render_versions(root: &Path) -> Result<String> {
     let versions = minecraft_versions(root)?;
     let mut out = VERSIONS_HEADER.to_owned();
     for v in versions {
-        out.push_str(&format!("{} {}\n", v.id, v.channel));
+        let _ = writeln!(out, "{} {}", v.id, v.channel);
     }
     Ok(out)
 }
@@ -723,10 +725,10 @@ fn rule_entries<R: RuleSet>(entries: &mut Vec<Entry>, scope: &str) {
         let mut description = sentence(info.doc);
         description.push_str(scope);
         if let Some((min, max)) = info.range {
-            description.push_str(&format!(" Range: {min} to {max}."));
+            let _ = write!(description, " Range: {min} to {max}.");
         }
         if let Some(keyword) = info.value.keyword {
-            description.push_str(&format!(" Also accepts {keyword}."));
+            let _ = write!(description, " Also accepts {keyword}.");
         }
         let keep = if info.key == "bedrock.port" {
             BEDROCK_PORT_EMPTY.to_owned()
@@ -736,7 +738,7 @@ fn rule_entries<R: RuleSet>(entries: &mut Vec<Entry>, scope: &str) {
                 "{keep}: soulshale.toml decides, else the profile ({profile} profile: {shown})."
             )
         };
-        description.push_str(&format!(" {keep} soulshale.toml: {}.", info.key));
+        let _ = write!(description, " {keep} soulshale.toml: {}.", info.key);
         let (area, sub) = info.group.split_once('.').unwrap_or((info.group, ""));
         let name = if sub.is_empty() {
             title(info.name)
@@ -825,7 +827,7 @@ fn title(key: &str) -> String {
         .join(" ")
 }
 
-/// Checks the egg against the PTDL_v2 format the panel imports, and every default value against
+/// Checks the egg against the `PTDL_v2` format the panel imports, and every default value against
 /// its own validation rules (the panel checks them when a server is created).
 pub fn check_format(egg: &str) -> Result<()> {
     let egg: Value = serde_json::from_str(egg).map_err(|e| format!("egg: {e}"))?;

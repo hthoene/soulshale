@@ -2,6 +2,7 @@
 //! shriekers, wardens): `VibrationSystem.Data` with its `VibrationSelector`, the validity and
 //! occlusion checks of `VibrationSystem.Listener`, and the `listener` NBT.
 
+use soulshale_base::jcast;
 use soulshale_base::{BlockPos, ChunkPos, Vec3};
 use soulshale_nbt::{Compound, List, Tag};
 use soulshale_world::entity::{EntityFlags, EntityId};
@@ -84,7 +85,7 @@ impl VibrationData {
         match self.candidate {
             Some((vibration, tick)) if tick < time => {
                 self.current = Some(vibration);
-                self.travel_time = vibration.distance.floor() as i32;
+                self.travel_time = jcast::f2i(vibration.distance.floor());
                 self.candidate = None;
                 true
             }
@@ -105,7 +106,7 @@ impl VibrationData {
         };
         let origin = v.pos;
         let destination = destination.unwrap_or(origin);
-        let initial = v.distance.floor() as i32;
+        let initial = jcast::f2i(v.distance.floor());
         let alpha = 1.0 - f64::from(self.travel_time) / f64::from(initial);
         let lerp = |a: f64, b: f64| a + alpha * (b - a);
         Some((
@@ -209,16 +210,20 @@ pub fn entity_listener_particles(
     }
 }
 
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "bit packing: the low bits are meant"
+)]
 fn uuid_ints(uuid: u128) -> Vec<i32> {
     (0..4)
-        .map(|i| (uuid >> (96 - 32 * i)) as u32 as i32)
+        .map(|i| ((uuid >> (96 - 32 * i)) as u32).cast_signed())
         .collect()
 }
 
 fn ints_uuid(v: &[i32]) -> Option<u128> {
     (v.len() == 4).then(|| {
         v.iter()
-            .fold(0u128, |acc, &w| acc << 32 | u128::from(w as u32))
+            .fold(0u128, |acc, &w| acc << 32 | u128::from(w.cast_unsigned()))
     })
 }
 
@@ -527,9 +532,9 @@ fn occluder_in_line(level: &Level, from: Vec3, to: Vec3) -> bool {
         lerp(-1.0e-7, from.z, to.z),
     );
     let (mut bx, mut by, mut bz) = (
-        from_x.floor() as i32,
-        from_y.floor() as i32,
-        from_z.floor() as i32,
+        jcast::d2i(from_x.floor()),
+        jcast::d2i(from_y.floor()),
+        jcast::d2i(from_z.floor()),
     );
     if occludes(bx, by, bz) {
         return true;

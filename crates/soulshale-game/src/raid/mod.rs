@@ -15,6 +15,7 @@ pub mod siege;
 mod snapshot;
 
 use soulshale_abi::events::raid_stop_reason;
+use soulshale_base::jcast;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 use soulshale_base::{BlockPos, SectionPos, Vec3};
 use soulshale_chunk::HeightmapKind;
@@ -34,7 +35,7 @@ use crate::level::Level;
 use crate::mob::fam::SpawnReason;
 use crate::mob::fam::illager::{self, raider};
 use crate::mob::spawn::{self, SpawnTable};
-use crate::mob::{Environment, Kind, MobData};
+use crate::mob::{Environment, Kind, MobData, constructor_y_rot};
 use crate::raid::snapshot::RaidSnapshot;
 use crate::survival::Effect;
 use crate::survival::rules::Difficulty;
@@ -332,12 +333,11 @@ impl Raid {
         update_health: bool,
         out: &mut Vec<Effect>,
     ) {
-        let i = match self.groups.iter().position(|g| g.0 == wave) {
-            Some(i) => i,
-            None => {
-                self.groups.push((wave, Vec::new()));
-                self.groups.len() - 1
-            }
+        let i = if let Some(i) = self.groups.iter().position(|g| g.0 == wave) {
+            i
+        } else {
+            self.groups.push((wave, Vec::new()));
+            self.groups.len() - 1
         };
         let group = &mut self.groups[i].1;
         group.retain(|m| m.uuid != member.uuid && m.id != member.id);
@@ -720,14 +720,13 @@ impl Raids {
             let t = total * (1.0 / posses.len() as f64);
             BlockPos::containing(t.x, t.y, t.z)
         };
-        let (id, new) = match self.raid_id_at(center) {
-            Some(id) => (id, false),
-            None => {
-                let raid = Raid::new(center, difficulty);
-                let id = self.unique_id();
-                self.raids.push((id, raid));
-                (id, true)
-            }
+        let (id, new) = if let Some(id) = self.raid_id_at(center) {
+            (id, false)
+        } else {
+            let raid = Raid::new(center, difficulty);
+            let id = self.unique_id();
+            self.raids.push((id, raid));
+            (id, true)
         };
         let raid = self.get_mut(id)?;
         let mut triggered = false;
@@ -856,7 +855,7 @@ fn load_raid(c: &Compound) -> Option<(i32, Raid)> {
     raid.post_raid_ticks = int(c, "post_raid_ticks").unwrap_or(0);
     raid.total_health = match c.get("total_health") {
         Some(Tag::Float(v)) => *v,
-        Some(Tag::Double(v)) => *v as f32,
+        Some(Tag::Double(v)) => jcast::d2f(*v),
         _ => 0.0,
     };
     raid.num_groups = int(c, "group_count").unwrap_or(0);
@@ -1109,7 +1108,8 @@ impl Raid {
                 + self.potential_bonus_spawns(kind, wave, cx.difficulty, bonus);
             let mut ravagers = 0;
             for _ in 0..n {
-                let mut mob = MobData::new(kind, crate::mob::new_entity_seed());
+                let seed = crate::mob::new_entity_seed();
+                let mut mob = MobData::new(kind, seed);
                 if !leader_set && can_be_leader(kind) {
                     // `setPatrolLeader(true)` also sets `patrolling`.
                     illager::st_mut(&mut mob).patrol_leader = true;
@@ -1118,7 +1118,8 @@ impl Raid {
                     leader_set = true;
                 }
                 let leader = illager::st(&mob).patrol_leader;
-                let id = self.join_new(level, raid_id, wave, mob, pos, cx);
+                let c = constructor_y_rot(seed);
+                let id = self.join_new(level, raid_id, wave, (mob, (c, (c, 0.0))), pos, cx);
                 if leader && let Some(id) = id {
                     self.put_leader(wave, id);
                 }
@@ -1136,9 +1137,11 @@ impl Raid {
                     };
                     ravagers += 1;
                     if let (Some(rk), Some(vehicle)) = (rider, id) {
-                        let mob = MobData::new(rk, crate::mob::new_entity_seed());
+                        let seed = crate::mob::new_entity_seed();
+                        let look = (0.0, (constructor_y_rot(seed), 0.0));
+                        let mob = (MobData::new(rk, seed), look);
+                        // `snapTo(pos, 0, 0)` afterwards: yaw 0, the head keeps its yaw.
                         if let Some(rider) = self.join_new(level, raid_id, wave, mob, pos, cx) {
-                            // `snapTo(pos, 0, 0)`: `Vec3.atBottomCenterOf(pos)`.
                             let at = Vec3::new(
                                 f64::from(pos.x) + 0.5,
                                 f64::from(pos.y),
@@ -1159,14 +1162,14 @@ impl Raid {
         self.wave_event(&level.entities, raid_id, wave);
     }
 
-    /// `joinRaid(level, wave, raider, pos, exists = false)` for a new raider: placed above
-    /// `pos`, finalized with `EVENT`, buffed and added to the world.
+    /// `joinRaid(level, wave, raider, pos, exists = false)` for a new raider with its yaw, head
+    /// and body yaw (`setPos` keeps the constructor's): placed above `pos`, finalized, added.
     fn join_new(
         &mut self,
         level: &mut Level,
         raid_id: i32,
         wave: i32,
-        mut mob: MobData,
+        (mut mob, look): (MobData, (f32, (f32, f32))),
         pos: BlockPos,
         cx: &mut RaidTick<'_>,
     ) -> Option<EntityId> {
@@ -1199,7 +1202,7 @@ impl Raid {
         let above = BlockPos::new(pos.x, pos.y + 1, pos.z);
         let special = crate::level::difficulty::at(level, above).special_multiplier();
         apply_raid_buffs(&mut mob, self, wave, special);
-        let id = spawn::add_mob_with(level, mob, at, 0.0, extra, SpawnReason::Event);
+        let id = spawn::add_mob_looking(level, mob, at, look, extra, SpawnReason::Event);
         if !level.entities.store.contains(id) {
             return None;
         }

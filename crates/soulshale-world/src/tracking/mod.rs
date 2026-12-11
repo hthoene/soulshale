@@ -163,6 +163,7 @@ impl TrackerSettings {
     }
 
     /// These settings with crowd mode.
+    #[must_use]
     pub fn with_crowd(mut self, crowd: CrowdSettings) -> TrackerSettings {
         self.crowd = crowd;
         self

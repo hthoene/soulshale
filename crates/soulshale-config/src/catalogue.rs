@@ -334,44 +334,6 @@ rules! {
             /// A named backup (`pre-trim`) before a world's first trim when backups are set up.
             backup_first: bool = "backup-first", Setting, vanilla = true;
         }
-        /// The block log (`/soulshale inspect`, `/soulshale blocklog lookup`, `/soulshale
-        /// rollback` and `restore`): who changed which block when, so that griefing can be
-        /// looked up and undone. Each world keeps its log in `<dimension folder>/blocklog/`,
-        /// compressed and only appended to, written in the background; the tick only notes the
-        /// changes. Off in the `vanilla` and `technical` profiles (no extra files), on in the
-        /// others: a change that was not logged cannot be rolled back later.
-        blocklog: BlockLogRules = "blocklog" {
-            /// Records block changes. Off: nothing is recorded and lookups find only what was
-            /// recorded before.
-            enabled: bool = "enabled", Setting, vanilla = false, paper = true, spigot = true;
-            /// Days entries are kept; older ones are deleted at the start and once a day.
-            /// 0 keeps them all.
-            keep_days: u32 = "keep-days", Setting, range = [0, 36_500], vanilla = 30;
-            /// MiB the log of one world may take on disk; the oldest entries go first.
-            /// 0: no limit.
-            max_size_mb: u32 = "max-size-mb", Setting, range = [0, 16_777_216], vanilla = 2048;
-            /// Records the blocks players break, place and change (doors, levers, buckets,
-            /// commands they run), with the blocks that fall off with them.
-            record_players: bool = "record-players", Setting, vanilla = true;
-            /// Records the items players put into and take out of containers.
-            record_containers: bool = "record-containers", Setting, vanilla = true;
-            /// Records sign texts players write.
-            record_signs: bool = "record-signs", Setting, vanilla = true;
-            /// Records the blocks explosions destroy (as `#tnt`, `#creeper`, ...).
-            record_explosions: bool = "record-explosions", Setting, vanilla = true;
-            /// Records fire spreading and burning blocks (as `#fire`).
-            record_fire: bool = "record-fire", Setting, vanilla = true;
-            /// Records water and lava flowing into air and away (as `#water`, `#lava`).
-            record_fluids: bool = "record-fluids", Setting, vanilla = true;
-            /// Records the blocks pistons move (as `#piston`).
-            record_pistons: bool = "record-pistons", Setting, vanilla = true;
-            /// Records the blocks mobs change (as `#enderman`, `#ravager`, ...).
-            record_entities: bool = "record-entities", Setting, vanilla = true;
-            /// Milliseconds per tick a rollback or restore may set blocks in a world; a large
-            /// one takes several ticks and the server keeps running meanwhile.
-            rollback_tick_millis: u32 = "rollback-tick-millis", Setting, range = [1, 1000],
-                vanilla = 20;
-        }
         /// The watchdog that detects a hanging server. The hard limit is `max-tick-time` in
         /// `server.properties`.
         watchdog: WatchdogRules = "watchdog" {
@@ -477,6 +439,12 @@ rules! {
             /// Query's full stat lists the server's plugins with their versions (Bukkit's
             /// `query-plugins`). Off: only the server's name and version.
             query_plugins: bool = "query-plugins", Security, vanilla = false, paper = true;
+            /// Path of a Unix socket for panels and automation (newline-delimited JSON:
+            /// commands with their feedback, state, save, backups, world export, the console
+            /// lines), relative to the server folder. The socket is only open to the server's
+            /// user and group. Empty: no socket. Unix only.
+            control_socket: String = "control-socket", Security, restart = true,
+                vanilla = String::new();
         }
         /// Limits of command parsing and tab completion (SEC-04, SEC-11).
         commands: CommandRules = "commands" {
@@ -534,6 +502,12 @@ rules! {
             /// (Vanilla).
             max_data_bytes: u32 = "max-data-bytes", Limit, range = [0, 1_073_741_824],
                 restart = true, vanilla = 0, paper = 8_388_608, spigot = 8_388_608;
+            /// Commands nobody may run: players, operators, command blocks, functions and the
+            /// console. They are left out of the command tree players get, so they are not
+            /// suggested either. An entry is a command (`"stop"`, also `minecraft:stop`) or a
+            /// command with subcommands (`"soulshale fork"`, also `/soul fork`). Only the
+            /// `admin` source of the control socket (`admin.control-socket`) runs them.
+            blocked: Vec<String> = "blocked", Setting, restart = true, vanilla = Vec::new();
         }
         /// Survival: time and weather.
         survival: SurvivalRules = "performance.survival" {
@@ -575,8 +549,9 @@ rules! {
             /// copied (the overworld tick waits for the copy); then every tick the players'
             /// serverbound play packets are written, until the last player has left. Chat,
             /// commands, signs, books and plugin messages are left out, and players get
-            /// anonymous ids instead of their names, addresses and UUIDs. `/soulshale session
-            /// mark [<note>]` marks the running session for checking; `meta.json` also counts
+            /// anonymous ids instead of their names, addresses and UUIDs. `/soulshale session`
+            /// exists only while this is on; `/soulshale session mark [<note>]` marks the
+            /// running session for checking; `meta.json` also counts
             /// what the players did (activity score), so busy sessions can be picked first. The
             /// replay viewer (`replay-library`) plays recordings in game.
             session_recording: bool = "session-recording", Setting, restart = true,
@@ -599,7 +574,7 @@ rules! {
             /// permission `soulshale.command.replay` (default: operator level 3) control it
             /// with hotbar items and menus (recordings by source server, play, speed, seek,
             /// follow a player), the others may follow a player and read the info. Empty turns
-            /// it off.
+            /// it off, and `/soulshale replay` does not exist then.
             replay_library: String = "replay-library", Setting, restart = true,
                 vanilla = String::new();
         }

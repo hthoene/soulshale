@@ -2,6 +2,7 @@
 //! places (possible sets, ring positions of concentric placements, the dimension origin).
 
 use soulshale_base::ChunkPos;
+use soulshale_base::jcast;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 
 use super::StructureSetId;
@@ -93,7 +94,7 @@ impl<'g> StructureState<'g> {
     }
 
     /// `generateRingPositions(set, placement)`; with `background` on threads of lower priority.
-    fn generate_ring_positions(&self, rings: &ConcentricRings, background: bool) -> Vec<ChunkPos> {
+    fn generate_ring_positions(self, rings: &ConcentricRings, background: bool) -> Vec<ChunkPos> {
         if rings.count == 0 {
             return Vec::new();
         }
@@ -107,7 +108,7 @@ impl<'g> StructureState<'g> {
         let mut position_in_circle = 0;
         let mut circle = 0;
         // The searches, each with its own fork of the random, in ring order.
-        let mut searches = Vec::with_capacity(count as usize);
+        let mut searches = Vec::with_capacity(jcast::index(count));
         for i in 0..count {
             let dist = f64::from(4 * distance + distance * circle * 6)
                 + (random.next_double() - 0.5) * (f64::from(distance) * 2.5);
@@ -167,7 +168,7 @@ impl<'g> StructureState<'g> {
     /// `biomeSource.findBiomeHorizontal(sectionToBlockCoord(x, 8), 0, sectionToBlockCoord(z, 8),
     /// 112, preferredBiomes::contains, random, randomState)`, as a chunk position.
     fn find_ring_biome(
-        &self,
+        self,
         rings: &ConcentricRings,
         chunk_x: i32,
         chunk_z: i32,
@@ -183,13 +184,24 @@ impl<'g> StructureState<'g> {
         // `findClosest == false`: only the outermost radius, scanned row by row, all from
         // one caching resolver.
         let side = 2 * radius + 1;
-        let biomes = generator.biome_source().noise_biomes_square(
-            generator.program(),
-            generator.climate(),
-            (center_x - radius, noise_y, center_z - radius),
-            side,
-        );
         let square = (-radius..=radius).flat_map(|z| (-radius..=radius).map(move |x| (x, z)));
+        let biomes = match generator.custom_biomes() {
+            Some(plugin) => {
+                let quarts: Vec<[i32; 3]> = square
+                    .clone()
+                    .map(|(x, z)| [center_x + x, noise_y, center_z + z])
+                    .collect();
+                let mut out = vec![Default::default(); quarts.len()];
+                plugin.biomes(&quarts, &mut out);
+                out
+            }
+            None => generator.biome_source().noise_biomes_square(
+                generator.program(),
+                generator.climate(),
+                (center_x - radius, noise_y, center_z - radius),
+                side,
+            ),
+        };
         for ((x, z), &biome) in square.zip(&biomes) {
             let (noise_x, noise_z) = (center_x + x, center_z + z);
             if rings.preferred_biomes.contains(biome) {

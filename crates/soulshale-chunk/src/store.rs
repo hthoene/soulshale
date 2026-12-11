@@ -146,8 +146,10 @@ impl StoreOp {
     /// The key the op works on.
     pub fn key(&self) -> RecordKey {
         match self {
-            StoreOp::Get(key) | StoreOp::Meta(key) | StoreOp::Delete(key) => *key,
-            StoreOp::Put { key, .. } => *key,
+            StoreOp::Get(key)
+            | StoreOp::Meta(key)
+            | StoreOp::Delete(key)
+            | StoreOp::Put { key, .. } => *key,
         }
     }
 }

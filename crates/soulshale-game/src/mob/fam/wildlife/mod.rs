@@ -758,6 +758,7 @@ impl FamilyHooks for Hooks {
     }
 
     fn init(m: &mut MobData) {
+        use crate::mob::nav::{LookKind, MoveKind, NavKind};
         let mut s = State::default();
         if m.kind == Kind::Squid || m.kind == Kind::GlowSquid {
             // `Squid()`: the tentacle speed from the entity random.
@@ -776,7 +777,6 @@ impl FamilyHooks for Hooks {
             m.can_pick_up_loot = true;
         }
         m.ext = super::Ext::Wildlife(Box::new(s));
-        use crate::mob::nav::{LookKind, MoveKind, NavKind};
         match m.kind {
             k if is_fish(k) => {
                 m.nav.kind = NavKind::Water { breaching: false };

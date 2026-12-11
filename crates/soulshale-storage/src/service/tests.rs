@@ -1,6 +1,15 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    reason = "test data: small values built for the test"
+)]
+
 use super::*;
 use crate::blocking;
 use crate::compression::Compression;
+use soulshale_base::jcast;
 use soulshale_chunk::store::Completion;
 
 fn temp_dir(name: &str) -> PathBuf {
@@ -17,7 +26,7 @@ fn key(pos: ChunkPos) -> RecordKey {
 /// A record whose bytes depend on the chunk and a version.
 fn record(pos: ChunkPos, version: u8) -> Arc<[u8]> {
     let tag = (pos.x as u8).wrapping_mul(31) ^ (pos.z as u8) ^ version.wrapping_mul(17);
-    let mut bytes = vec![tag; 3000 + (pos.x as usize & 7) * 1000 + usize::from(version)];
+    let mut bytes = vec![tag; 3000 + (jcast::index(pos.x) & 7) * 1000 + usize::from(version)];
     bytes[0] = Compression::None.id();
     Arc::from(bytes)
 }
@@ -230,7 +239,7 @@ fn killed_while_saving() {
                 continue;
             };
             found += 1;
-            let version = bytes.len() - 3000 - (pos.x as usize & 7) * 1000;
+            let version = bytes.len() - 3000 - (jcast::index(pos.x) & 7) * 1000;
             assert_eq!(bytes, record(*pos, version as u8), "{format:?} {pos:?}");
         }
         assert!(found > 0, "{format:?}: nothing was saved");
@@ -336,12 +345,12 @@ fn own_format_chunks_reload_from_many_threads() {
     let (regions, per_region, threads) = (12, 6, 8);
     let pos = |n: i32| ChunkPos::new((n % regions - 6) * 32 + n / regions * 5, n % 3 * 32 - 40);
     let chunk_at = |n: i32| {
-        let mut chunk = base[n as usize % base.len()].clone();
+        let mut chunk = base[jcast::index(n) % base.len()].clone();
         chunk.pos = pos(n);
         for entity in &mut chunk.block_entities {
             entity.pos = crate::chunk_nbt::in_chunk(chunk.pos, entity.pos);
         }
-        with_unused_biomes(&mut chunk, biomes, n as usize);
+        with_unused_biomes(&mut chunk, biomes, jcast::index(n));
         chunk
     };
     let count = regions * per_region;
@@ -356,7 +365,7 @@ fn own_format_chunks_reload_from_many_threads() {
         for t in 0..threads {
             let (store, own) = (&store, &own);
             scope.spawn(move || {
-                for n in (t..count).step_by(threads as usize) {
+                for n in (t..count).step_by(jcast::index(threads)) {
                     let chunk = chunk_at(n);
                     let results = blocking::save(store, own, DimensionId(0), &[&chunk]);
                     assert!(results.iter().all(Result::is_ok), "{results:?}");

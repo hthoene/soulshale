@@ -322,10 +322,8 @@ pub(crate) fn crackiness(fraction: f32) -> u8 {
         3
     } else if fraction < 0.5 {
         2
-    } else if fraction < 0.75 {
-        1
     } else {
-        0
+        u8::from(fraction < 0.75)
     }
 }
 

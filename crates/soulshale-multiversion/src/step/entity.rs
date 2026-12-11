@@ -5,6 +5,7 @@ use crate::Result;
 use crate::common;
 use crate::io;
 use crate::legacy::{self, V1_20_2, V1_20_3, V1_20_5};
+use soulshale_base::jcast;
 use soulshale_protocol::Error;
 use soulshale_protocol::codec::{Reader, write_str, write_varint, write_varlong};
 
@@ -368,7 +369,7 @@ impl Cx<'_, '_> {
             for v in &mut k {
                 #[allow(clippy::as_conversions, reason = "knockback is small")]
                 {
-                    *v = kr.f64()? as f32;
+                    *v = jcast::d2f(kr.f64()?);
                 }
             }
         }

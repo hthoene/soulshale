@@ -224,6 +224,18 @@ pub struct ChunkTracker {
     changes: Vec<(u32, u32)>,
     /// What the re-checks of the moved viewers change.
     rechecks: Vec<Recheck>,
+    /// What the re-checks read of each tracked entity, by entity index: one compact record
+    /// instead of the entity's [`Tracked`] and its store columns.
+    lite: Vec<Lite>,
+}
+
+/// What a viewer's re-check reads of one tracked entity this update ([`ChunkTracker::lite`]).
+#[derive(Clone, Copy, Debug)]
+struct Lite {
+    /// The update it was last tracked in ([`Tracked::stamp`]).
+    stamp: u32,
+    id: EntityId,
+    target: Target,
 }
 
 impl ChunkTracker {
@@ -250,6 +262,7 @@ impl ChunkTracker {
             changed: Vec::new(),
             changes: Vec::new(),
             rechecks: Vec::new(),
+            lite: Vec::new(),
         }
     }
 
@@ -265,7 +278,7 @@ impl ChunkTracker {
                 continue;
             };
             forget(
-                tracked,
+                &tracked,
                 &mut self.by_chunk,
                 &self.viewer_slot,
                 &mut self.viewers,
@@ -288,9 +301,10 @@ impl ChunkTracker {
                 continue;
             };
             let chunk = core.section[row].chunk();
-            let slot = match viewer_of(&self.viewer_slot, &self.viewers, viewer.entity) {
-                Some(slot) => slot,
-                None => {
+            let slot =
+                if let Some(slot) = viewer_of(&self.viewer_slot, &self.viewers, viewer.entity) {
+                    slot
+                } else {
                     let state = ViewerState {
                         entity: viewer.entity,
                         row: 0,
@@ -303,15 +317,12 @@ impl ChunkTracker {
                         queued: self.stamp.wrapping_sub(1),
                         filtered: false,
                     };
-                    let slot = match self.free_viewers.pop() {
-                        Some(slot) => {
-                            self.viewers[slot as usize] = Some(state);
-                            slot
-                        }
-                        None => {
-                            self.viewers.push(Some(state));
-                            u32::try_from(self.viewers.len() - 1).unwrap_or(NONE)
-                        }
+                    let slot = if let Some(slot) = self.free_viewers.pop() {
+                        self.viewers[slot as usize] = Some(state);
+                        slot
+                    } else {
+                        self.viewers.push(Some(state));
+                        u32::try_from(self.viewers.len() - 1).unwrap_or(NONE)
                     };
                     let i = index(viewer.entity) as usize;
                     if self.viewer_slot.len() <= i {
@@ -322,8 +333,7 @@ impl ChunkTracker {
                         crowd.new_viewer(slot);
                     }
                     slot
-                }
-            };
+                };
             let Some(Some(state)) = self.viewers.get_mut(slot as usize) else {
                 continue;
             };
@@ -395,7 +405,7 @@ fn queue(moved: &mut Vec<u32>, state: &mut ViewerState, slot: u32, stamp: u32) {
 
 /// Forgets a tracked entity and sends `Remove` to its viewers.
 fn forget(
-    tracked: Tracked,
+    tracked: &Tracked,
     by_chunk: &mut FxHashMap<i64, Vec<u32>>,
     viewer_slot: &[u32],
     viewers: &mut [Option<ViewerState>],
@@ -441,6 +451,7 @@ impl EntityTracker for ChunkTracker {
         self.gone_slots = Vec::new();
         self.changed = Vec::new();
         self.changes = Vec::new();
+        self.lite = Vec::new();
     }
 
     fn seen_by(&self, entity: EntityId) -> &[EntityId] {
@@ -567,7 +578,7 @@ impl EntityTracker for ChunkTracker {
             }
             if let Some(stale) = slot.take() {
                 let crowd = pairing.crowd.as_deref_mut();
-                forget(stale, by_chunk, viewer_slot, pairing.viewers, crowd, out);
+                forget(&stale, by_chunk, viewer_slot, pairing.viewers, crowd, out);
             }
             let section = core.section[row];
             let chunk = section.chunk();
@@ -633,6 +644,7 @@ impl EntityTracker for ChunkTracker {
             changed,
             changes,
             rechecks,
+            lite,
             ..
         } = self;
         let radius = *radius;
@@ -703,7 +715,7 @@ impl EntityTracker for ChunkTracker {
             // An entity that left without a removal record: forget it like a removed one.
             if let Some(stale) = slot.take_if(|t| t.id != id) {
                 forget(
-                    stale,
+                    &stale,
                     by_chunk,
                     viewer_slot,
                     pairing.viewers,
@@ -767,8 +779,30 @@ impl EntityTracker for ChunkTracker {
         // Viewers that moved to another section (or joined) re-check what they can see: the
         // checks in parallel (each reads its own viewer's pairs), the changes in their order.
         rechecks.clear();
+        if !moved.is_empty() {
+            // The records the re-checks read, by entity index, in one pass over the rows.
+            for row in 0..core.id.len() {
+                let id = core.id[row];
+                let i = index(id) as usize;
+                let entry = Lite {
+                    stamp,
+                    id,
+                    target: Target::new(input, settings, row),
+                };
+                if lite.len() <= i {
+                    // Indices without an entity this update: an older stamp.
+                    let stale = Lite {
+                        stamp: stamp.wrapping_sub(1),
+                        ..entry
+                    };
+                    lite.resize(i + 1, stale);
+                }
+                lite[i] = entry;
+            }
+        }
         {
             let (tracked, viewers, by_chunk) = (&*tracked, &*pairing.viewers, &*by_chunk);
+            let lite = &*lite;
             let crowd = pairing.crowd.as_deref();
             let entities = core.id.len();
             map_parts(
@@ -783,9 +817,9 @@ impl EntityTracker for ChunkTracker {
                         if let Some(Some(state)) = viewers.get(slot as usize) {
                             viewer_changes(
                                 input,
-                                settings,
                                 tracked,
                                 by_chunk,
+                                lite,
                                 crowd,
                                 radius,
                                 stamp,
@@ -941,9 +975,9 @@ enum Recheck {
 #[allow(clippy::too_many_arguments, reason = "hot path: plain inputs")]
 fn viewer_changes(
     input: &TrackerInput<'_>,
-    settings: &TrackerSettings,
     tracked: &[Option<Tracked>],
     by_chunk: &FxHashMap<i64, Vec<u32>>,
+    lite: &[Lite],
     crowd: Option<&Crowd>,
     radius: i32,
     stamp: u32,
@@ -976,16 +1010,18 @@ fn viewer_changes(
         out.push(Recheck::Range(slot, range_sqr));
     }
     for &i in candidates.iter() {
-        let Some(Some(entry)) = tracked.get(i as usize) else {
+        // The tracked entity's record of this update ([`Lite`]); an entity not tracked in
+        // this update has an older stamp.
+        let Some(entry) = lite.get(i as usize) else {
             continue;
         };
         if entry.stamp != stamp || state.entity == entry.id {
             continue;
         }
-        let target = Target::new(input, settings, entry.row as usize);
+        let target = &entry.target;
         let visible = range_sqr
             .is_none_or(|r| crowd::within(r, state.pos, target.kind, target.pos))
-            && is_visible(input, &target, state);
+            && is_visible(input, target, state);
         if visible != state.viewing.contains(i) {
             out.push(Recheck::Pair(slot, i));
         }
@@ -1090,6 +1126,7 @@ impl Pairing<'_, '_> {
 }
 
 /// What the visibility checks of one entity read.
+#[derive(Clone, Copy, Debug)]
 struct Target {
     /// Its row in the store at this update.
     row: usize,

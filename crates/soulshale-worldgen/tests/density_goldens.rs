@@ -1,10 +1,15 @@
 //! Density function parity with Vanilla 26.3 (`DensityGoldens.java`): ranges, domain axes,
 //! uncached block values, volumes with fresh caching contexts, and one shared caching context
 //! that mixes volumes and single values like a `NoiseChunk`.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "test data: golden counts, indices and hashes fit the target types"
+)]
 
 mod common;
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_worldgen::RandomState;
 use soulshale_worldgen::density::{
     DensityCompiler, DensityFunction, DensityParser, FnId, Program, SamplerContext,
@@ -22,11 +27,11 @@ fn ints(v: &Value) -> Vec<i64> {
 
 fn pos(v: &Value) -> [i32; 3] {
     let p = ints(v);
-    [p[0] as i32, p[1] as i32, p[2] as i32]
+    [jcast::l2i(p[0]), jcast::l2i(p[1]), jcast::l2i(p[2])]
 }
 
 fn volume(v: &Value) -> DensityVolume {
-    let a: Vec<i32> = ints(v).into_iter().map(|x| x as i32).collect();
+    let a: Vec<i32> = ints(v).into_iter().map(jcast::l2i).collect();
     DensityVolume::with_step(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])
 }
 
@@ -34,7 +39,7 @@ fn volume(v: &Value) -> DensityVolume {
 fn hash(values: &[f32]) -> i64 {
     values.iter().fold(0i64, |h, v| {
         h.wrapping_mul(31)
-            .wrapping_add(i64::from(v.to_bits() as i32))
+            .wrapping_add(i64::from(v.to_bits().cast_signed()))
     })
 }
 

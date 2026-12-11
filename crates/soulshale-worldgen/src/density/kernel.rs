@@ -138,7 +138,7 @@ pub mod ops {
         inside: f32,
         outside: f32,
     ) -> f32 {
-        if (x >= min_inclusive) & (x < max_exclusive) {
+        if (x >= min_inclusive) && (x < max_exclusive) {
             inside
         } else {
             outside
@@ -211,6 +211,10 @@ impl Program {
     }
 
     /// The shapes of all regions of the program, sorted, without duplicates.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub fn kernel_shapes(&self) -> Vec<String> {
         let mut shapes: Vec<String> = (0..self.ops.len() as OpIndex)
             .filter_map(|op| self.region(op).map(|r| r.shape))
@@ -222,6 +226,10 @@ impl Program {
 
     /// Binds every region whose shape `set` has a kernel for; returns how many were bound.
     /// An empty set unbinds all (the interpreter runs everything).
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub fn bind_kernels(&mut self, set: &KernelSet) -> usize {
         self.fused.clear();
         if set.entries.is_empty() {
@@ -343,6 +351,10 @@ impl Program {
         region.shape.push(')');
     }
 
+    #[allow(
+        clippy::unused_self,
+        reason = "Vanilla instance method, kept as a method of its type like in Java"
+    )]
     fn constant_expr(&self, value: f32, region: &mut Region) {
         let _ = write!(region.shape, "c{}", region.consts.len());
         region.consts.push(value);

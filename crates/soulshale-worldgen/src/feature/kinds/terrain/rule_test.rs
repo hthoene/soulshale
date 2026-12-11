@@ -124,7 +124,9 @@ impl RuleTest {
                 breaks.push(max_inclusive.saturating_add(1));
             }
             Self::AllOf(rules) | Self::AnyOf(rules) => {
-                rules.iter().for_each(|rule| rule.height_breaks(breaks));
+                for rule in rules {
+                    rule.height_breaks(breaks);
+                }
             }
             Self::Not(rule) => rule.height_breaks(breaks),
             _ => {}

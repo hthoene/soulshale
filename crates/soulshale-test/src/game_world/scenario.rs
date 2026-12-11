@@ -720,16 +720,13 @@ fn without_entity_uuids(s: String) -> String {
                 .then_some(37)
         };
         out.push_str(&rest[..i]);
-        match end {
-            Some(end) => {
-                out.push_str(&key[..key.len() - if key == UUID { 3 } else { 1 }]);
-                out.push_str("\"<uuid>\"");
-                rest = &after[end..];
-            }
-            None => {
-                out.push_str(key);
-                rest = after;
-            }
+        if let Some(end) = end {
+            out.push_str(&key[..key.len() - if key == UUID { 3 } else { 1 }]);
+            out.push_str("\"<uuid>\"");
+            rest = &after[end..];
+        } else {
+            out.push_str(key);
+            rest = after;
         }
     }
     out.push_str(rest);

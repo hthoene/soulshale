@@ -1,6 +1,7 @@
 //! Batch block functions for plugins: whole sections of a chunk read and written
 //! as palette and indices (world editors), with biomes and block entities.
 
+use soulshale_base::jcast;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -279,9 +280,9 @@ pub(super) fn write_chunk(w: &mut PluginWorld<'_>, write: &ChunkWrite<'_>) -> Re
                     continue;
                 };
                 let at = BlockPos::new(
-                    (pos.x << 4) | (i & 15) as i32,
-                    (section.y << 4) | (i >> 8) as i32,
-                    (pos.z << 4) | ((i >> 4) & 15) as i32,
+                    (pos.x << 4) | jcast::len(i & 15),
+                    (section.y << 4) | jcast::len(i >> 8),
+                    (pos.z << 4) | jcast::len((i >> 4) & 15),
                 );
                 if level.set_block(at, BlockState(s), update::ALL) {
                     changed += 1;

@@ -13,8 +13,8 @@
 //!   (since 1.20) when they load, like Vanilla's data fixers.
 //! - [`level_dat`] reads and writes `level.dat`, [`saved_data`] the files below `data/`.
 //! - [`writer`] writes small files in the background, [`files`] makes every write atomic.
-//! - [`backup`] archives a running world; [`blocklog`] keeps the block log (#668); [`trim`]
-//!   removes barely visited chunks with an undo store.
+//! - [`backup`] archives a running world; [`trim`] removes barely visited chunks with an undo
+//!   store.
 //! - [`import`] moves older Vanilla and Spigot/Paper layouts into the 26.x layout.
 //! - [`layout`] places dimensions in Vanilla's or Spigot's folder layout.
 //!
@@ -23,7 +23,6 @@
 
 pub mod backup;
 pub mod blocking;
-pub mod blocklog;
 pub mod chunk_nbt;
 pub mod compression;
 pub mod datafix;
@@ -139,7 +138,7 @@ pub(crate) fn read_root(pos: ChunkPos, nbt: &[u8]) -> io::Result<soulshale_nbt::
 
 impl AnvilCodec {
     /// The NBT of a record: a compression id byte, then the compressed NBT.
-    fn read_nbt(&self, pos: ChunkPos, record: &[u8]) -> io::Result<Vec<u8>> {
+    fn read_nbt(pos: ChunkPos, record: &[u8]) -> io::Result<Vec<u8>> {
         let Some((&id, data)) = record.split_first() else {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -156,8 +155,8 @@ impl AnvilCodec {
     }
 
     /// The root compound of a record.
-    fn read_root(&self, pos: ChunkPos, record: &[u8]) -> io::Result<soulshale_nbt::Compound> {
-        read_root(pos, &self.read_nbt(pos, record)?)
+    fn read_root(pos: ChunkPos, record: &[u8]) -> io::Result<soulshale_nbt::Compound> {
+        read_root(pos, &Self::read_nbt(pos, record)?)
     }
 
     /// A record of a root compound and its metadata.
@@ -186,7 +185,7 @@ impl AnvilCodec {
 
 impl ChunkCodec for AnvilCodec {
     fn decode(&self, pos: ChunkPos, _: &RecordMeta, record: &[u8]) -> io::Result<ProtoChunk> {
-        self.codec.read_bytes(pos, &self.read_nbt(pos, record)?)
+        self.codec.read_bytes(pos, &Self::read_nbt(pos, record)?)
     }
 
     fn encode(&self, chunk: &ProtoChunk) -> io::Result<(RecordMeta, Arc<[u8]>)> {
@@ -200,7 +199,7 @@ impl ChunkCodec for AnvilCodec {
         _: &RecordMeta,
         record: &[u8],
     ) -> io::Result<Vec<Arc<[u8]>>> {
-        let root = self.read_root(pos, record)?;
+        let root = Self::read_root(pos, record)?;
         chunk_nbt::read_entities(pos, &root)
     }
 
@@ -215,7 +214,7 @@ impl ChunkCodec for AnvilCodec {
         _: &RecordMeta,
         record: &[u8],
     ) -> io::Result<Option<Arc<[u8]>>> {
-        let root = self.read_root(pos, record)?;
+        let root = Self::read_root(pos, record)?;
         chunk_nbt::read_poi(pos, root).map(Some)
     }
 

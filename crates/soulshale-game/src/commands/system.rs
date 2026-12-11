@@ -173,15 +173,16 @@ pub(super) fn register_bukkit_version(d: &mut Dispatcher<CommandId>) {
     }
 }
 
-/// Soulshale's own `soulshale <sub>` and its alias `soul`, also namespaced `soulshale:`; `tps`
-/// and `mspt` as commands of their own, without a namespace only with `paper_aliases`. Each
-/// subcommand needs its node `soulshale.command.<sub>`, which a permission plugin can grant or
-/// deny; without its answer the default permission level of [`SoulshaleOp::SUBCOMMANDS`].
-pub(super) fn register_soulshale(d: &mut Dispatcher<CommandId>, paper_aliases: bool) {
+/// Soulshale's own `soulshale <sub>` and its alias `soul`, also namespaced `soulshale:`; Paper's
+/// `tps` and `mspt` as commands of their own, without a namespace only with `options.bukkit`.
+/// `session` and `replay` only exist with their settings. Each subcommand needs its node
+/// `soulshale.command.<sub>`, which a permission plugin can grant or deny; without its answer
+/// the default permission level of [`SoulshaleOp::SUBCOMMANDS`].
+pub(super) fn register_soulshale(d: &mut Dispatcher<CommandId>, options: super::ServerCommands) {
     let run = CommandId::Soulshale;
     let world = || argument("world", ArgumentType::Dimension);
     for label in ["soulshale", "soul", "soulshale:soulshale", "soulshale:soul"] {
-        d.register(operator_nodes(
+        let mut root = operator_nodes(
             literal(label)
                 .executes(run(SoulshaleOp::Help))
                 .then(
@@ -196,14 +197,6 @@ pub(super) fn register_soulshale(d: &mut Dispatcher<CommandId>, paper_aliases: b
                 .then(guarded(
                     SoulshaleOp::Status,
                     literal("status").executes(run(SoulshaleOp::Status)),
-                ))
-                .then(guarded(
-                    SoulshaleOp::Tps,
-                    literal("tps").executes(run(SoulshaleOp::Tps)),
-                ))
-                .then(guarded(
-                    SoulshaleOp::Mspt,
-                    literal("mspt").executes(run(SoulshaleOp::Mspt)),
                 ))
                 .then(guarded(
                     SoulshaleOp::Profile,
@@ -265,17 +258,6 @@ pub(super) fn register_soulshale(d: &mut Dispatcher<CommandId>, paper_aliases: b
                     ),
                 ))
                 .then(guarded(
-                    SoulshaleOp::Session,
-                    literal("session").executes(run(SoulshaleOp::Session)).then(
-                        literal("mark")
-                            .executes(run(SoulshaleOp::SessionMark))
-                            .then(
-                                argument("note", ArgumentType::String(StringKind::GreedyPhrase))
-                                    .executes(run(SoulshaleOp::SessionMark)),
-                            ),
-                    ),
-                ))
-                .then(guarded(
                     SoulshaleOp::TabListSet,
                     literal("tablist").then(
                         argument(
@@ -296,28 +278,48 @@ pub(super) fn register_soulshale(d: &mut Dispatcher<CommandId>, paper_aliases: b
                         ),
                     ),
                 ))
-                .then(guarded(SoulshaleOp::Plugins, plugins_node()))
-                .then(guarded(
-                    SoulshaleOp::Replay,
-                    literal("replay").executes(run(SoulshaleOp::Replay)).then(
-                        argument("args", ArgumentType::String(StringKind::GreedyPhrase))
-                            .suggests(suggest::SOULSHALE_REPLAY)
-                            .executes(run(SoulshaleOp::Replay)),
-                    ),
-                )),
-        ));
+                .then(guarded(SoulshaleOp::Plugins, plugins_node())),
+        );
+        if options.session {
+            root = root.then(guarded(
+                SoulshaleOp::Session,
+                literal("session").executes(run(SoulshaleOp::Session)).then(
+                    literal("mark")
+                        .executes(run(SoulshaleOp::SessionMark))
+                        .then(
+                            argument("note", ArgumentType::String(StringKind::GreedyPhrase))
+                                .executes(run(SoulshaleOp::SessionMark)),
+                        ),
+                ),
+            ));
+        }
+        if options.replay {
+            root = root.then(guarded(
+                SoulshaleOp::Replay,
+                literal("replay").executes(run(SoulshaleOp::Replay)).then(
+                    argument("args", ArgumentType::String(StringKind::GreedyPhrase))
+                        .suggests(suggest::SOULSHALE_REPLAY)
+                        .executes(run(SoulshaleOp::Replay)),
+                ),
+            ));
+        }
+        d.register(root);
     }
     let mut short = vec!["soulshale:tps", "soulshale:mspt"];
-    if paper_aliases {
+    if options.bukkit {
         short.extend(["tps", "mspt"]);
     }
     for label in short {
-        let op = if label.ends_with("tps") {
-            SoulshaleOp::Tps
+        let (op, (node, level)) = if label.ends_with("tps") {
+            (SoulshaleOp::Tps, SoulshaleOp::TPS)
         } else {
-            SoulshaleOp::Mspt
+            (SoulshaleOp::Mspt, SoulshaleOp::MSPT)
         };
-        d.register(guarded(op, literal(label).executes(run(op))));
+        d.register(
+            literal(label)
+                .executes(run(op))
+                .permission_or_level(node, level),
+        );
     }
 }
 
@@ -408,8 +410,8 @@ fn one_player() -> ArgumentType {
     }
 }
 
-/// The operator subcommands: `players`, `ping`, `worlds`, `save`, `vanish`, `maintenance`,
-/// `restart`, `backup`, `pregen`, `dump` and `tunnel`.
+/// The operator subcommands: `players`, `ping`, `worlds`, `maintenance`, `restart`, `backup`,
+/// `pregen`, `dump` and `tunnel`.
 fn operator_nodes(root: Builder<CommandId>) -> Builder<CommandId> {
     let run = CommandId::Soulshale;
     let status = |name: &str, op: SoulshaleOp| literal(name).executes(run(op));
@@ -425,15 +427,6 @@ fn operator_nodes(root: Builder<CommandId>) -> Builder<CommandId> {
     .then(guarded(
         SoulshaleOp::Worlds,
         status("worlds", SoulshaleOp::Worlds),
-    ))
-    .then(guarded(
-        SoulshaleOp::SaveStatus,
-        status("save", SoulshaleOp::SaveStatus).then(status("status", SoulshaleOp::SaveStatus)),
-    ))
-    .then(guarded(
-        SoulshaleOp::Vanish,
-        status("vanish", SoulshaleOp::Vanish)
-            .then(argument("player", one_player()).executes(run(SoulshaleOp::Vanish))),
     ))
     .then(guarded(
         SoulshaleOp::Maintenance,
@@ -460,6 +453,7 @@ fn operator_nodes(root: Builder<CommandId>) -> Builder<CommandId> {
         status("backup", SoulshaleOp::BackupNow)
             .then(backup_name())
             .then(status("status", SoulshaleOp::BackupStatus))
+            .then(status("save", SoulshaleOp::BackupSave))
             .then(status("now", SoulshaleOp::BackupNow).then(backup_name()))
             .then(
                 status("list", SoulshaleOp::BackupList)
@@ -482,19 +476,6 @@ fn operator_nodes(root: Builder<CommandId>) -> Builder<CommandId> {
     .then(guarded(SoulshaleOp::PregenStatus, pregen_node()))
     .then(guarded(SoulshaleOp::TrimStatus, trim_node()))
     .then(guarded(SoulshaleOp::Config, config_node()))
-    .then(guarded(
-        SoulshaleOp::Inspect,
-        status("inspect", SoulshaleOp::Inspect),
-    ))
-    .then(guarded(SoulshaleOp::BlockLogLookup, blocklog_node()))
-    .then(guarded(
-        SoulshaleOp::Rollback,
-        literal("rollback").then(filters(SoulshaleOp::Rollback)),
-    ))
-    .then(guarded(
-        SoulshaleOp::Restore,
-        literal("restore").then(filters(SoulshaleOp::Restore)),
-    ))
     .then(guarded(
         SoulshaleOp::Dump,
         status("dump", SoulshaleOp::Dump),
@@ -657,28 +638,6 @@ fn schedule_node() -> Builder<CommandId> {
             "soulshale.command.schedule.pause",
             ScheduleOp::Resume,
         ))
-}
-
-/// The `<filters>` of the block log (`user:`, `time:`, `radius:`, ...): greedy, parsed by
-/// the command.
-fn filters(op: SoulshaleOp) -> Builder<CommandId> {
-    argument("filters", ArgumentType::String(StringKind::GreedyPhrase))
-        .suggests(suggest::SOULSHALE_BLOCKLOG_FILTER)
-        .executes(CommandId::Soulshale(op))
-}
-
-/// `soulshale blocklog (lookup [<filters>] | page <page> | confirm | cancel)` (#668).
-fn blocklog_node() -> Builder<CommandId> {
-    let run = CommandId::Soulshale;
-    literal("blocklog")
-        .then(
-            literal("lookup")
-                .executes(run(SoulshaleOp::BlockLogLookup))
-                .then(filters(SoulshaleOp::BlockLogLookup)),
-        )
-        .then(literal("page").then(page().executes(run(SoulshaleOp::BlockLogPage))))
-        .then(literal("confirm").executes(run(SoulshaleOp::BlockLogConfirm)))
-        .then(literal("cancel").executes(run(SoulshaleOp::BlockLogCancel)))
 }
 
 /// `soulshale config [list [<section>] [<page>] | get <key> | set <key> <value> | reset <key> |

@@ -2,7 +2,7 @@
 //!
 //! The backend sends a login plugin request on [`CHANNEL`] whose payload is the highest
 //! forwarding version it understands (one byte). The proxy answers with an HMAC-SHA256
-//! signature (32 bytes) followed by the signed data: the forwarding version (VarInt), the
+//! signature (32 bytes) followed by the signed data: the forwarding version (`VarInt`), the
 //! player's address (string) and the game profile (UUID, name, properties). Proxy and backend
 //! share the secret; the backend compares signatures in constant time.
 
@@ -222,7 +222,7 @@ pub fn link_verify(secret: &Secret, request: &[u8], answer: &[u8]) -> Option<i32
 ///
 /// The backend asks with a request of [`standing_request`] (version and a fresh nonce, like
 /// the link); the proxy answers with [`standing_answer`], signed with the forwarding secret over
-/// the nonce, so only the proxy can make a player an admin or vanish it. Other proxies answer
+/// the nonce, so only the proxy can make a player an admin. Other proxies answer
 /// without payload.
 pub const STANDING_CHANNEL: &str = "soulshale:proxy_player";
 /// Version of the standing answer.
@@ -233,25 +233,20 @@ pub const STANDING_VERSION: u8 = 1;
 pub struct Standing {
     /// A proxy admin: operator rights on the backend while it plays there, not saved.
     pub admin: bool,
-    /// Vanished on every server of the proxy (only for admins).
-    pub vanished: bool,
 }
 
 impl Standing {
     const ADMIN: u8 = 1;
-    const VANISHED: u8 = 2;
 
     /// The flags as one byte.
     pub fn bits(self) -> u8 {
-        (if self.admin { Self::ADMIN } else { 0 })
-            | (if self.vanished { Self::VANISHED } else { 0 })
+        if self.admin { Self::ADMIN } else { 0 }
     }
 
     /// The flags of [`Standing::bits`].
     pub fn from_bits(bits: u8) -> Self {
         Self {
             admin: bits & Self::ADMIN != 0,
-            vanished: bits & Self::VANISHED != 0,
         }
     }
 }
@@ -302,8 +297,12 @@ mod tests {
 
     #[test]
     fn hmac_matches_rfc_4231_and_round_trips() {
+        use std::fmt::Write as _;
         let mac = hmac_sha256(b"Jefe", b"what do ya want for nothing?");
-        let hex: String = mac.iter().map(|b| format!("{b:02x}")).collect();
+        let hex: String = mac.iter().fold(String::new(), |mut hex, b| {
+            let _ = write!(hex, "{b:02x}");
+            hex
+        });
         assert_eq!(
             hex,
             "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
@@ -335,10 +334,7 @@ mod tests {
         );
 
         let request = standing_request([5; 16]);
-        let standing = Standing {
-            admin: true,
-            vanished: true,
-        };
+        let standing = Standing { admin: true };
         let mut answer = Vec::new();
         assert!(standing_answer(&secret, &request, standing, &mut answer));
         assert_eq!(standing_verify(&secret, &request, &answer), Some(standing));

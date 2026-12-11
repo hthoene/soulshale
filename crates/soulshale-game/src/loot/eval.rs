@@ -457,20 +457,22 @@ impl<'t> Eval<'t, '_> {
                 raining.is_none_or(|r| r == rain) && thundering.is_none_or(|t| t == thunder)
             }),
             // `IntRangePredicate.test(context, provider)`: a line without bounds does not draw.
-            Cond::IntValue(value, test) => match test {
-                IntRange::Line(None, None) => true,
-                _ => {
+            Cond::IntValue(value, test) => {
+                if let IntRange::Line(None, None) = test {
+                    true
+                } else {
                     let v = self.int(value);
                     self.int_range_holds(test, v)
                 }
-            },
-            Cond::FloatValue(value, test) => match test {
-                FloatRange::Line(None, None) => true,
-                _ => {
+            }
+            Cond::FloatValue(value, test) => {
+                if let FloatRange::Line(None, None) = test {
+                    true
+                } else {
                     let v = self.float(value);
                     self.float_range_holds(test, v)
                 }
-            },
+            }
             Cond::Scores(target, scores) => {
                 let Some(id) = self.ctx.entity_of(*target) else {
                     return false;
@@ -478,7 +480,7 @@ impl<'t> Eval<'t, '_> {
                 if self.ctx.score.is_none() && self.ctx.world.is_none() {
                     return false;
                 }
-                for (objective, range) in scores.iter() {
+                for (objective, range) in scores {
                     let Some(v) = self.entity_score(id, objective) else {
                         return false;
                     };

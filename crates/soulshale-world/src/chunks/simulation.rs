@@ -6,7 +6,15 @@
 //! in the iteration order of this map, and the random ticks of all chunks share one LCG
 //! (`randValue`) and the level random. A different chunk order gives different random tick
 //! positions; the parity scenarios compare them tick by tick.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "Java's HashCommon.mix and fastutil table sizing, ported cast for cast"
+)]
 
+use soulshale_base::jcast;
 use std::collections::VecDeque;
 
 use soulshale_base::ChunkPos;
@@ -31,7 +39,7 @@ const fn pack(x: i32, z: i32) -> i64 {
 }
 
 fn unpack(key: i64) -> ChunkPos {
-    ChunkPos::new(key as i32, (key >> 32) as i32)
+    ChunkPos::new(jcast::l2i(key), (key >> 32) as i32)
 }
 
 /// The simulation levels of one world.
@@ -91,14 +99,13 @@ impl SimulationLevels {
     pub fn add_ticket(&mut self, pos: ChunkPos, level: u8) {
         let tickets = self.tickets.entry(pos).or_default();
         let old = lowest(tickets);
-        match tickets.iter_mut().find(|t| t.0 == level) {
-            // The same ticket again: Vanilla only resets its timeout.
-            Some(t) => t.1 += 1,
-            None => {
-                tickets.push((level, 1));
-                if level < old {
-                    self.update(pack(pos.x, pos.z), level, true);
-                }
+        // The same ticket again: Vanilla only resets its timeout.
+        if let Some(t) = tickets.iter_mut().find(|t| t.0 == level) {
+            t.1 += 1;
+        } else {
+            tickets.push((level, 1));
+            if level < old {
+                self.update(pack(pos.x, pos.z), level, true);
             }
         }
     }
@@ -416,8 +423,8 @@ struct OpenHashMap {
 /// `HashCommon.mix`.
 fn mix(x: i64) -> i64 {
     let h = x.wrapping_mul(-7_046_029_254_386_353_131);
-    let h = h ^ ((h as u64) >> 32) as i64;
-    h ^ ((h as u64) >> 16) as i64
+    let h = h ^ (h.cast_unsigned() >> 32) as i64;
+    h ^ (h.cast_unsigned() >> 16) as i64
 }
 
 /// `HashCommon.arraySize`.
@@ -449,7 +456,7 @@ impl OpenHashMap {
 
     #[inline]
     fn slot(&self, k: i64) -> usize {
-        (mix(k) as i32 as usize) & self.mask
+        (jcast::l2i(mix(k)) as usize) & self.mask
     }
 
     /// `find`: `Ok(slot)` of the key or `Err(free slot)`.
@@ -549,7 +556,7 @@ impl OpenHashMap {
             while self.key[i] == 0 {
                 i -= 1;
             }
-            let mut pos = (mix(self.key[i]) as i32 as usize) & mask;
+            let mut pos = (jcast::l2i(mix(self.key[i])) as usize) & mask;
             while key[pos] != 0 {
                 pos = (pos + 1) & mask;
             }

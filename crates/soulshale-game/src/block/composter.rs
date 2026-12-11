@@ -238,11 +238,11 @@ pub(super) fn fill(block: BlockId, b: &mut BlockBehaviour) {
 
 /// The compostable provider of a stack's item, if any.
 pub(crate) fn compostable(stack: &ItemStack) -> Option<IntProvider> {
+    // The stack's own `compostable` (patched or removed): a number or a provider id.
+    use soulshale_protocol::components::ids::COMPOSTABLE;
     if stack.is_empty() {
         return None;
     }
-    // The stack's own `compostable` (patched or removed): a number or a provider id.
-    use soulshale_protocol::components::ids::COMPOSTABLE;
     if let Some(p) = stack.patch() {
         if let Some(v) = p.get(COMPOSTABLE) {
             let mut r = soulshale_protocol::codec::Reader::new(v);

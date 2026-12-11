@@ -278,7 +278,7 @@ impl ServerboundHalf {
             if !keep {
                 return Ok(false);
             }
-            std::mem::swap(&mut input, &mut output);
+            (input, output) = (output, input);
             in_a = !in_a;
         }
         let id = packet_id(input)?;
@@ -484,7 +484,7 @@ impl ClientboundHalf {
                 if !kept {
                     break;
                 }
-                std::mem::swap(&mut input, &mut output);
+                (input, output) = (output, input);
                 in_a = !in_a;
             }
         }

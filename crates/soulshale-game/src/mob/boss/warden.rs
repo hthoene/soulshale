@@ -696,6 +696,8 @@ pub fn ai_step(t: &mut Tick<'_, '_>) {
 
 /// `customServerAiStep`: the brain, the darkness pulse, the anger tick and the activity.
 pub fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
+    // `WardenAi.updateActivity`.
+    use crate::mob::brain::Activity as A;
     let id = t.id;
     if t.mob_ref().brain.is_none() {
         return;
@@ -714,8 +716,6 @@ pub fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
         tick_anger(t.ents, t.env, id);
         sync_client_anger(t);
     }
-    // `WardenAi.updateActivity`.
-    use crate::mob::brain::Activity as A;
     let brain = crate::mob::brain::brain(t);
     brain.set_active_activity_to_first_valid(&[
         A::Emerge,
@@ -988,6 +988,7 @@ fn spawn_emerging(level: &mut Level, pos: BlockPos) -> bool {
     );
     let bonus = level.random().triangle(0.0, 0.114_850_000_000_000_01);
     m.attrs.follow_range *= 1.0 + bonus;
+    m.nav.update_max_visited_nodes(m.attrs.follow_range);
     m.left_handed = level.random().next_float() < 0.05;
     let dims = crate::mob::kinds::dimensions(entity_ids::WARDEN, false);
     let half = f64::from(dims.width) / 2.0;

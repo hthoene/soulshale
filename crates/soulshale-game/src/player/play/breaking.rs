@@ -14,6 +14,7 @@ use crate::player::world::events;
 use crate::stats::{Stat, StatType};
 use dig_events::spawn_protection_message;
 use soulshale_base::BlockPos;
+use soulshale_base::jcast;
 use soulshale_data::block::{BlockKind, BlockState, flags as block_flags};
 use soulshale_protocol::packets::play::serverbound::{DigAction, Hand};
 use wear::break_event_stack;
@@ -87,7 +88,7 @@ impl Digging {
         ticks: i32,
     ) -> f32 {
         #[allow(clippy::as_conversions, reason = "Java's primitive cast")]
-        let factor = ticks.saturating_add(1) as f32;
+        let factor = jcast::i2f(ticks.saturating_add(1));
         let progress = destroy_progress(ctx, state) * factor;
         let crack = crack_state(progress);
         if crack != self.last_sent_state {
@@ -217,7 +218,7 @@ impl Digging {
                     let state = ctx.level.block(pos);
                     if !state.is_air() {
                         #[allow(clippy::as_conversions, reason = "Java's primitive cast")]
-                        let factor = ticks.saturating_add(1) as f32;
+                        let factor = jcast::i2f(ticks.saturating_add(1));
                         let progress = destroy_progress(ctx, state) * factor;
                         // Vanilla accepts 70 % to allow for latency (fast-break check).
                         if progress >= 0.7 {
@@ -514,6 +515,10 @@ impl Digging {
     }
 
     /// `Item.mineBlock`: a tool loses `damage_per_block` durability (not on instant blocks).
+    #[allow(
+        clippy::unused_self,
+        reason = "Vanilla instance method, kept as a method of its type like in Java"
+    )]
     fn hurt_tool(&mut self, ctx: &mut PlayContext<'_>, state: BlockState) {
         let damage = {
             let tool = ctx.inventory.selected_item();

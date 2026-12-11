@@ -606,9 +606,9 @@ impl PlayerInventory {
     }
 
     /// `handleSetCreativeModeSlot` for a valid menu slot (1–45).
-    pub fn set_creative_slot(&mut self, menu_slot: usize, stack: ItemStack) {
+    pub fn set_creative_slot(&mut self, menu_slot: usize, stack: &ItemStack) {
         menu::set_by_player(self, menu_slot, stack.clone());
-        self.menu.set_remote(menu_slot, &stack);
+        self.menu.set_remote(menu_slot, stack);
     }
 
     /// `InventoryMenu.removed` (closing the inventory): the carried stack and the crafting

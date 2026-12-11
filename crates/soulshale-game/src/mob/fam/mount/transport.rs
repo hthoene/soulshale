@@ -229,7 +229,11 @@ fn center_pos(t: &Tick<'_, '_>, pos: Vec3) -> Vec3 {
 
 /// `getInteractionRange`: 1 once the path is done, else 0.5.
 fn interaction_range(t: &Tick<'_, '_>) -> f64 {
-    if t.nav_ref().path.as_ref().is_some_and(|p| p.is_done()) {
+    if t.nav_ref()
+        .path
+        .as_ref()
+        .is_some_and(crate::mob::path::Path::is_done)
+    {
         1.0
     } else {
         0.5
@@ -294,10 +298,10 @@ fn on_reached_target(t: &mut Tick<'_, '_>, s: &mut Transport, pos: BlockPos, sta
         let container = target_container(t, pos, state);
         match container {
             Some(c) if picking_up(t) => {
-                if !c.is_empty(t.level) {
-                    pick_up_items(t, s, c);
-                } else {
+                if c.is_empty(t.level) {
                     stop_targeting(t, s);
+                } else {
+                    pick_up_items(t, s, c);
                 }
             }
             Some(c) if leaving_requirement(t, c) => put_down_item(t, s, c),

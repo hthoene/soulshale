@@ -19,7 +19,13 @@
 //! Every region crosses a chunk border. Some scenarios unload the chunks on one side of the
 //! region during the run (`unforce`: ticking, border and unloaded chunks next to the flowing
 //! fluids) and load them again later from their saved state (`force`).
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
+)]
 
+use soulshale_base::jcast;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -69,7 +75,7 @@ impl Site {
             .ok_or_else(|| format!("{}: no array", path.display()))?
             .iter()
             .map(|s| {
-                let c = |i: usize| s["center"][i].as_i64().map(|v| v as i32);
+                let c = |i: usize| s["center"][i].as_i64().map(jcast::l2i);
                 Ok(Site {
                     name: s["name"].as_str().ok_or("a site needs a name")?.to_owned(),
                     kind: s["kind"].as_str().ok_or("a site needs a kind")?.to_owned(),
@@ -100,7 +106,7 @@ impl Blocks {
         Blocks {
             min,
             size,
-            cells: vec![0; (size[0] * size[1] * size[2]) as usize],
+            cells: vec![0; jcast::index(size[0] * size[1] * size[2])],
             palette: vec![fill.to_owned()],
         }
     }
@@ -109,7 +115,7 @@ impl Blocks {
         let r = [p[0] - self.min[0], p[1] - self.min[1], p[2] - self.min[2]];
         (0..3)
             .all(|i| r[i] >= 0 && r[i] < self.size[i])
-            .then(|| ((r[1] * self.size[2] + r[2]) * self.size[0] + r[0]) as usize)
+            .then(|| jcast::index((r[1] * self.size[2] + r[2]) * self.size[0] + r[0]))
     }
 
     fn get(&self, p: [i32; 3]) -> Option<&str> {
@@ -119,12 +125,11 @@ impl Blocks {
 
     fn set(&mut self, p: [i32; 3], state: &str) {
         let Some(i) = self.index(p) else { return };
-        let id = match self.palette.iter().position(|s| s == state) {
-            Some(id) => id,
-            None => {
-                self.palette.push(state.to_owned());
-                self.palette.len() - 1
-            }
+        let id = if let Some(id) = self.palette.iter().position(|s| s == state) {
+            id
+        } else {
+            self.palette.push(state.to_owned());
+            self.palette.len() - 1
         };
         self.cells[i] = id as u16;
     }
@@ -213,16 +218,20 @@ fn read_section(blocks: &mut Blocks, cx: i32, sy: i32, cz: i32, section: &Compou
         Some(Tag::LongArray(d)) => d.as_slice(),
         _ => &[],
     };
-    let bits = (usize::BITS - (names.len().max(1) - 1).leading_zeros()).max(4) as usize;
+    let bits = (names.len().max(1) - 1).bit_width().max(4) as usize;
     let per_long = 64 / bits;
     for i in 0..4096usize {
         let id = if data.is_empty() {
             0
         } else {
-            let word = data.get(i / per_long).copied().unwrap_or(0) as u64;
+            let word = data.get(i / per_long).copied().unwrap_or(0).cast_unsigned();
             ((word >> ((i % per_long) * bits)) & ((1u64 << bits) - 1)) as usize
         };
-        let (x, z, y) = ((i & 15) as i32, ((i >> 4) & 15) as i32, (i >> 8) as i32);
+        let (x, z, y) = (
+            jcast::len(i & 15),
+            jcast::len((i >> 4) & 15),
+            jcast::len(i >> 8),
+        );
         let p = [cx * 16 + x, sy * 16 + y, cz * 16 + z];
         if blocks.index(p).is_some()
             && let Some(name) = names.get(id)
@@ -531,11 +540,11 @@ pub fn generate(seed: u64, sites: &[Site], ticks: u32) -> Result<Value, String> 
         if rng.chance(0.7) {
             1
         } else {
-            rng.range(2, (ticks / 2) as i32) as u32
+            rng.range(2, (ticks / 2).cast_signed()) as u32
         }
     };
     let mut placed: Vec<(u32, Value)> = Vec::new();
-    let count = rng.range(6, 36) as usize;
+    let count = jcast::index(rng.range(6, 36));
     let dimension = terrain.dimension;
     let op = |tick: u32, pos: [i32; 3], block: String| {
         let mut v = json!({"tick": tick, "op": "place", "pos": pos, "block": block});
@@ -613,10 +622,10 @@ pub fn generate(seed: u64, sites: &[Site], ticks: u32) -> Result<Value, String> 
                 ((terrain.min[2] >> 4) - 1..=(terrain.max[2] >> 4) + 1).map(move |z| [x, z])
             })
             .collect();
-        let gone = rng.range(1, (ticks / 3) as i32) as u32;
+        let gone = rng.range(1, (ticks / 3).cast_signed()) as u32;
         actions.push((gone, json!({"tick": 0, "op": "unforce", "chunks": chunks})));
         if rng.chance(0.7) {
-            let back = gone + rng.range(10, (ticks / 2) as i32) as u32;
+            let back = gone + rng.range(10, (ticks / 2).cast_signed()) as u32;
             if back < ticks {
                 actions.push((back, json!({"tick": 0, "op": "force", "chunks": chunks})));
             }

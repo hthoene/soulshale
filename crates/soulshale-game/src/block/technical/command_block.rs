@@ -66,11 +66,10 @@ fn component(nbt: &Compound, key: &str) -> Option<Component> {
 impl BaseCommandBlock {
     /// `load`.
     pub fn load(&mut self, nbt: &Compound) {
-        self.command = nbt
-            .get("Command")
+        nbt.get("Command")
             .and_then(Tag::as_str)
             .unwrap_or("")
-            .to_owned();
+            .clone_into(&mut self.command);
         self.success_count = match nbt.get("SuccessCount") {
             Some(Tag::Int(v)) => *v,
             _ => 0,
@@ -740,7 +739,7 @@ pub fn handle(level: &mut Level, packet: SetCommandBlock, editor: &Editor<'_>) {
 }
 
 /// `handleSetCommandMinecart`.
-pub fn handle_minecart(level: &mut Level, packet: SetCommandMinecart, editor: &Editor<'_>) {
+pub fn handle_minecart(level: &mut Level, packet: &SetCommandMinecart, editor: &Editor<'_>) {
     if !editor.allowed {
         editor.message(Component::translatable("advMode.notAllowed", vec![]));
         return;

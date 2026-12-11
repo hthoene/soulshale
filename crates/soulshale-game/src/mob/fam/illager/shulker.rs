@@ -117,19 +117,19 @@ pub fn progress_aabb(face: u8, progress: f32, at: Vec3) -> Aabb {
     // `expandTowards(dir * progress)`.
     let (dx, dy, dz) = (f64::from(sx) * p, f64::from(sy) * p, f64::from(sz) * p);
     if dx < 0.0 {
-        b.min_x += dx
+        b.min_x += dx;
     } else {
-        b.max_x += dx
+        b.max_x += dx;
     }
     if dy < 0.0 {
-        b.min_y += dy
+        b.min_y += dy;
     } else {
-        b.max_y += dy
+        b.max_y += dy;
     }
     if dz < 0.0 {
-        b.min_z += dz
+        b.min_z += dz;
     } else {
-        b.max_z += dz
+        b.max_z += dz;
     }
     b
 }
@@ -189,17 +189,14 @@ pub fn after_tick(t: &mut Tick<'_, '_>) {
     let passenger = t.ents.vehicle_of(t.id).is_some();
     let mut scratch = std::mem::take(&mut t.cx.boxes);
     if !passenger && !can_stay_at(t.level, &mut scratch, pos, face, pos) {
-        match find_attachable(t.level, &mut scratch, pos, pos) {
-            Some(f) => {
-                st_mut(t.mob()).attach_face = f;
-                dirty(t);
-            }
-            None => {
-                t.cx.boxes = scratch;
-                let id = t.id;
-                teleport_somewhere(t.level, t.ents, t.env, t.cx, id);
-                scratch = std::mem::take(&mut t.cx.boxes);
-            }
+        if let Some(f) = find_attachable(t.level, &mut scratch, pos, pos) {
+            st_mut(t.mob()).attach_face = f;
+            dirty(t);
+        } else {
+            t.cx.boxes = scratch;
+            let id = t.id;
+            teleport_somewhere(t.level, t.ents, t.env, t.cx, id);
+            scratch = std::mem::take(&mut t.cx.boxes);
         }
     }
     t.cx.boxes = scratch;

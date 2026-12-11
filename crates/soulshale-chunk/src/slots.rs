@@ -104,6 +104,7 @@ impl ChunkStatus {
     }
 
     /// The previous status; `Empty` for `Empty`.
+    #[must_use]
     pub const fn parent(self) -> Self {
         match self {
             Self::Empty | Self::StructureStarts => Self::Empty,
@@ -219,6 +220,10 @@ impl ChunkStatus {
     /// The farthest distance at which a chunk on its way to full needs a chunk at this status
     /// (the largest `d` with [`ChunkStatus::around_full`]`(d)` at least this status): the step
     /// to this status is waited for by chunks up to this far away.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "`RADIUS_AROUND_FULL` is 11"
+    )]
     pub const fn reach(self) -> u8 {
         match self {
             Self::Empty | Self::StructureStarts => RADIUS_AROUND_FULL as u8,
@@ -503,22 +508,22 @@ impl TerrainChunk for ProtoChunk {
 
     fn read_blocks(&self, out: &mut [u32]) {
         let min_y = self.chunk.min_y();
-        for (i, slot) in out.iter_mut().enumerate() {
-            let (x, z, y) = ((i % 16) as u32, ((i / 16) % 16) as u32, (i / 256) as i32);
+        for (slot, i) in out.iter_mut().zip(0u32..) {
+            let (x, z, y) = (i % 16, (i / 16) % 16, (i / 256).cast_signed());
             *slot = self.chunk.block(x, min_y + y, z).map_or(0, u32::from);
         }
     }
 
     fn write_blocks(&mut self, blocks: &[u32]) {
         let min_y = self.chunk.min_y();
-        for (i, &state) in blocks.iter().enumerate() {
+        for (&state, i) in blocks.iter().zip(0u32..) {
             let Ok(id) = u16::try_from(state) else {
                 continue;
             };
             if !soulshale_data::block::BlockState(id).is_valid() {
                 continue;
             }
-            let (x, z, y) = ((i % 16) as u32, ((i / 16) % 16) as u32, (i / 256) as i32);
+            let (x, z, y) = (i % 16, (i / 16) % 16, (i / 256).cast_signed());
             self.chunk.set_block(x, min_y + y, z, id);
         }
     }
@@ -626,6 +631,11 @@ pub trait ChunkGenerator: Send + Sync {
     /// starts; generators without structures (and wrappers that pass it on) keep the default.
     fn set_structure_hook(&self, _hook: Arc<dyn StructureHook>) {}
 
+    /// Makes `biomes` the generator's biome source where it asks one beyond a chunk's own
+    /// biomes (structure biome checks, carvers, `/locate biome`): Bukkit's custom biome source
+    /// of a plugin generator. Once before the first chunk; other generators keep the default.
+    fn set_custom_biomes(&self, _biomes: Arc<dyn CustomBiomes>) {}
+
     /// The features step with only the parts of `steps`. The default runs the whole step when
     /// any part is asked for.
     fn generate_features_steps(
@@ -638,6 +648,14 @@ pub trait ChunkGenerator: Send + Sync {
             self.generate(ChunkStatus::Features, targets, neighbours);
         }
     }
+}
+
+/// A plugin's biome source ([`ChunkGenerator::set_custom_biomes`]): its biomes at single
+/// 4×4×4 cells, on any thread.
+pub trait CustomBiomes: Send + Sync + std::fmt::Debug {
+    /// Writes the biome of each cell `quarts` names (quart X, Y, Z: block coordinates / 4) to
+    /// `out`, which has one entry per cell.
+    fn biomes(&self, quarts: &[[i32; 3]], out: &mut [BiomeId]);
 }
 
 /// A structure about to place its part in a generating chunk ([`StructureHook::placing`]).

@@ -1,6 +1,7 @@
 //! `StructureStart`: the generated pieces of one structure in its start chunk, and how chunks
 //! find the starts that reach them (`createReferences`, `StructureManager.startsForStructure`).
 
+use soulshale_base::jcast;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -104,7 +105,10 @@ impl StructureStart {
                             bb.max_z(),
                         ],
                     )
-                    .with("O", piece.orientation().map_or(-1, |o| data_2d(o) as i32))
+                    .with(
+                        "O",
+                        piece.orientation().map_or(-1, |o| jcast::len(data_2d(o))),
+                    )
                     .with("GD", piece.gen_depth());
                 if let Some(data) = piece.additional_save_data() {
                     for (name, value) in data.iter() {
@@ -240,7 +244,7 @@ impl NeighbourStarts {
     pub fn iter(&self) -> impl Iterator<Item = (ChunkPos, &ChunkStarts)> {
         let side = 2 * REFERENCE_RANGE + 1;
         self.chunks.iter().enumerate().map(move |(i, starts)| {
-            let i = i as i32;
+            let i = jcast::len(i);
             let pos = ChunkPos::new(
                 self.center.x + i / side - REFERENCE_RANGE,
                 self.center.z + i % side - REFERENCE_RANGE,

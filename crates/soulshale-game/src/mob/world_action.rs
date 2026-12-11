@@ -182,39 +182,8 @@ pub enum WorldAction {
 }
 
 impl WorldAction {
-    /// An action of a player's moves that others would notice (`stepOn`, trampling, the
-    /// particles of its moves): what a vanished player's moves leave out.
-    pub fn leaves_trace(&self) -> bool {
-        matches!(
-            self,
-            WorldAction::StepOn(..)
-                | WorldAction::TrampleTurtleEgg { .. }
-                | WorldAction::TrampleFarmland(..)
-                | WorldAction::BubbleColumnParticles(_)
-                | WorldAction::Particles(_)
-        )
-    }
-
     /// Applies the actions that need nothing but the level; returns `false` for the others.
-    /// The block log names the entity behind a block change as its cause.
     pub fn apply_to_level(&self, level: &mut crate::level::Level) -> bool {
-        let cause = match *self {
-            _ if !level.block_log_on() => None,
-            WorldAction::SetBlock(pos, ..)
-            | WorldAction::DestroyBlock(pos, _)
-            | WorldAction::PlaceShaped(pos, _) => Some(level.mob_block_cause(pos, None)),
-            WorldAction::DestroyBlockBy(pos, _, id) | WorldAction::TrampleFarmland(pos, id) => {
-                Some(level.mob_block_cause(pos, Some(id)))
-            }
-            _ => None,
-        };
-        let scope = level.log_cause_begin_if(|| cause);
-        let applied = self.apply_unlogged(level);
-        level.log_cause_end(scope);
-        applied
-    }
-
-    fn apply_unlogged(&self, level: &mut crate::level::Level) -> bool {
         match *self {
             WorldAction::SetBlock(pos, block, flags) => {
                 level.set_block(pos, block, flags);
@@ -295,7 +264,7 @@ impl WorldAction {
                 );
             }
             WorldAction::BurningInCauldron(pos) => {
-                crate::block::cauldron::burning_inside(level, pos)
+                crate::block::cauldron::burning_inside(level, pos);
             }
             WorldAction::RingBell(pos, entity) => {
                 crate::block::bell::attempt_to_ring(level, entity, pos, None);
@@ -307,7 +276,7 @@ impl WorldAction {
                 flower,
             } => crate::block::beehive::add_occupant(level, hive, bee, data, flower),
             WorldAction::CreakingHurt(pos) => {
-                crate::block::creaking_heart::creaking_hurt(level, pos)
+                crate::block::creaking_heart::creaking_hurt(level, pos);
             }
             WorldAction::BreakDecoration(id) => crate::decoration::break_in_level(level, id),
             WorldAction::ContainerOpen(c, open, by) => {

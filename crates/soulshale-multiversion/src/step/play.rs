@@ -596,12 +596,6 @@ impl Cx<'_, '_> {
 
     /// Heightmaps: a list of (type, long array) from 1.21.5 on, NBT before.
     fn heightmaps(&self, r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<()> {
-        if !self.at(V1_21_5) {
-            if self.next() >= V1_21_5 {
-                return chunk::heightmaps(r, out);
-            }
-            return legacy::nbt(r, out, self.at(V1_20_2));
-        }
         // Network NBT: a nameless root compound with one long array per type.
         const NAMES: [&str; 6] = [
             "WORLD_SURFACE_WG",
@@ -611,6 +605,12 @@ impl Cx<'_, '_> {
             "MOTION_BLOCKING",
             "MOTION_BLOCKING_NO_LEAVES",
         ];
+        if !self.at(V1_21_5) {
+            if self.next() >= V1_21_5 {
+                return chunk::heightmaps(r, out);
+            }
+            return legacy::nbt(r, out, self.at(V1_20_2));
+        }
         out.push(10);
         let n = io::len(r, 16, 2)?;
         for _ in 0..n {

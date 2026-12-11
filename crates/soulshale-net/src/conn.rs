@@ -564,7 +564,11 @@ impl Conn {
         let r = &mut self.packet_rate;
         let elapsed = Instant::now().saturating_duration_since(r.second).as_secs();
         if elapsed > 0 {
-            #[allow(clippy::as_conversions, reason = "a packet count, exact up to 2^24")]
+            #[allow(
+                clippy::as_conversions,
+                clippy::cast_precision_loss,
+                reason = "a packet count, exact up to 2^24"
+            )]
             let received = r.received as f32;
             r.average += 0.75 * (received - r.average);
             // Seconds without packets.
@@ -576,7 +580,11 @@ impl Conn {
                 .second
                 .checked_add(Duration::from_secs(elapsed))
                 .unwrap_or(r.second);
-            #[allow(clippy::as_conversions, reason = "at most `i32::MAX`")]
+            #[allow(
+                clippy::as_conversions,
+                clippy::cast_precision_loss,
+                reason = "a limit far below 2^24, exact as a float"
+            )]
             if r.average > limit as f32 {
                 log::warn!(
                     "Player exceeded rate-limit (sent {} packets per second)",
@@ -735,7 +743,6 @@ impl Conn {
             {
                 Err(End::Timeout)
             }
-            Some(_) => Ok(()),
             None if now >= self.keepalive.next => {
                 let id = i64::try_from(
                     SystemTime::now()
@@ -755,7 +762,7 @@ impl Conn {
                 }
                 Ok(())
             }
-            None => Ok(()),
+            Some(_) | None => Ok(()),
         }
     }
 

@@ -1074,35 +1074,33 @@ impl Reader<'_> {
 
     /// `readString`: a quoted string or an unquoted one (`0-9A-Za-z_-.+`).
     fn string(&mut self) -> Option<String> {
-        match self.peek()? {
-            quote @ ('"' | '\'') => {
+        if let quote @ ('"' | '\'') = self.peek()? {
+            self.pos += 1;
+            let mut out = String::new();
+            let mut escaped = false;
+            for c in self.s[self.pos..].chars() {
+                self.pos += c.len_utf8();
+                if escaped {
+                    out.push(c);
+                    escaped = false;
+                } else if c == '\\' {
+                    escaped = true;
+                } else if c == quote {
+                    return Some(out);
+                } else {
+                    out.push(c);
+                }
+            }
+            None
+        } else {
+            let start = self.pos;
+            while self
+                .peek()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+'))
+            {
                 self.pos += 1;
-                let mut out = String::new();
-                let mut escaped = false;
-                for c in self.s[self.pos..].chars() {
-                    self.pos += c.len_utf8();
-                    if escaped {
-                        out.push(c);
-                        escaped = false;
-                    } else if c == '\\' {
-                        escaped = true;
-                    } else if c == quote {
-                        return Some(out);
-                    } else {
-                        out.push(c);
-                    }
-                }
-                None
             }
-            _ => {
-                let start = self.pos;
-                while self.peek().is_some_and(|c| {
-                    c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+')
-                }) {
-                    self.pos += 1;
-                }
-                Some(self.s[start..self.pos].to_owned())
-            }
+            Some(self.s[start..self.pos].to_owned())
         }
     }
 }

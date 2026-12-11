@@ -25,7 +25,7 @@ impl Entry {
     /// `load` must be the validated entry of a plugin with the id `plugin`.
     pub(crate) unsafe fn load(&self, plugin: abi::PluginId) -> Status {
         // SAFETY: guaranteed by the caller; the root table is static.
-        unsafe { (self.load)(&crate::api::root::ROOT, plugin) }
+        unsafe { (self.load)(&raw const crate::api::root::ROOT, plugin) }
     }
 
     /// The entry of a child plugin (`hosting.add_child`): its hosting plugin runs its
@@ -44,6 +44,13 @@ impl Entry {
     /// Whether the plugin runs `enable` and `disable` on the exclusive owner (every world).
     pub(crate) fn exclusive_lifecycle(&self) -> bool {
         self.flags & plugin_flag::EXCLUSIVE_LIFECYCLE != 0
+    }
+
+    /// Whether the host calls the plugin on one thread at a time: unless its manifest or its
+    /// info ([`plugin_flag::CONCURRENT`]) says it may be called concurrently.
+    pub(crate) fn serialized(&self, manifest: &Manifest) -> bool {
+        manifest.threading == loader::Threading::Serialized
+            && self.flags & plugin_flag::CONCURRENT == 0
     }
 
     /// Whether the plugin's handlers may run in the zones of a tiled entity phase

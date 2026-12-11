@@ -23,6 +23,7 @@
 //! before the world is opened. Dimension folders that are not among the converted dimensions
 //! (those of a removed data pack) stop a conversion instead of being left behind.
 
+use soulshale_base::jcast;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -111,7 +112,7 @@ fn read_journal(level_dir: &Path) -> io::Result<Option<Journal>> {
     let mut journal = Journal {
         to: WorldFormat::Soulshale,
         committed: false,
-        verified: Default::default(),
+        verified: std::collections::HashMap::default(),
     };
     let mut to = None;
     for line in text.lines() {
@@ -798,9 +799,9 @@ pub fn convert_world(
         stats.chunks,
         stats.records,
         started.elapsed().as_secs_f64(),
-        stats.bytes_in as f64 / 1048576.0,
+        mib(stats.bytes_in),
         from.name(),
-        stats.bytes_out as f64 / 1048576.0,
+        mib(stats.bytes_out),
         to.name(),
         settings.backup.as_ref().map_or(String::new(), |b| format!(
             "; the original files are in {}",
@@ -1072,7 +1073,9 @@ fn run_jobs(
                         .map_err(|e| {
                             io::Error::new(e.kind(), format!("{}: {e}", job.source.display()))
                         });
-                    let mut result = result.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut result = result
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     match (&mut *result, outcome) {
                         (Ok(total), Ok(stats)) => total.add(stats),
                         (Ok(_), Err(e)) => *result = Err(e),
@@ -1087,7 +1090,9 @@ fn run_jobs(
             });
         }
     });
-    result.into_inner().unwrap_or_else(|e| e.into_inner())
+    result
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Reads every record of a file, in 4 × 4 tile order.
@@ -1111,8 +1116,8 @@ fn read_all(
 
 fn pos_of(region: (i32, i32), slot: usize) -> ChunkPos {
     ChunkPos::new(
-        region.0 * 32 + (slot & 31) as i32,
-        region.1 * 32 + (slot / 32) as i32,
+        region.0 * 32 + jcast::len(slot & 31),
+        region.1 * 32 + jcast::len(slot / 32),
     )
 }
 
@@ -1249,7 +1254,7 @@ fn convert_file(
             let (meta, stored) = match to {
                 WorldFormat::Soulshale => (
                     RecordMeta {
-                        raw_len: nbt.len() as u32,
+                        raw_len: u32::try_from(nbt.len()).unwrap_or(u32::MAX),
                         ..RecordMeta::default()
                     },
                     zstd_compress(&nbt, settings.level)?,
@@ -1307,6 +1312,12 @@ fn convert_file(
     stats.bytes_in = fs::metadata(&job.source)?.len();
     stats.bytes_out = fs::metadata(&job.target)?.len();
     Ok(stats)
+}
+
+/// Bytes in MiB for a log line.
+#[allow(clippy::cast_precision_loss, reason = "a rounded size for a log line")]
+fn mib(bytes: u64) -> f64 {
+    bytes as f64 / 1048576.0
 }
 
 #[cfg(test)]

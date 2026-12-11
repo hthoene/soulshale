@@ -269,14 +269,6 @@ pub fn can_trample(width: f32, height: f32) -> bool {
 /// other entity: whether a plugin cancelled the step of `entity` on the block at `pos`
 /// (pressure plates, tripwire, farmland).
 pub fn physical_cancelled(level: &Level, pos: BlockPos, entity: EntityId) -> bool {
-    // A vanished player triggers nothing, as if a vanish plugin cancelled it.
-    if level
-        .entities
-        .player(entity)
-        .is_some_and(crate::player::PlayerData::vanished)
-    {
-        return true;
-    }
     if level.entities.player(entity).is_none() {
         return !crate::gameplay_actions::allowed_in(
             level,

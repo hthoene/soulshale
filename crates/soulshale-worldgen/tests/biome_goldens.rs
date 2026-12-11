@@ -1,8 +1,15 @@
 //! Biome goldens recorded from Vanilla 26.3 (`BiomeGoldens.java`).
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "test data: golden counts, indices and hashes fit the target types"
+)]
 
 mod common;
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::random::{RandomSource, XoroshiroRandom};
 use soulshale_chunk::BiomeId;
 use soulshale_worldgen::biome::{
@@ -41,8 +48,10 @@ fn quantize() {
 
 /// Java's `String.hashCode`.
 fn java_hash(s: &str) -> i64 {
-    s.encode_utf16()
-        .fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(i32::from(c))) as i64
+    i64::from(
+        s.encode_utf16()
+            .fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(i32::from(c))),
+    )
 }
 
 fn check_search(preset: Preset, golden: &Value, seed: i64) {
@@ -73,11 +82,11 @@ fn check_search(preset: Preset, golden: &Value, seed: i64) {
         .map(|_| {
             let mut t = [0i64; 6];
             for d in 0..6 {
-                let len = bounds[d].len() as i32;
+                let len = jcast::len(bounds[d].len());
                 t[d] = match random.next_int_bounded(4) {
-                    0 => bounds[d][random.next_int_bounded(len) as usize],
+                    0 => bounds[d][jcast::index(random.next_int_bounded(len))],
                     1 => {
-                        bounds[d][random.next_int_bounded(len) as usize]
+                        bounds[d][jcast::index(random.next_int_bounded(len))]
                             + i64::from(random.next_int_bounded(3))
                             - 1
                     }
@@ -175,7 +184,7 @@ fn zoom() {
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|v| int(v) as i32)
+                .map(|v| jcast::l2i(int(v)))
                 .collect();
             assert_eq!(manager.zoom(v[0], v[1], v[2]), (v[3], v[4], v[5]), "{e}");
             // A synthetic noise biome source: a hash of the quart coordinates.
@@ -227,9 +236,13 @@ fn temperature() {
     let registry = BiomeRegistry::load(common::packs()).expect("biome registry");
     for b in common::golden("biome")["temperature"].as_array().unwrap() {
         let biome = registry.get(registry.id_of(b["biome"].as_str().unwrap()).unwrap());
-        let sea_level = int(&b["sea_level"]) as i32;
+        let sea_level = jcast::l2i(int(&b["sea_level"]));
         for e in b["samples"].as_array().unwrap() {
-            let (x, y, z) = (int(&e[0]) as i32, int(&e[1]) as i32, int(&e[2]) as i32);
+            let (x, y, z) = (
+                jcast::l2i(int(&e[0])),
+                jcast::l2i(int(&e[1])),
+                jcast::l2i(int(&e[2])),
+            );
             let t = biome.temperature_at(x, y, z, sea_level);
             assert_eq!(
                 t.to_bits(),

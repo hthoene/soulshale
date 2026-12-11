@@ -97,11 +97,11 @@ impl LootTables {
         };
         let slot_tags = tag_of("minecraft:slot_source", &slot_files);
         let mut tables = LootTables::from_all(
-            read_files(&table_files),
+            &read_files(&table_files),
             read_files(&predicate_files),
-            read_files(&modifier_files),
-            read_files(&int_files),
-            read_files(&float_files),
+            &read_files(&modifier_files),
+            &read_files(&int_files),
+            &read_files(&float_files),
             tags,
         );
         tables.slot_sources = read_files(&slot_files)
@@ -640,27 +640,31 @@ impl LootTables {
 
     /// Builds the set from parsed JSON files: `(id, file content or read error)`.
     #[cfg(test)]
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "test helper: takes the file lists as the tests build them"
+    )]
     pub(super) fn from_files(
         tables: Vec<(String, Result<Value, String>)>,
         predicates: Vec<(String, Result<Value, String>)>,
         modifiers: Vec<(String, Result<Value, String>)>,
     ) -> LootTables {
         Self::from_all(
-            tables,
+            &tables,
             predicates,
-            modifiers,
-            Vec::new(),
-            Vec::new(),
+            &modifiers,
+            &[],
+            &[],
             LootTags::default(),
         )
     }
 
     fn from_all(
-        tables: Vec<(String, Result<Value, String>)>,
+        tables: &[(String, Result<Value, String>)],
         predicates: Vec<(String, Result<Value, String>)>,
-        modifiers: Vec<(String, Result<Value, String>)>,
-        ints: Vec<(String, Result<Value, String>)>,
-        floats: Vec<(String, Result<Value, String>)>,
+        modifiers: &[(String, Result<Value, String>)],
+        ints: &[(String, Result<Value, String>)],
+        floats: &[(String, Result<Value, String>)],
         tags: LootTags,
     ) -> LootTables {
         let index = |files: &[(String, Result<Value, String>)]| -> HashMap<String, u32> {
@@ -671,9 +675,9 @@ impl LootTables {
                 .collect()
         };
         let predicate_ids = index(&predicates);
-        let modifier_ids = index(&modifiers);
-        let int_ids = index(&ints);
-        let float_ids = index(&floats);
+        let modifier_ids = index(modifiers);
+        let int_ids = index(ints);
+        let float_ids = index(floats);
         let mut parser = Parser {
             predicates: &predicate_ids,
             modifiers: &modifier_ids,
@@ -708,7 +712,7 @@ impl LootTables {
         }
         // A provider that fails to parse is an arithmetic failure where it is used.
         let mut parsed_ints = Vec::with_capacity(ints.len());
-        for (id, json) in &ints {
+        for (id, json) in ints {
             let p = json
                 .as_ref()
                 .map_err(Clone::clone)
@@ -721,7 +725,7 @@ impl LootTables {
             }));
         }
         let mut parsed_floats = Vec::with_capacity(floats.len());
-        for (id, json) in &floats {
+        for (id, json) in floats {
             let p = json
                 .as_ref()
                 .map_err(Clone::clone)
@@ -734,7 +738,7 @@ impl LootTables {
             }));
         }
         let mut parsed_modifiers = Vec::with_capacity(modifiers.len());
-        for (id, json) in &modifiers {
+        for (id, json) in modifiers {
             let func = json
                 .as_ref()
                 .map_err(Clone::clone)
@@ -751,7 +755,7 @@ impl LootTables {
         }
         let mut parsed_tables = Vec::with_capacity(tables.len());
         let mut by_name = HashMap::with_capacity(tables.len());
-        for (id, json) in &tables {
+        for (id, json) in tables {
             let table = json
                 .as_ref()
                 .map_err(Clone::clone)

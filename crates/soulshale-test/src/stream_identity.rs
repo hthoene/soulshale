@@ -21,6 +21,7 @@
 //! `respawn_radius` 0: the join's spawn search draws from an unseeded random otherwise.
 
 use std::collections::VecDeque;
+use std::fmt::Write as _;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
@@ -312,10 +313,10 @@ pub fn first_difference(a: &[(String, Stream)], b: &[(String, Stream)]) -> Optio
         for (i, (p, q)) in x.iter().zip(y).enumerate() {
             if p != q {
                 let hex = |b: &[u8]| {
-                    b.iter()
-                        .take(48)
-                        .map(|x| format!("{x:02x}"))
-                        .collect::<String>()
+                    b.iter().take(48).fold(String::new(), |mut s, x| {
+                        let _ = write!(s, "{x:02x}");
+                        s
+                    })
                 };
                 return Some(format!(
                     "{player}, packet {i}: tick {} {} {} against tick {} {} {}",

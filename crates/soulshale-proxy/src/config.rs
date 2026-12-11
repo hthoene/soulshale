@@ -78,8 +78,8 @@ bungee-plugin-channel = true
 server-commands = []
 # Proxy admins: player names or UUIDs (names count only with online-mode). They may join every
 # personal world without an invite and follow players (/world follow <player>), are operators
-# on the Soulshale servers behind the proxy while they play there (never written to ops.json),
-# and their /soulshale vanish holds on every server. Empty: nobody.
+# on the Soulshale servers behind the proxy while they play there (never written to ops.json).
+# Empty: nobody.
 admins = []
 # Accept players that a server sent here with a transfer packet.
 accepts-transfers = false
@@ -224,6 +224,10 @@ const DEFAULT_HAPROXY_TRUSTED: [&str; 6] = [
 
 /// Proxy settings.
 #[derive(Debug, Clone)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent switches of the proxy configuration"
+)]
 pub struct ProxyConfig {
     /// Listen address. Default `0.0.0.0:25577`.
     pub bind: SocketAddr,
@@ -947,6 +951,7 @@ impl ProxyConfig {
 /// A 64x64 PNG file as a data URL.
 fn favicon(path: &Path) -> Result<String, String> {
     const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     let size = bytes.get(16..24).map(|s| {
         let (w, h) = s.split_at(4);
@@ -958,7 +963,6 @@ fn favicon(path: &Path) -> Result<String, String> {
     {
         return Err(format!("{} must be a 64x64 PNG image", path.display()));
     }
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::from("data:image/png;base64,");
     for chunk in bytes.chunks(3) {
         let b = |i: usize| u32::from(chunk.get(i).copied().unwrap_or(0));

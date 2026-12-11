@@ -3,6 +3,7 @@
 //! unfinished criteria indexed by trigger type, visibility and the `update_advancements` deltas.
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use soulshale_base::hash::FxHashMap;
@@ -184,7 +185,7 @@ impl PlayerAdvancements {
             let Some(a) = self.set.get(index) else {
                 continue;
             };
-            out.push_str(&format!("  \"{}\": {{\n    \"criteria\": {{", a.id));
+            let _ = write!(out, "  \"{}\": {{\n    \"criteria\": {{", a.id);
             let mut first = true;
             for (c, time) in a.criteria.iter().zip(times) {
                 let Some(ms) = time else {
@@ -193,21 +194,24 @@ impl PlayerAdvancements {
                 out.push_str(if first { "\n" } else { ",\n" });
                 first = false;
                 let secs = u64::try_from(ms.div_euclid(1000)).unwrap_or(0);
-                out.push_str(&format!(
+                let _ = write!(
+                    out,
                     "      {}: \"{}\"",
                     serde_json::Value::String(c.name.clone()),
                     soulshale_base::date::format_date(secs)
-                ));
+                );
             }
-            out.push_str(&format!(
+            let _ = write!(
+                out,
                 "\n    }},\n    \"done\": {}\n  }},\n",
                 self.is_done(index)
-            ));
+            );
         }
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "  \"DataVersion\": {}\n}}",
             soulshale_data::version::DATA_VERSION
-        ));
+        );
         out
     }
 

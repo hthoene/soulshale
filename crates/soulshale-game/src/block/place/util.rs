@@ -1,6 +1,7 @@
 //! Shared helpers of the placement rules: directions and axes, typed state property access,
 //! fluids, face sturdiness (`SupportType`) and shape faces.
 
+use soulshale_base::jcast;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockId, BlockKind, BlockState, Shape, flags, ids};
 
@@ -176,7 +177,7 @@ impl DirExt for Direction {
 
     #[inline]
     fn to_y_rot(self) -> f32 {
-        ((self.data_2d() & 3) * 90) as f32
+        jcast::i2f((self.data_2d() & 3) * 90)
     }
 }
 
@@ -223,7 +224,7 @@ pub fn from_axis(axis: Axis, positive: bool) -> Direction {
 pub fn round_f(f: f32) -> i32 {
     // `f + 0.5` is exact in double precision, so this is Java's floor(f + 0.5) without the
     // float rounding of the sum.
-    (f64::from(f) + 0.5).floor() as i32
+    jcast::d2i((f64::from(f) + 0.5).floor())
 }
 
 /// `RotationSegment.convertToSegment(float)`: 16 segments, 0 = north (south in degrees 0).
@@ -255,10 +256,15 @@ pub trait StateExt: Copy {
     /// `BlockState.is(Block)`.
     fn is(self, block: BlockId) -> bool;
     fn has_prop(self, prop: &str) -> bool;
+    #[must_use]
     fn set(self, prop: &str, value: &str) -> Self;
+    #[must_use]
     fn set_bool(self, prop: &str, value: bool) -> Self;
+    #[must_use]
     fn set_int(self, prop: &str, value: i32) -> Self;
+    #[must_use]
     fn set_dir(self, prop: &str, value: Direction) -> Self;
+    #[must_use]
     fn set_axis(self, prop: &str, value: Axis) -> Self;
     fn get(self, prop: &str) -> Option<&'static str>;
     /// `false` when missing.

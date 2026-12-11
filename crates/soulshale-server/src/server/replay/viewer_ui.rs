@@ -669,11 +669,11 @@ impl Server {
     }
 
     /// The menu of one recording.
-    fn open_details(&mut self, viewer: &PlayerEntry, id: String) {
+    fn open_details(&mut self, viewer: &PlayerEntry, id: &str) {
         let Some(root) = self.replay_library() else {
             return;
         };
-        let Some((id, dir)) = self.replay_find(&root, &id) else {
+        let Some((id, dir)) = Self::replay_find(&root, id) else {
             return self.open_library(viewer);
         };
         let info = Info::read(&dir);
@@ -795,7 +795,7 @@ impl Server {
         match screen {
             Screen::Library { slots } => {
                 if let Some(Some(id)) = slots.get(slot) {
-                    return self.open_details(viewer, id.clone());
+                    return self.open_details(viewer, id);
                 }
                 let sources: Vec<String> = match self.replay_library() {
                     Some(root) => {
@@ -850,7 +850,7 @@ impl Server {
                     let Some(root) = self.replay_library() else {
                         return;
                     };
-                    let Some((id, dir)) = self.replay_find(&root, &id) else {
+                    let Some((id, dir)) = Self::replay_find(&root, &id) else {
                         return;
                     };
                     match Recording::load(id.clone(), dir) {

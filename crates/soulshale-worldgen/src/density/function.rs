@@ -6,6 +6,7 @@
 //! computed once when it is built (Vanilla recomputes them on every call; the values are the
 //! same because nodes never change).
 
+use soulshale_base::jcast;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -159,7 +160,7 @@ impl RoundMode {
     pub fn round_to_integer(self, input: f32) -> f32 {
         match self {
             RoundMode::Floor => input.floor(),
-            RoundMode::Round => crate::mth::round_f(input) as f32,
+            RoundMode::Round => jcast::i2f(crate::mth::round_f(input)),
             RoundMode::Ceil => input.ceil(),
             RoundMode::Truncate => {
                 if input > 0.0 {
@@ -710,7 +711,7 @@ fn range_of(kind: &Kind) -> Interval {
             lower_bound,
             ..
         } => {
-            let lower = *lower_bound as f32;
+            let lower = jcast::i2f(*lower_bound);
             Interval::of(lower, max_f(lower, upper_bound.range().max()))
         }
         Kind::BlendedNoise {

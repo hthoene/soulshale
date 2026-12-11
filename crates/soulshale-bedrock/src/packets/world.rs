@@ -502,24 +502,21 @@ pub fn camera_set(preset: u32, view: Option<([f32; 3], [f32; 2], f32)>) -> Vec<u
     let mut out = Vec::with_capacity(48);
     out.push(1); // set
     out.extend_from_slice(&preset.to_le_bytes());
-    match view {
-        Some((pos, rot, ease)) => {
-            out.extend_from_slice(&[1, 0]); // linear ease
-            out.extend_from_slice(&ease.to_le_bytes());
-            out.push(1);
-            io::write_vec3(&mut out, pos);
-            out.push(1);
-            for v in rot {
-                out.extend_from_slice(&v.to_le_bytes());
-            }
-            // No facing, view offset, entity offset or default flag.
-            out.extend_from_slice(&[0; 4]);
+    if let Some((pos, rot, ease)) = view {
+        out.extend_from_slice(&[1, 0]); // linear ease
+        out.extend_from_slice(&ease.to_le_bytes());
+        out.push(1);
+        io::write_vec3(&mut out, pos);
+        out.push(1);
+        for v in rot {
+            out.extend_from_slice(&v.to_le_bytes());
         }
-        None => {
-            // No ease, position, rotation, facing, view offset or entity offset; default.
-            out.extend_from_slice(&[0; 6]);
-            out.extend_from_slice(&[1, 1]);
-        }
+        // No facing, view offset, entity offset or default flag.
+        out.extend_from_slice(&[0; 4]);
+    } else {
+        // No ease, position, rotation, facing, view offset or entity offset; default.
+        out.extend_from_slice(&[0; 6]);
+        out.extend_from_slice(&[1, 1]);
     }
     out.push(0); // ignore starting values component
     // No clear, fade, target, remove target, field of view, spline, attach or detach.

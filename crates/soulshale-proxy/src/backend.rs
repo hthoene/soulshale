@@ -84,7 +84,7 @@ pub(crate) struct Player {
     /// The client's compression threshold, offered to backends for a trusted link; `None` if
     /// the link is off.
     pub(crate) link_threshold: Option<i32>,
-    /// [`velocity::Standing::bits`] of the player for the next login (admin, vanished).
+    /// [`velocity::Standing::bits`] of the player for the next login (admin).
     pub(crate) standing: Arc<std::sync::atomic::AtomicU8>,
 }
 
@@ -109,8 +109,7 @@ async fn login(name: Arc<str>, address: &str, player: &Player) -> Result<Backend
     rx.set_state(State::Login);
     let (host, port) = address
         .rsplit_once(':')
-        .map(|(h, p)| (h, p.parse().unwrap_or(25565)))
-        .unwrap_or((address, 25565));
+        .map_or((address, 25565), |(h, p)| (h, p.parse().unwrap_or(25565)));
     let fail = |e: soulshale_protocol::Error| format!("protocol error: {e}");
     let host = match player.forwarding {
         Forwarding::Legacy => legacy_host(host, player, None),
@@ -409,7 +408,7 @@ mod tests {
             }
             socket.write_all(&out).unwrap();
             let mut link = None;
-            for _ in 0..1 + usize::from(offer) {
+            for _ in 0..=usize::from(offer) {
                 let ServerboundLogin::CustomQueryAnswer(answer) =
                     ServerboundLogin::decode(&next(&mut socket, &mut decoder)).unwrap()
                 else {

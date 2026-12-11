@@ -22,6 +22,12 @@
 //! `--inline` runs every job on the world thread at submission (the test-mode scheduler): one
 //! deterministic job order, for instruction counts (callgrind) that compare between builds.
 //! Output is one JSON object per phase on stdout.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
+)]
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -48,24 +54,13 @@ struct Timings {
 const LOAD: usize = 10;
 const SAVE: usize = 11;
 
-#[repr(C)]
-struct Timespec {
-    sec: i64,
-    nsec: i64,
-}
-
-unsafe extern "C" {
-    fn clock_gettime(clock: i32, ts: *mut Timespec) -> i32;
-}
-
 /// CPU time of the calling thread in nanoseconds (`CLOCK_THREAD_CPUTIME_ID`), so the numbers
 /// hold on a busy machine.
-#[allow(unsafe_code, reason = "reads the thread's CPU clock through libc")]
 fn thread_cpu_ns() -> u64 {
-    let mut ts = Timespec { sec: 0, nsec: 0 };
-    // SAFETY: `ts` is a valid, writable timespec; clock 3 is CLOCK_THREAD_CPUTIME_ID on Linux.
-    unsafe { clock_gettime(3, &mut ts) };
-    ts.sec as u64 * 1_000_000_000 + ts.nsec as u64
+    use nix::time::{ClockId, clock_gettime};
+    clock_gettime(ClockId::CLOCK_THREAD_CPUTIME_ID).map_or(0, |ts| {
+        ts.tv_sec().cast_unsigned() * 1_000_000_000 + ts.tv_nsec().cast_unsigned()
+    })
 }
 
 impl Timings {
@@ -207,7 +202,7 @@ struct Args {
 fn args() -> Args {
     let mut a = Args {
         radius: 16,
-        threads: std::thread::available_parallelism().map_or(4, |n| n.get()),
+        threads: std::thread::available_parallelism().map_or(4, std::num::NonZero::get),
         tick: Duration::from_millis(50),
         seed: -578_941_029_922_802_438,
         dir: std::env::temp_dir().join("soulshale-chunk-bench"),
@@ -352,7 +347,7 @@ fn report(
     (first, total, first_cpu): (Duration, Duration, f64),
     cpu: f64,
 ) {
-    let full = (2 * a.radius + 1).pow(2) as f64;
+    let full = f64::from((2 * a.radius + 1).pow(2));
     let stages: Vec<String> = timings
         .take()
         .into_iter()
@@ -592,7 +587,7 @@ fn cold(chunks: &Chunks, radius: i32) {
         .flat_map(|x| (-radius..=radius).map(move |z| ChunkPos::new(x, z)))
         .filter_map(|p| chunks.chunk(p).map(|c| c.chunk.clone()))
         .collect();
-    let live: usize = full.iter().map(|c| c.heap_bytes()).sum();
+    let live: usize = full.iter().map(soulshale_chunk::Chunk::heap_bytes).sum();
     for (name, codec) in [("lz4", ColdCodec::Lz4), ("zstd", ColdCodec::Zstd)] {
         let start = thread_cpu_ns();
         let packings: Vec<_> = full.iter().map(|c| c.pack_cold(codec)).collect();
@@ -606,7 +601,11 @@ fn cold(chunks: &Chunks, radius: i32) {
         let packed: usize = cold
             .iter()
             .zip(&packings)
-            .map(|(c, p)| c.heap_bytes() + p.as_ref().map_or(0, |p| p.heap_bytes()))
+            .map(|(c, p)| {
+                c.heap_bytes()
+                    + p.as_ref()
+                        .map_or(0, soulshale_chunk::ColdPacking::heap_bytes)
+            })
             .sum();
         let start = thread_cpu_ns();
         for (chunk, packing) in cold.iter_mut().zip(&packings) {

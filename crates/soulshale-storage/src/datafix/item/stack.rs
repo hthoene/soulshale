@@ -104,7 +104,7 @@ impl Stack {
             );
         }
         self.fix_sub_tag("display", true, |stack, display| {
-            stack.display(display, hide)
+            stack.display(display, hide);
         });
         self.block_predicates("CanDestroy", "minecraft:can_break", hide & 8 != 0);
         self.block_predicates("CanPlaceOn", "minecraft:can_place_on", hide & 16 != 0);

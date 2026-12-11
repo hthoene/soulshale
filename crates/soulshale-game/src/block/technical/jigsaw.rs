@@ -108,7 +108,7 @@ impl Jigsaw {
         self.name = identifier_or(nbt, "name");
         self.target = identifier_or(nbt, "target");
         self.pool = identifier_or(nbt, "pool");
-        self.final_state = string_or(nbt, "final_state", "minecraft:air").to_owned();
+        string_or(nbt, "final_state", "minecraft:air").clone_into(&mut self.final_state);
         self.joint = nbt
             .get("joint")
             .and_then(Tag::as_str)
@@ -150,9 +150,9 @@ pub fn handle(level: &mut Level, p: SetJigsawBlock, editor: &Editor<'_>) {
     let Some(BlockEntity::Jigsaw(jigsaw)) = level.block_entity_mut(pos) else {
         return;
     };
-    jigsaw.name = p.name.as_str().to_owned();
-    jigsaw.target = p.target.as_str().to_owned();
-    jigsaw.pool = p.pool.as_str().to_owned();
+    p.name.as_str().clone_into(&mut jigsaw.name);
+    p.target.as_str().clone_into(&mut jigsaw.target);
+    p.pool.as_str().clone_into(&mut jigsaw.pool);
     jigsaw.final_state = p.final_state;
     // `JointType.CODEC.byName(name, ALIGNED)`.
     jigsaw.joint = Joint::by_name(&p.joint).unwrap_or(Joint::Aligned);
@@ -165,7 +165,7 @@ pub fn handle(level: &mut Level, p: SetJigsawBlock, editor: &Editor<'_>) {
 /// `handleJigsawGenerate`: `JigsawBlockEntity.generate`, `JigsawPlacement.generateJigsaw` of
 /// the block's pool from its target in front of it. Worlds without the noise generator and
 /// pools that do not exist generate nothing.
-pub fn handle_generate(level: &mut Level, p: JigsawGenerate, editor: &Editor<'_>) {
+pub fn handle_generate(level: &mut Level, p: &JigsawGenerate, editor: &Editor<'_>) {
     use soulshale_worldgen::place as wgp;
     if !editor.allowed {
         return;

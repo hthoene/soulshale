@@ -528,7 +528,9 @@ pub fn goal_mob(ents: &Entities, mob: EntityId, game_time: i64) -> Option<GoalMo
     let m = ents.mob(mob)?;
     let (pos, rot) = (e.pos(), e.rot());
     let target = target_of(Some(m)).and_then(|id| ents.store.get(id));
-    let target_pos = target.as_ref().map_or(Vec3::ZERO, |t| t.pos());
+    let target_pos = target
+        .as_ref()
+        .map_or(Vec3::ZERO, soulshale_world::entity::EntityRef::pos);
     Some(GoalMob {
         mob: e.uuid(),
         pos: [pos.x, pos.y, pos.z],
@@ -537,7 +539,9 @@ pub fn goal_mob(ents: &Entities, mob: EntityId, game_time: i64) -> Option<GoalMo
         health: m.health,
         on_ground: e.flags().contains(EntityFlags::ON_GROUND),
         navigating: m.nav.is_in_progress(),
-        target: target.as_ref().map_or(0, |t| t.uuid()),
+        target: target
+            .as_ref()
+            .map_or(0, soulshale_world::entity::EntityRef::uuid),
         target_pos: [target_pos.x, target_pos.y, target_pos.z],
         game_time,
     })

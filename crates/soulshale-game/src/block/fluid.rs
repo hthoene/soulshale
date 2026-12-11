@@ -127,6 +127,11 @@ pub fn tick_delay(level: &Level, fluid: u16) -> i32 {
 }
 
 /// The fluid state with these values (`source` and `level` of `FlowingFluid`).
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "redstone power, levels, map bytes and frequencies are small bounded values (0..=255)"
+)]
 fn fluid_state(fluid: u16, amount: i32, source: bool) -> FluidState {
     static TABLE: OnceLock<FxHashMap<(u16, u8, bool), FluidState>> = OnceLock::new();
     let table = TABLE.get_or_init(|| {
@@ -178,6 +183,10 @@ enum Container {
     Closed,
 }
 
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "redstone power, levels, map bytes and frequencies are small bounded values (0..=255)"
+)]
 fn container(block: BlockId) -> Container {
     static TABLE: OnceLock<Box<[Container]>> = OnceLock::new();
     TABLE.get_or_init(|| {

@@ -16,10 +16,17 @@
 //! their first difference) and fails if anything differs. Structures whose type is still a
 //! stub (`structure/kinds/unported.rs`) are listed apart as "not ported in this tree"; they fail
 //! too. Set `SOULSHALE_STRUCTURE` (e.g. `minecraft:igloo`) to check one structure id.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "test data: golden counts, indices and hashes fit the target types"
+)]
 
 mod common;
 
+use soulshale_base::jcast;
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
@@ -99,7 +106,7 @@ fn list(v: &Value) -> &[Value] {
 }
 
 fn chunk_pos(v: &Value) -> ChunkPos {
-    ChunkPos::new(int(&v[0]) as i32, int(&v[1]) as i32)
+    ChunkPos::new(jcast::l2i(int(&v[0])), jcast::l2i(int(&v[1])))
 }
 
 fn biome_source(dimension: &str) -> Value {
@@ -128,8 +135,8 @@ impl Generators {
                 let spec = DimensionSpec {
                     noise_settings: dimension,
                     biome_source: &source,
-                    min_y: int(&world["min_y"]) as i32,
-                    height: int(&world["height"]) as i32,
+                    min_y: jcast::l2i(int(&world["min_y"])),
+                    height: jcast::l2i(int(&world["height"])),
                     has_sky_light: dimension == "minecraft:overworld",
                 };
                 TerrainGenerator::new(common::packs(), spec, seed).expect("generator")
@@ -148,8 +155,8 @@ fn structure_filter() -> Option<String> {
     })
 }
 
-fn selected(filter: &Option<String>, structure: &str) -> bool {
-    filter.as_deref().is_none_or(|f| f == structure)
+fn selected(filter: Option<&str>, structure: &str) -> bool {
+    filter.is_none_or(|f| f == structure)
 }
 
 /// The registry name of a structure id.
@@ -303,15 +310,17 @@ impl Summary {
         }
         let total: usize = map.values().map(|t| t.total).sum();
         let matched: usize = map.values().map(|t| t.matched).sum();
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "\n== {title}: {matched} of {total} {} match\n",
             self.unit
-        ));
+        );
         for (name, tally) in map {
-            out.push_str(&format!(
+            let _ = write!(
+                out,
                 "  {name}: {} of {} {} match",
                 tally.matched, tally.total, self.unit
-            ));
+            );
             if tally.failures.is_empty() {
                 out.push('\n');
                 continue;
@@ -328,22 +337,19 @@ impl Summary {
             } else {
                 String::new()
             };
-            out.push_str(&format!("; mismatching: {}{more}\n", items.join(", ")));
+            let _ = writeln!(out, "; mismatching: {}{more}", items.join(", "));
             for note in &tally.notes {
-                out.push_str(&format!("      note: {note}\n"));
+                let _ = writeln!(out, "      note: {note}");
             }
             let shown = if details { tally.failures.len() } else { 1 };
             for (item, diffs) in tally.failures.iter().take(shown) {
-                out.push_str(&format!("      {item}: first difference: {}\n", diffs[0]));
+                let _ = writeln!(out, "      {item}: first difference: {}", diffs[0]);
                 if details {
                     for diff in diffs.iter().skip(1).take(max_diffs() - 1) {
-                        out.push_str(&format!("          {diff}\n"));
+                        let _ = writeln!(out, "          {diff}");
                     }
                     if diffs.len() > max_diffs() {
-                        out.push_str(&format!(
-                            "          ... {} more\n",
-                            diffs.len() - max_diffs()
-                        ));
+                        let _ = writeln!(out, "          ... {} more", diffs.len() - max_diffs());
                     }
                 }
             }
@@ -364,15 +370,16 @@ impl Summary {
         if !self.general.is_empty() {
             out.push_str("\n== other differences\n");
             for line in &self.general {
-                out.push_str(&format!("  {line}\n"));
+                let _ = writeln!(out, "  {line}");
             }
         }
         let (ported, unported) = (Self::failures(&self.ported), Self::failures(&self.unported));
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "\n{what}: {ported} mismatching {} of ported structures, {unported} of structures not ported in this tree, {} other differences\n",
             self.unit,
             self.general.len()
-        ));
+        );
         println!("{out}");
         assert!(
             self.ported.values().map(|t| t.total).sum::<usize>()
@@ -436,7 +443,7 @@ fn nbt_diff(path: &str, tag: &Tag, golden: &Value, lenient: bool, out: &mut Vec<
         Tag::Short(v) => golden.as_i64() == Some(i64::from(*v)),
         Tag::Int(v) => golden.as_i64() == Some(i64::from(*v)),
         Tag::Long(v) => golden.as_i64() == Some(*v),
-        Tag::Float(v) => golden.as_f64().is_some_and(|g| (g as f32) == *v),
+        Tag::Float(v) => golden.as_f64().is_some_and(|g| jcast::d2f(g) == *v),
         Tag::Double(v) => golden.as_f64() == Some(*v),
         Tag::String(v) => golden.as_str() == Some(v.as_str()),
         Tag::ByteArray(v) => {
@@ -643,7 +650,7 @@ fn starts_match_vanilla() {
         }
 
         // `getRingPositionsFor` of the (last) concentric rings placement among the possible sets.
-        if selected(&filter, "minecraft:stronghold") {
+        if selected(filter.as_deref(), "minecraft:stronghold") {
             let rings = generator
                 .structures()
                 .possible_sets()
@@ -693,8 +700,8 @@ fn starts_match_vanilla() {
 
         // The area (z outer, x inner), then the targeted chunks.
         let area = &world["area"];
-        let (min_x, min_z) = (int(&area[0]) as i32, int(&area[1]) as i32);
-        let (size_x, size_z) = (int(&area[2]) as i32, int(&area[3]) as i32);
+        let (min_x, min_z) = (jcast::l2i(int(&area[0])), jcast::l2i(int(&area[1])));
+        let (size_x, size_z) = (jcast::l2i(int(&area[2])), jcast::l2i(int(&area[3])));
         let mut order: Vec<ChunkPos> = Vec::new();
         for z in min_z..min_z + size_z {
             for x in min_x..min_x + size_x {
@@ -723,7 +730,7 @@ fn starts_match_vanilla() {
                 .collect();
             for golden_start in expected.get(&(w, pos)).map_or(&[][..], Vec::as_slice) {
                 let name = golden_start["structure"].as_str().expect("structure");
-                if !selected(&filter, name) {
+                if !selected(filter.as_deref(), name) {
                     actual.remove(name);
                     continue;
                 }
@@ -740,7 +747,7 @@ fn starts_match_vanilla() {
                 .filter_map(|start| start["structure"].as_str());
             let golden_names: Vec<&str> = golden_names.collect();
             for (name, _) in actual {
-                if selected(&filter, name) {
+                if selected(filter.as_deref(), name) {
                     let note = displaced_by_unported(generator, name, golden_names.iter().copied());
                     summary.record(
                         name,
@@ -796,7 +803,7 @@ fn positions_text(list: &[ChunkPos]) -> String {
 fn record_references<'g>(
     summary: &mut Summary,
     generator: &TerrainGenerator,
-    filter: &Option<String>,
+    filter: Option<&str>,
     item: &str,
     actual: &BTreeMap<String, Vec<ChunkPos>>,
     expected: &BTreeMap<String, Vec<ChunkPos>>,
@@ -875,8 +882,8 @@ fn references_match_vanilla() {
         let generator = &generators.0[&(dimension.to_owned(), int(&area["seed"]))];
         let mut cache = Starts::new(generator);
         let a = &area["area"];
-        let (min_x, min_z) = (int(&a[0]) as i32, int(&a[1]) as i32);
-        let (size_x, size_z) = (int(&a[2]) as i32, int(&a[3]) as i32);
+        let (min_x, min_z) = (jcast::l2i(int(&a[0])), jcast::l2i(int(&a[1])));
+        let (size_x, size_z) = (jcast::l2i(int(&a[2])), jcast::l2i(int(&a[3])));
         let center = ChunkPos::new(min_x + size_x / 2, min_z + size_z / 2);
         // Every chunk of the area reads the starts within 8.
         cache.ensure(center, size_x.max(size_z) / 2 + 9);
@@ -902,7 +909,7 @@ fn references_match_vanilla() {
         record_references(
             &mut summary,
             cache.generator,
-            &filter,
+            filter.as_deref(),
             &item,
             &actual,
             &golden_references(&chunk["references"]),
@@ -930,7 +937,7 @@ fn terrain_snapshot_diff(chunk: &ProtoChunk, golden: &Value, out: &mut Vec<Strin
         if section_hash(section) != int(expected) {
             out.push(format!(
                 "after {step}: section {index} (y {}) differs",
-                chunk.min_y() + index as i32 * 16
+                chunk.min_y() + jcast::len(index) * 16
             ));
         }
     }
@@ -986,7 +993,7 @@ fn post_processing(chunk: &ProtoChunk) -> Vec<(i64, i64)> {
     let chunk = &packed;
     let mut lists = vec![(0_i64, 0_i64); chunk.sections().len()];
     for &(x, y, z) in chunk.post_processing() {
-        let packed = ((x & 15) | ((y & 15) << 4) | ((z & 15) << 8)) as i16;
+        let packed = jcast::i2s((x & 15) | ((y & 15) << 4) | ((z & 15) << 8));
         let entry = &mut lists[chunk.section_index(y)];
         entry.0 += 1;
         entry.1 = entry.1.wrapping_mul(31).wrapping_add(i64::from(packed));
@@ -1078,7 +1085,7 @@ fn terrain_matches_vanilla() {
     let mut caches: HashMap<(String, i64), Starts<'_>> = HashMap::new();
     for case in cases {
         let structure = case["structure"].as_str().expect("structure");
-        if !selected(&filter, structure) {
+        if !selected(filter.as_deref(), structure) {
             continue;
         }
         let key = (
@@ -1087,7 +1094,7 @@ fn terrain_matches_vanilla() {
         );
         let generator = &generators.0[&key];
         let cache = caches.entry(key).or_insert_with(|| Starts::new(generator));
-        let pos = ChunkPos::new(int(&case["x"]) as i32, int(&case["z"]) as i32);
+        let pos = ChunkPos::new(jcast::l2i(int(&case["x"])), jcast::l2i(int(&case["z"])));
         let item = format!("chunk [{}, {}]", pos.x, pos.z);
         cache.ensure(pos, 9);
 

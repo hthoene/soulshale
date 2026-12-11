@@ -23,6 +23,7 @@
 //! searched the same tree for something else just before (another chunk), which is
 //! scheduling-dependent and not reproducible in Vanilla either.
 
+use soulshale_base::jcast;
 use soulshale_base::jmath;
 
 use super::climate::{Parameter, distance};
@@ -128,6 +129,10 @@ impl RTree {
         space.expect("SubTree needs at least one child")
     }
 
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
+    )]
     fn push_subtree(&mut self, children: &[usize]) -> usize {
         let space = self.union_space(children.iter().copied());
         let start = self.child_list.len() as u32;
@@ -283,11 +288,15 @@ fn compare_spaces(
 }
 
 /// `RTree.bucketize(nodes, childrenPerNode)`.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
+)]
 fn bucketize(nodes: &[usize], children_per_node: usize) -> Vec<Vec<usize>> {
     let per_node = children_per_node as f64;
     let exponent = (jmath::log(nodes.len() as f64 - 0.01) / jmath::log(per_node)).floor();
-    let expected = jmath::pow(per_node, exponent) as i32;
-    let expected = expected.max(1) as usize;
+    let expected = jcast::d2i(jmath::pow(per_node, exponent));
+    let expected = jcast::index(expected.max(1));
     nodes.chunks(expected).map(<[usize]>::to_vec).collect()
 }
 

@@ -32,6 +32,12 @@ static PRINTER: Mutex<Option<Printer>> = Mutex::new(None);
 /// The writer thread of `logs/latest.log`, once started.
 static FILE: OnceLock<LogFile> = OnceLock::new();
 
+/// Gets every line, plain and without its line end ([`set_tap`]).
+type Tap = Box<dyn Fn(&str) + Send + Sync>;
+
+/// The control socket's copy of the console ([`crate::control`]).
+static TAP: OnceLock<Tap> = OnceLock::new();
+
 /// Lines one place in the server's code logs per second on average below ERROR, in bursts of
 /// [`SITE_BURST`]: a client that triggers a warning with every packet cannot flood the log
 /// and the disk. What is left out is counted on the next line from that place.
@@ -80,6 +86,10 @@ struct ConsoleLogger {
     level: LevelFilter,
     color: bool,
 }
+
+/// `log-ips=false`: IP addresses are left out of every line
+/// ([`soulshale_server::control::redact_ips`]).
+static HIDE_IPS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 impl Log for ConsoleLogger {
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
@@ -137,6 +147,15 @@ impl ConsoleLogger {
         let secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
+        let tap = TAP.get();
+        if HIDE_IPS.load(std::sync::atomic::Ordering::Relaxed) {
+            return self.write_hidden(secs, record, tap);
+        }
+        if let Some(tap) = tap {
+            let mut line = String::with_capacity(128);
+            let _ = write_line(&mut line, false, secs, record);
+            tap(line.trim_end_matches('\n'));
+        }
         let file = FILE.get().map(|file| {
             let mut line = String::with_capacity(128);
             let _ = write_line(&mut line, false, secs, record);
@@ -162,6 +181,39 @@ impl ConsoleLogger {
         drop(printer);
         if let Some((file, line)) = file {
             file.line(line);
+        }
+    }
+}
+
+impl ConsoleLogger {
+    /// [`Self::write`] with the IP addresses left out of the console, the file and the tap.
+    fn write_hidden(&self, secs: u64, record: &Record<'_>, tap: Option<&Tap>) {
+        let hide = |line: String| match soulshale_server::control::redact_ips(&line) {
+            std::borrow::Cow::Borrowed(_) => line,
+            std::borrow::Cow::Owned(hidden) => hidden,
+        };
+        let mut plain = String::with_capacity(128);
+        let _ = write_line(&mut plain, false, secs, record);
+        let plain = hide(plain);
+        if let Some(tap) = tap {
+            tap(plain.trim_end_matches('\n'));
+        }
+        let console = if self.color {
+            let mut line = String::with_capacity(128);
+            let _ = write_line(&mut line, true, secs, record);
+            hide(line)
+        } else {
+            plain.clone()
+        };
+        let mut printer = PRINTER.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(printer) = printer.as_mut() {
+            let _ = printer.print(console);
+        } else {
+            let _ = std::io::stderr().lock().write_all(console.as_bytes());
+        }
+        drop(printer);
+        if let Some(file) = FILE.get() {
+            file.line(plain);
         }
     }
 }
@@ -655,6 +707,16 @@ pub fn start_file(dir: &Path) {
         }
         Err(e) => log::warn!("Cannot start the log file writer: {e}"),
     }
+}
+
+/// Leaves IP addresses out of every line from now on (`log-ips=false`).
+pub fn hide_ips() {
+    HIDE_IPS.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Gives every log line from now on also to `tap` (once per process).
+pub fn set_tap(tap: Tap) {
+    let _ = TAP.set(tap);
 }
 
 /// Sends log lines through the console line editor from now on.

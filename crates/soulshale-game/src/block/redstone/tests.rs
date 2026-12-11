@@ -1,4 +1,8 @@
 //! Redstone behaviour on the flat test world (grass at Y -61).
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "test data: golden counts, indices and hashes fit the target types"
+)]
 
 use soulshale_base::BlockPos;
 use soulshale_data::block::{BlockState, ids};
@@ -153,7 +157,7 @@ fn comparator_subtracts_and_reads_a_composter() {
 /// powers. `cargo test -p soulshale-game --release -- --ignored alternate_current_bench
 /// --nocapture`.
 #[test]
-#[ignore]
+#[ignore = "benchmark: run explicitly with --ignored"]
 fn alternate_current_bench() {
     use crate::block::Behaviours;
     use crate::level::NEIGHBOR_STEPS;
@@ -180,7 +184,7 @@ fn alternate_current_bench() {
         }
         let ground = level.block(BlockPos::new(0, y - 1, 0));
         let mut snapshots = Vec::new();
-        let steps = NEIGHBOR_STEPS.with(|s| s.get());
+        let steps = NEIGHBOR_STEPS.with(std::cell::Cell::get);
         let start = std::time::Instant::now();
         for _ in 0..ROUNDS {
             for on in [true, false] {
@@ -202,7 +206,7 @@ fn alternate_current_bench() {
             }
         }
         let elapsed = start.elapsed();
-        let steps = NEIGHBOR_STEPS.with(|s| s.get()) - steps;
+        let steps = NEIGHBOR_STEPS.with(std::cell::Cell::get) - steps;
         (snapshots, elapsed, steps)
     };
     let (vanilla, vanilla_time, vanilla_steps) = run(false);
@@ -245,7 +249,7 @@ fn keep_unknown_ticket(level: &mut Level, ticket: Option<BlockPos>) {
 /// switched on and off at one end. Prints the time and update steps per switch of all lines.
 /// `cargo test -p soulshale-game --release -- --ignored wire_lines_bench --nocapture`.
 #[test]
-#[ignore]
+#[ignore = "benchmark: run explicitly with --ignored"]
 fn wire_lines_bench() {
     use crate::level::NEIGHBOR_STEPS;
 
@@ -271,7 +275,7 @@ fn wire_lines_bench() {
         .ok()
         .and_then(|r| r.parse().ok())
         .unwrap_or(ROUNDS);
-    let steps = NEIGHBOR_STEPS.with(|s| s.get());
+    let steps = NEIGHBOR_STEPS.with(std::cell::Cell::get);
     let start = std::time::Instant::now();
     for _ in 0..rounds {
         for (source, first) in [
@@ -289,7 +293,7 @@ fn wire_lines_bench() {
     println!(
         "{:?} and {} neighbour/shape update steps per switch",
         start.elapsed() / switches,
-        (NEIGHBOR_STEPS.with(|s| s.get()) - steps) / u64::from(switches)
+        (NEIGHBOR_STEPS.with(std::cell::Cell::get) - steps) / u64::from(switches)
     );
 }
 
@@ -298,7 +302,7 @@ fn wire_lines_bench() {
 /// the mean and the worst tick. `cargo test -p soulshale-game --release -- --ignored
 /// redstone_clocks_bench --nocapture`.
 #[test]
-#[ignore]
+#[ignore = "benchmark: run explicitly with --ignored"]
 fn redstone_clocks_bench() {
     use crate::level::NEIGHBOR_STEPS;
 
@@ -343,7 +347,7 @@ fn redstone_clocks_bench() {
         .ok()
         .and_then(|r| r.parse().ok())
         .unwrap_or(600u32);
-    let steps = NEIGHBOR_STEPS.with(|s| s.get());
+    let steps = NEIGHBOR_STEPS.with(std::cell::Cell::get);
     let mut worst = std::time::Duration::ZERO;
     let start = std::time::Instant::now();
     let mut lit = 0;
@@ -359,6 +363,6 @@ fn redstone_clocks_bench() {
         "mean tick {:?}, worst tick {:?}, {} neighbour/shape update steps per tick",
         start.elapsed() / ticks,
         worst,
-        (NEIGHBOR_STEPS.with(|s| s.get()) - steps) / u64::from(ticks)
+        (NEIGHBOR_STEPS.with(std::cell::Cell::get) - steps) / u64::from(ticks)
     );
 }

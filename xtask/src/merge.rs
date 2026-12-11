@@ -22,6 +22,7 @@
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -139,12 +140,11 @@ pub fn driver(base: &str, ours: &str, theirs: &str, marker: &str, path: &str) ->
         Kind::Declarations | Kind::Rust => rustfmt(&merged),
         Kind::Other => None,
     };
-    match valid {
-        Some(merged) => write(Path::new(ours), &merged),
-        None => {
-            write(Path::new(ours), if left == 0 { &text } else { &merged })?;
-            Err(format!("{path}: conflicts left"))
-        }
+    if let Some(merged) = valid {
+        write(Path::new(ours), &merged)
+    } else {
+        write(Path::new(ours), if left == 0 { &text } else { &merged })?;
+        Err(format!("{path}: conflicts left"))
     }
 }
 
@@ -253,6 +253,10 @@ fn rustfmt(text: &str) -> Option<String> {
 }
 
 /// Three-way merge of one value: the side that changed wins; both changed alike is fine.
+#[allow(
+    clippy::option_option,
+    reason = "None is a conflict, Some(None) a removed value"
+)]
 fn merge3<T: PartialEq + Clone>(
     base: Option<&T>,
     ours: Option<&T>,
@@ -389,16 +393,15 @@ fn merge_lock(base: &str, ours: &str, theirs: &str) -> Option<String> {
     let mut out = header;
     for id in ids {
         let (pb, po, pt) = (b.get(id), o.get(id), t.get(id));
-        let package = match merge3(pb, po, pt) {
-            Some(p) => p,
-            None => {
-                // Both changed it: the fields must agree, the dependencies merge as sets.
-                let (po, pt) = (po?, pt?);
-                let lines = merge3(pb.map(|p| &p.lines), Some(&po.lines), Some(&pt.lines))??;
-                let empty = BTreeSet::new();
-                let deps = merge_set(pb.map_or(&empty, |p| &p.deps), &po.deps, &pt.deps);
-                Some(Package { lines, deps })
-            }
+        let package = if let Some(p) = merge3(pb, po, pt) {
+            p
+        } else {
+            // Both changed it: the fields must agree, the dependencies merge as sets.
+            let (po, pt) = (po?, pt?);
+            let lines = merge3(pb.map(|p| &p.lines), Some(&po.lines), Some(&pt.lines))??;
+            let empty = BTreeSet::new();
+            let deps = merge_set(pb.map_or(&empty, |p| &p.deps), &po.deps, &pt.deps);
+            Some(Package { lines, deps })
         };
         let Some(package) = package else { continue };
         out.push_str("\n[[package]]\n");
@@ -409,7 +412,7 @@ fn merge_lock(base: &str, ours: &str, theirs: &str) -> Option<String> {
         if !package.deps.is_empty() {
             out.push_str("dependencies = [\n");
             for dep in &package.deps {
-                out.push_str(&format!(" {dep},\n"));
+                let _ = writeln!(out, " {dep},");
             }
             out.push_str("]\n");
         }

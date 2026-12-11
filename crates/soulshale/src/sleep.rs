@@ -8,12 +8,14 @@
 use std::ffi::OsString;
 use std::io::{self, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
-use std::os::fd::{AsRawFd as _, FromRawFd as _, IntoRawFd, RawFd};
+use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, RawFd};
 use std::os::unix::process::CommandExt as _;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use nix::poll::{PollFd, PollFlags};
+use soulshale_base::inherit::{Inheritance, pass_on};
 use soulshale_server::{Inherited, SleepHandover};
 
 /// The listening socket's descriptor: set for the sleeping listener.
@@ -40,11 +42,15 @@ const PARTIAL_RETRY: Duration = Duration::from_millis(20);
 /// The largest handshake packet looked at (proxy forwarding makes it long).
 const MAX_HANDSHAKE: usize = 32 * 1024;
 
-/// Replaces this process with the sleeping listener. Returns only if that failed.
-pub fn enter(handover: SleepHandover) -> ExitCode {
-    let listener = handover.listener.into_raw_fd();
+/// Replaces this process with the sleeping listener, which also keeps the control socket
+/// `control` ([`crate::control`]). Returns only if that failed.
+pub fn enter(handover: SleepHandover, control: Option<BorrowedFd<'_>>) -> ExitCode {
+    let listener = handover.listener;
     let mut command = this_program();
-    command.env(SLEEP, listener.to_string()).env(
+    if let Some(fd) = control {
+        command.env(crate::control::LISTENER_FD, fd.as_raw_fd().to_string());
+    }
+    command.env(SLEEP, listener.as_raw_fd().to_string()).env(
         SLEEP_PROTOCOLS,
         std::iter::once(handover.protocol)
             .chain(handover.protocols)
@@ -60,7 +66,7 @@ pub fn enter(handover: SleepHandover) -> ExitCode {
         Some(at) => command.env(SLEEP_WAKE_AT, at.to_string()),
         None => command.env_remove(SLEEP_WAKE_AT),
     };
-    let err = match inheritable(listener) {
+    let err = match pass_on(&listener).and_then(|()| control.map_or(Ok(()), pass_on)) {
         Ok(()) => command.exec(),
         Err(e) => e,
     };
@@ -70,30 +76,31 @@ pub fn enter(handover: SleepHandover) -> ExitCode {
 }
 
 /// In the sleeping listener: sleeps until a login or console input, then starts the server
-/// again in this process. `Some` with the exit code when it stopped (a signal) or failed;
-/// `None` in a process that is not asleep.
-pub fn sleeping() -> Option<ExitCode> {
-    let fd: RawFd = std::env::var(SLEEP).ok()?.parse().ok()?;
-    let status = std::env::var(SLEEP_STATUS).ok();
-    let protocols: Vec<i32> = std::env::var(SLEEP_PROTOCOLS)
+/// again in this process. `Ok` with the exit code when it stopped (a signal) or failed; the
+/// inheritance back in a process that is not asleep.
+pub fn sleeping(inheritance: Inheritance) -> Result<ExitCode, Inheritance> {
+    let Some(listener) = inheritance
+        .take_var(SLEEP)
+        .and_then(|fd| fd.parse().ok())
+        .and_then(|fd| inheritance.take_fd(fd))
+    else {
+        return Err(inheritance);
+    };
+    let listener = TcpListener::from(listener);
+    let status = inheritance.take_var(SLEEP_STATUS);
+    let protocols: Vec<i32> = inheritance
+        .take_var(SLEEP_PROTOCOLS)
         .unwrap_or_default()
         .split(',')
         .filter_map(|p| p.parse().ok())
         .collect();
-    let wake_at = std::env::var(SLEEP_WAKE_AT)
-        .ok()
+    let wake_at = inheritance
+        .take_var(SLEEP_WAKE_AT)
         .and_then(|at| at.parse::<u64>().ok())
         .map(|at| std::time::UNIX_EPOCH + Duration::from_secs(at));
-    // SAFETY: the first thing `main` does, while the process has one thread.
-    unsafe {
-        std::env::remove_var(SLEEP);
-        std::env::remove_var(SLEEP_STATUS);
-        std::env::remove_var(SLEEP_PROTOCOLS);
-        std::env::remove_var(SLEEP_WAKE_AT);
-    }
-    // SAFETY: the server handed this descriptor of its listening socket over across `exec`;
-    // nothing else in this process owns it.
-    let listener = unsafe { TcpListener::from_raw_fd(fd) };
+    let control = crate::control::Asleep::adopt(&inheritance);
+    // Before the signal handler's thread starts.
+    drop(inheritance);
     let mut sleeper = Sleeper {
         listener,
         status,
@@ -102,59 +109,68 @@ pub fn sleeping() -> Option<ExitCode> {
         console: watch_console(),
         scratch: vec![0; MAX_HANDSHAKE],
         wake_at,
+        control,
     };
     if let Err(e) = sleeper.listener.set_nonblocking(true) {
         eprintln!("Sleep mode failed: {e}");
-        return Some(ExitCode::FAILURE);
+        return Ok(ExitCode::FAILURE);
     }
     install_signals();
     let wake = sleeper.run();
     let by_schedule = matches!(wake, Wake::Schedule);
+    let mut control_client = None;
     let connection = match wake {
-        Wake::Stop => return Some(ExitCode::SUCCESS),
+        Wake::Stop => return Ok(ExitCode::SUCCESS),
         Wake::Login(connection) => Some(connection),
+        Wake::Control(client, request) => {
+            control_client = Some((client, request));
+            None
+        }
         Wake::Console | Wake::Schedule => None,
     };
-    let listener = sleeper.listener.into_raw_fd();
-    let connection = connection.map(IntoRawFd::into_raw_fd);
-    let value = match connection {
-        Some(connection) => format!("{listener},{connection}"),
-        None if by_schedule => format!("{listener},{BY_SCHEDULE}"),
-        None => listener.to_string(),
+    let (control_fds, control_vars) = sleeper
+        .control
+        .take()
+        .map(|c| c.hand_over(control_client))
+        .unwrap_or_default();
+    let listener = &sleeper.listener;
+    let fd = listener.as_raw_fd();
+    let value = match &connection {
+        Some(connection) => format!("{fd},{}", connection.as_raw_fd()),
+        None if by_schedule => format!("{fd},{BY_SCHEDULE}"),
+        None => fd.to_string(),
     };
-    let err = match inheritable(listener).and_then(|()| connection.map_or(Ok(()), inheritable)) {
-        Ok(()) => this_program().env(WAKE, value).exec(),
+    let inherit = pass_on(listener)
+        .and_then(|()| connection.as_ref().map_or(Ok(()), pass_on))
+        .and_then(|()| control_fds.iter().try_for_each(pass_on));
+    let err = match inherit {
+        Ok(()) => this_program().env(WAKE, value).envs(control_vars).exec(),
         Err(e) => e,
     };
     eprintln!("Cannot wake the server: {err}");
-    Some(ExitCode::FAILURE)
+    Ok(ExitCode::FAILURE)
 }
 
 /// In a server that a login or the console woke: the listening socket and the connection to
-/// take over, and why it woke (for the log). Runs while the process has one thread.
-pub fn woken() -> Option<(Inherited, &'static str)> {
-    let value = std::env::var(WAKE).ok()?;
-    // SAFETY: called before the process starts a second thread.
-    unsafe { std::env::remove_var(WAKE) };
+/// take over, and why it woke (for the log).
+pub fn woken(inheritance: &Inheritance) -> Option<(Inherited, &'static str)> {
+    let value = inheritance.take_var(WAKE)?;
     let mut fds = value.split(',').map(str::parse::<RawFd>);
-    let listener = fds.next()?.ok()?;
-    let connection = fds.next().and_then(Result::ok);
-    // SAFETY: the sleeping listener handed these descriptors over across `exec`; nothing else
-    // in this process owns them. Both get close-on-exec again.
-    let inherited = unsafe {
-        Inherited {
-            listener: TcpListener::from_raw_fd(listener),
-            connection: connection.map(|fd| TcpStream::from_raw_fd(fd)),
-        }
+    let listener = inheritance.take_fd(fds.next()?.ok()?)?;
+    let connection = fds
+        .next()
+        .and_then(Result::ok)
+        .and_then(|fd| inheritance.take_fd(fd));
+    let inherited = Inherited {
+        listener: TcpListener::from(listener),
+        connection: connection.map(TcpStream::from),
     };
-    let _ = close_on_exec(inherited.listener.as_raw_fd());
-    if let Some(connection) = &inherited.connection {
-        let _ = close_on_exec(connection.as_raw_fd());
-    }
     let why = if inherited.connection.is_some() {
         "a player logs in"
     } else if value.ends_with(BY_SCHEDULE) {
         "a scheduled task"
+    } else if std::env::var_os(crate::control::WAKE_CLIENT).is_some() {
+        "a request of the control socket"
     } else {
         "console input"
     };
@@ -173,59 +189,25 @@ fn this_program() -> std::process::Command {
     command
 }
 
-/// Lets `fd` survive `exec`.
-fn inheritable(fd: RawFd) -> io::Result<()> {
-    // SAFETY: F_SETFD on a descriptor this process owns; 0 clears FD_CLOEXEC.
-    if unsafe { libc::fcntl(fd, libc::F_SETFD, 0) } == -1 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
-}
-
-fn close_on_exec(fd: RawFd) -> io::Result<()> {
-    // SAFETY: F_SETFD on a descriptor this process owns.
-    if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } == -1 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
-}
-
 /// A stop signal arrived while asleep.
 static STOP: AtomicBool = AtomicBool::new(false);
 
-extern "C" fn on_stop_signal(_: libc::c_int) {
-    STOP.store(true, Ordering::SeqCst);
-}
-
-/// SIGINT and SIGTERM end the sleeping process (everything is saved); `poll` returns for them.
+/// SIGINT and SIGTERM end the sleeping process (everything is saved): the listener's loop sees
+/// them within its poll timeout (at most a second).
 fn install_signals() {
-    for signal in [libc::SIGINT, libc::SIGTERM] {
-        // SAFETY: a zeroed `sigaction` is valid; the handler only stores an atomic, which is
-        // async-signal-safe. Without SA_RESTART `poll` returns EINTR.
-        unsafe {
-            let mut action: libc::sigaction = std::mem::zeroed();
-            action.sa_sigaction = on_stop_signal as extern "C" fn(libc::c_int) as usize;
-            libc::sigemptyset(&raw mut action.sa_mask);
-            libc::sigaction(signal, &raw const action, std::ptr::null_mut());
-        }
+    if let Err(e) = ctrlc::set_handler(|| STOP.store(true, Ordering::SeqCst)) {
+        eprintln!("Sleep mode: cannot handle stop signals: {e}");
     }
 }
 
 /// Console input wakes the server when stdin is a terminal, a pipe or a socket (Docker,
 /// Pterodactyl, systemd sockets); a file or /dev/null never would.
 fn watch_console() -> bool {
-    // SAFETY: fstat fills the zeroed struct for descriptor 0 or fails; isatty has no
-    // preconditions.
-    unsafe {
-        if libc::isatty(0) == 1 {
-            return true;
-        }
-        let mut stat: libc::stat = std::mem::zeroed();
-        if libc::fstat(0, &raw mut stat) != 0 {
-            return false;
-        }
-        matches!(stat.st_mode & libc::S_IFMT, libc::S_IFIFO | libc::S_IFSOCK)
-    }
+    use std::io::IsTerminal as _;
+    let stdin = io::stdin();
+    stdin.is_terminal()
+        || nix::sys::stat::fstat(&stdin)
+            .is_ok_and(|stat| matches!(stat.st_mode & libc::S_IFMT, libc::S_IFIFO | libc::S_IFSOCK))
 }
 
 /// Why the listener ends.
@@ -236,6 +218,8 @@ enum Wake {
     Console,
     /// A scheduled task with `wake` is due.
     Schedule,
+    /// A request on the control socket needs the server: it answers it on this connection.
+    Control(std::os::unix::net::UnixStream, String),
     /// SIGINT or SIGTERM.
     Stop,
 }
@@ -250,6 +234,8 @@ struct Sleeper {
     scratch: Vec<u8>,
     /// When a scheduled task wakes the server.
     wake_at: Option<std::time::SystemTime>,
+    /// The control socket (`admin.control-socket`).
+    control: Option<crate::control::Asleep>,
 }
 
 struct Connection {
@@ -290,9 +276,18 @@ impl Sleeper {
             }
             let now = Instant::now();
             self.connections.retain(|c| c.deadline > now);
-            let mut fds = vec![poll_fd(self.listener.as_raw_fd(), libc::POLLIN)];
+            let stdin = io::stdin();
+            let mut fds = vec![PollFd::new(self.listener.as_fd(), PollFlags::POLLIN)];
             if self.console {
-                fds.push(poll_fd(0, libc::POLLIN));
+                fds.push(PollFd::new(stdin.as_fd(), PollFlags::POLLIN));
+            }
+            let first_control = fds.len();
+            if let Some(control) = &self.control {
+                fds.extend(
+                    control
+                        .poll_fds()
+                        .map(|fd| PollFd::new(fd, PollFlags::POLLIN)),
+                );
             }
             let first_connection = fds.len();
             // The next time a connection must be looked at without an event.
@@ -302,41 +297,57 @@ impl Sleeper {
                 let events = match c.retry {
                     Some(at) if at > now => {
                         next = next.min(at);
-                        0
+                        PollFlags::empty()
                     }
-                    _ if !c.output.is_empty() => libc::POLLOUT,
-                    _ => libc::POLLIN,
+                    _ if !c.output.is_empty() => PollFlags::POLLOUT,
+                    _ => PollFlags::POLLIN,
                 };
-                fds.push(poll_fd(c.stream.as_raw_fd(), events));
+                fds.push(PollFd::new(c.stream.as_fd(), events));
             }
             let timeout = next
                 .saturating_duration_since(now)
                 .as_millis()
                 .clamp(1, 1000);
-            let timeout = libc::c_int::try_from(timeout).unwrap_or(1000);
-            let count = libc::nfds_t::try_from(fds.len()).unwrap_or(libc::nfds_t::MAX);
-            // SAFETY: `fds` is a valid array of `count` pollfd entries for the call.
-            let ready = unsafe { libc::poll(fds.as_mut_ptr(), count, timeout) };
-            if ready < 0 {
+            let timeout = u16::try_from(timeout).unwrap_or(1000);
+            if nix::poll::poll(&mut fds, timeout).is_err() {
                 // EINTR (a signal): the loop checks for a stop.
                 continue;
             }
+            let revents: Vec<PollFlags> = fds
+                .iter()
+                .map(|fd| fd.revents().unwrap_or(PollFlags::empty()))
+                .collect();
+            drop(fds);
             if self.console {
-                let events = fds[1].revents;
-                if events & libc::POLLIN != 0 {
+                let events = revents[1];
+                if events.contains(PollFlags::POLLIN) {
                     return Wake::Console;
                 }
-                if events & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
+                if events.intersects(PollFlags::POLLHUP | PollFlags::POLLERR | PollFlags::POLLNVAL)
+                {
                     // stdin ended: nothing will come from it.
                     self.console = false;
+                }
+            }
+            if let Some(control) = &mut self.control {
+                let ready: Vec<bool> = revents[first_control..first_connection]
+                    .iter()
+                    .map(|events| !events.is_empty())
+                    .collect();
+                match control.on_ready(&ready) {
+                    Some(crate::control::AsleepWake::Stop) => return Wake::Stop,
+                    Some(crate::control::AsleepWake::Server { client, request }) => {
+                        return Wake::Control(client, request);
+                    }
+                    None => {}
                 }
             }
             // Back to front, so removing a connection keeps the indices of those before it.
             let now = Instant::now();
             for index in (0..self.connections.len()).rev() {
-                let events = fds[first_connection + index].revents;
+                let events = revents[first_connection + index];
                 let retry_due = self.connections[index].retry.is_some_and(|at| at <= now);
-                if events == 0 && !retry_due {
+                if events.is_empty() && !retry_due {
                     continue;
                 }
                 match self.step(index) {
@@ -349,7 +360,7 @@ impl Sleeper {
                     }
                 }
             }
-            if fds[0].revents & libc::POLLIN != 0 {
+            if revents[0].contains(PollFlags::POLLIN) {
                 self.accept();
             }
         }
@@ -430,22 +441,10 @@ impl Connection {
     /// Peeks at the handshake: a login leaves the connection unread for the server, a status
     /// request consumes it.
     fn handshake(&mut self, scratch: &mut [u8], status: bool) -> Step {
-        // SAFETY: `scratch` is valid for writes of its length during the call.
-        let peeked = unsafe {
-            libc::recv(
-                self.stream.as_raw_fd(),
-                scratch.as_mut_ptr().cast(),
-                scratch.len(),
-                libc::MSG_PEEK,
-            )
-        };
-        let Ok(peeked) = usize::try_from(peeked) else {
-            let e = io::Error::last_os_error();
-            return if e.kind() == io::ErrorKind::WouldBlock {
-                Step::Keep
-            } else {
-                Step::Close
-            };
+        let peeked = match self.stream.peek(scratch) {
+            Ok(peeked) => peeked,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Step::Keep,
+            Err(_) => return Step::Close,
         };
         if peeked == 0 {
             return Step::Close;
@@ -530,14 +529,6 @@ impl Connection {
                 return Step::Keep;
             }
         }
-    }
-}
-
-fn poll_fd(fd: RawFd, events: libc::c_short) -> libc::pollfd {
-    libc::pollfd {
-        fd,
-        events,
-        revents: 0,
     }
 }
 

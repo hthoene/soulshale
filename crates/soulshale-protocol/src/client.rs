@@ -234,7 +234,9 @@ impl<S: Read + Write> TestClient<S> {
     /// Runs the configuration phase like a Vanilla client: answers known packs, keepalives and
     /// pings, and acknowledges the finish, ending in the play state.
     pub fn configure(&mut self) -> ClientResult<()> {
-        self.send(&csb::ClientInformation(Default::default()))?;
+        self.send(&csb::ClientInformation(
+            crate::packets::common::ClientInfo::default(),
+        ))?;
         loop {
             let packet = ClientboundConfiguration::decode(&self.recv_raw()?)?;
             match packet {
@@ -247,7 +249,7 @@ impl<S: Read + Write> TestClient<S> {
                 }
                 ClientboundConfiguration::Ping(p) => self.send(&csb::Pong { id: p.id })?,
                 ClientboundConfiguration::CodeOfConduct(_) => {
-                    self.send(&csb::AcceptCodeOfConduct)?
+                    self.send(&csb::AcceptCodeOfConduct)?;
                 }
                 // A client that loads the pack.
                 ClientboundConfiguration::ResourcePackPush(p) => {

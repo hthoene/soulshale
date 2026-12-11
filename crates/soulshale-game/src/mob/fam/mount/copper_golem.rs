@@ -3,6 +3,7 @@
 //! shears and sort items between chests with their brain (in [`super::ai`]).
 
 use soulshale_base::BlockPos;
+use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 use soulshale_nbt::{Compound, Tag};
 use soulshale_protocol::packets::play::clientbound::SoundSource;
@@ -35,6 +36,7 @@ pub enum Weather {
 }
 
 impl Weather {
+    #[must_use]
     pub fn next(self) -> Weather {
         match self {
             Weather::Unaffected => Weather::Exposed,
@@ -43,6 +45,7 @@ impl Weather {
         }
     }
 
+    #[must_use]
     pub fn previous(self) -> Weather {
         match self {
             Weather::Oxidized => Weather::Weathered,
@@ -229,13 +232,13 @@ fn can_turn_to_statue(t: &mut Tick<'_, '_>) -> bool {
 /// `turnToStatue`: an oxidized statue in a random pose facing the golem's way, keeping its
 /// name; the golem is gone.
 fn turn_to_statue(t: &mut Tick<'_, '_>) {
+    const POSES: [&str; 4] = ["standing", "sitting", "running", "star"];
     let pos = t.block_pos();
     let Some(block) = soulshale_data::registry::BLOCK.id("minecraft:oxidized_copper_golem_statue")
     else {
         return;
     };
     let mut state = soulshale_data::block::BlockId(block).default_state();
-    const POSES: [&str; 4] = ["standing", "sitting", "running", "star"];
     let pose = POSES[usize::try_from(t.mob().random.next_int_bounded(4)).unwrap_or(0)];
     if let Some(s) = state.with("copper_golem_pose", pose) {
         state = s;
@@ -266,7 +269,7 @@ fn turn_to_statue(t: &mut Tick<'_, '_>) {
 
 /// `Direction.fromYRot`.
 fn facing_of(y_rot: f32) -> &'static str {
-    let i = ((f64::from(y_rot) / 90.0 + 0.5).floor() as i32).rem_euclid(4);
+    let i = jcast::d2i((f64::from(y_rot) / 90.0 + 0.5).floor()).rem_euclid(4);
     match i {
         0 => "south",
         1 => "west",

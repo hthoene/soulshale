@@ -402,12 +402,11 @@ impl Parser<'_> {
         what: &str,
         tag: &str,
     ) -> &'t [String] {
-        match tags.get(&qualify(tag)) {
-            Some(entries) => entries,
-            None => {
-                self.unsupported(format!("unknown {what} tag #{tag} (empty)"));
-                &[]
-            }
+        if let Some(entries) = tags.get(&qualify(tag)) {
+            entries
+        } else {
+            self.unsupported(format!("unknown {what} tag #{tag} (empty)"));
+            &[]
         }
     }
 

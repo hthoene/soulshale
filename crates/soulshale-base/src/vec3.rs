@@ -52,6 +52,7 @@ impl Vec3 {
 
     /// `normalize`: the zero vector if the length is below `1.0E-5F` (a float literal in Vanilla).
     #[inline]
+    #[must_use]
     pub fn normalize(self) -> Self {
         let d = self.length();
         if d < f64::from(1.0E-5_f32) {
@@ -63,6 +64,7 @@ impl Vec3 {
 
     /// `multiply(x, y, z)`: component-wise product.
     #[inline]
+    #[must_use]
     pub fn multiply(self, x: f64, y: f64, z: f64) -> Self {
         Self::new(self.x * x, self.y * y, self.z * z)
     }

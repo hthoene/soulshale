@@ -111,10 +111,11 @@ pub(super) fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
     let dy = f64::from(target.y) + 0.1 - p.y;
     let dz = f64::from(target.z) + 0.5 - p.z;
     let v = t.velocity();
+    let signum = soulshale_base::math::signum;
     let nv = Vec3::new(
-        v.x + (dx.signum() * 0.5 - v.x) * f64::from(0.1_f32),
-        v.y + (dy.signum() * f64::from(0.7_f32) - v.y) * f64::from(0.1_f32),
-        v.z + (dz.signum() * 0.5 - v.z) * f64::from(0.1_f32),
+        v.x + (signum(dx) * 0.5 - v.x) * f64::from(0.1_f32),
+        v.y + (signum(dy) * f64::from(0.7_f32) - v.y) * f64::from(0.1_f32),
+        v.z + (signum(dz) * 0.5 - v.z) * f64::from(0.1_f32),
     );
     t.set_velocity(nv);
     let y_rot_d = crate::mob::atan2_deg(nv.z, nv.x) as f32 - 90.0;

@@ -220,6 +220,10 @@ impl BrewingStand {
 /// `BREW` before a brewing stand brews: `None` when cancelled, else the three bottle slots
 /// as plugins replace them (`None`: unchanged). The results go to plugins as a list of the
 /// three slots (`{}` for an empty one), and a replacement list fills them in that order.
+#[allow(
+    clippy::option_option,
+    reason = "None: absent; Some(None): present but empty, like Vanilla's optional of an optional"
+)]
 fn brew_event(
     hooks: &dyn crate::hooks::GameHooks,
     pos: BlockPos,

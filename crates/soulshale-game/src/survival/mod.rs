@@ -138,6 +138,10 @@ pub fn game_event(out: &mut Vec<Effect>, event: u16, pos: Vec3, source: Option<E
 
 /// The seed of a sound (`Level.soundSeedGenerator`, a random of its own that Vanilla never
 /// seeds): sounds draw nothing from the level's or an entity's random.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "elapsed nanoseconds fit i64 for centuries"
+)]
 pub fn sound_seed() -> i64 {
     use soulshale_base::random::{LegacyRandom, RandomSource};
     thread_local! {

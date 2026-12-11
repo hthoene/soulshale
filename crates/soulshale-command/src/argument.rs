@@ -233,6 +233,30 @@ fn too_low(
     CommandError::new(key, vec![min, found]).at(r)
 }
 
+/// A number read by `read` and checked against `min` and `max`; `keys` are the errors for a
+/// number below and above them, reported at the number's start.
+fn bounded<'a, T: PartialOrd + Copy + Into<Arg>>(
+    r: &mut StringReader<'a>,
+    read: impl FnOnce(&mut StringReader<'a>) -> Result<T, CommandError>,
+    min: Option<T>,
+    max: Option<T>,
+    [low, big]: [&'static str; 2],
+) -> Result<T, CommandError> {
+    let start = r.cursor();
+    let v = read(r)?;
+    if let Some(m) = min
+        && v < m
+    {
+        return Err(too_low(r, start, low, m.into(), v.into()));
+    }
+    if let Some(m) = max
+        && v > m
+    {
+        return Err(too_low(r, start, big, m.into(), v.into()));
+    }
+    Ok(v)
+}
+
 fn parse_entity(
     r: &mut StringReader<'_>,
     single: bool,
@@ -356,78 +380,34 @@ impl ArgumentType {
         let limits = ctx.limits;
         Ok(match self {
             Self::Bool => ArgValue::Bool(r.read_boolean()?),
-            Self::Float { min, max } => {
-                let start = r.cursor();
-                let v = r.read_float()?;
-                if let Some(m) = *min
-                    && v < m
-                {
-                    return Err(too_low(r, start, "argument.float.low", m.into(), v.into()));
-                }
-                if let Some(m) = *max
-                    && v > m
-                {
-                    return Err(too_low(r, start, "argument.float.big", m.into(), v.into()));
-                }
-                ArgValue::Float(v)
-            }
-            Self::Double { min, max } => {
-                let start = r.cursor();
-                let v = r.read_double()?;
-                if let Some(m) = *min
-                    && v < m
-                {
-                    return Err(too_low(r, start, "argument.double.low", m.into(), v.into()));
-                }
-                if let Some(m) = *max
-                    && v > m
-                {
-                    return Err(too_low(r, start, "argument.double.big", m.into(), v.into()));
-                }
-                ArgValue::Double(v)
-            }
-            Self::Integer { min, max } => {
-                let start = r.cursor();
-                let v = r.read_int()?;
-                if let Some(m) = *min
-                    && v < m
-                {
-                    return Err(too_low(
-                        r,
-                        start,
-                        "argument.integer.low",
-                        m.into(),
-                        v.into(),
-                    ));
-                }
-                if let Some(m) = *max
-                    && v > m
-                {
-                    return Err(too_low(
-                        r,
-                        start,
-                        "argument.integer.big",
-                        m.into(),
-                        v.into(),
-                    ));
-                }
-                ArgValue::Int(v)
-            }
-            Self::Long { min, max } => {
-                let start = r.cursor();
-                let v = r.read_long()?;
-                if let Some(m) = *min
-                    && v < m
-                {
-                    return Err(too_low(r, start, "argument.long.low", m.into(), v.into()));
-                }
-                if let Some(m) = *max
-                    && v > m
-                {
-                    return Err(too_low(r, start, "argument.long.big", m.into(), v.into()));
-                }
-                ArgValue::Long(v)
-            }
+            Self::Float { min, max } => ArgValue::Float(bounded(
+                r,
+                StringReader::read_float,
+                *min,
+                *max,
+                ["argument.float.low", "argument.float.big"],
+            )?),
+            Self::Double { min, max } => ArgValue::Double(bounded(
+                r,
+                StringReader::read_double,
+                *min,
+                *max,
+                ["argument.double.low", "argument.double.big"],
+            )?),
+            Self::Integer { min, max } => ArgValue::Int(bounded(
+                r,
+                StringReader::read_int,
+                *min,
+                *max,
+                ["argument.integer.low", "argument.integer.big"],
+            )?),
+            Self::Long { min, max } => ArgValue::Long(bounded(
+                r,
+                StringReader::read_long,
+                *min,
+                *max,
+                ["argument.long.low", "argument.long.big"],
+            )?),
             Self::String(StringKind::SingleWord) => {
                 ArgValue::String(r.read_unquoted_string().to_owned())
             }
@@ -510,13 +490,12 @@ impl ArgumentType {
             Self::EntityAnchor => {
                 let start = r.cursor();
                 let name = r.read_unquoted_string();
-                match Anchor::by_name(name) {
-                    Some(a) => ArgValue::Anchor(a),
-                    None => {
-                        let e = CommandError::new("argument.anchor.invalid", vec![Arg::from(name)]);
-                        r.set_cursor(start);
-                        return Err(e.at(r));
-                    }
+                if let Some(a) = Anchor::by_name(name) {
+                    ArgValue::Anchor(a)
+                } else {
+                    let e = CommandError::new("argument.anchor.invalid", vec![Arg::from(name)]);
+                    r.set_cursor(start);
+                    return Err(e.at(r));
                 }
             }
             Self::IntRange => ArgValue::IntRange(bounds::read_int_range(r)?),

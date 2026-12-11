@@ -1,6 +1,11 @@
 //! The actions of the fuzzed behaviours, tick by tick.
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
+)]
 
 use super::{BLOCKS, Behaviour, Cell, Client, GROUND_TOP, Rng, Writer, dig_ticks};
+use soulshale_base::jcast;
 use soulshale_protocol::packets::play::serverbound::{
     Attack, ContainerClick, ContainerClose, ContainerInput, DigAction, Hand, HashedStack, Input,
     Interact, PaddleBoat, PlayerActionPacket, Punch, UseItem, UseItemOn,
@@ -42,7 +47,7 @@ pub(super) fn act(
     let end = w.ticks;
     match behaviour {
         Behaviour::Walk | Behaviour::Jump => {
-            let n = rng.range(4, 30) as u32;
+            let n = rng.range(4, 30).cast_unsigned();
             c.yaw = (rng.below(8) * 45) as f32 + if rng.chance(0.3) { 10.0 } else { 0.0 };
             let sprint = rng.chance(0.3);
             let sneak = !sprint && rng.chance(0.2);
@@ -82,17 +87,17 @@ pub(super) fn act(
             }
         }
         Behaviour::Look => {
-            c.yaw = rng.range(-180, 180) as f32;
-            c.pitch = rng.range(-90, 90) as f32;
+            c.yaw = jcast::i2f(rng.range(-180, 180));
+            c.pitch = jcast::i2f(rng.range(-90, 90));
             step(w, c, tick);
             tick += 1;
         }
         Behaviour::Mine => {
             // A block next to or under the player.
             let (bx, by, bz) = (
-                c.pos[0].floor() as i32,
-                c.pos[1].floor() as i32,
-                c.pos[2].floor() as i32,
+                jcast::d2i(c.pos[0].floor()),
+                jcast::d2i(c.pos[1].floor()),
+                jcast::d2i(c.pos[2].floor()),
             );
             let options = [
                 (bx, by - 1, bz, 1u8),
@@ -136,7 +141,7 @@ pub(super) fn act(
             let hold = if rng.chance(0.6) {
                 need.min(80)
             } else {
-                rng.range(1, 40) as u32
+                rng.range(1, 40).cast_unsigned()
             };
             for _ in 0..hold {
                 if tick > end {
@@ -189,9 +194,9 @@ pub(super) fn act(
             };
             c.select(w, tick, slot);
             let (bx, by, bz) = (
-                c.pos[0].floor() as i32,
-                c.pos[1].floor() as i32,
-                c.pos[2].floor() as i32,
+                jcast::d2i(c.pos[0].floor()),
+                jcast::d2i(c.pos[1].floor()),
+                jcast::d2i(c.pos[2].floor()),
             );
             if pillar {
                 // Jump and place under the feet at the top of the jump.
@@ -247,9 +252,9 @@ pub(super) fn act(
                         z: tz,
                     },
                     face: i32::from(face),
-                    cursor_x: hit[0] as f32,
-                    cursor_y: hit[1] as f32,
-                    cursor_z: hit[2] as f32,
+                    cursor_x: jcast::d2f(hit[0]),
+                    cursor_y: jcast::d2f(hit[1]),
+                    cursor_z: jcast::d2f(hit[2]),
                     inside: false,
                     world_border_hit: false,
                     sequence: seq,
@@ -305,7 +310,7 @@ pub(super) fn act(
             c.select(w, tick, slot);
             if rng.chance(0.5) {
                 c.yaw = (rng.below(8) * 45) as f32;
-                c.pitch = rng.range(-60, 30) as f32;
+                c.pitch = jcast::i2f(rng.range(-60, 30));
             }
             let seq = c.next_sequence();
             w.packet(
@@ -328,7 +333,7 @@ pub(super) fn act(
             ]
             .contains(&held)
             {
-                c.using = Some(rng.range(3, 40) as u32);
+                c.using = Some(rng.range(3, 40).cast_unsigned());
             }
             for _ in 0..rng.range(1, 45) {
                 if tick > end {
@@ -422,47 +427,59 @@ pub(super) fn act(
                 // 45 off hand.
                 match rng.below(6) {
                     0 => {
-                        let from = rng.range(9, 44) as i16;
+                        let from = jcast::i2s(rng.range(9, 44));
                         click(w, tick, from, 0, ContainerInput::Pickup);
-                        click(w, tick, rng.range(1, 4) as i16, 1, ContainerInput::Pickup);
+                        click(
+                            w,
+                            tick,
+                            jcast::i2s(rng.range(1, 4)),
+                            1,
+                            ContainerInput::Pickup,
+                        );
                         click(w, tick, from, 0, ContainerInput::Pickup);
                         click(w, tick, 0, 0, ContainerInput::QuickMove);
                     }
                     1 => click(
                         w,
                         tick,
-                        rng.range(9, 44) as i16,
+                        jcast::i2s(rng.range(9, 44)),
                         0,
                         ContainerInput::QuickMove,
                     ),
                     2 => click(
                         w,
                         tick,
-                        rng.range(9, 44) as i16,
-                        rng.range(0, 8) as i8,
+                        jcast::i2s(rng.range(9, 44)),
+                        jcast::i2b(rng.range(0, 8)),
                         ContainerInput::Swap,
                     ),
                     3 => click(
                         w,
                         tick,
-                        rng.range(9, 44) as i16,
-                        rng.range(0, 1) as i8,
+                        jcast::i2s(rng.range(9, 44)),
+                        jcast::i2b(rng.range(0, 1)),
                         ContainerInput::Throw,
                     ),
                     4 => {
-                        click(w, tick, rng.range(5, 45) as i16, 0, ContainerInput::Pickup);
                         click(
                             w,
                             tick,
-                            rng.range(5, 45) as i16,
-                            rng.range(0, 1) as i8,
+                            jcast::i2s(rng.range(5, 45)),
+                            0,
+                            ContainerInput::Pickup,
+                        );
+                        click(
+                            w,
+                            tick,
+                            jcast::i2s(rng.range(5, 45)),
+                            jcast::i2b(rng.range(0, 1)),
                             ContainerInput::Pickup,
                         );
                     }
                     _ => click(
                         w,
                         tick,
-                        rng.range(9, 44) as i16,
+                        jcast::i2s(rng.range(9, 44)),
                         0,
                         ContainerInput::PickupAll,
                     ),

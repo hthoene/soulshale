@@ -150,14 +150,14 @@ fn minecart_data(out: &mut Vec<u8>, m: &crate::minecart::MinecartData, all: bool
     }
     if all || m.display_offset != m.kind.default_display_offset() {
         item(out, 12, serializer::INT, |o| {
-            write_varint(o, m.display_offset)
+            write_varint(o, m.display_offset);
         });
     }
     match m.kind {
         MinecartKind::Furnace => {
             if all || m.has_fuel {
                 item(out, 13, serializer::BOOLEAN, |o| {
-                    o.push(u8::from(m.has_fuel))
+                    o.push(u8::from(m.has_fuel));
                 });
             }
         }
@@ -175,10 +175,11 @@ fn minecart_data(out: &mut Vec<u8>, m: &crate::minecart::MinecartData, all: bool
                 .as_ref()
                 .and_then(|c| crate::mob::nbt::tag_component(&c.to_nbt()));
             if all || output.is_some() {
-                item(out, 14, serializer::COMPONENT, |o| match &output {
-                    Some(c) => o.extend_from_slice(c),
-                    // `CommonComponents.EMPTY`: an empty literal.
-                    None => {
+                item(out, 14, serializer::COMPONENT, |o| {
+                    if let Some(c) = &output {
+                        o.extend_from_slice(c);
+                    } else {
+                        // `CommonComponents.EMPTY`: an empty literal.
                         let empty = soulshale_nbt::Tag::String(String::new());
                         let _ = soulshale_nbt::write::write_network(&empty, o);
                     }
@@ -279,7 +280,7 @@ fn entity_data(entity: &EntityRef<'_>, entities: &Entities, all: bool) -> Option
         .unwrap_or(false);
     if all || silent {
         item(&mut out, 4, serializer::BOOLEAN, |o| {
-            o.push(u8::from(silent))
+            o.push(u8::from(silent));
         });
     }
     let no_gravity = entity
@@ -393,12 +394,12 @@ fn entity_data(entity: &EntityRef<'_>, entities: &Entities, all: bool) -> Option
     if let Some(b) = entities.boat(entity.id()) {
         if all || b.hurt_time != 0 {
             item(&mut out, 8, serializer::INT, |o| {
-                write_varint(o, b.hurt_time)
+                write_varint(o, b.hurt_time);
             });
         }
         if all || b.hurt_dir != 1 {
             item(&mut out, 9, serializer::INT, |o| {
-                write_varint(o, b.hurt_dir)
+                write_varint(o, b.hurt_dir);
             });
         }
         if all || b.damage != 0.0 {
@@ -408,17 +409,17 @@ fn entity_data(entity: &EntityRef<'_>, entities: &Entities, all: bool) -> Option
         }
         if all || b.paddles.0 {
             item(&mut out, 11, serializer::BOOLEAN, |o| {
-                o.push(u8::from(b.paddles.0))
+                o.push(u8::from(b.paddles.0));
             });
         }
         if all || b.paddles.1 {
             item(&mut out, 12, serializer::BOOLEAN, |o| {
-                o.push(u8::from(b.paddles.1))
+                o.push(u8::from(b.paddles.1));
             });
         }
         if all || b.bubble_time != 0 {
             item(&mut out, 13, serializer::INT, |o| {
-                write_varint(o, b.bubble_time)
+                write_varint(o, b.bubble_time);
             });
         }
     }
@@ -477,7 +478,7 @@ fn entity_data(entity: &EntityRef<'_>, entities: &Entities, all: bool) -> Option
         }
         if all || cloud.waiting {
             item(&mut out, 9, serializer::BOOLEAN, |o| {
-                o.push(u8::from(cloud.waiting))
+                o.push(u8::from(cloud.waiting));
             });
         }
         let particle_id = |name: &str| {
@@ -608,7 +609,7 @@ impl<'a> DataWriter<'a> {
 
     pub fn boolean(&mut self, id: u8, v: bool, default: bool) {
         self.raw(id, serializer::BOOLEAN, v == default, |o| {
-            o.push(u8::from(v))
+            o.push(u8::from(v));
         });
     }
 
@@ -668,12 +669,12 @@ impl<'a> DataWriter<'a> {
 fn arrow_count(out: &mut Vec<u8>, stuck: crate::mob::projectile::StuckArrows, all: bool) {
     if all || stuck.count != 0 {
         item(out, 12, serializer::INT, |o| {
-            write_varint(o, i32::from(stuck.count))
+            write_varint(o, i32::from(stuck.count));
         });
     }
     if all || stuck.stingers != 0 {
         item(out, 13, serializer::INT, |o| {
-            write_varint(o, i32::from(stuck.stingers))
+            write_varint(o, i32::from(stuck.stingers));
         });
     }
 }
@@ -708,7 +709,7 @@ fn mob_data(
     let living = crate::mob::kinds::living_flags(mob) | if riptide { 4 } else { 0 };
     if all || living != 0 {
         item(out, data_id::LIVING_FLAGS, serializer::BYTE, |o| {
-            o.push(living)
+            o.push(living);
         });
     }
     if all || mob.health != 1.0 {
@@ -1160,7 +1161,7 @@ pub(crate) mod layout_tests {
             super::mob_data(
                 &mut Vec::new(),
                 &crate::mob::MobData::new(kind, 1),
-                Default::default(),
+                crate::mob::projectile::StuckArrows::default(),
                 true,
                 (false, false),
             );

@@ -6,6 +6,7 @@
 //! follow block changes; after it they are frozen and the four final heightmaps follow instead
 //! (`ChunkStatus.heightmapsAfter`).
 
+use soulshale_base::jcast;
 use std::sync::{Arc, OnceLock};
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -164,7 +165,7 @@ impl ColumnBlocks {
     /// chunk's bottom (below `height`).
     #[inline]
     fn index(&self, x: i32, row: usize, z: i32) -> usize {
-        ((((z & 15) as usize) << 4) | (x & 15) as usize) * self.height + row
+        ((jcast::index(z & 15) << 4) | jcast::index(x & 15)) * self.height + row
     }
 
     /// Sets the state at `index` of `section` and returns the previous one.
@@ -185,6 +186,10 @@ impl ProtoChunk {
     /// Moves the blocks into a dense buffer until [`Self::end_dense`]: block reads and writes
     /// are much cheaper there. [`Self::sections`] must not be read for blocks meanwhile.
     /// `spare` is a reused allocation for the buffer (taken; [`Self::end_dense`] gives it back).
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub fn begin_dense(&mut self, spare: &mut Vec<u16>) {
         if self.columns.is_some() || self.dense.is_some() {
             return;
@@ -399,7 +404,7 @@ impl ProtoChunk {
 
     /// Number of block rows (`getHeight`).
     pub fn height(&self) -> i32 {
-        self.sections.len() as i32 * 16
+        jcast::len(self.sections.len()) * 16
     }
 
     /// Highest block Y (`getMaxY`).
@@ -409,14 +414,18 @@ impl ProtoChunk {
 
     /// `isOutsideBuildHeight(y)`.
     #[inline]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub fn is_outside(&self, y: i32) -> bool {
-        y.wrapping_sub(self.min_y) as u32 >= (self.sections.len() << 4) as u32
+        y.wrapping_sub(self.min_y).cast_unsigned() >= (self.sections.len() << 4) as u32
     }
 
     /// `getSectionIndex(y)`.
     #[inline]
     pub fn section_index(&self, y: i32) -> usize {
-        ((y >> 4) - (self.min_y >> 4)) as usize
+        jcast::index((y >> 4) - (self.min_y >> 4))
     }
 
     /// Sections, bottom first.
@@ -442,17 +451,17 @@ impl ProtoChunk {
                 .non_air
                 .iter()
                 .rposition(|&n| n > 0)
-                .map_or(-1, |i| i as i32);
+                .map_or(-1, jcast::len);
         }
         if let Some(dense) = &self.dense {
             return (0..dense.sections())
                 .rposition(|i| dense.non_air(i) > 0)
-                .map_or(-1, |i| i as i32);
+                .map_or(-1, jcast::len);
         }
         self.sections
             .iter()
             .rposition(|s| !s.summary().is_empty())
-            .map_or(-1, |i| i as i32)
+            .map_or(-1, jcast::len)
     }
 
     /// `getBlockState(x, y, z)` with world coordinates; air outside the height.
@@ -462,15 +471,15 @@ impl ProtoChunk {
             return BlockState::AIR;
         }
         if let Some(dense) = &self.columns {
-            return BlockState(dense.states[dense.index(x, (y - self.min_y) as usize, z)]);
+            return BlockState(dense.states[dense.index(x, jcast::index(y - self.min_y), z)]);
         }
         if let Some(dense) = &self.dense {
-            return BlockState(dense.get(dense.index(x, (y - self.min_y) as usize, z)));
+            return BlockState(dense.get(dense.index(x, jcast::index(y - self.min_y), z)));
         }
         BlockState(self.sections[self.section_index(y)].block(
-            (x & 15) as u32,
-            (y & 15) as u32,
-            (z & 15) as u32,
+            (x & 15).cast_unsigned(),
+            (y & 15).cast_unsigned(),
+            (z & 15).cast_unsigned(),
         ))
     }
 
@@ -489,8 +498,8 @@ impl ProtoChunk {
         let (from, to) = (min_y.max(bottom), max_y.min(top));
         out.extend((min_y..from.min(max_y + 1)).map(|_| BlockState::AIR));
         if from <= to {
-            let start = dense.index(x, (from - bottom) as usize, z);
-            let count = (to - from + 1) as usize;
+            let start = dense.index(x, jcast::index(from - bottom), z);
+            let count = jcast::index(to - from + 1);
             out.extend(
                 dense.states[start..start + count]
                     .iter()
@@ -510,18 +519,18 @@ impl ProtoChunk {
         max_y: i32,
         out: &mut Vec<BlockState>,
     ) {
-        let top = bottom + dense.height() as i32 - 1;
+        let top = bottom + jcast::len(dense.height()) - 1;
         let (from, to) = (min_y.max(bottom), max_y.min(top));
         out.extend((min_y..from.min(max_y + 1)).map(|_| BlockState::AIR));
         if from <= to {
-            let column = ((((z & 15) << 4) | (x & 15)) as usize) << 4;
-            let (mut row, end) = ((from - bottom) as usize, (to - bottom) as usize + 1);
+            let column = jcast::index(((z & 15) << 4) | (x & 15)) << 4;
+            let (mut row, end) = (jcast::index(from - bottom), jcast::index(to - bottom) + 1);
             while row < end {
                 let section = row >> 4;
                 let stop = ((section + 1) << 4).min(end);
                 let states = &dense.section_states(section)[column..column + 16];
                 out.extend(
-                    states[row & 15..(stop - 1) % 16 + 1]
+                    states[(row & 15)..=((stop - 1) % 16)]
                         .iter()
                         .map(|&state| BlockState(state)),
                 );
@@ -546,25 +555,22 @@ impl ProtoChunk {
         let Some(dense) = &mut self.columns else {
             return false;
         };
-        let column = (((z & 15) as usize) << 4) | (x & 15) as usize;
+        let column = (jcast::index(z & 15) << 4) | jcast::index(x & 15);
         let bottom = min_y - self.min_y;
         if self.terrain_done
             || bottom < 0
-            || bottom as usize + states.len() > dense.height
+            || jcast::index(bottom) + states.len() > dense.height
             || self.heightmaps[HeightmapKind::WorldSurfaceWg.id() as usize][column] != self.min_y
             || self.heightmaps[HeightmapKind::OceanFloorWg.id() as usize][column] != self.min_y
         {
             return false;
         }
         let air = BlockState::AIR;
-        let bottom = bottom as usize;
+        let bottom = jcast::index(bottom);
         let start = dense.index(x, bottom, z);
         let target = &mut dense.states[start..start + states.len()];
         // The column must still be air (then the counts below are right).
-        if target
-            .iter()
-            .fold(false, |any, &state| any | (state != air.0))
-        {
+        if target.iter().any(|&state| state != air.0) {
             return false;
         }
         // Section by section: copied and counted in one pass.
@@ -598,7 +604,7 @@ impl ProtoChunk {
             (HeightmapKind::OceanFloorWg, ocean_floor),
         ] {
             if let Some(y) = top {
-                self.heightmaps[kind.id() as usize][column] = self.min_y + y as i32 + 1;
+                self.heightmaps[kind.id() as usize][column] = self.min_y + jcast::len(y) + 1;
             }
         }
         true
@@ -626,11 +632,11 @@ impl ProtoChunk {
             || old_flags & (facts::AIR | facts::FLUID) != 0
             || (old_flags ^ flags) & HEIGHTMAPS != 0
             || y < self.min_y
-            || (y - self.min_y) as usize >= dense.height
+            || jcast::index(y - self.min_y) >= dense.height
         {
             return false;
         }
-        let index = dense.index(x, (y - self.min_y) as usize, z);
+        let index = dense.index(x, jcast::index(y - self.min_y), z);
         match dense.states.get_mut(index) {
             Some(slot) if *slot == old.0 => {
                 *slot = state.0;
@@ -659,7 +665,7 @@ impl ProtoChunk {
         if self.terrain_done || from_y < self.min_y {
             return false;
         }
-        let row = (from_y - self.min_y) as usize;
+        let row = jcast::index(from_y - self.min_y);
         if row + olds.len() > dense.height {
             return false;
         }
@@ -702,25 +708,25 @@ impl ProtoChunk {
             return void_air();
         }
         let index = self.section_index(y);
-        let (lx, lz) = ((x & 15) as u32, (z & 15) as u32);
+        let (lx, lz) = ((x & 15).cast_unsigned(), (z & 15).cast_unsigned());
         let old = if let Some(dense) = &mut self.columns {
             if dense.non_air[index] == 0 && state == BlockState::AIR {
                 return state;
             }
-            let at = dense.index(x, (y - self.min_y) as usize, z);
+            let at = dense.index(x, jcast::index(y - self.min_y), z);
             BlockState(dense.set(index, at, state.0))
         } else if let Some(dense) = &mut self.dense {
             if dense.non_air(index) == 0 && state == BlockState::AIR {
                 return state;
             }
-            let at = dense.index(x, (y - self.min_y) as usize, z);
+            let at = dense.index(x, jcast::index(y - self.min_y), z);
             BlockState(dense.set(index, at, state.0))
         } else {
             let section = &mut self.sections[index];
             if section.summary().is_empty() && state == BlockState::AIR {
                 return state;
             }
-            BlockState(section.set_block(lx, (y & 15) as u32, lz, state.0))
+            BlockState(section.set_block(lx, (y & 15).cast_unsigned(), lz, state.0))
         };
         let (lx, lz) = (lx as usize, lz as usize);
         if self.terrain_done {
@@ -791,7 +797,7 @@ impl ProtoChunk {
     fn prime(&mut self, kinds: &[HeightmapKind]) {
         let top = (self.highest_filled_section_index() + 1) * 16 + self.min_y;
         for column in 0..256 {
-            let (x, z) = ((column & 15) as i32, (column >> 4) as i32);
+            let (x, z) = (jcast::len(column & 15), jcast::len(column >> 4));
             for kind in kinds {
                 self.heightmaps[kind.id() as usize][column] = self.min_y;
             }
@@ -827,16 +833,16 @@ impl ProtoChunk {
     pub fn set_block_raw(&mut self, x: i32, y: i32, z: i32, state: BlockState) {
         let index = self.section_index(y);
         let old = if let Some(dense) = &mut self.columns {
-            let at = dense.index(x, (y - self.min_y) as usize, z);
+            let at = dense.index(x, jcast::index(y - self.min_y), z);
             dense.set(index, at, state.0)
         } else if let Some(dense) = &mut self.dense {
-            let at = dense.index(x, (y - self.min_y) as usize, z);
+            let at = dense.index(x, jcast::index(y - self.min_y), z);
             dense.set(index, at, state.0)
         } else {
             self.sections[index].set_block(
-                (x & 15) as u32,
-                (y & 15) as u32,
-                (z & 15) as u32,
+                (x & 15).cast_unsigned(),
+                (y & 15).cast_unsigned(),
+                (z & 15).cast_unsigned(),
                 state.0,
             )
         };
@@ -934,7 +940,9 @@ impl ProtoChunk {
         } else if first_available - 1 == y {
             let mut found = self.min_y;
             for below in (self.min_y..y).rev() {
-                if kind.matches(facts::block_flags(self.block(x as i32, below, z as i32).0)) {
+                if kind.matches(facts::block_flags(
+                    self.block(jcast::len(x), below, jcast::len(z)).0,
+                )) {
                     found = below + 1;
                     break;
                 }
@@ -1003,12 +1011,16 @@ impl ProtoChunk {
     #[inline]
     pub(crate) fn section_block(&self, section: usize, x: i32, y: i32, z: i32) -> BlockState {
         if let Some(dense) = &self.columns {
-            return BlockState(dense.states[dense.index(x, (y - self.min_y) as usize, z)]);
+            return BlockState(dense.states[dense.index(x, jcast::index(y - self.min_y), z)]);
         }
         if let Some(dense) = &self.dense {
-            return BlockState(dense.get(dense.index(x, (y - self.min_y) as usize, z)));
+            return BlockState(dense.get(dense.index(x, jcast::index(y - self.min_y), z)));
         }
-        BlockState(self.sections[section].block((x & 15) as u32, (y & 15) as u32, (z & 15) as u32))
+        BlockState(self.sections[section].block(
+            (x & 15).cast_unsigned(),
+            (y & 15).cast_unsigned(),
+            (z & 15).cast_unsigned(),
+        ))
     }
 
     /// [`Self::set_block_in_section`] with the section index of `y` already known.
@@ -1022,16 +1034,16 @@ impl ProtoChunk {
         state: BlockState,
     ) {
         let old = if let Some(dense) = &mut self.columns {
-            let at = dense.index(x, (y - self.min_y) as usize, z);
+            let at = dense.index(x, jcast::index(y - self.min_y), z);
             dense.set(section, at, state.0)
         } else if let Some(dense) = &mut self.dense {
-            let at = dense.index(x, (y - self.min_y) as usize, z);
+            let at = dense.index(x, jcast::index(y - self.min_y), z);
             dense.set(section, at, state.0)
         } else {
             self.sections[section].set_block(
-                (x & 15) as u32,
-                (y & 15) as u32,
-                (z & 15) as u32,
+                (x & 15).cast_unsigned(),
+                (y & 15).cast_unsigned(),
+                (z & 15).cast_unsigned(),
                 state.0,
             )
         };
@@ -1049,16 +1061,16 @@ impl ProtoChunk {
     ) -> BlockState {
         let index = self.section_index(y);
         let old = if let Some(dense) = &mut self.columns {
-            let at = dense.index(x, (y - self.min_y) as usize, z);
+            let at = dense.index(x, jcast::index(y - self.min_y), z);
             dense.set(index, at, state.0)
         } else if let Some(dense) = &mut self.dense {
-            let at = dense.index(x, (y - self.min_y) as usize, z);
+            let at = dense.index(x, jcast::index(y - self.min_y), z);
             dense.set(index, at, state.0)
         } else {
             self.sections[index].set_block(
-                (x & 15) as u32,
-                (y & 15) as u32,
-                (z & 15) as u32,
+                (x & 15).cast_unsigned(),
+                (y & 15).cast_unsigned(),
+                (z & 15).cast_unsigned(),
                 state.0,
             )
         };
@@ -1214,17 +1226,16 @@ impl ProtoChunk {
     /// `addReferenceForStructure(structure, reference)`: `reference` is the start chunk's
     /// `ChunkPos.pack`.
     pub fn add_reference(&mut self, structure: StructureId, reference: i64) {
-        let index = match self
+        let index = if let Some(index) = self
             .structure_references
             .iter()
             .position(|(s, _)| *s == structure)
         {
-            Some(index) => index,
-            None => {
-                self.structure_references
-                    .push((structure, LongOpenHashSet::new()));
-                self.structure_references.len() - 1
-            }
+            index
+        } else {
+            self.structure_references
+                .push((structure, LongOpenHashSet::new()));
+            self.structure_references.len() - 1
         };
         self.structure_references[index].1.insert(reference);
     }

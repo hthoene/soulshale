@@ -191,7 +191,7 @@ decl! {
             ENTITY_TRANSFORM = 0x20B,
             /// An entity is about to die of damage a death protection item saves from
             /// ([`EntityEvent`](crate::events::EntityEvent)); cancellable: it dies. Since
-            /// 2.15 also without such an item in a hand: then it arrives cancelled, and
+            /// 1.15 also without such an item in a hand: then it arrives cancelled, and
             /// uncancelled the entity lives on with one health point and nothing is used up.
             ENTITY_RESURRECT = 0x20C,
             /// A player is about to dye a sheep ([`SheepDyeEvent`](crate::events::SheepDyeEvent)); cancellable.
@@ -695,9 +695,6 @@ decl! {
             SERVER_BACKUP_START = 0xA04,
             /// Since 1.9. A backup ended ([`BackupEvent`](crate::events::BackupEvent)). Runs on the global owner.
             SERVER_BACKUP_FINISH = 0xA05,
-            /// Since 1.9. A player is about to vanish or to be shown again
-            /// ([`VanishEvent`](crate::events::VanishEvent)); cancellable. Runs on the global owner.
-            PLAYER_VANISH = 0xA06,
             /// The first kind `kind_of` hands out to plugin events ([`CustomEvent`](crate::events::CustomEvent)).
             FIRST_CUSTOM = 0x10000,
         }

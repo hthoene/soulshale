@@ -59,7 +59,7 @@ impl Session {
             self.below_name_of(e.entity_id);
             return;
         }
-        let Some(java_name) = kind.map(|k| k.name()) else {
+        let Some(java_name) = kind.map(soulshale_data::entity::EntityTypeId::name) else {
             return;
         };
         if java_name == "minecraft:item" {
@@ -232,6 +232,7 @@ impl Session {
     }
 
     pub(crate) fn java_entity_data(&mut self, d: &pcb::SetEntityData) {
+        use soulshale_protocol::components_nbt::RegistryNames;
         let own = self
             .world
             .as_ref()
@@ -281,7 +282,6 @@ impl Session {
             let Some(variant) = data.painting else {
                 return;
             };
-            use soulshale_protocol::components_nbt::RegistryNames;
             let java = soulshale_protocol::item::InstalledRegistries
                 .entry_name(
                     "minecraft:painting_variant",

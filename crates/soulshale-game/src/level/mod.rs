@@ -13,11 +13,11 @@
 
 pub mod attributes;
 pub mod block_entity;
-pub mod block_log;
 pub mod border;
 pub mod difficulty;
 mod entity_storage;
 pub use entity_storage::load_detached;
+use soulshale_base::jcast;
 pub mod explosion;
 pub mod forced;
 pub mod game_event;
@@ -179,7 +179,7 @@ impl SectionChanges {
 
     /// Sets the bit of `pos`; whether it was clear.
     fn mark(seen: &mut [u64; 64], pos: BlockPos) -> bool {
-        let index = ((pos.y & 15) << 8 | (pos.z & 15) << 4 | (pos.x & 15)) as usize;
+        let index = jcast::index((pos.y & 15) << 8 | (pos.z & 15) << 4 | (pos.x & 15));
         let (word, bit) = (index >> 6, 1u64 << (index & 63));
         let new = seen[word] & bit == 0;
         seen[word] |= bit;
@@ -382,8 +382,6 @@ pub struct Level {
         Option<crate::poi::PoiType>,
         Option<crate::poi::PoiType>,
     )>,
-    /// The block log's recorder (#668); `None` while the log is off.
-    blocklog: Option<Box<block_log::Recorder>>,
 }
 
 // Read-only phases share the level between threads (tile region mode, `tiles`).
@@ -450,7 +448,7 @@ impl Level {
     ) -> Level {
         let info = chunks.info();
         let min_y = info.min_y;
-        let max_y = info.min_y + info.height as i32 - 1;
+        let max_y = info.min_y + info.height.cast_signed() - 1;
         let mut entities = Entities::new();
         entities.item_obfuscation = settings.item_obfuscation;
         let mut level = Level {
@@ -516,7 +514,6 @@ impl Level {
             loot_access: None,
             hooks: None,
             poi_changes: Vec::new(),
-            blocklog: None,
         };
         level.entities.poi = crate::poi::PoiManager::new_live();
         // Chunks that are visible already queue their entities for the end of the first tick.
@@ -865,8 +862,8 @@ impl Level {
             .chunk(pos.chunk())
             .and_then(|c| {
                 let map = c.chunk.heightmaps().get(kind)?;
-                let relative = map.get((pos.x & 15) as u32, (pos.z & 15) as u32);
-                Some(c.chunk.min_y() + relative as i32)
+                let relative = map.get((pos.x & 15).cast_unsigned(), (pos.z & 15).cast_unsigned());
+                Some(c.chunk.min_y() + relative.cast_signed())
             })
             .unwrap_or(self.min_y)
     }
@@ -1018,9 +1015,9 @@ impl Level {
         let light = chunk.chunk.light();
         let index = (pos.y >> 4) - (chunk.chunk.min_section() - 1);
         let (x, y, z) = (
-            (pos.x & 15) as u32,
-            (pos.y & 15) as u32,
-            (pos.z & 15) as u32,
+            (pos.x & 15).cast_unsigned(),
+            (pos.y & 15).cast_unsigned(),
+            (pos.z & 15).cast_unsigned(),
         );
         let Ok(index) = usize::try_from(index) else {
             return (0, 0);
@@ -1040,7 +1037,7 @@ impl Level {
                 .iter()
                 .find(|l| !matches!(l, soulshale_chunk::LightNibbles::Absent))
                 .map_or(15, |l| {
-                    if std::ptr::eq(l, &light.sky()[index]) {
+                    if std::ptr::eq(l, &raw const light.sky()[index]) {
                         i32::from(l.get(x, y, z))
                     } else {
                         i32::from(l.get(x, 0, z))
@@ -1293,7 +1290,9 @@ impl BlockLevel for Level {
 fn stored_biome(chunk: &ProtoChunk, pos: BlockPos) -> u16 {
     let sections = chunk.chunk.biome_sections();
     let min_y = chunk.chunk.min_section() * 16;
-    let y = pos.y.clamp(min_y, min_y + sections.len() as i32 * 16 - 1);
+    let y = pos
+        .y
+        .clamp(min_y, min_y + jcast::len(sections.len()) * 16 - 1);
     let index = (y - min_y) >> 4;
     sections[index as usize].biome((pos.x & 15) as u32, (y & 15) as u32, (pos.z & 15) as u32)
 }

@@ -51,7 +51,7 @@ impl ChunkView<'_> {
     pub fn section_summary(&self, chunk: ChunkPos, section_y: i32) -> Option<SectionSummary> {
         self.holders
             .full_section(chunk, section_y)
-            .map(|section| section.summary())
+            .map(soulshale_chunk::Section::summary)
     }
 
     /// Whether a block of section `section_y` of the full chunk at `chunk` may match `test`
@@ -115,7 +115,10 @@ pub(super) fn full_blocks_in<const TRACK: bool>(
                 }
             };
             for y in min.y..=max.y {
-                f(chunk.and_then(|c| c.chunk.block((x & 15) as u32, y, (z & 15) as u32)));
+                f(chunk.and_then(|c| {
+                    c.chunk
+                        .block((x & 15).cast_unsigned(), y, (z & 15).cast_unsigned())
+                }));
             }
         }
     }

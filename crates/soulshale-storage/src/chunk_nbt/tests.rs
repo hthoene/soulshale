@@ -220,7 +220,7 @@ fn chunks_of_26_3_keep_noise_biomes_until_zoomed() {
             found.filter_map(|s| s.get(name).map(sorted)).collect()
         };
         assert_eq!(sections(&written, "noise_biomes"), sections(root, "biomes"));
-        let again = codec.read(*pos, written.clone()).unwrap();
+        let again = codec.read(*pos, &written).unwrap();
         assert!(again.biome_retrogen && again.status == chunk.status);
         assert_eq!(codec.write(&again).unwrap(), written);
     }
@@ -244,10 +244,8 @@ fn unknown_section_tags_survive_round_trips() {
     let y = section.get("Y").cloned();
     section.insert("plugin:data", Compound::new().with("level", 7));
     root.insert("sections", List(sections));
-    let once = codec.write(&codec.read(*pos, root).unwrap()).unwrap();
-    let twice = codec
-        .write(&codec.read(*pos, once.clone()).unwrap())
-        .unwrap();
+    let once = codec.write(&codec.read(*pos, &root).unwrap()).unwrap();
+    let twice = codec.write(&codec.read(*pos, &once).unwrap()).unwrap();
     assert_eq!(once, twice);
     assert!(once.get(SECTION_TAGS).is_none());
     let Some(Tag::List(sections)) = once.get("sections") else {
@@ -286,7 +284,7 @@ fn starlight_marks_are_dropped() {
         }
     }
     root.insert("sections", List(sections));
-    let written = codec.write(&codec.read(*pos, root).unwrap()).unwrap();
+    let written = codec.write(&codec.read(*pos, &root).unwrap()).unwrap();
     assert!(written.get("starlight.light_version").is_none());
     let Some(Tag::List(sections)) = written.get("sections") else {
         panic!("no sections written");
@@ -314,7 +312,7 @@ fn invalid_heightmaps_are_primed() {
     heightmaps.insert("MOTION_BLOCKING", vec![0i64; 3]);
     heightmaps.insert("WORLD_SURFACE", vec![-1i64; 37]);
     root.insert("Heightmaps", heightmaps);
-    let chunk = codec.read(*pos, root).unwrap().chunk;
+    let chunk = codec.read(*pos, &root).unwrap().chunk;
     let mut primed = chunk.clone();
     primed.prime_heightmaps();
     for kind in [HeightmapKind::MotionBlocking, HeightmapKind::WorldSurface] {

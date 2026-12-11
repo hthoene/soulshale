@@ -56,6 +56,7 @@ impl BossBar {
     }
 
     /// With `setDarkenScreen` / `setPlayBossMusic` / `setCreateWorldFog` (before players see it).
+    #[must_use]
     pub fn with_flags(mut self, flags: BossBarFlags) -> BossBar {
         self.flags = flags;
         self

@@ -78,8 +78,7 @@ impl NewText {
         match self {
             NewText::Plain(s) => Component::text(s),
             NewText::Json(s) => serde_json::from_str::<serde_json::Value>(s)
-                .map(|v| Component::from_json(&v))
-                .unwrap_or_else(|_| Component::text(s)),
+                .map_or_else(|_| Component::text(s), |v| Component::from_json(&v)),
         }
     }
 

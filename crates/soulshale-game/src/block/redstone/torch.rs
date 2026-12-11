@@ -37,10 +37,10 @@ pub(super) fn signal(_: &Level, state: BlockState, _: BlockPos, direction: Direc
     } else {
         Direction::Up
     };
-    if direction != attached {
-        own_signal(state)
-    } else {
+    if direction == attached {
         0
+    } else {
+        own_signal(state)
     }
 }
 

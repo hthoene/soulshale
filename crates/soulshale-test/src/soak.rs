@@ -19,6 +19,10 @@
 //!
 //! A known divergence (`scenarios/divergences/<name>.toml`, like for every scenario) marks a
 //! first divergence at exactly its tick as known.
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
+)]
 
 use std::fmt::Write as _;
 use std::io::BufRead;
@@ -167,11 +171,15 @@ fn sorted_changes(old: &[String], new: &[String]) -> u64 {
 }
 
 /// The `LastExecution` of a command block's traced data, if it is one.
+#[allow(
+    clippy::option_option,
+    reason = "None: no command block; Some(None): one that never ran"
+)]
 fn command_block_run(entry: &str) -> Option<Option<i64>> {
+    const KEY: &str = "\"LastExecution\":";
     if !entry.contains("\"id\":\"minecraft:command_block\"") {
         return None;
     }
-    const KEY: &str = "\"LastExecution\":";
     Some(entry.find(KEY).and_then(|at| {
         entry[at + KEY.len()..]
             .split(|c: char| !c.is_ascii_digit() && c != '-')
@@ -259,7 +267,7 @@ impl Report {
             Verdict::Stopped(t) => format!("time limit after {t} ticks, same so far"),
             Verdict::Error(e) => format!("ERROR: {}", e.lines().next().unwrap_or_default()),
         };
-        let tps = self.ran as f64 / self.soulshale.as_secs_f64().max(1e-3);
+        let tps = f64::from(self.ran) / self.soulshale.as_secs_f64().max(1e-3);
         format!(
             "| {} | {} | {result} | {} | {} | {:.0} s ({tps:.0} ticks/s) |",
             self.name,
@@ -364,19 +372,18 @@ fn soak(
     text: &mut String,
 ) -> Result<(), String> {
     let (sums_path, snapshots) = golden_paths(scenario);
-    let sums = match read_sums(&sums_path, scenario.ticks)? {
-        Some(s) => s,
-        None => {
-            let started = Instant::now();
-            let sums = record_golden(scenario, file, java, dir, &sums_path, &snapshots, deadline)?;
-            report.vanilla = Some(started.elapsed());
-            let Some(sums) = sums else {
-                report.verdict = Verdict::Stopped(0);
-                let _ = writeln!(text, "The time limit ended the Vanilla recording.");
-                return Ok(());
-            };
-            sums
-        }
+    let sums = if let Some(s) = read_sums(&sums_path, scenario.ticks)? {
+        s
+    } else {
+        let started = Instant::now();
+        let sums = record_golden(scenario, file, java, dir, &sums_path, &snapshots, deadline)?;
+        report.vanilla = Some(started.elapsed());
+        let Some(sums) = sums else {
+            report.verdict = Verdict::Stopped(0);
+            let _ = writeln!(text, "The time limit ended the Vanilla recording.");
+            return Ok(());
+        };
+        sums
     };
 
     // Soulshale, frame by frame against the checksums.

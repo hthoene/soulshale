@@ -272,11 +272,7 @@ impl MonumentRoom {
         for x in 1..=6 {
             for z in 1..=6 {
                 if ctx.random.next_int_bounded(3) != 0 {
-                    let y0 = 2 + if ctx.random.next_int_bounded(4) == 0 {
-                        0
-                    } else {
-                        1
-                    };
+                    let y0 = 2 + i32::from(ctx.random.next_int_bounded(4) != 0);
                     let wet_sponge = ids::WET_SPONGE.default_state();
                     self.generate_box(
                         ctx.level, chunk_bb, x, y0, z, x, 3, z, wet_sponge, wet_sponge, false,

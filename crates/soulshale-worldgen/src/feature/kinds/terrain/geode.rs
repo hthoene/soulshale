@@ -1,6 +1,7 @@
 //! `GeodeFeature` with `GeodeBlockSettings`, `GeodeLayerSettings` and `GeodeCrackSettings`.
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockState, ids};
@@ -215,7 +216,7 @@ impl FeatureType for GeodeFeature {
         let should_generate_crack =
             f64::from(random.next_float()) < self.crack.generate_crack_chance;
 
-        let mut points: Vec<(BlockPos, i32)> = Vec::with_capacity(num_points.max(0) as usize);
+        let mut points: Vec<(BlockPos, i32)> = Vec::with_capacity(jcast::index(num_points.max(0)));
         let mut invalid_points = 0;
         for _ in 0..num_points {
             let x = self.outer_wall_distance.sample(random);
@@ -314,7 +315,8 @@ impl FeatureType for GeodeFeature {
 
         let placements = &self.blocks.inner_placements;
         for crystal in potential_crystals {
-            let mut state = placements[random.next_int_bounded(placements.len() as i32) as usize];
+            let mut state =
+                placements[jcast::index(random.next_int_bounded(jcast::len(placements.len())))];
             for direction in Direction::ALL {
                 if let Some(facing) = state.with("facing", direction_name(direction)) {
                     state = facing;

@@ -107,7 +107,7 @@ pub(crate) async fn handle(
     let (mut rx, tx) = link::split(socket, shared.config().compression_level);
     // Bytes that came with a PROXY protocol header.
     rx.decoder.push(&read_ahead);
-    run(shared, rx, tx, addr, guard, None).await;
+    Box::pin(run(shared, rx, tx, addr, guard, None)).await;
 }
 
 /// Runs one virtual connection (a Bedrock player) to its end. `profile` is the identity the
@@ -122,7 +122,7 @@ pub(crate) async fn handle_virtual(
     profile: GameProfile,
 ) {
     let (rx, tx) = link::virtual_link(from_client, to_client);
-    run(shared, rx, tx, addr, guard, Some(profile)).await;
+    Box::pin(run(shared, rx, tx, addr, guard, Some(profile))).await;
 }
 
 async fn run(
@@ -212,29 +212,7 @@ async fn pre_play(
         .then(|| (Arc::from(address), hs.port));
     if hs.intent == Intent::Status {
         *state = State::Status;
-        rx.set_state(State::Status);
-        let ServerboundStatus::StatusRequest(_) =
-            recv(rx, deadline, ServerboundStatus::decode).await?
-        else {
-            return Err(Error::Invalid("expected status request").into());
-        };
-        let json = shared.status_json(&host).await;
-        // Clients of an accepted older version see the proxy as compatible.
-        let json = if hs.protocol_version != soulshale_protocol::PROTOCOL_VERSION
-            && config.multiversion.version(hs.protocol_version).is_some()
-        {
-            soulshale_multiversion::status_json(&json, hs.protocol_version)
-        } else {
-            json.to_string()
-        };
-        tx.send(&status::StatusResponse { json })?;
-        tx.flush(flush).await.map_err(|_| End::Closed)?;
-        if let ServerboundStatus::PingRequest(p) =
-            recv(rx, deadline, ServerboundStatus::decode).await?
-        {
-            tx.send(&status::PongResponse { time: p.time })?;
-            tx.flush(flush).await.map_err(|_| End::Closed)?;
-        }
+        answer_status(shared, rx, tx, deadline, &host, hs.protocol_version).await?;
         return Ok(None);
     }
     *state = State::Login;
@@ -355,7 +333,6 @@ async fn pre_play(
                 address: addr,
                 control,
                 transfer_to,
-                vanished: shared.standing(profile.id, &profile.name).vanished,
             },
         );
         shared.update_status(&players);
@@ -399,6 +376,41 @@ async fn pre_play(
     *state = State::Configuration;
     rx.set_state(State::Configuration);
     Ok(Some((profile, host, registered, orders)))
+}
+
+/// Answers a status request and its ping.
+async fn answer_status(
+    shared: &Arc<Shared>,
+    rx: &mut Rx,
+    tx: &mut Tx,
+    deadline: Instant,
+    host: &str,
+    protocol_version: i32,
+) -> Result<(), End> {
+    let config = shared.config();
+    let flush = config.limits.read_timeout;
+    rx.set_state(State::Status);
+    let ServerboundStatus::StatusRequest(_) = recv(rx, deadline, ServerboundStatus::decode).await?
+    else {
+        return Err(Error::Invalid("expected status request").into());
+    };
+    let json = shared.status_json(host).await;
+    // Clients of an accepted older version see the proxy as compatible.
+    let json = if protocol_version != soulshale_protocol::PROTOCOL_VERSION
+        && config.multiversion.version(protocol_version).is_some()
+    {
+        soulshale_multiversion::status_json(&json, protocol_version)
+    } else {
+        json.to_string()
+    };
+    tx.send(&status::StatusResponse { json })?;
+    tx.flush(flush).await.map_err(|_| End::Closed)?;
+    if let ServerboundStatus::PingRequest(p) = recv(rx, deadline, ServerboundStatus::decode).await?
+    {
+        tx.send(&status::PongResponse { time: p.time })?;
+        tx.flush(flush).await.map_err(|_| End::Closed)?;
+    }
+    Ok(())
 }
 
 /// `kick-existing-players`: disconnects the player's earlier connection and waits (until

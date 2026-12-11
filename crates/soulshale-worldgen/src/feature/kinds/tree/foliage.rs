@@ -1,6 +1,7 @@
 //! Foliage placers (`foliageplacers/`): grow a tree's leaves around its foliage attachments.
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::math::floor_f;
 use soulshale_base::random::{DecorationRandom, RandomSource};
 use soulshale_base::{BlockPos, Direction};
@@ -308,7 +309,7 @@ impl FoliagePlacer {
                     let yo = a.pos.y - yy;
                     let smooth_radius = leaf_radius
                         + a.radius_offset_xz
-                        + floor_f(yo as f32 / height as f32 * 3.5_f32);
+                        + floor_f(jcast::i2f(yo) / jcast::i2f(height) * 3.5_f32);
                     let jagged_radius = if yo > 0 && smooth_radius == prev_radius && yy & 1 == 0 {
                         smooth_radius + 1
                     } else {
@@ -413,9 +414,9 @@ impl FoliagePlacer {
                 dx == radius && dz == radius && random.next_int_bounded(2) == 0
             }
             FoliageKind::Fancy { .. } => {
-                let x = dx as f32 + 0.5;
-                let z = dz as f32 + 0.5;
-                x * x + z * z > (radius * radius) as f32
+                let x = jcast::i2f(dx) + 0.5;
+                let z = jcast::i2f(dz) + 0.5;
+                x * x + z * z > jcast::i2f(radius * radius)
             }
             FoliageKind::Spruce { .. } | FoliageKind::Pine { .. } => {
                 dx == radius && dz == radius && radius > 0

@@ -114,6 +114,10 @@ pub struct Bencher {
 
 impl Bencher {
     /// Times `routine`.
+    #[allow(
+        clippy::iter_not_returning_iterator,
+        reason = "the name of the familiar bencher API (`b.iter(|| ...)`)"
+    )]
     pub fn iter<O>(&mut self, mut routine: impl FnMut() -> O) {
         self.run(|n| {
             let start = Instant::now();

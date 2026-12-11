@@ -113,11 +113,11 @@ impl Boxes {
     #[inline]
     fn intersects(&self, i: usize, q: &Aabb) -> bool {
         (self.min_x[i] < q.max_x)
-            & (self.max_x[i] > q.min_x)
-            & (self.min_y[i] < q.max_y)
-            & (self.max_y[i] > q.min_y)
-            & (self.min_z[i] < q.max_z)
-            & (self.max_z[i] > q.min_z)
+            && (self.max_x[i] > q.min_x)
+            && (self.min_y[i] < q.max_y)
+            && (self.max_y[i] > q.min_y)
+            && (self.min_z[i] < q.max_z)
+            && (self.max_z[i] > q.min_z)
     }
 
     /// Calls `f` with the index of every box that intersects `q` ([`Aabb::intersects`]), in
@@ -144,11 +144,11 @@ impl Boxes {
             let mut mask = 0u32;
             for j in 0..LANES {
                 let h = (ax[j] < q.max_x)
-                    & (bx[j] > q.min_x)
-                    & (ay[j] < q.max_y)
-                    & (by[j] > q.min_y)
-                    & (az[j] < q.max_z)
-                    & (bz[j] > q.min_z);
+                    && (bx[j] > q.min_x)
+                    && (ay[j] < q.max_y)
+                    && (by[j] > q.min_y)
+                    && (az[j] < q.max_z)
+                    && (bz[j] > q.min_z);
                 mask |= u32::from(h) << j;
             }
             while mask != 0 {
@@ -663,7 +663,7 @@ mod tests {
                 .map(|(i, (s, _))| (s.as_long(), i))
                 .collect();
             // Entities of one section keep their insertion order.
-            expected.sort();
+            expected.sort_unstable();
             let expected: Vec<EntityId> = expected.iter().map(|&(_, i)| placed[i].1).collect();
             let mut visited = Vec::new();
             index.for_each_near(&aabb, Subset::All, |id| visited.push(id));

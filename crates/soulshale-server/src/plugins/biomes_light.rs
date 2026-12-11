@@ -28,7 +28,11 @@ pub(super) fn biome(w: &impl ReadWorld, [x, y, z]: [i32; 3]) -> Result<String> {
             .biome_source()
             .create_caching_resolver(terrain.program(), terrain.climate());
         let manager = soulshale_worldgen::biome::BiomeManager::for_world_seed(level.seed());
-        let id = manager.get_biome(x, y, z, &mut |qx, qy, qz| resolver.noise_biome(qx, qy, qz));
+        let id = manager.get_biome(x, y, z, &mut |qx, qy, qz| {
+            terrain
+                .custom_biome(qx, qy, qz)
+                .unwrap_or_else(|| resolver.noise_biome(qx, qy, qz))
+        });
         return Ok(terrain.biomes().get(id).name.clone());
     }
     let climate = level.climate().ok_or(status::UNSUPPORTED)?;

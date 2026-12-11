@@ -469,7 +469,7 @@ pub struct Handshake {
 }
 
 /// Generates a server key and salt, derives the shared AES key and signs the handshake JWT.
-pub fn handshake(client: &p384::PublicKey) -> Result<Handshake, LoginError> {
+pub fn handshake(client: &p384::PublicKey) -> Handshake {
     let secret = <p384::SecretKey as Generate>::generate();
     let public = secret.public_key();
     let salt: [u8; 16] = soulshale_net::rand_bytes();
@@ -488,10 +488,10 @@ pub fn handshake(client: &p384::PublicKey) -> Result<Handshake, LoginError> {
     );
     let signer = p384::ecdsa::SigningKey::from(&secret);
     let sig: p384::ecdsa::Signature = signer.sign(input.as_bytes());
-    Ok(Handshake {
+    Handshake {
         jwt: format!("{input}.{}", URL_SAFE_NO_PAD.encode(sig.to_bytes())),
         key,
-    })
+    }
 }
 
 /// Client side of the key exchange (test client): the AES key from the handshake JWT.
@@ -557,7 +557,7 @@ pub fn offline_request(secret: &p384::SecretKey, xuid: &str, gamertag: &str) -> 
 pub fn spawn_key_refresh(keys: Arc<TokenKeys>, runtime: &tokio::runtime::Handle) {
     runtime.spawn(async move {
         loop {
-            if keys.stale(Duration::from_secs(1800)) {
+            if keys.stale(Duration::from_mins(30)) {
                 let k = Arc::clone(&keys);
                 match tokio::task::spawn_blocking(move || k.fetch(Duration::from_secs(10))).await {
                     Ok(Ok(n)) => log::debug!("Fetched {n} Bedrock token key(s)"),
@@ -611,7 +611,7 @@ mod tests {
     #[test]
     fn key_exchange_agrees() {
         let client = <p384::SecretKey as Generate>::generate();
-        let hs = handshake(&client.public_key()).unwrap();
+        let hs = handshake(&client.public_key());
         assert_eq!(client_key_from_handshake(&hs.jwt, &client).unwrap(), hs.key);
     }
 

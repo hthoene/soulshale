@@ -145,7 +145,7 @@ pub(super) struct Open {
     /// Crafter: bit per disabled slot. Lectern: the Java page.
     state: i32,
     /// The Bedrock window is not open yet (a lectern opens once its book is known).
-    pending_open: Option<([i32; 3], i64)>,
+    unopened: Option<([i32; 3], i64)>,
 }
 
 /// What the player used last: a block or an entity (Java id).
@@ -348,7 +348,7 @@ impl Session {
             enchant: [[0, -1, -1]; 3],
             pos: at.filter(|(_, e)| *e == -1).map(|(p, _)| p),
             state: 0,
-            pending_open: at.filter(|_| deferred),
+            unopened: at.filter(|_| deferred),
         });
         if let Some((pos, entity)) = at.filter(|_| !deferred) {
             self.send(
@@ -681,7 +681,7 @@ impl Session {
         let Some(open) = self.inv.open.as_ref().filter(|o| o.kind == Kind::Lectern) else {
             return;
         };
-        let Some(pos) = open.pos.or(open.pending_open.map(|(p, _)| p)) else {
+        let Some(pos) = open.pos.or(open.unopened.map(|(p, _)| p)) else {
             return;
         };
         let book = open
@@ -734,7 +734,7 @@ impl Session {
         self.send(id::BLOCK_ACTOR_DATA, &bp::block_actor_data(pos, &c.root()));
         let pending = self.inv.open.as_mut().and_then(|o| {
             let (window, kind) = (o.window, o.container_type);
-            o.pending_open.take().map(|(p, e)| (window, kind, p, e))
+            o.unopened.take().map(|(p, e)| (window, kind, p, e))
         });
         if let Some((window, kind, pos, entity)) = pending {
             self.send(

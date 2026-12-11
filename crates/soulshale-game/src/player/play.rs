@@ -1,6 +1,7 @@
 //! Block breaking and placing, item use and dropping (Vanilla's `ServerPlayerGameMode` and the
 //! matching handlers of `ServerGamePacketListenerImpl`).
 
+use soulshale_base::jcast;
 use std::collections::HashMap;
 
 use soulshale_base::{Aabb, BlockPos, Direction, Vec3};
@@ -162,6 +163,7 @@ impl GameData {
     /// One holder set entry of `registry` (`"ns:id"` or `"#ns:tag"`) as entry ids, in tag
     /// order; unknown entries give none.
     pub fn holder_set(&self, registry: &str, entry: &str) -> Vec<u32> {
+        use soulshale_protocol::components_nbt::RegistryNames;
         if let Some(tag) = entry.strip_prefix('#') {
             return self
                 .registry_tags
@@ -176,7 +178,6 @@ impl GameData {
         if let Some(r) = soulshale_data::registry::Registry::by_name(registry) {
             return r.id(entry).map(u32::from).into_iter().collect();
         }
-        use soulshale_protocol::components_nbt::RegistryNames;
         soulshale_protocol::item::InstalledRegistries
             .entry_id(registry, entry)
             .and_then(|id| u32::try_from(id).ok())
@@ -230,8 +231,6 @@ pub struct Actor {
     pub luck: f32,
     /// `isDeadOrDying`: health 0 (on the death screen).
     pub dead: bool,
-    /// The player is vanished (`/soulshale vanish`): it opens containers silently.
-    pub vanished: bool,
 }
 
 /// The mining attributes [`destroy_progress`] reads, in the order of [`OwnMining`].
@@ -488,12 +487,12 @@ fn held<'a>(ctx: &'a PlayContext<'_>, hand: Hand) -> &'a ItemStack {
 
 /// `wasBlockPlacementAttempt`: a block item or a bucket with a fluid, not on cooldown.
 fn was_block_placement_attempt(ctx: &PlayContext<'_>, stack: &ItemStack) -> bool {
+    // `BucketItem` with a fluid: water and lava, and the mob buckets (water).
+    use soulshale_data::item::ids as i;
     if stack.is_empty() {
         return false;
     }
     let id = item::item_id(stack);
-    // `BucketItem` with a fluid: water and lava, and the mob buckets (water).
-    use soulshale_data::item::ids as i;
     let bucket = [
         i::WATER_BUCKET,
         i::LAVA_BUCKET,
@@ -722,7 +721,7 @@ fn crack_state(progress: f32) -> i32 {
             clippy::as_conversions,
             reason = "saturating float-to-int like Java's `(int)`"
         )]
-        let i = v as i32;
+        let i = jcast::f2i(v);
         i
     }
 }
@@ -851,7 +850,6 @@ fn open_menu(
         spectator: ctx.actor.game_mode == GameMode::Spectator,
         infinite: ctx.actor.creative(),
         disconnected: false,
-        vanished: ctx.actor.vanished,
     };
     // Spectators open menus without using the block, so without its statistic.
     let stat = open_stat(request.block).filter(|_| !who.spectator);

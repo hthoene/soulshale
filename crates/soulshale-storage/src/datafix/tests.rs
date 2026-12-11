@@ -78,20 +78,35 @@ fn short(tag: &Tag) -> String {
     }
 }
 
-/// Our upgrade of a world against Vanilla's `--forceUpgrade` of it: `SOULSHALE_DATAFIX_REFERENCE`
-/// names a folder with the old world in `original/` and Vanilla's upgrade of a copy in
-/// `run/world/` (the current server jar run once with `--forceUpgrade`, without the world's chunk
-/// tickets in `data/chunks.dat`, so no chunk is saved again at runtime). Records Vanilla left at
-/// their old version are skipped. Writes the differences to `diff.txt` there.
+/// Our upgrade of worlds against Vanilla's `--forceUpgrade` of them: `SOULSHALE_DATAFIX_REFERENCE`
+/// names folders (separated like `PATH`), each with an old world in `original/` and Vanilla's
+/// upgrade of a copy in `run/world/` (the current server jar run once with `--forceUpgrade`,
+/// without the world's chunk tickets in `data/chunks.dat`, so no chunk is saved again at
+/// runtime); `scripts/reference-worlds.sh` makes them. Records Vanilla left at their old version
+/// are skipped. Writes the differences to `diff.txt` in each folder.
 #[test]
-#[ignore = "needs SOULSHALE_DATAFIX_REFERENCE"]
+#[ignore = "needs SOULSHALE_DATAFIX_REFERENCE (scripts/reference-worlds.sh)"]
 fn matches_vanilla_force_upgrade() {
-    // Like the other comparisons with a world from outside: without one there is nothing to
-    // compare (the nightly run of all ignored tests has none).
-    let Some(reference) = std::env::var_os("SOULSHALE_DATAFIX_REFERENCE") else {
-        return;
-    };
-    let reference = Path::new(&reference);
+    let references = std::env::var_os("SOULSHALE_DATAFIX_REFERENCE")
+        .expect("SOULSHALE_DATAFIX_REFERENCE: make the worlds with scripts/reference-worlds.sh");
+    let mut failures = Vec::new();
+    for reference in std::env::split_paths(&references) {
+        let (compared, differences) = compare_force_upgrade(&reference);
+        eprintln!("{}: {compared} records compared", reference.display());
+        assert!(compared > 0, "{}: no record compared", reference.display());
+        if differences > 0 {
+            failures.push(format!(
+                "{differences} differences, see {}",
+                reference.join("diff.txt").display()
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Compares one reference folder of [`matches_vanilla_force_upgrade`]; returns the records
+/// compared and the differences found.
+fn compare_force_upgrade(reference: &Path) -> (usize, usize) {
     let mut lines = Vec::new();
     let mut compared = 0;
     for (old, new, dimension) in [
@@ -134,15 +149,8 @@ fn matches_vanilla_force_upgrade() {
             }
         }
     }
-    eprintln!("{compared} records compared");
-    let path = reference.join("diff.txt");
-    std::fs::write(&path, lines.join("\n")).unwrap();
-    assert!(
-        lines.is_empty(),
-        "{} differences, see {}",
-        lines.len(),
-        path.display()
-    );
+    std::fs::write(reference.join("diff.txt"), lines.join("\n")).unwrap();
+    (compared, lines.len())
 }
 
 fn snbt(s: &str) -> Compound {
@@ -267,7 +275,7 @@ fn component_fixes() {
     assert_same(
         &item(
             4000,
-            r##"{id:"minecraft:stone",count:1,components:{
+            r#"{id:"minecraft:stone",count:1,components:{
                 "minecraft:food":{nutrition:4,eat_seconds:2f,using_converts_to:{id:"minecraft:bowl",count:1}},
                 "minecraft:custom_model_data":7,
                 "minecraft:fire_resistant":{},
@@ -275,7 +283,7 @@ fn component_fixes() {
                 "minecraft:pot_decorations":["minecraft:brick","minecraft:angler_pottery_sherd"],
                 "minecraft:dyed_color":{rgb:5,show_in_tooltip:0b},
                 "minecraft:hide_additional_tooltip":{},
-                "minecraft:container":[]}}"##,
+                "minecraft:container":[]}}"#,
         ),
         r##"{id:"minecraft:stone",count:1,components:{
             "minecraft:food":{nutrition:4},
@@ -539,11 +547,11 @@ fn old_chunks_decode() {
     let codec = crate::chunk_nbt::tests::codec(&chunks);
     for (pos, _, mut root) in chunks {
         root.insert("DataVersion", 3955);
-        codec.read(pos, root).unwrap();
+        codec.read(pos, &root).unwrap();
     }
 }
 
-/// The entity chunks of a 1.21.1 world (escape_room of the parity corpus, from its download
+/// The entity chunks of a 1.21.1 world (`escape_room` of the parity corpus, from its download
 /// cache when present) load with every boat of the old single type split by wood.
 #[test]
 fn escape_room_entities_upgrade() {
@@ -561,7 +569,10 @@ fn escape_room_entities_upgrade() {
     std::fs::create_dir_all(&dir).unwrap();
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).unwrap();
-        let name = entry.name().map(|n| n.into_owned()).unwrap_or_default();
+        let name = entry
+            .name()
+            .map(std::borrow::Cow::into_owned)
+            .unwrap_or_default();
         if let Some(region) = name.strip_prefix("Escape/entities/")
             && region.ends_with(".mca")
         {
@@ -571,7 +582,10 @@ fn escape_room_entities_upgrade() {
     }
     let records = records(&dir);
     std::fs::remove_dir_all(&dir).unwrap();
-    assert!(!records.is_empty());
+    assert_ne!(
+        records,
+        [] as [(soulshale_base::ChunkPos, soulshale_nbt::Compound); 0]
+    );
     let mut boats = 0;
     for (pos, mut root) in records {
         assert_eq!(data_version(&root), 3955);

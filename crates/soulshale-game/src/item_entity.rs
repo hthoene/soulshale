@@ -111,7 +111,7 @@ impl ItemData {
 
     /// `random.nextFloat()` of the item's own random.
     pub fn next_float(&mut self) -> f32 {
-        self.with_random(|r| r.next_float())
+        self.with_random(soulshale_base::RandomSource::next_float)
     }
 
     /// `isMergable`.

@@ -33,13 +33,6 @@ pub mod voice;
 /// without the slash, as UTF-8.
 pub const PROXY_COMMAND_CHANNEL: &str = "soulshale:proxy_command";
 
-/// The play plugin channel of a proxy admin's vanish ([`velocity::Standing`]), one byte (1 =
-/// vanished, 0 = visible): the server tells the `soulshale-proxy` in front of it when the
-/// admin's vanish changed there, and the proxy tells the server to change it. The server
-/// accepts it only from players the proxy vouched for as admins with the forwarding secret; the
-/// proxy never passes it on from clients.
-pub const PROXY_VANISH_CHANNEL: &str = "soulshale:proxy_vanish";
-
 pub use auth::{
     AuthResult, Authenticator, KeyPair, SessionServer, is_valid_player_name, off_io, server_hash,
 };
@@ -358,7 +351,7 @@ impl Network {
     /// server in online mode.
     pub fn start(
         config: NetConfig,
-        status: StatusInfo,
+        status: &StatusInfo,
         configuration: ConfigurationData,
         authenticator: Option<Arc<dyn Authenticator>>,
     ) -> std::io::Result<(Self, Arrivals)> {
@@ -369,7 +362,7 @@ impl Network {
     /// server of this process handed over; without one it binds.
     pub fn start_inherited(
         config: NetConfig,
-        status: StatusInfo,
+        status: &StatusInfo,
         configuration: ConfigurationData,
         authenticator: Option<Arc<dyn Authenticator>>,
         inherited: Option<Inherited>,
@@ -401,7 +394,7 @@ impl Network {
         let (joins, joined) = std::sync::mpsc::sync_channel(config.max_pending_joins);
         let (logins, login_checks) = std::sync::mpsc::sync_channel(config.max_pending_joins);
         let shared = Arc::new(Shared {
-            status: StatusCache::new(&status),
+            status: StatusCache::new(status),
             keys,
             authenticator,
             configuration: std::sync::RwLock::new(Arc::new(configuration)),
@@ -675,21 +668,8 @@ impl Network {
 /// chunks) instead of seconds of data queued in the kernel in the order they were sent.
 #[cfg(target_os = "linux")]
 fn limit_unsent(socket: &tokio::net::TcpStream) {
-    use std::os::fd::AsRawFd;
-    let value: libc::c_int = 128 * 1024;
-    // SAFETY: the descriptor belongs to `socket`, which outlives the call; the option value
-    // is a `c_int` that lives across the call, and its size is passed along.
-    let result = unsafe {
-        libc::setsockopt(
-            socket.as_raw_fd(),
-            libc::IPPROTO_TCP,
-            libc::TCP_NOTSENT_LOWAT,
-            std::ptr::from_ref(&value).cast(),
-            libc::socklen_t::try_from(std::mem::size_of::<libc::c_int>()).unwrap_or(4),
-        )
-    };
-    if result != 0 {
-        log::debug!("TCP_NOTSENT_LOWAT: {}", std::io::Error::last_os_error());
+    if let Err(e) = socket2::SockRef::from(socket).set_tcp_notsent_lowat(128 * 1024) {
+        log::debug!("TCP_NOTSENT_LOWAT: {e}");
     }
 }
 

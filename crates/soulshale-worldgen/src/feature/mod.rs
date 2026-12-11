@@ -20,6 +20,7 @@ pub mod state_provider;
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
 use soulshale_base::BlockPos;
+use soulshale_base::jcast;
 use soulshale_base::random::DecorationRandom;
 use soulshale_chunk::BiomeId;
 use soulshale_data::block::BlockState;
@@ -240,6 +241,7 @@ impl<'a> FeatureParser<'a> {
 
     /// Reads templates through `templates` (the cache of the generator) instead of an own
     /// cache.
+    #[must_use]
     pub fn with_templates(
         mut self,
         templates: &std::sync::Arc<crate::template::StructureTemplateManager>,
@@ -311,6 +313,10 @@ impl<'a> FeatureParser<'a> {
         Ok(self.push_feature(feature, None))
     }
 
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     fn push_feature(&mut self, feature: Feature, name: Option<String>) -> FeatureId {
         self.registry.features.push(feature);
         self.registry.feature_names.push(name);
@@ -375,6 +381,10 @@ impl<'a> FeatureParser<'a> {
         }
     }
 
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     fn push_placed(&mut self, placed: PlacedFeature) -> PlacedFeatureId {
         self.registry.placed.push(placed);
         PlacedFeatureId(self.registry.placed.len() as u32 - 1)
@@ -508,7 +518,7 @@ pub fn field<'v>(json: &'v Value, name: &str) -> Result<&'v Value, Error> {
 pub fn int_field(json: &Value, name: &str) -> Result<i32, Error> {
     field(json, name)?
         .as_i64()
-        .map(|v| v as i32)
+        .map(jcast::l2i)
         .ok_or_else(|| Error::new(format!("field {name} is not an integer")))
 }
 
@@ -516,14 +526,14 @@ pub fn int_field(json: &Value, name: &str) -> Result<i32, Error> {
 pub fn int_or(json: &Value, name: &str, default: i32) -> i32 {
     json.get(name)
         .and_then(Value::as_i64)
-        .map_or(default, |v| v as i32)
+        .map_or(default, jcast::l2i)
 }
 
 /// A required float field (`float` in Java).
 pub fn float_field(json: &Value, name: &str) -> Result<f32, Error> {
     field(json, name)?
         .as_f64()
-        .map(|v| v as f32)
+        .map(jcast::d2f)
         .ok_or_else(|| Error::new(format!("field {name} is not a number")))
 }
 
@@ -531,7 +541,7 @@ pub fn float_field(json: &Value, name: &str) -> Result<f32, Error> {
 pub fn float_or(json: &Value, name: &str, default: f32) -> f32 {
     json.get(name)
         .and_then(Value::as_f64)
-        .map_or(default, |v| v as f32)
+        .map_or(default, jcast::d2f)
 }
 
 /// An optional boolean field with a default.
@@ -819,7 +829,7 @@ impl FeatureSet {
                 features
                     .iter()
                     .enumerate()
-                    .map(|(i, &f)| (f, i as i32))
+                    .map(|(i, &f)| (f, jcast::len(i)))
                     .collect()
             })
             .collect();
@@ -940,8 +950,8 @@ impl FeatureSet {
             indices.sort_unstable();
             indices.dedup();
             for &index in &indices {
-                let id = features[index as usize];
-                random.set_feature_seed(feature_seed, index, step as i32);
+                let id = features[jcast::index(index)];
+                random.set_feature_seed(feature_seed, index, jcast::len(step));
                 let mut ctx = FeatureContext {
                     level,
                     env: &self.env,

@@ -25,6 +25,8 @@ pub struct ServerBuilder {
     memory_reserve: Option<fn() -> Option<u64>>,
     /// [`ServerBuilder::sleep`].
     sleep: bool,
+    /// Overrides `plugins.enabled` ([`ServerBuilder::plugins`]).
+    plugins: Option<bool>,
     /// [`ServerBuilder::inherit`].
     inherited: Option<soulshale_net::Inherited>,
     /// [`ServerBuilder::adopt`].
@@ -60,6 +62,7 @@ impl ServerBuilder {
             thread_memory_release: None,
             memory_reserve: None,
             sleep: false,
+            plugins: None,
             inherited: None,
             handed: None,
             version: format!(
@@ -97,6 +100,13 @@ impl ServerBuilder {
     /// until a player logs in. The server binary sets it.
     pub fn sleep(&mut self, on: bool) -> &mut Self {
         self.sleep = on;
+        self
+    }
+
+    /// Overrides `plugins.enabled` of the configuration (off: the static build that cannot
+    /// load plugins).
+    pub fn plugins(&mut self, on: bool) -> &mut Self {
+        self.plugins = Some(on);
         self
     }
 
@@ -183,9 +193,12 @@ impl ServerBuilder {
         let mut phases = crate::startup::StartupPhases::new();
         crate::startup::log_starting(&self.version);
         let dir = self.dir;
-        fs::create_dir_all(&dir).map_err(|e| StartError::io(&dir, e))?;
+        fs::create_dir_all(&dir).map_err(|e| StartError::io(&dir, &e))?;
         log::info!("Loading properties");
         let mut config = Config::load(&dir)?;
+        if let Some(on) = self.plugins {
+            config.server.plugins.enabled = on;
+        }
         log::info!("Using profile {}", config.profile);
         let (budget, hardware) = crate::hardware::Hardware::setup(&dir, &mut config, self.network);
         if config.profile != Profile::Vanilla {
@@ -207,7 +220,7 @@ impl ServerBuilder {
                 config.properties.simulation_distance
             );
         }
-        if !crate::eula::check(&dir).map_err(|e| StartError::io(&dir, e))? {
+        if !crate::eula::check(&dir).map_err(|e| StartError::io(&dir, &e))? {
             return Err(StartError::Eula(crate::eula::file(&dir)));
         }
         phases.lap("config");
@@ -215,9 +228,10 @@ impl ServerBuilder {
         // Plugins load first: they register commands, events and slot providers. The Vanilla
         // data pack (downloaded and unpacked on the first start) is prepared meanwhile, once
         // the Bukkit layer and its Java runtime are installed.
-        let (plugins, vanilla) = crate::plugins::load(&dir, &config, &self.vanilla_pack, || {
-            crate::net::VanillaRoot::start(&self.vanilla_pack, &dir)
-        });
+        let (plugins, packet_tap, vanilla) =
+            crate::plugins::load(&dir, &config, &self.vanilla_pack, || {
+                crate::net::VanillaRoot::start(&self.vanilla_pack, &dir)
+            });
         phases.lap("plugins");
         let parallel = config.server.tick.parallel_dimensions;
         // One worker per core at a lower OS priority: the tick threads take a core whenever they
@@ -234,23 +248,22 @@ impl ServerBuilder {
             0 => budget.default_workers(),
             n => usize::from(n),
         };
-        let (scheduler, origin) = match self.scheduler.take() {
-            Some(filled) => filled,
-            None => {
-                // Tick helpers for the parallel tick phases: one per core besides the tick
-                // thread, at the tick threads' priority (the workers run below it).
-                let phase_threads = match config.server.threads.tick_phases {
-                    0 => budget.limits().default_workers(),
-                    n => usize::from(n),
-                };
-                let pool = ComputePool::with_budget(
-                    workers,
-                    phase_threads.saturating_sub(1),
-                    Arc::clone(&budget),
-                )
-                .map_err(|e| StartError::io(&dir, e))?;
-                (Box::new(pool) as Box<dyn Scheduler>, Origin::BuiltIn)
-            }
+        let (scheduler, origin) = if let Some(filled) = self.scheduler.take() {
+            filled
+        } else {
+            // Tick helpers for the parallel tick phases: one per core besides the tick
+            // thread, at the tick threads' priority (the workers run below it).
+            let phase_threads = match config.server.threads.tick_phases {
+                0 => budget.limits().default_workers(),
+                n => usize::from(n),
+            };
+            let pool = ComputePool::with_budget(
+                workers,
+                phase_threads.saturating_sub(1),
+                Arc::clone(&budget),
+            )
+            .map_err(|e| StartError::io(&dir, &e))?;
+            (Box::new(pool) as Box<dyn Scheduler>, Origin::BuiltIn)
         };
         log::info!(
             "Slot scheduler: {origin} ({} compute workers)",
@@ -269,7 +282,7 @@ impl ServerBuilder {
         let level_dir = dir.join(&level_name);
         let session_lock = backup::lock_and_restore(&dir, &level_dir, &config)?;
         let layout = crate::world_format::layout(&config);
-        let writer = FileWriter::start().map_err(|e| StartError::io(&level_dir, e))?;
+        let writer = FileWriter::start().map_err(|e| StartError::io(&level_dir, &e))?;
         let player_store = PlayerDataStore::new(&level_dir).with_writer(writer.clone());
         phases.lap("lock");
         // Mojang's profile key signers are fetched while the data packs load.
@@ -464,7 +477,10 @@ impl ServerBuilder {
         let (generator_provider, origin): (Box<dyn ChunkGeneratorProvider>, Origin) =
             match self.chunk_generator.take() {
                 Some((embedded, origin)) => {
-                    if let Some((id, _)) = plugins.take_chunk_generator(built_in_generators) {
+                    if let Some((id, _)) = crate::plugins::chunk_generator::take_chunk_generator(
+                        &plugins,
+                        built_in_generators,
+                    ) {
                         return Err(StartError::Slot(SlotError {
                             slot: "chunk-generator",
                             existing: origin,
@@ -473,7 +489,10 @@ impl ServerBuilder {
                     }
                     (embedded, origin)
                 }
-                None => match plugins.take_chunk_generator(built_in_generators.clone()) {
+                None => match crate::plugins::chunk_generator::take_chunk_generator(
+                    &plugins,
+                    built_in_generators.clone(),
+                ) {
                     Some((id, provider)) => (Box::new(provider), Origin::Plugin(id)),
                     None => (built_in_generators(), Origin::BuiltIn),
                 },
@@ -505,11 +524,12 @@ impl ServerBuilder {
 
         let clock = Clock::new();
         let max_players = usize::try_from(config.properties.max_players).unwrap_or(0);
-        let mut commands = crate::commands::build_dispatcher(
-            command_limits(&config),
-            config.server.commands.bukkit_commands,
+        let mut commands = crate::commands::build_dispatcher(command_limits(&config), &config);
+        crate::plugins::command_tree::register(
+            &mut commands,
+            &plugins.command_trees(),
+            soulshale_game::commands::CommandId::Plugin,
         );
-        plugins.register_commands(&mut commands, soulshale_game::commands::CommandId::Plugin);
         phases.lap("commands");
         let game = Arc::new(crate::blocks::game_data(packs.as_deref()));
         let game_slot = crate::global::GameSlot::new(Arc::clone(&game), self.harness);
@@ -581,6 +601,7 @@ impl ServerBuilder {
             broadcast_console_to_ops: config.properties.broadcast_console_to_ops,
             broadcast_rcon_to_ops: config.properties.broadcast_rcon_to_ops,
             plugins,
+            packet_tap,
             item_stacks: Arc::default(),
             plugin_chunk_work: std::sync::atomic::AtomicBool::new(false),
             replay_guard: (!config.server.debug.replay_library.is_empty())
@@ -595,7 +616,6 @@ impl ServerBuilder {
             operator,
             this: this.clone(),
         });
-        crate::operator::vanish::restore(&global);
         phases.lap("global");
         let services =
             crate::plugins::Services::new(&global, &compute, &config, &dir, &player_store);
@@ -633,7 +653,7 @@ impl ServerBuilder {
             (self.network, self.inherited),
             global.chat.enforce_secure,
             Arc::clone(&global.language),
-            Arc::clone(global.plugins.packet_tap()),
+            Arc::clone(&global.packet_tap),
             match config.server.threads.network {
                 0 => budget.limits().default_network_threads(),
                 n => usize::from(n),
@@ -702,6 +722,7 @@ impl ServerBuilder {
         };
         let mut worlds = Vec::with_capacity(dimensions.len());
         let mut generators_stored = false;
+        let mut plugin_overworld = false;
         for (id, dimension, kind) in dimensions.iter() {
             let players = world_players
                 .next()
@@ -720,6 +741,9 @@ impl ServerBuilder {
             if store {
                 global.level.set_generator(dimension, &generator);
                 generators_stored = true;
+            }
+            if worlds.is_empty() {
+                plugin_overworld = crate::generator_choice::is_plugin(&generator);
             }
             let place = crate::worlds::WorldPlace {
                 dir: layout.dimension_dir(&dir, &level_name, dimension),
@@ -740,7 +764,12 @@ impl ServerBuilder {
             global.level.save_level_dat();
         }
         if !spawn_known {
-            startup::initial_spawn(&mut worlds, &global, world_gen.flat_spawn_height());
+            startup::initial_spawn(
+                &mut worlds,
+                &global,
+                world_gen.flat_spawn_height(),
+                plugin_overworld,
+            );
         }
         phases.lap("initial spawn");
         startup::prepare_dimensions(&mut worlds, &global);
@@ -768,7 +797,7 @@ impl ServerBuilder {
             crash::emergency_save(Arc::clone(&routes), Arc::clone(&global)),
             crash::EMERGENCY_SAVE_TIME,
         )
-        .map_err(|e| StartError::io(&dir, e))?;
+        .map_err(|e| StartError::io(&dir, &e))?;
 
         let mut server = Server {
             dir,
@@ -837,7 +866,7 @@ impl ServerBuilder {
         {
             log::warn!("Starting {bots} test bot(s) (debug.test-bots); not for production use");
             server.test_bots = crate::test_bot::uuids(bots);
-            crate::test_bot::spawn(opener, bots);
+            crate::test_bot::spawn(&opener, bots);
         }
         phases.lap("finish");
         phases.log();

@@ -840,16 +840,8 @@ fn grow_bamboo(level: &mut Level, state: BlockState, pos: BlockPos, height: i32)
             }
         }
     }
-    let age = if state.int("age") != Some(1) && !two_below.is(ids::BAMBOO) {
-        0
-    } else {
-        1
-    };
-    let stage = if (height < 11 || level.random().next_float() >= 0.25) && height != 15 {
-        0
-    } else {
-        1
-    };
+    let age = i32::from(!(state.int("age") != Some(1) && !two_below.is(ids::BAMBOO)));
+    let stage = i32::from(!((height < 11 || level.random().next_float() >= 0.25) && height != 15));
     let grown = ids::BAMBOO
         .default_state()
         .set_int("age", age)

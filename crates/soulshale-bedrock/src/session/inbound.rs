@@ -282,7 +282,7 @@ impl Session {
                             .saturating_mul(1000),
                         salt: 0,
                         signature: None,
-                        last_seen: Default::default(),
+                        last_seen: soulshale_protocol::chat::LastSeenUpdate::default(),
                     });
                 }
             }

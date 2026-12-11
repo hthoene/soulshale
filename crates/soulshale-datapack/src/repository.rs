@@ -18,6 +18,7 @@
 )]
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
@@ -526,7 +527,7 @@ fn discover(folder: &Path, validate: bool, mut found: impl FnMut(&str, Location)
             } else {
                 log::info!("Found non-pack entry '{}', ignoring", path.display());
             }
-        } else if meta.is_file() && name.ends_with(".zip") {
+        } else if meta.is_file() && is_zip_name(&name) {
             found(&name, Location::Zip(path));
         } else {
             log::info!("Found non-pack entry '{}', ignoring", path.display());
@@ -897,8 +898,10 @@ fn extract(file: &Path, cache: &Path) -> Result<PathBuf, Error> {
         .finalize()
         .iter()
         .take(8)
-        .map(|b| format!("{b:02x}"))
-        .collect();
+        .fold(String::new(), |mut hex, b| {
+            let _ = write!(hex, "{b:02x}");
+            hex
+        });
     let prefix = format!("{name}-");
     let dir = cache.join(format!("{prefix}{key}"));
     if dir.join(COMPLETE).exists() {
@@ -973,6 +976,15 @@ fn extract_into(file: &Path, dir: &Path) -> Result<(), Error> {
         })?;
     }
     Ok(())
+}
+
+/// Vanilla takes a file as a zipped pack only by a lower-case `.zip` (`String.endsWith`).
+#[allow(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "Vanilla compares case-sensitively"
+)]
+fn is_zip_name(name: &str) -> bool {
+    name.ends_with(".zip")
 }
 
 #[cfg(test)]

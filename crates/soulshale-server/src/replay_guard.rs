@@ -80,7 +80,7 @@ const KINDS: [u32; 15] = [
 
 impl Guard {
     /// Whether the guard looks at events of `kind`.
-    pub(crate) fn wants(&self, kind: u32) -> bool {
+    pub(crate) fn wants(kind: u32) -> bool {
         KINDS.contains(&kind)
     }
 
@@ -142,7 +142,7 @@ impl Guard {
             }
             _ => e.entity,
         };
-        if !self.wants(e.kind) || !self.is_viewer(player) {
+        if !Self::wants(e.kind) || !self.is_viewer(player) {
             return false;
         }
         match e.kind {

@@ -55,26 +55,23 @@ impl PlaceArea {
         for dz in -radius..=radius {
             for dx in -radius..=radius {
                 let pos = ChunkPos::new(center.x + dx, center.z + dz);
-                match level.chunks.chunk(pos) {
-                    Some(stored) => {
-                        let sections = stored
-                            .chunk
-                            .sections()
-                            .iter()
-                            .map(|s| (**s).clone())
-                            .collect();
-                        chunks.push(ProtoChunk::from_sections(
-                            pos,
-                            level.min_y(),
-                            sections,
-                            true,
-                        ));
-                        live.push(true);
-                    }
-                    None => {
-                        chunks.push(empty(pos));
-                        live.push(false);
-                    }
+                if let Some(stored) = level.chunks.chunk(pos) {
+                    let sections = stored
+                        .chunk
+                        .sections()
+                        .iter()
+                        .map(|s| (**s).clone())
+                        .collect();
+                    chunks.push(ProtoChunk::from_sections(
+                        pos,
+                        level.min_y(),
+                        sections,
+                        true,
+                    ));
+                    live.push(true);
+                } else {
+                    chunks.push(empty(pos));
+                    live.push(false);
                 }
             }
         }

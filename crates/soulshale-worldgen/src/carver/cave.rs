@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 use soulshale_base::ChunkPos;
+use soulshale_base::jcast;
 use soulshale_base::math::{cos, sin};
 use soulshale_base::random::{LegacyRandom, RandomSource};
 
@@ -88,7 +89,7 @@ impl CaveCarver {
                 tunnels += random.next_int_bounded(4);
             }
             for _ in 0..tunnels {
-                let horizontal_rotation = random.next_float() * std::f64::consts::TAU as f32;
+                let horizontal_rotation = random.next_float() * jcast::d2f(std::f64::consts::TAU);
                 let vertical_rotation = (random.next_float() - 0.5) / 4.0;
                 let thickness = self.thickness(random);
                 let distance = max_distance - random.next_int_bounded(max_distance / 4);
@@ -145,7 +146,7 @@ impl Tunnel {
         cuts: &mut impl Cuts,
     ) {
         let horizontal_radius =
-            1.5 + f64::from(sin(f64::from(std::f64::consts::FRAC_PI_2 as f32)) * thickness);
+            1.5 + f64::from(sin(f64::from(jcast::d2f(std::f64::consts::FRAC_PI_2))) * thickness);
         let vertical_radius = horizontal_radius * y_scale;
         cuts.room(
             x + 1.0,
@@ -185,7 +186,8 @@ impl Tunnel {
             let horizontal_radius = 1.5
                 + f64::from(
                     sin(f64::from(
-                        std::f64::consts::PI as f32 * current_step as f32 / dist as f32,
+                        jcast::d2f(std::f64::consts::PI) * jcast::i2f(current_step)
+                            / jcast::i2f(dist),
                     )) * thickness,
                 );
             let vertical_radius = horizontal_radius * y_scale;
@@ -211,7 +213,7 @@ impl Tunnel {
                         y,
                         z,
                         branch_thickness,
-                        horizontal_rotation + side * std::f64::consts::FRAC_PI_2 as f32,
+                        horizontal_rotation + side * jcast::d2f(std::f64::consts::FRAC_PI_2),
                         vertical_rotation / 3.0,
                         current_step,
                         dist,

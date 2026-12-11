@@ -393,6 +393,8 @@ impl ContainerView<'_> {
     /// `AnvilMenu.createResult` with `ANVIL_PREPARE` (Bukkit's `PrepareAnvilEvent`): plugins
     /// may replace the result and change the level cost.
     fn anvil_result(&mut self) {
+        /// The highest level cost a plugin may set.
+        const MAX_COST: i64 = 32767;
         self.anvil_create_result();
         if self.menu.plugin {
             return;
@@ -400,8 +402,6 @@ impl ContainerView<'_> {
         let Some(hooks) = self.level.hooks_for(event::ANVIL_PREPARE) else {
             return;
         };
-        /// The highest level cost a plugin may set.
-        const MAX_COST: i64 = 32767;
         let mut ev = crate::hooks::Event {
             entity: self.menu.player,
             item: crate::hooks::item_snbt(&self.local(2)),
@@ -640,17 +640,14 @@ impl ContainerView<'_> {
                 2 => Some(ids::DAMAGED_ANVIL),
                 _ => None,
             };
-            match damaged {
-                Some(block) => {
-                    let new = soulshale_worldgen::behaviour::with_properties_of(block, state);
-                    self.level
-                        .set_block(pos, new, crate::level::update::CLIENTS);
-                    self.level.level_event(None, 1030, pos, 0);
-                }
-                None => {
-                    self.level.remove_block(pos, false);
-                    self.level.level_event(None, 1029, pos, 0);
-                }
+            if let Some(block) = damaged {
+                let new = soulshale_worldgen::behaviour::with_properties_of(block, state);
+                self.level
+                    .set_block(pos, new, crate::level::update::CLIENTS);
+                self.level.level_event(None, 1030, pos, 0);
+            } else {
+                self.level.remove_block(pos, false);
+                self.level.level_event(None, 1029, pos, 0);
             }
         } else {
             self.level.level_event(None, 1030, pos, 0);
@@ -672,6 +669,7 @@ impl ContainerView<'_> {
     /// slot: `carried.onCraftedBy(player, count)` and `awardUsedRecipes` with the inputs
     /// (`recipe_crafted`, the recipe unlocked).
     pub(super) fn workstation_crafted(&mut self, taken: &ItemStack) {
+        use crate::advancements::award::Award;
         let Some(d) = data() else {
             return;
         };
@@ -694,7 +692,6 @@ impl ContainerView<'_> {
             }
             _ => return,
         };
-        use crate::advancements::award::Award;
         if !taken.is_empty() {
             let stat = crate::stats::Stat::of(crate::stats::StatType::Crafted, taken.item);
             self.inv.awards.push(Award::Stat(stat, taken.count));
@@ -761,6 +758,10 @@ impl ContainerView<'_> {
     }
 
     /// `quickMoveStack` of the workstations.
+    #[allow(
+        clippy::comparison_chain,
+        reason = "Vanilla's quickMoveStack branches, in Vanilla's order"
+    )]
     pub(super) fn workstation_quick_move(
         &mut self,
         index: usize,
@@ -1238,6 +1239,7 @@ impl ContainerView<'_> {
 
     /// `EnchantmentMenu.clickMenuButton`.
     fn enchant_button(&mut self, id: i32) -> bool {
+        use crate::advancements::award::Award;
         let Some(d) = data() else {
             return false;
         };
@@ -1340,7 +1342,6 @@ impl ContainerView<'_> {
                 currency
             };
         }
-        use crate::advancements::award::Award;
         self.inv
             .awards
             .push(Award::Stat(crate::stats::custom::ENCHANT_ITEM, 1));

@@ -5,6 +5,7 @@
 //! compounds and lists count towards the depth limit (SEC-04). The reader never panics on input.
 
 use crate::{Compound, Error, List, Result, Tag, TagType, mutf8};
+use soulshale_base::jcast;
 
 /// Vanilla's quota for NBT from the network: 2 MiB.
 pub const NETWORK_QUOTA: u64 = 2_097_152;
@@ -251,8 +252,8 @@ impl<'a, 'b> Cursor<'a, 'b> {
             TagType::Short => i64::from(r.i16()?),
             TagType::Int => i64::from(r.i32()?),
             TagType::Long => r.i64()?,
-            TagType::Float => r.f32()? as i64,
-            TagType::Double => r.f64()? as i64,
+            TagType::Float => jcast::f2l(r.f32()?),
+            TagType::Double => jcast::d2l(r.f64()?),
             _ => {
                 self.skip(ty)?;
                 return Ok(None);
@@ -567,24 +568,21 @@ impl<'b> Reader<'_, 'b> {
                 let Some(top) = stack.last_mut() else {
                     return Ok(());
                 };
-                match top {
-                    Some((element, remaining)) => {
-                        if let Some(rest) = remaining.checked_sub(1) {
-                            *remaining = rest;
-                            ty = *element;
-                            break;
-                        }
+                if let Some((element, remaining)) = top {
+                    if let Some(rest) = remaining.checked_sub(1) {
+                        *remaining = rest;
+                        ty = *element;
+                        break;
                     }
-                    None => {
-                        if finished {
-                            self.budget.charge(36)?;
-                        }
-                        let id = self.u8()?;
-                        if id != 0 {
-                            ty = tag_type(id)?;
-                            self.skip_string(28)?;
-                            break;
-                        }
+                } else {
+                    if finished {
+                        self.budget.charge(36)?;
+                    }
+                    let id = self.u8()?;
+                    if id != 0 {
+                        ty = tag_type(id)?;
+                        self.skip_string(28)?;
+                        break;
                     }
                 }
                 stack.pop();

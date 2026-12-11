@@ -4,6 +4,7 @@
 //! The level has no day cycle yet: [`sky_darken`] and [`sun_angle`] are the seams the time of
 //! day fills in; until then it is always noon (no darkening, sun angle 0°).
 
+use soulshale_base::jcast;
 use soulshale_base::{BlockPos, Direction, Vec3};
 use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_world::entity::EntityId;
@@ -98,7 +99,7 @@ fn target_strength(face: Direction, hit: Vec3) -> i32 {
         Direction::West | Direction::East => dy.max(dz),
     };
     let scaled = 15.0 * ((0.5 - distance) / 0.5).clamp(0.0, 1.0);
-    1.max(scaled.ceil() as i32)
+    1.max(jcast::d2i(scaled.ceil()))
 }
 
 /// `tick`: the output resets.
@@ -160,7 +161,7 @@ fn update_signal_strength(level: &mut Level, state: BlockState, pos: BlockPos) {
         };
         angle += (offset - angle) * 0.2;
         // `Math.round(float)`.
-        target = (target as f32 * mth_cos(angle) + 0.5).floor() as i32;
+        target = jcast::f2i((jcast::i2f(target) * mth_cos(angle) + 0.5).floor());
     }
     let target = target.clamp(0, 15);
     if power(state) != target {

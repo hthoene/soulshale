@@ -149,7 +149,7 @@ fn game_data_of<'scope, 'env>(
             packs
                 .registry("minecraft:block_transformer")
                 .into_iter()
-                .flat_map(|r| r.entries())
+                .flat_map(soulshale_datapack::DynamicRegistry::entries)
                 .filter_map(|e| Some((e.id.as_str(), serde_json::from_str(e.json.get()).ok()?))),
             &resolve,
         )

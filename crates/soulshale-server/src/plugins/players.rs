@@ -893,6 +893,14 @@ impl PlayersWrite for PluginWorld<'_> {
         super::player_profile::set_profile(self, player.to_u128(), name, properties)
     }
 
+    fn refresh(&mut self, player: AbiUuid, respawn: bool) -> Result<()> {
+        if self.0.refresh_player(self.1, player.to_u128(), respawn) {
+            Ok(())
+        } else {
+            Err(Error::not_found("no such player in this world"))
+        }
+    }
+
     fn set_entity_hidden(&mut self, player: AbiUuid, entity: AbiUuid, hidden: bool) -> Result<()> {
         set_entity_hidden(self, player.to_u128(), entity.to_u128(), hidden)
     }

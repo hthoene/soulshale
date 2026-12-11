@@ -702,7 +702,7 @@ struct LiveWorld<'l> {
 
 impl LiveLevel for LiveWorld<'_> {
     fn set_block(&mut self, pos: BlockPos, state: BlockState, flags: i32) -> bool {
-        self.level.set_block(pos, state, flags as u32)
+        self.level.set_block(pos, state, flags.cast_unsigned())
     }
 
     fn schedule_block_tick(&mut self, pos: BlockPos, block: BlockId, delay: i32) {

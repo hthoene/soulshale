@@ -376,23 +376,23 @@ impl Peg<'_, '_, '_> {
         }
     }
 
-    /// `type`: an item, `#tag` or `*` (`Some(None)`).
-    fn item_type(&mut self) -> Option<Option<ResourceOrTag>> {
+    /// `type`: an item, `#tag` or `*`.
+    fn item_type(&mut self) -> Option<ItemType> {
         let mark = self.r.cursor();
         if let Some(id) = self.lookup(Lookup::Item) {
-            return Some(Some(ResourceOrTag::Resource(id)));
+            return Some(ItemType::One(ResourceOrTag::Resource(id)));
         }
         self.restore(mark);
         if self.char('#') {
             if let Some(id) = self.lookup(Lookup::ItemTag) {
-                return Some(Some(ResourceOrTag::Tag(id)));
+                return Some(ItemType::One(ResourceOrTag::Tag(id)));
             }
             self.restore(mark);
             return None;
         }
         self.restore(mark);
         if self.char('*') {
-            return Some(None);
+            return Some(ItemType::Any);
         }
         self.restore(mark);
         None
@@ -449,12 +449,11 @@ impl Peg<'_, '_, '_> {
                 self.restore(mark);
                 break;
             }
-            match element(self) {
-                Some(v) => out.push(v),
-                None => {
-                    self.restore(mark);
-                    break;
-                }
+            if let Some(v) = element(self) {
+                out.push(v);
+            } else {
+                self.restore(mark);
+                break;
             }
         }
         Some(out)
@@ -466,16 +465,18 @@ impl Peg<'_, '_, '_> {
 
     /// `top`.
     fn top(&mut self) -> Option<ItemPredicateArg> {
-        let item = self.item_type()?;
+        let item = match self.item_type()? {
+            ItemType::Any => None,
+            ItemType::One(item) => Some(item),
+        };
         let after_type = self.r.cursor();
         if self.char('[') {
             let mark = self.r.cursor();
-            let tests = match self.separated(',', Self::alternatives) {
-                Some(t) => t,
-                None => {
-                    self.restore(mark);
-                    Vec::new()
-                }
+            let tests = if let Some(t) = self.separated(',', Self::alternatives) {
+                t
+            } else {
+                self.restore(mark);
+                Vec::new()
             };
             if !self.char(']') {
                 return None;
@@ -541,12 +542,10 @@ pub(crate) fn parse_predicate(
     };
     match peg.top() {
         Some(p) => Ok(ArgValue::Game(GameValue::ItemPredicate(Box::new(p)))),
-        None => Err(peg
-            .entries
-            .into_iter()
-            .next()
-            .map(|(_, e)| e)
-            .unwrap_or_else(|| CommandError::new("argument.id.invalid", vec![]))),
+        None => Err(peg.entries.into_iter().next().map_or_else(
+            || CommandError::new("argument.id.invalid", vec![]),
+            |(_, e)| e,
+        )),
     }
 }
 
@@ -565,6 +564,14 @@ pub(crate) fn predicate_suggestions(
     };
     let _ = peg.top();
     peg.suggestions(builder)
+}
+
+/// The `type` of an item predicate.
+enum ItemType {
+    /// `*`.
+    Any,
+    /// An item or `#tag`.
+    One(ResourceOrTag),
 }
 
 #[cfg(test)]
@@ -640,17 +647,17 @@ mod tests {
         (e.key, e.cursor)
     }
 
-    fn texts(s: Suggestions) -> Vec<String> {
+    fn texts(s: &Suggestions) -> Vec<String> {
         s.texts().into_iter().map(str::to_owned).collect()
     }
 
     fn item_sugg(input: &str) -> Vec<String> {
-        ctx_run(|ctx| texts(item_suggestions(&SuggestionsBuilder::new(input, 0), ctx)))
+        ctx_run(|ctx| texts(&item_suggestions(&SuggestionsBuilder::new(input, 0), ctx)))
     }
 
     fn pred_sugg(input: &str) -> Vec<String> {
         ctx_run(|ctx| {
-            texts(predicate_suggestions(
+            texts(&predicate_suggestions(
                 &SuggestionsBuilder::new(input, 0),
                 ctx,
             ))

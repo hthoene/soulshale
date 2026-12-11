@@ -137,14 +137,13 @@ fn version_lines(server: &str, list: &[PluginEntry], plugin: Option<&str>) -> Ve
         ];
     };
     // `VersionCommand`: the plugin of that exact name, else every one whose name contains it.
-    let matches: Vec<&PluginEntry> = match list.iter().find(|e| e.name == query) {
-        Some(exact) => vec![exact],
-        None => {
-            let lower = query.to_lowercase();
-            list.iter()
-                .filter(|e| e.name.to_lowercase().contains(&lower))
-                .collect()
-        }
+    let matches: Vec<&PluginEntry> = if let Some(exact) = list.iter().find(|e| e.name == query) {
+        vec![exact]
+    } else {
+        let lower = query.to_lowercase();
+        list.iter()
+            .filter(|e| e.name.to_lowercase().contains(&lower))
+            .collect()
     };
     if matches.is_empty() {
         return vec![

@@ -8,7 +8,7 @@ mod admin_cmd;
 mod advancement_cmd;
 mod backup_cmd;
 mod bans;
-pub(crate) mod blocklog_cmd;
+mod blocked;
 mod blocks_cmd;
 mod border_cmd;
 mod bossbar_cmd;
@@ -73,6 +73,7 @@ use soulshale_world::entity::EntityId;
 
 pub(crate) use advancement_cmd::perform_on as perform_advancement;
 pub(crate) use bans::ban_reason;
+pub(crate) use blocked::{BLOCKED_LEVEL, blocked_by};
 pub(crate) use blocks_cmd::{fill_biome_box, resend_biomes};
 pub(crate) use data::{apply_entity_nbt, entity_nbt};
 pub(crate) use data_cmd::merge_compound;
@@ -87,7 +88,6 @@ pub(crate) use player_data::add_experience;
 pub(crate) use select::{find_uuid, local as local_target};
 pub(crate) use soulshale_cmd::profile_finished;
 pub(crate) use sound::{send_post_effects, sound_source};
-#[cfg(test)]
 pub(crate) use source::RconOutput;
 pub(crate) use source::{CommandSource, RconReply, SourceKind};
 pub(crate) use survival::{Weather, clock_changed, on_game_rule_changed, set_weather};
@@ -99,14 +99,21 @@ use crate::world::{ServerWorld, WorldId};
 /// The command tree of the server: built once, shared by all worlds.
 pub(crate) type CommandDispatcher = soulshale_command::Dispatcher<CommandId>;
 
-/// Builds the dispatcher with the configured limits.
+/// Builds the dispatcher with the configured limits, commands and `commands.blocked`.
 pub(crate) fn build_dispatcher(
     limits: soulshale_command::limits::Limits,
-    bukkit_commands: bool,
+    config: &soulshale_config::Config,
 ) -> CommandDispatcher {
     let mut dispatcher = CommandDispatcher::new();
     dispatcher.set_limits(limits);
-    soulshale_game::commands::register_server(&mut dispatcher, bukkit_commands);
+    let server = &config.server;
+    let options = soulshale_game::commands::ServerCommands {
+        bukkit: server.commands.bukkit_commands,
+        session: server.debug.session_recording,
+        replay: !server.debug.replay_library.is_empty(),
+    };
+    soulshale_game::commands::register_server(&mut dispatcher, options);
+    blocked::block(&mut dispatcher, &server.commands.blocked);
     dispatcher
 }
 
@@ -196,6 +203,10 @@ impl<'a> Env<'a> {
 
     /// Runs `f` as an execution on `world` with this world among its others (a source that
     /// left its world, `execute in`), or here when `world` is not at hand.
+    #[allow(
+        clippy::mut_mut,
+        reason = "swaps which world the borrowed level points to, not the levels themselves"
+    )]
     pub(crate) fn at<R>(&mut self, world: WorldId, f: impl FnOnce(&mut Env<'a>) -> R) -> R {
         let home = self.world;
         let other = if world != home && home.index() < self.others.len() {
@@ -370,25 +381,13 @@ pub(crate) fn install_map_explorer(global: &Global) {
     }));
 }
 
-/// The local time zone's offset from UTC at the Unix time `secs` (`localtime_r`), for the
-/// command block output stamps.
+/// The local time zone's offset from UTC at the Unix time `secs` (the system's time zone, as
+/// `localtime_r` sees it), for the command block output stamps; 0 outside jiff's range.
 #[cfg(unix)]
-#[allow(
-    clippy::useless_conversion,
-    clippy::as_conversions,
-    clippy::cast_possible_truncation,
-    reason = "`c_long` is `i32` on 32-bit targets; the offset fits in i32"
-)]
 pub(crate) fn local_offset(secs: i64) -> i64 {
-    let time = secs as libc::time_t;
-    let mut tm = std::mem::MaybeUninit::<libc::tm>::zeroed();
-    // SAFETY: `localtime_r` only reads `time` and writes the broken-down time into `tm`.
-    let filled = unsafe { !libc::localtime_r(&raw const time, tm.as_mut_ptr()).is_null() };
-    if !filled {
-        return 0;
-    }
-    // SAFETY: `localtime_r` filled `tm` (and it was zeroed before).
-    i64::from(unsafe { tm.assume_init() }.tm_gmtoff)
+    jiff::Timestamp::from_second(secs).map_or(0, |time| {
+        i64::from(jiff::tz::TimeZone::system().to_offset(time).seconds())
+    })
 }
 
 /// Installs the local time zone of the command block output stamps.
@@ -726,7 +725,7 @@ pub(crate) fn run_player_command(
     id: EntityId,
     world: WorldId,
     command: &str,
-    signed: Option<SignedCommand>,
+    signed: Option<&SignedCommand>,
 ) -> Option<Component> {
     let entities = &mut level.entities;
     let source = player_source(entities, global, id, world)?;
@@ -740,7 +739,7 @@ pub(crate) fn run_player_command(
         let sink = Arc::clone(&player.connection.sink);
         let chain = &mut player.connection.chat.chain;
         let enforce = global.chat.enforce_secure;
-        let result = match &signed {
+        let result = match signed {
             None if enforce && !signable.is_empty() => {
                 log::error!(
                     "Received unsigned command packet from {name}, but the command requires signable arguments: {command}"
@@ -1024,10 +1023,10 @@ pub(crate) fn run_rcon_command(
     others: OtherLevels<'_>,
     global: &Global,
     line: &str,
-    address: String,
+    out: source::RconOutput,
     reply: Box<dyn FnOnce(String) + Send>,
 ) {
-    let out = Arc::new(source::RconOutput::new(address));
+    let out = Arc::new(out);
     let pos = global.systems.spawn();
     let kind = SourceKind::Rcon(Arc::clone(&out));
     run_server_command_at(world, others, global, line, kind, pos, None);
@@ -1100,7 +1099,7 @@ impl soulshale_game::block::technical::command_block::CommandRunner for BlockCom
         run: &soulshale_game::block::technical::command_block::CommandRun<'_>,
     ) -> soulshale_game::block::technical::command_block::CommandOutcome {
         let Some(global) = self.global.upgrade() else {
-            return Default::default();
+            return soulshale_game::block::technical::command_block::CommandOutcome::default();
         };
         let output = Arc::new(source::BlockOutput::new(run.track_output, run.name.clone()));
         let entity = run
@@ -1311,7 +1310,11 @@ fn run_server_command_at(
     let Some(arc) = global.arc() else {
         return;
     };
-    let mut source = CommandSource::new(arc, kind, 4, world.id(), pos, (0.0, 0.0), None);
+    let level = match &kind {
+        SourceKind::Rcon(out) => out.level(),
+        _ => 4,
+    };
+    let mut source = CommandSource::new(arc, kind, level, world.id(), pos, (0.0, 0.0), None);
     source.feedback = feedback;
     if let Some(out) = &source.feedback {
         source.callback = engine::Callback::Record(Arc::clone(out));

@@ -30,6 +30,7 @@ pub use root_system::RootSystemFeature;
 pub use rule_test::{BlockReplacement, RuleTest};
 pub use sculk::SculkPatchFeature;
 pub use simple::{FillLayerFeature, OverlayFeature, ReplaceBlockFeature};
+use soulshale_base::jcast;
 pub use speleothem::{LargeDripstoneFeature, SpeleothemClusterFeature, SpeleothemFeature};
 
 use serde_json::Value;
@@ -205,13 +206,13 @@ pub(crate) fn mark_above_for_post_processing(level: &mut WorldGenRegion<'_>, pos
 /// `Direction.getRandom(random)`.
 #[inline]
 pub(crate) fn random_direction<R: RandomSource>(random: &mut R) -> Direction {
-    Direction::ALL[random.next_int_bounded(6) as usize]
+    Direction::ALL[jcast::index(random.next_int_bounded(6))]
 }
 
 /// `Util.shuffle(list, random)`: Vanilla's Fisher–Yates order.
 pub(crate) fn shuffle<T, R: RandomSource>(items: &mut [T], random: &mut R) {
     for i in (2..=items.len()).rev() {
-        let swap_to = random.next_int_bounded(i as i32) as usize;
+        let swap_to = jcast::index(random.next_int_bounded(jcast::len(i)));
         items.swap(i - 1, swap_to);
     }
 }

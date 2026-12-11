@@ -126,7 +126,10 @@ impl Section {
             ContainerData::Indirect { palette, .. } => {
                 for (&state, &count) in palette.iter().zip(&counts) {
                     if count > 0 {
-                        section.summary.add(facts::block_flags(state), count as u16);
+                        section.summary.add(
+                            facts::block_flags(state),
+                            u16::try_from(count).unwrap_or(u16::MAX),
+                        );
                     }
                 }
             }
@@ -215,7 +218,10 @@ impl Section {
     pub fn recalculate_summary(&mut self) {
         let mut summary = SectionSummary::default();
         self.blocks.for_each_count(|state, count| {
-            summary.add(facts::block_flags(state), count as u16);
+            summary.add(
+                facts::block_flags(state),
+                u16::try_from(count).unwrap_or(u16::MAX),
+            );
         });
         self.summary = summary;
     }

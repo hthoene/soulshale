@@ -328,6 +328,10 @@ impl Program {
         self.cache_cells
     }
 
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub(super) fn push(&mut self, op: Op) -> OpIndex {
         let maskable = self.is_maskable(&op);
         let other_volumes = match op {
@@ -427,6 +431,10 @@ impl Program {
     /// Lets the volume caches of the cells only `root` reads hold partial volumes (sampled
     /// where a branch of `root` needs them). Call it with the function that is only ever
     /// sampled as whole volumes (the final density).
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub fn set_masked_cache_root(&mut self, root: super::FnId) {
         let count = self.ops.len();
         let mut from_root = vec![false; count];
@@ -477,6 +485,10 @@ impl Program {
 
     /// Whether the cache cells the functions `roots` read are read by nothing else: sampling
     /// those functions, or not, then changes nothing for any other function.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     pub fn cells_private_to(&self, roots: &[super::FnId]) -> bool {
         let count = self.ops.len();
         let mut inside = vec![false; count];

@@ -184,24 +184,21 @@ impl AngerManagement {
         player: bool,
         increment: i32,
     ) -> i32 {
-        let current = match self.suspects.iter_mut().find(|s| s.id == id) {
-            Some(s) => {
-                s.anger = (s.anger + increment).min(MAX_ANGER);
-                s.anger
+        let current = if let Some(s) = self.suspects.iter_mut().find(|s| s.id == id) {
+            s.anger = (s.anger + increment).min(MAX_ANGER);
+            s.anger
+        } else {
+            let mut anger = increment.min(MAX_ANGER);
+            if let Some(i) = self.by_uuid.iter().position(|(u, _)| *u == uuid) {
+                anger += self.by_uuid.remove(i).1;
             }
-            None => {
-                let mut anger = increment.min(MAX_ANGER);
-                if let Some(i) = self.by_uuid.iter().position(|(u, _)| *u == uuid) {
-                    anger += self.by_uuid.remove(i).1;
-                }
-                self.suspects.push(Suspect {
-                    id,
-                    uuid,
-                    player,
-                    anger,
-                });
-                anger
-            }
+            self.suspects.push(Suspect {
+                id,
+                uuid,
+                player,
+                anger,
+            });
+            anger
         };
         self.sort_and_update_highest_anger();
         current
@@ -272,7 +269,7 @@ impl AngerManagement {
             if u.len() == 4 && *a >= 0 {
                 let uuid = u
                     .iter()
-                    .fold(0u128, |acc, &w| acc << 32 | u128::from(w as u32));
+                    .fold(0u128, |acc, &w| acc << 32 | u128::from(w.cast_unsigned()));
                 self.by_uuid.push((uuid, *a));
             }
         }
@@ -281,7 +278,7 @@ impl AngerManagement {
 
 fn uuid_ints(uuid: u128) -> Vec<i32> {
     (0..4)
-        .map(|i| (uuid >> (96 - 32 * i)) as u32 as i32)
+        .map(|i| ((uuid >> (96 - 32 * i)) as u32).cast_signed())
         .collect()
 }
 
@@ -335,11 +332,11 @@ mod tests {
         assert_eq!(a.anger_at(id(2)), 1);
         // A suspect at 1 goes on the next tick.
         a.tick(|_| None, |_| SuspectState::Valid);
-        assert!(a.suspects.is_empty());
+        assert!(a.suspects.is_empty(), "{:?}", a.suspects);
         assert_eq!(a.by_uuid, vec![(11, 1)]);
         // Coming back adds the kept anger.
         a.by_uuid = vec![(11, 30)];
         assert_eq!(a.increase_anger(id(7), 11, true, 35), 65);
-        assert!(a.by_uuid.is_empty());
+        assert!(a.by_uuid.is_empty(), "{:?}", a.by_uuid);
     }
 }

@@ -341,17 +341,6 @@ impl ServerGlobal for Services {
         Ok(global.operator.pregen.cancel(Some(world)) > 0)
     }
 
-    fn vanished(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<bool> {
-        Ok(self.live()?.players.is_vanished(player.to_u128()))
-    }
-
-    fn set_vanished(&self, _caller: &Caller<'_>, player: AbiUuid, vanished: bool) -> Result<()> {
-        let uuid = player.to_u128();
-        on_server(&*self.live()?, move |server| {
-            crate::operator::vanish::set(server.global(), uuid, vanished);
-        })
-    }
-
     fn tick_times(&self, _caller: &Caller<'_>, out: &mut dyn FnMut(&i64)) -> Result<()> {
         let samples = *self
             .live()?
@@ -416,7 +405,7 @@ impl ServerGlobal for Services {
             None,
         );
         source.silent = true;
-        crate::packs::reload(&global, ids, source);
+        crate::packs::reload(&global, &ids, &source);
         Ok(())
     }
 

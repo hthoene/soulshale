@@ -3,6 +3,7 @@
 //! Vanilla reads properties through typed `Property` objects; here a property is addressed by its
 //! name, and the helpers convert between the serialized values and Rust types.
 
+use soulshale_base::jcast;
 use soulshale_base::{BlockPos, Direction};
 use std::sync::OnceLock;
 
@@ -104,7 +105,9 @@ pub(crate) fn direction_by_name(name: &str) -> Option<Direction> {
 
 /// `BlockPos.above()` and `below()`.
 pub trait PosExt {
+    #[must_use]
     fn above(self) -> Self;
+    #[must_use]
     fn below(self) -> Self;
 }
 
@@ -132,12 +135,16 @@ pub trait StateExt: Sized {
     fn int(self, property: &str) -> Option<i32>;
     /// `trySetValue(property, value)`: the state with a property set by its serialized value,
     /// or the state unchanged if it has no such property or value.
+    #[must_use]
     fn set(self, property: &str, value: &str) -> Self;
     /// [`Self::set`] for a boolean property.
+    #[must_use]
     fn set_flag(self, property: &str, value: bool) -> Self;
     /// [`Self::set`] for a direction property.
+    #[must_use]
     fn set_direction(self, property: &str, value: Direction) -> Self;
     /// [`Self::set`] for an integer property.
+    #[must_use]
     fn set_int(self, property: &str, value: i32) -> Self;
     /// `state.getValue(WATERLOGGED)`, `false` for blocks without the property.
     fn waterlogged(self) -> bool {
@@ -165,6 +172,10 @@ pub struct IntProperty {
 }
 
 impl IntProperty {
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     fn new(name: &'static str) -> Self {
         let blocks = (0..BLOCK_COUNT)
             .map(|block| {
@@ -222,7 +233,7 @@ impl IntProperty {
             IntEntry::Absent => state,
             IntEntry::Range(property, first, count) => match value.checked_sub(first) {
                 Some(index) if (0..i32::from(count)).contains(&index) => {
-                    property.with_index(state, index as u16)
+                    property.with_index(state, jcast::i2c(index))
                 }
                 _ => state,
             },
@@ -235,6 +246,10 @@ impl IntProperty {
 type WaterloggedTable = Box<[Option<(StateProperty, u16)>]>;
 
 /// `waterlogged` of every block that has it, read without looking it up by name.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "registry, table and node indices stay far below the id type's range"
+)]
 fn waterlogged_table() -> &'static [Option<(StateProperty, u16)>] {
     static TABLE: OnceLock<WaterloggedTable> = OnceLock::new();
     TABLE.get_or_init(|| {
@@ -292,6 +307,10 @@ impl StateExt for BlockState {
         self.set(property, direction_name(value))
     }
 
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     fn set_int(self, property: &str, value: i32) -> Self {
         // The value's position without formatting it (integer values are in ascending order).
         let Some(prop) = self.block().info().properties.iter().find_map(|&p| {

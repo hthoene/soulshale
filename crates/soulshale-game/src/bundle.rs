@@ -285,17 +285,14 @@ impl Contents {
         } else {
             None
         };
-        match found {
-            Some(i) => {
-                let old = self.items.remove(i);
-                let merged = old.with_count(old.count.saturating_add(amount));
-                stack.shrink(amount);
-                self.items.insert(0, merged);
-            }
-            None => {
-                let part = stack.split(amount);
-                self.items.insert(0, part);
-            }
+        if let Some(i) = found {
+            let old = self.items.remove(i);
+            let merged = old.with_count(old.count.saturating_add(amount));
+            stack.shrink(amount);
+            self.items.insert(0, merged);
+        } else {
+            let part = stack.split(amount);
+            self.items.insert(0, part);
         }
         amount
     }

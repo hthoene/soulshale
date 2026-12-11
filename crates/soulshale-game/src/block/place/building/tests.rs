@@ -282,7 +282,7 @@ fn doors_face_the_player_and_add_the_upper_half() {
     assert_eq!(removed, vec![(c.pos, BlockState::AIR)]);
     removed.clear();
     destroy_extra(extra[0].1, extra[0].0, &level, false, &mut removed);
-    assert!(removed.is_empty());
+    assert!(removed.is_empty(), "{removed:?}");
 
     // No door without a floor or room above.
     let c = ctx(

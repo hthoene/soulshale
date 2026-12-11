@@ -145,7 +145,7 @@ pub(super) fn monsters(x: i32, y: i32, z: i32) -> Vec<String> {
             "fill {cx} {y} {cz} {cx} {} {cz} minecraft:air",
             y + 1
         ));
-        c.push(format!("summon minecraft:villager {}.5 {y} {}.5", cx, cz));
+        c.push(format!("summon minecraft:villager {cx}.5 {y} {cz}.5"));
     }
     let mut n = 0;
     for i in 0..46 * 46 {

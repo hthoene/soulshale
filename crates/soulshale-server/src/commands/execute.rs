@@ -287,10 +287,10 @@ pub(crate) fn modify(
     match op {
         ExecuteOp::Test { condition, unless } => {
             let count = test(condition, args, source, env)?;
-            Ok(if (count > 0) != unless {
-                vec![source.clone()]
-            } else {
+            Ok(if (count > 0) == unless {
                 Vec::new()
+            } else {
+                vec![source.clone()]
             })
         }
         ExecuteOp::As => Ok(select::optional(env, source, selector(args, "targets")?)?
@@ -1198,11 +1198,11 @@ pub(crate) fn run_condition(
     }
     let count = test(condition, args, source, env)?;
     if !counted {
-        return if (count > 0) != unless {
+        return if (count > 0) == unless {
+            Err(fail())
+        } else {
             pass(source, env);
             Ok(1)
-        } else {
-            Err(fail())
         };
     }
     match (count > 0, unless) {

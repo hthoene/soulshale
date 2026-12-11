@@ -6,6 +6,7 @@
     reason = "tests may unwrap, index and do unchecked arithmetic on the values they build"
 )]
 
+use soulshale_base::jcast;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -214,7 +215,10 @@ fn own_format_session_is_recorded_as_anvil_and_replays() {
     assert!(files(&region, "mca") > 0, "no Anvil region files");
     assert_eq!(files(&region, "vwr"), 0);
     // The player's chunk is in the snapshot.
-    let (cx, cz) = ((pos.x.floor() as i32) >> 4, (pos.z.floor() as i32) >> 4);
+    let (cx, cz) = (
+        jcast::d2i(pos.x.floor()) >> 4,
+        jcast::d2i(pos.z.floor()) >> 4,
+    );
     let path = region.join(format!("r.{}.{}.mca", cx >> 5, cz >> 5));
     let file = soulshale_storage::region::RegionFile::open(&path, false)
         .unwrap()

@@ -5,6 +5,7 @@
 //! bounds become [`Interval::NAI`] instead, which only disables simplifications.
 
 use crate::mth::{max_f, min_f, signum_f, square_f};
+use soulshale_base::jcast;
 
 /// A closed `float` interval, or "not an interval" ([`Interval::NAI`]).
 #[derive(Clone, Copy, Debug)]
@@ -218,7 +219,10 @@ impl Interval {
     }
 
     fn jpow(base: f32, exponent: f32) -> f32 {
-        soulshale_base::jmath::pow(f64::from(base), f64::from(exponent)) as f32
+        jcast::d2f(soulshale_base::jmath::pow(
+            f64::from(base),
+            f64::from(exponent),
+        ))
     }
 
     fn pow_value(base: f32, exponent: Self) -> Self {
@@ -280,8 +284,8 @@ impl Interval {
     }
 
     fn pow_negative_base(base: f32, exponent: Self) -> Self {
-        let min_int = f64::from(exponent.min).ceil() as f32;
-        let max_int = f64::from(exponent.max).floor() as f32;
+        let min_int = jcast::d2f(f64::from(exponent.min).ceil());
+        let max_int = jcast::d2f(f64::from(exponent.max).floor());
         if max_int < min_int {
             return Self::NAI;
         }
@@ -307,7 +311,9 @@ impl Interval {
             return Self::NAI;
         }
         let clipped = Self::max_of(input, Self::of_exact(0.0));
-        Self::map_monotonic(clipped, |x| soulshale_base::jmath::log(f64::from(x)) as f32)
+        Self::map_monotonic(clipped, |x| {
+            jcast::d2f(soulshale_base::jmath::log(f64::from(x)))
+        })
     }
 
     /// `mapMonotonic(input, op)`; NaN results give [`Interval::NAI`] (Vanilla throws).

@@ -218,12 +218,12 @@ pub(super) fn adjust_to_rails(
     set_pos_of(ents, id, previous + (target_pos - previous));
     let mut x_rot = 0.0;
     let p = pos_of(ents, id);
-    if exit0.y != exit1.y {
+    if exit0.y == exit1.y {
+        set_pos_of(ents, id, p + Vec3::new(0.0, 0.1, 0.0));
+    } else {
         let from_in = distance(bottom_center(target) + in_dir, p);
         set_pos_of(ents, id, p + Vec3::new(0.0, from_in + 0.1, 0.0));
         x_rot = if flipped(ents, id) { 45.0 } else { -45.0 };
-    } else {
-        set_pos_of(ents, id, p + Vec3::new(0.0, 0.1, 0.0));
     }
     set_rotation(ents, id, y_rot, x_rot);
     let adjusted = distance(previous, pos_of(ents, id));

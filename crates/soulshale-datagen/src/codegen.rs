@@ -229,6 +229,218 @@ fn blocks(data: &Path, regs: &Value) -> Result<String> {
     } else {
         Vec::new()
     };
+    let BlockList {
+        props,
+        infos,
+        sound_types,
+        mut block_facts,
+        state_block,
+    } = block_list(&blocks, regs)?;
+    for diff in &states {
+        let id = usize::try_from(num(&diff["id"])?).map_err(|e| e.to_string())?;
+        let facts = block_facts
+            .get_mut(id)
+            .ok_or_else(|| format!("block_states.json: state {id} out of range"))?;
+        for (k, v) in diff.as_object().ok_or("state")? {
+            if k != "id" {
+                facts.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    let state_count = block_facts.len();
+    let mut tables = state_tables(&blocks, &block_facts, &state_block)?;
+
+    let mut o = String::from(HEADER);
+    o.push_str("\nuse crate::block::{BlockId, BlockInfo, CollisionGrid, PropertyInfo, SoundType, StateMisc};\n\n");
+    let mut kinds: Vec<String> = blocks.iter().map(|b| kind_of(b).to_owned()).collect();
+    kinds.sort();
+    kinds.dedup();
+    enum_def(
+        &mut o,
+        "The Java class of a block (`StairBlock`, `SlabBlock`, …).",
+        "BlockKind",
+        &kinds,
+    );
+    let _ = writeln!(
+        o,
+        "/// Distinct block sound types (`SoundType`) with sound event ids.\npub static SOUND_TYPES: [SoundType; {}] = [",
+        sound_types.len()
+    );
+    for t in &sound_types {
+        let _ = writeln!(o, "    {t},");
+    }
+    o.push_str("];\n\n");
+    tables.push_reactions.sort();
+    enum_def(
+        &mut o,
+        "How a block state reacts to pistons.",
+        "PushReaction",
+        &tables.push_reactions,
+    );
+    let _ = writeln!(
+        o,
+        "/// Number of blocks.\npub const BLOCK_COUNT: usize = {};",
+        blocks.len()
+    );
+    let _ = writeln!(
+        o,
+        "/// Number of block states (global state ids are `0..STATE_COUNT`).\npub const STATE_COUNT: usize = {state_count};"
+    );
+    o.push_str("\n/// Per-state boolean facts, as bits of `STATE_FLAGS`.\npub mod flags {\n");
+    for (bit, name) in FLAGS.iter().enumerate() {
+        let _ = writeln!(
+            o,
+            "    pub const {}: u32 = 1 << {bit};",
+            name.to_uppercase()
+        );
+    }
+    o.push_str("}\n\n/// Distinct block state properties (name and values in Vanilla's order).\n");
+    let _ = writeln!(
+        o,
+        "pub static PROPERTIES: [PropertyInfo; {}] = [",
+        props.len()
+    );
+    for (name, values) in &props {
+        let _ = writeln!(
+            o,
+            "    PropertyInfo {{ name: {name:?}, values: &[{}] }},",
+            values
+                .iter()
+                .map(|v| format!("{v:?}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+    let _ = writeln!(
+        o,
+        "];\n\n/// Blocks by id.\npub static BLOCKS: [BlockInfo; {}] = [",
+        blocks.len()
+    );
+    o.push_str(&infos);
+    o.push_str("];\n\n");
+    write_state_tables(&mut o, &tables, &state_block, &shapes, &grids)?;
+    o.push_str("/// Block ids by name.\npub mod ids {\n    use super::BlockId;\n");
+    for (id, b) in blocks.iter().enumerate() {
+        let _ = writeln!(
+            o,
+            "    pub const {}: BlockId = BlockId({id});",
+            const_name(b["name"].as_str().unwrap_or_default())
+        );
+    }
+    o.push_str("}\n");
+    Ok(o)
+}
+
+/// The per-state tables, the shapes and the collision grids.
+fn write_state_tables(
+    o: &mut String,
+    t: &StateTables,
+    state_block: &[usize],
+    shapes: &[Value],
+    grids: &[Value],
+) -> Result<()> {
+    table(o, "Block of each state.", "STATE_BLOCK", "u16", state_block);
+    table(
+        o,
+        "`flags` bits of each state.",
+        "STATE_FLAGS",
+        "u32",
+        &t.flags,
+    );
+    table(
+        o,
+        "Light of each state: emission in the high nibble, dampening in the low nibble.",
+        "STATE_LIGHT",
+        "u8",
+        &t.light,
+    );
+    table(
+        o,
+        "Fluid state id of each state.",
+        "STATE_FLUID",
+        "u8",
+        &t.fluid,
+    );
+    table(
+        o,
+        "Index into `SHAPE_SETS` of each state.",
+        "STATE_SHAPES",
+        "u16",
+        &t.state_shapes,
+    );
+    let _ = writeln!(
+        o,
+        "/// Shape ids (into `SHAPES`): collision, outline, interaction, support, visual, occlusion,\n\
+         /// then the collision cell grid (into `COLLISION_GRIDS`, 0 = none).\n\
+         pub static SHAPE_SETS: [[u16; 7]; {}] = [",
+        t.shape_sets.len()
+    );
+    for chunk in t.shape_sets.chunks(6) {
+        let row: Vec<String> = chunk.iter().map(|s| format!("[{}]", join(s))).collect();
+        let _ = writeln!(o, "    {},", row.join(", "));
+    }
+    o.push_str("];\n\n");
+    table(
+        o,
+        "Index into `MISC` of each state.",
+        "STATE_MISC",
+        "u16",
+        &t.state_misc,
+    );
+    let _ = writeln!(
+        o,
+        "/// Distinct rarely used per-state facts.\npub static MISC: [StateMisc; {}] = [",
+        t.misc.len()
+    );
+    for m in &t.misc {
+        let _ = writeln!(o, "    {m},");
+    }
+    let _ = writeln!(
+        o,
+        "];\n\n/// Note block instruments, indexed by `StateMisc::instrument`.\npub static INSTRUMENTS: [&str; {}] = [{}];\n",
+        t.instruments.len(),
+        t.instruments
+            .iter()
+            .map(|v| format!("{v:?}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let _ = writeln!(
+        o,
+        "/// Shapes as boxes `[min_x, min_y, min_z, max_x, max_y, max_z]` in block coordinates.\n\
+         /// Shape 0 is empty, shape 1 is the full block.\n\
+         pub static SHAPES: [&[[f64; 6]]; {}] = [",
+        shapes.len()
+    );
+    for s in shapes {
+        let boxes: Vec<String> = arr(s)?
+            .iter()
+            .map(|b| {
+                let c: Vec<String> = b
+                    .as_array()
+                    .map(|a| a.iter().map(f64_of).collect())
+                    .unwrap_or_default();
+                format!("[{}]", c.join(", "))
+            })
+            .collect();
+        let _ = writeln!(o, "    &[{}],", boxes.join(", "));
+    }
+    o.push_str("];\n\n");
+    collision_grids(o, grids)?;
+    Ok(())
+}
+
+/// What `blocks.json` gives per block: the distinct properties, the `BlockInfo` literals, the
+/// distinct sound types and each state's block and facts.
+struct BlockList {
+    props: Vec<(String, Vec<String>)>,
+    infos: String,
+    sound_types: Vec<String>,
+    block_facts: Vec<serde_json::Map<String, Value>>,
+    state_block: Vec<usize>,
+}
+
+fn block_list(blocks: &[Value], regs: &Value) -> Result<BlockList> {
     let item_ids = ids(regs, "minecraft:item")?;
     let be_ids = ids(regs, "minecraft:block_entity_type")?;
     let sound_ids = ids(regs, "minecraft:sound_event")?;
@@ -290,12 +502,11 @@ fn blocks(data: &Path, regs: &Value) -> Result<String> {
             camel(kind_of(b)),
             {
                 let st = sound_type(&b["sound"], &sound_ids)?;
-                match sound_types.iter().position(|x| *x == st) {
-                    Some(i) => i,
-                    None => {
-                        sound_types.push(st);
-                        sound_types.len() - 1
-                    }
+                if let Some(i) = sound_types.iter().position(|x| *x == st) {
+                    i
+                } else {
+                    sound_types.push(st);
+                    sound_types.len() - 1
                 }
             },
         );
@@ -305,19 +516,34 @@ fn blocks(data: &Path, regs: &Value) -> Result<String> {
             block_facts.push(facts.clone());
         }
     }
-    for diff in &states {
-        let id = usize::try_from(num(&diff["id"])?).map_err(|e| e.to_string())?;
-        let facts = block_facts
-            .get_mut(id)
-            .ok_or_else(|| format!("block_states.json: state {id} out of range"))?;
-        for (k, v) in diff.as_object().ok_or("state")? {
-            if k != "id" {
-                facts.insert(k.clone(), v.clone());
-            }
-        }
-    }
-    let state_count = block_facts.len();
+    Ok(BlockList {
+        props,
+        infos,
+        sound_types,
+        block_facts,
+        state_block,
+    })
+}
 
+/// The per-state tables and their distinct entries.
+struct StateTables {
+    flags: Vec<u32>,
+    light: Vec<u64>,
+    fluid: Vec<u64>,
+    shape_sets: Vec<[u64; 7]>,
+    state_shapes: Vec<usize>,
+    instruments: Vec<String>,
+    push_reactions: Vec<String>,
+    misc: Vec<String>,
+    state_misc: Vec<usize>,
+}
+
+fn state_tables(
+    blocks: &[Value],
+    block_facts: &[serde_json::Map<String, Value>],
+    state_block: &[usize],
+) -> Result<StateTables> {
+    let state_count = block_facts.len();
     let mut flags = Vec::with_capacity(state_count);
     let mut light = Vec::with_capacity(state_count);
     let mut fluid = Vec::with_capacity(state_count);
@@ -368,12 +594,11 @@ fn blocks(data: &Path, regs: &Value) -> Result<String> {
         state_shapes.push(si);
 
         let instrument = facts["instrument"].as_str().unwrap_or("harp").to_owned();
-        let ii = match instruments.iter().position(|x| *x == instrument) {
-            Some(p) => p,
-            None => {
-                instruments.push(instrument);
-                instruments.len() - 1
-            }
+        let ii = if let Some(p) = instruments.iter().position(|x| *x == instrument) {
+            p
+        } else {
+            instruments.push(instrument);
+            instruments.len() - 1
         };
         let pr = facts["push_reaction"]
             .as_str()
@@ -405,179 +630,17 @@ fn blocks(data: &Path, regs: &Value) -> Result<String> {
             return Err(format!("too many distinct {what} for u16"));
         }
     }
-
-    let mut o = String::from(HEADER);
-    o.push_str("\nuse crate::block::{BlockId, BlockInfo, CollisionGrid, PropertyInfo, SoundType, StateMisc};\n\n");
-    let mut kinds: Vec<String> = blocks.iter().map(|b| kind_of(b).to_owned()).collect();
-    kinds.sort();
-    kinds.dedup();
-    enum_def(
-        &mut o,
-        "The Java class of a block (`StairBlock`, `SlabBlock`, …).",
-        "BlockKind",
-        &kinds,
-    );
-    let _ = writeln!(
-        o,
-        "/// Distinct block sound types (`SoundType`) with sound event ids.\npub static SOUND_TYPES: [SoundType; {}] = [",
-        sound_types.len()
-    );
-    for t in &sound_types {
-        let _ = writeln!(o, "    {t},");
-    }
-    o.push_str("];\n\n");
-    push_reactions.sort();
-    enum_def(
-        &mut o,
-        "How a block state reacts to pistons.",
-        "PushReaction",
-        &push_reactions,
-    );
-    let _ = writeln!(
-        o,
-        "/// Number of blocks.\npub const BLOCK_COUNT: usize = {};",
-        blocks.len()
-    );
-    let _ = writeln!(
-        o,
-        "/// Number of block states (global state ids are `0..STATE_COUNT`).\npub const STATE_COUNT: usize = {state_count};"
-    );
-    o.push_str("\n/// Per-state boolean facts, as bits of `STATE_FLAGS`.\npub mod flags {\n");
-    for (bit, name) in FLAGS.iter().enumerate() {
-        let _ = writeln!(
-            o,
-            "    pub const {}: u32 = 1 << {bit};",
-            name.to_uppercase()
-        );
-    }
-    o.push_str("}\n\n/// Distinct block state properties (name and values in Vanilla's order).\n");
-    let _ = writeln!(
-        o,
-        "pub static PROPERTIES: [PropertyInfo; {}] = [",
-        props.len()
-    );
-    for (name, values) in &props {
-        let _ = writeln!(
-            o,
-            "    PropertyInfo {{ name: {name:?}, values: &[{}] }},",
-            values
-                .iter()
-                .map(|v| format!("{v:?}"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
-    }
-    let _ = writeln!(
-        o,
-        "];\n\n/// Blocks by id.\npub static BLOCKS: [BlockInfo; {}] = [",
-        blocks.len()
-    );
-    o.push_str(&infos);
-    o.push_str("];\n\n");
-    table(
-        &mut o,
-        "Block of each state.",
-        "STATE_BLOCK",
-        "u16",
-        &state_block,
-    );
-    table(
-        &mut o,
-        "`flags` bits of each state.",
-        "STATE_FLAGS",
-        "u32",
-        &flags,
-    );
-    table(
-        &mut o,
-        "Light of each state: emission in the high nibble, dampening in the low nibble.",
-        "STATE_LIGHT",
-        "u8",
-        &light,
-    );
-    table(
-        &mut o,
-        "Fluid state id of each state.",
-        "STATE_FLUID",
-        "u8",
-        &fluid,
-    );
-    table(
-        &mut o,
-        "Index into `SHAPE_SETS` of each state.",
-        "STATE_SHAPES",
-        "u16",
-        &state_shapes,
-    );
-    let _ = writeln!(
-        o,
-        "/// Shape ids (into `SHAPES`): collision, outline, interaction, support, visual, occlusion,\n\
-         /// then the collision cell grid (into `COLLISION_GRIDS`, 0 = none).\n\
-         pub static SHAPE_SETS: [[u16; 7]; {}] = [",
-        shape_sets.len()
-    );
-    for chunk in shape_sets.chunks(6) {
-        let row: Vec<String> = chunk.iter().map(|s| format!("[{}]", join(s))).collect();
-        let _ = writeln!(o, "    {},", row.join(", "));
-    }
-    o.push_str("];\n\n");
-    table(
-        &mut o,
-        "Index into `MISC` of each state.",
-        "STATE_MISC",
-        "u16",
-        &state_misc,
-    );
-    let _ = writeln!(
-        o,
-        "/// Distinct rarely used per-state facts.\npub static MISC: [StateMisc; {}] = [",
-        misc.len()
-    );
-    for m in &misc {
-        let _ = writeln!(o, "    {m},");
-    }
-    let _ = writeln!(
-        o,
-        "];\n\n/// Note block instruments, indexed by `StateMisc::instrument`.\npub static INSTRUMENTS: [&str; {}] = [{}];\n",
-        instruments.len(),
-        instruments
-            .iter()
-            .map(|v| format!("{v:?}"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-    let _ = writeln!(
-        o,
-        "/// Shapes as boxes `[min_x, min_y, min_z, max_x, max_y, max_z]` in block coordinates.\n\
-         /// Shape 0 is empty, shape 1 is the full block.\n\
-         pub static SHAPES: [&[[f64; 6]]; {}] = [",
-        shapes.len()
-    );
-    for s in &shapes {
-        let boxes: Vec<String> = arr(s)?
-            .iter()
-            .map(|b| {
-                let c: Vec<String> = b
-                    .as_array()
-                    .map(|a| a.iter().map(f64_of).collect())
-                    .unwrap_or_default();
-                format!("[{}]", c.join(", "))
-            })
-            .collect();
-        let _ = writeln!(o, "    &[{}],", boxes.join(", "));
-    }
-    o.push_str("];\n\n");
-    collision_grids(&mut o, &grids)?;
-    o.push_str("/// Block ids by name.\npub mod ids {\n    use super::BlockId;\n");
-    for (id, b) in blocks.iter().enumerate() {
-        let _ = writeln!(
-            o,
-            "    pub const {}: BlockId = BlockId({id});",
-            const_name(b["name"].as_str().unwrap_or_default())
-        );
-    }
-    o.push_str("}\n");
-    Ok(o)
+    Ok(StateTables {
+        flags,
+        light,
+        fluid,
+        shape_sets,
+        state_shapes,
+        instruments,
+        push_reactions,
+        misc,
+        state_misc,
+    })
 }
 
 /// A block's `SoundType` as a literal with sound event ids.
@@ -714,12 +777,11 @@ fn items(data: &Path, regs: &Value) -> Result<String> {
             None => "u16::MAX".to_owned(),
             Some(t) => {
                 let t = tool_info(t, &block_ids).map_err(|e| format!("{name}: {e}"))?;
-                let i = match tools.iter().position(|x| *x == t) {
-                    Some(i) => i,
-                    None => {
-                        tools.push(t);
-                        tools.len() - 1
-                    }
+                let i = if let Some(i) = tools.iter().position(|x| *x == t) {
+                    i
+                } else {
+                    tools.push(t);
+                    tools.len() - 1
                 };
                 i.to_string()
             }
@@ -741,37 +803,7 @@ fn items(data: &Path, regs: &Value) -> Result<String> {
             .position(|s| *s == slot)
             .ok_or_else(|| format!("{name}: unknown equipment slot {slot}"))?,
         };
-        // Default `minecraft:attribute_modifiers`: attribute id, amount, operation and slot
-        // group ordinals.
-        let mut modifiers = String::new();
-        for m in c["minecraft:attribute_modifiers"]
-            .as_array()
-            .into_iter()
-            .flatten()
-        {
-            let attr = m["type"].as_str().unwrap_or_default();
-            let attribute = attr_ids
-                .get(attr)
-                .ok_or_else(|| format!("{name}: unknown attribute {attr}"))?;
-            let op = m["operation"].as_str().unwrap_or_default();
-            let operation = ["add_value", "add_multiplied_base", "add_multiplied_total"]
-                .iter()
-                .position(|x| *x == op)
-                .ok_or_else(|| format!("{name}: unknown operation {op}"))?;
-            let slot = m["slot"].as_str().unwrap_or("any");
-            let slot = [
-                "any", "mainhand", "offhand", "hand", "feet", "legs", "chest", "head", "armor",
-                "body", "saddle",
-            ]
-            .iter()
-            .position(|x| *x == slot)
-            .ok_or_else(|| format!("{name}: unknown slot group {slot}"))?;
-            let _ = write!(
-                modifiers,
-                "ItemModifier {{ attribute: {attribute}, amount: {}, operation: {operation}, slot: {slot} }}, ",
-                f64_of(&m["amount"])
-            );
-        }
+        let modifiers = item_modifiers(name, c, &attr_ids)?;
         let weapon = match c.get("minecraft:weapon") {
             None => "None".to_owned(),
             Some(w) => format!(
@@ -855,6 +887,41 @@ fn items(data: &Path, regs: &Value) -> Result<String> {
     }
     o.push_str("}\n");
     Ok(o)
+}
+
+/// An item's default `minecraft:attribute_modifiers` as `ItemModifier` literals: attribute id,
+/// amount, operation and slot group ordinals.
+fn item_modifiers(name: &str, c: &Value, attr_ids: &HashMap<&str, usize>) -> Result<String> {
+    let mut modifiers = String::new();
+    for m in c["minecraft:attribute_modifiers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let attr = m["type"].as_str().unwrap_or_default();
+        let attribute = attr_ids
+            .get(attr)
+            .ok_or_else(|| format!("{name}: unknown attribute {attr}"))?;
+        let op = m["operation"].as_str().unwrap_or_default();
+        let operation = ["add_value", "add_multiplied_base", "add_multiplied_total"]
+            .iter()
+            .position(|x| *x == op)
+            .ok_or_else(|| format!("{name}: unknown operation {op}"))?;
+        let slot = m["slot"].as_str().unwrap_or("any");
+        let slot = [
+            "any", "mainhand", "offhand", "hand", "feet", "legs", "chest", "head", "armor", "body",
+            "saddle",
+        ]
+        .iter()
+        .position(|x| *x == slot)
+        .ok_or_else(|| format!("{name}: unknown slot group {slot}"))?;
+        let _ = write!(
+            modifiers,
+            "ItemModifier {{ attribute: {attribute}, amount: {}, operation: {operation}, slot: {slot} }}, ",
+            f64_of(&m["amount"])
+        );
+    }
+    Ok(modifiers)
 }
 
 fn entities(data: &Path) -> Result<String> {

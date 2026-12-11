@@ -202,6 +202,10 @@ pub fn apply_pending_teleports(ents: &mut Entities, env: &mut Env<'_>, player: E
 
 /// Rotation and motion stay (`teleportTo(x, y, z)`: `Relative.union(DELTA, ROTATION)`).
 const ROTATION: i32 = {
+    #[allow(
+        clippy::wildcard_imports,
+        reason = "the flag constants of this module, named like in Vanilla"
+    )]
     use soulshale_protocol::packets::play::clientbound::relative::*;
     Y_ROT | X_ROT | DELTA_X | DELTA_Y | DELTA_Z | ROTATE_DELTA
 };

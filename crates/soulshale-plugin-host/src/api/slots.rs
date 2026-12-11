@@ -178,9 +178,26 @@ impl Inner {
 
 impl SlotsHost for HostCall<'_> {
     fn generator(&self, spec: &GeneratorSpec) -> Result<()> {
-        if (spec.size as usize) < size_of::<GeneratorSpec>() {
+        // Records of plugins built before `biomes` end before it.
+        let size = spec.size as usize;
+        if size < std::mem::offset_of!(GeneratorSpec, biomes) {
             return Err(Error::invalid("the generator spec is too small"));
         }
+        let spec = &GeneratorSpec {
+            size: soulshale_abi::size_of::<GeneratorSpec>(),
+            name: spec.name,
+            flags: spec.flags,
+            user: spec.user,
+            create: spec.create,
+            destroy: spec.destroy,
+            steps: spec.steps,
+            run_step: spec.run_step,
+            biomes: if size >= size_of::<GeneratorSpec>() {
+                spec.biomes
+            } else {
+                None
+            },
+        };
         if spec.flags & generator_flag::REPLACE != 0 {
             self.inner.provide_generator(self.plugin, spec)
         } else {

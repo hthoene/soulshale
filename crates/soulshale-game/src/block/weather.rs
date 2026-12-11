@@ -2,6 +2,7 @@
 //! biomes (`ServerLevel.tickPrecipitation`), lit redstone ore going dark and copper weathering
 //! (`ChangeOverTimeBlock`).
 
+use soulshale_base::jcast;
 use std::sync::{Arc, OnceLock};
 
 use soulshale_abi::events::event::{BLOCK_FADE, BLOCK_FORM};
@@ -488,6 +489,10 @@ struct Weathering {
     previous: Option<BlockId>,
 }
 
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "registry, table and node indices stay far below the id type's range"
+)]
 fn weathering(block: BlockId) -> Option<Weathering> {
     static TABLE: OnceLock<Box<[Option<Weathering>]>> = OnceLock::new();
     TABLE.get_or_init(|| {
@@ -500,6 +505,10 @@ fn weathering(block: BlockId) -> Option<Weathering> {
 /// The weathering of a block by its name: copper blocks exist as `X`, `exposed_X`,
 /// `weathered_X` and `oxidized_X` (the copper block itself is `copper_block`, `exposed_copper`,
 /// …); waxed blocks do not weather.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "registry, table and node indices stay far below the id type's range"
+)]
 fn weathering_of(name: &str) -> Option<Weathering> {
     const PREFIXES: [&str; 4] = ["", "exposed_", "weathered_", "oxidized_"];
     let name = name.strip_prefix("minecraft:")?;
@@ -546,6 +555,10 @@ pub fn is_weathering_copper(block: BlockId) -> bool {
 }
 
 /// Whether a block is waxed copper (`HoneycombItem.WAX_OFF_BY_BLOCK` has it).
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "registry, table and node indices stay far below the id type's range"
+)]
 pub fn is_waxed_copper(block: BlockId) -> bool {
     static TABLE: OnceLock<Box<[bool]>> = OnceLock::new();
     TABLE.get_or_init(|| {
@@ -626,7 +639,7 @@ pub(super) fn copper_random_tick(level: &mut Level, state: BlockState, pos: Bloc
             }
         }
     }
-    let chance = (older + 1) as f32 / (older + same + 1) as f32;
+    let chance = jcast::i2f(older + 1) / jcast::i2f(older + same + 1);
     let modifier = if own.age == 0 { 0.75 } else { 1.0 };
     if level.random().next_float() < chance * chance * modifier {
         let weathered = with_properties_of(next, state);
@@ -640,7 +653,11 @@ mod tests {
 
     #[test]
     fn copper_weathers_in_four_ages() {
-        let next = |name: &str| weathering_of(name).and_then(|w| w.next).map(|b| b.name());
+        let next = |name: &str| {
+            weathering_of(name)
+                .and_then(|w| w.next)
+                .map(soulshale_data::block::BlockId::name)
+        };
         assert_eq!(
             next("minecraft:copper_block"),
             Some("minecraft:exposed_copper")

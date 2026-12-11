@@ -3,6 +3,7 @@
 //! iteration order of `java.util.HashSet<BlockPos>`.
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::BlockState;
@@ -21,7 +22,7 @@ pub(crate) const HORIZONTAL: [Direction; 4] = [
 /// `Util.shuffle(list, random)`: Vanilla's Fisher–Yates variant (swap from the end).
 pub(crate) fn shuffle<T, R: RandomSource>(list: &mut [T], random: &mut R) {
     for i in (2..=list.len()).rev() {
-        let swap_to = random.next_int_bounded(i as i32) as usize;
+        let swap_to = jcast::index(random.next_int_bounded(jcast::len(i)));
         list.swap(i - 1, swap_to);
     }
 }
@@ -67,10 +68,10 @@ pub(crate) fn parse_block_pos(json: &Value) -> Result<BlockPos, Error> {
 
 /// `Vec3i.distManhattan`: the sum is taken in `float`, as Vanilla does.
 pub(crate) fn dist_manhattan(a: BlockPos, b: BlockPos) -> i32 {
-    let xd = (b.x.wrapping_sub(a.x) as f32).abs();
-    let yd = (b.y.wrapping_sub(a.y) as f32).abs();
-    let zd = (b.z.wrapping_sub(a.z) as f32).abs();
-    (xd + yd + zd) as i32
+    let xd = jcast::i2f(b.x.wrapping_sub(a.x)).abs();
+    let yd = jcast::i2f(b.y.wrapping_sub(a.y)).abs();
+    let zd = jcast::i2f(b.z.wrapping_sub(a.z)).abs();
+    jcast::f2i(xd + yd + zd)
 }
 
 /// `state.setValue(property, value)`. A block without the property (a data pack's state where
@@ -117,8 +118,8 @@ mod tests {
         let mut expected = [0, 1, 2, 3];
         let mut check = LegacyRandom::new(0);
         for i in (2..=4).rev() {
-            let j = check.next_int_bounded(i) as usize;
-            expected.swap(i as usize - 1, j);
+            let j = jcast::index(check.next_int_bounded(i));
+            expected.swap(jcast::index(i) - 1, j);
         }
         shuffle(&mut list, &mut random);
         assert_eq!(list, expected);

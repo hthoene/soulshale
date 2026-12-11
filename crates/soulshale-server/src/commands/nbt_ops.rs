@@ -480,17 +480,17 @@ fn set_node(node: &PathNode, parent: &mut Tag, value: &Tag) -> usize {
                 Tag::ByteArray(a) => numeric(value)
                     .and_then(|n| i8::try_from(n).ok())
                     .is_some_and(|n| {
-                        a.iter_mut().for_each(|v| *v = n);
+                        a.fill(n);
                         true
                     }),
                 Tag::IntArray(a) => numeric(value)
                     .and_then(|n| i32::try_from(n).ok())
                     .is_some_and(|n| {
-                        a.iter_mut().for_each(|v| *v = n);
+                        a.fill(n);
                         true
                     }),
                 Tag::LongArray(a) => numeric(value).is_some_and(|n| {
-                    a.iter_mut().for_each(|v| *v = n);
+                    a.fill(n);
                     true
                 }),
                 _ => false,

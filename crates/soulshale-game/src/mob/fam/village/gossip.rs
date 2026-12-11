@@ -341,7 +341,7 @@ mod tests {
         g.add(7, GossipType::MinorNegative, 25);
         assert_eq!(g.reputation(7, |_| true), 0);
         g.add(8, GossipType::Trading, 1);
-        assert!(g.reputation(8, |_| true) == 0);
+        assert_eq!(g.reputation(8, |_| true), 0);
     }
 
     #[test]

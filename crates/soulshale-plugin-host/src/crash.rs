@@ -442,9 +442,9 @@ mod signals {
                     let mut action: libc::sigaction = std::mem::zeroed();
                     action.sa_sigaction = handler as *const () as libc::sighandler_t;
                     action.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
-                    libc::sigemptyset(&mut action.sa_mask);
+                    libc::sigemptyset(&raw mut action.sa_mask);
                     let mut previous: libc::sigaction = std::mem::zeroed();
-                    if libc::sigaction(signal, &action, &mut previous) == 0 {
+                    if libc::sigaction(signal, &raw const action, &raw mut previous) == 0 {
                         (*std::ptr::addr_of_mut!(PREVIOUS))[i] = Some(previous);
                     }
                 }
@@ -526,7 +526,7 @@ mod signals {
         unsafe {
             match index.and_then(|i| (*std::ptr::addr_of!(PREVIOUS))[i]) {
                 Some(previous) => {
-                    libc::sigaction(signal, &previous, std::ptr::null_mut());
+                    libc::sigaction(signal, &raw const previous, std::ptr::null_mut());
                 }
                 None => {
                     libc::signal(signal, libc::SIG_DFL);

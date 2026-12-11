@@ -256,7 +256,7 @@ fn equipment_changes(l: &mut dyn Living) -> bool {
             continue;
         }
         let had = last.is_some();
-        *last = current.clone();
+        last.clone_from(&current);
         if had {
             changed |= stop_slot(l, slot);
         }

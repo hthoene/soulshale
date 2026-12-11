@@ -4,6 +4,7 @@
 //! shape is the occlusion shape's boxes that touch that face, rasterised onto a 16 × 16 grid in
 //! world axes, so the faces of two neighbouring blocks on the same plane compare directly.
 
+use soulshale_base::jcast;
 use std::sync::OnceLock;
 
 use soulshale_base::Direction;
@@ -101,7 +102,7 @@ fn face(shape: &[[f64; 6]], dir: Direction) -> Face {
         1 => (0, 2),
         _ => (0, 1),
     };
-    let cell = |value: f64| (value * 16.0).round().clamp(0.0, 16.0) as usize;
+    let cell = |value: f64| jcast::index(jcast::d2i((value * 16.0).round().clamp(0.0, 16.0)));
     let mut out = [0u16; 16];
     for b in shape {
         let touches = if positive {

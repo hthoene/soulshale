@@ -894,7 +894,7 @@ fn rotate(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i32,
         }
     };
     on_entity(env, &target, move |entities, id, _, _| {
-        turn(entities, id, how)
+        turn(entities, id, how);
     });
     source.send_success(
         env.global,
@@ -954,26 +954,23 @@ fn damage(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i32,
         responsible_player: None,
         own_blocked_by_item: false,
     };
-    let hurt = match target.entity {
-        Some(id) => {
-            let dimension = env.global.dimensions.name_or_overworld(target.world);
-            hurt_any(env.level, env.global, dimension, id, damage_source, amount)
-        }
-        None => {
-            // Entity ids of this world mean nothing in the target's world.
-            let remote = DamageSource {
-                cause: None,
-                direct: None,
-                ..damage_source
-            };
-            let uuid = target.uuid;
-            on_level(env, target.world, move |level, global, dimension| {
-                if let Some(id) = select::find_uuid(&level.entities, uuid) {
-                    hurt_any(level, global, dimension, id, remote, amount);
-                }
-            });
-            true
-        }
+    let hurt = if let Some(id) = target.entity {
+        let dimension = env.global.dimensions.name_or_overworld(target.world);
+        hurt_any(env.level, env.global, dimension, id, damage_source, amount)
+    } else {
+        // Entity ids of this world mean nothing in the target's world.
+        let remote = DamageSource {
+            cause: None,
+            direct: None,
+            ..damage_source
+        };
+        let uuid = target.uuid;
+        on_level(env, target.world, move |level, global, dimension| {
+            if let Some(id) = select::find_uuid(&level.entities, uuid) {
+                hurt_any(level, global, dimension, id, remote, amount);
+            }
+        });
+        true
     };
     if !hurt {
         return Err(CommandError::new("commands.damage.invulnerable", vec![]));

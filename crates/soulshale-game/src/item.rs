@@ -820,7 +820,7 @@ mod tests {
             "minecraft:attack_damage",
             &mut off,
         );
-        assert!(off.is_empty());
+        assert!(off.is_empty(), "{off:?}");
     }
 
     #[test]
@@ -897,7 +897,7 @@ mod tests {
             "minecraft:attack_damage",
             &mut none,
         );
-        assert!(none.is_empty());
+        assert!(none.is_empty(), "{none:?}");
         // `weapon` from the patch.
         assert!(weapon(&stick).is_none());
         stick.set_component(ids::WEAPON, vec![2, 0, 0, 0, 0].into_boxed_slice());

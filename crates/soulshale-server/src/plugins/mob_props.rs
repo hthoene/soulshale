@@ -1,4 +1,4 @@
-//! The entity properties of single mob kinds (entities 2.4): `TAMED`, `PLAYING_DEAD`, `SPELL`,
+//! The entity properties of single mob kinds (entities 1.4): `TAMED`, `PLAYING_DEAD`, `SPELL`,
 //! `SHIVERING`, `CHARGING` and `ANGER_END` (Bukkit's `Tameable`, `Axolotl`, `Spellcaster`,
 //! `Strider`, `Vex`/`Ghast` and the anger of `Wolf`, `Bee`, `PigZombie`, ...).
 

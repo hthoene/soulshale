@@ -8,7 +8,15 @@
 //! The client simulation is deliberately simple (axis-aligned collision with the blocks the
 //! generator placed, gravity, drag in fluids): when it is wrong, the server corrects the
 //! player like a real one (moved wrongly, teleports), the same on both sides.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
+)]
 
+use soulshale_base::jcast;
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
@@ -52,7 +60,7 @@ impl Rng {
 
     /// A number in `lo..=hi`.
     pub fn range(&mut self, lo: i32, hi: i32) -> i32 {
-        lo + self.below(u32::try_from(hi - lo + 1).unwrap_or(1)) as i32
+        lo + (self.below(u32::try_from(hi - lo + 1).unwrap_or(1))).cast_signed()
     }
 
     pub fn chance(&mut self, p: f64) -> bool {
@@ -295,9 +303,9 @@ impl Client {
         let (x0, x1) = (p[0] - 0.3, p[0] + 0.3);
         let (y0, y1) = (p[1], p[1] + self.height());
         let (z0, z1) = (p[2] - 0.3, p[2] + 0.3);
-        for x in x0.floor() as i32..=(x1 - 1e-7).floor() as i32 {
-            for z in z0.floor() as i32..=(z1 - 1e-7).floor() as i32 {
-                for y in (y0.floor() as i32 - 1)..=(y1 - 1e-7).floor() as i32 {
+        for x in jcast::d2i(x0.floor())..=jcast::d2i((x1 - 1e-7).floor()) {
+            for z in jcast::d2i(z0.floor())..=jcast::d2i((z1 - 1e-7).floor()) {
+                for y in (jcast::d2i(y0.floor()) - 1)..=jcast::d2i((y1 - 1e-7).floor()) {
                     if let Cell::Solid(h) = self.cell(x, y, z) {
                         let top = f64::from(y) + h;
                         if top > y0 + 1e-7 && f64::from(y) < y1 - 1e-7 {
@@ -314,9 +322,9 @@ impl Client {
     fn landing(&self, from: f64, to: f64) -> Option<f64> {
         let p = self.pos;
         let mut best: Option<f64> = None;
-        for x in (p[0] - 0.3).floor() as i32..=(p[0] + 0.3 - 1e-7).floor() as i32 {
-            for z in (p[2] - 0.3).floor() as i32..=(p[2] + 0.3 - 1e-7).floor() as i32 {
-                for y in (to.floor() as i32 - 1)..=from.floor() as i32 {
+        for x in jcast::d2i((p[0] - 0.3).floor())..=jcast::d2i((p[0] + 0.3 - 1e-7).floor()) {
+            for z in jcast::d2i((p[2] - 0.3).floor())..=jcast::d2i((p[2] + 0.3 - 1e-7).floor()) {
+                for y in (jcast::d2i(to.floor()) - 1)..=jcast::d2i(from.floor()) {
                     if let Cell::Solid(h) = self.cell(x, y, z) {
                         let top = f64::from(y) + h;
                         if top <= from + 1e-7 && top >= to - 1e-7 {
@@ -332,9 +340,9 @@ impl Client {
     fn feet_cell(&self) -> Cell {
         let p = self.pos;
         self.cell(
-            p[0].floor() as i32,
-            (p[1] + 0.1).floor() as i32,
-            p[2].floor() as i32,
+            jcast::d2i(p[0].floor()),
+            jcast::d2i((p[1] + 0.1).floor()),
+            jcast::d2i(p[2].floor()),
         )
     }
 
@@ -510,8 +518,8 @@ impl Client {
         let eye = [self.pos[0], self.pos[1] + 1.62, self.pos[2]];
         let (dx, dy, dz) = (at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]);
         let flat = (dx * dx + dz * dz).sqrt();
-        self.yaw = ((-dx).atan2(dz).to_degrees() as f32 * 64.0).round() / 64.0;
-        self.pitch = ((-dy.atan2(flat).to_degrees()) as f32 * 64.0).round() / 64.0;
+        self.yaw = (jcast::d2f((-dx).atan2(dz).to_degrees()) * 64.0).round() / 64.0;
+        self.pitch = (jcast::d2f(-dy.atan2(flat).to_degrees()) * 64.0).round() / 64.0;
     }
 
     fn next_sequence(&mut self) -> i32 {
@@ -819,7 +827,7 @@ pub fn generate_biased(seed: u64, bias: Option<&Bias>) -> Value {
     };
     let mut hotbar: [Option<(String, i32)>; 9] = Default::default();
     let mut inventory = Vec::new();
-    let stacks = rng.range(1, 6) as usize;
+    let stacks = jcast::index(rng.range(1, 6));
     for (slot, held) in hotbar.iter_mut().enumerate().take(stacks) {
         let (item, count) = *pick_by(&mut rng, ITEMS, bias.map(|b| b.items.as_slice()));
         *held = Some((item.to_owned(), count));
@@ -853,7 +861,7 @@ pub fn generate_biased(seed: u64, bias: Option<&Bias>) -> Value {
             + 0.5;
         let mut y = GROUND_TOP + 1;
         while cells
-            .get(&(x.floor() as i32, y, z.floor() as i32))
+            .get(&(jcast::d2i(x.floor()), y, jcast::d2i(z.floor())))
             .is_some_and(|(c, _)| !matches!(c, Cell::Open))
         {
             y += 1;
@@ -879,7 +887,7 @@ pub fn generate_biased(seed: u64, bias: Option<&Bias>) -> Value {
         mob_names.push(("cart".to_owned(), [x, f64::from(GROUND_TOP + 1), start[2]]));
     }
 
-    let ticks = rng.range(40, 160) as u32;
+    let ticks = rng.range(40, 160).cast_unsigned();
     let mut w = Writer {
         ticks,
         actions: Vec::new(),

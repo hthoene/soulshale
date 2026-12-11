@@ -473,7 +473,7 @@ fn suite(root: &Path, args: &[&str]) -> Result<()> {
                     .filter(|n| *n >= 1)
                     .ok_or("--repeat needs a number of runs (1 or more)")?;
             }
-            "--limits" => profile = (*it.next().ok_or("--limits needs a value")?).to_owned(),
+            "--limits" => (*it.next().ok_or("--limits needs a value")?).clone_into(&mut profile),
             "all" => names.extend(SCENARIOS.iter().map(|s| s.name)),
             name if SCENARIOS.iter().any(|s| s.name == name) => names.push(name),
             _ => return Err(crate::USAGE.to_owned()),
@@ -567,7 +567,7 @@ fn suite(root: &Path, args: &[&str]) -> Result<()> {
         }
         results.insert(
             scenario.name.to_owned(),
-            scenario_entry(scenario, &stamp, &json!(code_commit), per_server),
+            scenario_entry(scenario, &stamp, &json!(code_commit), &per_server),
         );
     }
     let run = json!({

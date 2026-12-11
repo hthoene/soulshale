@@ -1,4 +1,10 @@
 //! Deterministic simulation tests on a classic superflat world (grass at Y -61).
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "test data: golden counts, indices and hashes fit the target types"
+)]
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -644,7 +650,8 @@ fn note_block_plays_on_rising_signal() {
     // A steady signal does not play again.
     level.output().block_events.clear();
     tick(&mut level);
-    assert!(level.output().block_events.is_empty());
+    let got = &level.output().block_events;
+    assert!(got.is_empty(), "{got:?}");
 }
 
 #[test]
@@ -1128,26 +1135,11 @@ mod hook_reads {
 
 /// Microbenchmark of a TNT chain like `cargo xtask bench`'s `tnt` scenario: a 16 × 10 × 16
 /// block of TNT ignited once; prints the tick times. Run with
-/// `cargo test --release -p soulshale-game tnt_chain_bench -- --ignored --nocapture`
-/// (`SOULSHALE_BLOCKLOG=1` records the placing player and the explosions in the block log).
+/// `cargo test --release -p soulshale-game tnt_chain_bench -- --ignored --nocapture`.
 #[test]
 #[ignore = "benchmark"]
 fn tnt_chain_bench() {
     let mut level = flat_level();
-    let logged = std::env::var_os("SOULSHALE_BLOCKLOG").is_some_and(|v| !v.is_empty());
-    if logged {
-        level.set_block_log(Some(super::block_log::Kinds {
-            players: true,
-            containers: true,
-            signs: true,
-            explosions: true,
-            fire: true,
-            fluids: true,
-            pistons: true,
-            entities: true,
-        }));
-    }
-    let scope = level.log_cause_begin(|_| super::block_log::Cause::Player(1));
     for x in 0..16 {
         for y in -40..-30 {
             for z in 0..16 {
@@ -1159,7 +1151,6 @@ fn tnt_chain_bench() {
             }
         }
     }
-    level.log_cause_end(scope);
     crate::block::tnt::spawn_primed(
         &mut level,
         soulshale_base::Vec3::new(8.0, -35.0, 8.0),
@@ -1167,7 +1158,6 @@ fn tnt_chain_bench() {
         Some(|_| 0),
     );
     let mut times = Vec::new();
-    let mut logged_changes = level.take_logged_changes().len();
     let mut explosions = 0;
     let mut print_hash = 0u64;
     let mut quiet = 0;
@@ -1182,7 +1172,6 @@ fn tnt_chain_bench() {
             }
         }
         explosions += n;
-        logged_changes += level.take_logged_changes().len();
         *level.output() = super::LevelOutput::default();
         quiet = if n == 0 { quiet + 1 } else { 0 };
     }
@@ -1191,7 +1180,7 @@ fn tnt_chain_bench() {
     let p = |q: f64| times[((times.len() - 1) as f64 * q) as usize];
     println!(
         "tnt chain: {explosions} explosions (centres {print_hash:x}), {} ticks, total \
-         {total:.1} ms, p50 {:.2} ms, p99 {:.2} ms, max {:.2} ms, {logged_changes} logged",
+         {total:.1} ms, p50 {:.2} ms, p99 {:.2} ms, max {:.2} ms",
         times.len(),
         p(0.5),
         p(0.99),

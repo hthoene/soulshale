@@ -85,10 +85,9 @@ impl soulshale_plugin_host::api::chunks::ChunkCaptured for Captured {
 
 /// `ServerLevel.setChunkForced` as `/forceload add` and `remove` of one chunk (saved with the
 /// world's chunk tickets).
-pub(super) fn force_load(w: &mut PluginWorld<'_>, x: i32, z: i32, on: bool) -> Result<()> {
+pub(super) fn force_load(w: &mut PluginWorld<'_>, x: i32, z: i32, on: bool) {
     let Level { chunks, forced, .. } = w.0.level_mut();
     forced.set(chunks, ChunkPos::new(x, z), on);
-    Ok(())
 }
 
 /// The chunk tickets plugins hold in a world: while at least one plugin holds one on a chunk,
@@ -149,13 +148,7 @@ impl PluginTickets {
 }
 
 /// Adds or removes a plugin's ticket on a chunk.
-pub(super) fn chunk_ticket(
-    w: &mut PluginWorld<'_>,
-    plugin: &str,
-    x: i32,
-    z: i32,
-    add: bool,
-) -> Result<()> {
+pub(super) fn chunk_ticket(w: &mut PluginWorld<'_>, plugin: &str, x: i32, z: i32, add: bool) {
     if add {
         w.1.plugin_chunk_work
             .store(true, std::sync::atomic::Ordering::Relaxed);
@@ -163,7 +156,6 @@ pub(super) fn chunk_ticket(
     let mut tickets = std::mem::take(&mut w.0.plugin_tickets);
     tickets.set(w.0.chunks_mut(), plugin, ChunkPos::new(x, z), add);
     w.0.plugin_tickets = tickets;
-    Ok(())
 }
 
 /// Drops a disabled plugin's chunk tickets in every world, each on its own thread.

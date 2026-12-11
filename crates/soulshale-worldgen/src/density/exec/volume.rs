@@ -12,7 +12,8 @@ use super::{
 };
 use crate::mth::{signum_f, upscale_alpha, upscale_linear};
 use crate::volume::DensityVolume;
-use soulshale_base::math::{f64_to_f32, floor_div, floor_mod};
+use soulshale_base::jcast;
+use soulshale_base::math::{floor_div, floor_mod};
 
 impl Program {
     /// `sampleVolume` of instruction `op`.
@@ -133,7 +134,7 @@ impl Program {
                 buffer.fill(0.0);
                 self.noise(noise)
                     .add_to_volume(&mut buffer, &transposed, 0.25, 0.25, 4.0);
-                let size_y = v.size_y as usize;
+                let size_y = jcast::index(v.size_y);
                 for z in 0..v.size_z {
                     for x in 0..v.size_x {
                         let value = buffer[transposed.index(z, x, 0)];
@@ -145,7 +146,7 @@ impl Program {
             }
             Op::EndIslands { noise } => {
                 let noise = self.noise(noise);
-                let size_y = v.size_y as usize;
+                let size_y = jcast::index(v.size_y);
                 for z in 0..v.size_z {
                     let block_z = v.block_z(z);
                     for x in 0..v.size_x {
@@ -163,11 +164,11 @@ impl Program {
             } => {
                 let mut index = 0;
                 for z in 0..v.size_z {
-                    let dz = pz.wrapping_sub(v.block_z(z)) as f32;
+                    let dz = jcast::i2f(pz.wrapping_sub(v.block_z(z)));
                     for x in 0..v.size_x {
-                        let dx = px.wrapping_sub(v.block_x(x)) as f32;
+                        let dx = jcast::i2f(px.wrapping_sub(v.block_x(x)));
                         for y in 0..v.size_y {
-                            let dy = py.wrapping_sub(v.block_y(y)) as f32;
+                            let dy = jcast::i2f(py.wrapping_sub(v.block_y(y)));
                             out[index] = distance(metric, dx, dy, dz);
                             index += 1;
                         }
@@ -182,7 +183,7 @@ impl Program {
                 factor,
             } => {
                 let compute = |c| gradient(tiling, from_coordinate, from_value, factor, c);
-                let size_y = v.size_y as usize;
+                let size_y = jcast::index(v.size_y);
                 match axis {
                     Axis::X => {
                         for x in 0..v.size_x {
@@ -204,7 +205,7 @@ impl Program {
                         }
                     }
                     Axis::Z => {
-                        let plane = (v.size_x * v.size_y) as usize;
+                        let plane = jcast::index(v.size_x * v.size_y);
                         for z in 0..v.size_z {
                             let value = compute(v.block_z(z));
                             let start = v.index(0, 0, z);
@@ -246,7 +247,7 @@ impl Program {
                         self.volume_masked(ctx, right, &mut right_buffer, v, mask);
                     }
                     for (l, &r) in out.iter_mut().zip(right_buffer.iter()) {
-                        *l = if above(*l) & (r < *l) { r } else { *l };
+                        *l = if above(*l) && (r < *l) { r } else { *l };
                     }
                     ctx.release(right_buffer);
                 } else {
@@ -273,7 +274,7 @@ impl Program {
                         self.volume_masked(ctx, right, &mut right_buffer, v, mask);
                     }
                     for (l, &r) in out.iter_mut().zip(right_buffer.iter()) {
-                        *l = if below(*l) & (r > *l) { r } else { *l };
+                        *l = if below(*l) && (r > *l) { r } else { *l };
                     }
                     ctx.release(right_buffer);
                 } else {
@@ -315,13 +316,13 @@ impl Program {
                 ops::leaky_relu(x, negative_factor)
             }),
             Op::Reciprocal { input } => {
-                self.unary_volume(ctx, input, out, v, mask, ops::reciprocal)
+                self.unary_volume(ctx, input, out, v, mask, ops::reciprocal);
             }
             Op::Negate { input } => self.unary_volume(ctx, input, out, v, mask, ops::negate),
             Op::Squeeze { input } => self.unary_volume(ctx, input, out, v, mask, ops::squeeze),
             Op::Log { input } => {
                 self.unary_volume(ctx, input, out, v, mask, |x| {
-                    f64_to_f32(soulshale_base::jmath::log(f64::from(x)))
+                    jcast::d2f(soulshale_base::jmath::log(f64::from(x)))
                 });
             }
             Op::Sign { input } => self.unary_volume(ctx, input, out, v, mask, signum_f),
@@ -339,17 +340,17 @@ impl Program {
             }
             Op::Pow { base, exponent } => {
                 self.binary_volume(ctx, base, exponent, out, v, mask, |b, e| {
-                    f64_to_f32(java_pow(f64::from(b), f64::from(e)))
+                    jcast::d2f(java_pow(f64::from(b), f64::from(e)))
                 });
             }
             Op::PowConstBase { base, exponent } => {
                 self.unary_volume(ctx, exponent, out, v, mask, |e| {
-                    f64_to_f32(java_pow(base, f64::from(e)))
+                    jcast::d2f(java_pow(base, f64::from(e)))
                 });
             }
             Op::PowConstExponent { base, exponent } => {
                 self.unary_volume(ctx, base, out, v, mask, |b| {
-                    f64_to_f32(java_pow(f64::from(b), exponent))
+                    jcast::d2f(java_pow(f64::from(b), exponent))
                 });
             }
             Op::Lerp {
@@ -571,7 +572,7 @@ impl Program {
                 );
                 let mut buffer = ctx.acquire(input_volume.len());
                 self.volume(ctx, input, &mut buffer, &input_volume);
-                let size_y = v.size_y as usize;
+                let size_y = jcast::index(v.size_y);
                 for z in 0..v.size_z {
                     for x in 0..v.size_x {
                         let value = buffer[input_volume.index(x, 0, z)];
@@ -614,7 +615,7 @@ impl Program {
                 );
                 let mut buffer = ctx.acquire(input_volume.len());
                 self.volume(ctx, input, &mut buffer, &input_volume);
-                let size_y = v.size_y as usize;
+                let size_y = jcast::index(v.size_y);
                 for y in 0..v.size_y {
                     let value = buffer[input_volume.index(0, y, 0)];
                     let mut index = v.index(0, y, 0);
@@ -966,17 +967,17 @@ impl Program {
             cy,
             xz,
         );
-        let cell_index = |x: i32, y: i32, z: i32| ((z * count_x + x) * count_y + y) as usize;
+        let cell_index = |x: i32, y: i32, z: i32| jcast::index((z * count_x + x) * count_y + y);
         // Per cell: whether it holds a needed point (`None`: every cell does).
         let needed = mask.and_then(|mask| {
-            let mut needed = vec![false; (count_x * count_y * count_z) as usize];
+            let mut needed = vec![false; jcast::index(count_x * count_y * count_z)];
             // The part of the volume's Y axis inside each cell row.
             let rows: Vec<(usize, usize)> = (0..count_y)
                 .map(|cell_y| {
                     let out_y = cells.block_y(cell_y) - v.min_y;
                     let from = out_y.max(0);
                     let to = (out_y + cy).min(v.size_y);
-                    (from as usize, to.max(from) as usize)
+                    (jcast::index(from), jcast::index(to.max(from)))
                 })
                 .collect();
             for z in 0..v.size_z {
@@ -984,8 +985,9 @@ impl Program {
                 for x in 0..v.size_x {
                     let cell_x = floor_div(v.block_x(x), xz) - min_cell_x;
                     let start = v.index(x, 0, z);
-                    let column = &mask[start..start + v.size_y as usize];
-                    let cells = &mut needed[cell_index(cell_x, 0, cell_z)..][..count_y as usize];
+                    let column = &mask[start..start + jcast::index(v.size_y)];
+                    let cells =
+                        &mut needed[cell_index(cell_x, 0, cell_z)..][..jcast::index(count_y)];
                     for (cell, &(from, to)) in cells.iter_mut().zip(&rows) {
                         *cell |= match column[from..to].as_chunks::<8>() {
                             // A whole cell row at once (bytes of 0 or 1).
@@ -1107,7 +1109,7 @@ impl Program {
         let (Some(slot), Some(cache)) = (slot, ctx.corners.clone()) else {
             return;
         };
-        let rows = cells.size_y as usize;
+        let rows = jcast::index(cells.size_y);
         let mut missing = vec![false; cells.len()];
         // The box of the missing corners: lowest and highest X, Y and Z.
         let (mut low, mut high) = ([i32::MAX; 3], [i32::MIN; 3]);
@@ -1198,21 +1200,21 @@ impl Program {
                 });
                 if sub.min_y < column.min_y {
                     // Rows below the kept ones: move those up.
-                    let shift = ((column.min_y - sub.min_y) / sub.step_y) as usize;
+                    let shift = jcast::index((column.min_y - sub.min_y) / sub.step_y);
                     column.values.splice(0..0, std::iter::repeat_n(0.0, shift));
                     column.known.splice(0..0, std::iter::repeat_n(false, shift));
                     column.min_y = sub.min_y;
                 }
-                let first = ((sub.min_y - column.min_y) / sub.step_y) as usize;
-                let end = first + sub.size_y as usize;
+                let first = jcast::index((sub.min_y - column.min_y) / sub.step_y);
+                let end = first + jcast::index(sub.size_y);
                 if end > column.values.len() {
                     column.values.resize(end, 0.0);
                     column.known.resize(end, false);
                 }
                 for y in 0..sub.size_y {
                     if missing[at(x, y, z)] {
-                        column.values[first + y as usize] = fresh[sub.index(x, y, z)];
-                        column.known[first + y as usize] = true;
+                        column.values[first + jcast::index(y)] = fresh[sub.index(x, y, z)];
+                        column.known[first + jcast::index(y)] = true;
                     }
                 }
             }
@@ -1258,7 +1260,7 @@ fn fill_cell(
     if y1 < y0 {
         return;
     }
-    let rows = (y1 - y0 + 1) as usize;
+    let rows = jcast::index(y1 - y0 + 1);
     for x in x0..=x1 {
         let alpha_x = upscale_alpha(x, cell.size_xz);
         // Per (y, z) corner pair: combined along X.
@@ -1273,7 +1275,7 @@ fn fill_cell(
             let step = (v1 - v0) * cell.size_y_inv;
             let start = v.index(out_x + x, out_y + y0, out_z + z);
             for (row, slot) in (0_i32..).zip(&mut out[start..start + rows]) {
-                *slot = v0 + step * (y0 + row) as f32;
+                *slot = v0 + step * jcast::i2f(y0 + row);
             }
         }
     }

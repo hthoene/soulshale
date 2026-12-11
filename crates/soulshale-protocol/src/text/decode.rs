@@ -680,7 +680,7 @@ fn decode_click<I: Input>(v: &I) -> Result<ClickEvent> {
         "copy_to_clipboard" => ClickEvent::CopyToClipboard(req_str(v, "value")?),
         "custom" => ClickEvent::Custom {
             id: identifier(&req_str(v, "id")?)?,
-            payload: opt(v, "payload", |p| p.to_tag())?.map(OpaqueNbt),
+            payload: opt(v, "payload", Input::to_tag)?.map(OpaqueNbt),
         },
         _ => return Err(TextError::new("unknown click action")),
     })
@@ -803,14 +803,14 @@ fn decode_item_tooltip<I: Input>(v: &I) -> Result<Box<HoverEvent>> {
     }
     Ok(Box::new(HoverEvent::ShowItem {
         id,
-        count: match opt(v, "count", |c| c.as_i64())? {
+        count: match opt(v, "count", Input::as_i64)? {
             Some(c) => i32::try_from(c)
                 .ok()
                 .filter(|c| (1..=99).contains(c))
                 .ok_or(TextError::new("invalid count"))?,
             None => 1,
         },
-        components: match opt(v, "components", |c| c.to_tag())? {
+        components: match opt(v, "components", Input::to_tag)? {
             Some(Tag::Compound(c)) if c.is_empty() => None,
             Some(tag) => {
                 // `DataComponentPatch.CODEC` against the registries, once the server has them.

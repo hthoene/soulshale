@@ -2,6 +2,10 @@
 //! (`max-tick-time`), like Vanilla's `ServerWatchdog` with Paper-style early warnings. Before
 //! it stops the process it writes a crash report and saves what still responds, bounded in
 //! time.
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
+)]
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};

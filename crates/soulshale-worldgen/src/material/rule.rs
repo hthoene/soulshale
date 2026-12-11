@@ -146,6 +146,10 @@ impl FoldedRules {
     }
 
     /// Folds rule `id`; `None` when it never places a block.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     fn fold(
         &mut self,
         rules: &MaterialRules,
@@ -159,7 +163,7 @@ impl FoldedRules {
             Rule::OreVein(vein) => Node::OreVein(*vein),
             Rule::Sequence(sequence) => {
                 let mut members = Vec::with_capacity(sequence.len());
-                for &rule in sequence.iter() {
+                for &rule in sequence {
                     if let Some(node) = self.fold(rules, folds, bounds, rule) {
                         members.push(node);
                         if self.always_places(node) {

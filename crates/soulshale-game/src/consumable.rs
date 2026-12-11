@@ -105,6 +105,10 @@ pub(crate) fn read_sound(r: &mut Reader<'_>) -> Option<Sound> {
         .map(Cow::Borrowed)
 }
 
+#[allow(
+    clippy::option_option,
+    reason = "None: absent; Some(None): present but empty, like Vanilla's optional of an optional"
+)]
 pub(crate) fn read_optional_sound(r: &mut Reader<'_>) -> Option<Option<Sound>> {
     if read_bool(r)? {
         read_sound(r).map(Some)

@@ -5,6 +5,7 @@ mod common;
 
 use serde_json::json;
 use soulshale_base::ChunkPos;
+use soulshale_base::jcast;
 use soulshale_worldgen::{
     DimensionSpec, FlatSettings, NeighbourBiomes, ProtoChunk, ReferencedStarts, TerrainGenerator,
     TerrainJob,
@@ -12,13 +13,13 @@ use soulshale_worldgen::{
 
 fn generator(
     noise_settings: &str,
-    biome_source: serde_json::Value,
+    biome_source: &serde_json::Value,
     min_y: i32,
     height: i32,
 ) -> TerrainGenerator {
     let spec = DimensionSpec {
         noise_settings,
-        biome_source: &biome_source,
+        biome_source,
         min_y,
         height,
         has_sky_light: noise_settings == "minecraft:overworld",
@@ -32,7 +33,7 @@ fn decorate_one(generator: &TerrainGenerator, center: ChunkPos) {
         .map(|i| generator.new_chunk(ChunkPos::new(center.x + i % 7 - 3, center.z + i / 7 - 3)))
         .collect();
     generator.generate_biomes(&mut biomes);
-    let at = |dx: i32, dz: i32| ((dz + 3) * 7 + dx + 3) as usize;
+    let at = |dx: i32, dz: i32| jcast::index((dz + 3) * 7 + dx + 3);
     let mut terrain = Vec::new();
     for dz in -1..=1 {
         for dx in -1..=1 {
@@ -58,21 +59,21 @@ fn decorate_one(generator: &TerrainGenerator, center: ChunkPos) {
 fn all_dimensions_parse_and_decorate() {
     let overworld = generator(
         "minecraft:overworld",
-        json!({"type": "minecraft:multi_noise", "preset": "minecraft:overworld"}),
+        &json!({"type": "minecraft:multi_noise", "preset": "minecraft:overworld"}),
         -64,
         384,
     );
     decorate_one(&overworld, ChunkPos::new(0, 0));
     let nether = generator(
         "minecraft:nether",
-        json!({"type": "minecraft:multi_noise", "preset": "minecraft:nether"}),
+        &json!({"type": "minecraft:multi_noise", "preset": "minecraft:nether"}),
         0,
         256,
     );
     decorate_one(&nether, ChunkPos::new(0, 0));
     let end = generator(
         "minecraft:end",
-        json!({"type": "minecraft:the_end"}),
+        &json!({"type": "minecraft:the_end"}),
         0,
         256,
     );

@@ -1133,47 +1133,6 @@ impl<'a> BackupEvent<'a> {
     }
 }
 
-///  Since 1.9. `PLAYER_VANISH`.
-///
-/// The record of [`PlayerVanish`](super::super::PlayerVanish).
-#[derive(Debug)]
-pub struct VanishEvent<'a> {
-    raw: &'a mut abi::events::VanishEvent,
-}
-
-impl<'a> Event<'a> for VanishEvent<'a> {
-    type Raw = abi::events::VanishEvent;
-
-    fn wrap(raw: &'a mut abi::events::VanishEvent) -> Self {
-        Self { raw }
-    }
-
-    fn header(&self) -> &abi::EventHeader {
-        &self.raw.header
-    }
-
-    fn header_mut(&mut self) -> &mut abi::EventHeader {
-        &mut self.raw.header
-    }
-}
-
-impl<'a> VanishEvent<'a> {
-    /// The record as the ABI passes it.
-    pub fn raw(&self) -> &abi::events::VanishEvent {
-        self.raw
-    }
-
-    ///  The player.
-    pub fn player(&self) -> abi::Uuid {
-        self.raw.player
-    }
-
-    ///  Whether it vanishes (false: it is shown again).
-    pub fn vanished(&self) -> bool {
-        self.raw.vanished != 0
-    }
-}
-
 ///  An event of a kind from `kind_of`, fired by a plugin with `fire`.
 ///
 /// The record of plugin events ([`Custom`](super::super::Custom)).

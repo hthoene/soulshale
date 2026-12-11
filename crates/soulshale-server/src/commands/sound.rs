@@ -294,33 +294,26 @@ pub(crate) fn post_effect(
     let effect_id = effect.as_ref().map(ToString::to_string).unwrap_or_default();
     let mut tracker = Tracker::default();
     for target in targets {
-        let changed = match target.entity {
-            Some(id) => env
-                .level
+        let changed = if let Some(id) = target.entity {
+            env.level
                 .entities
                 .player_mut(id)
-                .is_some_and(|p| change_post_effects(p, op, &effect_id)),
-            None => {
-                let (uuid, effect) = (target.uuid, effect_id.clone());
-                global.run_in_world(target.world, move |w| {
-                    let entities = w.entities_mut();
-                    if let Some(p) =
-                        select::find_uuid(entities, uuid).and_then(|id| entities.player_mut(id))
-                    {
-                        change_post_effects(p, op, &effect);
-                    }
-                });
-                true
-            }
+                .is_some_and(|p| change_post_effects(p, op, &effect_id))
+        } else {
+            let (uuid, effect) = (target.uuid, effect_id.clone());
+            global.run_in_world(target.world, move |w| {
+                let entities = w.entities_mut();
+                if let Some(p) =
+                    select::find_uuid(entities, uuid).and_then(|id| entities.player_mut(id))
+                {
+                    change_post_effects(p, op, &effect);
+                }
+            });
+            true
         };
         tracker.track(&target, i32::from(changed));
     }
-    let effect_arg = || {
-        effect
-            .as_ref()
-            .map(literal)
-            .unwrap_or(Arg::String(String::new()))
-    };
+    let effect_arg = || effect.as_ref().map_or(Arg::String(String::new()), literal);
     let (failed, single, multiple) = match op {
         PostEffectOp::Add => (
             "commands.posteffect.add.failed",

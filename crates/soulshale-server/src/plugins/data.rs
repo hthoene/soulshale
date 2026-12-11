@@ -186,6 +186,7 @@ impl DataGlobal for Services {
             friction: info.friction,
             speed_factor: info.speed_factor,
             jump_factor: info.jump_factor,
+            first_state: u32::from(info.first_state),
         })
     }
 

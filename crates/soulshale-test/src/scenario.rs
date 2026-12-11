@@ -50,7 +50,10 @@
 //!   ticket loads its chunks at once, like Vanilla's synchronous loads of a teleport. Then
 //!   `dimension` is the dimension of the region (default the overworld), `views` are more
 //!   regions whose entities the frames hold (`[{"dimension": ..., "region": [min, max]}]`,
-//!   their chunks forced like the region's), entities outside the overworld have their
+//!   their chunks forced like the region's), `view_distance` the server's view distance and
+//!   the one the players' clients ask for (default 2; the simulation distance stays 2, so the
+//!   chunks between load with ticking entities that only `checkDespawn` visits), entities
+//!   outside the overworld have their
 //!   `dim` in their detail, and a block op works in its `dimension` (default the overworld).
 //!   Scenario entities start in the overworld; the level random of every dimension starts
 //!   from the world seed.
@@ -61,6 +64,9 @@
 //!   got: motion, hurt animation, damage events, animations, teleports and rotations.
 //! - `client_effects`: with `client_view`, the view also holds the sounds and hand swings
 //!   the players got.
+//! - `client_particles`: with `client_view`, the view also holds the particles
+//!   (`level_particles`) and block events (`block_event`: lids, note blocks, bells, pot
+//!   wobbles) the players got.
 //! - `client_waypoints`: with `client_view`, the view also holds the locator bar packets the
 //!   players got (`waypoint`).
 //! - `client_view`: with `dimensions`, frames also hold what the players' clients received
@@ -237,7 +243,9 @@
 //!   snapshot) or `none`; a target that does not exist is the id -1 (an unknown entity). For
 //!   `spectator_action` the target's UUID replaces the body.
 
+use soulshale_base::jcast;
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::Path;
 
 use serde_json::Value;
@@ -306,6 +314,9 @@ pub struct WorldSpec {
     pub client_tick_end: bool,
     /// Runs with all three dimensions in Vanilla's order (`"dimensions": true`).
     pub dimensions: bool,
+    /// With `dimensions`, the server's view distance and the one the players' clients ask for
+    /// (`"view_distance"`, default 2); the simulation distance stays 2.
+    pub view_distance: u32,
     /// The dimension of the region.
     pub dimension: String,
     /// More regions whose entities the frames hold (with `dimensions`).
@@ -327,6 +338,9 @@ pub struct WorldSpec {
     /// Whether the client view holds the sounds and hand swings (`"client_effects": true`;
     /// the recorder then records them).
     pub client_effects: bool,
+    /// Whether the client view holds the particles and block events (`"client_particles":
+    /// true`; the recorder then records them).
+    pub client_particles: bool,
     /// Whether the client view holds the locator bar packets (`"client_waypoints": true`; the
     /// recorder then records them).
     pub client_waypoints: bool,
@@ -439,7 +453,12 @@ impl PacketOp {
 
 /// Hex text of bytes (`data` of packet actions).
 pub fn to_hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
 }
 
 fn from_hex(text: &str) -> Result<Vec<u8>, String> {
@@ -588,7 +607,7 @@ impl EntitySpec {
     /// The fixed UUID of the scenario entity with index `index` (`ScenarioEntities.uuid`).
     pub fn uuid(&self, index: usize) -> u128 {
         let most = 0x5641_4E49_0000_0000_u64 | (index as u64 + 1);
-        (u128::from(most) << 64) | u128::from(self.seed as u64)
+        (u128::from(most) << 64) | u128::from(self.seed.cast_unsigned())
     }
 }
 
@@ -762,6 +781,15 @@ impl Scenario {
             .get("dimensions")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let view_distance = v
+            .get("view_distance")
+            .and_then(Value::as_u64)
+            .map_or(Ok(2), |d| {
+                u32::try_from(d)
+                    .ok()
+                    .filter(|d| (2..=32).contains(d))
+                    .ok_or("view_distance must be 2 to 32")
+            })?;
         let dimension = v
             .get("dimension")
             .and_then(Value::as_str)
@@ -831,6 +859,10 @@ impl Scenario {
             .get("client_effects")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let client_particles = v
+            .get("client_particles")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let client_waypoints = v
             .get("client_waypoints")
             .and_then(Value::as_bool)
@@ -859,8 +891,9 @@ impl Scenario {
         let ops = |key: &str, actions: bool| -> Result<Vec<Op>, String> {
             v.get(key)
                 .and_then(Value::as_array)
-                .map(|a| a.iter().map(|o| op(o, actions)).collect())
-                .unwrap_or(Ok(Vec::new()))
+                .map_or(Ok(Vec::new()), |a| {
+                    a.iter().map(|o| op(o, actions)).collect()
+                })
         };
         Ok(Self {
             name: name.to_owned(),
@@ -950,6 +983,7 @@ impl Scenario {
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
                 dimensions,
+                view_distance,
                 dimension,
                 views,
                 sleep_state: v
@@ -962,6 +996,7 @@ impl Scenario {
                 client_attributes,
                 client_combat,
                 client_effects,
+                client_particles,
                 client_waypoints,
                 view_events,
                 normal_end,
@@ -979,8 +1014,7 @@ impl Scenario {
             entities: v
                 .get("entities")
                 .and_then(Value::as_array)
-                .map(|a| a.iter().map(entity).collect())
-                .unwrap_or(Ok(Vec::new()))?,
+                .map_or(Ok(Vec::new()), |a| a.iter().map(entity).collect())?,
             diverges: divergence(name)?,
             entity_seed: v
                 .get("entity_seed")
@@ -1056,10 +1090,12 @@ fn entity(v: &Value) -> Result<EntitySpec, String> {
     let kind = s("type").ok_or("an entity needs a type")?;
     let seed = v.get("seed").and_then(Value::as_i64);
     let rot = |i: usize| {
-        v.get("rot")
-            .and_then(|r| r.get(i))
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0) as f32
+        jcast::d2f(
+            v.get("rot")
+                .and_then(|r| r.get(i))
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0),
+        )
     };
     Ok(EntitySpec {
         name: s("name").ok_or("an entity needs a name")?,
@@ -1366,10 +1402,11 @@ fn op(v: &Value, action: bool) -> Result<Op, String> {
             hurt: Some(Hurt {
                 entity: s("entity").ok_or("hurt needs an entity")?,
                 by: s("by"),
-                amount: v
-                    .get("amount")
-                    .and_then(Value::as_f64)
-                    .ok_or("hurt needs an amount")? as f32,
+                amount: jcast::d2f(
+                    v.get("amount")
+                        .and_then(Value::as_f64)
+                        .ok_or("hurt needs an amount")?,
+                ),
             }),
             ..Op::default()
         });

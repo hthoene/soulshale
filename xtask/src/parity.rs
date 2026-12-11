@@ -78,7 +78,14 @@ fn fetch_recording(root: &Path, port: &str, name: &str) -> Result<std::path::Pat
     let local = root
         .join("target/recordings")
         .join(format!("{port}-{name}"));
-    if !local.exists() {
+    if local.exists() {
+        // A session that was still running when fetched has more packets now.
+        run(Command::new("scp").args([
+            "-q",
+            &format!("{host}:{remote}/{name}/packets.jsonl"),
+            &local.join("packets.jsonl").to_string_lossy(),
+        ]))?;
+    } else {
         std::fs::create_dir_all(root.join("target/recordings")).map_err(|e| e.to_string())?;
         println!("fetching {host}:{remote}/{name}");
         run(Command::new("scp").args([
@@ -86,13 +93,6 @@ fn fetch_recording(root: &Path, port: &str, name: &str) -> Result<std::path::Pat
             "-q",
             &format!("{host}:{remote}/{name}"),
             &local.to_string_lossy(),
-        ]))?;
-    } else {
-        // A session that was still running when fetched has more packets now.
-        run(Command::new("scp").args([
-            "-q",
-            &format!("{host}:{remote}/{name}/packets.jsonl"),
-            &local.join("packets.jsonl").to_string_lossy(),
         ]))?;
     }
     Ok(local)

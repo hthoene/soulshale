@@ -4,6 +4,7 @@
     reason = "tests may unwrap, index and do unchecked arithmetic on the values they build"
 )]
 
+use soulshale_base::jcast;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
@@ -69,7 +70,7 @@ fn equivalent(a: &Tag, b: &Tag) -> bool {
             Tag::Byte(v) => Some(f64::from(v)),
             Tag::Short(v) => Some(f64::from(v)),
             Tag::Int(v) => Some(f64::from(v)),
-            Tag::Long(v) => Some(v as f64),
+            Tag::Long(v) => Some(jcast::l2d(v)),
             Tag::Float(v) => Some(f64::from(v)),
             Tag::Double(v) => Some(v),
             _ => None,
@@ -395,12 +396,12 @@ fn command_shorthands_decode() {
             "fireworks",
             r#"{flight_duration:2,explosions:[{shape:"star",colors:[I;255]}]}"#,
         ),
-        ("fireworks", r#"{flight_duration:2b}"#),
+        ("fireworks", r"{flight_duration:2b}"),
         (
             "firework_explosion",
             r#"{shape:"creeper",colors:[I;1,2],has_trail:true}"#,
         ),
-        ("custom_model_data", r#"{colors:[1,[0.0f,1.0f,0.0f]]}"#),
+        ("custom_model_data", r"{colors:[1,[0.0f,1.0f,0.0f]]}"),
         ("enchantments", "{sharpness:5}"),
         ("custom_name", r#""Blade""#),
         ("damage", "10"),

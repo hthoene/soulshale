@@ -692,30 +692,27 @@ pub fn ai_step(t: &mut Tick<'_, '_>) {
     if !t.mob_ref().is_alive() || !st(t.mob_ref()).can_join_raid {
         return;
     }
-    match st(t.mob_ref()).raid {
-        None => {
-            if t.env.game_time % 20 == 0
-                && let Some((id, raid)) = t
-                    .ents
-                    .raids
-                    .nearby_raid(t.block_pos(), crate::raid::VALID_RAID_RADIUS_SQR)
-                && crate::raid::can_join_raid(t.mob_ref())
-            {
-                let wave = raid.groups_spawned;
-                let me = t.id;
-                crate::raid::join_existing(t.ents, id, wave, me, t.env.out);
-            }
+    if st(t.mob_ref()).raid.is_none() {
+        if t.env.game_time % 20 == 0
+            && let Some((id, raid)) = t
+                .ents
+                .raids
+                .nearby_raid(t.block_pos(), crate::raid::VALID_RAID_RADIUS_SQR)
+            && crate::raid::can_join_raid(t.mob_ref())
+        {
+            let wave = raid.groups_spawned;
+            let me = t.id;
+            crate::raid::join_existing(t.ents, id, wave, me, t.env.out);
         }
-        Some(_) => {
-            let fights = t.target().is_some_and(|target| {
-                t.ents.player(target).is_some()
-                    || t.ents
-                        .mob(target)
-                        .is_some_and(|m| m.kind == Kind::IronGolem)
-            });
-            if fights {
-                t.mob().no_action_time = 0;
-            }
+    } else {
+        let fights = t.target().is_some_and(|target| {
+            t.ents.player(target).is_some()
+                || t.ents
+                    .mob(target)
+                    .is_some_and(|m| m.kind == Kind::IronGolem)
+        });
+        if fights {
+            t.mob().no_action_time = 0;
         }
     }
 }
@@ -853,7 +850,11 @@ pub fn banner_can_continue(t: &mut Tick<'_, '_>, banner: &Option<EntityId>) -> b
     if t.ents.item(id).is_none() || t.cx.discarded.contains(&id) {
         return false;
     }
-    let done = t.nav_ref().path.as_ref().is_none_or(|p| p.is_done());
+    let done = t
+        .nav_ref()
+        .path
+        .as_ref()
+        .is_none_or(crate::mob::path::Path::is_done);
     !done && !cannot_pick_up_banner(t)
 }
 
@@ -1020,13 +1021,16 @@ pub fn move_through_can_continue(t: &mut Tick<'_, '_>, v: &MoveThroughVillage) -
     t.target().is_none() && !closer_to_center(v.poi, t.pos(), width + 1.0) && !v.stuck
 }
 
+/// `RaiderMoveThroughVillageGoal`'s speed modifier: the float `1.05F` widened to a double.
+const MOVE_THROUGH_VILLAGE_SPEED: f64 = 1.049_999_952_316_284_2;
+
 pub fn move_through_start(t: &mut Tick<'_, '_>, v: &mut MoveThroughVillage) {
     t.mob().no_action_time = 0;
     let p = v.poi;
     nav::move_to_pos(
         t,
         Vec3::new(f64::from(p.x), f64::from(p.y), f64::from(p.z)),
-        1.05,
+        MOVE_THROUGH_VILLAGE_SPEED,
     );
     v.stuck = false;
 }
@@ -1046,11 +1050,13 @@ pub fn move_through_tick(t: &mut Tick<'_, '_>, v: &mut MoveThroughVillage) {
         return;
     }
     let towards = randompos::bottom_center(v.poi);
-    let next = randompos::default_pos_towards(t, 16, 7, towards, std::f64::consts::PI / 10.0)
+    // `(float) (Math.PI / 10)`.
+    let pi10 = f64::from(std::f32::consts::PI / 10.0);
+    let next = randompos::default_pos_towards(t, 16, 7, towards, pi10)
         .or_else(|| randompos::default_pos_towards(t, 8, 7, towards, randompos::half_pi()));
     match next {
         Some(p) => {
-            nav::move_to_pos(t, p, 1.05);
+            nav::move_to_pos(t, p, MOVE_THROUGH_VILLAGE_SPEED);
         }
         None => v.stuck = true,
     }

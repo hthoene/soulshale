@@ -6,6 +6,7 @@ use super::{
 };
 use crate::level::Level;
 use soulshale_base::BlockPos;
+use soulshale_base::jcast;
 use soulshale_nbt::{Compound, List, Tag};
 use soulshale_protocol::packets::play::clientbound::{
     MapDecoration as WireDecoration, MapItemData, MapPatch,
@@ -70,7 +71,7 @@ impl MapData {
         if let Some(Tag::ByteArray(b)) = c.get("colors")
             && b.len() == 16384
         {
-            data.colors = b.clone();
+            data.colors.clone_from(b);
         }
         let list = |k: &str| -> Vec<Compound> {
             match c.get(k) {
@@ -158,8 +159,8 @@ impl MapData {
     ) -> MapData {
         let scale = scale.clamp(0, MAX_SCALE);
         let size = 128i32 << scale;
-        let area_x = ((origin_x + 64.0) / f64::from(size)).floor() as i32;
-        let area_z = ((origin_z + 64.0) / f64::from(size)).floor() as i32;
+        let area_x = jcast::d2i(((origin_x + 64.0) / f64::from(size)).floor());
+        let area_z = jcast::d2i(((origin_z + 64.0) / f64::from(size)).floor());
         MapData::new(
             dimension,
             area_x * size + size / 2 - 64,
@@ -172,6 +173,7 @@ impl MapData {
     }
 
     /// `scaled()`: a fresh map one scale up around the same centre.
+    #[must_use]
     pub fn scaled(&self) -> MapData {
         MapData::fresh(
             f64::from(self.x_center),
@@ -184,6 +186,7 @@ impl MapData {
     }
 
     /// `locked()`: a locked copy with the colours, banners and decorations (no frames).
+    #[must_use]
     pub fn locked(&self) -> MapData {
         let mut copy = MapData::new(
             self.dimension.clone(),
@@ -194,10 +197,10 @@ impl MapData {
             self.unlimited_tracking,
             true,
         );
-        copy.banners = self.banners.clone();
-        copy.decorations = self.decorations.clone();
+        copy.banners.clone_from(&self.banners);
+        copy.decorations.clone_from(&self.decorations);
         copy.tracked_count = self.tracked_count;
-        copy.colors = self.colors.clone();
+        copy.colors.clone_from(&self.colors);
         copy
     }
 
@@ -228,7 +231,7 @@ impl MapData {
         if self.dimension == "minecraft:the_nether"
             && let Some(time) = game_time
         {
-            let s = (time / 10) as i32;
+            let s = jcast::l2i(time / 10);
             return (s
                 .wrapping_mul(s)
                 .wrapping_mul(34_187_121)
@@ -241,7 +244,7 @@ impl MapData {
         } else {
             y_rot + 8.0
         };
-        (adjusted * 16.0 / 360.0) as i32 as i8
+        jcast::i2b(jcast::d2i(adjusted * 16.0 / 360.0))
     }
 
     /// `addDecoration`.
@@ -256,9 +259,9 @@ impl MapData {
         y_rot: f64,
         name: Option<Component>,
     ) {
-        let scaling = (1i32 << self.scale) as f32;
-        let xd = (x - f64::from(self.x_center)) as f32 / scaling;
-        let yd = (z - f64::from(self.z_center)) as f32 / scaling;
+        let scaling = jcast::i2f(1i32 << self.scale);
+        let xd = jcast::d2f(x - f64::from(self.x_center)) / scaling;
+        let yd = jcast::d2f(z - f64::from(self.z_center)) / scaling;
         let Some((kind, px, py, rot)) = self.location(kind, game_time, y_rot, xd, yd) else {
             self.remove_decoration(key);
             return;
@@ -475,11 +478,11 @@ impl MapData {
             .ok()
             .and_then(|i| self.colors.get(i))
             .copied();
-        if old != Some(value) {
+        if old == Some(value) {
+            false
+        } else {
             self.set_color(x, y, value);
             true
-        } else {
-            false
         }
     }
 
@@ -537,6 +540,11 @@ impl MapData {
     }
 
     /// `HoldingPlayer.nextUpdatePacket` of the carrier `uuid`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "redstone power, levels, map bytes and frequencies are small bounded values (0..=255)"
+    )]
     pub fn next_update_packet(&mut self, uuid: u128, id: i32) -> Option<MapItemData> {
         let (scale, locked, drawn) = (self.scale, self.locked, self.plugin_drawn);
         let colors = &self.colors;
@@ -550,7 +558,7 @@ impl MapData {
                 let row = usize::try_from(h.min_x + (h.min_y + y) * 128).unwrap_or(0);
                 let width = usize::try_from(width).unwrap_or(0);
                 if let Some(src) = colors.get(row..row + width) {
-                    out.extend(src.iter().map(|&c| c as u8));
+                    out.extend(src.iter().map(|&c| c.cast_unsigned()));
                 }
             }
             Some(MapPatch {
@@ -625,6 +633,6 @@ pub(super) fn clamp_map_coordinate(d: f32) -> i8 {
         127
     } else {
         // `deltaFromCenter * 2.0F + 0.5`: the addition is in double.
-        (f64::from(d * 2.0) + 0.5) as i32 as i8
+        jcast::i2b(jcast::d2i(f64::from(d * 2.0) + 0.5))
     }
 }

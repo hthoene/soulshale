@@ -2,7 +2,12 @@
 //! (memory and CPU from `/proc`) and what each world holds (chunks, entities, block entities
 //! and their memory). The ticks keep nothing for them beyond the tick history of
 //! [`TickTimes`](crate::tick_rate::TickTimes) and the profiler's flag.
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
+)]
 
+use soulshale_base::jcast;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -105,7 +110,7 @@ fn platform_process() -> ProcessStats {
         .ok()
         .and_then(|s| parse_stat_ticks(&s))
         .filter(|_| ticks > 0)
-        .map(|t| t as f64 / ticks as f64);
+        .map(|t| t as f64 / jcast::l2d(ticks));
     stats
 }
 
@@ -196,8 +201,10 @@ fn platform_process() -> ProcessStats {
     reason = "`c_long` is `i32` on 32-bit targets"
 )]
 fn clock_ticks_per_second() -> i64 {
-    // SAFETY: `sysconf` only reads a configuration value.
-    i64::from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) })
+    nix::unistd::sysconf(nix::unistd::SysconfVar::CLK_TCK)
+        .ok()
+        .flatten()
+        .map_or(0, i64::from)
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -329,8 +336,10 @@ pub(crate) fn snapshot(world: &ServerWorld, detail: Detail) -> WorldSnapshot {
             for (kind, pos) in kinds.clone() {
                 *types.entry(*kind).or_default() += 1;
                 if only.is_none_or(|o| o == *kind) {
-                    let chunk =
-                        ChunkPos::new((pos.x.floor() as i32) >> 4, (pos.z.floor() as i32) >> 4);
+                    let chunk = ChunkPos::new(
+                        jcast::d2i(pos.x.floor()) >> 4,
+                        jcast::d2i(pos.z.floor()) >> 4,
+                    );
                     chunks.entry(chunk).or_default().0 += 1;
                 }
             }
@@ -353,7 +362,8 @@ pub(crate) fn snapshot(world: &ServerWorld, detail: Detail) -> WorldSnapshot {
                 .map(|(pos, (entities, block_entities))| {
                     let mut in_chunk: FxHashMap<EntityTypeId, usize> = FxHashMap::default();
                     for (kind, p) in kinds.clone() {
-                        if (p.x.floor() as i32) >> 4 == pos.x && (p.z.floor() as i32) >> 4 == pos.z
+                        if jcast::d2i(p.x.floor()) >> 4 == pos.x
+                            && jcast::d2i(p.z.floor()) >> 4 == pos.z
                         {
                             *in_chunk.entry(*kind).or_default() += 1;
                         }

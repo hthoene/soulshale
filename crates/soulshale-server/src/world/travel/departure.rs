@@ -301,6 +301,7 @@ impl ServerWorld {
     /// Finds or builds the destination of an entity and adds it there; it is lost when there
     /// is no place for it (Vanilla's `teleport` returns `null`).
     pub(super) fn place_entity(&mut self, global: &Global, traveller: EntityTraveller) {
+        use soulshale_nbt::{List, Tag};
         let EntityTraveller {
             mut nbt,
             width,
@@ -389,7 +390,6 @@ impl ServerWorld {
             return;
         };
         self.portal_exit(&nbt, &mut landing);
-        use soulshale_nbt::{List, Tag};
         let doubles = |list: Option<&Tag>| match list {
             Some(Tag::List(List(v))) => v
                 .iter()
@@ -690,9 +690,9 @@ impl ServerWorld {
         y_rot: f32,
         x_rot: f32,
     ) -> Option<soulshale_nbt::Compound> {
+        use soulshale_nbt::{List, Tag};
         let mut nbt = level.save_entity(id)?;
         level.entities.despawn_kept(id);
-        use soulshale_nbt::{List, Tag};
         nbt.insert(
             "Pos",
             Tag::List(List(vec![

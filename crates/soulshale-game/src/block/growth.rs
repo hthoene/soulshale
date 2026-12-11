@@ -3,6 +3,7 @@
 //! and budding amethyst (`CropBlock`, `StemBlock`, `SugarCaneBlock`, …).
 
 use soulshale_abi::events::event::{BLOCK_FADE, BLOCK_GROW, BLOCK_SPREAD};
+use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockId, BlockState, ids};
@@ -83,7 +84,7 @@ fn growth_speed(level: &Level, block: BlockId, pos: BlockPos) -> f32 {
 
 /// `random.nextInt((int)(25.0F / growthSpeed) + 1) == 0`.
 fn grows(level: &mut Level, speed: f32) -> bool {
-    let bound = (25.0_f32 / speed) as i32 + 1;
+    let bound = jcast::f2i(25.0_f32 / speed) + 1;
     level.random().next_int_bounded(bound) == 0
 }
 
@@ -129,7 +130,7 @@ pub(super) fn stem_random_tick(level: &mut Level, state: BlockState, pos: BlockP
         );
         return;
     }
-    let direction = HORIZONTAL[level.random().next_int_bounded(4) as usize];
+    let direction = HORIZONTAL[jcast::index(level.random().next_int_bounded(4))];
     let target = pos.relative(direction);
     let below = level.block(target.below());
     let (fruit, attached, support) = if block == ids::PUMPKIN_STEM {
@@ -265,16 +266,8 @@ pub(super) fn bamboo_random_tick(level: &mut Level, state: BlockState, pos: Bloc
             }
         }
     }
-    let age = if state.int("age") != Some(1) && !two_below.is(ids::BAMBOO) {
-        0
-    } else {
-        1
-    };
-    let stage = if (height < 11 || level.random().next_float() >= 0.25) && height != 15 {
-        0
-    } else {
-        1
-    };
+    let age = i32::from(!(state.int("age") != Some(1) && !two_below.is(ids::BAMBOO)));
+    let stage = i32::from(!((height < 11 || level.random().next_float() >= 0.25) && height != 15));
     he::set_block_and_update(
         level,
         BLOCK_SPREAD,
@@ -470,7 +463,7 @@ pub(super) fn budding_amethyst_random_tick(level: &mut Level, _state: BlockState
     if level.random().next_int_bounded(5) != 0 {
         return;
     }
-    let direction = Direction::ALL[level.random().next_int_bounded(6) as usize];
+    let direction = Direction::ALL[jcast::index(level.random().next_int_bounded(6))];
     let target = pos.relative(direction);
     let current = level.block(target);
     let facing_here = current.direction("facing") == Some(direction);
@@ -605,7 +598,7 @@ pub(super) fn chorus_flower_random_tick(level: &mut Level, state: BlockState, po
         }
         let mut branched = false;
         for _ in 0..attempts {
-            let direction = HORIZONTAL[level.random().next_int_bounded(4) as usize];
+            let direction = HORIZONTAL[jcast::index(level.random().next_int_bounded(4))];
             let target = pos.relative(direction);
             if level.block(target).is_air()
                 && level.block(target.below()).is_air()
@@ -700,7 +693,7 @@ pub(super) fn vine_random_tick(level: &mut Level, state: BlockState, pos: BlockP
     if !level.settings.spread_vines || level.random().next_int_bounded(4) != 0 {
         return;
     }
-    let test = Direction::ALL[level.random().next_int_bounded(6) as usize];
+    let test = Direction::ALL[jcast::index(level.random().next_int_bounded(6))];
     let above_pos = pos.above();
     let vine = ids::VINE.default_state();
     if is_horizontal(test) && !state.flag(vine_face(test)) {

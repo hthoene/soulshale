@@ -1,6 +1,7 @@
 //! Structure processors (`StructureProcessor`, registry `worldgen/structure_processor`) and
 //! processor lists (`StructureProcessorList`, registry `worldgen/processor_list`).
 
+use soulshale_base::jcast;
 use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
@@ -309,14 +310,16 @@ impl StructureProcessor {
         let mut capped_random = LegacyRandom::new(level.seed())
             .fork_positional()
             .at(position.x, position.y, position.z);
-        let max_to_replace = limit.sample(&mut capped_random).min(processed.len() as i32);
+        let max_to_replace = limit
+            .sample(&mut capped_random)
+            .min(jcast::len(processed.len()));
         if max_to_replace < 1 {
             return;
         }
         // `Util.toShuffledList(IntStream.range(0, size), random)`.
         let mut indices: Vec<usize> = (0..processed.len()).collect();
         for i in (2..=indices.len()).rev() {
-            let swap_to = capped_random.next_int_bounded(i as i32) as usize;
+            let swap_to = jcast::index(capped_random.next_int_bounded(jcast::len(i)));
             indices.swap(i - 1, swap_to);
         }
         let mut replaced = 0;
@@ -363,7 +366,7 @@ impl BlockAge<'_> {
             ids::MOSSY_STONE_BRICKS.default_state(),
             random_facing_stairs(self.random, ids::MOSSY_STONE_BRICK_STAIRS),
         ];
-        Some(self.pick(&non_mossy, &mossy))
+        Some(self.pick(non_mossy, mossy))
     }
 
     fn stairs(self, state: BlockState) -> Option<BlockState> {
@@ -378,7 +381,7 @@ impl BlockAge<'_> {
             with_properties_of(ids::MOSSY_STONE_BRICK_STAIRS, state),
             ids::MOSSY_STONE_BRICK_SLAB.default_state(),
         ];
-        Some(self.pick(&non_mossy, &mossy))
+        Some(self.pick(non_mossy, mossy))
     }
 
     fn slab(self, state: BlockState) -> Option<BlockState> {
@@ -396,13 +399,13 @@ impl BlockAge<'_> {
     }
 
     /// `getRandomBlock(random, nonMossyBlocks, mossyBlocks)`.
-    fn pick(self, non_mossy: &[BlockState; 2], mossy: &[BlockState; 2]) -> BlockState {
+    fn pick(self, non_mossy: [BlockState; 2], mossy: [BlockState; 2]) -> BlockState {
         let blocks = if self.random.next_float() < self.mossiness {
             mossy
         } else {
             non_mossy
         };
-        blocks[self.random.next_int(2) as usize]
+        blocks[jcast::index(self.random.next_int(2))]
     }
 }
 
@@ -411,9 +414,9 @@ fn random_facing_stairs(random: &mut dyn TemplateRandom, stairs: BlockId) -> Blo
     const FACINGS: [&str; 4] = ["north", "east", "south", "west"];
     const HALVES: [&str; 2] = ["top", "bottom"];
     let state = stairs.default_state();
-    let facing = FACINGS[random.next_int(4) as usize];
+    let facing = FACINGS[jcast::index(random.next_int(4))];
     let state = state.with("facing", facing).unwrap_or(state);
-    let half = HALVES[random.next_int(2) as usize];
+    let half = HALVES[jcast::index(random.next_int(2))];
     state.with("half", half).unwrap_or(state)
 }
 

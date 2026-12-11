@@ -71,23 +71,18 @@ pub(super) fn drop_resources(
                     .roll_block(level, pos, &loot, &mut random, &mut stacks);
             }
             level.restore_random(random);
+        } else if let (Some(key), Some(sequences)) = (
+            data.loot.block_sequence(state),
+            ctx.level.random_sequences(),
+        ) {
+            let mut sequences = sequences
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            data.loot
+                .block_drops(&loot, sequences.get(key), &mut stacks);
         } else {
-            match (
-                data.loot.block_sequence(state),
-                ctx.level.random_sequences(),
-            ) {
-                (Some(key), Some(sequences)) => {
-                    let mut sequences = sequences
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    data.loot
-                        .block_drops(&loot, sequences.get(key), &mut stacks);
-                }
-                _ => {
-                    let mut rng = LevelRandom(&mut *ctx.level);
-                    data.loot.block_drops(&loot, &mut rng, &mut stacks);
-                }
-            }
+            let mut rng = LevelRandom(&mut *ctx.level);
+            data.loot.block_drops(&loot, &mut rng, &mut stacks);
         }
     }
     if ctx.hooks.wants(soulshale_abi::events::event::BLOCK_DROP) {

@@ -1,6 +1,6 @@
 //! Startup, the tick loop (a port of Vanilla's `MinecraftServer.runServer`), world threads,
 //! global phases, autosave, config reload and shutdown.
-
+use soulshale_base::jcast;
 use std::collections::VecDeque;
 use std::fs::{self, File};
 use std::io::Write as _;
@@ -592,6 +592,10 @@ impl Server {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .record_tick(self.tick_count, started, elapsed_nanos);
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "tick durations stay far below 2^52 nanoseconds"
+        )]
         let elapsed = elapsed_nanos as f64;
         self.average_tick_nanos = self.average_tick_nanos * 0.8 + elapsed * 0.2;
         if let Some(log) = &mut self.tick_log {
@@ -932,7 +936,7 @@ impl Server {
 
     /// G2: player list and autosave.
     fn global_post_phase(&mut self) {
-        let online = self.global.players.listed_count();
+        let online = self.global.players.count();
         let properties = &self.config.properties;
         if let Some(net) = self.net.as_mut() {
             net.set_online(online);
@@ -958,7 +962,7 @@ impl Server {
                 self.tick_count.is_multiple_of(20),
             );
             if sample_due || (query_due && properties.enable_query) {
-                let players = self.global.players.listed();
+                let players = self.global.players.snapshot();
                 if sample_due {
                     let listed: Vec<(String, u128, bool)> = players
                         .iter()
@@ -971,7 +975,7 @@ impl Server {
                     let mut plugins = self.global.plugins.list();
                     plugins.retain(|_| self.config.server.admin.query_plugins);
                     net.query
-                        .set_plugins(crate::commands::plugins_cmd::query_plugins(
+                        .set_plugins(&crate::commands::plugins_cmd::query_plugins(
                             &self.global.version,
                             &plugins,
                         ));
@@ -1141,9 +1145,21 @@ impl Server {
     /// An RCON command (`DedicatedServer.runCommand`): run like a console command, its
     /// feedback (also of what runs in other worlds) goes to `reply`.
     pub(crate) fn run_rcon_command(&mut self, line: String, address: String, reply: RconReply) {
+        let out = crate::commands::RconOutput::new(address);
+        self.run_remote_command(line, out, reply);
+    }
+
+    /// An RCON command or one of the control socket ([`crate::control`]): its feedback goes to
+    /// `reply`.
+    pub(crate) fn run_remote_command(
+        &mut self,
+        line: String,
+        out: crate::commands::RconOutput,
+        reply: RconReply,
+    ) {
         let global = Arc::clone(&self.global);
         self.run_on_overworld(move |w, others| {
-            crate::commands::run_rcon_command(w, others, &global, &line, address, reply);
+            crate::commands::run_rcon_command(w, others, &global, &line, out, reply);
         });
     }
 
@@ -1292,21 +1308,18 @@ impl Server {
         finished.plugins = self.global.plugins.stop_timings();
         let global = Arc::clone(&self.global);
         let dir = self.dir.join("profiles");
-        self.gather_worlds(
-            |w| w.take_profile(),
-            move |worlds| {
-                let worlds: Vec<_> = worlds.into_iter().flatten().collect();
-                match finished.kind {
-                    crate::profiler::Kind::Profile => {
-                        crate::commands::profile_finished(&global, &dir, &finished, &worlds);
-                    }
-                    crate::profiler::Kind::Lag => {
-                        crate::commands::lag_finished(&global, &finished, &worlds);
-                    }
+        self.gather_worlds(super::world::ServerWorld::take_profile, move |worlds| {
+            let worlds: Vec<_> = worlds.into_iter().flatten().collect();
+            match finished.kind {
+                crate::profiler::Kind::Profile => {
+                    crate::commands::profile_finished(&global, &dir, &finished, &worlds);
                 }
-                global.diagnostics.profiler.collected();
-            },
-        );
+                crate::profiler::Kind::Lag => {
+                    crate::commands::lag_finished(&global, &finished, &worlds);
+                }
+            }
+            global.diagnostics.profiler.collected();
+        });
     }
 
     /// Ticks until the next autosave (Vanilla's `computeNextAutosaveInterval`).
@@ -1316,11 +1329,11 @@ impl Server {
             VanillaOr::Vanilla => {
                 let tick_rate = self.global.tick_rate();
                 let rate = if tick_rate.is_sprinting() {
-                    1e9 / (self.average_tick_nanos as f32 + 1.0)
+                    1e9 / (jcast::d2f(self.average_tick_nanos) + 1.0)
                 } else {
                     tick_rate.tick_rate()
                 };
-                ((rate * AUTOSAVE_SECONDS) as i64).max(100)
+                jcast::f2l(rate * AUTOSAVE_SECONDS).max(100)
             }
         }
     }

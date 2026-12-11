@@ -460,6 +460,10 @@ fn move_blocks(
 /// Orders the entries of a Java `HashMap<BlockPos, _>` like its iteration: by bucket of the
 /// spread `BlockPos.hashCode()`, in insertion order within a bucket. `max_size` is the most
 /// entries the map held (its table never shrinks).
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
+)]
 fn java_hash_order(entries: &mut [(BlockPos, BlockState, bool)], max_size: usize) {
     let mut capacity: u32 = 16;
     while max_size as u32 > capacity / 4 * 3 {
@@ -467,11 +471,12 @@ fn java_hash_order(entries: &mut [(BlockPos, BlockState, bool)], max_size: usize
     }
     let mask = capacity - 1;
     entries.sort_by_key(|(pos, _, _)| {
-        let h = pos
+        let h = (pos
             .y
             .wrapping_add(pos.z.wrapping_mul(31))
             .wrapping_mul(31)
-            .wrapping_add(pos.x) as u32;
+            .wrapping_add(pos.x))
+        .cast_unsigned();
         (h ^ (h >> 16)) & mask
     });
 }

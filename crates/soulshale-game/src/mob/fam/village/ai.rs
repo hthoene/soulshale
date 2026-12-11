@@ -337,7 +337,10 @@ fn raid_active(t: &mut Tick<'_, '_>) -> bool {
 /// `raidExistsAndNotVictory` (true for a victory, like Vanilla's).
 fn raid_victory(t: &mut Tick<'_, '_>) -> bool {
     let pos = t.block_pos();
-    t.ents.raids.raid_at(pos).is_some_and(|r| r.is_victory())
+    t.ents
+        .raids
+        .raid_at(pos)
+        .is_some_and(crate::raid::Raid::is_victory)
 }
 
 /// The brain of a villager (`BRAIN_PROVIDER` with `VillagerGoalPackages`).
@@ -979,7 +982,7 @@ fn path_nodes(t: &Tick<'_, '_>, id: EntityId) -> Option<(Option<BlockPos>, Block
         .next
         .checked_sub(1)
         .and_then(|i| path.nodes.get(i))
-        .map(|n| n.pos());
+        .map(crate::mob::path::PathNode::pos);
     Some((prev, next))
 }
 

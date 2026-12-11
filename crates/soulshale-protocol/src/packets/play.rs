@@ -808,7 +808,9 @@ mod entities {
                     start.encode(out);
                     for (ticks, d) in steps {
                         write_varint(out, *ticks);
-                        d.iter().for_each(|v| v.encode(out));
+                        for v in d {
+                            v.encode(out);
+                        }
                     }
                 }
             }
@@ -1106,7 +1108,10 @@ mod entities {
 
     impl Encode for PlayerInfoUpdate {
         fn encode(&self, out: &mut Vec<u8>) {
-            use info_action::*;
+            use info_action::{
+                ADD_PLAYER, INITIALIZE_CHAT, UPDATE_DISPLAY_NAME, UPDATE_GAME_MODE, UPDATE_HAT,
+                UPDATE_LATENCY, UPDATE_LIST_ORDER, UPDATE_LISTED,
+            };
             let a = self.actions;
             out.push(a);
             crate::codec::write_len(out, self.entries.len());
@@ -1153,7 +1158,10 @@ mod entities {
 
     impl Decode for PlayerInfoUpdate {
         fn decode(r: &mut Reader<'_>) -> Result<Self> {
-            use info_action::*;
+            use info_action::{
+                ADD_PLAYER, INITIALIZE_CHAT, UPDATE_DISPLAY_NAME, UPDATE_GAME_MODE, UPDATE_HAT,
+                UPDATE_LATENCY, UPDATE_LIST_ORDER, UPDATE_LISTED,
+            };
             let a = r.u8()?;
             let n = r.len_prefix("player info entries", 1 << 16, 16)?;
             let mut entries = Vec::with_capacity(n);

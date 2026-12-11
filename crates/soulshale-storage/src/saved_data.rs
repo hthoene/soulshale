@@ -133,7 +133,7 @@ mod tests {
     struct Counter(AtomicBool);
 
     impl SavedData for Counter {
-        fn id(&self) -> &str {
+        fn id(&self) -> &'static str {
             "soulshale:counter"
         }
 

@@ -1,5 +1,6 @@
 //! `SimplexNoise`: 2D and 3D simplex noise in `double`, rounded to `float` at the end.
 
+use soulshale_base::jcast;
 use soulshale_base::math::floor;
 use soulshale_base::random::RandomSource;
 
@@ -48,7 +49,7 @@ impl SimplexNoise {
             0.0
         } else {
             t0 *= t0;
-            let g = &GRADIENT[index as usize];
+            let g = &GRADIENT[jcast::index(index)];
             t0 * t0 * (f64::from(g[0]) * x + f64::from(g[1]) * y + f64::from(g[2]) * z)
         }
     }
@@ -83,7 +84,7 @@ impl Octave for SimplexNoise {
         let n0 = Self::corner_noise(gi0, x0, y0, 0.0, 0.5);
         let n1 = Self::corner_noise(gi1, x1, y1, 0.0, 0.5);
         let n2 = Self::corner_noise(gi2, x2, y2, 0.0, 0.5);
-        (70.0 * (n0 + n1 + n2)) as f32
+        jcast::d2f(70.0 * (n0 + n1 + n2))
     }
 
     fn get(&self, x: f64, y: f64, z: f64) -> f32 {
@@ -136,7 +137,7 @@ impl Octave for SimplexNoise {
         let n1 = Self::corner_noise(gi1, x1, y1, z1, 0.6);
         let n2 = Self::corner_noise(gi2, x2, y2, z2, 0.6);
         let n3 = Self::corner_noise(gi3, x3, y3, z3, 0.6);
-        (32.0 * (n0 + n1 + n2 + n3)) as f32
+        jcast::d2f(32.0 * (n0 + n1 + n2 + n3))
     }
 
     /// `Noise.addToVolume`: the default point-by-point loop.
@@ -148,7 +149,7 @@ impl Octave for SimplexNoise {
         y_scale: f64,
         amplitude: f32,
     ) {
-        let size_y = volume.size_y as usize;
+        let size_y = jcast::index(volume.size_y);
         let mut columns = buffer[..volume.len()].chunks_exact_mut(size_y);
         for index_z in 0..volume.size_z {
             let z = f64::from(volume.block_z(index_z)) * xz_scale;

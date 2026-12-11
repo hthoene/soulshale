@@ -33,7 +33,7 @@ decl! {
             /// (the workstations above and `minecraft:enchantment`): it works as one the block
             /// opened (the anvil wears and breaks with use, the enchanting table counts the
             /// bookshelves around it, the menu closes when the block is gone or the player
-            /// walks away, as Vanilla's `stillValid`). Records before 2.3 end before it.
+            /// walks away, as Vanilla's `stillValid`). Records before 1.3 end before it.
             pub bound: Bool,
             /// Since 1.3. The workstation's position with `bound`.
             pub block: BlockPos,

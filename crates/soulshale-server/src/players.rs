@@ -483,6 +483,10 @@ impl WorldPlayers {
     }
 
     /// The player part of the entity tick (`ServerPlayer.tick`).
+    #[allow(
+        clippy::unused_self,
+        reason = "one per-tick hook shape for all player systems; the call site stays the same"
+    )]
     pub(crate) fn tick_entities(&mut self, entities: &mut Entities) {
         for (_, player) in entities.all_players_mut() {
             player.connection.movement.tick_client_load_timeout();
@@ -710,7 +714,6 @@ pub fn player_actor(
         own_mining: soulshale_game::player::play::own_mining(&effects.modifiers),
         luck: effects.attribute(soulshale_game::effect::attribute::Attribute::LUCK, 0.0) as f32,
         dead: survival.is_dead_or_dying(),
-        vanished: false,
     }
 }
 

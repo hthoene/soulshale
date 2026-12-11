@@ -51,13 +51,15 @@ pub fn write_payload(tag: &Tag, out: &mut Vec<u8>) -> Result<()> {
         }
         Tag::IntArray(v) => {
             write_len(v.len(), out)?;
-            v.iter()
-                .for_each(|x| out.extend_from_slice(&x.to_be_bytes()));
+            for x in v {
+                out.extend_from_slice(&x.to_be_bytes());
+            }
         }
         Tag::LongArray(v) => {
             write_len(v.len(), out)?;
-            v.iter()
-                .for_each(|x| out.extend_from_slice(&x.to_be_bytes()));
+            for x in v {
+                out.extend_from_slice(&x.to_be_bytes());
+            }
         }
         Tag::String(s) => write_string(s, out)?,
         Tag::List(l) => write_list(l, out)?,

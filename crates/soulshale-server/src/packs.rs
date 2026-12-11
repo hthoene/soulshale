@@ -67,29 +67,26 @@ pub(crate) fn select(
             .map(|f| (*f).to_owned())
             .collect()
     };
-    let (config, features, init) = match LevelData::read(level_dir).ok().flatten() {
-        Some(level) => {
-            let config = level
-                .data_packs()
-                .map_or_else(DataPackConfig::vanilla, |(enabled, disabled)| {
-                    DataPackConfig { enabled, disabled }
-                });
-            let features = level.enabled_features().map_or_else(defaults, |f| {
-                f.into_iter()
-                    .filter(|f| repository::FEATURE_FLAGS.contains(&f.as_str()))
-                    .collect()
+    let (config, features, init) = if let Some(level) = LevelData::read(level_dir).ok().flatten() {
+        let config = level
+            .data_packs()
+            .map_or_else(DataPackConfig::vanilla, |(enabled, disabled)| {
+                DataPackConfig { enabled, disabled }
             });
-            (config, features, false)
-        }
-        None => {
-            // `Splitter.on(',').trimResults()`.
-            let split = |s: &str| s.split(',').map(|p| p.trim().to_owned()).collect();
-            let config = DataPackConfig {
-                enabled: split(initial.0),
-                disabled: split(initial.1),
-            };
-            (config, defaults(), true)
-        }
+        let features = level.enabled_features().map_or_else(defaults, |f| {
+            f.into_iter()
+                .filter(|f| repository::FEATURE_FLAGS.contains(&f.as_str()))
+                .collect()
+        });
+        (config, features, false)
+    } else {
+        // `Splitter.on(',').trimResults()`.
+        let split = |s: &str| s.split(',').map(|p| p.trim().to_owned()).collect();
+        let config = DataPackConfig {
+            enabled: split(initial.0),
+            disabled: split(initial.1),
+        };
+        (config, defaults(), true)
     };
     let mut repo = PackRepository::new(vanilla, level_dir.join("datapacks"));
     let (config, features) = repository::configure(&mut repo, &config, &features, init);
@@ -249,6 +246,10 @@ impl DataPacks {
 
     /// The end of `reloadResources` on the server thread: the new tags and functions
     /// (`#minecraft:load` runs next tick); players and joining clients get the tags.
+    #[allow(
+        clippy::unused_self,
+        reason = "applies the reload of this pack state; the global holds what it swaps"
+    )]
     fn apply(&self, global: &Global, reloaded: Reloaded, network: Option<&soulshale_net::Network>) {
         if let Some((tags, network_tags)) = reloaded.tags {
             global.systems.set_tags(tags);
@@ -294,12 +295,12 @@ impl DataPacks {
 /// worker thread and swaps the results in at the next global pre-phase. A failure restores
 /// the previous selection, unless another reload followed, and is reported to `source` with
 /// `commands.reload.failure`.
-pub(crate) fn reload(global: &Global, ids: Vec<String>, source: CommandSource) {
+pub(crate) fn reload(global: &Global, ids: &[String], source: &CommandSource) {
     let Some(global) = global.arc() else {
         return;
     };
-    let packs = global.packs.repository().packs(&ids);
-    let previous = global.packs.select(&global, &ids);
+    let packs = global.packs.repository().packs(ids);
+    let previous = global.packs.select(&global, ids);
     let generation = global
         .packs
         .generation
@@ -343,6 +344,6 @@ pub(crate) fn reload(global: &Global, ids: Vec<String>, source: CommandSource) {
         .name("Reload".to_owned())
         .spawn(work);
     if let Err(e) = spawned {
-        failed(&global, &source, &e);
+        failed(&global, source, &e);
     }
 }

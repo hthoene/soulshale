@@ -9,10 +9,18 @@
 //!
 //! Compared per chunk: block hashes per section, the four final heightmaps, post-processing
 //! marks, block entities (position and id) and scheduled block and fluid ticks.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "test data: golden counts, indices and hashes fit the target types"
+)]
 
 mod common;
 
+use soulshale_base::jcast;
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use serde_json::{Value, json};
@@ -74,8 +82,8 @@ impl Generators {
                 let spec = DimensionSpec {
                     noise_settings: dimension,
                     biome_source: &source,
-                    min_y: int(&area["min_y"]) as i32,
-                    height: int(&area["height"]) as i32,
+                    min_y: jcast::l2i(int(&area["min_y"])),
+                    height: jcast::l2i(int(&area["height"])),
                     has_sky_light: dimension == "minecraft:overworld",
                 };
                 TerrainGenerator::new(common::packs(), spec, seed).expect("generator")
@@ -97,7 +105,7 @@ fn terrain(generator: &TerrainGenerator, center: ChunkPos, radius: i32) -> Vec<P
         })
         .collect();
     generator.generate_biomes(&mut biomes);
-    let at = |dx: i32, dz: i32| ((dz + outer) * side + dx + outer) as usize;
+    let at = |dx: i32, dz: i32| jcast::index((dz + outer) * side + dx + outer);
     let mut jobs = Vec::new();
     for dz in -radius..=radius {
         for dx in -radius..=radius {
@@ -168,7 +176,7 @@ impl Snapshot {
         });
         let mut post_processing = vec![(0_i64, 0_i64); chunk.sections().len()];
         for &(x, y, z) in chunk.post_processing() {
-            let packed = ((x & 15) | ((y & 15) << 4) | ((z & 15) << 8)) as i16;
+            let packed = jcast::i2s((x & 15) | ((y & 15) << 4) | ((z & 15) << 8));
             let entry = &mut post_processing[chunk.section_index(y)];
             entry.0 += 1;
             entry.1 = entry.1.wrapping_mul(31).wrapping_add(i64::from(packed));
@@ -190,7 +198,10 @@ impl Snapshot {
             heightmaps,
             post_processing,
             block_entities,
-            block_ticks: tick_hash(chunk.block_ticks().ticks(), |b| b.name()),
+            block_ticks: tick_hash(
+                chunk.block_ticks().ticks(),
+                soulshale_data::block::BlockId::name,
+            ),
             fluid_ticks: tick_hash(chunk.fluid_ticks().ticks(), |f| {
                 soulshale_data::registry::FLUID.name(f).unwrap_or("")
             }),
@@ -220,7 +231,7 @@ impl Snapshot {
             if a != e {
                 out.push(format!(
                     "{at} section {index} (y {}): blocks differ",
-                    min_y + index as i32 * 16
+                    min_y + jcast::len(index) * 16
                 ));
             }
         }
@@ -265,9 +276,9 @@ impl Snapshot {
 
 fn block_entity(v: &Value) -> (i32, i32, i32, String) {
     (
-        int(&v[0]) as i32,
-        int(&v[1]) as i32,
-        int(&v[2]) as i32,
+        jcast::l2i(int(&v[0])),
+        jcast::l2i(int(&v[1])),
+        jcast::l2i(int(&v[2])),
         v[3].as_str().unwrap_or_default().to_owned(),
     )
 }
@@ -306,14 +317,16 @@ fn report(what: &str, total: usize, skipped: &[String], failures: &[(String, Vec
         total - skipped.len()
     );
     if !skipped.is_empty() {
-        text += &format!(
+        let _ = write!(
+            text,
             " ({} not run: Vanilla could not run them in the harness: {})",
             skipped.len(),
             skipped.join(", ")
         );
     }
     if !failures.is_empty() {
-        text += &format!(
+        let _ = write!(
+            text,
             "\nmismatching ({}): {}",
             failures.len(),
             failures
@@ -323,12 +336,12 @@ fn report(what: &str, total: usize, skipped: &[String], failures: &[(String, Vec
                 .join(", ")
         );
         for (name, diffs) in failures {
-            text += &format!("\n{name}:");
+            let _ = write!(text, "\n{name}:");
             for diff in diffs.iter().take(MAX_DIFFS) {
-                text += &format!("\n    {diff}");
+                let _ = write!(text, "\n    {diff}");
             }
             if diffs.len() > MAX_DIFFS {
-                text += &format!("\n    ... {} more", diffs.len() - MAX_DIFFS);
+                let _ = write!(text, "\n    ... {} more", diffs.len() - MAX_DIFFS);
             }
         }
     }
@@ -371,8 +384,8 @@ fn placed_features_match_vanilla() {
         let index = int(&feature["area"]) as usize;
         let area = &areas[index];
         let generator = generators.get(area);
-        let center = ChunkPos::new(int(&area["x"]) as i32, int(&area["z"]) as i32);
-        let min_y = int(&area["min_y"]) as i32;
+        let center = ChunkPos::new(jcast::l2i(int(&area["x"])), jcast::l2i(int(&area["z"])));
+        let min_y = jcast::l2i(int(&area["min_y"]));
         let expected_terrain: Vec<Snapshot> = list(&area["chunks"])
             .iter()
             .map(Snapshot::from_golden)
@@ -395,14 +408,14 @@ fn placed_features_match_vanilla() {
         };
         let origin = &feature["origin"];
         let origin = BlockPos::new(
-            int(&origin[0]) as i32,
-            int(&origin[1]) as i32,
-            int(&origin[2]) as i32,
+            jcast::l2i(int(&origin[0])),
+            jcast::l2i(int(&origin[1])),
+            jcast::l2i(int(&origin[2])),
         );
         let biome_check = feature["biome_check"].as_bool().expect("biome_check");
         let (seed_index, step) = (
-            int(&feature["feature_seed"][0]) as i32,
-            int(&feature["feature_seed"][1]) as i32,
+            jcast::l2i(int(&feature["feature_seed"][0])),
+            jcast::l2i(int(&feature["feature_seed"][1])),
         );
 
         let mut placed = chunks.clone();
@@ -447,7 +460,7 @@ fn placed_features_match_vanilla() {
                 for e in list(&feature["block_entities"]) {
                     let entity = block_entity(e);
                     let chunk = ChunkPos::new(entity.0 >> 4, entity.2 >> 4);
-                    let i = ((chunk.z - center.z + 1) * 3 + chunk.x - center.x + 1) as usize;
+                    let i = jcast::index((chunk.z - center.z + 1) * 3 + chunk.x - center.x + 1);
                     expected[i].block_entities.push(entity);
                 }
                 for (chunk, expected) in placed.iter().zip(&expected) {
@@ -475,10 +488,10 @@ fn decoration_matches_vanilla() {
     let mut failures = Vec::new();
     for area in decorations {
         let generator = generators.get(area);
-        let center = ChunkPos::new(int(&area["x"]) as i32, int(&area["z"]) as i32);
-        let min_y = int(&area["min_y"]) as i32;
+        let center = ChunkPos::new(jcast::l2i(int(&area["x"])), jcast::l2i(int(&area["z"])));
+        let min_y = jcast::l2i(int(&area["min_y"]));
         // Chunks within `radius` are decorated row by row, or in the reverse order.
-        let radius = area["radius"].as_i64().unwrap_or(1) as i32;
+        let radius = jcast::l2i(area["radius"].as_i64().unwrap_or(1));
         let sign = if area["reversed"].as_bool().unwrap_or(false) {
             -1
         } else {
@@ -543,7 +556,10 @@ fn slot_decoration_matches_vanilla() {
     let area = &list(&golden["decorations"])[0];
     let dimension = area["dimension"].as_str().expect("dimension");
     let seed = int(&area["seed"]);
-    let (min_y, height) = (int(&area["min_y"]) as i32, int(&area["height"]) as i32);
+    let (min_y, height) = (
+        jcast::l2i(int(&area["min_y"])),
+        jcast::l2i(int(&area["height"])),
+    );
     let source = biome_source(dimension);
     let has_sky_light = dimension == "minecraft:overworld";
     let spec = DimensionSpec {
@@ -558,7 +574,7 @@ fn slot_decoration_matches_vanilla() {
         dimension: dimension.to_owned(),
         dir: std::env::temp_dir(),
         min_y,
-        height: height as u32,
+        height: height.cast_unsigned(),
         seed,
         has_sky_light,
         default_biome: generator.biomes().id_of("minecraft:plains").unwrap_or(0),
@@ -571,7 +587,7 @@ fn slot_decoration_matches_vanilla() {
         air: 0,
     };
     let slot = VanillaChunkGenerator::new(generator, world);
-    let center = ChunkPos::new(int(&area["x"]) as i32, int(&area["z"]) as i32);
+    let center = ChunkPos::new(jcast::l2i(int(&area["x"])), jcast::l2i(int(&area["z"])));
     let mut chunks: HashMap<ChunkPos, Arc<slots::ProtoChunk>> = HashMap::new();
     let mut step = |status: ChunkStatus, radius: i32| {
         for dz in -radius..=radius {

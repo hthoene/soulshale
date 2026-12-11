@@ -6,6 +6,7 @@
 //! up; a shrieker that can summon then answers: at level 4 a warden emerges nearby, below
 //! that the warden's distant sounds play, and the players around get darkness.
 
+use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_data::block::{BlockId, BlockState, ids};
@@ -408,7 +409,7 @@ pub(crate) fn handle_game_event(
     let time = level.game_time();
     let projectile_owner = sculk_vibration::event_projectile_owner(level, context);
     if let Some(BlockEntity::SculkShrieker(s)) = level.block_entity_mut(pos) {
-        let distance = source.distance_to_sqr(destination).sqrt() as f32;
+        let distance = jcast::d2f(source.distance_to_sqr(destination).sqrt());
         s.vibration.add_candidate(
             Vibration {
                 event,

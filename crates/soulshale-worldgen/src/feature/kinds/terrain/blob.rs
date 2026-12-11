@@ -1,6 +1,7 @@
 //! Blob shaped features: `BlockBlobFeature`, `ReplaceBlobsFeature` and `DiskFeature`.
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockId, BlockState};
@@ -46,7 +47,7 @@ impl FeatureType for BlockBlobFeature {
             let xr = ctx.random.next_int_bounded(2);
             let yr = ctx.random.next_int_bounded(2);
             let zr = ctx.random.next_int_bounded(2);
-            let tr = (xr + yr + zr) as f32 * 0.333 + 0.5;
+            let tr = jcast::i2f(xr + yr + zr) * 0.333 + 0.5;
             let limit = f64::from(tr * tr);
             for z in -zr..=zr {
                 for y in -yr..=yr {

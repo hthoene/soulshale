@@ -133,7 +133,7 @@ pub(crate) fn slot_put(
         });
     }
     if let EntitySlot::Frame = slot {
-        return soulshale_game::decoration::hanging::set_frame_item(entities, id, stack);
+        return soulshale_game::decoration::hanging::set_frame_item(entities, id, &stack);
     }
     if let EntitySlot::MobInventory(i) = slot {
         return entities
@@ -605,21 +605,20 @@ pub(super) fn block_container(
     target: bool,
 ) -> Result<(soulshale_base::BlockPos, ContainerRef), CommandError> {
     let pos = execute::loaded_block_pos(args, name, source, env)?;
-    match ContainerRef::at(env.level, pos) {
-        Some(ContainerRef::Block(_) | ContainerRef::Double(..)) => {
-            Ok((pos, ContainerRef::Block(pos)))
-        }
-        _ => {
-            let key = if target {
-                "commands.item.target.not_a_container"
-            } else {
-                "commands.item.source.not_a_container"
-            };
-            Err(error(
-                key,
-                vec![ErrArg::Int(pos.x), ErrArg::Int(pos.y), ErrArg::Int(pos.z)],
-            ))
-        }
+    if let Some(ContainerRef::Block(_) | ContainerRef::Double(..)) =
+        ContainerRef::at(env.level, pos)
+    {
+        Ok((pos, ContainerRef::Block(pos)))
+    } else {
+        let key = if target {
+            "commands.item.target.not_a_container"
+        } else {
+            "commands.item.source.not_a_container"
+        };
+        Err(error(
+            key,
+            vec![ErrArg::Int(pos.x), ErrArg::Int(pos.y), ErrArg::Int(pos.z)],
+        ))
     }
 }
 

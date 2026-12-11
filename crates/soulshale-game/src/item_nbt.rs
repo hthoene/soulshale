@@ -272,7 +272,7 @@ mod tests {
         let mut r = Reader::new(&bytes);
         r.varint().unwrap();
         r.varint().unwrap();
-        let patch: Vec<i8> = r.take_rest().iter().map(|b| *b as i8).collect();
+        let patch: Vec<i8> = r.take_rest().iter().map(|b| (*b).cast_signed()).collect();
         let mut c = Compound::new();
         c.insert("id", "minecraft:stone");
         c.insert("count", 2);

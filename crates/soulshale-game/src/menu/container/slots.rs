@@ -233,9 +233,10 @@ impl MenuSlots for ContainerView<'_> {
     fn slot_max(&self, slot: usize) -> i32 {
         match (self.menu.kind, self.menu.source(slot)) {
             (MenuKind::BrewingStand, Some(Source::Container(0..=2)))
-            | (MenuKind::Enchantment, Some(Source::Container(0)))
-            | (MenuKind::Lectern, Some(Source::Container(0)))
-            | (MenuKind::Beacon, Some(Source::Container(0)))
+            | (
+                MenuKind::Enchantment | MenuKind::Lectern | MenuKind::Beacon,
+                Some(Source::Container(0)),
+            )
             | (MenuKind::Mount { .. }, Some(Source::Container(0..=1))) => 1,
             _ => super::super::CONTAINER_MAX,
         }
@@ -272,8 +273,7 @@ impl MenuSlots for ContainerView<'_> {
             return 1;
         }
         if let (MenuKind::BrewingStand, Some(Source::Container(0..=2)))
-        | (MenuKind::Enchantment, Some(Source::Container(0)))
-        | (MenuKind::Beacon, Some(Source::Container(0))) =
+        | (MenuKind::Enchantment | MenuKind::Beacon, Some(Source::Container(0))) =
             (self.menu.kind, self.menu.source(slot))
         {
             return 1;

@@ -1,6 +1,13 @@
 //! Composite wire types shared by many packets.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "wire packing: Vanilla's casts of the packed velocity and LpVec3 encoding, bit for bit"
+)]
 
 use crate::codec::{Decode, DecodeLimited, Encode, Error, Reader, Result, write_len, write_varint};
+use soulshale_base::jcast;
 use soulshale_nbt::{Budget, Tag};
 use std::fmt;
 
@@ -596,17 +603,17 @@ impl Encode for LpVec3 {
             out.push(0);
             return;
         }
-        let scale = len.ceil() as i64;
+        let scale = jcast::d2l(len.ceil());
         let partial = (scale & 3) != scale;
         let markers = if partial { (scale & 3) | 4 } else { scale };
-        let pack = |v: f64| ((v / scale as f64 * 0.5 + 0.5) * 32766.0 + 0.5).floor() as i64;
+        let pack = |v: f64| ((v / jcast::l2d(scale) * 0.5 + 0.5) * 32766.0 + 0.5).floor() as i64;
         let buffer =
             markers | pack(x).wrapping_shl(3) | pack(y).wrapping_shl(18) | pack(z).wrapping_shl(33);
         out.push(buffer as u8);
         out.push(buffer.wrapping_shr(8) as u8);
-        out.extend_from_slice(&(buffer.wrapping_shr(16) as i32).to_be_bytes());
+        out.extend_from_slice(&jcast::l2i(buffer.wrapping_shr(16)).to_be_bytes());
         if partial {
-            write_varint(out, scale.wrapping_shr(2) as i32);
+            write_varint(out, jcast::l2i(scale.wrapping_shr(2)));
         }
     }
 }
@@ -622,12 +629,12 @@ impl Decode for LpVec3 {
             return Ok(Self(Vec3::default()));
         }
         let middle = r.u8()?;
-        let highest = u64::from(r.i32()? as u32);
+        let highest = u64::from((r.i32()?).cast_unsigned());
         let buffer =
             highest.wrapping_shl(16) | u64::from(middle).wrapping_shl(8) | u64::from(lowest);
         let mut scale = u64::from(lowest & 3);
         if lowest & 4 != 0 {
-            scale |= u64::from(r.varint()? as u32).wrapping_shl(2);
+            scale |= u64::from((r.varint()?).cast_unsigned()).wrapping_shl(2);
         }
         let unpack =
             |v: u64| (((v & 32767) as f64).min(32766.0) * 2.0 / 32766.0 - 1.0) * scale as f64;

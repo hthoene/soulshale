@@ -1,5 +1,6 @@
 //! Ocean ruins (`OceanRuinStructure`, `OceanRuinPieces`).
 
+use soulshale_base::jcast;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -271,7 +272,7 @@ impl OceanRuinStructure {
             if positions.is_empty() {
                 continue;
             }
-            let index = random.next_int_bounded(positions.len() as i32) as usize;
+            let index = jcast::index(random.next_int_bounded(jcast::len(positions.len())));
             let pos = positions.remove(index);
             let next_rotation = Rotation::random(random);
             let next_corner = transform(
@@ -314,11 +315,11 @@ impl OceanRuinStructure {
         match self.biome_temp {
             BiomeTemp::Warm => {
                 let list = &lists[0];
-                let index = random.next_int_bounded(list.len() as i32) as usize;
+                let index = jcast::index(random.next_int_bounded(jcast::len(list.len())));
                 builder.add_piece(piece(&list[index], base_integrity));
             }
             BiomeTemp::Cold => {
-                let index = random.next_int_bounded(lists[0].len() as i32) as usize;
+                let index = jcast::index(random.next_int_bounded(jcast::len(lists[0].len())));
                 builder.add_piece(piece(&lists[0][index], base_integrity));
                 builder.add_piece(piece(&lists[1][index], 0.7));
                 builder.add_piece(piece(&lists[2][index], 0.5));

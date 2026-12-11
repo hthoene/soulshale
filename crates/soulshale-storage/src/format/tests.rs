@@ -1,3 +1,11 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    reason = "test data: small values built for the test"
+)]
+
 use super::*;
 use crate::chunk_nbt::tests::{codec, diff, golden, without};
 use crate::region::RegionFile;
@@ -61,7 +69,7 @@ fn assert_same_as_vanilla(
         let nbt = compression.decompress(&data).unwrap();
         let read =
             soulshale_nbt::read::read_named(&mut nbt.as_slice(), &mut Budget::file()).unwrap();
-        let full = anvil.read(*pos, read.clone()).unwrap().status == ChunkStatus::Full;
+        let full = anvil.read(*pos, &read).unwrap().status == ChunkStatus::Full;
         let ignored: &[&str] = if full {
             &["DataVersion"]
         } else {
@@ -313,8 +321,8 @@ fn paper_world_round_trip() {
                     }
                 }
                 assert_eq!(
-                    anvil.write(&anvil.read(pos, root).unwrap()).unwrap(),
-                    anvil.write(&anvil.read(pos, root_again).unwrap()).unwrap(),
+                    anvil.write(&anvil.read(pos, &root).unwrap()).unwrap(),
+                    anvil.write(&anvil.read(pos, &root_again).unwrap()).unwrap(),
                     "{dim} {key:?}"
                 );
             }
@@ -703,7 +711,7 @@ fn older_worlds_are_exported_and_upgraded() {
         read_all(&file, region, |read| {
             if let Some(record) = read.record? {
                 let mut raw = zstd_decompress(&record)?;
-                raw[3..7].copy_from_slice(&(old as u32).to_le_bytes());
+                raw[3..7].copy_from_slice(&old.cast_unsigned().to_le_bytes());
                 records.push((read.slot, read.meta, raw));
             }
             Ok(())
@@ -715,7 +723,7 @@ fn older_worlds_are_exported_and_upgraded() {
             .unwrap();
         for (slot, meta, raw) in records {
             let meta = RecordMeta {
-                data_version: old as u32,
+                data_version: old.cast_unsigned(),
                 ..meta
             };
             file.write(pos_of(region, slot), meta, &zstd_compress(&raw, 3).unwrap())
@@ -749,7 +757,7 @@ fn older_worlds_are_exported_and_upgraded() {
         }
         out
     };
-    let expected = chunks(&upgraded, old as u32);
+    let expected = chunks(&upgraded, old.cast_unsigned());
     assert_eq!(expected.len(), 3);
 
     let stats = export_world(
@@ -771,7 +779,7 @@ fn older_worlds_are_exported_and_upgraded() {
     )
     .unwrap();
     assert_eq!(stats.chunks, 3);
-    assert!(older_data_versions(&level).unwrap().is_empty());
+    assert_eq!(older_data_versions(&level).unwrap(), [] as [i32; 0]);
     assert_eq!(
         chunks(&OwnCodec::new(&info, 3), DATA_VERSION as u32),
         expected

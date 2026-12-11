@@ -6,6 +6,7 @@
 //! armor stands (Vanilla's `LivingEntity`). Spectators ignore plates
 //! (`isIgnoringBlockTriggers`).
 
+use soulshale_base::jcast;
 use soulshale_base::{Aabb, BlockPos, Direction};
 use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_data::entity::{EntityTypeId, ids as entity_ids};
@@ -147,8 +148,8 @@ fn signal_strength(level: &Level, state: BlockState, pos: BlockPos) -> i32 {
         Some(Kind::Weighted(max)) => {
             let count = count_entities(level, &aabb, false).min(max);
             if count > 0 {
-                let percent = count.min(max) as f32 / max as f32;
-                (percent * 15.0).ceil() as i32
+                let percent = jcast::i2f(count.min(max)) / jcast::i2f(max);
+                jcast::f2i((percent * 15.0).ceil())
             } else {
                 0
             }
@@ -377,6 +378,8 @@ pub fn entity_inside_along(
 /// tripwires and detector rails react through it. `ahead` may have the walk worked out
 /// already ([`plates_ahead`]).
 pub fn check_inside_blocks(level: &mut Level, entity: EntityId, ahead: Option<&PlatesAhead>) {
+    // `stepOn` of the block below.
+    use soulshale_world::entity::EntityFlags;
     // `isAffectedByBlocks`: not spectators.
     if level
         .entities
@@ -393,13 +396,7 @@ pub fn check_inside_blocks(level: &mut Level, entity: EntityId, ahead: Option<&P
     else {
         return;
     };
-    // `stepOn` of the block below; a vanished player's steps trigger nothing.
-    use soulshale_world::entity::EntityFlags;
-    let vanished = level
-        .entities
-        .player(entity)
-        .is_some_and(crate::player::PlayerData::vanished);
-    if flags.contains(EntityFlags::ON_GROUND) && !vanished {
+    if flags.contains(EntityFlags::ON_GROUND) {
         let on = BlockPos::containing(pos.x, pos.y - f64::from(0.2_f32), pos.z);
         // `TurtleEggBlock.stepOn`: careful (sneaking) entities spare the eggs.
         if !flags.contains(EntityFlags::CROUCHING) {
@@ -412,17 +409,14 @@ pub fn check_inside_blocks(level: &mut Level, entity: EntityId, ahead: Option<&P
         .entities
         .player_mut(entity)
         .map(|p| std::mem::take(&mut p.connection.movement.path));
-    match path {
-        Some(mut path) => {
-            crate::survival::inside::finish(&mut path, pos, pos);
-            entity_inside_along(level, entity, dims, &path, ahead);
-            if let Some(p) = level.entities.player_mut(entity) {
-                p.connection.movement.path = path;
-            }
+    if let Some(mut path) = path {
+        crate::survival::inside::finish(&mut path, pos, pos);
+        entity_inside_along(level, entity, dims, &path, ahead);
+        if let Some(p) = level.entities.player_mut(entity) {
+            p.connection.movement.path = path;
         }
-        None => {
-            let still = [crate::survival::inside::Movement::still(pos)];
-            entity_inside_along(level, entity, dims, &still, None);
-        }
+    } else {
+        let still = [crate::survival::inside::Movement::still(pos)];
+        entity_inside_along(level, entity, dims, &still, None);
     }
 }

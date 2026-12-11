@@ -82,6 +82,7 @@ fn creator(spec: &WorldCreate) -> Result<(WorldCreator<'_>, bool)> {
         spawn: (spec.size as usize >= size_of::<WorldCreate>()
             && spec.flags & world_create_flag::SPAWN != 0)
             .then_some(([spec.spawn.x, spec.spawn.y, spec.spawn.z], spec.spawn_yaw)),
+        base: WorldCreator::base_of(spec.flags),
     };
     Ok((creator, spec.flags & world_create_flag::EXISTING == 0))
 }

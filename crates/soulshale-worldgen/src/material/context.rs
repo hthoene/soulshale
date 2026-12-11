@@ -1,6 +1,7 @@
 //! `MaterialRuleContext`: the state material rules read while the surface is built, computed
 //! lazily per column and per block, and the per-chunk "compiled" state of the rule tree.
 
+use soulshale_base::jcast;
 use soulshale_chunk::BiomeId;
 
 use super::rule::{FoldedRules, StoneDepth};
@@ -86,7 +87,7 @@ impl OreBuffers {
         let row = y.wrapping_sub(volume.min_y);
         (0..volume.size_y)
             .contains(&row)
-            .then(|| start + row as usize)
+            .then(|| start + jcast::index(row))
     }
 }
 
@@ -201,11 +202,10 @@ impl<'a> MaterialRuleContext<'a> {
         let mut ore_present = 0;
         for (vein, (buffers, fns)) in ore_densities.iter().zip(&system.ore_vein_fns).enumerate() {
             let outside = fns.y_range.map_or(0.0, |r| r.2);
-            let inside = buffers.values.as_ref().is_some_and(|values| {
-                values[0]
-                    .iter()
-                    .fold(false, |any, &d| any | (d > 0.0) | d.is_nan())
-            });
+            let inside = buffers
+                .values
+                .as_ref()
+                .is_some_and(|values| values[0].iter().any(|&d| (d > 0.0) | d.is_nan()));
             if (inside || outside.is_nan() || outside > 0.0) && vein < 32 {
                 ore_present |= 1 << vein;
             }
@@ -277,7 +277,7 @@ impl<'a> MaterialRuleContext<'a> {
             buffers.column = buffers.volume.and_then(|v| {
                 let (x, z) = (block_x.wrapping_sub(v.min_x), block_z.wrapping_sub(v.min_z));
                 ((0..v.size_x).contains(&x) && (0..v.size_z).contains(&z))
-                    .then(|| ((x + z * v.size_x) * v.size_y) as usize)
+                    .then(|| jcast::index((x + z * v.size_x) * v.size_y))
             });
         }
     }
@@ -297,7 +297,7 @@ impl<'a> MaterialRuleContext<'a> {
         let row = block_y.wrapping_sub(volume.min_y);
         self.block_index = match self.column {
             Some(column) if (0..volume.size_y).contains(&row) => {
-                Some((row + column * volume.size_y) as usize)
+                Some(jcast::index(row + column * volume.size_y))
             }
             _ => None,
         };
@@ -317,13 +317,12 @@ impl<'a> MaterialRuleContext<'a> {
 
     /// `getBiome()`, cached per block.
     pub(super) fn biome(&mut self) -> BiomeId {
-        match self.biome {
-            Some(biome) => biome,
-            None => {
-                let biome = (self.biome_at)(self.block_x, self.block_y, self.block_z);
-                self.biome = Some(biome);
-                biome
-            }
+        if let Some(biome) = self.biome {
+            biome
+        } else {
+            let biome = (self.biome_at)(self.block_x, self.block_y, self.block_z);
+            self.biome = Some(biome);
+            biome
         }
     }
 
@@ -389,13 +388,13 @@ impl<'a> MaterialRuleContext<'a> {
             let secondary_surface_depth = if condition.secondary_depth_range == 0 {
                 0
             } else {
-                math::map(
+                jcast::d2i(math::map(
                     self.surface_secondary(),
                     -1.0,
                     1.0,
                     0.0,
                     f64::from(condition.secondary_depth_range),
-                ) as i32
+                ))
             };
             let bound = 1_i32
                 .wrapping_add(condition.offset)
@@ -490,7 +489,7 @@ impl<'a> MaterialRuleContext<'a> {
             if let (Some(volume), Some(values)) = (&buffers.volume, &buffers.values)
                 && let Some(start) = buffers.index(volume.min_y)
             {
-                let densities = &values[0][start..start + volume.size_y as usize];
+                let densities = &values[0][start..start + jcast::index(volume.size_y)];
                 if densities.iter().fold(false, |any, &d| any | may_place(d)) {
                     return false;
                 }
@@ -509,28 +508,25 @@ impl<'a> MaterialRuleContext<'a> {
     /// outside it.
     pub(super) fn prefilled_density(&mut self, vein: usize, which: usize) -> f32 {
         let (x, y, z) = (self.block_x, self.block_y, self.block_z);
-        match (self.block_index, self.column) {
-            (Some(_), Some(_)) => {
-                let buffers = &self.ore_densities[vein];
-                if buffers.absent {
-                    return ABSENT_DENSITY;
-                }
-                if let (Some(index), Some(values)) = (buffers.index(y), &buffers.values) {
-                    return values[which][index];
-                }
-                // Inside the expected volume but outside the vein's Y range: only the density
-                // is read there, and it is the constant outside the range.
-                self.system.ore_vein_fns[vein].y_range.map_or(0.0, |r| r.2)
+        if let (Some(_), Some(_)) = (self.block_index, self.column) {
+            let buffers = &self.ore_densities[vein];
+            if buffers.absent {
+                return ABSENT_DENSITY;
             }
-            _ => {
-                let fns = &self.system.ore_vein_fns[vein];
-                let function = if which == 0 {
-                    fns.density
-                } else {
-                    fns.richness
-                };
-                self.program.sample_value(self.samplers, function, x, y, z)
+            if let (Some(index), Some(values)) = (buffers.index(y), &buffers.values) {
+                return values[which][index];
             }
+            // Inside the expected volume but outside the vein's Y range: only the density
+            // is read there, and it is the constant outside the range.
+            self.system.ore_vein_fns[vein].y_range.map_or(0.0, |r| r.2)
+        } else {
+            let fns = &self.system.ore_vein_fns[vein];
+            let function = if which == 0 {
+                fns.density
+            } else {
+                fns.richness
+            };
+            self.program.sample_value(self.samplers, function, x, y, z)
         }
     }
 

@@ -2,6 +2,7 @@
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
+use soulshale_base::jcast;
 
 impl ServerWorld {
     /// Starts a session recording (`debug.session-recording`): saves the world and waits until
@@ -25,7 +26,10 @@ impl ServerWorld {
                 continue;
             };
             let pos = entity.pos();
-            let (cx, cz) = ((pos.x.floor() as i32) >> 4, (pos.z.floor() as i32) >> 4);
+            let (cx, cz) = (
+                jcast::d2i(pos.x.floor()) >> 4,
+                jcast::d2i(pos.z.floor()) >> 4,
+            );
             for x in cx - radius..=cx + radius {
                 for z in cz - radius..=cz + radius {
                     chunks.push(ChunkPos::new(x, z));

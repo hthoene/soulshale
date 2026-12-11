@@ -78,7 +78,7 @@ fn remote_run(host: &str, stamp: &str) -> Result<Value> {
         if !per_server.is_empty() {
             scenarios.insert(
                 scenario.name.to_owned(),
-                scenario_entry(scenario, stamp, &Value::Null, per_server),
+                scenario_entry(scenario, stamp, &Value::Null, &per_server),
             );
         }
     }
@@ -111,7 +111,7 @@ pub(super) fn scenario_entry(
     scenario: &Scenario,
     stamp: &str,
     commit: &Value,
-    results: Map<String, Value>,
+    results: &Map<String, Value>,
 ) -> Value {
     json!({
         "title": scenario.title,
@@ -396,7 +396,7 @@ pub(super) fn comparison_base(past: &[f64]) -> Option<f64> {
     v.sort_by(f64::total_cmp);
     match v.len() {
         0 => None,
-        n if n % 2 == 0 => Some((v[n / 2 - 1] + v[n / 2]) / 2.0),
+        n if n % 2 == 0 => Some(v[n / 2 - 1].midpoint(v[n / 2])),
         n => Some(v[n / 2]),
     }
 }

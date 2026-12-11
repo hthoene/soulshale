@@ -1048,7 +1048,10 @@ impl Cookies {
     /// Fresh random keys.
     pub fn new(now: Instant) -> Self {
         Self {
-            keys: [Default::default(), Default::default()],
+            keys: [
+                std::collections::hash_map::RandomState::default(),
+                std::collections::hash_map::RandomState::default(),
+            ],
             rotated: now,
         }
     }
@@ -1057,7 +1060,7 @@ impl Cookies {
     pub fn rotate(&mut self, now: Instant) {
         if now.saturating_duration_since(self.rotated) >= Duration::from_secs(5) {
             self.keys.swap(0, 1);
-            self.keys[0] = Default::default();
+            self.keys[0] = std::collections::hash_map::RandomState::default();
             self.rotated = now;
         }
     }
@@ -1305,7 +1308,7 @@ mod tests {
         let first = b.receive(&datagrams[0], now).unwrap();
         let second = b.receive(&datagrams[0], now).unwrap();
         assert_eq!(first.game, vec![b"once".to_vec()]);
-        assert!(second.game.is_empty());
+        assert!(second.game.is_empty(), "{:?}", second.game);
     }
 
     #[test]

@@ -1,4 +1,12 @@
 //! The tick rate manager: Vanilla's `/tick` state (rate, freeze, step, sprint).
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
+)]
+
+use soulshale_base::jcast;
 
 /// Nanoseconds per second.
 pub const NANOS_PER_SECOND: u64 = 1_000_000_000;
@@ -179,7 +187,7 @@ impl TickRateManager {
     fn finish_sprint(&mut self) -> SprintReport {
         let completed = self.scheduled_sprint_ticks - self.remaining_sprint_ticks;
         let millis = (self.sprint_time_spent as f64).max(1.0) / 1e6;
-        let ticks_per_second = (1000.0 * completed as f64 / millis) as i32;
+        let ticks_per_second = jcast::d2i(1000.0 * completed as f64 / millis);
         let mspt = if completed == 0 {
             f64::from(self.nanos_per_tick as f32 / 1e6)
         } else {

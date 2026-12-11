@@ -26,6 +26,10 @@ impl PathFinder {
 
     // --- `WalkNodeEvaluator` ----------------------------------------------------------------
 
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "same signature as its siblings; Vanilla's counterpart may return null"
+    )]
     pub(super) fn start(&mut self, eval: &Eval<'_>) -> Option<u32> {
         let mob = eval.mob;
         let blocks = eval.blocks;
@@ -108,6 +112,9 @@ impl PathFinder {
         out: &mut [u32; 32],
         pos: u32,
     ) -> usize {
+        // `Direction.Plane.HORIZONTAL`: north, east, south, west; 2D data values are
+        // south 0, west 1, north 2, east 3.
+        const DIRS: [(i32, i32, usize); 4] = [(0, -1, 2), (1, 0, 3), (0, 1, 0), (-1, 0, 1)];
         let (px, py, pz) = {
             let n = self.n(pos);
             (n.x, n.y, n.z)
@@ -116,9 +123,6 @@ impl PathFinder {
         let jump_size = self.jump_size(eval, px, py, pz);
         let current = self.cached_type(eval, px, py, pz);
         let height = self.floor_level(eval, BlockPos::new(px, py, pz));
-        // `Direction.Plane.HORIZONTAL`: north, east, south, west; 2D data values are
-        // south 0, west 1, north 2, east 3.
-        const DIRS: [(i32, i32, usize); 4] = [(0, -1, 2), (1, 0, 3), (0, 1, 0), (-1, 0, 1)];
         let mut reusable = [NONE; 4];
         for &(dx, dz, d2) in &DIRS {
             let node = self.find_accepted_node(
@@ -200,6 +204,10 @@ impl PathFinder {
     }
 
     /// `getFloorLevel`: the middle of floatable water for floating or amphibious mobs.
+    #[allow(
+        clippy::unused_self,
+        reason = "Vanilla instance method, kept as a method of its type like in Java"
+    )]
     pub(super) fn floor_level(&self, eval: &Eval<'_>, pos: BlockPos) -> f64 {
         if let Some(world) = eval.world
             && let Some(level) = Self::cached_floor_level(eval, world, pos)
@@ -585,7 +593,7 @@ impl PathFinder {
                 }
             }
         }
-        if set.count_ones() == 1 {
+        if set.is_power_of_two() {
             return PathType::from_u8(u8::try_from(set.trailing_zeros()).unwrap_or(0));
         }
         let has = |t: PathType| set & (1 << (t as u32)) != 0;

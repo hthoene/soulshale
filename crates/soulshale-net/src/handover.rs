@@ -221,34 +221,28 @@ impl Package {
 
     /// The package the previous process left in [`ENV`], if it replaced itself with this one.
     /// `Err` when there was one that cannot be read (its connections are closed).
-    ///
-    /// # Safety
-    ///
-    /// Removes [`ENV`] from the environment: call it before the process starts threads.
     #[cfg(target_os = "linux")]
-    pub unsafe fn inherited() -> Option<Result<Self, String>> {
+    pub fn inherited(
+        inheritance: &soulshale_base::inherit::Inheritance,
+    ) -> Option<Result<Self, String>> {
         use std::io::Read;
-        use std::os::fd::FromRawFd;
-        let value = std::env::var(ENV).ok()?;
-        // SAFETY: the caller guarantees that no other thread runs yet.
-        unsafe { std::env::remove_var(ENV) };
-        let fd = match value.parse::<i32>() {
-            Ok(fd) if fd > 2 => fd,
-            _ => return Some(Err(format!("invalid {ENV}"))),
+        let value = inheritance.take_var(ENV)?;
+        let Some(memfd) = value.parse().ok().and_then(|fd| inheritance.take_fd(fd)) else {
+            return Some(Err(format!("invalid {ENV}")));
         };
-        // SAFETY: the previous process passed this descriptor (its memory file) to this one
-        // for this purpose only; nothing else here owns it.
-        let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+        let mut file = std::fs::File::from(memfd);
         let mut data = Vec::new();
         if let Err(e) = file.read_to_end(&mut data) {
             return Some(Err(format!("cannot read the handover: {e}")));
         }
         drop(file);
-        Some(Self::decode(&data, fd))
+        Some(Self::decode(&data, |fd| inheritance.take_fd(fd)))
     }
 
-    #[cfg(not(target_os = "linux"))]
-    pub unsafe fn inherited() -> Option<Result<Self, String>> {
+    #[cfg(all(unix, not(target_os = "linux")))]
+    pub fn inherited(
+        _inheritance: &soulshale_base::inherit::Inheritance,
+    ) -> Option<Result<Self, String>> {
         None
     }
 
@@ -290,25 +284,14 @@ impl Package {
         out
     }
 
-    /// Reads a package; takes every descriptor it names (but `memfd`) even if a later part is
+    /// Reads a package; takes every descriptor it names through `take` (which refuses
+    /// standard input, output and error and those taken before) even if a later part is
     /// invalid, so none stays open unowned.
     #[cfg(target_os = "linux")]
-    fn decode(data: &[u8], memfd: i32) -> Result<Self, String> {
-        let mut taken = Vec::new();
-        let mut take = |fd: i32| -> Option<std::os::fd::OwnedFd> {
-            use std::os::fd::FromRawFd;
-            if fd <= 2 || fd == memfd || taken.contains(&fd) {
-                return None;
-            }
-            taken.push(fd);
-            // SAFETY: the previous process named this descriptor once in the package for this
-            // process (checked above); nothing else here owns it.
-            let owned = unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) };
-            // Inherited without close-on-exec: set it again for the programs this one starts.
-            // SAFETY: fcntl on a descriptor this process owns (above).
-            unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
-            Some(owned)
-        };
+    fn decode(
+        data: &[u8],
+        mut take: impl FnMut(i32) -> Option<std::os::fd::OwnedFd>,
+    ) -> Result<Self, String> {
         let mut r = Reader::new(data);
         let bad = |e: soulshale_protocol::Error| format!("invalid handover: {e}");
         let magic = r.take(MAGIC.len()).map_err(bad)?;
@@ -406,14 +389,9 @@ fn read_connection(
 #[cfg(target_os = "linux")]
 fn memory_file(data: &[u8]) -> std::io::Result<std::os::fd::OwnedFd> {
     use std::io::{Seek, Write};
-    use std::os::fd::FromRawFd;
-    // SAFETY: a constant C string; the call creates a new descriptor.
-    let fd = unsafe { libc::memfd_create(c"soulshale-handover".as_ptr(), 0) };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: memfd_create returned this new descriptor, owned by nobody else.
-    let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+    let fd =
+        nix::sys::memfd::memfd_create(c"soulshale-handover", nix::sys::memfd::MFdFlags::empty())?;
+    let mut file = std::fs::File::from(fd);
     file.write_all(data)?;
     file.rewind()?;
     Ok(file.into())

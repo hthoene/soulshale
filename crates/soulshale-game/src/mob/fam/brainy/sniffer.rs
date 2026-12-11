@@ -149,7 +149,7 @@ fn sniffer_state(m: &MobData) -> u8 {
 pub fn transition_to(t: &mut Tick<'_, '_>, s: u8) {
     match s {
         FEELING_HAPPY => {
-            crate::mob::kinds::play_sound(t, "minecraft:entity.sniffer.happy", 1.0, 1.0)
+            crate::mob::kinds::play_sound(t, "minecraft:entity.sniffer.happy", 1.0, 1.0);
         }
         SCENTING => {
             let pitch = if t.mob_ref().baby { 1.3 } else { 1.0 };
@@ -162,7 +162,7 @@ pub fn transition_to(t: &mut Tick<'_, '_>, s: u8) {
             super::entity_event(t, 63);
         }
         RISING => {
-            crate::mob::kinds::play_sound(t, "minecraft:entity.sniffer.digging_stop", 1.0, 1.0)
+            crate::mob::kinds::play_sound(t, "minecraft:entity.sniffer.digging_stop", 1.0, 1.0);
         }
         _ => {}
     }

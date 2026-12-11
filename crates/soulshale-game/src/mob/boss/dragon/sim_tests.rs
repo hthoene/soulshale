@@ -1,5 +1,6 @@
 //! Simulation tests of the dragon and the fight on a flat world.
 
+use soulshale_base::jcast;
 use soulshale_base::random::LegacyRandom;
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_world::entity::{EntityId, Rotation};
@@ -154,7 +155,7 @@ fn dragon_parts_reserve_network_ids() {
         assert_eq!(w.level.entities.by_network_id(nid + i), Some(id));
         assert_eq!(
             part_of(&w.level.entities, id, nid + i),
-            Some((i - 1) as usize)
+            Some(jcast::index(i - 1))
         );
     }
     assert_eq!(part_of(&w.level.entities, id, nid), None);
@@ -396,7 +397,8 @@ fn a_player_in_a_new_end_starts_the_fight_and_leaves_its_bar() {
     for _ in 0..20 {
         w.tick_fight(&mut fight);
     }
-    assert!(fight.bar().players().is_empty());
+    let got = &fight.bar().players();
+    assert!(got.is_empty(), "{got:?}");
     assert!(
         w.out
             .iter()

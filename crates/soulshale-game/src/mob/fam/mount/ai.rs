@@ -647,7 +647,7 @@ pub fn tick(t: &mut Tick<'_, '_>) {
             b.set_active_activity_to_first_valid(&[Activity::Idle]);
         }
         Kind::HappyGhast => {
-            b.set_active_activity_to_first_valid(&[Activity::Panic, Activity::Idle])
+            b.set_active_activity_to_first_valid(&[Activity::Panic, Activity::Idle]);
         }
         Kind::Nautilus | Kind::ZombieNautilus | Kind::Breeze => {
             b.set_active_activity_to_first_valid(&[Activity::Fight, Activity::Idle]);

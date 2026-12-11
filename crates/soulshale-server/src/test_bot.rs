@@ -6,6 +6,7 @@
 //! can use this path. A bot walks in a circle around its spawn point, sneaks now and then and
 //! respawns after dying.
 
+use soulshale_base::jcast;
 use std::io::{self, Read, Write};
 use std::time::{Duration, Instant};
 
@@ -47,7 +48,7 @@ pub(crate) fn uuids(count: u8) -> Vec<u128> {
 
 /// Starts `count` bots named `TestBot`, `TestBot2`, ... on their own threads. A bot ends when
 /// its connection closes.
-pub(crate) fn spawn(opener: VirtualOpener, count: u8) {
+pub(crate) fn spawn(opener: &VirtualOpener, count: u8) {
     for n in 1..=count {
         let name = name(n);
         let opener = opener.clone();
@@ -270,7 +271,7 @@ fn walk(play: &mut Play, n: f64) -> Result<(), String> {
             let (sin, cos) = angle.sin_cos();
             let (x, z) = (cx + distance * cos, cz + distance * sin);
             // Facing the way it walks: Minecraft's yaw is atan2(-dx, dz).
-            let yaw = (last.0 - x).atan2(z - last.1).to_degrees() as f32;
+            let yaw = jcast::d2f((last.0 - x).atan2(z - last.1).to_degrees());
             last = (x, z);
             play.send(&MovePlayerPosRot {
                 x,

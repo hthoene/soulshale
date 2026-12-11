@@ -260,22 +260,22 @@ fn interactive() -> bool {
 
 /// The terminal settings of stdin (Unix).
 #[cfg(unix)]
-struct Mode(libc::termios);
+struct Mode(nix::sys::termios::Termios);
 
 #[cfg(unix)]
 impl Mode {
     fn save() -> Option<Mode> {
-        let mut termios = std::mem::MaybeUninit::<libc::termios>::uninit();
-        // SAFETY: `tcgetattr` fills the termios it points to when it returns 0.
-        unsafe {
-            (libc::tcgetattr(libc::STDIN_FILENO, termios.as_mut_ptr()) == 0)
-                .then(|| Mode(termios.assume_init()))
-        }
+        nix::sys::termios::tcgetattr(std::io::stdin())
+            .ok()
+            .map(Mode)
     }
 
     fn restore(&self) {
-        // SAFETY: `self.0` is a termios `tcgetattr` filled.
-        unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &self.0) };
+        let _ = nix::sys::termios::tcsetattr(
+            std::io::stdin(),
+            nix::sys::termios::SetArg::TCSANOW,
+            &self.0,
+        );
     }
 }
 

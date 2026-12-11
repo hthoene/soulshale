@@ -2,16 +2,22 @@
 
 use super::{movement, show};
 use serde_json::Value;
+use std::fmt::Write as _;
 
 pub(super) fn markdown(runs: &[Value]) -> String {
     let mut s = String::new();
     let first = &runs[0];
-    s.push_str(&format!(
+    let _ = write!(
+        s,
         "# Load test {}\n\nCommit `{}`{}; hold {} s per step, {} joins/s, view distance {}, chat {}.\n\
          Server: test server ({}), alone, limits {}; bots: development container.\n",
         first["date"].as_str().unwrap_or("?"),
         first["commit"].as_str().unwrap_or("?"),
-        if first["dirty"].as_bool() == Some(true) { " (with local changes)" } else { "" },
+        if first["dirty"].as_bool() == Some(true) {
+            " (with local changes)"
+        } else {
+            ""
+        },
         first["settings"]["hold_s"],
         first["settings"]["join_rate"],
         first["settings"]["view_distance"],
@@ -19,11 +25,16 @@ pub(super) fn markdown(runs: &[Value]) -> String {
             Some(c) if c > 0.0 => format!("every {c} s per bot"),
             _ => "off".to_owned(),
         },
-        first["hardware"]["baseline"].as_str().unwrap_or("hardware not recorded"),
-        first["limits"]["profile"].as_str().unwrap_or("not recorded"),
-    ));
+        first["hardware"]["baseline"]
+            .as_str()
+            .unwrap_or("hardware not recorded"),
+        first["limits"]["profile"]
+            .as_str()
+            .unwrap_or("not recorded"),
+    );
     for run in runs {
-        s.push_str(&format!(
+        let _ = write!(
+            s,
             "\n## {} ({}, run {})\n\nMSPT source: {}. Most players with p95 MSPT under 50 ms: {}.\n\n\
              | Players | MSPT p50 | p95 | p99 | max | RSS MiB | RSS/player KiB | CPU % | Net out MB/s | Net in MB/s | Join p50/p95 ms | RTT p50/p95 ms | In KB/s per bot | Failed / dropped |\n\
              |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n",
@@ -32,27 +43,37 @@ pub(super) fn markdown(runs: &[Value]) -> String {
             run["date"].as_str().unwrap_or("?"),
             run["steps"][0]["mspt"]["source"].as_str().unwrap_or("-"),
             run["max_players_under_50ms"],
-        ));
+        );
         if run["load"]["unreliable"] == true {
-            s.push_str(&format!(
+            let _ = write!(
+                s,
                 "**Unreliable:** the host was overloaded during this run (load {} per CPU).\n\n",
                 run["load"]["host_load_per_cpu"]
-            ));
+            );
         }
         for st in run["steps"].as_array().into_iter().flatten() {
-            s.push_str(&format!(
-                "| {} / {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} / {} | {} / {} | {} | {} / {} |\n",
-                st["players"], st["target"],
-                show(&st["mspt"]["p50"]), show(&st["mspt"]["p95"]), show(&st["mspt"]["p99"]),
+            let _ = writeln!(
+                s,
+                "| {} / {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} / {} | {} / {} | {} | {} / {} |",
+                st["players"],
+                st["target"],
+                show(&st["mspt"]["p50"]),
+                show(&st["mspt"]["p95"]),
+                show(&st["mspt"]["p99"]),
                 show(&st["mspt"]["max"]),
-                show(&st["server"]["rss_mib"]), show(&st["server"]["rss_per_player_kib"]),
-                show(&st["server"]["cpu_percent"]), show(&st["server"]["net_tx_mbps"]),
+                show(&st["server"]["rss_mib"]),
+                show(&st["server"]["rss_per_player_kib"]),
+                show(&st["server"]["cpu_percent"]),
+                show(&st["server"]["net_tx_mbps"]),
                 show(&st["server"]["net_rx_mbps"]),
-                show(&st["bots"]["join_ms_p50"]), show(&st["bots"]["join_ms_p95"]),
-                show(&st["bots"]["rtt_ms_p50"]), show(&st["bots"]["rtt_ms_p95"]),
+                show(&st["bots"]["join_ms_p50"]),
+                show(&st["bots"]["join_ms_p95"]),
+                show(&st["bots"]["rtt_ms_p50"]),
+                show(&st["bots"]["rtt_ms_p95"]),
                 show(&st["bots"]["in_kbps_per_bot"]),
-                st["bots"]["failed"], st["bots"]["disconnected"],
-            ));
+                st["bots"]["failed"],
+                st["bots"]["disconnected"],
+            );
         }
         s.push_str(
             "\nChunk loading (chunks: received by the bots; disk: the server process's storage \
@@ -63,8 +84,9 @@ pub(super) fn markdown(runs: &[Value]) -> String {
              |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n",
         );
         for st in run["steps"].as_array().into_iter().flatten() {
-            s.push_str(&format!(
-                "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
+            let _ = writeln!(
+                s,
+                "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
                 st["players"],
                 movement(st),
                 show(&st["bots"]["chunks_per_s"]),
@@ -76,7 +98,7 @@ pub(super) fn markdown(runs: &[Value]) -> String {
                 show(&st["server"]["read_syscalls_per_s_per_player"]),
                 show(&st["server"]["disk_write_mbps"]),
                 show(&st["server"]["rss_per_player_kib"]),
-            ));
+            );
         }
         let errors: Vec<String> = run["steps"]
             .as_array()
@@ -86,7 +108,7 @@ pub(super) fn markdown(runs: &[Value]) -> String {
             .map(|(k, v)| format!("{v} × {k}"))
             .collect();
         if !errors.is_empty() {
-            s.push_str(&format!("\nBot errors: {}\n", errors.join("; ")));
+            let _ = write!(s, "\nBot errors: {}\n", errors.join("; "));
         }
     }
     s
@@ -137,11 +159,12 @@ pub(super) fn svg(runs: &[Value]) -> String {
     let mut lx = left;
     for (name, color) in SERIES {
         if runs.iter().any(|r| r["server"] == name) {
-            s.push_str(&format!(
+            let _ = writeln!(
+                s,
                 "<rect x=\"{lx}\" y=\"34\" width=\"14\" height=\"3\" rx=\"1.5\" fill=\"{color}\"/>\
-                 <text x=\"{}\" y=\"40\" fill=\"#52514e\">{name}</text>\n",
+                 <text x=\"{}\" y=\"40\" fill=\"#52514e\">{name}</text>",
                 lx + 20.0
-            ));
+            );
             lx += 100.0;
         }
     }
@@ -155,21 +178,23 @@ pub(super) fn svg(runs: &[Value]) -> String {
         let ymax = nice_ceiling(ymax);
         let px = |p: f64| x0 + (p.log10() - lx0) / (lx1 - lx0) * pw;
         let py = |v: f64| top + ph - v / ymax * ph;
-        s.push_str(&format!(
-            "<text x=\"{x0}\" y=\"{}\" font-weight=\"600\" fill=\"#0b0b0b\">{title}</text>\n",
+        let _ = writeln!(
+            s,
+            "<text x=\"{x0}\" y=\"{}\" font-weight=\"600\" fill=\"#0b0b0b\">{title}</text>",
             top - 10.0
-        ));
+        );
         for k in 0..=4 {
             let v = ymax * f64::from(k) / 4.0;
             let y = py(v);
-            s.push_str(&format!(
+            let _ = writeln!(
+                s,
                 "<line x1=\"{x0}\" x2=\"{}\" y1=\"{y}\" y2=\"{y}\" stroke=\"#e4e3df\" stroke-width=\"1\"/>\
-                 <text x=\"{}\" y=\"{}\" text-anchor=\"end\" fill=\"#52514e\">{}</text>\n",
+                 <text x=\"{}\" y=\"{}\" text-anchor=\"end\" fill=\"#52514e\">{}</text>",
                 x0 + pw,
                 x0 - 6.0,
                 y + 4.0,
                 trim(v)
-            ));
+            );
         }
         for tick in [
             10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0,
@@ -177,29 +202,32 @@ pub(super) fn svg(runs: &[Value]) -> String {
             if tick < xmin * 0.99 || tick > xmax * 1.01 {
                 continue;
             }
-            s.push_str(&format!(
-                "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" fill=\"#52514e\">{}</text>\n",
+            let _ = writeln!(
+                s,
+                "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" fill=\"#52514e\">{}</text>",
                 px(tick),
                 top + ph + 18.0,
                 trim(tick)
-            ));
+            );
         }
-        s.push_str(&format!(
-            "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" fill=\"#52514e\">players (log scale)</text>\n",
+        let _ = writeln!(
+            s,
+            "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" fill=\"#52514e\">players (log scale)</text>",
             x0 + pw / 2.0,
             top + ph + 38.0
-        ));
+        );
         if *unit == "ms" {
             let y = py(50.0);
             if y >= top {
-                s.push_str(&format!(
+                let _ = writeln!(
+                    s,
                     "<line x1=\"{x0}\" x2=\"{}\" y1=\"{y}\" y2=\"{y}\" stroke=\"#52514e\" \
                      stroke-dasharray=\"4 4\"/><text x=\"{}\" y=\"{}\" text-anchor=\"end\" \
-                     fill=\"#52514e\">50 ms budget</text>\n",
+                     fill=\"#52514e\">50 ms budget</text>",
                     x0 + pw,
                     x0 + pw,
                     y - 4.0
-                ));
+                );
             }
         }
         for (name, color) in SERIES {
@@ -211,19 +239,21 @@ pub(super) fn svg(runs: &[Value]) -> String {
                 .iter()
                 .map(|(p, v)| format!("{:.1},{:.1}", px(*p), py(*v)))
                 .collect();
-            s.push_str(&format!(
+            let _ = writeln!(
+                s,
                 "<polyline points=\"{}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"2\" \
-                 stroke-linejoin=\"round\"/>\n",
+                 stroke-linejoin=\"round\"/>",
                 line.join(" ")
-            ));
+            );
             for (p, v) in &pts {
-                s.push_str(&format!(
+                let _ = writeln!(
+                    s,
                     "<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"4\" fill=\"{color}\" stroke=\"#fcfcfb\" \
-                     stroke-width=\"2\"><title>{name}: {p} players, {} {unit}</title></circle>\n",
+                     stroke-width=\"2\"><title>{name}: {p} players, {} {unit}</title></circle>",
                     px(*p),
                     py(*v),
                     trim(*v)
-                ));
+                );
             }
         }
     }
