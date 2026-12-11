@@ -37,6 +37,7 @@ impl Digging {
             let state = ctx.level.block(pos);
             if state.is_air() {
                 self.has_delayed_destroy = false;
+                self.dig_gone(pos);
             } else {
                 // Vanilla passes `delayedTickStart` itself as the ticks spent: the block breaks
                 // on the first tick after the stop once the game mode is old enough. The
@@ -50,6 +51,7 @@ impl Digging {
                 if progress >= 1.0 {
                     self.has_delayed_destroy = false;
                     self.destroy_block(ctx, pos, sink);
+                    self.dig_gone(pos);
                 } else if self.fast_break_check
                     && self.game_ticks.wrapping_sub(self.delayed_deadline) > 0
                 {
@@ -68,6 +70,7 @@ impl Digging {
                 ctx.level.destroy_progress(ctx.actor.network_id, pos, -1);
                 self.last_sent_state = -1;
                 self.is_destroying = false;
+                self.dig_gone(pos);
             } else {
                 let ticks = self.game_ticks.wrapping_sub(self.destroy_progress_start);
                 let event = if ticks % 4 == 0 {
@@ -207,8 +210,11 @@ impl Digging {
             }
             DigAction::ChangeDestroyDirection => self.destroy_direction = direction % 6,
             DigAction::StopDestroyBlock => {
-                // Fast-break check: only a running dig can be finished.
-                if self.fast_break_check && !(self.is_destroying && Some(pos) == self.destroy_pos) {
+                // Fast-break check: only the dig of the last start can be finished. It need not
+                // be running: after an abort the client goes on digging its last target without
+                // a new start (`sameDestroyTarget` ignores the abort), so its time counts from
+                // that start, like Vanilla's.
+                if self.fast_break_check && Some(pos) != self.destroy_pos {
                     block_update(sink, ctx.level, pos);
                     return;
                 }
@@ -224,6 +230,7 @@ impl Digging {
                             self.is_destroying = false;
                             ctx.level.destroy_progress(ctx.actor.network_id, pos, -1);
                             self.destroy_and_ack(ctx, pos, sink);
+                            self.dig_gone(pos);
                             return;
                         }
                         if !self.has_delayed_destroy {
@@ -246,6 +253,15 @@ impl Digging {
             }
             DigAction::AbortDestroyBlock => self.abort(ctx, pos),
             _ => {}
+        }
+    }
+
+    /// Fast-break check: the block of the last start is gone, so its dig time counts from now.
+    /// A block that appears there later needs its whole dig time again, also when the client
+    /// goes on digging it without a new start.
+    fn dig_gone(&mut self, pos: BlockPos) {
+        if self.fast_break_check && !self.is_destroying && self.destroy_pos == Some(pos) {
+            self.destroy_progress_start = self.game_ticks;
         }
     }
 
