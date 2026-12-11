@@ -96,8 +96,9 @@ rules! {
             misc_range: VanillaOr<u16> = "misc-range", Performance, range = [8, 512],
                 restart = true, vanilla = VanillaOr::Vanilla, paper = VanillaOr::Value(96),
                 spigot = VanillaOr::Value(96), performance = VanillaOr::Value(64);
-            /// Overload protection: while a world tick takes longer than this many
-            /// milliseconds (smoothed), movement updates of tracked entities (position,
+            /// Overload protection: while world ticks take longer than this many milliseconds
+            /// on average over a second (each tick counted at most twice this value, so single
+            /// slow ticks change nothing), movement updates of tracked entities (position,
             /// rotation, head) are sent less often, up to `overload-max-interval-scale` times
             /// their Vanilla interval, and back at the Vanilla rate once ticks are fast again.
             /// Spawns, removals and entity data are never delayed. "disabled" keeps Vanilla's
@@ -648,8 +649,9 @@ rules! {
             /// Vanilla's in every profile. The key is still accepted.
             exposure_cache: bool = "exposure-cache", Performance, vanilla = false;
         }
-        /// Overload regulator: while a world tick takes longer than `tick-millis` (smoothed),
-        /// the world sheds load one level at a time, at most one level every `step-seconds`:
+        /// Overload regulator: while world ticks take longer than `tick-millis` on average over
+        /// a whole `step-seconds` (each tick counted at most twice `tick-millis`, so single slow
+        /// ticks never shed load), the world sheds load one level per `step-seconds`:
         /// the players' chunk load rate divided by `load-rate-divisor`, then natural spawn
         /// rounds `spawn-interval-scale` times rarer (`performance.spawning.*-interval`), then
         /// no wake-ups of inactive mobs (`performance.activation-range.wake-up-inactive`), then
@@ -658,11 +660,11 @@ rules! {
         /// `path-budget-divisor`, then the simulation distance one chunk lower per level down
         /// to `min-simulation-distance`. Once ticks take less than `recover-percent` of
         /// `tick-millis`, it gives the levels back in reverse order, one every two
-        /// `step-seconds`. Changes are logged and reach plugins as `WORLD_OVERLOAD`. Without
-        /// overload it costs one comparison per tick. "disabled": an overloaded world slows
-        /// down like Vanilla.
+        /// `step-seconds`. Changes are logged and reach plugins as `WORLD_OVERLOAD`. It costs
+        /// one addition per tick. "disabled": an overloaded world slows down like Vanilla.
         overload: OverloadRules = "performance.overload" {
-            /// Smoothed world tick time in milliseconds above which the regulator sheds load.
+            /// World tick time in milliseconds (the mean over `step-seconds`) above which the
+            /// regulator sheds load.
             tick_millis: DisabledOr<u32> = "tick-millis", Performance, range = [1, 1000],
                 vanilla = DisabledOr::Disabled, paper = DisabledOr::Value(45),
                 performance = DisabledOr::Value(45);

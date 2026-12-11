@@ -295,6 +295,9 @@ pub struct Event {
     pub cause: u32,
     /// An identifier of the kind.
     pub key: String,
+    /// A second block state of the kinds that take one in `key`, in place of its text there
+    /// (no text to build and parse again on hot paths).
+    pub key_state: Option<BlockState>,
     /// A block.
     pub pos: BlockPos,
     /// A block state.

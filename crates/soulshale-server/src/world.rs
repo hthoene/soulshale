@@ -1009,10 +1009,11 @@ impl ServerWorld {
             player.connection.sink.flush();
         }
         lap!(self, NetworkOut);
+        let tick_millis = started.elapsed().as_secs_f64() * 1000.0;
         self.overload
-            .update(started.elapsed(), &self.rules.tracking, &self.dimension);
+            .update(tick_millis, &self.rules.tracking, &self.dimension);
         if let Some(change) = self.regulator.update(
-            self.overload.average_millis,
+            tick_millis,
             &self.rules.overload,
             self.rule_simulation_distance,
             overload::Limited {

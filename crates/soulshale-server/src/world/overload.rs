@@ -1,10 +1,13 @@
-//! The overload regulator of a world (`performance.overload`): while the smoothed world tick
-//! is slower than `tick-millis`, the world sheds load one level at a time (a slower chunk load
-//! rate of the players, rarer natural spawn rounds, no wake-ups of inactive mobs, a smaller path finding budget, a shorter simulation
-//! distance) and gives the levels back in reverse order once ticks are fast again.
+//! The overload regulator of a world (`performance.overload`): while the world ticks are
+//! slower than `tick-millis` on average over a whole `step-seconds`, the world sheds load one
+//! level at a time (a slower chunk load rate of the players, rarer natural spawn rounds, no
+//! wake-ups of inactive mobs, a smaller path finding budget, a shorter simulation distance)
+//! and gives the levels back in reverse order once ticks are fast again. A tick counts at most
+//! twice `tick-millis` towards the average: single slow ticks (a collection of a plugin's JVM,
+//! a burst of chunks) never shed load, only load that lasts.
 //!
-//! Each world has its own regulator (no shared state, tile-ready); without overload it costs
-//! one comparison per tick.
+//! Each world has its own regulator (no shared state, tile-ready); it costs one addition per
+//! tick.
 
 use soulshale_config::OverloadRules;
 
@@ -77,6 +80,32 @@ pub(crate) struct Regulator {
     level: usize,
     /// Ticks since the level last changed.
     since_change: u32,
+    /// The tick times of the current `step-seconds`.
+    window: CappedMean,
+}
+
+/// The mean of a window of tick times with each tick counted at most `cap` milliseconds: one
+/// slow tick moves the mean by at most `cap` / ticks, so only lasting load raises it above the
+/// limit. Shared by the tracker's overload protection.
+#[derive(Debug, Default)]
+pub(crate) struct CappedMean {
+    millis: f64,
+    ticks: u32,
+}
+
+impl CappedMean {
+    /// Takes one tick of `millis` (counted at most `cap`); after `len` ticks returns their mean
+    /// and starts a new window.
+    pub(crate) fn push(&mut self, millis: f64, cap: f64, len: u32) -> Option<f64> {
+        self.millis += millis.min(cap);
+        self.ticks += 1;
+        if self.ticks < len.max(1) {
+            return None;
+        }
+        let mean = self.millis / f64::from(self.ticks);
+        *self = CappedMean::default();
+        Some(mean)
+    }
 }
 
 impl Regulator {
@@ -106,25 +135,24 @@ impl Regulator {
         steps
     }
 
-    /// Takes this tick's smoothed world tick time: `Some` when the level changed. Cheap while
-    /// `millis` stays between the recovery and the overload threshold.
+    /// Takes this tick's world tick time: `Some` when the level changed. Decides once per
+    /// `step-seconds` on the mean of that window (each tick counted at most twice the limit).
     pub(crate) fn update(
         &mut self,
-        millis: f64,
+        tick_millis: f64,
         rules: &OverloadRules,
         simulation_distance: u8,
         limited: Limited,
     ) -> Option<LevelChange> {
         self.since_change = self.since_change.saturating_add(1);
         let Some(limit) = rules.tick_millis.get() else {
-            return self.set(0, millis, rules, simulation_distance, limited);
+            self.window = CappedMean::default();
+            return self.set(0, tick_millis, rules, simulation_distance, limited);
         };
         let limit = f64::from(limit);
         let step_ticks = u32::from(rules.step_seconds.max(1)) * 20;
+        let millis = self.window.push(tick_millis, limit * 2.0, step_ticks)?;
         if millis > limit {
-            if self.since_change < step_ticks {
-                return None;
-            }
             let max = Self::steps(rules, simulation_distance, limited).len();
             return self.set(
                 (self.level + 1).min(max),
@@ -497,7 +525,8 @@ mod tests {
         assert!(changes.iter().all(|c| c.1 <= 8), "{changes:?}");
     }
 
-    /// Steps up one level per `step-seconds` under overload, back down with hysteresis.
+    /// Steps up one level per `step-seconds` under lasting overload, never on single slow
+    /// ticks, and back down with hysteresis.
     #[test]
     fn steps_up_under_overload_and_back_with_hysteresis() {
         let rules = WorldRules::for_profile(Profile::Performance).overload;
@@ -532,6 +561,12 @@ mod tests {
             }
         }
         assert_eq!(level, 0);
+        // A slow tick every 30 seconds sheds nothing, however slow.
+        let mut r = Regulator::default();
+        for tick in 0..20 * 600 {
+            let millis = if tick % 600 == 0 { 2000.0 } else { 4.0 };
+            assert_eq!(r.update(millis, &rules, 8, paths), None);
+        }
         // Off in the vanilla profile.
         let vanilla = WorldRules::for_profile(Profile::Vanilla).overload;
         assert!(vanilla.tick_millis.get().is_none());
