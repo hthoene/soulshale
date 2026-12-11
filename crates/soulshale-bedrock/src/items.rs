@@ -254,6 +254,8 @@ const MAX_TAG_ENTRIES: usize = 4096;
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Tags {
     blocks: rustc_hash::FxHashMap<Box<str>, Box<[u16]>>,
+    /// Item tags (recipes name them).
+    items: rustc_hash::FxHashMap<Box<str>, Box<[u16]>>,
     bundles: Box<[u16]>,
 }
 
@@ -283,6 +285,15 @@ impl Tags {
                         .collect()
                 })
                 .unwrap_or_default(),
+            items: items
+                .map(|r| {
+                    r.tags
+                        .iter()
+                        .take(MAX_TAGS)
+                        .map(|t| (Box::from(t.name.as_str()), ids(&t.entries.0)))
+                        .collect()
+                })
+                .unwrap_or_default(),
             bundles: items
                 .and_then(|r| {
                     r.tags
@@ -292,6 +303,11 @@ impl Tags {
                 .map(|t| ids(&t.entries.0))
                 .unwrap_or_default(),
         })
+    }
+
+    /// The Java items of an item tag (none if unknown).
+    pub fn item_tag(&self, name: &str) -> &[u16] {
+        self.items.get(name).map_or(&[], |items| items)
     }
 
     /// Whether a Java item is a bundle.

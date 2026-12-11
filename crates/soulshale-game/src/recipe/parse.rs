@@ -21,9 +21,17 @@ pub(super) fn count_of(v: &Value) -> i32 {
 
 /// An `Ingredient` (a holder set of items): `"id"`, `"#tag"` or a list of ids.
 pub(super) fn ingredient(v: &Value, tag: &dyn Fn(&str) -> Vec<u16>) -> Result<Ingredient, String> {
+    let mut name = None;
     let mut items: Vec<u16> = match v {
         Value::String(s) => match s.strip_prefix('#') {
-            Some(t) => tag(t),
+            Some(t) => {
+                name = Some(if t.contains(':') {
+                    Box::from(t)
+                } else {
+                    format!("minecraft:{t}").into_boxed_str()
+                });
+                tag(t)
+            }
             None => vec![item_id(s)?],
         },
         Value::Array(list) => list
@@ -43,7 +51,10 @@ pub(super) fn ingredient(v: &Value, tag: &dyn Fn(&str) -> Vec<u16>) -> Result<In
     if items.is_empty() {
         return Err("empty ingredient".to_owned());
     }
-    Ok(Ingredient(items.into_boxed_slice()))
+    Ok(Ingredient {
+        items: items.into_boxed_slice(),
+        tag: name,
+    })
 }
 
 /// An `ItemStackTemplate`: `{"id", "count", "components"}`.

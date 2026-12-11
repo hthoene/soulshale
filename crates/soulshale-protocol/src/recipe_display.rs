@@ -43,8 +43,8 @@ pub enum SlotDisplay {
     Item(u16),
     /// `item_stack` (an `ItemStackTemplate`).
     ItemStack(ItemStack),
-    /// `tag`: an item holder set (sent as a direct list of item ids).
-    Tag(Box<[u16]>),
+    /// `tag`: an item holder set.
+    Tag(ItemSet),
     /// `dyed`: dye and target.
     Dyed(Box<SlotDisplay>, Box<SlotDisplay>),
     /// `smithing_trim`: base, material and the `trim_pattern` registry id.
@@ -55,10 +55,34 @@ pub enum SlotDisplay {
     Composite(Vec<SlotDisplay>),
 }
 
-/// `ByteBufCodecs.holderSet` of a direct list.
-pub fn encode_holder_set(out: &mut Vec<u8>, items: &[u16]) {
-    write_len(out, items.len().saturating_add(1));
-    for &item in items {
+/// A holder set of items (`ByteBufCodecs.holderSet`): a tag, sent by name, or a direct list.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ItemSet {
+    /// The tag the set is (`HolderSet.Named`), `None` for a direct list.
+    pub tag: Option<Box<str>>,
+    /// The items, sorted; those of the tag where known (a decoded tag holds none).
+    pub items: Box<[u16]>,
+}
+
+impl ItemSet {
+    /// A direct list of items.
+    pub fn direct(items: impl Into<Box<[u16]>>) -> Self {
+        Self {
+            tag: None,
+            items: items.into(),
+        }
+    }
+}
+
+/// `ByteBufCodecs.holderSet`: 0 and the tag name, or the number of items + 1 and their ids.
+pub fn encode_holder_set(out: &mut Vec<u8>, set: &ItemSet) {
+    if let Some(tag) = &set.tag {
+        write_varint(out, 0);
+        (**tag).encode(out);
+        return;
+    }
+    write_len(out, set.items.len().saturating_add(1));
+    for &item in &set.items {
         write_varint(out, i32::from(item));
     }
 }
@@ -88,9 +112,9 @@ impl Encode for SlotDisplay {
                 stack.encode_template_optional(&mut tmp);
                 out.extend_from_slice(tmp.get(1..).unwrap_or_default());
             }
-            SlotDisplay::Tag(items) => {
+            SlotDisplay::Tag(set) => {
                 write_varint(out, slot_ids::TAG);
-                encode_holder_set(out, items);
+                encode_holder_set(out, set);
             }
             SlotDisplay::Dyed(dye, target) => {
                 write_varint(out, slot_ids::DYED);
@@ -257,7 +281,7 @@ pub struct RecipeDisplayEntry {
     /// `minecraft:recipe_book_category` id.
     pub category: i32,
     /// `craftingRequirements`: the item sets of `PlacementInfo.ingredients`.
-    pub requirements: Option<Vec<Box<[u16]>>>,
+    pub requirements: Option<Vec<ItemSet>>,
 }
 
 impl Encode for RecipeDisplayEntry {
@@ -272,8 +296,8 @@ impl Encode for RecipeDisplayEntry {
             Some(list) => {
                 out.push(1);
                 write_len(out, list.len());
-                for items in list {
-                    encode_holder_set(out, items);
+                for set in list {
+                    encode_holder_set(out, set);
                 }
             }
         }
@@ -285,13 +309,14 @@ const MAX_DEPTH: u8 = 8;
 /// Elements of one decoded list (ingredients, holder sets, composites).
 const MAX_LIST: usize = 4096;
 
-/// Decodes `ByteBufCodecs.holderSet`: a direct list of ids; a tag reference decodes as an
-/// empty list (its items are unknown here).
-pub fn decode_holder_set(r: &mut Reader<'_>) -> Result<Box<[u16]>> {
+/// Decodes `ByteBufCodecs.holderSet`; a tag decodes without items (they are unknown here).
+pub fn decode_holder_set(r: &mut Reader<'_>) -> Result<ItemSet> {
     let n = usize::try_from(r.varint()?).map_err(|_| Error::NegativeLength)?;
     let Some(n) = n.checked_sub(1) else {
-        r.string(32767)?;
-        return Ok(Box::default());
+        return Ok(ItemSet {
+            tag: Some(r.string(32767)?.into()),
+            items: Box::default(),
+        });
     };
     if n > MAX_LIST || n > r.remaining() {
         return Err(Error::TooLong {
@@ -300,9 +325,10 @@ pub fn decode_holder_set(r: &mut Reader<'_>) -> Result<Box<[u16]>> {
             max: MAX_LIST,
         });
     }
-    (0..n)
+    let items: Box<[u16]> = (0..n)
         .map(|_| u16::try_from(r.varint()?).map_err(|_| Error::Invalid("item id")))
-        .collect()
+        .collect::<Result<_>>()?;
+    Ok(ItemSet::direct(items))
 }
 
 fn decode_list(r: &mut Reader<'_>, depth: u8) -> Result<Vec<SlotDisplay>> {
