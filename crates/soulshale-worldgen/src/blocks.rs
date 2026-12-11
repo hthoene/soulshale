@@ -86,6 +86,16 @@ impl BlockSet {
         set
     }
 
+    /// Adds the blocks of `other`.
+    pub fn extend(&mut self, other: &BlockSet) {
+        if self.bits.len() < other.bits.len() {
+            self.bits.resize(other.bits.len(), 0);
+        }
+        for (word, other) in self.bits.iter_mut().zip(&other.bits) {
+            *word |= other;
+        }
+    }
+
     /// Adds a block.
     pub fn insert(&mut self, block: BlockId) {
         let index = usize::from(block.0);

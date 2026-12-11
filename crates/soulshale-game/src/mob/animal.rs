@@ -1367,7 +1367,10 @@ fn equip_on_target(
     m.equipment.set(slot, one);
     m.equipment.set_guaranteed_drop(slot);
     // `LivingEntity.onEquipItem`: the equip sound (seeded by the mob's random) and `EQUIP`.
-    if !m.silent {
+    // `getEquipSound(...).ifPresent`: an item without equip sound plays none.
+    if !m.silent
+        && let Some(equip_sound) = equippable.equip_sound.as_deref()
+    {
         let saddle = slot == item::EquipmentSlot::Saddle;
         let sound = match kind {
             Kind::Strider if saddle => "minecraft:entity.strider.saddle",
@@ -1380,7 +1383,7 @@ fn equip_on_target(
                     "minecraft:item.nautilus_saddle_equip"
                 }
             }
-            _ => &equippable.equip_sound,
+            _ => equip_sound,
         };
         let seed = m.random.next_long();
         let source = kind.sound_source();

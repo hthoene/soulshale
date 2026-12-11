@@ -719,16 +719,13 @@ rules! {
         }
         /// Server-side checks of block breaking.
         digging: DiggingRules = "anticheat.digging" {
-            /// Validates "stop digging" against the server's own break progress: the time since
-            /// the player started digging, the tool, Haste and Mining Fatigue, being in water and
-            /// on the ground. Vanilla breaks a block whose progress falls short on the next tick
-            /// once the player has been online for a while (it takes the start tick as the time
-            /// spent), so a client that starts and at once stops digging breaks any block. On, a
-            /// stop with too little progress waits for the progress to complete like a legit
-            /// dig with latency and is rejected (the block is sent again, nothing drops) when it
-            /// does not complete within the dig time seen so far plus one second. Instant
-            /// mining, creative and normal digging with lag are not affected. Off in every
-            /// profile, as Paper and Spigot have no such check.
+            /// Rejects a "stop digging" whose break progress stays short. Vanilla keeps such a
+            /// dig pending without a limit and breaks the block once the time since the start
+            /// covers the dig time (tool, Haste and Mining Fatigue, water, ground). On, the
+            /// pending dig is rejected (the block is sent again, nothing drops) when it does not
+            /// complete within the dig time seen so far plus one second. Instant mining,
+            /// creative and normal digging with lag are not affected. Off in every profile, as
+            /// Paper and Spigot have no such check.
             fast_break_check: bool = "fast-break-check", Fix, vanilla = false;
         }
         /// Server-side checks of what players do with blocks, items, entities and menus.

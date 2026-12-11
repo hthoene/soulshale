@@ -475,7 +475,7 @@ pub(super) fn other_shape(
         Class::Leaves => {
             water_tick_if_waterlogged(level, state, pos);
             let distance = leaves_distance_at(neighbour) + 1;
-            if distance != 1 || IntProperty::distance().get(state) != Some(distance) {
+            if IntProperty::distance().get(state) != Some(distance) {
                 level.schedule_block_tick(pos, state.block(), 1);
             }
             state

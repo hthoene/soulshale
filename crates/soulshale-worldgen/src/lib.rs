@@ -11,6 +11,7 @@ pub mod anchor;
 pub mod aquifer;
 pub mod behaviour;
 pub mod biome;
+pub mod blending;
 pub mod blocks;
 pub mod carver;
 pub mod density;
@@ -37,7 +38,7 @@ pub mod volume;
 
 pub use generator::{
     DENSE_CHUNKS, DimensionSpec, FlatSettings, NeighbourBiomes, Stage, TerrainGenerator,
-    TerrainJob, TerrainMemo, TerrainStep, memo_key,
+    TerrainJob, TerrainMemo, TerrainStep, TerrainSteps, memo_key,
 };
 pub use proto::ProtoChunk;
 pub use random_state::RandomState;

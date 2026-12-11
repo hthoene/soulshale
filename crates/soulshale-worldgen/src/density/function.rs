@@ -14,6 +14,7 @@ use std::sync::Arc;
 use rustc_hash::FxHasher;
 
 use super::spline::Spline;
+use super::upscale::UpscaleAxis;
 use crate::interval::Interval;
 use crate::mth::{cube_f, max_f};
 use crate::noise::{NormalNoise, blended_noise_range};
@@ -334,11 +335,17 @@ pub(crate) enum Kind {
     Cache(DensityFunction),
     /// `BlendDensityFunction`.
     BlendDensity(DensityFunction),
-    /// `InterpolatedFunction`.
-    Interpolated {
+    /// `UpscaleFunction`: axes in X, Y, Z order.
+    Upscale {
         input: DensityFunction,
-        cell_size_xz: i32,
-        cell_size_y: i32,
+        axes: [UpscaleAxis; 3],
+    },
+    /// `DomainWarpFunction`.
+    DomainWarp {
+        input: DensityFunction,
+        offset_x: DensityFunction,
+        offset_y: DensityFunction,
+        offset_z: DensityFunction,
     },
     /// `SliceFunction`.
     Slice {
@@ -578,14 +585,20 @@ impl DensityFunction {
             },
             Kind::Cache(input) => Kind::Cache(map(input, &mut changed)),
             Kind::BlendDensity(input) => Kind::BlendDensity(map(input, &mut changed)),
-            Kind::Interpolated {
-                input,
-                cell_size_xz,
-                cell_size_y,
-            } => Kind::Interpolated {
+            Kind::Upscale { input, axes } => Kind::Upscale {
                 input: map(input, &mut changed),
-                cell_size_xz: *cell_size_xz,
-                cell_size_y: *cell_size_y,
+                axes: *axes,
+            },
+            Kind::DomainWarp {
+                input,
+                offset_x,
+                offset_y,
+                offset_z,
+            } => Kind::DomainWarp {
+                input: map(input, &mut changed),
+                offset_x: map(offset_x, &mut changed),
+                offset_y: map(offset_y, &mut changed),
+                offset_z: map(offset_z, &mut changed),
             },
             Kind::Slice {
                 axis,
@@ -687,8 +700,12 @@ fn range_of(kind: &Kind) -> Interval {
         }
         Kind::Cache(input)
         | Kind::BlendDensity(input)
-        | Kind::Interpolated { input, .. }
+        | Kind::DomainWarp { input, .. }
         | Kind::Slice { input, .. } => input.range(),
+        // Z, then X, then Y, as `UpscaleFunction.range()`.
+        Kind::Upscale { input, axes } => {
+            axes[1].modify_range(axes[0].modify_range(axes[2].modify_range(input.range())))
+        }
         Kind::FindTopSurface {
             upper_bound,
             lower_bound,
@@ -740,8 +757,19 @@ fn axes_of(kind: &Kind) -> u8 {
         Kind::Unary(_, input)
         | Kind::Cache(input)
         | Kind::BlendDensity(input)
-        | Kind::Interpolated { input, .. }
+        | Kind::Upscale { input, .. }
         | Kind::Clamp { input, .. } => input.domain_axes(),
+        Kind::DomainWarp {
+            input,
+            offset_x,
+            offset_y,
+            offset_z,
+        } => {
+            input.domain_axes()
+                | offset_x.domain_axes()
+                | offset_y.domain_axes()
+                | offset_z.domain_axes()
+        }
         Kind::Round {
             input, multiple, ..
         } => input.domain_axes() | multiple.domain_axes(),

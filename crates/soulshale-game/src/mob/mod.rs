@@ -196,6 +196,9 @@ pub fn mob_tempt_range(m: &MobData) -> f64 {
 #[derive(Clone, Debug)]
 pub struct MobData {
     pub kind: Kind,
+    /// The yaw `LivingEntity`'s constructor drew; a mob only placed with `snapTo` keeps it as
+    /// its head yaw.
+    pub constructor_y_rot: f32,
     /// The entity's own random (`Entity.random`).
     pub random: LegacyRandom,
     pub attrs: Attrs,
@@ -372,8 +375,8 @@ pub enum LeashRef {
     Knot(BlockPos),
 }
 
-/// `LivingEntity`'s constructor yaw: `random.nextFloat() * (float) (Math.PI * 2)`.
-const CONSTRUCTOR_YAW_SCALE: f32 = std::f32::consts::PI * 2.0;
+/// `LivingEntity`'s constructor yaw: `random.nextFloat() * 360.0F` (26.4; radians before).
+const CONSTRUCTOR_YAW_SCALE: f32 = 360.0;
 
 /// The yaw (and head yaw) `LivingEntity`'s constructor gives a mob created with `seed`: a
 /// mob placed with `snapTo(pos, yRot, xRot)` keeps it as its head yaw.
@@ -389,6 +392,7 @@ impl MobData {
         let health = attrs.max_health as f32;
         let mut mob = MobData {
             kind,
+            constructor_y_rot: 0.0,
             random: LegacyRandom::new(seed),
             attrs,
             health,
@@ -503,9 +507,10 @@ impl MobData {
         };
         // `Mob.ambientSoundTime` starts at 0; only playing a sound resets it to `-interval`.
         // `LivingEntity`'s constructor turns the entity to a random yaw (`setYRot(random.nextFloat()
-        // * 2 PI)`); spawning sets the real rotation afterwards, but the draw stays, and the
+        // * 360)`); spawning sets the real rotation afterwards, but the draw stays, and the
         // cubes' move control keeps a direction from it.
         let y_rot = mob.random.next_float() * CONSTRUCTOR_YAW_SCALE;
+        mob.constructor_y_rot = y_rot;
         // The draws of field initializers (`eggTime`, `idleAnimationTimeout`).
         match kind {
             Kind::Chicken => {

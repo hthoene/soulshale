@@ -19,8 +19,8 @@ use tokio::sync::{OwnedSemaphorePermit, watch};
 use super::{
     ATTACK_EVERY, ATTACK_RANGE, Action, BUILD_EVERY, BotResult, Build, CHASE_RANGE, CLIMB_STEP,
     CheatState, Conn, DIG_TICKS, Ground, MAX_CLIMB, MAX_DROP, NEAR, Rng, SPREAD_SPEED, Seen,
-    WALK_SPEED, body, chat_body, climb, ground_at, lower, micros_since, nearest_mob, next, raise,
-    tick_period, tracks_entities, turn_deadline,
+    WALK_SPEED, body, climb, ground_at, lower, micros_since, nearest_mob, next, raise, tick_period,
+    tracks_entities, turn_deadline,
 };
 use crate::{Config, Metrics, Movement};
 
@@ -354,7 +354,10 @@ pub(super) async fn tick_moves(
     {
         st.next_chat += every;
         let n = bot.rng.next_u64() % 1000;
-        conn.queue_body(&chat_body(&format!("hello from {} #{n}", bot.name)))?;
+        conn.queue_body(&crate::control::chat_body(&format!(
+            "hello from {} #{n}",
+            bot.name
+        )))?;
     }
     conn.flush().await?;
     Ok(())

@@ -1,8 +1,8 @@
 //! `/world` and `/lobby` in the command tree the client gets, and the names it asks the proxy
 //! to suggest for their `<player>` arguments.
 
-use soulshale_protocol::commands::{CommandTree, Node, NodeKind, Parser, ParserProps, StringKind};
-use soulshale_protocol::types::{Identifier, Uuid};
+use soulshale_protocol::commands::{CommandTree, Node, NodeKind, Parser, StringKind, Suggestions};
+use soulshale_protocol::types::Uuid;
 
 use super::Worlds;
 use super::command::DIFFICULTIES;
@@ -35,11 +35,8 @@ fn player() -> Node {
     Node {
         kind: NodeKind::Argument {
             name: "player".to_owned(),
-            parser: Parser {
-                name: "brigadier:string",
-                props: ParserProps::String(StringKind::SingleWord),
-            },
-            suggestions: Identifier::new("minecraft:ask_server").ok(),
+            parser: Parser::string(StringKind::SingleWord),
+            suggestions: Some(Suggestions::named("minecraft:ask_server")),
         },
         executable: true,
         restricted: false,

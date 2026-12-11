@@ -24,8 +24,6 @@ use super::{SupportType, can_attach_multiface, face_sturdy_at, is_face_sturdy};
 mod classes;
 
 const AIR: BlockState = BlockState::AIR;
-/// `Fluids.WATER` (`minecraft:fluid` id).
-const FLUID_WATER: u16 = 2;
 
 /// `state.updateShape(...)`.
 pub(crate) fn update_shape(
@@ -148,7 +146,7 @@ pub(crate) fn update_shape(
 
 /// `ticks.scheduleTick(pos, Fluids.WATER, ...)`.
 fn water_tick(level: &mut impl BlockLevel, pos: BlockPos) {
-    level.schedule_fluid_tick(pos, FLUID_WATER);
+    level.schedule_fluid_tick(pos, crate::feature::kinds::terrain::fluid_water());
 }
 
 /// The water tick of `SimpleWaterloggedBlock`s: `if (state.getValue(WATERLOGGED))`.

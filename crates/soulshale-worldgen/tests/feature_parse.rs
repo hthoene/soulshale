@@ -42,6 +42,7 @@ fn decorate_one(generator: &TerrainGenerator, center: ChunkPos) {
                 chunk: biomes[at(dx, dz)].clone(),
                 neighbours,
                 structures: ReferencedStarts::empty(),
+                blender: None,
             });
         }
     }

@@ -309,7 +309,7 @@ impl Session {
             self.shown(),
             t.host
         );
-        self.send(id::TRANSFER, &bp::transfer(&t.host, port));
+        self.send(id::TRANSFER, &bp::transfer(&t.host, port, self.version));
     }
 }
 

@@ -191,7 +191,7 @@ fn should_freeze(level: &Level, biome_pos: BlockPos, pos: BlockPos) -> bool {
         return false;
     }
     let state = level.block(pos);
-    if state.fluid_state().info().fluid != fluid::WATER || !is_liquid(state) {
+    if !state.fluid_state().is_source_of(fluid::WATER) || !is_liquid(state) {
         return false;
     }
     let water = |p: BlockPos| fluid::is_water(level.fluid(p));
@@ -209,10 +209,12 @@ pub(super) fn ice_random_tick(level: &mut Level, state: BlockState, pos: BlockPo
     }
 }
 
-/// `IceBlock.melt`: water, or nothing where water evaporates. Plugins may cancel it
+/// `IceBlock.melt` (26.4): the `block_destroy` game event, then water, or nothing where water
+/// evaporates; brittle ice is destroyed (`BrittleIceBlock.melt`). Plugins may cancel it
 /// (`BLOCK_FADE`); `false` then.
 fn melt(level: &mut Level, state: BlockState, pos: BlockPos) -> bool {
-    let melted = if level.settings.water_evaporates {
+    let brittle = state.is(ids::BRITTLE_ICE);
+    let melted = if level.settings.water_evaporates || brittle {
         BlockState::AIR
     } else {
         ids::WATER.default_state()
@@ -220,16 +222,20 @@ fn melt(level: &mut Level, state: BlockState, pos: BlockPos) -> bool {
     if !he::allows(level, BLOCK_FADE, pos, melted) {
         return false;
     }
+    if brittle {
+        level.destroy_block(pos, false, None);
+        return true;
+    }
+    level.game_event_block(
+        crate::level::game_event::events().block_destroy,
+        pos,
+        crate::level::game_event::GameEventContext::with_state(None, state),
+    );
     if level.settings.water_evaporates {
         level.remove_block(pos, false);
     } else {
         level.set_block_and_update(pos, ids::WATER.default_state());
         level.neighbor_changed(pos, ids::WATER);
-        level.game_event_block(
-            crate::level::game_event::events().block_destroy,
-            pos,
-            crate::level::game_event::GameEventContext::with_state(None, state),
-        );
     }
     true
 }
@@ -269,14 +275,7 @@ pub(super) fn frosted_ice_tick(level: &mut Level, state: BlockState, pos: BlockP
         if brightness > 11 - age - i32::from(state.light_dampening())
             && slightly_melt(level, state, pos)
         {
-            for direction in Direction::ALL {
-                let neighbour_pos = pos.relative(direction);
-                let neighbour = level.block(neighbour_pos);
-                if neighbour.is(block) && !slightly_melt(level, neighbour, neighbour_pos) {
-                    let delay = next_int_between(level, 20, 40);
-                    level.schedule_block_tick(neighbour_pos, block, delay);
-                }
-            }
+            propagate_melting(level, pos, block);
             return;
         }
     }
@@ -284,15 +283,95 @@ pub(super) fn frosted_ice_tick(level: &mut Level, state: BlockState, pos: BlockP
     level.schedule_block_tick(pos, block, delay);
 }
 
-/// `FrostedIceBlock.slightlyMelt`: one age older, or melted at age 3.
+/// `CrackingIceBlock.getTickDelay`: 20 to 40 ticks for frosted ice, 24 for brittle ice.
+fn cracking_tick_delay(level: &mut Level, block: BlockId) -> i32 {
+    if block == ids::BRITTLE_ICE {
+        24
+    } else {
+        next_int_between(level, 20, 40)
+    }
+}
+
+/// `CrackingIceBlock.propagateMelting`: every neighbour of the same ice cracks one age, or is
+/// scheduled to tick when it melted.
+fn propagate_melting(level: &mut Level, pos: BlockPos, block: BlockId) {
+    for direction in Direction::ALL {
+        let neighbour_pos = pos.relative(direction);
+        let neighbour = level.block(neighbour_pos);
+        if neighbour.is(block) && !slightly_melt(level, neighbour, neighbour_pos) {
+            let delay = cracking_tick_delay(level, block);
+            level.schedule_block_tick(neighbour_pos, block, delay);
+        }
+    }
+}
+
+/// `CrackingIceBlock.slightlyMelt`: one age older (brittle ice cracks audibly, with particles
+/// at age 0; a `block_change` game event), or melted at age 3.
 fn slightly_melt(level: &mut Level, state: BlockState, pos: BlockPos) -> bool {
     let age = state.int("age").unwrap_or(0);
     if age < 3 {
         level.set_block(pos, state.set_int("age", age + 1), update::CLIENTS);
+        if state.is(ids::BRITTLE_ICE) {
+            level.play_block_sound(
+                None,
+                pos,
+                super::sound_id("block.brittle_ice.crack"),
+                crate::level::SOUND_BLOCKS,
+                1.0,
+                1.0,
+            );
+            if age == 0 {
+                level.level_event(None, 2014, pos, i32::from(state.0));
+            }
+        }
+        level.game_event_block(
+            crate::level::game_event::events().block_change,
+            pos,
+            crate::level::game_event::GameEventContext::with_state(None, state),
+        );
         false
     } else {
         melt(level, state, pos)
     }
+}
+
+/// `BrittleIceBlock.stepOn`: a living entity (not of `#does_not_break_brittle_ice`; a player
+/// outside the spawn protection, a mob with `mobGriefing`) cracks it unless a tick is already
+/// scheduled.
+pub fn brittle_ice_step_on(
+    level: &mut Level,
+    pos: BlockPos,
+    entity: soulshale_world::entity::EntityId,
+) {
+    let Some(e) = level.entities.store.get(entity) else {
+        return;
+    };
+    let kind = e.kind();
+    if kind.info().attributes.is_empty() {
+        return;
+    }
+    let immune = crate::entity_tags::has(kind, crate::entity_tags::bit::DOES_NOT_BREAK_BRITTLE_ICE)
+        .unwrap_or(
+            kind == soulshale_data::entity::ids::STRAY
+                || kind == soulshale_data::entity::ids::FROSTBITE,
+        );
+    if immune {
+        return;
+    }
+    let allowed = if level.entities.player(entity).is_some() {
+        !level.settings.spawn_protection.protects(entity, pos)
+    } else {
+        level.settings.mob_griefing
+    };
+    let block = ids::BRITTLE_ICE;
+    if !allowed || level.chunks.has_block_tick(pos, block.0) {
+        return;
+    }
+    let state = level.block(pos);
+    if slightly_melt(level, state, pos) {
+        propagate_melting(level, pos, block);
+    }
+    level.schedule_block_tick(pos, block, 24);
 }
 
 /// `FrostedIceBlock.neighborChanged`: melts once fewer than two frosted neighbours are left.

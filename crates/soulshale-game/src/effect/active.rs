@@ -60,6 +60,8 @@ pub trait EffectHost {
     fn exhaust(&mut self, _amount: f32) {}
     /// `FoodData.eat(food, saturation)`; nothing for mobs.
     fn eat(&mut self, _food: i32, _saturation: f32) {}
+    /// `Entity.freezeForTicks` (`FreezingMobEffect.applyEffectTick`).
+    fn freeze_for_ticks(&mut self, _ticks: i32) {}
     /// Plays `sound` at the entity for everyone near (`MobEffect.onEffectAdded`'s sound).
     fn play_sound(&mut self, _sound: &str) {}
     /// `BadOmenMobEffect.applyEffectTick`: whether the effect stays (a player in a village
@@ -190,6 +192,11 @@ impl ActiveEffects {
     /// invisibility, glowing) must be refreshed; clears the flag.
     pub fn take_dirty(&mut self) -> bool {
         std::mem::take(&mut self.dirty)
+    }
+
+    /// Whether [`Self::take_dirty`] would report a change.
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
     }
 
     /// `updateEffectVisibility`: the synched effect data is refreshed with the next sync.
@@ -708,6 +715,10 @@ pub fn apply_tick(effect: MobEffect, host: &mut dyn EffectHost, amplifier: i32) 
         }
         MobEffect::HUNGER => {
             host.exhaust(0.005 * (amplifier as f32 + 1.0));
+            true
+        }
+        MobEffect::FREEZING => {
+            host.freeze_for_ticks(1);
             true
         }
         MobEffect::ABSORPTION => host.absorption() > 0.0,

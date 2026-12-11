@@ -229,7 +229,8 @@ fn decode_consumable(v: &[u8]) -> Option<Consumable> {
         consume_seconds: r.f32().ok()?,
         // `ItemUseAnimation`: 2 is `drink`.
         drink: r.varint().ok()? == 2,
-        sound: read_sound(&mut r)?,
+        // 26.4: optional; none is the empty name.
+        sound: read_optional_sound(&mut r)?.unwrap_or(Cow::Borrowed("")),
         has_consume_particles: read_bool(&mut r)?,
         effects: read_effects(&mut r)?,
     })
@@ -366,12 +367,12 @@ mod tests {
     #[test]
     fn the_patch_wins() {
         let mut s = stack("minecraft:stick");
-        // 0.5 s, drink, a registered sound, no particles, one `clear_all_effects`.
+        // 0.5 s, drink, a (present) registered sound, no particles, one `clear_all_effects`.
         let mut v = 0.5_f32.to_be_bytes().to_vec();
         let clear = soulshale_data::registry::CONSUME_EFFECT_TYPE
             .id("minecraft:clear_all_effects")
             .unwrap_or(0);
-        v.extend_from_slice(&[2, 1, 0, 1, u8::try_from(clear).unwrap_or(0)]);
+        v.extend_from_slice(&[2, 1, 1, 0, 1, u8::try_from(clear).unwrap_or(0)]);
         s.set_component(ids::CONSUMABLE, v.into());
         let c = consumable(&s).expect("patched");
         assert_eq!(c.consume_ticks(), 10);

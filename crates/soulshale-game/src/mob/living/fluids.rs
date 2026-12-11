@@ -31,30 +31,25 @@ pub(super) fn update_fluids(t: &mut Tick<'_, '_>) {
     let first_tick = t.mob_ref().tick_count <= 1;
     let m = t.mob();
     let was_in_water = m.fluids.in_water();
+    let was_tracked = m.fluids.tracked();
     m.fluids = contact;
     if let Some(r) = &mut m.move_ctl.rabbit {
         r.in_water = contact.in_water();
     }
-    if contact.in_water() {
-        // `updateFluidInteraction`: water ends the fall (the fire goes out inside the
-        // blocks after the move, `EXTINGUISH`).
-        m.fall_distance = 0.0;
-        if !was_in_water && !first_tick {
-            water_splash_effect(t);
-        }
+    // 26.4 `updateFluidInteraction` no longer ends the fall: the fluid's fall distance
+    // multiplier does (`applyEffectsFromBlocks`).
+    if contact.in_water() && !was_in_water && !first_tick {
+        water_splash_effect(t);
     }
     if pushed {
-        if contact.in_water() {
-            apply_current(t, currents.water, 0.014);
-        }
-        if contact.in_lava() {
-            let scale = if t.level.settings.fast_lava {
-                0.007
-            } else {
-                0.002_333_333_333_333_333_5
-            };
-            apply_current(t, currents.lava, scale);
-        }
+        let scale = if t.level.settings.fast_lava {
+            0.007
+        } else {
+            0.002_333_333_333_333_333_5
+        };
+        let fluids = (contact.in_water(), contact.in_lava());
+        let v = currents.apply(t.velocity(), fluids, was_tracked, scale);
+        t.set_velocity(v);
     }
 }
 
@@ -358,30 +353,58 @@ fn blocks_fluid_flow(state: BlockState) -> bool {
     state.has(soulshale_data::block::flags::SOLID)
 }
 
-/// `CurrentAccumulator.applyTo(entity, scale)` for a mob.
-fn apply_current(t: &mut Tick<'_, '_>, current: Current, scale: f64) {
-    if let Some(pushed) = current.push(t.velocity(), scale) {
-        t.set_velocity(pushed);
+impl Current {
+    /// `CurrentAccumulator.getImpulse(entity, scale)` for an entity that is no player: the
+    /// normalized summed flow times `scale`, zero without a current.
+    pub fn impulse(self, scale: f64) -> Vec3 {
+        if self.count == 0 || self.sum.length_sqr() < f64::from(1.0e-5_f32) {
+            return Vec3::ZERO;
+        }
+        self.sum.normalize() * scale
     }
 }
 
-impl Current {
-    /// `CurrentAccumulator.applyTo(entity, scale)` for an entity that is no player: the
-    /// movement `old` plus the normalized summed flow, at least 0.0045 long when the entity
-    /// barely moves. `None` without a current.
-    pub fn push(self, old: Vec3, scale: f64) -> Option<Vec3> {
-        if self.count == 0 || self.sum.length_sqr() < f64::from(1.0e-5_f32) {
-            return None;
+impl Currents {
+    /// `EntityFluidInteraction.applyCurrentsTo` (26.4) for an entity that is no player and
+    /// touches water (`in_water`) or lava (`in_lava`): the impulses of both fluids summed
+    /// (lava with `lava_scale`) and added to `old` by [`apply_fluid_impulse`]. `old` unchanged
+    /// without a fluid tracker: it touches neither and `was_tracked` (the last update kept no
+    /// tracker, [`crate::survival::blocks::FluidContact::tracked`]) is false.
+    pub fn apply(
+        self,
+        old: Vec3,
+        (in_water, in_lava): (bool, bool),
+        was_tracked: bool,
+        lava_scale: f64,
+    ) -> Vec3 {
+        if !in_water && !in_lava && !was_tracked {
+            return old;
         }
-        let mut impulse = self.sum.normalize() * scale;
-        if old.x.abs() < 0.003
-            && old.z.abs() < 0.003
-            && impulse.length() < 0.004_500_000_000_000_000_5
-        {
-            impulse = impulse.normalize() * 0.004_500_000_000_000_000_5;
+        let mut impulse = Vec3::ZERO;
+        if in_water {
+            impulse = impulse + self.water.impulse(0.014);
         }
-        Some(old + impulse)
+        if in_lava {
+            impulse = impulse + self.lava.impulse(lava_scale);
+        }
+        apply_fluid_impulse(old, impulse)
     }
+}
+
+/// The end of `EntityFluidInteraction.applyCurrentsTo`: an impulse between 1e-5 and 0.0045
+/// long grows to 0.0045 when the entity would barely move sideways with it; then it is added
+/// to the movement `old` (always, so a `-0.0` of the movement becomes `0.0`).
+pub fn apply_fluid_impulse(old: Vec3, mut impulse: Vec3) -> Vec3 {
+    let x = old.x + impulse.x;
+    let z = old.z + impulse.z;
+    let length = impulse.length();
+    if x * x + z * z < 9.0e-6
+        && length > f64::from(1.0e-5_f32)
+        && length < 0.004_500_000_000_000_000_5
+    {
+        impulse = impulse.normalize() * 0.004_500_000_000_000_000_5;
+    }
+    old + impulse
 }
 
 /// `LivingEntity.travelFlying(input, waterSpeed, lavaSpeed, airSpeed)`: flying mobs without

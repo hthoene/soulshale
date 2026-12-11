@@ -6,12 +6,13 @@ use super::super::function::Axis;
 use super::super::kernel::{Fused, MAX_LEAVES, ops};
 use super::super::program::{Op, OpIndex, Program};
 use super::super::spline::SplineProgram;
+use super::super::upscale::{UpscaleAxis, UpscaleMode};
 use super::{
     CornerColumn, Mask, SamplerContext, Scratch, distance, end_islands, gradient, in_range,
     java_pow, lerp_select, map_in_place, needed, on_border, refine, select_in_range, select_index,
     worth_masking,
 };
-use crate::mth::{lerp_f, signum_f};
+use crate::mth::{signum_f, upscale_alpha, upscale_linear};
 use crate::volume::DensityVolume;
 use soulshale_base::jcast;
 use soulshale_base::math::{floor_div, floor_mod};
@@ -41,7 +42,10 @@ impl Program {
         v: &DensityVolume,
         mask: Mask<'_>,
     ) {
-        if let Some(fused) = self.fused.get(op as usize).and_then(Option::as_ref) {
+        // A fused kernel takes `blend_density` for the identity: not with a blender bound.
+        if let Some(fused) = self.fused.get(op as usize).and_then(Option::as_ref)
+            && !ctx.has_blender()
+        {
             return self.fused_volume(ctx, fused, out, v, mask);
         }
         match self.ops[op as usize] {
@@ -582,23 +586,27 @@ impl Program {
                 }
                 _ => self.volume_cached(ctx, cell, input, out, v),
             },
-            // No blender is bound (see `SamplerContext::context_field`): the identity.
-            Op::BlendDensity { input } => self.volume_masked(ctx, input, out, v, mask),
+            Op::BlendDensity { input } => self.volume_blend_density(ctx, input, out, v, mask),
             Op::Interpolated {
                 input,
                 cell_size_xz,
                 cell_size_y,
-                cell_size_xz_inv,
                 cell_size_y_inv,
+                ..
             } => {
                 let cell = InterpolationCell {
                     input,
                     size_xz: cell_size_xz,
                     size_y: cell_size_y,
-                    size_xz_inv: cell_size_xz_inv,
                     size_y_inv: cell_size_y_inv,
                 };
                 self.interpolated_volume(ctx, &cell, out, v, mask);
+            }
+            Op::Upscale { table, .. } => {
+                self.upscale_volume(ctx, &self.upscales[table as usize], out, v);
+            }
+            Op::DomainWarp { table, .. } => {
+                self.domain_warp_volume(ctx, &self.domain_warps[table as usize], out, v);
             }
             _ => self.volume_resampled(ctx, op, out, v, mask),
         }
@@ -749,6 +757,32 @@ impl Program {
             Op::RangeChoiceConst { .. } | Op::IntervalSelectSingle { .. } => unreachable!(),
             Op::IntervalSelect { .. } | Op::Cached { .. } => unreachable!(),
             Op::BlendDensity { .. } | Op::Interpolated { .. } => unreachable!(),
+            Op::Upscale { .. } | Op::DomainWarp { .. } => unreachable!(),
+        }
+    }
+
+    /// `BlendDensityFunction.Sampler.sampleVolume`: the input, then `blendDensity` of the
+    /// bound blender at each point.
+    fn volume_blend_density(
+        &self,
+        ctx: &mut SamplerContext,
+        input: OpIndex,
+        out: &mut [f32],
+        v: &DensityVolume,
+        mask: Mask<'_>,
+    ) {
+        self.volume_masked(ctx, input, out, v, mask);
+        let Some(blender) = ctx.blender() else {
+            return;
+        };
+        for z in 0..v.size_z {
+            for x in 0..v.size_x {
+                let (bx, bz) = (v.block_x(x), v.block_z(z));
+                for y in 0..v.size_y {
+                    let i = v.index(x, y, z);
+                    out[i] = blender.blend_density(bx, v.block_y(y), bz, out[i]);
+                }
+            }
         }
     }
 
@@ -963,7 +997,7 @@ impl Program {
         }
     }
 
-    /// `InterpolatedFunction.Sampler.sampleVolume`; only the points of `mask` (if any) must be
+    /// `UpscaleFunction.Sampler.sampleVolume` (`interpolate_linear` on every axis); only the points of `mask` (if any) must be
     /// right.
     fn interpolated_volume(
         &self,
@@ -974,37 +1008,48 @@ impl Program {
         mask: Mask<'_>,
     ) {
         let (xz, y) = (cell.size_xz, cell.size_y);
-        if (v.step_x == xz || v.size_x == 1)
-            && (v.step_y == y || v.size_y == 1)
-            && (v.step_z == xz || v.size_z == 1)
-            && floor_mod(v.min_x, xz) == 0
-            && floor_mod(v.min_y, y) == 0
-            && floor_mod(v.min_z, xz) == 0
-        {
-            self.volume_masked(ctx, cell.input, out, v, mask);
-        } else if v.step_x == 1 && v.step_y == 1 && v.step_z == 1 {
-            self.interpolate_block_step(ctx, cell, out, v, mask);
-        } else {
-            // `sampleWithNonBlockStep`: interpolate every block, then pick the volume's points.
-            let block_volume = DensityVolume::new(
-                v.size_x * v.step_x,
-                v.size_y * v.step_y,
-                v.size_z * v.step_z,
+        let linear = |cell_size| UpscaleAxis {
+            mode: UpscaleMode::InterpolateLinear,
+            cell_size,
+        };
+        let plans = (
+            linear(xz).plan(v.min_x, v.size_x, v.step_x),
+            linear(y).plan(v.min_y, v.size_y, v.step_y),
+            linear(xz).plan(v.min_z, v.size_z, v.step_z),
+        );
+        let (Some(px), Some(py), Some(pz)) = plans else {
+            // `sampleAndUpscaleFallback`: every block, then the volume's points.
+            let blocks = DensityVolume::new(
+                (v.size_x - 1) * v.step_x + 1,
+                (v.size_y - 1) * v.step_y + 1,
+                (v.size_z - 1) * v.step_z + 1,
                 v.min_x,
                 v.min_y,
                 v.min_z,
             );
-            let mut buffer = ctx.acquire(block_volume.len());
-            self.interpolate_block_step(ctx, cell, &mut buffer, &block_volume, None);
+            let mut buffer = ctx.acquire(blocks.len());
+            self.interpolated_volume(ctx, cell, &mut buffer, &blocks, None);
             for z in 0..v.size_z {
                 for x in 0..v.size_x {
                     for y in 0..v.size_y {
                         out[v.index(x, y, z)] =
-                            buffer[block_volume.index(x * v.step_x, y * v.step_y, z * v.step_z)];
+                            buffer[blocks.index(x * v.step_x, y * v.step_y, z * v.step_z)];
                     }
                 }
             }
             ctx.release(buffer);
+            return;
+        };
+        let aligned = [px.exactly_aligned, py.exactly_aligned, pz.exactly_aligned];
+        if aligned == [true; 3] {
+            self.volume_masked(ctx, cell.input, out, v, mask);
+        } else if aligned == [false; 3] && v.step_x == 1 && v.step_y == 1 && v.step_z == 1 {
+            // Linear on every axis with the function's own cell sizes.
+            self.interpolate_block_step(ctx, cell, out, v, mask);
+        } else {
+            // An aligned axis turns `nearest_neighbor` (cell size 1), which changes the
+            // arithmetic of the others (`fillCellZy`); or the cells are counted in volume steps.
+            self.sample_and_upscale(ctx, cell.input, [px, py, pz], out, v);
         }
     }
 
@@ -1080,9 +1125,11 @@ impl Program {
             (!needed.iter().all(|&n| n)).then_some(needed)
         });
         let mut corners = ctx.acquire(cells.len());
+        // A chunk with a blender bound samples values other chunks would not: it shares none.
         let shared = ctx
             .corners
             .as_ref()
+            .filter(|_| ctx.blender.is_none())
             .and_then(|cache| cache.slot(self, cell, &cells));
         match &needed {
             None if shared.is_some() => {
@@ -1203,13 +1250,13 @@ impl Program {
                         .then(|| kept.columns.get(&(slot, block_x, block_z, cells.step_y)))
                         .flatten();
                     let start = cells.index(x, 0, z);
-                    for y in 0..rows {
+                    for (y, block_y) in (0..rows).zip(0_i32..) {
                         let i = start + y;
                         if needed.is_some_and(|needed| !needed[i]) {
                             continue;
                         }
                         let row = column.and_then(|c| {
-                            let row = (cells.block_y(jcast::len(y)) - c.min_y) / cells.step_y;
+                            let row = (cells.block_y(block_y) - c.min_y) / cells.step_y;
                             usize::try_from(row)
                                 .ok()
                                 .filter(|&r| c.known.get(r) == Some(&true))
@@ -1219,9 +1266,8 @@ impl Program {
                         } else {
                             missing[i] = true;
                             count += 1;
-                            let y = jcast::len(y);
-                            low = [low[0].min(x), low[1].min(y), low[2].min(z)];
-                            high = [high[0].max(x), high[1].max(y), high[2].max(z)];
+                            low = [low[0].min(x), low[1].min(block_y), low[2].min(z)];
+                            high = [high[0].max(x), high[1].max(block_y), high[2].max(z)];
                         }
                     }
                 }
@@ -1315,12 +1361,12 @@ pub(super) struct InterpolationCell {
     pub(super) input: OpIndex,
     pub(super) size_xz: i32,
     pub(super) size_y: i32,
-    size_xz_inv: f32,
     size_y_inv: f32,
 }
 
-/// `InterpolatedFunction.Sampler.fillCell`: the part of one cell inside the output volume,
-/// interpolated in Z, then X, then stepped along Y (`value += valueStep`).
+/// `PolymorphicUpscaler.fillCell` for `interpolate_linear` on every axis: the part of one cell
+/// inside the output volume, combined along X, then Z (`Coefficients.Linear.multiply`), then
+/// stepped along Y (`v0 + valueStep * y`).
 fn fill_cell(
     cell: &InterpolationCell,
     out: &mut [f32],
@@ -1342,92 +1388,46 @@ fn fill_cell(
         return;
     }
     let rows = jcast::index(y1 - y0 + 1);
-    let size_y = jcast::index(v.size_y);
+    // `coefficientsZ`, once per cell instead of once per column.
+    let mut alphas_z = [0.0f32; 64];
     for z in z0..=z1 {
-        let output_z = out_z + z;
-        let alpha_z = jcast::i2f(z) * cell.size_xz_inv;
-        let v00 = lerp_f(alpha_z, v000, v001);
-        let v01 = lerp_f(alpha_z, v010, v011);
-        let v10 = lerp_f(alpha_z, v100, v101);
-        let v11 = lerp_f(alpha_z, v110, v111);
-        // The first value and the step of one column.
-        let column = |x: i32| {
-            let alpha_x = jcast::i2f(x) * cell.size_xz_inv;
-            let v0 = lerp_f(alpha_x, v00, v10);
-            let v1 = lerp_f(alpha_x, v01, v11);
+        alphas_z[jcast::index(z)] = upscale_alpha(z, cell.size_xz);
+    }
+    for x in x0..=x1 {
+        let alpha_x = upscale_alpha(x, cell.size_xz);
+        // Per (y, z) corner pair: combined along X.
+        let s00 = upscale_linear(alpha_x, v000, v100);
+        let s10 = upscale_linear(alpha_x, v010, v110);
+        let s01 = upscale_linear(alpha_x, v001, v101);
+        let s11 = upscale_linear(alpha_x, v011, v111);
+        for z in z0..=z1 {
+            let alpha_z = alphas_z[jcast::index(z)];
+            let v0 = upscale_linear(alpha_z, s00, s01);
+            let v1 = upscale_linear(alpha_z, s10, s11);
             let step = (v1 - v0) * cell.size_y_inv;
-            (v0 + step * jcast::i2f(y0), step)
-        };
-        let mut x = x0;
-        // Four neighbouring columns at a time: each column is its own chain of additions, so
-        // four chains advance together.
-        while x + 3 <= x1 {
-            let lanes = [column(x), column(x + 1), column(x + 2), column(x + 3)];
-            let mut values = lanes.map(|(value, _)| value);
-            let steps = lanes.map(|(_, step)| step);
-            let start = v.index(out_x + x, out_y + y0, output_z);
-            let mut columns = out[start..start + 3 * size_y + rows].chunks_mut(size_y);
-            #[allow(
-                clippy::expect_used,
-                reason = "the iterator yields exactly the four corner columns"
-            )]
-            let mut next = || columns.next().expect("four columns");
-            let (a, b, c, d) = (next(), next(), next(), next());
-            let (a, b, c, d) = (
-                &mut a[..rows],
-                &mut b[..rows],
-                &mut c[..rows],
-                &mut d[..rows],
-            );
-            fill_four_columns(&mut values, steps, [a, b, c, d]);
-            x += 4;
-        }
-        while x <= x1 {
-            let (mut value, step) = column(x);
-            let start = v.index(out_x + x, out_y + y0, output_z);
-            for slot in &mut out[start..start + rows] {
-                *slot = value;
-                value += step;
-            }
-            x += 1;
+            let start = v.index(out_x + x, out_y + y0, out_z + z);
+            fill_column(&mut out[start..start + rows], v0, step, y0);
         }
     }
 }
 
-/// Writes four columns of `fill_cell` (`rows` values each, as many as every column holds):
-/// each lane is one column's chain `value += step`, started at `values`, which are left at the
-/// values after the last row.
+/// `fillCellY` for `interpolate_linear`: `column[row] = v0 + step * (y0 + row)`, four rows at a
+/// time. Each value is its own product and sum, so the lanes give the same bits as the scalar
+/// loop.
 #[inline(always)]
-fn fill_four_columns(values: &mut [f32; 4], steps: [f32; 4], columns: [&mut [f32]; 4]) {
-    let rows = columns[0].len();
-    let [a, b, c, d] = columns;
-    let (b, c, d) = (&mut b[..rows], &mut c[..rows], &mut d[..rows]);
-    let (a4, _) = a.as_chunks_mut::<4>();
-    let (b4, _) = b.as_chunks_mut::<4>();
-    let (c4, _) = c.as_chunks_mut::<4>();
-    let (d4, _) = d.as_chunks_mut::<4>();
-    let row = a4.len() * 4;
-    let step = f32x4::new(steps);
-    let mut value = f32x4::new(*values);
-    for (((a, b), c), d) in a4.iter_mut().zip(b4).zip(c4).zip(d4) {
-        // Four rows of the four lanes, then transposed into four rows of each column.
-        let r0 = value;
-        let r1 = r0 + step;
-        let r2 = r1 + step;
-        let r3 = r2 + step;
-        value = r3 + step;
-        let [ta, tb, tc, td] = f32x4::transpose([r0, r1, r2, r3]);
-        (*a, *b, *c, *d) = (ta.to_array(), tb.to_array(), tc.to_array(), td.to_array());
+fn fill_column(column: &mut [f32], v0: f32, step: f32, y0: i32) {
+    let (quads, tail) = column.as_chunks_mut::<4>();
+    let first = jcast::i2f(y0);
+    let (v0x4, stepx4) = (f32x4::splat(v0), f32x4::splat(step));
+    // Small whole numbers: `+ 4.0` keeps them exact, as the scalar `(float) y` is.
+    let mut y = f32x4::new([first, first + 1.0, first + 2.0, first + 3.0]);
+    for quad in quads {
+        *quad = (v0x4 + stepx4 * y).to_array();
+        y += f32x4::splat(4.0);
     }
-    *values = value.to_array();
-    for row in row..rows {
-        a[row] = values[0];
-        b[row] = values[1];
-        c[row] = values[2];
-        d[row] = values[3];
-        for (value, step) in values.iter_mut().zip(steps) {
-            *value += step;
-        }
+    let y = y.to_array()[0];
+    for (slot, offset) in tail.iter_mut().zip([0.0, 1.0, 2.0]) {
+        *slot = v0 + step * (y + offset);
     }
 }
 

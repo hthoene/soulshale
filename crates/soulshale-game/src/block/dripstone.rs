@@ -163,9 +163,9 @@ fn fluid_above(
         let f = level.fluid(above);
         if f.is_empty() {
             Drip::Other
-        } else if f.info().fluid == fluid::WATER {
+        } else if f.is_source_of(fluid::WATER) {
             Drip::Water
-        } else if f.info().fluid == fluid::LAVA {
+        } else if f.is_source_of(fluid::LAVA) {
             Drip::Lava
         } else {
             Drip::Other
@@ -318,7 +318,7 @@ fn grow(level: &mut Level, block: BlockId, from: BlockPos, dir: Direction) {
 
 /// `createSpeleothem`.
 fn create(level: &mut Level, block: BlockId, pos: BlockPos, dir: Direction, thickness: &str) {
-    let waterlogged = level.fluid(pos).info().fluid == fluid::WATER;
+    let waterlogged = level.fluid(pos).is_source_of(fluid::WATER);
     let state = block
         .default_state()
         .set_direction("vertical_direction", dir)

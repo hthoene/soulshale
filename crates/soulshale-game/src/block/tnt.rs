@@ -85,6 +85,15 @@ fn use_item_on(
     if allowed {
         prime(level, pos, Some(ctx.player));
         level.set_block(pos, BlockState::AIR, crate::level::update::ALL_IMMEDIATE);
+        // 26.4: the item's own use sound after the block is gone.
+        if id == items::FLINT_AND_STEEL {
+            let pitch =
+                soulshale_base::random::RandomSource::next_float(level.random()) * 0.4 + 0.8;
+            let sound = super::sound_id("item.flintandsteel.use");
+            level.play_block_sound(None, pos, sound, crate::level::SOUND_PLAYERS, 1.0, pitch);
+        } else {
+            crate::player::play::item_use::play_fire_charge_sound(level, pos);
+        }
         if id == items::FLINT_AND_STEEL {
             if !ctx.infinite {
                 super::hurt_used_item(level, stack, 1, ctx.player, ctx.hand_slot(), ctx.infinite);
@@ -224,6 +233,7 @@ pub(crate) fn spawn_primed(
             owner,
             explosion_power: DEFAULT_POWER,
             fall_distance: 0.0,
+            fluid_tracked: false,
             stuck: Vec3::ZERO,
             used_portal: false,
             tick_count: 0,
@@ -239,6 +249,9 @@ pub(crate) fn spawn_primed(
 /// `Mth.createInsecureUUID(entity.random)`: entities draw their UUID from their own random,
 /// not the level's, so spawning one does not shift the level random.
 pub fn insecure_uuid() -> u128 {
+    if let Some(uuid) = crate::mob::parity_uuid() {
+        return uuid;
+    }
     thread_local! {
         static RANDOM: RefCell<LegacyRandom> = RefCell::new(LegacyRandom::new(seed()));
     }
@@ -292,24 +305,32 @@ pub fn piston_moved_state(level: &Level, cached: BlockState, current: BlockState
 }
 
 /// The blocks on the way of a primed TNT's move (`PrimedTnt.tick` in `applyEffectsFromBlocks`):
-/// cobweb and powder snow make it stuck, honey blocks and bubble columns move it.
+/// cobweb and powder snow make it stuck, honey blocks and bubble columns move it. Returns
+/// whether the way went through water (`visitedFluidDuringMovement`).
 #[inline]
 fn inside_way(
     level: &mut Level,
     id: EntityId,
     dims: soulshale_world::entity::Dimensions,
     way: crate::survival::inside::Movement,
-) {
+) -> bool {
     // `makeStuckInBlock` of cobweb and powder snow on the way; the honey blocks touched.
     let mut stuck = None;
     let mut honey = [None; 4];
+    let mut water_visited = false;
     crate::survival::inside::Walker {
         blocks: &level.view(),
-        facts: None,
+        facts: Some(crate::survival::blocks::fluid_facts()),
         dims,
         fast_fall: false,
     }
     .walk(&[way], |cell| {
+        // `visitedFluidDuringMovement`.
+        if cell.in_fluid
+            && crate::survival::blocks::fluid_facts().is_water(cell.state.fluid_state())
+        {
+            water_visited = true;
+        }
         if cell.in_block
             && let Some(m) = falling::stuck_multiplier(cell.state.block())
         {
@@ -363,6 +384,7 @@ fn inside_way(
     {
         e.set_velocity(v);
     }
+    water_visited
 }
 
 /// `PrimedTnt.tick`.
@@ -385,8 +407,14 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     if gravity != 0.0 {
         velocity = velocity + Vec3::new(0.0, -gravity, 0.0);
     }
-    // `wasTouchingWater` of the last `updateFluidInteraction`, which resets the fall distance.
-    let in_water = crate::experience_orb::touching_water(level, &aabb);
+    // The fluids of the last `updateFluidInteraction`: their fall distance multiplier.
+    let contact = crate::survival::blocks::fluid_contact(
+        &level.view(),
+        crate::survival::blocks::fluid_facts(),
+        aabb,
+        pos,
+    );
+    let (in_water, in_lava) = (contact.in_water(), contact.in_lava());
     // `Entity.move`: a stuck entity makes the slowed move and stands still.
     let (delta, current) = if data.stuck.length_sqr() > 1.0e-7 {
         if let Some(d) = level.entities.primed_tnt_mut(id) {
@@ -405,29 +433,14 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     };
     let (new_pos, dims) = (entity.pos(), entity.dims());
     let on_ground = entity.flags().contains(EntityFlags::ON_GROUND);
-    // `checkFallDamage` in `move`.
-    let mut fall_distance = if in_water { 0.0 } else { data.fall_distance };
-    if !in_water && moved.movement_y < 0.0 {
-        let ya = f64::from(moved.movement_y as f32);
-        fall_distance -= ya;
-    }
-    let landed = on_ground && fall_distance > 0.0;
-    if on_ground {
-        fall_distance = 0.0;
-    }
-    if let Some(d) = level.entities.primed_tnt_mut(id) {
-        d.fall_distance = fall_distance;
-    }
-    // `getOnPosLegacy()`.
+    // `applyEffectsFromBlocks`: `getOnPosLegacy()` and its state before `stepOn`.
     let on = BlockPos::new(
         floor(new_pos.x),
         floor(new_pos.y - f64::from(0.2_f32)),
         floor(new_pos.z),
     );
-    if landed {
-        super::contact::non_living_land(level, id, new_pos, on, crate::level::SOUND_NEUTRAL);
-    }
-    // `applyEffectsFromBlocks`: `stepOn` of the block below, then the blocks on the way.
+    let on_state = level.block(on);
+    // `stepOn` of the block below, then the blocks on the way.
     if on_ground && level.entities.store.contains(id) {
         super::contact::non_living_step_on(level, on, id);
     }
@@ -442,7 +455,32 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
         }
     };
     super::plate::entity_inside_along(level, id, dims, &[way], None);
-    inside_way(level, id, dims, way);
+    let water_visited = inside_way(level, id, dims, way);
+    // 26.4 `updateFallDistanceAndCheckFallDamage`: the height moved times the fluids' fall
+    // distance multiplier (water touched ends the fall, lava halves it), then the landing.
+    let Some(d) = level.entities.primed_tnt_mut(id) else {
+        return;
+    };
+    let mut fall_distance = d.fall_distance;
+    if moved.movement_y < 0.0 {
+        fall_distance -= moved.movement_y;
+    }
+    if water_visited || in_water {
+        fall_distance = 0.0;
+    } else if in_lava {
+        fall_distance *= 0.5;
+    }
+    let landed = on_ground && fall_distance > 0.0;
+    d.fall_distance = if on_ground { 0.0 } else { fall_distance };
+    if landed {
+        super::contact::non_living_land_on(
+            level,
+            id,
+            new_pos,
+            on_state,
+            crate::level::SOUND_NEUTRAL,
+        );
+    }
     let Some(entity) = level.entities.store.get(id) else {
         return;
     };
@@ -485,7 +523,7 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
 
 /// `Entity.updateFluidInteraction` of a primed TNT at its current place: in water its fall
 /// distance resets; the currents of water and lava push `velocity`.
-fn push_by_fluids(level: &mut Level, id: EntityId, mut velocity: Vec3) -> Vec3 {
+fn push_by_fluids(level: &mut Level, id: EntityId, velocity: Vec3) -> Vec3 {
     let Some(entity) = level.entities.store.get(id) else {
         return velocity;
     };
@@ -497,22 +535,17 @@ fn push_by_fluids(level: &mut Level, id: EntityId, mut velocity: Vec3) -> Vec3 {
         aabb,
         eye,
     );
-    if contact.in_water() {
-        if let Some(d) = level.entities.primed_tnt_mut(id) {
+    let mut was_tracked = false;
+    if let Some(d) = level.entities.primed_tnt_mut(id) {
+        if contact.in_water() {
             d.fall_distance = 0.0;
         }
-        if let Some(pushed) = currents.water.push(velocity, 0.014) {
-            velocity = pushed;
-        }
+        was_tracked = d.fluid_tracked;
+        d.fluid_tracked = contact.tracked();
     }
-    if contact.in_lava()
-        && let Some(pushed) = currents
-            .lava
-            .push(velocity, crate::experience_orb::lava_current_scale(level))
-    {
-        velocity = pushed;
-    }
-    velocity
+    let scale = crate::experience_orb::lava_current_scale(level);
+    let fluids = (contact.in_water(), contact.in_lava());
+    currents.apply(velocity, fluids, was_tracked, scale)
 }
 
 /// `PrimedTnt.explode`: power 4 at a sixteenth of its height, breaking blocks like TNT
@@ -552,7 +585,7 @@ fn explode(level: &mut Level, id: EntityId, pos: Vec3, data: PrimedTntData, fire
 struct Moved {
     horizontal: bool,
     vertical: bool,
-    /// The y of the collided movement.
+    /// The height the move went (`to.y - from.y` of the recorded move, 26.4).
     movement_y: f64,
 }
 
@@ -650,7 +683,7 @@ fn move_self(
     Moved {
         horizontal,
         vertical,
-        movement_y: movement.y,
+        movement_y: new_pos.y - pos.y,
     }
 }
 

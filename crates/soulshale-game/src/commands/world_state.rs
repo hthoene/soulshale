@@ -3,7 +3,7 @@
 
 use soulshale_command::{ArgumentType, Dispatcher, argument, literal};
 
-use super::{CommandId, ForceLoadOp, LocateOp, TickOp, WorldBorderOp, level, suggest};
+use super::{CommandId, ForceLoadOp, LocateOp, TickOp, WorldBorderOp, level};
 
 /// `DefaultGameModeCommands`.
 pub(super) fn register_default_game_mode(d: &mut Dispatcher<CommandId>) {
@@ -65,7 +65,7 @@ pub(super) fn register_locate(d: &mut Dispatcher<CommandId>) {
                 literal("structure").then(
                     argument(
                         "structure",
-                        ArgumentType::ResourceOrTagKey {
+                        ArgumentType::ResourceOrTag {
                             registry: "minecraft:worldgen/structure",
                         },
                     )
@@ -208,7 +208,7 @@ pub(super) fn register_tick(d: &mut Dispatcher<CommandId>) {
                             max: Some(10000.0),
                         },
                     )
-                    .suggests(suggest::TICK_RATE)
+                    .suggests_literal(&["20"])
                     .executes(tick(TickOp::Rate)),
                 ),
             )
@@ -218,7 +218,7 @@ pub(super) fn register_tick(d: &mut Dispatcher<CommandId>) {
                     .then(literal("stop").executes(tick(TickOp::StepStop)))
                     .then(
                         argument("time", ArgumentType::Time { min: 1 })
-                            .suggests(suggest::TICK_STEP)
+                            .suggests_literal(&["1t", "1s"])
                             .executes(tick(TickOp::Step)),
                     ),
             )
@@ -227,7 +227,7 @@ pub(super) fn register_tick(d: &mut Dispatcher<CommandId>) {
                     .then(literal("stop").executes(tick(TickOp::SprintStop)))
                     .then(
                         argument("time", ArgumentType::Time { min: 1 })
-                            .suggests(suggest::TICK_SPRINT)
+                            .suggests_literal(&["60s", "1d", "3d"])
                             .executes(tick(TickOp::Sprint)),
                     ),
             )

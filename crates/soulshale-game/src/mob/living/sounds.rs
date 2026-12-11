@@ -314,7 +314,7 @@ pub(super) fn play_sound_event(
     volume: f32,
     pitch: f32,
 ) {
-    if t.mob_ref().silent {
+    if t.mob_ref().silent || sound.0 == i32::from(soulshale_data::block::NO_SOUND) {
         return;
     }
     let pos = t.pos();

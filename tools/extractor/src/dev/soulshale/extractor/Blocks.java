@@ -41,6 +41,77 @@ final class Blocks {
 
   private Blocks() {}
 
+  /**
+   * The block's default sounds. Up to 26.3 a {@code SoundType} object on the block state; from 26.4
+   * on a key into the data-driven {@code block_sound_set} registry. Reflection keeps one extractor
+   * source for both, as `cargo xtask version update` runs it against the old and the new jar.
+   */
+  private static JsonObject sound(Block block) throws Exception {
+    BlockState state = block.defaultBlockState();
+    JsonObject snd = new JsonObject();
+    Method legacy = method(state.getClass(), "getSoundType");
+    if (legacy != null) {
+      Object t = legacy.invoke(state);
+      snd.addProperty("volume", (Float) call(t, "getVolume"));
+      snd.addProperty("pitch", (Float) call(t, "getPitch"));
+      for (String slot : SOUND_SLOTS) {
+        String getter = "get" + Character.toUpperCase(slot.charAt(0)) + slot.substring(1) + "Sound";
+        snd.addProperty(slot, soundId(call(t, getter)));
+      }
+      return snd;
+    }
+    Object key = ((java.util.Optional<?>) call(state, "getSounds")).orElse(null);
+    Object set = null;
+    if (key != null) {
+      Object registryKey =
+          net.minecraft.core.registries.Registries.class.getField("BLOCK_SOUND_SET").get(null);
+      Object getter =
+          net.minecraft.core.HolderLookup.Provider.class
+              .getMethod("lookupOrThrow", net.minecraft.resources.ResourceKey.class)
+              .invoke(soundSets(), registryKey);
+      set = ((net.minecraft.core.Holder<?>) getter.getClass()
+              .getMethod("getOrThrow", net.minecraft.resources.ResourceKey.class)
+              .invoke(getter, key)).value();
+    }
+    snd.addProperty("volume", set == null ? 1.0f : (Float) call(set, "volume"));
+    snd.addProperty("pitch", set == null ? 1.0f : (Float) call(set, "pitch"));
+    for (String slot : SOUND_SLOTS) {
+      Object sound =
+          set == null ? null : ((java.util.Optional<?>) call(set, slot + "Sound")).orElse(null);
+      // An unset slot plays nothing (null in the output).
+      snd.addProperty(
+          slot, sound == null ? null : soundId(((net.minecraft.core.Holder<?>) sound).value()));
+    }
+    return snd;
+  }
+
+  private static final String[] SOUND_SLOTS = {"break", "step", "place", "hit", "fall"};
+  private static Object soundSets;
+
+  private static Object soundSets() {
+    if (soundSets == null) {
+      soundSets = net.minecraft.data.registries.VanillaRegistries.createWorldLookup();
+    }
+    return soundSets;
+  }
+
+  private static String soundId(Object event) {
+    Object id = BuiltInRegistries.SOUND_EVENT.getKey((net.minecraft.sounds.SoundEvent) event);
+    return String.valueOf(id);
+  }
+
+  private static Method method(Class<?> cls, String name) {
+    try {
+      return cls.getMethod(name);
+    } catch (NoSuchMethodException e) {
+      return null;
+    }
+  }
+
+  private static Object call(Object target, String name) throws Exception {
+    return target.getClass().getMethod(name).invoke(target);
+  }
+
   static JsonObject extract() {
     return new Blocks().run();
   }
@@ -67,15 +138,12 @@ final class Blocks {
       }
       b.addProperty("class", cls.getSimpleName());
       b.addProperty("interactable", interactable(block));
-      net.minecraft.world.level.block.SoundType sound = block.defaultBlockState().getSoundType();
-      JsonObject snd = new JsonObject();
-      snd.addProperty("volume", sound.getVolume());
-      snd.addProperty("pitch", sound.getPitch());
-      snd.addProperty("break", BuiltInRegistries.SOUND_EVENT.getKey(sound.getBreakSound()).toString());
-      snd.addProperty("step", BuiltInRegistries.SOUND_EVENT.getKey(sound.getStepSound()).toString());
-      snd.addProperty("place", BuiltInRegistries.SOUND_EVENT.getKey(sound.getPlaceSound()).toString());
-      snd.addProperty("hit", BuiltInRegistries.SOUND_EVENT.getKey(sound.getHitSound()).toString());
-      snd.addProperty("fall", BuiltInRegistries.SOUND_EVENT.getKey(sound.getFallSound()).toString());
+      JsonObject snd;
+      try {
+        snd = sound(block);
+      } catch (Exception e) {
+        throw new IllegalStateException("block sounds of " + block, e);
+      }
       b.add("sound", snd);
       if (block.asItem() != Items.AIR) {
         b.addProperty("item", BuiltInRegistries.ITEM.getKey(block.asItem()).toString());

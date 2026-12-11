@@ -185,7 +185,7 @@ impl Tree {
         ) else {
             return false;
         };
-        let shape = leaves::update_leaves(
+        let mut shape = leaves::update_leaves(
             ctx.level,
             &self.blocks,
             &bounds,
@@ -193,6 +193,10 @@ impl Tree {
             &decorations,
             &roots,
         );
+        for pos in foliage.iter() {
+            let (x, y, z) = bounds.local(pos);
+            shape.fill(x, y, z);
+        }
         leaves::update_shape_at_edge(ctx.level, flags::ALL, &shape, bounds.min());
         true
     }
@@ -508,21 +512,16 @@ pub fn has_property(state: BlockState, property: &str) -> bool {
     state.value(property).is_some()
 }
 
-/// Registry ids of `minecraft:fluid` (`Fluids` registration order).
-const FLUID_FLOWING_WATER: u16 = 1;
-const FLUID_WATER: u16 = 2;
-
 /// `fluid.is(FluidTags.WATER)`.
 #[inline]
 pub fn is_water(fluid: FluidState) -> bool {
-    matches!(fluid.info().fluid, FLUID_WATER | FLUID_FLOWING_WATER)
+    crate::feature::kinds::terrain::is_water(fluid)
 }
 
 /// `fluid.isSourceOfType(Fluids.WATER)`.
 #[inline]
 pub fn is_water_source(fluid: FluidState) -> bool {
-    let info = fluid.info();
-    info.source && info.fluid == FLUID_WATER
+    crate::feature::kinds::terrain::is_still_water(fluid)
 }
 
 /// `Feature.markAboveForPostProcessing`: marks up to two non-air blocks above `pos`.

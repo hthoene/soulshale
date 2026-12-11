@@ -6,9 +6,11 @@ block and biome mappings) and a checkout of https://github.com/GeyserMC/Geyser: 
 resources in `core/src/main/resources/bedrock` (block palettes, items, creative inventories,
 biomes, entity identifiers per Bedrock release) and the fallback tables of its conversion classes
 (`registry/populator/conversion`: blocks and items that older releases lack). Plus Soulshale's
-own `data/vanilla/blocks.json` and `items.json` for the Java ids.
+own `blocks.json` and `items.json` for the Java ids, from the vanilla data cache entry of the
+pinned version (`<cache>/vanilla-data/<id>-full-<key>/`, see docs/development.md), named by the
+environment variable VANILLA_DATA.
 
-Usage: generate.py <mappings dir> <Geyser dir> <palette version>...
+Usage: VANILLA_DATA=<cache entry> generate.py <mappings dir> <Geyser dir> <palette version>...
 (e.g. `26_40 26_50 26_60`: every palette version a supported Bedrock release uses).
 
 Outputs (all little-endian, Bedrock network NBT where NBT is involved). Per palette version, in
@@ -277,6 +279,13 @@ def conversion_tables(geyser):
     return blocks, items
 
 
+def vanilla_data():
+    """The vanilla data cache entry of the pinned version (environment variable VANILLA_DATA)."""
+    path = os.environ.get('VANILLA_DATA')
+    assert path, 'set VANILLA_DATA to the vanilla data cache entry of the pinned version'
+    return path
+
+
 def write_frames(out_dir, lookup):
     """frames.bin: Java item frames are blocks on Bedrock. 24 u16 runtime ids: frame, then
     glow_frame; per map bit 0 and 1; per facing_direction 0-5."""
@@ -452,7 +461,7 @@ def write_release(root, mappings, resources, version, fallbacks, item_fallbacks,
     # Items: Java item id -> Bedrock item id and metadata.
     bedrock_item_ids = {item['name']: item['id'] for item in items}
     item_map = json.load(open(os.path.join(mappings, 'items.json')))
-    java_items = [i['name'] for i in json.load(open(os.path.join(root, 'data', 'vanilla', 'items.json')))]
+    java_items = [i['name'] for i in json.load(open(os.path.join(vanilla_data(), 'items.json')))]
 
     def item_mapping(name):
         m = item_map.get(name)
@@ -546,7 +555,7 @@ def main():
     always_wet = {'minecraft:kelp', 'minecraft:kelp_plant', 'minecraft:seagrass',
                   'minecraft:tall_seagrass', 'minecraft:bubble_column'}
     wet = []
-    java_blocks = json.load(open(os.path.join(root, 'data', 'vanilla', 'blocks.json')))
+    java_blocks = json.load(open(os.path.join(vanilla_data(), 'blocks.json')))
     default_state = {b['name']: b['default_state'] for b in java_blocks}
     plants = {'minecraft:potted_azalea_bush': 'minecraft:azalea',
               'minecraft:potted_flowering_azalea_bush': 'minecraft:flowering_azalea'}
@@ -567,6 +576,11 @@ def main():
             wet.append((block['name'], w))
 
     fallbacks, item_fallbacks = conversion_tables(geyser)
+    # Own fallbacks where Geyser has none (it leaves these blocks and items out of older
+    # releases): icicles as dripstone, frosted ice (brittle ice's fallback) as ice.
+    fallbacks.setdefault('minecraft:icicle', ('minecraft:pointed_dripstone', True))
+    item_fallbacks.setdefault('minecraft:icicle', 'minecraft:pointed_dripstone')
+    item_fallbacks.setdefault('minecraft:frosted_ice', 'minecraft:ice')
     for version in versions:
         write_release(root, mappings, resources, version, fallbacks, item_fallbacks, wet, pots)
 
@@ -607,12 +621,14 @@ def main():
     for s in strings:
         out += net_string(s)
     open(os.path.join(out_dir, 'biome_definitions.bin'), 'wb').write(out)
-    # Sounds: Java sound event -> Bedrock sound name.
+    # Sounds: Java sound event -> Bedrock sound name (a name, or an object with the name and a
+    # pitch and volume we do not use; no Geyser resource pack sounds).
     sounds = json.load(open(os.path.join(mappings, 'sounds.json')))
     with open(os.path.join(out_dir, 'sounds.txt'), 'w') as f:
         for name, v in sorted(sounds.items()):
-            if v.get('playsound_mapping'):
-                f.write(f"minecraft:{name} {v['playsound_mapping']}\n")
+            sound = v if isinstance(v, str) else v.get('play_sound', '')
+            if sound and not sound.startswith('geyseropt:'):
+                f.write(f"{name} {sound}\n")
     # Particles: Java particle type -> Bedrock particle effect (no Geyser resource pack ones).
     particles = json.load(open(os.path.join(mappings, 'particles.json')))
     with open(os.path.join(out_dir, 'particles.txt'), 'w') as f:

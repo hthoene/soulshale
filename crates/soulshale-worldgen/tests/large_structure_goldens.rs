@@ -586,6 +586,7 @@ fn decorate(
                 chunk,
                 neighbours,
                 structures,
+                blender: None,
             }
         })
         .collect();

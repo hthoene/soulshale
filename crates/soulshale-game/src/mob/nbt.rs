@@ -348,7 +348,41 @@ pub fn save_mob(core: &EntityRef<'_>, m: &MobData) -> Compound {
         out.insert("attributes", soulshale_nbt::List(created_attributes(m)));
     }
     out.insert("current_impulse_context_reset_grace_time", 0);
+    save_steering(m, &mut out);
     out
+}
+
+/// 26.4 `ItemBasedSteering.save` of pigs and striders.
+fn save_steering(m: &MobData, out: &mut Compound) {
+    if matches!(m.kind, Kind::Pig | Kind::Strider) {
+        let mut steering = Compound::new();
+        steering.insert("boosting", m.boosting);
+        steering.insert("boost_time", m.boost_time);
+        steering.insert(
+            "boost_time_total",
+            if m.boosting { m.boost_total } else { 0 },
+        );
+        out.insert("item_based_steering", steering);
+    }
+}
+
+/// 26.4 `ItemBasedSteering.load` of pigs and striders.
+fn load_steering(m: &mut MobData, tag: &Compound) {
+    if !matches!(m.kind, Kind::Pig | Kind::Strider) {
+        return;
+    }
+    let empty = Compound::new();
+    let steering = tag
+        .get("item_based_steering")
+        .and_then(Tag::as_compound)
+        .unwrap_or(&empty);
+    m.boosting = boolean(steering, "boosting");
+    m.boost_time = int(steering, "boost_time").unwrap_or(0);
+    m.boost_total = if m.boosting {
+        int(steering, "boost_time_total").unwrap_or(0)
+    } else {
+        0
+    };
 }
 
 /// The attribute instances `AttributeMap.pack` has of a mob that nothing else touched: the
@@ -472,6 +506,7 @@ fn read_mob(m: &mut MobData, tag: &Compound) {
         entity_nbt::load_attributes(m, tag.get("attributes"));
     }
     m.effects.load(tag.get("active_effects"));
+    load_steering(m, tag);
     if !m.effects.is_empty() {
         let dirty = m.effects.modifiers.take_dirty();
         crate::effect::living::apply_mob_modifiers(m, &dirty);
@@ -651,6 +686,7 @@ pub fn load_orb(tag: &Compound) -> Option<(Vec3, Vec3, u128, ExperienceOrbData)>
             random_state: soulshale_base::random::LegacyRandom::new(crate::mob::new_unique_seed())
                 .state(),
             fall_distance: double(tag, "fall_distance").unwrap_or(0.0),
+            fluid_tracked: false,
             fresh: false,
             stuck: Vec3::ZERO,
         },

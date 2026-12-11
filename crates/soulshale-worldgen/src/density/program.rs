@@ -212,7 +212,8 @@ pub enum Op {
     IntervalSelect { input: OpIndex, table: u32 },
     /// `CachingDensitySampler`: cache cell `cell` of the sampling context.
     Cached { cell: u32, input: OpIndex },
-    /// `BlendDensityFunction.Sampler`: the identity without a bound blender.
+    /// `BlendDensityFunction.Sampler`: `blendDensity` of the bound blender, the identity
+    /// without one.
     BlendDensity { input: OpIndex },
     /// `InterpolatedFunction.Sampler`.
     Interpolated {
@@ -222,6 +223,10 @@ pub enum Op {
         cell_size_xz_inv: f32,
         cell_size_y_inv: f32,
     },
+    /// `UpscaleFunction`'s general samplers: `table` indexes [`Program::upscales`].
+    Upscale { input: OpIndex, table: u32 },
+    /// `DomainWarpFunction`'s samplers: `table` indexes [`Program::domain_warps`].
+    DomainWarp { input: OpIndex, table: u32 },
     /// `SliceFunction.XSampler`.
     SliceX { input: OpIndex, x: i32 },
     /// `SliceFunction.YSampler`.
@@ -255,6 +260,8 @@ pub struct Program {
     pub(super) noises: Vec<Arc<Noise>>,
     pub(super) splines: Vec<SplineProgram>,
     pub(super) interval_selects: Vec<IntervalSelectTable>,
+    pub(super) upscales: Vec<UpscaleSpec>,
+    pub(super) domain_warps: Vec<DomainWarp>,
     pub(super) cache_cells: u32,
     /// Per instruction: whether sampling it at only some points of a volume saves work, i.e.
     /// it reads a noise, a spline or an interpolation other than through a slice.
@@ -330,6 +337,8 @@ impl Program {
         let maskable = self.is_maskable(&op);
         let other_volumes = match op {
             Op::Interpolated { .. }
+            | Op::Upscale { .. }
+            | Op::DomainWarp { .. }
             | Op::SliceX { .. }
             | Op::SliceY { .. }
             | Op::SliceZ { .. }
@@ -521,6 +530,12 @@ impl Program {
             if std::mem::replace(&mut seen[op as usize], true) {
                 continue;
             }
+            if matches!(
+                self.ops[op as usize],
+                Op::Upscale { .. } | Op::DomainWarp { .. }
+            ) {
+                return None;
+            }
             if let Op::Interpolated {
                 cell_size_xz,
                 cell_size_y,
@@ -550,7 +565,9 @@ impl Program {
             match self.ops[op as usize] {
                 // Sampled over a layer that does not depend on the volume's height.
                 Op::SliceY { .. } => continue,
-                Op::FindTopSurface { .. } => return None,
+                Op::FindTopSurface { .. } | Op::Upscale { .. } | Op::DomainWarp { .. } => {
+                    return None;
+                }
                 Op::Cached { cell, .. }
                     if !self
                         .partial_cells
@@ -591,7 +608,10 @@ impl Program {
             if std::mem::replace(&mut seen[op as usize], true) {
                 continue;
             }
-            if matches!(self.ops[op as usize], Op::Interpolated { .. }) {
+            if matches!(
+                self.ops[op as usize],
+                Op::Interpolated { .. } | Op::Upscale { .. } | Op::DomainWarp { .. }
+            ) {
                 return false;
             }
             self.inputs(op, &mut inputs);
@@ -602,7 +622,8 @@ impl Program {
 
     /// Whether the value of `f` at a block depends on the block alone: it is point exact
     /// ([`Self::is_point_exact`]) and reads nothing a context binds per chunk (the
-    /// `beardifier`; the blend fields are never bound). Such values may be kept across chunks.
+    /// `beardifier`; the blend fields are bound only for chunks next to old ones, which keep
+    /// nothing across chunks). Such values may be kept across chunks.
     pub fn is_position_only(&self, f: super::FnId) -> bool {
         let mut seen = vec![false; self.ops.len()];
         let mut stack = vec![f.0];
@@ -614,6 +635,8 @@ impl Program {
             if matches!(
                 self.ops[op as usize],
                 Op::Interpolated { .. }
+                    | Op::Upscale { .. }
+                    | Op::DomainWarp { .. }
                     | Op::ContextBound {
                         field: ContextField::Beardifier,
                         ..
@@ -732,7 +755,8 @@ impl Program {
             | Op::SliceX { input, .. }
             | Op::SliceY { input, .. }
             | Op::SliceZ { input, .. }
-            | Op::SliceXz { input, .. } => out.push(input),
+            | Op::SliceXz { input, .. }
+            | Op::Upscale { input, .. } => out.push(input),
             Op::Lerp {
                 alpha,
                 first,
@@ -757,6 +781,11 @@ impl Program {
             Op::Spline { spline } => {
                 out.extend_from_slice(&self.splines[spline as usize].coordinates);
             }
+            Op::DomainWarp { table, .. } => match self.domain_warps[table as usize] {
+                DomainWarp::Const { input, .. } => out.push(input),
+                DomainWarp::FlatXz { input, x, z } => out.extend([input, x, z]),
+                DomainWarp::General { input, x, y, z } => out.extend([input, x, y, z]),
+            },
         }
     }
 
@@ -781,6 +810,8 @@ impl Program {
             | Op::SliceY { .. }
             | Op::SliceZ { .. }
             | Op::SliceXz { .. }
+            | Op::Upscale { .. }
+            | Op::DomainWarp { .. }
             | Op::FindTopSurface { .. } => false,
             Op::Add { left, right }
             | Op::Sub { left, right }
@@ -858,4 +889,34 @@ impl Program {
             }
         }
     }
+}
+
+/// An [`Op::Upscale`]: the axes and the value upscaler (`Sampler.valueUpscaler`).
+#[derive(Clone, Debug)]
+pub struct UpscaleSpec {
+    pub input: OpIndex,
+    pub axes: [super::upscale::UpscaleAxis; 3],
+    /// Every axis `nearest_neighbor` (`NearestNeighborSampler`).
+    pub nearest: bool,
+    pub(crate) upscaler: super::upscale::Upscaler,
+}
+
+/// An [`Op::DomainWarp`]'s sampler.
+#[derive(Clone, Copy, Debug)]
+pub enum DomainWarp {
+    /// `ConstOffsetSampler`.
+    Const { input: OpIndex, offset: [i32; 3] },
+    /// `FlatXzSampler`: the input does not read Y.
+    FlatXz {
+        input: OpIndex,
+        x: OpIndex,
+        z: OpIndex,
+    },
+    /// `Sampler`.
+    General {
+        input: OpIndex,
+        x: OpIndex,
+        y: OpIndex,
+        z: OpIndex,
+    },
 }

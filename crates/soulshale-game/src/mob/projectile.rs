@@ -333,7 +333,8 @@ pub fn skeleton_shoot(t: &mut Tick<'_, '_>, target: EntityId, power: f32) {
     let uncertainty = (14 - difficulty as i32 * 4) as f32;
     let (velocity, rot) = shoot(
         &mut own,
-        Vec3::new(xd, yd + dist * f64::from(0.2_f32), zd),
+        // `getTrajectoryCorrectionFactor`: the arrow's gravity 0.05 times 4 (26.4).
+        Vec3::new(xd, yd + dist * (0.05 * 4.0), zd),
         1.6,
         uncertainty,
     );
@@ -757,12 +758,15 @@ fn fire_effects(
     }
 }
 
-/// `instanceof AbstractArrow || instanceof WindCharge`: arrows, spectral arrows, tridents and
-/// the players' wind charges (not the breeze's).
+/// `instanceof AbstractArrow || instanceof WindCharge || instanceof IceBall`: arrows, spectral
+/// arrows, tridents, the players' wind charges (not the breeze's) and ice balls.
 pub fn is_arrow_or_wind_charge(ents: &Entities, id: EntityId) -> bool {
     ents.store.get(id).is_some_and(|e| {
         let k = e.kind();
-        is_arrow_kind(k) || k == entity_ids::TRIDENT || k == entity_ids::WIND_CHARGE
+        is_arrow_kind(k)
+            || k == entity_ids::TRIDENT
+            || k == entity_ids::WIND_CHARGE
+            || k == entity_ids::ICE_BALL
     })
 }
 

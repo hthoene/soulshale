@@ -305,6 +305,19 @@ fn find_path(t: &mut Tick<'_, '_>, start: usize, end: usize, last: Option<Node>)
         .and_then(|g| g.find_path(start, end, last, alive))
 }
 
+/// `yTarget = current.getY() + random.nextFloat() * 20.0F` until it is not below the node: an
+/// int plus a float, so the sum is rounded to a float before it widens to the double.
+fn node_height(r: &mut LegacyRandom, node_y: i32) -> f64 {
+    #[allow(clippy::cast_precision_loss, reason = "Java's int to float promotion")]
+    let base = node_y as f32;
+    loop {
+        let y = f64::from(base + r.next_float() * 20.0);
+        if y >= f64::from(node_y) {
+            return y;
+        }
+    }
+}
+
 /// `navigateToNextPathNode`: the next node with a random height up to 20 above it.
 fn navigate(r: &mut LegacyRandom, path: &mut Option<Path>, target: &mut Option<Vec3>) {
     if let Some(p) = path
@@ -312,13 +325,7 @@ fn navigate(r: &mut LegacyRandom, path: &mut Option<Path>, target: &mut Option<V
     {
         let current = p.next_node();
         p.advance();
-        let mut y;
-        loop {
-            y = f64::from(current.y) + f64::from(r.next_float() * 20.0);
-            if y >= f64::from(current.y) {
-                break;
-            }
-        }
+        let y = node_height(r, current.y);
         *target = Some(Vec3::new(f64::from(current.x), y, f64::from(current.z)));
     }
 }
@@ -380,11 +387,7 @@ pub fn nearest_player(
                     if flags.contains(EntityFlags::CROUCHING) {
                         visibility *= 0.8;
                     }
-                    if flags.contains(EntityFlags::INVISIBLE)
-                        || p.survival
-                            .effects
-                            .has(crate::effect::MobEffect::INVISIBILITY)
-                    {
+                    if flags.contains(EntityFlags::INVISIBLE) {
                         visibility *= 0.7 * 0.1;
                     }
                     let d = (cond.range * visibility).max(2.0);
@@ -803,13 +806,7 @@ fn takeoff_tick(t: &mut Tick<'_, '_>) {
         if !p.is_done() {
             let current = p.next_node();
             p.advance();
-            let mut y;
-            loop {
-                y = f64::from(current.y) + f64::from(r.next_float() * 20.0);
-                if y >= f64::from(current.y) {
-                    break;
-                }
-            }
+            let y = node_height(r, current.y);
             s.phases.takeoff.target =
                 Some(Vec3::new(f64::from(current.x), y, f64::from(current.z)));
         }

@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod biome_zoom;
 pub mod bits;
 pub mod chunk;
 pub mod cold;
@@ -31,7 +32,7 @@ mod test_support;
 
 pub use chunk::Chunk;
 pub use cold::{ColdCodec, ColdPacking};
-pub use container::{Biomes, BlockStates, ContainerData, PalettedContainer, Strategy};
+pub use container::{Biomes, BlockBiomes, BlockStates, ContainerData, PalettedContainer, Strategy};
 pub use dense::{DenseBlocks, DensePool, SectionBlocks};
 pub use facts::{BiomeId, BlockStateId};
 pub use heightmap::{Heightmap, HeightmapKind, Heightmaps};

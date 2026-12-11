@@ -8,9 +8,9 @@ use soulshale_data::item::ids as items;
 use soulshale_worldgen::behaviour::StateExt;
 
 use super::{
-    Behaviour as B, Source, WAX_ON, consume_with_remainder, default_execute, dispense,
-    dispense_equipment, empty_bucket_contents, empty_bucket_contents_by, hooked, hurt_and_break,
-    play_empty_sound, waxed,
+    Source, WAX_ON, consume_with_remainder, default_execute, dispense_equipment,
+    empty_bucket_contents, empty_bucket_contents_by, hooked, hurt_and_break, play_empty_sound,
+    waxed,
 };
 use crate::block::{block_tags, sound_id};
 use crate::item::{self, ItemStack};
@@ -36,13 +36,26 @@ pub(super) fn armor_stand(
         f64::from(target.z) + 0.5,
     );
     let yaw = ((crate::decoration::data_2d(source.facing) & 3) * 90) as f32;
-    crate::decoration::stand::spawn_stand(
+    let id = crate::decoration::stand::spawn_stand(
         level,
         pos,
         yaw,
         &stack,
         soulshale_abi::events::spawn_reason::DISPENSER,
     );
+    // 26.4 `ArmorStandItem.playSound` at the stand.
+    if let Some(at) = level.entities.store.get(id).map(|e| e.pos()) {
+        level.play_sound(
+            None,
+            at.x,
+            at.y,
+            at.z,
+            crate::decoration::hanging::sound_id("minecraft:entity.armor_stand.place"),
+            SOUND_BLOCKS,
+            0.75,
+            0.8,
+        );
+    }
     stack.shrink(1);
     stack
 }
@@ -61,7 +74,23 @@ pub(super) fn chest(
         .store
         .for_each_in(&Aabb::of_block(target), false, |id| found.push(id));
     for id in found {
-        if crate::mob::fam::companion::horse::dispense_chest(&mut level.entities, id) {
+        if let Some(sound) =
+            crate::mob::fam::companion::horse::dispense_chest(&mut level.entities, id)
+        {
+            // 26.4: the chest equip sound at the block in front, its pitch from the level
+            // random.
+            let r = level.random();
+            let pitch = (r.next_float() - r.next_float()) * 0.2 + 1.0;
+            level.play_sound(
+                None,
+                f64::from(target.x) + 0.5,
+                f64::from(target.y) + 0.5,
+                f64::from(target.z) + 0.5,
+                crate::decoration::hanging::sound_id(sound),
+                SOUND_BLOCKS,
+                1.0,
+                pitch,
+            );
             stack.shrink(1);
             return stack;
         }
@@ -131,7 +160,7 @@ pub(super) fn filled_bucket(
         }
         consume_with_remainder(level, source, stack, ItemStack::new(items::BUCKET.0, 1))
     } else {
-        dispense(level, source, stack, B::Default)
+        default_execute(level, source, stack)
     }
 }
 
@@ -307,13 +336,13 @@ pub(super) fn potion(
 ) -> ItemStack {
     let water = soulshale_data::registry::POTION.id("minecraft:water");
     if water.is_none() || crate::recipe::potion_of(&stack) != water {
-        return dispense(level, source, stack, B::Default);
+        return default_execute(level, source, stack);
     }
     if !block_tags()
         .convertible_to_mud
         .contains(level.block(target))
     {
-        return dispense(level, source, stack, B::Default);
+        return default_execute(level, source, stack);
     }
     // `sendParticles(SPLASH, ...)` five times on top of the dispenser.
     let pos = source.pos;

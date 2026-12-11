@@ -2,7 +2,7 @@
 //! play read loop that validates and forwards packets to the world.
 
 use crate::Shared;
-use crate::auth::{AuthResult, is_valid_player_name, server_hash};
+use crate::auth::{AuthResult, is_valid_player_name};
 use crate::connections::{Holds, LoginProfile};
 use crate::limits::{ByteBudget, ConnectionGuard, RateLimiter};
 use crate::outbound::{Out, Outbound};
@@ -166,6 +166,7 @@ pub(crate) use handover::{adopt, unix_millis};
 mod playing;
 
 mod handshake_tap;
+mod legacy_login;
 #[cfg(test)]
 use handshake_tap::handshake_protocol;
 use handshake_tap::tap_handshake;
@@ -952,36 +953,10 @@ impl Conn {
                 profile.name
             );
             profile
-        } else if let Some(keys) = shared.keys.as_ref() {
-            let challenge: [u8; 4] = rand_bytes();
-            self.out.send(&login::EncryptionRequest {
-                server_id: String::new(),
-                public_key: RawBytes(keys.public_der().to_vec()),
-                challenge: RawBytes(challenge.to_vec()),
-                should_authenticate: true,
-            });
-            // The client asks the session server now; open our connection to it meanwhile.
-            let auth = Arc::clone(&self.shared.authenticator);
-            drop(tokio::task::spawn_blocking(move || auth.prepare()));
-            let key = match self.recv(ServerboundLogin::decode).await? {
-                ServerboundLogin::Key(key) => key,
-                other => return Err(unexpected_login(&other, "expected key")),
-            };
-            // RSA off the I/O threads, bounded in number and by the login deadline.
-            let rsa = Arc::clone(&shared);
-            let secret = crate::auth::off_io(&shared.rsa_permits, self.deadline, move || {
-                let keys = rsa.keys.as_ref().ok_or("key pair")?;
-                keys.decrypt_response(&key.shared_secret.0, &key.challenge.0, &challenge)
-            })
-            .await
-            .ok_or(End::Timeout)?
-            .map_err(Error::Invalid)?;
-            if let Source::Tcp { decoder, .. } = &mut self.source {
-                decoder.enable_encryption(&secret);
-            }
-            self.out.control(Out::Encryption(secret));
-            let hash = server_hash("", &secret, keys.public_der());
-            self.authenticate(hello.name, hash).await?
+        } else if shared.keys.is_some() && self.adapter.is_some() {
+            self.legacy_encrypted_login(hello.name).await?
+        } else if shared.keys.is_some() {
+            self.encrypted_login(hello.name).await?
         } else {
             log::debug!("{}: offline-mode login of {}", self.shown(), hello.name);
             GameProfile {
@@ -992,21 +967,34 @@ impl Conn {
         };
 
         let overridden = self.verify_login(&profile).await?;
-        if threshold >= 0 && self.vouched.is_none() {
-            self.out.send(&login::LoginCompression { threshold });
-            self.out.control(Out::Compression(threshold));
-            if let Source::Tcp { decoder, .. } = &mut self.source {
-                decoder.set_compression(threshold);
-            }
+        // 26.4: `setup_compression` only announces the threshold; both ends turn compression
+        // on after `login_acknowledged` (the flag in `login_finished`).
+        let compress = threshold >= 0 && self.vouched.is_none();
+        // Clients of older versions (the multi-version layer) turn compression on as soon as
+        // the threshold arrives.
+        let early = compress && self.adapter.is_some();
+        if compress {
+            self.out.send(&login::SetupCompression { threshold });
+        }
+        if early {
+            self.compress(threshold);
         }
         self.out.send(&login::LoginFinished {
             profile: profile.clone(),
             session_id: self.shared.session_id,
+            options: if compress {
+                login::options::COMPRESSION
+            } else {
+                0
+            },
         });
         // Answers to requests we never send are protocol errors, like in Vanilla.
         match self.recv(ServerboundLogin::decode).await? {
             ServerboundLogin::LoginAcknowledged(_) => {}
             other => return Err(unexpected_login(&other, "unexpected login packet")),
+        }
+        if compress && !early {
+            self.compress(threshold);
         }
         log::info!(
             "{} ({}) logged in from {}",
@@ -1015,6 +1003,53 @@ impl Conn {
             self.shown()
         );
         Ok((profile, overridden))
+    }
+
+    /// The online-mode login of 26.4 (`ServerLoginPacketListenerImpl.handleHello` to
+    /// `handleOptionsEnabled`): X25519 key exchange, the client's integrity proof, the session
+    /// server join with the authentication digest, then encryption on both ends once the
+    /// client confirmed `apply_options`.
+    async fn encrypted_login(&mut self, name: String) -> Result<GameProfile> {
+        let exchange = soulshale_protocol::session::Exchange::server(
+            soulshale_protocol::PROTOCOL_VERSION,
+            true,
+        )
+        .map_err(|_| Error::Invalid("key exchange"))?;
+        self.out.send(&login::KeyRequest {
+            salt: exchange.salt(),
+            server_id: soulshale_protocol::session::SERVER_NAME.to_owned(),
+            server_key: RawBytes(exchange.public_key().to_vec()),
+            should_authenticate: true,
+        });
+        // The client asks the session server now; open our connection to it meanwhile.
+        let auth = Arc::clone(&self.shared.authenticator);
+        drop(tokio::task::spawn_blocking(move || auth.prepare()));
+        let key = match self.recv(ServerboundLogin::decode).await? {
+            ServerboundLogin::Key(key) => key,
+            other => return Err(unexpected_login(&other, "expected key")),
+        };
+        let keys = exchange
+            .finish(&key.client_key.0, &name)
+            .map_err(|_| Error::Invalid("client key"))?;
+        if !keys.verify_integrity(&key.signature.0) {
+            log::warn!("{}: key signature mismatch", self.shown());
+            return Err(Error::Invalid("key signature").into());
+        }
+        let profile = self.authenticate(name, keys.auth_digest()).await?;
+        self.out.send(&login::ApplyOptions {
+            options: login::options::ENCRYPTION,
+        });
+        match self.recv(ServerboundLogin::decode).await? {
+            ServerboundLogin::OptionsApplied(_) => {}
+            other => return Err(unexpected_login(&other, "expected options_applied")),
+        }
+        let (s2c, c2s) = keys.ivs();
+        if let Source::Tcp { decoder, .. } = &mut self.source {
+            decoder.enable_encryption_iv(keys.client_to_server(), &c2s);
+        }
+        self.out
+            .control(Out::Encryption(*keys.server_to_client(), s2c));
+        Ok(profile)
     }
 
     /// `verifyLoginAndFinishConnectionSetup`: the server thread admits or refuses the player

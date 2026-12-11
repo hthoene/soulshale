@@ -262,6 +262,7 @@ mod tests {
                     chunk: biomes[at(dx, dz)].clone(),
                     neighbours,
                     structures: ReferencedStarts::empty(),
+                    blender: None,
                 });
             }
         }

@@ -312,7 +312,7 @@ impl Program {
     fn region_expr(&self, op: OpIndex, region: &mut Region) {
         match self.ops[op as usize] {
             Op::Constant { value } => return self.constant_expr(value, region),
-            // The identity (no blender is bound).
+            // The identity without a blender (with one, fused kernels are not used).
             Op::BlendDensity { input } => return self.region_expr(input, region),
             _ => {}
         }

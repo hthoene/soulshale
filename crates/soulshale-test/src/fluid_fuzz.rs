@@ -178,7 +178,9 @@ fn read_snapshot(dir: &Path, min: [i32; 3], max: [i32; 3]) -> Result<Option<Bloc
                 &mut soulshale_nbt::read::Budget::file(),
             )
             .map_err(|e| format!("chunk {cx} {cz}: {e:?}"))?;
-            if root.get("Status").and_then(Tag::as_str) != Some("minecraft:full") {
+            // `Status` before 26.4.
+            let status = root.get("status").or_else(|| root.get("Status"));
+            if status.and_then(Tag::as_str) != Some("minecraft:full") {
                 return Ok(None);
             }
             let Some(Tag::List(sections)) = root.get("sections") else {

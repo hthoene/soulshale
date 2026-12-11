@@ -95,11 +95,18 @@ impl Report {
             );
         }
         for (v, (volume, xz_scale, y_scale)) in setup.volumes.iter().enumerate() {
-            let mut buffer: Vec<f32> = (0..volume.len())
-                .map(|j| (j % 7) as f32 * 0.125 - 0.375)
-                .collect();
+            // The start values follow Vanilla's buffer order.
+            let mut buffer = vec![0.0_f32; volume.len()];
+            for z in 0..volume.size_z {
+                for x in 0..volume.size_x {
+                    for y in 0..volume.size_y {
+                        let j = volume.vanilla_index(x, y, z);
+                        buffer[volume.index(x, y, z)] = (j % 7) as f32 * 0.125 - 0.375;
+                    }
+                }
+            }
             noise.add_to_volume(&mut buffer, volume, *xz_scale, *y_scale, setup.amplitude);
-            for (j, value) in buffer.iter().enumerate() {
+            for (j, value) in volume.to_vanilla_order(&buffer).iter().enumerate() {
                 self.f32(
                     || format!("{what} volume {v} [{j}]"),
                     *value,

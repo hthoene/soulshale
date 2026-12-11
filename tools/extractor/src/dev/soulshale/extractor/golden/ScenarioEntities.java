@@ -220,7 +220,8 @@ final class ScenarioEntities {
                 false,
                 false,
                 net.minecraft.server.level.ParticleStatus.ALL),
-            false);
+            false,
+            new net.minecraft.server.network.ClientDebugInfo());
     ParityHooks.seedNext(seed);
     ServerPlayer player =
         new ServerPlayer(server, level, cookie.gameProfile(), cookie.clientInformation());

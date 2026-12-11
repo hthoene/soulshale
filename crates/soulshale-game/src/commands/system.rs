@@ -931,9 +931,16 @@ fn with_retries(
 fn with_build_info(node: Builder<CommandId>, op: TestOp) -> Builder<CommandId> {
     with_retries(node, op, |until| {
         until.then(
-            argument("rotationSteps", int())
-                .executes(test_op(op))
-                .then(argument("testsPerRow", int()).executes(test_op(op))),
+            // `IntegerArgumentType.integer(0, 3)` since 26.4.
+            argument(
+                "rotationSteps",
+                ArgumentType::Integer {
+                    min: Some(0),
+                    max: Some(3),
+                },
+            )
+            .executes(test_op(op))
+            .then(argument("testsPerRow", int()).executes(test_op(op))),
         )
     })
 }

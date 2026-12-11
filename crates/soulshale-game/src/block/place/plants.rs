@@ -135,13 +135,8 @@ pub(super) fn can_survive(state: BlockState, pos: BlockPos, level: &dyn BlockRea
                 vegetation_survives(state, pos, level)
             }
         }
-        K::MushroomBlock => {
-            let below_pos = below(pos);
-            let below_state = level.state(below_pos);
-            // The raw brightness below 13 is taken as met.
-            tags::OVERRIDES_MUSHROOM_LIGHT_REQUIREMENT.has(below_state)
-                || may_place_on(state.block(), below_state, below_pos, level)
-        }
+        // `MushroomBlock.canSurvive` (26.4): the block below supports its centre, at any light.
+        K::MushroomBlock => util::can_support_center(level, below(pos), Direction::Up),
         // `PitcherCropBlock.canSurvive`: the light check of the lower half is taken as met.
         K::DoublePlantBlock | K::TallFlowerBlock | K::PitcherCropBlock => {
             double_plant_survives(state, pos, level)
@@ -195,7 +190,7 @@ pub(super) fn can_survive(state: BlockState, pos: BlockPos, level: &dyn BlockRea
         K::FrogspawnBlock => {
             let below_pos = below(pos);
             let below_state = level.state(below_pos);
-            (below_state.fluid_state().info().fluid == util::fluid::WATER
+            (below_state.fluid_state().is_source_of(util::fluid::WATER)
                 || tags::SUPPORTS_FROGSPAWN.has(below_state))
                 && level.state(pos).fluid_state().is_empty()
         }
@@ -278,7 +273,7 @@ pub(super) fn destroy_extra(
             let bottom_pos = below(pos);
             let bottom = level.state(bottom_pos);
             if bottom.is(state.block()) && bottom.get("half") == Some(LOWER) {
-                let replacement = if bottom.fluid_state().info().fluid == util::fluid::WATER {
+                let replacement = if bottom.fluid_state().is_source_of(util::fluid::WATER) {
                     super::water()
                 } else {
                     BlockState::AIR
@@ -355,7 +350,7 @@ fn may_place_on(
                 || support.sturdy(Direction::Up, Support::Center)
         }
         K::LilyPadBlock => {
-            (support.fluid_state().info().fluid == util::fluid::WATER
+            (support.fluid_state().is_source_of(util::fluid::WATER)
                 || tags::SUPPORTS_LILY_PAD.has(support))
                 && level.state(above(support_pos)).fluid_state().is_empty()
         }

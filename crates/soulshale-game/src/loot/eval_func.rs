@@ -269,7 +269,7 @@ impl<'t> Eval<'t, '_> {
                     log::warn!("Couldn't set damage of loot item {stack:?}");
                 }
             }
-            FuncKind::SetName { target, name } => {
+            FuncKind::SetName { target, name, .. } => {
                 if let Some(name) = name {
                     stack.set_component(*target, name.clone());
                 }
@@ -367,7 +367,7 @@ impl<'t> Eval<'t, '_> {
     /// The lore, component, filtered, exploration map and item modifiers of [`Self::apply`].
     fn apply_lore_filtered(&mut self, kind: &'t FuncKind, stack: &mut ItemStack) {
         match kind {
-            FuncKind::SetLore { lore, mode } => {
+            FuncKind::SetLore { lore, mode, .. } => {
                 let Some(id) = soulshale_protocol::components_nbt::type_by_name("minecraft:lore")
                 else {
                     return;

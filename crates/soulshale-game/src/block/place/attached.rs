@@ -652,7 +652,7 @@ fn multiface_state_for(
     }
     let state = if old.is(block) {
         old
-    } else if old.fluid_state().info().fluid == util::fluid::WATER {
+    } else if old.fluid_state().is_source_of(util::fluid::WATER) {
         block.default_state().set_bool("waterlogged", true)
     } else {
         block.default_state()

@@ -24,7 +24,6 @@ import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.VerticalAnchor;
-import net.minecraft.world.level.levelgen.WorldGenerationContext;
 import net.minecraft.world.level.levelgen.material.MaterialSystem;
 import net.minecraft.world.level.levelgen.synth.NormalNoise;
 
@@ -79,7 +78,7 @@ public final class MaterialGoldens {
     for (ResourceKey<NoiseGeneratorSettings> key : new ResourceKey[] {NoiseGeneratorSettings.OVERWORLD, NoiseGeneratorSettings.NETHER}) {
       NoiseGeneratorSettings settings = allSettings.getOrThrow(key).value();
       for (long seed : SEEDS) {
-        MaterialSystem system = RandomState.create(noises, seed, settings).surfaceSystem();
+        MaterialSystem system = RandomState.createForTesting(noises, seed, settings).materialSystem();
         JsonObject o = new JsonObject();
         o.addProperty("seed", seed);
         o.addProperty("legacy", settings.useLegacyRandomSource());
@@ -104,14 +103,14 @@ public final class MaterialGoldens {
       {NoiseGeneratorSettings.CAVES, -64, 512},
     };
     JsonArray contextResults = new JsonArray();
-    WorldGenerationContext[] resolved = new WorldGenerationContext[contexts.length];
+    VerticalAnchor.Context[] resolved = new VerticalAnchor.Context[contexts.length];
     for (int i = 0; i < contexts.length; i++) {
       @SuppressWarnings("unchecked")
       Holder<NoiseGeneratorSettings> settings = allSettings.getOrThrow((ResourceKey<NoiseGeneratorSettings>) contexts[i][0]);
       int minY = (Integer) contexts[i][1];
       int height = (Integer) contexts[i][2];
       NoiseBasedChunkGenerator generator = new NoiseBasedChunkGenerator(new FixedBiomeSource(plains), settings);
-      WorldGenerationContext context = new WorldGenerationContext(generator, LevelHeightAccessor.create(minY, height));
+      VerticalAnchor.Context context = VerticalAnchor.Context.from(generator, LevelHeightAccessor.create(minY, height));
       resolved[i] = context;
       JsonObject o = new JsonObject();
       o.addProperty("generator_min_y", settings.value().noiseSettings().minY());
@@ -119,8 +118,8 @@ public final class MaterialGoldens {
       o.addProperty("sea_level", settings.value().seaLevel());
       o.addProperty("level_min_y", minY);
       o.addProperty("level_height", height);
-      o.addProperty("min_gen_y", context.getMinGenY());
-      o.addProperty("gen_depth", context.getGenDepth());
+      o.addProperty("min_gen_y", context.minY());
+      o.addProperty("gen_depth", context.height());
       o.addProperty("context_sea_level", context.seaLevel());
       contextResults.add(o);
     }
@@ -134,7 +133,7 @@ public final class MaterialGoldens {
       if (result.result().isPresent()) {
         VerticalAnchor anchor = result.result().get();
         JsonArray ys = new JsonArray();
-        for (WorldGenerationContext context : resolved) {
+        for (VerticalAnchor.Context context : resolved) {
           ys.add(anchor.resolveY(context));
         }
         o.add("resolved", ys);
@@ -147,7 +146,7 @@ public final class MaterialGoldens {
     JsonArray columns = new JsonArray();
     NoiseGeneratorSettings overworld = allSettings.getOrThrow(NoiseGeneratorSettings.OVERWORLD).value();
     for (long seed : new long[] {0L, 42L}) {
-      MaterialSystem system = RandomState.create(noises, seed, overworld).surfaceSystem();
+      MaterialSystem system = RandomState.createForTesting(noises, seed, overworld).materialSystem();
       for (int[] c : COLUMNS) {
         JsonObject o = new JsonObject();
         o.addProperty("seed", seed);

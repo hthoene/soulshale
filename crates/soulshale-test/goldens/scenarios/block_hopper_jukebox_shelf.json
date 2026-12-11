@@ -3,11 +3,11 @@
 "palette":[
 "minecraft:grass_block[snowy=false]",
 "minecraft:air",
-"minecraft:jukebox[has_record=true]",
+"minecraft:jukebox[has_record=true,playlist_mode=false]",
 "minecraft:hopper[enabled=true,facing=down]",
 "minecraft:dropper[facing=south,triggered=false]",
 "minecraft:hopper[enabled=false,facing=down]",
-"minecraft:jukebox[has_record=false]",
+"minecraft:jukebox[has_record=false,playlist_mode=false]",
 "minecraft:oak_shelf[facing=south,powered=false,side_chain=unconnected,waterlogged=false]",
 "minecraft:dropper[facing=south,triggered=true]",
 "minecraft:redstone_block"],

@@ -306,6 +306,8 @@ fn vanilla_behaviour(block: BlockId) -> BlockBehaviour {
         b.tick = Some(weather::frosted_ice_tick);
         b.neighbor_changed = Some(weather::frosted_ice_neighbor_changed);
         b.random_tick = Some(weather::ice_random_tick);
+    } else if block == ids::BRITTLE_ICE {
+        b.random_tick = Some(weather::ice_random_tick);
     } else if block == ids::CAULDRON || block == ids::WATER_CAULDRON {
         // `AbstractCauldronBlock.tick`; lava and powder snow cauldrons take no drips.
         b.tick = Some(dripstone::cauldron_tick);

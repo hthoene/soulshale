@@ -730,8 +730,9 @@ impl Level {
         self.tree_features.as_ref()
     }
 
-    /// `getBiome(pos)`: the noise biome the biome manager picks for `pos`; the default biome
-    /// outside live chunks.
+    /// `getBiome(pos)`: the biome of the block in its chunk (Vanilla 26.4 keeps biomes per
+    /// block; Y clamped to the chunk, `ChunkAccess.getBiome`); the default biome outside live
+    /// chunks.
     pub fn biome(&self, pos: BlockPos) -> u16 {
         self.biome_near(pos, None)
     }
@@ -740,30 +741,12 @@ impl Level {
     /// lies in it.
     pub fn biome_near(&self, pos: BlockPos, near: Option<&ProtoChunk>) -> u16 {
         let default = self.chunks.info().default_biome;
-        let Some(climate) = &self.climate else {
-            return default;
+        let at = ChunkPos::new(pos.x >> 4, pos.z >> 4);
+        let found = match near {
+            Some(c) if c.pos == at => Some(c),
+            _ => self.chunks.biome_chunk(at),
         };
-        climate
-            .manager
-            .get_biome(pos.x, pos.y, pos.z, &mut |qx: i32, qy: i32, qz: i32| {
-                let at = ChunkPos::new(qx >> 2, qz >> 2);
-                let found = match near {
-                    Some(c) if c.pos == at => Some(c),
-                    _ => self.chunks.biome_chunk(at),
-                };
-                found.map_or(default, |chunk| stored_noise_biome(chunk, qx, qy, qz))
-            })
-    }
-
-    /// `getNoiseBiomeAtPosition(pos)`: the stored noise biome of the quart at `pos`; the
-    /// default biome outside live chunks.
-    pub fn noise_biome(&self, pos: BlockPos) -> u16 {
-        let (qx, qy, qz) = (pos.x >> 2, pos.y >> 2, pos.z >> 2);
-        self.chunks
-            .biome_chunk(ChunkPos::new(qx >> 2, qz >> 2))
-            .map_or(self.chunks.info().default_biome, |chunk| {
-                stored_noise_biome(chunk, qx, qy, qz)
-            })
+        found.map_or(default, |chunk| stored_biome(chunk, pos))
     }
 
     /// The block behaviours.
@@ -1142,6 +1125,9 @@ impl Level {
         volume: f32,
         pitch: f32,
     ) {
+        if sound == soulshale_data::block::NO_SOUND {
+            return;
+        }
         let seed = self.sound_seeds.next_long();
         self.play_seeded_sound(except, x, y, z, sound, source, volume, pitch, seed);
     }
@@ -1295,16 +1281,18 @@ impl BlockLevel for Level {
     }
 }
 
-/// `LevelChunk.getNoiseBiome`: the quart Y is clamped to the chunk.
+/// `ChunkAccess.getBiome`: the block's biome, Y clamped to the chunk.
 #[allow(
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     reason = "Java's primitive cast"
 )]
-fn stored_noise_biome(chunk: &ProtoChunk, qx: i32, qy: i32, qz: i32) -> u16 {
-    let sections = chunk.chunk.sections();
-    let min_quart = chunk.chunk.min_section() * 4;
-    let qy = qy.clamp(min_quart, min_quart + jcast::len(sections.len()) * 4 - 1);
-    let index = (qy - min_quart) >> 2;
-    sections[index as usize].biome((qx & 3) as u32, (qy & 3) as u32, (qz & 3) as u32)
+fn stored_biome(chunk: &ProtoChunk, pos: BlockPos) -> u16 {
+    let sections = chunk.chunk.biome_sections();
+    let min_y = chunk.chunk.min_section() * 16;
+    let y = pos
+        .y
+        .clamp(min_y, min_y + jcast::len(sections.len()) * 16 - 1);
+    let index = (y - min_y) >> 4;
+    sections[index as usize].biome((pos.x & 15) as u32, (y & 15) as u32, (pos.z & 15) as u32)
 }

@@ -2,8 +2,9 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use soulshale_protocol::commands::{CommandTree, Node as WireNode, NodeKind as WireKind};
-use soulshale_protocol::types::Identifier;
+use soulshale_protocol::commands::{
+    CommandTree, Node as WireNode, NodeKind as WireKind, Suggestions,
+};
 
 use crate::source::Source;
 use crate::tree::{Dispatcher, NodeId, NodeKind};
@@ -83,13 +84,18 @@ impl<C: Copy> Dispatcher<C> {
                     NodeKind::Argument { name, ty } => WireKind::Argument {
                         name: name.clone(),
                         parser: ty.wire(),
-                        suggestions: n.suggests.map(|s| {
-                            // Providers named `minecraft:…` run on the client (Vanilla's
-                            // `SuggestionProviders`); the others ask the server.
-                            Identifier::vanilla(
-                                s.strip_prefix("minecraft:").unwrap_or("ask_server"),
-                            )
-                        }),
+                        // Providers named `minecraft:…` in `minecraft:command_suggestion_type`
+                        // run on the client; the others ask the server.
+                        suggestions: if n.literal_suggestions.is_empty() {
+                            n.suggests.map(Suggestions::named)
+                        } else {
+                            Some(Suggestions::Literal(
+                                n.literal_suggestions
+                                    .iter()
+                                    .map(|&v| v.to_owned())
+                                    .collect(),
+                            ))
+                        },
                     },
                 };
                 Some(WireNode {

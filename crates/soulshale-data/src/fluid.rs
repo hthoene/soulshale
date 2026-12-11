@@ -36,6 +36,13 @@ impl FluidState {
         self.0 == 0
     }
 
+    /// `isSourceOfType(fluid)`: a source state of the fluid with this registry id.
+    #[inline]
+    pub fn is_source_of(self, fluid: u16) -> bool {
+        let info = self.info();
+        info.fluid == fluid && info.source
+    }
+
     #[inline]
     pub fn block_state(self) -> BlockState {
         BlockState(self.info().block_state)

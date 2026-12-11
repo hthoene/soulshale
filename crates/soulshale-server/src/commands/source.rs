@@ -373,6 +373,34 @@ impl soulshale_command::Source for CommandSource {
         builder.suggest_matching(names.iter().map(String::as_str));
     }
 
+    fn validates(
+        &self,
+        registry: &str,
+        value: &soulshale_command::game_values::InlineOrId,
+        context: &str,
+    ) -> bool {
+        use soulshale_command::game_values::InlineOrId;
+        use soulshale_game::loot::{ParamSet, Validated};
+        let Some(set) = ParamSet::by_name(context) else {
+            return true;
+        };
+        let game = self.game.clone().unwrap_or_else(|| self.global.game());
+        let (id, json) = match value {
+            InlineOrId::Id(id) => (Some(id.as_str()), None),
+            InlineOrId::Inline(tag) => (None, Some(crate::world_setup::nbt_to_json(tag))),
+        };
+        let inline = json.as_ref();
+        let what = match registry {
+            "minecraft:loot_table" => Validated::Table(id, inline),
+            "minecraft:predicate" => Validated::Predicate(id, inline),
+            "minecraft:item_modifier" => Validated::Modifier(id, inline),
+            "minecraft:context_int_provider" => Validated::Int(id, inline),
+            "minecraft:context_float_provider" => Validated::Float(id, inline),
+            _ => return true,
+        };
+        game.loot.validates(what, set)
+    }
+
     fn resource_exists(&self, registry: &str, id: &str) -> bool {
         // The reloadable registries of the data packs.
         let game = self.game.clone().unwrap_or_else(|| self.global.game());
@@ -383,6 +411,9 @@ impl soulshale_command::Source for CommandSource {
             "minecraft:context_int_provider" => return game.loot.has_int_provider(id),
             "minecraft:context_float_provider" => return game.loot.has_float_provider(id),
             "minecraft:slot_source" => return game.loot.slot_source(id).is_some(),
+            "minecraft:advancement" => {
+                return self.global.systems.advancements().index(id).is_some();
+            }
             _ => {}
         }
         match self.global.registries.get(registry) {
@@ -537,9 +568,12 @@ impl CommandSource {
                     .map(|a| a.criteria.iter().map(|c| c.name.clone()).collect())
                     .unwrap_or_default()
             }
-            suggest::TICK_RATE => vec!["20".to_owned()],
-            suggest::TICK_STEP => vec!["1t".to_owned(), "1s".to_owned()],
-            suggest::TICK_SPRINT => vec!["60s".to_owned(), "1d".to_owned(), "3d".to_owned()],
+            suggest::LEARNABLE_RECIPES => {
+                // The book holds the recipes with displays: special recipes have none.
+                let game = self.game.clone().unwrap_or_else(|| self.global.game());
+                builder.suggest_resource_ids(game.recipes.book.recipe_ids());
+                return None;
+            }
             suggest::TIMELINES => {
                 builder.suggest_resource_ids(
                     self.registry_entries("minecraft:timeline")

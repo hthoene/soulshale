@@ -6,11 +6,14 @@
 
 use serde_json::Value;
 use soulshale_base::{BlockPos, Direction};
-use soulshale_chunk::BiomeId;
+use soulshale_chunk::{BiomeId, HeightmapKind};
 use soulshale_data::block::BlockState;
+use soulshale_data::fluid::FluidState;
 use soulshale_data::registry::FLUID;
 
 use super::FeatureParser;
+use super::placement::parse_heightmap;
+
 use super::region::WorldGenRegion;
 use crate::Error;
 use crate::anchor::{VerticalAnchor, codec_int};
@@ -26,8 +29,15 @@ pub enum BlockPredicate {
     MatchingBlocks { offset: BlockPos, blocks: BlockSet },
     /// `matching_block_tag` (`MatchingBlockTagPredicate`): the state's block is in the tag.
     MatchingBlockTag { offset: BlockPos, tag: BlockSet },
-    /// `matching_fluids` (`MatchingFluidsPredicate`): the state's fluid type is in the set.
-    MatchingFluids { offset: BlockPos, fluids: FluidSet },
+    /// `matching_fluids` (`MatchingFluidsPredicate`): the state's fluid type is in the set and
+    /// its fluid state matches `state` (26.4, a `StatePropertiesPredicate`).
+    MatchingFluids {
+        offset: BlockPos,
+        fluids: FluidSet,
+        state: Vec<FluidProperty>,
+    },
+    /// `below_heightmap` (`BelowHeightmapPredicate`, 26.4): `y < getHeight(heightmap, x, z)`.
+    BelowHeightmap { heightmap: HeightmapKind },
     /// `matching_biomes` (`MatchingBiomesPredicate`): the biome at the position is in the set.
     MatchingBiomes { biomes: Vec<BiomeId> },
     /// `has_sturdy_face` (`HasSturdyFacePredicate`): `isFaceSturdy(direction, FULL)`.
@@ -129,6 +139,13 @@ impl BlockPredicate {
             "matching_fluids" => Self::MatchingFluids {
                 offset: offset()?,
                 fluids: FluidSet::parse(field(json, "fluids")?, parser)?,
+                state: match json.get("state") {
+                    None => Vec::new(),
+                    Some(state) => FluidProperty::parse_all(state)?,
+                },
+            },
+            "below_heightmap" => Self::BelowHeightmap {
+                heightmap: parse_heightmap(field(json, "heightmap")?)?,
             },
             "matching_biomes" => Self::MatchingBiomes {
                 biomes: parser.biome_set(field(json, "biomes")?)?,
@@ -184,9 +201,15 @@ impl BlockPredicate {
                 blocks.contains(state_at(level, pos, *offset))
             }
             Self::MatchingBlockTag { offset, tag } => tag.contains(state_at(level, pos, *offset)),
-            Self::MatchingFluids { offset, fluids } => {
-                fluids.contains(state_at(level, pos, *offset).fluid_state().info().fluid)
+            Self::MatchingFluids {
+                offset,
+                fluids,
+                state,
+            } => {
+                let fluid = state_at(level, pos, *offset).fluid_state();
+                fluids.contains(fluid.info().fluid) && state.iter().all(|p| p.matches(fluid))
             }
+            Self::BelowHeightmap { heightmap } => pos.y < level.height_at(*heightmap, pos.x, pos.z),
             Self::MatchingBiomes { biomes } => biomes.contains(&level.biome(pos)),
             Self::HasSturdyFace { offset, direction } => behaviour::is_face_sturdy(
                 state_at(level, pos, *offset),
@@ -320,4 +343,74 @@ pub fn ordered_blocks(json: &Value, parser: &FeatureParser<'_>) -> Result<Vec<Bl
                 .ok_or_else(|| Error::new(format!("unknown block {name}")))
         })
         .collect()
+}
+
+/// One entry of a fluid state's `StatePropertiesPredicate`: a property (`level`, `source`) and
+/// an exact value or an inclusive range of values.
+#[derive(Clone, Debug)]
+pub struct FluidProperty {
+    name: String,
+    min: Option<String>,
+    max: Option<String>,
+}
+
+impl FluidProperty {
+    /// `StatePropertiesPredicate.CODEC`: `{"name": "value"}` or `{"name": {"min", "max"}}`.
+    fn parse_all(json: &Value) -> Result<Vec<Self>, Error> {
+        let map = json
+            .as_object()
+            .ok_or_else(|| Error::new(format!("invalid state properties {json}")))?;
+        map.iter()
+            .map(|(name, value)| {
+                let text = |v: &Value| -> Result<String, Error> {
+                    match v {
+                        Value::String(s) => Ok(s.clone()),
+                        Value::Bool(b) => Ok(b.to_string()),
+                        Value::Number(n) => Ok(n.to_string()),
+                        _ => Err(Error::new(format!("invalid property value {v}"))),
+                    }
+                };
+                let (min, max) = match value {
+                    Value::Object(range) => (
+                        range.get("min").map(text).transpose()?,
+                        range.get("max").map(text).transpose()?,
+                    ),
+                    other => {
+                        let exact = text(other)?;
+                        (Some(exact.clone()), Some(exact))
+                    }
+                };
+                Ok(Self {
+                    name: name.clone(),
+                    min,
+                    max,
+                })
+            })
+            .collect()
+    }
+
+    /// `PropertyMatcher.match(fluidState)`: false if the state has no such property or its
+    /// value is outside the range (values ordered as the property orders them).
+    fn matches(&self, fluid: FluidState) -> bool {
+        if fluid.is_empty() {
+            return false;
+        }
+        let info = fluid.info();
+        let (value, parse): (i64, fn(&str) -> Option<i64>) = match self.name.as_str() {
+            "level" => (i64::from(info.amount), |s| s.parse().ok()),
+            "source" => (i64::from(info.source), |s| match s {
+                "false" => Some(0),
+                "true" => Some(1),
+                _ => None,
+            }),
+            _ => return false,
+        };
+        let bound = |b: &Option<String>| b.as_deref().map(parse);
+        match (bound(&self.min), bound(&self.max)) {
+            (Some(None), _) | (_, Some(None)) => false,
+            (min, max) => {
+                min.flatten().is_none_or(|m| value >= m) && max.flatten().is_none_or(|m| value <= m)
+            }
+        }
+    }
 }

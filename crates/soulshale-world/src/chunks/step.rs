@@ -24,6 +24,11 @@ impl Chunks {
             return;
         };
         holder.busy = true;
+        // A chunk stored before biomes were kept per block zooms them in the first step that
+        // has its neighbours (`MoveNoiseBiomesFix` retrogen).
+        let zoom_seed = target
+            .biome_retrogen
+            .then(|| soulshale_chunk::biome_zoom::obfuscate_seed(self.info.seed));
         let (neighbours, mut written, finished) = self.step_neighbours(pos, radius, write);
         self.in_flight += 1;
         let tx = self.done_tx.clone();
@@ -76,6 +81,7 @@ impl Chunks {
                         guard::ensure_fp_default();
                         let mut targets = vec![target];
                         let mut neighbours = neighbours;
+                        retrogen_biomes(&mut targets, &neighbours, zoom_seed);
                         // Only the light the step computes goes back: the stored light starts
                         // dark (its layers keep whether they exist).
                         for chunk in targets
@@ -111,6 +117,7 @@ impl Chunks {
                         guard::ensure_fp_default();
                         let mut targets = vec![target];
                         let mut neighbours = neighbours;
+                        retrogen_biomes(&mut targets, &neighbours, zoom_seed);
                         // Written chunks whose light is initialised: their blocks before.
                         let before: Vec<Arc<ProtoChunk>> = neighbours
                             .iter()
@@ -166,6 +173,7 @@ impl Chunks {
             // A loaded chunk lit again had this step before.
             let stored = holder.relit_from.is_some_and(|status| status >= next);
             if next == ChunkStatus::Full {
+                chunk.noise_biomes = None;
                 if let Some(generation) = chunk.generation.take()
                     && Arc::strong_count(&generation.0) == 1
                 {
@@ -176,6 +184,7 @@ impl Chunks {
                     self.generated_full.push(pos);
                 }
                 holder.relit_from = None;
+                holder.retrogen = false;
             }
             holder.sync_full();
             holder.touch(pos, &mut self.changed);
@@ -214,8 +223,8 @@ impl Chunks {
                 };
                 // A finished chunk (stored or promoted as full) is read-only for generation, as
                 // in Vanilla (`ImposterProtoChunk`, #774); one lit again keeps its stored status
-                // for the generator.
-                let relit_full = holder.relit_from == Some(ChunkStatus::Full);
+                // for the generator. One with biome retrogen is a proto chunk until it is full.
+                let relit_full = holder.relit_from == Some(ChunkStatus::Full) && !holder.retrogen;
                 let is_finished = chunk.status == ChunkStatus::Full || relit_full;
                 if !is_finished && dx.abs() <= write && dz.abs() <= write {
                     holder.busy = true;
@@ -235,5 +244,23 @@ impl Chunks {
             }
         }
         (neighbours, written, finished)
+    }
+}
+
+/// The biomes per block of targets stored before biomes were kept per block
+/// ([`ProtoChunk::biome_retrogen`]), zoomed with the noise biomes of the chunks around
+/// (`neighbours`, the step's area); `zoom_seed` is set when a target needs it.
+fn retrogen_biomes(
+    targets: &mut [ProtoChunk],
+    neighbours: &[Arc<ProtoChunk>],
+    zoom_seed: Option<i64>,
+) {
+    let Some(seed) = zoom_seed else {
+        return;
+    };
+    for target in targets.iter_mut().filter(|t| t.biome_retrogen) {
+        soulshale_chunk::biome_zoom::retrogen(target, seed, |pos| {
+            neighbours.iter().find(|n| n.pos == pos).map(|n| &**n)
+        });
     }
 }

@@ -231,8 +231,8 @@ impl ServerWorld {
     /// Entity tracking, block events, the entities and block entities.
     #[inline]
     pub(super) fn tick_entity_phase(&mut self, ctx: &mut TickContext<'_>) {
-        // `ServerChunkCache.tick` → `ChunkMap.tick`: the tracker sends what the entities did
-        // up to the last tick, before the block events and the entities tick.
+        // `ServerChunkCache.tick` → `ChunkMap.tick`: the tracker pairs before the block events
+        // and the entities tick.
         self.track_entities(ctx.compute, ctx.global);
         lap!(self, Tracking);
         if ctx.runs_normally {

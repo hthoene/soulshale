@@ -197,7 +197,7 @@ impl Session {
             ClientboundPlay::EntityPositionSync(s) => {
                 let target = match &s.path {
                     pcb::PositionPath::Linear(p) => *p,
-                    pcb::PositionPath::Stepped(steps) => {
+                    pcb::PositionPath::Stepped(steps, _) => {
                         steps.last().map(|(p, _)| *p).unwrap_or_default()
                     }
                 };

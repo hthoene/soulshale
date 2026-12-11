@@ -29,7 +29,7 @@ mod air;
 use air::{m_air, set_air};
 
 mod block_effects;
-mod fluids;
+pub(crate) mod fluids;
 mod pushing;
 mod sounds;
 #[allow(
@@ -427,32 +427,22 @@ fn tick_equipment_compasses(t: &mut Tick<'_, '_>) {
 fn tick_jumping(t: &mut Tick<'_, '_>) {
     if t.mob_ref().jumping {
         let fluids = t.mob_ref().fluids;
-        let height = if fluids.in_lava() {
-            fluids.lava_height
-        } else {
-            fluids.water_height
-        };
-        let in_water_with_height = fluids.in_water() && height > 0.0;
-        let threshold = fluid_jump_threshold(t);
         let on_ground = t.on_ground();
-        if !in_water_with_height || on_ground && height <= threshold {
-            if !fluids.in_lava() || on_ground && fluids.lava_height <= threshold {
-                if (on_ground || in_water_with_height && height <= threshold)
-                    && t.mob_ref().no_jump_delay == 0
-                {
-                    // Paper's `EntityJumpEvent`: a cancelled jump stops jumping.
-                    if crate::gameplay_actions::entity_jump(t.ents, t.id) {
-                        jump_from_ground(t);
-                        t.mob().no_jump_delay = 10;
-                    } else {
-                        t.mob().jumping = false;
-                    }
-                }
-            } else {
-                jump_in_liquid(t);
-            }
+        let threshold = if on_ground {
+            fluid_jump_threshold(t)
         } else {
+            0.0
+        };
+        if fluids.water_height > threshold || fluids.lava_height > threshold {
             jump_in_liquid(t);
+        } else if on_ground && t.mob_ref().no_jump_delay == 0 {
+            // Paper's `EntityJumpEvent`: a cancelled jump stops jumping.
+            if crate::gameplay_actions::entity_jump(t.ents, t.id) {
+                jump_from_ground(t);
+                t.mob().no_jump_delay = 10;
+            } else {
+                t.mob().jumping = false;
+            }
         }
     } else {
         t.mob().no_jump_delay = 0;
@@ -570,7 +560,8 @@ fn ai_step(t: &mut Tick<'_, '_>) {
             return;
         }
     }
-    // Jumping.
+    // Jumping (26.4): in the fluids deeper than the threshold (on the ground) or touched at
+    // all (in the air), else from the ground.
     tick_jumping(t);
     {
         // Slow Falling and Levitation reset the fall distance before travelling.
@@ -861,17 +852,20 @@ fn java_equal(a: f64, b: f64) -> bool {
     (b - a).abs() < 1.0e-5
 }
 
+/// 26.4 `updateFallDistanceAndCheckFallDamage` (from `applyEffectsFromBlocks`): the fall of
+/// this tick's moves `ya`, scaled by the fluids' multiplier, then
 /// `LivingEntity.checkFallDamage` → `Entity.checkFallDamage` → `Block.fallOn`.
-fn check_fall_damage(
+pub(super) fn check_fall_damage(
     t: &mut Tick<'_, '_>,
-    ya: f64,
+    (ya, multiplier): (f64, f32),
     on_ground: bool,
     on_state: BlockState,
     on_pos: BlockPos,
 ) {
-    if !t.mob_ref().fluids.in_water() {
-        update_fluids(t);
+    if ya < 0.0 {
+        t.mob().fall_distance -= ya;
     }
+    t.mob().fall_distance *= f64::from(multiplier);
     if on_ground {
         let distance = t.mob_ref().fall_distance;
         if distance > 0.0 {
@@ -882,11 +876,6 @@ fn check_fall_damage(
             }
             fall_particles(t, distance, on_state, on_pos);
         }
-    }
-    if !t.mob_ref().fluids.in_water() && ya < 0.0 {
-        // `fallDistance -= (float) ya`.
-        let ya = f64::from(ya as f32);
-        t.mob().fall_distance -= ya;
     }
     if on_ground {
         let distance = t.mob_ref().fall_distance;

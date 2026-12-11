@@ -546,7 +546,7 @@ impl FamilyHooks for Hooks {
         const PARROT: &MalusTable = &[
             (PathType::FireInNeighbor, -1.0),
             (PathType::Fire, -1.0),
-            (PathType::Cocoa, -1.0),
+            (PathType::AvoidInAir, -1.0),
         ];
         const FOX: &MalusTable = &[
             (PathType::FireInNeighbor, 16.0),
@@ -1380,7 +1380,7 @@ pub fn following_owner_malus(kind: Kind) -> &'static MalusTable {
         (PathType::Water, 0.0),
         (PathType::FireInNeighbor, -1.0),
         (PathType::Fire, -1.0),
-        (PathType::Cocoa, -1.0),
+        (PathType::AvoidInAir, -1.0),
     ];
     match kind {
         Kind::Wolf => WOLF,

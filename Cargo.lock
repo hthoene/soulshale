@@ -2032,6 +2032,7 @@ version = "0.1.0-beta.25"
 dependencies = [
  "aes 0.8.4",
  "libdeflater",
+ "ring",
  "serde_json",
  "soulshale-base",
  "soulshale-data",

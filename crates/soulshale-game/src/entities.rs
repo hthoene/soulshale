@@ -49,6 +49,10 @@ impl KnotData {
 
 /// The kind data of a `falling_block` (`FallingBlockEntity`).
 #[derive(Clone, Debug, PartialEq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent flags of `FallingBlockEntity` as Vanilla keeps them"
+)]
 pub struct FallingBlockData {
     /// The falling block.
     pub state: BlockState,
@@ -67,6 +71,9 @@ pub struct FallingBlockData {
     pub cancel_drop: bool,
     /// `fallDistance`.
     pub fall_distance: f64,
+    /// The water tracker's `touchedWhileMoving`: a falling block never updates its fluids, so
+    /// water once touched on the way keeps its fall distance multiplier at 0.
+    pub water_touched: bool,
     /// `stuckSpeedMultiplier`: cobwebs and powder snow slow the next move.
     pub stuck: soulshale_base::Vec3,
     /// The seed of the entity's own random (`Entity.random`), drawn once by an anvil's chip
@@ -89,6 +96,7 @@ impl FallingBlockData {
             fall_hurt_max: 40,
             cancel_drop: false,
             fall_distance: 0.0,
+            water_touched: false,
             stuck: soulshale_base::Vec3::ZERO,
             seed,
             block_data: None,
@@ -109,6 +117,8 @@ pub struct PrimedTntData {
     pub explosion_power: f32,
     /// `fallDistance`.
     pub fall_distance: f64,
+    /// The last fluid update kept a fluid tracker (not saved; see `FluidContact::tracked`).
+    pub fluid_tracked: bool,
     /// `stuckSpeedMultiplier`: cobweb or powder snow slow the next move.
     pub stuck: Vec3,
     /// `usedPortal`: it came through a portal (not saved), so its explosion spares nether
@@ -183,6 +193,10 @@ pub struct Entities {
     /// The mobs whose `waypoint_transmit_range` was updated since the last locator bar update
     /// (`onAttributeUpdated`: `trackWaypoint` remakes their connections).
     pub waypoint_retrack: FxHashSet<EntityId>,
+    /// Mobs whose effects changed the synched effect data (`effectsDirty`): their invisibility
+    /// and glowing flags follow after the entity tick (`ChunkMap.sendEntityChanges`, see
+    /// [`crate::effect::living::update_dirty_flags`]).
+    pub(crate) effect_flags: Vec<EntityId>,
     /// The UUIDs of the player NPCs removed since [`Entities::take_npcs_gone`].
     pub(crate) npcs_gone: Vec<u128>,
     /// The cause of the orbs added now ([`Entities::with_orb_cause`]).
@@ -247,6 +261,7 @@ impl Default for Entities {
             npcs: FxHashMap::default(),
             waypoint_mobs: FxHashSet::default(),
             waypoint_retrack: FxHashSet::default(),
+            effect_flags: Vec::new(),
             npcs_gone: Vec::new(),
             orb_cause: None,
             destroyed: Vec::new(),

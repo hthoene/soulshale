@@ -6,7 +6,7 @@
 use crate::frame::{FrameDecoder, FrameEncoder};
 use crate::packets::configuration::serverbound as csb;
 use crate::packets::handshake::{Intent, Intention};
-use crate::packets::login::{EncryptionRequest, Hello, Key, LoginAcknowledged};
+use crate::packets::login::{Hello, Key, LoginAcknowledged, OptionsApplied, options};
 use crate::packets::status::{PingRequest, StatusRequest};
 use crate::sets::{ClientboundConfiguration, ClientboundLogin, ClientboundStatus};
 use crate::types::{GameProfile, RawBytes, Uuid};
@@ -52,17 +52,9 @@ impl From<crate::Error> for ClientError {
 /// Result of the test client.
 pub type ClientResult<T> = std::result::Result<T, ClientError>;
 
-/// What an encryption callback returns: the shared secret and the RSA-encrypted secret and
-/// challenge for the `key` packet.
-#[derive(Debug, Clone)]
-pub struct EncryptionAnswer {
-    pub secret: [u8; 16],
-    pub encrypted_secret: Vec<u8>,
-    pub encrypted_challenge: Vec<u8>,
-}
-
-/// Handles the server's encryption request (RSA and, for online mode, the session join).
-pub type Encryptor<'a> = &'a mut dyn FnMut(&EncryptionRequest) -> ClientResult<EncryptionAnswer>;
+/// Joins the session server for an online-mode login: called with the authentication digest
+/// (the server id of the session join) when the server asks for authentication.
+pub type Encryptor<'a> = &'a mut dyn FnMut(&str) -> ClientResult<()>;
 
 /// The client.
 #[derive(Debug)]
@@ -170,26 +162,53 @@ impl<S: Read + Write> TestClient<S> {
             name: name.into(),
             profile_id: Uuid::offline(name),
         })?;
+        let mut keys = None;
+        let mut threshold = -1;
         loop {
             match ClientboundLogin::decode(&self.recv_raw()?)? {
-                ClientboundLogin::EncryptionRequest(req) => {
-                    let Some(enc) = encryptor.as_mut() else {
-                        return Err(ClientError::Unexpected("server requested encryption"));
-                    };
-                    let answer = enc(&req)?;
+                ClientboundLogin::KeyRequest(req) => {
+                    let protocol = crate::PROTOCOL_VERSION;
+                    let exchange = crate::session::Exchange::client(
+                        name,
+                        protocol,
+                        req.salt,
+                        req.should_authenticate,
+                    )
+                    .map_err(|_| ClientError::Unexpected("key exchange"))?;
+                    let client_key = exchange.public_key().to_vec();
+                    let session = exchange
+                        .finish(&req.server_key.0, &req.server_id)
+                        .map_err(|_| ClientError::Unexpected("server key"))?;
+                    if req.should_authenticate {
+                        let Some(enc) = encryptor.as_mut() else {
+                            return Err(ClientError::Unexpected("server requested authentication"));
+                        };
+                        enc(&session.auth_digest())?;
+                    }
                     self.send(&Key {
-                        shared_secret: RawBytes(answer.encrypted_secret),
-                        challenge: RawBytes(answer.encrypted_challenge),
+                        client_key: RawBytes(client_key),
+                        signature: RawBytes(session.integrity_digest().to_vec()),
                     })?;
-                    self.encoder.enable_encryption(&answer.secret);
-                    self.decoder.enable_encryption(&answer.secret);
+                    keys = Some(session);
                 }
-                ClientboundLogin::LoginCompression(c) => {
-                    self.encoder.set_compression(c.threshold);
-                    self.decoder.set_compression(c.threshold);
+                ClientboundLogin::ApplyOptions(o) => {
+                    self.send(&OptionsApplied)?;
+                    if o.options & options::ENCRYPTION != 0 {
+                        let keys = keys.as_ref().ok_or(ClientError::Unexpected("no keys"))?;
+                        let (s2c, c2s) = keys.ivs();
+                        self.encoder
+                            .enable_encryption_iv(keys.client_to_server(), &c2s);
+                        self.decoder
+                            .enable_encryption_iv(keys.server_to_client(), &s2c);
+                    }
                 }
+                ClientboundLogin::SetupCompression(c) => threshold = c.threshold,
                 ClientboundLogin::LoginFinished(f) => {
                     self.send(&LoginAcknowledged)?;
+                    if f.options & options::COMPRESSION != 0 {
+                        self.encoder.set_compression(threshold);
+                        self.decoder.set_compression(threshold);
+                    }
                     self.state = State::Configuration;
                     return Ok(f.profile);
                 }

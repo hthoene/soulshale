@@ -118,7 +118,12 @@ impl Adapter {
         }
         // The newest step keeps every item component for its own clients; below it only the
         // ones the older steps translate survive.
-        let (cb, sb) = crate::v26_2::open(!cbs.is_empty());
+        if version.protocol <= crate::generated::v26_2::PROTOCOL {
+            let (cb, sb) = crate::v26_2::open(!cbs.is_empty());
+            cbs.push(cb);
+            sbs.push(sb);
+        }
+        let (cb, sb) = crate::v26_3::open(!cbs.is_empty());
         cbs.push(cb);
         sbs.push(sb);
         let replies = Arc::new(Replies::default());

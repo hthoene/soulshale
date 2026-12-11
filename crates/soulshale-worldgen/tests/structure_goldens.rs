@@ -43,7 +43,7 @@ use soulshale_worldgen::template::BoundingBox;
 use soulshale_worldgen::template::transform::direction_name;
 use soulshale_worldgen::{
     DimensionSpec, NeighbourBiomes, NeighbourStarts, ProtoChunk, ReferencedStarts,
-    TerrainGenerator, TerrainJob, TerrainStep,
+    TerrainGenerator, TerrainJob, TerrainSteps,
 };
 
 #[path = "structure_goldens/decoration.rs"]
@@ -1137,23 +1137,25 @@ fn terrain_matches_vanilla() {
             })
             .collect();
         generator.generate_biomes(&mut area);
-        let neighbours =
-            NeighbourBiomes::collect(|dx, dz| &area[jcast::index((dz + 1) * 3 + dx + 1)]);
-        let mut job = TerrainJob {
-            chunk: area.swap_remove(4),
-            neighbours,
-            structures: referenced,
-        };
+        let neighbours = NeighbourBiomes::collect(|dx, dz| &area[((dz + 1) * 3 + dx + 1) as usize]);
+        let chunk = area.swap_remove(4);
         let outcome = catch_unwind(AssertUnwindSafe(|| {
+            // The 26.4 terrain stage without the carving mask, then with it.
             let mut step_diffs = Vec::new();
-            generator.generate_terrain_observed(&mut job, |step, chunk| {
-                let key = match step {
-                    TerrainStep::Noise => "noise",
-                    TerrainStep::Surface => "surface",
-                    TerrainStep::Carvers => "carvers",
+            for (key, carvers) in [("surface", false), ("carvers", true)] {
+                let mut jobs = [TerrainJob {
+                    chunk: chunk.clone(),
+                    neighbours: neighbours.clone(),
+                    structures: referenced.clone(),
+                    blender: None,
+                }];
+                let steps = TerrainSteps {
+                    carvers,
+                    ..TerrainSteps::ALL
                 };
-                terrain_snapshot_diff(chunk, &case[key], &mut step_diffs, key);
-            });
+                generator.generate_terrain_steps(&mut jobs, steps, &mut |_, _| {});
+                terrain_snapshot_diff(&jobs[0].chunk, &case[key], &mut step_diffs, key);
+            }
             step_diffs
         }));
         match outcome {

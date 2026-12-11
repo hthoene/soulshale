@@ -71,7 +71,8 @@ impl Level {
     /// (`processPendingLoads`): the chunks that became visible create their stored entities;
     /// from then on their scheduled ticks run (`isPositionTickingWithEntitiesLoaded`). The
     /// chunks load by x, then z: Vanilla creates them in the order their IO completes, which
-    /// the parity recorder fixes to this order.
+    /// the parity recorder fixes to this order. Then `ChunkMap.sendEntityChanges`' effect flags
+    /// ([`crate::effect::living::update_dirty_flags`]).
     pub fn tick_entity_manager(&mut self) {
         let mut pending = std::mem::take(&mut self.pending_entity_loads);
         pending.sort_by_key(|c| (c.x, c.z));
@@ -85,6 +86,7 @@ impl Level {
         }
         pending.clear();
         self.pending_entity_loads = pending;
+        crate::effect::living::update_dirty_flags(&mut self.entities);
     }
 
     /// `postLoadProtoChunk` of a chunk that became full: the entities generation added (kept
@@ -1222,6 +1224,7 @@ fn create_entity_in(
             owner: None,
             explosion_power: power,
             fall_distance: crate::mob::entity_nbt::get_double(&nbt, "fall_distance").unwrap_or(0.0),
+            fluid_tracked: false,
             stuck: soulshale_base::Vec3::ZERO,
             used_portal: false,
             tick_count: 0,

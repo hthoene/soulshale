@@ -149,7 +149,7 @@ fn compute_state_type(state: BlockState) -> PathType {
     let class = class_of_block(block);
     let name = block.name();
     if class == Class::TrapDoor || class == Class::LilyPad || class == Class::BigDripleaf {
-        return PathType::Trapdoor;
+        return PathType::DropDown;
     }
     if block == ids::POWDER_SNOW {
         return PathType::PowderSnow;
@@ -158,10 +158,10 @@ fn compute_state_type(state: BlockState) -> PathType {
         return PathType::Damaging;
     }
     if block == ids::HONEY_BLOCK {
-        return PathType::StickyHoney;
+        return PathType::Sticky;
     }
     if block == ids::COCOA {
-        return PathType::Cocoa;
+        return PathType::AvoidInAir;
     }
     if block == ids::WITHER_ROSE || class == Class::Speleothem {
         return PathType::DamageCautious;
@@ -256,10 +256,10 @@ pub(super) fn path_type_static_hinted(
             }
             PathType::Fire => PathType::Fire,
             PathType::Damaging => PathType::Damaging,
-            PathType::StickyHoney => PathType::StickyHoney,
+            PathType::Sticky => PathType::Sticky,
             PathType::PowderSnow => PathType::OnTopOfPowderSnow,
             PathType::DamageCautious => PathType::DamageCautious,
-            PathType::Trapdoor => PathType::OnTopOfTrapdoor,
+            PathType::DropDown => PathType::OnTopOfDropDown,
             _ if calm() => PathType::Walkable,
             _ => check_neighbour_blocks(blocks, x, y, z, PathType::Walkable),
         }

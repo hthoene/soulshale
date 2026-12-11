@@ -7,7 +7,7 @@ use crate::io;
 use crate::table::Remap;
 use soulshale_protocol::Error;
 use soulshale_protocol::codec::{Reader, write_varint};
-use soulshale_protocol::components::{Ref, registry_refs};
+use soulshale_protocol::components::{Ref, registry_refs_in};
 
 /// The id tables of one step that values refer to.
 pub(crate) trait Maps {
@@ -22,6 +22,12 @@ pub(crate) trait Maps {
                 .and_then(|t| u16::try_from(t).ok()),
             None => Some(t),
         }
+    }
+
+    /// The server's id of a component type of the step's newer version, whose codec reads it
+    /// (the same unless a step between it and the server changed the ids).
+    fn codec_type(&self, t: u16) -> Option<u16> {
+        Some(t)
     }
 
     /// Writes the older form of a component value whose codec changed; `None` if it did not.
@@ -187,7 +193,7 @@ fn value_to_old(
 ) -> Result<()> {
     refs.clear();
     let data = r.rest();
-    let len = registry_refs(t, data, refs)?;
+    let len = registry_refs_in(t, data, refs, &|t| m.codec_type(t))?;
     match m.convert(t, data.get(..len).ok_or(Error::UnexpectedEnd)?, out) {
         Some(done) => done?,
         None => {
@@ -195,6 +201,16 @@ fn value_to_old(
         }
     }
     r.skip(len)
+}
+
+/// A component value of (newer) type `t` with its registry ids rewritten to the older version
+/// and its shape kept (for [`Maps::convert`], which then reshapes it).
+pub(crate) fn remapped_value(t: u16, value: &[u8], m: &dyn Maps) -> Result<Vec<u8>> {
+    let mut refs = Vec::new();
+    let len = registry_refs_in(t, value, &mut refs, &|t| m.codec_type(t))?;
+    let mut out = Vec::with_capacity(value.len());
+    emit(value, &refs, 0, 0, len, &mut out, m)?;
+    Ok(out)
 }
 
 /// `DataComponentExactPredicate` (merchant costs): a list of components with their values.

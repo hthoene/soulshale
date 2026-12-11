@@ -34,6 +34,15 @@ impl Cfb8 {
         }
     }
 
+    /// A stream with its own IV (the 26.4 login: separate keys and IVs per direction).
+    pub fn with_iv(key: &[u8; 16], iv: &[u8; 16]) -> Self {
+        Self {
+            aes: Aes128::new(GenericArray::from_slice(key)),
+            key: *key,
+            register: *iv,
+        }
+    }
+
     /// The stream's state (key, then the shift register), to continue it in another process
     /// ([`Cfb8::resume`]). Secret: it decrypts the rest of the connection.
     pub fn state(&self) -> [u8; 32] {

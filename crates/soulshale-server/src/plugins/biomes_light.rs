@@ -14,9 +14,9 @@ use super::PluginWorld;
 
 type Result<T> = std::result::Result<T, i32>;
 
-/// The biome of the quart at a position (`getNoiseBiome(x >> 2, y >> 2, z >> 2)` as Bukkit's
-/// `World.getBiome` reads it, the quart `/fillbiome` sets); outside loaded chunks the
-/// generator's biome there (`getUncachedNoiseBiome`), [`status::NOT_FOUND`] without one.
+/// The biome at a position (`getBiome`, as Bukkit's `World.getBiome` reads it, per block since
+/// 26.4); outside loaded chunks the generator's biome there (`getUncachedBiome`: the zoomed
+/// noise biome), [`status::NOT_FOUND`] without one.
 pub(super) fn biome(w: &impl ReadWorld, [x, y, z]: [i32; 3]) -> Result<String> {
     use soulshale_worldgen::biome::BiomeResolver;
     let level = w.level()?;
@@ -27,24 +27,17 @@ pub(super) fn biome(w: &impl ReadWorld, [x, y, z]: [i32; 3]) -> Result<String> {
         let mut resolver = terrain
             .biome_source()
             .create_caching_resolver(terrain.program(), terrain.climate());
-        let id = terrain
-            .custom_biome(x >> 2, y >> 2, z >> 2)
-            .unwrap_or_else(|| resolver.noise_biome(x >> 2, y >> 2, z >> 2));
+        let manager = soulshale_worldgen::biome::BiomeManager::for_world_seed(level.seed());
+        let id = manager.get_biome(x, y, z, &mut |qx, qy, qz| {
+            terrain
+                .custom_biome(qx, qy, qz)
+                .unwrap_or_else(|| resolver.noise_biome(qx, qy, qz))
+        });
         return Ok(terrain.biomes().get(id).name.clone());
     }
     let climate = level.climate().ok_or(status::UNSUPPORTED)?;
-    let chunk = level.chunks.chunk(pos.chunk()).ok_or(status::NOT_FOUND)?;
-    // `LevelChunk.getNoiseBiome`: the quart Y is clamped to the chunk.
-    let sections = chunk.chunk.sections();
-    let min_quart = chunk.chunk.min_section().saturating_mul(4);
-    let quarts = i32::try_from(sections.len()).unwrap_or(0).saturating_mul(4);
-    let qy = (y >> 2).clamp(min_quart, min_quart + quarts - 1);
-    let section = usize::try_from((qy - min_quart) >> 2)
-        .ok()
-        .and_then(|i| sections.get(i))
-        .ok_or(status::NOT_FOUND)?;
-    let local = |q: i32| u32::try_from(q & 3).unwrap_or(0);
-    let id = section.biome(local(x >> 2), local(qy), local(z >> 2));
+    level.chunks.chunk(pos.chunk()).ok_or(status::NOT_FOUND)?;
+    let id = level.biome(pos);
     climate
         .biomes
         .all()
@@ -53,8 +46,8 @@ pub(super) fn biome(w: &impl ReadWorld, [x, y, z]: [i32; 3]) -> Result<String> {
         .ok_or(status::NOT_FOUND)
 }
 
-/// `/fillbiome` without a filter over the box (quantized to quarts like the command): every
-/// chunk of it must be loaded; clients get the changed chunks' biomes again.
+/// `/fillbiome` without a filter over the box: every chunk of it must be loaded; clients get
+/// the changed chunks' biomes again.
 pub(super) fn set_biome(w: &mut PluginWorld<'_>, area: BlockBox, biome: &str) -> Result<()> {
     let level = w.0.level_mut();
     let climate = level.climate().ok_or(status::UNSUPPORTED)?;
@@ -62,10 +55,8 @@ pub(super) fn set_biome(w: &mut PluginWorld<'_>, area: BlockBox, biome: &str) ->
         .biomes
         .id_of(&super::player_props::qualified(biome))
         .ok_or(status::INVALID_ARGUMENT)?;
-    // `FillBiomeCommand.quantize`.
-    let quantize = |[x, y, z]: [i32; 3]| BlockPos::new(x & !3, y & !3, z & !3);
-    let (min, max) = (quantize(area.min), quantize(area.max));
-    crate::commands::fill_biome_box(level, min, max, biome, &|_| true)
+    let corner = |[x, y, z]: [i32; 3]| BlockPos::new(x, y, z);
+    crate::commands::fill_biome_box(level, corner(area.min), corner(area.max), biome, &|_| true)
         .map(|_| ())
         .map_err(|_| status::NOT_FOUND)
 }

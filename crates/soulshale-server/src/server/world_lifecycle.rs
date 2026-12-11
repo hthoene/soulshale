@@ -352,7 +352,6 @@ impl Server {
             packs.as_deref(),
             levels,
             (key, kind),
-            world_gen.seed,
             world_gen.is_flat_of(key),
             spawn,
         );

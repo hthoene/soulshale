@@ -103,9 +103,9 @@ fn fallback_items_drop() {
     fire(&mut level);
     assert_eq!(contents(&level), vec![stack(items::OAK_BOAT, 1)]);
     assert_eq!(items_on_ground(&level), 1);
-    // `BoatDispenseItemBehavior` without water: the nested default dispense plays its sound
-    // and smoke, then the boat behaviour its own.
-    assert_eq!(events(&mut level), vec![1000, 2000, 1000, 2000]);
+    // 26.4 `place_boat` without water fails and `drop_item` drops it: the smoke, then the
+    // dispense sound, once.
+    assert_eq!(events(&mut level), vec![2000, 1000]);
 }
 
 #[test]

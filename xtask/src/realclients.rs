@@ -29,7 +29,7 @@ use crate::Result;
 /// server's own as the baseline.
 const DEFAULT_VERSIONS: &[&str] = &[
     "1.20.1", "1.20.2", "1.20.4", "1.20.6", "1.21.1", "1.21.4", "1.21.5", "1.21.8", "26.1.2",
-    "26.2", "26.3",
+    "26.2", "26.3", "26.4",
 ];
 
 /// The client window and the GUI scale the screen positions below are computed for.

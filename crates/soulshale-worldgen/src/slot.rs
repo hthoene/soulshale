@@ -25,10 +25,11 @@ use soulshale_chunk::slots::{
     self, BlockEntityData, ChunkGenerator, ChunkStatus, FeatureSteps, GenerationState, Neighbours,
     SavedTick, TerrainChunk, TerrainHook, TerrainSteps, WorldInfo,
 };
-use soulshale_chunk::{Chunk, Heightmap, HeightmapKind, Section};
+use soulshale_chunk::{Biomes, Chunk, Heightmap, HeightmapKind, PalettedContainer, Section};
 use soulshale_data::block::{BlockId, BlockState};
 use soulshale_data::registry::BLOCK_ENTITY_TYPE;
 
+use crate::blending::Area;
 use crate::feature::region::FarBlocks;
 use crate::generator::TerrainMemo;
 use crate::proto::ProtoTick;
@@ -387,6 +388,7 @@ fn take(chunk: &slots::ProtoChunk) -> ProtoChunk {
         let mut proto = state.clone();
         proto.set_sections(sections);
         proto.set_dense(dense);
+        proto.set_noise_biome_sections(noise_biomes(chunk));
         proto
     } else {
         debug_assert!(dense.is_none(), "dense chunk without generation state");
@@ -396,7 +398,12 @@ fn take(chunk: &slots::ProtoChunk) -> ProtoChunk {
             sections,
             chunk.status >= ChunkStatus::Terrain,
         );
-        proto.defer_wg_heightmaps();
+        if chunk.biome_retrogen {
+            proto.prime_wg_heightmaps();
+        } else {
+            proto.defer_wg_heightmaps();
+        }
+        proto.set_noise_biome_sections(noise_biomes(chunk));
         for tick in &chunk.block_ticks {
             proto
                 .block_ticks_mut()
@@ -414,18 +421,42 @@ fn take(chunk: &slots::ProtoChunk) -> ProtoChunk {
     }
 }
 
-/// Hands a proto chunk back to the runtime's chunk: the sections (light kept), its block
-/// entities and the rest as generation state.
+/// The noise biomes of the runtime's chunk, if it has them.
+fn noise_biomes(chunk: &slots::ProtoChunk) -> Vec<PalettedContainer<Biomes>> {
+    chunk
+        .noise_biomes
+        .as_deref()
+        .map_or_else(Vec::new, <[_]>::to_vec)
+}
+
+/// Hands a proto chunk back to the runtime's chunk: the sections (light kept), its noise
+/// biomes, its block entities and the rest as generation state.
 fn put(chunk: &mut slots::ProtoChunk, mut proto: ProtoChunk) {
-    // Generation ticks are stored with delay 0 (`ProtoChunkTicks`).
-    fn saved<T>(kind: u16, tick: &ProtoTick<T>) -> SavedTick {
+    // Generation ticks are stored with delay 0 (`ProtoChunkTicks`); the ones the chunk was
+    // loaded with keep their delay (the first of a kind and position, as `ProtoChunkTicks.load`).
+    fn delays(ticks: &[SavedTick]) -> FxHashMap<(u16, BlockPos), i32> {
+        let mut delays = FxHashMap::default();
+        if ticks.iter().any(|t| t.delay != 0) {
+            for t in ticks {
+                delays.entry((t.kind, t.pos)).or_insert(t.delay);
+            }
+        }
+        delays
+    }
+    fn saved<T>(
+        delays: &FxHashMap<(u16, BlockPos), i32>,
+        kind: u16,
+        tick: &ProtoTick<T>,
+    ) -> SavedTick {
         SavedTick {
             kind,
             pos: tick.pos,
-            delay: 0,
+            delay: delays.get(&(kind, tick.pos)).copied().unwrap_or(0),
             priority: tick.priority,
         }
     }
+    let noise = proto.take_noise_biomes();
+    chunk.noise_biomes = (!noise.is_empty()).then(|| Arc::from(noise));
     // Heightmaps the proto chunk kept exact need no new prime from the blocks.
     let height = proto.height().cast_unsigned();
     let stored = std::array::from_fn(|id| {
@@ -505,17 +536,19 @@ fn put(chunk: &mut slots::ProtoChunk, mut proto: ProtoChunk) {
     chunk
         .block_entities
         .retain(|b| b.kind.is_some() && block_entity_of(&chunk.chunk, b.pos) == b.kind);
+    let block_delays = delays(&chunk.block_ticks);
     chunk.block_ticks = proto
         .block_ticks()
         .ticks()
         .iter()
-        .map(|t| saved(t.kind.0, t))
+        .map(|t| saved(&block_delays, t.kind.0, t))
         .collect();
+    let fluid_delays = delays(&chunk.fluid_ticks);
     chunk.fluid_ticks = proto
         .fluid_ticks()
         .ticks()
         .iter()
-        .map(|t| saved(t.kind, t))
+        .map(|t| saved(&fluid_delays, t.kind, t))
         .collect();
     chunk.post_processing = proto
         .post_processing()
@@ -557,20 +590,15 @@ fn neighbour_biomes(target: &slots::ProtoChunk, neighbours: &Neighbours<'_>) -> 
     )]
     let chunks = std::array::from_fn(|i| {
         let (dx, dz) = (jcast::len(i) % 3 - 1, jcast::len(i) / 3 - 1);
-        let chunk: &Chunk = if (dx, dz) == (0, 0) {
-            &target.chunk
+        let chunk: &slots::ProtoChunk = if (dx, dz) == (0, 0) {
+            target
         } else {
             let pos = ChunkPos::new(target.pos.x + dx, target.pos.z + dz);
-            &neighbours
+            neighbours
                 .get(pos)
                 .unwrap_or_else(|| panic!("terrain of {:?} needs biomes of {pos:?}", target.pos))
-                .chunk
         };
-        chunk
-            .biome_sections()
-            .iter()
-            .map(|s| s.biomes().clone())
-            .collect()
+        soulshale_chunk::biome_zoom::noise_sections(chunk)
     });
     NeighbourBiomes::new(target.chunk.min_section(), chunks)
 }
@@ -751,9 +779,15 @@ impl ChunkGenerator for VanillaChunkGenerator {
     ) {
         match status {
             ChunkStatus::Biomes => {
-                let mut batch: Vec<ProtoChunk> = targets.iter().map(take).collect();
-                self.terrain.get().generate_biomes(&mut batch);
-                for (target, mut chunk) in targets.iter_mut().zip(batch) {
+                let terrain = self.terrain.get();
+                for target in targets.iter_mut() {
+                    let mut chunk = take(target);
+                    let blender = terrain.blender(&Area {
+                        center: target,
+                        neighbours,
+                    });
+                    terrain.generate_biomes_blended(&mut chunk, blender.as_deref());
+                    target.noise_biomes = Some(Arc::from(chunk.take_noise_biomes()));
                     let sections = chunk.take_sections().into_iter().map(Arc::new).collect();
                     target.chunk = Chunk::from_sections(
                         target.chunk.min_section(),
@@ -904,6 +938,7 @@ impl VanillaChunkGenerator {
         neighbours: &mut Neighbours<'_>,
         hook: Option<(TerrainSteps, TerrainHook<'_>)>,
     ) {
+        let terrain = self.terrain.get();
         let mut batch: Vec<TerrainJob> = targets
             .iter()
             .map(|target| {
@@ -915,6 +950,10 @@ impl VanillaChunkGenerator {
                     chunk,
                     neighbours: neighbour_biomes(target, neighbours),
                     structures,
+                    blender: terrain.blender(&Area {
+                        center: target,
+                        neighbours,
+                    }),
                 }
             })
             .collect();
@@ -959,7 +998,10 @@ impl VanillaChunkGenerator {
         let mut area: [ProtoChunk; 9] =
             std::array::from_fn(|i| {
                 if i == 4 {
-                    self.take(target)
+                    // `dropNoiseBiomes`: the chunk's biomes per block are final.
+                    let mut proto = self.take(target);
+                    proto.take_noise_biomes();
+                    proto
                 } else {
                     self.take(neighbours.get(positions[i]).unwrap_or_else(|| {
                         panic!("features of {center:?} need {:?}", positions[i])
@@ -989,6 +1031,15 @@ impl VanillaChunkGenerator {
                 finished,
             ),
         );
+        if target.blending.is_some() {
+            let area_of = Area {
+                center: target,
+                neighbours,
+            };
+            self.terrain
+                .get()
+                .generate_border_ticks(&area_of, &mut area[4]);
+        }
         for (i, proto) in area.into_iter().enumerate() {
             if i == 4 {
                 self.put(target, proto);

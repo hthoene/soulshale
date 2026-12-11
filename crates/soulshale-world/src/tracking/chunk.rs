@@ -547,6 +547,42 @@ impl EntityTracker for ChunkTracker {
         );
     }
 
+    fn send_changes(&mut self, input: &TrackerInput<'_>, out: &mut TrackerOutput) {
+        let core = input.entities.core;
+        let scale = input.update_scale;
+        let ChunkTracker {
+            tracked,
+            viewer_slot,
+            viewers,
+            crowd,
+            ..
+        } = self;
+        for row in 0..core.id.len() {
+            let id = core.id[row];
+            let Some(Some(entry)) = tracked.get_mut(index(id) as usize) else {
+                continue;
+            };
+            if entry.id != id {
+                continue;
+            }
+            entry.row = u32::try_from(row).unwrap_or(u32::MAX);
+            let is_viewer = viewer_of(viewer_slot, viewers, id).is_some();
+            match crowd.as_deref_mut().filter(|c| c.tiers(entry.kind)) {
+                None => send_changes(entry, None, core, row, is_viewer, scale, out),
+                Some(crowd) => {
+                    let far_due = crowd.far_due(entry.sync.tick_count, scale);
+                    if far_due || sends(entry, core, row, scale) {
+                        crowd.split(entry, core, row, viewers, far_due);
+                    } else {
+                        crowd.clear_tiers();
+                    }
+                    send_changes(entry, Some(&crowd.near), core, row, is_viewer, scale, out);
+                    crowd.send_far(entry, core, row, out);
+                }
+            }
+        }
+    }
+
     fn pair_changes(&mut self, input: &TrackerInput<'_>, out: &mut TrackerOutput) {
         let core = input.entities.core;
         self.forget_removed(input.entities.store(), out);
@@ -682,7 +718,8 @@ impl EntityTracker for ChunkTracker {
             gone,
         };
 
-        // `ChunkMap.tick`: section changes update the entity's viewers, then `sendChanges`.
+        // `ChunkMap.tick`: section changes update the entity's viewers (`sendChanges` runs
+        // after the entities ticked, in `send_changes`).
         for row in 0..core.id.len() {
             let id = core.id[row];
             let section = core.section[row];
@@ -742,21 +779,6 @@ impl EntityTracker for ChunkTracker {
                     && let Some(Some(state)) = pairing.viewers.get_mut(slot as usize)
                 {
                     queue(moved, state, slot, stamp);
-                }
-            }
-            let is_viewer = own_slot.is_some();
-            let scale = input.update_scale;
-            match pairing.crowd.as_deref_mut().filter(|c| c.tiers(entry.kind)) {
-                None => send_changes(entry, None, core, row, is_viewer, scale, out),
-                Some(crowd) => {
-                    let far_due = crowd.far_due(entry.sync.tick_count, scale);
-                    if far_due || sends(entry, core, row, scale) {
-                        crowd.split(entry, core, row, pairing.viewers, far_due);
-                    } else {
-                        crowd.clear_tiers();
-                    }
-                    send_changes(entry, Some(&crowd.near), core, row, is_viewer, scale, out);
-                    crowd.send_far(entry, core, row, out);
                 }
             }
         }

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use soulshale_protocol::codec::{Decode, Reader, write_varint};
-use soulshale_protocol::commands::{NodeKind, Parser, ParserProps, StringKind};
+use soulshale_protocol::commands::{NodeKind, Parser, StringKind, Suggestions};
 use soulshale_protocol::frame::RawFrame;
 use soulshale_protocol::ids;
 use soulshale_protocol::packets::{configuration as cfg, play};
@@ -817,13 +817,9 @@ impl Session {
                 tree.nodes.push(soulshale_protocol::commands::Node {
                     kind: NodeKind::Argument {
                         name: name.to_owned(),
-                        parser: Parser {
-                            name: "brigadier:string",
-                            props: ParserProps::String(kind),
-                        },
+                        parser: Parser::string(kind),
                         suggestions: (kind == StringKind::SingleWord)
-                            .then(|| Identifier::new("minecraft:ask_server").ok())
-                            .flatten(),
+                            .then(|| Suggestions::named("minecraft:ask_server")),
                     },
                     executable: true,
                     restricted: false,
@@ -966,6 +962,7 @@ impl Session {
                 self.client_tx.send(&play::clientbound::Transfer {
                     host: host.to_string(),
                     port: i32::from(port),
+                    properties: Vec::new(),
                 })?;
                 Err(End::Transferred)
             }

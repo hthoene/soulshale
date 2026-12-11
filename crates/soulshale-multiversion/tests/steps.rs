@@ -1,6 +1,6 @@
 //! Golden translations of the steps below 26.2: for each step, packets whose format changed in
-//! it, from what the server (26.3) sends down to a client of the step's older version. The
-//! 26.3 side is written from `data/vanilla/`, the expected bytes by hand from the older wire
+//! it, from what the server (26.4) sends down to a client of the step's older version. The
+//! server's side is written from `data/vanilla/`, the expected bytes by hand from the older wire
 //! format with ids from `data/multiversion/<version>/`.
 
 #![allow(
@@ -151,12 +151,11 @@ fn new_login() -> Vec<u8> {
     b.push(1);
     write_str(&mut b, "minecraft:overworld");
     b.extend([20, 2, 2, 0, 1, 0]);
-    // Spawn info (26.3): dimension type, name, seed, game mode, previous (none), debug, flat,
-    // no death location, portal cooldown, sea level.
+    // Spawn info (26.4): dimension type, name, game mode, previous (none), flat, no death
+    // location, portal cooldown, sea level.
     b.push(0);
     write_str(&mut b, "minecraft:overworld");
-    b.extend([0; 8]);
-    b.extend([1, 0, 0, 0, 0, 0]);
+    b.extend([1, 0, 0, 0, 0]);
     b.extend(varint(63));
     b.push(1); // online mode
     b.push(0); // secure chat
@@ -400,13 +399,13 @@ fn new_items_have_stand_ins() {
         );
     }
     // 26.3 content for 26.2 clients.
-    let older = Ids::load("26.2");
+    let (older, newer) = (Ids::load("26.2"), Ids::load("26.3"));
     for (item, want) in [
         ("red_shrub", "dead_bush"),
         ("white_cushion", "white_carpet"),
     ] {
         assert_eq!(
-            g::v26_2::TABLES.older("minecraft:item", older.new_id("minecraft:item", item)),
+            g::v26_2::TABLES.older("minecraft:item", newer.old_id("minecraft:item", item)),
             Some(older.old_id("minecraft:item", want)),
             "{item}"
         );
@@ -994,7 +993,11 @@ fn container_and_book_items_down_every_step() {
             }
         };
         let shulker = |new: bool| {
-            let pr = if new { 777 } else { p };
+            let pr = if new {
+                soulshale_protocol::PROTOCOL_VERSION
+            } else {
+                p
+            };
             [
                 varint(1),
                 varint(item(new, "shulker_box")),

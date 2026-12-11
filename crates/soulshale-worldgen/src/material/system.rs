@@ -18,8 +18,11 @@ use super::rule::{BelowSurface, FoldMode, FoldedRules, FoldedY, YBoundsInput};
 use super::rules::MaterialRules;
 use crate::Error;
 use crate::anchor::WorldGenerationContext;
+use crate::aquifer::Aquifer;
 use crate::biome::{BiomeData, BiomeRegistry};
+use crate::blocks::BlockSet;
 use crate::blocks::default_state;
+use crate::carver::CarvingMask;
 use crate::density::{DensityCompiler, DensityParser, FnId, Program, SamplerContext};
 use crate::noise::Noise;
 use crate::proto::{ProtoChunk, WgHeightmap};
@@ -32,6 +35,90 @@ use crate::volume::DensityVolume;
 pub const CLAY_BAND_COUNT: usize = 192;
 /// `DimensionType.WAY_BELOW_MIN_Y`.
 const WAY_BELOW_MIN_Y: i32 = -2032 << 4;
+
+/// What 26.4's `ChunkTerrainBuilder.fillColumn` does besides the material rules: the carving
+/// mask applied while a column is filled, and the post-processing marks in its order.
+#[derive(Debug)]
+pub struct ColumnTerrain<'a> {
+    /// The chunk's carving mask, if a carver reached it.
+    pub mask: Option<&'a CarvingMask>,
+    /// The chunk's aquifer: `computeSubstance` of carved blocks at density 0.
+    pub aquifer: &'a mut Aquifer,
+    /// `#minecraft:uncarvable`.
+    pub uncarvable: &'a BlockSet,
+    /// `minecraft:dirt`: evaluated again as a top block below a carved-out top block.
+    pub dirt: BlockId,
+    /// Per column (`x + z * 16`, local): one above the highest block of the noise (the noise
+    /// chunk's column max Y + 1), before any rule or extension ran.
+    pub tops: &'a [i32; 256],
+    /// The noise fluids marked for post-processing (`scheduleFluidUpdateForIndex`): bit
+    /// `(x * 16 + z) * height + (y - min_y)` (local x and z).
+    pub fluid_marks: &'a [u64],
+    /// Scratch for the states of a carved column.
+    pub column: Vec<BlockState>,
+}
+
+/// The bit of the block at chunk-local `(x, z)` and height `y` in [`ColumnTerrain::fluid_marks`].
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "local x and z in 0..16 and y at or above min_y: never negative"
+)]
+pub(crate) fn fluid_mark_bit(x: i32, y: i32, z: i32, min_y: i32, height: i32) -> usize {
+    ((x * 16 + z) * height + (y - min_y)) as usize
+}
+
+/// Calls `f` with every set bit of `words` in `from..=to` (bits past the words are clear),
+/// highest first.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "bit offsets within a word: below 64"
+)]
+pub(crate) fn for_each_set_bit_rev(
+    words: &[u64],
+    from: usize,
+    to: usize,
+    mut f: impl FnMut(usize),
+) {
+    if from > to {
+        return;
+    }
+    let (first, last) = (from / 64, to / 64);
+    for index in (first..=last).rev() {
+        let Some(&word) = words.get(index) else {
+            continue;
+        };
+        let mut word = word;
+        if index == last && to % 64 < 63 {
+            word &= (1u64 << (to % 64 + 1)) - 1;
+        }
+        if index == first {
+            word &= !0u64 << (from % 64);
+        }
+        while word != 0 {
+            let bit = 63 - word.leading_zeros() as usize;
+            f(index * 64 + bit);
+            word &= !(1u64 << bit);
+        }
+    }
+}
+
+impl ColumnTerrain<'_> {
+    fn fluid_marked(&self, x: i32, y: i32, z: i32, min_y: i32, height: i32) -> bool {
+        let bit = fluid_mark_bit(x, y, z, min_y, height);
+        self.fluid_marks
+            .get(bit / 64)
+            .is_some_and(|word| word >> (bit % 64) & 1 != 0)
+    }
+
+    /// `getSurfaceGradientX`/`Z` of the noise column tops.
+    fn gradients(&self, x: usize, z: usize) -> (i32, i32) {
+        let top = |x: usize, z: usize| self.tops[x + z * 16];
+        (
+            top((x + 1).min(15), z) - top(x.saturating_sub(1), z),
+            top(x, (z + 1).min(15)) - top(x, z.saturating_sub(1)),
+        )
+    }
+}
 
 /// The compiled density functions of one ore vein occurrence.
 #[derive(Clone, Copy, Debug)]
@@ -158,6 +245,12 @@ impl MaterialSystem {
     ) -> Result<Self, Error> {
         let rules =
             MaterialRules::parse(packs, &settings.material_rule, &|name| biomes.id_of(name))?;
+        let default_block = settings
+            .default_block
+            .or_else(|| rules.trailing_block())
+            .ok_or_else(|| {
+                Error::new("noise settings: no default_block and no trailing block material rule")
+            })?;
         let mut parser = DensityParser::new(packs);
         let mut compile = |json: &serde_json::Value| -> Result<FnId, Error> {
             Ok(compiler.compile(&parser.parse(json)?))
@@ -196,7 +289,7 @@ impl MaterialSystem {
         Ok(Self {
             bounds_scratch: ScratchPool::default(),
             ore_buffers: ScratchPool::new(64),
-            default_block: settings.default_block,
+            default_block,
             sea_level: settings.sea_level,
             generator_min_y: settings.min_y,
             generator_height: settings.height,
@@ -233,6 +326,12 @@ impl MaterialSystem {
             packed_ice: default_state("minecraft:packed_ice"),
             fold_cache: Mutex::default(),
         })
+    }
+
+    /// The block solid noise fills (settings' `default_block`, else the material rule's
+    /// trailing block).
+    pub fn default_block(&self) -> BlockState {
+        self.default_block
     }
 
     /// `getSeaLevel()`.
@@ -285,14 +384,15 @@ impl MaterialSystem {
         noise_volume: &DensityVolume,
         biome_at: &dyn Fn(i32, i32, i32) -> BiomeId,
         possible_biomes: &[BiomeId],
+        terrain: &mut ColumnTerrain<'_>,
     ) {
         let chunk_pos = chunk.pos();
         let min_block_x = chunk_pos.min_block_x();
         let min_block_z = chunk_pos.min_block_z();
         let min_y = chunk.min_y();
         let max_y = chunk.max_y();
-        let highest_section_y = chunk.highest_filled_section_index() + (min_y >> 4);
-        let max_block_y = highest_section_y * 16 + 15;
+        // `NoiseChunk.volumeWithBlocks()`: up to the highest block of the noise.
+        let max_block_y = terrain.tops.iter().copied().max().unwrap_or(min_y) - 1;
         let narrowed_volume = narrowed_volume(noise_volume, max_block_y);
         let generation = self.generation_context(chunk);
         let biome_folds = self.rules.biome_folds(Some(possible_biomes));
@@ -344,15 +444,14 @@ impl MaterialSystem {
             for z in 0..16 {
                 let block_x = min_block_x + jcast::len(x);
                 let block_z = min_block_z + jcast::len(z);
-                let starting_height = chunk.height_at(WgHeightmap::WorldSurface, x, z) + 1;
+                let starting_height = terrain.tops[x + z * 16];
                 let surface_biome = biome_at(block_x, starting_height, block_z);
                 if Some(surface_biome) == self.eroded_badlands {
                     self.eroded_badlands_extension(chunk, block_x, block_z, starting_height);
                 }
 
                 let height = chunk.height_at(WgHeightmap::WorldSurface, x, z) + 1;
-                let gradient_x = surface_gradient_x(chunk, x, z);
-                let gradient_z = surface_gradient_z(chunk, x, z);
+                let (gradient_x, gradient_z) = terrain.gradients(x, z);
                 context.update_xz(block_x, block_z, gradient_x, gradient_z);
                 let (floor_reach, ceiling_reach) = context.stone_depth_reach(rules.stone_depths());
                 let (quiet_runs, place_runs) = if context.column_ore_free() {
@@ -443,6 +542,7 @@ impl MaterialSystem {
                     }
                 }
 
+                Self::finish_column(&mut context, chunk, terrain, block_x, block_z);
                 if Some(surface_biome) == self.frozen_ocean
                     || Some(surface_biome) == self.deep_frozen_ocean
                 {
@@ -451,6 +551,7 @@ impl MaterialSystem {
                         min_surface_level,
                         biomes.get(surface_biome),
                         chunk,
+                        terrain.mask,
                         block_x,
                         block_z,
                         starting_height,
@@ -458,6 +559,134 @@ impl MaterialSystem {
                 }
             }
         }
+    }
+
+    /// The rest of `fillColumn` after the rules ran down the column at `(block_x, block_z)`:
+    /// carved solid blocks become what the aquifer has there (unless uncarvable), dirt below a
+    /// carved-out top block is evaluated again as a top block, and the column's fluids are
+    /// marked for post-processing top down, as Vanilla marks them while it fills the column.
+    fn finish_column(
+        context: &mut MaterialRuleContext<'_>,
+        chunk: &mut ProtoChunk,
+        terrain: &mut ColumnTerrain<'_>,
+        block_x: i32,
+        block_z: i32,
+    ) {
+        let (lx, lz) = (block_x & 15, block_z & 15);
+        let (min_y, height) = (chunk.min_y(), chunk.height());
+        let top = chunk.height_at(
+            WgHeightmap::WorldSurface,
+            lx.unsigned_abs() as usize,
+            lz.unsigned_abs() as usize,
+        );
+        let carved = terrain
+            .mask
+            .and_then(|mask| Some((mask, mask.carved_range(lx, lz, min_y, top)?)));
+        let Some((mask, (_, highest))) = carved else {
+            // The marked fluids top down, straight from the set bits of the column.
+            if top >= min_y {
+                let base = fluid_mark_bit(lx, min_y, lz, min_y, height);
+                let last = fluid_mark_bit(lx, top, lz, min_y, height);
+                for_each_set_bit_rev(terrain.fluid_marks, base, last, |bit| {
+                    chunk.mark_post_processing(block_x, min_y + jcast::len(bit - base), block_z);
+                });
+            }
+            return;
+        };
+        // The column as it is before the walk: the walk only changes the block it is at, and
+        // reads that one and those around it.
+        let mut column = std::mem::take(&mut terrain.column);
+        column.clear();
+        chunk.column_states(block_x, block_z, min_y, top, &mut column);
+        let state_at = |y: i32| column[jcast::index(y - min_y)];
+        let is_fluid = |state: BlockState| !state.is_air() && !state.fluid_state().is_empty();
+        let carved_at = mask.column(lx, lz);
+        // The marked noise fluids from `to_y` down to `from_y`, as the walk meets them.
+        let fluid_marks = terrain.fluid_marks;
+        let mark_fluids = |chunk: &mut ProtoChunk, from_y: i32, to_y: i32| {
+            if from_y <= to_y {
+                let base = fluid_mark_bit(lx, min_y, lz, min_y, height);
+                let (first, last) = (
+                    fluid_mark_bit(lx, from_y, lz, min_y, height),
+                    fluid_mark_bit(lx, to_y, lz, min_y, height),
+                );
+                for_each_set_bit_rev(fluid_marks, first, last, |bit| {
+                    let y = min_y + jcast::len(bit - base);
+                    if is_fluid(state_at(y)) {
+                        chunk.mark_post_processing(block_x, y, block_z);
+                    }
+                });
+            }
+        };
+        // `fillColumn`'s walk, top down. Its runs (solid blocks and the highest fluid since the
+        // last air) are read back from the unchanged column where they are needed, so the walk
+        // skips from carved block to carved block while no carved top is pending.
+        let (mut y, mut carved_top) = (highest, false);
+        mark_fluids(chunk, highest + 1, top);
+        while y >= min_y {
+            if !carved_top && !carved_at(y) {
+                let next = mask.carved_range(lx, lz, min_y, y).map(|(_, high)| high);
+                mark_fluids(chunk, next.map_or(min_y, |next| next + 1), y);
+                let Some(next) = next else {
+                    break;
+                };
+                y = next;
+            }
+            let state = state_at(y);
+            let carved = carved_at(y);
+            if state.is_air() || is_fluid(state) {
+                if !state.is_air() && terrain.fluid_marked(lx, y, lz, min_y, height) {
+                    chunk.mark_post_processing(block_x, y, block_z);
+                }
+                carved_top &= carved;
+                y -= 1;
+                continue;
+            }
+            if carved && !terrain.uncarvable.contains(state) {
+                let (program, samplers) = context.program_and_samplers();
+                let substance = terrain
+                    .aquifer
+                    .compute_substance(program, samplers, block_x, y, block_z, 0.0);
+                if let Some(substance) = substance {
+                    // The first solid block below air (fluids between do not count).
+                    let first_solid = (y + 1..=top)
+                        .map(state_at)
+                        .find(|&above| !is_fluid(above))
+                        .is_none_or(BlockState::is_air);
+                    carved_top |= first_solid;
+                    chunk.set_block(block_x, y, block_z, substance);
+                    if !substance.fluid_state().is_empty()
+                        && terrain.aquifer.should_schedule_fluid_update()
+                    {
+                        chunk.mark_post_processing(block_x, y, block_z);
+                    }
+                    y -= 1;
+                    continue;
+                }
+            }
+            if carved_top {
+                if state.block() == terrain.dirt {
+                    // `getCeilingBelowIndex` and the top of the highest fluid below the last
+                    // air, from the blocks around, which the walk has not changed.
+                    let next_ceiling = (min_y..y)
+                        .rev()
+                        .find(|&below| kind_of(state_at(below)) != STONE)
+                        .map_or(WAY_BELOW_MIN_Y, |below| below + 1);
+                    let fluid_height = (y + 1..=top)
+                        .take_while(|&above| !state_at(above).is_air())
+                        .filter(|&above| is_fluid(state_at(above)))
+                        .last()
+                        .map_or(i32::MIN, |above| above + 1);
+                    context.update_y(1, y - next_ceiling + 1, fluid_height, y);
+                    if let Some(state) = context.try_apply(block_x, y, block_z) {
+                        set_column_block(chunk, block_x, y, block_z, state);
+                    }
+                }
+                carved_top = false;
+            }
+            y -= 1;
+        }
+        terrain.column = column;
     }
 
     /// The per-Y tables of `build_surface` (below the surface, deep in stone; from `end_y` up),
@@ -607,16 +836,22 @@ impl MaterialSystem {
     }
 
     /// `frozenOceanExtension`: icebergs in frozen oceans.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "hot per-column path: plain inputs"
+    )]
     fn frozen_ocean_extension(
         &self,
         min_surface_level: i32,
         surface_biome: &BiomeData,
         chunk: &mut ProtoChunk,
+        mask: Option<&CarvingMask>,
         block_x: i32,
         block_z: i32,
         height: i32,
     ) {
         let (x, z) = (f64::from(block_x), f64::from(block_z));
+        let carved = |y: i32| mask.is_some_and(|mask| mask.get(block_x & 15, y, block_z & 15));
         let iceberg = java_min(
             (f64::from(self.iceberg_surface_noise.get(x, 0.0, z)) * 8.25).abs(),
             f64::from(self.iceberg_pillar_noise.get(x * 1.28, 0.0, z * 1.28) * 15.0),
@@ -656,7 +891,7 @@ impl MaterialSystem {
                     && y > jcast::d2i(extension_bottom)
                     && y < sea_level
                     && random.next_double() > 0.15);
-            if place {
+            if place && !carved(y) {
                 if snow_depth <= max_snow_depth && y > min_snow_height {
                     set_column_block(chunk, block_x, y, block_z, self.snow_block);
                     snow_depth += 1;
@@ -768,12 +1003,13 @@ fn column_kinds(column: &[BlockState], kinds: &mut Vec<u8>) {
 }
 
 /// The look-ahead of `build_surface`: the bottom of the stone run that reaches down from `y`
-/// (one above the first block below `y` that is no stone), `WAY_BELOW_MIN_Y` if there is none.
+/// (one above the first block below `y` that is no stone), `WAY_BELOW_MIN_Y` if there is none
+/// (`getCeilingBelowIndex`: none below the lowest block).
 #[inline]
 fn ceiling_stone_below(kinds: &[u8], end_y: i32, y: i32) -> i32 {
     let kind_at = |y: i32| kinds[jcast::index(y - (end_y - 1))];
     let mut next_ceiling_stone_y = WAY_BELOW_MIN_Y;
-    for lookahead_y in (end_y - 1..y).rev() {
+    for lookahead_y in (end_y..y).rev() {
         if kind_at(lookahead_y) != STONE {
             next_ceiling_stone_y = lookahead_y + 1;
             break;

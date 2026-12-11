@@ -3,9 +3,8 @@
 use super::super::Tick;
 use super::super::physics;
 use super::{
-    block_speed_factor, check_fall_damage, check_supporting_block, fluid_jump_threshold,
-    java_equal, move_self, movement_emission, on_pos, pos_below_affecting_movement,
-    post_game_event,
+    block_speed_factor, check_supporting_block, fluid_jump_threshold, java_equal, move_self,
+    movement_emission, on_pos, pos_below_affecting_movement, post_game_event,
 };
 use soulshale_base::{Aabb, BlockPos, Vec3};
 use soulshale_data::block::BlockState;
@@ -303,9 +302,14 @@ fn travel_in_fluid(t: &mut Tick<'_, '_>, input: Vec3) {
             t.set_velocity(Vec3::new(v.x, v.y - base_gravity / 4.0, v.z));
         }
     }
-    // `jumpOutOfFluid`.
+    // `jumpOutOfFluid`: 26.4 only while jumping, swimming or steered.
     let v = t.velocity();
-    if t.mob_ref().horizontal_collision {
+    let trying = t.mob_ref().jumping
+        || t.core()
+            .flags()
+            .contains(soulshale_world::entity::EntityFlags::SWIMMING)
+        || crate::mob::has_controlling_passenger(t.ents, t.id);
+    if trying && t.mob_ref().horizontal_collision {
         let probe = t
             .aabb()
             .offset(v.x, v.y + f64::from(0.6_f32) - t.pos().y + old_y, v.z);
@@ -393,14 +397,6 @@ pub(super) fn move_and_collide(t: &mut Tick<'_, '_>, delta: Vec3) {
     let length = movement.length_sqr();
     if length > 1.0e-7 || delta.length_sqr() - length < 1.0e-7 {
         let p = t.pos();
-        // A fast fall through a `#fall_damage_resetting` block or into water ends the fall.
-        if t.mob_ref().fall_distance != 0.0 && length >= 1.0 {
-            let check = movement.length().min(8.0);
-            let to = p + movement.normalize() * check;
-            if physics::clip_fall_resetting(t.level, p, to).is_some() {
-                t.mob().fall_distance = 0.0;
-            }
-        }
         crate::survival::inside::record(
             &mut t.cx.movements,
             crate::survival::inside::Movement {
@@ -435,10 +431,6 @@ pub(super) fn move_and_collide(t: &mut Tick<'_, '_>, delta: Vec3) {
     }
     let effect_pos = on_pos(t, f64::from(0.2_f32));
     let effect_state = t.level.block(effect_pos);
-    check_fall_damage(t, movement.y, t.on_ground(), effect_state, effect_pos);
-    if !t.exists() || t.mob_ref().removed {
-        return;
-    }
     if moved_vertically && vertical || horizontal {
         restitute_after_collisions(
             t,

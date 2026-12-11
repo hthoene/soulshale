@@ -5,7 +5,7 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use soulshale_net::{AuthResult, ConnectionGuard, is_valid_player_name, server_hash};
+use soulshale_net::{AuthResult, ConnectionGuard, is_valid_player_name};
 use soulshale_protocol::packets::handshake::Intent;
 use soulshale_protocol::packets::{login, status};
 use soulshale_protocol::sets::{ServerboundHandshake, ServerboundLogin, ServerboundStatus};
@@ -261,32 +261,12 @@ async fn pre_play(
         profile
     } else if !is_valid_player_name(&hello.name) {
         return Err(kick_key("multiplayer.disconnect.invalid_player_data"));
-    } else if let Some(keys) = shared.keys.as_ref().filter(|_| config.online_mode) {
-        let challenge: [u8; 4] = soulshale_net::rand_bytes();
-        tx.send(&login::EncryptionRequest {
-            server_id: String::new(),
-            public_key: RawBytes(keys.public_der().to_vec()),
-            challenge: RawBytes(challenge.to_vec()),
-            should_authenticate: true,
-        })?;
-        tx.flush(flush).await.map_err(|_| End::Closed)?;
-        let ServerboundLogin::Key(key) = recv(rx, deadline, ServerboundLogin::decode).await? else {
-            return Err(Error::Invalid("expected key").into());
-        };
-        // RSA off the I/O threads, bounded in number and by the login deadline.
-        let rsa = Arc::clone(shared);
-        let secret = soulshale_net::off_io(&shared.rsa_permits, Some(deadline), move || {
-            let keys = rsa.keys.as_ref().ok_or("key pair")?;
-            keys.decrypt_response(&key.shared_secret.0, &key.challenge.0, &challenge)
-        })
-        .await
-        .ok_or(End::Timeout)?
-        .map_err(Error::Invalid)?;
-        rx.decoder.enable_encryption(&secret);
-        tx.encoder.enable_encryption(&secret);
-        let hash = server_hash("", &secret, keys.public_der());
+    } else if shared.keys.is_some() && config.online_mode && rx.adapter.is_some() {
         let ip = config.prevent_client_proxy_connections.then(|| addr.ip());
-        authenticate(shared, hello.name, hash, ip, deadline).await?
+        legacy_login(shared, rx, tx, (flush, deadline), hello.name, ip).await?
+    } else if shared.keys.is_some() && config.online_mode {
+        let ip = config.prevent_client_proxy_connections.then(|| addr.ip());
+        key_exchange_login(shared, rx, tx, (flush, deadline), hello.name, ip).await?
     } else {
         GameProfile {
             id: Uuid::offline(&hello.name),
@@ -324,14 +304,25 @@ async fn pre_play(
     };
 
     let threshold = config.compression_threshold;
-    if threshold >= 0 && !is_virtual {
-        tx.send(&login::LoginCompression { threshold })?;
+    // 26.4: both ends turn compression on after `login_acknowledged`.
+    let compress = threshold >= 0 && !is_virtual;
+    // Clients of older versions turn compression on as soon as the threshold arrives.
+    let early = compress && rx.adapter.is_some();
+    if compress {
+        tx.send(&login::SetupCompression { threshold })?;
+    }
+    if early {
         tx.encoder.set_compression(threshold);
         rx.decoder.set_compression(threshold);
     }
     tx.send(&login::LoginFinished {
         profile: profile.clone(),
         session_id: shared.session_id,
+        options: if compress {
+            login::options::COMPRESSION
+        } else {
+            0
+        },
     })?;
     tx.flush(flush).await.map_err(|_| End::Closed)?;
     let ServerboundLogin::LoginAcknowledged(_) =
@@ -339,6 +330,10 @@ async fn pre_play(
     else {
         return Err(Error::Invalid("unexpected login packet").into());
     };
+    if compress && !early {
+        tx.encoder.set_compression(threshold);
+        rx.decoder.set_compression(threshold);
+    }
     *state = State::Configuration;
     rx.set_state(State::Configuration);
     Ok(Some((profile, host, registered, orders)))
@@ -405,6 +400,90 @@ async fn replace_existing(shared: &Shared, profile: &GameProfile, deadline: Inst
     {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
+}
+
+/// The 26.4 login of an online-mode server: the key exchange, the session join, then
+/// encryption once the client applied it.
+async fn key_exchange_login(
+    shared: &Arc<Shared>,
+    rx: &mut Rx,
+    tx: &mut Tx,
+    (flush, deadline): (std::time::Duration, Instant),
+    name: String,
+    ip: Option<std::net::IpAddr>,
+) -> Result<GameProfile, End> {
+    // 26.4 key exchange (see `soulshale_net`'s login): X25519, the client's integrity
+    // proof, the session join, then encryption once the client applied it.
+    let exchange =
+        soulshale_protocol::session::Exchange::server(soulshale_protocol::PROTOCOL_VERSION, true)
+            .map_err(|_| Error::Invalid("key exchange"))?;
+    tx.send(&login::KeyRequest {
+        salt: exchange.salt(),
+        server_id: soulshale_protocol::session::SERVER_NAME.to_owned(),
+        server_key: RawBytes(exchange.public_key().to_vec()),
+        should_authenticate: true,
+    })?;
+    tx.flush(flush).await.map_err(|_| End::Closed)?;
+    let ServerboundLogin::Key(key) = recv(rx, deadline, ServerboundLogin::decode).await? else {
+        return Err(Error::Invalid("expected key").into());
+    };
+    let session = exchange
+        .finish(&key.client_key.0, &name)
+        .map_err(|_| Error::Invalid("client key"))?;
+    if !session.verify_integrity(&key.signature.0) {
+        return Err(Error::Invalid("key signature").into());
+    }
+    let hash = session.auth_digest();
+    let profile = authenticate(shared, name, hash, ip, deadline).await?;
+    tx.send(&login::ApplyOptions {
+        options: login::options::ENCRYPTION,
+    })?;
+    tx.flush(flush).await.map_err(|_| End::Closed)?;
+    let ServerboundLogin::OptionsApplied(_) = recv(rx, deadline, ServerboundLogin::decode).await?
+    else {
+        return Err(Error::Invalid("expected options_applied").into());
+    };
+    let (s2c, c2s) = session.ivs();
+    rx.decoder
+        .enable_encryption_iv(session.client_to_server(), &c2s);
+    tx.encoder
+        .enable_encryption_iv(session.server_to_client(), &s2c);
+    Ok(profile)
+}
+
+/// The online-mode login before 26.4 for clients of older versions: RSA key exchange, the
+/// session server join with the server hash, encryption at once.
+async fn legacy_login(
+    shared: &Arc<Shared>,
+    rx: &mut Rx,
+    tx: &mut Tx,
+    (flush, deadline): (std::time::Duration, Instant),
+    name: String,
+    ip: Option<std::net::IpAddr>,
+) -> Result<GameProfile, End> {
+    let keys = shared.keys.as_ref().ok_or(Error::Invalid("key pair"))?;
+    let challenge: [u8; 4] = soulshale_net::rand_bytes();
+    tx.send(&login::LegacyEncryptionRequest {
+        server_id: String::new(),
+        public_key: RawBytes(keys.public_der().to_vec()),
+        challenge: RawBytes(challenge.to_vec()),
+        should_authenticate: true,
+    })?;
+    tx.flush(flush).await.map_err(|_| End::Closed)?;
+    let key = recv(rx, deadline, login::LegacyKey::decode_packet).await?;
+    // RSA off the I/O threads, bounded in number and by the login deadline.
+    let rsa = Arc::clone(shared);
+    let secret = soulshale_net::off_io(&shared.rsa_permits, Some(deadline), move || {
+        let keys = rsa.keys.as_ref().ok_or("key pair")?;
+        keys.decrypt_response(&key.shared_secret.0, &key.challenge.0, &challenge)
+    })
+    .await
+    .ok_or(End::Timeout)?
+    .map_err(Error::Invalid)?;
+    rx.decoder.enable_encryption(&secret);
+    tx.encoder.enable_encryption(&secret);
+    let hash = soulshale_net::server_hash("", &secret, keys.public_der());
+    authenticate(shared, name, hash, ip, deadline).await
 }
 
 async fn authenticate(

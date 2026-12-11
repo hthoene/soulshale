@@ -167,7 +167,15 @@ impl Parser<'_> {
                     );
                     out.into_boxed_slice()
                 });
-                FuncKind::SetName { target, name }
+                let entity = o
+                    .get("entity")
+                    .map(|e| entity_target(string(e)?))
+                    .transpose()?;
+                FuncKind::SetName {
+                    target,
+                    name,
+                    entity,
+                }
             }
             "minecraft:set_potion" => {
                 let name = qualify(string(field(o, "id")?)?);
@@ -273,9 +281,14 @@ impl Parser<'_> {
                     .iter()
                     .map(crate::trading::data::json_to_nbt)
                     .collect();
+                let entity = o
+                    .get("entity")
+                    .map(|e| entity_target(string(e)?))
+                    .transpose()?;
                 FuncKind::SetLore {
                     lore,
                     mode: ListOperation::parse(o)?,
+                    entity,
                 }
             }
             "minecraft:set_item" => {

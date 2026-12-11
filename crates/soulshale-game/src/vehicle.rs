@@ -430,7 +430,7 @@ pub fn tick_boat(
     // `applyEffectsFromBlocks`, twice like Vanilla: `stepOn` of the block below on land (slime
     // slows the boat; sensors, shriekers and redstone ore react), then lily pads break, plates
     // and tripwire react, on the boat's way this tick.
-    for _ in 0..2 {
+    for call in 0..2 {
         let Some(e) = ents.store.get(id) else {
             break;
         };
@@ -465,13 +465,19 @@ pub fn tick_boat(
         });
         // `HoneyBlock.entityInside`: the slide down its side, then `maybeDoSlideEffects`.
         let mut honey = [None; 4];
+        let mut water_visited = false;
+        let facts = crate::survival::blocks::fluid_facts();
         crate::survival::inside::Walker {
             blocks: &level.view(),
-            facts: None,
+            facts: Some(facts),
             dims,
             fast_fall: false,
         }
         .walk(&way, |cell| {
+            // `visitedFluidDuringMovement`.
+            if cell.in_fluid && facts.is_water(cell.state.fluid_state()) {
+                water_visited = true;
+            }
             if cell.in_block
                 && cell.state.block() == soulshale_data::block::ids::HONEY_BLOCK
                 && let Some(slot) = honey.iter_mut().find(|h| h.is_none())
@@ -486,6 +492,12 @@ pub fn tick_boat(
             {
                 b.fall_distance = 0.0;
             }
+        }
+        // 26.4: only the first call adds the fall of the move (`updateFallDistanceAndCheck
+        // FallDamage`), scaled by the fluids' multiplier; `AbstractBoat.checkFallDamage` keeps
+        // the vertical motion and ends the fall on the ground.
+        if call == 0 {
+            fall(level, ents, id, water_visited);
         }
     }
     // `applyEffectsFromBlocks()` twice (the second time along the whole way of the tick
@@ -965,14 +977,43 @@ fn move_boat(
             Some(id),
         );
     }
-    let below_water = is_water(level.block(BlockPos::containing(pos.x, pos.y - 1.0, pos.z)));
-    if let Some(b) = ents.boat_mut(id) {
-        b.last_yd = delta.y;
-        if landed {
-            b.fall_distance = 0.0;
-        } else if !below_water && movement.y < 0.0 {
-            b.fall_distance -= movement.y;
-        }
+}
+
+/// The fall part of the boat's first `applyEffectsFromBlocks()`: the height moved this tick
+/// times the fluids' fall distance multiplier (water touched or around the boat ends the fall,
+/// lava halves it), then `AbstractBoat.checkFallDamage`.
+fn fall(level: &Level, ents: &mut Entities, id: EntityId, water_visited: bool) {
+    let Some(e) = ents.store.get(id) else {
+        return;
+    };
+    let y = e.pos().y - e.old_pos().y;
+    let (v, on_ground, aabb, pos) = (
+        e.velocity(),
+        e.flags().contains(EntityFlags::ON_GROUND),
+        e.aabb(),
+        e.pos(),
+    );
+    let riding = ents.vehicle_of(id).is_some();
+    let contact = crate::survival::blocks::fluid_contact(
+        &level.view(),
+        crate::survival::blocks::fluid_facts(),
+        aabb,
+        pos,
+    );
+    let Some(b) = ents.boat_mut(id) else {
+        return;
+    };
+    if y < 0.0 {
+        b.fall_distance -= y;
+    }
+    if water_visited || contact.in_water() {
+        b.fall_distance = 0.0;
+    } else if contact.in_lava() {
+        b.fall_distance *= 0.5;
+    }
+    b.last_yd = v.y;
+    if !riding && on_ground {
+        b.fall_distance = 0.0;
     }
 }
 
@@ -1111,10 +1152,6 @@ pub fn hurt_boat(
             pickup_delay: 10,
             stack,
         });
-        if !items.is_empty() {
-            // `chestVehicleDestroyed` drops the (now empty) contents once more.
-            crate::minecart::drop_contents(env, pos, &vec![ItemStack::EMPTY; items.len()]);
-        }
     }
     if anger && let Some(p) = by_player {
         cx.actions.push(crate::mob::WorldAction::PiglinAnger(p));

@@ -949,7 +949,7 @@ fn set_moved_path(t: &mut Tick<'_, '_>, path: Option<Path>, speed: f64) -> bool 
         t.mob().nav.path = None;
         return false;
     };
-    {
+    let same = {
         let nav = &mut t.mob().nav;
         let same = nav.path.as_ref().is_some_and(|p| new.same_nodes(p));
         if !same {
@@ -958,7 +958,8 @@ fn set_moved_path(t: &mut Tick<'_, '_>, path: Option<Path>, speed: f64) -> bool 
         if nav.is_done() {
             return false;
         }
-    }
+        same
+    };
     trim_path(t);
     let pos = temp_mob_pos(t);
     let nav = &mut t.mob().nav;
@@ -966,8 +967,11 @@ fn set_moved_path(t: &mut Tick<'_, '_>, path: Option<Path>, speed: f64) -> bool 
         return false;
     }
     nav.speed_modifier = speed;
-    nav.last_stuck_check = nav.tick;
-    nav.last_stuck_check_pos = pos;
+    // 26.4 `resetStuckCheck` only for a changed path.
+    if !same {
+        nav.last_stuck_check = nav.tick;
+        nav.last_stuck_check_pos = pos;
+    }
     true
 }
 
@@ -1213,7 +1217,10 @@ pub fn tick(t: &mut Tick<'_, '_>) {
                 && soulshale_base::math::floor(mob_pos.x) == soulshale_base::math::floor(pos.x)
                 && soulshale_base::math::floor(mob_pos.z) == soulshale_base::math::floor(pos.z)
             {
+                // 26.4 `advancePath`: also `resetStuckCheck`.
                 path.next += 1;
+                nav.last_stuck_check = nav.tick;
+                nav.last_stuck_check_pos = mob_pos;
             }
         }
     }
@@ -1338,8 +1345,14 @@ fn follow_the_path(t: &mut Tick<'_, '_>) {
         )
     };
     let advance = close || cut && should_target_next_node(t, mob_pos, direct_to);
-    if advance && let Some(path) = &mut t.mob().nav.path {
-        path.next += 1;
+    if advance {
+        // 26.4 `advancePath`: also `resetStuckCheck`.
+        let nav = &mut t.mob().nav;
+        if let Some(path) = &mut nav.path {
+            path.next += 1;
+            nav.last_stuck_check = nav.tick;
+            nav.last_stuck_check_pos = mob_pos;
+        }
     }
     do_stuck_detection(t, mob_pos);
 }

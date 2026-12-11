@@ -86,26 +86,19 @@ pub const fn pack_degrees(degrees: f32) -> i8 {
     jcast::i2b(floor_f(degrees * 256.0 / 360.0))
 }
 
-/// `Mth.clamp(double, double, double)`: `value < min ? min : Math.min(value, max)`.
+/// `Math.clamp(double, double, double)` (26.4 replaced `Mth.clamp` with it):
+/// `Math.min(max, Math.max(value, min))`, so `-0.0` clamped at `0.0` becomes `0.0`.
 ///
 /// Unlike [`f64::clamp`] it never panics and keeps Java's NaN behaviour.
 #[inline]
 pub fn clamp(value: f64, min: f64, max: f64) -> f64 {
-    if value < min {
-        min
-    } else {
-        java_min(value, max)
-    }
+    java_min(max, java_max(value, min))
 }
 
-/// `Mth.clamp(float, float, float)`.
+/// `Math.clamp(float, float, float)`.
 #[inline]
 pub fn clamp_f(value: f32, min: f32, max: f32) -> f32 {
-    if value < min {
-        min
-    } else {
-        f64_to_f32(java_min(f64::from(value), f64::from(max)))
-    }
+    f64_to_f32(clamp(f64::from(value), f64::from(min), f64::from(max)))
 }
 
 /// `Mth.clamp(int, int, int)`: `Math.min(Math.max(value, min), max)`.
@@ -361,6 +354,11 @@ fn sin_table() -> &'static [f32; 65536] {
             // Vanilla: `(float) Math.sin(i / 10430.378350470453)`.
             *v = f64_to_f32(crate::jmath::sin(f64::from(i) / SIN_SCALE));
         }
+        // 26.4 pins the quadrant points exactly.
+        table[0] = 0.0;
+        table[16384] = 1.0;
+        table[32768] = 0.0;
+        table[49152] = -1.0;
         table
     })
 }
@@ -429,16 +427,26 @@ pub fn atan2(mut y: f64, mut x: f64) -> f64 {
     d8
 }
 
-/// `Mth.sin(double)`: table-based, 65536 steps per turn.
+/// `Mth.sin(double)`: table-based, 65536 steps per turn, rounded to the nearest entry and
+/// odd (a negative angle reads the table at its absolute value).
 #[inline]
 pub fn sin(radians: f64) -> f32 {
-    sin_lookup(radians * SIN_SCALE)
+    if radians >= 0.0 {
+        sin_lookup(radians * SIN_SCALE + 0.5)
+    } else {
+        -sin_lookup(-radians * SIN_SCALE + 0.5)
+    }
 }
 
-/// `Mth.cos(double)`: table-based, 65536 steps per turn.
+/// `Mth.cos(double)`: table-based, 65536 steps per turn, rounded to the nearest entry and
+/// even.
 #[inline]
 pub fn cos(radians: f64) -> f32 {
-    sin_lookup(radians * SIN_SCALE + 16384.0)
+    if radians >= 0.0 {
+        sin_lookup(radians * SIN_SCALE + 16384.0 + 0.5)
+    } else {
+        sin_lookup(-radians * SIN_SCALE + 16384.0 + 0.5)
+    }
 }
 
 /// `Mth.getSeed(x, y, z)`: the positional seed used by random offsets and positional RNGs.

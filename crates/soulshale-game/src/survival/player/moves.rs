@@ -237,6 +237,9 @@ fn step_sound_event(
     volume: f32,
     pitch: f32,
 ) {
+    if sound.0 == i32::from(soulshale_data::block::NO_SOUND) {
+        return;
+    }
     let seed = crate::survival::sound_seed();
     crate::survival::play_sound_event(
         env.out,
@@ -368,9 +371,7 @@ fn check_fall_damage(
     on_ground: bool,
     crouching: bool,
 ) {
-    if !player.survival.fluids.in_water() {
-        update_fluids(entity, player, env);
-    }
+    // 26.4 no longer updates the fluids here (`LivingEntity.checkFallDamage`).
     let pos = entity.as_ref().pos();
     let on_pos = BlockPos::new(
         soulshale_base::math::floor(pos.x),

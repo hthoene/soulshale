@@ -29,8 +29,9 @@ impl LightEngine for NoLight {
 }
 
 /// Seed 372, chunks 248..=251 × -251..=-248 forced (the fluid fuzzer's fresh site): Vanilla
-/// grows an oak at 4010,66,-3986, which another order of the features steps replaces with leaf
-/// litter of a neighbour's tree.
+/// 26.4-rc-1 (`forceload add 3968 -4016 4031 -3953` in a fresh world without structures) has
+/// leaf litter on grass at 4010,66,-3986; under 26.3 an oak grew there, which another order of
+/// the features steps replaced with leaf litter of a neighbour's tree.
 #[test]
 fn forced_area_decorates_in_vanilla_order() {
     let packs = common::packs();
@@ -90,6 +91,6 @@ fn forced_area_decorates_in_vanilla_order() {
             .block((x & 15).cast_unsigned(), y, (z & 15).cast_unsigned());
         state.map_or(BlockState::AIR, BlockState).block().name()
     };
-    assert_eq!(block(4010, 66, -3986), "minecraft:oak_log");
-    assert_eq!(block(4010, 65, -3986), "minecraft:dirt");
+    assert_eq!(block(4010, 66, -3986), "minecraft:leaf_litter");
+    assert_eq!(block(4010, 65, -3986), "minecraft:grass_block");
 }

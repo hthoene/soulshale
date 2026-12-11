@@ -260,13 +260,15 @@ impl FluidPredicate {
             .as_ref()
             .is_none_or(|f| f.contains("minecraft:fluid", name, world))
             && self.state.as_ref().is_none_or(|s| {
-                // `FlowingFluid.FALLING` and `LEVEL` (flowing fluids only).
-                let flowing = !fluid.is_empty() && !info.source;
+                // 26.4 `FlowingFluid.SOURCE` and `LEVEL` (8 for sources) of every fluid but
+                // the empty one.
                 s.matches_values(|property| match property {
-                    "falling" if !fluid.is_empty() => {
-                        Some((info.falling.to_string(), PropertyKind::Bool))
+                    "source" if !fluid.is_empty() => {
+                        Some((info.source.to_string(), PropertyKind::Bool))
                     }
-                    "level" if flowing => Some((info.amount.to_string(), PropertyKind::Int)),
+                    "level" if !fluid.is_empty() => {
+                        Some((info.amount.to_string(), PropertyKind::Int))
+                    }
                     _ => None,
                 })
             })

@@ -55,6 +55,7 @@ pub mod serverbound {
             DropAllItems,
             DropItem,
             ReleaseUseItem,
+            CancelUseItem,
             SwapItemWithOffhand,
             Stab,
         }

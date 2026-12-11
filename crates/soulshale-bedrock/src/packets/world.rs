@@ -233,12 +233,15 @@ pub fn toast_request(title: &str, message: &str) -> Vec<u8> {
 }
 
 /// `transfer` to another server.
-pub fn transfer(host: &str, port: u16) -> Vec<u8> {
+pub fn transfer(host: &str, port: u16, v: &Version) -> Vec<u8> {
     let mut out = Vec::new();
     io::write_str(&mut out, host);
     out.extend_from_slice(&port.to_le_bytes());
     out.push(0); // no world reload
     out.push(0); // no gathering
+    if !v.before_26_70() {
+        out.push(0); // no UI options
+    }
     out
 }
 
@@ -278,6 +281,9 @@ pub fn play_sound(name: &str, pos: [f32; 3], volume: f32, pitch: f32, v: &Versio
         out.push(0); // no handle
     } else {
         out.extend_from_slice(&[0, 0, 0]); // in range only, no handle, no playback position
+    }
+    if !v.before_26_70() {
+        out.extend_from_slice(&[0, 0]); // no start delay, not attached to an entity
     }
     out
 }

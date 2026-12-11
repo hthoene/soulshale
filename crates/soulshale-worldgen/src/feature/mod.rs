@@ -99,6 +99,7 @@ features! {
     "chorus_plant" => ChorusPlant(kinds::end::ChorusPlantFeature),
     "coral_claw" => CoralClaw(kinds::tree::coral::CoralClawFeature),
     "coral_tree" => CoralTree(kinds::tree::coral::CoralTreeFeature),
+    "crevasse" => Crevasse(kinds::terrain::CrevasseFeature),
     "delta_feature" => Delta(kinds::end::DeltaFeature),
     "disk" => Disk(kinds::terrain::DiskFeature),
     "end_gateway" => EndGateway(kinds::end::EndGatewayFeature),
@@ -116,7 +117,7 @@ features! {
     "huge_red_mushroom" => HugeRedMushroom(kinds::tree::mushroom::HugeRedMushroomFeature),
     "iceberg" => Iceberg(kinds::terrain::IcebergFeature),
     "lake" => Lake(kinds::terrain::LakeFeature),
-    "large_dripstone" => LargeDripstone(kinds::terrain::LargeDripstoneFeature),
+    "large_speleothem" => LargeDripstone(kinds::terrain::LargeDripstoneFeature),
     "monster_room" => MonsterRoom(kinds::terrain::MonsterRoomFeature),
     "multiface_growth" => MultifaceGrowth(kinds::vegetation::MultifaceGrowthFeature),
     "netherrack_replace_blobs" => ReplaceBlobs(kinds::terrain::ReplaceBlobsFeature),
@@ -890,17 +891,28 @@ impl FeatureSet {
             seed => DecorationRandom::new(0).set_decoration_seed(seed, origin_x, origin_z),
         };
 
+        // `collectBiomesInPalette` of the 3×3 chunks: the palettes of their per-block biome
+        // sections; a chunk without them (its generation state came from storage) gives its
+        // noise biomes instead.
         let mut possible: Vec<BiomeId> = Vec::new();
+        let mut add = |biome: BiomeId| {
+            if self.possible_biomes.contains(&biome) && !possible.contains(&biome) {
+                possible.push(biome);
+            }
+        };
         for dz in -1..=1 {
             for dx in -1..=1 {
                 let chunk = level.chunk(BlockPos::new(origin_x + dx * 16, 0, origin_z + dz * 16));
+                if let Some(biomes) = chunk.palette_biomes() {
+                    for &biome in biomes {
+                        add(biome);
+                    }
+                    continue;
+                }
                 for section in chunk.biome_sections() {
                     section.biomes().for_each_count(|biome, count| {
-                        if count > 0
-                            && self.possible_biomes.contains(&biome)
-                            && !possible.contains(&biome)
-                        {
-                            possible.push(biome);
+                        if count > 0 {
+                            add(biome);
                         }
                     });
                 }

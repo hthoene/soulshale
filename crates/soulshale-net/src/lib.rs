@@ -87,7 +87,7 @@ pub(crate) struct Shared {
     configuration: std::sync::RwLock<Arc<ConfigurationData>>,
     pub(crate) limiter: Arc<ConnectionLimiter>,
     pub(crate) auth_permits: Semaphore,
-    /// RSA decryptions running at once (on blocking threads, off the I/O threads).
+    /// RSA decryptions of older clients' logins running at once (on blocking threads).
     pub(crate) rsa_permits: Semaphore,
     pub(crate) logins: std::sync::mpsc::SyncSender<LoginCheck>,
     pub(crate) joins: std::sync::mpsc::SyncSender<Joined>,
@@ -409,8 +409,8 @@ impl Network {
                 limiter.set_trusted_networks(config.trusted_proxies.clone());
                 limiter
             },
-            rsa_permits: Semaphore::new(config.io_threads.max(1)),
             auth_permits: Semaphore::new(config.max_concurrent_auth.max(1)),
+            rsa_permits: Semaphore::new(config.io_threads.max(1)),
             logins,
             joins,
             arrival_waker: std::sync::OnceLock::new(),

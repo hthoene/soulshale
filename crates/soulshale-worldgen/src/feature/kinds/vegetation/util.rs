@@ -19,11 +19,6 @@ pub(crate) const HORIZONTAL: [Direction; 4] = [
     Direction::West,
 ];
 
-/// Registry id of `minecraft:flowing_water` in `minecraft:fluid`.
-const FLOWING_WATER: u16 = 1;
-/// Registry id of `minecraft:water` in `minecraft:fluid`.
-const WATER: u16 = 2;
-
 /// `Util.shuffle(list, random)`: Vanilla's Fisher–Yates variant (swap from the end).
 pub(crate) fn shuffle<T, R: RandomSource>(list: &mut [T], random: &mut R) {
     for i in (2..=list.len()).rev() {
@@ -98,12 +93,12 @@ pub(crate) fn bool_value(state: BlockState, property: &str) -> bool {
 
 /// `fluidState.is(FluidTags.WATER)`.
 pub(crate) fn is_water(fluid: FluidState) -> bool {
-    matches!(fluid.info().fluid, FLOWING_WATER | WATER)
+    crate::feature::kinds::terrain::is_water(fluid)
 }
 
-/// `fluidState.is(Fluids.WATER)`: the (source type) water fluid, not flowing water.
+/// Pre-26.4 `fluidState.is(Fluids.WATER)`, since 26.4 `isSourceOfType(Fluids.WATER)`.
 pub(crate) fn is_water_fluid(fluid: FluidState) -> bool {
-    fluid.info().fluid == WATER
+    crate::feature::kinds::terrain::is_still_water(fluid)
 }
 
 /// `fluidState.isSourceOfType(Fluids.WATER)`.

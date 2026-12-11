@@ -347,6 +347,10 @@ struct Holder {
     /// 0): it runs the light steps again, but keeps and saves its stored status like Vanilla,
     /// which only lights it again, and its spawn step does not spawn the original mobs again.
     relit_from: Option<ChunkStatus>,
+    /// The chunk was loaded with Vanilla's `retrogen` of its biomes per block (stored before
+    /// 26.4, `MoveNoiseBiomesFix`): Vanilla loads it as a proto chunk, so the features of its
+    /// neighbours write into it until it is full again, unlike a full chunk only lit again.
+    retrogen: bool,
     /// A stored full chunk loaded while its level asks for less: Vanilla keeps it a proto chunk
     /// until its level asks for a full chunk (the FULL step, `protoChunkToFullChunk`), and only
     /// then its block entities, ticks and post-processing go live (#499). [`Chunks::promote`]

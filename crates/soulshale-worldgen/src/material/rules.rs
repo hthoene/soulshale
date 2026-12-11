@@ -11,6 +11,7 @@
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 use soulshale_chunk::BiomeId;
+use soulshale_data::block::BlockState;
 use soulshale_datapack::LoadedPacks;
 
 use super::condition::{BiomeSet, CondId, Condition};
@@ -71,6 +72,19 @@ impl MaterialRules {
         };
         parser.out.root = parser.rule(json)?;
         Ok(parser.out)
+    }
+
+    /// The block the rule tree ends in unconditionally (the last rule of the root sequence, as
+    /// far down as sequences go), if it is a block rule: the solid block of 26.4 settings.
+    pub(crate) fn trailing_block(&self) -> Option<BlockState> {
+        let mut id = self.root;
+        loop {
+            match self.rules.get(id as usize)? {
+                Rule::Block(state) => return Some(*state),
+                Rule::Sequence(members) => id = *members.last()?,
+                _ => return None,
+            }
+        }
     }
 
     /// Per biome set: the constant its `BiomeCondition` compiles to for a chunk whose biomes

@@ -77,6 +77,9 @@ impl EffectHost for PlayerHost<'_, '_, '_> {
     fn effects(&mut self) -> &mut ActiveEffects {
         &mut self.player.survival.effects
     }
+    fn freeze_for_ticks(&mut self, ticks: i32) {
+        crate::survival::player::freeze_for_ticks(self.entity, self.player, ticks);
+    }
     fn wants_effect_changes(&self) -> bool {
         self.env
             .hooks
@@ -279,6 +282,9 @@ impl std::fmt::Debug for MobHost<'_, '_, '_> {
 impl EffectHost for MobHost<'_, '_, '_> {
     fn effects(&mut self) -> &mut ActiveEffects {
         &mut self.t.mob().effects
+    }
+    fn freeze_for_ticks(&mut self, ticks: i32) {
+        crate::mob::living::freeze_for_ticks(self.t, ticks);
     }
     fn wants_effect_changes(&self) -> bool {
         self.t
@@ -565,16 +571,8 @@ pub fn sync_player(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mu
         }
     }
     let fx = &mut player.survival.effects;
-    if fx.take_dirty() {
-        update_flags(entity, fx);
-    }
-    // `ServerPlayer.updateInvisibilityStatus`: spectators are invisible.
-    if player.game_mode == soulshale_config::GameMode::Spectator
-        && !entity.as_ref().flags().contains(EntityFlags::INVISIBLE)
-    {
-        entity.set_flags(EntityFlags::INVISIBLE, true);
-        entity.mark_data_dirty();
-    }
+    // The flags of dirty effects follow in `update_dirty_flags`.
+    spectator_invisible(entity, player.game_mode);
     if !fx.modifiers.is_dirty() {
         return;
     }
@@ -737,6 +735,63 @@ pub fn player_equipment_update(
 
 /// `updateInvisibilityStatus` + `updateGlowingStatus`; the particles are part of the entity
 /// data, so the data is marked dirty.
+/// `ChunkMap.sendEntityChanges` → `updateDataBeforeSync` → `updateDirtyEffects` (26.4: after
+/// the entity tick, no longer before it): the invisibility and glowing flags of the players and
+/// mobs whose effects changed. An effect given before the entities tick is not seen by them
+/// until the next tick.
+pub fn update_dirty_flags(ents: &mut Entities) {
+    let Entities {
+        store,
+        parts,
+        effect_flags,
+        ..
+    } = ents;
+    for part in parts.iter_mut() {
+        for (id, player) in part.players.iter_mut() {
+            if !player.survival.effects.take_dirty() {
+                continue;
+            }
+            if let Some(mut entity) = store.get_mut(id) {
+                update_flags(&mut entity, &player.survival.effects);
+                spectator_invisible(&mut entity, player.game_mode);
+            }
+        }
+    }
+    for id in effect_flags.drain(..) {
+        let Some(m) = store
+            .loc(id)
+            .and_then(|loc| parts.get_mut(loc.part as usize)?.mobs.get_mut(loc.kind_row))
+        else {
+            continue;
+        };
+        let Some(mut entity) = store.get_mut(id) else {
+            continue;
+        };
+        if !m.effects.take_dirty() {
+            continue;
+        }
+        update_flags(&mut entity, &m.effects);
+        // `ArmorStand.updateInvisibilityStatus` keeps its own `Invisible`; the `Glowing` tag
+        // stays (`isCurrentlyGlowing`: the effect or the tag).
+        if let Some(s) = crate::decoration::stand::state(m) {
+            entity.set_flags(EntityFlags::INVISIBLE, s.invisible);
+            if s.glowing {
+                entity.set_flags(EntityFlags::GLOWING, true);
+            }
+        }
+    }
+}
+
+/// `ServerPlayer.updateInvisibilityStatus`: spectators are invisible.
+fn spectator_invisible(entity: &mut EntityMut<'_>, mode: soulshale_config::GameMode) {
+    if mode == soulshale_config::GameMode::Spectator
+        && !entity.as_ref().flags().contains(EntityFlags::INVISIBLE)
+    {
+        entity.set_flags(EntityFlags::INVISIBLE, true);
+        entity.mark_data_dirty();
+    }
+}
+
 fn update_flags(entity: &mut EntityMut<'_>, fx: &ActiveEffects) {
     entity.set_flags(EntityFlags::INVISIBLE, fx.has(MobEffect::INVISIBILITY));
     // `isCurrentlyGlowing`: the effect or the `Glowing` tag.
@@ -804,6 +859,7 @@ pub fn sync_mob(ents: &mut Entities, out: &mut Vec<Effect>, id: EntityId) {
         parts,
         waypoint_mobs,
         waypoint_retrack,
+        effect_flags,
         ..
     } = ents;
     let Some(mobs) = store
@@ -824,16 +880,8 @@ pub fn sync_mob(ents: &mut Entities, out: &mut Vec<Effect>, id: EntityId) {
     if m.effects.has_events() {
         m.effects.take_events();
     }
-    if m.effects.take_dirty() {
-        update_flags(&mut entity, &m.effects);
-        // `ArmorStand.updateInvisibilityStatus` keeps its own `Invisible`; the `Glowing` tag
-        // stays (`isCurrentlyGlowing`: the effect or the tag).
-        if let Some(s) = crate::decoration::stand::state(m) {
-            entity.set_flags(EntityFlags::INVISIBLE, s.invisible);
-            if s.glowing {
-                entity.set_flags(EntityFlags::GLOWING, true);
-            }
-        }
+    if m.effects.is_dirty() {
+        effect_flags.push(id);
     }
     if !m.effects.modifiers.is_dirty() {
         return;
@@ -1151,135 +1199,6 @@ pub fn on_mob_killed(t: &mut Tick<'_, '_>) {
     }
 }
 
-/// `LivingEntity.remove(KILLED)` → `triggerOnDeathMobEffects` of a dead player (at death time
-/// 20, or when it respawns before): Oozing spawns slimes (the player's slime count against
-/// `cramming`), Weaving spreads cobwebs (for players without `mobGriefing`), Wind Charged
-/// bursts, all from the player's own random; then the effects are gone.
-pub fn player_death_effects(level: &mut Level, id: EntityId, cramming: i32) {
-    let Some((pos, height, aabb)) = level
-        .entities
-        .store
-        .get(id)
-        .map(|e| (e.pos(), e.dims().height, e.aabb()))
-    else {
-        return;
-    };
-    let Some(p) = level.entities.player_mut(id) else {
-        return;
-    };
-    if p.survival.effects.is_empty() {
-        return;
-    }
-    let effects = p.survival.effects.take_all();
-    for e in &effects {
-        match e.effect {
-            MobEffect::OOZING => {
-                let area = aabb.inflate(2.0, 2.0, 2.0);
-                let mut nearby = 0;
-                level.entities.store.for_each_in(&area, false, |other| {
-                    if other != id
-                        && level
-                            .entities
-                            .store
-                            .get(other)
-                            .is_some_and(|o| o.kind() == ids::SLIME)
-                    {
-                        nearby += 1;
-                    }
-                });
-                let count = if cramming < 1 {
-                    2
-                } else {
-                    (cramming - nearby.min(cramming)).clamp(0, 2)
-                };
-                let network_ids = std::sync::Arc::clone(level.network_ids_arc());
-                for _ in 0..count {
-                    let seed = crate::mob::new_entity_seed();
-                    let mut slime = crate::mob::MobData::new(crate::mob::Kind::Slime, seed);
-                    crate::mob::fam::undead::cubes::set_size(&mut slime, 2, true);
-                    let seed_yaw = crate::mob::constructor_y_rot(seed);
-                    slime.y_body_rot = seed_yaw;
-                    let y_rot = level.random().next_float() * 360.0;
-                    let slime_id = crate::mob::spawn(
-                        &mut level.entities,
-                        &network_ids,
-                        crate::mob::new_uuid(),
-                        Vec3::new(pos.x, pos.y + 0.5, pos.z),
-                        soulshale_world::entity::Rotation {
-                            y_rot,
-                            x_rot: 0.0,
-                            y_head_rot: seed_yaw,
-                        },
-                        slime,
-                    );
-                    level.spawned(slime_id, soulshale_abi::events::spawn_reason::TRIGGERED, 0);
-                }
-            }
-            MobEffect::WEAVING => {
-                let center = BlockPos::containing(pos.x, pos.y, pos.z);
-                let Some(p) = level.entities.player_mut(id) else {
-                    continue;
-                };
-                let max = p.survival.random.next_int_bounded(2) + 2;
-                // `BlockPos.randomInCube(random, 15, pos, 1)`: drawn while iterating.
-                let mut chosen: Vec<BlockPos> = Vec::new();
-                for _ in 0..15 {
-                    let Some(p) = level.entities.player_mut(id) else {
-                        break;
-                    };
-                    let r = &mut p.survival.random;
-                    let at = BlockPos::new(
-                        center.x - 1 + r.next_int_bounded(3),
-                        center.y - 1 + r.next_int_bounded(3),
-                        center.z - 1 + r.next_int_bounded(3),
-                    );
-                    let below = BlockPos::new(at.x, at.y - 1, at.z);
-                    if !chosen.contains(&at)
-                        && crate::block::can_be_replaced(level.block(at))
-                        && crate::block::is_face_sturdy(
-                            level.block(below),
-                            soulshale_base::Direction::Up,
-                        )
-                    {
-                        chosen.push(at);
-                        if i32::try_from(chosen.len()).unwrap_or(i32::MAX) >= max {
-                            break;
-                        }
-                    }
-                }
-                let cobweb = soulshale_data::block::ids::COBWEB.default_state();
-                for at in chosen {
-                    level.set_block(at, cobweb, 3);
-                    level.level_event(None, 3018, at, 0);
-                }
-            }
-            MobEffect::WIND_CHARGED => {
-                let Some(p) = level.entities.player_mut(id) else {
-                    continue;
-                };
-                let (center, radius) = wind_burst(pos, height, &mut p.survival.random);
-                level.explode_with(
-                    Some(id),
-                    None,
-                    center,
-                    radius,
-                    crate::level::explosion::BlockInteraction::TriggerBlock,
-                    crate::level::explosion::ExplosionStyle {
-                        damages_entities: false,
-                        knockback: WIND_CHARGED_KNOCKBACK,
-                        wind_sound: Some(WIND_CHARGED_SOUND),
-                        resistance: crate::level::explosion::BlockResistance::WindCharge,
-                        fire: false,
-                        bad_respawn_point: false,
-                        damage: None,
-                    },
-                );
-            }
-            _ => {}
-        }
-    }
-}
-
 /// The knockback multiplier of a Wind Charged burst (`AbstractWindCharge.EXPLOSION_DAMAGE_CALCULATOR`).
 pub const WIND_CHARGED_KNOCKBACK: f64 = 1.22;
 /// The sound of a Wind Charged burst (`SoundEvents.BREEZE_WIND_CHARGE_BURST`).
@@ -1454,6 +1373,9 @@ pub fn add_to_mob(m: &mut crate::mob::MobData, new: EffectInstance) -> bool {
         new,
     )
 }
+
+mod death;
+pub use death::player_death_effects;
 
 mod bare;
 use bare::{BareHost, BareMobHost};

@@ -28,6 +28,7 @@ pub mod item;
 pub mod item_defaults;
 pub mod packets;
 pub mod recipe_display;
+pub mod session;
 pub mod sets;
 pub mod shared;
 pub mod tap;

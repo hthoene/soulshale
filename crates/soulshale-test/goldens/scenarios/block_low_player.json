@@ -5,7 +5,7 @@
 "minecraft:air",
 "minecraft:water_cauldron[level=1]",
 "minecraft:water_cauldron[level=2]",
-"minecraft:jukebox[has_record=true]"],
+"minecraft:jukebox[has_record=true,playlist_mode=false]"],
 "frames":[
 {"tick":0,"blocks":[2304,0,886,1,2,2,12936,1],"block_ticks":[],"fluid_ticks":[],"entities":[["minecraft:player",4620130267728707584,-4589730970243956736,4616752568008179712,0,0,0,{"name":"p2","food":[20,1084227584],"hands":[["minecraft:air",0],["minecraft:air",0]],"adv":[],"stats":{},"rot":[1127481344,1106247680,1127481344,1127481344],"hp":1101004800}]],"level_rng":25214903917},
 {"tick":1,"changes":[],"block_ticks":[],"fluid_ticks":[],"entities":[["minecraft:player",4620130267728707584,-4589730970243956736,4616752568008179712,0,0,0,{"name":"p2","food":[20,1084227584],"hands":[["minecraft:air",0],["minecraft:air",0]],"adv":["minecraft:recipes/decorations/crafting_table#unlock_right_away"],"stats":{},"rot":[1127481344,1106247680,1127481344,1127481344],"hp":1101004800}]],"level_rng":160450391059165},

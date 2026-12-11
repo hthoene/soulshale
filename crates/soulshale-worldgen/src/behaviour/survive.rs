@@ -39,13 +39,9 @@ pub(crate) fn can_survive(level: &impl BlockLevel, state: BlockState, pos: Block
         Class::Crop => {
             raw_brightness(level, pos) >= 8 && vegetation_can_survive(level, class, state, pos)
         }
-        Class::Mushroom => {
-            let below_pos = pos.below();
-            let below = level.block(below_pos);
-            t.overrides_mushroom_light_requirement.contains(below)
-                || raw_brightness(level, pos) < 13
-                    && may_place_on(level, class, state, below, below_pos)
-        }
+        // `MushroomBlock.canSurvive`: only the light-independent support (the light limit
+        // applies to spreading).
+        Class::Mushroom => super::can_support_center(level, pos.below(), Direction::Up),
         Class::MangrovePropagule => {
             if state.flag("hanging") {
                 t.supports_hanging_mangrove_propagule
@@ -339,7 +335,6 @@ pub(crate) fn may_place_on(
                 && level.fluid(below_pos.above()).is_empty()
         }
         Class::MangrovePropagule => t.supports_mangrove_propagule.contains(below),
-        Class::Mushroom => super::is_solid_render(below),
         Class::NetherFungus => {
             if state.is(ids::CRIMSON_FUNGUS) {
                 t.supports_crimson_fungus.contains(below)

@@ -789,7 +789,7 @@ pub struct DamageView {
     /// The damage type id.
     pub kind: String,
     /// The built-in damage type tag bits (`survival::damage::tag`).
-    pub tags: u32,
+    pub tags: u64,
     /// `getDirectEntity`.
     pub direct: Option<Box<EntityView<'static>>>,
     /// `getEntity`: the causing entity.

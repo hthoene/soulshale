@@ -307,6 +307,12 @@ impl FluidContact {
     pub fn in_lava(&self) -> bool {
         self.lava_height > 0.0
     }
+
+    /// Whether `EntityFluidInteraction` keeps a fluid tracker after this update: the entity
+    /// touches a fluid or has its eyes in one (the tracker survives the next update too).
+    pub fn tracked(&self) -> bool {
+        self.in_water() || self.in_lava() || self.eye_in_water || self.eye_in_lava
+    }
 }
 
 fn floor(v: f64) -> i32 {
@@ -480,6 +486,8 @@ pub struct Inside {
     pub powder_snow: Option<BlockPos>,
     /// `WebBlock.entityInside`.
     pub cobweb: bool,
+    /// `visitedFluidDuringMovement` of water (26.4): the fall distance multiplier becomes 0.
+    pub water_visited: bool,
     steps: [StepEffects; Inside::STEPS],
     step_count: u8,
 }
@@ -734,6 +742,7 @@ impl Fold {
                 step.lava_pos.get_or_insert(cell.pos);
             } else if facts.is_water(fluid) {
                 step.extinguish = true;
+                self.out.water_visited = true;
             }
         }
     }

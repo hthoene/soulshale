@@ -636,10 +636,8 @@ mod entities {
         /// Network id of the dimension type in its registry.
         pub dimension_type: i32,
         pub dimension: Identifier,
-        pub hashed_seed: i64,
         pub game_mode: GameMode,
         pub previous_game_mode: Option<GameMode>,
-        pub is_debug: bool,
         pub is_flat: bool,
         pub last_death_location: Option<GlobalPos>,
         pub portal_cooldown: i32,
@@ -650,14 +648,12 @@ mod entities {
         fn encode(&self, out: &mut Vec<u8>) {
             write_varint(out, self.dimension_type);
             self.dimension.encode(out);
-            self.hashed_seed.encode(out);
             self.game_mode.encode(out);
             write_varint(
                 out,
                 self.previous_game_mode
                     .map_or(0, |g| g.id().saturating_add(1)),
             );
-            self.is_debug.encode(out);
             self.is_flat.encode(out);
             self.last_death_location.encode(out);
             write_varint(out, self.portal_cooldown);
@@ -670,13 +666,11 @@ mod entities {
             Ok(Self {
                 dimension_type: r.varint()?,
                 dimension: Identifier::decode(r)?,
-                hashed_seed: r.i64()?,
                 game_mode: GameMode::decode(r)?,
                 previous_game_mode: match r.varint()? {
                     0 => None,
                     id => Some(GameMode::from_id(id.saturating_sub(1))?),
                 },
-                is_debug: bool::decode(r)?,
                 is_flat: bool::decode(r)?,
                 last_death_location: Option::decode(r)?,
                 portal_cooldown: r.varint()?,
@@ -795,21 +789,23 @@ mod entities {
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum VecDelta {
         Linear([i16; 3]),
-        Stepped(Vec<(i32, [i16; 3])>),
+        /// Steps, and `startImmediately` (the client drops the interpolation it runs).
+        Stepped(Vec<(i32, [i16; 3])>, bool),
     }
 
     impl VecDelta {
         fn steps(&self) -> i32 {
             match self {
                 Self::Linear(_) => 0,
-                Self::Stepped(s) => i32::try_from(s.len()).unwrap_or(i32::MAX),
+                Self::Stepped(s, _) => i32::try_from(s.len()).unwrap_or(i32::MAX),
             }
         }
 
         fn encode(&self, out: &mut Vec<u8>) {
             match self {
                 Self::Linear(d) => d.iter().for_each(|v| v.encode(out)),
-                Self::Stepped(steps) => {
+                Self::Stepped(steps, start) => {
+                    start.encode(out);
                     for (ticks, d) in steps {
                         write_varint(out, *ticks);
                         for v in d {
@@ -826,6 +822,7 @@ mod entities {
             if steps <= 0 {
                 return Ok(Self::Linear(delta(r)?));
             }
+            let start = bool::decode(r)?;
             let n = usize::try_from(steps).map_err(|_| Error::NegativeLength)?;
             if n > r.remaining() / 7 {
                 return Err(Error::TooLong {
@@ -839,7 +836,7 @@ mod entities {
                 let ticks = r.varint()?;
                 v.push((ticks, delta(r)?));
             }
-            Ok(Self::Stepped(v))
+            Ok(Self::Stepped(v, start))
         }
 
         fn properties(&self, on_ground: bool) -> i32 {
@@ -945,8 +942,9 @@ mod entities {
     #[derive(Debug, Clone, PartialEq)]
     pub enum PositionPath {
         Linear(Vec3),
-        /// Positions with tick offsets; the last one is the end position.
-        Stepped(Vec<(Vec3, i32)>),
+        /// Positions with tick offsets (the last one is the end position), and
+        /// `startImmediately`.
+        Stepped(Vec<(Vec3, i32)>, bool),
     }
 
     impl Encode for PositionPath {
@@ -956,13 +954,14 @@ mod entities {
                     write_varint(out, 0);
                     p.encode(out);
                 }
-                Self::Stepped(steps) => {
+                Self::Stepped(steps, start) => {
                     write_varint(out, 1);
                     crate::codec::write_len(out, steps.len());
                     for (p, t) in steps {
                         p.encode(out);
                         write_varint(out, *t);
                     }
+                    start.encode(out);
                 }
             }
         }
@@ -978,7 +977,7 @@ mod entities {
                     for _ in 0..n {
                         v.push((Vec3::decode(r)?, r.varint()?));
                     }
-                    Ok(Self::Stepped(v))
+                    Ok(Self::Stepped(v, bool::decode(r)?))
                 }
                 _ => Err(Error::Invalid("position path type")),
             }
@@ -994,6 +993,7 @@ mod entities {
         pub path: PositionPath,
         pub y_rot: f32,
         pub x_rot: f32,
+        pub y_head_rot: f32,
         pub on_ground: bool,
     }
 
@@ -1004,6 +1004,16 @@ mod entities {
         #[field(varint)]
         pub entity_id: i32,
         pub movement: LpVec3,
+    }
+
+    /// `add_entity_motion`: an impulse the client adds to an entity it moves itself (26.4:
+    /// explosion knockback of the player or the vehicle it controls).
+    #[derive(Debug, Clone, PartialEq, Packet)]
+    #[packet(state = Play, dir = Clientbound, name = "add_entity_motion")]
+    pub struct AddEntityMotion {
+        #[field(varint)]
+        pub entity_id: i32,
+        pub impulse: LpVec3,
     }
 
     /// `set_entity_data`: metadata items encoded by the entity code, ending with `0xFF`.

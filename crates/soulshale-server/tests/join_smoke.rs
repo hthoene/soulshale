@@ -896,8 +896,12 @@ fn vanilla_player_data_round_trips() {
         k
     };
     assert_eq!(keys(&after), keys(&before));
+    // The fixture may be older than the pinned version: it is saved with the current one.
+    assert_eq!(
+        after.get("DataVersion"),
+        Some(&Tag::Int(soulshale_data::version::DATA_VERSION))
+    );
     for key in [
-        "DataVersion",
         "Dimension",
         "EnderItems",
         "Inventory",

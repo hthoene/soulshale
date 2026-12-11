@@ -6,14 +6,19 @@ use soulshale_base::jcast;
 use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
+use soulshale_base::math::f2i;
 use soulshale_base::random::RandomSource;
 
 use super::function::{
     ALL_AXES, AXIS_X, AXIS_Y, AXIS_Z, Axis, BinaryOp, DensityFunction, F32, F64, Kind, NoiseRef,
     RoundMode, ShiftKind, SimpleKind, TilingMode, UnaryOp,
 };
-use super::program::{ContextField, GradientTiling, IntervalSelectTable, Op, OpIndex, Program};
+use super::program::{
+    ContextField, DomainWarp, GradientTiling, IntervalSelectTable, Op, OpIndex, Program,
+    UpscaleSpec,
+};
 use super::spline::{Spline, SplineMultipoint, SplinePoint, SplineProgram, SplineValue};
+use super::upscale::{UpscaleAxis, UpscaleMode, Upscaler};
 use super::{CompileContext, FnId};
 use crate::noise::{Noise, blended_fbm_set};
 use crate::random::AnyRandom;
@@ -125,7 +130,7 @@ impl<'a> DensityCompiler<'a> {
         reason = "registry, table and node indices stay far below the id type's range"
     )]
     fn noise_index(&mut self, noise: Arc<Noise>) -> u32 {
-        let next = self.program.noises.len() as u32;
+        let next = table_index(&self.program.noises);
         let index = *self
             .noise_indices
             .entry(Arc::as_ptr(&noise))
@@ -247,20 +252,13 @@ impl<'a> DensityCompiler<'a> {
                 let input = self.compile_node(input);
                 self.push(Op::BlendDensity { input })
             }
-            Kind::Interpolated {
+            Kind::Upscale { input, axes } => self.lower_upscale(input, *axes),
+            Kind::DomainWarp {
                 input,
-                cell_size_xz,
-                cell_size_y,
-            } => {
-                let input = self.compile_node(input);
-                self.push(Op::Interpolated {
-                    input,
-                    cell_size_xz: *cell_size_xz,
-                    cell_size_y: *cell_size_y,
-                    cell_size_xz_inv: 1.0 / jcast::i2f(*cell_size_xz),
-                    cell_size_y_inv: 1.0 / jcast::i2f(*cell_size_y),
-                })
-            }
+                offset_x,
+                offset_y,
+                offset_z,
+            } => self.lower_domain_warp(input, [offset_x, offset_y, offset_z]),
             Kind::Slice {
                 axis,
                 coordinate,
@@ -289,6 +287,77 @@ impl<'a> DensityCompiler<'a> {
             // `HolderHolder.compileSampler` compiles the value.
             Kind::Reference(holder) => self.compile_node(&holder.value),
         }
+    }
+
+    /// `UpscaleFunction.compileSampler`: all axes linear with equal horizontal cells is the
+    /// interpolated cell fill, anything else goes through an upscaler table.
+    fn lower_upscale(&mut self, input: &DensityFunction, axes: [UpscaleAxis; 3]) -> OpIndex {
+        let [x, y, z] = axes;
+        let input = self.compile_node(input);
+        let linear = UpscaleMode::InterpolateLinear;
+        if x.mode == linear && y.mode == linear && z.mode == linear && x.cell_size == z.cell_size {
+            return self.push(Op::Interpolated {
+                input,
+                cell_size_xz: x.cell_size,
+                cell_size_y: y.cell_size,
+                cell_size_xz_inv: 1.0 / jcast::i2f(x.cell_size),
+                cell_size_y_inv: 1.0 / jcast::i2f(y.cell_size),
+            });
+        }
+        let modes = axes.map(|a| a.mode);
+        let table = table_index(&self.program.upscales);
+        self.program.upscales.push(UpscaleSpec {
+            input,
+            axes,
+            nearest: modes.iter().all(|&m| m == UpscaleMode::NearestNeighbor),
+            upscaler: Upscaler::new(modes, axes.map(|a| a.cell_size)),
+        });
+        self.push(Op::Upscale { input, table })
+    }
+
+    /// `DomainWarpFunction.compileSampler`.
+    fn lower_domain_warp(
+        &mut self,
+        input: &DensityFunction,
+        [offset_x, offset_y, offset_z]: [&DensityFunction; 3],
+    ) -> OpIndex {
+        let flat = input.domain_axes() & AXIS_Y == 0;
+        let compiled = self.compile_node(input);
+        let constant = (
+            offset_x.as_constant(),
+            offset_y.as_constant(),
+            offset_z.as_constant(),
+        );
+        let warp = if let (Some(ox), Some(oy), Some(oz)) = constant {
+            DomainWarp::Const {
+                input: compiled,
+                offset: [f2i(ox), f2i(oy), f2i(oz)],
+            }
+        } else {
+            let x = self.compile_node(offset_x);
+            let z = self.compile_node(offset_z);
+            if flat {
+                DomainWarp::FlatXz {
+                    input: compiled,
+                    x,
+                    z,
+                }
+            } else {
+                let y = self.compile_node(offset_y);
+                DomainWarp::General {
+                    input: compiled,
+                    x,
+                    y,
+                    z,
+                }
+            }
+        };
+        let table = table_index(&self.program.domain_warps);
+        self.program.domain_warps.push(warp);
+        self.push(Op::DomainWarp {
+            input: compiled,
+            table,
+        })
     }
 
     /// `ShiftNoiseFunction.compileSampler`.
@@ -522,10 +591,6 @@ impl<'a> DensityCompiler<'a> {
     }
 
     /// `IntervalSelectFunction.compileSampler`.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "registry, table and node indices stay far below the id type's range"
-    )]
     fn lower_interval_select(
         &mut self,
         input: &DensityFunction,
@@ -544,7 +609,7 @@ impl<'a> DensityCompiler<'a> {
             });
         }
         let functions = functions.iter().map(|f| self.compile_node(f)).collect();
-        let table = self.program.interval_selects.len() as u32;
+        let table = table_index(&self.program.interval_selects);
         self.program.interval_selects.push(IntervalSelectTable {
             thresholds: thresholds.iter().map(|t| t.0).collect(),
             functions,
@@ -769,7 +834,7 @@ impl<'a> DensityCompiler<'a> {
             points: Vec::new(),
         };
         table.root = self.flatten_spline(spline, &mut slots, &mut table);
-        let index = self.program.splines.len() as u32;
+        let index = table_index(&self.program.splines);
         self.program.splines.push(table);
         self.push(Op::Spline { spline: index })
     }
@@ -791,7 +856,7 @@ impl<'a> DensityCompiler<'a> {
         let coordinate = if let Some(&slot) = slots.get(&m.coordinate) {
             slot
         } else {
-            let slot = table.coordinates.len() as u32;
+            let slot = table_index(&table.coordinates);
             let op = self.compile_node(&m.coordinate);
             table.coordinates.push(op);
             slots.insert(m.coordinate.clone(), slot);
@@ -802,7 +867,7 @@ impl<'a> DensityCompiler<'a> {
             .iter()
             .map(|v| self.flatten_spline(v, slots, table))
             .collect();
-        let first_point = table.points.len() as u32;
+        let first_point = table_index(&table.points);
         for (i, value) in values.into_iter().enumerate() {
             table.points.push(SplinePoint {
                 location: m.locations[i].0,
@@ -810,11 +875,11 @@ impl<'a> DensityCompiler<'a> {
                 value,
             });
         }
-        let index = table.multipoints.len() as u32;
+        let index = table_index(&table.multipoints);
         table.multipoints.push(SplineMultipoint {
             coordinate,
             first_point,
-            point_count: m.locations.len() as u32,
+            point_count: table_index(&m.locations),
         });
         SplineValue::Multipoint(index)
     }
@@ -857,4 +922,13 @@ fn existing_removed_axes(mut function: &DensityFunction) -> u8 {
         function = input;
     }
     axes
+}
+
+/// The index the next entry of a program table gets, as the ops store it.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "a program's tables hold at most one entry per density function node, far below u32::MAX"
+)]
+fn table_index<T>(table: &[T]) -> u32 {
+    table.len() as u32
 }

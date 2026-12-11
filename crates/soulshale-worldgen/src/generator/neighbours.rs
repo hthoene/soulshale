@@ -8,6 +8,7 @@
 )]
 
 use soulshale_base::ChunkPos;
+use soulshale_chunk::biome_zoom::ChunkBiomeZoom;
 use soulshale_chunk::{BiomeId, Biomes, PalettedContainer};
 
 use crate::biome::BiomeManager;
@@ -30,10 +31,7 @@ impl NeighbourBiomes {
             let (dx, dz) = (i as i32 % 3 - 1, i as i32 / 3 - 1);
             let c = chunk(dx, dz);
             min_section = c.min_y() >> 4;
-            c.biome_sections()
-                .iter()
-                .map(|s| s.biomes().clone())
-                .collect()
+            c.noise_biomes_or_blocks()
         });
         Self {
             min_section,
@@ -82,6 +80,18 @@ impl NeighbourBiomes {
         }
         out.sort_unstable();
         out
+    }
+
+    /// The zoom of chunk `center` over these noise biomes (`CachedChunkBiomeResolver`).
+    pub(super) fn zoom(&self, biome_zoom_seed: i64, center: ChunkPos) -> ChunkBiomeZoom {
+        let sections = self.chunks[4].len();
+        ChunkBiomeZoom::new(
+            (center.x, center.z),
+            self.min_section,
+            sections,
+            biome_zoom_seed,
+            |qx, qy, qz| self.noise_biome(center, qx, qy, qz),
+        )
     }
 
     /// `biomeManager.getBiome(x, y, z)` of a block of chunk `center` over these biomes; `only`

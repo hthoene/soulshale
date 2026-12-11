@@ -807,7 +807,7 @@ impl FortressPiece {
         self.place_block(level, ids::LAVA.default_state(), 6, 5, 6, bb);
         let pos = self.world_pos(6, 5, 6);
         if bb.is_inside(pos) {
-            level.schedule_fluid_tick(pos, crate::feature::kinds::terrain::FLUID_LAVA);
+            level.schedule_fluid_tick(pos, crate::feature::kinds::terrain::fluid_lava());
         }
     }
 

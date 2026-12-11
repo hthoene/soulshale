@@ -1,6 +1,7 @@
-//! Text components against Vanilla 26.3: captured `system_chat` bodies (join message, command
-//! feedback with click and hover events, parse errors, death message) decode and re-encode
-//! byte for byte; JSON round trips; nesting limits.
+//! Text components against the pinned Vanilla version (`cargo xtask vectors`): captured
+//! `system_chat` bodies (join message, command feedback with click and hover events, parse
+//! errors, death message) decode and re-encode byte for byte; JSON round trips; nesting
+//! limits.
 
 #![allow(
     clippy::unwrap_used,

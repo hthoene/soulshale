@@ -20,7 +20,8 @@ pub fn ready(m: &MobData) -> bool {
             Kind::Mooshroom => !m.baby,
             Kind::Bogged => undead::skeletons::ready_for_shearing(m),
             Kind::CopperGolem => mount::copper_golem::ready_for_shearing(m),
-            Kind::SulfurCube => undead::cubes::has_body_item(m),
+            // 26.4: not while primed.
+            Kind::SulfurCube => undead::cubes::has_body_item(m) && !undead::cubes::is_primed(m),
             _ => false,
         }
 }

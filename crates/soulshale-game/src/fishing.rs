@@ -59,6 +59,9 @@ pub struct Bobber {
     pub hooked: Option<EntityId>,
     /// The hooked entity's network id plus one (`DATA_HOOKED_ENTITY`).
     pub hooked_network: i32,
+    /// The state of `synchronizedRandom` (`RandomSource.create(0)`, reseeded only before the
+    /// biting dip in water).
+    pub synced_state: i64,
 }
 
 /// Paper's `PlayerFishEvent` of a fish (`CAUGHT_FISH`) about to drop with `amount`
@@ -225,6 +228,7 @@ fn cast(ents: &mut Entities, network_ids: &NetworkIds, player: EntityId, luck: i
         open_water: true,
         luck: luck.max(0),
         lure_speed: lure.max(0),
+        synced_state: LegacyRandom::new(0).state(),
         ..Bobber::default()
     }));
     let id = missile::spawn(ents, network_ids, hook_uuid, start, m, r, d);
@@ -340,8 +344,7 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
         e.uuid(),
     );
     let mut v = e.velocity();
-    // `syncronizedRandom.setSeed(uuid.leastSignificantBits ^ gameTime)`.
-    let mut synced = LegacyRandom::new((uuid as u64 as i64) ^ t.env.game_time);
+    let mut synced = LegacyRandom::from_state(b.synced_state);
     let mut own = LegacyRandom::from_state(d.random_state);
     // `Projectile.tick`: `checkLeftOwner`.
     if !d.left_owner {
@@ -407,11 +410,14 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
             if in_water {
                 b.out_of_water_time = (b.out_of_water_time - 1).max(0);
                 if b.biting {
+                    // `setSynchronizedRandomSeed`: uuid.leastSignificantBits ^ gameTime.
+                    synced = LegacyRandom::new((uuid as u64 as i64) ^ t.env.game_time);
                     let dy = -0.1 * f64::from(synced.next_float()) * f64::from(synced.next_float());
                     v = v + Vec3::new(0.0, dy, 0.0);
                 }
                 set_velocity(t, v);
                 data_dirty |= catching_fish(t, &mut b, &mut own, &mut synced, block);
+                b.synced_state = synced.state();
                 v = t.core().map_or(v, |e| e.velocity());
             } else {
                 b.out_of_water_time = (b.out_of_water_time + 1).min(10);

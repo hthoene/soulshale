@@ -577,7 +577,7 @@ fn fire_charge(ctx: &mut PlayContext<'_>, click: Click) -> Used {
 }
 
 /// `FireChargeItem.playSound`.
-fn play_fire_charge_sound(level: &mut Level, pos: BlockPos) {
+pub(crate) fn play_fire_charge_sound(level: &mut Level, pos: BlockPos) {
     use soulshale_base::random::RandomSource;
     let a = level.random().next_float();
     let b = level.random().next_float();
@@ -1030,10 +1030,10 @@ fn on_equip_item(ctx: &mut PlayContext<'_>, slot: EquipmentSlot, old: &ItemStack
         return;
     };
     let equippable = item::equippable(new);
-    if let Some(e) = equippable.as_ref().filter(|e| e.slot == slot) {
-        let id = soulshale_data::registry::SOUND_EVENT
-            .id(&e.equip_sound)
-            .unwrap_or(0);
+    if let Some(e) = equippable.as_ref().filter(|e| e.slot == slot)
+        && let Some(sound) = &e.equip_sound
+    {
+        let id = soulshale_data::registry::SOUND_EVENT.id(sound).unwrap_or(0);
         level.play_sound(None, at.x, at.y, at.z, id, SOUND_PLAYERS, 1.0, 1.0);
     }
     let equippable = equippable.is_some();

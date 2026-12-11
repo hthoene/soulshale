@@ -79,7 +79,7 @@ pub(super) fn dispense_equipment(level: &mut Level, source: Source, stack: &mut 
         let slot = player_slot(stack).unwrap_or(slot);
         // An armor stand: `setItemSlot`, the equip sound and the equipment packet.
         let equip = stack.split(1);
-        let sound = sound_id(&equip_sound(&equip));
+        let sound = equip_sound(&equip).map_or(soulshale_data::block::NO_SOUND, |s| sound_id(&s));
         let silent = level.entities.mob(id).is_some_and(|m| m.silent);
         if let Some(m) = level.entities.mob_mut(id) {
             m.equipment.set(slot, equip);
@@ -118,7 +118,7 @@ pub(super) fn dispense_equipment(level: &mut Level, source: Source, stack: &mut 
         return true;
     }
     let equip = stack.split(1);
-    let sound = sound_id(&equip_sound(&equip));
+    let sound = equip_sound(&equip).map_or(soulshale_data::block::NO_SOUND, |s| sound_id(&s));
     if let Some(player) = level.entities.player_mut(id) {
         let inv = &mut player.inventory;
         match slot {
@@ -207,7 +207,7 @@ fn equip_mob(level: &mut Level, id: EntityId, slot: EquipmentSlot, equip: ItemSt
     let sound = if sound.is_empty() {
         equip_sound(&equip)
     } else {
-        std::borrow::Cow::Borrowed(sound)
+        Some(std::borrow::Cow::Borrowed(sound))
     };
     if m.kind == K::Pig && saddle {
         // The pig keeps its saddle as a flag.
@@ -218,8 +218,12 @@ fn equip_mob(level: &mut Level, id: EntityId, slot: EquipmentSlot, equip: ItemSt
     }
     m.persistent = true;
     let source = m.kind.sound_source();
-    let seed = (!m.silent).then(|| m.random.next_long());
-    if let Some(seed) = seed {
+    // `getEquipSound(...).ifPresent`: no sound, no random draw.
+    let seed = sound
+        .as_ref()
+        .filter(|_| !m.silent)
+        .map(|_| m.random.next_long());
+    if let (Some(seed), Some(sound)) = (seed, sound) {
         let sound = sound_id(sound.strip_prefix("minecraft:").unwrap_or(&sound));
         level.play_seeded_sound(
             None,
@@ -237,15 +241,19 @@ fn equip_mob(level: &mut Level, id: EntityId, slot: EquipmentSlot, equip: ItemSt
     level.entities.equipment_updates.push(id);
 }
 
-/// `equippable.equipSound()` without the `minecraft:` namespace.
-pub(crate) fn equip_sound(stack: &ItemStack) -> std::borrow::Cow<'static, str> {
+/// `equippable.equipSound()` without the `minecraft:` namespace; `None` when the item's
+/// `equippable` has no sound.
+pub(crate) fn equip_sound(stack: &ItemStack) -> Option<std::borrow::Cow<'static, str>> {
     use std::borrow::Cow;
     match item::equippable(stack).map(|e| e.equip_sound) {
-        Some(Cow::Borrowed(s)) => Cow::Borrowed(s.strip_prefix("minecraft:").unwrap_or(s)),
-        Some(Cow::Owned(s)) => match s.strip_prefix("minecraft:") {
+        Some(Some(Cow::Borrowed(s))) => {
+            Some(Cow::Borrowed(s.strip_prefix("minecraft:").unwrap_or(s)))
+        }
+        Some(Some(Cow::Owned(s))) => Some(match s.strip_prefix("minecraft:") {
             Some(path) => Cow::Owned(path.to_owned()),
             None => Cow::Owned(s),
-        },
-        None => Cow::Borrowed("item.armor.equip_generic"),
+        }),
+        Some(None) => None,
+        None => Some(Cow::Borrowed("item.armor.equip_generic")),
     }
 }

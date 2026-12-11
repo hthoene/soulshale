@@ -1,7 +1,7 @@
 //! Effects of the blocks mobs stand in: freezing, honey and bubble columns.
 
 use super::super::{Tick, kinds};
-use super::{entity_event, hurt_self, ignite_self, on_pos, trample_turtle_egg};
+use super::{check_fall_damage, entity_event, hurt_self, ignite_self, on_pos, trample_turtle_egg};
 use crate::hook_events::Combuster;
 use crate::survival::blocks::inside_walk;
 use crate::survival::damage::DamageSource;
@@ -15,6 +15,9 @@ use soulshale_data::block::BlockState;
 /// ravagers), fire, lava, cobwebs and bubble columns.
 pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
     use soulshale_data::block::ids;
+    // `getOnPosLegacy` before anything acts: also where the fall lands.
+    let effect_pos = on_pos(t, f64::from(0.2_f32));
+    let effect_state = t.level.block(effect_pos);
     // `stepOn` of the block below (mobs are never careful).
     step_on_below(t);
     if !t.exists() {
@@ -106,6 +109,12 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
             actions.push(super::super::WorldAction::DestroyBlockBy(pos, true, id));
         }
     });
+    // 26.4: the fall of this tick's moves; `onInsideBlock` of a `#fall_damage_resetting`
+    // block the centre passes through ends the fall before it.
+    let fall_y: f64 = path.iter().map(|m| m.to.y - m.from.y).sum();
+    let fall_reset = path
+        .iter()
+        .any(|m| crate::mob::physics::passes_fall_resetting(t.level, m.from, m.to));
     path.clear();
     t.cx.movements = path;
     // A plugin's `EntityInsideBlockEvent` decided first: nothing acts on an entity gone since.
@@ -118,21 +127,7 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
         return;
     }
     if let Some(snow) = inside.powder_snow {
-        // `PowderSnowBlock.entityInside`: the snowflakes of a moving entity.
-        let v = t.velocity();
-        if (v.x != 0.0 || v.z != 0.0) && t.env.random.next_boolean() {
-            let r = &mut *t.env.random;
-            let vx = f64::from((r.next_float() * 2.0 - 1.0) * 0.083_333_336);
-            let vz = f64::from((r.next_float() * 2.0 - 1.0) * 0.083_333_336);
-            let p = t.pos();
-            t.cx.send_particles(
-                crate::level::particles::simple("minecraft:snowflake"),
-                Vec3::new(p.x, f64::from(snow.y + 1), p.z),
-                0,
-                Vec3::new(vx, f64::from(0.05_f32), vz),
-                1.0,
-            );
-        }
+        snowflakes(t, snow);
     }
     let fire_immune = t.core().kind().info().fire_immune;
     let previous_fire = t.mob_ref().fire_ticks;
@@ -143,6 +138,12 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
         if !apply_step(t, step, fire_immune) {
             return;
         }
+    }
+    // `makeStuckInBlock` inside the walk ends the fall (`WitherBoss` ignores it).
+    let fall_reset = fall_reset || (stuck.is_some() && kind != super::super::Kind::Wither);
+    let effect = (effect_state, effect_pos);
+    if !fall_after_walk(t, fall_y, fall_reset, inside.water_visited, effect) {
+        return;
     }
     // `isInRain`: the feet's block or the column at the top of the box.
     let p = t.pos();
@@ -173,7 +174,6 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
     if let Some(s) = stuck
         && kind != super::super::Kind::Wither
     {
-        t.mob().fall_distance = 0.0;
         t.mob().stuck_speed = s;
     }
     // `HoneyBlock.entityInside` of each honey block touched.
@@ -183,6 +183,54 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
     for (pos, drag_down) in bubbles.into_iter().take(bubble_count) {
         bubble_column(t, pos, drag_down);
     }
+}
+
+/// `PowderSnowBlock.entityInside`: the snowflakes of a moving entity in the snow at `snow`.
+#[inline]
+fn snowflakes(t: &mut Tick<'_, '_>, snow: BlockPos) {
+    let v = t.velocity();
+    if (v.x != 0.0 || v.z != 0.0) && t.env.random.next_boolean() {
+        let r = &mut *t.env.random;
+        let vx = f64::from((r.next_float() * 2.0 - 1.0) * 0.083_333_336);
+        let vz = f64::from((r.next_float() * 2.0 - 1.0) * 0.083_333_336);
+        let p = t.pos();
+        t.cx.send_particles(
+            crate::level::particles::simple("minecraft:snowflake"),
+            Vec3::new(p.x, f64::from(snow.y + 1), p.z),
+            0,
+            Vec3::new(vx, f64::from(0.05_f32), vz),
+            1.0,
+        );
+    }
+}
+
+/// 26.4 `updateFallDistanceAndCheckFallDamage` after the walk: the fall of the moves `fall_y`,
+/// ended by `fall_reset` or by water touched, halved in lava, then the landing on the block
+/// at `getOnPosLegacy`; false when the mob is gone.
+#[inline]
+fn fall_after_walk(
+    t: &mut Tick<'_, '_>,
+    fall_y: f64,
+    fall_reset: bool,
+    water_visited: bool,
+    (effect_state, effect_pos): (BlockState, BlockPos),
+) -> bool {
+    if fall_reset {
+        t.mob().fall_distance = 0.0;
+    }
+    // `EntityFluidInteraction.getFallDistanceMultiplier`: water touched ends the fall, lava
+    // halves it.
+    let fluids = t.mob_ref().fluids;
+    let multiplier = if water_visited || fluids.in_water() {
+        0.0
+    } else if fluids.in_lava() {
+        0.5
+    } else {
+        1.0
+    };
+    let on_ground = t.on_ground();
+    check_fall_damage(t, (fall_y, multiplier), on_ground, effect_state, effect_pos);
+    t.exists() && !t.mob_ref().removed
 }
 
 /// `stepOn` of the block below (mobs are never careful).
@@ -353,22 +401,22 @@ fn apply_step(
 /// `Entity.getTicksRequiredToFreeze`.
 pub const TICKS_TO_FREEZE: i32 = 140;
 
-/// `LivingEntity.canFreeze`: not a `#freeze_immune_entity_types` kind and no
+/// `LivingEntity.canFreeze`: not an `#immune_to_freezing` kind, not on fire and no
 /// `#freeze_immune_wearables` (leather) armor.
 fn can_freeze(m: &super::super::MobData) -> bool {
+    use super::super::Kind;
     use crate::entity_tags::{bit, has, item_in_tag};
     use crate::item::EquipmentSlot;
     use soulshale_data::item::ids;
-    let immune = has(m.kind.type_id(), bit::FREEZE_IMMUNE_ENTITY_TYPES).unwrap_or(matches!(
-        m.kind,
-        super::super::Kind::Stray
-            | super::super::Kind::PolarBear
-            | super::super::Kind::SnowGolem
-            | super::super::Kind::Wither
-    ));
+    let immune = has(m.kind.type_id(), bit::IMMUNE_TO_FREEZING).unwrap_or(
+        matches!(m.kind, Kind::PolarBear | Kind::SnowGolem | Kind::Wither)
+            || super::super::fam::undead::is_undead(m.kind),
+    );
+    // `Skeleton.canFreeze` and `SulfurCube.canFreeze` with a body item.
     if immune
-        || (m.kind == super::super::Kind::SulfurCube
-            && super::super::fam::undead::cubes::has_body_item(m))
+        || m.kind == Kind::Skeleton
+        || (!m.kind.type_id().info().fire_immune && m.is_on_fire())
+        || (m.kind == Kind::SulfurCube && super::super::fam::undead::cubes::has_body_item(m))
     {
         return false;
     }
@@ -400,8 +448,8 @@ fn can_freeze(m: &super::super::MobData) -> bool {
 pub(super) fn tick_freezing(t: &mut Tick<'_, '_>) {
     use crate::effect::Operation;
     use crate::effect::attribute::Attribute;
-    // `canFreeze` is pure: only asked where its answer matters (it reads all armour slots).
-    if (!t.mob_ref().in_powder_snow || !can_freeze(t.mob_ref())) && !freeze_locked(t) {
+    let effect = t.mob_ref().effects.has(crate::effect::MobEffect::FREEZING);
+    if (!can_freeze(t.mob_ref()) || !t.mob_ref().in_powder_snow && !effect) && !freeze_locked(t) {
         let m = t.mob();
         let before = m.ticks_frozen;
         m.ticks_frozen = (m.ticks_frozen - 2).max(0);
@@ -409,14 +457,14 @@ pub(super) fn tick_freezing(t: &mut Tick<'_, '_>) {
             t.core_mut().mark_data_dirty();
         }
     }
-    // `removeFrost`, then `tryAddFrost` on a block that is not air.
-    let mut changed = t
-        .mob()
-        .effects
-        .modifiers
-        .remove(Attribute::MOVEMENT_SPEED, POWDER_SNOW_SPEED);
+    // `updateFrozenEffectMovementSpeedPenalty`.
     let frozen = t.mob_ref().ticks_frozen;
-    if frozen > 0 && !t.level.block(on_pos(t, f64::from(0.2_f32))).is_air() {
+    let mut changed = frozen <= 0
+        && t.mob()
+            .effects
+            .modifiers
+            .remove(Attribute::MOVEMENT_SPEED, POWDER_SNOW_SPEED);
+    if frozen > 0 {
         let percent = frozen.min(TICKS_TO_FREEZE) as f32 / TICKS_TO_FREEZE as f32;
         t.mob().effects.modifiers.set(
             Attribute::MOVEMENT_SPEED,
@@ -441,9 +489,19 @@ pub(super) fn tick_freezing(t: &mut Tick<'_, '_>) {
             kind,
             super::super::Kind::Strider | super::super::Kind::Blaze | super::super::Kind::MagmaCube
         ));
-        let amount = if extra { 5.0 } else { 1.0 };
+        let amount = if effect { 1.5 } else { 1.0 };
+        let amount = if extra { amount * 5.0 } else { amount };
         let source = DamageSource::of(t.env.types.freeze);
         hurt_self(t, source, amount);
+    }
+}
+
+/// `Entity.freezeForTicks` of a mob (`FreezingMobEffect`).
+pub fn freeze_for_ticks(t: &mut Tick<'_, '_>, ticks: i32) {
+    if can_freeze(t.mob_ref()) && !freeze_locked(t) {
+        let m = t.mob();
+        m.ticks_frozen = m.ticks_frozen.saturating_add(ticks).min(TICKS_TO_FREEZE);
+        t.core_mut().mark_data_dirty();
     }
 }
 

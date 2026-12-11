@@ -121,15 +121,19 @@ pub fn check(root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// `cargo xtask version update <id> [--final] [--bulk] [--no-test]`.
+/// `cargo xtask version update <id> [--final [--allow-snapshot]] [--bulk] [--no-test]`.
+///
+/// `--allow-snapshot` lets `--final` pin a pre-release or release candidate, for a switch
+/// prepared on its own branch that only lands once the release is out.
 pub fn update(root: &Path, args: &[&str]) -> Result<()> {
     let mut id = None;
-    let (mut finalise, mut bulk, mut test) = (false, false, true);
+    let (mut finalise, mut bulk, mut test, mut snapshot) = (false, false, true, false);
     for a in args {
         match *a {
             "--final" => finalise = true,
             "--bulk" => bulk = true,
             "--no-test" => test = false,
+            "--allow-snapshot" => snapshot = true,
             v if !v.starts_with('-') && id.is_none() => id = Some(v.to_owned()),
             _ => return Err(crate::USAGE.to_owned()),
         }
@@ -162,9 +166,10 @@ pub fn update(root: &Path, args: &[&str]) -> Result<()> {
         vanilla::Extractor::Full,
         None,
     )?;
-    if finalise && new.kind != "release" {
+    if finalise && new.kind != "release" && !snapshot {
         return Err(format!(
-            "{id} is a {}; only a release can become the pinned version",
+            "{id} is a {}; only a release can become the pinned version \
+             (`--allow-snapshot` pins it anyway, on a branch that must not land before the release)",
             new.kind
         ));
     }
@@ -199,9 +204,10 @@ pub fn update(root: &Path, args: &[&str]) -> Result<()> {
         Ok(())
     }) && steps.run("codegen", || {
         crate::codegen::generate(data.as_deref().ok_or("no data")?).map(|_| ())
-    }) && steps.run("eggs and Minecraft versions", || {
-        crate::egg::run(&tree, &[])
-    });
+    }) && (snapshot // the egg and version lists take releases only; redone with the release
+        || steps.run("eggs and Minecraft versions", || {
+            crate::egg::run(&tree, &[])
+        }));
     let after = data.as_deref().map(Snapshot::load).unwrap_or_default();
 
     // Goldens recorded with the new version, then the test suite against them.

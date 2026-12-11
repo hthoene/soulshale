@@ -972,7 +972,7 @@ fn environment(ctx: &Ctx) -> Value {
             "soulshale": format!("Soulshale dev {}, release-fast build, rule profile vanilla (game behaviour like Vanilla)", ctx.versions.get("soulshale").map_or("", String::as_str)),
             "soulshale-paper": "the same Soulshale build with the rule profile paper (Paper's default optimisations as rules: activation range, spawning and the like)",
             "paper": format!("{} build 262, default configuration (Paper's own optimisations on), Java 25, -Xms1G -Xmx6G", ctx.versions.get("paper").map_or("Paper 26.3", String::as_str)),
-            "vanilla": "Mojang's server.jar 26.3, Java 25, -Xms1G -Xmx6G",
+            "vanilla": "Mojang's server.jar 26.4, Java 25, -Xms1G -Xmx6G",
             "velocity": "Velocity 4.3.1 build 45, Java 25, -Xms512M -Xmx2G, modern forwarding",
             "soulshale-proxy": "soulshale-proxy from the same commit, modern forwarding",
         },

@@ -146,6 +146,7 @@ impl Entities {
         self.projectile_spawned.append(&mut zone.projectile_spawned);
         self.waypoint_mobs.extend(zone.waypoint_mobs.drain());
         self.waypoint_retrack.extend(zone.waypoint_retrack.drain());
+        self.effect_flags.append(&mut zone.effect_flags);
     }
 
     /// Moves the players in the cells of `zones` into their cells' partitions: a zone owns

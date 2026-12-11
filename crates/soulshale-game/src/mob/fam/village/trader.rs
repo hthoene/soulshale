@@ -169,8 +169,11 @@ fn trading(m: &MobData) -> bool {
     state(m).merchant.trading_player.is_some()
 }
 
-fn invisible(m: &MobData) -> bool {
-    m.effects.has(crate::effect::MobEffect::INVISIBILITY)
+/// `isInvisible`: the shared flag, which follows the effect after the entity tick.
+fn invisible(t: &Tick<'_, '_>) -> bool {
+    t.core()
+        .flags()
+        .contains(soulshale_world::entity::EntityFlags::INVISIBLE)
 }
 
 /// The drink's stack.
@@ -433,17 +436,16 @@ impl FamilyHooks for Hooks {
             Goal::UseItem(drink) => {
                 // Paper's `canDrinkPotion` and `canDrinkMilk`.
                 let more = t.ents.paper(t.id).map(|p| &p.more);
-                let m = t.mob_ref();
                 match drink {
                     Drink::Invisibility => {
                         more.is_none_or(|p| p.trader_potion)
                             && t.cx.env.is_dark_outside()
-                            && !invisible(m)
+                            && !invisible(t)
                     }
                     Drink::Milk => {
                         more.is_none_or(|p| p.trader_milk)
                             && t.cx.env.is_bright_outside()
-                            && invisible(m)
+                            && invisible(t)
                     }
                 }
             }

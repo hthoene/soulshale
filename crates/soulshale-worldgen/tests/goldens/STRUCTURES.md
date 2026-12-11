@@ -1,13 +1,13 @@
 # Structure goldens
 
-Vanilla 26.3 parity goldens for structures, recorded by
+Vanilla 26.4 parity goldens for structures, recorded by
 `tools/extractor/src/dev/soulshale/extractor/golden/StructureGoldens.java` with the real
 `NoiseBasedChunkGenerator`, `ChunkGeneratorStructureState` and `StructureManager` (structures on,
 no blending). Each file has a `"format"` member with the same description in short; the class
 comment of `StructureGoldens.java` is the reference.
 
-Regenerate (from the repository root; needs the unpacked 26.3 jar in
-`target/vanilla/26.3/{versions,libraries}`):
+Regenerate (from the repository root; needs the unpacked 26.4 jar in
+`target/vanilla/26.4/{versions,libraries}`):
 
 ```sh
 SOULSHALE_JAVA_HOME=$HOME/jdks/temurin-25-jdk cargo xtask golden regen StructureGoldens
@@ -81,7 +81,7 @@ Every chunk in the goldens goes through the Vanilla steps in order, each with Va
     `delta_y`, `dest_proj`).
 
 Content (88 starts, 6212 pieces, 44 of the 48 piece types; the ocean monument's sub pieces and
-`nestart` never appear in a start's piece list): every structure of the 26.3 data pack at least
+`nestart` never appear in a start's piece list): every structure of the 26.4 data pack at least
 once — abandoned camps (all 18 variants, forest 2), ancient city 2, bastion remnant 1, buried
 treasure 2, desert pyramid 1, end city 1, fortress 2, igloo 1, jungle pyramid 1, mansion 1,
 mineshaft 16, mineshaft mesa 5, monument 1, nether fossil 2, ocean ruins cold 1 / warm 1, pillager

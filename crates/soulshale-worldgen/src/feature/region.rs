@@ -477,31 +477,12 @@ impl<'a> WorldGenRegion<'a> {
         self.chunks[self.index(quart_x >> 2, quart_z >> 2)].noise_biome(quart_x, quart_y, quart_z)
     }
 
-    /// `getBiome(pos)` through the region's `BiomeManager`.
+    /// `getBiome(pos)`: the per-block biome of the chunk holding `pos` at the Y clamped to the
+    /// chunk's height (`ChunkAccess.getBiome`), else the zoomed noise biome.
     pub fn biome(&self, pos: BlockPos) -> BiomeId {
-        // The zoom picks one of the eight quarts around `pos`: when they all hold the same
-        // biome (everywhere but near biome borders), that is the answer without its hashing.
-        let (qx, qy, qz) = (
-            pos.x.wrapping_sub(2) >> 2,
-            pos.y.wrapping_sub(2) >> 2,
-            pos.z.wrapping_sub(2) >> 2,
-        );
-        if self.has_chunk(qx >> 2, qz >> 2) && self.has_chunk((qx + 1) >> 2, (qz + 1) >> 2) {
-            if qx & 3 != 3 && qz & 3 != 3 {
-                // All eight in one chunk.
-                if let Some(biome) =
-                    self.chunks[self.index(qx >> 2, qz >> 2)].uniform_noise_biome(qx, qy, qz)
-                {
-                    return biome;
-                }
-            } else {
-                let first = self.noise_biome(qx, qy, qz);
-                if (1..8).all(|i| {
-                    self.noise_biome(qx + (i >> 2), qy + ((i >> 1) & 1), qz + (i & 1)) == first
-                }) {
-                    return first;
-                }
-            }
+        if self.has_chunk(pos.x >> 4, pos.z >> 4) {
+            return self.chunks[self.index(pos.x >> 4, pos.z >> 4)]
+                .block_biome(pos.x, pos.y, pos.z);
         }
         self.biome_manager
             .get_biome(pos.x, pos.y, pos.z, &mut |qx, qy, qz| {

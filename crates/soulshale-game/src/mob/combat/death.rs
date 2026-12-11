@@ -223,7 +223,6 @@ pub(super) fn die(
             super::super::boss::warden::LevelAction::SculkDeath {
                 pos,
                 experience: reward,
-                player: None,
             },
         ));
     }
@@ -465,6 +464,8 @@ fn death_loot(
             loot.push(crate::item::ItemStack::new(item, 1));
         }
     }
+    // `spawnAtLocation` leaves out broken stacks (an equipment drop damaged to its end).
+    loot.retain(|s| !crate::item::is_broken(s));
     loot
 }
 

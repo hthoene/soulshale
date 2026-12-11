@@ -410,6 +410,7 @@ impl PlayersGlobal for Services {
         self.sink(player)?.send(&Transfer {
             host: host.to_owned(),
             port: i32::from(port),
+            properties: Vec::new(),
         });
         Ok(())
     }

@@ -686,6 +686,8 @@ impl ServerWorld {
         lap!(self, Chunks);
         // Entities added or removed since `ChunkMap.tick` pair at once (`addEntity`).
         self.pair_entities(ctx.compute, ctx.global);
+        // `ChunkMap.sendEntityChanges`: what the entities did this tick.
+        self.send_entity_changes(ctx.compute, ctx.global);
         lap!(self, Tracking);
         // `sendNextChunks` runs after `ChunkMap.tick`: entities in the chunks sent now are
         // still pending for this tick's tracking and become visible from the next one.

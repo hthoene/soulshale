@@ -55,6 +55,10 @@ impl<C: Copy> Dispatcher<C> {
                     }
                     all.push(builder.build());
                 }
+                NodeKind::Argument { .. } if !c.literal_suggestions.is_empty() => {
+                    builder.suggest_matching(c.literal_suggestions.iter().copied());
+                    all.push(builder.build());
+                }
                 NodeKind::Argument { ty, .. } => match c.suggests {
                     Some(provider) => {
                         source.suggest_custom(provider, args, &mut builder);

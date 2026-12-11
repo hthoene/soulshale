@@ -2,7 +2,7 @@
 //! `FarmlandBlock.fallOn` trampling.
 
 use soulshale_base::{Aabb, BlockPos, Vec3};
-use soulshale_data::block::{BlockId, ids};
+use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_world::entity::EntityId;
 use soulshale_worldgen::behaviour::StateExt;
 
@@ -12,13 +12,15 @@ use crate::level::game_event::{GameEventContext, events};
 /// Whether `stepOn` of the block changes the world (the mob tick queues a
 /// [`crate::mob::WorldAction::StepOn`] for it): sculk sensors and shriekers, redstone ore.
 pub fn has_step_on(block: BlockId) -> bool {
-    super::sculk::has_step_on(block) || is_redstone_ore(block)
+    super::sculk::has_step_on(block) || is_redstone_ore(block) || block == ids::BRITTLE_ICE
 }
 
 /// Whether an entity on `block` steps on it: sculk sensors and shriekers also when it is
 /// stepping carefully (sneaking), redstone ore only when not.
 pub fn steps_on(block: BlockId, careful: bool) -> bool {
-    super::sculk::has_step_on(block) || (!careful && is_redstone_ore(block))
+    super::sculk::has_step_on(block)
+        || (!careful && is_redstone_ore(block))
+        || block == ids::BRITTLE_ICE
 }
 
 fn is_redstone_ore(block: BlockId) -> bool {
@@ -44,6 +46,8 @@ pub fn step_on(level: &mut Level, pos: BlockPos, entity: EntityId) {
     if is_redstone_ore(state.block()) {
         // `RedStoneOreBlock.stepOn`.
         super::weather::redstone_ore_interact(level, state, pos);
+    } else if state.is(ids::BRITTLE_ICE) {
+        super::weather::brittle_ice_step_on(level, pos, entity);
     } else {
         super::sculk::step_on_block(level, pos, entity);
     }
@@ -232,6 +236,17 @@ pub fn honey_fall_on(level: &mut Level, entity: EntityId, source: u8) {
 /// `HIT_GROUND`.
 pub fn non_living_land(level: &mut Level, entity: EntityId, at: Vec3, on: BlockPos, source: u8) {
     let on_state = level.block(on);
+    non_living_land_on(level, entity, at, on_state, source);
+}
+
+/// [`non_living_land`] on `on_state`, the block below as it was before `stepOn`.
+pub fn non_living_land_on(
+    level: &mut Level,
+    entity: EntityId,
+    at: Vec3,
+    on_state: BlockState,
+    source: u8,
+) {
     if on_state.block() == ids::FARMLAND {
         let _ = soulshale_base::random::RandomSource::next_float(level.random());
     } else if on_state.block() == ids::HONEY_BLOCK {

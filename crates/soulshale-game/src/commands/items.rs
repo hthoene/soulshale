@@ -307,6 +307,7 @@ pub(super) fn register_recipe(d: &mut Dispatcher<CommandId>) {
                             registry: "minecraft:recipe",
                         },
                     )
+                    .suggests(suggest::LEARNABLE_RECIPES)
                     .executes(id),
                 )
                 .then(literal("*").executes(id)),
@@ -330,14 +331,29 @@ fn loot_tail(node: Builder<CommandId>, target: LootTarget) -> Builder<CommandId>
             .then(literal("offhand").executes(id(tool(LootTool::OffHand))))
     };
     node.then(
-        literal("fish").then(argument("loot_table", ArgumentType::LootTable).then(tools(
-            argument("pos", ArgumentType::BlockPos),
-            LootSource::Fish,
-        ))),
+        literal("fish").then(
+            argument(
+                "loot_table",
+                ArgumentType::LootTable {
+                    context: "minecraft:fishing",
+                },
+            )
+            .then(tools(
+                argument("pos", ArgumentType::BlockPos),
+                LootSource::Fish,
+            )),
+        ),
     )
     .then(
-        literal("loot")
-            .then(argument("loot_table", ArgumentType::LootTable).executes(id(LootSource::Loot))),
+        literal("loot").then(
+            argument(
+                "loot_table",
+                ArgumentType::LootTable {
+                    context: "minecraft:chest",
+                },
+            )
+            .executes(id(LootSource::Loot)),
+        ),
     )
     .then(
         literal("kill").then(

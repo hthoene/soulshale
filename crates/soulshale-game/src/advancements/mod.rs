@@ -896,7 +896,8 @@ mod tests {
             .map(|(id, path)| (id, std::fs::read_to_string(path).unwrap()))
             .collect();
         let set = std::sync::Arc::new(Advancements::load(&files));
-        assert_eq!(set.len(), files.len());
+        let missing: Vec<&String> = files.keys().filter(|id| set.index(id).is_none()).collect();
+        assert!(missing.is_empty(), "not loaded: {missing:?}");
         assert_eq!(set.tree_order.len(), files.len());
         let root = set.index("minecraft:story/root").unwrap();
         let mine = set.index("minecraft:story/mine_stone").unwrap();

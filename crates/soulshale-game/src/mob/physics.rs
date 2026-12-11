@@ -1196,6 +1196,11 @@ pub fn clip_fall_resetting(blocks: &dyn Blocks, from: Vec3, to: Vec3) -> Option<
     clip_with(blocks, from, to, Fluids::Water, Shapes::FallResetting)
 }
 
+/// `onInsideBlock` (26.4): the centre's way passes through a `#fall_damage_resetting` block.
+pub fn passes_fall_resetting(blocks: &dyn Blocks, from: Vec3, to: Vec3) -> bool {
+    clip_with(blocks, from, to, Fluids::None, Shapes::FallResetting).is_some()
+}
+
 /// `Shapes.block()`.
 const FULL_BLOCK: &[[f64; 6]] = &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
 

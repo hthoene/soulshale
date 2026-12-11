@@ -19,7 +19,8 @@
 //! the fixes before 1.20 that only templates need are in `legacy`).
 //!
 //! Not covered here: `level.dat`, saved data (raids, scoreboard, tickets, map data), options,
-//! advancements, stats and the file layout fixes of 26.1 (moved by [`crate::import`]).
+//! advancements, stats and the file layout fixes of 26.1 (moved by [`crate::import`]). Fixes
+//! that only change types and no data (new entities like 26.4's frostbite) have no step here.
 
 #![allow(
     clippy::inconsistent_digit_grouping,
@@ -30,6 +31,7 @@ mod block_entity;
 mod entity;
 mod item;
 mod legacy;
+mod noise_biomes;
 mod tables;
 mod text;
 
@@ -110,7 +112,7 @@ const STEPS: &[i32] = &[
     4290_0, 4291_0, 4292_0, 4293_0, 4294_0, 4296_0, 4299_0, 4300_0, 4301_0, 4303_0, 4305_0, 4306_0,
     4307_0, 4312_0, 4314_0, 4420_0, 4424_0, 4535_0, 4537_0, 4541_0, 4548_0, 4649_0, 4763_0, 4885_0,
     4888_0, 4996_0, 4996_1, 4997_0, 5002_0, 5006_0, 5007_0, 5008_0, 5009_0, 5012_0, 5013_0, 5014_0,
-    5016_0,
+    5016_0, 5116_0, 5122_0, 5123_0, 5125_0,
 ];
 
 /// The steps that run for data of `cx`.

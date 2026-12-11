@@ -94,10 +94,11 @@ impl Container {
         let (bits, palette) = if wire == 0 {
             (0, vec![java_varint(r)?])
         } else {
+            // Block states: 4 bits at least; biomes per block (26.4): the bits as sent.
             let indirect = if blocks {
                 (1..=8).contains(&wire).then(|| wire.max(4))
             } else {
-                (1..=3).contains(&wire).then_some(wire)
+                (1..=8).contains(&wire).then_some(wire)
             };
             match indirect {
                 Some(bits) => {
@@ -241,15 +242,6 @@ fn java_index(i: usize) -> usize {
     y.wrapping_shl(8) | z.wrapping_shl(4) | x
 }
 
-/// Java biome index (4x4x4 cells) of a Bedrock block index.
-#[inline]
-fn biome_index(i: usize) -> usize {
-    let x = i.wrapping_shr(10) & 3;
-    let z = i.wrapping_shr(6) & 3;
-    let y = i.wrapping_shr(2) & 3;
-    y.wrapping_shl(4) | z.wrapping_shl(2) | x
-}
-
 /// One translated section: the sub-chunk and the biome storage.
 #[derive(Debug)]
 struct Translated {
@@ -300,7 +292,7 @@ fn translate_section(
     let mut biome_out = Vec::new();
     match biomes.single() {
         Some(b) => write_storage(&mut biome_out, |_| table.get(b)),
-        None => write_storage(&mut biome_out, |i| table.get(biomes.get(biome_index(i)))),
+        None => write_storage(&mut biome_out, |i| table.get(biomes.get(java_index(i)))),
     }
     Translated {
         sub_chunk,
@@ -411,7 +403,7 @@ pub fn translate(
         let start = sections.clone();
         sections.take(4)?;
         let blocks = Container::read(&mut sections, ENTRIES, true, 16)?;
-        let biome_container = Container::read(&mut sections, 64, false, biomes.global_bits)?;
+        let biome_container = Container::read(&mut sections, ENTRIES, false, biomes.global_bits)?;
         let consumed = start.remaining().saturating_sub(sections.remaining());
         let y = layout
             .java_min_section

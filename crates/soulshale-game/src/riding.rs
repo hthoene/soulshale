@@ -1053,7 +1053,8 @@ pub fn boost(
     let cost = if fungus { 1 } else { 7 };
     m.boosting = true;
     m.boost_time = 0;
-    m.boost_total = m.random.next_int_bounded(841) + 140;
+    // 26.4 `nextIntBetweenInclusive(140, 700)`.
+    m.boost_total = m.random.next_int_bounded(561) + 140;
     if let Some(mut e) = ents.store.get_mut(vehicle) {
         e.mark_data_dirty();
     }

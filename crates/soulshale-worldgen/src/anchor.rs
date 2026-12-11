@@ -108,20 +108,25 @@ impl VerticalAnchor {
     /// `VerticalAnchor.TOP`.
     pub const TOP: Self = Self::BelowTop(0);
 
-    /// Parses `VerticalAnchor.CODEC`: an object with exactly one of the four keys, combined like
-    /// DFU's nested `Codec.xor` (absolute, then above bottom, below top, relative to sea level).
+    /// Parses `VerticalAnchor.CODEC`: `ExtraCodecs.singleKeyDispatch`, an object with exactly
+    /// one field whose key names the type and whose value is the offset.
     pub fn parse(json: &Value) -> Result<Self, Error> {
-        xor(
-            offset(json, "absolute").map(Self::Absolute),
-            xor(
-                offset(json, "above_bottom").map(Self::AboveBottom),
-                xor(
-                    offset(json, "below_top").map(Self::BelowTop),
-                    offset(json, "relative_to_sea_level").map(Self::RelativeToSeaLevel),
-                ),
-            ),
-        )
-        .map_err(|e| Error::new(format!("vertical anchor {json}: {e}")))
+        let fail = |e: String| Error::new(format!("vertical anchor {json}: {e}"));
+        let map = json
+            .as_object()
+            .ok_or_else(|| fail("not an object".to_owned()))?;
+        let mut entries = map.iter();
+        let (Some((key, _)), None) = (entries.next(), entries.next()) else {
+            return Err(fail(format!("expected one field, got {}", map.len())));
+        };
+        let make: fn(i32) -> Self = match key.as_str() {
+            "absolute" => Self::Absolute,
+            "above_bottom" => Self::AboveBottom,
+            "below_top" => Self::BelowTop,
+            "relative_to_sea_level" => Self::RelativeToSeaLevel,
+            other => return Err(fail(format!("unknown type {other}"))),
+        };
+        offset(json, key).map(make).map_err(|e| fail(e.to_string()))
     }
 
     /// `resolveY(context)`.
@@ -166,17 +171,6 @@ pub(crate) fn codec_int(json: &Value) -> Option<i32> {
     }
 }
 
-/// `Codec.xor`: exactly one alternative must succeed.
-fn xor<T>(first: Result<T, Error>, second: Result<T, Error>) -> Result<T, Error> {
-    match (first, second) {
-        (Ok(_), Ok(_)) => Err(Error::new(
-            "both alternatives read successfully, can not pick the correct one",
-        )),
-        (Ok(v), Err(_)) | (Err(_), Ok(v)) => Ok(v),
-        (Err(e), Err(_)) => Err(e),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -201,17 +195,16 @@ mod tests {
     }
 
     #[test]
-    fn xor_semantics() {
+    fn single_key_dispatch() {
         assert!(VerticalAnchor::parse(&json!({})).is_err());
         assert!(VerticalAnchor::parse(&json!({"absolute": 1, "below_top": 2})).is_err());
         assert!(VerticalAnchor::parse(&json!({"absolute": 2032})).is_err());
-        // The two inner alternatives cancel each other out, so the outer one wins.
-        assert_eq!(
+        assert!(VerticalAnchor::parse(&json!({"top": 1})).is_err());
+        assert!(
             VerticalAnchor::parse(
                 &json!({"above_bottom": 1, "below_top": 2, "relative_to_sea_level": 3})
             )
-            .unwrap(),
-            VerticalAnchor::AboveBottom(1)
+            .is_err()
         );
     }
 }

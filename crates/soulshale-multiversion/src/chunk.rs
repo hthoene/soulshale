@@ -164,6 +164,109 @@ pub(crate) fn biome_sections(
     Ok(())
 }
 
+/// Biomes per block (26.4: 16³ entries, a palette up to 8 bits, else the global palette of
+/// `global_new` bits) → biomes per 4³ cell (`old`, 64 entries): each cell takes the biome of
+/// the block at its centre.
+#[allow(clippy::many_single_char_names, reason = "cell coordinates x, z, y")]
+pub(crate) fn block_biomes_to_cells(
+    r: &mut Reader<'_>,
+    out: &mut Vec<u8>,
+    global_new: u8,
+    old: Kind,
+    map: &dyn Fn(i32) -> i32,
+) -> Result<()> {
+    const BLOCKS: usize = 4096;
+    let bits = r.u8()?;
+    let mut cells = [0i32; 64];
+    if bits == 0 {
+        cells = [map(r.varint()?); 64];
+    } else {
+        let palette = if bits <= 8 {
+            let n = io::len(r, 1 << bits, 1)?;
+            let mut p = Vec::with_capacity(n);
+            for _ in 0..n {
+                p.push(r.varint()?);
+            }
+            Some(p)
+        } else if bits == global_new {
+            None
+        } else {
+            return Err(Error::Invalid("direct biome palette bits"));
+        };
+        let data = r.take(longs(BLOCKS, bits).saturating_mul(8))?;
+        let per = 64usize.checked_div(usize::from(bits)).unwrap_or(1).max(1);
+        let mask = (1u64 << bits).saturating_sub(1);
+        for (cell, value) in cells.iter_mut().enumerate() {
+            // Cell index (y << 4 | z << 2 | x), block index (y << 8 | z << 4 | x).
+            let (x, z, y) = (cell & 3, (cell >> 2) & 3, cell >> 4);
+            let block = (((y << 2) | 2) << 8) | (((z << 2) | 2) << 4) | ((x << 2) | 2);
+            let start = block.checked_div(per).unwrap_or(0).saturating_mul(8);
+            let word = data
+                .get(start..start.saturating_add(8))
+                .and_then(|w| <[u8; 8]>::try_from(w).ok())
+                .map_or(0, u64::from_be_bytes);
+            let index = block.checked_rem(per).unwrap_or(0);
+            let shift = u32::try_from(index.saturating_mul(usize::from(bits))).unwrap_or(0);
+            let raw = i32::try_from((word >> shift) & mask).unwrap_or(0);
+            let id = match &palette {
+                Some(p) => usize::try_from(raw)
+                    .ok()
+                    .and_then(|i| p.get(i))
+                    .copied()
+                    .unwrap_or(0),
+                None => raw,
+            };
+            *value = map(id);
+        }
+    }
+    write_cells(out, &cells, old);
+    Ok(())
+}
+
+/// Writes 64 biome cells as the smallest container of `kind`.
+fn write_cells(out: &mut Vec<u8>, cells: &[i32; 64], kind: Kind) {
+    let mut palette: Vec<i32> = Vec::new();
+    for v in cells {
+        if !palette.contains(v) {
+            palette.push(*v);
+        }
+    }
+    if palette.len() == 1 {
+        out.push(0);
+        write_varint(out, cells[0]);
+        return;
+    }
+    let bits = global_bits(palette.len()).max(1);
+    let (bits, values): (u8, Vec<i32>) = if bits <= kind.max_indirect {
+        out.push(bits);
+        io::write_len(out, palette.len());
+        for v in &palette {
+            write_varint(out, *v);
+        }
+        let index = |v: &i32| {
+            palette
+                .iter()
+                .position(|p| p == v)
+                .and_then(|i| i32::try_from(i).ok())
+                .unwrap_or(0)
+        };
+        (bits, cells.iter().map(index).collect())
+    } else {
+        let bits = kind.global_old.max(1);
+        out.push(bits);
+        (bits, cells.to_vec())
+    };
+    let per = 64usize.checked_div(usize::from(bits)).unwrap_or(1).max(1);
+    for chunk in values.chunks(per) {
+        let mut word = 0u64;
+        for (i, v) in chunk.iter().enumerate() {
+            let shift = u32::try_from(i.saturating_mul(usize::from(bits))).unwrap_or(0);
+            word |= u64::from(u32::try_from(*v).unwrap_or(0)) << shift;
+        }
+        out.extend_from_slice(&word.to_be_bytes());
+    }
+}
+
 /// Copies the heightmaps of a chunk packet: a map of type id → long array.
 pub(crate) fn heightmaps(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<()> {
     let n = io::len(r, 16, 2)?;

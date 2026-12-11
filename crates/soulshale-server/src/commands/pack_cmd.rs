@@ -385,7 +385,7 @@ mod tests {
         assert!(portable_path_part("com10"));
         assert_eq!(
             pack_mcmeta(&Component::text("Hi")),
-            "{\n  \"pack\": {\n    \"description\": \"Hi\",\n    \"min_format\": 121,\n    \"max_format\": 121\n  }\n}"
+            "{\n  \"pack\": {\n    \"description\": \"Hi\",\n    \"min_format\": 129,\n    \"max_format\": 129\n  }\n}"
         );
     }
 }

@@ -300,6 +300,8 @@ fn group(kind: BlockKind) -> Group {
         K::WeatheringCopperFullBlock | K::WebBlock | K::PowderSnowBlock => Group::Default,
         K::BeaconBlock | K::EnchantingTableBlock | K::SpawnerBlock => Group::Default,
         K::RedStoneOreBlock => Group::Default,
+        // TODO(#48): 26.4 ice blocks; their own behaviour is not built yet.
+        K::BrittleIceBlock | K::IceCrystalBlock | K::IcicleBlock => Group::Default,
         K::StairBlock | K::WeatheringCopperStairBlock | K::SlabBlock => Group::Building,
         K::WeatheringCopperSlabBlock | K::FenceBlock | K::FenceGateBlock => Group::Building,
         K::WallBlock | K::IronBarsBlock | K::WeatheringCopperBarsBlock => Group::Building,

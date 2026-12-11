@@ -792,22 +792,6 @@ pub(super) fn move_cart(c: &mut Cart<'_, '_>, delta: Vec3, path: Option<&mut Vec
         floor(new_pos.z),
     );
     let effect_state = c.level.block(effect_pos);
-    // `checkFallDamage`.
-    let m = c.data_mut();
-    if !m.in_water && movement.y < 0.0 {
-        let ya = movement.y as f32;
-        m.fall_distance -= f64::from(ya);
-    }
-    if below {
-        let fall = m.fall_distance;
-        m.fall_distance = 0.0;
-        if fall > 0.0 {
-            cart_fall_on(c, new_pos, effect_state, fall);
-            if !c.exists() {
-                return;
-            }
-        }
-    }
     let g = gravity(no_gravity, c.data());
     if vertical || horizontal {
         // `restituteMovementAfterCollisions` with a bounciness of 0.
@@ -866,12 +850,44 @@ pub(super) fn move_cart(c: &mut Cart<'_, '_>, delta: Vec3, path: Option<&mut Vec
         c.set_velocity(v.multiply(f, 1.0, f));
     }
     if !recording {
-        apply_effects_from_blocks(c);
+        // `AbstractMinecart.move`: `applyEffectsFromBlocks()`, then the fall of the move.
+        let water_visited = apply_effects_from_blocks(c);
+        let p = c.pos();
+        let effect_pos = BlockPos::new(floor(p.x), floor(p.y - f64::from(0.2_f32)), floor(p.z));
+        let effect_state = c.level.block(effect_pos);
+        check_fall(c, p.y - pos.y, water_visited, effect_state);
+    }
+}
+
+/// 26.4 `updateFallDistanceAndCheckFallDamage(y, onGround, effectState, effectPos)`: the height
+/// moved times the fluids' fall distance multiplier (water touched while moving or the fluids
+/// of the last update end the fall, lava halves it), then the landing.
+fn check_fall(c: &mut Cart<'_, '_>, y: f64, water_visited: bool, effect_state: BlockState) {
+    let Some(e) = c.ents.store.get(c.id) else {
+        return;
+    };
+    let (pos, on_ground) = (e.pos(), e.flags().contains(EntityFlags::ON_GROUND));
+    let m = c.data_mut();
+    if y < 0.0 {
+        m.fall_distance -= y;
+    }
+    if water_visited || m.in_water {
+        m.fall_distance = 0.0;
+    } else if m.in_lava {
+        m.fall_distance *= 0.5;
+    }
+    if !on_ground {
+        return;
+    }
+    let fall = m.fall_distance;
+    m.fall_distance = 0.0;
+    if fall > 0.0 {
+        cart_fall_on(c, pos, effect_state, fall);
     }
 }
 
 /// `Block.fallOn` of the block the minecart lands on (farmland draws its trample chance
-/// first), then `HIT_GROUND` (part of [`move_cart`]).
+/// first), then `HIT_GROUND` (part of [`check_fall`]).
 #[inline]
 fn cart_fall_on(c: &mut Cart<'_, '_>, new_pos: Vec3, effect_state: BlockState, fall: f64) {
     // `Block.fallOn` (farmland draws its trample chance first), then `HIT_GROUND`.
@@ -939,26 +955,29 @@ fn bounciness(state: BlockState) -> f64 {
 
 /// `applyEffectsFromBlocks(position, position)`: the blocks the minecart's box touches react
 /// right after the tick (detector rails, pressure plates, tripwire).
-fn apply_effects_from_blocks(c: &mut Cart<'_, '_>) {
+fn apply_effects_from_blocks(c: &mut Cart<'_, '_>) -> bool {
     let pos = c.pos();
-    apply_effects_along(c, &[Movement::still(pos)]);
+    apply_effects_along(c, &[Movement::still(pos)])
 }
 
-/// `applyEffectsFromBlocks(movements)`: the block below (`stepOn`), then the blocks the box
-/// passes on `movements`.
-pub(super) fn apply_effects_along(c: &mut Cart<'_, '_>, movements: &[Movement]) {
+/// `applyEffectsFromBlocks(movements, true)`: the block below (`stepOn`), the blocks the box
+/// passes on `movements`, then the fall of the moves. Whether water was touched on the way
+/// (`visitedFluidDuringMovement`).
+pub(super) fn apply_effects_along(c: &mut Cart<'_, '_>, movements: &[Movement]) -> bool {
     let Some(e) = c.ents.store.get(c.id) else {
-        return;
+        return false;
     };
-    // `stepOn` of the block below (`getOnPosLegacy`).
+    // `getOnPosLegacy` and its state before `stepOn`.
+    let pos = e.pos();
+    let on = BlockPos::new(
+        floor(pos.x),
+        floor(pos.y - f64::from(0.2_f32)),
+        floor(pos.z),
+    );
+    let on_state = c.level.block(on);
+    // `stepOn` of the block below.
     if e.flags().contains(EntityFlags::ON_GROUND) {
-        let pos = e.pos();
-        let on = BlockPos::new(
-            floor(pos.x),
-            floor(pos.y - f64::from(0.2_f32)),
-            floor(pos.z),
-        );
-        let block = c.level.block(on).block();
+        let block = on_state.block();
         if block == block_ids::SLIME_BLOCK {
             let v = c.velocity();
             c.set_velocity(crate::block::contact::slime_step_on(v));
@@ -967,7 +986,7 @@ pub(super) fn apply_effects_along(c: &mut Cart<'_, '_>, movements: &[Movement]) 
         }
     }
     let Some(e) = c.ents.store.get(c.id) else {
-        return;
+        return false;
     };
     let dims = e.dims();
     let (id, actions) = (c.id, &mut c.cx.actions);
@@ -978,15 +997,20 @@ pub(super) fn apply_effects_along(c: &mut Cart<'_, '_>, movements: &[Movement]) 
     // the fall distance reset inside the column.
     let mut columns = [None; 4];
     let mut count = 0;
+    let mut water_visited = false;
     {
         let view = c.level.view();
+        let facts = c.env.facts;
         crate::survival::inside::Walker {
             blocks: &view,
-            facts: None,
+            facts: Some(facts),
             dims,
             fast_fall: false,
         }
         .walk(movements, |cell| {
+            if cell.in_fluid && facts.is_water(cell.state.fluid_state()) {
+                water_visited = true;
+            }
             let column = cell.precise && cell.state.is(block_ids::BUBBLE_COLUMN);
             if cell.in_block
                 && (column || cell.state.is(block_ids::HONEY_BLOCK))
@@ -1016,6 +1040,9 @@ pub(super) fn apply_effects_along(c: &mut Cart<'_, '_>, movements: &[Movement]) 
             c.data_mut().fall_distance = 0.0;
         }
     }
+    let y = movements.iter().map(|m| m.to.y - m.from.y).sum();
+    check_fall(c, y, water_visited, on_state);
+    water_visited
 }
 
 /// `OldMinecartBehavior.pushAndPickupEntities`: a moving minecart picks up the mobs it meets;

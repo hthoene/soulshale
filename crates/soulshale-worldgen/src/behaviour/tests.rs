@@ -61,15 +61,12 @@ fn plants_need_their_support() {
 }
 
 #[test]
-fn mushrooms_see_no_light_only_without_sky() {
+fn mushrooms_need_a_center_support() {
     with_region(-64, 384, |level| {
-        put(level, ORIGIN.below(), "stone");
         assert!(!can_survive(level, state("brown_mushroom"), ORIGIN));
-        put(level, ORIGIN.below(), "mycelium");
+        put(level, ORIGIN.below(), "stone");
         assert!(can_survive(level, state("brown_mushroom"), ORIGIN));
-    });
-    with_region(0, 256, |level| {
-        put(level, ORIGIN.below(), "netherrack");
+        put(level, ORIGIN.below(), "mycelium");
         assert!(can_survive(level, state("red_mushroom"), ORIGIN));
     });
 }
@@ -158,7 +155,12 @@ fn waterlogged_blocks_schedule_water() {
         let slab = state(r#"{"Name":"oak_slab","Properties":{"waterlogged":"true"}}"#);
         update_from_neighbour_shapes(level, slab, ORIGIN);
         // `Fluids.WATER`.
-        assert!(level.chunk(ORIGIN).fluid_ticks().has(2, ORIGIN));
+        assert!(
+            level
+                .chunk(ORIGIN)
+                .fluid_ticks()
+                .has(crate::feature::kinds::terrain::fluid_water(), ORIGIN)
+        );
         put(level, ORIGIN.below(), "stone");
         let sand = state("sand");
         update_shape(

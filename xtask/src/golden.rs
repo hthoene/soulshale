@@ -461,7 +461,26 @@ pub fn regen(root: &Path, args: &[&str]) -> Result<()> {
             .iter()
             .filter(|e| matches!(e.source, Source::Scenario(_)))
             .collect();
-        record_scenarios(&java, &scenarios)?;
+        let started = std::time::SystemTime::now();
+        // A recorder that died (e.g. killed for memory) loses only its own scenarios: the
+        // keys of the goldens the other recorders wrote are kept.
+        if let Err(e) = record_scenarios(&java, &scenarios) {
+            let fresh = |e: &Entry| {
+                std::fs::metadata(&e.out)
+                    .and_then(|m| m.modified())
+                    .is_ok_and(|t| t >= started)
+            };
+            if let Some(dir) = &set.dir {
+                let (stored, mut entries) = read_keys(dir)?;
+                if stored.is_some_and(|k| same_key(&k, &key)) {
+                    for e in scenarios.iter().filter(|e| fresh(e)) {
+                        entries.insert(e.name.clone(), e.hash.clone());
+                    }
+                    write_keys(dir, &key, &entries)?;
+                }
+            }
+            return Err(e);
+        }
         for e in &scenarios {
             if let Source::Scenario(p) = &e.source
                 && crate::read_json(p)?["world"]["generated"] == true
@@ -531,8 +550,8 @@ fn record_scenarios(java: &(impl Fn(&str) -> Command + Sync), scenarios: &[&Entr
                     .map_err(|_| "recorder thread panicked".to_owned())?
             })
             .collect::<Result<Vec<()>>>()
-    })?;
-    Ok(())
+    })
+    .map(|_| ())
 }
 
 /// Vanilla recordings of a fresh-site scenario at most (`world.generated`, #406).

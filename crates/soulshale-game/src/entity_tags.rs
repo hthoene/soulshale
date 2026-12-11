@@ -11,7 +11,7 @@ pub mod bit {
     pub const CAN_BREATHE_UNDER_WATER: u32 = 1;
     pub const FALL_DAMAGE_IMMUNE: u32 = 1 << 1;
     pub const BURN_IN_DAYLIGHT: u32 = 1 << 2;
-    pub const FREEZE_IMMUNE_ENTITY_TYPES: u32 = 1 << 3;
+    pub const IMMUNE_TO_FREEZING: u32 = 1 << 3;
     pub const FREEZE_HURTS_EXTRA_TYPES: u32 = 1 << 4;
     pub const CAN_FLOAT_WHILE_RIDDEN: u32 = 1 << 5;
     pub const POWDER_SNOW_WALKABLE_MOBS: u32 = 1 << 6;
@@ -22,6 +22,7 @@ pub mod bit {
     pub const CANDIDATE_FOR_IRON_GOLEM_GIFT: u32 = 1 << 12;
     pub const ACCEPTS_IRON_GOLEM_GIFT: u32 = 1 << 13;
     pub const ILLAGER_FRIENDS: u32 = 1 << 14;
+    pub const DOES_NOT_BREAK_BRITTLE_ICE: u32 = 1 << 15;
 }
 
 /// The tags of the bits.
@@ -32,10 +33,7 @@ const NAMES: &[(&str, u32)] = &[
     ),
     ("minecraft:fall_damage_immune", bit::FALL_DAMAGE_IMMUNE),
     ("minecraft:burn_in_daylight", bit::BURN_IN_DAYLIGHT),
-    (
-        "minecraft:freeze_immune_entity_types",
-        bit::FREEZE_IMMUNE_ENTITY_TYPES,
-    ),
+    ("minecraft:immune_to_freezing", bit::IMMUNE_TO_FREEZING),
     (
         "minecraft:freeze_hurts_extra_types",
         bit::FREEZE_HURTS_EXTRA_TYPES,
@@ -67,6 +65,10 @@ const NAMES: &[(&str, u32)] = &[
         bit::ACCEPTS_IRON_GOLEM_GIFT,
     ),
     ("minecraft:illager_friends", bit::ILLAGER_FRIENDS),
+    (
+        "minecraft:does_not_break_brittle_ice",
+        bit::DOES_NOT_BREAK_BRITTLE_ICE,
+    ),
 ];
 
 /// The tag bits of every entity type, by entity type id (empty without data packs).

@@ -32,7 +32,7 @@ pub enum PathType {
     Open,
     Walkable,
     WalkableDoor,
-    Trapdoor,
+    DropDown,
     PowderSnow,
     OnTopOfPowderSnow,
     Fence,
@@ -50,10 +50,10 @@ pub enum PathType {
     DoorIronClosed,
     Breach,
     Leaves,
-    StickyHoney,
-    Cocoa,
+    Sticky,
+    AvoidInAir,
     DamageCautious,
-    OnTopOfTrapdoor,
+    OnTopOfDropDown,
     BigMobsCloseToDanger,
 }
 
@@ -62,13 +62,13 @@ impl PathType {
     pub fn malus(self) -> f32 {
         use PathType::{
             BigMobsCloseToDanger, Blocked, Breach, Damaging, DamagingInNeighbor, DoorIronClosed,
-            DoorWoodClosed, Fence, Fire, FireInNeighbor, Lava, Leaves, PowderSnow, StickyHoney,
+            DoorWoodClosed, Fence, Fire, FireInNeighbor, Lava, Leaves, PowderSnow, Sticky,
             UnpassableRail, Water, WaterBorder,
         };
         match self {
             Blocked | PowderSnow | Fence | Lava | UnpassableRail | Damaging | DoorWoodClosed
             | DoorIronClosed | Leaves => -1.0,
-            Water | WaterBorder | FireInNeighbor | DamagingInNeighbor | StickyHoney => 8.0,
+            Water | WaterBorder | FireInNeighbor | DamagingInNeighbor | Sticky => 8.0,
             Fire => 16.0,
             Breach | BigMobsCloseToDanger => 4.0,
             _ => 0.0,
@@ -78,18 +78,17 @@ impl PathType {
     fn from_u8(v: u8) -> PathType {
         // Only values written by `state_type` are stored.
         use PathType::{
-            BigMobsCloseToDanger, Blocked, Breach, Cocoa, DamageCautious, Damaging,
-            DamagingInNeighbor, DoorIronClosed, DoorOpen, DoorWoodClosed, Fence, Fire,
-            FireInNeighbor, Lava, Leaves, OnTopOfPowderSnow, OnTopOfTrapdoor, Open, PowderSnow,
-            Rail, StickyHoney, Trapdoor, UnpassableRail, Walkable, WalkableDoor, Water,
-            WaterBorder,
+            AvoidInAir, BigMobsCloseToDanger, Blocked, Breach, DamageCautious, Damaging,
+            DamagingInNeighbor, DoorIronClosed, DoorOpen, DoorWoodClosed, DropDown, Fence, Fire,
+            FireInNeighbor, Lava, Leaves, OnTopOfDropDown, OnTopOfPowderSnow, Open, PowderSnow,
+            Rail, Sticky, UnpassableRail, Walkable, WalkableDoor, Water, WaterBorder,
         };
         const ALL: [PathType; 27] = [
             Blocked,
             Open,
             Walkable,
             WalkableDoor,
-            Trapdoor,
+            DropDown,
             PowderSnow,
             OnTopOfPowderSnow,
             Fence,
@@ -107,10 +106,10 @@ impl PathType {
             DoorIronClosed,
             Breach,
             Leaves,
-            StickyHoney,
-            Cocoa,
+            Sticky,
+            AvoidInAir,
             DamageCautious,
-            OnTopOfTrapdoor,
+            OnTopOfDropDown,
             BigMobsCloseToDanger,
         ];
         ALL.get(usize::from(v)).copied().unwrap_or(Blocked)

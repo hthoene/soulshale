@@ -102,8 +102,8 @@ impl ServerWorld {
 }
 
 impl ServerWorld {
-    /// `ChunkMap.tick`: runs the entity tracker over what the entities did up to the last tick
-    /// (pairs and `sendChanges`), sends its updates and resets the per-tick sync state.
+    /// `ChunkMap.tick`: the entity tracker pairs the entities with the players that see them
+    /// now, before the entities tick, and sends the spawns and removals.
     pub(super) fn track_entities(&mut self, compute: &Compute, global: &Global) {
         self.entity_updates.clear();
         self.collect_viewers();
@@ -122,8 +122,30 @@ impl ServerWorld {
             .tracker
             .update(&input, &mut self.entity_updates);
         self.level.entities.store.clear_removed();
-        self.level.entities.store.clear_sync_flags();
         self.tracked_len = self.level.entities.store.len();
+        self.send_tracked(compute, global);
+        self.survival.deliver_later(&mut self.level, global);
+    }
+
+    /// `ChunkMap.sendEntityChanges` after the entities ticked: what they did this tick
+    /// (`ServerEntity.sendChanges`, attributes included), then the per-tick sync state resets.
+    pub(super) fn send_entity_changes(&mut self, compute: &Compute, global: &Global) {
+        self.entity_updates.clear();
+        let entities = &self.level.entities;
+        let input = TrackerInput {
+            entities: entities.store.flat_rows(&mut self.flat_rows),
+            viewers: &self.viewers,
+            chunk_pending: &|player, chunk| WorldPlayers::chunk_pending(entities, player, chunk),
+            moved_viewers: &[],
+            shown: &|viewer, uuid| Self::shown(entities, viewer, uuid),
+            update_scale: self.overload.scale,
+            threads: compute.phase_threads(),
+            fork: &|n, job| compute.for_each(n, job),
+        };
+        self.survival
+            .tracker
+            .send_changes(&input, &mut self.entity_updates);
+        self.level.entities.store.clear_sync_flags();
         self.send_tracked(compute, global);
         soulshale_game::minecart::steps_sent(
             &mut self.level.entities,
@@ -131,7 +153,6 @@ impl ServerWorld {
         );
         self.players
             .send_dirty_attributes(&self.level.entities, &*self.survival.tracker);
-        self.survival.deliver_later(&mut self.level, global);
     }
 
     /// Pairs the entities added since the tracker last ran with their viewers and removes

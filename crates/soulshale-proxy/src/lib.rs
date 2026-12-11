@@ -92,7 +92,7 @@ pub(crate) struct Shared {
     pub(crate) keys: Option<KeyPair>,
     pub(crate) authenticator: Arc<dyn Authenticator>,
     pub(crate) auth_permits: Semaphore,
-    /// RSA decryptions running at once (on blocking threads, off the I/O threads).
+    /// RSA decryptions of older clients' logins running at once (on blocking threads).
     pub(crate) rsa_permits: Semaphore,
     pub(crate) limiter: Arc<ConnectionLimiter>,
     /// Last login per IP address group (connection rate limit, SEC-18).

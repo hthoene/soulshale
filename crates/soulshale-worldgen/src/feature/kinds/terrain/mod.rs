@@ -7,6 +7,7 @@
 
 mod blob;
 mod column;
+mod crevasse;
 mod fluid;
 mod geode;
 mod ice;
@@ -19,6 +20,7 @@ mod simple;
 mod speleothem;
 
 pub use blob::{BlockBlobFeature, DiskFeature, ReplaceBlobsFeature};
+pub use crevasse::CrevasseFeature;
 pub use fluid::{LakeFeature, SpringFeature, UnderwaterMagmaFeature};
 pub use geode::GeodeFeature;
 pub use ice::{BlueIceFeature, IcebergFeature, SnowAndFreezeFeature, SpikeFeature};
@@ -86,47 +88,65 @@ pub(crate) fn parse_fluid_state(json: &Value) -> Result<FluidState, Error> {
         Some("true") => true,
         Some(other) => return Err(Error::new(format!("{name}: invalid falling={other}"))),
     };
-    let source = matches!(fluid, FLUID_WATER | FLUID_LAVA);
-    let amount = if source {
-        8
-    } else {
-        property("level")
-            .and_then(|l| l.parse::<u8>().ok())
+    // 26.4: `level` (1..=8) and `source`; the default state is a source of level 8. The
+    // pre-26.4 `falling` flag of a source has no state of its own any more.
+    let _ = falling;
+    let source = match property("source") {
+        None | Some("true") => true,
+        Some("false") => false,
+        Some(other) => return Err(Error::new(format!("{name}: invalid source={other}"))),
+    };
+    let amount = match property("level") {
+        None => 8,
+        Some(level) => level
+            .parse::<u8>()
+            .ok()
             .filter(|l| (1..=8).contains(l))
-            .ok_or_else(|| Error::new(format!("{name}: missing or invalid level")))?
+            .ok_or_else(|| Error::new(format!("{name}: invalid level={level}")))?,
     };
     FLUID_STATES
         .iter()
-        .position(|f| {
-            f.fluid == fluid && f.source == source && f.falling == falling && f.amount == amount
-        })
+        .position(|f| f.fluid == fluid && f.source == source && f.amount == amount)
         .and_then(|i| u8::try_from(i).ok())
         .map(FluidState)
         .ok_or_else(|| Error::new(format!("no fluid state for {json}")))
 }
 
-/// Registry ids of `minecraft:fluid`.
-const FLUID_FLOWING_WATER: u16 = 1;
-pub(crate) const FLUID_WATER: u16 = 2;
-const FLUID_FLOWING_LAVA: u16 = 3;
-pub(crate) const FLUID_LAVA: u16 = 4;
+/// The `minecraft:fluid` registry id of `name` (0, the empty fluid, if it is unknown).
+fn fluid_id(name: &str) -> u16 {
+    Registry::by_name("minecraft:fluid")
+        .and_then(|r| r.id(name))
+        .unwrap_or(0)
+}
+
+/// `Fluids.WATER`'s registry id.
+pub(crate) fn fluid_water() -> u16 {
+    static ID: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+    *ID.get_or_init(|| fluid_id("minecraft:water"))
+}
+
+/// `Fluids.LAVA`'s registry id.
+pub(crate) fn fluid_lava() -> u16 {
+    static ID: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+    *ID.get_or_init(|| fluid_id("minecraft:lava"))
+}
 
 /// `fluidState.is(FluidTags.WATER)`.
 #[inline]
 pub(crate) fn is_water(fluid: FluidState) -> bool {
-    matches!(fluid.info().fluid, FLUID_FLOWING_WATER | FLUID_WATER)
+    !fluid.is_empty() && fluid.info().fluid == fluid_water()
 }
 
 /// `fluidState.is(FluidTags.LAVA)`.
 #[inline]
 pub(crate) fn is_lava(fluid: FluidState) -> bool {
-    matches!(fluid.info().fluid, FLUID_FLOWING_LAVA | FLUID_LAVA)
+    !fluid.is_empty() && fluid.info().fluid == fluid_lava()
 }
 
-/// `fluidState.is(Fluids.WATER)`: still (source) water only.
+/// `fluidState.isSourceOfType(Fluids.WATER)`: source water only.
 #[inline]
 pub(crate) fn is_still_water(fluid: FluidState) -> bool {
-    fluid.info().fluid == FLUID_WATER
+    is_water(fluid) && fluid.info().source
 }
 
 /// `fluidState.isSource()`.
@@ -427,10 +447,10 @@ mod tests {
     fn fluid_states() {
         let lava = parse_fluid_state(&serde_json::json!({
             "id": "minecraft:lava",
-            "properties": {"falling": "true"}
+            "properties": {"level": "8", "source": "true"}
         }))
         .expect("lava");
-        assert!(is_lava(lava) && is_source(lava) && lava.info().falling);
+        assert!(is_lava(lava) && is_source(lava) && lava.info().amount == 8);
         assert_eq!(lava.block_state(), ids::LAVA.default_state());
         let water =
             parse_fluid_state(&serde_json::json!({"Name": "minecraft:water"})).expect("water");

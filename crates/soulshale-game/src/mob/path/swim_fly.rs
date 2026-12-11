@@ -49,7 +49,7 @@ impl PathFinder {
             count += 1;
         }
         if vertical_valid(self, down)
-            && current != PathType::Trapdoor
+            && current != PathType::DropDown
             && let Some(down) = down
         {
             out[count] = down;
@@ -365,7 +365,7 @@ pub fn fly_path_type(
         t = match state_type(blocks.state(below)) {
             PathType::Fire | PathType::Lava => PathType::Fire,
             PathType::Damaging => PathType::Damaging,
-            PathType::Cocoa => PathType::Cocoa,
+            PathType::AvoidInAir => PathType::AvoidInAir,
             PathType::Fence => {
                 if below == mob_pos {
                     PathType::Open

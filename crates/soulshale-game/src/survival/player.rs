@@ -61,6 +61,7 @@ pub mod client_travel;
 mod defaults;
 mod freeze;
 use client_travel::{handle_on_climbable, server_step, travel_motion};
+pub(crate) use freeze::freeze_for_ticks;
 use freeze::{player_can_freeze, tick_freezing};
 mod lend;
 pub use lend::{LendSpares, PlayerLend, forget_last_hurt_by_mob, regain, with_player};

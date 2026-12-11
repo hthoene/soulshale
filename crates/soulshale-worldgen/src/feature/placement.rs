@@ -147,12 +147,12 @@ impl CuboidPlacement {
         let width = self.xz_size.sample(random);
         let length = self.xz_size.sample(random);
         let (edges, interior) = (self.include_edges, self.include_interior);
-        for x in 0..=width {
-            let x_edge = x == 0 || x == width;
-            for y in 0..=height {
-                let y_edge = y == 0 || y == height;
-                for z in 0..=length {
-                    let z_edge = z == 0 || z == length;
+        for x in 0..width {
+            let x_edge = x == 0 || x == width - 1;
+            for y in 0..height {
+                let y_edge = y == 0 || y == height - 1;
+                for z in 0..length {
+                    let z_edge = z == 0 || z == length - 1;
                     if (edges || !x_edge || !y_edge)
                         && (edges || !z_edge || !y_edge)
                         && (edges || !x_edge || !z_edge)
@@ -633,8 +633,8 @@ mod tests {
 
     fn cuboid_count(edges: bool, interior: bool) -> usize {
         let cuboid = CuboidPlacement::parse(&json!({
-            "xz_size": 2,
-            "y_size": 2,
+            "xz_size": 3,
+            "y_size": 3,
             "include_edges": edges,
             "include_interior": interior,
         }))

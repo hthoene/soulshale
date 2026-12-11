@@ -559,6 +559,9 @@ pub(super) fn chunk(root: &mut Compound, dimension: &str, cx: Ctx) {
                 }
             }
             5013_0 => merge_terrain_status(root),
+            5116_0 => super::noise_biomes::chunk(root),
+            5122_0 => blending_data_26_4(root, dimension),
+            5123_0 => fluid_names(root),
             _ => {}
         }
     }
@@ -619,6 +622,75 @@ fn blending_data(root: &mut Compound, dimension: &str) {
         blending.insert("min_section", min);
         blending.insert("max_section", max);
         root.insert("blending_data", blending);
+    }
+}
+
+/// `BlendingDataFix` again in 26.4 (5122, after `MoveNoiseBiomesFix`): old blending data is
+/// dropped, and old overworld chunks that are generated past their biomes (or whose retrogen
+/// targets such a status) blend into newly generated terrain again.
+fn blending_data_26_4(root: &mut Compound, dimension: &str) {
+    const SKIP: &[&str] = &[
+        "minecraft:empty",
+        "minecraft:structure_starts",
+        "minecraft:structure_references",
+        "minecraft:noise_biomes",
+        "minecraft:biomes",
+    ];
+    root.remove("blending_data");
+    if dimension != "minecraft:overworld" {
+        return;
+    }
+    let Some(status) = root.get("status") else {
+        return;
+    };
+    let status = super::ns(status.as_str().unwrap_or("empty")).into_owned();
+    let sections = if SKIP.contains(&status.as_str()) {
+        root.get("retrogen")
+            .and_then(Tag::as_compound)
+            .filter(|retrogen| {
+                let target = super::ns(get_str(retrogen, "target_status").unwrap_or("empty"));
+                !SKIP.contains(&target.as_ref())
+            })
+            .map(|retrogen| {
+                if bool_or(retrogen.get("has_below_zero_retrogen"), false) {
+                    (0, 16)
+                } else {
+                    (-4, 20)
+                }
+            })
+    } else {
+        Some((-4, 20))
+    };
+    if let Some((min, max)) = sections {
+        let mut blending = Compound::new();
+        blending.insert("min_section", min);
+        blending.insert("max_section", max);
+        root.insert("blending_data", blending);
+    }
+}
+
+/// The fluid names of a chunk (`FLUID_NAME` since 26.4, 5123): namespaced by the schema change
+/// (`WriteAndReadFix`), and the flowing fluids, no longer types of their own, renamed to their
+/// fluid (`FluidRenameFix`). The block names of the retrogen ticks are namespaced too.
+fn fluid_names(root: &mut Compound) {
+    fn fix(ticks: Option<&mut Vec<Tag>>, fluids: bool) {
+        for tick in ticks.into_iter().flatten() {
+            if let Tag::Compound(tick) = tick
+                && let Some(Tag::String(name)) = tick.get_mut("i")
+            {
+                let fixed = match super::ns(name).as_ref() {
+                    "minecraft:flowing_water" if fluids => "minecraft:water".to_owned(),
+                    "minecraft:flowing_lava" if fluids => "minecraft:lava".to_owned(),
+                    other => other.to_owned(),
+                };
+                *name = fixed;
+            }
+        }
+    }
+    fix(list_mut(root, "fluid_ticks"), true);
+    if let Some(upgrade) = compound_mut(root, "UpgradeData") {
+        fix(list_mut(upgrade, "neighbor_fluid_ticks"), true);
+        fix(list_mut(upgrade, "neighbor_block_ticks"), false);
     }
 }
 

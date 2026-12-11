@@ -618,8 +618,13 @@ pub(crate) fn resolve(
     };
     let library = global.systems.functions();
     if f.tag {
-        // `ServerFunctionLibrary.getTag`: an unknown tag is empty.
-        Ok(library.tag(&f.id).cloned().unwrap_or_default())
+        // `FunctionArgument.getFunctionTag` (26.4): an unknown tag fails.
+        library.tag(&f.id).cloned().ok_or_else(|| {
+            CommandError::new(
+                "arguments.function.tag.unknown",
+                vec![ErrArg::Str(f.id.clone())],
+            )
+        })
     } else {
         library
             .get(&f.id)

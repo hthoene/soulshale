@@ -75,10 +75,11 @@ impl Parameter {
         })
     }
 
-    /// `distance(target)`: how far `target` lies outside the interval (0 inside).
-    #[inline]
+    /// `distance(target)`: how far `target` lies outside the half-open interval `[min, max)`
+    /// (0 inside).
+    #[inline(always)]
     pub fn distance(&self, target: i64) -> i64 {
-        let above = target.wrapping_sub(self.max);
+        let above = target.wrapping_sub(self.max).wrapping_add(1);
         let below = self.min.wrapping_sub(target);
         if above > 0 { above } else { below.max(0) }
     }
@@ -215,7 +216,7 @@ pub(crate) fn parameter_bounds(v: &Value) -> Option<(f32, f32)> {
 }
 
 /// `Node.distance(target)` / `ParameterPoint.fitness`: sum of squared per-axis distances.
-#[inline]
+#[inline(always)]
 pub(crate) fn distance(space: &[Parameter; 7], target: &[i64; 7]) -> i64 {
     let mut distance = 0i64;
     for i in 0..7 {
@@ -452,10 +453,16 @@ impl<T> ParameterList<T> {
         let key = column_key(&target);
         let mut best = [(i64::MAX, 0, u32::MAX); MAX_DEPTH_CLASSES];
         for (class, best) in classes.classes.iter().zip(&mut best) {
-            // Inside the class's depth interval, so the depth adds nothing.
+            // The same depth term for every entry of the class: searched at the class's
+            // minimum depth and taken out again.
             target[DEPTH] = class.depth.min;
             let (leaf, distance) = class.tree.search_lowest_rank(&target, &class.ranks);
-            *best = (distance, class.entries[leaf], class.ranks[leaf]);
+            let depth = class.depth.distance(class.depth.min);
+            *best = (
+                distance.wrapping_sub(depth * depth),
+                class.entries[leaf],
+                class.ranks[leaf],
+            );
         }
         Some(ColumnSearch { key, best })
     }
@@ -662,7 +669,9 @@ mod tests {
     fn parameter_distance() {
         let p = Parameter { min: -10, max: 20 };
         assert_eq!(p.distance(0), 0);
-        assert_eq!(p.distance(25), 5);
+        assert_eq!(p.distance(19), 0);
+        assert_eq!(p.distance(20), 1);
+        assert_eq!(p.distance(25), 6);
         assert_eq!(p.distance(-12), 2);
     }
 }

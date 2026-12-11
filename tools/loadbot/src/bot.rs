@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use soulshale_data::entity::ENTITY_TYPES;
 use soulshale_protocol::Decode;
-use soulshale_protocol::codec::{Encode, Reader, write_str, write_varint};
+use soulshale_protocol::codec::{Reader, write_str, write_varint};
 use soulshale_protocol::frame::{FrameDecoder, FrameEncoder, RawFrame};
 use soulshale_protocol::ids;
 use soulshale_protocol::packets::common::ClientInfo;
@@ -614,7 +614,7 @@ fn lower(ground: &mut HashMap<(i32, i32), Ground>, pos: BlockPos) {
 fn delta_blocks(delta: &VecDelta) -> [f64; 3] {
     let steps: &[[i16; 3]] = match delta {
         VecDelta::Linear(d) => std::slice::from_ref(d),
-        VecDelta::Stepped(s) => {
+        VecDelta::Stepped(s, _) => {
             return s.iter().fold([0.0; 3], |mut a, (_, d)| {
                 (0..3).for_each(|i| a[i] += f64::from(d[i]) / 4096.0);
                 a
@@ -698,22 +698,6 @@ pub(crate) fn body(id: i32) -> Vec<u8> {
     b
 }
 
-/// An unsigned `chat` message: message, timestamp, salt, no signature, no acknowledgements.
-pub(crate) fn chat_body(message: &str) -> Vec<u8> {
-    let mut b = body(ids::play::serverbound::CHAT);
-    write_str(&mut b, message);
-    let millis = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0));
-    millis.encode(&mut b);
-    0i64.encode(&mut b);
-    false.encode(&mut b);
-    write_varint(&mut b, 0);
-    b.extend_from_slice(&[0, 0, 0]);
-    b.push(0);
-    b
-}
-
 fn micros_since(start: Instant) -> u64 {
     u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX)
 }
@@ -742,21 +726,25 @@ impl Conn {
             profile_id: Uuid::offline(name),
         })?;
         self.flush().await?;
+        let mut threshold = None;
         loop {
             let frame = self.next_frame().await?;
             match ClientboundLogin::decode(&frame).map_err(|e| format!("login: {e}"))? {
-                ClientboundLogin::LoginCompression(c) => {
-                    self.encoder.set_compression(c.threshold);
-                    self.decoder.set_compression(c.threshold);
-                }
-                ClientboundLogin::LoginFinished(_) => {
+                ClientboundLogin::SetupCompression(c) => threshold = Some(c.threshold),
+                ClientboundLogin::LoginFinished(f) => {
                     self.queue(&LoginAcknowledged)?;
+                    self.flush().await?;
+                    if f.options & soulshale_protocol::packets::login::options::COMPRESSION != 0 {
+                        let t = threshold.unwrap_or(0);
+                        self.encoder.set_compression(t);
+                        self.decoder.set_compression(t);
+                    }
                     break;
                 }
                 ClientboundLogin::LoginDisconnect(d) => {
                     return Err(format!("login refused: {}", d.reason.0.plain()));
                 }
-                ClientboundLogin::EncryptionRequest(_) => {
+                ClientboundLogin::KeyRequest(_) | ClientboundLogin::ApplyOptions(_) => {
                     return Err("server is in online mode".into());
                 }
                 ClientboundLogin::CustomQuery(q) => self.queue(&CustomQueryAnswer {
@@ -915,7 +903,7 @@ impl Conn {
                     let s = EntityPositionSync::decode(&mut r)?;
                     let p = match s.path {
                         PositionPath::Linear(p) => p,
-                        PositionPath::Stepped(steps) => match steps.last() {
+                        PositionPath::Stepped(steps, _) => match steps.last() {
                             Some((p, _)) => *p,
                             None => continue,
                         },

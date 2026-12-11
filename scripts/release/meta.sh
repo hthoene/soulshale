@@ -6,8 +6,8 @@
 #
 # With a tag it fails unless the tag is exactly v<version>+mc<minecraft version>.
 # Outputs: version, mc, tag, name (archive prefix), prerelease (true/false) and docker_tags
-# (comma-separated): 0.1.0-beta.1-mc26.3, mc26.3-beta, beta for a pre-release and
-# 0.1.0-mc26.3, mc26.3, latest plus mc26.3-beta, beta for a stable version (the beta tags always
+# (comma-separated): 0.1.0-beta.1-mc26.4, mc26.4-beta, beta for a pre-release and
+# 0.1.0-mc26.4, mc26.4, latest plus mc26.4-beta, beta for a stable version (the beta tags always
 # hold the newest build). latest is the newest release: a pre-release moves it only while no
 # stable release exists (no git tag v<x.y.z>+mc<id>), a stable release always; a pre-release
 # never moves mc<id>. The tags of a whole channel (beta, latest) move only for the newest

@@ -1,5 +1,5 @@
-//! Per-stage chunk parity with Vanilla: biomes, then the three steps of the terrain stage (noise
-//! fill with aquifers, material rules, carvers), compared by per-section hashes recorded by
+//! Per-stage chunk parity with Vanilla: noise biomes, per-block biomes, then the terrain stage
+//! (26.4: noise, material rules and carving mask in one pass) without and with the carving mask, compared by per-section hashes recorded by
 //! `ChunkGoldens.java`.
 #![allow(
     clippy::cast_possible_wrap,
@@ -17,7 +17,7 @@ use soulshale_base::math::java_string_hash;
 use soulshale_worldgen::proto::WgHeightmap;
 use soulshale_worldgen::{
     DimensionSpec, NeighbourBiomes, ProtoChunk, ReferencedStarts, TerrainGenerator, TerrainJob,
-    TerrainStep,
+    TerrainSteps,
 };
 
 fn biome_source(dimension: &str) -> Value {
@@ -157,22 +157,40 @@ fn chunks_match_vanilla() {
         }
         let neighbours =
             NeighbourBiomes::collect(|dx, dz| &area[jcast::index((dz + 1) * 3 + dx + 1)]);
-        let mut job = TerrainJob {
-            chunk: area.swap_remove(4),
-            neighbours,
-            structures: ReferencedStarts::empty(),
-        };
-        let mut step_failures = Vec::new();
-        generator.generate_terrain_observed(&mut job, |step, chunk| {
-            let key = match step {
-                TerrainStep::Noise => "noise",
-                TerrainStep::Surface => "surface",
-                TerrainStep::Carvers => "carvers",
-            };
-            for diff in compare(chunk, &case[key]) {
-                step_failures.push(format!("{label}: after {key}: {diff}"));
+        let mut block_hash = 0_i64;
+        for y in area[4].min_y()..=area[4].max_y() {
+            for z in 0..16 {
+                for x in 0..16 {
+                    let at = ((center.x << 4) + x, y, (center.z << 4) + z);
+                    let biome = generator.block_biome(&neighbours, center, at);
+                    let name = &generator.biomes().get(biome).name;
+                    block_hash = block_hash
+                        .wrapping_mul(31)
+                        .wrapping_add(i64::from(java_string_hash(name)));
+                }
             }
-        });
+        }
+        if block_hash != case["block_biomes"].as_i64().unwrap() {
+            failures.push(format!("{label}: block biomes differ"));
+        }
+        // The terrain stage without the carving mask, then with it, each on its own chunk.
+        let mut step_failures = Vec::new();
+        for (key, carvers) in [("surface", false), ("carvers", true)] {
+            let mut jobs = [TerrainJob {
+                chunk: area[4].clone(),
+                neighbours: neighbours.clone(),
+                structures: ReferencedStarts::empty(),
+                blender: None,
+            }];
+            let steps = TerrainSteps {
+                carvers,
+                ..TerrainSteps::ALL
+            };
+            generator.generate_terrain_steps(&mut jobs, steps, &mut |_, _| {});
+            for diff in compare(&jobs[0].chunk, &case[key]) {
+                step_failures.push(format!("{label}: {key}: {diff}"));
+            }
+        }
         failures.extend(step_failures);
     }
     assert!(
@@ -336,6 +354,7 @@ fn concurrent_terrain_matches_alone() {
             chunk: area[at(0, 0)].clone(),
             neighbours: NeighbourBiomes::collect(|dx, dz| &area[at(dx, dz)]),
             structures: ReferencedStarts::empty(),
+            blender: None,
         }
     };
     // A scattered order: every chunk once, neighbours far apart in it.

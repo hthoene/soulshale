@@ -86,14 +86,18 @@ fn fireworks_stars_and_stews_reach_bedrock() {
 
 #[test]
 fn every_java_item_maps_to_a_bedrock_item() {
-    for palette in [&crate::data::V26_40, &crate::data::V26_50] {
+    for palette in [
+        &crate::data::V26_40,
+        &crate::data::V26_50,
+        &crate::data::V26_60,
+    ] {
         let items = palette.items();
         for java in 1..items.len() {
             let java = u16::try_from(java).unwrap_or(0);
             assert_ne!(items.bedrock(java).0, 0, "{}", ItemId(java).name());
         }
     }
-    let items = crate::data::V26_60.items();
+    let items = crate::data::V26_70.items();
     assert_eq!(items.len(), soulshale_data::item::ITEMS.len());
     for java in 1..items.len() {
         let java = u16::try_from(java).unwrap_or(0);

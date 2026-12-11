@@ -293,6 +293,7 @@ impl Crowd {
                 velocity: sync.movement,
                 y_rot: unpack_degrees(sync.y_rot),
                 x_rot: unpack_degrees(sync.x_rot),
+                y_head_rot: unpack_degrees(sync.y_head_rot),
                 on_ground,
             };
             out.push(id, network_id, update, span);
@@ -348,6 +349,7 @@ impl Crowd {
                     velocity: core.velocity[row],
                     y_rot: rot.y_rot,
                     x_rot: rot.x_rot,
+                    y_head_rot: rot.y_head_rot,
                     on_ground,
                 }),
             };
@@ -373,6 +375,7 @@ impl Crowd {
                 velocity: core.velocity[row],
                 y_rot: unpack_degrees(y_rot),
                 x_rot: unpack_degrees(x_rot),
+                y_head_rot: unpack_degrees(y_head_rot),
                 on_ground,
             };
             out.push(id, network_id, update, span);

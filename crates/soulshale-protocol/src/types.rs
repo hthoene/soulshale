@@ -337,6 +337,29 @@ impl Decode for Property {
     }
 }
 
+/// A key and a value of a `Map<String, String>` (e.g. `transfer` properties).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StringPair {
+    pub key: String,
+    pub value: String,
+}
+
+impl Encode for StringPair {
+    fn encode(&self, out: &mut Vec<u8>) {
+        self.key.encode(out);
+        self.value.encode(out);
+    }
+}
+
+impl Decode for StringPair {
+    fn decode(r: &mut Reader<'_>) -> Result<Self> {
+        Ok(Self {
+            key: String::decode_limited(r, MAX_STRING)?,
+            value: String::decode_limited(r, MAX_STRING)?,
+        })
+    }
+}
+
 /// A game profile: UUID, name (max 16) and at most 16 properties.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct GameProfile {

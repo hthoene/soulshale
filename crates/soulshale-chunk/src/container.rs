@@ -94,6 +94,33 @@ impl Strategy for Biomes {
     }
 }
 
+/// Biomes of a section per block (26.4 wire, `Strategy.createForBiomes`): 16³ entries; one
+/// value at 0 bits, a palette for 1..=8 bits (taken as is), the global palette above.
+#[derive(Debug)]
+pub enum BlockBiomes {}
+
+impl Strategy for BlockBiomes {
+    const AXIS_BITS: u32 = 4;
+
+    #[inline]
+    fn indirect_bits(bits: u8) -> Option<u8> {
+        match bits {
+            0..=8 => Some(bits.max(1)),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    fn global_bits() -> u8 {
+        facts::biome_global_bits()
+    }
+
+    #[inline]
+    fn global_count() -> u32 {
+        facts::biome_count()
+    }
+}
+
 /// The stored representation, exactly what goes on the wire.
 #[derive(Clone, PartialEq, Eq)]
 pub enum ContainerData {
@@ -189,6 +216,33 @@ impl<S: Strategy> PalettedContainer<S> {
     #[inline]
     pub fn new(value: u16) -> Self {
         Self::wrap(ContainerData::Single(value))
+    }
+
+    /// `recreate(value, bits)`: `value` everywhere, with the configuration for `bits` (0: one
+    /// value) and `value` as the first palette entry.
+    pub fn with_bits(value: u16, bits: u8) -> Self {
+        if bits == 0 {
+            return Self::new(value);
+        }
+        match S::indirect_bits(bits) {
+            Some(bits) => Self::wrap(ContainerData::Indirect {
+                bits,
+                palette: vec![value],
+                data: bits::zeroed(S::ENTRIES, bits),
+            }),
+            None => Self::direct(&vec![value; S::ENTRIES]),
+        }
+    }
+
+    /// Adds `value` to the palette if it is missing and fits (`Palette.idFor` without a
+    /// write), so later entries keep Vanilla's palette order.
+    pub fn ensure_in_palette(&mut self, value: u16) {
+        if let ContainerData::Indirect { bits, palette, .. } = &mut self.data
+            && find(palette, value).is_none()
+            && palette.len() < 1 << *bits
+        {
+            palette.push(value);
+        }
     }
 
     /// Builds a container from its wire parts, validated as untrusted input. `bits` is the bit
@@ -450,6 +504,18 @@ impl<S: Strategy> PalettedContainer<S> {
         }
     }
 
+    /// The indirect form with `bits` bits per entry (an indirect bit count of `S`), `palette`
+    /// in its order and the palette index of every entry (`S::ENTRIES` of them, in index
+    /// order, each below `palette.len()`).
+    pub(crate) fn indirect_from_indices(bits: u8, palette: Vec<u16>, indices: &[u8]) -> Self {
+        debug_assert_eq!(indices.len(), S::ENTRIES);
+        Self::wrap(ContainerData::Indirect {
+            bits,
+            data: bits::pack(S::ENTRIES, bits, |i| u32::from(indices[i])),
+            palette,
+        })
+    }
+
     /// The global-palette form of `values`.
     fn direct(values: &[u16]) -> Self {
         let bits = S::global_bits();
@@ -519,6 +585,25 @@ impl<S: Strategy> PalettedContainer<S> {
             ContainerData::Single(value) => test(*value),
             ContainerData::Indirect { palette, .. } => palette.iter().any(|&v| test(v)),
             ContainerData::Direct { .. } => true,
+        }
+    }
+
+    /// `valueFor(0)`: the first palette entry (id 0 for the global palette).
+    pub fn first_palette_value(&self) -> u16 {
+        match &self.data {
+            ContainerData::Single(value) => *value,
+            ContainerData::Indirect { palette, .. } => palette.first().copied().unwrap_or(0),
+            ContainerData::Direct { .. } => 0,
+        }
+    }
+
+    /// `forEachInPalette`: calls `f` for every palette entry (also one no entry uses any more);
+    /// for the direct form for every stored value.
+    pub fn for_each_in_palette(&self, mut f: impl FnMut(u16)) {
+        match &self.data {
+            ContainerData::Single(value) => f(*value),
+            ContainerData::Indirect { palette, .. } => palette.iter().for_each(|&v| f(v)),
+            ContainerData::Direct { .. } => self.for_each_count(|v, _| f(v)),
         }
     }
 

@@ -332,7 +332,29 @@ pub(super) fn components_step(m: &mut Compound, key: i32) {
         5014_0 => {
             m.remove("minecraft:block_transformer");
         }
+        // `DefaultComponentSoundRemainderFix`: the sounds that were defaults until 26.3 are
+        // written out.
+        5125_0 => {
+            if let Some(Tag::Compound(equippable)) = m.get_mut("minecraft:equippable") {
+                set_if_absent(
+                    equippable,
+                    "equip_sound",
+                    "minecraft:item.armor.equip_generic",
+                );
+                set_if_absent(equippable, "shearing_sound", "minecraft:item.shears.snip");
+            }
+            if let Some(Tag::Compound(consumable)) = m.get_mut("minecraft:consumable") {
+                set_if_absent(consumable, "sound", "minecraft:entity.generic.eat");
+            }
+        }
         _ => {}
+    }
+}
+
+/// `setFieldIfNotPresent`.
+fn set_if_absent(c: &mut Compound, field: &str, value: &str) {
+    if c.get(field).is_none() {
+        c.insert(field, value);
     }
 }
 

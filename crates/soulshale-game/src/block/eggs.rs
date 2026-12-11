@@ -138,12 +138,13 @@ fn egg_pitch(level: &mut Level) -> f32 {
 }
 
 /// Adds a hatched mob like `EntityType.create(level, BREEDING)`, `snapTo(x, y, z, yRot, 0)`
-/// and `addFreshEntity`: no `finalizeSpawn`, head and body keep their zero rotation.
+/// and `addFreshEntity`: no `finalizeSpawn`, the head keeps the constructor's yaw and the
+/// body its zero rotation.
 fn add_hatchling(level: &mut Level, mob: MobData, pos: Vec3, y_rot: f32) -> EntityId {
     let rot = Rotation {
         y_rot,
         x_rot: 0.0,
-        y_head_rot: 0.0,
+        y_head_rot: mob.constructor_y_rot,
     };
     let network_ids = std::sync::Arc::clone(level.network_ids_arc());
     let uuid = crate::mob::new_uuid();

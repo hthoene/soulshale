@@ -26,6 +26,7 @@ use soulshale_chunk::slots::{
     ChunkGenerator, ChunkGeneratorProvider, ChunkStatus, FeatureSteps, Neighbours, ProtoChunk,
     TerrainChunk, TerrainStep, TerrainSteps, WorldInfo,
 };
+use soulshale_chunk::{Biomes, PalettedContainer};
 use soulshale_data::block::BlockState;
 use soulshale_plugin_host::{
     GeneratorInstance, GeneratorProvider, GeneratorWorld, MissingGeneratorGuard, PluginHost,
@@ -320,14 +321,14 @@ impl PluginGenerator {
         chunk.write_blocks(&blocks);
     }
 
-    /// The plugin's biomes: records with the chunks' biomes and no blocks.
+    /// The plugin's biomes: records with the chunks' noise biomes and no blocks.
     fn biomes(&self, targets: &mut [ProtoChunk]) {
         let area = Area::new(0, &self.world);
         let mut biomes: Vec<Vec<u32>> = targets
             .iter()
             .map(|t| {
                 let mut q = vec![0; area.biomes_len()];
-                area.read(&t.chunk, 0, 0, None, &mut q);
+                area.read_noise(t, &mut q);
                 q
             })
             .collect();
@@ -341,7 +342,7 @@ impl PluginGenerator {
         }
         drop(records);
         for (t, q) in targets.iter_mut().zip(&biomes) {
-            area.write(&mut t.chunk, 0, 0, None, q, None, self.world.biomes.len());
+            area.write_noise(t, q, self.world.biomes.len());
         }
     }
 
@@ -574,6 +575,7 @@ struct Area {
     w: usize,
     min_y: i32,
     height: usize,
+    default_biome: u16,
 }
 
 impl Area {
@@ -583,6 +585,7 @@ impl Area {
             w: 16 * (2 * radius as usize + 1),
             min_y: world.min_y,
             height: world.height as usize,
+            default_biome: world.default_biome,
         }
     }
 
@@ -642,6 +645,41 @@ impl Area {
         ((s * 4 + y) * side + oz * 4 + z) * side + ox * 4 + x
     }
 
+    /// The noise biomes of a chunk at its biomes step (Vanilla's 4³ cells; the default biome
+    /// without them).
+    fn read_noise(&self, chunk: &ProtoChunk, biomes: &mut [u32]) {
+        let Some(noise) = chunk.noise_biomes.as_deref() else {
+            biomes.fill(u32::from(self.default_biome));
+            return;
+        };
+        for (s, cells) in noise.iter().enumerate().take(self.height / 16) {
+            for i in 0u32..64 {
+                let (x, z, y) = (i & 3, (i >> 2) & 3, i >> 4);
+                let index = self.biome_index(0, 0, s, x as usize, y as usize, z as usize);
+                biomes[index] = u32::from(cells.get_at(x, y, z));
+            }
+        }
+    }
+
+    /// Writes the valid entries back into the chunk's noise biomes.
+    fn write_noise(&self, chunk: &mut ProtoChunk, biomes: &[u32], biome_count: usize) {
+        let sections = chunk.chunk.section_count().min(self.height / 16);
+        let mut noise: Vec<PalettedContainer<Biomes>> = chunk.noise_biomes.as_deref().map_or_else(
+            || vec![PalettedContainer::new(self.default_biome); sections],
+            <[_]>::to_vec,
+        );
+        for (s, cells) in noise.iter_mut().enumerate().take(sections) {
+            for i in 0u32..64 {
+                let (x, z, y) = (i & 3, (i >> 2) & 3, i >> 4);
+                let index = self.biome_index(0, 0, s, x as usize, y as usize, z as usize);
+                if let Some(id) = valid_biome(biomes[index], biome_count) {
+                    cells.set_at(x, y, z, id);
+                }
+            }
+        }
+        chunk.noise_biomes = Some(noise.into());
+    }
+
     /// Copies the chunk at offset `ox`, `oz` into the arrays.
     fn read(
         &self,
@@ -668,8 +706,12 @@ impl Area {
             for y in 0..4 {
                 for z in 0..4 {
                     for x in 0..4 {
-                        biomes[self.biome_index(ox, oz, s, x, y, z)] =
-                            u32::from(section.biome(x as u32, y as u32, z as u32));
+                        // A cell's biome: its first block's (biomes are kept per block).
+                        biomes[self.biome_index(ox, oz, s, x, y, z)] = u32::from(section.biome(
+                            (x as u32) << 2,
+                            (y as u32) << 2,
+                            (z as u32) << 2,
+                        ));
                     }
                 }
             }
@@ -704,9 +746,8 @@ impl Area {
                 for z in 0..4 {
                     for x in 0..4 {
                         let biome = biomes[self.biome_index(ox, oz, s, x, y, z)];
-                        if valid_biome(biome, biome_count)
-                            .is_some_and(|id| id != section.biome(x as u32, y as u32, z as u32))
-                        {
+                        let cell = section.biome((x as u32) << 2, (y as u32) << 2, (z as u32) << 2);
+                        if valid_biome(biome, biome_count).is_some_and(|id| id != cell) {
                             return true;
                         }
                     }
@@ -739,9 +780,13 @@ impl Area {
                         else {
                             continue;
                         };
-                        let (x, y, z) = (x as u32, y as u32, z as u32);
+                        // A cell sets its 4³ blocks.
+                        let (x, y, z) = ((x as u32) << 2, (y as u32) << 2, (z as u32) << 2);
                         if chunk.sections()[s].biome(x, y, z) != id {
-                            chunk.section_mut(s).biomes_mut().set_at(x, y, z, id);
+                            let blocks = chunk.section_mut(s).biomes_mut();
+                            for (dx, dy, dz) in (0..64u32).map(|j| (j & 3, j >> 4, (j >> 2) & 3)) {
+                                blocks.set_at(x | dx, y | dy, z | dz, id);
+                            }
                         }
                     }
                 }

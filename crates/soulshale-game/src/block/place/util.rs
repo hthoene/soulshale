@@ -448,16 +448,14 @@ pub fn is_exception_for_connection(state: BlockState) -> bool {
 
 /// Fluid registry ids (`minecraft:fluid`).
 pub mod fluid {
-    pub const FLOWING_WATER: u16 = 1;
-    pub const WATER: u16 = 2;
-    pub const FLOWING_LAVA: u16 = 3;
-    pub const LAVA: u16 = 4;
+    pub const WATER: u16 = 1;
+    pub const LAVA: u16 = 2;
 }
 
-/// `getFluidState(pos).getType() == Fluids.WATER` (a water source, also in waterlogged blocks).
+/// `getFluidState(pos).isSourceOfType(Fluids.WATER)` (also in waterlogged blocks).
 #[inline]
 pub fn is_water_source(level: &dyn BlockReader, pos: BlockPos) -> bool {
-    level.state(pos).fluid_state().info().fluid == fluid::WATER
+    level.state(pos).fluid_state().is_source_of(fluid::WATER)
 }
 
 /// `getFluidState(pos).is(FluidTags.WATER)` (source or flowing).
@@ -469,19 +467,13 @@ pub fn is_water(level: &dyn BlockReader, pos: BlockPos) -> bool {
 /// `state.getFluidState().is(FluidTags.WATER)`.
 #[inline]
 pub fn fluid_is_water(state: BlockState) -> bool {
-    matches!(
-        state.fluid_state().info().fluid,
-        fluid::WATER | fluid::FLOWING_WATER
-    )
+    matches!(state.fluid_state().info().fluid, fluid::WATER)
 }
 
 /// `state.getFluidState().is(FluidTags.LAVA)`.
 #[inline]
 pub fn fluid_is_lava(state: BlockState) -> bool {
-    matches!(
-        state.fluid_state().info().fluid,
-        fluid::LAVA | fluid::FLOWING_LAVA
-    )
+    matches!(state.fluid_state().info().fluid, fluid::LAVA)
 }
 
 /// `getFluidState().getAmount()`.

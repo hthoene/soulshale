@@ -480,7 +480,7 @@ pub(super) fn budding_amethyst_random_tick(level: &mut Level, _state: BlockState
             None
         };
     if let Some(next) = next {
-        let waterlogged = current.fluid_state().info().fluid == fluid::WATER;
+        let waterlogged = current.fluid_state().is_source_of(fluid::WATER);
         let state = next
             .default_state()
             .set_direction("facing", direction)

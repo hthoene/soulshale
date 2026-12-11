@@ -437,12 +437,14 @@ impl Diff {
     }
 }
 
-/// The cells of a paletted container at `path` (a section's `block_states` or `biomes`) with
-/// the fewest bits per entry.
+/// The cells of a paletted container at `path` (a section's `block_states`, `biomes` (per
+/// block since 26.4) or `noise_biomes`) with the fewest bits per entry.
 fn paletted_cells(path: &str) -> Option<(usize, u32)> {
     if path.ends_with("/block_states") {
         Some((4096, 4))
     } else if path.ends_with("/biomes") {
+        Some((4096, 1))
+    } else if path.ends_with("/noise_biomes") {
         Some((64, 1))
     } else {
         None
@@ -547,7 +549,9 @@ fn is_full(chunk: &Tag) -> bool {
     let Tag::Compound(m) = chunk else {
         return false;
     };
-    matches!(m.get("Status"), Some(Tag::String(s)) if s == "minecraft:full")
+    // `Status` before 26.4.
+    let status = m.get("status").or_else(|| m.get("Status"));
+    matches!(status, Some(Tag::String(s)) if s == "minecraft:full")
 }
 
 /// The files of a world folder by relative path (without data packs).

@@ -40,14 +40,8 @@ impl Digging {
                 self.has_delayed_destroy = false;
                 self.dig_gone(pos);
             } else {
-                // Vanilla passes `delayedTickStart` itself as the ticks spent: the block breaks
-                // on the first tick after the stop once the game mode is old enough. The
-                // fast-break check counts the ticks since the dig started instead.
-                let ticks = if self.fast_break_check {
-                    self.game_ticks.wrapping_sub(self.delayed_tick_start)
-                } else {
-                    self.delayed_tick_start
-                };
+                // The ticks since the dig started.
+                let ticks = self.game_ticks.wrapping_sub(self.delayed_tick_start);
                 let progress = self.increment_progress(ctx, state, pos, ticks);
                 if progress >= 1.0 {
                     self.has_delayed_destroy = false;
@@ -544,17 +538,13 @@ fn will_destroy_effects(
     tool: &item::ItemStack,
 ) {
     // `playerWillDestroy`: break particles and sound for everyone else, and the other half
-    // of double blocks. `BaseFireBlock` sends the extinguish sound to everyone instead.
-    if crate::block::is_fire(state) {
-        ctx.level.level_event(None, 1009, pos, 0);
-    } else {
-        ctx.level.level_event(
-            Some(ctx.actor.network_id),
-            events::PARTICLES_DESTROY_BLOCK,
-            pos,
-            i32::from(state.0),
-        );
-    }
+    // of double blocks.
+    ctx.level.level_event(
+        Some(ctx.actor.network_id),
+        events::PARTICLES_DESTROY_BLOCK,
+        pos,
+        i32::from(state.0),
+    );
     // `DoorBlock.playerWillDestroy`: also without the correct tool for drops the lower
     // half goes without dropping (`preventDropFromBottomPart`).
     let door = matches!(

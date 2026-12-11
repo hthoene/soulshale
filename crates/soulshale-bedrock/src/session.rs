@@ -660,7 +660,7 @@ impl Session {
             return false;
         }
         log::info!("Bedrock player {} reconnects for the restart", self.name);
-        self.send(id::TRANSFER, &bp::transfer(&host, port));
+        self.send(id::TRANSFER, &bp::transfer(&host, port, self.version));
         self.flush_batch();
         self.java_tx = None;
         self.closing = Some(Instant::now());
@@ -1240,7 +1240,7 @@ impl Session {
         if let Some(d) = delta {
             let steps: Vec<[i16; 3]> = match d {
                 pcb::VecDelta::Linear(d) => vec![*d],
-                pcb::VecDelta::Stepped(s) => s.iter().map(|(_, d)| *d).collect(),
+                pcb::VecDelta::Stepped(s, _) => s.iter().map(|(_, d)| *d).collect(),
             };
             for d in steps {
                 for (p, v) in e.pos.iter_mut().zip(d) {

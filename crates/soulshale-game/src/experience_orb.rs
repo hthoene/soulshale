@@ -55,6 +55,8 @@ pub struct ExperienceOrbData {
     pub random_state: i64,
     /// `fallDistance`.
     pub fall_distance: f64,
+    /// The last fluid update kept a fluid tracker (not saved; see `FluidContact::tracked`).
+    pub fluid_tracked: bool,
     /// Made by `new ExperienceOrb(level, pos, roughly, value)` and not ticked yet: its
     /// `unstuckIfPossible` is due (see [`unstuck_if_possible`]).
     pub fresh: bool,
@@ -75,6 +77,7 @@ impl ExperienceOrbData {
             fire_ticks: 0,
             random_state: 0,
             fall_distance: 0.0,
+            fluid_tracked: false,
             fresh: false,
             stuck: Vec3::ZERO,
         }
@@ -412,7 +415,7 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     if !base_tick(level, id, &mut data, pos, aabb) {
         return;
     }
-    let (in_water, colliding) = fluid_movement(level, id, &mut data, pos, aabb, &mut v);
+    let (in_water, in_lava, colliding) = fluid_movement(level, id, &mut data, pos, aabb, &mut v);
     if let Some(d) = level.entities.experience_orb_mut(id) {
         *d = data;
     }
@@ -436,13 +439,8 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     } else {
         v
     };
-    let (new_pos, movement, below) = move_and_collide(level, id, pos, aabb, delta, &mut v);
-    // `checkFallDamage`: the fall distance of the move, the landing.
+    let (new_pos, below) = move_and_collide(level, id, pos, aabb, delta, &mut v);
     let mut fall_distance = data.fall_distance;
-    if !in_water && movement.y < 0.0 {
-        let ya = f64::from(movement.y as f32);
-        fall_distance -= ya;
-    }
     let on_ground = if fall_speed == 0.0 {
         level
             .entities
@@ -452,10 +450,6 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     } else {
         below
     };
-    let landed = on_ground && fall_distance > 0.0;
-    if on_ground {
-        fall_distance = 0.0;
-    }
     // `applyEffectsFromBlocks`: `stepOn` of the block below (`getOnPosLegacy`).
     let on = BlockPos::new(
         floor(new_pos.x),
@@ -475,6 +469,7 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
         reacting,
         bubbles,
         stuck,
+        water_visited,
     } = walk_inside(level, id, pos, new_pos);
     if stuck.is_some() {
         fall_distance = 0.0;
@@ -488,6 +483,21 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
         } else {
             fall_distance = 0.0;
         }
+    }
+    // 26.4 `updateFallDistanceAndCheckFallDamage`: the height moved times the fluids'
+    // multiplier (water touched ends the fall, lava halves it), then the landing.
+    let ya = new_pos.y - pos.y;
+    if ya < 0.0 {
+        fall_distance -= ya;
+    }
+    if water_visited || in_water {
+        fall_distance = 0.0;
+    } else if in_lava {
+        fall_distance *= 0.5;
+    }
+    let landed = on_ground && fall_distance > 0.0;
+    if on_ground {
+        fall_distance = 0.0;
     }
     if !burn_effects(level, id, new_pos, fire, lava, extinguish) {
         return;
@@ -512,9 +522,6 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
             e.set_flags(EntityFlags::HAS_IMPULSE, true);
         }
     }
-    if landed {
-        crate::block::contact::non_living_land(level, id, new_pos, on, crate::level::SOUND_AMBIENT);
-    }
     if on_ground
         && crate::block::contact::has_step_on(on_block)
         && level.entities.store.contains(id)
@@ -524,6 +531,10 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     // `applyEffectsFromBlocks`: cacti hurt the orb, plates and tripwire react.
     if dims.is_some() && !inside_blocks_react(level, id, reacting, cacti) {
         return;
+    }
+    // The landing after the blocks acted (26.4).
+    if landed && level.entities.store.contains(id) {
+        crate::block::contact::non_living_land(level, id, new_pos, on, crate::level::SOUND_AMBIENT);
     }
     if expired {
         level.entities.despawn(id);
@@ -573,9 +584,8 @@ fn fluid_movement(
     pos: Vec3,
     aabb: Aabb,
     v: &mut Vec3,
-) -> (bool, bool) {
-    // `baseTick`: `updateFluidInteraction` (water resets the fall distance, flowing water and
-    // lava push the orb), then `ExperienceOrb.tick` swims up with its eyes in water.
+) -> (bool, bool, bool) {
+    // `baseTick`: `updateFluidInteraction` (flowing water and lava push the orb), then `ExperienceOrb.tick` swims up with its eyes in water.
     let eye = Vec3::new(pos.x, pos.y + f64::from(0.425_f32), pos.z);
     let (contact, currents) = crate::mob::living::fluid_currents(
         level,
@@ -583,18 +593,12 @@ fn fluid_movement(
         aabb,
         eye,
     );
+    // 26.4 no longer ends the fall here: the fluids' fall distance multiplier does.
     let in_water = contact.in_water();
-    if in_water {
-        data.fall_distance = 0.0;
-        if let Some(pushed) = currents.water.push(*v, 0.014) {
-            *v = pushed;
-        }
-    }
-    if contact.in_lava()
-        && let Some(pushed) = currents.lava.push(*v, lava_current_scale(level))
-    {
-        *v = pushed;
-    }
+    let in_lava = contact.in_lava();
+    let fluids = (in_water, in_lava);
+    *v = currents.apply(*v, fluids, data.fluid_tracked, lava_current_scale(level));
+    data.fluid_tracked = contact.tracked();
     let colliding = collides_any(level, id, &aabb);
     if contact.eye_in_water {
         // `setUnderwaterMovement` (float constants).
@@ -607,15 +611,20 @@ fn fluid_movement(
     }
     let feet = BlockPos::new(floor(pos.x), floor(pos.y), floor(pos.z));
     if crate::block::fluid::is_lava(level.fluid(feet)) {
-        // `this.random`: the orb's own random.
-        let mut r = LegacyRandom::from_state(data.random_state);
+        // 26.4 `setSynchronizedRandomSeed`: a random seeded from the low UUID bits and the
+        // game time, not the orb's own one.
+        let low = level.entities.store.get(id).map_or(0, |e| {
+            u64::try_from(e.uuid() & u128::from(u64::MAX))
+                .unwrap_or(0)
+                .cast_signed()
+        });
+        let mut r = LegacyRandom::new(low ^ level.game_time());
         let x = (r.next_float() - r.next_float()) * 0.2;
         let z = (r.next_float() - r.next_float()) * 0.2;
-        data.random_state = r.state();
         let y = 0.2_f32;
         *v = Vec3::new(f64::from(x), f64::from(y), f64::from(z));
     }
-    (in_water, colliding)
+    (in_water, in_lava, colliding)
 }
 
 /// An orb in blocks whose next move collides moves towards the closest space; whether it
@@ -648,7 +657,7 @@ fn move_out_of_blocks(
 }
 
 /// `Entity.move` of `delta`: the collided move, the velocity after the collisions and the
-/// block speed factor; `(new_pos, movement, below)`.
+/// block speed factor; `(new_pos, below)`.
 #[inline]
 fn move_and_collide(
     level: &Level,
@@ -657,7 +666,7 @@ fn move_and_collide(
     aabb: Aabb,
     delta: Vec3,
     v: &mut Vec3,
-) -> (Vec3, Vec3, bool) {
+) -> (Vec3, bool) {
     let solid = crate::block::falling::solid_boxes(level, id, aabb, delta);
     let movement = crate::block::falling::collide(&level.view(), aabb, delta, &solid);
     // `Entity.move` keeps the position when the collision left almost nothing of the motion.
@@ -692,7 +701,7 @@ fn move_and_collide(
         0.999_999,
     ));
     *v = Vec3::new(v.x * factor, v.y, v.z * factor);
-    (new_pos, movement, below)
+    (new_pos, below)
 }
 
 /// What the blocks on an orb's way do (`applyEffectsFromBlocks`).
@@ -707,6 +716,8 @@ struct InsideWalk {
     bubbles: [Option<(BlockPos, soulshale_data::block::BlockState)>; 4],
     /// `makeStuckInBlock` of cobweb and powder snow (the last one on the way).
     stuck: Option<Vec3>,
+    /// `visitedFluidDuringMovement` of water.
+    water_visited: bool,
 }
 
 /// `applyEffectsFromBlocks`: the blocks on the way (one walk; bubble columns act at once,
@@ -723,6 +734,7 @@ fn walk_inside(level: &Level, id: EntityId, pos: Vec3, new_pos: Vec3) -> InsideW
     let mut bubbles = [None; 4];
     // `makeStuckInBlock` of cobweb and powder snow (the last one on the way).
     let mut stuck = None;
+    let mut water_visited = false;
     if let Some(dims) = dims {
         let way = [crate::survival::inside::Movement::plain(pos, new_pos)];
         let view = level.view();
@@ -741,6 +753,7 @@ fn walk_inside(level: &Level, id: EntityId, pos: Vec3, new_pos: Vec3) -> InsideW
                     lava = true;
                 } else if facts().is_water(fluid) {
                     extinguish = true;
+                    water_visited = true;
                 }
             }
             if cell.in_block {
@@ -785,6 +798,7 @@ fn walk_inside(level: &Level, id: EntityId, pos: Vec3, new_pos: Vec3) -> InsideW
         reacting,
         bubbles,
         stuck,
+        water_visited,
     }
 }
 

@@ -393,16 +393,16 @@ Soulshale has its own [SemVer](https://semver.org) version (`version` of `[works
 in `Cargo.toml`) with the Minecraft version it targets attached as build metadata; the Minecraft
 version is the `id` pinned in `data/vanilla/version.toml` (`cargo xtask version update`), never
 written by hand. `soulshale --version` and the first log line show both and the commit, e.g.
-`Soulshale 0.1.0-beta.1 (Minecraft 26.3, 3bd22ae)`.
+`Soulshale 0.1.0-beta.1 (Minecraft 26.4, 3bd22ae)`.
 
 | What | Scheme | Example |
 |---|---|---|
-| Git tag, GitHub release | `v<version>+mc<minecraft>` | `v0.1.0-beta.1+mc26.3` |
-| Release archive | `soulshale-<version>-mc<minecraft>-<os>-<arch>.<tar.xz\|zip>` (`.tar.gz` up to 0.1.0-beta.11) | `soulshale-0.1.0-beta.1-mc26.3-windows-x86_64.zip` |
-| Bare server binary (without archive) | `soulshale-<version>-mc<minecraft>-<os>-<arch>[.exe]` | `soulshale-0.1.0-beta.1-mc26.3-linux-x86_64`, `soulshale-0.1.0-beta.1-mc26.3-windows-x86_64.exe` |
-| All platforms in one zip | `soulshale-<version>-mc<minecraft>-all-platforms.zip` | `soulshale-0.1.0-beta.1-mc26.3-all-platforms.zip` |
-| Docker tag, immutable | `<version>-mc<minecraft>` | `0.1.0-beta.1-mc26.3` |
-| Docker tag, newest of a channel for a Minecraft version | `mc<minecraft>-<channel>`, stable: `mc<minecraft>` | `mc26.3-beta`, `mc26.3` |
+| Git tag, GitHub release | `v<version>+mc<minecraft>` | `v0.1.0-beta.1+mc26.4` |
+| Release archive | `soulshale-<version>-mc<minecraft>-<os>-<arch>.<tar.xz\|zip>` (`.tar.gz` up to 0.1.0-beta.11) | `soulshale-0.1.0-beta.1-mc26.4-windows-x86_64.zip` |
+| Bare server binary (without archive) | `soulshale-<version>-mc<minecraft>-<os>-<arch>[.exe]` | `soulshale-0.1.0-beta.1-mc26.4-linux-x86_64`, `soulshale-0.1.0-beta.1-mc26.4-windows-x86_64.exe` |
+| All platforms in one zip | `soulshale-<version>-mc<minecraft>-all-platforms.zip` | `soulshale-0.1.0-beta.1-mc26.4-all-platforms.zip` |
+| Docker tag, immutable | `<version>-mc<minecraft>` | `0.1.0-beta.1-mc26.4` |
+| Docker tag, newest of a channel for a Minecraft version | `mc<minecraft>-<channel>`, stable: `mc<minecraft>` | `mc26.4-beta`, `mc26.4` |
 | Docker tag, newest of a channel | `<channel>` | `beta` |
 | Docker tag, newest release | `latest` | `latest` |
 

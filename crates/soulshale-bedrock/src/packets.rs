@@ -463,13 +463,16 @@ pub fn entity_flags(sneaking: bool, sprinting: bool) -> i64 {
 }
 
 /// `network_settings`: deflate above `threshold` bytes.
-pub fn network_settings(threshold: u16) -> Vec<u8> {
+pub fn network_settings(threshold: u16, v: &Version) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(&threshold.to_le_bytes());
     out.extend_from_slice(&0u16.to_le_bytes());
     out.push(0);
     out.push(0);
     out.extend_from_slice(&0f32.to_le_bytes());
+    if !v.before_26_70() {
+        out.push(0); // SCTP recovery profile: default
+    }
     out
 }
 

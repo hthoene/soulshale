@@ -164,14 +164,27 @@ pub(super) fn mushroom_random_tick(level: &mut Level, state: BlockState, pos: Bl
     let mut pos = pos;
     let mut offset = random_offset(level, pos);
     for _ in 0..4 {
-        if level.block(offset).is_air() && level.can_survive(state, offset) {
+        if mushroom_can_spread_to(level, offset) {
             pos = offset;
         }
         offset = random_offset(level, pos);
     }
-    if level.block(offset).is_air() && level.can_survive(state, offset) {
+    if mushroom_can_spread_to(level, offset) {
         he::set_block(level, BLOCK_SPREAD, offset, state, update::CLIENTS);
     }
+}
+
+/// `MushroomBlock.canSpreadTo` (26.4): an empty block over a block of
+/// `#overrides_mushroom_light_requirement`, or darker than 13 over a block supporting its
+/// centre.
+fn mushroom_can_spread_to(level: &Level, pos: BlockPos) -> bool {
+    if !level.block(pos).is_air() {
+        return false;
+    }
+    let below = level.block(pos.below());
+    super::place::tags::OVERRIDES_MUSHROOM_LIGHT_REQUIREMENT.has(below)
+        || (level.raw_brightness(pos) < 13
+            && soulshale_worldgen::behaviour::can_support_center(level, pos.below(), Direction::Up))
 }
 
 fn random_offset(level: &mut Level, pos: BlockPos) -> BlockPos {

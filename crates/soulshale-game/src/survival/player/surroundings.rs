@@ -21,26 +21,32 @@ pub(super) fn update_fluids(
         if !was_in_water && !player.survival.first_tick && player.game_mode != GameMode::Spectator {
             water_splash(entity, env);
         }
-        // `isPushedByFluid` (not flying): `applyCurrentTo(WATER, 0.014)`.
-        if !player.survival.flying && player.game_mode != GameMode::Spectator {
-            push_by_fluid(entity, env, true, 0.014);
-        }
     }
-    // `applyCurrentTo(LAVA, ...)`: three times as hard where lava is fast (the Nether).
-    if contact.in_lava() && !player.survival.flying && player.game_mode != GameMode::Spectator {
-        let scale = if env.dimension == "minecraft:the_nether" {
-            0.007
-        } else {
-            0.002_333_333_333_333_333_5
-        };
-        push_by_fluid(entity, env, false, scale);
+    // `isPushedByFluid` (not flying): `applyCurrentsTo` sums the impulses of water (0.014) and
+    // lava (three times as hard where lava is fast, the Nether).
+    let pushed = !player.survival.flying && player.game_mode != GameMode::Spectator;
+    if pushed && (contact.in_water() || contact.in_lava()) {
+        let mut impulse = Vec3::ZERO;
+        if contact.in_water() {
+            impulse = impulse + fluid_impulse(entity, env, true, 0.014);
+        }
+        if contact.in_lava() {
+            let scale = if env.dimension == "minecraft:the_nether" {
+                0.007
+            } else {
+                0.002_333_333_333_333_333_5
+            };
+            impulse = impulse + fluid_impulse(entity, env, false, scale);
+        }
+        let old = entity.as_ref().velocity();
+        entity.set_velocity(crate::mob::living::apply_fluid_impulse(old, impulse));
     }
 }
 
-/// `EntityFluidInteraction.update` and `applyCurrentTo(fluid, entity, scale)` for a player:
-/// the flows of the water (or lava) the box touches (scaled by the height of that fluid so far
-/// below 0.4), averaged (other entities take the direction instead).
-fn push_by_fluid(entity: &mut EntityMut<'_>, env: &Env<'_>, water: bool, scale: f64) {
+/// `EntityFluidInteraction.update` and `CurrentAccumulator.getImpulse(entity, scale)` for a
+/// player: the flows of the water (or lava) the box touches (scaled by the height of that
+/// fluid so far below 0.4), averaged (other entities take the direction instead).
+fn fluid_impulse(entity: &EntityMut<'_>, env: &Env<'_>, water: bool, scale: f64) -> Vec3 {
     let e = entity.as_ref();
     let aabb = e.aabb();
     let b = aabb.inflate(-0.001, -0.001, -0.001);
@@ -53,7 +59,7 @@ fn push_by_fluid(entity: &mut EntityMut<'_>, env: &Env<'_>, water: bool, scale: 
             for z in floor(b.min_z)..ceil(b.max_z) {
                 let pos = BlockPos::new(x, y, z);
                 let Some(state) = env.blocks.block_state(pos) else {
-                    return;
+                    return Vec3::ZERO;
                 };
                 let fluid = state.fluid_state();
                 let same = if water {
@@ -80,15 +86,9 @@ fn push_by_fluid(entity: &mut EntityMut<'_>, env: &Env<'_>, water: bool, scale: 
         }
     }
     if count == 0 || sum.length_sqr() < f64::from(1.0e-5_f32) {
-        return;
+        return Vec3::ZERO;
     }
-    let old = e.velocity();
-    let mut impulse = sum * (1.0 / f64::from(count)) * scale;
-    if old.x.abs() < 0.003 && old.z.abs() < 0.003 && impulse.length() < 0.004_500_000_000_000_000_5
-    {
-        impulse = impulse.normalize() * 0.004_500_000_000_000_000_5;
-    }
-    entity.set_velocity(old + impulse);
+    sum * (1.0 / f64::from(count)) * scale
 }
 
 /// `Player.doWaterSplashEffect`: the splash sound and the `splash` game event (the bubble and

@@ -389,7 +389,7 @@ mod tests {
     use crate::survival::damage::DamageSource;
     use soulshale_world::entity::EntityId;
 
-    /// `/kill Bob` on Vanilla 26.3: the death screen packet carries the same message.
+    /// `/kill Bob` on Vanilla (`cargo xtask vectors`): the death screen packet carries the same message.
     #[test]
     fn kill_death_message_matches_vanilla() {
         use soulshale_protocol::packets::play::clientbound::PlayerCombatKill;
@@ -434,7 +434,7 @@ mod tests {
     /// The types the death message tests need (the built-in set lacks the entity sources).
     fn message_types() -> DamageTypes {
         use crate::survival::damage::{DamageType, Effects, Scaling};
-        let t = |id: &str, msg: &str, dm: DeathMessageType, tags: u32| DamageType {
+        let t = |id: &str, msg: &str, dm: DeathMessageType, tags: u64| DamageType {
             id: format!("minecraft:{id}"),
             msg_id: msg.to_owned(),
             scaling: Scaling::Never,

@@ -47,41 +47,42 @@ pub enum DeathMessageType {
 
 /// Damage type tags the game checks (`DamageTypeTags`), as bits.
 pub mod tag {
-    pub const IS_FALL: u32 = 1 << 0;
-    pub const IS_FIRE: u32 = 1 << 1;
-    pub const IS_DROWNING: u32 = 1 << 2;
-    pub const IS_FREEZING: u32 = 1 << 3;
-    pub const IS_LIGHTNING: u32 = 1 << 4;
-    pub const BYPASSES_INVULNERABILITY: u32 = 1 << 5;
-    pub const BYPASSES_ARMOR: u32 = 1 << 6;
-    pub const BYPASSES_COOLDOWN: u32 = 1 << 7;
-    pub const BYPASSES_EFFECTS: u32 = 1 << 8;
-    pub const BYPASSES_RESISTANCE: u32 = 1 << 9;
-    pub const BYPASSES_ENCHANTMENTS: u32 = 1 << 10;
-    pub const NO_IMPACT: u32 = 1 << 11;
-    pub const NO_KNOCKBACK: u32 = 1 << 12;
-    pub const ALWAYS_MOST_SIGNIFICANT_FALL: u32 = 1 << 13;
-    pub const DAMAGES_HELMET: u32 = 1 << 14;
-    pub const PANIC_CAUSES: u32 = 1 << 15;
-    pub const IS_EXPLOSION: u32 = 1 << 16;
-    pub const IS_PROJECTILE: u32 = 1 << 17;
-    pub const BYPASSES_SHIELD: u32 = 1 << 18;
-    pub const PANIC_ENVIRONMENTAL_CAUSES: u32 = 1 << 19;
-    pub const IGNITES_ARMOR_STANDS: u32 = 1 << 20;
-    pub const BURNS_ARMOR_STANDS: u32 = 1 << 21;
-    pub const CAN_BREAK_ARMOR_STAND: u32 = 1 << 22;
-    pub const ALWAYS_KILLS_ARMOR_STANDS: u32 = 1 << 23;
-    pub const SULFUR_CUBE_WITH_BLOCK_IMMUNE_TO: u32 = 1 << 24;
-    pub const BYPASSES_WOLF_ARMOR: u32 = 1 << 25;
-    pub const WITCH_RESISTANT_TO: u32 = 1 << 26;
-    pub const WITHER_IMMUNE_TO: u32 = 1 << 27;
-    pub const AVOIDS_GUARDIAN_THORNS: u32 = 1 << 28;
-    pub const ALWAYS_TRIGGERS_SILVERFISH: u32 = 1 << 29;
-    pub const BURN_FROM_STEPPING: u32 = 1 << 30;
-    pub const NO_ANGER: u32 = 1 << 31;
+    pub const IS_FALL: u64 = 1 << 0;
+    pub const IS_FIRE: u64 = 1 << 1;
+    pub const IS_DROWNING: u64 = 1 << 2;
+    pub const IS_FREEZING: u64 = 1 << 3;
+    pub const IS_LIGHTNING: u64 = 1 << 4;
+    pub const BYPASSES_INVULNERABILITY: u64 = 1 << 5;
+    pub const BYPASSES_ARMOR: u64 = 1 << 6;
+    pub const BYPASSES_COOLDOWN: u64 = 1 << 7;
+    pub const BYPASSES_EFFECTS: u64 = 1 << 8;
+    pub const BYPASSES_RESISTANCE: u64 = 1 << 9;
+    pub const BYPASSES_ENCHANTMENTS: u64 = 1 << 10;
+    pub const NO_IMPACT: u64 = 1 << 11;
+    pub const NO_KNOCKBACK: u64 = 1 << 12;
+    pub const ALWAYS_MOST_SIGNIFICANT_FALL: u64 = 1 << 13;
+    pub const DAMAGES_HELMET: u64 = 1 << 14;
+    pub const PANIC_CAUSES: u64 = 1 << 15;
+    pub const IS_EXPLOSION: u64 = 1 << 16;
+    pub const IS_PROJECTILE: u64 = 1 << 17;
+    pub const BYPASSES_SHIELD: u64 = 1 << 18;
+    pub const PANIC_ENVIRONMENTAL_CAUSES: u64 = 1 << 19;
+    pub const IGNITES_ARMOR_STANDS: u64 = 1 << 20;
+    pub const BURNS_ARMOR_STANDS: u64 = 1 << 21;
+    pub const CAN_BREAK_ARMOR_STAND: u64 = 1 << 22;
+    pub const ALWAYS_KILLS_ARMOR_STANDS: u64 = 1 << 23;
+    pub const SULFUR_CUBE_WITH_BLOCK_IMMUNE_TO: u64 = 1 << 24;
+    pub const BYPASSES_WOLF_ARMOR: u64 = 1 << 25;
+    pub const WITCH_RESISTANT_TO: u64 = 1 << 26;
+    pub const WITHER_IMMUNE_TO: u64 = 1 << 27;
+    pub const AVOIDS_GUARDIAN_THORNS: u64 = 1 << 28;
+    pub const ALWAYS_TRIGGERS_SILVERFISH: u64 = 1 << 29;
+    pub const BURN_FROM_STEPPING: u64 = 1 << 30;
+    pub const NO_ANGER: u64 = 1 << 31;
+    pub const CANNOT_HURT_PERCHING_ENDER_DRAGON: u64 = 1 << 32;
 
     /// Tag names and their bits.
-    pub const NAMES: [(&str, u32); 32] = [
+    pub const NAMES: [(&str, u64); 33] = [
         ("minecraft:is_fall", IS_FALL),
         ("minecraft:is_fire", IS_FIRE),
         ("minecraft:is_drowning", IS_DROWNING),
@@ -132,6 +133,10 @@ pub mod tag {
         ),
         ("minecraft:burn_from_stepping", BURN_FROM_STEPPING),
         ("minecraft:no_anger", NO_ANGER),
+        (
+            "minecraft:cannot_hurt_perching_ender_dragon",
+            CANNOT_HURT_PERCHING_ENDER_DRAGON,
+        ),
     ];
 }
 
@@ -147,7 +152,7 @@ pub struct DamageType {
     pub effects: Effects,
     pub death_message_type: DeathMessageType,
     /// [`tag`] bits.
-    pub tags: u32,
+    pub tags: u64,
 }
 
 /// A damage type by its network id (index in the registry).
@@ -200,7 +205,7 @@ pub struct DamageTypes {
 }
 
 /// The built-in types of Vanilla 26.3 with their values, for servers without data packs (tests).
-const BUILT_IN: &[(&str, &str, Scaling, f32, Effects, DeathMessageType, u32)] = {
+const BUILT_IN: &[(&str, &str, Scaling, f32, Effects, DeathMessageType, u64)] = {
     use DeathMessageType as D;
     use Effects as E;
     use Scaling as S;
@@ -322,7 +327,7 @@ impl DamageTypes {
                         exhaustion,
                         effects,
                         death_message_type: dm,
-                        tags: tags | armor_stand_tags(id),
+                        tags: tags | armor_stand_tags(id) | perching_dragon_tags(id),
                     },
                 )
                 .collect(),
@@ -359,13 +364,13 @@ impl DamageTypes {
 
     /// Whether a kind has a tag bit.
     #[inline]
-    pub fn is(&self, kind: DamageKind, tag: u32) -> bool {
+    pub fn is(&self, kind: DamageKind, tag: u64) -> bool {
         self.get(kind).tags & tag != 0
     }
 }
 
 /// The armor stand tags of Vanilla 26.3's built-in types.
-fn armor_stand_tags(id: &str) -> u32 {
+fn armor_stand_tags(id: &str) -> u64 {
     match id {
         "minecraft:in_fire" | "minecraft:campfire" => tag::IGNITES_ARMOR_STANDS,
         "minecraft:on_fire" => tag::BURNS_ARMOR_STANDS,
@@ -378,6 +383,16 @@ fn armor_stand_tags(id: &str) -> u32 {
         | "minecraft:fireball"
         | "minecraft:wither_skull"
         | "minecraft:wind_charge" => tag::ALWAYS_KILLS_ARMOR_STANDS,
+        _ => 0,
+    }
+}
+
+/// `#cannot_hurt_perching_ender_dragon` of Vanilla 26.4's built-in types.
+fn perching_dragon_tags(id: &str) -> u64 {
+    match id {
+        "minecraft:arrow" | "minecraft:thrown" | "minecraft:trident" | "minecraft:wind_charge" => {
+            tag::CANNOT_HURT_PERCHING_ENDER_DRAGON
+        }
         _ => 0,
     }
 }

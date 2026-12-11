@@ -7,7 +7,7 @@
 //! frontend asks the server once per argument ([`Probe`]) and fills them in.
 
 use rustc_hash::FxHashMap;
-use soulshale_protocol::commands::{CommandTree, NodeKind, ParserProps, StringKind};
+use soulshale_protocol::commands::{CommandTree, NodeKind, ParserProps, StringKind, Suggestions};
 
 use crate::io;
 
@@ -122,12 +122,10 @@ impl Builder {
     fn argument(&mut self, name: &str, parser: &soulshale_protocol::commands::Parser) -> Param {
         let simple = |kind: u32| VALID | kind;
         let kind = match (parser.name, &parser.props) {
-            ("brigadier:bool", _) => ENUM | VALID | self.enumeration("Boolean", ["true", "false"]),
-            ("brigadier:integer" | "brigadier:long", _) => simple(arg::INT),
-            ("brigadier:float" | "brigadier:double", _) => simple(arg::FLOAT),
-            ("brigadier:string", ParserProps::String(StringKind::GreedyPhrase)) => {
-                simple(arg::RAW_TEXT)
-            }
+            ("minecraft:bool", _) => ENUM | VALID | self.enumeration("Boolean", ["true", "false"]),
+            ("minecraft:integer" | "minecraft:long", _) => simple(arg::INT),
+            ("minecraft:float" | "minecraft:double", _) => simple(arg::FLOAT),
+            (_, ParserProps::String(StringKind::GreedyPhrase)) => simple(arg::RAW_TEXT),
             ("minecraft:entity" | "minecraft:game_profile" | "minecraft:score_holder", _) => {
                 simple(arg::TARGET)
             }
@@ -170,10 +168,10 @@ impl Builder {
 /// A text that parses as the argument, to ask for the suggestions of later arguments.
 fn sample(parser: &soulshale_protocol::commands::Parser) -> Option<&'static str> {
     Some(match (parser.name, &parser.props) {
-        ("brigadier:bool", _) => "true",
-        ("brigadier:integer" | "brigadier:long" | "brigadier:float" | "brigadier:double", _) => "0",
-        ("brigadier:string", ParserProps::String(StringKind::GreedyPhrase)) => return None,
-        ("brigadier:string", _) => "x",
+        ("minecraft:bool", _) => "true",
+        ("minecraft:integer" | "minecraft:long" | "minecraft:float" | "minecraft:double", _) => "0",
+        (_, ParserProps::String(StringKind::GreedyPhrase)) => return None,
+        (_, ParserProps::String(_)) => "x",
         ("minecraft:entity" | "minecraft:game_profile" | "minecraft:score_holder", _) => "@s",
         ("minecraft:vec3" | "minecraft:block_pos", _) => "~ ~ ~",
         ("minecraft:vec2" | "minecraft:column_pos", _) => "~ ~",
@@ -231,7 +229,7 @@ fn walk(
             }) => {
                 let asks = suggestions
                     .as_ref()
-                    .is_some_and(|s| s.as_str() == "minecraft:ask_server");
+                    .is_some_and(|s| *s == Suggestions::Type("minecraft:ask_server"));
                 let soft = line.filter(|_| asks).and_then(|l| b.soft_enum(name, l));
                 let param = match soft {
                     Some(i) => Param {
@@ -435,10 +433,7 @@ mod tests {
                             name: "minecraft:resource_location",
                             props: ParserProps::None,
                         },
-                        suggestions: Some(
-                            soulshale_protocol::types::Identifier::new("minecraft:ask_server")
-                                .unwrap(),
-                        ),
+                        suggestions: Some(Suggestions::named("minecraft:ask_server")),
                     },
                     true,
                     vec![],

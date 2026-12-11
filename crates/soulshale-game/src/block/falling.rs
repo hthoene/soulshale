@@ -339,13 +339,14 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[must_use]
 pub struct Resume {
+    /// The velocity after the move and the effects of the blocks.
     velocity: Vec3,
-    /// The movement `move` was asked for (the velocity, slowed by a cobweb or powder snow).
-    delta: Vec3,
     moved: Vec3,
     new_pos: Vec3,
-    on_pos: BlockPos,
     time: i32,
+    horizontal: bool,
+    vertical: bool,
+    on_ground: bool,
 }
 
 /// `FallingBlockEntity.tick` up to the landing damage: returns `Some` when the falling block
@@ -410,78 +411,13 @@ fn tick_move(level: &mut Level, id: EntityId) -> Option<Resume> {
         entity.set_pos(new_pos);
         entity.set_flags(EntityFlags::ON_GROUND, on_ground);
     }
-    // `Entity.checkFallDamage`: falling blocks never update their water state.
+    // `getOnPosLegacy` and its state before `stepOn`.
     let on_pos = BlockPos::containing(new_pos.x, new_pos.y - f64::from(0.2_f32), new_pos.z);
-    if moved.y < 0.0 {
-        let dy = f64::from(moved.y as f32);
-        if let Some(d) = level.entities.falling_block_mut(id) {
-            d.fall_distance -= dy;
-        }
-    }
-    if on_ground {
-        let distance = level
-            .entities
-            .falling_block(id)
-            .map_or(0.0, |d| d.fall_distance);
-        // Paper's `EntityLandEvent`: cancelled, the landing does nothing.
-        if distance > 0.0
-            && let Some(distance) =
-                crate::gameplay_actions::entity_land(level, &level.entities, id, on_pos, distance)
-        {
-            let on_state = level.block(on_pos);
-            if on_state.is(ids::HONEY_BLOCK) {
-                super::contact::honey_fall_on(level, id, crate::level::SOUND_NEUTRAL);
-            }
-            if let Some(distance) = falling_block_fall_on(level, on_state, distance) {
-                falling_block_fall_damage(level, id, distance);
-            }
-            level.game_event(
-                crate::level::game_event::events().hit_ground,
-                new_pos,
-                crate::level::game_event::GameEventContext {
-                    source: Some(id),
-                    affected: Some(on_state),
-                    owner: None,
-                },
-            );
-        }
-        if let Some(d) = level.entities.falling_block_mut(id) {
-            d.fall_distance = 0.0;
-        }
-    }
-    Some(Resume {
-        velocity,
-        delta,
-        moved,
-        new_pos,
-        on_pos,
-        time,
-    })
-}
-
-/// The rest of `FallingBlockEntity.tick` after [`tick_until_hurt`]: the effects of the blocks
-/// on the way, `handlePortal` and the landing.
-pub fn resume_tick(
-    level: &mut Level,
-    id: EntityId,
-    r: Resume,
-    in_end: bool,
-    cx: &mut crate::mob::MobContext,
-) {
-    let Resume {
-        mut velocity,
-        delta,
-        moved,
-        new_pos,
-        on_pos,
-        time,
-    } = r;
-    let vertical = moved.y != delta.y;
+    let on_state = level.block(on_pos);
     // `Mth.equal`: within the float 1.0E-5F.
     let equal = |a: f64, b: f64| (b - a).abs() < f64::from(1.0e-5_f32);
     let (x_collision, z_collision) = (!equal(delta.x, moved.x), !equal(delta.z, moved.z));
     let horizontal = x_collision || z_collision;
-    let on_ground = vertical && delta.y < 0.0;
     // `restituteMovementAfterCollisions` without bounciness: `-v * 0.0` keeps the sign bit.
     if x_collision {
         velocity.x = -velocity.x * 0.0;
@@ -523,9 +459,81 @@ pub fn resume_tick(
         )];
         velocity = inside_blocks(level, id, dims, &way, velocity);
         if !level.entities.store.contains(id) {
-            return;
+            return None;
         }
     }
+    // 26.4 `updateFallDistanceAndCheckFallDamage` at the end of `applyEffectsFromBlocks`: the
+    // height moved, in double, times the fluids' multiplier (falling blocks never update their
+    // fluids: water once touched on the way ends every later fall), then the landing on the
+    // block below as it was before `stepOn`.
+    let dy = new_pos.y - pos.y;
+    if let Some(d) = level.entities.falling_block_mut(id) {
+        if dy < 0.0 {
+            d.fall_distance -= dy;
+        }
+        if d.water_touched {
+            d.fall_distance = 0.0;
+        }
+    }
+    if on_ground {
+        let distance = level
+            .entities
+            .falling_block(id)
+            .map_or(0.0, |d| d.fall_distance);
+        // Paper's `EntityLandEvent`: cancelled, the landing does nothing.
+        if distance > 0.0
+            && let Some(distance) =
+                crate::gameplay_actions::entity_land(level, &level.entities, id, on_pos, distance)
+        {
+            if on_state.is(ids::HONEY_BLOCK) {
+                super::contact::honey_fall_on(level, id, crate::level::SOUND_NEUTRAL);
+            }
+            if let Some(distance) = falling_block_fall_on(level, on_state, distance) {
+                falling_block_fall_damage(level, id, distance);
+            }
+            level.game_event(
+                crate::level::game_event::events().hit_ground,
+                new_pos,
+                crate::level::game_event::GameEventContext {
+                    source: Some(id),
+                    affected: Some(on_state),
+                    owner: None,
+                },
+            );
+        }
+        if let Some(d) = level.entities.falling_block_mut(id) {
+            d.fall_distance = 0.0;
+        }
+    }
+    Some(Resume {
+        velocity,
+        moved,
+        new_pos,
+        time,
+        horizontal,
+        vertical,
+        on_ground,
+    })
+}
+
+/// The rest of `FallingBlockEntity.tick` after [`tick_until_hurt`]: the effects of the blocks
+/// on the way, `handlePortal` and the landing.
+pub fn resume_tick(
+    level: &mut Level,
+    id: EntityId,
+    r: Resume,
+    in_end: bool,
+    cx: &mut crate::mob::MobContext,
+) {
+    let Resume {
+        velocity,
+        moved,
+        new_pos,
+        time,
+        horizontal,
+        vertical,
+        on_ground,
+    } = r;
     // `handlePortal` right after `applyEffectsFromBlocks` (which entered the portals).
     let Some(duplicate) = handle_portal(level, id, velocity, in_end, cx) else {
         return;
@@ -681,7 +689,7 @@ fn land(level: &mut Level, id: EntityId, l: Landing) -> (bool, Vec3) {
             let would_survive = level.can_survive(data.state, block_pos) && !would_continue;
             if may_replace && would_survive {
                 let mut state = data.state;
-                if level.fluid(block_pos).info().fluid == fluid::WATER
+                if level.fluid(block_pos).is_source_of(fluid::WATER)
                     && let Some(waterlogged) = state.with("waterlogged", "true")
                 {
                     state = waterlogged;
@@ -757,15 +765,24 @@ fn inside_blocks(
         Hook(BlockPos),
     }
     let mut hits = Vec::new();
+    let mut water = false;
     {
         let view = level.view();
+        let facts = crate::survival::blocks::fluid_facts();
         let walker = crate::survival::inside::Walker {
             blocks: &view,
-            facts: None,
+            facts: Some(facts),
             dims,
             fast_fall: false,
         };
         walker.walk(way, |cell| {
+            // `visitedFluidDuringMovement`.
+            if cell.in_fluid && facts.is_water(cell.state.fluid_state()) {
+                water = true;
+            }
+            if !cell.in_block {
+                return true;
+            }
             let block = cell.state.block();
             if block == ids::BUBBLE_COLUMN {
                 if cell.precise {
@@ -781,6 +798,9 @@ fn inside_blocks(
             }
             true
         });
+    }
+    if water && let Some(d) = level.entities.falling_block_mut(id) {
+        d.water_touched = true;
     }
     for hit in hits {
         if !level.entities.store.contains(id) {

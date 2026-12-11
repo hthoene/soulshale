@@ -27,6 +27,7 @@ pub(super) fn position_sync(
         velocity: core.velocity[row],
         y_rot: rot.y_rot,
         x_rot: rot.x_rot,
+        y_head_rot: rot.y_head_rot,
         on_ground: flags.contains(EntityFlags::ON_GROUND),
     };
     out.push(entry.id, entry.network_id, update, span);
@@ -115,6 +116,7 @@ pub(super) fn move_packet(
                 velocity: core.velocity[row],
                 y_rot: rot.y_rot,
                 x_rot: rot.x_rot,
+                y_head_rot: rot.y_head_rot,
                 on_ground,
             });
             sent_pos = true;

@@ -61,7 +61,7 @@ public final class AquiferGoldens {
     root.add("carve_columns", columns);
     JsonArray chunks = new JsonArray();
     for (long seed : SEEDS) {
-      RandomState randomState = RandomState.create(lookup.lookupOrThrow(Registries.NOISE), seed, settings);
+      RandomState randomState = RandomState.createForTesting(lookup.lookupOrThrow(Registries.NOISE), seed, settings);
       for (int[] c : CHUNKS) {
         chunks.add(chunk(settings, randomState, picker, seed, c[0], c[1]));
       }
@@ -83,7 +83,7 @@ public final class AquiferGoldens {
     o.addProperty("seed", seed);
     o.addProperty("x", chunkX);
     o.addProperty("z", chunkZ);
-    try (NoiseChunk noiseChunk = new NoiseChunk(randomState, null, settings, picker, Blender.empty(), volume)) {
+    try (NoiseChunk noiseChunk = new NoiseChunk(randomState, volume, net.minecraft.util.context.ContextMap.EMPTY, settings.noiseRouter().finalDensity(), settings.aquifers().orElse(null), picker)) {
       Aquifer aquifer = noiseChunk.aquifer();
       DensitySampler.Bound finalDensity = noiseChunk.cachingSamplers().get(settings.noiseRouter().finalDensity());
       long fillHash = 0;

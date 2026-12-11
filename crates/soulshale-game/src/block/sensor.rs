@@ -205,7 +205,7 @@ pub fn daylight_detector_tick(level: &mut Level, pos: BlockPos, state: BlockStat
     }
 }
 
-/// `Mth.cos(value)`: Vanilla's 65536 entry sine table.
+/// `Mth.cos(value)`: Vanilla's sine table.
 fn mth_cos(value: f32) -> f32 {
     soulshale_base::math::cos(f64::from(value))
 }

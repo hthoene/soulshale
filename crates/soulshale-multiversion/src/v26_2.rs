@@ -86,6 +86,13 @@ impl Maps for StaticMaps {
             .and_then(|t| u16::try_from(t).ok())
     }
 
+    fn codec_type(&self, t: u16) -> Option<u16> {
+        // 26.3 numbering → the server's (the newer steps' tables).
+        crate::generated::v26_3::DATA_COMPONENT_TYPE
+            .newer(i32::from(t))
+            .and_then(|t| u16::try_from(t).ok())
+    }
+
     fn convert(&self, t: u16, value: &[u8], out: &mut Vec<u8>) -> Option<Result<()>> {
         (i32::from(t) == g::NEW_DATA_COMPONENT_TYPE_POT_DECORATIONS)
             .then(|| pot_decorations(value, out))

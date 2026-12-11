@@ -10,6 +10,7 @@
 
 use crate::chunk::Chunk;
 use crate::light::{ChunkLight, LightNibbles, NIBBLE_BYTES};
+use crate::section::Section;
 use crate::wire::{self, write_varint};
 
 /// One bit per section or light section; 256 bits cover the tallest dimension plus borders.
@@ -73,7 +74,7 @@ pub fn encode_chunk_with_sections(
     x: i32,
     z: i32,
     chunk: &Chunk,
-    sections: &[std::sync::Arc<crate::section::Section>],
+    sections: &[std::sync::Arc<Section>],
     block_entities: &[BlockEntityWire<'_>],
 ) {
     debug_assert_eq!(sections.len(), chunk.sections().len());

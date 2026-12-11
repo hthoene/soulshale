@@ -472,7 +472,7 @@ pub fn changed_event(t: &mut Tick<'_, '_>) {
 
 /// `spawnAtLocation(stack, yOffset)`: an item entity at the mob with the default motion.
 pub fn spawn_at_location(t: &mut Tick<'_, '_>, stack: ItemStack, y_offset: f64) {
-    if stack.is_empty() {
+    if stack.is_empty() || crate::item::is_broken(&stack) {
         return;
     }
     let p = t.pos();
