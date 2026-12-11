@@ -1,6 +1,6 @@
 [package]
 name = "soulshale-plugin-host"
-description = "Native plugin host: loading and validation, event bus, handle tables, lifecycle, crash attribution and slot provider adapters."
+description = "Host for Soulshale plugins in any Rust server: loading and validation, event bus, scheduler, handle tables, lifecycle and crash attribution; the server answers the plugin API through traits."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,14 +13,8 @@ publish = false
 [dependencies]
 arc-swap.workspace = true
 soulshale-abi.workspace = true
-soulshale-base.workspace = true
-soulshale-chunk.workspace = true
-soulshale-command.workspace = true
-soulshale-data.workspace = true
 soulshale-nbt.workspace = true
-soulshale-protocol.workspace = true
 libloading.workspace = true
-serde_json.workspace = true
 log.workspace = true
 sha2.workspace = true
 toml.workspace = true
@@ -28,6 +22,21 @@ zip.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_IO",
+    "Win32_System_Kernel",
+    "Win32_System_LibraryLoader",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
 
 [lints]
 workspace = true

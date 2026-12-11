@@ -79,7 +79,7 @@ pub struct PaperState {
     /// Paper's `frictionState`: `None` Vanilla's friction, `Some(false)` none, `Some(true)`
     /// the ground friction also in the air.
     pub friction: Option<bool>,
-    /// More of Paper's state (entities 2.13): wandering traders, withers, bees, cubes,
+    /// More of Paper's state (entities 1.13): wandering traders, withers, bees, cubes,
     /// falling blocks, phantoms and piglins.
     pub more: crate::paper_more::PaperMore,
 }

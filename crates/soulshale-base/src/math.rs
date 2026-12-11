@@ -277,6 +277,17 @@ pub fn floor_mod_d(x: f64, m: f64) -> f64 {
     (x % m + m) % m
 }
 
+/// Java `Math.signum(double)`: a zero (and NaN) stays as it is, where Rust's `signum`
+/// gives ±1.
+#[inline]
+pub fn signum(x: f64) -> f64 {
+    if x == 0.0 || x.is_nan() {
+        x
+    } else {
+        1.0_f64.copysign(x)
+    }
+}
+
 /// `Mth.wrapDegrees(float)`: wraps into `[-180, 180)`.
 #[inline]
 pub fn wrap_degrees_f(degrees: f32) -> f32 {

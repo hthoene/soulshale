@@ -1,4 +1,11 @@
-//! Packet listeners: the plugins' side of the packet tap ([`soulshale_protocol::tap`]).
+//! Packet listeners: the plugins' side of the server's packet pipeline.
+//!
+//! The server tells which packets it can show to listeners through a [`PacketProtocol`] it
+//! hands to [`crate::Settings::packet_protocol`]: the packet names by id, the protocol version
+//! and where it publishes which packet types have listeners ([`PacketProtocol::interest`]).
+//! Its network layer then passes those packets to [`PluginHost::packet_broadcast`],
+//! [`PluginHost::packet_clientbound`] and [`PluginHost::packet_serverbound`] and acts on the
+//! [`Verdict`]. Without a protocol plugins get [`status::UNSUPPORTED`] for packet listeners.
 //!
 //! The host keeps the listeners per protocol state and direction, sorted by priority, and
 //! publishes the packet types that have one as the tap's bit mask. The network layer tests
@@ -16,20 +23,126 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Instant;
 
 use soulshale_abi::network as net;
 use soulshale_abi::{self as abi, Status, status};
-use soulshale_protocol::Packet as _;
-use soulshale_protocol::packets::play::{clientbound::Ping, serverbound::Pong};
-use soulshale_protocol::tap::{
-    Around, Interceptor, Mask, PacketTap, Peer, Stage, Verdict, packet_id,
-};
-use soulshale_protocol::{Direction, State};
 
 use crate::context::CallCtx;
 use crate::{Inner, PluginHost, SendPtr, crash};
+
+/// Protocol facts the packet listeners need from the server, and where they report which
+/// packets they want to see.
+pub trait PacketProtocol: Send + Sync {
+    /// The protocol version packet bodies are encoded for.
+    fn version(&self) -> i32;
+    /// The packet names of a state ([`net::packet_state`]) and direction
+    /// ([`net::packet_direction`]) by id, e.g. `minecraft:set_entity_data`.
+    fn names(&self, state: u32, direction: u32) -> &'static [&'static str];
+    /// The packet types with listeners changed: from now on the network layer passes the
+    /// packets of `wanted` to the host (an entry with id `None` means every packet of its
+    /// state and stage), and no others.
+    fn interest(&self, wanted: &[PacketInterest]);
+}
+
+/// The server's [`PacketProtocol`] in [`crate::Settings`].
+#[derive(Clone)]
+pub struct Protocol(pub Arc<dyn PacketProtocol>);
+
+impl std::fmt::Debug for Protocol {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Protocol")
+    }
+}
+
+/// Where in the network layer listeners see a packet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PacketStage {
+    /// A clientbound packet built once for many receivers, before it is shared
+    /// ([`PluginHost::packet_broadcast`]).
+    Broadcast,
+    /// A clientbound packet for one connection ([`PluginHost::packet_clientbound`]).
+    Receiver,
+    /// A serverbound packet ([`PluginHost::packet_serverbound`]).
+    Serverbound,
+}
+
+/// A packet type listeners want to see.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PacketInterest {
+    /// The stage.
+    pub stage: PacketStage,
+    /// The state ([`net::packet_state`]).
+    pub state: u32,
+    /// The packet id; `None` for every packet of the state.
+    pub id: Option<i32>,
+}
+
+/// What becomes of a packet after the listeners.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// Unchanged.
+    Pass,
+    /// Dropped.
+    Drop,
+    /// Replaced by this body (`id` + fields).
+    Replace(Vec<u8>),
+}
+
+/// The connection a packet belongs to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Peer {
+    /// A number unique to the connection in this process.
+    pub connection: u64,
+    /// The player's UUID; 0 until the login is finished.
+    pub player: u128,
+    /// The remote address; `None` for a virtual connection.
+    pub address: Option<std::net::SocketAddr>,
+}
+
+/// Packet bodies listeners of the receiver stage send right before and after the packet they
+/// saw: to that connection only, past the listeners, in order, also when the packet is
+/// cancelled.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Around {
+    /// Sent before the packet, in this order.
+    pub before: Vec<Vec<u8>>,
+    /// Sent after the packet, in this order.
+    pub after: Vec<Vec<u8>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    Handshake,
+    Status,
+    Login,
+    Configuration,
+    Play,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Direction {
+    Clientbound,
+    Serverbound,
+}
+
+/// A `VarInt` at the start of `body` and its length.
+fn varint(body: &[u8]) -> Option<(i32, usize)> {
+    let mut value = 0u32;
+    for (i, byte) in body.iter().take(5).enumerate() {
+        value |= u32::from(byte & 0x7f) << (7 * i);
+        if byte & 0x80 == 0 {
+            return Some((value.cast_signed(), i + 1));
+        }
+    }
+    None
+}
+
+/// The packet id a body starts with.
+pub fn packet_id(body: &[u8]) -> Option<i32> {
+    varint(body).map(|(id, _)| id)
+}
 
 /// Listeners all plugins of a host may have at once.
 const MAX_LISTENERS: usize = 4096;
@@ -202,9 +315,8 @@ impl PendingTable {
 
 /// The id a `ping` or `pong` body carries when it is one of the host's transactions.
 fn transaction_of(body: &[u8]) -> Option<i32> {
-    let mut reader = soulshale_protocol::Reader::new(body);
-    reader.varint().ok()?;
-    let id = i32::from_be_bytes(reader.array::<4>().ok()?);
+    let (_, len) = varint(body)?;
+    let id = i32::from_be_bytes(body.get(len..len + 4)?.try_into().ok()?);
     (id >= net::transaction_id::FIRST).then_some(id)
 }
 
@@ -271,11 +383,6 @@ impl Transactions {
             p.sent = Instant::now();
         }
     }
-
-    /// The `ping` body of a transaction.
-    pub(crate) fn body(id: i32) -> Vec<u8> {
-        soulshale_protocol::frame::encode_body(&Ping { id })
-    }
 }
 
 /// The packet listeners of a host.
@@ -285,20 +392,67 @@ pub(crate) struct Packets {
     /// unsubscribe.
     tables: RwLock<[List; 10]>,
     next: AtomicU64,
-    pub(crate) tap: Arc<PacketTap>,
+    /// The server's protocol; `None` refuses listeners.
+    protocol: Option<Arc<dyn PacketProtocol>>,
+    /// The ids of the play `ping` (clientbound) and `pong` (serverbound) packets transactions
+    /// use; `None` without them.
+    ping: Option<(i32, i32)>,
     /// The transaction handlers and the transactions on their way.
     pub(crate) transactions: Transactions,
 }
 
-impl Default for Packets {
-    fn default() -> Self {
+impl Packets {
+    pub(crate) fn new(protocol: Option<Arc<dyn PacketProtocol>>) -> Self {
+        let id = |direction, name| {
+            protocol
+                .as_ref()
+                .and_then(|p| position(p.names(net::packet_state::PLAY, direction), name))
+        };
+        let ping = id(net::packet_direction::CLIENTBOUND, "ping")
+            .zip(id(net::packet_direction::SERVERBOUND, "pong"));
         Self {
             tables: RwLock::new(std::array::from_fn(|_| Arc::from([]))),
             next: AtomicU64::new(0),
-            tap: Arc::default(),
+            protocol,
+            ping,
             transactions: Transactions::default(),
         }
     }
+
+    /// The `ping` body of a transaction; `None` when the protocol has no `ping`.
+    pub(crate) fn transaction_body(&self, id: i32) -> Option<Vec<u8>> {
+        let (ping, _) = self.ping?;
+        let mut body = Vec::with_capacity(9);
+        let mut v = ping.cast_unsigned();
+        loop {
+            let byte = (v & 0x7f) as u8;
+            v >>= 7;
+            if v == 0 {
+                body.push(byte);
+                break;
+            }
+            body.push(byte | 0x80);
+        }
+        body.extend_from_slice(&id.to_be_bytes());
+        Some(body)
+    }
+
+    /// The protocol version packet bodies are encoded for.
+    pub(crate) fn protocol_version(&self) -> Result<i32, Status> {
+        self.protocol
+            .as_ref()
+            .map(|p| p.version())
+            .ok_or(status::UNSUPPORTED)
+    }
+}
+
+/// The index of `name` (with or without `minecraft:`) in `names`.
+fn position(names: &[&str], name: &str) -> Option<i32> {
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    names
+        .iter()
+        .position(|n| n.strip_prefix("minecraft:").unwrap_or(n) == name)
+        .and_then(|i| i32::try_from(i).ok())
 }
 
 impl std::fmt::Debug for Packets {
@@ -336,67 +490,72 @@ fn state_of(state: u32) -> Option<State> {
     STATES.get(usize::try_from(state).ok()?).copied()
 }
 
-/// The packet names of a state and direction, by id.
-fn names(direction: Direction, state: State) -> &'static [&'static str] {
-    use soulshale_data::packets as p;
-    match (state, direction) {
-        (State::Handshake, Direction::Serverbound) => &p::handshake::serverbound::NAMES,
-        (State::Handshake, Direction::Clientbound) => &[],
-        (State::Status, Direction::Clientbound) => &p::status::clientbound::NAMES,
-        (State::Status, Direction::Serverbound) => &p::status::serverbound::NAMES,
-        (State::Login, Direction::Clientbound) => &p::login::clientbound::NAMES,
-        (State::Login, Direction::Serverbound) => &p::login::serverbound::NAMES,
-        (State::Configuration, Direction::Clientbound) => &p::configuration::clientbound::NAMES,
-        (State::Configuration, Direction::Serverbound) => &p::configuration::serverbound::NAMES,
-        (State::Play, Direction::Clientbound) => &p::play::clientbound::NAMES,
-        (State::Play, Direction::Serverbound) => &p::play::serverbound::NAMES,
+fn abi_state(state: State) -> u32 {
+    u32::try_from(state_index(state)).unwrap_or(0)
+}
+
+fn abi_direction(direction: Direction) -> u32 {
+    match direction {
+        Direction::Clientbound => net::packet_direction::CLIENTBOUND,
+        Direction::Serverbound => net::packet_direction::SERVERBOUND,
     }
 }
 
-/// The id of a packet name (`set_entity_data` or `minecraft:set_entity_data`).
-pub(crate) fn id_of(direction: u32, state: u32, name: &str) -> Result<i32, Status> {
-    let (Some(direction), Some(state)) = (direction_of(direction), state_of(state)) else {
-        return Err(status::INVALID_ARGUMENT);
-    };
-    let name = name.strip_prefix("minecraft:").unwrap_or(name);
-    names(direction, state)
-        .iter()
-        .position(|n| n.strip_prefix("minecraft:").unwrap_or(n) == name)
-        .and_then(|i| i32::try_from(i).ok())
-        .ok_or(status::NOT_FOUND)
-}
+impl Packets {
+    /// The packet names of a state and direction, by id; none without a protocol.
+    fn names(&self, direction: Direction, state: State) -> &'static [&'static str] {
+        self.protocol
+            .as_ref()
+            .map_or(&[], |p| p.names(abi_state(state), abi_direction(direction)))
+    }
 
-/// The name of a packet id, e.g. `minecraft:set_entity_data`.
-pub(crate) fn name_of(direction: u32, state: u32, id: i32) -> Result<&'static str, Status> {
-    let (Some(direction), Some(state)) = (direction_of(direction), state_of(state)) else {
-        return Err(status::INVALID_ARGUMENT);
-    };
-    usize::try_from(id)
-        .ok()
-        .and_then(|i| names(direction, state).get(i))
-        .copied()
-        .ok_or(status::NOT_FOUND)
-}
+    /// The id of a packet name (`set_entity_data` or `minecraft:set_entity_data`).
+    pub(crate) fn id_of(&self, direction: u32, state: u32, name: &str) -> Result<i32, Status> {
+        let (Some(direction), Some(state)) = (direction_of(direction), state_of(state)) else {
+            return Err(status::INVALID_ARGUMENT);
+        };
+        if self.protocol.is_none() {
+            return Err(status::UNSUPPORTED);
+        }
+        position(self.names(direction, state), name).ok_or(status::NOT_FOUND)
+    }
 
-/// Whether `body` starts with the id of a clientbound play packet and is not too long.
-pub fn sendable(body: &[u8]) -> bool {
-    body.len() <= net::network_limits::MAX_BODY as usize
-        && packet_id(body)
-            .and_then(|id| usize::try_from(id).ok())
-            .is_some_and(|id| id < names(Direction::Clientbound, State::Play).len())
-}
+    /// The name of a packet id, e.g. `minecraft:set_entity_data`.
+    pub(crate) fn name_of(
+        &self,
+        direction: u32,
+        state: u32,
+        id: i32,
+    ) -> Result<&'static str, Status> {
+        let (Some(direction), Some(state)) = (direction_of(direction), state_of(state)) else {
+            return Err(status::INVALID_ARGUMENT);
+        };
+        if self.protocol.is_none() {
+            return Err(status::UNSUPPORTED);
+        }
+        usize::try_from(id)
+            .ok()
+            .and_then(|i| self.names(direction, state).get(i))
+            .copied()
+            .ok_or(status::NOT_FOUND)
+    }
 
-/// Whether `body` is a serverbound play packet that decodes (the connection decodes it again
-/// after the packet listeners).
-pub fn receivable(body: &[u8]) -> bool {
-    body.len() <= net::network_limits::MAX_BODY as usize
-        && soulshale_protocol::sets::ServerboundPlay::decode(body).is_ok()
+    /// Whether `body` starts with the id of a clientbound play packet and is not too long.
+    pub(crate) fn sendable(&self, body: &[u8]) -> bool {
+        body.len() <= net::network_limits::MAX_BODY as usize
+            && packet_id(body)
+                .and_then(|id| usize::try_from(id).ok())
+                .is_some_and(|id| id < self.names(Direction::Clientbound, State::Play).len())
+    }
 }
 
 impl Packets {
-    /// Publishes the packet types with listeners to the tap.
+    /// Publishes the packet types with listeners to the server.
     fn publish(&self, tables: &[List; 10]) {
-        let mut mask = Mask::default();
+        let Some(protocol) = &self.protocol else {
+            return;
+        };
+        let mut wanted = Vec::new();
         for direction in [Direction::Clientbound, Direction::Serverbound] {
             for state in STATES {
                 let Some(list) = tables.get(table(direction, state)) else {
@@ -404,25 +563,38 @@ impl Packets {
                 };
                 for listener in list.iter() {
                     let stage = match direction {
-                        Direction::Serverbound => Stage::Serverbound,
-                        Direction::Clientbound if listener.broadcast() => Stage::Broadcast,
-                        Direction::Clientbound => Stage::Receiver,
+                        Direction::Serverbound => PacketStage::Serverbound,
+                        Direction::Clientbound if listener.broadcast() => PacketStage::Broadcast,
+                        Direction::Clientbound => PacketStage::Receiver,
                     };
-                    if listener.id == net::packet_id::ANY {
-                        mask.set_all(stage, state);
-                    } else {
-                        mask.set(stage, state, listener.id);
+                    let interest = PacketInterest {
+                        stage,
+                        state: abi_state(state),
+                        id: (listener.id != net::packet_id::ANY).then_some(listener.id),
+                    };
+                    if !wanted.contains(&interest) {
+                        wanted.push(interest);
                     }
                 }
             }
         }
         // Transactions: their `ping` is timed when its connection writes it, their `pong`
         // answers the plugin.
-        if self.transactions.active.load(Ordering::Relaxed) {
-            mask.set(Stage::Receiver, State::Play, Ping::ID);
-            mask.set(Stage::Serverbound, State::Play, Pong::ID);
+        if self.transactions.active.load(Ordering::Relaxed)
+            && let Some((ping, pong)) = self.ping
+        {
+            for (stage, id) in [
+                (PacketStage::Receiver, ping),
+                (PacketStage::Serverbound, pong),
+            ] {
+                wanted.push(PacketInterest {
+                    stage,
+                    state: net::packet_state::PLAY,
+                    id: Some(id),
+                });
+            }
         }
-        self.tap.store(&mask);
+        protocol.interest(&wanted);
     }
 
     /// Adds a transaction handler.
@@ -431,6 +603,9 @@ impl Packets {
         plugin: &crate::Plugin,
         spec: &net::TransactionSpec,
     ) -> Result<u64, Status> {
+        if self.ping.is_none() {
+            return Err(status::UNSUPPORTED);
+        }
         let tables = self.tables.write().unwrap_or_else(PoisonError::into_inner);
         let mut handlers = self
             .transactions
@@ -500,6 +675,9 @@ impl Packets {
         else {
             return Err(status::INVALID_ARGUMENT);
         };
+        if self.protocol.is_none() {
+            return Err(status::UNSUPPORTED);
+        }
         let known = net::packet_listen::BROADCAST
             | net::packet_listen::IGNORE_CANCELLED
             | net::packet_listen::CONCURRENT;
@@ -510,7 +688,7 @@ impl Packets {
         if spec.flags & net::packet_listen::BROADCAST != 0 && direction == Direction::Serverbound {
             return Err(status::INVALID_ARGUMENT);
         }
-        let count = names(direction, state).len();
+        let count = self.names(direction, state).len();
         let valid =
             spec.id == net::packet_id::ANY || usize::try_from(spec.id).is_ok_and(|id| id < count);
         if !valid {
@@ -640,7 +818,7 @@ unsafe extern "C" fn packet_set(_state: *mut c_void, body: abi::Bytes) -> Status
 /// plugin.
 struct OutState<'a> {
     around: Option<RefCell<&'a mut Around>>,
-    transactions: &'a Transactions,
+    packets: &'a Packets,
     player: u128,
     plugin: Cell<u32>,
 }
@@ -656,7 +834,7 @@ unsafe extern "C" fn packet_insert(state: *mut c_void, place: u32, body: abi::By
     }
     // SAFETY: the plugin passes bytes valid for the call.
     let body = unsafe { std::slice::from_raw_parts(body.ptr, body.len) };
-    if !sendable(body) {
+    if !state.packets.sendable(body) {
         return status::INVALID_ARGUMENT;
     }
     insert(state, place, body.to_vec())
@@ -687,15 +865,19 @@ unsafe extern "C" fn packet_transaction(state: *mut c_void, place: u32, out: *mu
     if state.around.is_none() || state.player == 0 {
         return status::WRONG_PHASE;
     }
-    let Some(id) = state.transactions.open(state.plugin.get(), state.player) else {
+    let transactions = &state.packets.transactions;
+    let Some(id) = transactions.open(state.plugin.get(), state.player) else {
         return status::WRONG_PHASE;
     };
-    let s = insert(state, place, Transactions::body(id));
+    let s = state
+        .packets
+        .transaction_body(id)
+        .map_or(status::UNSUPPORTED, |body| insert(state, place, body));
     if s == status::OK {
         // SAFETY: non-null; the plugin passes a valid output for the call.
         unsafe { out.write(id) };
     } else {
-        state.transactions.cancel(state.player, id);
+        transactions.cancel(state.player, id);
     }
     s
 }
@@ -704,12 +886,7 @@ impl Inner {
     /// A `ping` or `pong` of a transaction: a `ping` is timed, a `pong` answers its plugin
     /// and goes no further (`Some(Drop)`).
     #[cold]
-    fn transaction(
-        &self,
-        direction: Direction,
-        peer: Peer,
-        body: &[u8],
-    ) -> Option<Verdict<Vec<u8>>> {
+    fn transaction(&self, direction: Direction, peer: Peer, body: &[u8]) -> Option<Verdict> {
         let id = transaction_of(body)?;
         let transactions = &self.packets.transactions;
         if direction == Direction::Clientbound {
@@ -763,11 +940,12 @@ impl Inner {
         peer: Option<Peer>,
         body: &[u8],
         around: Option<&mut Around>,
-    ) -> Verdict<Vec<u8>> {
+    ) -> Verdict {
         if state == State::Play
             && let Some(peer) = peer
-            && ((direction == Direction::Clientbound && id == Ping::ID)
-                || (direction == Direction::Serverbound && id == Pong::ID))
+            && let Some((ping, pong)) = self.packets.ping
+            && ((direction == Direction::Clientbound && id == ping)
+                || (direction == Direction::Serverbound && id == pong))
             && self.packets.transactions.active.load(Ordering::Relaxed)
             && let Some(verdict) = self.transaction(direction, peer, body)
         {
@@ -782,7 +960,7 @@ impl Inner {
         let address = address_text(peer.address, &mut text);
         let out_state = OutState {
             around: around.filter(|_| state == State::Play).map(RefCell::new),
-            transactions: &self.packets.transactions,
+            packets: &self.packets,
             player: peer.player,
             plugin: Cell::new(0),
         };
@@ -815,15 +993,12 @@ impl Inner {
             }
             let mut event = net::PacketEvent {
                 size: abi::size_of::<net::PacketEvent>(),
-                direction: match direction {
-                    Direction::Clientbound => net::packet_direction::CLIENTBOUND,
-                    Direction::Serverbound => net::packet_direction::SERVERBOUND,
-                },
-                state: u32::try_from(state_index(state)).unwrap_or(0),
+                direction: abi_direction(direction),
+                state: abi_state(state),
                 id: packet_id(current).unwrap_or(id),
                 cancelled,
                 flags,
-                protocol: soulshale_protocol::PROTOCOL_VERSION,
+                protocol: self.packets.protocol_version().unwrap_or(0),
                 connection: peer.connection,
                 player: abi::Uuid::from_u128(peer.player),
                 body: abi::Bytes {
@@ -863,31 +1038,30 @@ impl Inner {
     }
 }
 
-/// The tap's way into a host.
-pub(crate) struct Bridge(pub(crate) Weak<Inner>);
-
-impl Interceptor for Bridge {
-    fn broadcast(&self, state: State, id: i32, body: &[u8]) -> Verdict<Vec<u8>> {
-        match self.0.upgrade() {
-            Some(inner) => inner.packet(Direction::Clientbound, state, id, None, body, None),
+impl PluginHost {
+    /// Runs the broadcast-stage listeners on a clientbound packet built once for many
+    /// receivers (`state` from [`net::packet_state`]).
+    pub fn packet_broadcast(&self, state: u32, id: i32, body: &[u8]) -> Verdict {
+        match state_of(state) {
+            Some(state) => self
+                .inner
+                .packet(Direction::Clientbound, state, id, None, body, None),
             None => Verdict::Pass,
         }
     }
 
-    fn clientbound(&self, peer: Peer, state: State, id: i32, body: &[u8]) -> Verdict<Vec<u8>> {
-        self.clientbound_around(peer, state, id, body, &mut Around::default())
-    }
-
-    fn clientbound_around(
+    /// Runs the receiver-stage listeners on a clientbound packet for one connection; they may
+    /// add packets around it.
+    pub fn packet_clientbound(
         &self,
         peer: Peer,
-        state: State,
+        state: u32,
         id: i32,
         body: &[u8],
         around: &mut Around,
-    ) -> Verdict<Vec<u8>> {
-        match self.0.upgrade() {
-            Some(inner) => inner.packet(
+    ) -> Verdict {
+        match state_of(state) {
+            Some(state) => self.inner.packet(
                 Direction::Clientbound,
                 state,
                 id,
@@ -899,19 +1073,15 @@ impl Interceptor for Bridge {
         }
     }
 
-    fn serverbound(&self, peer: Peer, state: State, id: i32, body: &[u8]) -> Verdict<Vec<u8>> {
-        match self.0.upgrade() {
-            Some(inner) => inner.packet(Direction::Serverbound, state, id, Some(peer), body, None),
+    /// Runs the listeners on a serverbound packet.
+    pub fn packet_serverbound(&self, peer: Peer, state: u32, id: i32, body: &[u8]) -> Verdict {
+        match state_of(state) {
+            Some(state) => {
+                self.inner
+                    .packet(Direction::Serverbound, state, id, Some(peer), body, None)
+            }
             None => Verdict::Pass,
         }
-    }
-}
-
-impl PluginHost {
-    /// The packet tap the network layer asks about every packet. Without packet listeners
-    /// it answers from its bit mask alone.
-    pub fn packet_tap(&self) -> &Arc<PacketTap> {
-        &self.inner.packets.tap
     }
 
     /// A player left: its transactions will not be answered. One load without a handler.

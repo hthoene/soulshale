@@ -196,6 +196,13 @@ impl Navigation {
         self.max_visited_nodes = soulshale_base::math::floor(f64::from(max * 16.0));
     }
 
+    /// `updatePathfinderMaxVisitedNodes`: Vanilla's `onAttributeUpdated` runs it after every
+    /// change of the follow range (the random spawn bonus included), so the node limit follows
+    /// the modified range, never smaller than the required path length.
+    pub fn update_max_visited_nodes(&mut self, follow_range: f64) {
+        self.set_required_path_length(self.required_path_length, follow_range);
+    }
+
     /// `isDone`.
     pub fn is_done(&self) -> bool {
         self.path.as_ref().is_none_or(Path::is_done)

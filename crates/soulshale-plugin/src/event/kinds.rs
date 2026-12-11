@@ -664,7 +664,7 @@ impl EventKind for EntityTransform {
 
 ///  An entity is about to die of damage a death protection item saves from
 ///  (`EntityEvent`); cancellable: it dies. Since
-///  2.15 also without such an item in a hand: then it arrives cancelled, and
+///  1.15 also without such an item in a hand: then it arrives cancelled, and
 ///  uncancelled the entity lives on with one health point and nothing is used up.
 #[derive(Debug)]
 pub enum EntityResurrect {}

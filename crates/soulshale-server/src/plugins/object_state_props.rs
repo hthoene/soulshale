@@ -1,4 +1,4 @@
-//! The entity properties of entities 2.12 that belong to no mob: a thrown trident's loyalty and
+//! The entity properties of entities 1.12 that belong to no mob: a thrown trident's loyalty and
 //! glint, a lightning bolt's flashes, life and whether it only shows, and the entity a firework
 //! rocket is attached to (attaching and detaching it).
 
