@@ -134,11 +134,13 @@ fn flags_of(goal: &dyn PluginGoal) -> u8 {
 }
 
 /// Adds a plugin goal to a mob (`GoalSelector.addGoal`, after its Vanilla goals); returns its
-/// id. `None` when `mob` is no mob or the selector is full ([`MAX_GOALS`]); the goal is then
-/// dropped.
-pub fn add(ents: &mut Entities, mob: EntityId, goal: Box<dyn PluginGoal>) -> Option<u64> {
-    let which = which_of(goal.as_ref());
-    let m = ents.mob(mob)?;
+/// id. When `mob` is no mob or the selector is full ([`MAX_GOALS`]) the goal comes back
+/// unchanged: the caller decides who frees its data (a refused plugin registration must not).
+pub fn add<G: PluginGoal + 'static>(ents: &mut Entities, mob: EntityId, goal: G) -> Result<u64, G> {
+    let which = which_of(&goal);
+    let Some(m) = ents.mob(mob) else {
+        return Err(goal);
+    };
     let vanilla = match which {
         Which::Goals => m.goals.slots.len(),
         Which::Targets => m.targets.slots.len(),
@@ -151,16 +153,16 @@ pub fn add(ents: &mut Entities, mob: EntityId, goal: Box<dyn PluginGoal>) -> Opt
         if entry.is_empty() {
             all.mobs.remove(&mob);
         }
-        return None;
+        return Err(goal);
     }
     all.next_id += 1;
     let id = all.next_id;
     list.push(Slot {
         id,
-        goal: Arc::from(goal),
+        goal: Arc::new(goal),
         running: false,
     });
-    Some(id)
+    Ok(id)
 }
 
 /// Removes a plugin goal of the mob `t` ticks (`GoalSelector.removeGoal`: a running goal

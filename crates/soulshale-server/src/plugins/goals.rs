@@ -312,7 +312,8 @@ fn runs_goals(kind: Kind) -> bool {
 }
 
 /// `GoalSelector.addGoal` of a plugin goal (after the mob's Vanilla goals): `UNSUPPORTED` for
-/// a mob without a goal selector, `ERROR` when its selector is full.
+/// a mob without a goal selector, `ERROR` when its selector is full. A refused goal goes back
+/// to the plugin unfreed (its `drop` never runs).
 pub(super) fn add_goal(w: &mut PluginWorld<'_>, mob: u128, goal: PluginGoal) -> Result<u64> {
     let world = soulshale_plugin_host::api::Owned::handle(w);
     let stacks = Arc::clone(&w.1.item_stacks);
@@ -321,17 +322,30 @@ pub(super) fn add_goal(w: &mut PluginWorld<'_>, mob: u128, goal: PluginGoal) -> 
         .and_then(soulshale_plugin_host::api::keys::name)
         .unwrap_or("soulshale:plugin");
     let entities = w.0.entities_mut();
-    let id = mob_id(entities, mob)?;
-    if !entities.mob(id).is_some_and(|m| runs_goals(m.kind)) {
-        return Err(status::UNSUPPORTED);
-    }
+    let checked = mob_id(entities, mob).and_then(|id| {
+        if entities.mob(id).is_some_and(|m| runs_goals(m.kind)) {
+            Ok(id)
+        } else {
+            Err(status::UNSUPPORTED)
+        }
+    });
+    let id = match checked {
+        Ok(id) => id,
+        Err(refused) => {
+            goal.refuse();
+            return Err(refused);
+        }
+    };
     let adapter = GoalAdapter {
         goal,
         world,
         key,
         stacks,
     };
-    plugin::add(entities, id, Box::new(adapter)).ok_or(status::ERROR)
+    plugin::add(entities, id, adapter).map_err(|refused| {
+        refused.goal.refuse();
+        status::ERROR
+    })
 }
 
 /// `GoalSelector.removeGoal` of a plugin goal: `NOT_FOUND` when the mob does not have it.

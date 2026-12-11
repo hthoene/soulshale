@@ -60,6 +60,16 @@
 //! the needed length when it does not fit), bytes through a [`ByteSink`] and lists through a
 //! [`ListSink`] that receives one element after another. After a failure
 //! [`HostRoot::last_error`] tells the reason as text.
+//!
+//! # User data
+//!
+//! A registration (a task, an event or packet handler, a goal, a chunk request, a registry
+//! change, a structure transformer) hands the host a `user` pointer with its [`DropFn`]. One
+//! rule holds for every function of every interface: the host takes the data over only when
+//! the call answers [`status::OK`]; from then on it calls `drop(user)` exactly once, when it
+//! lets go of the registration. A refused call (any other status, also one the host refused
+//! after it had looked at the data) never calls `drop`: the caller still owns `user` and frees
+//! it itself.
 
 #![no_std]
 
