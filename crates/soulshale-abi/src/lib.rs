@@ -23,7 +23,9 @@
 //! # Versions
 //!
 //! Every interface has its own `major.minor`: a minor appends functions at the end of its table
-//! and fields at the end of its size-prefixed records; nothing is removed within a major. A
+//! and fields at the end of its size-prefixed records; nothing is removed within a major. In an
+//! array, such records are `size` bytes apart, so readers step by the `size` of the elements, not
+//! by the record size they were built with. A
 //! plugin asks for the minor its SDK was built against; an older host answers null, so the
 //! plugin can refuse to load with a clear message or do without an optional interface.
 //!

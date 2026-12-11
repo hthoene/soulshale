@@ -417,10 +417,11 @@ impl PluginHost {
         let mut result = 0;
         let mut ctx = CallCtx::new(world, &plugin);
         let (raw_args, _entities) = encode_args(args);
+        let raw_sender = encode_sender(&self.inner, sender);
         let invocation = cmd::CommandInvocation {
             size: soulshale_abi::size_of::<cmd::CommandInvocation>(),
             command: number,
-            sender: encode_sender(&self.inner, sender),
+            sender: &raw const raw_sender,
             line: abi::Str::new(line),
             args: abi::Items::new(&raw_args),
         };
@@ -467,10 +468,11 @@ impl PluginHost {
         let mut ctx = CallCtx::new(None, &plugin);
         if let Some(suggest) = callbacks.suggest {
             let (raw_args, _entities) = encode_args(args);
+            let raw_sender = encode_sender(&self.inner, sender);
             let request = cmd::SuggestRequest {
                 size: soulshale_abi::size_of::<cmd::SuggestRequest>(),
                 provider: number,
-                sender: encode_sender(&self.inner, sender),
+                sender: &raw const raw_sender,
                 remaining: abi::Str::new(remaining),
                 args: abi::Items::new(&raw_args),
             };
@@ -544,6 +546,7 @@ fn export_node(tree: &Tree, index: usize, tree_index: u32) -> CommandNode {
 
 pub(crate) fn encode_sender(inner: &Inner, sender: &Sender) -> cmd::Sender {
     cmd::Sender {
+        size: soulshale_abi::size_of::<cmd::Sender>(),
         kind: if sender.kind != sender::CONSOLE {
             sender.kind
         } else if sender.player.is_some() {
@@ -580,6 +583,7 @@ fn encode_args(args: &[Arg]) -> (Vec<cmd::CommandArg>, Vec<Vec<abi::Uuid>>) {
         .zip(&entities)
         .map(|(a, entities)| {
             let mut r = cmd::CommandArg {
+                size: soulshale_abi::size_of::<cmd::CommandArg>(),
                 name: abi::Str::new(&a.name),
                 kind: arg::BOOL,
                 integer: 0,
