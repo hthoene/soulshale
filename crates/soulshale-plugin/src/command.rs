@@ -32,7 +32,7 @@ use soulshale_abi::commands::{self as cmd, arg, node};
 use soulshale_abi::{self as abi, BlockPos, ListSink, Status, Uuid, Vec3, WorldHandle, status};
 
 use crate::ctx::Ctx;
-use crate::entry::{Mode, Serialized, guard};
+use crate::entry::{Handover, Mode, Serialized, guard};
 use crate::error::{Error, Result};
 use crate::raw;
 use crate::text::{Text, str};
@@ -296,20 +296,16 @@ pub(crate) fn register<P: Send + 'static, M: Mode<P>>(command: Command<P, M>) ->
         node.name = abi::Str::new(name);
         node.permission = permission.as_deref().map_or(abi::Str::EMPTY, abi::Str::new);
     }
-    let user = Box::into_raw(Box::new(tree));
+    // Kept by the host for good once accepted: command trees are never removed.
+    let user = Handover::new(tree);
     let spec = cmd::CommandSpec {
         size: soulshale_abi::size_of::<cmd::CommandSpec>(),
         nodes: abi::Items::new(&nodes),
         execute: execute::<P, M>,
         suggest: Some(suggest::<P, M>),
-        user: user.cast(),
+        user: user.user(),
     };
-    let result = raw::commands::add(&spec);
-    if result.is_err() {
-        // SAFETY: the host refused the tree, so it never took the box.
-        drop(unsafe { Box::from_raw(user) });
-    }
-    result
+    user.settle(raw::commands::add(&spec))
 }
 
 unsafe extern "C" fn execute<P: Send + 'static, M: Mode<P>>(
@@ -479,7 +475,7 @@ macro_rules! args_api {
             pub fn entities(&self, name: &str) -> Vec<Uuid> {
                 self.find(name)
                     // SAFETY: the host's list is valid for the call.
-                    .map(|a| unsafe { crate::event::slice(a.entities) }.to_vec())
+                    .map(|a| unsafe { a.entities.as_slice() }.to_vec())
                     .unwrap_or_default()
             }
 

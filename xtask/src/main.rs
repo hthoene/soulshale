@@ -46,6 +46,7 @@
 //! cargo xtask setup [--global] | regen
 //! cargo xtask clean-stale [--auto] [--dry-run] [--every MIN] [--<kind>-hours N] [--<kind>-gib N] [<dir>...]
 //! ```
+#![forbid(unsafe_code)]
 #![allow(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
@@ -75,6 +76,7 @@ mod realclients;
 mod robustness;
 mod roundtrip;
 mod size;
+mod unsafe_count;
 mod version;
 mod weak;
 mod worldgen;

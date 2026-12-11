@@ -89,12 +89,8 @@ macro_rules! text {
 ///
 /// `s` points to `s.len` readable bytes that outlive `'a`.
 pub(crate) unsafe fn str<'a>(s: abi::Str) -> &'a str {
-    if s.len == 0 || s.ptr.is_null() {
-        return "";
-    }
     // SAFETY: guaranteed by the caller.
-    let bytes = unsafe { std::slice::from_raw_parts(s.ptr, s.len) };
-    std::str::from_utf8(bytes).unwrap_or_default()
+    unsafe { s.to_str() }.unwrap_or_default()
 }
 
 const COLORS: [&str; 16] = [

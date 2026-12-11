@@ -1,9 +1,12 @@
-//! Per-thread peak allocation tracking for the exploit tests: a counting global allocator that
-//! shows a hostile input was rejected without allocating what it asked for (SEC-03).
+//! Per-thread peak allocation tracking for tests (feature `peak-alloc`): a counting global
+//! allocator that shows a hostile input was rejected without allocating what it asked for.
+//! A test installs it with `#[global_allocator] static ALLOC: Tracking = Tracking;`.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
+/// The counting allocator.
+#[derive(Debug)]
 pub struct Tracking;
 
 thread_local! {

@@ -7,15 +7,16 @@
 //! changes back.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use arc_swap::ArcSwap;
+use soulshale_abi as abi;
 use soulshale_abi::events::{self as ev, event};
-use soulshale_abi::{self as abi, status};
 
 use crate::api::events::convert::Conv;
 use crate::context::CallCtx;
-use crate::{Inner, Plugin, SendPtr};
+use crate::user::UserData;
+use crate::{Inner, Plugin};
 
 /// The kinds of the built-in events lie below this (`area << 8 | index`); each has a bit in the
 /// subscription mask.
@@ -23,29 +24,6 @@ const MASK_BITS: u32 = 0x1000;
 
 /// The most plugin event names.
 const MAX_CUSTOM: usize = 1 << 16;
-
-/// A plugin's data for its handler; dropped through the plugin's `drop` when the last snapshot
-/// holding it is gone (a running dispatch may still use it after an unsubscribe).
-#[derive(Debug)]
-pub(crate) struct UserData {
-    ptr: SendPtr,
-    drop: Option<abi::DropFn>,
-    plugin: Weak<Plugin>,
-}
-
-impl Drop for UserData {
-    fn drop(&mut self) {
-        let (Some(drop), Some(plugin)) = (self.drop, self.plugin.upgrade()) else {
-            return;
-        };
-        let ptr = self.ptr;
-        plugin.call_always("dropping an event handler's data", || {
-            // SAFETY: the plugin's drop function takes its own data, once.
-            unsafe { drop(ptr.0) };
-            status::OK
-        });
-    }
-}
 
 /// An event subscription.
 #[derive(Clone, Debug)]
@@ -232,11 +210,12 @@ impl Events {
                 priority: spec.priority,
                 flags: spec.flags,
                 callback: spec.run,
-                user: Arc::new(UserData {
-                    ptr: SendPtr(spec.user),
-                    drop: spec.drop,
-                    plugin: Arc::downgrade(plugin),
-                }),
+                user: Arc::new(UserData::new(
+                    plugin,
+                    spec.user,
+                    spec.drop,
+                    "dropping an event handler's data",
+                )),
                 id,
             },
         );
@@ -445,7 +424,7 @@ impl Inner {
         plugin.call_event(kind, nested, locked, || {
             // SAFETY: the plugin's handler and user data live as long as its library (the data
             // as long as this snapshot); the record and context are valid for the call.
-            unsafe { (subscriber.callback)(subscriber.user.ptr.0, ctx.as_raw(), header) }
+            unsafe { (subscriber.callback)(subscriber.user.ptr(), ctx.as_raw(), header) }
         });
         if subscriber.priority >= abi::priority::MONITOR {
             // Monitors observe the outcome; they cannot change it.

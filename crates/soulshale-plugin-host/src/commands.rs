@@ -13,8 +13,8 @@ use soulshale_abi::commands::{self as cmd, arg, node, sender};
 use soulshale_abi::{self as abi, status};
 
 use crate::api::Error;
-use crate::context::{CallCtx, str_checked};
-use crate::{Inner, Plugin, PluginHost, SendPtr};
+use crate::context::CallCtx;
+use crate::{Inner, Plugin, PluginHost, SendPtr, Shared};
 
 /// Prefix of the suggestion provider names of plugin arguments.
 pub const SUGGEST_PREFIX: &str = "soulshale-plugin:";
@@ -134,9 +134,9 @@ const MAX_NODES: usize = 4096;
 /// Checks and copies node `i` of a tree.
 fn copy_node(i: usize, raw: &cmd::CommandNode) -> Result<Node, String> {
     // SAFETY: the plugin's strings are valid for the call.
-    let name = unsafe { str_checked(raw.name) }.ok_or("a node name is not UTF-8")?;
+    let name = unsafe { raw.name.to_str() }.ok_or("a node name is not UTF-8")?;
     // SAFETY: as above.
-    let permission = unsafe { str_checked(raw.permission) }.ok_or("a permission is not UTF-8")?;
+    let permission = unsafe { raw.permission.to_str() }.ok_or("a permission is not UTF-8")?;
     if name.is_empty() || name.len() > 64 || name.contains(' ') {
         return Err(format!("invalid node name {name:?}"));
     }
@@ -177,7 +177,7 @@ impl Commands {
             return Err(Error::invalid("the command spec is too small"));
         }
         // SAFETY: the plugin passes nodes valid for the call.
-        let nodes = unsafe { crate::api::generate::items_arg(spec.nodes) };
+        let nodes = unsafe { spec.nodes.as_slice() };
         let nodes = copy_nodes(nodes).map_err(|e| {
             log::error!("[{}] Invalid command: {e}", plugin.id());
             Error::invalid(e)
@@ -225,7 +225,7 @@ impl Commands {
                         );
                     }
                     tree.callbacks = callbacks;
-                    tree.user = SendPtr(user);
+                    tree.user = Shared(user);
                 }
                 None => log::warn!(
                     "[{}] The new command /{name} takes effect after a restart",
@@ -241,7 +241,7 @@ impl Commands {
             plugin: plugin.local,
             nodes,
             callbacks,
-            user: SendPtr(user),
+            user: Shared(user),
         });
         if late {
             self.late.store(true, Ordering::Release);
@@ -501,7 +501,7 @@ unsafe extern "C" fn push_suggestion(state: *mut std::ffi::c_void, text: *const 
         };
         // SAFETY: the plugin passes a string record valid for the call, or null; its string
         // is valid for the call.
-        if let Some(s) = unsafe { text.as_ref() }.and_then(|t| unsafe { str_checked(*t) })
+        if let Some(s) = unsafe { text.as_ref() }.and_then(|t| unsafe { t.to_str() })
             && out.len() < MAX_SUGGESTIONS
             && s.len() <= 256
         {
@@ -686,7 +686,7 @@ mod tests {
                     execute,
                     suggest: None,
                 },
-                user: SendPtr(std::ptr::null_mut()),
+                user: Shared(std::ptr::null_mut()),
             });
         if late {
             commands.late.store(true, Ordering::Release);

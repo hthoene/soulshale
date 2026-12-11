@@ -1,0 +1,15 @@
+# The `unsafe` keywords in the code of each crate (#915), checked by `cargo xtask lints`: a crate
+# may not gain any. After removing some, lower its count here in the same change; never raise it.
+# A crate not named here has none and forbids it (`#![forbid(unsafe_code)]`).
+"crates/soulshale" = 33
+"crates/soulshale-abi" = 50
+"crates/soulshale-base" = 24
+"crates/soulshale-net" = 1
+"crates/soulshale-plugin" = 211
+"crates/soulshale-plugin-host" = 171
+"crates/soulshale-plugin-host/tests/plugins/conformance" = 19
+"crates/soulshale-proxy" = 3
+"crates/soulshale-server" = 47
+"crates/soulshale-world" = 2
+"crates/soulshale-worldgen" = 2
+"examples/service" = 6

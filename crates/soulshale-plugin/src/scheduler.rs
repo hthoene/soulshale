@@ -16,7 +16,7 @@ use std::sync::{Mutex, PoisonError};
 use soulshale_abi::{self as abi, Status, status};
 
 use crate::ctx::{Ctx, Owner};
-use crate::entry::{drop_box, guard, report};
+use crate::entry::{Handover, drop_box, guard, report};
 use crate::error::Result;
 use crate::raw;
 
@@ -31,30 +31,25 @@ impl TaskId {
     }
 }
 
-fn schedule(
+fn schedule<T>(
     owner: Owner,
     delay_ticks: u64,
     period_ticks: u64,
     run: abi::scheduler::TaskFn,
-    drop: abi::DropFn,
-    user: *mut c_void,
+    task: T,
 ) -> Result<TaskId> {
+    let user = Handover::new(task);
     let spec = abi::scheduler::TaskSpec {
         size: soulshale_abi::size_of::<abi::scheduler::TaskSpec>(),
         owner: owner.to_raw(),
         delay_ticks,
         period_ticks,
         run,
-        drop: Some(drop),
-        user,
+        drop: Some(drop_box::<T>),
+        user: user.user(),
         retired: None,
     };
-    let result = raw::scheduler::schedule(&spec).map(TaskId);
-    if result.is_err() {
-        // SAFETY: the host refused the task, so it never took `user`.
-        unsafe { drop(user) };
-    }
-    result
+    user.settle(raw::scheduler::schedule(&spec)).map(TaskId)
 }
 
 type Once = Mutex<Option<Box<dyn FnOnce(&Ctx<'_>) -> Result<()> + Send>>>;
@@ -90,15 +85,8 @@ pub fn run_on(
     delay_ticks: u64,
     f: impl FnOnce(&Ctx<'_>) -> Result<()> + Send + 'static,
 ) -> Result<TaskId> {
-    let task: Box<Once> = Box::new(Mutex::new(Some(Box::new(f))));
-    schedule(
-        owner,
-        delay_ticks,
-        0,
-        run_once,
-        drop_box::<Once>,
-        Box::into_raw(task).cast(),
-    )
+    let task: Once = Mutex::new(Some(Box::new(f)));
+    schedule(owner, delay_ticks, 0, run_once, task)
 }
 
 /// Runs `f` on `owner` every `period_ticks` (at least 1), first after `delay_ticks`, until
@@ -109,15 +97,8 @@ pub fn every(
     period_ticks: u64,
     f: impl Fn(&Ctx<'_>) -> Result<()> + Send + Sync + 'static,
 ) -> Result<TaskId> {
-    let task: Box<Repeat> = Box::new(Box::new(f));
-    schedule(
-        owner,
-        delay_ticks,
-        period_ticks.max(1),
-        run_repeat,
-        drop_box::<Repeat>,
-        Box::into_raw(task).cast(),
-    )
+    let task: Repeat = Box::new(f);
+    schedule(owner, delay_ticks, period_ticks.max(1), run_repeat, task)
 }
 
 /// Runs `f` on a background thread (slow work: files, databases, the network). It may not

@@ -14,7 +14,7 @@ use std::sync::{Arc, PoisonError};
 use soulshale_abi::slots::{self, GenChunk, GenWorld, GeneratorSpec, PopulatorSpec, gen_step};
 use soulshale_abi::{self as abi, Items, ItemsMut, status};
 
-use crate::{Inner, Plugin, PluginHost};
+use crate::{Inner, Plugin, PluginHost, Shared};
 
 /// The world a generator or populator works for.
 #[derive(Clone, Copy, Debug)]
@@ -54,14 +54,8 @@ fn gen_world(world: &GeneratorWorld<'_>, biomes: &[abi::Str]) -> GenWorld {
 pub struct GeneratorProvider {
     host: Arc<Inner>,
     plugin: Arc<Plugin>,
-    spec: GeneratorSpec,
+    spec: Shared<GeneratorSpec>,
 }
-
-// SAFETY: the spec holds the plugin's functions and user data, which providers declare
-// thread-safe by contract.
-unsafe impl Send for GeneratorProvider {}
-// SAFETY: as above.
-unsafe impl Sync for GeneratorProvider {}
 
 impl std::fmt::Debug for GeneratorProvider {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -157,7 +151,7 @@ impl GeneratorProvider {
             generator_id: world.id.to_owned(),
             plugin: Arc::clone(&self.plugin),
             spec,
-            instance: crate::SendPtr(instance),
+            instance: crate::Shared(instance),
             dimension: world.dimension.to_owned(),
             built_in: mask.built_in,
             plugin_steps: mask.plugin,
@@ -207,7 +201,7 @@ pub struct GeneratorInstance {
     /// provider: a hosting plugin's generator names the hosted plugin first (`Iris:...`).
     generator_id: String,
     plugin: Arc<Plugin>,
-    spec: GeneratorSpec,
+    spec: Shared<GeneratorSpec>,
     instance: crate::SendPtr,
     dimension: String,
     built_in: u32,
@@ -215,12 +209,6 @@ pub struct GeneratorInstance {
     /// The plugin failed: it is not called again and the world generates nothing more.
     broken: AtomicBool,
 }
-
-// SAFETY: the spec holds the plugin's functions and user data and the instance, which
-// providers declare thread-safe by contract.
-unsafe impl Send for GeneratorInstance {}
-// SAFETY: as above.
-unsafe impl Sync for GeneratorInstance {}
 
 impl std::fmt::Debug for GeneratorInstance {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -453,13 +441,8 @@ impl PluginHost {
 /// after a stage of the built-in generation. Thread-safe by the provider's contract.
 pub struct PluginPopulator {
     plugin: Arc<Plugin>,
-    spec: PopulatorSpec,
+    spec: Shared<PopulatorSpec>,
 }
-
-// SAFETY: populators are thread-safe by contract (they run on generation threads).
-unsafe impl Send for PluginPopulator {}
-// SAFETY: as above.
-unsafe impl Sync for PluginPopulator {}
 
 impl std::fmt::Debug for PluginPopulator {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

@@ -92,11 +92,8 @@ fn creator(spec: &WorldCreate) -> Result<(WorldCreator<'_>, bool)> {
 /// # Safety
 /// `s` points to `len` readable bytes or `len` is 0.
 pub(super) unsafe fn str_of<'a>(s: Str) -> Option<&'a str> {
-    if s.len == 0 || s.ptr.is_null() {
-        return Some("");
-    }
     // SAFETY: guaranteed by the caller.
-    std::str::from_utf8(unsafe { std::slice::from_raw_parts(s.ptr, s.len) }).ok()
+    unsafe { s.to_str() }
 }
 
 /// The lowest Y and the height of a dimension type (`min_y`, `height`), Vanilla's without the

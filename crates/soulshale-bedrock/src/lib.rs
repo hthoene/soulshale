@@ -18,6 +18,8 @@
 //! containers (chests, crafting tables, furnaces), crafting, interacting with entities, Java
 //! particles.
 
+#![forbid(unsafe_code)]
+
 mod batch;
 mod blockentity;
 mod chunk;

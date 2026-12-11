@@ -497,7 +497,7 @@ pub(crate) fn validate(info: &Built, manifest: &Manifest, data_version: i32) -> 
         );
     }
     // SAFETY: the plugin's strings are static.
-    let target = unsafe { crate::context::str(info.target) };
+    let target = unsafe { info.target.to_str() }.unwrap_or_default();
     if target != TARGET {
         return Err(format!("built for {target}, this server runs on {TARGET}"));
     }

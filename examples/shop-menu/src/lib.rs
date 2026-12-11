@@ -2,6 +2,8 @@
 //! the player's hand and gives the item. The coins a player spent are kept in its persistent
 //! data.
 
+#![forbid(unsafe_code)]
+
 use soulshale_plugin::prelude::*;
 
 const SLOT: u32 = 13;

@@ -5,11 +5,6 @@
 //! Both are only sound while the process runs a single thread and nothing in it owns the
 //! descriptors yet, so an [`Inheritance`] exists once, at the start of `main`, and is dropped
 //! before the first thread starts.
-#![allow(
-    unsafe_code,
-    reason = "taking over environment variables and descriptors across `exec`"
-)]
-
 use std::cell::RefCell;
 use std::marker::PhantomData;
 use std::os::fd::{AsFd, FromRawFd as _, OwnedFd, RawFd};

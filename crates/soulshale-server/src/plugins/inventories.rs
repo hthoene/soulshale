@@ -425,7 +425,7 @@ impl InventoriesWrite for PluginWorld<'_> {
             (
                 generate::str_arg(spec.menu_type)?,
                 generate::text_arg(spec.title)?,
-                generate::items_arg(spec.items),
+                spec.items.as_slice(),
             )
         };
         let stacks = &self.1.item_stacks;

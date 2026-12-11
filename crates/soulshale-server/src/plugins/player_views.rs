@@ -12,7 +12,7 @@ use soulshale_base::SectionPos;
 use soulshale_game::block::sign::{DYE_COLORS, Sign, SignText};
 use soulshale_game::level::BlockEntity;
 use soulshale_plugin_host::Text;
-use soulshale_plugin_host::api::{Error, Result, generate, record_str, record_text};
+use soulshale_plugin_host::api::{Error, Result, record_str, record_text};
 use soulshale_protocol::packets::play::clientbound::{
     BlockEntityData, BlockUpdate, OpenBook, OpenSignEditor, PlayerInfoRemove, PlayerInfoUpdate,
     ResourcePackPop, ResourcePackPush, SectionBlocksUpdate, SetEquipment, SetPlayerInventory,
@@ -83,7 +83,7 @@ pub(super) fn send_block_changes(
 /// The up to four lines of a sign side a plugin passes.
 fn lines(items: Items<AbiText>) -> Result<[Component; 4]> {
     // SAFETY: the plugin's record is valid for the call.
-    let items = unsafe { generate::items_arg(items) };
+    let items = unsafe { items.as_slice() };
     if items.len() > 4 {
         return Err(Error::invalid("a sign side has four lines"));
     }

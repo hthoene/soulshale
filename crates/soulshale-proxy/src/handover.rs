@@ -418,7 +418,6 @@ pub(crate) fn upgrade(_shared: &Arc<crate::Shared>) -> String {
 /// Lets the child `command` starts inherit `fds` (open in this process until the spawn
 /// returns): they lose close-on-exec in the child only, so no other program this process
 /// starts meanwhile inherits them.
-#[allow(unsafe_code, reason = "clearing close-on-exec between fork and exec")]
 fn inherit_in_child(command: &mut std::process::Command, fds: Vec<std::os::fd::RawFd>) {
     use std::os::unix::process::CommandExt as _;
     // SAFETY: the closure runs in the child between fork and exec and only calls fcntl, which

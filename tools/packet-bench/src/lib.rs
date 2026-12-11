@@ -3,6 +3,8 @@
 //! tracker sends every tick, per receiver or per broadcast (`mode` in `config.toml`). The
 //! numbers of calls and bytes seen are logged when the server stops.
 
+#![forbid(unsafe_code)]
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 

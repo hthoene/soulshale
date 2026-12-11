@@ -9,6 +9,8 @@
 //! size of the global palettes are installed once at startup with [`facts::install_vanilla`].
 //! [`slots`] holds the generation, light and storage contracts (slots) around the format.
 
+#![forbid(unsafe_code)]
+
 pub mod bits;
 pub mod chunk;
 pub mod cold;

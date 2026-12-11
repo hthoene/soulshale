@@ -9,6 +9,8 @@
 //! - [`tap`]: the packet tap, where listeners observe, cancel and rewrite packets.
 //! - [`text`]: text components; [`client`]: a test client over any `Read + Write`.
 
+#![forbid(unsafe_code)]
+
 // Lets `#[derive(Packet)]` refer to this crate by name from inside it.
 extern crate self as soulshale_protocol;
 
