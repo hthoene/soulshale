@@ -279,7 +279,8 @@ fn component_fixes() {
         ),
         r##"{id:"minecraft:stone",count:1,components:{
             "minecraft:food":{nutrition:4},
-            "minecraft:consumable":{consume_seconds:2f,on_consume_effects:[]},
+            "minecraft:consumable":{consume_seconds:2f,on_consume_effects:[],
+                sound:"minecraft:entity.generic.eat"},
             "minecraft:use_remainder":{id:"minecraft:bowl",count:1},
             "minecraft:custom_model_data":{floats:[7f]},
             "minecraft:damage_resistant":{types:"#minecraft:is_fire"},
@@ -437,6 +438,82 @@ fn chunk_fixes() {
             block_entities:[{{id:"minecraft:hopper",x:1,y:0,z:0}}]}}"#
     );
     assert_same(&root, &expected);
+}
+
+/// 26.4 (5122, 5123): old overworld chunks get fresh blending data, flowing fluid ticks become
+/// ticks of their fluid.
+#[test]
+fn chunk_fixes_26_4() {
+    let mut root = snbt(
+        r#"{DataVersion:5023,Status:"minecraft:full",
+            blending_data:{min_section:-4,max_section:20,heights:[1f]},
+            fluid_ticks:[{i:"minecraft:flowing_water",x:0,y:0,z:0,t:1,p:0},
+                {i:"lava",x:1,y:0,z:0,t:2,p:0},{i:"flowing_lava",x:2,y:0,z:0,t:3,p:0}],
+            UpgradeData:{neighbor_fluid_ticks:[{i:"flowing_water",x:3,y:0,z:0,t:1,p:0}],
+                neighbor_block_ticks:[{i:"stone",x:4,y:0,z:0,t:1,p:0}]}}"#,
+    );
+    let mut nether = root.clone();
+    upgrade_chunk(&mut root, "minecraft:overworld");
+    let fluids = r#"fluid_ticks:[{i:"minecraft:water",x:0,y:0,z:0,t:1,p:0},
+            {i:"minecraft:lava",x:1,y:0,z:0,t:2,p:0},{i:"minecraft:lava",x:2,y:0,z:0,t:3,p:0}],
+        UpgradeData:{neighbor_fluid_ticks:[{i:"minecraft:water",x:3,y:0,z:0,t:1,p:0}],
+            neighbor_block_ticks:[{i:"minecraft:stone",x:4,y:0,z:0,t:1,p:0}]}"#;
+    let retrogen = r#"status:"minecraft:noise_biomes",
+        retrogen:{statuses_to_rerun:["minecraft:biomes"],target_status:"minecraft:full"}"#;
+    assert_same(
+        &root,
+        &format!(
+            "{{DataVersion:{DATA_VERSION},{retrogen},{fluids},\
+             blending_data:{{min_section:-4,max_section:20}}}}"
+        ),
+    );
+    upgrade_chunk(&mut nether, "minecraft:the_nether");
+    assert_same(
+        &nether,
+        &format!("{{DataVersion:{DATA_VERSION},{retrogen},{fluids}}}"),
+    );
+
+    // A 1.17 chunk still waiting for its below zero retrogen blends from section 0 up.
+    let mut root = snbt(
+        r#"{DataVersion:5023,Status:"minecraft:empty",
+            below_zero_retrogen:{target_status:"minecraft:full"}}"#,
+    );
+    upgrade_chunk(&mut root, "minecraft:overworld");
+    assert_eq!(
+        root.get("blending_data"),
+        Some(&Tag::Compound(snbt("{min_section:0,max_section:16}")))
+    );
+}
+
+/// 26.4 (5125): the default sounds of `equippable` and `consumable` are written out, set
+/// sounds stay.
+#[test]
+fn default_sounds_26_4() {
+    assert_same(
+        &item(
+            5023,
+            r#"{id:"minecraft:stone",count:1,components:{
+                "minecraft:equippable":{slot:"head",equip_sound:"minecraft:item.armor.equip_gold"},
+                "minecraft:consumable":{consume_seconds:1f}}}"#,
+        ),
+        r#"{id:"minecraft:stone",count:1,components:{
+            "minecraft:equippable":{slot:"head",equip_sound:"minecraft:item.armor.equip_gold",
+                shearing_sound:"minecraft:item.shears.snip"},
+            "minecraft:consumable":{consume_seconds:1f,sound:"minecraft:entity.generic.eat"}}}"#,
+    );
+    assert_same(
+        &block_entity(
+            5023,
+            r#"{id:"minecraft:chest",x:0,y:0,z:0,components:{"minecraft:equippable":{slot:"head"}},
+                Items:[{Slot:0b,id:"minecraft:apple",count:2,components:{
+                    "minecraft:consumable":{sound:"minecraft:entity.generic.drink"}}}]}"#,
+        ),
+        r#"{id:"minecraft:chest",x:0,y:0,z:0,components:{"minecraft:equippable":{slot:"head",
+                equip_sound:"minecraft:item.armor.equip_generic",
+                shearing_sound:"minecraft:item.shears.snip"}},
+            Items:[{Slot:0b,id:"minecraft:apple",count:2,components:{
+                "minecraft:consumable":{sound:"minecraft:entity.generic.drink"}}}]}"#,
+    );
 }
 
 #[test]
