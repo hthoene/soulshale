@@ -6,7 +6,8 @@
 //!   95th percentile of the tick time;
 //! - `run` (`line`, `source`: `ui`, `console` or `admin`, `colors`): a command, answered with
 //!   its `feedback` lines (with `colors` with `§` codes); `commands.blocked` refuses it unless
-//!   the source is `admin`;
+//!   the source is `admin`. A request with the source `admin` is refused unless the client
+//!   process runs as root or as the server's own user (its peer credentials);
 //! - `suggest` (`line`, `source`): the console's tab completion of `line`, the `start`
 //!   (characters) of the range the `suggestions` replace; never waits for or wakes the server;
 //! - `query` (`what`: `ops`, `whitelist`, `bans`, `difficulty`, `gamerules`);
@@ -176,6 +177,45 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// Whether the process at the other end of `stream` may use the source `admin`: it runs as
+/// root or as the user the server runs as. Unknown where the system cannot tell.
+fn peer_is_admin(stream: &UnixStream) -> bool {
+    peer_uid(stream).is_some_and(|uid| uid.is_root() || uid == nix::unistd::geteuid())
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn peer_uid(stream: &UnixStream) -> Option<nix::unistd::Uid> {
+    nix::sys::socket::getsockopt(stream, nix::sys::socket::sockopt::PeerCredentials)
+        .ok()
+        .map(|c| nix::unistd::Uid::from_raw(c.uid()))
+}
+
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+fn peer_uid(stream: &UnixStream) -> Option<nix::unistd::Uid> {
+    nix::unistd::getpeereid(stream).ok().map(|(uid, _)| uid)
+}
+
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+)))]
+fn peer_uid(_stream: &UnixStream) -> Option<nix::unistd::Uid> {
+    None
+}
+
 /// Binds the socket at `path`, replacing a stale socket file; only owner and group may use it.
 fn bind(path: &Path) -> io::Result<UnixListener> {
     if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_socket()) {
@@ -213,6 +253,7 @@ impl Control {
         if stream.set_nonblocking(false).is_err() {
             return;
         }
+        let admin = peer_is_admin(&stream);
         let Ok(writer) = stream.try_clone() else {
             return;
         };
@@ -241,19 +282,25 @@ impl Control {
             if line.trim().is_empty() {
                 continue;
             }
-            if !client.send(&self.answer(&line)) {
+            if !client.send(&self.answer(&line, admin)) {
                 break;
             }
         }
         lock(&self.clients).retain(|c| !Arc::ptr_eq(c, &client));
     }
 
-    /// The answer to one request line, with its `id`.
-    fn answer(&self, line: &str) -> Value {
+    /// The answer to one request line, with its `id`; `admin`: the client may use the source
+    /// `admin`.
+    fn answer(&self, line: &str, admin: bool) -> Value {
         let Ok(request @ Value::Object(_)) = serde_json::from_str::<Value>(line.trim()) else {
             return error("invalid request: expected a JSON object");
         };
-        let mut answer = self.handle(&request);
+        let mut answer = if !admin && request.get("source").and_then(Value::as_str) == Some("admin")
+        {
+            error("the source admin needs a client running as root or as the server's user")
+        } else {
+            self.handle(&request)
+        };
         if let (Some(id), Value::Object(map)) = (request.get("id"), &mut answer) {
             map.insert("id".to_owned(), id.clone());
         }
@@ -648,6 +695,13 @@ fn file_tail(dir: &Path, n: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn a_client_of_the_same_user_may_be_admin() {
+        let (ours, _theirs) = UnixStream::pair().unwrap();
+        assert!(peer_is_admin(&ours));
+    }
 
     #[test]
     fn the_sleeping_listener_answers_or_wakes() {
