@@ -162,6 +162,8 @@ decl! {
         }
         /// Who runs a command.
         pub struct Sender {
+            /// Size of this record in bytes.
+            pub size: u32,
             /// One of [`sender`].
             pub kind: u32,
             /// The player or entity (`PLAYER`, `ENTITY`).
@@ -171,8 +173,10 @@ decl! {
             /// The sender's position.
             pub pos: Vec3,
         }
-        /// A parsed command argument.
+        /// A parsed command argument. In an array the arguments are `size` bytes apart.
         pub struct CommandArg {
+            /// Size of this record in bytes (the same for all arguments of an array).
+            pub size: u32,
             /// The argument's name.
             pub name: Str,
             /// One of [`arg`].
@@ -197,10 +201,10 @@ decl! {
             /// The plugin's number of the command ([`CommandNode::executes`]).
             pub command: u32,
             /// Who runs it.
-            pub sender: Sender,
+            pub sender: *const Sender,
             /// The whole command line without `/`.
             pub line: Str,
-            /// The arguments.
+            /// The arguments, `size` bytes apart.
             pub args: Items<CommandArg>,
         }
         /// What a command [`Commands::run`] ran ended with.
@@ -236,10 +240,10 @@ decl! {
             /// The plugin's number of the provider ([`CommandNode::suggests`]).
             pub provider: u32,
             /// Who asks.
-            pub sender: Sender,
+            pub sender: *const Sender,
             /// The text of the argument typed so far.
             pub remaining: Str,
-            /// The arguments parsed before this one.
+            /// The arguments parsed before this one, `size` bytes apart.
             pub args: Items<CommandArg>,
         }
     }
@@ -249,7 +253,7 @@ output_by_pointer!(CommandResult);
 
 interface! {
     /// Command trees, running commands and permissions.
-    pub interface Commands = "soulshale.commands" (1, 2), export soulshale_commands {
+    pub interface Commands = "soulshale.commands" (1, 3), export soulshale_commands {
         /// Adds a command tree, also after `load`: the server adds the trees registered during
         /// a tick at its next tick and sends every player its command tree again. A top-level
         /// name of a server command replaces it (the server's stays as `minecraft:<name>`), one

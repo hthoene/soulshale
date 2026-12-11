@@ -6412,6 +6412,10 @@ struct SsCommandSpec {
  */
 struct SsSender {
     /**
+     * Size of this record in bytes.
+     */
+    uint32_t size;
+    /**
      * One of `sender`.
      */
     uint32_t kind;
@@ -6430,9 +6434,13 @@ struct SsSender {
 };
 
 /**
- * A parsed command argument.
+ * A parsed command argument. In an array the arguments are `size` bytes apart.
  */
 struct SsCommandArg {
+    /**
+     * Size of this record in bytes (the same for all arguments of an array).
+     */
+    uint32_t size;
     /**
      * The argument's name.
      */
@@ -6482,13 +6490,13 @@ struct SsCommandInvocation {
     /**
      * Who runs it.
      */
-    SsSender sender;
+    const SsSender *sender;
     /**
      * The whole command line without `/`.
      */
     SsStr line;
     /**
-     * The arguments.
+     * The arguments, `size` bytes apart.
      */
     SsItems_CommandArg args;
 };
@@ -6558,13 +6566,13 @@ struct SsSuggestRequest {
     /**
      * Who asks.
      */
-    SsSender sender;
+    const SsSender *sender;
     /**
      * The text of the argument typed so far.
      */
     SsStr remaining;
     /**
-     * The arguments parsed before this one.
+     * The arguments parsed before this one, `size` bytes apart.
      */
     SsItems_CommandArg args;
 };
@@ -9638,7 +9646,7 @@ struct SsEvents {
 /* Tier: core. */
 #define SS_COMMANDS_NAME "soulshale.commands"
 #define SS_COMMANDS_MAJOR 1
-#define SS_COMMANDS_MINOR 2
+#define SS_COMMANDS_MINOR 3
 struct SsCommands {
     uint32_t size;
     uint16_t major;
