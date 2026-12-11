@@ -142,6 +142,37 @@ pub(crate) unsafe extern "C" fn drop_box<T>(user: *mut c_void) {
     }
 }
 
+/// A value boxed as the `user` data of a registration whose `drop` is [`drop_box::<T>`]. It owns
+/// the box until the host accepted the registration; a refused one frees it here (the host
+/// never frees the data of a registration it refused).
+pub(crate) struct Handover<T>(std::ptr::NonNull<T>);
+
+impl<T> Handover<T> {
+    pub(crate) fn new(value: T) -> Self {
+        Handover(std::ptr::NonNull::from(Box::leak(Box::new(value))))
+    }
+
+    /// The pointer to pass as `user`.
+    pub(crate) fn user(&self) -> *mut c_void {
+        self.0.as_ptr().cast()
+    }
+
+    /// The host's answer to the registration: when it accepted, the host owns the box now.
+    pub(crate) fn settle<R>(self, result: Result<R>) -> Result<R> {
+        if result.is_ok() {
+            std::mem::forget(self);
+        }
+        result
+    }
+}
+
+impl<T> Drop for Handover<T> {
+    fn drop(&mut self) {
+        // SAFETY: made from a box by `new`; not handed over (`settle` forgets accepted ones).
+        drop(unsafe { Box::from_raw(self.0.as_ptr()) });
+    }
+}
+
 /// The lifecycle of a plugin type, whichever its mode.
 #[doc(hidden)]
 pub trait Lifecycle: 'static {
@@ -348,12 +379,8 @@ unsafe extern "C" fn save_state<L: Lifecycle>(sink: *const abi::ByteSink) -> Sta
 
 unsafe extern "C" fn restore_state<L: Lifecycle>(state: abi::Bytes) -> Status {
     guard(|| {
-        let bytes: &[u8] = if state.len == 0 || state.ptr.is_null() {
-            &[]
-        } else {
-            // SAFETY: the host passes bytes valid for the call.
-            unsafe { std::slice::from_raw_parts(state.ptr, state.len) }
-        };
+        // SAFETY: the host passes bytes valid for the call.
+        let bytes = unsafe { state.as_slice() };
         <L::Mode as Mode<L::Plugin>>::with(|this| L::restore(this, bytes))
             .map_or(status::WRONG_PHASE, |()| status::OK)
     })

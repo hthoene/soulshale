@@ -99,7 +99,7 @@ impl ItemStack {
         let mut found = None;
         raw::items::data(self.0, key, &mut |v: &DataValue| {
             // SAFETY: the host's bytes are valid during the push.
-            let bytes = unsafe { crate::event::slice_bytes(v.bytes) };
+            let bytes = unsafe { v.bytes.as_slice() };
             found = Some((v.kind, bytes.to_vec()));
         })?;
         Ok(found)

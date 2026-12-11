@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 use soulshale_abi::{self as abi, EventHeader, Status, priority, status};
 
 use crate::ctx::Ctx;
-use crate::entry::{Mode, Serialized, drop_box, guard, report};
+use crate::entry::{Handover, Mode, Serialized, drop_box, guard, report};
 use crate::error::Result;
 use crate::event::{Custom, Event, EventKind};
 use crate::raw;
@@ -151,7 +151,7 @@ impl<P: Send + 'static, M: Mode<P>, E: EventKind> On<'_, P, M, E> {
     where
         F: Fn(M::This<'_>, &Ctx<'_>, &mut E::Event<'_>) -> Result<()> + Send + Sync + 'static,
     {
-        let user = Box::into_raw(Box::new(handler));
+        let user = Handover::new(handler);
         let spec = abi::events::SubscribeSpec {
             size: soulshale_abi::size_of::<abi::events::SubscribeSpec>(),
             kind: self.kind,
@@ -159,16 +159,9 @@ impl<P: Send + 'static, M: Mode<P>, E: EventKind> On<'_, P, M, E> {
             flags: self.flags,
             run: run_event::<P, M, E, F>,
             drop: Some(drop_box::<F>),
-            user: user.cast(),
+            user: user.user(),
         };
-        match raw::events::subscribe(&spec) {
-            Ok(id) => Ok(Subscription(id)),
-            Err(e) => {
-                // SAFETY: the host refused the subscription, so it never took the box.
-                drop(unsafe { Box::from_raw(user) });
-                Err(e)
-            }
-        }
+        user.settle(raw::events::subscribe(&spec)).map(Subscription)
     }
 }
 
@@ -194,10 +187,15 @@ where
         if (header.size as usize) < size {
             return status::INVALID_ARGUMENT;
         }
-        // SAFETY: checked: the record is at least as large as the SDK's record of this kind.
-        let raw =
-            unsafe { &mut *std::ptr::from_mut(header).cast::<<E::Event<'_> as Event<'_>>::Raw>() };
-        let mut event = <E::Event<'_> as Event<'_>>::wrap(raw);
+        // SAFETY: checked: the record is at least as large as the SDK's record of this kind;
+        // the host lends it and what it points to for the call.
+        let (raw, lent) = unsafe {
+            (
+                &mut *std::ptr::from_mut(header).cast::<<E::Event<'_> as Event<'_>>::Raw>(),
+                crate::event::Lent::new(),
+            )
+        };
+        let mut event = <E::Event<'_> as Event<'_>>::wrap(raw, lent);
         let ctx = Ctx::new(ctx);
         report(
             "an event handler",

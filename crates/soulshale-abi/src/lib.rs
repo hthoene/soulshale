@@ -69,6 +69,7 @@ use core::marker::PhantomData;
 use crate::macros::decl;
 
 mod macros;
+mod view;
 
 pub mod cheader;
 pub mod layout;
@@ -261,7 +262,8 @@ decl! {
         pub type SaveStateFn = unsafe extern "C" fn(sink: *const ByteSink) -> Status;
         /// `PluginInfo::restore_state`: takes over the state written by the previous build.
         pub type RestoreStateFn = unsafe extern "C" fn(state: Bytes) -> Status;
-        /// Frees user data once the host no longer needs it.
+        /// Frees user data once the host no longer needs it, exactly once. A call that hands
+        /// user data over and fails never calls it: the caller keeps its data.
         pub type DropFn = unsafe extern "C" fn(user: *mut c_void);
         /// A boolean: 0 or 1.
         pub type Bool = u32;

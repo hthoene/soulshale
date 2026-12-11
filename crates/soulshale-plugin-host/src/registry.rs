@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use soulshale_abi::{self as abi, status};
 
+use crate::user::UserData;
 use crate::{Inner, Plugin, PluginHost};
 
 /// One change a plugin registered.
@@ -18,22 +19,7 @@ pub(crate) struct Modifier {
     /// The one entry it changes; empty for all.
     entry: String,
     run: abi::data::RegistryEntryFn,
-    drop: Option<abi::DropFn>,
-    user: *mut c_void,
-}
-
-impl Drop for Modifier {
-    fn drop(&mut self) {
-        let (Some(drop), Some(plugin)) = (self.drop, self.plugin.upgrade()) else {
-            return;
-        };
-        let user = self.user;
-        plugin.call_always("dropping a registry change's data", || {
-            // SAFETY: the plugin's drop function takes its own data, once.
-            unsafe { drop(user) };
-            status::OK
-        });
-    }
+    user: UserData,
 }
 
 /// The registered changes, in plugin load order.
@@ -41,12 +27,6 @@ impl Drop for Modifier {
 pub(crate) struct Modifiers {
     list: Mutex<Vec<Modifier>>,
 }
-
-// SAFETY: `user` is the plugin's data, which it declares usable from the starting thread (the
-// only one that calls `run`) and its unloading.
-unsafe impl Send for Modifiers {}
-// SAFETY: as above; the list is behind a mutex.
-unsafe impl Sync for Modifiers {}
 
 impl Modifiers {
     pub(crate) fn add(
@@ -59,12 +39,7 @@ impl Modifiers {
             return Err(crate::api::Error::invalid("the spec is too small"));
         }
         // SAFETY: the plugin's strings are valid for the call.
-        let (registry, entry) = unsafe {
-            (
-                crate::context::str_checked(spec.registry),
-                crate::context::str_checked(spec.entry),
-            )
-        };
+        let (registry, entry) = unsafe { (spec.registry.to_str(), spec.entry.to_str()) };
         let (Some(registry), Some(entry)) = (registry, entry) else {
             return Err(crate::api::Error::invalid("registry or entry is not UTF-8"));
         };
@@ -79,8 +54,12 @@ impl Modifiers {
             registry: registry.to_owned(),
             entry: entry.to_owned(),
             run: spec.run,
-            drop: spec.drop,
-            user: spec.user,
+            user: UserData::new(
+                plugin,
+                spec.user,
+                spec.drop,
+                "dropping a registry change's data",
+            ),
         };
         let mut list = self.list.lock().unwrap_or_else(PoisonError::into_inner);
         // Plugins in load order; a plugin's own in registration order.
@@ -138,7 +117,7 @@ impl Modifiers {
                 set: set_replacement,
             };
             let seen = current.as_deref().unwrap_or(json);
-            let (run, user) = (m.run, m.user);
+            let (run, user) = (m.run, m.user.ptr());
             let code = plugin.call_always("changing a registry entry", || {
                 // SAFETY: the plugin's function with its own data; the strings and the out
                 // record outlive the call.
@@ -173,7 +152,7 @@ unsafe extern "C" fn set_replacement(state: *mut c_void, text: abi::Str, _format
             return;
         };
         // SAFETY: the plugin's string is valid for the call.
-        if let Some(text) = unsafe { crate::context::str_checked(text) } {
+        if let Some(text) = unsafe { text.to_str() } {
             out.0 = Some(text.to_owned());
         }
     }));

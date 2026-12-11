@@ -7,7 +7,7 @@ use soulshale_abi::entities::{AttributeModifier, AttributeValue, EffectSpec};
 use soulshale_abi::{self as abi, Location, Uuid, Vec3};
 
 use crate::ctx::Ctx;
-use crate::entry::drop_box;
+use crate::entry::{Handover, drop_box};
 use crate::error::Result;
 use crate::item::ItemStack;
 use crate::key::Key;
@@ -168,10 +168,7 @@ impl<'c> EntityMut<'c> {
         let mut found = None;
         raw::entities::data(self.ctx, self.uuid, key, &mut |v: &abi::DataValue| {
             // SAFETY: the host's bytes are valid during the push.
-            found = Some((
-                v.kind,
-                unsafe { crate::event::slice_bytes(v.bytes) }.to_vec(),
-            ));
+            found = Some((v.kind, unsafe { v.bytes.as_slice() }.to_vec()));
         })?;
         Ok(found)
     }
@@ -328,7 +325,7 @@ impl Goal {
                 }));
             }
         }
-        let user = Box::into_raw(Box::new(self.fns));
+        let user = Handover::new(self.fns);
         let spec = GoalSpec {
             size: soulshale_abi::size_of::<GoalSpec>(),
             priority: self.priority,
@@ -340,13 +337,8 @@ impl Goal {
             stop: None,
             tick,
             drop: Some(drop_box::<GoalFns>),
-            user: user.cast(),
+            user: user.user(),
         };
-        let result = raw::ai::add_goal(ctx, mob, &spec);
-        if result.is_err() {
-            // SAFETY: the host refused the goal, so it never took the box.
-            drop(unsafe { Box::from_raw(user) });
-        }
-        result
+        user.settle(raw::ai::add_goal(ctx, mob, &spec))
     }
 }

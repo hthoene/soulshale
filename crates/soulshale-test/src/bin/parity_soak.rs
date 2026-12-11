@@ -15,6 +15,7 @@
 //! `--heap` is each recorder JVM's `-Xmx` (default 4G); the 6 GiB nightly host runs the world
 //! scenarios with less (#347).
 
+#![forbid(unsafe_code)]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

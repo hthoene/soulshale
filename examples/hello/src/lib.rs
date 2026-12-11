@@ -1,5 +1,7 @@
 //! The smallest useful plugin: a configurable join message and a `/hello` command.
 
+#![forbid(unsafe_code)]
+
 use soulshale_plugin::prelude::*;
 
 struct Hello {

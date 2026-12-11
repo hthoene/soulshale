@@ -18,7 +18,7 @@ pub struct CustomClickEvent<'a> {
 impl<'a> Event<'a> for CustomClickEvent<'a> {
     type Raw = abi::events::CustomClickEvent;
 
-    fn wrap(raw: &'a mut abi::events::CustomClickEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::CustomClickEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -44,13 +44,13 @@ impl<'a> CustomClickEvent<'a> {
 
     ///  The action's id, e.g. `myplugin:confirm`.
     pub fn id(&self) -> &'a str {
-        // SAFETY: the host's strings are valid during the handler.
+        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
         unsafe { crate::text::str(self.raw.id) }
     }
 
     ///  The action's payload as SNBT (a dialog's inputs as a compound); empty without one.
     pub fn payload(&self) -> &'a str {
-        // SAFETY: the host's strings are valid during the handler.
+        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
         unsafe { crate::text::str(self.raw.payload) }
     }
 }
@@ -66,7 +66,7 @@ pub struct AdvancementCriterionEvent<'a> {
 impl<'a> Event<'a> for AdvancementCriterionEvent<'a> {
     type Raw = abi::events::AdvancementCriterionEvent;
 
-    fn wrap(raw: &'a mut abi::events::AdvancementCriterionEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::AdvancementCriterionEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -92,13 +92,13 @@ impl<'a> AdvancementCriterionEvent<'a> {
 
     ///  The advancement, e.g. `minecraft:story/mine_stone`.
     pub fn advancement(&self) -> &'a str {
-        // SAFETY: the host's strings are valid during the handler.
+        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
         unsafe { crate::text::str(self.raw.advancement) }
     }
 
     ///  The criterion's name.
     pub fn criterion(&self) -> &'a str {
-        // SAFETY: the host's strings are valid during the handler.
+        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
         unsafe { crate::text::str(self.raw.criterion) }
     }
 }
@@ -114,7 +114,7 @@ pub struct FoodLevelEvent<'a> {
 impl<'a> Event<'a> for FoodLevelEvent<'a> {
     type Raw = abi::events::FoodLevelEvent;
 
-    fn wrap(raw: &'a mut abi::events::FoodLevelEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::FoodLevelEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -166,7 +166,7 @@ pub struct BucketEvent<'a> {
 impl<'a> Event<'a> for BucketEvent<'a> {
     type Raw = abi::events::BucketEvent;
 
-    fn wrap(raw: &'a mut abi::events::BucketEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::BucketEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -243,7 +243,7 @@ pub struct LocaleChangeEvent<'a> {
 impl<'a> Event<'a> for LocaleChangeEvent<'a> {
     type Raw = abi::events::LocaleChangeEvent;
 
-    fn wrap(raw: &'a mut abi::events::LocaleChangeEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::LocaleChangeEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -269,7 +269,7 @@ impl<'a> LocaleChangeEvent<'a> {
 
     ///  The new language, e.g. `en_us`.
     pub fn locale(&self) -> &'a str {
-        // SAFETY: the host's strings are valid during the handler.
+        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
         unsafe { crate::text::str(self.raw.locale) }
     }
 }
@@ -285,7 +285,7 @@ pub struct PickupArrowEvent<'a> {
 impl<'a> Event<'a> for PickupArrowEvent<'a> {
     type Raw = abi::events::PickupArrowEvent;
 
-    fn wrap(raw: &'a mut abi::events::PickupArrowEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::PickupArrowEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -336,7 +336,7 @@ pub struct EggThrowEvent<'a> {
 impl<'a> Event<'a> for EggThrowEvent<'a> {
     type Raw = abi::events::EggThrowEvent;
 
-    fn wrap(raw: &'a mut abi::events::EggThrowEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::EggThrowEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -413,7 +413,7 @@ pub struct RecipeBookClickEvent<'a> {
 impl<'a> Event<'a> for RecipeBookClickEvent<'a> {
     type Raw = abi::events::RecipeBookClickEvent;
 
-    fn wrap(raw: &'a mut abi::events::RecipeBookClickEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::RecipeBookClickEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -439,7 +439,7 @@ impl<'a> RecipeBookClickEvent<'a> {
 
     ///  The recipe, e.g. `minecraft:oak_planks`.
     pub fn recipe(&self) -> &'a str {
-        // SAFETY: the host's strings are valid during the handler.
+        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
         unsafe { crate::text::str(self.raw.recipe) }
     }
 
@@ -465,7 +465,7 @@ pub struct ClientOptionsEvent<'a> {
 impl<'a> Event<'a> for ClientOptionsEvent<'a> {
     type Raw = abi::events::ClientOptionsEvent;
 
-    fn wrap(raw: &'a mut abi::events::ClientOptionsEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::ClientOptionsEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -491,7 +491,7 @@ impl<'a> ClientOptionsEvent<'a> {
 
     ///  The language, e.g. `en_us`.
     pub fn locale(&self) -> &'a str {
-        // SAFETY: the host's strings are valid during the handler.
+        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
         unsafe { crate::text::str(self.raw.locale) }
     }
 
@@ -548,7 +548,7 @@ pub struct ClientLoadedEvent<'a> {
 impl<'a> Event<'a> for ClientLoadedEvent<'a> {
     type Raw = abi::events::ClientLoadedEvent;
 
-    fn wrap(raw: &'a mut abi::events::ClientLoadedEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::ClientLoadedEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -584,7 +584,7 @@ pub struct InputEvent<'a> {
 impl<'a> Event<'a> for InputEvent<'a> {
     type Raw = abi::events::InputEvent;
 
-    fn wrap(raw: &'a mut abi::events::InputEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::InputEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -625,7 +625,7 @@ pub struct ArmSwingEvent<'a> {
 impl<'a> Event<'a> for ArmSwingEvent<'a> {
     type Raw = abi::events::ArmSwingEvent;
 
-    fn wrap(raw: &'a mut abi::events::ArmSwingEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::ArmSwingEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -666,7 +666,7 @@ pub struct UnknownEntityEvent<'a> {
 impl<'a> Event<'a> for UnknownEntityEvent<'a> {
     type Raw = abi::events::UnknownEntityEvent;
 
-    fn wrap(raw: &'a mut abi::events::UnknownEntityEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::UnknownEntityEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -723,7 +723,7 @@ pub struct RecipeBookSettingsEvent<'a> {
 impl<'a> Event<'a> for RecipeBookSettingsEvent<'a> {
     type Raw = abi::events::RecipeBookSettingsEvent;
 
-    fn wrap(raw: &'a mut abi::events::RecipeBookSettingsEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::RecipeBookSettingsEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -774,7 +774,7 @@ pub struct ConnectionCloseEvent<'a> {
 impl<'a> Event<'a> for ConnectionCloseEvent<'a> {
     type Raw = abi::events::ConnectionCloseEvent;
 
-    fn wrap(raw: &'a mut abi::events::ConnectionCloseEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::ConnectionCloseEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -800,13 +800,13 @@ impl<'a> ConnectionCloseEvent<'a> {
 
     ///  Its name.
     pub fn name(&self) -> &'a str {
-        // SAFETY: the host's strings are valid during the handler.
+        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
         unsafe { crate::text::str(self.raw.name) }
     }
 
     ///  Its IP address.
     pub fn address(&self) -> &'a str {
-        // SAFETY: the host's strings are valid during the handler.
+        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
         unsafe { crate::text::str(self.raw.address) }
     }
 }
@@ -822,7 +822,7 @@ pub struct SpawnLocationEvent<'a> {
 impl<'a> Event<'a> for SpawnLocationEvent<'a> {
     type Raw = abi::events::SpawnLocationEvent;
 
-    fn wrap(raw: &'a mut abi::events::SpawnLocationEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::SpawnLocationEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -848,7 +848,7 @@ impl<'a> SpawnLocationEvent<'a> {
 
     ///  Its name.
     pub fn name(&self) -> &'a str {
-        // SAFETY: the host's strings are valid during the handler.
+        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
         unsafe { crate::text::str(self.raw.name) }
     }
 
@@ -880,7 +880,7 @@ pub struct ServerCommandEvent<'a> {
 impl<'a> Event<'a> for ServerCommandEvent<'a> {
     type Raw = abi::events::ServerCommandEvent;
 
-    fn wrap(raw: &'a mut abi::events::ServerCommandEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::ServerCommandEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -906,19 +906,20 @@ impl<'a> ServerCommandEvent<'a> {
 
     ///  The command line without `/`.
     pub fn command(&self) -> &'a str {
-        // SAFETY: the host's strings are valid during the handler.
+        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
         unsafe { crate::text::str(self.raw.command) }
     }
 
     ///  Replaces the command line that runs (plain).
     pub fn set_command(&mut self, text: &crate::Text) {
-        crate::event::set_text(self.raw.command_out, text);
+        // SAFETY: a view of a record the host lent (`Lent`): its out record is valid.
+        unsafe { crate::event::set_text(self.raw.command_out, text) };
     }
 
     ///  Since 1.15. The address of the RCON client (`host:port`), empty for the console;
     ///  read it only when the header's size covers it.
     pub fn address(&self) -> &'a str {
-        // SAFETY: the host's strings are valid during the handler.
+        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
         unsafe { crate::text::str(self.raw.address) }
     }
 }
@@ -934,7 +935,7 @@ pub struct UnknownCommandEvent<'a> {
 impl<'a> Event<'a> for UnknownCommandEvent<'a> {
     type Raw = abi::events::UnknownCommandEvent;
 
-    fn wrap(raw: &'a mut abi::events::UnknownCommandEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::UnknownCommandEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -960,19 +961,20 @@ impl<'a> UnknownCommandEvent<'a> {
 
     ///  The command line without `/`.
     pub fn command(&self) -> &'a str {
-        // SAFETY: the host's strings are valid during the handler.
+        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
         unsafe { crate::text::str(self.raw.command) }
     }
 
     ///  The error message as a JSON text component.
     pub fn message(&self) -> &'a str {
-        // SAFETY: the host's strings are valid during the handler.
+        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
         unsafe { crate::text::str(self.raw.message) }
     }
 
     ///  Replaces the error message; an empty text sends none.
     pub fn set_message(&mut self, text: &crate::Text) {
-        crate::event::set_text(self.raw.message_out, text);
+        // SAFETY: a view of a record the host lent (`Lent`): its out record is valid.
+        unsafe { crate::event::set_text(self.raw.message_out, text) };
     }
 }
 
@@ -987,7 +989,7 @@ pub struct VoiceEvent<'a> {
 impl<'a> Event<'a> for VoiceEvent<'a> {
     type Raw = abi::events::VoiceEvent;
 
-    fn wrap(raw: &'a mut abi::events::VoiceEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::VoiceEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 

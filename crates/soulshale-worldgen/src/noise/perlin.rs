@@ -365,10 +365,6 @@ fn add_columns_4<P: Points>(
 /// [`add_columns`] eight columns at a time, with the cell corners of all lanes computed in
 /// vectors too (AVX2: gathers from the permutation pairs, gradient components by permutes).
 #[cfg(target_arch = "x86_64")]
-#[allow(
-    unsafe_code,
-    reason = "entering the AVX2 kernel and its gather, both checked"
-)]
 mod avx2 {
     use std::arch::x86_64::{
         __m256, __m256i, _mm256_add_epi32, _mm256_add_ps, _mm256_and_si256, _mm256_blendv_ps,

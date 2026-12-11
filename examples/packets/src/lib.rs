@@ -2,6 +2,8 @@
 //! and another one drops the packets named in the config. Listeners run on the network
 //! threads, so the counters are atomics shared with the command.
 
+#![forbid(unsafe_code)]
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 

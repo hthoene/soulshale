@@ -70,9 +70,17 @@ automatically:
   switch lints off for a whole crate.
 - **Small units**: source files at most 1500 lines, functions at most 150 lines. Split along a
   clear seam (a submodule per concern) instead of growing a file.
+- **Unsafe code only where nothing safe can do it**: the plugin C ABI, platform calls without a
+  safe crate, the process handover across `exec`, measured SIMD kernels. Each `unsafe` block
+  names why it holds in a `// SAFETY:` comment, and a value from the other side of the ABI is
+  read through the views of `soulshale-abi` (`Str::to_str`, `Items::as_slice`, ...), not with
+  own pointer code. Crates without unsafe code declare `#![forbid(unsafe_code)]`.
 
 `cargo xtask lints` runs clippy over the workspace and fails on any warning and on any source
-file longer than 1500 lines; the output shows the warnings of each file and lint concerned.
+file longer than 1500 lines; the output shows the warnings of each file and lint concerned. It
+also counts the `unsafe` keywords in the code of each crate against `unsafe-baseline.toml`: a
+crate may not gain any, and one that lost some records its lower count there in the same change
+(never raise it).
 
 ## Provenance
 

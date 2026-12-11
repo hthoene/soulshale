@@ -51,6 +51,7 @@
 //! of Bedrock players alone is not replayed at all (`bedrock-only`), the text of the others
 //! names them.
 
+#![forbid(unsafe_code)]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

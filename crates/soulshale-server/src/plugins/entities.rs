@@ -36,12 +36,8 @@ const MAX_VELOCITY: f64 = 10.0;
 /// # Safety
 /// `s` points to `len` readable bytes or `len` is 0.
 pub(super) unsafe fn str_of<'a>(s: Str) -> Result<&'a str> {
-    if s.len == 0 || s.ptr.is_null() {
-        return Ok("");
-    }
     // SAFETY: guaranteed by the caller.
-    std::str::from_utf8(unsafe { std::slice::from_raw_parts(s.ptr, s.len) })
-        .map_err(|_| Error::invalid("a string is not UTF-8"))
+    unsafe { s.to_str() }.ok_or_else(|| Error::invalid("a string is not UTF-8"))
 }
 
 /// A `status` code as an error.

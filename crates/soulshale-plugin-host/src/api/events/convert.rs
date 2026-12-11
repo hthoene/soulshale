@@ -226,7 +226,7 @@ unsafe extern "C" fn set_items(state: *mut c_void, items: Items<ItemStack>) {
         };
         let caller = Caller::new(plugin);
         // SAFETY: the plugin passes `len` stacks valid for the call.
-        let stacks = unsafe { crate::api::generate::items_arg(items) };
+        let stacks = unsafe { items.as_slice() };
         let mut list = String::from("[");
         for &stack in stacks {
             let Ok(snbt) = ItemsGlobal::to_snbt(server.api(), &caller, stack) else {

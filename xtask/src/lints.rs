@@ -2,7 +2,8 @@
 //!
 //! Runs clippy over the workspace with the workspace lints (Cargo.toml) and fails on any warning
 //! and on any source file longer than [`MAX_FILE_LINES`] lines. A rule that does not fit a place
-//! is switched off there with `#[allow(..., reason = "...")]`.
+//! is switched off there with `#[allow(..., reason = "...")]`. It also holds the unsafe code of
+//! each crate against its recorded count ([`crate::unsafe_count`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader};
@@ -42,7 +43,10 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
     }
     let found = clippy(root)?;
     let lines = file_lines(root)?;
-    check(&found, &lines)
+    match (check(&found, &lines), crate::unsafe_count::check(root)) {
+        (Err(lints), Err(counted)) => Err(format!("{lints}\n{counted}")),
+        (lints, counted) => lints.and(counted),
+    }
 }
 
 /// Prints every warning and oversized file; any of them fails.

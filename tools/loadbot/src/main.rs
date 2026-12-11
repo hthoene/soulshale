@@ -41,6 +41,7 @@
 //! one JSON line `{"bot", "kind", "json"}` (the component as JSON; player chat also `name`). Every second one JSON line with the
 //! metrics of that second goes to stdout (see [`Metrics::report`]). Driven by
 //! `cargo xtask loadtest`.
+#![forbid(unsafe_code)]
 #![allow(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,

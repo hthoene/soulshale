@@ -9,6 +9,8 @@
 //! by their build scripts). A cache entry is made once per machine and pipeline version, so warm
 //! builds never touch the network or Java.
 
+#![forbid(unsafe_code)]
+
 pub mod build;
 pub mod cache;
 pub mod codegen;

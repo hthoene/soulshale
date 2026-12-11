@@ -25,7 +25,7 @@ use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 
 use crate::api::{Error, HostCall, Result};
-use crate::{Inner, Plugin, SendPtr, Service};
+use crate::{Inner, Plugin, Service, Shared};
 
 /// The longest service name in bytes.
 const MAX_SERVICE_NAME: usize = 256;
@@ -54,7 +54,7 @@ impl Inner {
             plugin: plugin.local,
             name: name.to_owned(),
             version,
-            table: SendPtr(table.cast_mut()),
+            table: Shared(table.cast_mut()),
         });
         Ok(())
     }

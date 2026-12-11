@@ -4,6 +4,8 @@
 //! sample and prints min, median and max time per iteration. Without `--bench` (`cargo test
 //! --benches`) every routine runs once as a smoke test. A free argument filters by substring.
 
+#![forbid(unsafe_code)]
+
 use std::time::{Duration, Instant};
 
 pub use std::hint::black_box;

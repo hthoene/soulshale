@@ -19,7 +19,7 @@ use soulshale_abi::{self as abi, Status, status};
 
 use crate::api::{Error, Subject};
 use crate::context::CallCtx;
-use crate::{GlobalWorlds, Inner, Plugin, SendPtr};
+use crate::{GlobalWorlds, Inner, Plugin, SendPtr, Shared};
 
 /// A stop-the-world task slower than this is logged as a warning.
 const SLOW_EXCLUSIVE: Duration = Duration::from_millis(50);
@@ -284,7 +284,7 @@ impl Tasks {
             .push(due, task);
     }
 
-    /// Schedules a task; its id. On an error the caller frees the user data.
+    /// Schedules a task; its id. On an error the caller keeps its user data.
     pub(crate) fn schedule(
         &self,
         inner: &Inner,
@@ -302,7 +302,7 @@ impl Tasks {
             run: request.run,
             retired: request.retired,
             drop: request.drop,
-            user: SendPtr(request.user),
+            user: Shared(request.user),
         };
         if request.background && request.delay == 0 {
             let server = inner.server().ok_or(status::WRONG_PHASE)?;
@@ -529,7 +529,7 @@ impl Tasks {
             run: spec.run,
             retired: None,
             drop: spec.drop,
-            user: SendPtr(spec.user),
+            user: Shared(spec.user),
         };
         self.chunk_requests
             .lock()

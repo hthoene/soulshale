@@ -13,6 +13,8 @@
 //! - The result is plain structs ([`ServerRules`], [`WorldRules`]); hot paths read fields.
 //!   A reload builds a new [`Config`]; the server swaps it at a tick boundary.
 
+#![forbid(unsafe_code)]
+
 mod catalogue;
 pub mod edit;
 pub mod migrate;

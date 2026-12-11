@@ -586,7 +586,8 @@ typedef SoulStatus (*SoulSaveStateFn)(const SoulByteSink *sink);
 typedef SoulStatus (*SoulRestoreStateFn)(SoulBytes state);
 
 /**
- * Frees user data once the host no longer needs it.
+ * Frees user data once the host no longer needs it, exactly once. A call that hands
+ * user data over and fails never calls it: the caller keeps its data.
  */
 typedef void (*SoulDropFn)(void *user);
 

@@ -10,6 +10,10 @@ repository.workspace = true
 homepage.workspace = true
 publish = false
 
+[features]
+# A counting global allocator for tests (`peak_alloc`).
+peak-alloc = []
+
 [dependencies]
 bumpalo.workspace = true
 # Thread priority (`thread`).

@@ -19,6 +19,10 @@ aes.workspace = true
 libdeflater.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+# The counting allocator of the exploit tests.
+soulshale-base = { workspace = true, features = ["peak-alloc"] }
+
 # SEC-07: input-handling crate. Cargo cannot extend `[lints] workspace = true`,
 # so this repeats the workspace lints and adds the SEC-07 set.
 [lints.rust]

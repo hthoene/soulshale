@@ -2,6 +2,8 @@
 //! Worlds use it with `generator = "plugin:flat-example"`; the server's own steps (noise, caves,
 //! decorations) are off, its biomes and mobs stay.
 
+#![forbid(unsafe_code)]
+
 use soulshale_plugin::BlockState;
 use soulshale_plugin::abi::slots::{GenStepMask, gen_step};
 use soulshale_plugin::prelude::*;

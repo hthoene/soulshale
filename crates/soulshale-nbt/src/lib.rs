@@ -9,6 +9,8 @@
 //!
 //! Strings use Java's modified UTF-8 on the wire ([`mutf8`]).
 
+#![forbid(unsafe_code)]
+
 mod error;
 pub mod mutf8;
 pub mod read;

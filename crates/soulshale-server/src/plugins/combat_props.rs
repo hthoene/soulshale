@@ -109,7 +109,7 @@ pub(super) fn data(spec: &ActionSpec) -> Result<&str> {
         return Ok("");
     }
     // SAFETY: the plugin's string is valid for the call.
-    let bytes = unsafe { std::slice::from_raw_parts(spec.data.ptr, spec.data.len) };
+    let bytes = unsafe { spec.data.as_bytes() };
     std::str::from_utf8(bytes).map_err(|_| status::INVALID_ARGUMENT)
 }
 

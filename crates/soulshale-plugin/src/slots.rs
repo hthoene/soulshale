@@ -89,13 +89,13 @@ impl GenChunkView<'_> {
     /// The numeric block state ids (index `((y - min_y) * w + z) * w + x`, `w = 16 * (2r + 1)`).
     pub fn blocks(&mut self) -> &mut [u32] {
         // SAFETY: the host's array is valid and exclusive during the call.
-        unsafe { crate::event::slice_mut(self.raw.blocks) }
+        unsafe { self.raw.blocks.as_mut_slice() }
     }
 
     /// The numeric biome ids of the 4×4×4 cells.
     pub fn biomes(&mut self) -> &mut [u32] {
         // SAFETY: as above.
-        unsafe { crate::event::slice_mut(self.raw.biomes) }
+        unsafe { self.raw.biomes.as_mut_slice() }
     }
 
     /// The width of the arrays in blocks.
@@ -191,7 +191,7 @@ pub fn generator(
             let (g, chunks) = unsafe {
                 (
                     &*instance.cast::<Box<dyn ChunkGenerator>>(),
-                    crate::event::slice(chunks),
+                    chunks.as_slice(),
                 )
             };
             let mut views: Vec<GenChunkView<'_>> =
@@ -236,7 +236,7 @@ pub fn populator(
                 (
                     &*user.cast::<Box<Populate>>(),
                     world.as_ref(),
-                    crate::event::slice(chunks),
+                    chunks.as_slice(),
                 )
             };
             let Some(world) = world else {

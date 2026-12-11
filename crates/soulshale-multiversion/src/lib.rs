@@ -23,6 +23,8 @@
 //! The crate is pure (no I/O) and runs in the server's network pipeline (`soulshale-net`) and
 //! in `soulshale-proxy`.
 
+#![forbid(unsafe_code)]
+
 mod chain;
 mod chunk;
 mod common;
