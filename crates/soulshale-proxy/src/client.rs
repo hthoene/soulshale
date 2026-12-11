@@ -265,47 +265,8 @@ async fn pre_play(
         let ip = config.prevent_client_proxy_connections.then(|| addr.ip());
         legacy_login(shared, rx, tx, (flush, deadline), hello.name, ip).await?
     } else if shared.keys.is_some() && config.online_mode {
-        // 26.4 key exchange (see `soulshale_net`'s login): X25519, the client's integrity
-        // proof, the session join, then encryption once the client applied it.
-        let exchange = soulshale_protocol::session::Exchange::server(
-            soulshale_protocol::PROTOCOL_VERSION,
-            true,
-        )
-        .map_err(|_| Error::Invalid("key exchange"))?;
-        tx.send(&login::KeyRequest {
-            salt: exchange.salt(),
-            server_id: soulshale_protocol::session::SERVER_NAME.to_owned(),
-            server_key: RawBytes(exchange.public_key().to_vec()),
-            should_authenticate: true,
-        })?;
-        tx.flush(flush).await.map_err(|_| End::Closed)?;
-        let ServerboundLogin::Key(key) = recv(rx, deadline, ServerboundLogin::decode).await? else {
-            return Err(Error::Invalid("expected key").into());
-        };
-        let session = exchange
-            .finish(&key.client_key.0, &hello.name)
-            .map_err(|_| Error::Invalid("client key"))?;
-        if !session.verify_integrity(&key.signature.0) {
-            return Err(Error::Invalid("key signature").into());
-        }
-        let hash = session.auth_digest();
         let ip = config.prevent_client_proxy_connections.then(|| addr.ip());
-        let profile = authenticate(shared, hello.name, hash, ip, deadline).await?;
-        tx.send(&login::ApplyOptions {
-            options: login::options::ENCRYPTION,
-        })?;
-        tx.flush(flush).await.map_err(|_| End::Closed)?;
-        let ServerboundLogin::OptionsApplied(_) =
-            recv(rx, deadline, ServerboundLogin::decode).await?
-        else {
-            return Err(Error::Invalid("expected options_applied").into());
-        };
-        let (s2c, c2s) = session.ivs();
-        rx.decoder
-            .enable_encryption_iv(session.client_to_server(), &c2s);
-        tx.encoder
-            .enable_encryption_iv(session.server_to_client(), &s2c);
-        profile
+        key_exchange_login(shared, rx, tx, (flush, deadline), hello.name, ip).await?
     } else {
         GameProfile {
             id: Uuid::offline(&hello.name),
@@ -439,6 +400,55 @@ async fn replace_existing(shared: &Shared, profile: &GameProfile, deadline: Inst
     {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
+}
+
+/// The 26.4 login of an online-mode server: the key exchange, the session join, then
+/// encryption once the client applied it.
+async fn key_exchange_login(
+    shared: &Arc<Shared>,
+    rx: &mut Rx,
+    tx: &mut Tx,
+    (flush, deadline): (std::time::Duration, Instant),
+    name: String,
+    ip: Option<std::net::IpAddr>,
+) -> Result<GameProfile, End> {
+    // 26.4 key exchange (see `soulshale_net`'s login): X25519, the client's integrity
+    // proof, the session join, then encryption once the client applied it.
+    let exchange =
+        soulshale_protocol::session::Exchange::server(soulshale_protocol::PROTOCOL_VERSION, true)
+            .map_err(|_| Error::Invalid("key exchange"))?;
+    tx.send(&login::KeyRequest {
+        salt: exchange.salt(),
+        server_id: soulshale_protocol::session::SERVER_NAME.to_owned(),
+        server_key: RawBytes(exchange.public_key().to_vec()),
+        should_authenticate: true,
+    })?;
+    tx.flush(flush).await.map_err(|_| End::Closed)?;
+    let ServerboundLogin::Key(key) = recv(rx, deadline, ServerboundLogin::decode).await? else {
+        return Err(Error::Invalid("expected key").into());
+    };
+    let session = exchange
+        .finish(&key.client_key.0, &name)
+        .map_err(|_| Error::Invalid("client key"))?;
+    if !session.verify_integrity(&key.signature.0) {
+        return Err(Error::Invalid("key signature").into());
+    }
+    let hash = session.auth_digest();
+    let profile = authenticate(shared, name, hash, ip, deadline).await?;
+    tx.send(&login::ApplyOptions {
+        options: login::options::ENCRYPTION,
+    })?;
+    tx.flush(flush).await.map_err(|_| End::Closed)?;
+    let ServerboundLogin::OptionsApplied(_) = recv(rx, deadline, ServerboundLogin::decode).await?
+    else {
+        return Err(Error::Invalid("expected options_applied").into());
+    };
+    let (s2c, c2s) = session.ivs();
+    rx.decoder
+        .enable_encryption_iv(session.client_to_server(), &c2s);
+    tx.encoder
+        .enable_encryption_iv(session.server_to_client(), &s2c);
+    Ok(profile)
 }
 
 /// The online-mode login before 26.4 for clients of older versions: RSA key exchange, the

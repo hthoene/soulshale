@@ -1111,9 +1111,11 @@ impl ProtoChunk {
         let qy = quart_y.clamp(min_quart, max_quart);
         let section = self.section_index(qy << 2);
         match self.noise_biomes.get(section) {
-            Some(biomes) => {
-                biomes.get_at((quart_x & 3) as u32, (qy & 3) as u32, (quart_z & 3) as u32)
-            }
+            Some(biomes) => biomes.get_at(
+                (quart_x & 3).cast_unsigned(),
+                (qy & 3).cast_unsigned(),
+                (quart_z & 3).cast_unsigned(),
+            ),
             None => self.block_biome(quart_x << 2, quart_y << 2, quart_z << 2),
         }
     }
@@ -1123,9 +1125,9 @@ impl ProtoChunk {
     pub fn block_biome(&self, x: i32, y: i32, z: i32) -> BiomeId {
         let y = y.clamp(self.min_y, self.max_y());
         self.sections[self.section_index(y)].biome(
-            (x & 15) as u32,
-            (y & 15) as u32,
-            (z & 15) as u32,
+            (x & 15).cast_unsigned(),
+            (y & 15).cast_unsigned(),
+            (z & 15).cast_unsigned(),
         )
     }
 
@@ -1136,9 +1138,9 @@ impl ProtoChunk {
             self.noise_biomes = vec![PalettedContainer::new(0); self.sections.len()];
         }
         self.noise_biomes[section].set_at(
-            (quart_x & 3) as u32,
-            (quart_y & 3) as u32,
-            (quart_z & 3) as u32,
+            (quart_x & 3).cast_unsigned(),
+            (quart_y & 3).cast_unsigned(),
+            (quart_z & 3).cast_unsigned(),
             biome,
         );
     }

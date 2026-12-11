@@ -155,7 +155,8 @@ fn chunks_match_vanilla() {
             failures.push(format!("{label}: biomes differ"));
             continue;
         }
-        let neighbours = NeighbourBiomes::collect(|dx, dz| &area[((dz + 1) * 3 + dx + 1) as usize]);
+        let neighbours =
+            NeighbourBiomes::collect(|dx, dz| &area[jcast::index((dz + 1) * 3 + dx + 1)]);
         let mut block_hash = 0_i64;
         for y in area[4].min_y()..=area[4].max_y() {
             for z in 0..16 {

@@ -54,9 +54,9 @@ impl BoundingBox {
     /// The offset of `pos` (inside the box) from the minimum corner.
     pub fn local(&self, pos: BlockPos) -> (usize, usize, usize) {
         (
-            (pos.x - self.min.x) as usize,
-            (pos.y - self.min.y) as usize,
-            (pos.z - self.min.z) as usize,
+            jcast::index(pos.x - self.min.x),
+            jcast::index(pos.y - self.min.y),
+            jcast::index(pos.z - self.min.z),
         )
     }
 
@@ -205,7 +205,7 @@ pub fn update_leaves(
             if optional_distance(blocks, state).is_some_and(|d| d >= neighbour_distance) {
                 level.set_block(
                     neighbour,
-                    IntProperty::distance().set(state, neighbour_distance as i32),
+                    IntProperty::distance().set(state, jcast::len(neighbour_distance)),
                     TREE_UPDATE_FLAGS,
                 );
                 shape.fill(nx, ny, nz);

@@ -269,21 +269,18 @@ fn effect_give(
             // The source's entity id only holds in its own world.
             let by = by.filter(|_| target.world == home);
             for instance in &instances {
-                let changed = match env.target_level(target) {
-                    Some((level, id)) => {
-                        add_queued_from(&mut level.entities, id, instance.clone(), by)
-                    }
+                let changed = if let Some((level, id)) = env.target_level(target) {
+                    add_queued_from(&mut level.entities, id, instance.clone(), by)
+                } else {
                     // An entity of another world: applied on its world's thread; counted as
                     // added when its kind can be affected.
-                    None => {
-                        let instance = instance.clone();
-                        let effect = instance.effect;
-                        on_entity(env, target, move |entities, id, _, _| {
-                            add_queued(entities, id, instance);
-                        });
-                        soulshale_game::effect::can_be_affected(target.kind, effect)
-                            && !soulshale_game::effect::refuses_all_effects(target.kind)
-                    }
+                    let instance = instance.clone();
+                    let effect = instance.effect;
+                    on_entity(env, target, move |entities, id, _, _| {
+                        add_queued(entities, id, instance);
+                    });
+                    soulshale_game::effect::can_be_affected(target.kind, effect)
+                        && !soulshale_game::effect::refuses_all_effects(target.kind)
                 };
                 added += i32::from(changed);
             }
@@ -332,14 +329,13 @@ fn remove_effects(
 /// `removeEffects`/`removeAllEffects` on one target (`only`: one effect, else all); whether it
 /// had it.
 fn clear_on(env: &mut Env<'_>, target: &Target, only: Option<MobEffect>) -> bool {
-    match env.target_level(target) {
-        Some((level, id)) => remove_effects(&mut level.entities, id, only),
-        None => {
-            on_entity(env, target, move |entities, id, _, _| {
-                remove_effects(entities, id, only);
-            });
-            true
-        }
+    if let Some((level, id)) = env.target_level(target) {
+        remove_effects(&mut level.entities, id, only)
+    } else {
+        on_entity(env, target, move |entities, id, _, _| {
+            remove_effects(entities, id, only);
+        });
+        true
     }
 }
 
