@@ -1,128 +1,90 @@
 //! A minimal server that hosts Soulshale plugins: one world, one player, no game.
 //!
-//! It shows what a server implements to run plugins through `soulshale-plugin-host`: the
-//! `[global]` functions of the plugin API on a server type ([`api::Server`], here players and
-//! broadcasts), the owner-bound ones on a world type ([`api::World`], here none), the few
-//! services the host needs ([`ServerHost`]) and the calls of the host at its hook points (load,
-//! enable, ticks, events, disable). Every function it leaves out answers `UNSUPPORTED`.
+//! It shows what a server needs to run plugins through `soulshale-plugin-host`:
+//!
+//! - [`GlobalSnapshot`] answers the `[global]` functions, also from plugin threads: the server
+//!   publishes its players and worlds once per tick and applies the writes plugins queued;
+//! - a world type answers the owner-bound functions ([`api::World`], here none);
+//! - the server calls the host at its hook points (load, enable, ticks, events, disable).
+//!
+//! Every function it leaves out answers `UNSUPPORTED`.
 //!
 //! ```text
 //! cargo run -p soulshale-plugin-host --example mini_host -- <folder with plugins>
 //! ```
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
-use soulshale_abi::{Status, Uuid, WorldHandle, status};
-use soulshale_plugin_host::api::{self, Caller, Owned, Result, Subject};
+use soulshale_abi::{Status, Vec3, WorldHandle, status};
+use soulshale_plugin_host::api::{self, Owned, Subject};
 use soulshale_plugin_host::{
-    GlobalWorlds, PluginHost, ServerHost, Settings, Text, WorldCreator, WorldTask,
+    GlobalSnapshot, GlobalWorlds, GlobalWrite, PluginHost, ServerHost, Settings, Snapshot,
+    SnapshotPlayer, SnapshotWorld, WorldCreator,
 };
 
 /// The one player.
 const PLAYER: u128 = 0x0123_4567_89ab_cdef_0123_4567_89ab_cdef;
 const NAME: &str = "Alex";
 
-/// The server: the `[global]` functions and the host's services.
-#[derive(Default)]
-struct MiniServer {
-    /// Work plugins queued for the world's owner.
-    world_tasks: Mutex<Vec<WorldTask>>,
+/// What plugin threads may read in this tick.
+fn snapshot(tick: u64) -> Snapshot {
+    Snapshot {
+        tick,
+        mspt: 1.0,
+        tps: 20.0,
+        tick_rate: 20.0,
+        max_players: 20,
+        respawn_world: Some(MiniWorld::HANDLE),
+        players: vec![SnapshotPlayer {
+            uuid: PLAYER,
+            name: NAME.to_owned(),
+            world: MiniWorld::HANDLE,
+            game_mode: soulshale_abi::game_mode::SURVIVAL,
+            op_level: 0,
+            ping: 0,
+            pos: Some(Vec3 {
+                x: 0.5,
+                y: 64.0,
+                z: 0.5,
+            }),
+            eye: Vec3 {
+                x: 0.5,
+                y: 65.62,
+                z: 0.5,
+            },
+            yaw: 0.0,
+            pitch: 0.0,
+            alive: true,
+            spectator: false,
+        }],
+        worlds: vec![SnapshotWorld {
+            handle: MiniWorld::HANDLE,
+            environment: soulshale_abi::worlds::environment::NORMAL,
+            flags: 0,
+            seed: 0,
+            dimension: "minecraft:overworld".to_owned(),
+            folder: "world".to_owned(),
+            dimension_type: "minecraft:overworld".to_owned(),
+            min_y: -64,
+            height: 384,
+            time: 0,
+            weather: None,
+            view_distance: 10,
+            simulation_distance: 10,
+        }],
+    }
 }
 
-impl api::PlayersGlobal for MiniServer {
-    fn online(&self, _: &Caller<'_>, out: &mut dyn FnMut(&Uuid)) -> Result<()> {
-        out(&Uuid::from_u128(PLAYER));
-        Ok(())
-    }
-
-    fn find(&self, _: &Caller<'_>, name: &str) -> Result<Uuid> {
-        if name.eq_ignore_ascii_case(NAME) {
-            Ok(Uuid::from_u128(PLAYER))
-        } else {
-            Err(api::Error::not_found("no such player"))
+/// Applies what plugins queued; a real server sends packets, kicks and teleports here.
+fn apply(write: GlobalWrite) {
+    match write {
+        GlobalWrite::Message { text, .. } => println!("[to {NAME}] {}", text.as_text().as_str()),
+        GlobalWrite::Broadcast { message } => {
+            println!("[broadcast] {}", message.as_text().as_str());
         }
-    }
-
-    fn name(&self, _: &Caller<'_>, player: Uuid) -> Result<String> {
-        if player.to_u128() == PLAYER {
-            Ok(NAME.to_owned())
-        } else {
-            Err(api::Error::not_found("not online"))
-        }
-    }
-
-    fn send_message(&self, caller: &Caller<'_>, _: Uuid, message: Text<'_>) -> Result<()> {
-        println!("[to {NAME} from {}] {}", caller.id(), message.as_str());
-        Ok(())
-    }
-}
-
-impl api::ServerGlobal for MiniServer {
-    fn broadcast(&self, caller: &Caller<'_>, message: Text<'_>) -> Result<()> {
-        println!("[broadcast from {}] {}", caller.id(), message.as_str());
-        Ok(())
-    }
-}
-
-impl api::WorldsGlobal for MiniServer {
-    fn list(&self, _: &Caller<'_>, out: &mut dyn FnMut(&WorldHandle)) -> Result<()> {
-        out(&MiniWorld::HANDLE);
-        Ok(())
-    }
-}
-
-impl api::WorldHandles for MiniServer {
-    fn current_handle(&self, index: u32) -> Option<WorldHandle> {
-        (index == MiniWorld::HANDLE.index).then_some(MiniWorld::HANDLE)
-    }
-}
-
-// The areas this server does not offer: every function answers `UNSUPPORTED`.
-impl api::AdvancementsGlobal for MiniServer {}
-impl api::BedrockGlobal for MiniServer {}
-impl api::BlocksGlobal for MiniServer {}
-impl api::BossBarsGlobal for MiniServer {}
-impl api::ChunksGlobal for MiniServer {}
-impl api::CommandsGlobal for MiniServer {}
-impl api::DataGlobal for MiniServer {}
-impl api::HostingGlobal for MiniServer {}
-impl api::InventoriesGlobal for MiniServer {}
-impl api::ItemsGlobal for MiniServer {}
-impl api::MapsGlobal for MiniServer {}
-impl api::NetworkGlobal for MiniServer {}
-impl api::RecipesGlobal for MiniServer {}
-impl api::SchedulerGlobal for MiniServer {}
-impl api::ScoreboardGlobal for MiniServer {}
-
-impl ServerHost for MiniServer {
-    fn spawn_background(&self, job: Box<dyn FnOnce() + Send>) {
-        std::thread::spawn(job);
-    }
-
-    fn shutdown(&self, reason: &str) {
-        println!("shutdown: {reason}");
-    }
-
-    fn run_on_world(&self, world: u32, task: WorldTask) -> bool {
-        if world != MiniWorld::HANDLE.index {
-            return false;
-        }
-        self.world_tasks
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(task);
-        true
-    }
-
-    fn plugin_disabled(&self, _plugin: &str) {}
-
-    fn is_operator(&self, _player: u128) -> bool {
-        false
-    }
-
-    fn player_world(&self, player: u128) -> Option<u32> {
-        (player == PLAYER).then_some(MiniWorld::HANDLE.index)
+        GlobalWrite::Shutdown { reason } => println!("shutdown: {reason}"),
+        other => println!("not applied here: {other:?}"),
     }
 }
 
@@ -201,7 +163,8 @@ fn main() {
     let dir = std::env::args_os()
         .nth(1)
         .map_or_else(|| PathBuf::from("plugins"), PathBuf::from);
-    let server = Arc::new(MiniServer::default());
+    let server = Arc::new(GlobalSnapshot::new());
+    server.publish(snapshot(0));
     let host = PluginHost::load(
         &dir,
         Settings {
@@ -223,17 +186,14 @@ fn main() {
     for tick in 1..=40 {
         host.run_global_tasks(tick, &mut Worlds(&mut world));
         host.run_world_tasks(&mut world, tick);
-        let tasks: Vec<WorldTask> = std::mem::take(
-            &mut *server
-                .world_tasks
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
-        for task in tasks {
+        for (_world, task) in server.take_world_tasks() {
             task(&mut world);
         }
+        server.take_writes().into_iter().for_each(apply);
+        server.publish(snapshot(tick));
     }
     let chat = host.player_chat(Some(&mut world), PLAYER, NAME, "hello");
     println!("chat: {chat:?}");
     host.disable_all();
+    server.take_writes().into_iter().for_each(apply);
 }

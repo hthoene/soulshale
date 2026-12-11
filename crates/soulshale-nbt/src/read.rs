@@ -5,7 +5,6 @@
 //! compounds and lists count towards the depth limit (SEC-04). The reader never panics on input.
 
 use crate::{Compound, Error, List, Result, Tag, TagType, mutf8};
-use soulshale_base::jcast;
 
 /// Vanilla's quota for NBT from the network: 2 MiB.
 pub const NETWORK_QUOTA: u64 = 2_097_152;
@@ -243,6 +242,7 @@ impl<'a, 'b> Cursor<'a, 'b> {
     /// casts them); a value of another type is skipped and gives `None`.
     #[allow(
         clippy::as_conversions,
+        clippy::cast_possible_truncation,
         reason = "numeric tags widen like Java's casts, as documented"
     )]
     pub fn int(&mut self, ty: TagType) -> Result<Option<i64>> {
@@ -252,8 +252,9 @@ impl<'a, 'b> Cursor<'a, 'b> {
             TagType::Short => i64::from(r.i16()?),
             TagType::Int => i64::from(r.i32()?),
             TagType::Long => r.i64()?,
-            TagType::Float => jcast::f2l(r.f32()?),
-            TagType::Double => jcast::d2l(r.f64()?),
+            // `as` saturates and maps NaN to 0, which is what Java's (long) cast does.
+            TagType::Float => r.f32()? as i64,
+            TagType::Double => r.f64()? as i64,
             _ => {
                 self.skip(ty)?;
                 return Ok(None);

@@ -288,7 +288,7 @@ pub fn info<L: Lifecycle>() -> *const abi::PluginInfo {
             },
             data_version: 0,
             sdk_version: abi::Str::new(env!("CARGO_PKG_VERSION")),
-            target: abi::Str::new(env!("SOULSHALE_PLUGIN_TARGET")),
+            target: abi::Str::new(abi::TARGET),
             flags: if L::EXCLUSIVE_LIFECYCLE {
                 abi::plugin_flag::EXCLUSIVE_LIFECYCLE
             } else {

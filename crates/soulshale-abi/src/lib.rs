@@ -99,9 +99,12 @@ pub mod scheduler;
 pub mod scoreboard;
 pub mod server;
 pub mod slots;
+mod target;
 pub mod tiers;
 pub mod worldgen;
 pub mod worlds;
+
+pub use target::TARGET;
 
 /// Major version of the ABI (the root table and the info record).
 pub const ABI_MAJOR: u16 = 1;

@@ -866,7 +866,7 @@ pub extern "C" fn soulshale_plugin_abi() -> *const PluginInfo {
                 panic_strategy: panic_strategy::UNWIND,
                 data_version: 0,
                 sdk_version: Str::new("conformance"),
-                target: Str::new(env!("SOULSHALE_PLUGIN_TARGET")),
+                target: Str::new(soulshale_abi::TARGET),
                 flags: 0,
                 load,
                 enable,
