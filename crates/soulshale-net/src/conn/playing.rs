@@ -2,17 +2,22 @@
 //! (Vanilla's `switchToConfig`).
 
 use super::{Conn, End, Result, exceeded_rate, kick};
+use crate::outbound::Session;
 use crate::player::{Injected, Joined};
-use soulshale_protocol::Inbound;
 use soulshale_protocol::State;
 use soulshale_protocol::packets::common::ClientInfo;
 use soulshale_protocol::packets::play;
 use soulshale_protocol::sets::ServerboundPlay;
 use soulshale_protocol::text::Component;
 use soulshale_protocol::types::GameProfile;
+use soulshale_protocol::{Inbound, InboundSender, Offer};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use tokio::time::Instant;
+
+/// How often an operator's burst that filled the inbound queue looks for room again: half a
+/// tick, so the world never waits for it.
+const QUEUE_RETRY: std::time::Duration = std::time::Duration::from_millis(25);
 
 impl Conn {
     /// Play, and back through configuration into play as often as the world sends the player
@@ -120,15 +125,43 @@ impl Conn {
                         self.resource_pack_answer(p.action)?;
                     }
                     seq = seq.wrapping_add(1);
-                    if !tx.try_send(Inbound { seq, packet }) {
-                        // The world is not draining this connection fast enough (SEC-17).
-                        log::warn!(
-                            "{} sent more packets than the server handles: {} wait",
-                            self.who(),
-                            self.shared.config.max_inbound_packets
-                        );
-                        return Err(exceeded_rate());
+                    self.queue(&tx, &session, Inbound { seq, packet }).await?;
+                }
+            }
+        }
+    }
+
+    /// Queues a packet for the world. A full queue means the world is not draining this
+    /// connection fast enough (SEC-17): a player is kicked, an operator's burst (a schematic
+    /// pasted with commands) waits until the world took packets, so nothing is lost or
+    /// reordered and the queue stays bounded.
+    async fn queue(
+        &mut self,
+        tx: &InboundSender,
+        session: &Session,
+        mut inbound: Inbound,
+    ) -> Result<()> {
+        loop {
+            match tx.offer(inbound) {
+                Offer::Queued => return Ok(()),
+                Offer::Full(back) if self.details.rate_exempt() => {
+                    inbound = back;
+                    tokio::time::sleep(QUEUE_RETRY).await;
+                    if self.out.is_closed() {
+                        return Err(End::Closed(None));
                     }
+                    // The world took the player out: it handles no more of its packets.
+                    if session.has_ended() {
+                        return Ok(());
+                    }
+                }
+                Offer::Full(_) | Offer::Closed => {
+                    log::warn!(
+                        "{} sent more packets than the server handles: {} wait",
+                        self.who(),
+                        self.shared.config.max_inbound_packets
+                    );
+                    return Err(exceeded_rate());
                 }
             }
         }

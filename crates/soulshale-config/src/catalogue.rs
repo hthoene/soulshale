@@ -362,7 +362,9 @@ rules! {
             /// inventory, answers to the server's pings, the rest), averaged over
             /// `packet-rate-interval`; a client above it is kicked
             /// (`disconnect.exceeded_packet_rate`). Like Paper's packet limiter (Vanilla: no
-            /// limit). Chat, commands and plugin messages have tighter limits of their own.
+            /// limit). Chat, commands, tab completion and plugin messages have tighter limits of
+            /// their own; operators are exempt from those, like from Vanilla's chat and command
+            /// spam kick, so pasting a build with commands never kicks them.
             max_packet_rate: u32 = "max-packet-rate", Security, range = [20, 65_535],
                 restart = true, vanilla = 500;
             /// Seconds `max-packet-rate` is averaged over, so that bursts pass (a lag spike that
@@ -372,7 +374,8 @@ rules! {
             /// Packets of one playing client that may wait for the world (Vanilla: no limit).
             /// A client whose packets fill it is kicked (`disconnect.exceeded_packet_rate`);
             /// the default holds about a minute of a playing client's packets, so lag spikes
-            /// of the server never kick.
+            /// of the server never kick. An operator's packets wait instead (the server reads
+            /// them slower), so thousands of commands in a burst all run, in order.
             max_inbound_packets: u32 = "max-inbound-packets", Security,
                 range = [256, 1_000_000], restart = true, vanilla = 4096;
             /// Connections that have not finished logging in, in total (Vanilla: no limit).
@@ -388,8 +391,8 @@ rules! {
                 range = [0, 100_000], restart = true, vanilla = 40;
             /// Bytes per second a client may send, counted after decompression, with bursts of
             /// eight seconds plus one largest packet (Vanilla: no limit). A client above it is
-            /// kicked (`disconnect.exceeded_packet_rate`). Playing clients send a few KiB per
-            /// second. 0 turns the limit off.
+            /// kicked (`disconnect.exceeded_packet_rate`); an operator is read slower instead.
+            /// Playing clients send a few KiB per second. 0 turns the limit off.
             max_inbound_bytes_per_second: u32 = "max-inbound-bytes-per-second", Security,
                 range = [0, 1_073_741_824], restart = true, vanilla = 1_048_576;
             /// Seconds a client's connection may accept no data the server sends before it is

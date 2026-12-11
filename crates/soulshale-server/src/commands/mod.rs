@@ -581,9 +581,16 @@ pub(crate) fn send_permissions(
 
 /// `PlayerList.sendPlayerPermissionLevel` after `op`/`deop`: on the player's world.
 pub(crate) fn permissions_changed(global: &Global, uuid: u128) {
-    let Some(world) = exec::world_of(global, uuid) else {
+    let Some(entry) = global
+        .players
+        .snapshot()
+        .into_iter()
+        .find(|p| p.uuid.0 == uuid)
+    else {
         return;
     };
+    sync_rate_exempt(global, uuid, entry.details.as_deref());
+    let world = entry.world;
     let Some(global_arc) = global.arc() else {
         return;
     };
@@ -602,6 +609,18 @@ pub(crate) fn permissions_changed(global: &Global, uuid: u128) {
             send_permissions(&global_arc, sink.as_ref(), entity.network_id().0, &source);
         }
     });
+}
+
+/// Tells the player's connection whether it is exempt from the chat and command volume
+/// limits: like Vanilla's spam throttle (`detectRateSpam`), operators are.
+pub(crate) fn sync_rate_exempt(
+    global: &Global,
+    uuid: u128,
+    details: Option<&soulshale_net::ClientDetails>,
+) {
+    if let Some(details) = details {
+        details.set_rate_exempt(global.access.op_level(uuid).is_some());
+    }
 }
 
 /// Vanilla's two error lines: the message and, for syntax errors, the context with a click

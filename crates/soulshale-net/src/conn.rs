@@ -4,7 +4,7 @@
 use crate::Shared;
 use crate::auth::{AuthResult, is_valid_player_name};
 use crate::connections::{Holds, LoginProfile};
-use crate::limits::{ByteBudget, ConnectionGuard, RateLimiter};
+use crate::limits::{ByteBudget, ConnectionGuard, RateLimiter, admit_bytes, operator_exempt};
 use crate::outbound::{Out, Outbound};
 use crate::player::{Injected, Latency, LoginAnswer, LoginCheck};
 use crate::velocity;
@@ -643,7 +643,7 @@ impl Conn {
             if let Source::Tcp { decoder, .. } = &mut self.source
                 && let Some(frame) = decoder.next_frame()?
             {
-                if self.bytes.as_mut().is_some_and(|b| !b.take(frame.len())) {
+                if !admit_bytes(&mut self.bytes, frame.len(), self.details.rate_exempt()).await {
                     log::warn!("{} exceeded the inbound byte limit", self.who());
                     return Err(exceeded_rate());
                 }
@@ -680,7 +680,7 @@ impl Conn {
                             if f.len() > max {
                                 return Err(Error::TooLong { what: "frame", len: f.len(), max }.into());
                             }
-                            if self.bytes.as_mut().is_some_and(|b| !b.take(f.len())) {
+                            if !admit_bytes(&mut self.bytes, f.len(), self.details.rate_exempt()).await {
                                 log::warn!("{} exceeded the inbound byte limit", self.who());
                                 return Err(exceeded_rate());
                             }
@@ -788,7 +788,8 @@ impl Conn {
     }
 
     fn rate(&mut self, cost: (soulshale_protocol::Bucket, u16)) -> Result<()> {
-        if self.rate.take(cost.0, cost.1) {
+        if (operator_exempt(cost.0) && self.details.rate_exempt()) || self.rate.take(cost.0, cost.1)
+        {
             Ok(())
         } else {
             log::warn!(

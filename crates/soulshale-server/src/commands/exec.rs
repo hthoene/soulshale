@@ -919,16 +919,6 @@ pub(crate) fn permission_event(
     }
 }
 
-/// The world a player is in, from the player list.
-pub(crate) fn world_of(global: &Global, uuid: u128) -> Option<WorldId> {
-    global
-        .players
-        .snapshot()
-        .into_iter()
-        .find(|p| p.uuid.0 == uuid)
-        .map(|p| p.world)
-}
-
 /// A player profile named by a `game_profile` argument.
 #[derive(Clone, Debug)]
 pub(crate) struct Profile {

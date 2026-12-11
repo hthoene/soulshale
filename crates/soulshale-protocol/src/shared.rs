@@ -295,13 +295,32 @@ impl InboundSender {
     /// Queues a packet. Returns false (and drops it) if `max` packets wait or the receiver is
     /// gone.
     pub fn try_send(&self, inbound: Inbound) -> bool {
-        let mut queue = lock(&self.queue);
-        if queue.receiver_gone || queue.packets.len() >= self.max {
-            return false;
-        }
-        queue.packets.push_back(inbound);
-        true
+        matches!(self.offer(inbound), Offer::Queued)
     }
+
+    /// Queues a packet like [`Self::try_send`], but gives it back while `max` packets wait, so
+    /// the network side can wait for the world instead.
+    pub fn offer(&self, inbound: Inbound) -> Offer {
+        let mut queue = lock(&self.queue);
+        if queue.receiver_gone {
+            Offer::Closed
+        } else if queue.packets.len() >= self.max {
+            Offer::Full(inbound)
+        } else {
+            queue.packets.push_back(inbound);
+            Offer::Queued
+        }
+    }
+}
+
+/// What became of a packet offered to an [`InboundSender`].
+#[derive(Debug)]
+pub enum Offer {
+    Queued,
+    /// `max` packets wait: the packet back.
+    Full(Inbound),
+    /// The receiver is gone.
+    Closed,
 }
 
 impl Drop for InboundSender {
