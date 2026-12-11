@@ -44,6 +44,7 @@ mod finished;
 mod guard;
 mod holders;
 mod idle;
+mod lane;
 pub mod levels;
 mod light_change;
 mod order;
@@ -751,6 +752,9 @@ pub struct Chunks {
     cold_queue: VecDeque<(u64, ChunkPos)>,
     /// The cold chunks unpacked since the last tick.
     thaw_log: ThawLog,
+    /// While the entity phase ticks in lanes: this world's or this lane's part of the round
+    /// ([`Chunks::begin_round`], [`Chunks::lend`]).
+    lane_round: Option<Box<lane::LaneRound>>,
 }
 
 /// Synchronous chunk loads that blocked the world thread (`getChunk(x, z, FULL, true)` of a
@@ -893,6 +897,7 @@ impl Chunks {
             off_tick: false,
             cold_queue: VecDeque::new(),
             thaw_log: ThawLog::default(),
+            lane_round: None,
         }
     }
 

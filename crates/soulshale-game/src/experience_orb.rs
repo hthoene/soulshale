@@ -103,12 +103,7 @@ pub fn icon(value: i32) -> i32 {
 thread_local! {
     /// The orbs' own random (`Entity.random`): the constructor's yaw and motion do not shift
     /// the level random.
-    static ORB_RANDOM: RefCell<LegacyRandom> = RefCell::new(LegacyRandom::new(seed()));
-}
-
-/// Exchanges this thread's orb random (a tiled zone's job runs with its own).
-pub(crate) fn swap_entity_random(random: LegacyRandom) -> LegacyRandom {
-    ORB_RANDOM.replace(random)
+    pub(crate) static ORB_RANDOM: RefCell<LegacyRandom> = RefCell::new(LegacyRandom::new(seed()));
 }
 
 /// Runs `f` with the random of entities that is not the level random (`Entity.random` of

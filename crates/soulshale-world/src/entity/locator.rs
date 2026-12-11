@@ -1,13 +1,18 @@
 //! Where every entity of a world is ([`Locator`]): a generational slot table, `EntityId` →
 //! [`Loc`].
 //!
-//! A zone of a tiled round gets a copy of its own ([`Locator::zone_lease`],
-//! [`Locator::fill_from`]): its entities keep
-//! their slots with the zone's partition numbers, every other entity is invisible (its slot's
-//! generation is marked foreign, so its id misses like a stale one), and a lease of vacant
-//! slots takes the zone's spawns. The join copies the zone's slots back
-//! ([`Locator::adopt`], [`Locator::take_back`]). The world's lookups stay plain loads.
+//! **Lane rounds.** Each lane of a round gets a copy of the table ([`Locator::lane_copy`]):
+//! its entities keep their slots with the lane's partition numbers, every other entity is
+//! invisible (its slot's generation is marked foreign, so its id misses like a stale one).
+//! The world's own table marks the lent entities foreign the same way
+//! ([`Locator::lend`]). Entries are added and removed through one allocator all runners share
+//! ([`SlotAlloc`]), in walk order (`soulshale_base::order::turn`), so every id is the one the
+//! serial walk hands out. The end of the round copies the lanes' slots back
+//! ([`Locator::end_round`]). Lookups stay plain loads.
 
+use std::sync::{Arc, Mutex, PoisonError};
+
+use soulshale_base::hash::FxHashMap;
 use soulshale_base::slot_map::{RawKey, SlotKey};
 use soulshale_data::entity::EntityTypeId;
 
@@ -34,7 +39,7 @@ const VACANT: Slot = Slot {
 
 const NO_FREE: u32 = u32::MAX;
 
-/// Marks the slot of an entity outside a zone in the zone's copy: its id misses there.
+/// Marks the slot of an entity another runner of a lane round holds: its id misses there.
 const FOREIGN: u32 = 1 << 31;
 
 /// The slot table.
@@ -43,18 +48,35 @@ pub(super) struct Locator {
     slots: Vec<Slot>,
     free_head: Option<u32>,
     len: u32,
-    /// A zone's lease of vacant slots ([`Locator::zone_copy`]); `None` for the world's.
-    lease: Option<Box<Lease>>,
+    /// The allocator of the running lane round; `None` outside rounds.
+    round: Option<Arc<Mutex<SlotAlloc>>>,
 }
 
-/// The vacant slots leased to a zone, and the slots it freed.
-#[derive(Debug, Default)]
-struct Lease {
-    free: Vec<u32>,
-    freed: Vec<u32>,
-    /// Slots whose generation wrapped around when the zone freed them.
-    retired: Vec<u32>,
+/// The free list of a lane round, shared by its runners: each addition and removal takes the
+/// walk's turn first, so the slots go and come back in the serial walk's order.
+#[derive(Debug)]
+pub(super) struct SlotAlloc {
+    head: Option<u32>,
+    /// Free-list links of the slots freed in the round; every other vacant slot keeps its link
+    /// in every runner's table.
+    links: FxHashMap<u32, u32>,
+    /// Generations of the slots taken or freed in the round.
+    generations: FxHashMap<u32, u32>,
+    /// Length of the table.
+    slots: u32,
+    /// Entries at the start of the round, and those added and removed in it.
+    start_len: u32,
     added: u32,
+    removed: u32,
+    /// The next `tick_seq` (handed out in walk order as well).
+    next_seq: u64,
+}
+
+impl SlotAlloc {
+    /// Locks the allocator of a round.
+    pub(super) fn lock(alloc: &Mutex<SlotAlloc>) -> std::sync::MutexGuard<'_, SlotAlloc> {
+        alloc.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl Locator {
@@ -83,7 +105,7 @@ impl Locator {
         self.slot(id).is_some()
     }
 
-    /// The location of `id`, `None` if it is stale (or outside the zone).
+    /// The location of `id`, `None` if it is stale (or another runner's).
     #[inline]
     pub(super) fn get(&self, id: EntityId) -> Option<Loc> {
         self.slot(id).map(|s| s.loc)
@@ -102,7 +124,7 @@ impl Locator {
         }
     }
 
-    /// Whether `id` is an entity outside this zone's copy (not a stale id).
+    /// Whether `id` is an entity another runner of a lane round holds (not a stale id).
     pub(super) fn is_foreign(&self, id: EntityId) -> bool {
         let raw = id.raw();
         self.slots
@@ -110,23 +132,22 @@ impl Locator {
             .is_some_and(|s| s.generation == raw.generation() ^ FOREIGN)
     }
 
-    /// Adds an entry and returns its id; `None` when a zone's lease ran out.
+    /// Adds an entry and returns its id.
     ///
     /// # Panics
     /// When more than `u32::MAX - 1` slots would be needed.
-    pub(super) fn insert(&mut self, loc: Loc) -> Option<EntityId> {
-        let index = if let Some(lease) = &mut self.lease {
-            let index = lease.free.pop()?;
-            lease.added += 1;
-            index
+    pub(super) fn insert(&mut self, loc: Loc) -> EntityId {
+        let (index, generation) = if let Some(alloc) = self.round.clone() {
+            self.take_in_round(&alloc)
         } else {
             self.len += 1;
-            self.take_vacant()
+            let index = self.take_vacant();
+            (index, self.slots[index as usize].generation.wrapping_add(1))
         };
         let slot = &mut self.slots[index as usize];
-        slot.generation = slot.generation.wrapping_add(1);
+        slot.generation = generation;
         slot.loc = loc;
-        Some(EntityId::from_raw(raw_key(index, slot.generation)))
+        EntityId::from_raw(raw_key(index, generation))
     }
 
     /// A vacant slot of the world's table: the free list's first, else a new one.
@@ -136,16 +157,45 @@ impl Locator {
             self.free_head = (next != NO_FREE).then_some(next);
             return index;
         }
-        #[allow(
-            clippy::expect_used,
-            reason = "u32 rows: four billion live entries exceed any memory first"
-        )]
-        let index = u32::try_from(self.slots.len())
-            .ok()
-            .filter(|&i| i != NO_FREE)
-            .expect("entity table full");
+        let index = next_index(self.slots.len());
         self.slots.push(VACANT);
         index
+    }
+
+    /// The slot and generation of an entry added in a lane round, in its turn.
+    fn take_in_round(&mut self, alloc: &Mutex<SlotAlloc>) -> (u32, u32) {
+        soulshale_base::order::turn();
+        let mut alloc = SlotAlloc::lock(alloc);
+        let index = if let Some(index) = alloc.head {
+            // A slot freed in the round links in the allocator; any other vacant slot still
+            // has its link in this table.
+            let next = match alloc.links.remove(&index) {
+                Some(next) => next,
+                None => self
+                    .slots
+                    .get(index as usize)
+                    .map_or(NO_FREE, |s| s.loc.row),
+            };
+            alloc.head = (next != NO_FREE).then_some(next);
+            index
+        } else {
+            let index = next_index(alloc.slots as usize);
+            alloc.slots += 1;
+            index
+        };
+        if self.slots.len() <= index as usize {
+            self.slots.resize(index as usize + 1, VACANT);
+        }
+        let before = alloc
+            .generations
+            .get(&index)
+            .copied()
+            .unwrap_or(self.slots[index as usize].generation);
+        let generation = before.wrapping_add(1);
+        alloc.generations.insert(index, generation);
+        alloc.added += 1;
+        self.len += 1;
+        (index, generation)
     }
 
     /// Removes `id`; returns where it was. Its id and all copies go stale.
@@ -156,18 +206,23 @@ impl Locator {
         // An even generation marks the slot vacant. A slot whose generation wraps around to 0
         // is retired instead of reused, so stale ids can never become valid again.
         slot.generation = slot.generation.wrapping_add(1);
-        let reuse = slot.generation != 0;
-        if let Some(lease) = &mut self.lease {
-            if reuse {
-                lease.freed.push(index);
-            } else {
-                lease.retired.push(index);
+        let generation = slot.generation;
+        let reuse = generation != 0;
+        self.len -= 1;
+        match self.round.clone() {
+            Some(alloc) => {
+                soulshale_base::order::turn();
+                let mut alloc = SlotAlloc::lock(&alloc);
+                alloc.generations.insert(index, generation);
+                alloc.removed += 1;
+                if reuse {
+                    let next = alloc.head.unwrap_or(NO_FREE);
+                    alloc.links.insert(index, next);
+                    alloc.head = Some(index);
+                }
             }
-        } else {
-            if reuse {
-                self.push_free(index);
-            }
-            self.len -= 1;
+            None if reuse => self.push_free(index),
+            None => {}
         }
         Some(loc)
     }
@@ -179,89 +234,144 @@ impl Locator {
         }
     }
 
-    /// Vacant slots left in a zone's lease (`usize::MAX` for the world's table).
-    #[inline]
-    pub(super) fn lease_left(&self) -> usize {
-        self.lease.as_ref().map_or(usize::MAX, |l| l.free.len())
+    /// Starts a lane round on the world's table: `lent` are the entities lent to lanes (they
+    /// turn foreign here until [`Self::end_round`]). Returns the allocator the lanes share
+    /// and a copy of the table for their [`Self::lane_copy`].
+    pub(super) fn begin_round(
+        &mut self,
+        next_seq: u64,
+        lent: impl IntoIterator<Item = EntityId>,
+    ) -> (Arc<Mutex<SlotAlloc>>, Arc<[SlotCopy]>) {
+        let copy: Arc<[SlotCopy]> = self.slots.iter().map(|&s| SlotCopy(s)).collect();
+        for id in lent {
+            let raw = id.raw();
+            if let Some(slot) = self.slots.get_mut(raw.index() as usize)
+                && slot.generation == raw.generation()
+            {
+                slot.generation ^= FOREIGN;
+            }
+        }
+        let alloc = Arc::new(Mutex::new(SlotAlloc {
+            head: self.free_head,
+            links: FxHashMap::default(),
+            generations: FxHashMap::default(),
+            slots: u32::try_from(self.slots.len()).unwrap_or(u32::MAX),
+            start_len: self.len,
+            added: 0,
+            removed: 0,
+            next_seq,
+        }));
+        self.round = Some(Arc::clone(&alloc));
+        (alloc, copy)
     }
 
-    /// A zone's table with `count` vacant slots of this one leased to it; empty until
-    /// [`Self::fill_from`]. This table must not add or remove entries until the zone's is
-    /// back ([`Self::adopt`], [`Self::take_back`]).
-    pub(super) fn zone_lease(&mut self, count: usize) -> Locator {
-        let mut free: Vec<u32> = (0..count).map(|_| self.take_vacant()).collect();
-        // Handed out in ascending order (the lease is popped from the back).
-        free.sort_unstable_by(|a, b| b.cmp(a));
+    /// A lane's table from the world's at the start of the round: `local` gives the lane's
+    /// partition and row of an entity, `None` for entities the lane does not see (they turn
+    /// foreign).
+    pub(super) fn lane_copy(
+        world: &[SlotCopy],
+        alloc: &Arc<Mutex<SlotAlloc>>,
+        len: usize,
+        local: impl Fn(EntityId, &Loc) -> Option<(u32, u32)>,
+    ) -> Locator {
+        let slots = world
+            .iter()
+            .zip(0u32..)
+            .map(|(&SlotCopy(s), index)| {
+                if s.generation & 1 == 0 {
+                    return s;
+                }
+                let id = EntityId::from_raw(raw_key(index, s.generation));
+                match local(id, &s.loc) {
+                    Some((part, row)) => Slot {
+                        generation: s.generation,
+                        loc: Loc { part, row, ..s.loc },
+                    },
+                    None => Slot {
+                        generation: s.generation ^ FOREIGN,
+                        loc: s.loc,
+                    },
+                }
+            })
+            .collect();
         Locator {
-            slots: Vec::new(),
+            slots,
             free_head: None,
-            len: self.len,
-            lease: Some(Box::new(Lease {
-                free,
-                ..Lease::default()
-            })),
+            len: u32::try_from(len).unwrap_or(u32::MAX),
+            round: Some(Arc::clone(alloc)),
         }
     }
 
-    /// Fills a zone's table from the world's: `local` gives the zone's partition of a world
-    /// partition, `None` for partitions outside the zone (their entities become invisible).
-    pub(super) fn fill_from(&mut self, world: &Locator, local: impl Fn(u32) -> Option<u32>) {
-        self.slots.clear();
-        self.slots.extend(world.slots.iter().map(|s| {
-            if s.generation & 1 == 0 {
-                return *s;
-            }
-            match local(s.loc.part) {
-                Some(part) => Slot {
-                    generation: s.generation,
-                    loc: Loc { part, ..s.loc },
-                },
-                None => Slot {
-                    generation: s.generation ^ FOREIGN,
-                    loc: s.loc,
-                },
-            }
-        }));
+    /// Ends the round on the world's table: every slot taken or freed in the round gets its
+    /// final generation and free-list link from the allocator. The slots of the entities the
+    /// lanes hold come back with [`Self::adopt`] afterwards. Returns the next `tick_seq`.
+    pub(super) fn end_round(&mut self) -> u64 {
+        let Some(alloc) = self.round.take() else {
+            return 0;
+        };
+        let alloc = SlotAlloc::lock(&alloc);
+        if self.slots.len() < alloc.slots as usize {
+            self.slots.resize(alloc.slots as usize, VACANT);
+        }
+        for (&index, &generation) in &alloc.generations {
+            self.slots[index as usize].generation = generation;
+        }
+        for (&index, &next) in &alloc.links {
+            self.slots[index as usize].loc.row = next;
+        }
+        self.free_head = alloc.head;
+        self.len = (alloc.start_len + alloc.added).saturating_sub(alloc.removed);
+        alloc.next_seq
     }
 
-    /// Takes the slot of `id` from a zone's copy, in world partition `part` (an entity of the
-    /// zone at the join).
-    pub(super) fn adopt(&mut self, zone: &Locator, id: EntityId, part: u32) {
+    /// Takes the slot of `id` from a lane's table, at `part` and `row` of the world.
+    pub(super) fn adopt(&mut self, lane: &Locator, id: EntityId, part: u32, row: u32) {
         let index = id.raw().index() as usize;
-        if let (Some(slot), Some(from)) = (self.slots.get_mut(index), zone.slot(id)) {
+        if let (Some(slot), Some(from)) = (self.slots.get_mut(index), lane.slot(id)) {
             *slot = Slot {
                 generation: from.generation,
-                loc: Loc { part, ..from.loc },
+                loc: Loc {
+                    part,
+                    row,
+                    ..from.loc
+                },
             };
         }
     }
 
-    /// Takes a zone's copy back after [`Self::adopt`] took its entities: the slots it freed
-    /// become vacant here too, the unused leased ones go back into the free list, and the
-    /// count follows its additions and removals.
-    pub(super) fn take_back(&mut self, zone: &Locator) {
-        let Some(lease) = &zone.lease else {
-            return;
-        };
-        let removed = u32::try_from(lease.freed.len() + lease.retired.len()).unwrap_or(u32::MAX);
-        self.len = (self.len + lease.added).saturating_sub(removed);
-        for &index in lease.freed.iter().chain(&lease.retired) {
-            if let (Some(slot), Some(from)) = (
-                self.slots.get_mut(index as usize),
-                zone.slots.get(index as usize),
-            ) {
-                slot.generation = from.generation;
-            }
-        }
-        for &index in lease.free.iter().rev().chain(&lease.freed) {
-            self.push_free(index);
-        }
+    /// The next `tick_seq` in a lane round, in its turn; `None` outside rounds.
+    pub(super) fn take_seq(&self) -> Option<u64> {
+        let alloc = self.round.as_ref()?;
+        soulshale_base::order::turn();
+        let mut alloc = SlotAlloc::lock(alloc);
+        let seq = alloc.next_seq;
+        alloc.next_seq += 1;
+        Some(seq)
     }
 
     /// Frees spare capacity.
     pub(super) fn shrink_to_fit(&mut self) {
         self.slots.shrink_to_fit();
     }
+}
+
+/// A slot of the world's table at the start of a lane round, for the lanes' copies.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct SlotCopy(Slot);
+
+/// The index of a new slot at the end of a table `len` long.
+///
+/// # Panics
+/// When the table is full.
+fn next_index(len: usize) -> u32 {
+    #[allow(
+        clippy::expect_used,
+        reason = "u32 rows: four billion live entries exceed any memory first"
+    )]
+    u32::try_from(len)
+        .ok()
+        .filter(|&i| i != NO_FREE)
+        .expect("entity table full")
 }
 
 fn raw_key(index: u32, generation: u32) -> RawKey {

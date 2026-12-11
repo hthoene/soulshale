@@ -42,6 +42,7 @@ use crate::global::Global;
 use crate::level::LevelState;
 
 mod deliver;
+mod lane;
 #[allow(
     unused_imports,
     reason = "re-exports the split-off items to the sibling modules"
@@ -135,6 +136,8 @@ pub(crate) struct WorldSurvival {
     /// The overworld advances the game time.
     ticks_time: bool,
     pub(crate) effects: Vec<Effect>,
+    /// How many of [`Self::effects`] are settled ([`Self::settle`]).
+    settled: usize,
     /// Game events of the delivered effects, posted by the world (`ServerWorld`) to its
     /// listeners.
     pub(crate) game_events: Vec<PendingGameEvent>,
@@ -146,8 +149,9 @@ pub(crate) struct WorldSurvival {
     pub(crate) void_damage: soulshale_game::level::VoidDamage,
     /// `logicalHeight` of the dimension type.
     pub(crate) logical_height: i32,
-    /// The world's entity tracker (its `seen_by` are the receivers of tracking effects).
-    pub(crate) tracker: Box<dyn soulshale_world::tracking::EntityTracker>,
+    /// The world's entity tracker (its `seen_by` are the receivers of tracking effects);
+    /// shared read-only with the lanes of an entity round.
+    pub(crate) tracker: Arc<dyn soulshale_world::tracking::EntityTracker>,
     /// Tracking range of players in blocks.
     player_range: i32,
     /// Player rows by chunk, rebuilt when effects are delivered.
@@ -170,6 +174,8 @@ pub(crate) struct WorldSurvival {
     /// What holds a player's place while plugins see the world from its tick (kept while
     /// plugins listen to damage events).
     lend_spares: Option<player::LendSpares>,
+    /// What a runner of an entity round keeps aside ([`WorldSurvival::begin_round`]).
+    round: Option<Box<lane::SurvivalRound>>,
 }
 
 /// Receivers from which effects are delivered in parallel parts (fewer: on the tick thread).
@@ -426,6 +432,7 @@ impl WorldSurvival {
             can_have_weather,
             ticks_time: overworld,
             effects: Vec::new(),
+            settled: 0,
             game_events: Vec::new(),
             weather_out: Vec::new(),
             climate: climate.map(Arc::new),
@@ -433,7 +440,7 @@ impl WorldSurvival {
             void_damage: soulshale_game::level::VoidDamage::default(),
             logical_height,
             player_range: tracker.range(soulshale_data::entity::ids::PLAYER).max(0),
-            tracker,
+            tracker: Arc::from(tracker),
             grid: FxHashMap::default(),
             receivers: Vec::new(),
             scratch: Vec::new(),
@@ -443,7 +450,16 @@ impl WorldSurvival {
             later: Vec::new(),
             compute: None,
             lend_spares: None,
+            round: None,
         }
+    }
+
+    /// The entity tracker, to run it: `None` only while lanes of an entity round share it,
+    /// which no caller sees.
+    pub(crate) fn tracker_mut(
+        &mut self,
+    ) -> Option<&mut (dyn soulshale_world::tracking::EntityTracker + 'static)> {
+        Arc::get_mut(&mut self.tracker)
     }
 
     /// The world's biomes, shared with the level.

@@ -810,6 +810,8 @@ pub enum Walk {
     Tick { id: EntityId, passenger: bool },
     /// `stopRiding` of this entity, then go on.
     StopRiding(EntityId),
+    /// The unit of the last root (it and its passengers) is through.
+    UnitEnd,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -836,15 +838,43 @@ enum Step {
 #[derive(Debug, Default)]
 pub struct TickWalk {
     stack: Vec<Step>,
+    /// A root's unit started and has not ended.
+    in_unit: bool,
 }
 
 impl TickWalk {
     /// The next thing to do, `None` when the walk is through.
     pub fn next(&mut self, ents: &mut Entities, cursor: &mut TickCursor) -> Option<Walk> {
+        self.next_from(ents, |ents| ents.store.next_to_tick(cursor))
+    }
+
+    /// [`Self::next`] with the roots from `root` (a lane's units).
+    pub fn next_from(
+        &mut self,
+        ents: &mut Entities,
+        mut root: impl FnMut(&Entities) -> Option<EntityId>,
+    ) -> Option<Walk> {
+        let walk = self.step(ents, &mut root);
+        if walk.is_some() {
+            self.in_unit = true;
+            return walk;
+        }
+        // `Walk::UnitEnd` after every unit, the last one included.
+        std::mem::take(&mut self.in_unit).then_some(Walk::UnitEnd)
+    }
+
+    /// The next tick or `stopRiding` of the walk; `None` at the end of a unit (and of the
+    /// walk).
+    fn step(
+        &mut self,
+        ents: &mut Entities,
+        root: &mut impl FnMut(&Entities) -> Option<EntityId>,
+    ) -> Option<Walk> {
         loop {
             let step = match self.stack.pop() {
                 Some(s) => s,
-                None => Step::Root(ents.store.next_to_tick(cursor)?),
+                None if self.in_unit => return None,
+                None => Step::Root(root(ents)?),
             };
             match step {
                 Step::Root(id) => {

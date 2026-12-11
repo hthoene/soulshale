@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use soulshale_base::order::Ordered;
 use soulshale_base::random::LegacyRandom;
 use soulshale_base::{Aabb, BlockPos, ChunkPos, Vec3};
 use soulshale_config::{GameMode, VanillaOr, WorldRules};
@@ -57,12 +58,12 @@ mod entity_phase;
 mod entity_tick;
 mod environment;
 mod gravity;
+mod lanes;
 mod player_events;
 mod plugin_spawns;
 mod saved;
 mod settings;
 mod vehicle_input;
-pub(crate) mod zones;
 use settings::{settings, spawn_intervals, spawn_limits};
 mod entity_action;
 pub use entity_action::player_entity_action;
@@ -72,7 +73,6 @@ use environment::{EnvMemo, environment, environment_with};
 use player_events::{player_entity_event, unknown_entity_event};
 use saved::{FightData, RaidsData, TraderSavedData};
 pub use vehicle_input::player_vehicle_input;
-use vehicle_input::stop_riding_in_walk;
 
 /// The mob state of one world.
 #[derive(Debug)]
@@ -121,8 +121,6 @@ pub(crate) struct WorldMobs {
     trader_data: Option<Arc<TraderSavedData>>,
     /// Reused buffers of the item entities' tick.
     item_scratch: crate::blocks::ItemScratch,
-    /// The tiled rounds of the entity phase (`performance.region-threading.entities`).
-    pub(crate) zones: zones::Zones,
     /// The entity walk's step stack, reused (`tickNonPassenger`/`tickPassenger`).
     ride_walk: riding::TickWalk,
     /// World changes entity ticks queued and that were applied after their tick, since the
@@ -134,9 +132,12 @@ pub(crate) struct WorldMobs {
     pub(crate) scarce: bool,
     /// The entity times of the running or last profile.
     entity_profile: Option<crate::profiler::EntityProfile>,
+    /// The lane rounds of the entity walk.
+    lanes: lanes::Lanes,
 }
 
 /// What the item entities' tick needs from the world.
+#[derive(Clone, Copy)]
 pub(crate) struct ItemTick {
     /// Despawn and merge rules.
     pub(crate) settings: crate::blocks::ItemSettings,
@@ -158,7 +159,6 @@ impl WorldMobs {
             fight: None,
             fight_data: None,
             item_scratch: crate::blocks::ItemScratch::default(),
-            zones: zones::Zones::default(),
             ride_walk: riding::TickWalk::default(),
             deferred_actions: 0,
             cx: MobContext::default(),
@@ -190,7 +190,19 @@ impl WorldMobs {
             profiling: false,
             scarce: false,
             entity_profile: None,
+            lanes: lanes::Lanes::new(rules.region_threading.entity_lanes),
         }
+    }
+
+    /// Lane rounds of the entity walk and their escapes since the world started.
+    pub(crate) fn lane_stats(&self) -> (u64, u64) {
+        self.lanes.stats()
+    }
+
+    /// Tests: the units that must be able to tick apart for a lane round (1 runs a round
+    /// whenever anything can tick apart).
+    pub(crate) fn set_lane_min_units(&mut self, units: usize) {
+        self.lanes.min_units = units.max(1);
     }
 
     /// Takes the entity times of the last profile.
@@ -407,6 +419,7 @@ impl WorldMobs {
 
     /// Takes over changed rules (config reload).
     pub(crate) fn set_rules(&mut self, rules: &WorldRules) {
+        self.lanes.enabled = rules.region_threading.entity_lanes;
         self.rule_settings = settings(rules);
         self.limits = spawn_limits(rules);
         self.rule_spawn_intervals = spawn_intervals(rules);
@@ -757,7 +770,6 @@ impl WorldMobs {
         global: &Global,
         dimension: &str,
         items: ItemTick,
-        tiles: Option<zones::ZoneRules>,
     ) {
         self.ticks += 1;
         level.flush_poi_changes();
@@ -812,7 +824,7 @@ impl WorldMobs {
             &self.activation_players,
         );
         let mut cursor = level.entities.tick_cursor();
-        let mut ents = std::mem::take(&mut level.entities);
+        survival.settle(level, global);
         let mut run = entity_phase::PhaseRun {
             survival,
             global,
@@ -823,39 +835,22 @@ impl WorldMobs {
             items,
             in_end: dimension == END_DIMENSION,
             activation: self.activation.enabled(),
-            tnt_left: self.settings.max_tnt_per_tick,
+            tnt_left: self.settings.max_tnt_per_tick.map(Ordered::new),
             profile: if self.profiling {
                 Some(self.entity_profile.take().unwrap_or_default())
             } else {
                 None
             },
         };
-        // Passengers tick right after their vehicle ([`riding::TickWalk`]); they belong to the
-        // tile of their root vehicle.
-        self.tick_zones(level, &mut run, &mut ents, tiles);
-        let mut walk = std::mem::take(&mut self.ride_walk);
-        while let Some(step) = walk.next(&mut ents, &mut cursor) {
-            let id = match step {
-                riding::Walk::Tick { id, .. } if self.zones.skips(id) => continue,
-                riding::Walk::Tick { id, .. } => id,
-                riding::Walk::StopRiding(id) => {
-                    stop_riding_in_walk(
-                        level,
-                        run.survival,
-                        global,
-                        dimension,
-                        &rules,
-                        &hooks,
-                        &mut ents,
-                        id,
-                    );
-                    continue;
-                }
-            };
-            self.tick_one(level, &mut run, &mut ents, id);
+        let compute = run.survival.compute.clone();
+        if !compute.is_some_and(|c| self.walk_in_lanes(level, &mut run, &c)) {
+            let mut ents = std::mem::take(&mut level.entities);
+            let roots = |ents: &Entities| ents.store.next_to_tick(&mut cursor);
+            self.walk(level, &mut run, &mut ents, roots, |_, _, _, _| {});
+            level.entities = ents;
         }
-        self.ride_walk = walk;
         let mut profile = run.profile;
+        let mut ents = std::mem::take(&mut level.entities);
         self.cx.ai_throttled = false;
         self.run_paths(level, survival, path_threads);
         if let Some(profile) = &mut profile {

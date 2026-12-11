@@ -44,23 +44,28 @@ impl WorldSurvival {
         self.grid.retain(|_, list| !list.is_empty());
     }
 
-    /// Sends what the survival logic produced to its receivers. Each receiver lookup visits
-    /// the players near the source only: all players when there are few, else the chunks in
-    /// range.
-    pub(crate) fn deliver(&mut self, world: &mut soulshale_game::level::Level, global: &Global) {
+    /// What the effects since the last call do besides their packets, at the end of every
+    /// entity's tick of the entity phase (and before every delivery): tracking effects of
+    /// entities the tracker has not paired yet wait for it, game events join the queue, and
+    /// drops (items, experience orbs, mobs) enter the world. The packets of the settled
+    /// effects go out with the next [`Self::deliver`].
+    pub(crate) fn settle(&mut self, world: &mut soulshale_game::level::Level, global: &Global) {
+        if !self.unsettled(world) {
+            return;
+        }
         if !world.tracking_effects.is_empty() {
             self.effects.append(&mut world.tracking_effects);
         }
-        if self.effects.is_empty() {
+        if self.settled >= self.effects.len() {
             return;
         }
         let (entities, _, _) = world.entity_parts();
-        let mut effects = std::mem::take(&mut self.effects);
+        let mut fresh = self.effects.split_off(self.settled);
         // `addEntity` pairs an entity at once: what it does before the tracker paired it
         // waits for that, so its viewers get it after the entity.
         let tracker = &*self.tracker;
         let later = &mut self.later;
-        effects.retain(|effect| {
+        fresh.retain(|effect| {
             let entity = match effect {
                 Effect::Tracking { entity, .. } | Effect::TrackingAt { entity, .. } => *entity,
                 _ => return true,
@@ -71,7 +76,34 @@ impl WorldSurvival {
             }
             !waits
         });
-        collect_game_events(&effects, &mut self.game_events);
+        collect_game_events(&fresh, &mut self.game_events);
+        let mut random = world.lend_random();
+        world.with_spawn_world(|entities, level, ids| {
+            spawn_drops(&fresh, entities, level, ids, &mut random, global);
+        });
+        world.restore_random(random);
+        self.effects.append(&mut fresh);
+        self.settled = self.effects.len();
+    }
+
+    /// Whether [`Self::settle`] has anything to do.
+    #[inline]
+    pub(crate) fn unsettled(&self, world: &soulshale_game::level::Level) -> bool {
+        !world.tracking_effects.is_empty() || self.settled < self.effects.len()
+    }
+
+    /// Sends what the survival logic produced to its receivers ([`Self::settle`] first).
+    /// Each receiver lookup visits the players near the source only: all players when there
+    /// are few, else the chunks in range. In a lane round the packets wait for the end of the
+    /// round, which puts every runner's in walk order.
+    pub(crate) fn deliver(&mut self, world: &mut soulshale_game::level::Level, global: &Global) {
+        self.settle(world, global);
+        if self.effects.is_empty() || self.round.is_some() {
+            return;
+        }
+        let (entities, _, _) = world.entity_parts();
+        let effects = std::mem::take(&mut self.effects);
+        self.settled = 0;
         self.build_grid(entities);
         let mut out = std::mem::take(&mut self.outgoing);
         out.begin(entities);
@@ -85,11 +117,6 @@ impl WorldSurvival {
         }
         out.flush(entities);
         self.outgoing = out;
-        let mut random = world.lend_random();
-        world.with_spawn_world(|entities, level, ids| {
-            spawn_drops(&effects, entities, level, ids, &mut random, global);
-        });
-        world.restore_random(random);
     }
 
     /// [`WorldSurvival::deliver`] to a crowd: the packets are framed once on the tick thread,
@@ -292,6 +319,8 @@ impl WorldSurvival {
                 }
                 _ => false,
             });
+            // They were settled when they started to wait.
+            self.settled += later.len();
             later.append(&mut self.effects);
             self.effects = later;
         }

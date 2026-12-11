@@ -1,0 +1,87 @@
+# Entity lanes: one world's entities on several cores, exactly
+
+Crates: `soulshale-base` (`order`), `soulshale-world` (`entity::lane`, `chunks::lane`,
+`ticks::lane`), `soulshale-game` (`level::lane`, `entities::lane`, `mob::lane`, `lanes`),
+`soulshale-server` (`mobs::lanes`, `compute`), `soulshale-config`
+(`performance.region-threading.entity-lanes`).
+
+Vanilla ticks a world's entities in one walk over the tick list (`entityTickList.forEach`). A
+*lane round* runs that walk on several threads at once and ends in the same world as the serial
+walk, to the bit: the same entities, positions, randoms, ids, packets and their order. Because
+it is exact, it is on in every profile, `vanilla` included.
+
+```toml
+[performance.region-threading]
+entity-lanes = true   # every profile
+```
+
+## Units, reach and the planner
+
+- A **unit** is one root of the walk with its passengers (`riding::TickWalk`, `Walk::UnitEnd`).
+  Its **position** is the root's slot in the tick order.
+- Every entity type has a **reach** (`mobs/lanes/reach.json`): how far its tick may read or
+  write. Mobs reach their follow range plus a margin, types that teleport, explode or spread
+  (endermen, creepers, clouds) have their own entry, and every entity reaches as far again as
+  it moves in one tick. Types whose tick touches world-wide state (players, bosses, the End
+  fight, raids, villagers and the POI, pearls and other projectiles owned by players) are
+  *main* types.
+- The **planner** (`mobs/lanes/plan.rs`) merges the entity cells (4 × 4 chunks) that each
+  entity's reach box touches (union-find). A component joins the **main lane** when it holds a
+  player, a main type, an entity linked beyond itself (riders, leashes, NPCs, plugin goals,
+  tamed mobs), a section with a block whose reaction reaches beyond it (the chunk section flag
+  `INTERACTIVE`: redstone sources and outputs, powered, triggered or attached blocks, portals,
+  TNT) or a POI. The other components can tick apart.
+- The components are spread over the runners by their number of units (the main lane counts
+  its own), the largest first. A component left with the main lane simply stays in it.
+
+## A round
+
+- **Threads.** The round asks the compute pool for a *gang* (`Scope::gang`): idle tick helpers
+  reserved so that all runners run at the same time. It never waits for a thread: it takes
+  what is free and plans that many lanes.
+- **Territories.** Each lane gets a `Level` of its own (`Level::begin_lanes`): its cells'
+  entity partitions, its chunks, scheduled ticks and block entities, copies of the settings,
+  and empty outputs. The world's level is the main lane with everything else. The mob state
+  (`WorldMobs::lend`), the mob context (`MobContext::lend`) and the survival state
+  (`WorldSurvival::lend`) are split the same way. Every field of these states is listed in an
+  exhaustive destructuring in its `lend`/`take_back`, so a new field does not compile until it
+  has a rule.
+- **Walk order.** Every runner walks its units in walk order through the same code as the
+  serial walk (`WorldMobs::walk`, `tick_one`). What all units share and must use in walk order
+  is a *stream* of the round (`soulshale_base::order::Stream`): the level random, the sound
+  seeds, the entity seeds, the entity and UUID randoms, the scheduled-tick counter, the block
+  entity counters, the sensor range, a limited path budget, the activation budgets and the TNT
+  limit. A unit that uses one first takes the *turn*: it waits until every unit before it has
+  ended, then holds the stream until it ends. Waiting parks the thread; the runner with the
+  lowest position never waits, so a round cannot deadlock.
+- **Outputs.** Every runner records where each unit's entries end in every output list
+  (`order::Runs`): effects, block changes, light, scheduled ticks, block events, sounds, new
+  entities in the tick order, the UUID index, removals. The end of the round merges them in
+  walk order, as the serial walk made them.
+- **Drops** of a unit enter the world right after it (`WorldSurvival::settle`), in the serial
+  walk too, so later units of the walk see them as in Vanilla.
+
+## Escapes
+
+What a lane reaches beyond its territory (an entity or chunk it does not hold, a player's data,
+state only the main lane keeps) is an *escape*: the reach data missed a case. Escapes are
+counted by every part of the round; the server logs them and ticks the world's entities
+serially for a minute. In tests an escape fails (`ServerWorld::with_lanes`).
+
+## When it runs
+
+A round runs when the rule is on, the world has at least two tick threads, every plugin that
+listens to events is region-safe, and at least 48 units (about 0.5 ms of entity ticks) can tick
+apart. Otherwise the entities tick serially, with no planner and no extra work: one core pays
+nothing.
+
+## Guards
+
+- `lane_identity` (soulshale-test): a world with groups of mobs ticks serially and in rounds on
+  2, 4 and 8 threads, also with shaken runner timing (`order::set_shake`); every run must end
+  in the serial world with rounds and without escapes.
+- Parity verify mode: the parallel run of every scenario across dimensions ticks its entities
+  in rounds whenever anything can tick apart and must equal the serial run and the golden; an
+  escape fails it.
+- `cargo xtask lints` lists every `thread_local!` of the game and world crates with its reason.
+- Exhaustive destructuring of every lent state: a new field needs a rule to compile.

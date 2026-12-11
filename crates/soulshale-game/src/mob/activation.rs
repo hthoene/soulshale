@@ -18,9 +18,10 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use soulshale_base::Vec3;
+use soulshale_base::order::{Ordered, Runner, Sequencer, Stream};
 use soulshale_world::entity::{EntityFlags, EntityId};
 
 use super::brain::Activity;
@@ -175,8 +176,9 @@ const INACTIVE_INTERVAL: u64 = 20;
 #[derive(Debug)]
 pub struct Activation {
     settings: ActivationSettings,
-    nearby: NearbyPlayers,
-    budget: [u16; Group::COUNT],
+    /// Shared read-only with the lanes of a round.
+    nearby: Arc<NearbyPlayers>,
+    budget: Ordered<[u16; Group::COUNT], { Stream::Activation as u8 }>,
     now: u64,
 }
 
@@ -184,8 +186,8 @@ impl Default for Activation {
     fn default() -> Self {
         Activation {
             settings: ActivationSettings::default(),
-            nearby: NearbyPlayers::new(0, false),
-            budget: [0; Group::COUNT],
+            nearby: Arc::new(NearbyPlayers::new(0, false)),
+            budget: Ordered::new([0; Group::COUNT]),
             now: 0,
         }
     }
@@ -203,7 +205,7 @@ impl Activation {
         self.now = now;
         if !settings.enabled() {
             if !self.nearby.is_empty() {
-                self.nearby.update(&[]);
+                self.nearby_mut().update(&[]);
             }
             return;
         }
@@ -212,10 +214,11 @@ impl Activation {
             max = max.max(d.full_distance());
         }
         let max = max.min(f64::from(MAX_RANGE)).ceil() as i32;
-        self.nearby.set_radius(max / 16 + 1);
-        self.nearby.update(players);
+        let nearby = self.nearby_mut();
+        nearby.set_radius(max / 16 + 1);
+        nearby.update(players);
         // One more wake-up per tick, saved up to the maximum: about one per tick on average.
-        for (budget, wake) in self.budget.iter_mut().zip(&settings.wake_up) {
+        for (budget, wake) in self.budget.get_mut().iter_mut().zip(&settings.wake_up) {
             *budget = budget.saturating_add(1).min(wake.max_per_tick);
         }
     }
@@ -226,27 +229,40 @@ impl Activation {
         self.settings.enabled()
     }
 
+    /// The players by chunk, to change them: outside rounds no lane shares them, so this
+    /// never copies.
+    fn nearby_mut(&mut self) -> &mut NearbyPlayers {
+        Arc::make_mut(&mut self.nearby)
+    }
+
+    /// Starts a lane round: the wake-up budgets go to `sequencer`.
+    pub fn begin_round(&mut self, sequencer: &Sequencer) {
+        self.budget.hand_in(sequencer);
+    }
+
+    /// The activation state of a lane: the same players, the budgets in walk order.
+    #[must_use]
+    pub fn lend(&self) -> Activation {
+        Activation {
+            settings: self.settings,
+            nearby: Arc::clone(&self.nearby),
+            budget: self.budget.lane_copy(),
+            now: self.now,
+        }
+    }
+
+    /// After every unit of a round: hands the budgets back if the unit took them.
+    pub fn give_back(&mut self, runner: &Runner) {
+        self.budget.give_back(runner);
+    }
+
+    /// Ends the round: the budgets come back.
+    pub fn end_round(&mut self, sequencer: &Sequencer) {
+        self.budget.finish(sequencer);
+    }
+
     /// What mob `id` does this tick.
     pub fn check(&mut self, ents: &mut Entities, id: EntityId) -> Decision {
-        let mut budget = self.budget;
-        let decision = self.check_in(&mut budget, ents, id);
-        self.budget = budget;
-        decision
-    }
-
-    /// The wake-up budget of this tick per group, for [`Self::check_in`] of a tiled zone.
-    #[inline]
-    pub fn budget(&self) -> [u16; Group::COUNT] {
-        self.budget
-    }
-
-    /// [`Self::check`] with the wake-up budget held by the caller (a tiled zone's).
-    pub fn check_in(
-        &self,
-        budget: &mut [u16; Group::COUNT],
-        ents: &mut Entities,
-        id: EntityId,
-    ) -> Decision {
         let now = self.now;
         // A plugin's NPC is steered every tick (`npc_spawn`).
         if ents.npc(id).is_some() {
@@ -295,10 +311,12 @@ impl Activation {
                 return Decision::Active;
             }
             let wake = self.settings.wake_up[group as usize];
-            let budget = &mut budget[group as usize];
-            if *budget > 0 && wake.ticks > 0 && inactive_for >= u64::from(wake.every) {
-                *budget -= 1;
-                m.active_until = now + u64::from(wake.ticks) - 1;
+            if wake.ticks > 0 && inactive_for >= u64::from(wake.every) {
+                let budget = &mut self.budget.get_mut()[group as usize];
+                if *budget > 0 {
+                    *budget -= 1;
+                    m.active_until = now + u64::from(wake.ticks) - 1;
+                }
             }
             // The full tick of an inactive mob.
             return Decision::Active;

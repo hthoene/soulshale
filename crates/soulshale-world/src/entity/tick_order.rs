@@ -39,14 +39,14 @@ impl TickOrder {
         }
     }
 
-    /// The ids in order, without the holes.
-    pub(super) fn ids(&self) -> impl Iterator<Item = EntityId> + '_ {
-        self.list.iter().copied().flatten()
-    }
-
     /// Number of slots, holes included.
     pub(super) fn len(&self) -> usize {
         self.list.len()
+    }
+
+    /// The slots, holes included.
+    pub(super) fn into_slots(self) -> Vec<Option<EntityId>> {
+        self.list
     }
 
     /// Closes all holes and reports the new slot of every moved id.
@@ -82,11 +82,16 @@ impl TickCursor {
     }
 
     pub(super) fn next(&mut self, order: &TickOrder) -> Option<EntityId> {
+        self.next_slot(order).map(|(_, id)| id)
+    }
+
+    /// The next entity with its slot.
+    pub(super) fn next_slot(&mut self, order: &TickOrder) -> Option<(u32, EntityId)> {
         while self.next < self.end {
-            let entry = order.list.get(self.next).copied().flatten();
+            let slot = self.next;
             self.next += 1;
-            if entry.is_some() {
-                return entry;
+            if let Some(id) = order.list.get(slot).copied().flatten() {
+                return Some((u32::try_from(slot).unwrap_or(u32::MAX), id));
             }
         }
         None

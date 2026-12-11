@@ -55,6 +55,23 @@ pub trait Scheduler: Send + Sync + 'static {
     /// Threads that wait for a fork-join scope call this instead of idling.
     fn help(&self) -> bool;
 
+    /// Reserves up to `want` threads that are idle now for a *gang*: jobs that must all run
+    /// at the same time because they wait for each other ([`Scheduler::spawn_gang`]). Returns
+    /// how many it reserved (0 = none free, or no gangs in this scheduler).
+    fn reserve_gang(&self, want: usize) -> usize {
+        let _ = want;
+        0
+    }
+
+    /// Runs `jobs` (at most as many as reserved) on the reserved threads, each at once on a
+    /// thread of its own; the rest of the reservation is released.
+    fn spawn_gang(&self, jobs: Vec<Job>, reserved: usize) {
+        let _ = reserved;
+        for job in jobs {
+            self.spawn_urgent(job);
+        }
+    }
+
     /// Starts a long-running named thread (world tick threads, the watchdog).
     fn spawn_thread(&self, name: String, body: Job) -> io::Result<JoinHandle<()>>;
 
@@ -289,6 +306,12 @@ struct ScopeState {
 impl<'scope> Scope<'scope, '_> {
     /// Runs `job` as an urgent job of this scope.
     pub fn spawn(&self, job: impl FnOnce() + Send + 'scope) {
+        let job = self.wrap(job);
+        self.compute.scheduler.spawn_urgent(job);
+    }
+
+    /// Wraps `job` as a job of this scope: counted, its panic kept, the game data bound.
+    fn wrap(&self, job: impl FnOnce() + Send + 'scope) -> Job {
         self.state.pending.fetch_add(1, Ordering::AcqRel);
         let state = Arc::clone(&self.state);
         // The job reads the game data of the server that forks.
@@ -307,9 +330,7 @@ impl<'scope> Scope<'scope, '_> {
         // SAFETY: `Compute::scope` does not return (not even by unwinding) before `pending` is
         // back to zero, i.e. before this job has run to completion. Everything the job borrows
         // for `'scope` therefore outlives it, so erasing the lifetime is sound.
-        let job: Job =
-            unsafe { std::mem::transmute::<Box<dyn FnOnce() + Send + 'scope>, Job>(job) };
-        self.compute.scheduler.spawn_urgent(job);
+        unsafe { std::mem::transmute::<Box<dyn FnOnce() + Send + 'scope>, Job>(job) }
     }
 
     fn wait(&self) {
@@ -331,6 +352,58 @@ impl<'scope> Scope<'scope, '_> {
                 .done
                 .wait_timeout(guard, Duration::from_micros(200));
         }
+    }
+}
+
+impl<'scope, 'env> Scope<'scope, 'env> {
+    /// Reserves up to `want` threads for a gang of this scope ([`Scheduler::reserve_gang`]):
+    /// the jobs given to [`Gang::spawn`] run at the same time, each on a thread of its own,
+    /// so they may wait for each other. A gang of 0 threads runs nothing in parallel.
+    pub fn gang(&self, want: usize) -> Gang<'_, 'scope, 'env> {
+        Gang {
+            scope: self,
+            reserved: self.compute.scheduler.reserve_gang(want),
+        }
+    }
+}
+
+/// Threads reserved for a gang of a scope ([`Scope::gang`]); dropped unused, they are free
+/// again.
+pub struct Gang<'g, 'scope, 'env: 'scope> {
+    scope: &'g Scope<'scope, 'env>,
+    reserved: usize,
+}
+
+impl<'scope> Gang<'_, 'scope, '_> {
+    /// The threads reserved.
+    pub fn threads(&self) -> usize {
+        self.reserved
+    }
+
+    /// Runs `jobs` (at most [`Self::threads`]) at the same time, each on a reserved thread.
+    pub fn spawn(mut self, jobs: Vec<Box<dyn FnOnce() + Send + 'scope>>) {
+        let jobs = jobs.into_iter().map(|job| self.scope.wrap(job)).collect();
+        let reserved = std::mem::take(&mut self.reserved);
+        self.scope.compute.scheduler.spawn_gang(jobs, reserved);
+    }
+}
+
+impl Drop for Gang<'_, '_, '_> {
+    fn drop(&mut self) {
+        if self.reserved > 0 {
+            self.scope
+                .compute
+                .scheduler
+                .spawn_gang(Vec::new(), std::mem::take(&mut self.reserved));
+        }
+    }
+}
+
+impl fmt::Debug for Gang<'_, '_, '_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Gang")
+            .field("reserved", &self.reserved)
+            .finish()
     }
 }
 
@@ -448,6 +521,12 @@ struct Shared {
 #[derive(Default)]
 struct Queues {
     urgent: VecDeque<Job>,
+    /// Jobs of a gang: tick helpers take them before any other ([`Scheduler::spawn_gang`]).
+    gang: VecDeque<Job>,
+    /// Tick helpers waiting for work.
+    idle_helpers: usize,
+    /// Idle tick helpers promised to a gang (they take no urgent job meanwhile).
+    reserved: usize,
     background: BinaryHeap<BackgroundJob>,
     /// Jobs of [`Scheduler::spawn_plugin`] while the pool has plugin threads.
     plugin: BinaryHeap<BackgroundJob>,
@@ -614,14 +693,20 @@ fn spawn_thread(
     })
 }
 
-/// A tick helper: runs urgent jobs as they come.
+/// A tick helper: runs gang jobs and urgent jobs as they come. While helpers are reserved
+/// for a gang, it takes urgent jobs only if enough other helpers stay idle for the gang.
 fn helper(shared: &Shared, generation: u64) {
     let mut queues = shared.lock();
     loop {
         if queues.generation != generation {
             return;
         }
-        match queues.urgent.pop_front() {
+        let job = match queues.gang.pop_front() {
+            Some(job) => Some(job),
+            None if queues.idle_helpers >= queues.reserved => queues.urgent.pop_front(),
+            None => None,
+        };
+        match job {
             Some(job) => {
                 queues.jobs_taken += 1;
                 drop(queues);
@@ -635,10 +720,12 @@ fn helper(shared: &Shared, generation: u64) {
                 queues = shared.lock();
             }
             None => {
+                queues.idle_helpers += 1;
                 queues = shared
                     .urgent_ready
                     .wait(queues)
                     .unwrap_or_else(PoisonError::into_inner);
+                queues.idle_helpers -= 1;
             }
         }
     }
@@ -793,6 +880,35 @@ impl Scheduler for ComputePool {
         queues.plugin.push(BackgroundJob { priority, seq, job });
         drop(queues);
         self.shared.plugin_ready.notify_one();
+    }
+
+    fn reserve_gang(&self, want: usize) -> usize {
+        if self.shared.helpers == 0 {
+            return 0;
+        }
+        let mut queues = self.shared.lock();
+        let free = queues
+            .idle_helpers
+            .saturating_sub(queues.reserved + queues.gang.len());
+        let granted = want.min(free);
+        queues.reserved += granted;
+        granted
+    }
+
+    fn spawn_gang(&self, jobs: Vec<Job>, reserved: usize) {
+        let mut queues = self.shared.lock();
+        queues.reserved = queues.reserved.saturating_sub(reserved);
+        let mut overflow = Vec::new();
+        for (i, job) in jobs.into_iter().enumerate() {
+            if i < reserved {
+                queues.gang.push_back(job);
+            } else {
+                overflow.push(job);
+            }
+        }
+        queues.urgent.extend(overflow);
+        drop(queues);
+        self.shared.urgent_ready.notify_all();
     }
 
     fn help(&self) -> bool {
