@@ -893,11 +893,12 @@ pub fn reinforcements(h: &mut Hurt<'_, '_>) {
         z.callee_charge = true;
         z.refresh_reinforcement();
         let uuid = crate::mob::new_uuid();
-        // `setPos` only: the yaw of `LivingEntity`'s constructor, the head and body at 0.
+        // `setPos` only: `LivingEntity`'s constructor yaw, the head facing it, the body at 0.
+        let y_rot = crate::mob::constructor_y_rot(seed);
         let rot = soulshale_world::entity::Rotation {
-            y_rot: crate::mob::constructor_y_rot(seed),
+            y_rot,
             x_rot: 0.0,
-            y_head_rot: 0.0,
+            y_head_rot: y_rot,
         };
         let id = crate::mob::spawn(h.ents, h.level.network_ids(), uuid, at, rot, new);
         let parent = h.ents.store.get(h.target).map_or(0, |e| e.uuid());
