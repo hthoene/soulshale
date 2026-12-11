@@ -145,6 +145,15 @@ decl! {
             /// instead of searching one (Bukkit's `ChunkGenerator.getFixedSpawnLocation`), so
             /// creating it generates no chunks. A world created before keeps its spawn.
             SPAWN = 8,
+            /// Since 1.14. With a plugin `generator`: its built-in parts (terrain, structures)
+            /// are those of the flat world type, as Bukkit's `WorldCreator.type(FLAT)` makes
+            /// them on Paper (the flat layers, only villages and strongholds). Without a plugin
+            /// generator `generator` names the type.
+            FLAT_BASE = 16,
+            /// Since 1.14. [`FLAT_BASE`] for the amplified world type.
+            AMPLIFIED_BASE = 32,
+            /// Since 1.14. [`FLAT_BASE`] for the large biomes world type.
+            LARGE_BIOMES_BASE = 64,
         }
         /// Flags of [`WorldInfo`].
         pub mod world_flag: u32 {
@@ -514,7 +523,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 13), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 14), export soulshale_worlds {
         /// The worlds, loaded or not, in index order.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
         /// What a world is (one element).

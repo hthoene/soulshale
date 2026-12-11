@@ -46,6 +46,7 @@ impl WorldsHost for HostCall<'_> {
             structures: spec.flags & world_create_flag::NO_STRUCTURES == 0,
             dimension_type: "",
             spawn: None,
+            base: crate::WorldCreator::base_of(spec.flags),
         };
         if spec.size as usize >= std::mem::offset_of!(WorldCreate, spawn) {
             // SAFETY: the plugin's string is valid for the call.
@@ -70,5 +71,21 @@ impl WorldsHost for HostCall<'_> {
             &crate::api::Caller::new(self.plugin),
             spec,
         )
+    }
+}
+
+impl crate::WorldCreator<'_> {
+    /// The [`WorldCreator::base`] of a record's flags.
+    pub fn base_of(flags: u32) -> &'static str {
+        use soulshale_abi::worlds::world_create_flag as f;
+        if flags & f::FLAT_BASE != 0 {
+            "flat"
+        } else if flags & f::AMPLIFIED_BASE != 0 {
+            "amplified"
+        } else if flags & f::LARGE_BIOMES_BASE != 0 {
+            "large_biomes"
+        } else {
+            ""
+        }
     }
 }

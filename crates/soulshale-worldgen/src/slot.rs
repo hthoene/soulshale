@@ -59,6 +59,8 @@ struct TerrainSlot {
     memo: Mutex<TerrainMemo>,
     /// Where the memo is kept across starts ([`SharedTerrain::persist_memo`]).
     memo_file: Mutex<Option<MemoFile>>,
+    /// A plugin's biome source ([`SharedTerrain::set_custom_biomes`]).
+    custom_biomes: std::sync::OnceLock<Arc<dyn slots::CustomBiomes>>,
 }
 
 /// The file a memo is kept in, the key of the generator, and whether the file holds the rings.
@@ -85,6 +87,7 @@ impl From<TerrainGenerator> for SharedTerrain {
             current: Mutex::new(Some(Arc::new(generator))),
             memo: Mutex::default(),
             memo_file: Mutex::default(),
+            custom_biomes: std::sync::OnceLock::new(),
         }))
     }
 }
@@ -101,6 +104,7 @@ impl SharedTerrain {
             current: Mutex::new(Some(Arc::new(generator))),
             memo: Mutex::default(),
             memo_file: Mutex::default(),
+            custom_biomes: std::sync::OnceLock::new(),
         })))
     }
 
@@ -118,6 +122,7 @@ impl SharedTerrain {
             current: Mutex::new(None),
             memo: Mutex::default(),
             memo_file: Mutex::default(),
+            custom_biomes: std::sync::OnceLock::new(),
         }))
     }
 
@@ -146,8 +151,38 @@ impl SharedTerrain {
             Err(e) => panic!("cannot build the terrain generator: {e}"),
         };
         generator.restore(&self.0.memo.lock().unwrap_or_else(PoisonError::into_inner));
+        if let Some(biomes) = self.0.custom_biomes.get() {
+            generator.set_custom_biomes(Arc::clone(biomes));
+        }
         *current = Some(Arc::clone(&generator));
         generator
+    }
+
+    /// Makes a plugin's biomes the generator's biome source outside the biome step (Bukkit's
+    /// custom biome source), once before the first chunk. What was searched with the built-in
+    /// biomes (stronghold rings) is searched again and no longer kept across starts: the
+    /// plugin's answers have no key.
+    pub fn set_custom_biomes(&self, biomes: Arc<dyn slots::CustomBiomes>) {
+        if self.0.custom_biomes.set(Arc::clone(&biomes)).is_err() {
+            return;
+        }
+        *self.0.memo.lock().unwrap_or_else(PoisonError::into_inner) = TerrainMemo::default();
+        *self
+            .0
+            .memo_file
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+        let mut current = self
+            .0
+            .current
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if self.0.build.is_some() {
+            // Built again with the plugin's biomes and nothing searched yet.
+            *current = None;
+        } else if let Some(generator) = &*current {
+            generator.set_custom_biomes(biomes);
+        }
     }
 
     /// Keeps what the generator searched for (stronghold rings, spawn origin) in `path` across
@@ -782,6 +817,10 @@ impl ChunkGenerator for VanillaChunkGenerator {
 
     fn set_structure_hook(&self, hook: Arc<dyn slots::StructureHook>) {
         let _ = self.structure_hook.set(hook);
+    }
+
+    fn set_custom_biomes(&self, biomes: Arc<dyn slots::CustomBiomes>) {
+        self.terrain.set_custom_biomes(biomes);
     }
 
     fn generate_features_steps(

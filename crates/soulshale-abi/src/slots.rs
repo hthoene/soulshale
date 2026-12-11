@@ -25,6 +25,16 @@ decl! {
             step: u32,
             chunks: Items<GenChunk>,
         ) -> Status;
+        /// Writes the biomes the plugin's biome step gives at `positions` to `out` (one
+        /// [`GenWorld::biomes`] id per position; `out` is pre-filled with the world's default
+        /// biome). Positions are the lowest corners of 4×4×4 cells, which the built-in
+        /// structures check (starts, stronghold rings) as Bukkit's custom biome source answers
+        /// them. Called from many threads at once.
+        pub type GeneratorBiomesFn = unsafe extern "C" fn(
+            instance: *mut c_void,
+            positions: Items<BlockPos>,
+            out: ItemsMut<u32>,
+        ) -> Status;
         /// Populates a batch of generated chunks: their blocks are filled in, changes are kept.
         pub type PopulateFn = unsafe extern "C" fn(
             user: *mut c_void,
@@ -159,6 +169,11 @@ decl! {
             /// Runs the plugin's part of a step right after its built-in part (in its place
             /// when that does not run). Called from many threads at once.
             pub run_step: GeneratorStepFn,
+            /// The biomes of the plugin's biome step at single cells, for the built-in
+            /// structures of an instance with its own `BIOMES` part and built-in `STRUCTURES`;
+            /// null: those ask the built-in biome source. Records that end before this field
+            /// have none.
+            pub biomes: Option<GeneratorBiomesFn>,
         }
         /// A chunk populator: runs on generated chunks after a stage of the built-in
         /// generation, from many threads at once.
@@ -177,7 +192,7 @@ decl! {
 
 interface! {
     /// Providers of replaceable systems.
-    pub interface Slots = "soulshale.slots" (1, 0), export soulshale_slots {
+    pub interface Slots = "soulshale.slots" (1, 1), export soulshale_slots {
         /// Adds a chunk generator (`load` only); [`status::ERROR`] when the name or the slot is
         /// taken.
         fn generator(plugin: PluginId, spec: In<GeneratorSpec>) [host];

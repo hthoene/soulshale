@@ -84,17 +84,13 @@ impl StructureType for OceanMonumentStructure {
         let y = ctx.generator.sea_level();
         // `biomeResolver().getBiomesWithin(x, seaLevel, z, 29)`: every biome must be in the tag.
         let r = BIOME_RANGE_CHECK;
-        for quart_z in (z - r) >> 2..=(z + r) >> 2 {
-            for quart_x in (x - r) >> 2..=(x + r) >> 2 {
-                for quart_y in (y - r) >> 2..=(y + r) >> 2 {
-                    if !self
-                        .surrounding
-                        .contains(ctx.noise_biome(quart_x, quart_y, quart_z))
-                    {
-                        return None;
-                    }
-                }
-            }
+        let quarts = ((z - r) >> 2..=(z + r) >> 2).flat_map(|quart_z| {
+            ((x - r) >> 2..=(x + r) >> 2).flat_map(move |quart_x| {
+                ((y - r) >> 2..=(y + r) >> 2).map(move |quart_y| [quart_x, quart_y, quart_z])
+            })
+        });
+        if !ctx.all_noise_biomes(quarts, |biome| self.surrounding.contains(biome)) {
+            return None;
         }
         on_top_of_chunk_center(ctx, HeightmapKind::OceanFloorWg, |builder, ctx| {
             // `createTopPiece(chunkPos, random)`.

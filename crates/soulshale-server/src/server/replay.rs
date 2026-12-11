@@ -583,6 +583,7 @@ fn prepare_folder(
         generate_structures: true,
         dimension_type: None,
         spawn: None,
+        base: String::new(),
     };
     let generator = spec.generator_json(server.factory.packs.as_deref(), &server.world_gen)?;
     crate::world_setup::WorldGen::create_single(
