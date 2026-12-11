@@ -11,8 +11,8 @@ use std::sync::{Arc, OnceLock};
 use rustc_hash::{FxHashMap, FxHashSet};
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::{
-    BiomeId, Chunk, ChunkLight, DenseBlocks, DensePool, HeightmapKind, PalettedContainer, Section,
-    facts,
+    BiomeId, Biomes, Chunk, ChunkLight, DenseBlocks, DensePool, HeightmapKind, PalettedContainer,
+    Section, biome_zoom::ChunkBiomeZoom, facts,
 };
 use soulshale_data::block::{BlockId, BlockState};
 use soulshale_nbt::Compound;
@@ -107,6 +107,9 @@ pub struct ProtoChunk {
     pos: ChunkPos,
     min_y: i32,
     sections: Vec<Section>,
+    /// The noise biomes per section (Vanilla's `NoiseBiomeChunk`), from [`super::Stage::Biomes`]
+    /// until the features step drops them; empty without them.
+    noise_biomes: Vec<PalettedContainer<Biomes>>,
     /// First free Y above the highest matching block per column (`x + z * 16`), per heightmap,
     /// indexed by [`HeightmapKind::id`].
     heightmaps: [[i32; 256]; 6],
@@ -298,6 +301,9 @@ impl ProtoChunk {
             pos,
             min_y,
             sections: (0..height / 16).map(|_| Section::new(air, biome)).collect(),
+            noise_biomes: (0..height / 16)
+                .map(|_| PalettedContainer::new(biome))
+                .collect(),
             heightmaps: [[min_y; 256]; 6],
             terrain_done: false,
             final_heightmaps_exact: false,
@@ -329,6 +335,7 @@ impl ProtoChunk {
             pos,
             min_y,
             sections,
+            noise_biomes: Vec::new(),
             heightmaps: [[min_y; 256]; 6],
             terrain_done: false,
             final_heightmaps_exact: false,
@@ -1082,47 +1089,101 @@ impl ProtoChunk {
         &self.post_processing
     }
 
-    /// Noise biome at quart coordinates of this chunk (`ChunkAccess.getNoiseBiome`): y is clamped
-    /// to the chunk, x and z are taken modulo the chunk.
+    /// Noise biome at quart coordinates of this chunk: y is clamped to the chunk, x and z are
+    /// taken modulo the chunk. Without noise biomes (dropped by the features step, or a chunk
+    /// from storage) the biome of the quart's first block, as Vanilla's biome step reads a
+    /// neighbour without them.
     pub fn noise_biome(&self, quart_x: i32, quart_y: i32, quart_z: i32) -> BiomeId {
         let min_quart = self.min_y >> 2;
         let max_quart = min_quart + (self.height() >> 2) - 1;
         let qy = quart_y.clamp(min_quart, max_quart);
         let section = self.section_index(qy << 2);
-        self.sections[section].biome((quart_x & 3) as u32, (qy & 3) as u32, (quart_z & 3) as u32)
+        match self.noise_biomes.get(section) {
+            Some(biomes) => {
+                biomes.get_at((quart_x & 3) as u32, (qy & 3) as u32, (quart_z & 3) as u32)
+            }
+            None => self.block_biome(quart_x << 2, quart_y << 2, quart_z << 2),
+        }
     }
 
-    /// The biome of the eight quarts `quart_x..=quart_x + 1`, `quart_y..=quart_y + 1`,
-    /// `quart_z..=quart_z + 1` of this chunk (Y clamped like [`Self::noise_biome`]; X and Z
-    /// must not leave the chunk) if they all hold the same one.
-    pub fn uniform_noise_biome(&self, quart_x: i32, quart_y: i32, quart_z: i32) -> Option<BiomeId> {
-        let min_quart = self.min_y >> 2;
-        let max_quart = min_quart + (self.height() >> 2) - 1;
-        let (x, z) = ((quart_x & 3) as u32, (quart_z & 3) as u32);
-        let mut first = None;
-        for qy in [quart_y, quart_y + 1] {
-            let qy = qy.clamp(min_quart, max_quart);
-            let biomes = self.sections[self.section_index(qy << 2)].biomes();
-            let y = (qy & 3) as u32;
-            for (dx, dz) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
-                let biome = biomes.get_at(x + dx, y, z + dz);
-                if *first.get_or_insert(biome) != biome {
-                    return None;
-                }
-            }
-        }
-        first
+    /// `getBiome(x, y, z)`: the biome of a block of this chunk (y clamped to the chunk, x and z
+    /// taken modulo the chunk).
+    pub fn block_biome(&self, x: i32, y: i32, z: i32) -> BiomeId {
+        let y = y.clamp(self.min_y, self.max_y());
+        self.sections[self.section_index(y)].biome(
+            (x & 15) as u32,
+            (y & 15) as u32,
+            (z & 15) as u32,
+        )
     }
 
     /// Sets the noise biome at quart coordinates inside the chunk.
     pub fn set_noise_biome(&mut self, quart_x: i32, quart_y: i32, quart_z: i32, biome: BiomeId) {
         let section = self.section_index(quart_y << 2);
-        self.sections[section].biomes_mut().set_at(
+        if self.noise_biomes.len() != self.sections.len() {
+            self.noise_biomes = vec![PalettedContainer::new(0); self.sections.len()];
+        }
+        self.noise_biomes[section].set_at(
             (quart_x & 3) as u32,
             (quart_y & 3) as u32,
             (quart_z & 3) as u32,
             biome,
         );
+    }
+
+    /// The noise biomes per section, bottom first; empty without them.
+    pub fn noise_biome_sections(&self) -> &[PalettedContainer<Biomes>] {
+        &self.noise_biomes
+    }
+
+    /// The noise biomes per section; for a chunk without them, the biome of each quart's first
+    /// block (Vanilla's biome step reads such a neighbour with `getBiome`).
+    pub fn noise_biomes_or_blocks(&self) -> Vec<PalettedContainer<Biomes>> {
+        if self.noise_biomes.len() == self.sections.len() {
+            return self.noise_biomes.clone();
+        }
+        let mut values = [0u16; 64];
+        self.sections
+            .iter()
+            .map(|section| {
+                if let Some(single) = section.biomes().single() {
+                    return PalettedContainer::new(single);
+                }
+                for (value, i) in values.iter_mut().zip(0u32..) {
+                    let (x, z, y) = (i & 3, (i >> 2) & 3, i >> 4);
+                    *value = section.biome(x << 2, y << 2, z << 2);
+                }
+                PalettedContainer::from_values(&values)
+            })
+            .collect()
+    }
+
+    /// Puts noise biomes back (one per section, or none).
+    pub fn set_noise_biome_sections(&mut self, noise_biomes: Vec<PalettedContainer<Biomes>>) {
+        self.noise_biomes = noise_biomes;
+    }
+
+    /// Takes the noise biomes out (`dropNoiseBiomes` when they are not needed any more).
+    pub fn take_noise_biomes(&mut self) -> Vec<PalettedContainer<Biomes>> {
+        std::mem::take(&mut self.noise_biomes)
+    }
+
+    /// `ChunkAccess.fillBiomes` with a `CachedChunkBiomeResolver`: the biomes per block of every
+    /// section from `zoom`, and [`Self::palette_biomes`] from their palettes
+    /// (`collectBiomesInPalette`).
+    pub fn fill_block_biomes(&mut self, zoom: &ChunkBiomeZoom) {
+        let min_section = self.min_y >> 4;
+        let mut palette: Vec<BiomeId> = Vec::new();
+        for (section, section_y) in self.sections.iter_mut().zip(min_section..) {
+            let biomes = zoom.section(section_y);
+            biomes.for_each_in_palette(|biome| {
+                if !palette.contains(&biome) {
+                    palette.push(biome);
+                }
+            });
+            *section.biomes_mut() = biomes;
+        }
+        self.palette_biomes = Some(palette.into_boxed_slice());
     }
 
     /// `getStartForStructure(structure)`.

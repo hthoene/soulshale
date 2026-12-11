@@ -71,7 +71,7 @@ fn assert_same_as_vanilla(
         diff(
             &Tag::Compound(without(&read, ignored)),
             &Tag::Compound(without(root, ignored)),
-            String::new(),
+            "",
             &mut diffs,
         );
         assert!(diffs.is_empty(), "{pos:?}: {diffs:#?}");

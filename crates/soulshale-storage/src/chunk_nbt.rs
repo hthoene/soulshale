@@ -22,8 +22,8 @@ use soulshale_chunk::container::{ContainerData, Strategy};
 use soulshale_chunk::light::{ChunkLight, LightNibbles, NIBBLE_BYTES};
 use soulshale_chunk::slots::{BlockEntityData, ChunkStatus, SavedTick, WorldInfo};
 use soulshale_chunk::{
-    Biomes, BlockStates, Chunk, Heightmap, HeightmapKind, PalettedContainer, ProtoChunk, Section,
-    facts,
+    Biomes, BlockBiomes, BlockStates, Chunk, Heightmap, HeightmapKind, PalettedContainer,
+    ProtoChunk, Section, facts,
 };
 use soulshale_data::block::{BlockId, BlockState};
 use soulshale_data::registry::{BLOCK, BLOCK_ENTITY_TYPE, FLUID, Registry};
@@ -36,13 +36,15 @@ use soulshale_nbt::{Budget, Compound, List, Tag, TagType};
 pub const OLDEST_DATA_VERSION: i32 = crate::datafix::OLDEST_DATA_VERSION;
 
 /// Tags this module decodes; everything else goes to `extra`.
-pub(crate) const DECODED: [&str; 14] = [
+pub(crate) const DECODED: [&str; 16] = [
     "DataVersion",
     "LastUpdate",
     "xPos",
     "yPos",
     "zPos",
+    "status",
     "Status",
+    "retrogen",
     "InhabitedTime",
     "sections",
     "isLightOn",
@@ -54,7 +56,14 @@ pub(crate) const DECODED: [&str; 14] = [
 ];
 
 /// Tags of a section this module decodes; the others are kept in [`SECTION_TAGS`].
-const SECTION_DECODED: [&str; 5] = ["Y", "block_states", "biomes", "BlockLight", "SkyLight"];
+const SECTION_DECODED: [&str; 6] = [
+    "Y",
+    "block_states",
+    "biomes",
+    "noise_biomes",
+    "BlockLight",
+    "SkyLight",
+];
 
 /// Key in `extra` of the section tags that are not decoded: a list of compounds, each with the
 /// section's `Y` and its other tags, merged back into the sections on write.
@@ -74,6 +83,8 @@ struct SectionParts<'b> {
     y: Option<i64>,
     /// The section, if blocks or biomes are stored.
     section: Option<Section>,
+    /// The noise biomes of a chunk being generated (`noise_biomes`).
+    noise_biomes: Option<PalettedContainer<Biomes>>,
     block_light: Option<&'b [u8]>,
     sky_light: Option<&'b [u8]>,
     /// The entries that are not decoded, as compound entry bytes.
@@ -262,6 +273,11 @@ impl Codec {
         let mut block_entities = Vec::new();
         let (mut block_ticks, mut fluid_ticks) = (Vec::new(), Vec::new());
         let mut post_processing_tag = None;
+        let mut retrogen = None;
+        let mut noise_biomes: Vec<Option<PalettedContainer<Biomes>>> = vec![None; count];
+        // A section that does not decode as the current format may be of an older version,
+        // which is only known once `DataVersion` is read.
+        let mut section_error = None;
         // Entries of the extra compound, and of its section list (unknown section tags).
         let mut extra: Vec<u8> = Vec::new();
         let mut section_tags: Vec<u8> = Vec::new();
@@ -278,7 +294,8 @@ impl Codec {
                 (b"DataVersion", _) => version = c.int(ty)?,
                 (b"xPos", _) => x = c.int(ty)?,
                 (b"zPos", _) => z = c.int(ty)?,
-                (b"Status", _) => status = c.str(ty)?,
+                (b"status" | b"Status", _) => status = c.str(ty)?,
+                (b"retrogen", TagType::Compound) => retrogen = Some(c.read(ty)?),
                 (b"isLightOn", _) => light_on = c.int(ty)? == Some(1),
                 (b"InhabitedTime", _) => inhabited_time = c.int(ty)?.unwrap_or(0),
                 (b"LastUpdate", _) => last_update = c.int(ty)?.unwrap_or(0),
@@ -289,7 +306,13 @@ impl Codec {
                             c.skip(element)?;
                             continue;
                         }
-                        let section = self.section(c, &mut cache, pos)?;
+                        let section = match self.section(c, &mut cache, pos) {
+                            Err(ReadError::Io(e)) if upgrade => {
+                                section_error.get_or_insert(e);
+                                continue;
+                            }
+                            section => section?,
+                        };
                         let Some(y) = section.y else { continue };
                         let Some(light_index) = usize::try_from(y - i64::from(min_section) + 1)
                             .ok()
@@ -321,6 +344,7 @@ impl Codec {
                         if let Some(section) = section.section {
                             sections[index] = Arc::new(section);
                         }
+                        noise_biomes[index] = section.noise_biomes;
                     }
                     c.leave_list();
                 }
@@ -390,6 +414,9 @@ impl Codec {
         if upgrade && crate::datafix::is_old(version) {
             return Err(ReadError::Old);
         }
+        if let Some(e) = section_error {
+            return Err(e.into());
+        }
         let stored = (x, z);
         if stored != (Some(i64::from(pos.x)), Some(i64::from(pos.z))) {
             return Err(invalid(format!("chunk {pos:?} is stored at {stored:?}")).into());
@@ -403,6 +430,16 @@ impl Codec {
                 .ok_or_else(|| invalid(format!("chunk {pos:?}: unknown status {name}")))?,
             None => ChunkStatus::Empty,
         };
+        let (status, biome_retrogen, retrogen) = biome_retrogen(status, retrogen, pos)?;
+        if let Some(Tag::Compound(retrogen)) = retrogen {
+            push_entry(&mut extra, "retrogen", &Tag::Compound(retrogen))?;
+        }
+        let noise_biomes = noise_biomes.iter().any(Option::is_some).then(|| {
+            noise_biomes
+                .into_iter()
+                .map(|n| n.unwrap_or_else(|| PalettedContainer::new(info.default_biome)))
+                .collect()
+        });
         let stored = heightmaps.map(|raw| {
             raw.and_then(|raw| Heightmap::from_raw(info.height, raw.as_chunks::<8>().0))
         });
@@ -441,7 +478,7 @@ impl Codec {
             bytes.push(0);
             Arc::from(bytes)
         });
-        Ok(ProtoChunk {
+        let mut chunk = ProtoChunk {
             pos,
             status,
             chunk,
@@ -456,7 +493,15 @@ impl Codec {
             poi: None,
             extra,
             generation: None,
-        })
+            noise_biomes,
+            biome_retrogen,
+        };
+        if chunk.biome_retrogen {
+            // Until the world zooms them with the noise biomes around, the chunk's own.
+            let seed = soulshale_chunk::biome_zoom::obfuscate_seed(info.seed);
+            soulshale_chunk::biome_zoom::provisional(&mut chunk, seed);
+        }
+        Ok(chunk)
     }
 
     /// One compound of the `sections` list.
@@ -484,12 +529,21 @@ impl Codec {
                     }
                 }
                 (b"biomes", TagType::Compound) => match self.palette(c, cache, BIOME_PALETTE)? {
-                    Ok((palette, data)) => match from_anvil::<Biomes>(&palette, data, 0) {
+                    Ok((palette, data)) => match from_anvil::<BlockBiomes>(&palette, data, 0) {
                         Ok(container) => biomes = Some(container),
                         Err(e) => failed = Some(e),
                     },
                     Err(e) => failed = Some(e),
                 },
+                (b"noise_biomes", TagType::Compound) => {
+                    match self.palette(c, cache, BIOME_PALETTE)? {
+                        Ok((palette, data)) => match from_anvil::<Biomes>(&palette, data, 0) {
+                            Ok(container) => parts.noise_biomes = Some(container),
+                            Err(e) => failed = Some(e),
+                        },
+                        Err(e) => failed = Some(e),
+                    }
+                }
                 (b"BlockLight", TagType::ByteArray) => parts.block_light = c.array(ty)?,
                 (b"SkyLight", TagType::ByteArray) => parts.sky_light = c.array(ty)?,
                 (name, _) => {
@@ -654,6 +708,21 @@ impl Codec {
             .unwrap_or(self.info.default_biome))
     }
 
+    /// Biome ids as the names of a stored palette.
+    fn biome_names(&self, palette: Vec<u16>) -> Vec<Tag> {
+        palette
+            .into_iter()
+            .map(|id| {
+                Tag::from(
+                    self.info
+                        .biomes
+                        .get(usize::from(id))
+                        .map_or("minecraft:plains", String::as_str),
+                )
+            })
+            .collect()
+    }
+
     /// Encodes a chunk as its compound.
     pub fn write(&self, chunk: &ProtoChunk) -> io::Result<Compound> {
         let mut root = match &chunk.extra {
@@ -676,7 +745,24 @@ impl Codec {
         root.insert("xPos", chunk.pos.x);
         root.insert("yPos", min_section);
         root.insert("zPos", chunk.pos.z);
-        root.insert("Status", chunk.status.name());
+        // A chunk still waiting for its biomes per block is stored like Vanilla's
+        // `MoveNoiseBiomesFix` leaves it: at `noise_biomes`, with the `biomes` step to run again.
+        if chunk.biome_retrogen && chunk.status > ChunkStatus::Biomes {
+            root.insert("status", ChunkStatus::Biomes.name());
+            let mut retrogen = match root.remove("retrogen") {
+                Some(Tag::Compound(retrogen)) => retrogen,
+                _ => Compound::new().with("target_status", chunk.status.name()),
+            };
+            let mut rerun = match retrogen.remove("statuses_to_rerun") {
+                Some(Tag::List(List(list))) => list,
+                _ => Vec::new(),
+            };
+            rerun.insert(0, Tag::from("minecraft:biomes"));
+            retrogen.insert("statuses_to_rerun", List(rerun));
+            root.insert("retrogen", retrogen);
+        } else {
+            root.insert("status", chunk.status.name());
+        }
         root.insert("InhabitedTime", chunk.inhabited_time);
         root.insert("LastUpdate", chunk.last_update);
         // Vanilla writes the flag only when set.
@@ -712,17 +798,17 @@ impl Codec {
                 let palette: Vec<Tag> = palette.into_iter().map(block_state_tag).collect();
                 section.insert("block_states", palette_compound(palette, data));
                 let (palette, data) = to_anvil(blocks.biomes(), 0);
-                let palette = palette
-                    .into_iter()
-                    .map(|id| {
-                        Tag::from(
-                            info.biomes
-                                .get(usize::from(id))
-                                .map_or("minecraft:plains", String::as_str),
-                        )
-                    })
-                    .collect();
-                section.insert("biomes", palette_compound(palette, data));
+                section.insert("biomes", palette_compound(self.biome_names(palette), data));
+            }
+            if let Some(noise) = light_index
+                .checked_sub(1)
+                .and_then(|i| chunk.noise_biomes.as_deref()?.get(i))
+            {
+                let (palette, data) = to_anvil(noise, 0);
+                section.insert(
+                    "noise_biomes",
+                    palette_compound(self.biome_names(palette), data),
+                );
             }
             // Like Vanilla, the layers are written also while the light is not trusted yet.
             if let Some(bytes) = layer_bytes(&light.block()[light_index], false) {
@@ -889,6 +975,49 @@ fn block_state_tag(id: u16) -> Tag {
     )
 }
 
+/// Appends a compound as an entry of the `extra` compound's entry bytes.
+fn push_entry(extra: &mut Vec<u8>, name: &str, tag: &Tag) -> Result<(), ReadError> {
+    if let Tag::Compound(compound) = tag {
+        soulshale_nbt::write::write_named(name, compound, extra).map_err(nbt_err)?;
+    }
+    Ok(())
+}
+
+/// The status of a chunk with Vanilla's `retrogen` (26.4's `MoveNoiseBiomesFix`): a chunk
+/// stored at `noise_biomes` that runs the `biomes` step again is at its `target_status`, with
+/// its biomes per block still to be zoomed (the `bool`, [`ProtoChunk::biome_retrogen`]). The
+/// rest of `retrogen` (other statuses to run again, below-zero retrogen) is kept as it is.
+fn biome_retrogen(
+    status: ChunkStatus,
+    retrogen: Option<Tag>,
+    pos: ChunkPos,
+) -> io::Result<(ChunkStatus, bool, Option<Tag>)> {
+    let Some(Tag::Compound(mut tag)) = retrogen else {
+        return Ok((status, false, retrogen));
+    };
+    let mut rerun = match tag.remove("statuses_to_rerun") {
+        Some(Tag::List(List(list))) => list,
+        _ => Vec::new(),
+    };
+    let before = rerun.len();
+    rerun.retain(|t| t.as_str().and_then(ChunkStatus::by_name) != Some(ChunkStatus::Biomes));
+    let target = tag.get("target_status").and_then(Tag::as_str);
+    if status != ChunkStatus::Biomes || rerun.len() == before {
+        tag.insert("statuses_to_rerun", List(rerun));
+        return Ok((status, false, Some(Tag::Compound(tag))));
+    }
+    let target = target
+        .and_then(ChunkStatus::by_name)
+        .ok_or_else(|| invalid(format!("chunk {pos:?}: retrogen without a target status")))?;
+    let below_zero = tag.get("has_below_zero_retrogen").and_then(Tag::as_i64) == Some(1)
+        || tag.get("missing_bedrock").is_some();
+    let kept = (!rerun.is_empty() || below_zero).then(|| {
+        tag.insert("statuses_to_rerun", List(rerun));
+        Tag::Compound(tag)
+    });
+    Ok((target, target > ChunkStatus::Biomes, kept))
+}
+
 fn palette_compound(palette: Vec<Tag>, data: Option<Vec<i64>>) -> Compound {
     let mut c = Compound::new().with("palette", List(palette));
     if let Some(data) = data {
@@ -949,7 +1078,7 @@ fn words_to_longs(words: &[Word]) -> Vec<i64> {
 fn blocks_section(
     palette: &[u16],
     data: Option<&[u8]>,
-    biomes: PalettedContainer<Biomes>,
+    biomes: PalettedContainer<BlockBiomes>,
 ) -> io::Result<Section> {
     if let (Some(longs), [_, _, ..]) = (data, palette) {
         let len = u32::try_from(palette.len()).unwrap_or(u32::MAX);
@@ -1146,313 +1275,4 @@ pub fn write_poi(pos: ChunkPos, poi: &[u8]) -> io::Result<Compound> {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
-
-    /// Chunks written by Vanilla 26.3 (generated world): a full chunk with block entities and
-    /// ticks, a full chunk with an all-zero block light array, and a proto chunk (`terrain`).
-    const GOLDEN: [((i32, i32), &[u8]); 3] = [
-        (
-            (-22, -32),
-            include_bytes!("../tests/data/chunk.-22.-32.zlib"),
-        ),
-        (
-            (-30, -26),
-            include_bytes!("../tests/data/chunk.-30.-26.zlib"),
-        ),
-        (
-            (-31, -84),
-            include_bytes!("../tests/data/chunk.-31.-84.zlib"),
-        ),
-    ];
-
-    pub(crate) fn golden() -> Vec<(ChunkPos, Vec<u8>, Compound)> {
-        GOLDEN
-            .iter()
-            .map(|&((x, z), data)| {
-                let bytes = crate::Compression::Deflate.decompress(data).unwrap();
-                let root =
-                    soulshale_nbt::read::read_named(&mut bytes.as_slice(), &mut Budget::file())
-                        .unwrap();
-                (ChunkPos::new(x, z), bytes, root)
-            })
-            .collect()
-    }
-
-    /// An overworld codec knowing every biome of the golden chunks.
-    pub(crate) fn codec(chunks: &[(ChunkPos, Vec<u8>, Compound)]) -> Codec {
-        soulshale_chunk::facts::install_vanilla(&[], &[], 65);
-        let mut biomes = vec!["minecraft:plains".to_owned()];
-        for (_, _, root) in chunks {
-            let Some(Tag::List(sections)) = root.get("sections") else {
-                continue;
-            };
-            for section in sections.0.iter().filter_map(Tag::as_compound) {
-                let Some(Tag::List(palette)) = section
-                    .get("biomes")
-                    .and_then(Tag::as_compound)
-                    .and_then(|b| b.get("palette"))
-                else {
-                    continue;
-                };
-                for name in palette.0.iter().filter_map(Tag::as_str) {
-                    if !biomes.iter().any(|b| b == name) {
-                        biomes.push(name.to_owned());
-                    }
-                }
-            }
-        }
-        Codec::new(&WorldInfo {
-            dimension: "minecraft:overworld".to_owned(),
-            dir: std::path::PathBuf::new(),
-            min_y: -64,
-            height: 384,
-            seed: 0,
-            has_sky_light: true,
-            biomes: biomes.into(),
-            default_biome: 0,
-            air: soulshale_data::block::BlockState::AIR.0,
-        })
-    }
-
-    /// The tag with every compound's entries sorted by name (Vanilla writes them in hash order).
-    fn sorted(tag: &Tag) -> Tag {
-        match tag {
-            Tag::Compound(c) => Tag::Compound(sorted_compound(c)),
-            Tag::List(list) => Tag::List(List(list.0.iter().map(sorted).collect())),
-            other => other.clone(),
-        }
-    }
-
-    fn sorted_compound(c: &Compound) -> Compound {
-        let mut entries: Vec<(&str, &Tag)> = c.iter().collect();
-        entries.sort_by_key(|(name, _)| *name);
-        let mut out = Compound::new();
-        for (name, tag) in entries {
-            out.insert(name, sorted(tag));
-        }
-        out
-    }
-
-    /// Paths where two tags differ, with both values shortened.
-    pub(crate) fn diff(a: &Tag, b: &Tag, path: String, out: &mut Vec<String>) {
-        match (a, b) {
-            (Tag::Compound(a), Tag::Compound(b)) => {
-                for (name, tag) in a.iter() {
-                    match b.get(name) {
-                        Some(other) => diff(tag, other, format!("{path}.{name}"), out),
-                        None => out.push(format!("{path}.{name}: only written")),
-                    }
-                }
-                for (name, _) in b.iter().filter(|(name, _)| a.get(name).is_none()) {
-                    out.push(format!("{path}.{name}: only in Vanilla's file"));
-                }
-            }
-            (Tag::List(a), Tag::List(b)) if a.0.len() == b.0.len() => {
-                for (i, (a, b)) in a.0.iter().zip(&b.0).enumerate() {
-                    diff(a, b, format!("{path}[{i}]"), out);
-                }
-            }
-            (a, b) if a != b => {
-                let short = |t: &Tag| format!("{t:?}").chars().take(120).collect::<String>();
-                out.push(format!(
-                    "{path}: written {} / Vanilla {}",
-                    short(a),
-                    short(b)
-                ));
-            }
-            _ => {}
-        }
-    }
-
-    pub(crate) fn without(c: &Compound, names: &[&str]) -> Compound {
-        let mut c = sorted_compound(c);
-        for name in names {
-            c.remove(name);
-        }
-        c
-    }
-
-    /// Vanilla's chunks decode and encode back to the same NBT: blocks, biomes, light (also an
-    /// all-zero block light array), stored heightmaps, block entities, ticks and every tag that
-    /// is not decoded. Proto chunks keep only the heightmaps of a live chunk.
-    #[test]
-    fn vanilla_chunks_encode_back_the_same() {
-        let chunks = golden();
-        let codec = codec(&chunks);
-        for (pos, bytes, root) in &chunks {
-            let chunk = codec.read_bytes(*pos, bytes).unwrap();
-            let full = chunk.status == ChunkStatus::Full;
-            if full {
-                // Heightmaps are taken from the file: priming with the test's empty block facts
-                // would give other heights.
-                let mut primed = chunk.chunk.clone();
-                primed.prime_heightmaps();
-                assert_ne!(primed.heightmaps(), chunk.chunk.heightmaps());
-            }
-            let ignored: &[&str] = if full {
-                &["DataVersion"]
-            } else {
-                &["DataVersion", "Heightmaps"]
-            };
-            let written = codec.write(&chunk).unwrap();
-            let mut diffs = Vec::new();
-            diff(
-                &Tag::Compound(without(&written, ignored)),
-                &Tag::Compound(without(root, ignored)),
-                String::new(),
-                &mut diffs,
-            );
-            assert!(diffs.is_empty(), "{pos:?}: {diffs:#?}");
-        }
-        let zero_light = codec.read_bytes(chunks[1].0, &chunks[1].1).unwrap();
-        assert!(zero_light.chunk.light().block().iter().any(
-            |layer| matches!(layer, LightNibbles::Data(data) if data.iter().all(|&b| b == 0))
-        ));
-    }
-
-    /// Tags inside a section that are not decoded are kept, and a decoded chunk encodes the
-    /// same after another round trip.
-    #[test]
-    fn unknown_section_tags_survive_round_trips() {
-        let chunks = golden();
-        let codec = codec(&chunks);
-        let (pos, _, root) = &chunks[0];
-        let mut root = root.clone();
-        let Some(Tag::List(sections)) = root.remove("sections") else {
-            panic!("no sections");
-        };
-        let mut sections = sections.0;
-        let Some(Tag::Compound(section)) = sections.get_mut(3) else {
-            panic!("no section 3");
-        };
-        let y = section.get("Y").cloned();
-        section.insert("plugin:data", Compound::new().with("level", 7));
-        root.insert("sections", List(sections));
-        let once = codec.write(&codec.read(*pos, root).unwrap()).unwrap();
-        let twice = codec
-            .write(&codec.read(*pos, once.clone()).unwrap())
-            .unwrap();
-        assert_eq!(once, twice);
-        assert!(once.get(SECTION_TAGS).is_none());
-        let Some(Tag::List(sections)) = once.get("sections") else {
-            panic!("no sections written");
-        };
-        let section = sections
-            .0
-            .iter()
-            .filter_map(Tag::as_compound)
-            .find(|s| s.get("Y") == y.as_ref())
-            .unwrap();
-        assert_eq!(
-            section.get("plugin:data"),
-            Some(&Tag::Compound(Compound::new().with("level", 7)))
-        );
-        assert!(section.get("block_states").is_some());
-    }
-
-    /// Paper's Starlight marks of a chunk and its sections are not written back (#461): Paper
-    /// rejects a chunk's light when they no longer match it.
-    #[test]
-    fn starlight_marks_are_dropped() {
-        let chunks = golden();
-        let codec = codec(&chunks);
-        let (pos, _, root) = &chunks[0];
-        let mut root = root.clone();
-        root.insert("starlight.light_version", 10);
-        let Some(Tag::List(sections)) = root.remove("sections") else {
-            panic!("no sections");
-        };
-        let mut sections = sections.0;
-        for section in &mut sections {
-            if let Tag::Compound(section) = section {
-                section.insert("starlight.skylight_state", 2);
-                section.insert("starlight.blocklight_state", 2);
-            }
-        }
-        root.insert("sections", List(sections));
-        let written = codec.write(&codec.read(*pos, root).unwrap()).unwrap();
-        assert!(written.get("starlight.light_version").is_none());
-        let Some(Tag::List(sections)) = written.get("sections") else {
-            panic!("no sections written");
-        };
-        for section in sections.0.iter().filter_map(Tag::as_compound) {
-            assert!(
-                section
-                    .iter()
-                    .all(|(key, _)| !key.starts_with("starlight."))
-            );
-        }
-    }
-
-    /// A stored heightmap of the wrong size or with heights above the chunk is primed instead.
-    #[test]
-    fn invalid_heightmaps_are_primed() {
-        let chunks = golden();
-        let codec = codec(&chunks);
-        let (pos, _, root) = &chunks[0];
-        let mut root = root.clone();
-        let mut heightmaps = root
-            .remove("Heightmaps")
-            .and_then(|t| t.as_compound().cloned())
-            .unwrap();
-        heightmaps.insert("MOTION_BLOCKING", vec![0i64; 3]);
-        heightmaps.insert("WORLD_SURFACE", vec![-1i64; 37]);
-        root.insert("Heightmaps", heightmaps);
-        let chunk = codec.read(*pos, root).unwrap().chunk;
-        let mut primed = chunk.clone();
-        primed.prime_heightmaps();
-        for kind in [HeightmapKind::MotionBlocking, HeightmapKind::WorldSurface] {
-            assert_eq!(chunk.heightmaps().get(kind), primed.heightmaps().get(kind));
-        }
-        assert_ne!(
-            chunk.heightmaps().get(HeightmapKind::OceanFloor),
-            primed.heightmaps().get(HeightmapKind::OceanFloor)
-        );
-    }
-
-    /// Every POI record of a real 26.x world (`SOULSHALE_TEST_WORLD`, a copy that is only
-    /// read) comes back the same through [`read_poi`] and [`write_poi`].
-    #[test]
-    fn real_world_poi_round_trip() {
-        let Some(world) = std::env::var_os("SOULSHALE_TEST_WORLD").map(std::path::PathBuf::from)
-        else {
-            return;
-        };
-        let mut count = 0;
-        for dimension in ["overworld", "the_nether", "the_end"] {
-            let dir = world
-                .join("dimensions/minecraft")
-                .join(dimension)
-                .join("poi");
-            let Ok(files) = std::fs::read_dir(&dir) else {
-                continue;
-            };
-            for file in files {
-                let path = file.unwrap().path();
-                let name = path.file_name().unwrap().to_string_lossy().into_owned();
-                let parts: Vec<&str> = name.split('.').collect();
-                let (rx, rz): (i32, i32) = (parts[1].parse().unwrap(), parts[2].parse().unwrap());
-                let region = crate::region::RegionFile::open(&path, false)
-                    .unwrap()
-                    .unwrap();
-                for i in 0..1024 {
-                    let pos = ChunkPos::new(rx * 32 + i % 32, rz * 32 + i / 32);
-                    let Some(record) = region.read_record(pos).unwrap() else {
-                        continue;
-                    };
-                    let compression = crate::Compression::from_id(record[0]).unwrap();
-                    let nbt = compression.decompress(&record[1..]).unwrap();
-                    let mut original = crate::read_root(pos, &nbt).unwrap();
-                    let bytes = read_poi(pos, original.clone()).unwrap();
-                    let mut again = write_poi(pos, &bytes).unwrap();
-                    original.remove("DataVersion");
-                    again.remove("DataVersion");
-                    assert_eq!(again, original, "{} {pos:?}", path.display());
-                    count += 1;
-                }
-            }
-        }
-        assert!(count > 0, "no POI records in the test world");
-    }
-}
+pub(crate) mod tests;

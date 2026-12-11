@@ -17,7 +17,8 @@ impl Chunks {
                 Done::Loaded(pos, Ok(Some(chunk)), entities)
                     if self.between_ticks
                         && chunk.status == ChunkStatus::Full
-                        && chunk.light_on =>
+                        && chunk.light_on
+                        && !chunk.biome_retrogen =>
                 {
                     // The job is done; the chunk stays busy until it goes live.
                     self.in_flight -= 1;
@@ -205,7 +206,9 @@ impl Chunks {
         // Stored light that is not trusted is computed again (Vanilla: `isLightOn`): the
         // chunk runs the light steps again, the holder keeps its stored status.
         let mut relit_from = None;
-        if chunk.status > ChunkStatus::Features && !chunk.light_on {
+        // So does a chunk whose biomes per block wait for the noise biomes around it (stored
+        // before 26.4): the light step, which has them, zooms its biomes.
+        if chunk.status > ChunkStatus::Features && (!chunk.light_on || chunk.biome_retrogen) {
             relit_from = Some(chunk.status);
             chunk.status = ChunkStatus::Features;
             dirty = true;
@@ -298,6 +301,14 @@ impl Chunks {
                         }
                         current.chunk.adopt_packed_blocks(&target.chunk);
                         current.light_on = true;
+                        if current.biome_retrogen && !target.biome_retrogen {
+                            for (index, section) in target.chunk.biome_sections().iter().enumerate()
+                            {
+                                *current.chunk.biomes_mut(index) = section.biomes().clone();
+                            }
+                            current.biome_retrogen = false;
+                            current.noise_biomes.clone_from(&target.noise_biomes);
+                        }
                         current.status = ChunkStatus::Light;
                         holder.sync_full();
                         holder.busy = false;

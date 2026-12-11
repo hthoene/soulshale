@@ -214,6 +214,33 @@ impl<S: Strategy> PalettedContainer<S> {
         Self::wrap(ContainerData::Single(value))
     }
 
+    /// `recreate(value, bits)`: `value` everywhere, with the configuration for `bits` (0: one
+    /// value) and `value` as the first palette entry.
+    pub fn with_bits(value: u16, bits: u8) -> Self {
+        if bits == 0 {
+            return Self::new(value);
+        }
+        match S::indirect_bits(bits) {
+            Some(bits) => Self::wrap(ContainerData::Indirect {
+                bits,
+                palette: vec![value],
+                data: bits::zeroed(S::ENTRIES, bits),
+            }),
+            None => Self::direct(&vec![value; S::ENTRIES]),
+        }
+    }
+
+    /// Adds `value` to the palette if it is missing and fits (`Palette.idFor` without a
+    /// write), so later entries keep Vanilla's palette order.
+    pub fn ensure_in_palette(&mut self, value: u16) {
+        if let ContainerData::Indirect { bits, palette, .. } = &mut self.data
+            && find(palette, value).is_none()
+            && palette.len() < 1 << *bits
+        {
+            palette.push(value);
+        }
+    }
+
     /// Builds a container from its wire parts, validated as untrusted input. `bits` is the bit
     /// count of the stored data; 0 means `Single(palette[0])`; `palette` is ignored when `bits` is
     /// the global bit count above the indirect range.
@@ -545,6 +572,25 @@ impl<S: Strategy> PalettedContainer<S> {
             ContainerData::Single(value) => test(*value),
             ContainerData::Indirect { palette, .. } => palette.iter().any(|&v| test(v)),
             ContainerData::Direct { .. } => true,
+        }
+    }
+
+    /// `valueFor(0)`: the first palette entry (id 0 for the global palette).
+    pub fn first_palette_value(&self) -> u16 {
+        match &self.data {
+            ContainerData::Single(value) => *value,
+            ContainerData::Indirect { palette, .. } => palette.first().copied().unwrap_or(0),
+            ContainerData::Direct { .. } => 0,
+        }
+    }
+
+    /// `forEachInPalette`: calls `f` for every palette entry (also one no entry uses any more);
+    /// for the direct form for every stored value.
+    pub fn for_each_in_palette(&self, mut f: impl FnMut(u16)) {
+        match &self.data {
+            ContainerData::Single(value) => f(*value),
+            ContainerData::Indirect { palette, .. } => palette.iter().for_each(|&v| f(v)),
+            ContainerData::Direct { .. } => self.for_each_count(|v, _| f(v)),
         }
     }
 

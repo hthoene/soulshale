@@ -74,13 +74,9 @@ pub(crate) fn with_context<R>(
             .map(|c| c.biomes.get(level.biome(at)).name.clone())
     });
     let biome_matches = |entry: &str| biome.as_deref() == Some(entry);
-    // `EnvironmentAttributeSystem` of the level: the noise biome at the origin, the
-    // dimension's timelines on their clocks and the weather where the level can have it.
-    let noise_biome: Option<String> = at.and_then(|at| {
-        level
-            .climate()
-            .map(|c| c.biomes.get(level.noise_biome(at)).name.clone())
-    });
+    // `EnvironmentAttributeSystem` of the level: the biome at the origin, the dimension's
+    // timelines on their clocks and the weather where the level can have it.
+    let noise_biome = biome.clone();
     let world = env.world;
     let dimension_type = global.dimensions.kind(world).unwrap_or_default();
     let weather = global.dimensions.can_have_weather(world).then(|| {

@@ -8,6 +8,7 @@
 )]
 
 use soulshale_base::ChunkPos;
+use soulshale_chunk::biome_zoom::ChunkBiomeZoom;
 use soulshale_chunk::{BiomeId, Biomes, PalettedContainer};
 
 use crate::biome::BiomeManager;
@@ -30,10 +31,7 @@ impl NeighbourBiomes {
             let (dx, dz) = (i as i32 % 3 - 1, i as i32 / 3 - 1);
             let c = chunk(dx, dz);
             min_section = c.min_y() >> 4;
-            c.biome_sections()
-                .iter()
-                .map(|s| s.biomes().clone())
-                .collect()
+            c.noise_biomes_or_blocks()
         });
         Self {
             min_section,
@@ -84,97 +82,16 @@ impl NeighbourBiomes {
         out
     }
 
-    /// The biomes in the palettes of the per-block biome sections of chunk `center`
-    /// (`ChunkAccess.collectBiomesInPalette` after `ChunkAccess.fillBiomes` with a
-    /// `CachedChunkBiomeResolver`): per section the container's initial value, the noise biome of
-    /// the chunk's first quart column at the section's bottom, and every biome a block of the
-    /// section gets. Unsorted, without duplicates.
-    pub(super) fn palette_biomes(&self, manager: BiomeManager, center: ChunkPos) -> Vec<BiomeId> {
-        let mut out: Vec<BiomeId> = Vec::new();
-        let push = |out: &mut Vec<BiomeId>, biome: BiomeId| {
-            if !out.contains(&biome) {
-                out.push(biome);
-            }
-        };
-        let (qx0, qz0) = (center.x << 2, center.z << 2);
-        let sections = self.chunks[4].len() as i32;
-        for index in 0..sections {
-            let qy0 = (self.min_section + index) << 2;
-            push(&mut out, self.noise_biome(center, qx0, qy0, qz0));
-            // The quarts around the section (one beyond each side) in one biome: every block
-            // of the section gets it.
-            if let Some(biome) = self.uniform_around(index) {
-                push(&mut out, biome);
-                continue;
-            }
-            // `fillUpscaledBiomes`: cells between the quart corners `q - 1 + c` and `q + c`
-            // (`c` in 0..5); a cell with eight equal corners is filled with that biome, the
-            // others block by block with the zoom, which picks one of the corners.
-            for cx in 0..5 {
-                for cz in 0..5 {
-                    for cy in 0..5 {
-                        let quart = (qx0 - 1 + cx, qy0 - 1 + cy, qz0 - 1 + cz);
-                        let corners: [BiomeId; 8] = std::array::from_fn(|i| {
-                            let i = i as i32;
-                            self.noise_biome(
-                                center,
-                                quart.0 + (i >> 2),
-                                quart.1 + ((i >> 1) & 1),
-                                quart.2 + (i & 1),
-                            )
-                        });
-                        let mut missing: Vec<BiomeId> = Vec::new();
-                        for &corner in &corners {
-                            if !out.contains(&corner) && !missing.contains(&corner) {
-                                missing.push(corner);
-                            }
-                        }
-                        if missing.is_empty() {
-                            continue;
-                        }
-                        if corners.iter().all(|&b| b == corners[0]) {
-                            push(&mut out, corners[0]);
-                            continue;
-                        }
-                        let cell = |c: i32| ((c * 4 - 2).max(0), (c * 4 + 2).min(16) - 1);
-                        let ((x0, x1), (y0, y1), (z0, z1)) = (cell(cx), cell(cy), cell(cz));
-                        'cell: for x in x0..=x1 {
-                            for z in z0..=z1 {
-                                for y in y0..=y1 {
-                                    let block =
-                                        ((center.x << 4) + x, (qy0 << 2) + y, (center.z << 4) + z);
-                                    let biome = self.zoomed_biome(manager, center, None, block);
-                                    if let Some(i) = missing.iter().position(|&m| m == biome) {
-                                        missing.swap_remove(i);
-                                        push(&mut out, biome);
-                                        if missing.is_empty() {
-                                            break 'cell;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        out
-    }
-
-    /// The single biome of the noise sections below, at and above section `index` in all
-    /// nine chunks (clamped at the bottom and top), if they hold only one.
-    fn uniform_around(&self, index: i32) -> Option<BiomeId> {
-        let mut biome = None;
-        for sections in &self.chunks {
-            let last = sections.len() as i32 - 1;
-            for i in (index - 1).max(0)..=(index + 1).min(last) {
-                let single = sections[i as usize].single()?;
-                if *biome.get_or_insert(single) != single {
-                    return None;
-                }
-            }
-        }
-        biome
+    /// The zoom of chunk `center` over these noise biomes (`CachedChunkBiomeResolver`).
+    pub(super) fn zoom(&self, biome_zoom_seed: i64, center: ChunkPos) -> ChunkBiomeZoom {
+        let sections = self.chunks[4].len();
+        ChunkBiomeZoom::new(
+            (center.x, center.z),
+            self.min_section,
+            sections,
+            biome_zoom_seed,
+            |qx, qy, qz| self.noise_biome(center, qx, qy, qz),
+        )
     }
 
     /// `biomeManager.getBiome(x, y, z)` of a block of chunk `center` over these biomes; `only`

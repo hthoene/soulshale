@@ -34,7 +34,7 @@ use soulshale_base::ChunkPos;
 use soulshale_chunk::slots::WorldInfo;
 use soulshale_chunk::store::{ChunkCodec, RecordMeta, Stream};
 use soulshale_chunk::{
-    Biomes, BlockStates, ChunkStatus, LightNibbles, PalettedContainer, ProtoChunk, Section,
+    BlockBiomes, BlockStates, ChunkStatus, LightNibbles, PalettedContainer, ProtoChunk, Section,
     Strategy,
 };
 use soulshale_data::version::DATA_VERSION;
@@ -1161,7 +1161,7 @@ fn chunk_digest(codec: &OwnCodec, chunk: &ProtoChunk) -> u64 {
     let mut chunk = chunk.clone();
     let c = &mut chunk.chunk;
     let mut blocks = [0; BlockStates::ENTRIES];
-    let mut biomes = [0; Biomes::ENTRIES];
+    let mut biomes = vec![0; BlockBiomes::ENTRIES];
     for index in 0..c.sections().len() {
         let section = &c.sections()[index];
         if section.blocks().single().is_some() && section.biomes().single().is_some() {

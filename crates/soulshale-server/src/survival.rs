@@ -338,27 +338,20 @@ pub(crate) fn raining_at(
     let Some(climate) = climate else {
         return true;
     };
-    let biome = climate
-        .manager
-        .get_biome(pos.x, pos.y, pos.z, &mut |qx: i32, qy: i32, qz: i32| {
-            noise_biome(chunks, qx, qy, qz)
-        });
+    let biome = block_biome(&chunk.chunk, pos);
     let data = climate.biomes.get(biome);
     data.has_precipitation && data.warm_enough_to_rain(pos.x, pos.y, pos.z, climate.sea_level)
 }
 
-/// `getNoiseBiome` of the loaded chunks; the quart height is clamped to the chunk.
-fn noise_biome(chunks: &Chunks, qx: i32, qy: i32, qz: i32) -> u16 {
-    let Some(chunk) = chunks.chunk(ChunkPos::new(qx >> 2, qz >> 2)) else {
-        return 0;
-    };
-    let sections = chunk.chunk.biome_sections();
-    let min_quart = chunk.chunk.min_section() * 4;
+/// `ChunkAccess.getBiome`: the block's biome, Y clamped to the chunk.
+fn block_biome(chunk: &soulshale_chunk::Chunk, pos: BlockPos) -> u16 {
+    let sections = chunk.biome_sections();
+    let min_y = chunk.min_section() * 16;
     let count = i32::try_from(sections.len()).unwrap_or(0);
-    let qy = qy.clamp(min_quart, min_quart + count * 4 - 1);
-    let index = usize::try_from((qy - min_quart) >> 2).unwrap_or(0);
+    let y = pos.y.clamp(min_y, min_y + count * 16 - 1);
+    let index = usize::try_from((y - min_y) >> 4).unwrap_or(0);
     sections.get(index).map_or(0, |s| {
-        s.biome((qx & 3) as u32, (qy & 3) as u32, (qz & 3) as u32)
+        s.biome((pos.x & 15) as u32, (y & 15) as u32, (pos.z & 15) as u32)
     })
 }
 

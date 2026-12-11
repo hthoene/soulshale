@@ -24,7 +24,7 @@ use soulshale_chunk::slots::{
     self, BlockEntityData, ChunkGenerator, ChunkStatus, FeatureSteps, GenerationState, Neighbours,
     SavedTick, TerrainChunk, TerrainHook, TerrainSteps, WorldInfo,
 };
-use soulshale_chunk::{Chunk, Heightmap, HeightmapKind, Section};
+use soulshale_chunk::{Biomes, Chunk, Heightmap, HeightmapKind, PalettedContainer, Section};
 use soulshale_data::block::{BlockId, BlockState};
 use soulshale_data::registry::BLOCK_ENTITY_TYPE;
 
@@ -351,6 +351,7 @@ fn take(chunk: &slots::ProtoChunk) -> ProtoChunk {
             let mut proto = state.clone();
             proto.set_sections(sections);
             proto.set_dense(dense);
+            proto.set_noise_biome_sections(noise_biomes(chunk));
             proto
         }
         None => {
@@ -362,6 +363,7 @@ fn take(chunk: &slots::ProtoChunk) -> ProtoChunk {
                 chunk.status >= ChunkStatus::Terrain,
             );
             proto.defer_wg_heightmaps();
+            proto.set_noise_biome_sections(noise_biomes(chunk));
             for tick in &chunk.block_ticks {
                 proto
                     .block_ticks_mut()
@@ -380,9 +382,19 @@ fn take(chunk: &slots::ProtoChunk) -> ProtoChunk {
     }
 }
 
-/// Hands a proto chunk back to the runtime's chunk: the sections (light kept), its block
-/// entities and the rest as generation state.
+/// The noise biomes of the runtime's chunk, if it has them.
+fn noise_biomes(chunk: &slots::ProtoChunk) -> Vec<PalettedContainer<Biomes>> {
+    chunk
+        .noise_biomes
+        .as_deref()
+        .map_or_else(Vec::new, <[_]>::to_vec)
+}
+
+/// Hands a proto chunk back to the runtime's chunk: the sections (light kept), its noise
+/// biomes, its block entities and the rest as generation state.
 fn put(chunk: &mut slots::ProtoChunk, mut proto: ProtoChunk) {
+    let noise = proto.take_noise_biomes();
+    chunk.noise_biomes = (!noise.is_empty()).then(|| Arc::from(noise));
     // Heightmaps the proto chunk kept exact need no new prime from the blocks.
     let height = proto.height() as u32;
     let stored = std::array::from_fn(|id| {
@@ -519,20 +531,15 @@ fn neighbour_biomes(target: &slots::ProtoChunk, neighbours: &Neighbours<'_>) -> 
     )]
     let chunks = std::array::from_fn(|i| {
         let (dx, dz) = (i as i32 % 3 - 1, i as i32 / 3 - 1);
-        let chunk: &Chunk = if (dx, dz) == (0, 0) {
-            &target.chunk
+        let chunk: &slots::ProtoChunk = if (dx, dz) == (0, 0) {
+            target
         } else {
             let pos = ChunkPos::new(target.pos.x + dx, target.pos.z + dz);
-            &neighbours
+            neighbours
                 .get(pos)
                 .unwrap_or_else(|| panic!("terrain of {:?} needs biomes of {pos:?}", target.pos))
-                .chunk
         };
-        chunk
-            .biome_sections()
-            .iter()
-            .map(|s| s.biomes().clone())
-            .collect()
+        soulshale_chunk::biome_zoom::noise_sections(chunk)
     });
     NeighbourBiomes::new(target.chunk.min_section(), chunks)
 }
@@ -716,6 +723,7 @@ impl ChunkGenerator for VanillaChunkGenerator {
                 let mut batch: Vec<ProtoChunk> = targets.iter().map(take).collect();
                 self.terrain.get().generate_biomes(&mut batch);
                 for (target, mut chunk) in targets.iter_mut().zip(batch) {
+                    target.noise_biomes = Some(Arc::from(chunk.take_noise_biomes()));
                     let sections = chunk.take_sections().into_iter().map(Arc::new).collect();
                     target.chunk = Chunk::from_sections(
                         target.chunk.min_section(),
@@ -902,7 +910,10 @@ impl VanillaChunkGenerator {
         let mut area: [ProtoChunk; 9] =
             std::array::from_fn(|i| {
                 if i == 4 {
-                    self.take(target)
+                    // `dropNoiseBiomes`: the chunk's biomes per block are final.
+                    let mut proto = self.take(target);
+                    proto.take_noise_biomes();
+                    proto
                 } else {
                     self.take(neighbours.get(positions[i]).unwrap_or_else(|| {
                         panic!("features of {center:?} need {:?}", positions[i])

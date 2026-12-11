@@ -333,6 +333,15 @@ impl Chunk {
         Arc::make_mut(&mut self.sections[index])
     }
 
+    /// The biomes of section `index`, also while the chunk is dense (biomes do not affect
+    /// the section's summary).
+    pub fn biomes_mut(
+        &mut self,
+        index: usize,
+    ) -> &mut crate::container::PalettedContainer<crate::BlockBiomes> {
+        Arc::make_mut(&mut self.sections[index]).biomes_mut()
+    }
+
     /// The first section at or above `from` that ticks randomly (`isRandomlyTicking`), found
     /// without visiting the sections that cannot.
     #[inline]

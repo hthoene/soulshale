@@ -9,6 +9,7 @@
 //! size of the global palettes are installed once at startup with [`facts::install_vanilla`].
 //! [`slots`] holds the generation, light and storage contracts (slots) around the format.
 
+pub mod biome_zoom;
 pub mod bits;
 pub mod chunk;
 pub mod cold;
@@ -29,7 +30,7 @@ mod test_support;
 
 pub use chunk::Chunk;
 pub use cold::{ColdCodec, ColdPacking};
-pub use container::{Biomes, BlockStates, ContainerData, PalettedContainer, Strategy};
+pub use container::{Biomes, BlockBiomes, BlockStates, ContainerData, PalettedContainer, Strategy};
 pub use dense::{DenseBlocks, DensePool, SectionBlocks};
 pub use facts::{BiomeId, BlockStateId};
 pub use heightmap::{Heightmap, HeightmapKind, Heightmaps};

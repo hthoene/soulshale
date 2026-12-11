@@ -871,6 +871,15 @@ impl TerrainGenerator {
         neighbours.zoomed_biome(self.biome_manager, pos, None, (x, y, z))
     }
 
+    /// Vanilla 26.4's `biomes` step (`ChunkStatusTasks.upscaleBiomes`), run at the start of
+    /// the terrain step, which has the neighbours' noise biomes: the biomes per block of the
+    /// chunk's sections, zoomed from the noise biomes of the chunk and the quarts around it.
+    pub fn upscale_biomes(&self, chunk: &mut ProtoChunk, neighbours: &NeighbourBiomes) {
+        let pos = chunk.pos();
+        let zoom = neighbours.zoom(self.biome_manager.biome_zoom_seed(), pos);
+        chunk.fill_block_biomes(&zoom);
+    }
+
     /// [`Stage::Biomes`] for a batch (`ChunkGenerator.createBiomes`).
     pub fn generate_biomes(&self, batch: &mut [ProtoChunk]) {
         for chunk in batch {
@@ -885,6 +894,7 @@ impl TerrainGenerator {
     pub fn generate_terrain(&self, batch: &mut [TerrainJob]) {
         if let Some(flat) = &self.flat {
             for job in batch {
+                self.upscale_biomes(&mut job.chunk, &job.neighbours);
                 flat.build(&mut job.chunk);
             }
             return;
@@ -921,6 +931,7 @@ impl TerrainGenerator {
     ) {
         if let Some(flat) = &self.flat {
             for job in batch {
+                self.upscale_biomes(&mut job.chunk, &job.neighbours);
                 if steps.any() {
                     flat.build(&mut job.chunk);
                 }
@@ -1042,10 +1053,7 @@ impl TerrainGenerator {
         mut hook: Option<(TerrainSteps, TerrainHook<'_>)>,
     ) {
         let steps = hook.as_ref().map_or(TerrainSteps::ALL, |(steps, _)| *steps);
-        // 26.4's per-block biomes (`ChunkGenerator.createBiomes`) decide the features a
-        // decoration runs: their palettes need the neighbours' noise biomes, which this stage
-        // has.
-        chunk.set_palette_biomes(neighbours.palette_biomes(self.biome_manager, chunk.pos()));
+        self.upscale_biomes(chunk, neighbours);
         let TerrainScratch {
             ctx,
             bounds,

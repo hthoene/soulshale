@@ -83,7 +83,7 @@ impl<S: Strategy> PalettedContainer<S> {
 pub struct SectionLayout<'a> {
     /// Block states (16³, index `y << 8 | z << 4 | x`).
     pub blocks: ContainerLayout<'a>,
-    /// Biomes (4³, index `y << 4 | z << 2 | x`).
+    /// Biomes (16³, index `y << 8 | z << 4 | x`).
     pub biomes: ContainerLayout<'a>,
     /// Non-air blocks.
     pub non_air: u16,

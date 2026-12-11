@@ -226,7 +226,7 @@ fn section_len(section: &Section) -> usize {
 
 fn read_section(
     input: &mut &[u8],
-    biomes: crate::container::PalettedContainer<crate::Biomes>,
+    biomes: crate::container::PalettedContainer<crate::BlockBiomes>,
 ) -> Section {
     let summary = crate::section::SectionSummary {
         non_air: take_u16(input),

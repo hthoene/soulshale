@@ -982,7 +982,7 @@ impl soulshale_game::loot::LootWorld for LootLevel<'_> {
             let p = BlockPos::containing(o.x, o.y, o.z);
             level
                 .climate()
-                .map(|c| c.biomes.get(level.noise_biome(p)).name.clone())
+                .map(|c| c.biomes.get(level.biome(p)).name.clone())
         });
         let clocks = global.level.clocks();
         let clock_ticks = |clock: usize| clocks.clocks.get(clock).map_or(0, |c| c.total_ticks);

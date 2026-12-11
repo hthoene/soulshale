@@ -90,15 +90,15 @@ impl Level {
         self.at_biome(pos, |env, sample| env.discrete_value(attribute, sample))
     }
 
-    /// Runs `f` with the installed attribute layers and this tick's sample at the noise biome
-    /// of `pos` (`getNoiseBiomeAtPosition`).
+    /// Runs `f` with the installed attribute layers and this tick's sample at the biome of
+    /// `pos` (`BiomeLayer.biomeAt`: `getBiome` of the block, per block since 26.4).
     fn at_biome<R>(
         &self,
         pos: Vec3,
         f: impl FnOnce(&EnvironmentAttributes, &Sample<'_>) -> R,
     ) -> Option<R> {
         let p = BlockPos::containing(pos.x, pos.y, pos.z);
-        let id = self.noise_biome(p);
+        let id = self.biome(p);
         let climate_name = self.climate().map(|c| c.biomes.get(id).name.as_str());
         let name =
             climate_name.or_else(|| Some(&*crate::mob::spawn::INSTALLED.get()?.biome(id)?.name));

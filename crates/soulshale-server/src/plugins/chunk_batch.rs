@@ -214,10 +214,12 @@ fn read_sections(level: &Level, pos: ChunkPos, read: &mut ChunkRead<'_>) -> Resu
         });
         section.palette_len = len;
         if let Some(biomes) = section.biomes.as_deref_mut() {
+            // The 4³ cells of the API: the biome of each cell's first block (biomes are kept
+            // per block since 26.4).
             let cells = &chunk.biome_sections()[index];
             for (i, biome) in biomes.iter_mut().enumerate() {
-                *biome =
-                    u32::from(cells.biome((i & 3) as u32, (i >> 4) as u32, ((i >> 2) & 3) as u32));
+                let (x, y, z) = ((i & 3) as u32, (i >> 4) as u32, ((i >> 2) & 3) as u32);
+                *biome = u32::from(cells.biome(x << 2, y << 2, z << 2));
             }
         }
     }
@@ -300,13 +302,17 @@ pub(super) fn write_chunk(w: &mut PluginWorld<'_>, write: &ChunkWrite<'_>) -> Re
                     let Some(biomes) = section.biomes else {
                         continue;
                     };
-                    let cells = proto.chunk.section_mut(index).biomes_mut();
+                    // A cell of the API sets its 4³ blocks.
+                    let blocks = proto.chunk.section_mut(index).biomes_mut();
                     for (i, &b) in biomes.iter().enumerate() {
                         if b == u32::MAX {
                             continue;
                         }
                         let (x, y, z) = ((i & 3) as u32, (i >> 4) as u32, ((i >> 2) & 3) as u32);
-                        any |= cells.set_at(x, y, z, b as u16) != b as u16;
+                        for (dx, dy, dz) in (0..64u32).map(|j| (j & 3, j >> 4, (j >> 2) & 3)) {
+                            let at = ((x << 2) | dx, (y << 2) | dy, (z << 2) | dz);
+                            any |= blocks.set_at(at.0, at.1, at.2, b as u16) != b as u16;
+                        }
                     }
                 }
                 any

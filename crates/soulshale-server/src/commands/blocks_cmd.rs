@@ -7,6 +7,7 @@
 use std::collections::VecDeque;
 
 use soulshale_base::{BlockPos, ChunkPos};
+use soulshale_chunk::PalettedContainer;
 use soulshale_command::error::CommandError;
 use soulshale_command::{Arg as ErrArg, Args, BlockPredicateArg, BlockStateArg, GameValue};
 use soulshale_data::block::{BlockState, ids};
@@ -573,19 +574,14 @@ pub(super) fn clone(
     Ok(i32::try_from(area).unwrap_or(i32::MAX))
 }
 
-/// `FillBiomeCommand.quantize`: the block at the start of its quart.
-fn quantize(pos: BlockPos) -> BlockPos {
-    BlockPos::new(pos.x & !3, pos.y & !3, pos.z & !3)
-}
-
 /// `FillBiomeCommand.fill`.
 pub(super) fn fill_biome(
     args: &Args,
     source: &CommandSource,
     env: &mut Env<'_>,
 ) -> Result<i32, CommandError> {
-    let from = quantize(loaded_block_pos(args, "from", source, env)?);
-    let to = quantize(loaded_block_pos(args, "to", source, env)?);
+    let from = loaded_block_pos(args, "from", source, env)?;
+    let to = loaded_block_pos(args, "to", source, env)?;
     let name = args.identifier("biome").ok_or_else(|| missing("biome"))?;
     let filter = match args.game("filter") {
         Some(GameValue::ResourceOrTag(f)) => Some(f),
@@ -652,10 +648,10 @@ pub(super) fn fill_biome(
     Ok(count)
 }
 
-/// The loop of `FillBiomeCommand.fill` over quantized bounds: sets the biome of the quarts in
-/// `min..=max` whose biome `accepted` lets through and sends the changed chunks' biomes to
-/// their viewers. Returns the number of changed quarts; [`not_loaded`] when a chunk of the
-/// box is not loaded (nothing changed then).
+/// The loop of `FillBiomeCommand.fill`: sets the biome of the blocks in `min..=max` whose
+/// biome `accepted` lets through and sends the changed chunks' biomes to their viewers.
+/// Returns the number of changed blocks; [`not_loaded`] when a chunk of the box is not loaded
+/// (nothing changed then).
 pub(crate) fn fill_biome_box(
     level: &mut Level,
     min: BlockPos,
@@ -681,33 +677,34 @@ pub(crate) fn fill_biome_box(
     for pos in chunks {
         let before = count;
         level.chunks.modify_chunk(pos, |proto| {
+            // `ChunkAccess.fillBiomes`: every section is built again (`BiomeResolver.fillSection`:
+            // `recreate()`, then every block in Y, Z, X order).
             let chunk = &mut proto.chunk;
             let min_section = chunk.min_section();
-            for index in 0..chunk.sections().len() {
-                let section_y = i32::try_from(index)
-                    .unwrap_or(0)
-                    .saturating_add(min_section);
-                let section = chunk.section_mut(index);
-                for (qx, qy, qz) in (0..4u32)
-                    .flat_map(|x| (0..4u32).flat_map(move |y| (0..4u32).map(move |z| (x, y, z))))
-                {
-                    let (dx, dy, dz) = (
-                        i32::try_from(qx * 4).unwrap_or(0),
-                        i32::try_from(qy * 4).unwrap_or(0),
-                        i32::try_from(qz * 4).unwrap_or(0),
-                    );
-                    let (x, y, z) = (
-                        (pos.x << 4).saturating_add(dx),
-                        (section_y << 4).saturating_add(dy),
-                        (pos.z << 4).saturating_add(dz),
-                    );
-                    let current = section.biome(qx, qy, qz);
-                    let passes = accepted(current);
-                    if inside(x, y, z) && passes {
-                        if current != biome {
-                            count = count.saturating_add(1);
+            for index in 0..chunk.section_count() {
+                let base_y = (min_section + i32::try_from(index).unwrap_or(0)) << 4;
+                let biomes = chunk.biomes_mut(index);
+                let old = std::mem::replace(biomes, PalettedContainer::new(0));
+                *biomes = PalettedContainer::new(old.first_palette_value());
+                for y in 0..16u32 {
+                    for z in 0..16u32 {
+                        for x in 0..16u32 {
+                            let current = old.get_at(x, y, z);
+                            let at = (
+                                (pos.x << 4) | x.cast_signed(),
+                                base_y | y.cast_signed(),
+                                (pos.z << 4) | z.cast_signed(),
+                            );
+                            let value = if inside(at.0, at.1, at.2) && accepted(current) {
+                                if current != biome {
+                                    count = count.saturating_add(1);
+                                }
+                                biome
+                            } else {
+                                current
+                            };
+                            biomes.set_at(x, y, z, value);
                         }
-                        section.biomes_mut().set_at(qx, qy, qz, biome);
                     }
                 }
             }

@@ -429,7 +429,8 @@ fn chunk_fixes() {
     );
     upgrade_chunk(&mut root, "minecraft:overworld");
     let expected = format!(
-        r#"{{DataVersion:{DATA_VERSION},Status:"minecraft:terrain",blending_data:{{min_section:-4,max_section:20}},
+        r#"{{DataVersion:{DATA_VERSION},status:"minecraft:noise_biomes",
+            retrogen:{{statuses_to_rerun:["minecraft:biomes"],target_status:"minecraft:terrain"}},blending_data:{{min_section:-4,max_section:20}},
             sections:[{{Y:0b,block_states:{{palette:[{{id:"minecraft:short_grass"}},
                 {{id:"minecraft:iron_chain",properties:{{axis:"x"}}}}]}}}}],
             block_ticks:[{{i:"minecraft:short_grass",x:0,y:0,z:0,t:1,p:0}}],
@@ -457,7 +458,7 @@ fn player_fixes() {
 /// A chunk of 1.21.1 decodes through the data fixers.
 #[test]
 fn old_chunks_decode() {
-    let chunks = crate::chunk_nbt::tests::golden();
+    let chunks = crate::chunk_nbt::tests::golden_26_3();
     let codec = crate::chunk_nbt::tests::codec(&chunks);
     for (pos, _, mut root) in chunks {
         root.insert("DataVersion", 3955);

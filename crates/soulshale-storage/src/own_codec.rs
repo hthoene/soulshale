@@ -9,8 +9,9 @@
 //! 3. `extra`: every chunk tag the server does not decode (structure starts and references,
 //!    plugin data, …) as network NBT, written back unchanged;
 //! 4. biome names of the ids used in the record, then the sections exactly as on the wire
-//!    (block states, biomes), light per layer, block entities, typed scheduled ticks and
-//!    post-processing marks.
+//!    (block states, biomes per block; record version 3, before it 4³ noise biomes), the noise
+//!    biomes of a chunk being generated (since record version 3), light per layer, block
+//!    entities, typed scheduled ticks and post-processing marks.
 //!
 //! Block state, block, fluid and block entity type ids are those of the record's data version;
 //! records of older versions are mapped on load ([`crate::upgrade`]). Biomes are kept by name,
@@ -26,8 +27,8 @@ use soulshale_chunk::light::{ChunkLight, LightNibbles, NIBBLE_BYTES};
 use soulshale_chunk::slots::{BlockEntityData, ChunkStatus, SavedTick, WorldInfo};
 use soulshale_chunk::store::{ChunkCodec, RecordMeta};
 use soulshale_chunk::{
-    Biomes, BlockStates, Chunk, ContainerData, Heightmap, HeightmapKind, PalettedContainer,
-    ProtoChunk, Section, Strategy,
+    Biomes, BlockBiomes, BlockStates, Chunk, ContainerData, Heightmap, HeightmapKind,
+    PalettedContainer, ProtoChunk, Section, Strategy,
 };
 use soulshale_data::version::DATA_VERSION;
 
@@ -35,7 +36,7 @@ use crate::compression::{zstd_compress, zstd_decompress};
 use crate::upgrade::{IdRemap, Upgrades};
 
 /// Version of the record layout.
-const RECORD_VERSION: u8 = 2;
+const RECORD_VERSION: u8 = 3;
 /// Default zstd level (`storage.own-format.compression-level`).
 pub const DEFAULT_LEVEL: i32 = 3;
 
@@ -47,6 +48,8 @@ pub const FLAG_BLOCK_ENTITIES: u8 = 2;
 pub const FLAG_TICKS: u8 = 4;
 /// `extra` is present.
 const FLAG_EXTRA: u8 = 8;
+/// The biomes per block still have to be zoomed ([`ProtoChunk::biome_retrogen`]).
+const FLAG_BIOME_RETROGEN: u8 = 16;
 
 const LIGHT_ABSENT: u8 = 0;
 const LIGHT_UNIFORM: u8 = 1;
@@ -108,6 +111,9 @@ impl OwnCodec {
         if chunk.extra.is_some() {
             flags |= FLAG_EXTRA;
         }
+        if chunk.biome_retrogen {
+            flags |= FLAG_BIOME_RETROGEN;
+        }
         // 1. Header.
         out.push(RECORD_VERSION);
         out.push(chunk.status as u8);
@@ -147,9 +153,12 @@ impl OwnCodec {
                 ContainerData::Single(id) => add(*id),
                 ContainerData::Indirect { palette, .. } => palette.iter().for_each(|&id| add(id)),
                 ContainerData::Direct { bits, data } => {
-                    bits::for_each(data, *bits, Biomes::ENTRIES, |_, id| add(id as u16));
+                    bits::for_each(data, *bits, BlockBiomes::ENTRIES, |_, id| add(id as u16));
                 }
             }
+        }
+        for noise in chunk.noise_biomes.iter().flat_map(|n| n.iter()) {
+            noise.for_each_in_palette(&mut add);
         }
         out.extend_from_slice(&(biomes.len() as u16).to_le_bytes());
         for id in biomes {
@@ -165,6 +174,15 @@ impl OwnCodec {
         for section in c.sections() {
             section.blocks().write(&mut out);
             section.biomes().write(&mut out);
+        }
+        match &chunk.noise_biomes {
+            Some(noise) if noise.len() == c.sections().len() => {
+                out.push(1);
+                for biomes in noise.iter() {
+                    biomes.write(&mut out);
+                }
+            }
+            _ => out.push(0),
         }
         let light = c.light();
         for layer in light.sky().iter().chain(light.block()) {
@@ -205,7 +223,7 @@ impl OwnCodec {
             raw_len: u32::try_from(out.len()).unwrap_or(u32::MAX),
             checksum: 0,
             status: chunk.status as u8,
-            flags: flags & !FLAG_EXTRA,
+            flags: flags & !(FLAG_EXTRA | FLAG_BIOME_RETROGEN),
         };
         (meta, out)
     }
@@ -285,6 +303,8 @@ impl OwnCodec {
         let identity = remap.iter().all(|(old, new)| old == new);
         let mut sections = Vec::with_capacity(count);
         let mut palette = Vec::with_capacity(256);
+        // Records before version 3 hold 4³ noise biomes per section.
+        let mut old_noise = Vec::new();
         for _ in 0..count {
             // Block states in wire form; the summary is counted in the pass that validates them.
             let bits = r.u8()?;
@@ -308,7 +328,17 @@ impl OwnCodec {
                 bits::words_for(BlockStates::ENTRIES, bits)
             };
             let data = r.take(words * 8)?.as_chunks::<8>().0;
-            let biomes = read_biomes(&mut r, &remap, identity, info.default_biome)?;
+            let biomes = if version >= 3 {
+                read_biomes::<BlockBiomes>(&mut r, &remap, identity, info.default_biome)?
+            } else {
+                old_noise.push(read_biomes::<Biomes>(
+                    &mut r,
+                    &remap,
+                    identity,
+                    info.default_biome,
+                )?);
+                PalettedContainer::new(info.default_biome)
+            };
             let section = match ids {
                 None => Section::from_parts(bits, &palette, data, biomes),
                 Some(ids) => remap_section(pos, ids, bits, &mut palette, data, biomes)?,
@@ -316,6 +346,22 @@ impl OwnCodec {
             .map_err(|e| invalid(pos, e))?;
             sections.push(Arc::new(section));
         }
+        let noise_biomes = if version < 3 {
+            Some(old_noise)
+        } else if r.u8()? == 1 {
+            let mut noise = Vec::with_capacity(count);
+            for _ in 0..count {
+                noise.push(read_biomes::<Biomes>(
+                    &mut r,
+                    &remap,
+                    identity,
+                    info.default_biome,
+                )?);
+            }
+            Some(noise)
+        } else {
+            None
+        };
         let mut light = ChunkLight::new(count);
         for layer in 0..2 * (count + 2) {
             let value = match r.u8()? {
@@ -382,7 +428,9 @@ impl OwnCodec {
         if !r.bytes.is_empty() {
             return Err(invalid(pos, "trailing bytes"));
         }
-        Ok(ProtoChunk {
+        let biome_retrogen =
+            status > ChunkStatus::Biomes && (version < 3 || flags & FLAG_BIOME_RETROGEN != 0);
+        let mut chunk = ProtoChunk {
             pos,
             status,
             chunk,
@@ -397,7 +445,15 @@ impl OwnCodec {
             poi: None,
             extra,
             generation: None,
-        })
+            noise_biomes: noise_biomes.map(Arc::from),
+            biome_retrogen,
+        };
+        if version < 3 && status > ChunkStatus::Biomes {
+            // Until the world zooms them with the noise biomes around, the chunk's own.
+            let seed = soulshale_chunk::biome_zoom::obfuscate_seed(info.seed);
+            soulshale_chunk::biome_zoom::provisional(&mut chunk, seed);
+        }
+        Ok(chunk)
     }
 }
 
@@ -410,7 +466,7 @@ fn remap_section(
     bits: u8,
     palette: &mut [u16],
     data: &[Word],
-    biomes: PalettedContainer<Biomes>,
+    biomes: PalettedContainer<BlockBiomes>,
 ) -> io::Result<Result<Section, soulshale_chunk::DecodeError>> {
     let map = |old: u16| {
         remap.state(old).ok_or_else(|| {
@@ -479,12 +535,12 @@ fn remap_section(
 }
 
 /// A biome container in wire form whose ids are mapped through `remap` (old → current).
-fn read_biomes(
+fn read_biomes<S: Strategy>(
     r: &mut Reader<'_>,
     remap: &[(u16, u16)],
     identity: bool,
     default_biome: u16,
-) -> io::Result<PalettedContainer<Biomes>> {
+) -> io::Result<PalettedContainer<S>> {
     let pos = r.pos;
     let map = |id: u16| {
         remap
@@ -500,7 +556,7 @@ fn read_biomes(
         let value = u16::try_from(value).map_err(|_| invalid(pos, "biome id too large"))?;
         return Ok(PalettedContainer::new(map(value)?));
     }
-    if let Some(config) = Biomes::indirect_bits(bits)
+    if let Some(config) = S::indirect_bits(bits)
         && config == bits
     {
         let len = r.varint()?;
@@ -521,11 +577,11 @@ fn read_biomes(
                 default_biome
             }));
         }
-        let data = r.take(bits::words_for(Biomes::ENTRIES, bits) * 8)?;
+        let data = r.take(bits::words_for(S::ENTRIES, bits) * 8)?;
         let data = data.as_chunks::<8>().0;
         if !unnamed.is_empty() {
             let mut used = vec![false; len as usize];
-            bits::for_each(data, bits, Biomes::ENTRIES, |_, index| {
+            bits::for_each(data, bits, S::ENTRIES, |_, index| {
                 if let Some(used) = used.get_mut(index as usize) {
                     *used = true;
                 }
@@ -541,14 +597,14 @@ fn read_biomes(
         return Err(invalid(pos, "invalid biome bits"));
     }
     let data: &[Word] = r
-        .take(bits::words_for(Biomes::ENTRIES, bits) * 8)?
+        .take(bits::words_for(S::ENTRIES, bits) * 8)?
         .as_chunks::<8>()
         .0;
-    if identity && bits == Biomes::global_bits() {
+    if identity && bits == S::global_bits() {
         return PalettedContainer::from_parts(bits, &[], data).map_err(|e| invalid(pos, e));
     }
     let mut container = PalettedContainer::new(map(bits::get(data, bits, 0) as u16)?);
-    for index in 1..Biomes::ENTRIES {
+    for index in 1..S::ENTRIES {
         container.set(index, map(bits::get(data, bits, index) as u16)?);
     }
     Ok(container)
@@ -717,7 +773,7 @@ pub(crate) mod tests {
             diff(
                 &Tag::Compound(without(&written, ignored)),
                 &Tag::Compound(without(root, ignored)),
-                String::new(),
+                "",
                 &mut diffs,
             );
             assert!(diffs.is_empty(), "{pos:?}: {diffs:#?}");
