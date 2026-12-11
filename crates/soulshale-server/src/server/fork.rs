@@ -336,10 +336,12 @@ impl Server {
         });
         // After `/save-off` nothing is written: the copy takes what is on disk.
         let skip_chunks = !self.global.level.auto_save.load(Ordering::Relaxed);
+        // A paused server runs no save rounds: the source is written now instead.
+        let flush = self.paused();
         self.run_in_world(
             source,
             Box::new(move |w| {
-                w.save(false, skip_chunks);
+                w.save(flush, skip_chunks);
                 w.when_saved(Box::new(move || {
                     let _ = saved.send(());
                 }));
