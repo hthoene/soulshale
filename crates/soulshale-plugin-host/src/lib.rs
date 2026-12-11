@@ -103,6 +103,9 @@ pub struct WorldCreator<'a> {
     pub dimension_type: &'a str,
     /// The spawn of a new world instead of the search (position, yaw).
     pub spawn: Option<([f64; 3], f32)>,
+    /// The world type a plugin generator's built-in parts are (`flat`, `amplified`,
+    /// `large_biomes`); empty for `normal`.
+    pub base: &'a str,
 }
 
 /// Where an entity is.

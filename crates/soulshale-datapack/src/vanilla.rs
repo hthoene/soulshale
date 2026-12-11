@@ -6,6 +6,7 @@
 //! is downloaded (HTTP range requests) and checked against its pinned SHA-256; if that fails,
 //! the whole jar and its SHA-1. Offline installs pass a local copy of the same jar instead.
 
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -367,11 +368,10 @@ fn sha1_hex(path: &Path) -> Result<String, Error> {
         };
         hasher.update(chunk);
     }
-    Ok(hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect())
+    Ok(hasher.finalize().iter().fold(String::new(), |mut hex, b| {
+        let _ = write!(hex, "{b:02x}");
+        hex
+    }))
 }
 
 #[cfg(feature = "fetch")]

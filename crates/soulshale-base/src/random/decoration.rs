@@ -4,6 +4,7 @@ use super::{
     DOUBLE_MULTIPLIER, FLOAT_MULTIPLIER, Gaussian, LegacyPositionalFactory, LegacyRandom,
     PositionalRandomFactory, RandomSource, XoroshiroPositionalFactory, XoroshiroRandom,
 };
+use crate::jcast;
 
 /// Vanilla's `WorldgenRandom` wrapping a Xoroshiro source.
 ///
@@ -67,9 +68,9 @@ impl DecorationRandom {
             if let Some(legacy) = &mut self.legacy {
                 return legacy.next_bits(bits);
             }
-            return self.source.next_bits(bits) as i32;
+            return jcast::l2i(self.source.next_bits(bits));
         }
-        ((self.source.next_long() as u64) >> (64 - bits)) as i32
+        jcast::l2i((self.source.next_long().cast_unsigned() >> (64 - bits)).cast_signed())
     }
 
     /// `setDecorationSeed(seed, x, z)`: returns the decoration seed.
@@ -160,7 +161,7 @@ impl RandomSource for DecorationRandom {
         }
         assert!(bound > 0, "bound must be positive");
         if bound & (bound - 1) == 0 {
-            return ((i64::from(bound) * i64::from(self.next_bits(31))) >> 31) as i32;
+            return jcast::l2i((i64::from(bound) * i64::from(self.next_bits(31))) >> 31);
         }
         loop {
             let bits = self.next_bits(31);
@@ -203,7 +204,7 @@ impl RandomSource for DecorationRandom {
             }
             return self.source.next_float();
         }
-        self.next_bits(24) as f32 * FLOAT_MULTIPLIER
+        jcast::i2f(self.next_bits(24)) * FLOAT_MULTIPLIER
     }
 
     #[inline]
@@ -216,7 +217,7 @@ impl RandomSource for DecorationRandom {
         }
         let hi = i64::from(self.next_bits(26));
         let lo = i64::from(self.next_bits(27));
-        ((hi << 27) + lo) as f64 * DOUBLE_MULTIPLIER
+        jcast::l2d((hi << 27) + lo) * DOUBLE_MULTIPLIER
     }
 
     fn next_gaussian(&mut self) -> f64 {

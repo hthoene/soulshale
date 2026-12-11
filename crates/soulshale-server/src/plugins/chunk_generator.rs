@@ -202,7 +202,44 @@ impl PluginGenerator {
             );
             generator.built_in = Some(built_in.create(world)?);
         }
-        Ok(Arc::new(generator))
+        let generator = Arc::new(generator);
+        generator.share_biomes();
+        Ok(generator)
+    }
+
+    /// As Bukkit's custom biome source: the built-in parts of a generator with its own biomes
+    /// (structures, carvers) ask the plugin's biomes, when it can answer for single cells.
+    fn share_biomes(self: &Arc<Self>) {
+        if !self.inner.has_biomes_at() || self.plugin_steps() & gen_step::BIOMES == 0 {
+            return;
+        }
+        if let Some(built_in) = &self.built_in {
+            built_in.set_custom_biomes(Arc::new(PluginBiomes(Arc::downgrade(self))));
+        }
+    }
+
+    /// The plugin's biomes of the cells `quarts` (the world's default biome where it has none
+    /// or failed).
+    fn cell_biomes(&self, quarts: &[[i32; 3]], out: &mut [u16]) {
+        out.fill(self.world.default_biome);
+        let positions: Vec<abi::BlockPos> = quarts
+            .iter()
+            .map(|&[x, y, z]| abi::BlockPos {
+                x: x << 2,
+                y: y << 2,
+                z: z << 2,
+            })
+            .collect();
+        let mut ids = vec![u32::from(self.world.default_biome); positions.len()];
+        if !self.inner.biomes_at(&positions, &mut ids) {
+            return;
+        }
+        let count = self.world.biomes.len();
+        for (o, id) in out.iter_mut().zip(ids) {
+            if let Some(id) = valid_biome(id, count) {
+                *o = id;
+            }
+        }
     }
 
     /// The built-in parts.
@@ -479,6 +516,25 @@ impl ChunkGenerator for PluginGenerator {
     fn set_structure_hook(&self, hook: Arc<dyn soulshale_chunk::slots::StructureHook>) {
         if let Some(built_in) = &self.built_in {
             built_in.set_structure_hook(hook);
+        }
+    }
+}
+
+/// The plugin's biomes for the built-in parts of its world ([`PluginGenerator::share_biomes`]);
+/// weak, as the world's terrain generator (`/locate`) may outlive the plugin's instance.
+struct PluginBiomes(std::sync::Weak<PluginGenerator>);
+
+impl std::fmt::Debug for PluginBiomes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PluginBiomes")
+    }
+}
+
+impl soulshale_chunk::slots::CustomBiomes for PluginBiomes {
+    fn biomes(&self, quarts: &[[i32; 3]], out: &mut [u16]) {
+        match self.0.upgrade() {
+            Some(generator) => generator.cell_biomes(quarts, out),
+            None => out.fill(0),
         }
     }
 }

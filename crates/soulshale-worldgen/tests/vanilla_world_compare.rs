@@ -5,12 +5,17 @@
 //! `SOULSHALE_COMPARE_SEED=<seed>`, `SOULSHALE_COMPARE_AREA=x0,z0,x1,z1` (chunk coordinates,
 //! inclusive; every chunk of the area and one ring around it must be full in the Vanilla world),
 //! `SOULSHALE_COMPARE_DIMENSION=overworld|the_nether|the_end` (default overworld; the folder must
-//! be that dimension's), `SOULSHALE_COMPARE_AGREE=<the same dimension of a second Vanilla world>`
-//! (compare only blocks where both Vanilla worlds agree: Vanilla decorates neighbouring chunks in
-//! a run-dependent order, which shows where features overlap, e.g. in basalt deltas),
+//! be that dimension's), `SOULSHALE_COMPARE_AGREE=<the same dimension of further Vanilla worlds,
+//! a PATH-like list>` (compare only blocks where all Vanilla worlds agree: Vanilla decorates
+//! neighbouring chunks in a run-dependent order, so overlapping features differ from run to run),
+//! `SOULSHALE_COMPARE_ORDERS=<n>` (default 64: Soulshale decorates the area in n chunk orders and
+//! compares only blocks no order changes; a differing block within two blocks of one counts as
+//! changed with it),
 //! `SOULSHALE_COMPARE_VERBOSE=<n>` (print the first n differing blocks of each chunk).
+//! Fails if any compared block differs (`scripts/reference-worlds.sh` makes the worlds).
 //! The compared chunks are post-processed like chunks that become ticking (shape updates of the
-//! marked blocks; fluid ticks are not run).
+//! marked blocks; fluid ticks are not run, so blocks next to marked fluids that differ by fluid
+//! are not compared).
 //! Structures are generated unless `SOULSHALE_COMPARE_STRUCTURES=0`; then chunks within one
 //! chunk of a structure start or reference in the Vanilla world are skipped. Run with
 //! `cargo test --release -p soulshale-worldgen --test vanilla_world_compare -- --ignored --nocapture`.
@@ -93,6 +98,13 @@ impl BlockLevel for Grid<'_> {
 
 #[test]
 #[ignore = "needs a Vanilla world (SOULSHALE_COMPARE_WORLD, scripts/reference-worlds.sh)"]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::items_after_statements,
+    reason = "chunk, section and block coordinates of a small area"
+)]
 fn compare_with_vanilla_world() {
     let dir = env("SOULSHALE_COMPARE_WORLD")
         .map(PathBuf::from)
@@ -164,9 +176,10 @@ fn compare_with_vanilla_world() {
     let structures = env("SOULSHALE_COMPARE_STRUCTURES").as_deref() != Some("0");
     let generator = VanillaChunkGenerator::new(terrain, world.clone()).with_structures(structures);
 
-    // Generated area: features for the compared area plus one ring, terrain one more,
-    // references for those, and structure starts and biomes 8 chunks further out.
-    const MARGIN: i32 = 11;
+    // Generated area: features for the compared area plus two rings (Vanilla decorates the
+    // second ring to light the first, which is full), terrain one more, references for those,
+    // and structure starts and biomes 8 chunks further out.
+    const MARGIN: i32 = 12;
     let (gx0, gz0, gx1, gz1) = (x0 - MARGIN, z0 - MARGIN, x1 + MARGIN, z1 + MARGIN);
     let width = (gx1 - gx0 + 1) as usize;
     let index = |p: ChunkPos| (p.z - gz0) as usize * width + (p.x - gx0) as usize;
@@ -231,37 +244,30 @@ fn compare_with_vanilla_world() {
             chunks[i] = Arc::new(chunk);
         }
     };
-    let generate = env("SOULSHALE_COMPARE_OTHER").is_none();
-    if generate {
-        step(&mut chunks, ChunkStatus::StructureStarts, 0);
-        step(&mut chunks, ChunkStatus::StructureReferences, 8);
-        step(&mut chunks, ChunkStatus::Biomes, 8);
-        step(&mut chunks, ChunkStatus::Terrain, 9);
-        // Features one chunk at a time (they write into the 3×3 area), row by row.
-        for z in gz0 + MARGIN - 1..=gz1 - MARGIN + 1 {
-            for x in gx0 + MARGIN - 1..=gx1 - MARGIN + 1 {
-                let p = ChunkPos::new(x, z);
-                let mut target = [slots::ProtoChunk::clone(&chunks[index(p)])];
-                let mut neighbours: Vec<Arc<slots::ProtoChunk>> = (-8..=8)
-                    .flat_map(|dz| (-8..=8).map(move |dx| (dx, dz)))
-                    .filter(|&d| d != (0, 0))
-                    .map(|(dx, dz)| Arc::clone(&chunks[index(ChunkPos::new(x + dx, z + dz))]))
-                    .collect();
-                generator.generate(
-                    ChunkStatus::Features,
-                    &mut target,
-                    &mut Neighbours::new(&mut neighbours),
-                );
-                let [t] = target;
-                chunks[index(p)] = Arc::new(t);
-                for n in neighbours {
-                    let i = index(n.pos);
-                    chunks[i] = n;
-                }
+    // Features one chunk at a time (they write into the 3×3 area) in the given order, then
+    // `LevelChunk.postProcessGeneration` when the compared chunks become ticking: marked blocks
+    // other than liquids update their shape (fluid ticks are not run).
+    let decorate = |base: &[Arc<slots::ProtoChunk>], order: &[ChunkPos]| {
+        let mut chunks = base.to_vec();
+        for &p in order {
+            let mut target = [slots::ProtoChunk::clone(&chunks[index(p)])];
+            let mut neighbours: Vec<Arc<slots::ProtoChunk>> = (-8..=8)
+                .flat_map(|dz| (-8..=8).map(move |dx| (dx, dz)))
+                .filter(|&d| d != (0, 0))
+                .map(|(dx, dz)| Arc::clone(&chunks[index(ChunkPos::new(p.x + dx, p.z + dz))]))
+                .collect();
+            generator.generate(
+                ChunkStatus::Features,
+                &mut target,
+                &mut Neighbours::new(&mut neighbours),
+            );
+            let [t] = target;
+            chunks[index(p)] = Arc::new(t);
+            for n in neighbours {
+                let i = index(n.pos);
+                chunks[i] = n;
             }
         }
-        // `LevelChunk.postProcessGeneration` when the compared chunks become ticking: marked
-        // blocks other than liquids update their shape (fluid ticks are not run).
         for z in z0..=z1 {
             for x in x0..=x1 {
                 let pos = ChunkPos::new(x, z);
@@ -288,8 +294,149 @@ fn compare_with_vanilla_world() {
                 }
             }
         }
+        chunks
+    };
+    // Features that overlap depend on the order neighbouring chunks are decorated in, which
+    // differs from run to run in Vanilla: blocks are compared only where every order agrees.
+    let feature_area: Vec<ChunkPos> = (gz0 + MARGIN - 2..=gz1 - MARGIN + 2)
+        .flat_map(|z| (gx0 + MARGIN - 2..=gx1 - MARGIN + 2).map(move |x| ChunkPos::new(x, z)))
+        .collect();
+    let order = |n: usize| {
+        let mut order = feature_area.clone();
+        match n {
+            0 => {}
+            1 => order.reverse(),
+            2 => order.sort_by_key(|p| (p.x, p.z)),
+            3 => order.sort_by_key(|p| std::cmp::Reverse((p.x, p.z))),
+            // A fixed shuffle (an LCG) per further order.
+            _ => {
+                let mut seed = n as u64;
+                for i in (1..order.len()).rev() {
+                    seed = seed
+                        .wrapping_mul(6_364_136_223_846_793_005)
+                        .wrapping_add(1_442_695_040_888_963_407);
+                    order.swap(i, (seed >> 33) as usize % (i + 1));
+                }
+            }
+        }
+        order
+    };
+    let orders: usize = env("SOULSHALE_COMPARE_ORDERS")
+        .map_or(64, |n| n.parse().expect("SOULSHALE_COMPARE_ORDERS"));
+    // Per block of the compared area and one ring: whether some other order decorates it
+    // differently.
+    let (mx0, mz0, mx1, mz1) = (x0 - 1, z0 - 1, x1 + 1, z1 + 1);
+    let mask_width = (mx1 - mx0 + 1) as usize;
+    let sections = (height / 16) as usize;
+    let bit = |pos: ChunkPos, si: usize, i: usize| {
+        (((pos.z - mz0) as usize * mask_width + (pos.x - mx0) as usize) * sections + si) * 4096 + i
+    };
+    let mut order_dependent_mask = vec![0u64; bit(ChunkPos::new(mx0, mz1 + 1), 0, 0).div_ceil(64)];
+    if env("SOULSHALE_COMPARE_OTHER").is_none() {
+        step(&mut chunks, ChunkStatus::StructureStarts, 0);
+        step(&mut chunks, ChunkStatus::StructureReferences, 8);
+        step(&mut chunks, ChunkStatus::Biomes, 8);
+        step(&mut chunks, ChunkStatus::Terrain, 9);
+        let terrain = std::mem::take(&mut chunks);
+        chunks = decorate(&terrain, &order(0));
+        let ours = &chunks;
+        let masks: Vec<Vec<u64>> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..threads.min(orders.saturating_sub(1)))
+                .map(|t| {
+                    let (terrain, order, decorate) = (&terrain, &order, &decorate);
+                    let mut mask = vec![0u64; order_dependent_mask.len()];
+                    s.spawn(move || {
+                        for n in (1 + t..orders).step_by(threads) {
+                            let other = decorate(terrain, &order(n));
+                            for z in mz0..=mz1 {
+                                for x in mx0..=mx1 {
+                                    let pos = ChunkPos::new(x, z);
+                                    let (a, b) =
+                                        (&ours[index(pos)].chunk, &other[index(pos)].chunk);
+                                    for si in 0..sections {
+                                        let (a, b) = (a.section_blocks(si), b.section_blocks(si));
+                                        for i in 0..4096usize {
+                                            let (lx, y, lz) = (
+                                                i as u32 & 15,
+                                                i as u32 >> 8,
+                                                (i as u32 >> 4) & 15,
+                                            );
+                                            if a.block(lx, y, lz) != b.block(lx, y, lz) {
+                                                let at = bit(pos, si, i);
+                                                mask[at / 64] |= 1 << (at % 64);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        mask
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        for mask in masks {
+            for (all, m) in order_dependent_mask.iter_mut().zip(mask) {
+                *all |= m;
+            }
+        }
     }
+    // `postProcessGeneration` also ticks the marked fluids once (the game does, this test does
+    // not): they flow, form sources, and bubble columns above magma or soul sand.
+    let fluid_marks: rustc_hash::FxHashSet<BlockPos> = chunks
+        .iter()
+        .flat_map(|c| c.post_processing.iter().copied())
+        .filter(|&p| {
+            let chunk = &chunks[index(ChunkPos::new(p.x >> 4, p.z >> 4))].chunk;
+            chunk
+                .block((p.x & 15) as u32, p.y, (p.z & 15) as u32)
+                .is_some_and(|s| !BlockState(s).fluid_state().is_empty())
+        })
+        .collect();
+    let fluid_ticked = |p: BlockPos, ours: u16, vanilla: u16| {
+        let fluid = |s: u16| {
+            !BlockState(s).fluid_state().is_empty() || BlockState(s).block() == ids::BUBBLE_COLUMN
+        };
+        if BlockState(vanilla).block() == ids::BUBBLE_COLUMN
+            && BlockState(ours).block() == ids::WATER
+        {
+            return true;
+        }
+        (fluid(ours) || fluid(vanilla))
+            && (-2..=2).any(|dx: i32| {
+                (-2..=2).any(|dz: i32| {
+                    (-2..=2).any(|dy: i32| {
+                        dx.abs() + dy.abs() + dz.abs() <= 2
+                            && fluid_marks.contains(&BlockPos::new(p.x + dx, p.y + dy, p.z + dz))
+                    })
+                })
+            })
+    };
 
+    // Whether some order decorates a block within `near` blocks of `at` differently: a
+    // differing block next to such blocks belongs to the same overlapping features (which
+    // Vanilla decorated in its own order).
+    const NEAR: i32 = 2;
+    let depends_on_order = |at: BlockPos, near: i32| {
+        (-near..=near).any(|dy| {
+            (-near..=near).any(|dz| {
+                (-near..=near).any(|dx| {
+                    let p = BlockPos::new(at.x + dx, at.y + dy, at.z + dz);
+                    let (cx, cz, si) = (p.x >> 4, p.z >> 4, (p.y - min_y) >> 4);
+                    if !(mx0..=mx1).contains(&cx)
+                        || !(mz0..=mz1).contains(&cz)
+                        || !(0..sections as i32).contains(&si)
+                    {
+                        return false;
+                    }
+                    let i = (((p.y - min_y) & 15) * 256 + (p.z & 15) * 16 + (p.x & 15)) as usize;
+                    let at = bit(ChunkPos::new(cx, cz), si as usize, i);
+                    order_dependent_mask[at / 64] & (1 << (at % 64)) != 0
+                })
+            })
+        })
+    };
     let storage = (
         world.dir.clone(),
         AnvilCodec::new(&world, Compression::Deflate),
@@ -317,18 +464,24 @@ fn compare_with_vanilla_world() {
                 .expect("decode"),
         )
     };
-    let agree = env("SOULSHALE_COMPARE_AGREE").map(|dir| {
-        let info = WorldInfo {
-            dir: PathBuf::from(dir),
-            ..world.clone()
-        };
-        (
-            info.dir.clone(),
-            AnvilCodec::new(&info, Compression::Deflate),
-        )
-    });
+    let agree: Vec<_> = env("SOULSHALE_COMPARE_AGREE")
+        .iter()
+        .flat_map(|list| std::env::split_paths(list).collect::<Vec<_>>())
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .map(|dir| {
+            let info = WorldInfo {
+                dir,
+                ..world.clone()
+            };
+            (
+                info.dir.clone(),
+                AnvilCodec::new(&info, Compression::Deflate),
+            )
+        })
+        .collect();
     let mut pairs: BTreeMap<(String, String), u64> = BTreeMap::new();
     let (mut total, mut equal, mut compared, mut identical, mut skipped) = (0u64, 0u64, 0, 0, 0);
+    let (mut unstable, mut order_dependent, mut fluid_ticks) = (0u64, 0u64, 0u64);
     let mut worst: Vec<(u64, ChunkPos)> = Vec::new();
     for z in z0..=z1 {
         for x in x0..=x1 {
@@ -355,9 +508,10 @@ fn compare_with_vanilla_world() {
                 }
                 None => &*chunks[index(pos)],
             };
-            let agreed = agree
-                .as_ref()
-                .map(|agree| load(agree, pos).expect("chunk in second Vanilla world"));
+            let agreed: Vec<_> = agree
+                .iter()
+                .map(|agree| load(agree, pos).expect("chunk in further Vanilla world"))
+                .collect();
             let mut diff = 0u64;
             // Through `section_blocks`: generated chunks may hold their blocks densely.
             for si in 0..ours
@@ -369,12 +523,26 @@ fn compare_with_vanilla_world() {
                     ours.chunk.section_blocks(si),
                     vanilla.chunk.section_blocks(si),
                 );
-                let c = agreed.as_ref().map(|c| c.chunk.section_blocks(si));
+                let c: Vec<_> = agreed.iter().map(|c| c.chunk.section_blocks(si)).collect();
                 for y in 0..16 {
                     for lz in 0..16 {
                         for lx in 0..16 {
                             let (sa, sb) = (a.block(lx, y, lz), b.block(lx, y, lz));
-                            if c.as_ref().is_some_and(|c| c.block(lx, y, lz) != sb) {
+                            if c.iter().any(|c| c.block(lx, y, lz) != sb) {
+                                unstable += 1;
+                                continue;
+                            }
+                            let at = BlockPos::new(
+                                x * 16 + lx as i32,
+                                min_y + si as i32 * 16 + y as i32,
+                                z * 16 + lz as i32,
+                            );
+                            if depends_on_order(at, if sa == sb { 0 } else { NEAR }) {
+                                order_dependent += 1;
+                                continue;
+                            }
+                            if sa != sb && fluid_ticked(at, sa, sb) {
+                                fluid_ticks += 1;
                                 continue;
                             }
                             total += 1;
@@ -421,6 +589,10 @@ fn compare_with_vanilla_world() {
         equal as f64 * 100.0 / total.max(1) as f64,
         total - equal
     );
+    println!(
+        "not compared: {unstable} blocks the Vanilla worlds disagree on, {order_dependent} that \
+         depend on the decoration order, {fluid_ticks} fluid ticks of the post-processing"
+    );
     println!("most different chunks: {:?}", &worst[..worst.len().min(15)]);
     let mut pairs: Vec<_> = pairs.into_iter().collect();
     pairs.sort_by_key(|a| std::cmp::Reverse(a.1));
@@ -428,5 +600,8 @@ fn compare_with_vanilla_world() {
         env("SOULSHALE_COMPARE_PAIRS").map_or(40, |n| n.parse().expect("SOULSHALE_COMPARE_PAIRS")),
     ) {
         println!("{n:8}  ours {ours}  vanilla {vanilla}");
+    }
+    if other.is_none() {
+        assert_eq!(total, equal, "blocks differ from the Vanilla world");
     }
 }

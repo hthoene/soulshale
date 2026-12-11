@@ -328,6 +328,42 @@ impl GeneratorInstance {
         }
         true
     }
+
+    /// Whether the plugin answers biomes at single cells ([`Self::biomes_at`]).
+    pub fn has_biomes_at(&self) -> bool {
+        self.spec.biomes.is_some()
+    }
+
+    /// The plugin's biomes at the block positions `positions` (lowest corners of 4×4×4
+    /// cells) into `out`, which the caller pre-fills; `false` when it has none, fails or
+    /// failed before.
+    pub fn biomes_at(&self, positions: &[abi::BlockPos], out: &mut [u32]) -> bool {
+        let Some(biomes) = self.spec.biomes else {
+            return false;
+        };
+        if self.broken.load(Ordering::Acquire) {
+            return false;
+        }
+        let len = positions.len().min(out.len());
+        let s = self.plugin.call_provider(|| {
+            // SAFETY: the instance comes from `create`; the arrays are valid for the call.
+            unsafe {
+                biomes(
+                    self.instance.0,
+                    Items::new(&positions[..len]),
+                    ItemsMut {
+                        ptr: out.as_mut_ptr(),
+                        len,
+                    },
+                )
+            }
+        });
+        if s != status::OK {
+            self.fail("biomes", s);
+            return false;
+        }
+        true
+    }
 }
 
 impl Drop for GeneratorInstance {

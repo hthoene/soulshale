@@ -15,7 +15,6 @@
 
 mod catalogue;
 pub mod edit;
-pub mod hosted;
 pub mod migrate;
 mod overrides;
 pub mod properties;
@@ -84,8 +83,6 @@ pub struct Config {
     pub extra_worlds: Vec<ExtraWorld>,
     /// The scheduled tasks (`[schedule]`); shared, so that a reload shows as a new pointer.
     pub schedule: std::sync::Arc<schedule::Schedule>,
-    /// Hosted mode ([`hosted`]): the profile and the keys of [`hosted::lock`] are fixed.
-    pub hosted: bool,
     /// Keys the operator set at the top level of the file or in an environment variable.
     explicit: BTreeSet<String>,
     /// Keys the operator set in a world's section, by dimension.
@@ -234,7 +231,7 @@ impl Config {
         if !toml_path.exists() && legacy_path.exists() {
             if write {
                 fs::rename(&legacy_path, &toml_path)
-                    .map_err(|e| ConfigError::io(&legacy_path, e))?;
+                    .map_err(|e| ConfigError::io(&legacy_path, &e))?;
                 log::info!("Migrated the legacy config file to {SOULSHALE_FILE}");
             } else {
                 read_path = &legacy_path;
@@ -243,30 +240,29 @@ impl Config {
         let existing = match fs::read_to_string(read_path) {
             Ok(text) => Some(text),
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(ConfigError::io(read_path, e)),
+            Err(e) => return Err(ConfigError::io(read_path, &e)),
         };
         let migrating = existing.is_none() && migrate::is_bukkit_folder(dir);
         if migrating && write {
             backup_properties(dir)?;
         }
         let properties = load_properties(&dir.join(PROPERTIES_FILE), write)?;
-        let text = match existing {
-            Some(text) => text,
-            None => {
-                let migration = migrating
-                    .then(|| migrate::migrate(dir, &properties))
-                    .flatten();
-                let text = migration
-                    .as_ref()
-                    .map_or_else(default_soulshale_toml, |m| m.toml.clone());
-                if write {
-                    write_private(&toml_path, &text).map_err(|e| ConfigError::io(&toml_path, e))?;
-                    for line in migration.iter().flat_map(|m| &m.log) {
-                        log::info!("{line}");
-                    }
+        let text = if let Some(text) = existing {
+            text
+        } else {
+            let migration = migrating
+                .then(|| migrate::migrate(dir, &properties))
+                .flatten();
+            let text = migration
+                .as_ref()
+                .map_or_else(default_soulshale_toml, |m| m.toml.clone());
+            if write {
+                write_private(&toml_path, &text).map_err(|e| ConfigError::io(&toml_path, &e))?;
+                for line in migration.iter().flat_map(|m| &m.log) {
+                    log::info!("{line}");
                 }
-                text
             }
+            text
         };
         let mut table: toml::Table = text.parse().map_err(|e: toml::de::Error| ConfigError {
             path: toml_path.clone(),
@@ -345,7 +341,7 @@ impl Config {
     /// [`Config::from_parts`] without logging: the configuration and the file values that
     /// variables replace.
     fn build(
-        mut properties: ServerProperties,
+        properties: ServerProperties,
         mut table: toml::Table,
         env: &EnvOverrides,
     ) -> Result<(Config, Vec<Override>), String> {
@@ -367,7 +363,6 @@ impl Config {
             },
         };
         let profile = match profile_name {
-            _ if env.hosted => hosted::PROFILE,
             Some(name) => Profile::parse(&name).ok_or_else(|| {
                 format!(
                     "unknown profile {name:?} (vanilla, technical, paper, spigot, performance or crowd)"
@@ -450,9 +445,6 @@ impl Config {
             env.apply(rules)?;
         }
         overrides.extend(shadowed.report(profile, &server, &world_defaults, &worlds));
-        if env.hosted {
-            hosted::lock(&mut properties, &mut server);
-        }
         for (place, rules) in std::iter::once(("", &world_defaults))
             .chain(worlds.iter().map(|(d, r)| (d.as_str(), r)))
         {
@@ -483,7 +475,6 @@ impl Config {
             worlds,
             extra_worlds,
             schedule,
-            hosted: env.hosted,
             explicit,
             explicit_worlds,
         };
@@ -605,8 +596,6 @@ fn set_rule<R: RuleSet>(rules: &mut R, key: &str, value: &toml::Value) -> Result
 #[derive(Clone, Debug, Default)]
 pub struct EnvOverrides {
     profile: Option<String>,
-    /// [`hosted::HOSTED_ENV`] is on.
-    hosted: bool,
     values: BTreeMap<String, String>,
 }
 
@@ -627,7 +616,6 @@ impl EnvOverrides {
                 .get("SOULSHALE_PROFILE")
                 .filter(|p| *p != KEEP)
                 .cloned(),
-            hosted: hosted::is_on(vars.get(hosted::HOSTED_ENV).map(String::as_str)),
             values: BTreeMap::new(),
         };
         for rule in ServerRules::RULES.iter().chain(WorldRules::RULES) {
@@ -696,7 +684,7 @@ fn load_properties(path: &Path, write: bool) -> Result<ServerProperties, ConfigE
     let raw = match fs::read(path) {
         Ok(bytes) => Some(bytes),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(e) => return Err(ConfigError::io(path, e)),
+        Err(e) => return Err(ConfigError::io(path, &e)),
     };
     // Java reads `.properties` as ISO-8859-1 unless escaped; accept UTF-8 as well.
     let text_ok = raw.as_ref().is_none_or(|b| std::str::from_utf8(b).is_ok());
@@ -874,15 +862,15 @@ fn backup_properties(dir: &Path) -> Result<(), ConfigError> {
     if !from.is_file() || to.exists() {
         return Ok(());
     }
-    fs::create_dir_all(&backup).map_err(|e| ConfigError::io(&backup, e))?;
+    fs::create_dir_all(&backup).map_err(|e| ConfigError::io(&backup, &e))?;
     // Readable by the owner only: the file holds the RCON password.
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut source = fs::File::open(&from).map_err(|e| ConfigError::io(&from, e))?;
-    let mut copy = options.open(&to).map_err(|e| ConfigError::io(&to, e))?;
-    io::copy(&mut source, &mut copy).map_err(|e| ConfigError::io(&to, e))?;
+    let mut source = fs::File::open(&from).map_err(|e| ConfigError::io(&from, &e))?;
+    let mut copy = options.open(&to).map_err(|e| ConfigError::io(&to, &e))?;
+    io::copy(&mut source, &mut copy).map_err(|e| ConfigError::io(&to, &e))?;
     log::info!(
         "Kept the original {PROPERTIES_FILE} in {}/",
         migrate::BACKUP_DIR
@@ -978,7 +966,7 @@ pub struct ConfigError {
 }
 
 impl ConfigError {
-    fn io(path: &Path, error: io::Error) -> ConfigError {
+    fn io(path: &Path, error: &io::Error) -> ConfigError {
         ConfigError {
             path: path.to_owned(),
             message: error.to_string(),

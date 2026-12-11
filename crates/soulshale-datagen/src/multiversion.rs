@@ -92,8 +92,6 @@ const ENTITY_STAND_INS: &[(&str, &[&str])] = &[
 /// saddle, spawn eggs as the egg of the entity's stand-in, the sulfur and cinnabar stone families
 /// as sandstone and red sandstone, plants as plants of the same shape.
 fn stand_ins(name: &str) -> Vec<String> {
-    let path = name.strip_prefix("minecraft:").unwrap_or(name);
-    let mc = |p: &str| format!("minecraft:{p}");
     const EXACT: &[(&str, &[&str])] = &[
         ("red_shrub", &["dead_bush"]),
         ("open_eyeblossom", &["oxeye_daisy"]),
@@ -116,6 +114,8 @@ fn stand_ins(name: &str) -> Vec<String> {
         ("sulfur_spike", &["pointed_dripstone"]),
         ("crafter", &["dropper"]),
     ];
+    let path = name.strip_prefix("minecraft:").unwrap_or(name);
+    let mc = |p: &str| format!("minecraft:{p}");
     if let Some((_, c)) = EXACT.iter().find(|(n, _)| *n == path) {
         return c.iter().map(|c| mc(c)).collect();
     }
@@ -179,8 +179,8 @@ fn stand_ins(name: &str) -> Vec<String> {
             .find(|s| rest.ends_with(s))
             .unwrap_or("");
         let bricks = rest.starts_with("_brick");
-        if !matches!(rest, "" | "_slab" | "_stairs" | "_wall" | "_bricks")
-            && !(bricks && !shape.is_empty())
+        if !(matches!(rest, "" | "_slab" | "_stairs" | "_wall" | "_bricks")
+            || (bricks && !shape.is_empty()))
         {
             continue;
         }
@@ -438,6 +438,121 @@ fn step(old: &Facts, new: &Facts, cb: &[String], sb: &[String]) -> Result<String
         old.id, old.protocol, new.id, new.protocol, old.id, old.protocol, new.id, new.protocol
     );
 
+    packet_tables(&mut o, old, new);
+
+    let kinds = packet_kinds(old, new, cb, sb);
+
+    let (tables, entity_type_to_old) = registry_tables(&mut o, old, new);
+
+    o.push_str(
+        "/// The table of a static registry whose ids differ; `None` if they are the same.\n\
+         pub fn remap(registry: &str) -> Option<&'static Remap> {\n    Some(match registry {\n",
+    );
+    for (registry, table) in &tables {
+        let _ = writeln!(o, "        {registry:?} => &{table},");
+    }
+    o.push_str("        _ => return None,\n    })\n}\n\n");
+
+    let has_entity_data = entity_data(&mut o, old, new, entity_type_to_old.as_ref());
+
+    // Block states.
+    let states = block_states(old, new);
+    let _ = writeln!(
+        o,
+        "/// Block state ids: newer state → older state (same block and property values, or the\n\
+         /// closest block), older → newer.\npub static BLOCK_STATE: Remap = Remap {{"
+    );
+    write_ids(&mut o, "to_old", &states.0);
+    write_ids(&mut o, "to_new", &states.1);
+    o.push_str("};\n\n");
+
+    // Synchronised registries the older version knows.
+    let sync = old
+        .synchronized
+        .as_ref()
+        .ok_or_else(|| format!("{}: synchronized.json missing", old.id))?;
+    o.push_str(
+        "/// Entries of the synchronised data-driven registries that the older version has built\n\
+         /// in, sorted. Registries it does not know are left out.\n\
+         pub static SYNCHRONIZED: &[(&str, &[&str])] = &[\n",
+    );
+    for (registry, entries) in sync
+        .as_object()
+        .ok_or("synchronized.json: expected an object")?
+    {
+        let entries = entries.as_array().cloned().unwrap_or_default();
+        let _ = writeln!(o, "    ({registry:?}, &[");
+        for e in entries {
+            let _ = writeln!(o, "        {e},");
+        }
+        o.push_str("    ]),\n");
+    }
+    o.push_str("];\n\n");
+
+    // Static registries of the older version (tags of other registries are not sent to it).
+    o.push_str("/// Static registries the older version has.\npub static STATIC_REGISTRIES: &[&str] = &[\n");
+    if let Some(regs) = old.registries.as_object() {
+        for name in regs.keys() {
+            let _ = writeln!(o, "    {name:?},");
+        }
+    }
+    o.push_str("];\n\n");
+
+    named_entries(&mut o, old, new);
+
+    let legacy = old.registry_data.is_some();
+    if legacy {
+        legacy_tables(&mut o, old, new)?;
+    }
+
+    // Everything above for the step code that works on any step.
+    let has = |t: &str| tables.iter().any(|(_, c)| c == t);
+    let _ = writeln!(
+        o,
+        "\n/// The tables above for the step code shared by all steps.\n\
+         pub static TABLES: crate::table::Tables = crate::table::Tables {{\n\
+         \x20   id: ID,\n    protocol: PROTOCOL,\n    next_id: NEXT_ID,\n    next_protocol: NEXT_PROTOCOL,\n\
+         \x20   packets: [&LOGIN_CLIENTBOUND, &LOGIN_SERVERBOUND, &CONFIGURATION_CLIENTBOUND, &CONFIGURATION_SERVERBOUND, &PLAY_CLIENTBOUND, &PLAY_SERVERBOUND],\n\
+         \x20   changed: [LOGIN_CLIENTBOUND_CHANGED, LOGIN_SERVERBOUND_CHANGED, CONFIGURATION_CLIENTBOUND_CHANGED, CONFIGURATION_SERVERBOUND_CHANGED, PLAY_CLIENTBOUND_CHANGED, PLAY_SERVERBOUND_CHANGED],\n\
+         {kinds}\
+         \x20   remap,\n    block_state: &BLOCK_STATE,\n    synchronized: SYNCHRONIZED,\n    static_registries: STATIC_REGISTRIES,\n\
+         \x20   new_particle_types: NEW_PARTICLE_TYPES,\n    new_command_argument_types: NEW_COMMAND_ARGUMENT_TYPES,\n\
+         \x20   new_stat_types: NEW_STAT_TYPES,\n    new_entity_types: NEW_ENTITY_TYPES,\n\
+         \x20   new_data_component_types: NEW_DATA_COMPONENT_TYPES,\n\
+         \x20   sound_added: {},\n\
+         \x20   old_serializers: {},\n    new_serializers: {},\n    entity_data: {},\n\
+         \x20   old_enchantments: OLD_ENCHANTMENTS,\n\
+         \x20   old_string_parser: OLD_STRING_PARSER,\n\
+         \x20   old_intentionally_empty: OLD_SOUND_EVENT_INTENTIONALLY_EMPTY,\n\
+         \x20   legacy: {},\n\
+         }};",
+        if has("SOUND_EVENT") {
+            "SOUND_EVENT_ADDED"
+        } else {
+            "&[]"
+        },
+        if has_entity_data {
+            "OLD_SERIALIZERS"
+        } else {
+            "&[]"
+        },
+        if has_entity_data {
+            "NEW_SERIALIZERS"
+        } else {
+            "&[]"
+        },
+        if has_entity_data {
+            "ENTITY_DATA"
+        } else {
+            "&[]"
+        },
+        if legacy { "Some(&LEGACY)" } else { "None" },
+    );
+    Ok(o)
+}
+
+/// The packet id tables per state and direction, with the packets whose shape changed.
+fn packet_tables(o: &mut String, old: &Facts, new: &Facts) {
     // Packets: by name per state and direction.
     for (state, dir) in [
         ("login", "clientbound"),
@@ -465,8 +580,8 @@ fn step(old: &Facts, new: &Facts, cb: &[String], sb: &[String]) -> Result<String
             state.to_ascii_uppercase(),
             dir.to_ascii_uppercase()
         );
-        write_ids(&mut o, "to_old", &remap.0);
-        write_ids(&mut o, "to_new", &remap.1);
+        write_ids(o, "to_old", &remap.0);
+        write_ids(o, "to_new", &remap.1);
         o.push_str("};\n\n");
         // Packets in both versions whose Java shape changed: the step must rewrite them (by
         // the newer id clientbound, the older id serverbound), else they are dropped.
@@ -515,7 +630,10 @@ fn step(old: &Facts, new: &Facts, cb: &[String], sb: &[String]) -> Result<String
             o.push_str("}\n\n");
         }
     }
+}
 
+/// The `Tables` fields of the packet kinds by id and the other side's ids by kind.
+fn packet_kinds(old: &Facts, new: &Facts, cb: &[String], sb: &[String]) -> String {
     // Packet kinds by id, ids by kind.
     let mut kinds = String::new();
     for (state, dir, side, all, enum_name) in [
@@ -555,7 +673,15 @@ fn step(old: &Facts, new: &Facts, cb: &[String], sb: &[String]) -> Result<String
             ids.join(", ")
         );
     }
+    kinds
+}
 
+/// The remap tables of the static registries that differ, by registry and table name, and the
+/// entity type table (newer to older).
+type RegistryTables = (Vec<(&'static str, String)>, Option<Vec<Option<usize>>>);
+
+/// Writes the [`RegistryTables`].
+fn registry_tables(o: &mut String, old: &Facts, new: &Facts) -> RegistryTables {
     // Static registries that differ.
     let mut tables = Vec::new();
     let mut entity_type_to_old: Option<Vec<Option<usize>>> = None;
@@ -599,8 +725,8 @@ fn step(old: &Facts, new: &Facts, cb: &[String], sb: &[String]) -> Result<String
             ne.len(),
             const_name(registry)
         );
-        write_ids(&mut o, "to_old", &remap.0);
-        write_ids(&mut o, "to_new", &remap.1);
+        write_ids(o, "to_old", &remap.0);
+        write_ids(o, "to_new", &remap.1);
         o.push_str("};\n\n");
         tables.push((*registry, const_name(registry)));
         if *registry == "minecraft:entity_type" {
@@ -622,61 +748,12 @@ fn step(old: &Facts, new: &Facts, cb: &[String], sb: &[String]) -> Result<String
         }
         o.push_str("];\n\n");
     }
+    (tables, entity_type_to_old)
+}
 
-    o.push_str(
-        "/// The table of a static registry whose ids differ; `None` if they are the same.\n\
-         pub fn remap(registry: &str) -> Option<&'static Remap> {\n    Some(match registry {\n",
-    );
-    for (registry, table) in &tables {
-        let _ = writeln!(o, "        {registry:?} => &{table},");
-    }
-    o.push_str("        _ => return None,\n    })\n}\n\n");
-
-    let has_entity_data = entity_data(&mut o, old, new, entity_type_to_old.as_ref())?;
-
-    // Block states.
-    let states = block_states(old, new);
-    let _ = writeln!(
-        o,
-        "/// Block state ids: newer state → older state (same block and property values, or the\n\
-         /// closest block), older → newer.\npub static BLOCK_STATE: Remap = Remap {{"
-    );
-    write_ids(&mut o, "to_old", &states.0);
-    write_ids(&mut o, "to_new", &states.1);
-    o.push_str("};\n\n");
-
-    // Synchronised registries the older version knows.
-    let sync = old
-        .synchronized
-        .as_ref()
-        .ok_or_else(|| format!("{}: synchronized.json missing", old.id))?;
-    o.push_str(
-        "/// Entries of the synchronised data-driven registries that the older version has built\n\
-         /// in, sorted. Registries it does not know are left out.\n\
-         pub static SYNCHRONIZED: &[(&str, &[&str])] = &[\n",
-    );
-    for (registry, entries) in sync
-        .as_object()
-        .ok_or("synchronized.json: expected an object")?
-    {
-        let entries = entries.as_array().cloned().unwrap_or_default();
-        let _ = writeln!(o, "    ({registry:?}, &[");
-        for e in entries {
-            let _ = writeln!(o, "        {e},");
-        }
-        o.push_str("    ]),\n");
-    }
-    o.push_str("];\n\n");
-
-    // Static registries of the older version (tags of other registries are not sent to it).
-    o.push_str("/// Static registries the older version has.\npub static STATIC_REGISTRIES: &[&str] = &[\n");
-    if let Some(regs) = old.registries.as_object() {
-        for name in regs.keys() {
-            let _ = writeln!(o, "    {name:?},");
-        }
-    }
-    o.push_str("];\n\n");
-
+/// The newer version's entry names where the codec depends on the entry, and the single
+/// entries the step code refers to.
+fn named_entries(o: &mut String, old: &Facts, new: &Facts) {
     // Names of the newer version's entries where the codec depends on the entry (particle
     // options, argument parser properties, stat values) or the entry is special.
     for (registry, name) in [
@@ -734,56 +811,6 @@ fn step(old: &Facts, new: &Facts, cb: &[String], sb: &[String]) -> Result<String
          pub static OLD_ENCHANTMENTS: &[&str] = &{:?};",
         old.entries("minecraft:enchantment")
     );
-
-    let legacy = old.registry_data.is_some();
-    if legacy {
-        legacy_tables(&mut o, old, new)?;
-    }
-
-    // Everything above for the step code that works on any step.
-    let has = |t: &str| tables.iter().any(|(_, c)| c == t);
-    let _ = writeln!(
-        o,
-        "\n/// The tables above for the step code shared by all steps.\n\
-         pub static TABLES: crate::table::Tables = crate::table::Tables {{\n\
-         \x20   id: ID,\n    protocol: PROTOCOL,\n    next_id: NEXT_ID,\n    next_protocol: NEXT_PROTOCOL,\n\
-         \x20   packets: [&LOGIN_CLIENTBOUND, &LOGIN_SERVERBOUND, &CONFIGURATION_CLIENTBOUND, &CONFIGURATION_SERVERBOUND, &PLAY_CLIENTBOUND, &PLAY_SERVERBOUND],\n\
-         \x20   changed: [LOGIN_CLIENTBOUND_CHANGED, LOGIN_SERVERBOUND_CHANGED, CONFIGURATION_CLIENTBOUND_CHANGED, CONFIGURATION_SERVERBOUND_CHANGED, PLAY_CLIENTBOUND_CHANGED, PLAY_SERVERBOUND_CHANGED],\n\
-         {kinds}\
-         \x20   remap,\n    block_state: &BLOCK_STATE,\n    synchronized: SYNCHRONIZED,\n    static_registries: STATIC_REGISTRIES,\n\
-         \x20   new_particle_types: NEW_PARTICLE_TYPES,\n    new_command_argument_types: NEW_COMMAND_ARGUMENT_TYPES,\n\
-         \x20   new_stat_types: NEW_STAT_TYPES,\n    new_entity_types: NEW_ENTITY_TYPES,\n\
-         \x20   new_data_component_types: NEW_DATA_COMPONENT_TYPES,\n\
-         \x20   sound_added: {},\n\
-         \x20   old_serializers: {},\n    new_serializers: {},\n    entity_data: {},\n\
-         \x20   old_enchantments: OLD_ENCHANTMENTS,\n\
-         \x20   old_string_parser: OLD_STRING_PARSER,\n\
-         \x20   old_intentionally_empty: OLD_SOUND_EVENT_INTENTIONALLY_EMPTY,\n\
-         \x20   legacy: {},\n\
-         }};",
-        if has("SOUND_EVENT") {
-            "SOUND_EVENT_ADDED"
-        } else {
-            "&[]"
-        },
-        if has_entity_data {
-            "OLD_SERIALIZERS"
-        } else {
-            "&[]"
-        },
-        if has_entity_data {
-            "NEW_SERIALIZERS"
-        } else {
-            "&[]"
-        },
-        if has_entity_data {
-            "ENTITY_DATA"
-        } else {
-            "&[]"
-        },
-        if legacy { "Some(&LEGACY)" } else { "None" },
-    );
-    Ok(o)
 }
 
 /// What the steps below 1.20.5 need beyond the id tables: names of registry entries that the
@@ -898,7 +925,7 @@ fn json_to_nbt(v: &Value, out: &mut Vec<u8>, typed: bool) -> Result<()> {
             }
             (Value::Number(n), 4) => out.extend_from_slice(&n.as_i64().unwrap_or(0).to_be_bytes()),
             (Value::Number(n), _) => {
-                out.extend_from_slice(&n.as_f64().unwrap_or(0.0).to_be_bytes())
+                out.extend_from_slice(&n.as_f64().unwrap_or(0.0).to_be_bytes());
             }
             (Value::String(s), _) => string(out, s)?,
             (Value::Array(a), _) => {
@@ -949,9 +976,9 @@ fn entity_data(
     old: &Facts,
     new: &Facts,
     type_to_old: Option<&Vec<Option<usize>>>,
-) -> Result<bool> {
+) -> bool {
     let (Some(od), Some(nd)) = (&old.entity_data, &new.entity_data) else {
-        return Ok(false);
+        return false;
     };
     let names = |v: &Value| -> Vec<String> {
         v["serializers"]
@@ -1022,7 +1049,7 @@ fn entity_data(
         let _ = writeln!(o, "    /* {name} */ &[{}],", map.join(", "));
     }
     o.push_str("];\n\n");
-    Ok(true)
+    true
 }
 
 /// `minecraft:debug/block_value` → `DebugBlockValue`.

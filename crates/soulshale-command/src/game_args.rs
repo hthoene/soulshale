@@ -12,6 +12,7 @@ use crate::game_values::{
     AngleArg, DisplaySlot, FunctionRef, GameValue, HeightmapKind, InlineOrId, ParticleArg,
     ResourceOrTag, ScoreHolderArg, ScoreOperation, SlotSourceArg, Swizzle,
 };
+use crate::limits::Limits;
 use crate::reader::StringReader;
 use crate::selector::SelectorParser;
 use crate::snbt;
@@ -109,33 +110,12 @@ pub(crate) fn parse(
     r: &mut StringReader<'_>,
     ctx: ParseCtx<'_>,
 ) -> Result<ArgValue, CommandError> {
-    let limits = ctx.limits;
-    let source = ctx.source;
     Ok(match ty {
         ArgumentType::BlockState => crate::block_arg::parse_state(r, ctx)?,
         ArgumentType::BlockPredicate => crate::block_arg::parse_predicate(r, ctx)?,
         ArgumentType::ItemStack => crate::item_arg::parse_item(r, ctx)?,
         ArgumentType::ItemPredicate => crate::item_arg::parse_predicate(r, ctx)?,
-        ArgumentType::ScoreHolder { multiple } => {
-            if r.peek_is('@') {
-                let selector = SelectorParser::new(r, source.allows_selectors(), limits).parse()?;
-                if !multiple && selector.max_results > 1 {
-                    return Err(CommandError::new("argument.entity.toomany", vec![]).at(r));
-                }
-                game(GameValue::ScoreHolder(ScoreHolderArg::Selector(Box::new(
-                    selector,
-                ))))
-            } else {
-                let text = read_word(r);
-                if text == "*" {
-                    game(GameValue::ScoreHolder(ScoreHolderArg::Wildcard))
-                } else {
-                    game(GameValue::ScoreHolder(ScoreHolderArg::Name(
-                        text.to_owned(),
-                    )))
-                }
-            }
-        }
+        ArgumentType::ScoreHolder { multiple } => parse_score_holder(r, ctx, *multiple)?,
         ArgumentType::Objective | ArgumentType::Team => {
             ArgValue::String(r.read_unquoted_string().to_owned())
         }
@@ -150,24 +130,7 @@ pub(crate) fn parse(
             }
             ArgValue::String(id.to_owned())
         }
-        ArgumentType::Operation => {
-            if !r.can_read() {
-                return Err(CommandError::new("arguments.operation.invalid", vec![]).at(r));
-            }
-            let op = match read_word(r) {
-                "=" => ScoreOperation::Assign,
-                "+=" => ScoreOperation::Add,
-                "-=" => ScoreOperation::Sub,
-                "*=" => ScoreOperation::Mul,
-                "/=" => ScoreOperation::Div,
-                "%=" => ScoreOperation::Mod,
-                "<" => ScoreOperation::Min,
-                ">" => ScoreOperation::Max,
-                "><" => ScoreOperation::Swap,
-                _ => return Err(CommandError::new("arguments.operation.invalid", vec![])),
-            };
-            game(GameValue::Operation(op))
-        }
+        ArgumentType::Operation => parse_operation(r)?,
         ArgumentType::ScoreboardSlot => {
             let name = r.read_unquoted_string();
             match display_slot(name) {
@@ -205,40 +168,8 @@ pub(crate) fn parse(
                 }
             }
         }
-        ArgumentType::Angle => {
-            if !r.can_read() {
-                return Err(CommandError::new("argument.angle.incomplete", vec![]).at(r));
-            }
-            let relative = r.peek_is('~');
-            if relative {
-                r.skip();
-            }
-            let angle = if r.can_read() && !r.peek_is(' ') {
-                r.read_float()?
-            } else {
-                0.0
-            };
-            if !angle.is_finite() {
-                return Err(CommandError::new("argument.angle.invalid", vec![]).at(r));
-            }
-            game(GameValue::Angle(AngleArg { angle, relative }))
-        }
-        ArgumentType::Swizzle => {
-            let mut swizzle = Swizzle::default();
-            while r.can_read() && !r.peek_is(' ') {
-                let flag = match r.read() {
-                    Some('x') => &mut swizzle.x,
-                    Some('y') => &mut swizzle.y,
-                    Some('z') => &mut swizzle.z,
-                    _ => return Err(CommandError::new("arguments.swizzle.invalid", vec![]).at(r)),
-                };
-                if *flag {
-                    return Err(CommandError::new("arguments.swizzle.invalid", vec![]).at(r));
-                }
-                *flag = true;
-            }
-            game(GameValue::Swizzle(swizzle))
-        }
+        ArgumentType::Angle => parse_angle(r)?,
+        ArgumentType::Swizzle => parse_swizzle(r)?,
         ArgumentType::ItemSlot => {
             let (name, slots) = read_slot_range(r)?;
             match slots.as_slice() {
@@ -259,16 +190,15 @@ pub(crate) fn parse(
         ArgumentType::SlotSource => {
             let start = r.cursor();
             let name = read_word(r);
-            match slot_range(name) {
-                Some(slots) => game(GameValue::SlotSource(SlotSourceArg::Range(
+            if let Some(slots) = slot_range(name) {
+                game(GameValue::SlotSource(SlotSourceArg::Range(
                     name.to_owned(),
                     slots,
-                ))),
-                None => {
-                    r.set_cursor(start);
-                    let value = parse_inline_or_id(r, ctx, "minecraft:slot_source")?;
-                    game(GameValue::SlotSource(SlotSourceArg::Source(value)))
-                }
+                )))
+            } else {
+                r.set_cursor(start);
+                let value = parse_inline_or_id(r, ctx, "minecraft:slot_source")?;
+                game(GameValue::SlotSource(SlotSourceArg::Source(value)))
             }
         }
         ArgumentType::Function => {
@@ -291,26 +221,7 @@ pub(crate) fn parse(
         ArgumentType::ResourceOrTagKey { registry } => game(GameValue::ResourceOrTag(
             parse_resource_or_tag(r, ctx, registry, false)?,
         )),
-        ArgumentType::ResourceSelector { registry } => {
-            let raw = r.read_while(|c| allowed_in_identifier(c) || c == '*' || c == '?');
-            let pattern = if raw.contains(':') {
-                raw.to_owned()
-            } else {
-                format!("minecraft:{raw}")
-            };
-            let any = source
-                .registry_entries(registry)
-                .iter()
-                .any(|e| wildcard_match(e, &pattern));
-            if !any {
-                return Err(CommandError::new(
-                    "argument.resource_selector.not_found",
-                    vec![Arg::from(pattern), Arg::from(*registry)],
-                )
-                .at(r));
-            }
-            ArgValue::String(pattern)
-        }
+        ArgumentType::ResourceSelector { registry } => parse_resource_selector(r, ctx, registry)?,
         ArgumentType::LootTable
         | ArgumentType::LootPredicate
         | ArgumentType::LootModifier
@@ -321,60 +232,181 @@ pub(crate) fn parse(
             let registry = inline_registry(ty).unwrap_or("minecraft:empty");
             game(GameValue::InlineOrId(parse_inline_or_id(r, ctx, registry)?))
         }
-        ArgumentType::Particle => {
-            let id = parse_identifier(r)?;
-            if !source.resource_exists("minecraft:particle_type", &id) {
-                return Err(CommandError::new("particle.notFound", vec![Arg::from(id)]).at(r));
-            }
-            let options = if r.peek_is('{') {
-                match snbt::parse_tag(r, limits)? {
-                    Tag::Compound(c) => Some(c),
-                    other => {
-                        return Err(CommandError::new(
-                            "particle.invalidOptions",
-                            vec![Arg::from(format!(
-                                "Not a map: {}",
-                                soulshale_nbt::snbt::to_string(&other)
-                            ))],
-                        ));
-                    }
-                }
-            } else {
-                None
-            };
-            game(GameValue::Particle(Box::new(ParticleArg { id, options })))
-        }
-        ArgumentType::Component => {
-            let start = r.cursor();
-            let tag = snbt::parse_tag(r, limits)?;
-            match Component::try_from_nbt(&tag) {
-                Ok(c) => game(GameValue::Component(Box::new(c))),
-                Err(e) => {
-                    r.set_cursor(start);
-                    return Err(CommandError::new(
-                        "argument.component.invalid",
-                        vec![Arg::from(e.0.as_ref())],
-                    )
-                    .at(r));
-                }
-            }
-        }
-        ArgumentType::Style => {
-            let start = r.cursor();
-            let tag = snbt::parse_tag(r, limits)?;
-            match Style::try_from_nbt(&tag) {
-                Ok(s) => game(GameValue::Style(Box::new(s))),
-                Err(e) => {
-                    r.set_cursor(start);
-                    return Err(CommandError::new(
-                        "argument.style.invalid",
-                        vec![Arg::from(e.0.as_ref())],
-                    )
-                    .at(r));
-                }
-            }
-        }
+        ArgumentType::Particle => parse_particle(r, ctx)?,
+        ArgumentType::Component => parse_component(r, ctx.limits)?,
+        ArgumentType::Style => parse_style(r, ctx.limits)?,
         _ => return Err(CommandError::new("command.unknown.argument", vec![]).at(r)),
+    })
+}
+
+/// `ScoreHolderArgument`: a selector, `*` or a name.
+fn parse_score_holder(
+    r: &mut StringReader<'_>,
+    ctx: ParseCtx<'_>,
+    multiple: bool,
+) -> Result<ArgValue, CommandError> {
+    Ok(if r.peek_is('@') {
+        let selector = SelectorParser::new(r, ctx.source.allows_selectors(), ctx.limits).parse()?;
+        if !multiple && selector.max_results > 1 {
+            return Err(CommandError::new("argument.entity.toomany", vec![]).at(r));
+        }
+        game(GameValue::ScoreHolder(ScoreHolderArg::Selector(Box::new(
+            selector,
+        ))))
+    } else {
+        let text = read_word(r);
+        if text == "*" {
+            game(GameValue::ScoreHolder(ScoreHolderArg::Wildcard))
+        } else {
+            game(GameValue::ScoreHolder(ScoreHolderArg::Name(
+                text.to_owned(),
+            )))
+        }
+    })
+}
+
+/// `OperationArgument`.
+fn parse_operation(r: &mut StringReader<'_>) -> Result<ArgValue, CommandError> {
+    if !r.can_read() {
+        return Err(CommandError::new("arguments.operation.invalid", vec![]).at(r));
+    }
+    let op = match read_word(r) {
+        "=" => ScoreOperation::Assign,
+        "+=" => ScoreOperation::Add,
+        "-=" => ScoreOperation::Sub,
+        "*=" => ScoreOperation::Mul,
+        "/=" => ScoreOperation::Div,
+        "%=" => ScoreOperation::Mod,
+        "<" => ScoreOperation::Min,
+        ">" => ScoreOperation::Max,
+        "><" => ScoreOperation::Swap,
+        _ => return Err(CommandError::new("arguments.operation.invalid", vec![])),
+    };
+    Ok(game(GameValue::Operation(op)))
+}
+
+/// `AngleArgument`.
+fn parse_angle(r: &mut StringReader<'_>) -> Result<ArgValue, CommandError> {
+    if !r.can_read() {
+        return Err(CommandError::new("argument.angle.incomplete", vec![]).at(r));
+    }
+    let relative = r.peek_is('~');
+    if relative {
+        r.skip();
+    }
+    let angle = if r.can_read() && !r.peek_is(' ') {
+        r.read_float()?
+    } else {
+        0.0
+    };
+    if !angle.is_finite() {
+        return Err(CommandError::new("argument.angle.invalid", vec![]).at(r));
+    }
+    Ok(game(GameValue::Angle(AngleArg { angle, relative })))
+}
+
+/// `SwizzleArgument`.
+fn parse_swizzle(r: &mut StringReader<'_>) -> Result<ArgValue, CommandError> {
+    let mut swizzle = Swizzle::default();
+    while r.can_read() && !r.peek_is(' ') {
+        let flag = match r.read() {
+            Some('x') => &mut swizzle.x,
+            Some('y') => &mut swizzle.y,
+            Some('z') => &mut swizzle.z,
+            _ => return Err(CommandError::new("arguments.swizzle.invalid", vec![]).at(r)),
+        };
+        if *flag {
+            return Err(CommandError::new("arguments.swizzle.invalid", vec![]).at(r));
+        }
+        *flag = true;
+    }
+    Ok(game(GameValue::Swizzle(swizzle)))
+}
+
+/// `ResourceSelectorArgument`: a pattern that matches at least one entry.
+fn parse_resource_selector(
+    r: &mut StringReader<'_>,
+    ctx: ParseCtx<'_>,
+    registry: &'static str,
+) -> Result<ArgValue, CommandError> {
+    let raw = r.read_while(|c| allowed_in_identifier(c) || c == '*' || c == '?');
+    let pattern = if raw.contains(':') {
+        raw.to_owned()
+    } else {
+        format!("minecraft:{raw}")
+    };
+    let any = ctx
+        .source
+        .registry_entries(registry)
+        .iter()
+        .any(|e| wildcard_match(e, &pattern));
+    if !any {
+        return Err(CommandError::new(
+            "argument.resource_selector.not_found",
+            vec![Arg::from(pattern), Arg::from(registry)],
+        )
+        .at(r));
+    }
+    Ok(ArgValue::String(pattern))
+}
+
+/// `ParticleArgument`: a particle type and its options.
+fn parse_particle(r: &mut StringReader<'_>, ctx: ParseCtx<'_>) -> Result<ArgValue, CommandError> {
+    let id = parse_identifier(r)?;
+    if !ctx.source.resource_exists("minecraft:particle_type", &id) {
+        return Err(CommandError::new("particle.notFound", vec![Arg::from(id)]).at(r));
+    }
+    let options = if r.peek_is('{') {
+        match snbt::parse_tag(r, ctx.limits)? {
+            Tag::Compound(c) => Some(c),
+            other => {
+                return Err(CommandError::new(
+                    "particle.invalidOptions",
+                    vec![Arg::from(format!(
+                        "Not a map: {}",
+                        soulshale_nbt::snbt::to_string(&other)
+                    ))],
+                ));
+            }
+        }
+    } else {
+        None
+    };
+    Ok(game(GameValue::Particle(Box::new(ParticleArg {
+        id,
+        options,
+    }))))
+}
+
+/// `ComponentArgument`.
+fn parse_component(r: &mut StringReader<'_>, limits: &Limits) -> Result<ArgValue, CommandError> {
+    let start = r.cursor();
+    let tag = snbt::parse_tag(r, limits)?;
+    Ok(match Component::try_from_nbt(&tag) {
+        Ok(c) => game(GameValue::Component(Box::new(c))),
+        Err(e) => {
+            r.set_cursor(start);
+            return Err(CommandError::new(
+                "argument.component.invalid",
+                vec![Arg::from(e.0.as_ref())],
+            )
+            .at(r));
+        }
+    })
+}
+
+/// `StyleArgument`.
+fn parse_style(r: &mut StringReader<'_>, limits: &Limits) -> Result<ArgValue, CommandError> {
+    let start = r.cursor();
+    let tag = snbt::parse_tag(r, limits)?;
+    Ok(match Style::try_from_nbt(&tag) {
+        Ok(s) => game(GameValue::Style(Box::new(s))),
+        Err(e) => {
+            r.set_cursor(start);
+            return Err(
+                CommandError::new("argument.style.invalid", vec![Arg::from(e.0.as_ref())]).at(r),
+            );
+        }
     })
 }
 
@@ -837,7 +869,7 @@ mod tests {
         }
     }
 
-    fn run(ty: ArgumentType, input: &str) -> (Result<ArgValue, CommandError>, usize) {
+    fn run(ty: &ArgumentType, input: &str) -> (Result<ArgValue, CommandError>, usize) {
         let limits = Limits::default();
         let ctx = ParseCtx {
             source: &S,
@@ -848,12 +880,12 @@ mod tests {
         (v, r.cursor())
     }
 
-    fn ok(ty: ArgumentType, input: &str) -> (ArgValue, usize) {
+    fn ok(ty: &ArgumentType, input: &str) -> (ArgValue, usize) {
         let (v, c) = run(ty, input);
         (v.unwrap_or_else(|e| panic!("{input}: {e:?}")), c)
     }
 
-    fn err(ty: ArgumentType, input: &str) -> (&'static str, Option<usize>) {
+    fn err(ty: &ArgumentType, input: &str) -> (&'static str, Option<usize>) {
         let (v, _) = run(ty, input);
         let e = v.err().unwrap_or_else(|| panic!("{input} parsed"));
         (e.key, e.cursor)
@@ -866,7 +898,7 @@ mod tests {
         }
     }
 
-    fn suggest(ty: ArgumentType, input: &str) -> Vec<String> {
+    fn suggest(ty: &ArgumentType, input: &str) -> Vec<String> {
         let limits = Limits::default();
         let ctx = ParseCtx {
             source: &S,
@@ -885,55 +917,55 @@ mod tests {
 
     #[test]
     fn score_holders() {
-        let (v, c) = ok(ArgumentType::ScoreHolder { multiple: false }, "#fake rest");
+        let (v, c) = ok(&ArgumentType::ScoreHolder { multiple: false }, "#fake rest");
         assert_eq!(
             g(v),
             GameValue::ScoreHolder(ScoreHolderArg::Name("#fake".into()))
         );
         assert_eq!(c, 5);
-        let (v, _) = ok(ArgumentType::ScoreHolder { multiple: true }, "*");
+        let (v, _) = ok(&ArgumentType::ScoreHolder { multiple: true }, "*");
         assert_eq!(g(v), GameValue::ScoreHolder(ScoreHolderArg::Wildcard));
-        let (v, _) = ok(ArgumentType::ScoreHolder { multiple: true }, "@a");
+        let (v, _) = ok(&ArgumentType::ScoreHolder { multiple: true }, "@a");
         assert!(matches!(
             g(v),
             GameValue::ScoreHolder(ScoreHolderArg::Selector(_))
         ));
         assert_eq!(
-            err(ArgumentType::ScoreHolder { multiple: false }, "@e"),
+            err(&ArgumentType::ScoreHolder { multiple: false }, "@e"),
             ("argument.entity.toomany", Some(2))
         );
         assert!(
-            suggest(ArgumentType::ScoreHolder { multiple: false }, "").contains(&"Alice".into())
+            suggest(&ArgumentType::ScoreHolder { multiple: false }, "").contains(&"Alice".into())
         );
     }
 
     #[test]
     fn criteria() {
-        let (v, c) = ok(ArgumentType::ObjectiveCriteria, "dummy x");
+        let (v, c) = ok(&ArgumentType::ObjectiveCriteria, "dummy x");
         assert_eq!((v, c), (ArgValue::String("dummy".into()), 5));
         ok(
-            ArgumentType::ObjectiveCriteria,
+            &ArgumentType::ObjectiveCriteria,
             "minecraft.mined:minecraft.stone",
         );
-        ok(ArgumentType::ObjectiveCriteria, "mined:stone");
+        ok(&ArgumentType::ObjectiveCriteria, "mined:stone");
         ok(
-            ArgumentType::ObjectiveCriteria,
+            &ArgumentType::ObjectiveCriteria,
             "minecraft.custom:minecraft.jump",
         );
-        ok(ArgumentType::ObjectiveCriteria, "teamkill.red");
+        ok(&ArgumentType::ObjectiveCriteria, "teamkill.red");
         assert_eq!(
             err(
-                ArgumentType::ObjectiveCriteria,
+                &ArgumentType::ObjectiveCriteria,
                 "minecraft.mined:minecraft.nope"
             ),
             ("argument.criteria.invalid", Some(0))
         );
         assert_eq!(
-            err(ArgumentType::ObjectiveCriteria, "teamkill.reset"),
+            err(&ArgumentType::ObjectiveCriteria, "teamkill.reset"),
             ("argument.criteria.invalid", Some(0))
         );
         let s = suggest(
-            ArgumentType::ObjectiveCriteria,
+            &ArgumentType::ObjectiveCriteria,
             "minecraft.custom:minecraft.ju",
         );
         assert!(s.contains(&"minecraft.custom:minecraft.jump".into()));
@@ -941,53 +973,53 @@ mod tests {
 
     #[test]
     fn operations() {
-        let (v, c) = ok(ArgumentType::Operation, ">< x");
+        let (v, c) = ok(&ArgumentType::Operation, ">< x");
         assert_eq!((g(v), c), (GameValue::Operation(ScoreOperation::Swap), 2));
         assert_eq!(
-            err(ArgumentType::Operation, "=="),
+            err(&ArgumentType::Operation, "=="),
             ("arguments.operation.invalid", None)
         );
         assert_eq!(
-            err(ArgumentType::Operation, ""),
+            err(&ArgumentType::Operation, ""),
             ("arguments.operation.invalid", Some(0))
         );
-        assert_eq!(suggest(ArgumentType::Operation, ">"), ["><"]);
+        assert_eq!(suggest(&ArgumentType::Operation, ">"), ["><"]);
     }
 
     #[test]
     fn slots_and_colors() {
-        let (v, _) = ok(ArgumentType::ScoreboardSlot, "sidebar.team.red");
+        let (v, _) = ok(&ArgumentType::ScoreboardSlot, "sidebar.team.red");
         assert_eq!(g(v), GameValue::DisplaySlot(DisplaySlot::SidebarTeam(12)));
         assert_eq!(DisplaySlot::SidebarTeam(12).id(), 15);
         assert_eq!(
-            err(ArgumentType::ScoreboardSlot, "belowName"),
+            err(&ArgumentType::ScoreboardSlot, "belowName"),
             ("argument.scoreboardDisplaySlot.invalid", Some(9))
         );
-        let (v, _) = ok(ArgumentType::TeamColor, "light_purple");
+        let (v, _) = ok(&ArgumentType::TeamColor, "light_purple");
         assert_eq!(g(v), GameValue::TeamColor(13));
         assert_eq!(
-            err(ArgumentType::TeamColor, "reset"),
+            err(&ArgumentType::TeamColor, "reset"),
             ("argument.color.invalid", Some(5))
         );
-        let (v, _) = ok(ArgumentType::HexColor, "f0a");
+        let (v, _) = ok(&ArgumentType::HexColor, "f0a");
         assert_eq!(
             g(v),
             GameValue::HexColor(i32::from_ne_bytes(0xFFFF_00AA_u32.to_ne_bytes()))
         );
-        let (v, _) = ok(ArgumentType::HexColor, "123456");
+        let (v, _) = ok(&ArgumentType::HexColor, "123456");
         assert_eq!(
             g(v),
             GameValue::HexColor(i32::from_ne_bytes(0xFF12_3456_u32.to_ne_bytes()))
         );
         assert_eq!(
-            err(ArgumentType::HexColor, "12345"),
+            err(&ArgumentType::HexColor, "12345"),
             ("argument.hexcolor.invalid", Some(5))
         );
     }
 
     #[test]
     fn angles_and_swizzles() {
-        let (v, c) = ok(ArgumentType::Angle, "~10.5 x");
+        let (v, c) = ok(&ArgumentType::Angle, "~10.5 x");
         assert_eq!(
             (g(v), c),
             (
@@ -998,7 +1030,7 @@ mod tests {
                 5
             )
         );
-        let (v, _) = ok(ArgumentType::Angle, "~");
+        let (v, _) = ok(&ArgumentType::Angle, "~");
         assert_eq!(
             g(v),
             GameValue::Angle(AngleArg {
@@ -1007,10 +1039,10 @@ mod tests {
             })
         );
         assert_eq!(
-            err(ArgumentType::Angle, ""),
+            err(&ArgumentType::Angle, ""),
             ("argument.angle.incomplete", Some(0))
         );
-        let (v, c) = ok(ArgumentType::Swizzle, "zx y");
+        let (v, c) = ok(&ArgumentType::Swizzle, "zx y");
         assert_eq!(
             (g(v), c),
             (
@@ -1023,51 +1055,51 @@ mod tests {
             )
         );
         assert_eq!(
-            err(ArgumentType::Swizzle, "xx"),
+            err(&ArgumentType::Swizzle, "xx"),
             ("arguments.swizzle.invalid", Some(2))
         );
         assert_eq!(
-            err(ArgumentType::Swizzle, "xw"),
+            err(&ArgumentType::Swizzle, "xw"),
             ("arguments.swizzle.invalid", Some(2))
         );
     }
 
     #[test]
     fn item_slots() {
-        let (v, _) = ok(ArgumentType::ItemSlot, "armor.head");
+        let (v, _) = ok(&ArgumentType::ItemSlot, "armor.head");
         assert_eq!(g(v), GameValue::Slot(103));
-        let (v, _) = ok(ArgumentType::ItemSlot, "hotbar.8");
+        let (v, _) = ok(&ArgumentType::ItemSlot, "hotbar.8");
         assert_eq!(g(v), GameValue::Slot(8));
         assert_eq!(
-            err(ArgumentType::ItemSlot, "armor.*"),
+            err(&ArgumentType::ItemSlot, "armor.*"),
             ("slot.only_single_allowed", Some(7))
         );
         assert_eq!(
-            err(ArgumentType::ItemSlots, "nope"),
+            err(&ArgumentType::ItemSlots, "nope"),
             ("slot.unknown", Some(4))
         );
-        let (v, _) = ok(ArgumentType::ItemSlots, "inventory.*");
+        let (v, _) = ok(&ArgumentType::ItemSlots, "inventory.*");
         let GameValue::Slots(_, slots) = g(v) else {
             panic!()
         };
         assert_eq!((slots.first(), slots.len()), (Some(&9), 27));
-        let (v, _) = ok(ArgumentType::SlotSource, "weapon.*");
+        let (v, _) = ok(&ArgumentType::SlotSource, "weapon.*");
         assert!(matches!(
             g(v),
             GameValue::SlotSource(SlotSourceArg::Range(_, _))
         ));
-        let (v, _) = ok(ArgumentType::SlotSource, "{type:'x'}");
+        let (v, _) = ok(&ArgumentType::SlotSource, "{type:'x'}");
         assert!(matches!(
             g(v),
             GameValue::SlotSource(SlotSourceArg::Source(InlineOrId::Inline(_)))
         ));
-        assert!(suggest(ArgumentType::ItemSlot, "armor.").contains(&"armor.feet".into()));
-        assert!(!suggest(ArgumentType::ItemSlot, "armor.").contains(&"armor.*".into()));
+        assert!(suggest(&ArgumentType::ItemSlot, "armor.").contains(&"armor.feet".into()));
+        assert!(!suggest(&ArgumentType::ItemSlot, "armor.").contains(&"armor.*".into()));
     }
 
     #[test]
     fn functions_and_resources() {
-        let (v, _) = ok(ArgumentType::Function, "#foo:bar");
+        let (v, _) = ok(&ArgumentType::Function, "#foo:bar");
         assert_eq!(
             g(v),
             GameValue::Function(FunctionRef {
@@ -1075,7 +1107,7 @@ mod tests {
                 id: "foo:bar".into()
             })
         );
-        let (v, _) = ok(ArgumentType::Function, "tick");
+        let (v, _) = ok(&ArgumentType::Function, "tick");
         assert_eq!(
             g(v),
             GameValue::Function(FunctionRef {
@@ -1086,65 +1118,65 @@ mod tests {
         let biome = ArgumentType::ResourceOrTag {
             registry: "minecraft:worldgen/biome",
         };
-        let (v, _) = ok(biome.clone(), "#is_forest");
+        let (v, _) = ok(&biome, "#is_forest");
         assert_eq!(
             g(v),
             GameValue::ResourceOrTag(ResourceOrTag::Tag("minecraft:is_forest".into()))
         );
         assert_eq!(
-            err(biome.clone(), "#nope"),
+            err(&biome, "#nope"),
             ("argument.resource_tag.not_found", Some(5))
         );
         assert_eq!(
-            err(biome.clone(), "desert"),
+            err(&biome, "desert"),
             ("argument.resource.not_found", Some(6))
         );
-        let s = suggest(biome, "");
+        let s = suggest(&biome, "");
         assert_eq!(s, ["#minecraft:is_forest", "minecraft:plains"]);
         let key = ArgumentType::ResourceOrTagKey {
             registry: "minecraft:worldgen/biome",
         };
-        ok(key, "#anything");
+        ok(&key, "#anything");
         let sel = ArgumentType::ResourceSelector {
             registry: "minecraft:test_instance",
         };
-        let (v, _) = ok(sel.clone(), "a/*");
+        let (v, _) = ok(&sel, "a/*");
         assert_eq!(v, ArgValue::String("minecraft:a/*".into()));
-        ok(sel.clone(), "*:a/t?o");
+        ok(&sel, "*:a/t?o");
         assert_eq!(
-            err(sel, "b/*"),
+            err(&sel, "b/*"),
             ("argument.resource_selector.not_found", Some(3))
         );
-        let (v, _) = ok(ArgumentType::Dimension, "the_nether");
+        let (v, _) = ok(&ArgumentType::Dimension, "the_nether");
         assert_eq!(v, ArgValue::Identifier("minecraft:the_nether".into()));
     }
 
     #[test]
     fn named_enums() {
-        let (v, _) = ok(ArgumentType::TemplateRotation, "180");
+        let (v, _) = ok(&ArgumentType::TemplateRotation, "180");
         assert_eq!(v, ArgValue::String("180".into()));
         assert_eq!(
-            err(ArgumentType::TemplateMirror, "up"),
+            err(&ArgumentType::TemplateMirror, "up"),
             ("argument.enum.invalid", Some(2))
         );
-        let (v, _) = ok(ArgumentType::Heightmap, "motion_blocking_no_leaves");
+        let (v, _) = ok(&ArgumentType::Heightmap, "motion_blocking_no_leaves");
         assert_eq!(
             g(v),
             GameValue::Heightmap(HeightmapKind::MotionBlockingNoLeaves)
         );
         assert_eq!(
-            err(ArgumentType::Heightmap, "world_surface_wg"),
+            err(&ArgumentType::Heightmap, "world_surface_wg"),
             ("argument.enum.invalid", Some(16))
         );
         assert_eq!(
-            err(ArgumentType::SwingAnimation, "spin"),
+            err(&ArgumentType::SwingAnimation, "spin"),
             ("argument.swing_animation.invalid", Some(4))
         );
     }
 
     #[test]
     fn inline_or_ids() {
-        let (v, c) = ok(ArgumentType::LootTable, "chests/a rest");
+        let (v, c) = ok(&ArgumentType::LootTable, "chests/a rest");
         assert_eq!(
             (g(v), c),
             (
@@ -1153,11 +1185,11 @@ mod tests {
             )
         );
         assert_eq!(
-            err(ArgumentType::LootTable, "chests/b"),
+            err(&ArgumentType::LootTable, "chests/b"),
             ("argument.resource_or_id.no_such_element", Some(8))
         );
         let (v, _) = ok(
-            ArgumentType::LootPredicate,
+            &ArgumentType::LootPredicate,
             "{condition:'minecraft:survives_explosion'}",
         );
         assert!(matches!(g(v), GameValue::InlineOrId(InlineOrId::Inline(_))));
@@ -1165,7 +1197,7 @@ mod tests {
 
     #[test]
     fn particles() {
-        let (v, c) = ok(ArgumentType::Particle, "flame rest");
+        let (v, c) = ok(&ArgumentType::Particle, "flame rest");
         assert_eq!(c, 5);
         assert_eq!(
             g(v),
@@ -1174,37 +1206,37 @@ mod tests {
                 options: None
             }))
         );
-        let (v, _) = ok(ArgumentType::Particle, "dust{color:[1f,0f,0f],scale:1f}");
+        let (v, _) = ok(&ArgumentType::Particle, "dust{color:[1f,0f,0f],scale:1f}");
         let GameValue::Particle(p) = g(v) else {
             panic!()
         };
         assert!(p.options.is_some());
         assert_eq!(
-            err(ArgumentType::Particle, "nope"),
+            err(&ArgumentType::Particle, "nope"),
             ("particle.notFound", Some(4))
         );
-        assert!(suggest(ArgumentType::Particle, "fla").contains(&"minecraft:flame".into()));
+        assert!(suggest(&ArgumentType::Particle, "fla").contains(&"minecraft:flame".into()));
     }
 
     #[test]
     fn components_and_styles() {
-        let (v, c) = ok(ArgumentType::Component, "{text:'hi',color:'red'} x");
+        let (v, c) = ok(&ArgumentType::Component, "{text:'hi',color:'red'} x");
         assert_eq!(c, 23);
         assert!(matches!(g(v), GameValue::Component(_)));
-        let (v, _) = ok(ArgumentType::Component, "'plain'");
+        let (v, _) = ok(&ArgumentType::Component, "'plain'");
         assert_eq!(
             g(v),
             GameValue::Component(Box::new(Component::text("plain")))
         );
         assert_eq!(
-            err(ArgumentType::Component, "{color:'red'}"),
+            err(&ArgumentType::Component, "{color:'red'}"),
             ("argument.component.invalid", Some(0))
         );
-        let (v, _) = ok(ArgumentType::Style, "{bold:1b}");
+        let (v, _) = ok(&ArgumentType::Style, "{bold:1b}");
         let GameValue::Style(s) = g(v) else { panic!() };
         assert_eq!(s.bold, Some(true));
         assert_eq!(
-            err(ArgumentType::Style, "'x'"),
+            err(&ArgumentType::Style, "'x'"),
             ("argument.style.invalid", Some(0))
         );
     }

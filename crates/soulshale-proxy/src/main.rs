@@ -44,12 +44,11 @@ fn main() -> ExitCode {
             );
             return ExitCode::SUCCESS;
         }
-        match (arg.as_str(), args.next()) {
-            ("--dir", Some(path)) => dir = PathBuf::from(path),
-            _ => {
-                eprintln!("{USAGE}");
-                return ExitCode::FAILURE;
-            }
+        if let ("--dir", Some(path)) = (arg.as_str(), args.next()) {
+            dir = PathBuf::from(path);
+        } else {
+            eprintln!("{USAGE}");
+            return ExitCode::FAILURE;
         }
     }
     env_logger::Builder::from_env(env_logger::Env::new().filter_or("SOULSHALE_LOG", "info")).init();

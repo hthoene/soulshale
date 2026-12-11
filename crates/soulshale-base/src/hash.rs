@@ -3,7 +3,7 @@
 //! - **Server keys** (ids, positions, handles, registry indices: values the server chooses) use
 //!   the fast, unkeyed Fx hash: [`FxHashMap`], [`FxHashSet`].
 //! - **Untrusted keys** (anything a client, a file or a plugin can choose freely: names, strings,
-//!   arbitrary numbers from packets) use a per-process randomly keyed SipHash so nobody can
+//!   arbitrary numbers from packets) use a per-process randomly keyed `SipHash` so nobody can
 //!   craft collisions: [`SeededHashMap`], [`SeededHashSet`].
 //!
 //! When in doubt, the key is untrusted.

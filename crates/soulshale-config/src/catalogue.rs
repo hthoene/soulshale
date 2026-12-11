@@ -439,6 +439,12 @@ rules! {
             /// Query's full stat lists the server's plugins with their versions (Bukkit's
             /// `query-plugins`). Off: only the server's name and version.
             query_plugins: bool = "query-plugins", Security, vanilla = false, paper = true;
+            /// Path of a Unix socket for panels and automation (newline-delimited JSON:
+            /// commands with their feedback, state, save, backups, world export, the console
+            /// lines), relative to the server folder. The socket is only open to the server's
+            /// user and group. Empty: no socket. Unix only.
+            control_socket: String = "control-socket", Security, restart = true,
+                vanilla = String::new();
         }
         /// Limits of command parsing and tab completion (SEC-04, SEC-11).
         commands: CommandRules = "commands" {
@@ -496,6 +502,12 @@ rules! {
             /// (Vanilla).
             max_data_bytes: u32 = "max-data-bytes", Limit, range = [0, 1_073_741_824],
                 restart = true, vanilla = 0, paper = 8_388_608, spigot = 8_388_608;
+            /// Commands nobody may run: players, operators, command blocks, functions and the
+            /// console. They are left out of the command tree players get, so they are not
+            /// suggested either. An entry is a command (`"stop"`, also `minecraft:stop`) or a
+            /// command with subcommands (`"soulshale fork"`, also `/soul fork`). Only the
+            /// `admin` source of the control socket (`admin.control-socket`) runs them.
+            blocked: Vec<String> = "blocked", Setting, restart = true, vanilla = Vec::new();
         }
         /// Survival: time and weather.
         survival: SurvivalRules = "performance.survival" {

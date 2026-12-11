@@ -1,22 +1,23 @@
 //! Xoroshiro128++ (`XoroshiroRandomSource`) and Vanilla's 128-bit seeding (`RandomSupport`).
 
+use crate::jcast;
 use md5::{Digest, Md5};
 
 use super::{DOUBLE_MULTIPLIER, FLOAT_MULTIPLIER, Gaussian, PositionalRandomFactory, RandomSource};
 use crate::math::get_seed;
 
 /// `RandomSupport.GOLDEN_RATIO_64`.
-pub const GOLDEN_RATIO_64: i64 = 0x9E37_79B9_7F4A_7C15_u64 as i64;
+pub const GOLDEN_RATIO_64: i64 = (0x9E37_79B9_7F4A_7C15_u64).cast_signed();
 /// `RandomSupport.SILVER_RATIO_64`.
 pub const SILVER_RATIO_64: i64 = 0x6A09_E667_F3BC_C909;
 
 /// `RandomSupport.mixStafford13`.
 #[inline]
 pub const fn mix_stafford13(z: i64) -> i64 {
-    let mut z = z as u64;
+    let mut z = z.cast_unsigned();
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    (z ^ (z >> 31)) as i64
+    (z ^ (z >> 31)).cast_signed()
 }
 
 /// `RandomSupport.Seed128bit`.
@@ -57,6 +58,7 @@ impl Seed128 {
     }
 
     /// `mixed()`.
+    #[must_use]
     pub const fn mixed(self) -> Self {
         Self {
             lo: mix_stafford13(self.lo),
@@ -65,6 +67,7 @@ impl Seed128 {
     }
 
     /// `xor(lo, hi)`.
+    #[must_use]
     pub const fn xor(self, lo: i64, hi: i64) -> Self {
         Self {
             lo: self.lo ^ lo,
@@ -85,13 +88,13 @@ impl Xoroshiro128PlusPlus {
     pub const fn new(seed: Seed128) -> Self {
         if seed.lo == 0 && seed.hi == 0 {
             Self {
-                lo: GOLDEN_RATIO_64 as u64,
+                lo: GOLDEN_RATIO_64.cast_unsigned(),
                 hi: SILVER_RATIO_64 as u64,
             }
         } else {
             Self {
-                lo: seed.lo as u64,
-                hi: seed.hi as u64,
+                lo: seed.lo.cast_unsigned(),
+                hi: seed.hi.cast_unsigned(),
             }
         }
     }
@@ -105,7 +108,7 @@ impl Xoroshiro128PlusPlus {
         m ^= l;
         self.lo = l.rotate_left(49) ^ m ^ (m << 21);
         self.hi = m.rotate_left(28);
-        n as i64
+        n.cast_signed()
     }
 }
 
@@ -137,13 +140,13 @@ impl XoroshiroRandom {
 
     /// The generator's state (`seedLo`, `seedHi`), as Vanilla's codec stores it.
     pub fn state(&self) -> (i64, i64) {
-        (self.rng.lo as i64, self.rng.hi as i64)
+        (self.rng.lo.cast_signed(), self.rng.hi.cast_signed())
     }
 
     /// `nextBits(bits)`: the top `bits` bits of the next long, `bits` in `1..=64`.
     #[inline]
     pub fn next_bits(&mut self, bits: u32) -> i64 {
-        ((self.rng.next_long() as u64) >> (64 - bits)) as i64
+        (self.rng.next_long().cast_unsigned() >> (64 - bits)).cast_signed()
     }
 }
 
@@ -169,19 +172,20 @@ impl RandomSource for XoroshiroRandom {
 
     #[inline]
     fn next_int(&mut self) -> i32 {
-        self.rng.next_long() as i32
+        jcast::l2i(self.rng.next_long())
     }
 
     fn next_int_bounded(&mut self, bound: i32) -> i32 {
         assert!(bound > 0, "bound must be positive");
-        let bound = u64::from(bound.unsigned_abs());
-        let mut m = u64::from(self.next_int() as u32) * bound;
+        let bound32 = bound.unsigned_abs();
+        let bound = u64::from(bound32);
+        let mut m = u64::from(self.next_int().cast_unsigned()) * bound;
         let mut n = m & 0xFFFF_FFFF;
         if n < bound {
             // Integer.remainderUnsigned(~bound + 1, bound)
-            let threshold = u64::from((bound as u32).wrapping_neg() % bound as u32);
+            let threshold = u64::from(bound32.wrapping_neg() % bound32);
             while n < threshold {
-                m = u64::from(self.next_int() as u32) * bound;
+                m = u64::from(self.next_int().cast_unsigned()) * bound;
                 n = m & 0xFFFF_FFFF;
             }
         }
@@ -200,12 +204,12 @@ impl RandomSource for XoroshiroRandom {
 
     #[inline]
     fn next_float(&mut self) -> f32 {
-        self.next_bits(24) as f32 * FLOAT_MULTIPLIER
+        jcast::l2f(self.next_bits(24)) * FLOAT_MULTIPLIER
     }
 
     #[inline]
     fn next_double(&mut self) -> f64 {
-        self.next_bits(53) as f64 * DOUBLE_MULTIPLIER
+        jcast::l2d(self.next_bits(53)) * DOUBLE_MULTIPLIER
     }
 
     fn next_gaussian(&mut self) -> f64 {
@@ -277,8 +281,8 @@ mod tests {
     fn hash_seed_is_md5_big_endian() {
         // MD5("") = d41d8cd98f00b204 e9800998ecf8427e
         let seed = Seed128::from_hash_of("");
-        assert_eq!(seed.lo, 0xd41d_8cd9_8f00_b204_u64 as i64);
-        assert_eq!(seed.hi, 0xe980_0998_ecf8_427e_u64 as i64);
+        assert_eq!(seed.lo, (0xd41d_8cd9_8f00_b204_u64).cast_signed());
+        assert_eq!(seed.hi, (0xe980_0998_ecf8_427e_u64).cast_signed());
     }
 
     #[test]

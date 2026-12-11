@@ -110,14 +110,14 @@ pub fn migrate(dir: &Path, properties: &ServerProperties) -> Option<Migration> {
 
     // Server-wide and the defaults of every world, lowest first: bukkit.yml, spigot.yml, Paper.
     if let Some(yml) = &bukkit {
-        m.apply_all(Scope::Global, BUKKIT_YML, "", yml, BUKKIT);
+        m.apply_all(&Scope::Global, BUKKIT_YML, "", yml, BUKKIT);
     }
     let spigot_default = spigot
         .as_ref()
         .and_then(|s| s.at(&["world-settings", "default"]));
     if let Some(yml) = spigot_default {
         m.apply_all(
-            Scope::Global,
+            &Scope::Global,
             SPIGOT_YML,
             "world-settings.default.",
             yml,
@@ -125,7 +125,7 @@ pub fn migrate(dir: &Path, properties: &ServerProperties) -> Option<Migration> {
         );
     }
     if let Some(yml) = &paper_global {
-        m.apply_all(Scope::Global, PAPER_GLOBAL, "", yml, PAPER_GLOBAL_MAP);
+        m.apply_all(&Scope::Global, PAPER_GLOBAL, "", yml, PAPER_GLOBAL_MAP);
         m.velocity(yml);
     }
     if let Some(yml) = &spigot {
@@ -133,13 +133,13 @@ pub fn migrate(dir: &Path, properties: &ServerProperties) -> Option<Migration> {
     }
     if let Some(yml) = &paper_defaults {
         m.apply_all(
-            Scope::Global,
+            &Scope::Global,
             PAPER_WORLD_DEFAULTS,
             "",
             yml,
             PAPER_WORLD_MAP,
         );
-        m.anti_xray(Scope::Global, PAPER_WORLD_DEFAULTS, yml, None);
+        m.anti_xray(&Scope::Global, PAPER_WORLD_DEFAULTS, yml, None);
     }
 
     // The worlds: the default world's dimensions under Bukkit's names, then the extra worlds.
@@ -165,7 +165,7 @@ pub fn migrate(dir: &Path, properties: &ServerProperties) -> Option<Migration> {
             .and_then(|s| s.at(&["world-settings", name.as_str()]))
         {
             let prefix = format!("world-settings.{name}.");
-            m.apply_all(scope.clone(), SPIGOT_YML, &prefix, yml, SPIGOT_WORLD);
+            m.apply_all(&scope, SPIGOT_YML, &prefix, yml, SPIGOT_WORLD);
         }
         let path = dimension.strip_prefix("minecraft:").unwrap_or(dimension);
         let files = [
@@ -175,8 +175,8 @@ pub fn migrate(dir: &Path, properties: &ServerProperties) -> Option<Migration> {
         if let Some(file) = files.iter().find(|f| dir.join(f).is_file())
             && let Some(yml) = read(file)
         {
-            m.apply_all(scope.clone(), file, "", &yml, PAPER_WORLD_MAP);
-            m.anti_xray(scope.clone(), file, &yml, paper_defaults.as_ref());
+            m.apply_all(&scope, file, "", &yml, PAPER_WORLD_MAP);
+            m.anti_xray(&scope, file, &yml, paper_defaults.as_ref());
             m.unused(file, &yml);
         }
         let generator = bukkit
@@ -208,18 +208,7 @@ pub fn migrate(dir: &Path, properties: &ServerProperties) -> Option<Migration> {
     }
 
     // The Nether and the End stay where they are, whatever the profile's layout (#712).
-    let found_layout = found_layout(dir, level);
-    let layout = found_layout == Some(StorageLayout::Spigot);
-    if let Some(found) = found_layout {
-        let source = match found {
-            StorageLayout::Spigot => {
-                format!("the world folders {level}_nether/ and {level}_the_end/")
-            }
-            StorageLayout::Vanilla => format!("the world folder {level}/dimensions/minecraft/"),
-        };
-        let value = found.to_toml();
-        m.set(&Scope::Global, &["storage.layout"], &value, &source);
-    }
+    let layout = keep_layout(&mut m, dir, level);
 
     let kind = if paper { "Paper" } else { "Spigot" };
     let mut text = crate::soulshale_toml(profile, &m.global_overrides(), &intro(kind));
@@ -243,6 +232,36 @@ pub fn migrate(dir: &Path, properties: &ServerProperties) -> Option<Migration> {
         });
     }
 
+    let log = success_log(m, kind, profile, dir, level, layout, broken.take());
+    Some(Migration { toml: text, log })
+}
+
+/// Sets `storage.layout` to the layout found in `dir`; whether it is Spigot's.
+fn keep_layout(m: &mut Migrator, dir: &Path, level: &str) -> bool {
+    let found_layout = found_layout(dir, level);
+    if let Some(found) = found_layout {
+        let source = match found {
+            StorageLayout::Spigot => {
+                format!("the world folders {level}_nether/ and {level}_the_end/")
+            }
+            StorageLayout::Vanilla => format!("the world folder {level}/dimensions/minecraft/"),
+        };
+        let value = found.to_toml();
+        m.set(&Scope::Global, &["storage.layout"], &value, &source);
+    }
+    found_layout == Some(StorageLayout::Spigot)
+}
+
+/// The log of a migration that produced a valid `soulshale.toml`.
+fn success_log(
+    mut m: Migrator,
+    kind: &str,
+    profile: Profile,
+    dir: &Path,
+    level: &str,
+    layout: bool,
+    broken: Vec<String>,
+) -> Vec<String> {
     let mut log = vec![format!(
         "First start in a {kind} server folder: writing soulshale.toml with profile \"{profile}\" \
          and the settings of {}; the original files are not changed",
@@ -281,7 +300,7 @@ pub fn migrate(dir: &Path, properties: &ServerProperties) -> Option<Migration> {
         }
     }
     log.extend(m.problems);
-    log.extend(broken.take());
+    log.extend(broken);
     if layout {
         log.push(format!(
             "The Nether and the End are in {level}_nether/ and {level}_the_end/ (Spigot's \
@@ -297,7 +316,7 @@ pub fn migrate(dir: &Path, properties: &ServerProperties) -> Option<Migration> {
             jars.join(", ")
         ));
     }
-    Some(Migration { toml: text, log })
+    log
 }
 
 /// The comment at the top of a migrated `soulshale.toml`.
@@ -370,8 +389,133 @@ fn find_worlds(
         format!("{level}_the_end"),
     ];
     let is_default = |name: &str| default_names.iter().any(|n| n.eq_ignore_ascii_case(name));
+    let on_disk = worlds_on_disk(dir, level, &is_default);
+
+    let multiverse = fs::read_to_string(dir.join(MULTIVERSE_WORLDS))
+        .ok()
+        .map(|t| Yaml::parse(&t));
+    let mut found: Vec<FoundWorld> = Vec::new();
+    let bukkit_generator = |name: &str| {
+        bukkit
+            .and_then(|b| b.at(&["worlds", name, "generator"]))
+            .and_then(Yaml::text)
+            .filter(|g| !g.is_empty())
+            .map(|g| format!("bukkit:{g}"))
+    };
+    if let Some(mv) = &multiverse {
+        for (name, entry) in multiverse_worlds(mv) {
+            if is_default(&name) {
+                continue;
+            }
+            let Some((_, place, _)) = on_disk
+                .iter()
+                .find(|(n, _, _)| n.eq_ignore_ascii_case(&name))
+            else {
+                log.push(format!(
+                    "Multiverse world {name} is not on disk: not registered (Multiverse can \
+                     create it again)"
+                ));
+                continue;
+            };
+            if !entry.auto_load {
+                log.push(format!(
+                    "Multiverse world {name} is not loaded at startup (auto-load: false): add \
+                     [extra-worlds.\"{name}\"] to soulshale.toml to load it"
+                ));
+                continue;
+            }
+            let mut world = ExtraWorld::new(&name);
+            world.environment = entry.environment;
+            if let Some(generator) = entry.generator.or_else(|| bukkit_generator(&name)) {
+                world.generator = generator;
+            }
+            push_world(
+                &mut found,
+                log,
+                world,
+                format!("{place}, Multiverse-Core worlds.yml"),
+            );
+        }
+        for (name, place, _) in &on_disk {
+            if !found
+                .iter()
+                .any(|f| f.world.name.eq_ignore_ascii_case(name))
+            {
+                log.push(format!(
+                    "World {place} is not one of Multiverse's: not registered (add \
+                     [extra-worlds.\"{name}\"] to soulshale.toml to load it)"
+                ));
+            }
+        }
+    } else {
+        for (name, place, env) in &on_disk {
+            let in_yml = bukkit.is_some_and(|b| b.at(&["worlds", name.as_str()]).is_some());
+            let env = match env {
+                Some(env) => *env,
+                None if in_yml => "unknown",
+                None => {
+                    log.push(format!(
+                        "{place} may be a dimension of a zipped data pack or a world: not \
+                         registered (add [extra-worlds.\"{name}\"] to soulshale.toml if it is a \
+                         world)"
+                    ));
+                    continue;
+                }
+            };
+            let mut world = ExtraWorld::new(name);
+            if env == "unknown" {
+                log.push(format!(
+                    "World {place}: Paper does not record its environment; registered as \
+                     \"normal\" (set environment in [extra-worlds.\"{name}\"] for a Nether or \
+                     End world)"
+                ));
+            } else {
+                env.clone_into(&mut world.environment);
+            }
+            if let Some(generator) = bukkit_generator(name) {
+                world.generator = generator;
+            }
+            push_world(&mut found, log, world, place.clone());
+        }
+    }
+    for f in &found {
+        log.push(format!(
+            "Extra world {} ({}, generator {}) from {}: registered as [extra-worlds.\"{}\"]",
+            f.world.name, f.world.environment, f.world.generator, f.source, f.world.name
+        ));
+    }
+    found
+}
+
+/// Registers `world` unless its name is invalid or taken.
+fn push_world(
+    found: &mut Vec<FoundWorld>,
+    log: &mut Vec<String>,
+    world: ExtraWorld,
+    source: String,
+) {
+    if !crate::valid_world_name(&world.name) {
+        log.push(format!(
+            "World {:?} ({source}) is not registered: Soulshale's world names are letters, \
+             digits, _, - and .",
+            world.name
+        ));
+    } else if !found
+        .iter()
+        .any(|f| f.world.name.eq_ignore_ascii_case(&world.name))
+    {
+        found.push(FoundWorld { world, source });
+    }
+}
+
+/// The worlds in `dir` besides the default ones: (name, where it is, the environment its
+/// folders show).
+fn worlds_on_disk(
+    dir: &Path,
+    level: &str,
+    is_default: &dyn Fn(&str) -> bool,
+) -> Vec<(String, String, Option<&'static str>)> {
     let dimensions = dir.join(level).join("dimensions/minecraft");
-    // (name, where it is, the environment its folders show)
     let mut on_disk: Vec<(String, String, Option<&'static str>)> = Vec::new();
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -428,115 +572,7 @@ fn find_worlds(
             on_disk.push((name, place, Some("unknown")));
         }
     }
-
-    let multiverse = fs::read_to_string(dir.join(MULTIVERSE_WORLDS))
-        .ok()
-        .map(|t| Yaml::parse(&t));
-    let mut found: Vec<FoundWorld> = Vec::new();
-    fn push(found: &mut Vec<FoundWorld>, log: &mut Vec<String>, world: ExtraWorld, source: String) {
-        if !crate::valid_world_name(&world.name) {
-            log.push(format!(
-                "World {:?} ({source}) is not registered: Soulshale's world names are letters, \
-                 digits, _, - and .",
-                world.name
-            ));
-        } else if !found
-            .iter()
-            .any(|f| f.world.name.eq_ignore_ascii_case(&world.name))
-        {
-            found.push(FoundWorld { world, source });
-        }
-    }
-    let bukkit_generator = |name: &str| {
-        bukkit
-            .and_then(|b| b.at(&["worlds", name, "generator"]))
-            .and_then(Yaml::text)
-            .filter(|g| !g.is_empty())
-            .map(|g| format!("bukkit:{g}"))
-    };
-    if let Some(mv) = &multiverse {
-        for (name, entry) in multiverse_worlds(mv) {
-            if is_default(&name) {
-                continue;
-            }
-            let Some((_, place, _)) = on_disk
-                .iter()
-                .find(|(n, _, _)| n.eq_ignore_ascii_case(&name))
-            else {
-                log.push(format!(
-                    "Multiverse world {name} is not on disk: not registered (Multiverse can \
-                     create it again)"
-                ));
-                continue;
-            };
-            if !entry.auto_load {
-                log.push(format!(
-                    "Multiverse world {name} is not loaded at startup (auto-load: false): add \
-                     [extra-worlds.\"{name}\"] to soulshale.toml to load it"
-                ));
-                continue;
-            }
-            let mut world = ExtraWorld::new(&name);
-            world.environment = entry.environment;
-            if let Some(generator) = entry.generator.or_else(|| bukkit_generator(&name)) {
-                world.generator = generator;
-            }
-            push(
-                &mut found,
-                log,
-                world,
-                format!("{place}, Multiverse-Core worlds.yml"),
-            );
-        }
-        for (name, place, _) in &on_disk {
-            if !found
-                .iter()
-                .any(|f| f.world.name.eq_ignore_ascii_case(name))
-            {
-                log.push(format!(
-                    "World {place} is not one of Multiverse's: not registered (add \
-                     [extra-worlds.\"{name}\"] to soulshale.toml to load it)"
-                ));
-            }
-        }
-    } else {
-        for (name, place, env) in &on_disk {
-            let in_yml = bukkit.is_some_and(|b| b.at(&["worlds", name.as_str()]).is_some());
-            let env = match env {
-                Some(env) => *env,
-                None if in_yml => "unknown",
-                None => {
-                    log.push(format!(
-                        "{place} may be a dimension of a zipped data pack or a world: not \
-                         registered (add [extra-worlds.\"{name}\"] to soulshale.toml if it is a \
-                         world)"
-                    ));
-                    continue;
-                }
-            };
-            let mut world = ExtraWorld::new(name);
-            if env == "unknown" {
-                log.push(format!(
-                    "World {place}: Paper does not record its environment; registered as \
-                     \"normal\" (set environment in [extra-worlds.\"{name}\"] for a Nether or \
-                     End world)"
-                ));
-            } else {
-                world.environment = env.to_owned();
-            }
-            if let Some(generator) = bukkit_generator(name) {
-                world.generator = generator;
-            }
-            push(&mut found, log, world, place.clone());
-        }
-    }
-    for f in &found {
-        log.push(format!(
-            "Extra world {} ({}, generator {}) from {}: registered as [extra-worlds.\"{}\"]",
-            f.world.name, f.world.environment, f.world.generator, f.source, f.world.name
-        ));
-    }
-    found
+    on_disk
 }
 
 /// A world of Multiverse's `worlds.yml`.
@@ -1160,7 +1196,14 @@ impl Migrator {
 
     /// Applies every mapping of `table` to the section `yml` of `file` (`prefix`: its path in
     /// the file).
-    fn apply_all(&mut self, scope: Scope, file: &str, prefix: &str, yml: &Yaml, table: &[Mapping]) {
+    fn apply_all(
+        &mut self,
+        scope: &Scope,
+        file: &str,
+        prefix: &str,
+        yml: &Yaml,
+        table: &[Mapping],
+    ) {
         self.used.entry(file.to_owned()).or_default();
         for mapping in table {
             let Some(value) = yml.at(&mapping.path.split('.').collect::<Vec<_>>()) else {
@@ -1173,7 +1216,7 @@ impl Migrator {
                 Ok(None) => {}
                 Ok(Some(converted)) => {
                     let source = format!("{file} {full}: {raw}");
-                    self.set(&scope, mapping.keys, &converted, &source);
+                    self.set(scope, mapping.keys, &converted, &source);
                 }
                 Err(e) => self
                     .problems
@@ -1260,7 +1303,7 @@ impl Migrator {
 
     /// `anticheat.anti-xray` of a Paper world file; `defaults` is `paper-world-defaults.yml`
     /// below a world's own file.
-    fn anti_xray(&mut self, scope: Scope, file: &str, yml: &Yaml, defaults: Option<&Yaml>) {
+    fn anti_xray(&mut self, scope: &Scope, file: &str, yml: &Yaml, defaults: Option<&Yaml>) {
         let Some(section) = yml.at(&["anticheat", "anti-xray"]) else {
             return;
         };
@@ -1294,12 +1337,7 @@ impl Migrator {
                     mode.unwrap_or("1")
                 );
                 let value = toml::Value::String(value.to_owned());
-                self.set(
-                    &scope,
-                    &["anticheat.anti-xray.engine-mode"],
-                    &value,
-                    &source,
-                );
+                self.set(scope, &["anticheat.anti-xray.engine-mode"], &value, &source);
             }
         }
         let on = enabled.or(enabled_below).unwrap_or(false);
@@ -1344,7 +1382,7 @@ impl Migrator {
             match convert(value, conv) {
                 Ok(Some(converted)) => {
                     let source = format!("{file} {full}");
-                    self.set(&scope, &[key], &converted, &source);
+                    self.set(scope, &[key], &converted, &source);
                 }
                 Ok(None) => {}
                 Err(e) => self

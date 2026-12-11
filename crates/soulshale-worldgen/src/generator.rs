@@ -19,7 +19,7 @@ use serde_json::Value;
 use soulshale_base::ChunkPos;
 use soulshale_base::random::RandomSource;
 use soulshale_base::scratch::ScratchPool;
-use soulshale_chunk::{DensePool, HeightmapKind, facts};
+use soulshale_chunk::{BiomeId, DensePool, HeightmapKind, facts};
 use soulshale_data::block::{BlockId, BlockState};
 use soulshale_datapack::LoadedPacks;
 
@@ -208,6 +208,9 @@ pub struct TerrainGenerator {
     spawn_target: Vec<SpawnTarget>,
     /// `getOrigin(randomState)`, computed on first use.
     origin: OnceLock<ChunkPos>,
+    /// A plugin's biome source instead of `biome_source` beyond the chunks' own biomes
+    /// (structures, carvers, `/locate biome`).
+    custom_biomes: OnceLock<Arc<dyn soulshale_chunk::slots::CustomBiomes>>,
     /// The layers of a flat generator (`FlatLevelSource`); `None` for the noise generator.
     flat: Option<FlatTerrain>,
 }
@@ -461,6 +464,7 @@ impl TerrainGenerator {
             dirt: block("minecraft:dirt")?,
             spawn_target,
             origin: OnceLock::new(),
+            custom_biomes: OnceLock::new(),
             random_state,
             flat: flat_terrain,
         })
@@ -546,6 +550,25 @@ impl TerrainGenerator {
     /// The biome source.
     pub fn biome_source(&self) -> &BiomeSource {
         &self.biome_source
+    }
+
+    /// A plugin's biome source that replaces [`Self::biome_source`] outside the biome step.
+    pub fn custom_biomes(&self) -> Option<&dyn soulshale_chunk::slots::CustomBiomes> {
+        self.custom_biomes.get().map(|b| &**b)
+    }
+
+    /// The custom biome of a cell, `None` without a plugin's biome source.
+    pub fn custom_biome(&self, quart_x: i32, quart_y: i32, quart_z: i32) -> Option<BiomeId> {
+        let biomes = self.custom_biomes()?;
+        let mut out = [BiomeId::default()];
+        biomes.biomes(&[[quart_x, quart_y, quart_z]], &mut out);
+        Some(out[0])
+    }
+
+    /// Makes `biomes` the biome source outside the biome step (once, before the first chunk
+    /// and ring search).
+    pub fn set_custom_biomes(&self, biomes: Arc<dyn soulshale_chunk::slots::CustomBiomes>) {
+        let _ = self.custom_biomes.set(biomes);
     }
 
     /// The climate functions of the biome source (`Climate.Sampler`).
@@ -1250,14 +1273,29 @@ impl TerrainGenerator {
         const RANGE: i32 = 8;
         let side = (2 * RANGE + 1) as usize;
         let mut source_carvers: Vec<&[CarverId]> = Vec::with_capacity(side * side);
-        for dx in -RANGE..=RANGE {
-            for dz in -RANGE..=RANGE {
-                let biome = resolver.noise_biome_at_zero(
-                    (pos.x + dx) << 2,
-                    (pos.z + dz) << 2,
-                    &self.carver_climates,
-                );
-                source_carvers.push(&self.biome_carvers[usize::from(biome)]);
+        if let Some(custom) = self.custom_biomes() {
+            let quarts: Vec<[i32; 3]> = (-RANGE..=RANGE)
+                .flat_map(|dx| {
+                    (-RANGE..=RANGE).map(move |dz| [(pos.x + dx) << 2, 0, (pos.z + dz) << 2])
+                })
+                .collect();
+            let mut biomes = vec![BiomeId::default(); quarts.len()];
+            custom.biomes(&quarts, &mut biomes);
+            source_carvers.extend(biomes.into_iter().map(|b| {
+                self.biome_carvers
+                    .get(usize::from(b))
+                    .map_or(&[][..], |c| &c[..])
+            }));
+        } else {
+            for dx in -RANGE..=RANGE {
+                for dz in -RANGE..=RANGE {
+                    let biome = resolver.noise_biome_at_zero(
+                        (pos.x + dx) << 2,
+                        (pos.z + dz) << 2,
+                        &self.carver_climates,
+                    );
+                    source_carvers.push(&self.biome_carvers[usize::from(biome)]);
+                }
             }
         }
         let lookup = |source: ChunkPos| {

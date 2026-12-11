@@ -1,6 +1,7 @@
 //! Server jars: download with SHA-1 check, Mojang's data generator, the remapper for obfuscated
 //! jars and our extractor (`tools/extractor`). The JDK they run on: [`crate::jdk`].
 
+use std::fmt::Write as _;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -297,7 +298,7 @@ pub fn run(cmd: &mut Command) -> Result<()> {
     if QUIET.load(Ordering::Relaxed) {
         let out = cmd
             .output()
-            .map_err(|e| format!("{:?}: {e}", cmd.get_program()))?;
+            .map_err(|e| format!("{}: {e}", cmd.get_program().display()))?;
         if out.status.success() {
             return Ok(());
         }
@@ -309,18 +310,18 @@ pub fn run(cmd: &mut Command) -> Result<()> {
         let lines: Vec<&str> = text.lines().collect();
         let tail = lines[lines.len().saturating_sub(60)..].join("\n");
         return Err(format!(
-            "{:?} failed: {}\n{tail}",
-            cmd.get_program(),
+            "{} failed: {}\n{tail}",
+            cmd.get_program().display(),
             out.status
         ));
     }
     let status = cmd
         .status()
-        .map_err(|e| format!("{:?}: {e}", cmd.get_program()))?;
+        .map_err(|e| format!("{}: {e}", cmd.get_program().display()))?;
     if status.success() {
         Ok(())
     } else {
-        Err(format!("{:?} failed: {status}", cmd.get_program()))
+        Err(format!("{} failed: {status}", cmd.get_program().display()))
     }
 }
 
@@ -343,11 +344,10 @@ pub fn sha1_file(path: &Path) -> Result<String> {
         }
         hasher.update(&buf[..n]);
     }
-    Ok(hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect())
+    Ok(hasher.finalize().iter().fold(String::new(), |mut hex, b| {
+        let _ = write!(hex, "{b:02x}");
+        hex
+    }))
 }
 
 pub fn sha256_file(path: &Path) -> Result<String> {
@@ -355,8 +355,10 @@ pub fn sha256_file(path: &Path) -> Result<String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(Sha256::digest(&bytes)
         .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect())
+        .fold(String::new(), |mut hex, b| {
+            let _ = write!(hex, "{b:02x}");
+            hex
+        }))
 }
 
 pub fn zip_entry(jar: &Path, name: &str) -> Result<Vec<u8>> {

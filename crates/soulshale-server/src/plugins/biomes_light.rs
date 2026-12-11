@@ -27,7 +27,9 @@ pub(super) fn biome(w: &impl ReadWorld, [x, y, z]: [i32; 3]) -> Result<String> {
         let mut resolver = terrain
             .biome_source()
             .create_caching_resolver(terrain.program(), terrain.climate());
-        let id = resolver.noise_biome(x >> 2, y >> 2, z >> 2);
+        let id = terrain
+            .custom_biome(x >> 2, y >> 2, z >> 2)
+            .unwrap_or_else(|| resolver.noise_biome(x >> 2, y >> 2, z >> 2));
         return Ok(terrain.biomes().get(id).name.clone());
     }
     let climate = level.climate().ok_or(status::UNSUPPORTED)?;

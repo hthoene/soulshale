@@ -1,5 +1,5 @@
 //! A player's session after login: relays packet bodies between the client and its backend,
-//! handles the proxy's commands and the BungeeCord plugin channel, switches servers through
+//! handles the proxy's commands and the `BungeeCord` plugin channel, switches servers through
 //! Vanilla's reconfiguration and falls back to the next server when a backend is lost.
 //!
 //! Only the few packets the proxy acts on are decoded; everything else is passed on as the
@@ -395,7 +395,7 @@ impl Session {
                 }
                 result = join_pending(self.pending.as_mut()) => {
                     if let Some(p) = self.pending.take() {
-                        self.connected(p.name, p.kind, result)?;
+                        self.connected(&p.name, p.kind, result)?;
                     }
                 }
                 Some(order) = self.orders.recv() => self.order(order)?,
@@ -496,9 +496,8 @@ impl Session {
                 self.client_rx.set_state(State::Play);
             }
             (Phase::Config, C_CFG_INFO) => self.store_info()?,
-            (Phase::Config, _) => self.store_brand()?,
+            (Phase::Config, _) | (_, C_PLAY_PAYLOAD) => self.store_brand()?,
             (_, C_PLAY_INFO) => self.store_info()?,
-            (_, C_PLAY_PAYLOAD) => self.store_brand()?,
             (Phase::AwaitAck, C_PLAY_ACK) => {
                 self.phase = Phase::Config;
                 self.client_rx.set_state(State::Configuration);
@@ -984,7 +983,7 @@ impl Session {
         }
     }
 
-    /// A request of the backend on the BungeeCord channel.
+    /// A request of the backend on the `BungeeCord` channel.
     fn bungee(&mut self, data: &[u8]) -> Result<(), End> {
         let server = self.backend.as_ref().map(|b| Arc::clone(&b.name));
         let me = bungee::Me {
@@ -1291,7 +1290,7 @@ impl Session {
 
     fn connected(
         &mut self,
-        name: Arc<str>,
+        name: &str,
         kind: Kind,
         result: Result<Backend, Refusal>,
     ) -> Result<(), End> {
@@ -1322,11 +1321,11 @@ impl Session {
                     self.player.profile.name,
                     why.plain()
                 );
-                let line = self.note_refusal("Could not connect to", &name, why);
+                let line = self.note_refusal("Could not connect to", name, why);
                 match kind {
                     Kind::Switch if self.phase != Phase::Limbo => self.chat(line),
                     Kind::Switch | Kind::Join | Kind::Fallback => {
-                        if self.connect_next(kind, Some(&name)) {
+                        if self.connect_next(kind, Some(name)) {
                             Ok(())
                         } else {
                             Err(self.refused())

@@ -300,12 +300,11 @@ impl Grammar<'_> {
             // Cut: no other arm after this one.
             let inner = self.mark();
             if self.chars('x', Some('X')) {
-                return match self.numeral(Base::Hex) {
-                    Some(d) => Arm::Ok((Base::Hex, d)),
-                    None => {
-                        self.restore(mark);
-                        Arm::Cut
-                    }
+                return if let Some(d) = self.numeral(Base::Hex) {
+                    Arm::Ok((Base::Hex, d))
+                } else {
+                    self.restore(mark);
+                    Arm::Cut
                 };
             }
             self.restore(inner);
@@ -324,12 +323,11 @@ impl Grammar<'_> {
             return Arm::Ok((Base::Decimal, "0".to_owned()));
         }
         self.restore(mark);
-        match self.numeral(Base::Decimal) {
-            Some(d) => Arm::Ok((Base::Decimal, d)),
-            None => {
-                self.restore(mark);
-                Arm::Fail
-            }
+        if let Some(d) = self.numeral(Base::Decimal) {
+            Arm::Ok((Base::Decimal, d))
+        } else {
+            self.restore(mark);
+            Arm::Fail
         }
     }
 
@@ -535,12 +533,11 @@ impl Grammar<'_> {
                 return out;
             }
             let mark = self.mark();
-            match self.string_chunk(other) {
-                Some(s) => out.push_str(&s),
-                None => {
-                    self.restore(mark);
-                    return out;
-                }
+            if let Some(s) = self.string_chunk(other) {
+                out.push_str(&s);
+            } else {
+                self.restore(mark);
+                return out;
             }
         }
     }
@@ -734,12 +731,11 @@ impl Grammar<'_> {
                 break;
             }
             let after = self.mark();
-            match element(self) {
-                Some(v) => out.push(v),
-                None => {
-                    self.restore(after);
-                    break;
-                }
+            if let Some(v) = element(self) {
+                out.push(v);
+            } else {
+                self.restore(after);
+                break;
             }
             first = false;
         }
@@ -750,12 +746,11 @@ impl Grammar<'_> {
     fn map_entry(&mut self) -> Option<()> {
         let mark = self.mark();
         let key_mark = self.mark();
-        let key = match self.quoted_string() {
-            Some(k) => Some(k),
-            None => {
-                self.restore(key_mark);
-                self.unquoted_string()
-            }
+        let key = if let Some(k) = self.quoted_string() {
+            Some(k)
+        } else {
+            self.restore(key_mark);
+            self.unquoted_string()
         };
         let ok = match key {
             Some(key) if self.ch(':') && self.literal().is_some() => {

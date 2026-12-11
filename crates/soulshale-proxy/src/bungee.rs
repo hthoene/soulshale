@@ -1,4 +1,4 @@
-//! The BungeeCord plugin message channel (`bungeecord:main`), which many backend plugins use to
+//! The `BungeeCord` plugin message channel (`bungeecord:main`), which many backend plugins use to
 //! ask the proxy about players and servers, move players and message other servers. A request
 //! arrives as a clientbound plugin message on the player's backend connection; the answer goes
 //! back on the same connection. The data is Java `DataOutput`: strings as a two-byte length and

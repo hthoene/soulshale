@@ -56,8 +56,7 @@ impl StatusCache {
     pub fn get(&self) -> Arc<str> {
         self.json
             .read()
-            .map(|g| Arc::clone(&g))
-            .unwrap_or_else(|e| Arc::clone(&e.into_inner()))
+            .map_or_else(|e| Arc::clone(&e.into_inner()), |g| Arc::clone(&g))
     }
 }
 

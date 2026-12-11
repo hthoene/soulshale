@@ -230,7 +230,7 @@ fn a_spigot_folder_keeps_its_layout_and_worlds() {
         "caves/dimensions/minecraft/the_nether/region/r.0.0.mca",
         "",
     );
-    let properties = ServerProperties::from_map(&Default::default());
+    let properties = ServerProperties::from_map(&std::collections::BTreeMap::default());
     let migration = migrate(&dir, &properties).unwrap();
     let table: toml::Table = migration.toml.parse().unwrap();
     let config = Config::from_parts(properties, table, &EnvOverrides::default()).unwrap();
@@ -271,7 +271,7 @@ fn the_layers_bukkit_yml_is_no_spigot_folder_and_dimensions_stay() {
     assert_eq!(written, crate::default_soulshale_toml());
 
     write(&dir, BUKKIT_YML, "settings:\n  allow-end: true\n");
-    let properties = ServerProperties::from_map(&Default::default());
+    let properties = ServerProperties::from_map(&std::collections::BTreeMap::default());
     let migration = migrate(&dir, &properties).unwrap();
     let table: toml::Table = migration.toml.parse().unwrap();
     let config = Config::from_parts(properties, table, &EnvOverrides::default()).unwrap();

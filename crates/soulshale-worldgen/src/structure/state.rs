@@ -183,13 +183,24 @@ impl<'g> StructureState<'g> {
         // `findClosest == false`: only the outermost radius, scanned row by row, all from
         // one caching resolver.
         let side = 2 * radius + 1;
-        let biomes = generator.biome_source().noise_biomes_square(
-            generator.program(),
-            generator.climate(),
-            (center_x - radius, noise_y, center_z - radius),
-            side,
-        );
         let square = (-radius..=radius).flat_map(|z| (-radius..=radius).map(move |x| (x, z)));
+        let biomes = match generator.custom_biomes() {
+            Some(plugin) => {
+                let quarts: Vec<[i32; 3]> = square
+                    .clone()
+                    .map(|(x, z)| [center_x + x, noise_y, center_z + z])
+                    .collect();
+                let mut out = vec![Default::default(); quarts.len()];
+                plugin.biomes(&quarts, &mut out);
+                out
+            }
+            None => generator.biome_source().noise_biomes_square(
+                generator.program(),
+                generator.climate(),
+                (center_x - radius, noise_y, center_z - radius),
+                side,
+            ),
+        };
         for ((x, z), &biome) in square.zip(&biomes) {
             let (noise_x, noise_z) = (center_x + x, center_z + z);
             if rings.preferred_biomes.contains(biome) {

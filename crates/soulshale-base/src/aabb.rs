@@ -43,6 +43,7 @@ impl Aabb {
 
     /// `move(dx, dy, dz)`.
     #[inline]
+    #[must_use]
     pub fn offset(self, dx: f64, dy: f64, dz: f64) -> Self {
         Self::new(
             self.min_x + dx,
@@ -56,6 +57,7 @@ impl Aabb {
 
     /// `inflate(x, y, z)`: grows every side by the given amounts.
     #[inline]
+    #[must_use]
     pub fn inflate(self, x: f64, y: f64, z: f64) -> Self {
         Self::new(
             self.min_x - x,
@@ -69,6 +71,7 @@ impl Aabb {
 
     /// `expandTowards(x, y, z)`: stretches the box in the direction of a movement.
     #[inline]
+    #[must_use]
     pub fn expand_towards(self, x: f64, y: f64, z: f64) -> Self {
         let mut b = self;
         if x < 0.0 {
@@ -94,11 +97,11 @@ impl Aabb {
     pub fn intersects(&self, other: &Self) -> bool {
         // Non-short-circuit `&`: no branches to mispredict in the hot neighbour scans.
         (self.min_x < other.max_x)
-            & (self.max_x > other.min_x)
-            & (self.min_y < other.max_y)
-            & (self.max_y > other.min_y)
-            & (self.min_z < other.max_z)
-            & (self.max_z > other.min_z)
+            && (self.max_x > other.min_x)
+            && (self.min_y < other.max_y)
+            && (self.max_y > other.min_y)
+            && (self.min_z < other.max_z)
+            && (self.max_z > other.min_z)
     }
 
     /// `contains(x, y, z)`: min inclusive, max exclusive.

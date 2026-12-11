@@ -65,6 +65,24 @@ Secrets (`proxy.velocity-secret`, `proxy.bungeeguard-tokens` and other keys mark
 shown as `<redacted>` in every answer, also in the console, and only the console can change
 them (not players and not RCON).
 
+## Blocking commands
+
+`commands.blocked` in `soulshale.toml` lists commands nobody may run: not players, operators,
+command blocks, functions or the console. They are left out of the command tree players get,
+so they are not suggested either, and a player who types one gets Vanilla's "Unknown or
+incomplete command". An entry is a command (its namespaced name is blocked too) or a command
+with subcommands; an entry for `soulshale` also covers `/soul`:
+
+```toml
+[commands]
+# No stopping from the game or the console, no forks, no pre-generation.
+blocked = ["stop", "save-off", "save-on", "soulshale fork", "soulshale pregen"]
+```
+
+or as a variable: `SOULSHALE_COMMANDS__BLOCKED='["stop", "soulshale fork"]'`. The list is read
+at the start. Only the source `admin` of the [control socket](control-socket.md) runs blocked
+commands.
+
 ## Finding lag
 
 `/soulshale lag [<seconds>]` finds what slows the server down, like a profiler plugin but built

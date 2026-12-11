@@ -740,9 +740,9 @@ rules! {
             /// stop with too little progress waits for the progress to complete like a legit
             /// dig with latency and is rejected (the block is sent again, nothing drops) when it
             /// does not complete within the dig time seen so far plus one second. Instant
-            /// mining, creative and normal digging with lag are not affected.
-            fast_break_check: bool = "fast-break-check", Fix, vanilla = false, paper = true,
-                spigot = true, performance = true;
+            /// mining, creative and normal digging with lag are not affected. Off in every
+            /// profile, as Paper and Spigot have no such check.
+            fast_break_check: bool = "fast-break-check", Fix, vanilla = false;
         }
         /// Server-side checks of what players do with blocks, items, entities and menus.
         interaction: InteractionRules = "anticheat.interaction" {
@@ -765,8 +765,8 @@ rules! {
             /// "disabled" sends the real blocks (Vanilla). "hide" sends hidden blocks as the
             /// dimension's base stone (deepslate below y 0, netherrack, end stone). "obfuscate"
             /// sends hidden and replacement blocks as random hidden blocks (bigger chunk packets).
-            engine_mode: AntiXrayMode = "engine-mode", Limit, vanilla = AntiXrayMode::Disabled,
-                paper = AntiXrayMode::Hide;
+            /// "disabled" in every profile, like Paper.
+            engine_mode: AntiXrayMode = "engine-mode", Limit, vanilla = AntiXrayMode::Disabled;
             /// Blocks that are hidden (block ids).
             hidden_blocks: Vec<String> = "hidden-blocks", Limit,
                 vanilla = anti_xray_hidden_blocks();

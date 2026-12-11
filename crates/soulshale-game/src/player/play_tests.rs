@@ -181,7 +181,9 @@ fn profile_rule(profile: Profile) -> bool {
 /// breaks the block on the next tick (#180).
 #[test]
 fn stopped_dig_finishes_like_vanilla() {
-    assert!(!profile_rule(Profile::Vanilla) && !profile_rule(Profile::Technical));
+    for profile in Profile::ALL {
+        assert!(!profile_rule(profile), "{profile}");
+    }
     let mut level = TestLevel::default();
     let sink = Sink::default();
     let mut digging = Digging::new();
@@ -226,10 +228,7 @@ fn fast_break_check_rejects_start_stop() {
     let mut level = TestLevel::default();
     let sink = Sink::default();
     let mut digging = Digging::new();
-    digging.fast_break_check = profile_rule(Profile::Paper);
-    for profile in [Profile::Spigot, Profile::Performance] {
-        assert!(profile_rule(profile), "{profile}");
-    }
+    digging.fast_break_check = true;
     let tick = |level: &mut TestLevel, digging: &mut Digging, n: u32| {
         for _ in 0..n {
             with_ctx(level, GameMode::Survival, ItemStack::EMPTY, |ctx| {
@@ -279,7 +278,7 @@ fn fast_break_check_accepts_dig_resumed_after_abort() {
     let mut level = TestLevel::default();
     let sink = Sink::default();
     let mut digging = Digging::new();
-    digging.fast_break_check = profile_rule(Profile::Paper);
+    digging.fast_break_check = true;
     let act = |level: &mut TestLevel, digging: &mut Digging, action, seq| {
         with_ctx(level, GameMode::Survival, ItemStack::EMPTY, |ctx| {
             digging.handle_action(ctx, action, FLOOR, 1, seq, &sink);

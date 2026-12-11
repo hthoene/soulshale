@@ -29,6 +29,7 @@ pub trait RandomSource {
     /// Re-seeds the generator, as `setSeed(long)`.
     fn set_seed(&mut self, seed: i64);
     /// A new independent generator seeded from this one (`fork()`).
+    #[must_use]
     fn fork(&mut self) -> Self
     where
         Self: Sized;

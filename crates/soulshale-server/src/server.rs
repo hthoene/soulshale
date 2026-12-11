@@ -971,7 +971,7 @@ impl Server {
                     let mut plugins = self.global.plugins.list();
                     plugins.retain(|_| self.config.server.admin.query_plugins);
                     net.query
-                        .set_plugins(crate::commands::plugins_cmd::query_plugins(
+                        .set_plugins(&crate::commands::plugins_cmd::query_plugins(
                             &self.global.version,
                             &plugins,
                         ));
@@ -1145,7 +1145,7 @@ impl Server {
         self.run_remote_command(line, out, reply);
     }
 
-    /// An RCON command or one of the control socket ([`crate::hosted`]): its feedback goes to
+    /// An RCON command or one of the control socket ([`crate::control`]): its feedback goes to
     /// `reply`.
     pub(crate) fn run_remote_command(
         &mut self,
