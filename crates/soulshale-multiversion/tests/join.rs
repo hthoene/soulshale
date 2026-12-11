@@ -1,7 +1,7 @@
 //! Clients of older versions join a server of the current version through the multi-version
 //! layer: configuration, chunks, walking, and seeing a current-version player (and being seen
 //! by it). One test per oldest release of each larger protocol change: 1.20.5, 1.21, 1.21.4,
-//! 26.1 and the previous release 26.2.
+//! 26.1 and the previous releases 26.2 and 26.3.
 //!
 //! The old clients are written against the older wire formats by hand (packet ids and facts
 //! from `data/multiversion/<version>/`), not with the translation code they test.
@@ -275,7 +275,11 @@ impl OldClient {
                 "chunk_batch_finished" => {
                     self.send("play", "chunk_batch_received", &64.0f32.to_be_bytes());
                 }
-                "disconnect" => panic!("{} client kicked", self.v.name),
+                "disconnect" => panic!(
+                    "{} client kicked: {}",
+                    self.v.name,
+                    String::from_utf8_lossy(&data)
+                ),
                 "level_chunk_with_light" => check_chunk(&data, &self.v),
                 "login" => {
                     let id = Reader::new(&data).i32().unwrap();
@@ -422,6 +426,11 @@ impl Player {
 fn f64s(data: &[u8], at: usize) -> [f64; 3] {
     let mut r = Reader::new(&data[at..]);
     [r.f64().unwrap(), r.f64().unwrap(), r.f64().unwrap()]
+}
+
+#[test]
+fn client_26_3_joins_walks_and_sees_players() {
+    join_walk_see("26.3", "26.3");
 }
 
 #[test]
@@ -581,6 +590,13 @@ fn join_walk_see(dir: &str, release: &'static str) {
     });
     let mut confirm = Vec::new();
     write_varint(&mut confirm, teleport);
+    if proto >= 777 {
+        // 26.3: the position and rotation the client reached.
+        for v in pos {
+            confirm.extend_from_slice(&v.to_be_bytes());
+        }
+        confirm.extend_from_slice(&[0; 8]);
+    }
     old.send("play", "accept_teleportation", &confirm);
     old.until("chunk", |n, _| {
         (n == "level_chunk_with_light").then_some(())
@@ -659,17 +675,23 @@ fn join_walk_see(dir: &str, release: &'static str) {
     old.until("the new player moving", |n, d| {
         let mut r = Reader::new(d);
         match n {
-            // Id, three shorts, (yaw, pitch,) on ground.
+            // Id, three shorts, (yaw, pitch,) on ground (26.3: in front, with the step count).
             "move_entity_pos" | "move_entity_pos_rot" => {
                 if r.varint().unwrap() != newbie_id {
                     return None;
+                }
+                // 26.3: properties (on ground, step count) in front, one linear delta.
+                if proto >= 777 {
+                    assert_eq!(r.varint().unwrap() >> 1, 0, "{release} {n}: one delta");
                 }
                 let dx = r.i16().unwrap();
                 r.take(4).unwrap();
                 if n == "move_entity_pos_rot" {
                     r.take(2).unwrap();
                 }
-                r.u8().unwrap();
+                if proto < 777 {
+                    r.u8().unwrap();
+                }
                 assert_eq!(r.remaining(), 0, "{release} {n} layout");
                 // The tracker's periodic sync (tick 0 and every 60 ticks) may send
                 // a zero delta before the walk arrives.
@@ -684,7 +706,13 @@ fn join_walk_see(dir: &str, release: &'static str) {
                 if r.varint().unwrap() != newbie_id {
                     return None;
                 }
-                r.take(24 + 24 + 8 + 1).unwrap();
+                if proto >= 777 {
+                    // 26.3: a linear position path, yaw, pitch, on ground.
+                    assert_eq!(r.varint().unwrap(), 0, "{release} position path");
+                    r.take(24 + 8 + 1).unwrap();
+                } else {
+                    r.take(24 + 24 + 8 + 1).unwrap();
+                }
                 assert_eq!(r.remaining(), 0, "{release} entity_position_sync layout");
                 Some(())
             }

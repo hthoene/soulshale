@@ -211,6 +211,12 @@ const NAMED: &[(&str, &str)] = &[
     ("minecraft:slot_display", "minecraft:tag"),
     ("minecraft:slot_display", "minecraft:composite"),
     ("minecraft:slot_display", "minecraft:item"),
+    ("minecraft:command_argument_type", "brigadier:bool"),
+    ("minecraft:command_argument_type", "brigadier:float"),
+    ("minecraft:command_argument_type", "brigadier:double"),
+    ("minecraft:command_argument_type", "brigadier:integer"),
+    ("minecraft:command_argument_type", "brigadier:long"),
+    ("minecraft:particle_type", "minecraft:explosion"),
 ];
 
 /// A version's facts, from its extracted data.

@@ -283,6 +283,9 @@ async fn pre_play(
         profile
     } else if !is_valid_player_name(&hello.name) {
         return Err(kick_key("multiplayer.disconnect.invalid_player_data"));
+    } else if shared.keys.is_some() && config.online_mode && rx.adapter.is_some() {
+        let ip = config.prevent_client_proxy_connections.then(|| addr.ip());
+        legacy_login(shared, rx, tx, (flush, deadline), hello.name, ip).await?
     } else if shared.keys.is_some() && config.online_mode {
         // 26.4 key exchange (see `soulshale_net`'s login): X25519, the client's integrity
         // proof, the session join, then encryption once the client applied it.
@@ -365,8 +368,14 @@ async fn pre_play(
     let threshold = config.compression_threshold;
     // 26.4: both ends turn compression on after `login_acknowledged`.
     let compress = threshold >= 0 && !is_virtual;
+    // Clients of older versions turn compression on as soon as the threshold arrives.
+    let early = compress && rx.adapter.is_some();
     if compress {
         tx.send(&login::SetupCompression { threshold })?;
+    }
+    if early {
+        tx.encoder.set_compression(threshold);
+        rx.decoder.set_compression(threshold);
     }
     tx.send(&login::LoginFinished {
         profile: profile.clone(),
@@ -383,7 +392,7 @@ async fn pre_play(
     else {
         return Err(Error::Invalid("unexpected login packet").into());
     };
-    if compress {
+    if compress && !early {
         tx.encoder.set_compression(threshold);
         rx.decoder.set_compression(threshold);
     }
@@ -418,6 +427,41 @@ async fn replace_existing(shared: &Shared, profile: &GameProfile, deadline: Inst
     {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
+}
+
+/// The online-mode login before 26.4 for clients of older versions: RSA key exchange, the
+/// session server join with the server hash, encryption at once.
+async fn legacy_login(
+    shared: &Arc<Shared>,
+    rx: &mut Rx,
+    tx: &mut Tx,
+    (flush, deadline): (std::time::Duration, Instant),
+    name: String,
+    ip: Option<std::net::IpAddr>,
+) -> Result<GameProfile, End> {
+    let keys = shared.keys.as_ref().ok_or(Error::Invalid("key pair"))?;
+    let challenge: [u8; 4] = soulshale_net::rand_bytes();
+    tx.send(&login::LegacyEncryptionRequest {
+        server_id: String::new(),
+        public_key: RawBytes(keys.public_der().to_vec()),
+        challenge: RawBytes(challenge.to_vec()),
+        should_authenticate: true,
+    })?;
+    tx.flush(flush).await.map_err(|_| End::Closed)?;
+    let key = recv(rx, deadline, login::LegacyKey::decode_packet).await?;
+    // RSA off the I/O threads, bounded in number and by the login deadline.
+    let rsa = Arc::clone(shared);
+    let secret = soulshale_net::off_io(&shared.rsa_permits, Some(deadline), move || {
+        let keys = rsa.keys.as_ref().ok_or("key pair")?;
+        keys.decrypt_response(&key.shared_secret.0, &key.challenge.0, &challenge)
+    })
+    .await
+    .ok_or(End::Timeout)?
+    .map_err(Error::Invalid)?;
+    rx.decoder.enable_encryption(&secret);
+    tx.encoder.enable_encryption(&secret);
+    let hash = soulshale_net::server_hash("", &secret, keys.public_der());
+    authenticate(shared, name, hash, ip, deadline).await
 }
 
 async fn authenticate(

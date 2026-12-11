@@ -74,6 +74,46 @@ pub struct KeyRequest {
     pub should_authenticate: bool,
 }
 
+/// The RSA encryption request of the login before 26.4 (`hello`, clientbound), for clients of
+/// older versions: sent under the id of `key`, the multi-version layer renames it.
+#[derive(Debug, Clone, PartialEq, Eq, Packet)]
+#[packet(state = Login, dir = Clientbound, name = "key")]
+pub struct LegacyEncryptionRequest {
+    #[field(max_len = 20)]
+    pub server_id: String,
+    #[field(max_len = 512)]
+    pub public_key: RawBytes,
+    #[field(max_len = 512)]
+    pub challenge: RawBytes,
+    pub should_authenticate: bool,
+}
+
+/// The RSA answer of the login before 26.4 (`key`, serverbound): the encrypted shared secret
+/// and challenge.
+#[derive(Debug, Clone, PartialEq, Eq, Packet)]
+#[packet(state = Login, dir = Serverbound, name = "key")]
+pub struct LegacyKey {
+    #[field(max_len = 512)]
+    pub shared_secret: RawBytes,
+    #[field(max_len = 512)]
+    pub challenge: RawBytes,
+}
+
+impl LegacyKey {
+    /// Decodes a whole packet (id and fields).
+    pub fn decode_packet(packet: &[u8]) -> crate::Result<Self> {
+        use crate::Decode;
+        let mut r = crate::codec::Reader::new(packet);
+        let id = r.varint()?;
+        if id != <Self as Packet>::ID {
+            return Err(crate::Error::UnknownPacket { id });
+        }
+        let key = Self::decode(&mut r)?;
+        r.finish(id)?;
+        Ok(key)
+    }
+}
+
 /// Connection option flags of `apply_options` and `login_finished` (`ConnectionOptionsPacket`).
 pub mod options {
     /// Encryption with the negotiated session keys.

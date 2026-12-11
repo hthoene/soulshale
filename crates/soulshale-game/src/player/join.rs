@@ -383,7 +383,7 @@ pub fn left_message(display: Component) -> Component {
 mod tests {
     use soulshale_protocol::packets::play::clientbound::SystemChat;
 
-    /// The join and leave messages encode byte-exact like Vanilla 26.3 (captured when Bob
+    /// The join and leave messages encode byte-exact like Vanilla (captured when Bob
     /// joined and was kicked).
     #[test]
     fn join_and_leave_messages_match_vanilla() {

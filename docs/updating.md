@@ -70,7 +70,7 @@ Shortly after the start and then once a day the server looks whether a newer Sou
 is out and says so once in the console (not in game), for example:
 
 ```
-A new Soulshale version is available: 0.1.0-beta.15 (Minecraft 26.3). You are running 0.1.0-beta.14. Download: https://github.com/hthoene/soulshale/releases/tag/v0.1.0-beta.15+mc26.3
+A new Soulshale version is available: 0.1.0-beta.15 (Minecraft 26.4). You are running 0.1.0-beta.14. Download: https://github.com/hthoene/soulshale/releases/tag/v0.1.0-beta.15+mc26.4
 ```
 
 Only releases for the same or a newer Minecraft version are named; one for a newer Minecraft

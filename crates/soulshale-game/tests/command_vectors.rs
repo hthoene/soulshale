@@ -1,6 +1,6 @@
-//! The command tree and suggestions against captures of a Vanilla 26.3 server: the
-//! `commands` packet for an operator (level 4) and a player (level 0), and the answers to
-//! `command_suggestion` requests.
+//! The command tree and suggestions against captures of the pinned Vanilla server
+//! (`cargo xtask vectors`): the `commands` packet for an operator (level 4) and a player
+//! (level 0), and the answers to `command_suggestion` requests.
 
 use soulshale_command::{Args, Source, SuggestionsBuilder};
 use soulshale_game::commands::{self, suggest};

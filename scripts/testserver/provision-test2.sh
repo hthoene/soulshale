@@ -25,7 +25,7 @@
 #   (marked first, then by activity) with scripts/testserver/replay-worker.sh under the lock,
 #   at low CPU and IO priority; `soulshale-replays` (`cargo xtask testserver replays`) lists
 #   the verdicts, the divergences to ticket and the cost. The nightly replays what is left.
-# - Vanilla 26.3 reference server /opt/vanilla (vanilla.service, port 30900, RCON 25578) and
+# - Vanilla 26.4 reference server /opt/vanilla (vanilla.service, port 30900, RCON 25578) and
 #   Paper 26.3 /opt/paper (paper.service, port 30000, RCON 25575) for comparisons and plugin
 #   spikes: offline mode, started only on demand (`systemctl start paper`, stop afterwards).
 #   `paper-rcon [--port <port>] <command>` talks to both.
@@ -38,7 +38,7 @@ PAPER_VERSION=26.3
 PAPER_BUILD=262
 PAPER_SHA256=b2d24a0abe99f481b35504b119e35ac721013f59d9c670aa9a4d05814a81617b
 PAPER_URL="https://fill-data.papermc.io/v1/objects/${PAPER_SHA256}/paper-${PAPER_VERSION}-${PAPER_BUILD}.jar"
-VANILLA_VERSION=26.3
+VANILLA_VERSION=26.4
 VANILLA_SHA1=33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c
 
 # Writes stdin to $1 only when the content changed; prints the path when it did.
@@ -593,7 +593,7 @@ LimitNOFILE=65536
 SuccessExitStatus=143
 EOF
 
-echo "== vanilla 26.3 (port 30900, on demand)"
+echo "== vanilla 26.4 (port 30900, on demand)"
 install -d -o minecraft -g minecraft /opt/vanilla
 fetch "/opt/vanilla/server-$VANILLA_VERSION.jar" \
     "https://piston-data.mojang.com/v1/objects/$VANILLA_SHA1/server.jar" sha1 "$VANILLA_SHA1"
@@ -601,7 +601,7 @@ ln -sfn "server-$VANILLA_VERSION.jar" /opt/vanilla/server.jar
 reference_dir /opt/vanilla 30900 25578
 write_if_changed /etc/systemd/system/vanilla.service <<'EOF'
 [Unit]
-Description=Vanilla 26.3 (offline mode, port 30900, on demand: stop it afterwards)
+Description=Vanilla 26.4 (offline mode, port 30900, on demand: stop it afterwards)
 After=network-online.target
 [Service]
 User=minecraft

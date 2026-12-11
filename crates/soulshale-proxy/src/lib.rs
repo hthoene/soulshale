@@ -96,6 +96,8 @@ pub(crate) struct Shared {
     pub(crate) keys: Option<KeyPair>,
     pub(crate) authenticator: Arc<dyn Authenticator>,
     pub(crate) auth_permits: Semaphore,
+    /// RSA decryptions of older clients' logins running at once (on blocking threads).
+    pub(crate) rsa_permits: Semaphore,
     pub(crate) limiter: Arc<ConnectionLimiter>,
     /// Last login per IP address group (connection rate limit, SEC-18).
     throttle: Mutex<AddressMap<Instant>>,
@@ -452,6 +454,7 @@ impl Proxy {
             keys,
             authenticator: Arc::new(SessionServer::new(std::time::Duration::from_secs(10))),
             auth_permits: Semaphore::new(config.limits.max_concurrent_auth.max(1)),
+            rsa_permits: Semaphore::new(threads),
             limiter: ConnectionLimiter::with_limits(soulshale_net::ConnectionLimits {
                 max_total: config.limits.max_connections,
                 max_pending: config

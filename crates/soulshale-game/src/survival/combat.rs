@@ -389,7 +389,7 @@ mod tests {
     use crate::survival::damage::DamageSource;
     use soulshale_world::entity::EntityId;
 
-    /// `/kill Bob` on Vanilla 26.3: the death screen packet carries the same message.
+    /// `/kill Bob` on Vanilla (`cargo xtask vectors`): the death screen packet carries the same message.
     #[test]
     fn kill_death_message_matches_vanilla() {
         use soulshale_protocol::packets::play::clientbound::PlayerCombatKill;

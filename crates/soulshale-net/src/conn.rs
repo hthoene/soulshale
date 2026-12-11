@@ -2,7 +2,7 @@
 //! play read loop that validates and forwards packets to the world.
 
 use crate::Shared;
-use crate::auth::{AuthResult, is_valid_player_name};
+use crate::auth::{AuthResult, is_valid_player_name, server_hash};
 use crate::connections::{Holds, LoginProfile};
 use crate::limits::{ByteBudget, ConnectionGuard, RateLimiter};
 use crate::outbound::{Out, Outbound};
@@ -945,6 +945,8 @@ impl Conn {
                 profile.name
             );
             profile
+        } else if shared.keys.is_some() && self.adapter.is_some() {
+            self.legacy_encrypted_login(hello.name).await?
         } else if shared.keys.is_some() {
             self.encrypted_login(hello.name).await?
         } else {
@@ -960,8 +962,14 @@ impl Conn {
         // 26.4: `setup_compression` only announces the threshold; both ends turn compression
         // on after `login_acknowledged` (the flag in `login_finished`).
         let compress = threshold >= 0 && self.vouched.is_none();
+        // Clients of older versions (the multi-version layer) turn compression on as soon as
+        // the threshold arrives.
+        let early = compress && self.adapter.is_some();
         if compress {
             self.out.send(&login::SetupCompression { threshold });
+        }
+        if early {
+            self.compress(threshold);
         }
         self.out.send(&login::LoginFinished {
             profile: profile.clone(),
@@ -977,11 +985,8 @@ impl Conn {
             ServerboundLogin::LoginAcknowledged(_) => {}
             other => return Err(unexpected_login(&other, "unexpected login packet")),
         }
-        if compress {
-            self.out.control(Out::Compression(threshold));
-            if let Source::Tcp { decoder, .. } = &mut self.source {
-                decoder.set_compression(threshold);
-            }
+        if compress && !early {
+            self.compress(threshold);
         }
         log::info!(
             "{} ({}) logged in from {}",
@@ -990,6 +995,47 @@ impl Conn {
             self.shown()
         );
         Ok((profile, overridden))
+    }
+
+    /// Compression from here on, both ways.
+    fn compress(&mut self, threshold: i32) {
+        self.out.control(Out::Compression(threshold));
+        if let Source::Tcp { decoder, .. } = &mut self.source {
+            decoder.set_compression(threshold);
+        }
+    }
+
+    /// The online-mode login before 26.4, for clients of older versions: RSA key exchange,
+    /// the session server join with the server hash, encryption at once.
+    async fn legacy_encrypted_login(&mut self, name: String) -> Result<GameProfile> {
+        let shared = Arc::clone(&self.shared);
+        let keys = shared.keys.as_ref().ok_or(Error::Invalid("key pair"))?;
+        let challenge: [u8; 4] = rand_bytes();
+        self.out.send(&login::LegacyEncryptionRequest {
+            server_id: String::new(),
+            public_key: RawBytes(keys.public_der().to_vec()),
+            challenge: RawBytes(challenge.to_vec()),
+            should_authenticate: true,
+        });
+        // The client asks the session server now; open our connection to it meanwhile.
+        let auth = Arc::clone(&self.shared.authenticator);
+        drop(tokio::task::spawn_blocking(move || auth.prepare()));
+        let key = self.recv(login::LegacyKey::decode_packet).await?;
+        // RSA off the I/O threads, bounded in number and by the login deadline.
+        let rsa = Arc::clone(&shared);
+        let secret = crate::auth::off_io(&shared.rsa_permits, self.deadline, move || {
+            let keys = rsa.keys.as_ref().ok_or("key pair")?;
+            keys.decrypt_response(&key.shared_secret.0, &key.challenge.0, &challenge)
+        })
+        .await
+        .ok_or(End::Timeout)?
+        .map_err(Error::Invalid)?;
+        if let Source::Tcp { decoder, .. } = &mut self.source {
+            decoder.enable_encryption(&secret);
+        }
+        self.out.control(Out::LegacyEncryption(secret));
+        let hash = server_hash("", &secret, keys.public_der());
+        self.authenticate(name, hash).await
     }
 
     /// The online-mode login of 26.4 (`ServerLoginPacketListenerImpl.handleHello` to

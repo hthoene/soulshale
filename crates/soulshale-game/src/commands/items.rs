@@ -307,6 +307,7 @@ pub(super) fn register_recipe(d: &mut Dispatcher<CommandId>) {
                             registry: "minecraft:recipe",
                         },
                     )
+                    .suggests(suggest::LEARNABLE_RECIPES)
                     .executes(id),
                 )
                 .then(literal("*").executes(id)),

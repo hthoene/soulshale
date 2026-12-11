@@ -1,4 +1,5 @@
-//! Golden translations 26.3 ↔ 26.2, one test per packet family. The 26.3 side is what the
+//! Golden translations of the step 26.3 ↔ 26.2 through the server's version (26.4), one test
+//! per packet family, for what changed between 26.2 and 26.3. The newer side is what the
 //! server encodes (its typed packets where it has them); the expected 26.2 bytes are written
 //! out by hand from the 26.2 wire format, with ids from `data/multiversion/26.2/` and
 //! `data/vanilla/`.
@@ -488,14 +489,14 @@ fn configuration() {
         body(id, &b)
     };
     assert_eq!(
-        cb(&mut c, &packs(cfg_new("select_known_packs"), "26.3")),
+        cb(&mut c, &packs(cfg_new("select_known_packs"), soulshale_protocol::VERSION_ID)),
         Some(packs(cfg_old("select_known_packs"), "26.2"))
     );
     let sb_id = ids.old_packet("configuration", "serverbound", "select_known_packs");
     let sb_new = ids.new_packet("configuration", "serverbound", "select_known_packs");
     assert_eq!(
         sb(&mut s, &packs(sb_id, "26.2")),
-        Some(packs(sb_new, "26.3"))
+        Some(packs(sb_new, soulshale_protocol::VERSION_ID))
     );
 
     // Biomes: the 26.3-only biome is left out, later ones move up.
@@ -585,17 +586,20 @@ fn configuration() {
 fn login_spawn_info() {
     let ids = Ids::load();
     let (_, mut c) = halves(State::Play);
+    // 26.4 has no hashed seed and no debug flag.
     let respawn = |id: i32, old: bool| {
         let mut b = varint(0);
         write_str(&mut b, "minecraft:overworld");
-        b.extend_from_slice(&[0; 8]);
+        if old {
+            b.extend_from_slice(&[0; 8]);
+        }
         b.push(1); // creative
         if old {
-            b.push(0xff); // no previous game mode
+            b.extend_from_slice(&[0xff, 0]); // no previous game mode, not debug
         } else {
             b.push(0);
         }
-        b.extend_from_slice(&[0, 0, 0, 0, 63, 3]);
+        b.extend_from_slice(&[0, 0, 0, 63, 3]);
         body(id, &b)
     };
     assert_eq!(
@@ -650,7 +654,7 @@ fn commands_tree() {
         &[
             arg(t("uuid", false), &[]),
             arg(t("feature", false), &[]),
-            arg(t("brigadier:integer", false), &[1, 0, 0, 0, 5]),
+            arg(t("integer", false), &[1, 0, 0, 0, 5]),
             arg(
                 t("resource", false),
                 &registry("minecraft:no_such_registry"),

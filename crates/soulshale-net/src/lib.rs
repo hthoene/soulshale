@@ -94,6 +94,8 @@ pub(crate) struct Shared {
     configuration: std::sync::RwLock<Arc<ConfigurationData>>,
     pub(crate) limiter: Arc<ConnectionLimiter>,
     pub(crate) auth_permits: Semaphore,
+    /// RSA decryptions of older clients' logins running at once (on blocking threads).
+    pub(crate) rsa_permits: Semaphore,
     pub(crate) logins: std::sync::mpsc::SyncSender<LoginCheck>,
     pub(crate) joins: std::sync::mpsc::SyncSender<Joined>,
     /// Wakes the server thread after a login or join arrived ([`Network::set_arrival_waker`]).
@@ -415,6 +417,7 @@ impl Network {
                 limiter
             },
             auth_permits: Semaphore::new(config.max_concurrent_auth.max(1)),
+            rsa_permits: Semaphore::new(config.io_threads.max(1)),
             logins,
             joins,
             arrival_waker: std::sync::OnceLock::new(),

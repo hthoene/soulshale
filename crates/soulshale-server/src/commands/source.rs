@@ -426,9 +426,12 @@ impl soulshale_command::Source for CommandSource {
                     .map(|a| a.criteria.iter().map(|c| c.name.clone()).collect())
                     .unwrap_or_default()
             }
-            suggest::TICK_RATE => vec!["20".to_owned()],
-            suggest::TICK_STEP => vec!["1t".to_owned(), "1s".to_owned()],
-            suggest::TICK_SPRINT => vec!["60s".to_owned(), "1d".to_owned(), "3d".to_owned()],
+            suggest::LEARNABLE_RECIPES => {
+                // The book holds the recipes with displays: special recipes have none.
+                let game = self.game.clone().unwrap_or_else(|| self.global.game());
+                builder.suggest_resource_ids(game.recipes.book.recipe_ids());
+                return;
+            }
             suggest::TIMELINES => {
                 builder.suggest_resource_ids(
                     self.registry_entries("minecraft:timeline")

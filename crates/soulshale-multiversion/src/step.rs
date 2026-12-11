@@ -58,7 +58,8 @@ const SYNTHETIC_TELEPORT: i32 = -0x564c;
 fn newest_item_to(protocol: i32, name: &str) -> Option<i32> {
     let name = name.strip_prefix("minecraft:").unwrap_or(name);
     let id = soulshale_data::registry::ITEM.id(&format!("minecraft:{name}"))?;
-    let mut id = crate::generated::v26_2::ITEM.older(i32::from(id))?;
+    let id = crate::generated::v26_3::ITEM.older(i32::from(id))?;
+    let mut id = crate::generated::v26_2::ITEM.older(id)?;
     for t in crate::STEPS.iter().rev().filter(|t| t.protocol >= protocol) {
         id = t.older("minecraft:item", id)?;
     }
@@ -72,7 +73,8 @@ pub(crate) fn to_newest(registry: &str, protocol: i32, id: i32) -> Option<u16> {
     for t in crate::STEPS.iter().filter(|t| t.protocol >= protocol) {
         id = t.newer(registry, id)?;
     }
-    u16::try_from(crate::generated::v26_2::TABLES.newer(registry, id)?).ok()
+    let id = crate::generated::v26_2::TABLES.newer(registry, id)?;
+    u16::try_from(crate::generated::v26_3::TABLES.newer(registry, id)?).ok()
 }
 
 /// Opens both halves of a step for one connection.

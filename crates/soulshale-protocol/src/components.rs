@@ -197,6 +197,7 @@ pub fn validate(type_id: u16, data: &[u8], registries: &dyn Registries) -> Resul
         refs: None,
         len: data.len(),
         nbt_codecs: true,
+        codec_of: None,
     };
     v.value(type_id)?;
     if v.r.remaining() == 0 {
@@ -222,6 +223,7 @@ pub fn value_len(type_id: u16, data: &[u8]) -> Result<usize> {
         refs: None,
         len: data.len(),
         nbt_codecs: false,
+        codec_of: None,
     };
     v.value(type_id)?;
     Ok(data.len().saturating_sub(v.r.remaining()))
@@ -265,6 +267,27 @@ pub enum Ref {
 
 /// Like [`value_len`], and collects every registry reference of the value into `refs`.
 pub fn registry_refs(type_id: u16, data: &[u8], refs: &mut Vec<Ref>) -> Result<usize> {
+    registry_refs_with(type_id, data, refs, None)
+}
+
+/// [`registry_refs`] of a value of another version whose component codecs are this version's
+/// but whose component type ids differ: `codec_of` maps its type ids to this version's. The
+/// collected references keep the data's own type ids.
+pub fn registry_refs_in(
+    type_id: u16,
+    data: &[u8],
+    refs: &mut Vec<Ref>,
+    codec_of: &dyn Fn(u16) -> Option<u16>,
+) -> Result<usize> {
+    registry_refs_with(type_id, data, refs, Some(codec_of))
+}
+
+fn registry_refs_with(
+    type_id: u16,
+    data: &[u8],
+    refs: &mut Vec<Ref>,
+    codec_of: Option<&dyn Fn(u16) -> Option<u16>>,
+) -> Result<usize> {
     struct Unchecked;
     impl Registries for Unchecked {
         fn size(&self, _: &str) -> Option<usize> {
@@ -278,6 +301,7 @@ pub fn registry_refs(type_id: u16, data: &[u8], refs: &mut Vec<Ref>) -> Result<u
         refs: Some(refs),
         len: data.len(),
         nbt_codecs: false,
+        codec_of,
     };
     v.value(type_id)?;
     Ok(data.len().saturating_sub(v.r.remaining()))
@@ -322,6 +346,9 @@ struct Validator<'a, 'r> {
     /// Whether values that travel as NBT are checked with the client's persistent codecs
     /// (registry names and tags); off for the trusted codec, which only needs lengths.
     nbt_codecs: bool,
+    /// Maps the component types of the data to this version's (whose codecs parse them), for
+    /// data of another version ([`registry_refs_in`]).
+    codec_of: Option<&'r dyn Fn(u16) -> Option<u16>>,
 }
 
 impl<'a> Validator<'a, '_> {
@@ -880,6 +907,10 @@ impl<'a> Validator<'a, '_> {
 
     /// One value of component type `type_id` (its 26.3 stream codec).
     fn value(&mut self, type_id: u16) -> Result<()> {
+        let type_id = match self.codec_of {
+            Some(f) => f(type_id).ok_or(Error::Invalid("component type"))?,
+            None => type_id,
+        };
         let name = DATA_COMPONENT_TYPE
             .name(type_id)
             .and_then(|n| n.strip_prefix("minecraft:"))

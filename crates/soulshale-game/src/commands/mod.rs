@@ -58,6 +58,8 @@ pub mod suggest {
     pub const WHITELISTED: &str = "whitelist.names";
     /// Time markers of the clock (`/time set <timemarker>`).
     pub const TIME_MARKERS: &str = "time.markers";
+    /// Recipes a player can learn (`RecipeCommand.SUGGEST_LEARNABLE_RECIPE`: not special).
+    pub const LEARNABLE_RECIPES: &str = "recipe.learnable";
     /// Timelines of the clock (`/time query <timeline>`).
     pub const TIMELINES: &str = "time.timelines";
     /// Score holders: online players and tracked holders (`SUGGEST_SCORE_HOLDERS`).
@@ -88,12 +90,6 @@ pub mod suggest {
     pub const BANNED_IPS: &str = "bans.ips";
     /// Test instances (`TestCommand.suggestTestInstanceIds`).
     pub const TEST_INSTANCES: &str = "test.instances";
-    /// The default tick rate (`/tick rate`).
-    pub const TICK_RATE: &str = "tick.rate";
-    /// Step times (`/tick step`).
-    pub const TICK_STEP: &str = "tick.step";
-    /// Sprint times (`/tick sprint`).
-    pub const TICK_SPRINT: &str = "tick.sprint";
     /// Structure templates (`/place template`).
     pub const TEMPLATES: &str = "templates";
     /// Selected data packs (`DataPackCommand.SELECTED_PACKS`).

@@ -7,7 +7,7 @@ use crate::items::{self, Maps};
 use crate::table::Remap;
 use soulshale_protocol::Error;
 use soulshale_protocol::codec::{Reader, write_varint};
-use soulshale_protocol::components::{Ref, registry_refs};
+use soulshale_protocol::components::{Ref, registry_refs_in};
 
 /// The id tables entity data and particles need.
 pub(crate) struct Tables<'a> {
@@ -77,6 +77,39 @@ pub(crate) fn entity_data(r: &mut Reader<'_>, out: &mut Vec<u8>, t: &Tables<'_>)
         let keep = value_to_old(kind, r, &mut value, t, &mut refs)?;
         if keep && kind < OLD_SERIALIZERS {
             out.push(index);
+            write_varint(out, kind);
+            out.extend_from_slice(&value);
+        }
+    }
+    Err(Error::Invalid("entity data without end"))
+}
+
+/// [`entity_data`] between versions with the same serializers, re-indexed by the generated
+/// per-type layout of both versions (`ENTITY_DATA`: by newer index, the older index << 8 |
+/// older serializer). Items the older type lacks are left out; indices outside the layout (or
+/// of an entity type without one) are kept.
+pub(crate) fn entity_data_by_layout(
+    r: &mut Reader<'_>,
+    out: &mut Vec<u8>,
+    t: &Tables<'_>,
+    layout: Option<&[u16]>,
+) -> Result<()> {
+    let mut refs = Vec::new();
+    for _ in 0..256 {
+        let index = r.u8()?;
+        if index == 0xff {
+            out.push(0xff);
+            return Ok(());
+        }
+        let kind = r.varint()?;
+        let mut value = Vec::new();
+        let keep = value_to_old(kind, r, &mut value, t, &mut refs)?;
+        let target = match layout.and_then(|l| l.get(usize::from(index))) {
+            Some(&m) => (m != u16::MAX).then(|| u8::try_from(m >> 8).unwrap_or(0xff)),
+            None => Some(index),
+        };
+        if keep && let Some(old) = target {
+            out.push(old);
             write_varint(out, kind);
             out.extend_from_slice(&value);
         }
@@ -185,7 +218,7 @@ fn shared_codec(
 ) -> Result<()> {
     refs.clear();
     let data = r.rest();
-    let len = registry_refs(component, data, refs)?;
+    let len = registry_refs_in(component, data, refs, &|c| t.maps.codec_type(c))?;
     let mut value = Vec::new();
     // Rewritten as the value of a patch-less component: only plain ids can occur.
     let slice = data.get(..len).ok_or(Error::UnexpectedEnd)?;

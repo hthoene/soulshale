@@ -623,7 +623,7 @@ echo "== benchmark instances (xtask loadtest and bench; running only during a ru
 # (vanilla-loadtest), Pumpkin (pumpkin-loadtest), and as proxies in front of 30901 Velocity
 # (velocity-loadtest) and soulshale-proxy (soulshale-proxy-loadtest). All share the settings of
 # `soulshale-bench props` (same seed, world type, difficulty and distances).
-VANILLA_VERSION=26.3
+VANILLA_VERSION=26.4
 VANILLA_SHA1=33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c
 # Release tag and its commit; `cargo xtask bench` reads both into the published results.
 PUMPKIN_TAG="0.2.2+26.3-26.60"
@@ -2444,9 +2444,9 @@ for kv in white-list=false enforce-whitelist=false gamemode=survival force-gamem
         || echo "$kv" >> "$props30100"
 done
 # Two lines with legacy colour codes, escaped for server.properties (\u00A7 = section sign):
-# "✦ Soulshale ✦ Minecraft 26.3" (gold, the name bold yellow, the version grey) and
+# "✦ Soulshale ✦ Minecraft 26.4" (gold, the name bold yellow, the version grey) and
 # "Survival world · resets every Monday" (green, the reset grey). Both fit the server list.
-motd30100='\u00A76\u2726 \u00A7e\u00A7lSoulshale\u00A76 \u2726 \u00A77Minecraft 26.3\n\u00A7aSurvival world \u00A77\u00B7 resets every Monday'
+motd30100='\u00A76\u2726 \u00A7e\u00A7lSoulshale\u00A76 \u2726 \u00A77Minecraft 26.4\n\u00A7aSurvival world \u00A77\u00B7 resets every Monday'
 if ! grep -qxF "motd=$motd30100" "$props30100"; then
     sed -i '/^motd=/d' "$props30100"
     printf 'motd=%s\n' "$motd30100" >> "$props30100"

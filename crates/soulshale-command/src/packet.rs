@@ -86,7 +86,13 @@ impl<C: Copy> Dispatcher<C> {
                         parser: ty.wire(),
                         // Providers named `minecraft:…` in `minecraft:command_suggestion_type`
                         // run on the client; the others ask the server.
-                        suggestions: n.suggests.map(Suggestions::named),
+                        suggestions: if n.literal_suggestions.is_empty() {
+                            n.suggests.map(Suggestions::named)
+                        } else {
+                            Some(Suggestions::Literal(
+                                n.literal_suggestions.iter().map(|&v| v.to_owned()).collect(),
+                            ))
+                        },
                     },
                 };
                 Some(WireNode {

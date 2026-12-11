@@ -1,6 +1,7 @@
-//! Packet test vectors captured from a Vanilla 26.3 server (offline mode, flat world, two
-//! clients joining, walking, turning, sneaking and leaving): every captured body must decode
-//! with our play decoders and encode back to the same bytes.
+//! Packet test vectors captured from the pinned Vanilla server by `cargo xtask vectors`
+//! (offline mode, flat world, two clients joining, walking, turning, sneaking, fighting and
+//! leaving): every captured body must decode with our play decoders and encode back to the
+//! same bytes.
 
 use std::path::Path;
 

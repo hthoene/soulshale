@@ -43,6 +43,9 @@ pub(crate) enum Out {
     Compression(i32),
     /// Encryption with this key and IV from here on (the 26.4 login).
     Encryption([u8; 16], [u8; 16]),
+    /// Encryption with this secret as key and IV from here on (the login before 26.4, for
+    /// clients of older versions).
+    LegacyEncryption([u8; 16]),
     /// Translate every packet from here for a client of an older version.
     Adapter(Box<ClientboundHalf>),
     /// The protocol state of the packets from here (for the packet tap).
@@ -819,6 +822,10 @@ impl Wire {
                 encoder.enable_encryption_iv(&key, &iv);
                 true
             }
+            Out::LegacyEncryption(secret) => {
+                encoder.enable_encryption(&secret);
+                true
+            }
             Out::Resume(state) => {
                 encoder.resume_encryption(&state);
                 true
@@ -1185,6 +1192,7 @@ pub(crate) async fn virtual_writer(
                 }
                 Out::Compression(_)
                 | Out::Encryption(..)
+                | Out::LegacyEncryption(_)
                 | Out::Resume(_)
                 | Out::State(_)
                 | Out::Player(..)

@@ -11,6 +11,7 @@
 //! cargo xtask golden check
 //! cargo xtask golden regen [--all] [--bulk] [<name>...]
 //! cargo xtask golden bless <scenario>...
+//! cargo xtask vectors
 //! cargo xtask parity fuzz [--seed N] [--count N] [--minutes N] [--adopt]
 //! cargo xtask parity replay <recording dir | port:name | port:latest>... [--ticks N]
 //! cargo xtask parity soak [--jobs N] [--minutes N] [<scenario>...]
@@ -68,6 +69,7 @@ mod realclients;
 mod robustness;
 mod roundtrip;
 mod size;
+mod vectors;
 mod version;
 mod weak;
 mod worldgen;
@@ -114,7 +116,7 @@ pub const USAGE: &str = "usage:
                                         [--binary FILE] [--profile P] [--work DIR] [--cache DIR]
       Real Minecraft Java clients against a local server built from this checkout (offline
       mode, RCON on port + 1; default port 25570): the supported older versions 1.20.1, 1.20.2,
-      1.20.4, 1.20.6, 1.21.1, 1.21.4, 1.21.5, 1.21.8, 26.1.2, 26.2 and the current 26.3. Each
+      1.20.4, 1.20.6, 1.21.1, 1.21.4, 1.21.5, 1.21.8, 26.1.2, 26.2, 26.3 and the current 26.4. Each
       client is downloaded from Mojang into <cache> (default the data cache's clients/, never
       the repository), runs in its own Xvfb display with software OpenGL and is played with
       xdotool: join, walk, break and place a block, inventory, chest, chat, /tp, nether
@@ -270,6 +272,10 @@ pub const USAGE: &str = "usage:
       lights the same blocks with Soulshale, replays the changes and compares the light a
       client receives after generation and after every batch. Writes
       target/light-sweep/summary.md. Runs nightly on soulshale-test2.
+  cargo xtask vectors
+      Record the packet test vectors (play packets, system chat texts, command trees and
+      suggestions in crates/*/tests/vectors) again from the pinned Vanilla server, with two
+      clients joining and playing; only files that exist are rewritten.
   cargo xtask golden bless <scenario>...|all
       Run the scenarios in Soulshale and store their traces as the expected goldens in
       crates/soulshale-test/goldens/blessed/ (intended differences, non-vanilla profiles).
@@ -524,6 +530,7 @@ fn main() -> ExitCode {
         ["golden", "check"] => golden::check(&repo_root()),
         ["golden", "regen", rest @ ..] => golden::regen(&repo_root(), rest),
         ["golden", "bless", names @ ..] => golden::bless(&repo_root(), names),
+        ["vectors"] => vectors::capture(&repo_root()),
         ["parity", "fuzz", rest @ ..] => parity::fuzz(&repo_root(), rest),
         ["parity", "replay", rest @ ..] => parity::replay(&repo_root(), rest),
         ["parity", "soak", rest @ ..] => parity::soak(&repo_root(), rest),

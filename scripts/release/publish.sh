@@ -2,7 +2,7 @@
 # Publishes a release end to end; every step is skipped when it is done already, so the script
 # can run again after a failure.
 #
-#   VERSION=0.1.0-beta.8 [MC=26.3] scripts/release/publish.sh
+#   VERSION=0.1.0-beta.8 [MC=26.4] scripts/release/publish.sh
 #
 # 1. Checks dev: Cargo.toml version and Minecraft id match, CHANGELOG.md has a section for the
 #    version, and CI passed on dev (on the dev commit itself, or on an earlier one when only files
