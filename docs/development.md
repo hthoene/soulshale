@@ -41,7 +41,7 @@ conflicts:
 | `cargo fmt --all` | Format. |
 | `cargo xtask lints` | Clippy with the clean-code ratchet: CI fails on any warning beyond `lint-baseline.toml` (see CONTRIBUTING.md). |
 | `cargo nextest run` | Tests (`.config/nextest.toml`; no fail-fast). |
-| `cargo nextest run --run-ignored all` | Including the bulk tests that CI runs nightly. |
+| `cargo nextest run --run-ignored all` | Including the bulk tests that CI runs nightly. The comparisons with Vanilla worlds need the worlds and their environment from `scripts/reference-worlds.sh` (`set -a; . <(scripts/reference-worlds.sh); set +a`). |
 | `cargo test --doc` | Doc tests (nextest does not run them). |
 | `cargo deny check` | Licences, advisories, duplicate and wildcard dependencies (`deny.toml`). |
 | `cargo xtask codegen [--check]` | Write the tables the build generates to `target/generated/` for reading (`--check`: only generate them). |
@@ -579,7 +579,8 @@ size; the changed baseline is part of the reviewed change, never edited by hand.
 first: the release profile stays at opt-level 3 with fat LTO, never opt-level `s`/`z`,
 `panic = "abort"` or packed executables.
 
-`.github/workflows/nightly.yml` records missing bulk goldens and runs the ignored bulk tests (with
-Java 25 and a goldens cache), a
+`.github/workflows/nightly.yml` records missing bulk goldens, makes the Vanilla reference worlds
+(`scripts/reference-worlds.sh`, cached) and runs the ignored bulk tests (with Java 25 and a goldens
+cache), a
 release build and the fuzz targets (`scripts/fuzz.sh`, corpus cached between nights) once a
 night.

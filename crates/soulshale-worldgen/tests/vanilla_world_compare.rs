@@ -92,11 +92,11 @@ impl BlockLevel for Grid<'_> {
 }
 
 #[test]
-#[ignore = "needs a Vanilla world (SOULSHALE_COMPARE_WORLD)"]
+#[ignore = "needs a Vanilla world (SOULSHALE_COMPARE_WORLD, scripts/reference-worlds.sh)"]
 fn compare_with_vanilla_world() {
-    let Some(dir) = env("SOULSHALE_COMPARE_WORLD").map(PathBuf::from) else {
-        return;
-    };
+    let dir = env("SOULSHALE_COMPARE_WORLD")
+        .map(PathBuf::from)
+        .expect("SOULSHALE_COMPARE_WORLD: make a world with scripts/reference-worlds.sh");
     let seed: i64 = env("SOULSHALE_COMPARE_SEED")
         .expect("SOULSHALE_COMPARE_SEED")
         .parse()
@@ -359,21 +359,22 @@ fn compare_with_vanilla_world() {
                 .as_ref()
                 .map(|agree| load(agree, pos).expect("chunk in second Vanilla world"));
             let mut diff = 0u64;
-            for (si, (a, b)) in ours
+            // Through `section_blocks`: generated chunks may hold their blocks densely.
+            for si in 0..ours
                 .chunk
-                .sections()
-                .iter()
-                .zip(vanilla.chunk.sections())
-                .enumerate()
+                .section_count()
+                .min(vanilla.chunk.section_count())
             {
+                let (a, b) = (
+                    ours.chunk.section_blocks(si),
+                    vanilla.chunk.section_blocks(si),
+                );
+                let c = agreed.as_ref().map(|c| c.chunk.section_blocks(si));
                 for y in 0..16 {
                     for lz in 0..16 {
                         for lx in 0..16 {
                             let (sa, sb) = (a.block(lx, y, lz), b.block(lx, y, lz));
-                            if agreed
-                                .as_ref()
-                                .is_some_and(|c| c.chunk.sections()[si].block(lx, y, lz) != sb)
-                            {
+                            if c.as_ref().is_some_and(|c| c.block(lx, y, lz) != sb) {
                                 continue;
                             }
                             total += 1;
