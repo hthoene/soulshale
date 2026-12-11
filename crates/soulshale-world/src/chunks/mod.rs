@@ -83,7 +83,7 @@ use std::time::{Duration, Instant};
 
 use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_base::{BlockPos, ChunkPos};
-use soulshale_chunk::light::{ChunkLight, LightNibbles};
+use soulshale_chunk::light::ChunkLight;
 use soulshale_chunk::slots::{
     ChunkCodec, ChunkGenerator, ChunkStore, Completion, CompletionTarget, DimensionId, LightEngine,
     Neighbours, Priority, RecordKey, RecordMeta, StoreOp, StoreResult, Token, WorldInfo,

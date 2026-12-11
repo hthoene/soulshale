@@ -30,8 +30,8 @@
 //! of the neighbour below (`SkyLightEngine.propagateFromEmptySections`). Every path of light
 //! within 15 steps of such a section stays in air of the 3 × 3 chunk area whose columns are
 //! sky sources in every row or in none, so these rules give the same levels as plain
-//! propagation, cell by cell (the light sweep's sky platforms check it). Only the sections sent
-//! with data differ: ours are the ones up to the chunk's highest section with blocks.
+//! propagation, cell by cell (the light sweep's sky platforms check it). Each chunk keeps the
+//! layers Vanilla keeps (`kept`), so the chunk and light packets carry the same layers.
 #![forbid(unsafe_code)]
 #![allow(
     clippy::cast_possible_truncation,
@@ -39,6 +39,7 @@
 )]
 
 mod facts;
+mod kept;
 mod update;
 
 use soulshale_base::jcast;
@@ -133,6 +134,19 @@ impl LightEngine for BfsLightEngine {
         for target in targets {
             let center = target.pos;
             let origin = ChunkPos::new(center.x - 1, center.z - 1);
+            // The layers the chunk keeps (its neighbours count once their light started), and
+            // those its blocks add to its lit neighbours.
+            let kept = kept::kept_layers((0..9).filter_map(|i| {
+                let pos = grid_pos(origin, 3, i);
+                if pos == center {
+                    return Some(&target.chunk);
+                }
+                neighbours
+                    .get(pos)
+                    .filter(|c| c.status >= soulshale_chunk::ChunkStatus::InitializeLight)
+                    .map(|c| &c.chunk)
+            }));
+            let added = kept::kept_layers([&target.chunk]);
             let result = {
                 let mut chunks = [None; 9];
                 for (i, slot) in chunks.iter_mut().enumerate() {
@@ -149,12 +163,10 @@ impl LightEngine for BfsLightEngine {
                 grid.fill_sky_sources(self.has_sky, |i| i == 4);
                 grid.seed_block_sources(|i| i == 4);
                 grid.run();
-                let store = grid.store[4];
                 let light = grid.light();
                 self.buffers.give(grid.buffers());
-                (light, store)
+                light
             };
-            let (result, store) = result;
             for (i, light) in result.into_iter().enumerate() {
                 let Some(light) = light else { continue };
                 let pos = grid_pos(origin, 3, i);
@@ -162,19 +174,14 @@ impl LightEngine for BfsLightEngine {
                     target.chunk.light_mut().merge_max(&light);
                 } else if let Some(chunk) = neighbours.get_mut(pos) {
                     chunk.chunk.light_mut().merge_max(&light);
+                    if chunk.light_on {
+                        kept::fit(chunk.chunk.light_mut(), &added, self.has_sky, false);
+                    }
                 }
             }
-            // The whole 3 × 3 area is known here: the layers below and above the world the
-            // chunk keeps no light in go (later merges keep them absent).
-            let light = target.chunk.light_mut();
-            let top = light.block().len() - 1;
-            if !store[0] {
-                light.block_mut()[0] = LightNibbles::Absent;
-                light.sky_mut()[0] = LightNibbles::Absent;
-            }
-            if !store[1] {
-                light.block_mut()[top] = LightNibbles::Absent;
-            }
+            // The whole 3 × 3 area is known here: the chunk keeps exactly these layers (later
+            // merges keep the others absent).
+            kept::fit(target.chunk.light_mut(), &kept, self.has_sky, true);
             target.light_on = true;
         }
     }
@@ -234,6 +241,12 @@ impl BfsLightEngine {
             if pos.chessboard_distance(center) > 1 {
                 continue;
             }
+            let kept = kept::kept_layers(
+                (-1..=1)
+                    .flat_map(|dz| (-1..=1).map(move |dx| ChunkPos::new(pos.x + dx, pos.z + dz)))
+                    .filter_map(|p| area.get(p))
+                    .map(|c| &c.chunk),
+            );
             let (Some(light), Some(chunk)) = (light, area.get_mut(pos)) else {
                 continue;
             };
@@ -269,6 +282,7 @@ impl BfsLightEngine {
                     };
                 }
             }
+            kept::fit(target, &kept, self.has_sky, true);
         }
     }
 }

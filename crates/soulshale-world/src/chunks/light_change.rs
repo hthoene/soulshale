@@ -26,20 +26,29 @@ impl LightChange {
         stamp: 0,
     };
 
-    /// The sections that differ between two light states of a chunk.
+    /// The sections whose levels differ between two light states of a chunk. A layer that
+    /// only comes or goes is no change (`LayerLightSectionStorage` reports the sections whose
+    /// levels it set): an absent block layer reads as 0, an absent sky layer as the data above.
     pub fn between(old: &ChunkLight, new: &ChunkLight) -> LightChange {
-        let diff = |a: &[LightNibbles], b: &[LightNibbles]| {
+        let diff = |a: &[LightNibbles], b: &[LightNibbles], sky: bool| {
+            let reads = |layers: &[LightNibbles], index: usize| match layers.get(index) {
+                Some(LightNibbles::Absent) | None if sky => {
+                    LightNibbles::sky_below(layers.get(index + 1..).unwrap_or(&[]))
+                }
+                Some(layer) => layer.clone(),
+                None => LightNibbles::Absent,
+            };
             let mut mask = SectionMask::default();
             for index in 0..a.len().max(b.len()).min(256) {
-                if a.get(index) != b.get(index) {
+                if a.get(index) != b.get(index) && !reads(a, index).same_levels(&reads(b, index)) {
                     mask.set(index);
                 }
             }
             mask
         };
         LightChange {
-            sky: diff(old.sky(), new.sky()),
-            block: diff(old.block(), new.block()),
+            sky: diff(old.sky(), new.sky(), true),
+            block: diff(old.block(), new.block(), false),
             stamp: 0,
         }
     }

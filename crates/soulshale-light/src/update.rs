@@ -33,7 +33,7 @@ use soulshale_chunk::light::{ChunkLight, LightNibbles, NIBBLE_BYTES};
 use soulshale_chunk::slots::{ChunkStatus, Neighbours, ProtoChunk};
 
 use crate::facts::LightFacts;
-use crate::{highest_filled_section, lowest_source};
+use crate::lowest_source;
 
 /// Marks a level that is not recomputed: the cells around the box and cells without a chunk.
 const FIXED: u8 = 0x80;
@@ -221,18 +221,10 @@ pub(crate) fn update(
     } else {
         update.recompute_boxes(has_sky, &changes, &switches);
     }
-    if has_sky {
-        for &pos in &chunks {
-            update.fit_sky_layers(pos);
-        }
-    }
-    // Whether a chunk keeps light below and above the world follows the bottom and top
-    // sections of the chunks around it: only changes there move it.
-    let mut around: Vec<ChunkPos> = changes
+    // The layers each chunk keeps follow the sections with blocks around it.
+    let mut around: Vec<ChunkPos> = chunks
         .iter()
-        .filter(|c| c.y - update.min_y < 16 || c.y - update.min_y >= update.height - 16)
-        .flat_map(|c| {
-            let pos = c.chunk();
+        .flat_map(|pos| {
             (-1..=1)
                 .flat_map(move |dz| (-1..=1).map(move |dx| ChunkPos::new(pos.x + dx, pos.z + dz)))
         })
@@ -240,7 +232,7 @@ pub(crate) fn update(
     around.sort_unstable();
     around.dedup();
     for pos in around {
-        update.fit_border_layers(pos, has_sky);
+        update.fit_kept(pos, has_sky);
     }
     // The changed columns' sky light sources follow their blocks again.
     if has_sky {
@@ -1222,71 +1214,26 @@ impl<'a> Update<'a> {
             .clear_sky_sources_reset(column);
     }
 
-    /// The layers below and above the world of a chunk that keeps no light there any more are
-    /// absent (Vanilla removes their data); a sky layer below the world the chunk keeps light in
-    /// starts as a copy of the bottom row of the layers above (`SkyLightSectionStorage
-    /// .createDataLayer`).
-    fn fit_border_layers(&mut self, pos: ChunkPos, has_sky: bool) {
+    /// Fits a chunk's layers to the ones it keeps (`crate::kept`): only adds layers unless the
+    /// whole 3 × 3 area around it is in the update.
+    fn fit_kept(&mut self, pos: ChunkPos, has_sky: bool) {
         let Some(chunk) = self.chunk(pos) else {
             return;
         };
-        if !self.area_complete(pos) {
-            return;
-        }
-        let store = self.store(pos);
-        let current = self.light_of(chunk);
-        let top = current.block().len() - 1;
-        let mut changes = Vec::new();
-        if !store[0] && current.block()[0] != LightNibbles::Absent {
-            changes.push((Kind::Block, 0, LightNibbles::Absent));
-        }
-        if !store[1] && current.block()[top] != LightNibbles::Absent {
-            changes.push((Kind::Block, top, LightNibbles::Absent));
-        }
-        if has_sky {
-            let absent = current.sky()[0] == LightNibbles::Absent;
-            if !store[0] && !absent {
-                changes.push((Kind::Sky, 0, LightNibbles::Absent));
-            }
-        }
-        if changes.is_empty() {
+        let complete = self.area_complete(pos);
+        let kept = crate::kept::kept_layers(
+            (-1..=1)
+                .flat_map(|dz| (-1..=1).map(move |dx| ChunkPos::new(pos.x + dx, pos.z + dz)))
+                .filter_map(|p| self.chunk(p))
+                .map(|c| &c.chunk),
+        );
+        if !crate::kept::misfit(self.light_of(chunk), &kept, has_sky, complete) {
             return;
         }
         let light = self
             .light
             .entry(pos)
             .or_insert_with(|| chunk.chunk.light().clone());
-        for (kind, index, layer) in changes {
-            match kind {
-                Kind::Sky => light.sky_mut()[index] = layer,
-                Kind::Block => light.block_mut()[index] = layer,
-            }
-        }
-    }
-
-    /// Sky light layers above the highest section with blocks are absent (full sky light), the
-    /// ones at and below it hold data: follows a change of the highest section.
-    fn fit_sky_layers(&mut self, pos: ChunkPos) {
-        let Some(chunk) = self.chunk(pos) else {
-            return;
-        };
-        let highest = highest_filled_section(&chunk.chunk);
-        for section in 0..chunk.chunk.section_count() {
-            let above = highest.is_none_or(|highest| section > highest);
-            let current = self.light_of(chunk);
-            let absent = current.sky()[section + 1] == LightNibbles::Absent;
-            if above == absent {
-                continue;
-            }
-            let layer = if above {
-                LightNibbles::Absent
-            } else {
-                layer_of(&view(current, Kind::Sky, section + 1).to_bytes())
-            };
-            self.light
-                .entry(pos)
-                .or_insert_with(|| chunk.chunk.light().clone())
-                .sky_mut()[section + 1] = layer;
-        }
+        crate::kept::fit(light, &kept, has_sky, complete);
     }
 }

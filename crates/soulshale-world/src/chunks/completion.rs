@@ -289,18 +289,9 @@ impl Chunks {
                         let current = Arc::make_mut(current);
                         let light = current.chunk.light_mut();
                         light.merge_max(target.chunk.light());
-                        // The layers below and above the world the chunk keeps no light in,
-                        // which the step found from the whole area around it, go.
-                        let lit = target.chunk.light();
-                        let top = lit.block().len() - 1;
-                        for index in [0, top] {
-                            if lit.block()[index] == LightNibbles::Absent {
-                                light.block_mut()[index] = LightNibbles::Absent;
-                            }
-                        }
-                        if lit.sky().first() == Some(&LightNibbles::Absent) {
-                            light.sky_mut()[0] = LightNibbles::Absent;
-                        }
+                        // The chunk keeps the layers the step found from the whole area
+                        // around it.
+                        light.adopt_layers(target.chunk.light(), true);
                         current.chunk.adopt_packed_blocks(&target.chunk);
                         current.light_on = true;
                         if current.biome_retrogen && !target.biome_retrogen {
@@ -559,9 +550,18 @@ impl Chunks {
             };
             let change = LightChange::between(current.chunk.light(), &light);
             if change.is_empty() {
-                // Only the sky light sources' state changed: nothing to save or send.
+                // Only the sky light sources' state or the kept layers changed: no light
+                // update to send; new layers go out with the chunk's next packet and save.
+                let layers = !current.chunk.light().same_layers(&light);
                 if *current.chunk.light() != light {
                     *Arc::make_mut(current).chunk.light_mut() = light;
+                }
+                if layers {
+                    let full = current.status == ChunkStatus::Full;
+                    holder.touch(pos, &mut self.changed);
+                    if full {
+                        note_light(&mut self.light_changes, &mut self.light_stamp, pos, &change);
+                    }
                 }
                 continue;
             }
@@ -583,10 +583,13 @@ impl Chunks {
         let Some(current) = holder.chunk.as_mut() else {
             return;
         };
-        Arc::make_mut(current)
-            .chunk
-            .light_mut()
-            .merge_max(from.chunk.light());
+        let light = Arc::make_mut(current).chunk.light_mut();
+        light.merge_max(from.chunk.light());
+        // Layers the blocks of the chunk lit next to it added (a copy from before the
+        // neighbour's own light step keeps the layers it started with).
+        if from.light_on {
+            light.adopt_layers(from.chunk.light(), false);
+        }
         let full = current.status == ChunkStatus::Full;
         holder.touch(pos, &mut self.changed);
         if full {
