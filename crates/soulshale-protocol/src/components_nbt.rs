@@ -657,6 +657,14 @@ fn schema(name: &str) -> Option<S> {
                 ])
             }
         }
+        _ => return schema_more(name),
+    })
+}
+
+/// [`schema`] for the component types from `equippable` to `written_book_content`.
+#[inline]
+fn schema_more(name: &str) -> Option<S> {
+    Some(match name {
         "equippable" => {
             const {
                 S::Record(&[
@@ -778,6 +786,14 @@ fn schema(name: &str) -> Option<S> {
             const { S::Record(&[req("material", TRIM_MATERIAL), req("pattern", TRIM_PATTERN)]) }
         }
         "provides_trim_material" => const { TRIM_MATERIAL },
+        _ => return schema_rest(name),
+    })
+}
+
+/// [`schema`] for the component types from `entity_data` on.
+#[inline]
+fn schema_rest(name: &str) -> Option<S> {
+    Some(match name {
         "entity_data" => const { S::Typed("minecraft:entity_type") },
         "block_entity_data" => const { S::Typed("minecraft:block_entity_type") },
         "instrument" => {

@@ -18,7 +18,7 @@ pub struct VehicleEvent<'a> {
 impl<'a> Event<'a> for VehicleEvent<'a> {
     type Raw = abi::events::VehicleEvent;
 
-    fn wrap(raw: &'a mut abi::events::VehicleEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::VehicleEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -59,7 +59,7 @@ pub struct VehicleDamageEvent<'a> {
 impl<'a> Event<'a> for VehicleDamageEvent<'a> {
     type Raw = abi::events::VehicleDamageEvent;
 
-    fn wrap(raw: &'a mut abi::events::VehicleDamageEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::VehicleDamageEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -115,7 +115,7 @@ pub struct VehicleMoveEvent<'a> {
 impl<'a> Event<'a> for VehicleMoveEvent<'a> {
     type Raw = abi::events::VehicleMoveEvent;
 
-    fn wrap(raw: &'a mut abi::events::VehicleMoveEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::VehicleMoveEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -161,7 +161,7 @@ pub struct VehicleBlockEvent<'a> {
 impl<'a> Event<'a> for VehicleBlockEvent<'a> {
     type Raw = abi::events::VehicleBlockEvent;
 
-    fn wrap(raw: &'a mut abi::events::VehicleBlockEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::VehicleBlockEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -207,7 +207,7 @@ pub struct VehicleCollisionEvent<'a> {
 impl<'a> Event<'a> for VehicleCollisionEvent<'a> {
     type Raw = abi::events::VehicleCollisionEvent;
 
-    fn wrap(raw: &'a mut abi::events::VehicleCollisionEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::VehicleCollisionEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 

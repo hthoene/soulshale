@@ -44,22 +44,7 @@ fn entity_action(
             if !usable {
                 return;
             }
-            // `handleAttack` runs when the packet arrives: the attacker as it was then.
-            soulshale_game::mob::attack::with_attack_pose(ents, player, &pose, |ents| {
-                let Some(target) = attack_target(level, ents, player, network_id) else {
-                    return;
-                };
-                if player_entity_event(env.hooks, ents, player, target, None) {
-                    return;
-                }
-                // The part the player hit takes the damage (`EnderDragon.hurt(part)`).
-                if let Some(i) = dragon::part_of(ents, target, network_id)
-                    && let Some(s) = ents.mob_mut(target).and_then(|m| m.boss.dragon_mut())
-                {
-                    s.hit_part = Some(i);
-                }
-                item_use::attack_entity(level, ents, env, cx, player, target);
-            });
+            attack(level, ents, env, cx, player, network_id, &pose);
         }
         EntityAction::Interact {
             entity,
@@ -67,94 +52,20 @@ fn entity_action(
             sneaking,
             location,
         } => {
-            let Some(target) = in_reach_bordered(level, ents, player, entity) else {
-                return;
-            };
-            if player_entity_event(env.hooks, ents, player, target, Some((hand, location))) {
-                return;
-            }
-            // `handleInteract`: the stack before the interaction for
-            // `player_interacted_with_entity`.
-            let interacted = TriggerKind::PLAYER_INTERACTED_WITH_ENTITY;
-            let used =
-                view::listens(ents, player, interacted).then(|| animal::held(ents, player, hand));
-            // The target as it was, for a target the interaction removes (a bucketed fish
-            // still matches: Vanilla passes the removed entity object).
-            let before = used
-                .is_some()
-                .then(|| view::snapshot(ents, target))
-                .flatten();
-            // `Player.interactOn`: a spectator only opens menus.
-            let spectator = ents
-                .player(player)
-                .is_none_or(|p| p.game_mode == GameMode::Spectator);
-            let knot = ents
-                .store
-                .get(target)
-                .is_some_and(|e| e.kind() == ids::LEASH_KNOT);
-            let r = if spectator && (knot || ents.decor(target).is_some()) {
-                animal::Interaction::Pass
-            } else if knot {
-                tame::knot_interact(ents, env, &mut cx.discarded, player, target, hand, sneaking)
-            } else if ents.decor(target).is_some() {
-                soulshale_game::decoration::interact(
-                    level, ents, env, cx, player, target, hand, sneaking,
-                )
-            } else if ents
-                .mob(target)
-                .is_some_and(|m| m.kind == soulshale_game::mob::Kind::ArmorStand && m.is_alive())
-                && let r @ (animal::Interaction::Success | animal::Interaction::Consume) =
-                    soulshale_game::decoration::stand::interact(
-                        ents, env, player, target, hand, location,
-                    )
-            {
-                r
-            } else {
-                animal::interact_on(level, ents, env, cx, player, target, hand, sneaking)
-            };
-            if r.consumes()
-                && let Some(used) = used
-            {
-                view::fire(ents, player, interacted, |ents| {
-                    Event::EntityItem(interacted, view::snapshot(ents, target).or(before), used)
-                });
-            }
-            if r == animal::Interaction::Success
-                && let Some(p) = ents.player_mut(player)
-            {
-                // `swingAndResetAttackStrength`.
-                p.survival.attack_ticker = 0;
-            }
+            interact(
+                level,
+                ents,
+                env,
+                cx,
+                player,
+                (entity, hand, sneaking, location),
+            );
         }
         EntityAction::HitBlock(pos, state) => {
             if !usable {
                 return;
             }
-            // `EnchantmentHelper.onHitBlock(level, mainHand, player, player, MAINHAND,
-            // atCenterOf(pos), state)`.
-            let Some(weapon) = ents
-                .player(player)
-                .map(|p| p.inventory.selected_item().clone())
-            else {
-                return;
-            };
-            soulshale_game::mob::attack::hit_block_effects(
-                level,
-                ents,
-                env,
-                cx,
-                &weapon,
-                player,
-                Some(player),
-                Some(soulshale_game::item::EquipmentSlot::MainHand),
-                pos,
-                state,
-                Vec3::new(
-                    f64::from(pos.x) + 0.5,
-                    f64::from(pos.y) + 0.5,
-                    f64::from(pos.z) + 0.5,
-                ),
-            );
+            hit_block(level, ents, env, cx, player, pos, state);
         }
         EntityAction::Punch => {
             // `handlePunch`: `resetAttackStrengthTicker` (also for spectators).
@@ -255,6 +166,141 @@ fn entity_action(
             }
         }
     }
+}
+
+/// `handleAttack` of `player` on the entity (or dragon part) `network_id`.
+fn attack(
+    level: &Level,
+    ents: &mut Entities,
+    env: &mut soulshale_game::survival::player::Env<'_>,
+    cx: &mut MobContext,
+    player: EntityId,
+    network_id: i32,
+    pose: &soulshale_game::player::AttackPose,
+) {
+    // `handleAttack` runs when the packet arrives: the attacker as it was then.
+    soulshale_game::mob::attack::with_attack_pose(ents, player, pose, |ents| {
+        let Some(target) = attack_target(level, ents, player, network_id) else {
+            return;
+        };
+        if player_entity_event(env.hooks, ents, player, target, None) {
+            return;
+        }
+        // The part the player hit takes the damage (`EnderDragon.hurt(part)`).
+        if let Some(i) = dragon::part_of(ents, target, network_id)
+            && let Some(s) = ents.mob_mut(target).and_then(|m| m.boss.dragon_mut())
+        {
+            s.hit_part = Some(i);
+        }
+        item_use::attack_entity(level, ents, env, cx, player, target);
+    });
+}
+
+/// `handleInteract` of `player` on the entity `entity` with `hand`, sneaking or not, at
+/// `location` on it.
+fn interact(
+    level: &Level,
+    ents: &mut Entities,
+    env: &mut soulshale_game::survival::player::Env<'_>,
+    cx: &mut MobContext,
+    player: EntityId,
+    (entity, hand, sneaking, location): (
+        i32,
+        soulshale_protocol::packets::play::serverbound::Hand,
+        bool,
+        Vec3,
+    ),
+) {
+    let Some(target) = in_reach_bordered(level, ents, player, entity) else {
+        return;
+    };
+    if player_entity_event(env.hooks, ents, player, target, Some((hand, location))) {
+        return;
+    }
+    // `handleInteract`: the stack before the interaction for
+    // `player_interacted_with_entity`.
+    let interacted = TriggerKind::PLAYER_INTERACTED_WITH_ENTITY;
+    let used = view::listens(ents, player, interacted).then(|| animal::held(ents, player, hand));
+    // The target as it was, for a target the interaction removes (a bucketed fish
+    // still matches: Vanilla passes the removed entity object).
+    let before = used
+        .is_some()
+        .then(|| view::snapshot(ents, target))
+        .flatten();
+    // `Player.interactOn`: a spectator only opens menus.
+    let spectator = ents
+        .player(player)
+        .is_none_or(|p| p.game_mode == GameMode::Spectator);
+    let knot = ents
+        .store
+        .get(target)
+        .is_some_and(|e| e.kind() == ids::LEASH_KNOT);
+    let r = if spectator && (knot || ents.decor(target).is_some()) {
+        animal::Interaction::Pass
+    } else if knot {
+        tame::knot_interact(ents, env, &mut cx.discarded, player, target, hand, sneaking)
+    } else if ents.decor(target).is_some() {
+        soulshale_game::decoration::interact(level, ents, env, cx, player, target, hand, sneaking)
+    } else if ents
+        .mob(target)
+        .is_some_and(|m| m.kind == soulshale_game::mob::Kind::ArmorStand && m.is_alive())
+        && let r @ (animal::Interaction::Success | animal::Interaction::Consume) =
+            soulshale_game::decoration::stand::interact(ents, env, player, target, hand, location)
+    {
+        r
+    } else {
+        animal::interact_on(level, ents, env, cx, player, target, hand, sneaking)
+    };
+    if r.consumes()
+        && let Some(used) = used
+    {
+        view::fire(ents, player, interacted, |ents| {
+            Event::EntityItem(interacted, view::snapshot(ents, target).or(before), used)
+        });
+    }
+    if r == animal::Interaction::Success
+        && let Some(p) = ents.player_mut(player)
+    {
+        // `swingAndResetAttackStrength`.
+        p.survival.attack_ticker = 0;
+    }
+}
+
+/// The enchantment effects of the weapon of `player` hitting the block `state` at `pos`.
+fn hit_block(
+    level: &Level,
+    ents: &mut Entities,
+    env: &mut soulshale_game::survival::player::Env<'_>,
+    cx: &mut MobContext,
+    player: EntityId,
+    pos: BlockPos,
+    state: soulshale_data::block::BlockState,
+) {
+    // `EnchantmentHelper.onHitBlock(level, mainHand, player, player, MAINHAND,
+    // atCenterOf(pos), state)`.
+    let Some(weapon) = ents
+        .player(player)
+        .map(|p| p.inventory.selected_item().clone())
+    else {
+        return;
+    };
+    soulshale_game::mob::attack::hit_block_effects(
+        level,
+        ents,
+        env,
+        cx,
+        &weapon,
+        player,
+        Some(player),
+        Some(soulshale_game::item::EquipmentSlot::MainHand),
+        pos,
+        state,
+        Vec3::new(
+            f64::from(pos.x) + 0.5,
+            f64::from(pos.y) + 0.5,
+            f64::from(pos.z) + 0.5,
+        ),
+    );
 }
 
 /// The entity (or dragon part) with `network_id` other than `player` and its box: a dragon

@@ -206,6 +206,7 @@ impl Chunks {
         // Stored light that is not trusted is computed again (Vanilla: `isLightOn`): the
         // chunk runs the light steps again, the holder keeps its stored status.
         let mut relit_from = None;
+        let retrogen = chunk.biome_retrogen;
         // So does a chunk whose biomes per block wait for the noise biomes around it (stored
         // before 26.4): the light step, which has them, zooms its biomes.
         if chunk.status > ChunkStatus::Features && (!chunk.light_on || chunk.biome_retrogen) {
@@ -223,6 +224,7 @@ impl Chunks {
             holder.busy = false;
             holder.entities_stored = entities_stored;
             holder.relit_from = relit_from;
+            holder.retrogen = retrogen;
             if dirty {
                 holder.touch(pos, &mut self.changed);
             }

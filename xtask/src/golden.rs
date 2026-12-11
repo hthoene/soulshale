@@ -461,41 +461,10 @@ pub fn regen(root: &Path, args: &[&str]) -> Result<()> {
             .iter()
             .filter(|e| matches!(e.source, Source::Scenario(_)))
             .collect();
-        // Every scenario starts its own Vanilla server; spread them over a few JVMs.
-        let jvms = std::thread::available_parallelism()
-            .map_or(1, |n| (n.get() / 4).max(1))
-            .min(scenarios.len().div_ceil(4).max(1));
-        let chunks: Vec<Vec<&Entry>> = (0..jvms)
-            .map(|i| scenarios.iter().skip(i).step_by(jvms).copied().collect())
-            .collect();
         let started = std::time::SystemTime::now();
-        let recorded = std::thread::scope(|s| {
-            let handles: Vec<_> = chunks
-                .iter()
-                .filter(|c| !c.is_empty())
-                .map(|chunk| {
-                    s.spawn(move || {
-                        let mut cmd = java("dev.soulshale.extractor.golden.ScenarioRecorder");
-                        for e in chunk {
-                            if let Source::Scenario(p) = &e.source {
-                                cmd.arg(p).arg(&e.out);
-                            }
-                        }
-                        run(&mut cmd)
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| {
-                    h.join()
-                        .map_err(|_| "recorder thread panicked".to_owned())?
-                })
-                .collect::<Result<Vec<()>>>()
-        });
         // A recorder that died (e.g. killed for memory) loses only its own scenarios: the
         // keys of the goldens the other recorders wrote are kept.
-        if let Err(e) = recorded {
+        if let Err(e) = record_scenarios(&java, &scenarios) {
             let fresh = |e: &Entry| {
                 std::fs::metadata(&e.out)
                     .and_then(|m| m.modified())
@@ -547,6 +516,42 @@ pub fn regen(root: &Path, args: &[&str]) -> Result<()> {
         ));
     }
     check(root)
+}
+
+/// Records the `scenarios` with the `ScenarioRecorder`, spread over a few JVMs.
+fn record_scenarios(java: &(impl Fn(&str) -> Command + Sync), scenarios: &[&Entry]) -> Result<()> {
+    // Every scenario starts its own Vanilla server; spread them over a few JVMs.
+    let jvms = std::thread::available_parallelism()
+        .map_or(1, |n| (n.get() / 4).max(1))
+        .min(scenarios.len().div_ceil(4).max(1));
+    let chunks: Vec<Vec<&Entry>> = (0..jvms)
+        .map(|i| scenarios.iter().skip(i).step_by(jvms).copied().collect())
+        .collect();
+    std::thread::scope(|s| {
+        let handles: Vec<_> = chunks
+            .iter()
+            .filter(|c| !c.is_empty())
+            .map(|chunk| {
+                s.spawn(move || {
+                    let mut cmd = java("dev.soulshale.extractor.golden.ScenarioRecorder");
+                    for e in chunk {
+                        if let Source::Scenario(p) = &e.source {
+                            cmd.arg(p).arg(&e.out);
+                        }
+                    }
+                    run(&mut cmd)
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| {
+                h.join()
+                    .map_err(|_| "recorder thread panicked".to_owned())?
+            })
+            .collect::<Result<Vec<()>>>()
+    })
+    .map(|_| ())
 }
 
 /// Vanilla recordings of a fresh-site scenario at most (`world.generated`, #406).

@@ -2,8 +2,8 @@
 
 use super::clients::touch_orb;
 use super::{COMMAND_SERVER, ChunkBlocks, GameWorld, ITEM_LIFETIME, MIN_Y, PACK};
-use soulshale_base::BlockPos;
-use soulshale_data::entity::ids;
+use soulshale_base::{BlockPos, Vec3};
+use soulshale_data::entity::{EntityTypeId, ids};
 use soulshale_game::block::falling;
 use soulshale_game::entities::is_mob_kind;
 use soulshale_game::item_entity::ItemData;
@@ -120,134 +120,10 @@ impl GameWorld {
                 continue;
             }
             if kind == ids::ITEM {
-                let level = &mut self.level;
-                let (types, facts) = PACK.get().expect("installed");
-                let mut ents = std::mem::take(&mut level.entities);
-                // `baseTick` handles the portal before the item moves (as the server's
-                // `WorldMobs`; the scenario level is the overworld).
-                if soulshale_game::portal::tick_portal(
-                    level,
-                    &mut ents,
-                    id,
-                    false,
-                    &mut self.mobs.travel,
-                ) {
-                    level.entities = ents;
-                    self.portal_travel_now();
-                    continue;
-                }
-                let burn = {
-                    let raining = |pos| level.is_raining_at(pos);
-                    soulshale_server::tick_item(
-                        &mut ents,
-                        level,
-                        id,
-                        MIN_Y,
-                        soulshale_server::ItemSettings {
-                            lifetime: ITEM_LIFETIME,
-                            merge_radius: 0.5,
-                            idle_interval: 1,
-                        },
-                        &mut self.item_scratch,
-                        &soulshale_game::item_entity::FireWorld {
-                            blocks: &ChunkBlocks(&level.chunks, &level.block_entities),
-                            facts,
-                            types,
-                            raining_at: &raining,
-                            reacts: &|s| level.has_entity_inside(s),
-                            veto: None,
-                        },
-                    )
-                };
-                level.entities = ents;
-                if !burn.is_none() {
-                    soulshale_game::item_entity::burn_effects(level, id, burn);
-                }
-                self.enter_portals(id);
+                self.tick_item_entity(id);
                 continue;
             }
-            let is_mob = is_mob_kind(kind);
-            let is_special = mob::boss::special::is_special_kind(kind);
-            let is_minecart = MinecartKind::of(kind).is_some();
-            let is_boat = soulshale_game::vehicle::BoatKind::of(kind).is_some();
-            let is_missile = soulshale_game::mob::missile::is_missile_kind(kind);
-            let is_decor = soulshale_game::decoration::ticks(kind);
-            if !is_mob
-                && !is_special
-                && !is_minecart
-                && !is_boat
-                && !is_missile
-                && !is_decor
-                && !projectile::is_arrow_kind(kind)
-                && kind != ids::EXPERIENCE_ORB
-                && kind != ids::AREA_EFFECT_CLOUD
-            {
-                continue;
-            }
-            if !self
-                .level
-                .is_block_ticking(BlockPos::containing(pos.x, pos.y, pos.z).chunk())
-            {
-                continue;
-            }
-            // `baseTick` handles the portal first (as the server's `WorldMobs`; throwables
-            // inside their own tick).
-            let throwable = is_missile
-                && self
-                    .level
-                    .entities
-                    .missile(id)
-                    .is_some_and(|d| d.kind.is_throwable());
-            if !throwable {
-                let mut ents = std::mem::take(&mut self.level.entities);
-                let leaves = soulshale_game::portal::tick_portal(
-                    &self.level,
-                    &mut ents,
-                    id,
-                    false,
-                    &mut self.mobs.travel,
-                );
-                self.level.entities = ents;
-                if leaves {
-                    self.portal_travel_now();
-                    continue;
-                }
-            }
-            if kind == ids::EXPERIENCE_ORB {
-                soulshale_game::entities::tick_entity(&mut self.level, id, kind);
-                self.enter_portals(id);
-                continue;
-            }
-            self.with_env(|level, ents, env, cx| {
-                if is_mob {
-                    mob::tick(level, ents, env, cx, id);
-                } else if is_special {
-                    mob::boss::special::tick(level, ents, env, cx, id);
-                } else if is_minecart {
-                    minecart::tick(level, ents, env, cx, id);
-                } else if is_boat {
-                    soulshale_game::vehicle::tick_boat(level, ents, env, cx, id);
-                } else if projectile::is_arrow_kind(kind) {
-                    projectile::tick_arrow(level, ents, env, cx, id);
-                } else if is_missile {
-                    soulshale_game::mob::missile::tick(level, ents, env, cx, id);
-                } else if is_decor {
-                    soulshale_game::decoration::tick(level, ents, env, cx, id);
-                } else {
-                    soulshale_game::effect::cloud::tick(level, ents, env, cx, id);
-                }
-            });
-            if !self.mobs.actions.is_empty() {
-                self.apply_actions();
-            }
-            if !throwable {
-                self.enter_portals(id);
-            }
-            let ents = &mut self.level.entities;
-            if ents.mob(id).is_some_and(|m| m.removed) {
-                ents.despawn(id);
-            }
-            self.finish_removals();
+            self.tick_other_entity(id, kind, pos);
         }
         self.ride_walk = walk;
         // Leads after the entities (`WorldMobs` of the server): orphaned leads, gone knots.
@@ -267,6 +143,138 @@ impl GameWorld {
         }
         self.mobs.gateways.clear();
         self.spawn_drops();
+    }
+
+    /// [`Self::tick_entities`] of an item entity: its portal, then its tick (merging, fire,
+    /// despawn).
+    #[inline]
+    fn tick_item_entity(&mut self, id: EntityId) {
+        let level = &mut self.level;
+        let (types, facts) = PACK.get().expect("installed");
+        let mut ents = std::mem::take(&mut level.entities);
+        // `baseTick` handles the portal before the item moves (as the server's
+        // `WorldMobs`; the scenario level is the overworld).
+        if soulshale_game::portal::tick_portal(level, &mut ents, id, false, &mut self.mobs.travel) {
+            level.entities = ents;
+            self.portal_travel_now();
+            return;
+        }
+        let burn = {
+            let raining = |pos| level.is_raining_at(pos);
+            soulshale_server::tick_item(
+                &mut ents,
+                level,
+                id,
+                MIN_Y,
+                soulshale_server::ItemSettings {
+                    lifetime: ITEM_LIFETIME,
+                    merge_radius: 0.5,
+                    idle_interval: 1,
+                },
+                &mut self.item_scratch,
+                &soulshale_game::item_entity::FireWorld {
+                    blocks: &ChunkBlocks(&level.chunks, &level.block_entities),
+                    facts,
+                    types,
+                    raining_at: &raining,
+                    reacts: &|s| level.has_entity_inside(s),
+                    veto: None,
+                },
+            )
+        };
+        level.entities = ents;
+        if !burn.is_none() {
+            soulshale_game::item_entity::burn_effects(level, id, burn);
+        }
+        self.enter_portals(id);
+    }
+
+    /// [`Self::tick_entities`] of the other ticking kinds at `pos`: mobs, bosses, minecarts,
+    /// boats, arrows, missiles, decorations, orbs and clouds.
+    #[inline]
+    fn tick_other_entity(&mut self, id: EntityId, kind: EntityTypeId, pos: Vec3) {
+        let is_mob = is_mob_kind(kind);
+        let is_special = mob::boss::special::is_special_kind(kind);
+        let is_minecart = MinecartKind::of(kind).is_some();
+        let is_boat = soulshale_game::vehicle::BoatKind::of(kind).is_some();
+        let is_missile = soulshale_game::mob::missile::is_missile_kind(kind);
+        let is_decor = soulshale_game::decoration::ticks(kind);
+        if !is_mob
+            && !is_special
+            && !is_minecart
+            && !is_boat
+            && !is_missile
+            && !is_decor
+            && !projectile::is_arrow_kind(kind)
+            && kind != ids::EXPERIENCE_ORB
+            && kind != ids::AREA_EFFECT_CLOUD
+        {
+            return;
+        }
+        if !self
+            .level
+            .is_block_ticking(BlockPos::containing(pos.x, pos.y, pos.z).chunk())
+        {
+            return;
+        }
+        // `baseTick` handles the portal first (as the server's `WorldMobs`; throwables
+        // inside their own tick).
+        let throwable = is_missile
+            && self
+                .level
+                .entities
+                .missile(id)
+                .is_some_and(|d| d.kind.is_throwable());
+        if !throwable {
+            let mut ents = std::mem::take(&mut self.level.entities);
+            let leaves = soulshale_game::portal::tick_portal(
+                &self.level,
+                &mut ents,
+                id,
+                false,
+                &mut self.mobs.travel,
+            );
+            self.level.entities = ents;
+            if leaves {
+                self.portal_travel_now();
+                return;
+            }
+        }
+        if kind == ids::EXPERIENCE_ORB {
+            soulshale_game::entities::tick_entity(&mut self.level, id, kind);
+            self.enter_portals(id);
+            return;
+        }
+        self.with_env(|level, ents, env, cx| {
+            if is_mob {
+                mob::tick(level, ents, env, cx, id);
+            } else if is_special {
+                mob::boss::special::tick(level, ents, env, cx, id);
+            } else if is_minecart {
+                minecart::tick(level, ents, env, cx, id);
+            } else if is_boat {
+                soulshale_game::vehicle::tick_boat(level, ents, env, cx, id);
+            } else if projectile::is_arrow_kind(kind) {
+                projectile::tick_arrow(level, ents, env, cx, id);
+            } else if is_missile {
+                soulshale_game::mob::missile::tick(level, ents, env, cx, id);
+            } else if is_decor {
+                soulshale_game::decoration::tick(level, ents, env, cx, id);
+            } else {
+                soulshale_game::effect::cloud::tick(level, ents, env, cx, id);
+            }
+        });
+        if !self.mobs.actions.is_empty() {
+            self.apply_actions();
+        }
+        if !throwable {
+            self.enter_portals(id);
+        }
+        let ents = &mut self.level.entities;
+        if ents.mob(id).is_some_and(|m| m.removed) {
+            ents.despawn(id);
+        }
+        self.finish_removals();
     }
 
     /// The nether and end portal travels queued by the entity that just ticked: Vanilla moves

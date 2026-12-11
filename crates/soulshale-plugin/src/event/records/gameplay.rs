@@ -18,7 +18,7 @@ pub struct EquipmentChangeEvent<'a> {
 impl<'a> Event<'a> for EquipmentChangeEvent<'a> {
     type Raw = abi::events::EquipmentChangeEvent;
 
-    fn wrap(raw: &'a mut abi::events::EquipmentChangeEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::EquipmentChangeEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -49,8 +49,8 @@ impl<'a> EquipmentChangeEvent<'a> {
 
     ///  The slots that changed, in `EquipmentSlot` order.
     pub fn changes(&self) -> &'a [abi::events::EquipmentChange] {
-        // SAFETY: the host's list is valid during the handler.
-        unsafe { crate::event::slice(self.raw.changes) }
+        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a`.
+        unsafe { self.raw.changes.as_slice() }
     }
 }
 
@@ -65,7 +65,7 @@ pub struct ExhaustionEvent<'a> {
 impl<'a> Event<'a> for ExhaustionEvent<'a> {
     type Raw = abi::events::ExhaustionEvent;
 
-    fn wrap(raw: &'a mut abi::events::ExhaustionEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::ExhaustionEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -116,7 +116,7 @@ pub struct ItemDamageEvent<'a> {
 impl<'a> Event<'a> for ItemDamageEvent<'a> {
     type Raw = abi::events::ItemDamageEvent;
 
-    fn wrap(raw: &'a mut abi::events::ItemDamageEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::ItemDamageEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -177,7 +177,7 @@ pub struct EntityItemEvent<'a> {
 impl<'a> Event<'a> for EntityItemEvent<'a> {
     type Raw = abi::events::EntityItemEvent;
 
-    fn wrap(raw: &'a mut abi::events::EntityItemEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::EntityItemEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -223,7 +223,7 @@ pub struct ItemMendEvent<'a> {
 impl<'a> Event<'a> for ItemMendEvent<'a> {
     type Raw = abi::events::ItemMendEvent;
 
-    fn wrap(raw: &'a mut abi::events::ItemMendEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::ItemMendEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -289,7 +289,7 @@ pub struct LevelChangeEvent<'a> {
 impl<'a> Event<'a> for LevelChangeEvent<'a> {
     type Raw = abi::events::LevelChangeEvent;
 
-    fn wrap(raw: &'a mut abi::events::LevelChangeEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::LevelChangeEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -335,7 +335,7 @@ pub struct EntityToggleEvent<'a> {
 impl<'a> Event<'a> for EntityToggleEvent<'a> {
     type Raw = abi::events::EntityToggleEvent;
 
-    fn wrap(raw: &'a mut abi::events::EntityToggleEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::EntityToggleEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -386,7 +386,7 @@ pub struct MergeEvent<'a> {
 impl<'a> Event<'a> for MergeEvent<'a> {
     type Raw = abi::events::MergeEvent;
 
-    fn wrap(raw: &'a mut abi::events::MergeEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::MergeEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -432,7 +432,7 @@ pub struct PreSpawnEvent<'a> {
 impl<'a> Event<'a> for PreSpawnEvent<'a> {
     type Raw = abi::events::PreSpawnEvent;
 
-    fn wrap(raw: &'a mut abi::events::PreSpawnEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::PreSpawnEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -494,7 +494,7 @@ pub struct PotionEffectEvent<'a> {
 impl<'a> Event<'a> for PotionEffectEvent<'a> {
     type Raw = abi::events::PotionEffectEvent;
 
-    fn wrap(raw: &'a mut abi::events::PotionEffectEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::PotionEffectEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 
@@ -607,7 +607,7 @@ pub struct ActionEvent<'a> {
 impl<'a> Event<'a> for ActionEvent<'a> {
     type Raw = abi::events::ActionEvent;
 
-    fn wrap(raw: &'a mut abi::events::ActionEvent) -> Self {
+    fn wrap(raw: &'a mut abi::events::ActionEvent, _lent: crate::event::Lent) -> Self {
         Self { raw }
     }
 

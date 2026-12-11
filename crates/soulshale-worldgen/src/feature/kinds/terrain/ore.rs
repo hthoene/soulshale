@@ -31,6 +31,10 @@ struct OreConfig {
 
 impl OreConfig {
     /// `AbstractOreFeature.makeCodec`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "block ids are below BLOCK_COUNT, which fits u16"
+    )]
     fn parse(json: &Value, parser: &FeatureParser<'_>) -> Result<Self, Error> {
         let size = int_field(json, "size")?;
         if !(0..=64).contains(&size) {
@@ -193,7 +197,9 @@ impl OreFeature {
     /// `doPlace`: `line` is `[x0, x1, y0, y1, z0, z1]`, `start` the grid's minimum X and Z.
     #[allow(
         clippy::cast_precision_loss,
-        reason = "ore sizes are in 0..=64 and point indices below them: exact as f32 and f64"
+        clippy::cast_sign_loss,
+        reason = "ore sizes are in 0..=64 and point indices below them: exact as f32 and f64; \
+                  grid indices and sections inside the build height are not negative"
     )]
     fn do_place(
         &self,
@@ -320,6 +326,10 @@ struct OreColumns {
 }
 
 impl OreColumns {
+    #[allow(
+        clippy::cast_sign_loss,
+        reason = "grid cells and indices are not negative (sizes clamped at 0)"
+    )]
     fn new(data: &[[f64; 4]], start: (i32, i32), size_xz: i32, build: (i32, i32)) -> Self {
         let cells = (size_xz.max(0) * size_xz.max(0)) as usize;
         let (mut min_y, mut max_y) = (vec![i32::MAX; cells], vec![i32::MIN; cells]);
@@ -407,6 +417,10 @@ impl FeatureType for ScatteredOreFeature {
 }
 
 /// `getRandomPlacementInOneAxisRelativeToOrigin`.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "placement distances are small: exact as f32"
+)]
 fn axis_offset<R: RandomSource>(random: &mut R, max_distance: i32) -> i32 {
     round_f((random.next_float() - random.next_float()) * max_distance as f32)
 }

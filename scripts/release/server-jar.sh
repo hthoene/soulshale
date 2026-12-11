@@ -5,7 +5,7 @@
 # in the jar's THIRD-PARTY-LICENSES), the programs of its platforms' release archives (Windows
 # already code-signed) as one xz stream per platform (soulshale/<platform>/programs.xz, stored:
 # xz -9e over all programs of a platform at once finds what the variants share), their sizes and
-# SHA-256 in soulshale/release.txt, the Bukkit layer pin (its `java` line is the Java the layer
+# SHA-256 in soulshale/release.txt, the Open Bukkit Layer pin (its `java` line is the Java the layer
 # needs), LICENSE, NOTICE and each platform's THIRD-PARTY-LICENSES. On Linux x86_64 the jars are
 # started once as a smoke test. Needs a JDK of Java 19 or newer (javac, jar --date), curl, xz,
 # unzip.
@@ -94,9 +94,9 @@ for pid in "${pids[@]}"; do
     wait "$pid"
 done
 
-cp "$root/crates/soulshale-server/bukkit-layer.txt" "$common/soulshale/"
-grep -qE '^java [0-9]+$' "$common/soulshale/bukkit-layer.txt" \
-    || { echo "bukkit-layer.txt has no line java <release>" >&2; exit 1; }
+cp "$root/crates/soulshale-server/openbukkit.txt" "$common/soulshale/"
+grep -qE '^java [0-9]+$' "$common/soulshale/openbukkit.txt" \
+    || { echo "openbukkit.txt has no line java <release>" >&2; exit 1; }
 cp "$root/LICENSE" "$root/NOTICE" "$common/"
 {
     echo "Third-party software in the starter of this jar. The Soulshale programs in it carry their"

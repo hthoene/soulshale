@@ -426,53 +426,7 @@ pub fn render(root: &Path, kind: Egg) -> Result<String> {
         },
     ];
 
-    let mut defaults = std::collections::BTreeMap::new();
-    ServerProperties::default().write_to_map(&mut defaults);
-    for info in ServerProperties::INFO.iter().filter(|i| i.panel) {
-        // Empty or `default`: server.properties decides.
-        let fixed = matches!(info.kind, PropertyKind::Bool | PropertyKind::Enum(_));
-        let rules = match (info.kind, info.range) {
-            (PropertyKind::Bool, _) => format!("nullable|string|in:{KEEP},true,false"),
-            (PropertyKind::Integer, Some((min, max))) => {
-                format!("nullable|integer|between:{min},{max}")
-            }
-            (PropertyKind::Integer, None) => "nullable|integer".to_owned(),
-            (PropertyKind::Text, _) => "nullable|string".to_owned(),
-            (PropertyKind::Enum(names), _) => {
-                format!("nullable|string|in:{KEEP},{}", names.join(","))
-            }
-        };
-        let mut description = sentence(info.doc);
-        if let Some((min, max)) = info.range {
-            let _ = write!(description, " Range: {min} to {max}.");
-        }
-        let minecraft = defaults.get(info.key).map_or("", String::as_str);
-        let minecraft = if minecraft.is_empty() {
-            "empty"
-        } else {
-            minecraft
-        };
-        let keep = if fixed { KEEP } else { "Empty" };
-        let _ = write!(
-            description,
-            " {keep}: the value in server.properties (Minecraft's default: {minecraft}). \
-             server.properties: {}.",
-            info.key
-        );
-        entries.push(Entry {
-            key: info.key.to_owned(),
-            area: "Server".to_owned(),
-            name: title(info.key),
-            description,
-            env: env_name(info.key),
-            default: if fixed {
-                KEEP.to_owned()
-            } else {
-                String::new()
-            },
-            rules,
-        });
-    }
+    property_entries(&mut entries);
 
     rule_entries::<ServerRules>(&mut entries, "");
     rule_entries::<WorldRules>(&mut entries, " Applies to every world.");
@@ -570,6 +524,57 @@ pub fn render(root: &Path, kind: Egg) -> Result<String> {
     let mut out = serde_json::to_string_pretty(&egg).map_err(|e| e.to_string())?;
     out.push('\n');
     Ok(out)
+}
+
+/// The entries of the server.properties settings the panel shows.
+fn property_entries(entries: &mut Vec<Entry>) {
+    let mut defaults = std::collections::BTreeMap::new();
+    ServerProperties::default().write_to_map(&mut defaults);
+    for info in ServerProperties::INFO.iter().filter(|i| i.panel) {
+        // Empty or `default`: server.properties decides.
+        let fixed = matches!(info.kind, PropertyKind::Bool | PropertyKind::Enum(_));
+        let rules = match (info.kind, info.range) {
+            (PropertyKind::Bool, _) => format!("nullable|string|in:{KEEP},true,false"),
+            (PropertyKind::Integer, Some((min, max))) => {
+                format!("nullable|integer|between:{min},{max}")
+            }
+            (PropertyKind::Integer, None) => "nullable|integer".to_owned(),
+            (PropertyKind::Text, _) => "nullable|string".to_owned(),
+            (PropertyKind::Enum(names), _) => {
+                format!("nullable|string|in:{KEEP},{}", names.join(","))
+            }
+        };
+        let mut description = sentence(info.doc);
+        if let Some((min, max)) = info.range {
+            let _ = write!(description, " Range: {min} to {max}.");
+        }
+        let minecraft = defaults.get(info.key).map_or("", String::as_str);
+        let minecraft = if minecraft.is_empty() {
+            "empty"
+        } else {
+            minecraft
+        };
+        let keep = if fixed { KEEP } else { "Empty" };
+        let _ = write!(
+            description,
+            " {keep}: the value in server.properties (Minecraft's default: {minecraft}). \
+             server.properties: {}.",
+            info.key
+        );
+        entries.push(Entry {
+            key: info.key.to_owned(),
+            area: "Server".to_owned(),
+            name: title(info.key),
+            description,
+            env: env_name(info.key),
+            default: if fixed {
+                KEEP.to_owned()
+            } else {
+                String::new()
+            },
+            rules,
+        });
+    }
 }
 
 /// The images the panel offers, the default first: "Latest Minecraft" (`latest`: the newest stable

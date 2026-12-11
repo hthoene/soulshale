@@ -2,6 +2,8 @@
 //! allow for its state; a player who keeps moving faster is set back and, after repeated
 //! violations, kicked. A concurrent plugin: moves arrive on every world at once.
 
+#![forbid(unsafe_code)]
+
 use std::collections::HashMap;
 
 use soulshale_plugin::OwnerLocal;

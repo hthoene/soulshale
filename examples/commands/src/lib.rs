@@ -1,6 +1,8 @@
 //! Commands: a `/warp` tree with an argument, suggestions, a permission per sub-command and
 //! a reply. Warps are kept in memory.
 
+#![forbid(unsafe_code)]
+
 use std::collections::BTreeMap;
 
 use soulshale_plugin::prelude::*;

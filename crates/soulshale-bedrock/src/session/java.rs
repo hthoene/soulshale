@@ -167,6 +167,14 @@ impl Session {
             }
             ClientboundPlay::AddEntity(e) => self.add_entity(&e),
             ClientboundPlay::RemoveEntities(r) => self.remove_entities(&r.ids.0),
+            other => self.java_play_more(other, body),
+        }
+    }
+
+    /// The second half of [`Self::java_play`]: entity movement, blocks, inventory, ... and the
+    /// packets handled by id.
+    fn java_play_more(&mut self, packet: ClientboundPlay, body: &[u8]) {
+        match packet {
             ClientboundPlay::MoveEntityPos(m) => {
                 self.move_entity(m.entity_id, Some(&m.delta), None, m.on_ground);
             }

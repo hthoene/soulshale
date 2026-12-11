@@ -61,6 +61,52 @@ impl CarvingMask {
         self.words[index / 64] & (1 << (index % 64)) != 0
     }
 
+    /// [`get`](Self::get) for the blocks of the column at `(x, z)` (chunk-relative, in 0..16).
+    pub fn column(&self, x: i32, z: i32) -> impl Fn(i32) -> bool + '_ {
+        let base = self.index(x, self.min_y, z);
+        move |y| {
+            (self.min_y..=self.max_y).contains(&y) && {
+                let index = base + jcast::index(y - self.min_y);
+                self.words[index / 64] & (1 << (index % 64)) != 0
+            }
+        }
+    }
+
+    /// The lowest and the highest carved Y of the column at `(x, z)` (chunk-relative) from
+    /// `from_y` through `to_y`, if any: [`get`](Self::get) over the column, a word at a time.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "bit offsets within a word: below 64"
+    )]
+    pub fn carved_range(&self, x: i32, z: i32, from_y: i32, to_y: i32) -> Option<(i32, i32)> {
+        let (from_y, to_y) = (from_y.max(self.min_y), to_y.min(self.max_y));
+        if from_y > to_y || !(0..16).contains(&x) || !(0..16).contains(&z) {
+            return None;
+        }
+        let (from, to) = (self.index(x, from_y, z), self.index(x, to_y, z));
+        let (first, last) = (from / 64, to / 64);
+        let word = |index: usize| {
+            let mut word = self.words[index];
+            if index == last && to % 64 < 63 {
+                word &= (1u64 << (to % 64 + 1)) - 1;
+            }
+            if index == first {
+                word &= !0u64 << (from % 64);
+            }
+            word
+        };
+        let low = (first..=last).find_map(|i| {
+            let w = word(i);
+            (w != 0).then(|| i * 64 + w.trailing_zeros() as usize)
+        })?;
+        let high = (first..=last).rev().find_map(|i| {
+            let w = word(i);
+            (w != 0).then(|| i * 64 + 63 - w.leading_zeros() as usize)
+        })?;
+        let y_of = |index: usize| from_y + jcast::len(index - from);
+        Some((y_of(low), y_of(high)))
+    }
+
     /// `applyFilter(filter)`: clears the carved blocks `keep` rejects (`x`, `z` chunk-relative,
     /// `y` absolute).
     pub fn retain(&mut self, keep: impl Fn(i32, i32, i32) -> bool) {

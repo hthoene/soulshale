@@ -334,6 +334,9 @@ struct Holder {
     /// Mirrors `chunk` being a full chunk ([`Holder::sync_full`] after every change of it), so
     /// the ticking checks of the eight neighbours read the holder only, not the chunk.
     full: bool,
+    /// Mirrors the status of `chunk` like [`Holder::full`]: the neighbour checks of the
+    /// generation steps (up to 288 chunks each) read the holder only, not the chunk.
+    cached_status: Option<ChunkStatus>,
     /// The tick from which the chunk counts as cold (#298): it became cold or was unpacked.
     warm_since: u64,
     /// A job packs the chunk.
@@ -344,6 +347,10 @@ struct Holder {
     /// 0): it runs the light steps again, but keeps and saves its stored status like Vanilla,
     /// which only lights it again, and its spawn step does not spawn the original mobs again.
     relit_from: Option<ChunkStatus>,
+    /// The chunk was loaded with Vanilla's `retrogen` of its biomes per block (stored before
+    /// 26.4, `MoveNoiseBiomesFix`): Vanilla loads it as a proto chunk, so the features of its
+    /// neighbours write into it until it is full again, unlike a full chunk only lit again.
+    retrogen: bool,
     /// A stored full chunk loaded while its level asks for less: Vanilla keeps it a proto chunk
     /// until its level asks for a full chunk (the FULL step, `protoChunkToFullChunk`), and only
     /// then its block entities, ticks and post-processing go live (#499). [`Chunks::promote`]
@@ -366,14 +373,18 @@ impl Holder {
             .reach()
     }
 
+    #[inline]
     fn status(&self) -> Option<ChunkStatus> {
-        self.chunk.status()
+        debug_assert_eq!(self.cached_status, self.chunk.status());
+        self.cached_status
     }
 
-    /// Follows a change of the chunk or its status in [`Holder::full`].
+    /// Follows a change of the chunk or its status in [`Holder::full`] and
+    /// [`Holder::cached_status`].
     #[inline]
     fn sync_full(&mut self) {
-        self.full = self.status() == Some(ChunkStatus::Full);
+        self.cached_status = self.chunk.status();
+        self.full = self.cached_status == Some(ChunkStatus::Full);
     }
 
     /// Whether the chunk is full, from the mirror.
@@ -694,8 +705,10 @@ pub struct Chunks {
     game_time: i64,
     /// The level's sub-tick counter (`nextSubTickCount`).
     sub_tick: i64,
-    /// Live chunks with post-processing marks not handled yet.
-    post_process: Vec<ChunkPos>,
+    /// Live chunks with post-processing marks not handled yet, with the neighbour (index in
+    /// the 3 x 3 area) that was not full at their last check: it is checked first, so a chunk
+    /// still waiting costs one lookup.
+    post_process: Vec<(ChunkPos, u8)>,
     /// Live chunks whose stored ticks wait for the chunk to tick (`startTickingChunk`).
     unpack_ticks: Vec<ChunkPos>,
     /// Whether a chunk became full or a level changed since [`Self::unpack_ticks`] was checked.

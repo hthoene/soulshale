@@ -775,15 +775,7 @@ impl LootTables {
             }
         }
 
-        let mut missing = Vec::new();
-        for table in &parsed_tables {
-            table.missing_references(&by_name, &mut missing);
-        }
-        missing.sort();
-        missing.dedup();
-        for name in &missing {
-            log::warn!("loot tables: referenced table {name} is not loaded; it drops nothing");
-        }
+        warn_missing(&parsed_tables, &by_name);
 
         let unsupported: Vec<String> = unsupported
             .into_iter()
@@ -794,27 +786,7 @@ impl LootTables {
             })
             .collect();
 
-        let by_block = BLOCKS
-            .iter()
-            .map(|info| {
-                let (ns, path) = info
-                    .name
-                    .split_once(':')
-                    .unwrap_or(("minecraft", info.name));
-                // `Blocks.wallVariant`: wall torches, signs, heads, banners and coral fans
-                // use the table of their standing block (`overrideLootTable`).
-                by_name
-                    .get(format!("{ns}:blocks/{path}").as_str())
-                    .or_else(|| {
-                        path.contains("wall_").then(|| {
-                            by_name
-                                .get(format!("{ns}:blocks/{}", path.replace("wall_", "")).as_str())
-                        })?
-                    })
-                    .copied()
-                    .unwrap_or(u32::MAX)
-            })
-            .collect();
+        let by_block = blocks_by_name(&by_name);
 
         let predicate_json = predicates
             .into_iter()
@@ -999,3 +971,40 @@ pub(super) fn smelted(item: u16) -> Option<u16> {
 
 // ---------------------------------------------------------------------------------------------
 // Parsing.
+
+/// Logs the tables the loaded tables reference that are not loaded.
+fn warn_missing(parsed_tables: &[Table], by_name: &HashMap<Box<str>, u32>) {
+    let mut missing = Vec::new();
+    for table in parsed_tables {
+        table.missing_references(by_name, &mut missing);
+    }
+    missing.sort();
+    missing.dedup();
+    for name in &missing {
+        log::warn!("loot tables: referenced table {name} is not loaded; it drops nothing");
+    }
+}
+
+/// The loot table of each block (`u32::MAX`: none) by its name.
+fn blocks_by_name(by_name: &HashMap<Box<str>, u32>) -> Box<[u32]> {
+    BLOCKS
+        .iter()
+        .map(|info| {
+            let (ns, path) = info
+                .name
+                .split_once(':')
+                .unwrap_or(("minecraft", info.name));
+            // `Blocks.wallVariant`: wall torches, signs, heads, banners and coral fans
+            // use the table of their standing block (`overrideLootTable`).
+            by_name
+                .get(format!("{ns}:blocks/{path}").as_str())
+                .or_else(|| {
+                    path.contains("wall_").then(|| {
+                        by_name.get(format!("{ns}:blocks/{}", path.replace("wall_", "")).as_str())
+                    })?
+                })
+                .copied()
+                .unwrap_or(u32::MAX)
+        })
+        .collect()
+}

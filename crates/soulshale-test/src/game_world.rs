@@ -162,8 +162,11 @@ fn sea_level(spec: &WorldSpec) -> i32 {
     }
 }
 
-/// Chunks around the forced ones whose records a snapshot world takes from its files.
-const SNAPSHOT_MARGIN: i32 = 4;
+/// Chunks around the forced ones whose records a snapshot world takes from its files (the
+/// recorder copies the whole snapshot): the chunks that get their biomes for the decoration
+/// (5 out) blend into the old chunks up to 7 further and read their neighbours (`Blender.of`,
+/// `BlendingData.sideByGenerationAge`), which must be old there too.
+const SNAPSHOT_MARGIN: i32 = 13;
 
 /// Puts the chunk and POI records of the snapshot's region files around the forced chunks
 /// into `store` (the entities stay out, see the scenario documentation).

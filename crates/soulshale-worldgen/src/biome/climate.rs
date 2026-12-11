@@ -77,7 +77,7 @@ impl Parameter {
 
     /// `distance(target)`: how far `target` lies outside the half-open interval `[min, max)`
     /// (0 inside).
-    #[inline]
+    #[inline(always)]
     pub fn distance(&self, target: i64) -> i64 {
         let above = target.wrapping_sub(self.max).wrapping_add(1);
         let below = self.min.wrapping_sub(target);
@@ -216,7 +216,7 @@ pub(crate) fn parameter_bounds(v: &Value) -> Option<(f32, f32)> {
 }
 
 /// `Node.distance(target)` / `ParameterPoint.fitness`: sum of squared per-axis distances.
-#[inline]
+#[inline(always)]
 pub(crate) fn distance(space: &[Parameter; 7], target: &[i64; 7]) -> i64 {
     let mut distance = 0i64;
     for i in 0..7 {

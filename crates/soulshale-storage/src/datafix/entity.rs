@@ -167,6 +167,13 @@ pub(super) fn step(c: &mut Compound, key: i32) {
             rename_and_fix(c, "Leash", "leash", fix_block_pos);
         }
         3814_0 => legacy_attribute_names(c),
+        _ => step_3818(c, key, &id),
+    }
+}
+
+/// [`step`] of the versions from 3818 to 4187.
+fn step_3818(c: &mut Compound, key: i32, id: &str) {
+    match key {
         // `TippedArrowPotionToItemFix`.
         3818_2 => {
             if id == "minecraft:arrow" {
@@ -251,7 +258,7 @@ pub(super) fn step(c: &mut Compound, key: i32) {
         }
         3945_0 => attribute_ids(c),
         4055_0 => attribute_renames(c, item::attribute_prefix),
-        4067_0 => boat_split(c, &id),
+        4067_0 => boat_split(c, id),
         // `EntitySalmonSizeFix`.
         4081_0 => {
             if id == "minecraft:salmon" && get_str(c, "type") != Some("large") {
@@ -265,7 +272,7 @@ pub(super) fn step(c: &mut Compound, key: i32) {
         }
         // `EntityAttributeBaseValueFix` (follow range).
         4187_0 => {
-            let (old, new) = match id.as_str() {
+            let (old, new) = match id {
                 "minecraft:villager" | "minecraft:bee" | "minecraft:allay" => (48.0, 16.0),
                 "minecraft:llama" => (40.0, 16.0),
                 "minecraft:piglin_brute" => (16.0, 12.0),
@@ -283,13 +290,20 @@ pub(super) fn step(c: &mut Compound, key: i32) {
                 }
             }
         }
+        _ => step_4293(c, key, id),
+    }
+}
+
+/// [`step`] of the versions from 4293 on, and the older ones of [`super::legacy`].
+fn step_4293(c: &mut Compound, key: i32, id: &str) {
+    match key {
         4293_0 => drop_chances(c),
         4296_0 => {
             if id == "minecraft:area_effect_cloud" {
                 c.insert("potion_duration_scale", 0.25f32);
             }
         }
-        4300_0 => saddle(c, &id),
+        4300_0 => saddle(c, id),
         4301_0 => equipment(c),
         4303_0 => fall_distance(c),
         // `ThrownPotionSplitFix`.
@@ -311,7 +325,7 @@ pub(super) fn step(c: &mut Compound, key: i32) {
         // `InlineBlockPosFormatFix`.
         4314_0 => {
             fix_inline_block_pos(c, "SleepingX", "SleepingY", "SleepingZ", "sleeping_pos");
-            match id.as_str() {
+            match id {
                 "minecraft:vex" => {
                     rename(c, "LifeTicks", "life_ticks");
                     fix_inline_block_pos(c, "BoundX", "BoundY", "BoundZ", "bound_pos");

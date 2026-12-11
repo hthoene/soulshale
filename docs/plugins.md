@@ -21,7 +21,7 @@ Paper and Spigot plugins run too: see [Paper and Spigot plugins](#paper-and-spig
 | [Providers and services](plugins-providers.md) | Chunk generators, populators, the permission provider, services between plugins. |
 | [C plugins](plugins-c.md) | Writing a plugin in C (or any language with a C interface). |
 | [Coming from Paper](plugins-paper.md) | Paper's API and its counterparts here. |
-| [Build a host](plugins-host.md) | Running Soulshale plugins (and the Bukkit layer) on another server: the host crate, the contract, tiers, the conformance kit. |
+| [Build a host](plugins-host.md) | Running Soulshale plugins (and the Open Bukkit Layer) on another server: the host crate and its snapshot, the contract, tiers, the events to fire first, a JVM in your process, the conformance kit. |
 
 Examples, each about one topic, are in [`examples/`](../examples): `hello` (the smallest
 plugin), `commands`, `protect`, `shop-menu`, `world-edit`, `npc`, `generator`, `packets`,
@@ -126,27 +126,27 @@ library in `native/<target-triple>/` (one per platform, e.g.
 ## Paper and Spigot plugins
 
 Bukkit, Spigot and Paper plugins (`plugins/*.jar` with a `plugin.yml` or `paper-plugin.yml`) run
-on the Bukkit layer [soulshale-bukkit](https://github.com/hthoene/soulshale-bukkit): an ordinary
-native plugin (`plugins/bukkit/`) that hosts a Java virtual machine. Put the jars into
+on the [Open Bukkit Layer](https://github.com/hthoene/open-bukkit-layer): an ordinary
+native plugin (`plugins/openbukkit/`) that hosts a Java virtual machine. Put the jars into
 `plugins/` and start the server:
 
 1. At startup the server finds the jars. If the layer is not installed it takes the layer
-   release pinned for this Soulshale version (`crates/soulshale-server/bukkit-layer.txt`):
-   `plugins/soulshale-bukkit-<version>-<target>.tar.gz` if it lies there, else a download from
+   release pinned for this Soulshale version (`crates/soulshale-server/openbukkit.txt`):
+   `plugins/openbukkit-<version>-<target>.tar.gz` if it lies there, else a download from
    the layer's GitHub releases into `plugins/.cache/`. The archive must match the pinned
-   SHA-256; it is unpacked into `plugins/bukkit/` (the layer's `config.toml` and downloaded
+   SHA-256; it is unpacked into `plugins/openbukkit/` (the layer's `config.toml` and downloaded
    libraries stay). Layer releases are built for Linux (x86_64, aarch64), Windows (x86_64) and
    macOS (aarch64, x86_64).
 2. If the layer would find no runtime of the Java release it needs or newer (`jvm.java-home` in
-   `plugins/bukkit/config.toml`, `plugins/bukkit/runtime/`, `JAVA_HOME`, `java` on the `PATH`),
+   `plugins/openbukkit/config.toml`, `plugins/openbukkit/runtime/`, `JAVA_HOME`, `java` on the `PATH`),
    Eclipse Temurin (JRE) of the newest Java release (Java 27; Java 26 on macOS x86_64, for which
    there is no newer build) for the machine is downloaded from Adoptium into
-   `plugins/bukkit/runtime/` (`.zip` on Windows, `.tar.gz` elsewhere), so plugins built for a
-   newer Java than the layer's run. A runtime in `plugins/bukkit/runtime/` that is older than
+   `plugins/openbukkit/runtime/` (`.zip` on Windows, `.tar.gz` elsewhere), so plugins built for a
+   newer Java than the layer's run. A runtime in `plugins/openbukkit/runtime/` that is older than
    that is replaced the same way at startup (unless `jvm.java-home` is set); a Java of your own
    (`JAVA_HOME`, `java` on the `PATH`, `jvm.java-home`) at least as new as the layer's Java
    release is used as it is. The layer names that release once, as `java` in its `plugin.toml`;
-   the pin of the layer (`crates/soulshale-server/bukkit-layer.txt`, line `java`) carries it, and
+   the pin of the layer (`crates/soulshale-server/openbukkit.txt`, line `java`) carries it, and
    the server jar reads it from there too.
    The release and its SHA-256 per platform are pinned for this Soulshale version
    (`crates/soulshale-server/java-runtime.txt`, written by `scripts/java-runtime-pin.py`); an
@@ -157,18 +157,18 @@ native plugin (`plugins/bukkit/`) that hosts a Java virtual machine. Put the jar
 
 An installed layer that is older than the release pinned for this Soulshale version is
 replaced by that release at startup, the same way (archive checked by SHA-256; the Java runtime
-in `plugins/bukkit/runtime/`, the layer's `config.toml`, downloaded libraries and the plugins'
-own data stay). The log says from which version to which. `plugins.bukkit.auto-update = false`
+in `plugins/openbukkit/runtime/`, the layer's `config.toml`, downloaded libraries and the plugins'
+own data stay). The log says from which version to which. `plugins.openbukkit.auto-update = false`
 keeps the installed layer as it is (a layer you built or chose yourself); a newer or
 self-built version (not `<number>.<number>.<number>`) is never replaced.
 
-`plugins.bukkit.auto-setup = false` turns the downloads off (offline or air-gapped servers): the
+`plugins.openbukkit.auto-setup = false` turns the downloads off (offline or air-gapped servers): the
 log then names the archive with its SHA-256 and the folder for the runtime. Without Bukkit jars
 none of this runs.
 
 A single Bukkit jar in `plugins/` is enough to install and start the layer and with it a Java
 virtual machine that runs the jar with the server's rights. To allow only known jars, list their
-SHA-256 hashes in `plugins.bukkit.pins` (`"WorldEdit.jar=<sha256>,<sha256>"`; the name is only a
+SHA-256 hashes in `plugins.openbukkit.pins` (`"WorldEdit.jar=<sha256>,<sha256>"`; the name is only a
 label). The layer then starts only when every Bukkit jar in `plugins/` has a listed hash; the log
 names each other jar with its hash. The check runs at startup.
 

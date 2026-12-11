@@ -978,56 +978,8 @@ pub fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             };
             stalkable && o.pos.distance_to_sqr(t.pos()) > 36.0
         }
-        Goal::Pounce => {
-            let m = t.mob_ref();
-            #[allow(
-                clippy::float_cmp,
-                reason = "Vanilla's exact float comparison in `isFullyCrouched`"
-            )]
-            if st(m).crouch_amount != 5.0 {
-                return false;
-            }
-            let Some(target) = t.target() else {
-                return false;
-            };
-            let Some(o) = t.other(target) else {
-                return false;
-            };
-            let clear = path_clear(t, o.pos);
-            if !clear {
-                let _ = nav::create_path_to(t, BlockPos::containing(o.pos.x, o.pos.y, o.pos.z), 0);
-                set_flag(t, CROUCHING, false);
-                set_flag(t, INTERESTED, false);
-            }
-            clear
-        }
-        Goal::SeekShelter { interval, wanted } => {
-            if flag_of(t.mob_ref(), SLEEPING) || t.target().is_some() {
-                return false;
-            }
-            let pos = t.block_pos();
-            let sky = crate::mob::can_see_sky(t.level, pos);
-            if t.cx.env.thundering && sky {
-                if let Some(p) = hide_pos(t) {
-                    *wanted = p;
-                    return true;
-                }
-                return false;
-            }
-            if *interval > 0 {
-                *interval -= 1;
-                return false;
-            }
-            *interval = 100;
-            if t.cx.env.is_bright_outside()
-                && sky
-                && let Some(p) = hide_pos(t)
-            {
-                *wanted = p;
-                return true;
-            }
-            false
-        }
+        Goal::Pounce => can_pounce(t),
+        Goal::SeekShelter { interval, wanted } => can_seek_shelter(t, interval, wanted),
         Goal::Sleep { countdown } => {
             let m = t.mob_ref();
             if m.xxa != 0.0 || m.yya != 0.0 || m.zza != 0.0 {
@@ -1067,26 +1019,83 @@ pub fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
         }
         Goal::DefendTrusted {
             timestamp, found, ..
-        } => {
-            if t.mob().random.next_int_bounded(reduced(10)) != 0 {
-                return false;
-            }
-            for u in st(t.mob_ref()).trusted.into_iter().flatten() {
-                let Some(id) = t.ents.player_by_uuid(u) else {
-                    continue;
-                };
-                let Some(pd) = t.ents.player(id) else {
-                    continue;
-                };
-                let by = pd.survival.last_hurt_by_mob.map(|(id, _)| id);
-                let stamp = pd.survival.last_hurt_by_mob.map_or(0, |(_, at)| at);
-                *found = by;
-                return stamp != *timestamp
-                    && by.is_some_and(|b| crate::mob::common::test_combat(t, b, -1.0, false));
-            }
-            false
-        }
+        } => can_defend_trusted(t, *timestamp, found),
     }
+}
+
+/// `FoxPounceGoal.canUse`.
+fn can_pounce(t: &mut Tick<'_, '_>) -> bool {
+    let m = t.mob_ref();
+    #[allow(
+        clippy::float_cmp,
+        reason = "Vanilla's exact float comparison in `isFullyCrouched`"
+    )]
+    if st(m).crouch_amount != 5.0 {
+        return false;
+    }
+    let Some(target) = t.target() else {
+        return false;
+    };
+    let Some(o) = t.other(target) else {
+        return false;
+    };
+    let clear = path_clear(t, o.pos);
+    if !clear {
+        let _ = nav::create_path_to(t, BlockPos::containing(o.pos.x, o.pos.y, o.pos.z), 0);
+        set_flag(t, CROUCHING, false);
+        set_flag(t, INTERESTED, false);
+    }
+    clear
+}
+
+/// `SeekShelterGoal.canUse`.
+fn can_seek_shelter(t: &mut Tick<'_, '_>, interval: &mut i32, wanted: &mut Vec3) -> bool {
+    if flag_of(t.mob_ref(), SLEEPING) || t.target().is_some() {
+        return false;
+    }
+    let pos = t.block_pos();
+    let sky = crate::mob::can_see_sky(t.level, pos);
+    if t.cx.env.thundering && sky {
+        if let Some(p) = hide_pos(t) {
+            *wanted = p;
+            return true;
+        }
+        return false;
+    }
+    if *interval > 0 {
+        *interval -= 1;
+        return false;
+    }
+    *interval = 100;
+    if t.cx.env.is_bright_outside()
+        && sky
+        && let Some(p) = hide_pos(t)
+    {
+        *wanted = p;
+        return true;
+    }
+    false
+}
+
+/// `DefendTrustedTargetGoal.canUse`.
+fn can_defend_trusted(t: &mut Tick<'_, '_>, timestamp: i32, found: &mut Option<EntityId>) -> bool {
+    if t.mob().random.next_int_bounded(reduced(10)) != 0 {
+        return false;
+    }
+    for u in st(t.mob_ref()).trusted.into_iter().flatten() {
+        let Some(id) = t.ents.player_by_uuid(u) else {
+            continue;
+        };
+        let Some(pd) = t.ents.player(id) else {
+            continue;
+        };
+        let by = pd.survival.last_hurt_by_mob.map(|(id, _)| id);
+        let stamp = pd.survival.last_hurt_by_mob.map_or(0, |(_, at)| at);
+        *found = by;
+        return stamp != timestamp
+            && by.is_some_and(|b| crate::mob::common::test_combat(t, b, -1.0, false));
+    }
+    false
 }
 
 /// `SleepGoal.canSleep`.

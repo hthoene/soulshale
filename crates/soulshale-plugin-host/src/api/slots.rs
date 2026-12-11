@@ -27,7 +27,7 @@ use std::sync::PoisonError;
 use soulshale_abi::status;
 
 use crate::api::{Error, HostCall, Result};
-use crate::{Inner, PermissionProvider, Plugin, SendPtr};
+use crate::{Inner, PermissionProvider, Plugin, Shared};
 
 impl Inner {
     /// Refuses a registration of a provider outside `load`; `Ok(false)` during a development
@@ -79,7 +79,7 @@ impl Inner {
             );
             return Err(Error::new(status::ERROR, "the slot is taken"));
         }
-        *slot = Some((plugin.local, *spec));
+        *slot = Some((plugin.local, Shared(*spec)));
         Ok(())
     }
 
@@ -103,7 +103,7 @@ impl Inner {
         if let Some((_, other, kept)) = named.iter_mut().find(|(n, _, _)| n == name) {
             // A restarted plugin registers its generator again: worlds that use it keep it.
             if *other == plugin.local && self.is_restarting(plugin) {
-                *kept = *spec;
+                *kept = Shared(*spec);
                 return Ok(());
             }
             let other = self
@@ -117,7 +117,7 @@ impl Inner {
             );
             return Err(Error::new(status::ERROR, "the name is taken"));
         }
-        named.push((name.to_owned(), plugin.local, *spec));
+        named.push((name.to_owned(), plugin.local, Shared(*spec)));
         Ok(())
     }
 
@@ -135,7 +135,7 @@ impl Inner {
         self.populators
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push((plugin.local, *spec));
+            .push((plugin.local, Shared(*spec)));
         Ok(())
     }
 
@@ -170,7 +170,7 @@ impl Inner {
         *provider = Some(PermissionProvider {
             plugin: plugin.local,
             check,
-            user: SendPtr(user),
+            user: Shared(user),
         });
         Ok(())
     }

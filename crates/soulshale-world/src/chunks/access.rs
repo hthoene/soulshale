@@ -290,11 +290,16 @@ impl Chunks {
     pub fn take_post_processing(&mut self, out: &mut Vec<(ChunkPos, Vec<BlockPos>)>) {
         let mut index = 0;
         while index < self.post_process.len() {
-            let pos = self.post_process[index];
-            let ready = (-1..=1).all(|dz| {
-                (-1..=1).all(|dx| self.is_loaded_full(ChunkPos::new(pos.x + dx, pos.z + dz)))
-            });
-            if !ready {
+            let (pos, hint) = self.post_process[index];
+            let at =
+                |i: u8| ChunkPos::new(pos.x + i32::from(i % 3) - 1, pos.z + i32::from(i / 3) - 1);
+            let not_full = if self.is_loaded_full(at(hint)) {
+                (0..9).find(|&i| i != hint && !self.is_loaded_full(at(i)))
+            } else {
+                Some(hint)
+            };
+            if let Some(i) = not_full {
+                self.post_process[index].1 = i;
                 index += 1;
                 continue;
             }

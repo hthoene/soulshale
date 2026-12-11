@@ -74,7 +74,7 @@ pub(crate) unsafe fn copy_hosted(records: &[HostedPlugin]) -> Option<Vec<crate::
     const LONG: usize = 4096;
     let text = |s: Str, limit: usize| -> Option<String> {
         // SAFETY: guaranteed by the caller.
-        let s = unsafe { crate::context::str_checked(s) }?;
+        let s = unsafe { s.to_str() }?;
         (s.len() <= limit).then(|| s.to_owned())
     };
     let mut entries = Vec::with_capacity(records.len());

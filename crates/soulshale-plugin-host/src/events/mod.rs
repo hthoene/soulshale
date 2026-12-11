@@ -554,7 +554,7 @@ unsafe extern "C" fn set_text(state: *mut c_void, text: abi::Str, format: u32) {
             return;
         };
         // SAFETY: the plugin's string is valid for the call.
-        let Some(text) = (unsafe { crate::context::str_checked(text) }) else {
+        let Some(text) = (unsafe { text.to_str() }) else {
             return;
         };
         let text = match format {

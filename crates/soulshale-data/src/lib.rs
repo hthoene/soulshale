@@ -6,6 +6,8 @@
 //! jar into a per-machine cache; the version they describe is in [`version`]. Everything is static data: no allocation, no
 //! I/O, no initialisation at start.
 
+#![forbid(unsafe_code)]
+
 #[rustfmt::skip]
 #[allow(clippy::all, reason = "generated code")]
 mod generated {

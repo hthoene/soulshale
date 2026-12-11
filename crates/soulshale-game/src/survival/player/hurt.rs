@@ -335,6 +335,52 @@ fn hurt_start(
     Some(damage)
 }
 
+/// `dealDefaultKnockback` of a hurt player: away from the source position.
+#[inline]
+fn deal_default_knockback(
+    entity: &mut EntityMut<'_>,
+    player: &mut PlayerData,
+    env: &mut Env<'_>,
+    source: DamageSource,
+    cause_uuid: Option<u128>,
+    (id, pos, blocked): (EntityId, Vec3, bool),
+) {
+    // `dealDefaultKnockback`: away from the source position.
+    let (xd, zd) = source.knockback_direction(pos);
+    let on_ground = entity.as_ref().flags().contains(EntityFlags::ON_GROUND);
+    let resistance = knockback_resistance(player);
+    let velocity = entity.as_ref().velocity();
+    let v = crate::mob::combat::knockback(
+        velocity,
+        on_ground,
+        f64::from(0.4_f32),
+        xd,
+        zd,
+        resistance,
+        // `this.random`: the player's own.
+        &mut player.survival.random,
+    )
+    .and_then(|v| {
+        crate::gameplay_actions::player_knockback(
+            env.hooks,
+            env.hook_world,
+            entity.as_ref().uuid(),
+            (source.cause, cause_uuid),
+            f64::from(0.4_f32) * (1.0 - resistance),
+            velocity,
+            v,
+        )
+    });
+    if let Some(v) = v {
+        // `needsSync`: the viewers get the motion.
+        entity.set_velocity(v);
+        entity.set_flags(EntityFlags::HAS_IMPULSE, true);
+    }
+    if !blocked {
+        body::indicate_damage(entity, &mut player.survival, env, id, (xd, zd));
+    }
+}
+
 /// `hurtServer` after the plugins' damage event up to the death check: what the end needs
 /// and whether the damage was taken in full, `None` when none was taken.
 fn hurt_apply(
@@ -473,40 +519,7 @@ fn hurt_apply(
         }
         let fully_blocked = blocked && damage <= 0.0;
         if !types.is(kind, tag::NO_KNOCKBACK) && !fully_blocked {
-            // `dealDefaultKnockback`: away from the source position.
-            let (xd, zd) = source.knockback_direction(pos);
-            let on_ground = entity.as_ref().flags().contains(EntityFlags::ON_GROUND);
-            let resistance = knockback_resistance(player);
-            let velocity = entity.as_ref().velocity();
-            let v = crate::mob::combat::knockback(
-                velocity,
-                on_ground,
-                f64::from(0.4_f32),
-                xd,
-                zd,
-                resistance,
-                // `this.random`: the player's own.
-                &mut player.survival.random,
-            )
-            .and_then(|v| {
-                crate::gameplay_actions::player_knockback(
-                    env.hooks,
-                    env.hook_world,
-                    entity.as_ref().uuid(),
-                    (source.cause, cause_uuid),
-                    f64::from(0.4_f32) * (1.0 - resistance),
-                    velocity,
-                    v,
-                )
-            });
-            if let Some(v) = v {
-                // `needsSync`: the viewers get the motion.
-                entity.set_velocity(v);
-                entity.set_flags(EntityFlags::HAS_IMPULSE, true);
-            }
-            if !blocked {
-                body::indicate_damage(entity, &mut player.survival, env, id, (xd, zd));
-            }
+            deal_default_knockback(entity, player, env, source, cause_uuid, (id, pos, blocked));
         }
         velocity::hurt_marked(entity, &player.survival, env, before);
     }

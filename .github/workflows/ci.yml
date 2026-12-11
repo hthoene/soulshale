@@ -168,7 +168,7 @@ jobs:
         with:
           # Dev (and manual runs, to measure a branch warm) write the cache; others read it.
           save-if: ${{ github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch' }}
-      # Clippy with the clean-code ratchet: no warning beyond lint-baseline.toml (#502).
+      # Clippy with the clean-code rules: no warning (#502).
       - run: cargo xtask lints
 
   # The tests run in parallel jobs: the world generation goldens and the game and world crates
@@ -497,6 +497,32 @@ jobs:
         with:
           version: v0.19.0
       - run: cargo xtask size
+      # The test server deploys the newest green dev from these files instead of compiling on
+      # its own CPUs: the server binary built above, the proxy and the native example plugins
+      # (release-fast; the shared crates are already compiled here), with the pinned Open
+      # Bukkit Layer release. Only for dev pushes (and manual runs).
+      - name: Test server binaries
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')
+        run: |
+          cargo build --locked --profile release-fast -p soulshale-proxy
+          cargo build --locked --profile release-fast -p soulshale-example-hello -p soulshale-example-packets
+          out=target/testserver-bin
+          mkdir -p "$out"
+          cp target/release-fast/soulshale target/release-fast/soulshale-proxy \
+            crates/soulshale-server/openbukkit.txt "$out/"
+          echo "$GITHUB_SHA" > "$out/commit"
+          for ex in hello packets; do
+            mkdir -p "$out/examples/$ex"
+            cp examples/$ex/plugin.toml examples/$ex/config.toml \
+              target/release-fast/libsoulshale_example_$ex.so "$out/examples/$ex/"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')
+        with:
+          name: testserver-bin
+          path: target/testserver-bin
+          retention-days: 3
+          if-no-files-found: error
 
   deny:
     name: Dependencies (cargo-deny)

@@ -203,6 +203,23 @@ fn examples_and_conformance_load_through_the_abi() {
             "{line}: late subscription"
         );
     }
+    // Refused registrations leave their data to the plugin: the host never calls its `drop`.
+    for name in [
+        "network.subscribe",
+        "network.subscribe_transactions",
+        "scheduler.schedule",
+    ] {
+        let prefix = format!("refused {name} ");
+        let line = results.lines().find(|l| l.starts_with(&prefix));
+        assert!(
+            line.is_some_and(|l| l != format!("{prefix}0")),
+            "{name}: refused ({line:?})"
+        );
+    }
+    assert!(
+        results.lines().any(|l| l == "refused host-drops 0"),
+        "the host dropped the data of a refused registration"
+    );
     let mut calls = 0;
     for line in results.lines() {
         let mut parts = line.rsplitn(2, ' ');

@@ -60,11 +60,11 @@ impl Entry {
     }
 }
 
-unsafe extern "C" fn child_load(_root: *const abi::HostRoot, _plugin: abi::PluginId) -> Status {
+extern "C" fn child_load(_root: *const abi::HostRoot, _plugin: abi::PluginId) -> Status {
     abi::status::OK
 }
 
-unsafe extern "C" fn child_lifecycle(_ctx: abi::Ctx) -> Status {
+extern "C" fn child_lifecycle(_ctx: abi::Ctx) -> Status {
     abi::status::OK
 }
 

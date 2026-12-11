@@ -37,6 +37,7 @@ use soulshale_abi::status;
 use crate::api::events::convert::Conv;
 use crate::api::{Error, HostCall, Result};
 use crate::events::bus::{self, record};
+use crate::user::UserData;
 use crate::{Inner, Plugin};
 
 thread_local! {
@@ -47,21 +48,10 @@ thread_local! {
 
 /// Transformers one plugin added.
 struct Added {
+    /// First, so it is freed while `plugin` is still held.
+    user: UserData,
     plugin: Arc<Plugin>,
     spec: StructureTransformer,
-}
-
-impl Drop for Added {
-    fn drop(&mut self) {
-        if let Some(drop) = self.spec.drop {
-            let user = self.spec.user;
-            self.plugin.call_provider(|| {
-                // SAFETY: the plugin's function and data, released once as its record says.
-                unsafe { drop(user) };
-                status::OK
-            });
-        }
-    }
 }
 
 impl WorldgenHost for HostCall<'_> {
@@ -72,6 +62,7 @@ impl WorldgenHost for HostCall<'_> {
         ADDED.with(|added| match added.borrow_mut().as_mut() {
             Some(list) => {
                 list.push(Added {
+                    user: UserData::contained(self.plugin, spec.user, spec.drop),
                     plugin: Arc::clone(self.plugin),
                     spec: *spec,
                 });
@@ -183,7 +174,7 @@ impl StructureTransformers {
             let Some(f) = added.spec.block else {
                 continue;
             };
-            let (user, mut out) = (added.spec.user, current);
+            let (user, mut out) = (added.user.ptr(), current);
             let s = added.plugin.call_provider(|| {
                 // SAFETY: the plugin's transformer and its data, valid until `drop`; `out`
                 // lives through the call.
@@ -203,7 +194,7 @@ impl StructureTransformers {
             let Some(f) = added.spec.entity else {
                 continue;
             };
-            let user = added.spec.user;
+            let user = added.user.ptr();
             let mut keep: Bool = 1;
             let slot = crate::events::TextSlot::new();
             let s = added.plugin.call_provider(|| {

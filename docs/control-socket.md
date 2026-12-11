@@ -19,7 +19,7 @@ answer. Answers have `"ok": true` or `"ok": false` with an `error`.
 
 | Request | Answer |
 |---|---|
-| `{"op":"state"}` | `state` (`starting`, `awake`, `asleep`, `stopping`), `players`; awake also `max_players`, `version`, `mc_version`, `tick_p95_ms` |
+| `{"op":"state"}` | `state` (`starting`, `awake`, `asleep`, `stopping`), `players`; awake also `max_players`, `version`, `mc_version`, and over the last 100 ticks `tps` (at most the tick rate), `mspt_ms` (mean milliseconds per tick) and `tick_p95_ms`, plus the loaded `chunks` and `entities` of all worlds |
 | `{"op":"run","line":"gamerule keep_inventory true","source":"console"}` | `feedback`: the command's messages, one per entry. Runs like an RCON command at permission level 4; [blocked commands](commands.md#blocking-commands) are refused (`"error":"blocked on this server ..."`) unless `source` is `admin`, which runs at the level above. The line has no slash; control characters are removed, at most 1000 characters |
 | `{"op":"query","what":"ops"}` | `data`: `ops` `[{"name","level"}]`, `whitelist` `{"enabled","names"}`, `bans` (names), `difficulty` (`"normal"`), `gamerules` (`{"keep_inventory":false,...}`) |
 | `{"op":"save"}` | once everything is saved and written |

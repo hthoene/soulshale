@@ -251,6 +251,17 @@ pub(crate) fn update(
     update.light.into_iter().collect()
 }
 
+/// The part of a recompute buffer in one section of one chunk: (chunk, section, lowest cell of
+/// the section, cell ranges).
+type Part<'a> = (&'a ProtoChunk, i32, [i32; 3], [i32; 3], [i32; 3]);
+
+/// The buffer of a recomputed box: its lowest cell and its size in cells.
+#[derive(Clone, Copy)]
+struct Frame {
+    origin: [i32; 3],
+    size: [usize; 3],
+}
+
 #[derive(Default)]
 struct Scratch {
     state: Vec<u16>,
@@ -889,10 +900,7 @@ impl<'a> Update<'a> {
         let origin = region.min.map(|c| c - 1);
         let size = [0, 1, 2].map(|axis| jcast::index(region.max[axis] - region.min[axis] + 3));
         let cells = size[0] * size[1] * size[2];
-        let index = |x: usize, y: usize, z: usize| (y * size[2] + z) * size[0] + x;
-        let inside = |x: usize, y: usize, z: usize| {
-            x > 0 && x < size[0] - 1 && y > 0 && y < size[1] - 1 && z > 0 && z < size[2] - 1
-        };
+        let frame = Frame { origin, size };
         let mut scratch = std::mem::take(&mut self.scratch);
         scratch.state.clear();
         scratch.state.resize(cells, 0);
@@ -900,94 +908,20 @@ impl<'a> Update<'a> {
         scratch.old.resize(cells, 0);
         scratch.new.clear();
         scratch.new.resize(cells, FIXED);
+
+        // The part of the buffer in each section of each chunk: (chunk, section, cell ranges).
+        let end = [0, 1, 2].map(|axis| origin[axis] + jcast::len(size[axis]) - 1);
+        let parts = self.buffer_parts(origin, end);
+
+        for part in &parts {
+            self.seed(kind, frame, part, &mut scratch);
+        }
         let Scratch {
             state,
             old,
             new,
             queue,
         } = &mut scratch;
-
-        // The part of the buffer in each section of each chunk: (chunk, section, cell ranges).
-        let end = [0, 1, 2].map(|axis| origin[axis] + jcast::len(size[axis]) - 1);
-        let y_range = origin[1].max(-16)..=end[1].min(self.height + 15);
-        let sections = self.height >> 4;
-        let mut parts = Vec::new();
-        for cz in origin[2] >> 4..=end[2] >> 4 {
-            for cx in origin[0] >> 4..=end[0] >> 4 {
-                let Some(chunk) = self.chunk(ChunkPos::new(cx, cz)) else {
-                    continue;
-                };
-                let store = self.store(chunk.pos);
-                for section in *y_range.start() >> 4..=*y_range.end() >> 4 {
-                    // Border layers the chunk keeps no light in stay as they are, like cells
-                    // without a chunk.
-                    if (section < 0 && !store[0]) || (section >= sections && !store[1]) {
-                        continue;
-                    }
-                    let low = [cx * 16, section * 16, cz * 16];
-                    let from = [0, 1, 2].map(|axis| low[axis].max(origin[axis]));
-                    let to = [0, 1, 2].map(|axis| (low[axis] + 15).min(end[axis]));
-                    parts.push((chunk, section, low, from, to));
-                }
-            }
-        }
-
-        for &(chunk, section, low, from, to) in &parts {
-            // Every kind of air is the same to light; the border layers are air.
-            let blocks = usize::try_from(section)
-                .ok()
-                .filter(|&s| s < chunk.chunk.section_count())
-                .map(|s| chunk.chunk.section_blocks(s));
-            let empty = blocks.is_none_or(|b| b.is_empty());
-            let layer = view(self.light_of(chunk), kind, jcast::index(section + 1));
-            let lowest = self.lowest.get(&chunk.pos);
-            for wy in from[1]..=to[1] {
-                for wz in from[2]..=to[2] {
-                    for wx in from[0]..=to[0] {
-                        let (lx, ly, lz) = (
-                            jcast::index(wx - low[0]),
-                            jcast::index(wy - low[1]),
-                            jcast::index(wz - low[2]),
-                        );
-                        let (bx, by, bz) = (
-                            jcast::index(wx - origin[0]),
-                            jcast::index(wy - origin[1]),
-                            jcast::index(wz - origin[2]),
-                        );
-                        let cell = index(bx, by, bz);
-                        let block = match blocks {
-                            Some(blocks) if !empty => blocks.block(lx as u32, ly as u32, lz as u32),
-                            _ => 0,
-                        };
-                        let stored = layer.get(lx, ly, lz);
-                        state[cell] = block;
-                        old[cell] = stored;
-                        let level = if inside(bx, by, bz) {
-                            match kind {
-                                Kind::Block => LightFacts::light(block).0,
-                                Kind::Sky => {
-                                    let source = match lowest {
-                                        Some(lowest) => wy + 16 >= i32::from(lowest[lz * 16 + lx]),
-                                        None => stored == 15,
-                                    };
-                                    if source { 15 } else { 0 }
-                                }
-                            }
-                        } else {
-                            new[cell] = FIXED | stored;
-                            if stored > 1 {
-                                queue[usize::from(stored)].push(cell as u32);
-                            }
-                            continue;
-                        };
-                        new[cell] = level;
-                        if level > 1 {
-                            queue[usize::from(level)].push(cell as u32);
-                        }
-                    }
-                }
-            }
-        }
 
         // Filling below the world: the buffer row of the bottom of the world and per chunk of
         // the buffer whether it keeps light below the world (`None`: no chunk).
@@ -1084,55 +1018,172 @@ impl<'a> Update<'a> {
             }
         }
 
-        for &(chunk, section, low, from, to) in &parts {
-            let from = [0, 1, 2].map(|axis| from[axis].max(region.min[axis]));
-            let to = [0, 1, 2].map(|axis| to[axis].min(region.max[axis]));
-            if (0..3).any(|axis| from[axis] > to[axis]) {
-                continue;
+        for &part in &parts {
+            self.store_part(kind, &region, frame, part, new, old);
+        }
+        self.scratch = scratch;
+    }
+
+    /// The part of the buffer (from `origin` to `end`) in each section of each chunk: (chunk,
+    /// section, cell ranges).
+    fn buffer_parts(&mut self, origin: [i32; 3], end: [i32; 3]) -> Vec<Part<'a>> {
+        let y_range = origin[1].max(-16)..=end[1].min(self.height + 15);
+        let sections = self.height >> 4;
+        let mut parts = Vec::new();
+        for cz in origin[2] >> 4..=end[2] >> 4 {
+            for cx in origin[0] >> 4..=end[0] >> 4 {
+                let Some(chunk) = self.chunk(ChunkPos::new(cx, cz)) else {
+                    continue;
+                };
+                let store = self.store(chunk.pos);
+                for section in *y_range.start() >> 4..=*y_range.end() >> 4 {
+                    // Border layers the chunk keeps no light in stay as they are, like cells
+                    // without a chunk.
+                    if (section < 0 && !store[0]) || (section >= sections && !store[1]) {
+                        continue;
+                    }
+                    let low = [cx * 16, section * 16, cz * 16];
+                    let from = [0, 1, 2].map(|axis| low[axis].max(origin[axis]));
+                    let to = [0, 1, 2].map(|axis| (low[axis] + 15).min(end[axis]));
+                    parts.push((chunk, section, low, from, to));
+                }
             }
-            let cell_of = |wx: i32, wy: i32, wz: i32| {
-                index(
-                    jcast::index(wx - origin[0]),
-                    jcast::index(wy - origin[1]),
-                    jcast::index(wz - origin[2]),
-                )
-            };
-            let changed = (from[1]..=to[1]).any(|wy| {
-                (from[2]..=to[2]).any(|wz| {
-                    let row = cell_of(from[0], wy, wz);
-                    let len = jcast::index(to[0] - from[0] + 1);
-                    new[row..row + len] != old[row..row + len]
-                })
-            });
-            if !changed {
-                continue;
-            }
-            let layer_index = jcast::index(section + 1);
-            let mut bytes = view(self.light_of(chunk), kind, layer_index).to_bytes();
-            for wy in from[1]..=to[1] {
-                for wz in from[2]..=to[2] {
-                    for wx in from[0]..=to[0] {
-                        let level = new[cell_of(wx, wy, wz)];
-                        let nibble = jcast::index(
-                            ((wy - low[1]) << 8) | ((wz - low[2]) << 4) | (wx - low[0]),
-                        );
-                        let shift = (nibble & 1) * 4;
-                        let byte = &mut bytes[nibble >> 1];
-                        *byte = (*byte & !(15 << shift)) | (level << shift);
+        }
+        parts
+    }
+
+    /// Fills the buffer cells of one part with their blocks, stored levels and the levels
+    /// they start from, and queues the lit ones.
+    #[inline]
+    fn seed(&self, kind: Kind, frame: Frame, part: &Part<'a>, scratch: &mut Scratch) {
+        let Frame { origin, size } = frame;
+        let index = |x: usize, y: usize, z: usize| (y * size[2] + z) * size[0] + x;
+        let inside = |x: usize, y: usize, z: usize| {
+            x > 0 && x < size[0] - 1 && y > 0 && y < size[1] - 1 && z > 0 && z < size[2] - 1
+        };
+        let Scratch {
+            state,
+            old,
+            new,
+            queue,
+        } = scratch;
+        let &(chunk, section, low, from, to) = part;
+        // Every kind of air is the same to light; the border layers are air.
+        let blocks = usize::try_from(section)
+            .ok()
+            .filter(|&s| s < chunk.chunk.section_count())
+            .map(|s| chunk.chunk.section_blocks(s));
+        let empty = blocks.is_none_or(|b| b.is_empty());
+        let layer = view(self.light_of(chunk), kind, jcast::index(section + 1));
+        let lowest = self.lowest.get(&chunk.pos);
+        for wy in from[1]..=to[1] {
+            for wz in from[2]..=to[2] {
+                for wx in from[0]..=to[0] {
+                    let (lx, ly, lz) = (
+                        jcast::index(wx - low[0]),
+                        jcast::index(wy - low[1]),
+                        jcast::index(wz - low[2]),
+                    );
+                    let (bx, by, bz) = (
+                        jcast::index(wx - origin[0]),
+                        jcast::index(wy - origin[1]),
+                        jcast::index(wz - origin[2]),
+                    );
+                    let cell = index(bx, by, bz);
+                    let block = match blocks {
+                        Some(blocks) if !empty => blocks.block(lx as u32, ly as u32, lz as u32),
+                        _ => 0,
+                    };
+                    let stored = layer.get(lx, ly, lz);
+                    state[cell] = block;
+                    old[cell] = stored;
+                    let level = if inside(bx, by, bz) {
+                        match kind {
+                            Kind::Block => LightFacts::light(block).0,
+                            Kind::Sky => {
+                                let source = match lowest {
+                                    Some(lowest) => wy + 16 >= i32::from(lowest[lz * 16 + lx]),
+                                    None => stored == 15,
+                                };
+                                if source { 15 } else { 0 }
+                            }
+                        }
+                    } else {
+                        new[cell] = FIXED | stored;
+                        if stored > 1 {
+                            queue[usize::from(stored)].push(cell as u32);
+                        }
+                        continue;
+                    };
+                    new[cell] = level;
+                    if level > 1 {
+                        queue[usize::from(level)].push(cell as u32);
                     }
                 }
             }
-            let light = self
-                .light
-                .entry(chunk.pos)
-                .or_insert_with(|| chunk.chunk.light().clone());
-            let layers = match kind {
-                Kind::Sky => light.sky_mut(),
-                Kind::Block => light.block_mut(),
-            };
-            layers[layer_index] = layer_of(&bytes);
         }
-        self.scratch = scratch;
+    }
+
+    /// Writes the new levels of the box cells of one part into the chunk's light layer, if
+    /// any of them changed.
+    #[inline]
+    fn store_part(
+        &mut self,
+        kind: Kind,
+        region: &Region,
+        frame: Frame,
+        part: Part<'a>,
+        new: &[u8],
+        old: &[u8],
+    ) {
+        let Frame { origin, size } = frame;
+        let index = |x: usize, y: usize, z: usize| (y * size[2] + z) * size[0] + x;
+        let (chunk, section, low, from, to) = part;
+        let from = [0, 1, 2].map(|axis| from[axis].max(region.min[axis]));
+        let to = [0, 1, 2].map(|axis| to[axis].min(region.max[axis]));
+        if (0..3).any(|axis| from[axis] > to[axis]) {
+            return;
+        }
+        let cell_of = |wx: i32, wy: i32, wz: i32| {
+            index(
+                jcast::index(wx - origin[0]),
+                jcast::index(wy - origin[1]),
+                jcast::index(wz - origin[2]),
+            )
+        };
+        let changed = (from[1]..=to[1]).any(|wy| {
+            (from[2]..=to[2]).any(|wz| {
+                let row = cell_of(from[0], wy, wz);
+                let len = jcast::index(to[0] - from[0] + 1);
+                new[row..row + len] != old[row..row + len]
+            })
+        });
+        if !changed {
+            return;
+        }
+        let layer_index = jcast::index(section + 1);
+        let mut bytes = view(self.light_of(chunk), kind, layer_index).to_bytes();
+        for wy in from[1]..=to[1] {
+            for wz in from[2]..=to[2] {
+                for wx in from[0]..=to[0] {
+                    let level = new[cell_of(wx, wy, wz)];
+                    let nibble =
+                        jcast::index(((wy - low[1]) << 8) | ((wz - low[2]) << 4) | (wx - low[0]));
+                    let shift = (nibble & 1) * 4;
+                    let byte = &mut bytes[nibble >> 1];
+                    *byte = (*byte & !(15 << shift)) | (level << shift);
+                }
+            }
+        }
+        let light = self
+            .light
+            .entry(chunk.pos)
+            .or_insert_with(|| chunk.chunk.light().clone());
+        let layers = match kind {
+            Kind::Sky => light.sky_mut(),
+            Kind::Block => light.block_mut(),
+        };
+        layers[layer_index] = layer_of(&bytes);
     }
 
     /// Whether the chunks a box reads (with the cells around it) differ in keeping light below

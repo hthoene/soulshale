@@ -11,6 +11,75 @@ use soulshale_protocol::packets::play::clientbound::{self as pcb};
 use soulshale_protocol::packets::play::serverbound::Hand;
 
 impl Session {
+    /// The player part of [`Self::add_entity`]: `entity` (a player named `name`) is stored and
+    /// added.
+    fn add_java_player(
+        &mut self,
+        e: &pcb::AddEntity,
+        entity: &Entity,
+        name: String,
+        pos: [f64; 3],
+    ) {
+        let name = self.team_name(&name).unwrap_or(name);
+        let Some(w) = &mut self.world else {
+            return;
+        };
+        let mode = super::super::bedrock_game_mode(w.game_mode);
+        w.entities.insert(e.entity_id, entity.clone());
+        let eye = [pos[0], pos[1] + EYE, pos[2]];
+        let body = bp::add_player(
+            &bp::AddPlayer {
+                uuid: e.uuid.0,
+                name: &name,
+                entity_id: uid(e.entity_id),
+                pos: f3(eye),
+                pitch: entity.pitch,
+                yaw: entity.yaw,
+                head_yaw: entity.head_yaw,
+                game_mode: if mode == 6 { 0 } else { mode },
+                sneaking: false,
+                skull: false,
+            },
+            self.version,
+        );
+        self.send(id::ADD_PLAYER, &body);
+        self.below_name_of(e.entity_id);
+    }
+
+    /// The mannequin part of [`Self::add_entity`]: a player model, a nameless list entry for
+    /// the skin, then the player.
+    fn add_mannequin(&mut self, e: &pcb::AddEntity, entity: &Entity, pos: [f64; 3]) {
+        let skin = std::sync::Arc::clone(&self.shared.plain);
+        let entry = bp::ListEntry {
+            uuid: e.uuid.0,
+            entity_id: uid(e.entity_id),
+            name: "",
+            xuid: "",
+            skin: &skin,
+        };
+        self.send(
+            id::PLAYER_LIST,
+            &bp::player_list_add(&[entry], self.version),
+        );
+        let body = bp::add_player(
+            &bp::AddPlayer {
+                uuid: e.uuid.0,
+                name: "",
+                entity_id: uid(e.entity_id),
+                pos: f3([pos[0], pos[1] + EYE, pos[2]]),
+                pitch: entity.pitch,
+                yaw: entity.yaw,
+                head_yaw: entity.head_yaw,
+                game_mode: 0,
+                sneaking: false,
+                skull: false,
+            },
+            self.version,
+        );
+        self.send(id::ADD_PLAYER, &body);
+        self.send(id::PLAYER_LIST, &bp::player_list_remove(&[e.uuid.0]));
+    }
+
     pub(crate) fn add_entity(&mut self, e: &pcb::AddEntity) {
         let Some(w) = &mut self.world else {
             return;
@@ -33,30 +102,7 @@ impl Session {
             let name = w.names.get(&e.uuid.0).cloned().unwrap_or_default();
             entity.kind = Kind::Player;
             entity.uuid = e.uuid.0;
-            let name = self.team_name(&name).unwrap_or(name);
-            let Some(w) = &mut self.world else {
-                return;
-            };
-            let mode = super::super::bedrock_game_mode(w.game_mode);
-            w.entities.insert(e.entity_id, entity.clone());
-            let eye = [pos[0], pos[1] + EYE, pos[2]];
-            let body = bp::add_player(
-                &bp::AddPlayer {
-                    uuid: e.uuid.0,
-                    name: &name,
-                    entity_id: uid(e.entity_id),
-                    pos: f3(eye),
-                    pitch: entity.pitch,
-                    yaw: entity.yaw,
-                    head_yaw: entity.head_yaw,
-                    game_mode: if mode == 6 { 0 } else { mode },
-                    sneaking: false,
-                    skull: false,
-                },
-                self.version,
-            );
-            self.send(id::ADD_PLAYER, &body);
-            self.below_name_of(e.entity_id);
+            self.add_java_player(e, &entity, name, pos);
             return;
         }
         let Some(java_name) = kind.map(soulshale_data::entity::EntityTypeId::name) else {
@@ -103,35 +149,7 @@ impl Session {
                 // A player model: a nameless list entry for the skin, then the player.
                 entity.kind = Kind::Player;
                 w.entities.insert(e.entity_id, entity.clone());
-                let skin = std::sync::Arc::clone(&self.shared.plain);
-                let entry = bp::ListEntry {
-                    uuid: e.uuid.0,
-                    entity_id: uid(e.entity_id),
-                    name: "",
-                    xuid: "",
-                    skin: &skin,
-                };
-                self.send(
-                    id::PLAYER_LIST,
-                    &bp::player_list_add(&[entry], self.version),
-                );
-                let body = bp::add_player(
-                    &bp::AddPlayer {
-                        uuid: e.uuid.0,
-                        name: "",
-                        entity_id: uid(e.entity_id),
-                        pos: f3([pos[0], pos[1] + EYE, pos[2]]),
-                        pitch: entity.pitch,
-                        yaw: entity.yaw,
-                        head_yaw: entity.head_yaw,
-                        game_mode: 0,
-                        sneaking: false,
-                        skull: false,
-                    },
-                    self.version,
-                );
-                self.send(id::ADD_PLAYER, &body);
-                self.send(id::PLAYER_LIST, &bp::player_list_remove(&[e.uuid.0]));
+                self.add_mannequin(e, &entity, pos);
                 return;
             }
             _ => {}
@@ -231,8 +249,133 @@ impl Session {
         }
     }
 
-    pub(crate) fn java_entity_data(&mut self, d: &pcb::SetEntityData) {
+    /// The item entity `e` (waiting for its item) shows once the item is known.
+    fn add_pending_item(
+        &mut self,
+        d: &pcb::SetEntityData,
+        e: &Entity,
+        item: Option<soulshale_protocol::item::ItemStack>,
+    ) {
+        let Some(item) = item.filter(|i| !i.is_empty()) else {
+            return;
+        };
+        if let Some(w) = &mut self.world
+            && let Some(ent) = w.entities.get_mut(&d.entity_id)
+        {
+            ent.kind = Kind::Item;
+        }
+        let mut stack = Vec::new();
+        self.version
+            .palette
+            .items()
+            .write_instance(&mut stack, &item, 0, &self.enchantments);
+        let body = bp::add_item_actor(uid(d.entity_id), &stack, f3(e.pos), [0.0; 3]);
+        self.send(id::ADD_ITEM_ACTOR, &body);
+    }
+
+    /// The painting `e` (waiting for its variant) shows once the variant is known.
+    fn add_pending_painting(&mut self, d: &pcb::SetEntityData, e: &Entity, painting: Option<i32>) {
         use soulshale_protocol::components_nbt::RegistryNames;
+        let Some(variant) = painting else {
+            return;
+        };
+        let java = soulshale_protocol::item::InstalledRegistries
+            .entry_name(
+                "minecraft:painting_variant",
+                usize::try_from(variant).unwrap_or(0),
+            )
+            .unwrap_or("minecraft:kebab");
+        let (w, h) = painting_size(java);
+        let pos = painting_center(e.block, e.direction, w, h);
+        if let Some(world) = &mut self.world
+            && let Some(ent) = world.entities.get_mut(&d.entity_id)
+        {
+            ent.kind = Kind::Painting;
+        }
+        let direction = match e.direction {
+            3 => 0,
+            4 => 1,
+            2 => 2,
+            _ => 3,
+        };
+        let title = entity::painting_title(java);
+        self.send(
+            id::ADD_PAINTING,
+            &bp::add_painting(uid(d.entity_id), pos, direction, &title),
+        );
+    }
+
+    /// The name, size and scale of text displays, interactions and armor stands.
+    fn display_data(&mut self, runtime: u64, data: &entity::Data) {
+        let mut m = bp::Metadata::default();
+        let mut any = false;
+        if let Some(t) = &data.text {
+            m = m.string(meta::NAME, t).byte(meta::ALWAYS_SHOW_NAME, 1);
+            any = true;
+        }
+        if let (Some(w), Some(h)) = (data.width, data.height) {
+            m = m.float(meta::WIDTH, w).float(meta::HEIGHT, h);
+            any = true;
+        }
+        if let Some(f) = data.stand_flags {
+            // Small stands at half size, markers without a hit box.
+            let scale = if f & 1 != 0 { 0.5 } else { 1.0 };
+            m = m.float(meta::SCALE, scale);
+            if f & 16 != 0 {
+                m = m.float(meta::WIDTH, 0.0).float(meta::HEIGHT, 0.0);
+            }
+            any = true;
+        }
+        if any {
+            self.send(id::SET_ACTOR_DATA, &bp::set_actor_data(runtime, &m));
+        }
+    }
+
+    /// The actor flags (both words) of `next` and its frozen overlay strength.
+    fn data_flags(
+        &self,
+        entity_id: i32,
+        next: &Entity,
+        frozen: Option<i32>,
+        [own, player, tnt]: [bool; 3],
+    ) -> (i64, i64, Option<f32>) {
+        let mut fl = actor_flags(next, player, tnt);
+        let mut fl2 = 0i64;
+        if next.pose == entity::POSE_SLEEPING {
+            fl2 |= 1i64.wrapping_shl(meta::FLAG2_SLEEPING);
+        }
+        // Java crawls in the swimming pose without the swimming flag.
+        if next.pose == entity::POSE_SWIMMING && next.flags & shared::SWIMMING == 0 {
+            fl2 |= 1i64.wrapping_shl(meta::FLAG2_CRAWLING);
+        }
+        // A riptide spin attack of another player.
+        if player && !own && next.using & 4 != 0 {
+            fl |= 1i64.wrapping_shl(meta::FLAG_DAMAGE_NEARBY_MOBS);
+        }
+        if own && self.combat.weightless {
+            fl &= !1i64.wrapping_shl(meta::FLAG_HAS_GRAVITY);
+        }
+        // The Java client caps the frozen overlay at 140 ticks.
+        let frozen = frozen.map(|t| f32_of(f64::from(t.clamp(0, 140)) / 140.0));
+        if !own && frozen.is_some_and(|f| f >= 1.0) {
+            fl |= 1i64.wrapping_shl(meta::FLAG_SHAKING);
+        }
+        if next.using & 1 != 0 {
+            let hand = if next.using & 2 != 0 {
+                Hand::OffHand
+            } else {
+                Hand::MainHand
+            };
+            if self.holds_shield(entity_id, own, hand) {
+                fl2 |= 1i64.wrapping_shl(meta::FLAG2_BLOCKING);
+            } else {
+                fl |= 1i64.wrapping_shl(meta::FLAG_USING_ITEM);
+            }
+        }
+        (fl, fl2, frozen)
+    }
+
+    pub(crate) fn java_entity_data(&mut self, d: &pcb::SetEntityData) {
         let own = self
             .world
             .as_ref()
@@ -255,57 +398,17 @@ impl Session {
             java_type_name(e.java_type)
         };
         let tnt = java_name == "minecraft:tnt";
-        let data = entity::read_data(&d.items.0, java_name);
+        let mut data = entity::read_data(&d.items.0, java_name);
         let runtime = self.actor(d.entity_id);
         if e.kind == Kind::PendingItem {
-            let Some(item) = data.item.filter(|i| !i.is_empty()) else {
-                return;
-            };
-            if let Some(w) = &mut self.world
-                && let Some(ent) = w.entities.get_mut(&d.entity_id)
-            {
-                ent.kind = Kind::Item;
-            }
-            let mut stack = Vec::new();
-            self.version
-                .palette
-                .items()
-                .write_instance(&mut stack, &item, 0, &self.enchantments);
-            let body = bp::add_item_actor(uid(d.entity_id), &stack, f3(e.pos), [0.0; 3]);
-            self.send(id::ADD_ITEM_ACTOR, &body);
+            self.add_pending_item(d, &e, data.item);
             return;
         }
         if e.kind == Kind::Hidden {
             return;
         }
         if e.kind == Kind::PendingPainting {
-            let Some(variant) = data.painting else {
-                return;
-            };
-            let java = soulshale_protocol::item::InstalledRegistries
-                .entry_name(
-                    "minecraft:painting_variant",
-                    usize::try_from(variant).unwrap_or(0),
-                )
-                .unwrap_or("minecraft:kebab");
-            let (w, h) = painting_size(java);
-            let pos = painting_center(e.block, e.direction, w, h);
-            if let Some(world) = &mut self.world
-                && let Some(ent) = world.entities.get_mut(&d.entity_id)
-            {
-                ent.kind = Kind::Painting;
-            }
-            let direction = match e.direction {
-                3 => 0,
-                4 => 1,
-                2 => 2,
-                _ => 3,
-            };
-            let title = entity::painting_title(java);
-            self.send(
-                id::ADD_PAINTING,
-                &bp::add_painting(uid(d.entity_id), pos, direction, &title),
-            );
+            self.add_pending_painting(d, &e, data.painting);
             return;
         }
         if e.kind == Kind::Frame {
@@ -321,34 +424,13 @@ impl Session {
             java_name,
             "minecraft:text_display" | "minecraft:interaction" | "minecraft:armor_stand"
         ) {
-            let mut m = bp::Metadata::default();
-            let mut any = false;
-            if let Some(t) = &data.text {
-                m = m.string(meta::NAME, t).byte(meta::ALWAYS_SHOW_NAME, 1);
-                any = true;
-            }
-            if let (Some(w), Some(h)) = (data.width, data.height) {
-                m = m.float(meta::WIDTH, w).float(meta::HEIGHT, h);
-                any = true;
-            }
-            if let Some(f) = data.stand_flags {
-                // Small stands at half size, markers without a hit box.
-                let scale = if f & 1 != 0 { 0.5 } else { 1.0 };
-                m = m.float(meta::SCALE, scale);
-                if f & 16 != 0 {
-                    m = m.float(meta::WIDTH, 0.0).float(meta::HEIGHT, 0.0);
-                }
-                any = true;
-            }
-            if any {
-                self.send(id::SET_ACTOR_DATA, &bp::set_actor_data(runtime, &m));
-            }
+            self.display_data(runtime, &data);
         }
         let mut next = e.clone();
         if let Some(f) = data.flags {
             next.flags = f;
         }
-        if let Some(n) = data.custom_name {
+        if let Some(n) = data.custom_name.take() {
             next.name = n;
         }
         if let Some(b) = data.baby {
@@ -403,41 +485,8 @@ impl Session {
         {
             return;
         }
-        let mut fl = actor_flags(&next, player, tnt);
-        let mut fl2 = 0i64;
-        if next.pose == entity::POSE_SLEEPING {
-            fl2 |= 1i64.wrapping_shl(meta::FLAG2_SLEEPING);
-        }
-        // Java crawls in the swimming pose without the swimming flag.
-        if next.pose == entity::POSE_SWIMMING && next.flags & shared::SWIMMING == 0 {
-            fl2 |= 1i64.wrapping_shl(meta::FLAG2_CRAWLING);
-        }
-        // A riptide spin attack of another player.
-        if player && !own && next.using & 4 != 0 {
-            fl |= 1i64.wrapping_shl(meta::FLAG_DAMAGE_NEARBY_MOBS);
-        }
-        if own && self.combat.weightless {
-            fl &= !1i64.wrapping_shl(meta::FLAG_HAS_GRAVITY);
-        }
-        // The Java client caps the frozen overlay at 140 ticks.
-        let frozen = data
-            .frozen
-            .map(|t| f32_of(f64::from(t.clamp(0, 140)) / 140.0));
-        if !own && frozen.is_some_and(|f| f >= 1.0) {
-            fl |= 1i64.wrapping_shl(meta::FLAG_SHAKING);
-        }
-        if next.using & 1 != 0 {
-            let hand = if next.using & 2 != 0 {
-                Hand::OffHand
-            } else {
-                Hand::MainHand
-            };
-            if self.holds_shield(d.entity_id, own, hand) {
-                fl2 |= 1i64.wrapping_shl(meta::FLAG2_BLOCKING);
-            } else {
-                fl |= 1i64.wrapping_shl(meta::FLAG_USING_ITEM);
-            }
-        }
+        let (fl, fl2, frozen) =
+            self.data_flags(d.entity_id, &next, data.frozen, [own, player, tnt]);
         let mut m = bp::Metadata::default()
             .long(meta::FLAGS, fl)
             .long(meta::FLAGS_TWO, fl2);
@@ -468,28 +517,7 @@ impl Session {
             }
             return;
         }
-        let villager = data.villager.map(entity::villager_variants);
-        if let Some((profession, _)) = villager {
-            m = m.int(meta::VARIANT, profession);
-        }
-        if java_name == "minecraft:sheep" {
-            m = m.byte(meta::COLOR, next.wool & 0x0f);
-        }
-        if !player && let Some(n) = &next.name {
-            m = m.string(meta::NAME, n);
-        }
-        if !player && let Some(v) = data.name_visible {
-            m = m.byte(meta::ALWAYS_SHOW_NAME, u8::from(v));
-        }
-        if let Some(c) = data.effect_color {
-            m = m.int(meta::EFFECT_COLOR, c);
-        }
-        if let Some((_, region)) = villager {
-            m = m.int(meta::MARK_VARIANT, region);
-        }
-        if let Some(fuse) = data.fuse {
-            m = m.int(meta::FUSE, fuse);
-        }
+        let m = other_data(m, &data, &next, java_name, player);
         self.send(id::SET_ACTOR_DATA, &bp::set_actor_data(runtime, &m));
     }
 
@@ -527,4 +555,37 @@ impl Session {
         let tnt = java_type_name(e.java_type) == "minecraft:tnt";
         Some(actor_flags(e, e.kind == Kind::Player, tnt))
     }
+}
+
+/// The rest of the entity data of another entity (variants, color, name, effects, fuse).
+fn other_data(
+    mut m: bp::Metadata,
+    data: &entity::Data,
+    next: &Entity,
+    java_name: &str,
+    player: bool,
+) -> bp::Metadata {
+    let villager = data.villager.map(entity::villager_variants);
+    if let Some((profession, _)) = villager {
+        m = m.int(meta::VARIANT, profession);
+    }
+    if java_name == "minecraft:sheep" {
+        m = m.byte(meta::COLOR, next.wool & 0x0f);
+    }
+    if !player && let Some(n) = &next.name {
+        m = m.string(meta::NAME, n);
+    }
+    if !player && let Some(v) = data.name_visible {
+        m = m.byte(meta::ALWAYS_SHOW_NAME, u8::from(v));
+    }
+    if let Some(c) = data.effect_color {
+        m = m.int(meta::EFFECT_COLOR, c);
+    }
+    if let Some((_, region)) = villager {
+        m = m.int(meta::MARK_VARIANT, region);
+    }
+    if let Some(fuse) = data.fuse {
+        m = m.int(meta::FUSE, fuse);
+    }
+    m
 }

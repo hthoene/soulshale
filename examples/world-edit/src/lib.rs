@@ -2,6 +2,8 @@
 //! `/paste <at>` move a box through the plugin. Large boxes are split into slices so a world
 //! never waits long.
 
+#![forbid(unsafe_code)]
+
 use soulshale_plugin::abi::BlockState as State;
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{BlockBox, BlockState};

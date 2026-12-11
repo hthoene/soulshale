@@ -504,6 +504,18 @@ impl<S: Strategy> PalettedContainer<S> {
         }
     }
 
+    /// The indirect form with `bits` bits per entry (an indirect bit count of `S`), `palette`
+    /// in its order and the palette index of every entry (`S::ENTRIES` of them, in index
+    /// order, each below `palette.len()`).
+    pub(crate) fn indirect_from_indices(bits: u8, palette: Vec<u16>, indices: &[u8]) -> Self {
+        debug_assert_eq!(indices.len(), S::ENTRIES);
+        Self::wrap(ContainerData::Indirect {
+            bits,
+            data: bits::pack(S::ENTRIES, bits, |i| u32::from(indices[i])),
+            palette,
+        })
+    }
+
     /// The global-palette form of `values`.
     fn direct(values: &[u16]) -> Self {
         let bits = S::global_bits();

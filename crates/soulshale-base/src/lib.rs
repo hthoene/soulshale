@@ -15,6 +15,8 @@ pub mod jcast;
 pub mod jmath;
 pub mod math;
 mod mth_tables;
+#[cfg(feature = "peak-alloc")]
+pub mod peak_alloc;
 pub mod pos;
 pub mod prefetch;
 pub mod random;

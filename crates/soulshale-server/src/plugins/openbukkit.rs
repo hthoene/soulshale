@@ -1,37 +1,37 @@
-//! One-step setup of Paper and Spigot plugins (`plugins.bukkit.auto-setup`): when `plugins/`
-//! holds Bukkit plugin jars, the Bukkit layer (soulshale-bukkit, a native plugin that hosts a
-//! JVM) and a Java runtime are installed into `plugins/bukkit/` before the plugins load.
-//! The layer release is pinned with its SHA-256 per target (`bukkit-layer.txt`), and so is the
+//! One-step setup of Paper and Spigot plugins (`plugins.openbukkit.auto-setup`): when `plugins/`
+//! holds Bukkit plugin jars, the Open Bukkit Layer (a native plugin that hosts a
+//! JVM) and a Java runtime are installed into `plugins/openbukkit/` before the plugins load.
+//! The layer release is pinned with its SHA-256 per target (`openbukkit.txt`), and so is the
 //! runtime, Eclipse Temurin from Adoptium (`java-runtime.txt`, the newest feature release; a
-//! runtime in `plugins/bukkit/runtime/` older than that is replaced). An installed layer older than
-//! the pinned release is replaced by it (`plugins.bukkit.auto-update`), as a whole: a start
+//! runtime in `plugins/openbukkit/runtime/` older than that is replaced). An installed layer older than
+//! the pinned release is replaced by it (`plugins.openbukkit.auto-update`), as a whole: a start
 //! after an interrupted update finds the old layer. Without Bukkit jars nothing happens; with
-//! `plugins.bukkit.pins` set, the layer only starts when every jar is pinned.
+//! `plugins.openbukkit.pins` set, the layer only starts when every jar is pinned.
 
 use std::fs;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest as _, Sha256};
-use soulshale_config::BukkitRules;
+use soulshale_config::OpenBukkitRules;
 use soulshale_plugin_host::loader;
 use soulshale_protocol::text::style;
 
 /// The pinned layer release (see the file).
-const PINS: &str = include_str!("../../bukkit-layer.txt");
+const PINS: &str = include_str!("../../openbukkit.txt");
 /// The pinned Java runtime per target (see the file).
 const RUNTIME_PINS: &str = include_str!("../../java-runtime.txt");
 /// The plugin id of the layer.
-pub(crate) const LAYER_ID: &str = "bukkit";
+pub(crate) const LAYER_ID: &str = "openbukkit";
 /// Where an update keeps the replaced layer until the new one is in place
 /// (below `plugins/`).
-const PREVIOUS_LAYER: &str = ".cache/bukkit-previous";
+const PREVIOUS_LAYER: &str = ".cache/openbukkit-previous";
 /// Where the layer releases are published.
-const RELEASES: &str = "https://github.com/hthoene/soulshale-bukkit/releases";
+const RELEASES: &str = "https://github.com/hthoene/open-bukkit-layer/releases";
 /// Oldest Java release the pinned layer runs on (an operator's Java of at least this is used as
 /// it is): the pin's `java` line, which carries `java` of the layer's plugin.toml.
 const JAVA: u32 = pinned_java(PINS.as_bytes());
-const _: () = assert!(JAVA > 0, "bukkit-layer.txt has no line `java <release>`");
+const _: () = assert!(JAVA > 0, "openbukkit.txt has no line `java <release>`");
 
 /// The release of the first line `java <release>` in `pins`; 0 without one.
 const fn pinned_java(pins: &[u8]) -> u32 {
@@ -85,9 +85,7 @@ fn pinned(target: &str) -> Option<Archive> {
             continue;
         };
         let file = file.trim().trim_start_matches('*');
-        // Releases before the rename (#480) name their archives `vanillite-bukkit-...`.
-        let name = |project: &str| format!("{project}-{version}-{target}.tar.gz");
-        if file == name("soulshale-bukkit") || file == name("vanillite-bukkit") {
+        if file == format!("{LAYER_ID}-{version}-{target}.tar.gz") {
             return Some(Archive {
                 url: format!("{RELEASES}/download/v{version}/{file}"),
                 file: file.to_owned(),
@@ -99,10 +97,10 @@ fn pinned(target: &str) -> Option<Archive> {
     None
 }
 
-/// Whether the Bukkit jars in `plugins` may run: always without `plugins.bukkit.pins`, else only
+/// Whether the Bukkit jars in `plugins` may run: always without `plugins.openbukkit.pins`, else only
 /// when every jar's SHA-256 is pinned. Logs the jars that are not. Checked at the start and
 /// before every `soulshale plugins` operation that loads jars.
-pub(crate) fn jars_allowed(plugins: &Path, rules: &BukkitRules) -> bool {
+pub(crate) fn jars_allowed(plugins: &Path, rules: &OpenBukkitRules) -> bool {
     let pins: Vec<String> = rules
         .pins
         .split(',')
@@ -123,7 +121,7 @@ pub(crate) fn jars_allowed(plugins: &Path, rules: &BukkitRules) -> bool {
         let sha256 = sha256_file(&jar).unwrap_or_default();
         if !pins.contains(&sha256) {
             log::error!(
-                "{} (SHA-256 {sha256}) is not in plugins.bukkit.pins: no Paper/Spigot plugin is \
+                "{} (SHA-256 {sha256}) is not in plugins.openbukkit.pins: no Paper/Spigot plugin is \
                  loaded",
                 jar.display()
             );
@@ -136,11 +134,11 @@ pub(crate) fn jars_allowed(plugins: &Path, rules: &BukkitRules) -> bool {
 /// Puts the layer an interrupted update moved away back in place.
 fn recover(plugins: &Path) {
     let previous = plugins.join(PREVIOUS_LAYER);
-    let layer = plugins.join("bukkit");
+    let layer = plugins.join(LAYER_ID);
     if previous.is_dir() && !layer.exists() {
         match fs::rename(&previous, &layer) {
             Ok(()) => log::warn!(
-                "An update of the Bukkit layer was interrupted: {} is restored",
+                "An update of the Open Bukkit Layer was interrupted: {} is restored",
                 layer.display()
             ),
             Err(e) => log::error!("Cannot restore {}: {e}", layer.display()),
@@ -154,13 +152,13 @@ fn recover(plugins: &Path) {
 /// Downloads run one after another (side by side they slow each other down far more than
 /// they gain), the unpacking beside them: the Java runtime downloads first, then the layer
 /// while the runtime unpacks.
-pub(crate) fn prepare(plugins: &Path, rules: &BukkitRules) {
+pub(crate) fn prepare(plugins: &Path, rules: &OpenBukkitRules) {
     let jars = loader::bukkit_jars(plugins);
     if jars.is_empty() {
         return;
     }
     recover(plugins);
-    let layer = plugins.join("bukkit");
+    let layer = plugins.join(LAYER_ID);
     let installed = layer.join("plugin.toml").is_file();
     let outdated = if installed { outdated(&layer) } else { None };
     // The layer's archive holds no runtime and no `config.toml`: a layer installed now finds
@@ -179,7 +177,7 @@ pub(crate) fn prepare(plugins: &Path, rules: &BukkitRules) {
         .collect::<Vec<_>>()
         .join(", ");
     log::info!(
-        "Found {} Paper/Spigot plugin(s) ({names}). They run on the Bukkit layer (soulshale-bukkit).",
+        "Found {} Paper/Spigot plugin(s) ({names}). They run on the Open Bukkit Layer.",
         jars.len()
     );
     let pinned = pinned(loader::TARGET);
@@ -223,7 +221,7 @@ pub(crate) fn prepare(plugins: &Path, rules: &BukkitRules) {
     let Some(job) = java_job else {
         if will_have_layer {
             log::warn!(
-                "No Java {JAVA} runtime for the Bukkit layer and plugins.bukkit.auto-setup is \
+                "No Java {JAVA} runtime for the Open Bukkit Layer and plugins.openbukkit.auto-setup is \
                  off. Unpack a Java {JAVA} runtime (e.g. Eclipse Temurin from \
                  https://adoptium.net) into {}, or set JAVA_HOME or jvm.java-home in {}.",
                 runtime.display(),
@@ -263,14 +261,14 @@ pub(crate) fn prepare(plugins: &Path, rules: &BukkitRules) {
     }
 }
 
-/// Installs the pinned layer `archive` into `plugins/bukkit/`, as far as `rules` allow.
-fn install(plugins: &Path, rules: &BukkitRules, archive: Option<Archive>) {
-    let layer = plugins.join("bukkit");
+/// Installs the pinned layer `archive` into `plugins/openbukkit/`, as far as `rules` allow.
+fn install(plugins: &Path, rules: &OpenBukkitRules, archive: Option<Archive>) {
+    let layer = plugins.join(LAYER_ID);
     let Some(archive) = archive else {
         log::warn!(
-            "There is no released Bukkit layer for this Soulshale version on {} yet. Build it \
-             (https://github.com/hthoene/soulshale-bukkit, scripts/build.sh) and copy \
-             build/dist/plugins/bukkit/ to {}.",
+            "There is no released Open Bukkit Layer for this Soulshale version on {} yet. Build it \
+             (https://github.com/hthoene/open-bukkit-layer, scripts/build.sh) and copy \
+             build/dist/plugins/openbukkit/ to {}.",
             loader::TARGET,
             layer.display()
         );
@@ -278,7 +276,7 @@ fn install(plugins: &Path, rules: &BukkitRules, archive: Option<Archive>) {
     };
     if !rules.auto_setup {
         log::warn!(
-            "The Bukkit layer is not installed and plugins.bukkit.auto-setup is off. Download \
+            "The Open Bukkit Layer is not installed and plugins.openbukkit.auto-setup is off. Download \
              {} (SHA-256 {}) and put it into {}; the next start unpacks it.",
             archive.url,
             archive.sha256,
@@ -286,15 +284,15 @@ fn install(plugins: &Path, rules: &BukkitRules, archive: Option<Archive>) {
         );
         return;
     }
-    log::info!("Installing the Bukkit layer {} ...", archive.version);
+    log::info!("Installing the Open Bukkit Layer {} ...", archive.version);
     match install_layer(plugins, &archive) {
         Ok(()) => log::info!(
-            "Bukkit layer {} installed in {}.",
+            "Open Bukkit Layer {} installed in {}.",
             archive.version,
             layer.display()
         ),
         Err(e) => log::error!(
-            "Cannot install the Bukkit layer: {e}. Download {} (SHA-256 {}) and put it into {}; \
+            "Cannot install the Open Bukkit Layer: {e}. Download {} (SHA-256 {}) and put it into {}; \
              the next start unpacks it.",
             archive.url,
             archive.sha256,
@@ -323,12 +321,12 @@ fn outdated(layer: &Path) -> Option<(String, Archive)> {
 }
 
 /// Replaces the installed layer `old` with the pinned `archive`, as far as `rules` allow.
-fn update(plugins: &Path, rules: &BukkitRules, old: &str, archive: &Archive) {
-    let layer = plugins.join("bukkit");
+fn update(plugins: &Path, rules: &OpenBukkitRules, old: &str, archive: &Archive) {
+    let layer = plugins.join(LAYER_ID);
     if !rules.auto_update {
         log::info!(
-            "The Bukkit layer in {} is {old}; this Soulshale version is made for {}. It stays \
-             on {old} (plugins.bukkit.auto-update is off).",
+            "The Open Bukkit Layer in {} is {old}; this Soulshale version is made for {}. It stays \
+             on {old} (plugins.openbukkit.auto-update is off).",
             layer.display(),
             archive.version
         );
@@ -336,8 +334,8 @@ fn update(plugins: &Path, rules: &BukkitRules, old: &str, archive: &Archive) {
     }
     if !rules.auto_setup && !plugins.join(&archive.file).is_file() {
         log::warn!(
-            "The Bukkit layer in {} is {old}; this Soulshale version is made for {}. \
-             plugins.bukkit.auto-setup is off: download {} (SHA-256 {}) into {}; the next start \
+            "The Open Bukkit Layer in {} is {old}; this Soulshale version is made for {}. \
+             plugins.openbukkit.auto-setup is off: download {} (SHA-256 {}) into {}; the next start \
              updates the layer.",
             layer.display(),
             archive.version,
@@ -348,18 +346,21 @@ fn update(plugins: &Path, rules: &BukkitRules, old: &str, archive: &Archive) {
         return;
     }
     log::info!(
-        "Updating the Bukkit layer in {} from {old} to {}, the release made for this Soulshale \
+        "Updating the Open Bukkit Layer in {} from {old} to {}, the release made for this Soulshale \
          version (its Java runtime and config.toml stay) ...",
         layer.display(),
         archive.version
     );
     match install_layer(plugins, archive) {
         Ok(()) => {
-            let line = format!("Bukkit layer updated from {old} to {}.", archive.version);
+            let line = format!(
+                "Open Bukkit Layer updated from {old} to {}.",
+                archive.version
+            );
             log::info!("{}", style::console(style::SUCCESS, line));
         }
         Err(e) => log::error!(
-            "Cannot update the Bukkit layer to {}: {e}. It stays on {old}. Download {} (SHA-256 \
+            "Cannot update the Open Bukkit Layer to {}: {e}. It stays on {old}. Download {} (SHA-256 \
              {}) into {}; the next start updates it.",
             archive.version,
             archive.url,
@@ -370,7 +371,7 @@ fn update(plugins: &Path, rules: &BukkitRules, old: &str, archive: &Archive) {
 }
 
 /// Unpacks the layer archive (`plugins/<file>` if it is there, else downloaded into
-/// `plugins/.cache/`) into `plugins/`: it holds `bukkit/`.
+/// `plugins/.cache/`) into `plugins/`: it holds `openbukkit/`.
 fn install_layer(plugins: &Path, archive: &Archive) -> Result<()> {
     let local = plugins.join(&archive.file);
     let (path, actual) = if local.is_file() {
@@ -384,7 +385,7 @@ fn install_layer(plugins: &Path, archive: &Archive) -> Result<()> {
             cached
         } else {
             log::debug!("Downloading {}", archive.url);
-            let what = format!("the Bukkit layer {}", archive.version);
+            let what = format!("the Open Bukkit Layer {}", archive.version);
             Some(download(&archive.url, &path, &what)?)
         };
         (path, actual)
@@ -400,23 +401,23 @@ fn install_layer(plugins: &Path, archive: &Archive) -> Result<()> {
             archive.sha256
         ));
     }
-    let staging = plugins.join(".cache").join("bukkit-layer");
+    let staging = plugins.join(".cache").join("openbukkit");
     unpack(&path, &staging)?;
-    let unpacked = staging.join("bukkit");
+    let unpacked = staging.join(LAYER_ID);
     if !unpacked.join("plugin.toml").is_file() {
-        return Err(format!("{} has no bukkit/plugin.toml", archive.file));
+        return Err(format!("{} has no openbukkit/plugin.toml", archive.file));
     }
     swap_in(plugins, &unpacked)?;
     remove_dir(&staging)?;
     Ok(())
 }
 
-/// Makes the unpacked layer `unpacked` the layer in `plugins/bukkit/`. Files of an earlier
+/// Makes the unpacked layer `unpacked` the layer in `plugins/openbukkit/`. Files of an earlier
 /// install (config, libraries, runtime) are carried over, the layer's own files are replaced;
 /// its adapters (`compat/`) are all its own, so older ones are not carried over. The old layer
 /// stays whole in [`PREVIOUS_LAYER`] until the new one is in place.
 fn swap_in(plugins: &Path, unpacked: &Path) -> Result<()> {
-    let layer = plugins.join("bukkit");
+    let layer = plugins.join(LAYER_ID);
     let previous = plugins.join(PREVIOUS_LAYER);
     remove_dir(&previous)?;
     if layer.exists() {
@@ -623,11 +624,11 @@ fn configured_java_home(layer: &Path) -> bool {
     configured_java_home_path(layer).is_some()
 }
 
-/// The `java` binary of the runtime installed for the layer in `plugins/bukkit/` (its
+/// The `java` binary of the runtime installed for the layer in `plugins/openbukkit/` (its
 /// `jvm.java-home` or `runtime/`), else of `$JAVA_HOME` or the `PATH`; `None` without one.
 /// Never downloads one.
 pub(crate) fn java_binary(plugins: &Path) -> Option<PathBuf> {
-    let layer = plugins.join("bukkit");
+    let layer = plugins.join(LAYER_ID);
     configured_java_home_path(&layer)
         .or_else(|| runtime_home(&layer.join("runtime")))
         .map(|home| {
@@ -916,12 +917,12 @@ mod tests {
     #[test]
     fn an_update_replaces_the_layer_whole_and_keeps_its_data() {
         let plugins = temp_dir("layer-swap");
-        let layer = plugins.join("bukkit");
+        let layer = plugins.join(LAYER_ID);
         write(&layer.join("plugin.toml"), "old");
         write(&layer.join("config.toml"), "mine");
         write(&layer.join("runtime/jre/release"), "JAVA_VERSION=25");
         write(&layer.join("compat/old.jar"), "old adapter");
-        let unpacked = plugins.join(".cache/bukkit-layer/bukkit");
+        let unpacked = plugins.join(".cache/openbukkit/openbukkit");
         write(&unpacked.join("plugin.toml"), "new");
         write(&unpacked.join("compat/new.jar"), "new adapter");
         assert_eq!(swap_in(&plugins, &unpacked), Ok(()));
@@ -963,7 +964,7 @@ mod tests {
             use soulshale_config::RuleSet as _;
             let mut rules =
                 soulshale_config::ServerRules::for_profile(soulshale_config::Profile::Vanilla)
-                    .bukkit;
+                    .openbukkit;
             rules.pins = pins;
             rules
         };

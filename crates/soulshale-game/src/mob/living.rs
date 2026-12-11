@@ -236,45 +236,7 @@ fn base_tick(t: &mut Tick<'_, '_>) {
         if !t.exists() {
             return;
         }
-        let (eye_in_water, max_air) = (t.mob_ref().fluids.eye_in_water, t.ents.max_air(t.id, 300));
-        let bubble = {
-            let p = t.pos();
-            t.env
-                .facts
-                .is_bubble_column(t.level.block(BlockPos::containing(p.x, t.eye_y(), p.z)))
-        };
-        if eye_in_water && !bubble {
-            // `SulfurCube.canBreatheUnderwater`: also while holding a block;
-            // `HappyGhast.canBreatheUnderwater`: babies always.
-            let breathes = t.mob_ref().kind.breathes_underwater()
-                || (t.mob_ref().kind == super::Kind::SulfurCube
-                    && super::fam::undead::cubes::has_body_item(t.mob_ref()))
-                || (t.mob_ref().kind == super::Kind::HappyGhast && t.mob_ref().baby);
-            if !breathes && !t.mob_ref().effects.has_water_breathing() {
-                // `decreaseAirSupply`: Respiration (`OXYGEN_BONUS`) may keep the air.
-                let m = t.mob();
-                let bonus =
-                    crate::mob::equipment::attribute(m, "minecraft:oxygen_bonus", 0.0, 0.0, 1024.0);
-                if !(bonus > 0.0 && m.random.next_double() >= 1.0 / (bonus + 1.0)) {
-                    set_air(t, m_air(t) - 1);
-                }
-                if t.mob_ref().air <= -20 {
-                    set_air(t, 0);
-                    let id = t.id;
-                    entity_event(t, id, event::DROWN);
-                    let source = DamageSource::of(t.env.types.drown);
-                    hurt_self(t, source, 2.0);
-                }
-            } else if t.mob_ref().air < max_air && t.mob_ref().effects.refills_air() {
-                set_air(t, (m_air(t) + 4).min(max_air));
-            }
-            if t.exists() {
-                let id = t.id;
-                crate::riding::dismount_underwater(t.ents, t.env, id);
-            }
-        } else if t.mob_ref().air < max_air {
-            set_air(t, (m_air(t) + 4).min(max_air));
-        }
+        tick_air(t);
         if !t.exists() {
             return;
         }
@@ -297,26 +259,7 @@ fn base_tick(t: &mut Tick<'_, '_>) {
         }
     }
     // `LivingEntity.tick`: stuck arrows fall out one by one.
-    if t.ents.any_part(|p| !p.stuck_arrows.is_empty()) {
-        let id = t.id;
-        let changed = t
-            .ents
-            .part_of_mut(id)
-            .and_then(|p| p.stuck_arrows.get_mut(&id))
-            .is_some_and(super::projectile::StuckArrows::tick);
-        if t.ents
-            .part_of(id)
-            .and_then(|p| p.stuck_arrows.get(&id))
-            .is_some_and(super::projectile::StuckArrows::is_empty)
-        {
-            t.ents
-                .part_of_mut(id)
-                .and_then(|p| p.stuck_arrows.remove(&id));
-        }
-        if changed {
-            t.core_mut().mark_data_dirty();
-        }
-    }
+    tick_stuck_arrows(t);
     if t.mob_ref().is_dead_or_dying() {
         tick_death(t);
         if t.mob_ref().removed {
@@ -364,6 +307,76 @@ fn base_tick(t: &mut Tick<'_, '_>) {
     }
 }
 
+/// `LivingEntity.baseTick`: the air supply under water (`decreaseAirSupply`, drowning) and
+/// out of it (`increaseAirSupply`).
+#[inline]
+fn tick_air(t: &mut Tick<'_, '_>) {
+    let (eye_in_water, max_air) = (t.mob_ref().fluids.eye_in_water, t.ents.max_air(t.id, 300));
+    let bubble = {
+        let p = t.pos();
+        t.env
+            .facts
+            .is_bubble_column(t.level.block(BlockPos::containing(p.x, t.eye_y(), p.z)))
+    };
+    if eye_in_water && !bubble {
+        // `SulfurCube.canBreatheUnderwater`: also while holding a block;
+        // `HappyGhast.canBreatheUnderwater`: babies always.
+        let breathes = t.mob_ref().kind.breathes_underwater()
+            || (t.mob_ref().kind == super::Kind::SulfurCube
+                && super::fam::undead::cubes::has_body_item(t.mob_ref()))
+            || (t.mob_ref().kind == super::Kind::HappyGhast && t.mob_ref().baby);
+        if !breathes && !t.mob_ref().effects.has_water_breathing() {
+            // `decreaseAirSupply`: Respiration (`OXYGEN_BONUS`) may keep the air.
+            let m = t.mob();
+            let bonus =
+                crate::mob::equipment::attribute(m, "minecraft:oxygen_bonus", 0.0, 0.0, 1024.0);
+            if !(bonus > 0.0 && m.random.next_double() >= 1.0 / (bonus + 1.0)) {
+                set_air(t, m_air(t) - 1);
+            }
+            if t.mob_ref().air <= -20 {
+                set_air(t, 0);
+                let id = t.id;
+                entity_event(t, id, event::DROWN);
+                let source = DamageSource::of(t.env.types.drown);
+                hurt_self(t, source, 2.0);
+            }
+        } else if t.mob_ref().air < max_air && t.mob_ref().effects.refills_air() {
+            set_air(t, (m_air(t) + 4).min(max_air));
+        }
+        if t.exists() {
+            let id = t.id;
+            crate::riding::dismount_underwater(t.ents, t.env, id);
+        }
+    } else if t.mob_ref().air < max_air {
+        set_air(t, (m_air(t) + 4).min(max_air));
+    }
+}
+
+/// `LivingEntity.tick`: stuck arrows fall out one by one.
+#[inline]
+fn tick_stuck_arrows(t: &mut Tick<'_, '_>) {
+    if t.ents.any_part(|p| !p.stuck_arrows.is_empty()) {
+        let id = t.id;
+        let changed = t
+            .ents
+            .part_of_mut(id)
+            .and_then(|p| p.stuck_arrows.get_mut(&id))
+            .is_some_and(super::projectile::StuckArrows::tick);
+        if t.ents
+            .part_of(id)
+            .and_then(|p| p.stuck_arrows.get(&id))
+            .is_some_and(super::projectile::StuckArrows::is_empty)
+        {
+            t.ents
+                .part_of_mut(id)
+                .and_then(|p| p.stuck_arrows.remove(&id));
+        }
+        if changed {
+            t.core_mut().mark_data_dirty();
+        }
+    }
+}
+
 /// `LivingEntity.tickDeath`.
 pub(crate) fn tick_death(t: &mut Tick<'_, '_>) {
     if super::boss::tick_death(t) {
@@ -394,6 +407,70 @@ pub fn hurt_self(t: &mut Tick<'_, '_>, source: DamageSource, amount: f32) -> boo
     combat::hurt(t.level, t.ents, t.env, t.cx, id, source, amount)
 }
 
+/// `equipment.tick`: the lodestone compasses in the mob's equipment.
+#[inline]
+fn tick_equipment_compasses(t: &mut Tick<'_, '_>) {
+    let (level, dimension) = (t.level, t.env.dimension);
+    let crate::entities::Entities {
+        poi, parts, store, ..
+    } = &mut *t.ents;
+    if let Some(m) = store
+        .loc(t.id)
+        .and_then(|loc| parts.get_mut(loc.part as usize)?.mobs.get_mut(loc.kind_row))
+    {
+        crate::carried::tick_mob_compasses(level, poi, dimension, m);
+    }
+}
+
+/// `LivingEntity.aiStep`: jumping from the ground or in a liquid.
+#[inline]
+fn tick_jumping(t: &mut Tick<'_, '_>) {
+    if t.mob_ref().jumping {
+        let fluids = t.mob_ref().fluids;
+        let on_ground = t.on_ground();
+        let threshold = if on_ground {
+            fluid_jump_threshold(t)
+        } else {
+            0.0
+        };
+        if fluids.water_height > threshold || fluids.lava_height > threshold {
+            jump_in_liquid(t);
+        } else if on_ground && t.mob_ref().no_jump_delay == 0 {
+            // Paper's `EntityJumpEvent`: a cancelled jump stops jumping.
+            if crate::gameplay_actions::entity_jump(t.ents, t.id) {
+                jump_from_ground(t);
+                t.mob().no_jump_delay = 10;
+            } else {
+                t.mob().jumping = false;
+            }
+        }
+    } else {
+        t.mob().no_jump_delay = 0;
+    }
+}
+
+/// `Mob.burnUndead` of a mob in the sun.
+#[inline]
+fn burn_undead(t: &mut Tick<'_, '_>) {
+    // `burnUndead`: a helmet takes the sun (and wears), else `igniteForSeconds(8)`.
+    // `sunProtectionSlot`: the body armour of zombie horses and zombie nautiluses.
+    let head = if matches!(
+        t.mob_ref().kind,
+        super::Kind::ZombieHorse | super::Kind::ZombieNautilus
+    ) {
+        crate::item::EquipmentSlot::Body
+    } else {
+        crate::item::EquipmentSlot::Head
+    };
+    let helmet = t.mob_ref().equipment.get(head).clone();
+    if helmet.is_empty() {
+        ignite_self(t, 160, Combuster::Other);
+    } else if crate::item::is_damageable(&helmet) {
+        let amount = t.mob().random.next_int_bounded(2);
+        hurt_equipment(t, head, amount);
+    }
+}
+
 /// `LivingEntity.aiStep` with `Mob.aiStep`'s additions.
 fn ai_step(t: &mut Tick<'_, '_>) {
     // `EnderDragon.aiStep` replaces `LivingEntity.aiStep` entirely: no tiny-velocity cut-off,
@@ -420,16 +497,7 @@ fn ai_step(t: &mut Tick<'_, '_>) {
         .iter()
         .any(|s| s.item == soulshale_data::item::ids::COMPASS.0)
     {
-        let (level, dimension) = (t.level, t.env.dimension);
-        let crate::entities::Entities {
-            poi, parts, store, ..
-        } = &mut *t.ents;
-        if let Some(m) = store
-            .loc(t.id)
-            .and_then(|loc| parts.get_mut(loc.part as usize)?.mobs.get_mut(loc.kind_row))
-        {
-            crate::carried::tick_mob_compasses(level, poi, dimension, m);
-        }
+        tick_equipment_compasses(t);
     }
     // `Monster.updateNoActionTime` (`Raider`: always).
     let kind = t.mob_ref().kind;
@@ -494,28 +562,7 @@ fn ai_step(t: &mut Tick<'_, '_>) {
     }
     // Jumping (26.4): in the fluids deeper than the threshold (on the ground) or touched at
     // all (in the air), else from the ground.
-    if t.mob_ref().jumping {
-        let fluids = t.mob_ref().fluids;
-        let on_ground = t.on_ground();
-        let threshold = if on_ground {
-            fluid_jump_threshold(t)
-        } else {
-            0.0
-        };
-        if fluids.water_height > threshold || fluids.lava_height > threshold {
-            jump_in_liquid(t);
-        } else if on_ground && t.mob_ref().no_jump_delay == 0 {
-            // Paper's `EntityJumpEvent`: a cancelled jump stops jumping.
-            if crate::gameplay_actions::entity_jump(t.ents, t.id) {
-                jump_from_ground(t);
-                t.mob().no_jump_delay = 10;
-            } else {
-                t.mob().jumping = false;
-            }
-        }
-    } else {
-        t.mob().no_jump_delay = 0;
-    }
+    tick_jumping(t);
     {
         // Slow Falling and Levitation reset the fall distance before travelling.
         let m = t.mob();
@@ -567,23 +614,7 @@ fn ai_step(t: &mut Tick<'_, '_>) {
         && t.ents.paper(t.id).is_none_or(|s| s.burns_in_day)
         && sun_burn::is_sun_burn_tick(t)
     {
-        // `burnUndead`: a helmet takes the sun (and wears), else `igniteForSeconds(8)`.
-        // `sunProtectionSlot`: the body armour of zombie horses and zombie nautiluses.
-        let head = if matches!(
-            t.mob_ref().kind,
-            super::Kind::ZombieHorse | super::Kind::ZombieNautilus
-        ) {
-            crate::item::EquipmentSlot::Body
-        } else {
-            crate::item::EquipmentSlot::Head
-        };
-        let helmet = t.mob_ref().equipment.get(head).clone();
-        if helmet.is_empty() {
-            ignite_self(t, 160, Combuster::Other);
-        } else if crate::item::is_damageable(&helmet) {
-            let amount = t.mob().random.next_int_bounded(2);
-            hurt_equipment(t, head, amount);
-        }
+        burn_undead(t);
     }
     // `Mob.aiStep`'s looting.
     if t.mob_ref().kind == super::Kind::Skeleton {

@@ -10,7 +10,7 @@ use soulshale_chunk::HeightmapKind;
 
 use super::JigsawStructure;
 use super::element::{Jigsaw, PoolElement, shuffle};
-use super::pools::{PoolAliasLookup, TemplatePools};
+use super::pools::{PoolAliasLookup, PoolId, StructureTemplatePool, TemplatePools};
 use crate::generator::TerrainGenerator;
 use crate::structure::pool::{JigsawJunction, PoolElementStructurePiece, Projection};
 use crate::structure::{GenerationContext, GenerationStub, LevelHeight};
@@ -248,6 +248,37 @@ impl<T> SequencedPriorityQueue<T> {
     }
 }
 
+/// The pool a source jigsaw names (after the aliases) and its fallback, `None` (Vanilla warns
+/// and skips the jigsaw) if either is missing or empty without being the empty pool.
+fn jigsaw_pools<'p>(
+    pools: &'p TemplatePools,
+    aliases: &PoolAliasLookup,
+    pool: PoolId,
+) -> Option<(&'p StructureTemplatePool, &'p StructureTemplatePool)> {
+    let pool_id = aliases.lookup(pool);
+    // Vanilla warns about missing or empty pools and skips the jigsaw.
+    let target_pool = pools.get(pool_id)?;
+    if target_pool.size() == 0 && !pools.is_empty_pool(pool_id) {
+        return None;
+    }
+    let fallback_id = target_pool.fallback();
+    let fallback = pools.get(fallback_id)?;
+    if fallback.size() == 0 && !pools.is_empty_pool(fallback_id) {
+        return None;
+    }
+    Some((target_pool, fallback))
+}
+
+/// The expansion hack's growth of a target box up to `expand_to` blocks high.
+fn expand_target_bb(target_bb: &mut BoundingBox, expand_to: i32) {
+    let new_size = (expand_to + 1).max(target_bb.max_y() - target_bb.min_y());
+    target_bb.encapsulate_pos(BlockPos::new(
+        target_bb.min_x(),
+        target_bb.min_y() + new_size,
+        target_bb.min_z(),
+    ));
+}
+
 /// `JigsawPlacement.Placer`.
 struct Placer<'a> {
     pools: &'a TemplatePools,
@@ -268,6 +299,25 @@ impl Placer<'_> {
     fn first_free_height(&self, pos: BlockPos) -> i32 {
         self.generator
             .first_free_height(pos.x, pos.z, HeightmapKind::WorldSurfaceWg, self.height)
+    }
+
+    /// The free space a child at `target_jigsaw_pos` is placed in: the source piece's own
+    /// (created on first use) for a jigsaw pointing into the piece, else the context's.
+    fn children_free(
+        &mut self,
+        source_free: &mut Option<FreeId>,
+        source_bb: BoundingBox,
+        target_jigsaw_pos: BlockPos,
+        context_free: FreeId,
+    ) -> FreeId {
+        if source_bb.is_inside(target_jigsaw_pos) {
+            *source_free.get_or_insert_with(|| {
+                self.frees.push(FreeSpace::of(Some(source_bb)));
+                FreeId(self.frees.len() - 1)
+            })
+        } else {
+            context_free
+        }
     }
 
     /// `tryPlacingChildren(sourcePiece, contextFree, depth, ...)`.
@@ -296,29 +346,13 @@ impl Placer<'_> {
             let target_jigsaw_pos = source_jigsaw_pos.relative(source_direction);
             let source_jigsaw_local_y = source_jigsaw_pos.y - source_box_y;
             let mut source_jigsaw_base_height = None;
-            let pool_id = self.aliases.lookup(source_jigsaw.pool);
-            // Vanilla warns about missing or empty pools and skips the jigsaw.
-            let Some(target_pool) = pools.get(pool_id) else {
+            let Some((target_pool, fallback)) =
+                jigsaw_pools(pools, self.aliases, source_jigsaw.pool)
+            else {
                 continue;
             };
-            if target_pool.size() == 0 && !pools.is_empty_pool(pool_id) {
-                continue;
-            }
-            let fallback_id = target_pool.fallback();
-            let Some(fallback) = pools.get(fallback_id) else {
-                continue;
-            };
-            if fallback.size() == 0 && !pools.is_empty_pool(fallback_id) {
-                continue;
-            }
-            let children_free = if source_bb.is_inside(target_jigsaw_pos) {
-                *source_free.get_or_insert_with(|| {
-                    self.frees.push(FreeSpace::of(Some(source_bb)));
-                    FreeId(self.frees.len() - 1)
-                })
-            } else {
-                context_free
-            };
+            let children_free =
+                self.children_free(&mut source_free, source_bb, target_jigsaw_pos, context_free);
             target_elements.clear();
             if depth != self.max_depth {
                 target_pool.shuffled_templates(self.random, &mut target_elements);
@@ -374,13 +408,7 @@ impl Placer<'_> {
                         let mut target_bb = raw_target_bb.moved(0, y_offset, 0);
                         let target_box_position = raw_target_box_pos.offset(0, y_offset, 0);
                         if expand_to > 0 {
-                            let new_size =
-                                (expand_to + 1).max(target_bb.max_y() - target_bb.min_y());
-                            target_bb.encapsulate_pos(BlockPos::new(
-                                target_bb.min_x(),
-                                target_bb.min_y() + new_size,
-                                target_bb.min_z(),
-                            ));
+                            expand_target_bb(&mut target_bb, expand_to);
                         }
                         if !self.frees[children_free.0].fits(&target_bb) {
                             continue;

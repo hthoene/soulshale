@@ -1,6 +1,8 @@
 //! A guard: `/guard` spawns a villager-like NPC that walks back to its post when it strays
 //! and looks at players near it, through an AI goal.
 
+#![forbid(unsafe_code)]
+
 use soulshale_plugin::abi::ai::NpcSpec;
 use soulshale_plugin::abi::ai::{GoalAction, GoalMob, goal_action, goal_flag};
 use soulshale_plugin::prelude::*;

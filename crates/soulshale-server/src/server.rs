@@ -520,6 +520,16 @@ impl Server {
         }
     }
 
+    /// Whether the empty server is paused (`pause-when-empty-seconds`): its worlds do not tick,
+    /// so nothing that waits for the next ticks makes progress.
+    pub(crate) fn paused(&self) -> bool {
+        let pause_seconds =
+            u64::try_from(self.config.properties.pause_when_empty_seconds).unwrap_or(0);
+        pause_seconds > 0
+            && self.global.tick_rate().pause_allowed()
+            && self.empty_ticks >= pause_seconds * 20
+    }
+
     /// Vanilla's `tickServer`: pause check, global pre-phase, world phase, global post-phase.
     fn tick_game(&mut self) {
         let clock = self.global.clock;
@@ -937,6 +947,7 @@ impl Server {
     /// G2: player list and autosave.
     fn global_post_phase(&mut self) {
         let online = self.global.players.count();
+        self.tick_updates();
         let properties = &self.config.properties;
         if let Some(net) = self.net.as_mut() {
             net.set_online(online);
@@ -993,6 +1004,13 @@ impl Server {
             self.start_backup(None);
         }
         crate::operator::tick(self, self.tick_count);
+    }
+
+    /// Starts a due update check (`updates`); paused servers check too.
+    pub(super) fn tick_updates(&mut self) {
+        if let Some(updates) = self.net.as_mut().and_then(|n| n.updates.as_mut()) {
+            updates.tick();
+        }
     }
 
     /// Runs messages between ticks until the next tick is due (Vanilla's `waitUntilNextTick`:
@@ -1362,6 +1380,8 @@ impl Server {
     /// its ticks; files are written in the background. `then` runs once every world has saved
     /// (with `flush`: once everything is on disk).
     pub(crate) fn save_everything(&mut self, flush: bool, force: bool, then: Option<AfterSave>) {
+        // A paused server runs no save rounds: it writes everything now instead.
+        let flush = flush || self.paused();
         let skip_chunks = !force && !self.global.level.auto_save.load(Ordering::Relaxed);
         self.global.systems.save(&self.global.level.data);
         self.global.level.save();

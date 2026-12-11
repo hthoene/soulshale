@@ -85,6 +85,53 @@ pub(super) fn markdown(latest: &Value, history: &[Value]) -> String {
             },
         );
     }
+    changes_section(&mut s, latest, history);
+    reading_section(&mut s, env);
+
+    // Summary.
+    let scenarios = latest["scenarios"].as_object().cloned().unwrap_or_default();
+    let ordered: Vec<(&str, &Value)> = SCENARIOS
+        .iter()
+        .filter_map(|sc| scenarios.get(sc.name).map(|v| (sc.name, v)))
+        .collect();
+    let columns: Vec<&str> = SERVERS
+        .iter()
+        .map(|(id, _, _)| *id)
+        .filter(|id| {
+            ordered
+                .iter()
+                .any(|(_, sc)| sc["results"].get(*id).is_some())
+        })
+        .collect();
+    summary_table(&mut s, &ordered, &columns, current);
+
+    for (name, sc) in &ordered {
+        let _ = write!(
+            s,
+            "## {}\n\n{} Run {} on dev `{}`.\n\n",
+            sc["title"].as_str().unwrap_or(name),
+            // The current description: the text stored with older results may be outdated.
+            SCENARIOS
+                .iter()
+                .find(|d| d.name == *name)
+                .map_or_else(|| sc["what"].as_str().unwrap_or(""), |d| d.what),
+            pretty_date(sc["date"].as_str().unwrap_or("?")),
+            sc["commit"].as_str().unwrap_or("unknown"),
+        );
+        s.push_str(&details(name, sc));
+        s.push_str(&bar_chart(sc));
+        s.push_str(&pair_lines(sc));
+        s.push_str(&history_chart(name, sc, current));
+        let notes = notes(sc);
+        if !notes.is_empty() {
+            let _ = write!(s, "Notes:\n\n{}\n\n", notes.join("\n"));
+        }
+    }
+    s
+}
+
+/// The regressions and improvements of the last run.
+fn changes_section(s: &mut String, latest: &Value, history: &[Value]) {
     let found = changes(latest, history);
     s.push_str(
         "## Regressions and improvements\n\nThe last run against the median of the last 3 reliable \
@@ -125,6 +172,10 @@ pub(super) fn markdown(latest: &Value, history: &[Value]) -> String {
         }
         s.push_str("\n</details>\n\n");
     }
+}
+
+/// How to read the numbers: the bots, the hardware, the versions and the notes.
+fn reading_section(s: &mut String, env: &Value) {
     s.push_str(
         "## How to read these numbers\n\n\
          - **Bots are not players.** The load comes from headless bots (`tools/loadbot`): they \
@@ -163,32 +214,20 @@ pub(super) fn markdown(latest: &Value, history: &[Value]) -> String {
         env["mspt"].as_str().unwrap_or("?"),
         env["noise"].as_str().unwrap_or(NOISE),
     );
+}
 
-    // Summary.
-    let scenarios = latest["scenarios"].as_object().cloned().unwrap_or_default();
-    let ordered: Vec<(&str, &Value)> = SCENARIOS
-        .iter()
-        .filter_map(|sc| scenarios.get(sc.name).map(|v| (sc.name, v)))
-        .collect();
-    let columns: Vec<&str> = SERVERS
-        .iter()
-        .map(|(id, _, _)| *id)
-        .filter(|id| {
-            ordered
-                .iter()
-                .any(|(_, sc)| sc["results"].get(*id).is_some())
-        })
-        .collect();
+/// The summary table: one number per scenario and server.
+fn summary_table(s: &mut String, ordered: &[(&str, &Value)], columns: &[&str], current: &[Value]) {
     s.push_str("## Summary\n\nOne number per scenario and server; the arrow says what is better. In brackets: change against the median of the last 3 reliable runs; ⚠: unreliable (host overloaded, or its repeated runs differed too much).\n\n| Scenario | Metric |");
-    for c in &columns {
+    for c in columns {
         let _ = write!(s, " {} |", display(c));
     }
     s.push_str("\n|---|---|");
-    for _ in &columns {
+    for _ in columns {
         s.push_str("---:|");
     }
     s.push('\n');
-    for (name, sc) in &ordered {
+    for (name, sc) in ordered {
         let better = if sc["headline"]["better"] == "higher" {
             "↑"
         } else {
@@ -202,7 +241,7 @@ pub(super) fn markdown(latest: &Value, history: &[Value]) -> String {
             sc["headline"]["label"].as_str().unwrap_or("?"),
             sc["headline"]["unit"].as_str().unwrap_or(""),
         );
-        for c in &columns {
+        for c in columns {
             let r = &sc["results"][*c];
             if r.is_null() {
                 s.push_str(" |");
@@ -233,78 +272,59 @@ pub(super) fn markdown(latest: &Value, history: &[Value]) -> String {
         s.push('\n');
     }
     s.push('\n');
+}
 
-    for (name, sc) in &ordered {
-        let _ = write!(
-            s,
-            "## {}\n\n{} Run {} on dev `{}`.\n\n",
-            sc["title"].as_str().unwrap_or(name),
-            // The current description: the text stored with older results may be outdated.
-            SCENARIOS
-                .iter()
-                .find(|d| d.name == *name)
-                .map_or_else(|| sc["what"].as_str().unwrap_or(""), |d| d.what),
-            pretty_date(sc["date"].as_str().unwrap_or("?")),
-            sc["commit"].as_str().unwrap_or("unknown"),
-        );
-        s.push_str(&details(name, sc));
-        s.push_str(&bar_chart(sc));
-        s.push_str(&pair_lines(sc));
-        s.push_str(&history_chart(name, sc, current));
-        let notes: Vec<String> = servers_of(sc)
-            .iter()
-            .flat_map(|id| {
-                let r = &sc["results"][*id];
-                let older = r["measured"]["date"].as_str().map(|d| {
+/// The notes of the scenario `sc`: older results, errors, unreliable runs.
+fn notes(sc: &Value) -> Vec<String> {
+    servers_of(sc)
+        .iter()
+        .flat_map(|id| {
+            let r = &sc["results"][*id];
+            let older = r["measured"]["date"].as_str().map(|d| {
+                format!(
+                    "- {}: from an earlier run ({}, dev `{}`), not measured in this one",
+                    display(id),
+                    pretty_date(d),
+                    r["measured"]["commit"].as_str().unwrap_or("unknown"),
+                )
+            });
+            // A broken run's error names the tooling of the benchmark machine: that stays
+            // in the result files.
+            let note = r["note"].as_str().map(|n| {
+                if r["status"] == "error" {
                     format!(
-                        "- {}: from an earlier run ({}, dev `{}`), not measured in this one",
-                        display(id),
-                        pretty_date(d),
-                        r["measured"]["commit"].as_str().unwrap_or("unknown"),
+                        "- {}: the run broke (the error is in `results/latest.json`)",
+                        display(id)
                     )
-                });
-                // A broken run's error names the tooling of the benchmark machine: that stays
-                // in the result files.
-                let note = r["note"].as_str().map(|n| {
-                    if r["status"] == "error" {
-                        format!(
-                            "- {}: the run broke (the error is in `results/latest.json`)",
-                            display(id)
-                        )
-                    } else {
-                        format!("- {}: {n}", display(id))
-                    }
-                });
-                let overloaded = (r["load"]["unreliable"] == true).then(|| {
-                    format!(
-                        "- {}: ⚠ unreliable, the host was overloaded during the run (load {} per CPU)",
-                        display(id),
-                        num(&r["load"]["host_load_per_cpu"]),
-                    )
-                });
-                let noisy = (r["repeats"]["noisy"] == true).then(|| {
-                    let runs: Vec<String> = r["repeats"]["headlines"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .map(num)
-                        .collect();
-                    format!(
-                        "- {}: ⚠ unreliable, its {} runs differ by {} % ({}; the median counts)",
-                        display(id),
-                        r["repeats"]["runs"],
-                        num(&r["repeats"]["deviation_percent"]),
-                        runs.join(", "),
-                    )
-                });
-                older.into_iter().chain(note).chain(overloaded).chain(noisy)
-            })
-            .collect();
-        if !notes.is_empty() {
-            let _ = write!(s, "Notes:\n\n{}\n\n", notes.join("\n"));
-        }
-    }
-    s
+                } else {
+                    format!("- {}: {n}", display(id))
+                }
+            });
+            let overloaded = (r["load"]["unreliable"] == true).then(|| {
+                format!(
+                    "- {}: ⚠ unreliable, the host was overloaded during the run (load {} per CPU)",
+                    display(id),
+                    num(&r["load"]["host_load_per_cpu"]),
+                )
+            });
+            let noisy = (r["repeats"]["noisy"] == true).then(|| {
+                let runs: Vec<String> = r["repeats"]["headlines"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(num)
+                    .collect();
+                format!(
+                    "- {}: ⚠ unreliable, its {} runs differ by {} % ({}; the median counts)",
+                    display(id),
+                    r["repeats"]["runs"],
+                    num(&r["repeats"]["deviation_percent"]),
+                    runs.join(", "),
+                )
+            });
+            older.into_iter().chain(note).chain(overloaded).chain(noisy)
+        })
+        .collect()
 }
 
 fn details(name: &str, sc: &Value) -> String {
@@ -321,10 +341,6 @@ fn details(name: &str, sc: &Value) -> String {
         }
         s.push('\n');
     };
-    let status = |r: &Value| match r["status"].as_str() {
-        Some("ok") | None => String::new(),
-        Some(st) => format!(" ({st})"),
-    };
     match name {
         "startup" => table(
             &[
@@ -335,20 +351,7 @@ fn details(name: &str, sc: &Value) -> String {
                 "Idle RSS MiB",
                 "Idle CPU %",
             ],
-            servers
-                .iter()
-                .map(|id| {
-                    let r = &sc["results"][*id];
-                    vec![
-                        format!("{}{}", display(id), status(r)),
-                        r["version"].as_str().unwrap_or("–").to_owned(),
-                        num(&r["cold_start_s"]),
-                        num(&r["warm_start_s"]),
-                        num(&r["idle_rss_mib"]),
-                        num(&r["idle_cpu_percent"]),
-                    ]
-                })
-                .collect(),
+            startup_rows(sc, &servers),
         ),
         "pregen" => table(
             &[
@@ -361,28 +364,7 @@ fn details(name: &str, sc: &Value) -> String {
                 "Load from disk chunks/s",
                 "Method",
             ],
-            servers
-                .iter()
-                .map(|id| {
-                    let r = &sc["results"][*id];
-                    vec![
-                        format!("{}{}", display(id), status(r)),
-                        num(&r["chunks_per_s"]),
-                        format!(
-                            "{} / {}",
-                            num(&r["chunks_per_s_by_threads"]["1"]),
-                            num(&r["chunks_per_s_by_threads"]["2"])
-                        ),
-                        num(&r["cpu_ms_per_chunk"]),
-                        num(&r["first_chunk_ms"]),
-                        num(&r["peak_rss_mib"]),
-                        num(&r["load_chunks_per_s"]),
-                        r["method"]
-                            .as_str()
-                            .map_or("–".to_owned(), |m| format!("`{m}`")),
-                    ]
-                })
-                .collect(),
+            pregen_rows(sc, &servers),
         ),
         "weak" => table(
             &[
@@ -397,38 +379,7 @@ fn details(name: &str, sc: &Value) -> String {
                 "RSS MiB",
                 "Teleports",
             ],
-            servers
-                .iter()
-                .flat_map(|id| {
-                    let r = &sc["results"][*id];
-                    let head = vec![
-                        format!("{}{}", display(id), status(r)),
-                        format!(
-                            "{} % CPU, {} MiB",
-                            num(&r["cpu_quota_percent"]),
-                            num(&r["memory_limit_mib"])
-                        ),
-                        num(&r["start_s"]),
-                        num(&r["idle_rss_mib"]),
-                    ];
-                    let steps = r["steps"].as_array().cloned().unwrap_or_default();
-                    steps
-                        .iter()
-                        .map(|st| {
-                            let mut row = head.clone();
-                            row.extend([
-                                st["movement"].as_str().unwrap_or("–").to_owned(),
-                                num(&st["mspt"]["p50"]),
-                                num(&st["mspt"]["p99"]),
-                                num(&st["mspt"]["max"]),
-                                num(&st["rss_mib"]),
-                                num(&st["teleports"]),
-                            ]);
-                            row
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .collect(),
+            weak_rows(sc, &servers),
         ),
         "save" => table(
             &[
@@ -439,75 +390,13 @@ fn details(name: &str, sc: &Value) -> String {
                 "Chunks/s to the bots while flying",
                 "MSPT p95 while flying",
             ],
-            servers
-                .iter()
-                .map(|id| {
-                    let r = &sc["results"][*id];
-                    vec![
-                        format!("{}{}", display(id), status(r)),
-                        num(&r["save_s"]),
-                        num(&r["chunks_on_disk"]),
-                        num(&r["chunks_on_disk_per_save_s"]),
-                        num(&r["flight_chunks_per_s"]),
-                        num(&r["flight_mspt_p95"]),
-                    ]
-                })
-                .collect(),
+            save_rows(sc, &servers),
         ),
         _ if sc["results"]
             .as_object()
             .is_some_and(|o| o.values().any(|r| r["steps"].is_array())) =>
         {
-            let rows = servers
-                .iter()
-                .flat_map(|id| {
-                    let r = &sc["results"][*id];
-                    let steps = r["steps"].as_array().cloned().unwrap_or_default();
-                    if steps.is_empty() {
-                        let mut row = vec![format!("{}{}", display(id), status(r))];
-                        row.extend(std::iter::repeat_n("–".to_owned(), 20));
-                        return vec![row];
-                    }
-                    steps
-                        .iter()
-                        .map(|st| {
-                            let per_player_out = st["net_tx_mbps"]
-                                .as_f64()
-                                .zip(st["players"].as_f64().filter(|p| *p > 0.0))
-                                .map_or(Value::Null, |(mbps, p)| {
-                                    json!((mbps * 1000.0 / p * 100.0).round() / 100.0)
-                                });
-                            vec![
-                                format!("{}{}", display(id), status(r)),
-                                format!("{} / {}", st["players"], st["target"]),
-                                num(&st["mspt"]["p50"]),
-                                num(&st["mspt"]["p95"]),
-                                num(&st["mspt"]["p99"]),
-                                num(&st["mspt"]["max"]),
-                                num(&st["rss_mib"]),
-                                num(&st["rss_net_per_player_kib"]),
-                                num(&st["cpu_percent"]),
-                                num(&per_player_out),
-                                format!("{} / {}", num(&st["ramp_s"]), num(&st["join_ms_p95"])),
-                                num(&st["rtt_ms_p95"]),
-                                num(&st["chunks_per_s_per_bot"]),
-                                num(&st["flight_blocks_per_s_per_bot"]),
-                                num(&st["stalled_percent"]),
-                                num(&st["cpu_ms_per_chunk"]),
-                                num(&st["full_view_ms_p95"]),
-                                format!(
-                                    "{} / {}",
-                                    num(&st["chunk_ms_p50"]),
-                                    num(&st["chunk_ms_p95"])
-                                ),
-                                num(&st["chunks_missed_percent"]),
-                                num(&st["near_missing_percent"]),
-                                num(&st["teleports"]),
-                            ]
-                        })
-                        .collect()
-                })
-                .collect();
+            let rows = step_rows(sc, &servers);
             table(
                 &[
                     "Server",
@@ -565,6 +454,166 @@ fn details(name: &str, sc: &Value) -> String {
         ),
     }
     s
+}
+
+/// The status of a result that is not `ok`, in brackets.
+fn status(r: &Value) -> String {
+    match r["status"].as_str() {
+        Some("ok") | None => String::new(),
+        Some(st) => format!(" ({st})"),
+    }
+}
+
+/// The rows of the startup table.
+fn startup_rows(sc: &Value, servers: &[&str]) -> Vec<Vec<String>> {
+    servers
+        .iter()
+        .map(|id| {
+            let r = &sc["results"][*id];
+            vec![
+                format!("{}{}", display(id), status(r)),
+                r["version"].as_str().unwrap_or("–").to_owned(),
+                num(&r["cold_start_s"]),
+                num(&r["warm_start_s"]),
+                num(&r["idle_rss_mib"]),
+                num(&r["idle_cpu_percent"]),
+            ]
+        })
+        .collect()
+}
+
+/// The rows of the pregeneration table.
+fn pregen_rows(sc: &Value, servers: &[&str]) -> Vec<Vec<String>> {
+    servers
+        .iter()
+        .map(|id| {
+            let r = &sc["results"][*id];
+            vec![
+                format!("{}{}", display(id), status(r)),
+                num(&r["chunks_per_s"]),
+                format!(
+                    "{} / {}",
+                    num(&r["chunks_per_s_by_threads"]["1"]),
+                    num(&r["chunks_per_s_by_threads"]["2"])
+                ),
+                num(&r["cpu_ms_per_chunk"]),
+                num(&r["first_chunk_ms"]),
+                num(&r["peak_rss_mib"]),
+                num(&r["load_chunks_per_s"]),
+                r["method"]
+                    .as_str()
+                    .map_or("–".to_owned(), |m| format!("`{m}`")),
+            ]
+        })
+        .collect()
+}
+
+/// The rows of the weak-hardware table: one per step of each server.
+fn weak_rows(sc: &Value, servers: &[&str]) -> Vec<Vec<String>> {
+    servers
+        .iter()
+        .flat_map(|id| {
+            let r = &sc["results"][*id];
+            let head = vec![
+                format!("{}{}", display(id), status(r)),
+                format!(
+                    "{} % CPU, {} MiB",
+                    num(&r["cpu_quota_percent"]),
+                    num(&r["memory_limit_mib"])
+                ),
+                num(&r["start_s"]),
+                num(&r["idle_rss_mib"]),
+            ];
+            let steps = r["steps"].as_array().cloned().unwrap_or_default();
+            steps
+                .iter()
+                .map(|st| {
+                    let mut row = head.clone();
+                    row.extend([
+                        st["movement"].as_str().unwrap_or("–").to_owned(),
+                        num(&st["mspt"]["p50"]),
+                        num(&st["mspt"]["p99"]),
+                        num(&st["mspt"]["max"]),
+                        num(&st["rss_mib"]),
+                        num(&st["teleports"]),
+                    ]);
+                    row
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// The rows of the save table.
+fn save_rows(sc: &Value, servers: &[&str]) -> Vec<Vec<String>> {
+    servers
+        .iter()
+        .map(|id| {
+            let r = &sc["results"][*id];
+            vec![
+                format!("{}{}", display(id), status(r)),
+                num(&r["save_s"]),
+                num(&r["chunks_on_disk"]),
+                num(&r["chunks_on_disk_per_save_s"]),
+                num(&r["flight_chunks_per_s"]),
+                num(&r["flight_mspt_p95"]),
+            ]
+        })
+        .collect()
+}
+
+/// The rows of a load table: one per step of each server.
+fn step_rows(sc: &Value, servers: &[&str]) -> Vec<Vec<String>> {
+    servers
+        .iter()
+        .flat_map(|id| {
+            let r = &sc["results"][*id];
+            let steps = r["steps"].as_array().cloned().unwrap_or_default();
+            if steps.is_empty() {
+                let mut row = vec![format!("{}{}", display(id), status(r))];
+                row.extend(std::iter::repeat_n("–".to_owned(), 20));
+                return vec![row];
+            }
+            steps
+                .iter()
+                .map(|st| {
+                    let per_player_out = st["net_tx_mbps"]
+                        .as_f64()
+                        .zip(st["players"].as_f64().filter(|p| *p > 0.0))
+                        .map_or(Value::Null, |(mbps, p)| {
+                            json!((mbps * 1000.0 / p * 100.0).round() / 100.0)
+                        });
+                    vec![
+                        format!("{}{}", display(id), status(r)),
+                        format!("{} / {}", st["players"], st["target"]),
+                        num(&st["mspt"]["p50"]),
+                        num(&st["mspt"]["p95"]),
+                        num(&st["mspt"]["p99"]),
+                        num(&st["mspt"]["max"]),
+                        num(&st["rss_mib"]),
+                        num(&st["rss_net_per_player_kib"]),
+                        num(&st["cpu_percent"]),
+                        num(&per_player_out),
+                        format!("{} / {}", num(&st["ramp_s"]), num(&st["join_ms_p95"])),
+                        num(&st["rtt_ms_p95"]),
+                        num(&st["chunks_per_s_per_bot"]),
+                        num(&st["flight_blocks_per_s_per_bot"]),
+                        num(&st["stalled_percent"]),
+                        num(&st["cpu_ms_per_chunk"]),
+                        num(&st["full_view_ms_p95"]),
+                        format!(
+                            "{} / {}",
+                            num(&st["chunk_ms_p50"]),
+                            num(&st["chunk_ms_p95"])
+                        ),
+                        num(&st["chunks_missed_percent"]),
+                        num(&st["near_missing_percent"]),
+                        num(&st["teleports"]),
+                    ]
+                })
+                .collect()
+        })
+        .collect()
 }
 
 /// The pairs, each with its colour squares: Soulshale's server first, then its reference.

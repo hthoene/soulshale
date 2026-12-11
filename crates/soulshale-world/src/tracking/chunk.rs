@@ -9,12 +9,13 @@
 //! `sendChanges`) plus work proportional to the section changes.
 
 mod crowd;
+mod send;
 mod square;
 
 use std::sync::{Mutex, PoisonError};
 
 use rustc_hash::FxHashMap;
-use soulshale_base::math::{java_round, pack_degrees};
+use soulshale_base::math::pack_degrees;
 use soulshale_base::slot_map::SlotKey;
 use soulshale_base::{ChunkPos, SectionPos, Vec3};
 use soulshale_data::entity::EntityTypeId;
@@ -392,6 +393,63 @@ impl ChunkTracker {
         }
         self.gone_slots.clear();
     }
+
+    /// The pairs whose visibility changes through the section changes of this update
+    /// ([`Self::changes`]).
+    fn find_section_changes(&mut self, input: &TrackerInput<'_>) {
+        let core = input.entities.core;
+        let ChunkTracker {
+            settings,
+            tracked,
+            viewers,
+            nearby,
+            crowd,
+            changed,
+            changes,
+            ..
+        } = self;
+        // The visibility checks of the section changes read only the last update's pairs and
+        // this update's positions, so they run first, in parallel; the loop below applies the
+        // pairs that change in Vanilla's order.
+        changed.clear();
+        changed.extend((0..core.id.len()).filter_map(|row| {
+            let id = core.id[row];
+            let same = tracked
+                .get(index(id) as usize)
+                .and_then(Option::as_ref)
+                .is_some_and(|t| t.id == id && t.section == Some(core.section[row]));
+            (!same).then(|| u32::try_from(row).unwrap_or(u32::MAX))
+        }));
+        changes.clear();
+        {
+            let (tracked, viewers, nearby, crowd) =
+                (&*tracked, &*viewers, &*nearby, crowd.as_deref());
+            map_parts(
+                input,
+                changed.len() * viewers.len(),
+                changed,
+                changes,
+                |rows, out| {
+                    let mut near_set = SlotSet::default();
+                    let mut candidates = Vec::new();
+                    for &row in rows {
+                        section_changes(
+                            input,
+                            settings,
+                            tracked,
+                            viewers,
+                            nearby,
+                            crowd,
+                            row as usize,
+                            &mut near_set,
+                            &mut candidates,
+                            out,
+                        );
+                    }
+                },
+            );
+        }
+    }
 }
 
 /// Queues a viewer in `moved` once per update.
@@ -626,6 +684,7 @@ impl EntityTracker for ChunkTracker {
                 queue(&mut self.moved, state, slot, self.stamp);
             }
         }
+        self.find_section_changes(input);
 
         let ChunkTracker {
             settings,
@@ -634,14 +693,12 @@ impl EntityTracker for ChunkTracker {
             viewer_slot,
             viewers,
             by_chunk,
-            nearby,
             stamp,
             crowd,
             moved,
             candidates,
             added,
             gone,
-            changed,
             changes,
             rechecks,
             lite,
@@ -650,47 +707,6 @@ impl EntityTracker for ChunkTracker {
         let radius = *radius;
         let stamp = *stamp;
 
-        // The visibility checks of the section changes read only the last update's pairs and
-        // this update's positions, so they run first, in parallel; the loop below applies the
-        // pairs that change in Vanilla's order.
-        changed.clear();
-        changed.extend((0..core.id.len()).filter_map(|row| {
-            let id = core.id[row];
-            let same = tracked
-                .get(index(id) as usize)
-                .and_then(Option::as_ref)
-                .is_some_and(|t| t.id == id && t.section == Some(core.section[row]));
-            (!same).then(|| u32::try_from(row).unwrap_or(u32::MAX))
-        }));
-        changes.clear();
-        {
-            let (tracked, viewers, nearby, crowd) =
-                (&*tracked, &*viewers, &*nearby, crowd.as_deref());
-            map_parts(
-                input,
-                changed.len() * viewers.len(),
-                changed,
-                changes,
-                |rows, out| {
-                    let mut near_set = SlotSet::default();
-                    let mut candidates = Vec::new();
-                    for &row in rows {
-                        section_changes(
-                            input,
-                            settings,
-                            tracked,
-                            viewers,
-                            nearby,
-                            crowd,
-                            row as usize,
-                            &mut near_set,
-                            &mut candidates,
-                            out,
-                        );
-                    }
-                },
-            );
-        }
         let mut next_change = 0;
 
         let mut pairing = Pairing {
@@ -780,74 +796,129 @@ impl EntityTracker for ChunkTracker {
         // checks in parallel (each reads its own viewer's pairs), the changes in their order.
         rechecks.clear();
         if !moved.is_empty() {
-            // The records the re-checks read, by entity index, in one pass over the rows.
-            for row in 0..core.id.len() {
-                let id = core.id[row];
-                let i = index(id) as usize;
-                let entry = Lite {
-                    stamp,
-                    id,
-                    target: Target::new(input, settings, row),
-                };
-                if lite.len() <= i {
-                    // Indices without an entity this update: an older stamp.
-                    let stale = Lite {
-                        stamp: stamp.wrapping_sub(1),
-                        ..entry
-                    };
-                    lite.resize(i + 1, stale);
+            fill_lite(lite, input, settings, stamp);
+        }
+        let view = RecheckView {
+            tracked: &*tracked,
+            viewers: &*pairing.viewers,
+            by_chunk: &*by_chunk,
+            lite: &*lite,
+            crowd: pairing.crowd.as_deref(),
+            radius,
+            stamp,
+        };
+        collect_rechecks(input, view, moved, rechecks);
+        apply_rechecks(rechecks, tracked, &mut pairing, out);
+    }
+}
+
+/// The records the re-checks read, by entity index, in one pass over the rows.
+fn fill_lite(
+    lite: &mut Vec<Lite>,
+    input: &TrackerInput<'_>,
+    settings: &TrackerSettings,
+    stamp: u32,
+) {
+    let core = input.entities.core;
+    for row in 0..core.id.len() {
+        let id = core.id[row];
+        let i = index(id) as usize;
+        let entry = Lite {
+            stamp,
+            id,
+            target: Target::new(input, settings, row),
+        };
+        if lite.len() <= i {
+            // Indices without an entity this update: an older stamp.
+            let stale = Lite {
+                stamp: stamp.wrapping_sub(1),
+                ..entry
+            };
+            lite.resize(i + 1, stale);
+        }
+        lite[i] = entry;
+    }
+}
+
+/// What the re-checks of the moved viewers read ([`viewer_changes`]).
+#[derive(Clone, Copy)]
+struct RecheckView<'a> {
+    tracked: &'a [Option<Tracked>],
+    viewers: &'a [Option<ViewerState>],
+    by_chunk: &'a FxHashMap<i64, Vec<u32>>,
+    lite: &'a [Lite],
+    crowd: Option<&'a Crowd>,
+    radius: i32,
+    stamp: u32,
+}
+
+/// The re-checks of the viewers in `moved`, in parallel (each reads its own viewer's pairs).
+fn collect_rechecks(
+    input: &TrackerInput<'_>,
+    view: RecheckView<'_>,
+    moved: &[u32],
+    rechecks: &mut Vec<Recheck>,
+) {
+    let RecheckView {
+        tracked,
+        viewers,
+        by_chunk,
+        lite,
+        crowd,
+        radius,
+        stamp,
+    } = view;
+    let entities = input.entities.core.id.len();
+    map_parts(
+        input,
+        moved.len() * entities,
+        moved,
+        rechecks,
+        |slots, out| {
+            let mut candidates = Vec::new();
+            let mut distances = Vec::new();
+            for &slot in slots {
+                if let Some(Some(state)) = viewers.get(slot as usize) {
+                    viewer_changes(
+                        input,
+                        tracked,
+                        by_chunk,
+                        lite,
+                        crowd,
+                        radius,
+                        stamp,
+                        state,
+                        slot,
+                        &mut candidates,
+                        &mut distances,
+                        out,
+                    );
                 }
-                lite[i] = entry;
             }
-        }
-        {
-            let (tracked, viewers, by_chunk) = (&*tracked, &*pairing.viewers, &*by_chunk);
-            let lite = &*lite;
-            let crowd = pairing.crowd.as_deref();
-            let entities = core.id.len();
-            map_parts(
-                input,
-                moved.len() * entities,
-                moved,
-                rechecks,
-                |slots, out| {
-                    let mut candidates = Vec::new();
-                    let mut distances = Vec::new();
-                    for &slot in slots {
-                        if let Some(Some(state)) = viewers.get(slot as usize) {
-                            viewer_changes(
-                                input,
-                                tracked,
-                                by_chunk,
-                                lite,
-                                crowd,
-                                radius,
-                                stamp,
-                                state,
-                                slot,
-                                &mut candidates,
-                                &mut distances,
-                                out,
-                            );
-                        }
-                    }
-                },
-            );
-        }
-        for &recheck in rechecks.iter() {
-            match recheck {
-                Recheck::Range(viewer, range_sqr) => {
-                    if let Some(crowd) = pairing.crowd.as_deref_mut() {
-                        crowd.set_range(viewer, range_sqr);
-                    }
+        },
+    );
+}
+
+/// Applies the changes of the re-checks in their order.
+fn apply_rechecks(
+    rechecks: &[Recheck],
+    tracked: &mut [Option<Tracked>],
+    pairing: &mut Pairing<'_, '_>,
+    out: &mut TrackerOutput,
+) {
+    for &recheck in rechecks {
+        match recheck {
+            Recheck::Range(viewer, range_sqr) => {
+                if let Some(crowd) = pairing.crowd.as_deref_mut() {
+                    crowd.set_range(viewer, range_sqr);
                 }
-                Recheck::Pair(viewer, i) => {
-                    let Some(Some(entry)) = tracked.get_mut(i as usize) else {
-                        continue;
-                    };
-                    let row = entry.row as usize;
-                    pairing.update_one(entry, row, viewer, out);
-                }
+            }
+            Recheck::Pair(viewer, i) => {
+                let Some(Some(entry)) = tracked.get_mut(i as usize) else {
+                    continue;
+                };
+                let row = entry.row as usize;
+                pairing.update_one(entry, row, viewer, out);
             }
         }
     }
@@ -1280,28 +1351,14 @@ fn send_changes(
     let info = entry.kind.info();
     let flags = core.flags[row];
     let sends = sends(entry, core, row, update_scale);
+    let mut spans = Spans::default();
+    if flags.contains(EntityFlags::POSITION_SYNC) {
+        send::position_sync(entry, &mut spans, core, row, flags, out);
+    }
     let id = entry.id;
     let network_id = entry.network_id;
     let seen_by = entry.seen_by.as_slice();
     let sync = &mut entry.sync;
-    let mut spans = Spans::default();
-    if flags.contains(EntityFlags::POSITION_SYNC) {
-        // `syncPacketPositionCodec(x, y, z)` and `ClientboundEntityPositionSyncPacket.of` to the
-        // tracking players, whether or not the update interval sends this tick.
-        let pos = core.pos[row];
-        let rot = core.rot[row];
-        let span = spans.seen(out, seen_by);
-        let update = EntityUpdate::Sync {
-            pos,
-            velocity: core.velocity[row],
-            y_rot: rot.y_rot,
-            x_rot: rot.x_rot,
-            y_head_rot: rot.y_head_rot,
-            on_ground: flags.contains(EntityFlags::ON_GROUND),
-        };
-        out.push(id, network_id, update, span);
-        sync.base = pos;
-    }
     let mut broadcast = |out: &mut TrackerOutput, update: EntityUpdate| {
         let span = spans.moves(out, seen_by, movers);
         out.push(id, network_id, update, span);
@@ -1366,65 +1423,16 @@ fn send_changes(
             sync.teleport_delay = sync.teleport_delay.wrapping_add(1);
             let pos_changed = (pos - sync.base).length_sqr() >= MIN_MOVE_SQR;
             let send_pos = pos_changed || sync.tick_count.wrapping_rem(FORCE_POS_INTERVAL) == 0;
-            let mut sent_pos = false;
-            let mut sent_rot = false;
-            let mut packet = None;
-            let encode = |now: f64, base: f64| java_round(now * 4096.0) - java_round(base * 4096.0);
-            let dx = encode(pos.x, sync.base.x);
-            let dy = encode(pos.y, sync.base.y);
-            let dz = encode(pos.z, sync.base.z);
-            let short = |d: i64| i16::try_from(d).ok();
-            let deltas = short(dx).zip(short(dy)).zip(short(dz));
-            match deltas {
-                Some(((dx, dy), dz))
-                    if !flags.contains(EntityFlags::PRECISE_POSITION)
-                        && sync.teleport_delay <= TELEPORT_DELAY
-                        && !sync.was_riding
-                        && sync.was_on_ground == on_ground =>
-                {
-                    if send_pos && rot_changed {
-                        packet = Some(EntityUpdate::PosRot {
-                            dx,
-                            dy,
-                            dz,
-                            y_rot,
-                            x_rot,
-                            on_ground,
-                        });
-                        sent_pos = true;
-                        sent_rot = true;
-                    } else if send_pos {
-                        packet = Some(EntityUpdate::Pos {
-                            dx,
-                            dy,
-                            dz,
-                            on_ground,
-                        });
-                        sent_pos = true;
-                    } else if rot_changed {
-                        packet = Some(EntityUpdate::Rot {
-                            y_rot,
-                            x_rot,
-                            on_ground,
-                        });
-                        sent_rot = true;
-                    }
-                }
-                _ => {
-                    sync.was_on_ground = on_ground;
-                    sync.teleport_delay = 0;
-                    packet = Some(EntityUpdate::Sync {
-                        pos,
-                        velocity: core.velocity[row],
-                        y_rot: rot.y_rot,
-                        x_rot: rot.x_rot,
-                        y_head_rot: rot.y_head_rot,
-                        on_ground,
-                    });
-                    sent_pos = true;
-                    sent_rot = true;
-                }
-            }
+            let now = send::Now {
+                pos,
+                rot,
+                on_ground,
+                y_rot,
+                x_rot,
+                rot_changed,
+            };
+            let (packet, sent_pos, sent_rot) =
+                send::move_packet(sync, flags, core, row, send_pos, now);
             if flags.contains(EntityFlags::HAS_IMPULSE)
                 || info.track_deltas
                 || flags.contains(EntityFlags::FALL_FLYING)

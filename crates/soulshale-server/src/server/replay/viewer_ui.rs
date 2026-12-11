@@ -4,8 +4,8 @@ use super::super::Server;
 use super::{
     BACK, BACK_SLOT, DIMENSION, DIVERGENCE, DIVERGENT_SLOT, EYE, FASTER, FOLLOW, FORWARD, INFO,
     Info, LIBRARY_ITEM, LOAD_DIVERGENCE_SLOT, LOAD_SLOT, NEXT_SLOT, PAGE_SLOT, PAGE_SLOTS, PAUSE,
-    PLAY, PREV_SLOT, Recording, SLOWER, SNEAK_STEP, SOURCE_SLOT, SPEEDS, STEP, STOP_SLOT, State,
-    UNFOLLOW_SLOT, ViewerUi, before_divergence, clock, gray, item, library, line, text,
+    PLAY, PREV_SLOT, Recording, Replay, SLOWER, SNEAK_STEP, SOURCE_SLOT, SPEEDS, STEP, STOP_SLOT,
+    State, UNFOLLOW_SLOT, ViewerUi, before_divergence, clock, gray, item, library, line, text,
 };
 use crate::player_list::PlayerEntry;
 use crate::replay_guard::{Action, Screen};
@@ -294,43 +294,7 @@ impl Server {
         };
         let at_or_none = || at.clone().unwrap_or_else(none);
         let speed_line = gray(format!("Speed now: {speed}x"));
-        let toggle = match running {
-            Some(r) if r.ended => item(
-                PLAY,
-                1,
-                text("Watch again", NamedColor::Green),
-                vec![gray("The recording is over"), at_or_none()],
-                false,
-            ),
-            Some(_) if sprinting => item(
-                PAUSE,
-                1,
-                text("Pause", NamedColor::Gold),
-                vec![gray("Seeking"), at_or_none()],
-                false,
-            ),
-            Some(_) if frozen => item(
-                PLAY,
-                1,
-                text("Play", NamedColor::Green),
-                vec![gray(format!("Paused, plays at {speed}x")), at_or_none()],
-                false,
-            ),
-            Some(_) => item(
-                PAUSE,
-                1,
-                text("Pause", NamedColor::Gold),
-                vec![gray(format!("Playing at {speed}x")), at_or_none()],
-                false,
-            ),
-            None => item(
-                PLAY,
-                1,
-                text("Choose a recording", NamedColor::Green),
-                vec![none()],
-                false,
-            ),
-        };
+        let toggle = toggle_item(running, (frozen, sprinting, speed), &at_or_none, &none);
         let next_speed = |slower: bool| {
             let s = if slower {
                 SPEEDS.iter().rev().find(|s| **s < speed - 0.001)
@@ -351,31 +315,7 @@ impl Server {
                 false,
             )
         };
-        let divergence = match running.and_then(|r| r.recording.info.divergence) {
-            Some(d) => item(
-                DIVERGENCE,
-                1,
-                text("Jump to the divergence", NamedColor::Red),
-                vec![
-                    gray(format!("A check found a divergence at tick {d}")),
-                    gray(format!(
-                        "Click: pause at {}, 5 s before it",
-                        clock(before_divergence(d))
-                    )),
-                ],
-                true,
-            ),
-            None => item(
-                DIVERGENCE,
-                1,
-                text("Jump to the divergence", NamedColor::DarkGray),
-                vec![match running {
-                    Some(_) => gray("No divergence is known for it"),
-                    None => none(),
-                }],
-                false,
-            ),
-        };
+        let divergence = divergence_item(running, &none);
         let follow = item(
             FOLLOW,
             1,
@@ -396,31 +336,7 @@ impl Server {
             vec![gray("Choose, filter and load a recording")],
             false,
         );
-        let mut info_lore = match running {
-            Some(r) => {
-                let i = &r.recording.info;
-                vec![
-                    gray(r.recording.id.clone()),
-                    gray(format!(
-                        "From {} at {} UTC",
-                        i.source,
-                        i.start.replace('_', " ")
-                    )),
-                    gray(format!(
-                        "{} player(s){}",
-                        i.players.max(1),
-                        if i.bedrock.is_empty() {
-                            String::new()
-                        } else {
-                            format!(", {} Bedrock", i.bedrock.len())
-                        }
-                    )),
-                ]
-            }
-            None => vec![none()],
-        };
-        info_lore.push(gray("Click: details in the chat"));
-        let info = item(INFO, 1, text("Info", NamedColor::White), info_lore, false);
+        let info = info_item(running, &none);
         if !self.replay.viewers.get(&uuid).is_some_and(|u| u.control) {
             // Watching only.
             let mut out = vec![ItemStack::EMPTY; 9];
@@ -965,4 +881,109 @@ impl Server {
             self.replay.dirty = true;
         }
     }
+}
+
+/// The play/pause item of the hotbar, by the replay's state and its tick rate's
+/// `(frozen, sprinting, speed)`.
+fn toggle_item(
+    running: Option<&Replay>,
+    (frozen, sprinting, speed): (bool, bool, f32),
+    at_or_none: &impl Fn() -> Component,
+    none: &impl Fn() -> Component,
+) -> ItemStack {
+    match running {
+        Some(r) if r.ended => item(
+            PLAY,
+            1,
+            text("Watch again", NamedColor::Green),
+            vec![gray("The recording is over"), at_or_none()],
+            false,
+        ),
+        Some(_) if sprinting => item(
+            PAUSE,
+            1,
+            text("Pause", NamedColor::Gold),
+            vec![gray("Seeking"), at_or_none()],
+            false,
+        ),
+        Some(_) if frozen => item(
+            PLAY,
+            1,
+            text("Play", NamedColor::Green),
+            vec![gray(format!("Paused, plays at {speed}x")), at_or_none()],
+            false,
+        ),
+        Some(_) => item(
+            PAUSE,
+            1,
+            text("Pause", NamedColor::Gold),
+            vec![gray(format!("Playing at {speed}x")), at_or_none()],
+            false,
+        ),
+        None => item(
+            PLAY,
+            1,
+            text("Choose a recording", NamedColor::Green),
+            vec![none()],
+            false,
+        ),
+    }
+}
+
+/// The divergence item of the hotbar.
+fn divergence_item(running: Option<&Replay>, none: &impl Fn() -> Component) -> ItemStack {
+    match running.and_then(|r| r.recording.info.divergence) {
+        Some(d) => item(
+            DIVERGENCE,
+            1,
+            text("Jump to the divergence", NamedColor::Red),
+            vec![
+                gray(format!("A check found a divergence at tick {d}")),
+                gray(format!(
+                    "Click: pause at {}, 5 s before it",
+                    clock(before_divergence(d))
+                )),
+            ],
+            true,
+        ),
+        None => item(
+            DIVERGENCE,
+            1,
+            text("Jump to the divergence", NamedColor::DarkGray),
+            vec![match running {
+                Some(_) => gray("No divergence is known for it"),
+                None => none(),
+            }],
+            false,
+        ),
+    }
+}
+
+/// The info item of the hotbar.
+fn info_item(running: Option<&Replay>, none: &impl Fn() -> Component) -> ItemStack {
+    let mut info_lore = match running {
+        Some(r) => {
+            let i = &r.recording.info;
+            vec![
+                gray(r.recording.id.clone()),
+                gray(format!(
+                    "From {} at {} UTC",
+                    i.source,
+                    i.start.replace('_', " ")
+                )),
+                gray(format!(
+                    "{} player(s){}",
+                    i.players.max(1),
+                    if i.bedrock.is_empty() {
+                        String::new()
+                    } else {
+                        format!(", {} Bedrock", i.bedrock.len())
+                    }
+                )),
+            ]
+        }
+        None => vec![none()],
+    };
+    info_lore.push(gray("Click: details in the chat"));
+    item(INFO, 1, text("Info", NamedColor::White), info_lore, false)
 }

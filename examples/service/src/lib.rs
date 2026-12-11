@@ -13,12 +13,8 @@ pub struct Greeter {
 }
 
 unsafe extern "C" fn greet(name: Str, out: *mut u8, len: usize) -> usize {
-    let name = if name.len == 0 || name.ptr.is_null() {
-        ""
-    } else {
-        // SAFETY: the caller passes a valid string.
-        std::str::from_utf8(unsafe { std::slice::from_raw_parts(name.ptr, name.len) }).unwrap_or("")
-    };
+    // SAFETY: the caller passes a valid string.
+    let name = unsafe { name.to_str() }.unwrap_or("");
     let text = format!("Greetings, {name}!");
     let n = text.len().min(len);
     if !out.is_null() {

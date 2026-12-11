@@ -304,74 +304,16 @@ pub fn piston_moved_state(level: &Level, cached: BlockState, current: BlockState
     if allowed { cached } else { BlockState::AIR }
 }
 
-/// `PrimedTnt.tick`.
-pub fn tick_entity(level: &mut Level, id: EntityId) {
-    let Some(data) = level.entities.primed_tnt(id).copied() else {
-        return;
-    };
-    let Some(entity) = level.entities.store.get(id) else {
-        return;
-    };
-    let (pos, aabb, flags) = (entity.pos(), entity.aabb(), entity.flags());
-    let mut velocity = entity.velocity();
-    // `applyGravity`.
-    let gravity = if flags.contains(EntityFlags::NO_GRAVITY) {
-        0.0
-    } else {
-        GRAVITY
-    };
-    // Added as a vector: a -0.0 of x or z becomes 0.0 like in Java.
-    if gravity != 0.0 {
-        velocity = velocity + Vec3::new(0.0, -gravity, 0.0);
-    }
-    // The fluids of the last `updateFluidInteraction`: their fall distance multiplier.
-    let contact = crate::survival::blocks::fluid_contact(
-        &level.view(),
-        crate::survival::blocks::fluid_facts(),
-        aabb,
-        pos,
-    );
-    let (in_water, in_lava) = (contact.in_water(), contact.in_lava());
-    // `Entity.move`: a stuck entity makes the slowed move and stands still.
-    let (delta, current) = if data.stuck.length_sqr() > 1.0e-7 {
-        if let Some(d) = level.entities.primed_tnt_mut(id) {
-            d.stuck = Vec3::ZERO;
-        }
-        (
-            velocity.multiply(data.stuck.x, data.stuck.y, data.stuck.z),
-            Vec3::ZERO,
-        )
-    } else {
-        (velocity, velocity)
-    };
-    let moved = move_self(level, id, pos, aabb, delta, current, gravity);
-    let Some(entity) = level.entities.store.get(id) else {
-        return;
-    };
-    let (new_pos, dims) = (entity.pos(), entity.dims());
-    let on_ground = entity.flags().contains(EntityFlags::ON_GROUND);
-    // `applyEffectsFromBlocks`: `getOnPosLegacy()` and its state before `stepOn`.
-    let on = BlockPos::new(
-        floor(new_pos.x),
-        floor(new_pos.y - f64::from(0.2_f32)),
-        floor(new_pos.z),
-    );
-    let on_state = level.block(on);
-    // `stepOn` of the block below, then the blocks on the way.
-    if on_ground && level.entities.store.contains(id) {
-        super::contact::non_living_step_on(level, on, id);
-    }
-    // `applyEffectsFromBlocks`: the blocks on the way of the move react.
-    let way = if new_pos == pos {
-        crate::survival::inside::Movement::still(pos)
-    } else {
-        crate::survival::inside::Movement {
-            from: pos,
-            to: new_pos,
-            original: Some(delta),
-        }
-    };
-    super::plate::entity_inside_along(level, id, dims, &[way], None);
+/// The blocks on the way of a primed TNT's move (`PrimedTnt.tick` in `applyEffectsFromBlocks`):
+/// cobweb and powder snow make it stuck, honey blocks and bubble columns move it. Returns
+/// whether the way went through water (`visitedFluidDuringMovement`).
+#[inline]
+fn inside_way(
+    level: &mut Level,
+    id: EntityId,
+    dims: soulshale_world::entity::Dimensions,
+    way: crate::survival::inside::Movement,
+) -> bool {
     // `makeStuckInBlock` of cobweb and powder snow on the way; the honey blocks touched.
     let mut stuck = None;
     let mut honey = [None; 4];
@@ -442,6 +384,78 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     {
         e.set_velocity(v);
     }
+    water_visited
+}
+
+/// `PrimedTnt.tick`.
+pub fn tick_entity(level: &mut Level, id: EntityId) {
+    let Some(data) = level.entities.primed_tnt(id).copied() else {
+        return;
+    };
+    let Some(entity) = level.entities.store.get(id) else {
+        return;
+    };
+    let (pos, aabb, flags) = (entity.pos(), entity.aabb(), entity.flags());
+    let mut velocity = entity.velocity();
+    // `applyGravity`.
+    let gravity = if flags.contains(EntityFlags::NO_GRAVITY) {
+        0.0
+    } else {
+        GRAVITY
+    };
+    // Added as a vector: a -0.0 of x or z becomes 0.0 like in Java.
+    if gravity != 0.0 {
+        velocity = velocity + Vec3::new(0.0, -gravity, 0.0);
+    }
+    // The fluids of the last `updateFluidInteraction`: their fall distance multiplier.
+    let contact = crate::survival::blocks::fluid_contact(
+        &level.view(),
+        crate::survival::blocks::fluid_facts(),
+        aabb,
+        pos,
+    );
+    let (in_water, in_lava) = (contact.in_water(), contact.in_lava());
+    // `Entity.move`: a stuck entity makes the slowed move and stands still.
+    let (delta, current) = if data.stuck.length_sqr() > 1.0e-7 {
+        if let Some(d) = level.entities.primed_tnt_mut(id) {
+            d.stuck = Vec3::ZERO;
+        }
+        (
+            velocity.multiply(data.stuck.x, data.stuck.y, data.stuck.z),
+            Vec3::ZERO,
+        )
+    } else {
+        (velocity, velocity)
+    };
+    let moved = move_self(level, id, pos, aabb, delta, current, gravity);
+    let Some(entity) = level.entities.store.get(id) else {
+        return;
+    };
+    let (new_pos, dims) = (entity.pos(), entity.dims());
+    let on_ground = entity.flags().contains(EntityFlags::ON_GROUND);
+    // `applyEffectsFromBlocks`: `getOnPosLegacy()` and its state before `stepOn`.
+    let on = BlockPos::new(
+        floor(new_pos.x),
+        floor(new_pos.y - f64::from(0.2_f32)),
+        floor(new_pos.z),
+    );
+    let on_state = level.block(on);
+    // `stepOn` of the block below, then the blocks on the way.
+    if on_ground && level.entities.store.contains(id) {
+        super::contact::non_living_step_on(level, on, id);
+    }
+    // `applyEffectsFromBlocks`: the blocks on the way of the move react.
+    let way = if new_pos == pos {
+        crate::survival::inside::Movement::still(pos)
+    } else {
+        crate::survival::inside::Movement {
+            from: pos,
+            to: new_pos,
+            original: Some(delta),
+        }
+    };
+    super::plate::entity_inside_along(level, id, dims, &[way], None);
+    let water_visited = inside_way(level, id, dims, way);
     // 26.4 `updateFallDistanceAndCheckFallDamage`: the height moved times the fluids' fall
     // distance multiplier (water touched ends the fall, lava halves it), then the landing.
     let Some(d) = level.entities.primed_tnt_mut(id) else {

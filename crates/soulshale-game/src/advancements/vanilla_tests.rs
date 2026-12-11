@@ -186,9 +186,16 @@ fn vanilla_advancements_through_scripted_events() {
         inventory: PlayerInventory::default(),
     };
     let at = Vec3::new(0.5, 64.0, 0.5);
-    let player = || Some(entity("minecraft:player", at));
+    combat_events(&mut run, at);
+    mob_interaction_events(&mut run, at);
+    player_state_events(&mut run, at);
+    block_and_menu_events(&mut run, at);
+    village_events(&mut run, at);
+}
 
-    // Combat.
+/// Combat: kills and blocked arrows.
+fn combat_events(run: &mut Run, at: Vec3) {
+    let player = || Some(entity("minecraft:player", at));
     let zombie = entity("minecraft:zombie", Vec3::new(3.0, 64.0, 0.0));
     let hit = damage("minecraft:player_attack", 0, player());
     let killed = run.fire(
@@ -218,8 +225,10 @@ fn vanilla_advancements_through_scripted_events() {
         blocked,
         ["minecraft:story/deflect_arrow#deflected_projectile"]
     );
+}
 
-    // Mob interactions.
+/// Mob interactions: summons, breeding, taming, leads, riding, lightning.
+fn mob_interaction_events(run: &mut Run, at: Vec3) {
     let golem = entity("minecraft:iron_golem", at);
     let summoned = run.fire(at, None, Event::Entity(TriggerKind::SUMMONED_ENTITY, golem));
     assert_eq!(
@@ -275,8 +284,10 @@ fn vanilla_advancements_through_scripted_events() {
             "minecraft:adventure/lightning_rod_with_villager_no_fire#lightning_rod_with_villager_no_fire"
         ]
     );
+}
 
-    // Player state.
+/// Player state: travel, levitation, falls, totems, vibrations.
+fn player_state_events(run: &mut Run, at: Vec3) {
     let far = Vec3::new(7000.5, 64.0, 0.5);
     let travelled = run.fire(far, None, Event::Distance(TriggerKind::NETHER_TRAVEL, at));
     assert_eq!(travelled, ["minecraft:nether/fast_travel#travelled"]);
@@ -314,8 +325,10 @@ fn vanilla_advancements_through_scripted_events() {
         avoided,
         ["minecraft:adventure/avoid_vibration#avoid_vibration"]
     );
+}
 
-    // Blocks and menus.
+/// Blocks and menus: beacons, brewing, enchanting, targets, honey, loot.
+fn block_and_menu_events(run: &mut Run, at: Vec3) {
     let beacon = run.fire(at, None, Event::ConstructBeacon(4));
     assert!(beacon.contains(&"minecraft:nether/create_beacon#beacon".to_owned()));
     assert!(beacon.contains(&"minecraft:nether/create_full_beacon#beacon".to_owned()));
@@ -354,8 +367,10 @@ fn vanilla_advancements_through_scripted_events() {
         looted,
         ["minecraft:nether/loot_bastion#loot_bastion_bridge"]
     );
+}
 
-    // Villages, raids and weapons.
+/// Villages, raids and weapons.
+fn village_events(run: &mut Run, at: Vec3) {
     let villager = || entity("minecraft:villager", at);
     let traded = run.fire(
         at,

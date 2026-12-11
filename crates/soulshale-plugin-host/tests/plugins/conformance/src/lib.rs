@@ -686,7 +686,109 @@ unsafe extern "C" fn enable(ctx: Ctx) -> Status {
     #[cfg(target_family = "wasm")]
     let late = subscribe_late();
     record("late events.subscribe", late);
+    refuse_registrations();
     status::OK
+}
+
+/// Calls of the plugin's `drop` by the host; it must never call it for a refused registration.
+static HOST_DROPS: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+extern "C" fn count_drop(_: *mut c_void) {
+    HOST_DROPS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+extern "C" fn no_task(_: *mut c_void, _: Ctx) -> Status {
+    status::OK
+}
+
+extern "C" fn no_packet(
+    _: *mut c_void,
+    _: Ctx,
+    _: *mut soulshale_abi::network::PacketEvent,
+) -> Status {
+    status::OK
+}
+
+extern "C" fn no_transaction(
+    _: *mut c_void,
+    _: Ctx,
+    _: *const soulshale_abi::network::TransactionEvent,
+) -> Status {
+    status::OK
+}
+
+/// A table of the root by name, at any minor.
+fn table<T>(name: &str, major: u16) -> Option<&'static T> {
+    let &(root, plugin) = ROOT.get()?;
+    let mut minor = 0u16;
+    // SAFETY: the host's root table; the name is valid for the call; a table of this name has
+    // the type `T`.
+    unsafe {
+        (root.interface)(plugin, Str::new(name), major, 0, &raw mut minor)
+            .cast::<T>()
+            .as_ref()
+    }
+}
+
+/// Registrations with a spec too small for the host to take, each with a `drop`: the host
+/// refuses them and leaves the data to the caller, so it never calls `drop`. Records the
+/// status of each call and, last, `refused host-drops <count>`.
+fn refuse_registrations() {
+    use soulshale_abi::network::{Network, PacketSpec, TransactionSpec};
+    use soulshale_abi::scheduler::{Scheduler, TaskSpec};
+    let Some(&(_, plugin)) = ROOT.get() else {
+        return;
+    };
+    let mut handle = 0u64;
+    if let Some(net) = table::<Network>(Network::NAME, Network::MAJOR) {
+        let spec = PacketSpec {
+            size: 1,
+            direction: 0,
+            state: 0,
+            id: 0,
+            priority: 0,
+            flags: 0,
+            run: no_packet,
+            drop: Some(count_drop),
+            user: std::ptr::null_mut(),
+        };
+        // SAFETY: the spec and the out value live for the call.
+        let s = unsafe { (net.subscribe)(plugin, &raw const spec, &raw mut handle) };
+        record("refused network.subscribe", s);
+        let spec = TransactionSpec {
+            size: 1,
+            run: no_transaction,
+            drop: Some(count_drop),
+            user: std::ptr::null_mut(),
+        };
+        // SAFETY: as above.
+        let s = unsafe { (net.subscribe_transactions)(plugin, &raw const spec, &raw mut handle) };
+        record("refused network.subscribe_transactions", s);
+    }
+    if let Some(scheduler) = table::<Scheduler>(Scheduler::NAME, Scheduler::MAJOR) {
+        let spec = TaskSpec {
+            size: 1,
+            owner: Owner {
+                kind: owner::GLOBAL,
+                world: WorldHandle::dummy(),
+                pos: BlockPos::dummy(),
+                entity: Uuid::NIL,
+            },
+            delay_ticks: 0,
+            period_ticks: 0,
+            run: no_task,
+            drop: Some(count_drop),
+            user: std::ptr::null_mut(),
+            retired: None,
+        };
+        // SAFETY: as above.
+        let s = unsafe { (scheduler.schedule)(plugin, &raw const spec, &raw mut handle) };
+        record("refused scheduler.schedule", s);
+    }
+    record(
+        "refused host-drops",
+        HOST_DROPS.load(std::sync::atomic::Ordering::SeqCst),
+    );
 }
 
 /// Appends a result line and writes the results again.
@@ -764,7 +866,7 @@ pub extern "C" fn soulshale_plugin_abi() -> *const PluginInfo {
                 panic_strategy: panic_strategy::UNWIND,
                 data_version: 0,
                 sdk_version: Str::new("conformance"),
-                target: Str::new(env!("SOULSHALE_PLUGIN_TARGET")),
+                target: Str::new(soulshale_abi::TARGET),
                 flags: 0,
                 load,
                 enable,

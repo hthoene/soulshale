@@ -69,6 +69,7 @@ use core::marker::PhantomData;
 use crate::macros::decl;
 
 mod macros;
+mod view;
 
 pub mod cheader;
 pub mod layout;
@@ -98,9 +99,12 @@ pub mod scheduler;
 pub mod scoreboard;
 pub mod server;
 pub mod slots;
+mod target;
 pub mod tiers;
 pub mod worldgen;
 pub mod worlds;
+
+pub use target::TARGET;
 
 /// Major version of the ABI (the root table and the info record).
 pub const ABI_MAJOR: u16 = 1;
@@ -261,7 +265,8 @@ decl! {
         pub type SaveStateFn = unsafe extern "C" fn(sink: *const ByteSink) -> Status;
         /// `PluginInfo::restore_state`: takes over the state written by the previous build.
         pub type RestoreStateFn = unsafe extern "C" fn(state: Bytes) -> Status;
-        /// Frees user data once the host no longer needs it.
+        /// Frees user data once the host no longer needs it, exactly once. A call that hands
+        /// user data over and fails never calls it: the caller keeps its data.
         pub type DropFn = unsafe extern "C" fn(user: *mut c_void);
         /// A boolean: 0 or 1.
         pub type Bool = u32;

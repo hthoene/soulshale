@@ -10,6 +10,8 @@
 //! - Parsing and suggestions only walk nodes the [`Source`] may use (SEC-11); every parser
 //!   is bounded by [`Limits`] (SEC-04).
 
+#![forbid(unsafe_code)]
+
 pub mod argument;
 mod block_arg;
 pub mod bounds;

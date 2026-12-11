@@ -156,84 +156,7 @@ pub fn testserver(root: &Path, args: &[&str]) -> Result<()> {
         ))
     };
     match args {
-        ["provision"] => {
-            let script = root.join(if host == HEAVY_HOST {
-                "scripts/testserver/provision-test2.sh"
-            } else {
-                "scripts/testserver/provision.sh"
-            });
-            let read = |path: &Path| {
-                std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
-            };
-            // The disk guard (#384) is the same file on every host: it goes ahead of the script
-            // as $SOULSHALE_DISK_GUARD_SCRIPT. The one-time migration from the old project name
-            // (#480) runs before it and, from a trap, after it succeeded.
-            let migrate = read(&root.join("scripts/testserver/migrate-name.sh"))?;
-            let input = format!(
-                "SOULSHALE_MIGRATE_SCRIPT=$(cat <<'SOULSHALE_MIGRATE_EOF'\n{migrate}SOULSHALE_MIGRATE_EOF\n)\n\
-                 bash -c \"$SOULSHALE_MIGRATE_SCRIPT\" migrate before\n\
-                 trap '[ $? = 0 ] && bash -c \"$SOULSHALE_MIGRATE_SCRIPT\" migrate after' EXIT\n\
-                 SOULSHALE_DISK_GUARD_SCRIPT=$(cat <<'SOULSHALE_DISK_GUARD_EOF'\n{}SOULSHALE_DISK_GUARD_EOF\n)\n{}",
-                read(&root.join("scripts/testserver/disk-guard.sh"))?,
-                read(&script)?
-            );
-            let bench = host == BENCH_HOST || host == MINIPC_HOST;
-            let role = if bench { "bench" } else { "test" };
-            // The nightly session replay on soulshale-test2 copies the recordings of
-            // soulshale-test with its own key, read-only (#257): test2 learns the address of
-            // soulshale-test, soulshale-test the key of test2.
-            let recordings = if host == HEAVY_HOST {
-                ssh_output(&["-G", DEFAULT_HOST])
-                    .lines()
-                    .find_map(|l| l.strip_prefix("hostname ").map(str::to_owned))
-                    .map(|h| format!("SOULSHALE_RECORDINGS_HOST={h}"))
-            } else if role == "test" {
-                // And a second key that may only write the replay summaries (#386).
-                let key = |file: &str, var: &str| {
-                    let key =
-                        ssh_output(&[HEAVY_HOST, &format!("cat /opt/soulshale-work/.ssh/{file}")]);
-                    let key = key.trim();
-                    (key.starts_with("ssh-") && !key.contains('\''))
-                        .then(|| format!("{var}='{key}'"))
-                };
-                let keys: Vec<String> = [
-                    key("recordings.pub", "SOULSHALE_RECORDINGS_READER"),
-                    key("verdicts.pub", "SOULSHALE_VERDICTS_WRITER"),
-                ]
-                .into_iter()
-                .flatten()
-                .collect();
-                (!keys.is_empty()).then(|| keys.join(" "))
-            } else {
-                None
-            };
-            let mut cmd = Command::new("ssh");
-            cmd.arg(host.as_str())
-                .arg(format!("SOULSHALE_TESTSERVER_ROLE={role}"))
-                .args(recordings)
-                .args(bench.then(|| {
-                    let on = if host == NIGHTLY_BENCH_HOST {
-                        "on"
-                    } else {
-                        "off"
-                    };
-                    format!("SOULSHALE_BENCH_AUTO={on}")
-                }))
-                .args(["bash", "-s"])
-                .stdin(Stdio::piped());
-            let mut child = cmd.spawn().map_err(|e| format!("{cmd:?}: {e}"))?;
-            if let Some(mut stdin) = child.stdin.take() {
-                stdin
-                    .write_all(input.as_bytes())
-                    .map_err(|e| format!("{cmd:?}: {e}"))?;
-            }
-            let status = child.wait().map_err(|e| format!("{cmd:?}: {e}"))?;
-            if status.success() {
-                Ok(())
-            } else {
-                Err(format!("{cmd:?} failed: {status}"))
-            }
-        }
+        ["provision"] => provision(root, &host),
         ["status"] if host == BENCH_HOST || host == MINIPC_HOST => ssh(
             &host,
             "systemctl --no-pager --all list-units 'soulshale@*' '*-loadtest.service'; echo; \
@@ -287,6 +210,84 @@ pub fn testserver(root: &Path, args: &[&str]) -> Result<()> {
             &format!("systemctl restart {}", unit(port.first().copied())?),
         ),
         _ => Err(crate::USAGE.to_owned()),
+    }
+}
+
+/// `cargo xtask testserver [--host <host>] provision`: the host's provision script (with the
+/// disk guard and the name migration) over SSH.
+fn provision(root: &Path, host: &str) -> Result<()> {
+    let script = root.join(if host == HEAVY_HOST {
+        "scripts/testserver/provision-test2.sh"
+    } else {
+        "scripts/testserver/provision.sh"
+    });
+    let read =
+        |path: &Path| std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()));
+    // The disk guard (#384) is the same file on every host: it goes ahead of the script
+    // as $SOULSHALE_DISK_GUARD_SCRIPT. The one-time migration from the old project name
+    // (#480) runs before it and, from a trap, after it succeeded.
+    let migrate = read(&root.join("scripts/testserver/migrate-name.sh"))?;
+    let input = format!(
+        "SOULSHALE_MIGRATE_SCRIPT=$(cat <<'SOULSHALE_MIGRATE_EOF'\n{migrate}SOULSHALE_MIGRATE_EOF\n)\n\
+         bash -c \"$SOULSHALE_MIGRATE_SCRIPT\" migrate before\n\
+         trap '[ $? = 0 ] && bash -c \"$SOULSHALE_MIGRATE_SCRIPT\" migrate after' EXIT\n\
+         SOULSHALE_DISK_GUARD_SCRIPT=$(cat <<'SOULSHALE_DISK_GUARD_EOF'\n{}SOULSHALE_DISK_GUARD_EOF\n)\n{}",
+        read(&root.join("scripts/testserver/disk-guard.sh"))?,
+        read(&script)?
+    );
+    let bench = host == BENCH_HOST || host == MINIPC_HOST;
+    let role = if bench { "bench" } else { "test" };
+    // The nightly session replay on soulshale-test2 copies the recordings of
+    // soulshale-test with its own key, read-only (#257): test2 learns the address of
+    // soulshale-test, soulshale-test the key of test2.
+    let recordings = if host == HEAVY_HOST {
+        ssh_output(&["-G", DEFAULT_HOST])
+            .lines()
+            .find_map(|l| l.strip_prefix("hostname ").map(str::to_owned))
+            .map(|h| format!("SOULSHALE_RECORDINGS_HOST={h}"))
+    } else if role == "test" {
+        // And a second key that may only write the replay summaries (#386).
+        let key = |file: &str, var: &str| {
+            let key = ssh_output(&[HEAVY_HOST, &format!("cat /opt/soulshale-work/.ssh/{file}")]);
+            let key = key.trim();
+            (key.starts_with("ssh-") && !key.contains('\'')).then(|| format!("{var}='{key}'"))
+        };
+        let keys: Vec<String> = [
+            key("recordings.pub", "SOULSHALE_RECORDINGS_READER"),
+            key("verdicts.pub", "SOULSHALE_VERDICTS_WRITER"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        (!keys.is_empty()).then(|| keys.join(" "))
+    } else {
+        None
+    };
+    let mut cmd = Command::new("ssh");
+    cmd.arg(host)
+        .arg(format!("SOULSHALE_TESTSERVER_ROLE={role}"))
+        .args(recordings)
+        .args(bench.then(|| {
+            let on = if host == NIGHTLY_BENCH_HOST {
+                "on"
+            } else {
+                "off"
+            };
+            format!("SOULSHALE_BENCH_AUTO={on}")
+        }))
+        .args(["bash", "-s"])
+        .stdin(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| format!("{cmd:?}: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(input.as_bytes())
+            .map_err(|e| format!("{cmd:?}: {e}"))?;
+    }
+    let status = child.wait().map_err(|e| format!("{cmd:?}: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{cmd:?} failed: {status}"))
     }
 }
 

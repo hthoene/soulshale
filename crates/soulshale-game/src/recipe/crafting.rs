@@ -64,46 +64,15 @@ impl Crafting {
                 max,
                 add_material_count,
                 result,
-            } => {
-                let n = i32::try_from(input.ingredient_count).unwrap_or(i32::MAX);
-                if n < min + 1 || n > max + 1 {
-                    return false;
-                }
-                let mut found: Option<&ItemStack> = None;
-                let mut materials = 0;
-                for stack in input.non_empty() {
-                    if target.test(stack) {
-                        if found.is_some() {
-                            return false;
-                        }
-                        found = Some(stack);
-                    } else {
-                        if !material.test(stack) {
-                            return false;
-                        }
-                        materials += 1;
-                        if materials > *max {
-                            return false;
-                        }
-                    }
-                }
-                let Some(found) = found else {
-                    return false;
-                };
-                if materials < *min || materials > *max {
-                    return false;
-                }
-                let size = if *add_material_count {
-                    materials + result.count
-                } else {
-                    result.count
-                };
-                if size != 1 {
-                    return true;
-                }
-                let out = transmute(result, found, 0);
-                !out.is_empty() && !out.same_item_same_components(found)
-            }
+            } => matches_transmute(
+                input,
+                target,
+                material,
+                *min,
+                *max,
+                *add_material_count,
+                result,
+            ),
             Crafting::Imbue {
                 source, material, ..
             } => {
@@ -135,100 +104,11 @@ impl Crafting {
             Crafting::RepairItem => repair_pair(input).is_some(),
             Crafting::BookCloning {
                 source, material, ..
-            } => {
-                if input.ingredient_count < 2 {
-                    return false;
-                }
-                let mut has_source = false;
-                let mut has_material = false;
-                for stack in input.non_empty() {
-                    if source.test(stack) {
-                        if has_source {
-                            return false;
-                        }
-                        has_source = true;
-                    } else if material.test(stack) {
-                        has_material = true;
-                    } else {
-                        return false;
-                    }
-                }
-                has_source && has_material
-            }
-            Crafting::Dye { target, dye, .. } => {
-                if input.ingredient_count < 2 {
-                    return false;
-                }
-                let mut has_target = false;
-                let mut has_dyes = false;
-                for stack in input.non_empty() {
-                    if target.test(stack) {
-                        if has_target {
-                            return false;
-                        }
-                        has_target = true;
-                    } else {
-                        if !dye.test(stack) || crate::menu::dye_color(stack).is_none() {
-                            return false;
-                        }
-                        has_dyes = true;
-                    }
-                }
-                has_dyes && has_target
-            }
-            Crafting::BannerDuplicate { banner, .. } => {
-                if input.ingredient_count != 2 {
-                    return false;
-                }
-                let mut color = None;
-                let mut has_target = false;
-                let mut has_source = false;
-                for stack in input.non_empty() {
-                    let Some(c) = banner_color(stack).filter(|_| banner.test(stack)) else {
-                        return false;
-                    };
-                    if color.is_some_and(|x| x != c) {
-                        return false;
-                    }
-                    color = Some(c);
-                    let patterns = banner_layers(stack);
-                    if patterns > 6 {
-                        return false;
-                    }
-                    if patterns > 0 {
-                        if has_source {
-                            return false;
-                        }
-                        has_source = true;
-                    } else {
-                        if has_target {
-                            return false;
-                        }
-                        has_target = true;
-                    }
-                }
-                has_source && has_target
-            }
+            } => matches_book_cloning(input, source, material),
+            Crafting::Dye { target, dye, .. } => matches_dye(input, target, dye),
+            Crafting::BannerDuplicate { banner, .. } => matches_banner_duplicate(input, banner),
             Crafting::ShieldDecoration { banner, target, .. } => {
-                if input.ingredient_count != 2 {
-                    return false;
-                }
-                let mut has_target = false;
-                let mut has_banner = false;
-                for stack in input.non_empty() {
-                    if banner.test(stack) && banner_color(stack).is_some() {
-                        if has_banner {
-                            return false;
-                        }
-                        has_banner = true;
-                    } else {
-                        if !target.test(stack) || has_target || banner_layers(stack) != 0 {
-                            return false;
-                        }
-                        has_target = true;
-                    }
-                }
-                has_target && has_banner
+                matches_shield_decoration(input, banner, target)
             }
             Crafting::MapExtending { map, material, .. } => {
                 // `ShapedRecipePattern.of('#' material, 'x' map, "###", "#x#", "###")`.
@@ -250,82 +130,13 @@ impl Crafting {
                 fuel,
                 dye,
                 ..
-            } => {
-                if input.ingredient_count < 2 {
-                    return false;
-                }
-                let (mut has_fuel, mut has_dye, mut has_shape, mut has_trail, mut has_twinkle) =
-                    (false, false, false, false, false);
-                for stack in input.non_empty() {
-                    if twinkle.test(stack) {
-                        if has_twinkle {
-                            return false;
-                        }
-                        has_twinkle = true;
-                    } else if trail.test(stack) {
-                        if has_trail {
-                            return false;
-                        }
-                        has_trail = true;
-                    } else if fuel.test(stack) {
-                        if has_fuel {
-                            return false;
-                        }
-                        has_fuel = true;
-                    } else if dye.test(stack) && crate::menu::dye_color(stack).is_some() {
-                        has_dye = true;
-                    } else {
-                        if !shapes.iter().any(|(_, i)| i.test(stack)) || has_shape {
-                            return false;
-                        }
-                        has_shape = true;
-                    }
-                }
-                has_fuel && has_dye
-            }
+            } => matches_firework_star(input, shapes, trail, twinkle, fuel, dye),
             Crafting::FireworkStarFade { target, dye, .. } => {
-                if input.ingredient_count < 2 {
-                    return false;
-                }
-                let mut has_dye = false;
-                let mut has_target = false;
-                for stack in input.non_empty() {
-                    if dye.test(stack) && crate::menu::dye_color(stack).is_some() {
-                        has_dye = true;
-                    } else {
-                        if !target.test(stack) || has_target {
-                            return false;
-                        }
-                        has_target = true;
-                    }
-                }
-                has_target && has_dye
+                matches_firework_star_fade(input, target, dye)
             }
             Crafting::FireworkRocket {
                 shell, fuel, star, ..
-            } => {
-                if input.ingredient_count < 2 {
-                    return false;
-                }
-                let mut has_shell = false;
-                let mut fuels = 0;
-                for stack in input.non_empty() {
-                    if shell.test(stack) {
-                        if has_shell {
-                            return false;
-                        }
-                        has_shell = true;
-                    } else if fuel.test(stack) {
-                        fuels += 1;
-                        if fuels > 3 {
-                            return false;
-                        }
-                    } else if !star.test(stack) {
-                        return false;
-                    }
-                }
-                has_shell && fuels >= 1
-            }
+            } => matches_firework_rocket(input, shell, fuel, star),
         }
     }
 
@@ -383,106 +194,13 @@ impl Crafting {
                 out.set_component(components::POT_DECORATIONS, bytes.into_boxed_slice());
                 out
             }
-            Crafting::RepairItem => {
-                let Some((first, second)) = repair_pair(input) else {
-                    return ItemStack::EMPTY;
-                };
-                let durability = item::max_damage(first).max(item::max_damage(second));
-                let remaining1 = item::max_damage(first) - item::damage(first);
-                let remaining2 = item::max_damage(second) - item::damage(second);
-                let remaining = remaining1 + remaining2 + durability * 5 / 100;
-                let mut out = ItemStack::new(first.item, 1);
-                if durability != item::max_damage(&out) {
-                    let mut bytes = Vec::new();
-                    write_varint(&mut bytes, durability);
-                    out.set_component(components::MAX_DAMAGE, bytes.into_boxed_slice());
-                }
-                item::set_damage(&mut out, (durability - remaining).max(0));
-                // The curses of both (`#minecraft:curse`) at the higher level.
-                if let Some(d) = crate::player::play::game_data() {
-                    use crate::menu::workstation::{
-                        crafting_enchantments, set_crafting_enchantments,
-                    };
-                    let (a, b) = (crafting_enchantments(first), crafting_enchantments(second));
-                    let level = |l: &[(u32, i32)], id: u32| {
-                        l.iter().find(|(e, _)| *e == id).map_or(0, |(_, v)| *v)
-                    };
-                    let mut list: Vec<(u32, i32)> = Vec::new();
-                    for &(id, _) in a.iter().chain(&b) {
-                        if d.enchanting.is_curse(id) && list.iter().all(|(e, _)| *e != id) {
-                            list.push((id, level(&a, id).max(level(&b, id))));
-                        }
-                    }
-                    set_crafting_enchantments(&mut out, &list);
-                }
-                out
-            }
-            Crafting::BookCloning { result, .. } => {
-                // The copy count is the number of material books; the content needs the
-                // written book component, which is copied as it is.
-                let mut copies = 0;
-                let mut source = None;
-                for stack in input.non_empty() {
-                    if item::item_id(stack) == soulshale_data::item::ids::WRITTEN_BOOK {
-                        source = Some(stack);
-                    } else {
-                        copies += 1;
-                    }
-                }
-                let Some(source) = source else {
-                    return ItemStack::EMPTY;
-                };
-                let Some(content) = source.component(components::WRITTEN_BOOK_CONTENT) else {
-                    return ItemStack::EMPTY;
-                };
-                let Some(copy) = book_copy(content) else {
-                    return ItemStack::EMPTY;
-                };
-                // `TransmuteRecipe.createWithOriginalComponents(result, source, copies - 1)`:
-                // the source's other components (name, lore, …) come along.
-                let mut out = result.with_count(result.count.saturating_add(copies - 1));
-                if let Some(patch) = source.patch() {
-                    for (t, v) in &patch.added {
-                        out.set_component(*t, v.clone());
-                    }
-                    for t in &patch.removed {
-                        out.remove_component(*t);
-                    }
-                }
-                out.set_component(components::WRITTEN_BOOK_CONTENT, copy.into_boxed_slice());
-                out
-            }
+            Crafting::RepairItem => assemble_repair_item(input),
+            Crafting::BookCloning { result, .. } => assemble_book_cloning(input, result),
             Crafting::Dye {
                 target,
                 dye,
                 result,
-            } => {
-                let mut dyes = Vec::new();
-                let mut found: Option<&ItemStack> = None;
-                for stack in input.non_empty() {
-                    if target.test(stack) {
-                        if found.is_some() {
-                            return ItemStack::EMPTY;
-                        }
-                        found = Some(stack);
-                    } else {
-                        if !dye.test(stack) {
-                            return ItemStack::EMPTY;
-                        }
-                        dyes.push(crate::menu::dye_color(stack).unwrap_or(0));
-                    }
-                }
-                let Some(found) = found.filter(|_| !dyes.is_empty()) else {
-                    return ItemStack::EMPTY;
-                };
-                let current = found
-                    .component(components::DYED_COLOR)
-                    .and_then(|v| soulshale_protocol::codec::Reader::new(v).i32().ok());
-                let rgb = apply_dyes(current, &dyes);
-                let mut out = transmute(result, found, 0);
-                out.set_component(components::DYED_COLOR, Box::new(rgb.to_be_bytes()));
-                out
-            }
+            } => assemble_dye(input, target, dye, result),
             Crafting::BannerDuplicate { result, .. } => input
                 .non_empty()
                 .find(|s| (1..=6).contains(&banner_layers(s)))
@@ -491,29 +209,7 @@ impl Crafting {
                 banner,
                 target,
                 result,
-            } => {
-                let mut patterns = None;
-                let mut base = 0;
-                let mut found = &ItemStack::EMPTY;
-                for stack in input.non_empty() {
-                    if let Some(color) = banner_color(stack).filter(|_| banner.test(stack)) {
-                        patterns = stack.component(components::BANNER_PATTERNS);
-                        base = color;
-                    } else if target.test(stack) {
-                        found = stack;
-                    }
-                }
-                let mut out = transmute(result, found, 0);
-                match patterns {
-                    Some(p) => out
-                        .set_component(components::BANNER_PATTERNS, p.to_vec().into_boxed_slice()),
-                    None => out.patch_mut().unset(components::BANNER_PATTERNS),
-                }
-                let mut color = Vec::with_capacity(1);
-                write_varint(&mut color, base);
-                out.set_component(components::BASE_COLOR, color.into_boxed_slice());
-                out
-            }
+            } => assemble_shield_decoration(input, banner, target, result),
             Crafting::MapExtending { result, .. } => {
                 let Some(source) = filled_map(input) else {
                     return ItemStack::EMPTY;
@@ -555,35 +251,7 @@ impl Crafting {
                 target,
                 dye,
                 result,
-            } => {
-                let mut colors = Vec::new();
-                let mut found = None;
-                for stack in &input.items {
-                    if dye.test(stack) {
-                        colors.push(firework_color(crate::menu::dye_color(stack).unwrap_or(0)));
-                    } else if target.test(stack) {
-                        found = Some(stack);
-                    }
-                }
-                let Some(found) = found.filter(|_| !colors.is_empty()) else {
-                    return ItemStack::EMPTY;
-                };
-                let mut out = found.clone();
-                out.item = result.item;
-                out.count = result.count;
-                let mut bytes = Vec::new();
-                match found
-                    .component(components::FIREWORK_EXPLOSION)
-                    .and_then(read_explosion)
-                {
-                    Some((shape, old_colors, _, trail, twinkle)) => {
-                        write_explosion(&mut bytes, shape, &old_colors, &colors, trail, twinkle);
-                    }
-                    None => write_explosion(&mut bytes, 0, &[], &colors, false, false),
-                }
-                out.set_component(components::FIREWORK_EXPLOSION, bytes.into_boxed_slice());
-                out
-            }
+            } => assemble_firework_star_fade(input, target, dye, result),
             Crafting::FireworkRocket {
                 fuel, star, result, ..
             } => {
@@ -610,6 +278,428 @@ impl Crafting {
             }
         }
     }
+}
+
+/// `matches` of [`Crafting::Transmute`].
+fn matches_transmute(
+    input: &CraftingInput,
+    target: &Ingredient,
+    material: &Ingredient,
+    min: i32,
+    max: i32,
+    add_material_count: bool,
+    result: &TransmuteResult,
+) -> bool {
+    let n = i32::try_from(input.ingredient_count).unwrap_or(i32::MAX);
+    if n < min + 1 || n > max + 1 {
+        return false;
+    }
+    let mut found: Option<&ItemStack> = None;
+    let mut materials = 0;
+    for stack in input.non_empty() {
+        if target.test(stack) {
+            if found.is_some() {
+                return false;
+            }
+            found = Some(stack);
+        } else {
+            if !material.test(stack) {
+                return false;
+            }
+            materials += 1;
+            if materials > max {
+                return false;
+            }
+        }
+    }
+    let Some(found) = found else {
+        return false;
+    };
+    if materials < min || materials > max {
+        return false;
+    }
+    let size = if add_material_count {
+        materials + result.count
+    } else {
+        result.count
+    };
+    if size != 1 {
+        return true;
+    }
+    let out = transmute(result, found, 0);
+    !out.is_empty() && !out.same_item_same_components(found)
+}
+
+/// `matches` of [`Crafting::BookCloning`].
+fn matches_book_cloning(input: &CraftingInput, source: &Ingredient, material: &Ingredient) -> bool {
+    if input.ingredient_count < 2 {
+        return false;
+    }
+    let mut has_source = false;
+    let mut has_material = false;
+    for stack in input.non_empty() {
+        if source.test(stack) {
+            if has_source {
+                return false;
+            }
+            has_source = true;
+        } else if material.test(stack) {
+            has_material = true;
+        } else {
+            return false;
+        }
+    }
+    has_source && has_material
+}
+
+/// `matches` of [`Crafting::Dye`].
+fn matches_dye(input: &CraftingInput, target: &Ingredient, dye: &Ingredient) -> bool {
+    if input.ingredient_count < 2 {
+        return false;
+    }
+    let mut has_target = false;
+    let mut has_dyes = false;
+    for stack in input.non_empty() {
+        if target.test(stack) {
+            if has_target {
+                return false;
+            }
+            has_target = true;
+        } else {
+            if !dye.test(stack) || crate::menu::dye_color(stack).is_none() {
+                return false;
+            }
+            has_dyes = true;
+        }
+    }
+    has_dyes && has_target
+}
+
+/// `matches` of [`Crafting::BannerDuplicate`].
+fn matches_banner_duplicate(input: &CraftingInput, banner: &Ingredient) -> bool {
+    if input.ingredient_count != 2 {
+        return false;
+    }
+    let mut color = None;
+    let mut has_target = false;
+    let mut has_source = false;
+    for stack in input.non_empty() {
+        let Some(c) = banner_color(stack).filter(|_| banner.test(stack)) else {
+            return false;
+        };
+        if color.is_some_and(|x| x != c) {
+            return false;
+        }
+        color = Some(c);
+        let patterns = banner_layers(stack);
+        if patterns > 6 {
+            return false;
+        }
+        if patterns > 0 {
+            if has_source {
+                return false;
+            }
+            has_source = true;
+        } else {
+            if has_target {
+                return false;
+            }
+            has_target = true;
+        }
+    }
+    has_source && has_target
+}
+
+/// `matches` of [`Crafting::ShieldDecoration`].
+fn matches_shield_decoration(
+    input: &CraftingInput,
+    banner: &Ingredient,
+    target: &Ingredient,
+) -> bool {
+    if input.ingredient_count != 2 {
+        return false;
+    }
+    let mut has_target = false;
+    let mut has_banner = false;
+    for stack in input.non_empty() {
+        if banner.test(stack) && banner_color(stack).is_some() {
+            if has_banner {
+                return false;
+            }
+            has_banner = true;
+        } else {
+            if !target.test(stack) || has_target || banner_layers(stack) != 0 {
+                return false;
+            }
+            has_target = true;
+        }
+    }
+    has_target && has_banner
+}
+
+/// `matches` of [`Crafting::FireworkStar`].
+fn matches_firework_star(
+    input: &CraftingInput,
+    shapes: &[(i32, Ingredient)],
+    trail: &Ingredient,
+    twinkle: &Ingredient,
+    fuel: &Ingredient,
+    dye: &Ingredient,
+) -> bool {
+    if input.ingredient_count < 2 {
+        return false;
+    }
+    let (mut has_fuel, mut has_dye, mut has_shape, mut has_trail, mut has_twinkle) =
+        (false, false, false, false, false);
+    for stack in input.non_empty() {
+        if twinkle.test(stack) {
+            if has_twinkle {
+                return false;
+            }
+            has_twinkle = true;
+        } else if trail.test(stack) {
+            if has_trail {
+                return false;
+            }
+            has_trail = true;
+        } else if fuel.test(stack) {
+            if has_fuel {
+                return false;
+            }
+            has_fuel = true;
+        } else if dye.test(stack) && crate::menu::dye_color(stack).is_some() {
+            has_dye = true;
+        } else {
+            if !shapes.iter().any(|(_, i)| i.test(stack)) || has_shape {
+                return false;
+            }
+            has_shape = true;
+        }
+    }
+    has_fuel && has_dye
+}
+
+/// `matches` of [`Crafting::FireworkStarFade`].
+fn matches_firework_star_fade(
+    input: &CraftingInput,
+    target: &Ingredient,
+    dye: &Ingredient,
+) -> bool {
+    if input.ingredient_count < 2 {
+        return false;
+    }
+    let mut has_dye = false;
+    let mut has_target = false;
+    for stack in input.non_empty() {
+        if dye.test(stack) && crate::menu::dye_color(stack).is_some() {
+            has_dye = true;
+        } else {
+            if !target.test(stack) || has_target {
+                return false;
+            }
+            has_target = true;
+        }
+    }
+    has_target && has_dye
+}
+
+/// `matches` of [`Crafting::FireworkRocket`].
+fn matches_firework_rocket(
+    input: &CraftingInput,
+    shell: &Ingredient,
+    fuel: &Ingredient,
+    star: &Ingredient,
+) -> bool {
+    if input.ingredient_count < 2 {
+        return false;
+    }
+    let mut has_shell = false;
+    let mut fuels = 0;
+    for stack in input.non_empty() {
+        if shell.test(stack) {
+            if has_shell {
+                return false;
+            }
+            has_shell = true;
+        } else if fuel.test(stack) {
+            fuels += 1;
+            if fuels > 3 {
+                return false;
+            }
+        } else if !star.test(stack) {
+            return false;
+        }
+    }
+    has_shell && fuels >= 1
+}
+
+/// `assemble` of [`Crafting::RepairItem`].
+fn assemble_repair_item(input: &CraftingInput) -> ItemStack {
+    let Some((first, second)) = repair_pair(input) else {
+        return ItemStack::EMPTY;
+    };
+    let durability = item::max_damage(first).max(item::max_damage(second));
+    let remaining1 = item::max_damage(first) - item::damage(first);
+    let remaining2 = item::max_damage(second) - item::damage(second);
+    let remaining = remaining1 + remaining2 + durability * 5 / 100;
+    let mut out = ItemStack::new(first.item, 1);
+    if durability != item::max_damage(&out) {
+        let mut bytes = Vec::new();
+        write_varint(&mut bytes, durability);
+        out.set_component(components::MAX_DAMAGE, bytes.into_boxed_slice());
+    }
+    item::set_damage(&mut out, (durability - remaining).max(0));
+    // The curses of both (`#minecraft:curse`) at the higher level.
+    if let Some(d) = crate::player::play::game_data() {
+        use crate::menu::workstation::{crafting_enchantments, set_crafting_enchantments};
+        let (a, b) = (crafting_enchantments(first), crafting_enchantments(second));
+        let level =
+            |l: &[(u32, i32)], id: u32| l.iter().find(|(e, _)| *e == id).map_or(0, |(_, v)| *v);
+        let mut list: Vec<(u32, i32)> = Vec::new();
+        for &(id, _) in a.iter().chain(&b) {
+            if d.enchanting.is_curse(id) && list.iter().all(|(e, _)| *e != id) {
+                list.push((id, level(&a, id).max(level(&b, id))));
+            }
+        }
+        set_crafting_enchantments(&mut out, &list);
+    }
+    out
+}
+
+/// `assemble` of [`Crafting::BookCloning`].
+fn assemble_book_cloning(input: &CraftingInput, result: &ItemStack) -> ItemStack {
+    // The copy count is the number of material books; the content needs the
+    // written book component, which is copied as it is.
+    let mut copies = 0;
+    let mut source = None;
+    for stack in input.non_empty() {
+        if item::item_id(stack) == soulshale_data::item::ids::WRITTEN_BOOK {
+            source = Some(stack);
+        } else {
+            copies += 1;
+        }
+    }
+    let Some(source) = source else {
+        return ItemStack::EMPTY;
+    };
+    let Some(content) = source.component(components::WRITTEN_BOOK_CONTENT) else {
+        return ItemStack::EMPTY;
+    };
+    let Some(copy) = book_copy(content) else {
+        return ItemStack::EMPTY;
+    };
+    // `TransmuteRecipe.createWithOriginalComponents(result, source, copies - 1)`:
+    // the source's other components (name, lore, …) come along.
+    let mut out = result.with_count(result.count.saturating_add(copies - 1));
+    if let Some(patch) = source.patch() {
+        for (t, v) in &patch.added {
+            out.set_component(*t, v.clone());
+        }
+        for t in &patch.removed {
+            out.remove_component(*t);
+        }
+    }
+    out.set_component(components::WRITTEN_BOOK_CONTENT, copy.into_boxed_slice());
+    out
+}
+
+/// `assemble` of [`Crafting::Dye`].
+fn assemble_dye(
+    input: &CraftingInput,
+    target: &Ingredient,
+    dye: &Ingredient,
+    result: &TransmuteResult,
+) -> ItemStack {
+    let mut dyes = Vec::new();
+    let mut found: Option<&ItemStack> = None;
+    for stack in input.non_empty() {
+        if target.test(stack) {
+            if found.is_some() {
+                return ItemStack::EMPTY;
+            }
+            found = Some(stack);
+        } else {
+            if !dye.test(stack) {
+                return ItemStack::EMPTY;
+            }
+            dyes.push(crate::menu::dye_color(stack).unwrap_or(0));
+        }
+    }
+    let Some(found) = found.filter(|_| !dyes.is_empty()) else {
+        return ItemStack::EMPTY;
+    };
+    let current = found
+        .component(components::DYED_COLOR)
+        .and_then(|v| soulshale_protocol::codec::Reader::new(v).i32().ok());
+    let rgb = apply_dyes(current, &dyes);
+    let mut out = transmute(result, found, 0);
+    out.set_component(components::DYED_COLOR, Box::new(rgb.to_be_bytes()));
+    out
+}
+
+/// `assemble` of [`Crafting::ShieldDecoration`].
+fn assemble_shield_decoration(
+    input: &CraftingInput,
+    banner: &Ingredient,
+    target: &Ingredient,
+    result: &TransmuteResult,
+) -> ItemStack {
+    let mut patterns = None;
+    let mut base = 0;
+    let mut found = &ItemStack::EMPTY;
+    for stack in input.non_empty() {
+        if let Some(color) = banner_color(stack).filter(|_| banner.test(stack)) {
+            patterns = stack.component(components::BANNER_PATTERNS);
+            base = color;
+        } else if target.test(stack) {
+            found = stack;
+        }
+    }
+    let mut out = transmute(result, found, 0);
+    match patterns {
+        Some(p) => out.set_component(components::BANNER_PATTERNS, p.to_vec().into_boxed_slice()),
+        None => out.patch_mut().unset(components::BANNER_PATTERNS),
+    }
+    let mut color = Vec::with_capacity(1);
+    write_varint(&mut color, base);
+    out.set_component(components::BASE_COLOR, color.into_boxed_slice());
+    out
+}
+
+/// `assemble` of [`Crafting::FireworkStarFade`].
+fn assemble_firework_star_fade(
+    input: &CraftingInput,
+    target: &Ingredient,
+    dye: &Ingredient,
+    result: &ItemStack,
+) -> ItemStack {
+    let mut colors = Vec::new();
+    let mut found = None;
+    for stack in &input.items {
+        if dye.test(stack) {
+            colors.push(firework_color(crate::menu::dye_color(stack).unwrap_or(0)));
+        } else if target.test(stack) {
+            found = Some(stack);
+        }
+    }
+    let Some(found) = found.filter(|_| !colors.is_empty()) else {
+        return ItemStack::EMPTY;
+    };
+    let mut out = found.clone();
+    out.item = result.item;
+    out.count = result.count;
+    let mut bytes = Vec::new();
+    match found
+        .component(components::FIREWORK_EXPLOSION)
+        .and_then(read_explosion)
+    {
+        Some((shape, old_colors, _, trail, twinkle)) => {
+            write_explosion(&mut bytes, shape, &old_colors, &colors, trail, twinkle);
+        }
+        None => write_explosion(&mut bytes, 0, &[], &colors, false, false),
+    }
+    out.set_component(components::FIREWORK_EXPLOSION, bytes.into_boxed_slice());
+    out
 }
 
 /// `FireworkExplosion.Shape` names by id.

@@ -20,6 +20,10 @@ libdeflater.workspace = true
 ring.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+# The counting allocator of the exploit tests.
+soulshale-base = { workspace = true, features = ["peak-alloc"] }
+
 # SEC-07: input-handling crate. Cargo cannot extend `[lints] workspace = true`,
 # so this repeats the workspace lints and adds the SEC-07 set.
 [lints.rust]
@@ -28,8 +32,7 @@ missing_debug_implementations = "warn"
 
 [lints.clippy]
 undocumented_unsafe_blocks = "warn"
-# Clean code (#502). `cargo xtask lints` runs clippy and holds every warning against the committed
-# baseline `lint-baseline.toml`: existing debt may only shrink, new warnings fail the check.
+# Clean code (#502). `cargo xtask lints` runs clippy and fails on any warning.
 # Crash points: a server must keep running (tests are exempt, see clippy.toml).
 panic = "warn"
 todo = "warn"

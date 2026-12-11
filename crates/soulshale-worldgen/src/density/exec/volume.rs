@@ -1,5 +1,7 @@
 //! Sampling whole volumes, cached and interpolated, with shared corners.
 
+use wide::f32x4;
+
 use super::super::function::Axis;
 use super::super::kernel::{Fused, MAX_LEAVES, ops};
 use super::super::program::{Op, OpIndex, Program};
@@ -128,6 +130,22 @@ impl Program {
                 ctx.release(shift_z_buffer);
                 ctx.release(shift_y_buffer);
             }
+            _ => self.volume_positional(ctx, op, out, v, mask),
+        }
+    }
+
+    /// [`Self::volume_masked`] of the instructions filled by column or plane (`shift_b`, end
+    /// islands, distances, gradients).
+    #[inline(always)]
+    fn volume_positional(
+        &self,
+        ctx: &mut SamplerContext,
+        op: OpIndex,
+        out: &mut [f32],
+        v: &DensityVolume,
+        mask: Mask<'_>,
+    ) {
+        match self.ops[op as usize] {
             Op::ShiftB { noise } => {
                 // Sampled as a (z, x) plane so the noise's Y axis runs along block X.
                 let transposed = DensityVolume::with_step(
@@ -217,6 +235,21 @@ impl Program {
                     }
                 }
             }
+            _ => self.volume_binary(ctx, op, out, v, mask),
+        }
+    }
+
+    /// [`Self::volume_masked`] of the binary and constant-operand instructions.
+    #[inline(always)]
+    fn volume_binary(
+        &self,
+        ctx: &mut SamplerContext,
+        op: OpIndex,
+        out: &mut [f32],
+        v: &DensityVolume,
+        mask: Mask<'_>,
+    ) {
+        match self.ops[op as usize] {
             Op::Add { left, right } => {
                 self.binary_volume(ctx, left, right, out, v, mask, ops::add);
             }
@@ -308,6 +341,21 @@ impl Program {
                 self.volume_masked(ctx, input, out, v, mask);
                 map_in_place(out, |x| ops::cmax(x, value));
             }
+            _ => self.volume_unary(ctx, op, out, v, mask),
+        }
+    }
+
+    /// [`Self::volume_masked`] of the unary, rounding, power, lerp and clamp instructions.
+    #[inline(always)]
+    fn volume_unary(
+        &self,
+        ctx: &mut SamplerContext,
+        op: OpIndex,
+        out: &mut [f32],
+        v: &DensityVolume,
+        mask: Mask<'_>,
+    ) {
+        match self.ops[op as usize] {
             Op::Abs { input } => self.unary_volume(ctx, input, out, v, mask, ops::abs),
             Op::Square { input } => self.unary_volume(ctx, input, out, v, mask, ops::square),
             Op::Cube { input } => self.unary_volume(ctx, input, out, v, mask, ops::cube),
@@ -408,6 +456,21 @@ impl Program {
             Op::Clamp { input, min, max } => {
                 self.unary_volume(ctx, input, out, v, mask, |x| ops::clamp(x, min, max));
             }
+            _ => self.volume_select(ctx, op, out, v, mask),
+        }
+    }
+
+    /// [`Self::volume_masked`] of the choices, interval selects, caches and interpolation.
+    #[inline(always)]
+    fn volume_select(
+        &self,
+        ctx: &mut SamplerContext,
+        op: OpIndex,
+        out: &mut [f32],
+        v: &DensityVolume,
+        mask: Mask<'_>,
+    ) {
+        match self.ops[op as usize] {
             Op::RangeChoice {
                 input,
                 min_inclusive,
@@ -545,6 +608,21 @@ impl Program {
             Op::DomainWarp { table, .. } => {
                 self.domain_warp_volume(ctx, &self.domain_warps[table as usize], out, v);
             }
+            _ => self.volume_resampled(ctx, op, out, v, mask),
+        }
+    }
+
+    /// [`Self::volume_masked`] of the slices, the surface search and the splines.
+    #[inline(always)]
+    fn volume_resampled(
+        &self,
+        ctx: &mut SamplerContext,
+        op: OpIndex,
+        out: &mut [f32],
+        v: &DensityVolume,
+        mask: Mask<'_>,
+    ) {
+        match self.ops[op as usize] {
             Op::SliceX { input, x: sx } => {
                 if v.size_x == 1 && v.min_x == sx {
                     return self.volume_masked(ctx, input, out, v, mask);
@@ -660,6 +738,26 @@ impl Program {
             Op::Spline { spline } => {
                 self.spline_volume(ctx, &self.splines[spline as usize], out, v, mask);
             }
+            // Every other instruction is handled by the dispatchers before this one.
+            Op::Constant { .. } | Op::ContextBound { .. } | Op::Noise { .. } => unreachable!(),
+            Op::ShiftedNoiseXz { .. } | Op::ShiftedNoiseXyz { .. } => unreachable!(),
+            Op::ShiftB { .. } | Op::EndIslands { .. } => unreachable!(),
+            Op::DistanceToPoint { .. } | Op::Gradient { .. } | Op::Add { .. } => unreachable!(),
+            Op::Sub { .. } | Op::Mul { .. } | Op::Div { .. } | Op::Min { .. } => unreachable!(),
+            Op::Max { .. } | Op::ConstAdd { .. } | Op::ConstSub { .. } => unreachable!(),
+            Op::ConstMul { .. } | Op::ConstDiv { .. } | Op::ConstMin { .. } => unreachable!(),
+            Op::ConstMax { .. } | Op::Abs { .. } | Op::Square { .. } => unreachable!(),
+            Op::Cube { .. } | Op::Sqrt { .. } | Op::LeakyRelu { .. } => unreachable!(),
+            Op::Reciprocal { .. } | Op::Negate { .. } | Op::Squeeze { .. } => unreachable!(),
+            Op::Log { .. } | Op::Sign { .. } | Op::RoundToInteger { .. } => unreachable!(),
+            Op::Round { .. } | Op::Pow { .. } | Op::PowConstBase { .. } => unreachable!(),
+            Op::PowConstExponent { .. } | Op::Lerp { .. } => unreachable!(),
+            Op::LerpConstFirst { .. } | Op::LerpConstSecond { .. } => unreachable!(),
+            Op::Clamp { .. } | Op::RangeChoice { .. } => unreachable!(),
+            Op::RangeChoiceConst { .. } | Op::IntervalSelectSingle { .. } => unreachable!(),
+            Op::IntervalSelect { .. } | Op::Cached { .. } => unreachable!(),
+            Op::BlendDensity { .. } | Op::Interpolated { .. } => unreachable!(),
+            Op::Upscale { .. } | Op::DomainWarp { .. } => unreachable!(),
         }
     }
 
@@ -1290,6 +1388,11 @@ fn fill_cell(
         return;
     }
     let rows = jcast::index(y1 - y0 + 1);
+    // `coefficientsZ`, once per cell instead of once per column.
+    let mut alphas_z = [0.0f32; 64];
+    for z in z0..=z1 {
+        alphas_z[jcast::index(z)] = upscale_alpha(z, cell.size_xz);
+    }
     for x in x0..=x1 {
         let alpha_x = upscale_alpha(x, cell.size_xz);
         // Per (y, z) corner pair: combined along X.
@@ -1298,15 +1401,33 @@ fn fill_cell(
         let s01 = upscale_linear(alpha_x, v001, v101);
         let s11 = upscale_linear(alpha_x, v011, v111);
         for z in z0..=z1 {
-            let alpha_z = upscale_alpha(z, cell.size_xz);
+            let alpha_z = alphas_z[jcast::index(z)];
             let v0 = upscale_linear(alpha_z, s00, s01);
             let v1 = upscale_linear(alpha_z, s10, s11);
             let step = (v1 - v0) * cell.size_y_inv;
             let start = v.index(out_x + x, out_y + y0, out_z + z);
-            for (row, slot) in (0_i32..).zip(&mut out[start..start + rows]) {
-                *slot = v0 + step * jcast::i2f(y0 + row);
-            }
+            fill_column(&mut out[start..start + rows], v0, step, y0);
         }
+    }
+}
+
+/// `fillCellY` for `interpolate_linear`: `column[row] = v0 + step * (y0 + row)`, four rows at a
+/// time. Each value is its own product and sum, so the lanes give the same bits as the scalar
+/// loop.
+#[inline(always)]
+fn fill_column(column: &mut [f32], v0: f32, step: f32, y0: i32) {
+    let (quads, tail) = column.as_chunks_mut::<4>();
+    let first = jcast::i2f(y0);
+    let (v0x4, stepx4) = (f32x4::splat(v0), f32x4::splat(step));
+    // Small whole numbers: `+ 4.0` keeps them exact, as the scalar `(float) y` is.
+    let mut y = f32x4::new([first, first + 1.0, first + 2.0, first + 3.0]);
+    for quad in quads {
+        *quad = (v0x4 + stepx4 * y).to_array();
+        y += f32x4::splat(4.0);
+    }
+    let y = y.to_array()[0];
+    for (slot, offset) in tail.iter_mut().zip([0.0, 1.0, 2.0]) {
+        *slot = v0 + step * (y + offset);
     }
 }
 

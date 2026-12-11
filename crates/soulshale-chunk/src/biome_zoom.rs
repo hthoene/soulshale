@@ -14,7 +14,7 @@
 
 use soulshale_base::ChunkPos;
 
-use crate::container::{Biomes, BlockBiomes, PalettedContainer};
+use crate::container::{Biomes, BlockBiomes, PalettedContainer, Strategy};
 use crate::facts::BiomeId;
 use crate::slots::{ChunkStatus, ProtoChunk};
 
@@ -91,23 +91,101 @@ impl ChunkBiomeZoom {
     pub fn section(&self, section_y: i32) -> PalettedContainer<BlockBiomes> {
         let min_quart_y = section_y * 4 - self.min_quart[1];
         let mut possible: Vec<BiomeId> = Vec::with_capacity(4);
+        let mut last = None;
         for x in 0..SIZE {
             for z in 0..SIZE {
-                for y in 0..6 {
-                    let biome = self.noise_at(x, min_quart_y + y - 1, z);
-                    if !possible.contains(&biome) {
-                        possible.push(biome);
+                // The six quarts of the column, consecutive in the area.
+                let from = self.index(x, min_quart_y - 1, z);
+                for &biome in &self.noise[from..from + 6] {
+                    if last != Some(biome) {
+                        last = Some(biome);
+                        if !possible.contains(&biome) {
+                            possible.push(biome);
+                        }
                     }
                 }
             }
         }
         let first = self.noise_at(1, min_quart_y, 1);
         let bits = ceil_log2(possible.len());
+        if possible.len() > 1
+            && let Some(stored) = BlockBiomes::indirect_bits(bits)
+        {
+            // The palette indices straight away; the palette fills in the order the writes
+            // below would fill it.
+            let mut palette = vec![first];
+            let mut indices = [0u8; BlockBiomes::ENTRIES];
+            if self.upscaled_indices(&mut palette, 1 << stored, &mut indices, min_quart_y - 1) {
+                return PalettedContainer::indirect_from_indices(stored, palette, &indices);
+            }
+        }
         let mut biomes = PalettedContainer::with_bits(first, bits);
         if possible.len() > 1 {
             self.fill_upscaled(&mut biomes, section_y, min_quart_y - 1);
         }
         biomes
+    }
+
+    /// [`fill_upscaled`](Self::fill_upscaled) as palette indices into `indices`, with the
+    /// palette growing as the writes there grow it. False (the indices half done) when the
+    /// palette would need more than `capacity` entries: the container then grows on a write.
+    fn upscaled_indices(
+        &self,
+        palette: &mut Vec<BiomeId>,
+        capacity: usize,
+        indices: &mut [u8; BlockBiomes::ENTRIES],
+        below: i32,
+    ) -> bool {
+        let mut id_of = |biome: BiomeId| match palette.iter().position(|&b| b == biome) {
+            Some(id) => Some(id as u8),
+            None if palette.len() < capacity => {
+                palette.push(biome);
+                Some((palette.len() - 1) as u8)
+            }
+            None => None,
+        };
+        let cell = |q: i32| ((q * 4 - 2).max(0), (q * 4 + 2).min(16) - 1);
+        for qx in 0..5 {
+            let (from_x, to_x) = cell(qx);
+            for qz in 0..5 {
+                let (from_z, to_z) = cell(qz);
+                for qy in 0..5 {
+                    let (from_y, to_y) = cell(qy);
+                    if let Some(biome) = self.uniform_cell(qx, below + qy, qz) {
+                        let Some(id) = id_of(biome) else {
+                            return false;
+                        };
+                        for z in from_z..=to_z {
+                            for y in from_y..=to_y {
+                                let row = BlockBiomes::index(0, y as u32, z as u32);
+                                indices[row + from_x as usize..=row + to_x as usize].fill(id);
+                            }
+                        }
+                        continue;
+                    }
+                    let zoom = CellZoom::new(self, [qx, below + qy, qz]);
+                    let mut put = |x: i32, y: i32, z: i32, id: u8| {
+                        indices[BlockBiomes::index(x as u32, y as u32, z as u32)] = id;
+                    };
+                    let (mut last, mut last_id) = (None, 0);
+                    for x in from_x..=to_x {
+                        for z in from_z..=to_z {
+                            for y in from_y..=to_y {
+                                let biome = zoom.biome(x, y, z);
+                                if last != Some(biome) {
+                                    let Some(id) = id_of(biome) else {
+                                        return false;
+                                    };
+                                    (last, last_id) = (Some(biome), id);
+                                }
+                                put(x, y, z, last_id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        true
     }
 
     /// `fillUpscaledBiomes`: the 5×5×5 cells between quart corners; a cell with eight equal
@@ -205,6 +283,53 @@ impl ChunkBiomeZoom {
             corner(1, min_i & 2 != 0).0,
             corner(2, min_i & 1 != 0).0,
         )
+    }
+}
+
+/// [`ChunkBiomeZoom::biome`] for the blocks of one cell, whose blocks share the eight corner
+/// quarts: the squared jittered distances per corner and axis offset, summed per block in the
+/// same order.
+struct CellZoom {
+    /// Per corner (`i & 4`: +X, `i & 2`: +Y, `i & 1`: +Z) and offset `(block - 2) & 3`.
+    squares: [[[f64; 4]; 3]; 8],
+    biomes: [BiomeId; 8],
+}
+
+impl CellZoom {
+    /// The cell whose lower corner quart is `parent` (area indices).
+    fn new(zoom: &ChunkBiomeZoom, parent: [i32; 3]) -> Self {
+        let mut squares = [[[0.0; 4]; 3]; 8];
+        let mut biomes = [0; 8];
+        for (i, (squares, biome)) in squares.iter_mut().zip(&mut biomes).enumerate() {
+            let odd = [i & 4 != 0, i & 2 != 0, i & 1 != 0];
+            let corner: [i32; 3] = std::array::from_fn(|axis| parent[axis] + i32::from(odd[axis]));
+            let fiddle = zoom.fiddle[zoom.index(corner[0], corner[1], corner[2])];
+            *biome = zoom.noise_at(corner[0], corner[1], corner[2]);
+            for axis in 0..3 {
+                for (offset, square_at) in squares[axis].iter_mut().enumerate() {
+                    let fract = offset as f64 / 4.0;
+                    let d = if odd[axis] { fract - 1.0 } else { fract };
+                    *square_at = square(d + fiddle[axis]);
+                }
+            }
+        }
+        Self { squares, biomes }
+    }
+
+    /// The biome of the block at chunk-local `(x, z)` and section-local `y` of the cell.
+    #[inline]
+    fn biome(&self, x: i32, y: i32, z: i32) -> BiomeId {
+        let offset = [(x - 2) & 3, (y - 2) & 3, (z - 2) & 3].map(|o| o as usize);
+        let mut min_i = 0;
+        let mut min_distance = f64::INFINITY;
+        for (i, squares) in self.squares.iter().enumerate() {
+            let next = squares[0][offset[0]] + squares[1][offset[1]] + squares[2][offset[2]];
+            if min_distance > next {
+                min_i = i;
+                min_distance = next;
+            }
+        }
+        self.biomes[min_i]
     }
 }
 

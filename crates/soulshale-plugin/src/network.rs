@@ -13,7 +13,7 @@ use soulshale_abi::network::{
 use soulshale_abi::{self as abi, Status, Uuid, status};
 
 use crate::ctx::Ctx;
-use crate::entry::{drop_box, guard, report};
+use crate::entry::{Handover, drop_box, guard, report};
 use crate::error::Result;
 use crate::raw;
 
@@ -52,7 +52,7 @@ impl Packet<'_> {
     /// The body: the id as a `VarInt`, then the fields.
     pub fn body(&self) -> &[u8] {
         // SAFETY: the host's body is valid during the listener.
-        unsafe { crate::event::slice_bytes(self.raw.body) }
+        unsafe { self.raw.body.as_slice() }
     }
 
     /// Whether it is cancelled.
@@ -188,7 +188,7 @@ impl Listen {
         self,
         f: impl Fn(&mut Packet<'_>) -> Result<()> + Send + Sync + 'static,
     ) -> Result<u64> {
-        let user: *mut Box<Listener> = Box::into_raw(Box::new(Box::new(f)));
+        let user: Handover<Box<Listener>> = Handover::new(Box::new(f));
         let spec = PacketSpec {
             size: soulshale_abi::size_of::<PacketSpec>(),
             direction: self.spec_direction,
@@ -198,14 +198,9 @@ impl Listen {
             flags: self.flags | abi::network::packet_listen::CONCURRENT,
             run: run_listener,
             drop: Some(drop_box::<Box<Listener>>),
-            user: user.cast(),
+            user: user.user(),
         };
-        let result = raw::network::subscribe(&spec);
-        if result.is_err() {
-            // SAFETY: the host refused the listener, so it never took the box.
-            drop(unsafe { Box::from_raw(user) });
-        }
-        result
+        user.settle(raw::network::subscribe(&spec))
     }
 }
 
@@ -247,19 +242,14 @@ unsafe extern "C" fn run_transaction(
 pub fn on_transaction(
     f: impl Fn(&Ctx<'_>, &TransactionEvent) -> Result<()> + Send + Sync + 'static,
 ) -> Result<u64> {
-    let user: *mut Box<TransactionHandler> = Box::into_raw(Box::new(Box::new(f)));
+    let user: Handover<Box<TransactionHandler>> = Handover::new(Box::new(f));
     let spec = TransactionSpec {
         size: soulshale_abi::size_of::<TransactionSpec>(),
         run: run_transaction,
         drop: Some(drop_box::<Box<TransactionHandler>>),
-        user: user.cast(),
+        user: user.user(),
     };
-    let result = raw::network::subscribe_transactions(&spec);
-    if result.is_err() {
-        // SAFETY: the host refused the handler, so it never took the box.
-        drop(unsafe { Box::from_raw(user) });
-    }
-    result
+    user.settle(raw::network::subscribe_transactions(&spec))
 }
 
 /// Sends a player a transaction now; its id.

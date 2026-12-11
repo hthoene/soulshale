@@ -102,47 +102,16 @@ impl Parser<'_> {
             "minecraft:copy_name" => {
                 FuncKind::CopyName(copy_source(string(field(o, "source")?)?, false)?)
             }
-            "minecraft:copy_custom_data" => {
-                let source = match field(o, "source")? {
-                    Value::String(name) => nbt_context(name)?,
-                    other => {
-                        let s = object(other)?;
-                        match type_of(s)?.as_str() {
-                            "minecraft:context" => nbt_context(string(field(s, "target")?)?)?,
-                            "minecraft:storage" => {
-                                NbtSource::Storage(qualify(string(field(s, "source")?)?).into())
-                            }
-                            other => return Err(format!("unknown nbt provider {other}")),
-                        }
-                    }
-                };
-                let path = |v: &Value| -> Res<soulshale_command::nbt_path::NbtPath> {
-                    let text = string(v)?;
-                    let mut reader = soulshale_command::reader::StringReader::new(text);
-                    soulshale_command::nbt_path::parse(
-                        &mut reader,
-                        &soulshale_command::limits::Limits::default(),
-                    )
-                    .map_err(|e| format!("invalid path {text}: {e:?}"))
-                };
-                let ops = list(field(o, "ops")?)?
-                    .iter()
-                    .map(|op| {
-                        let op = object(op)?;
-                        Ok(CopyOp {
-                            source: path(field(op, "source")?)?,
-                            target: path(field(op, "target")?)?,
-                            op: match string(field(op, "op")?)? {
-                                "replace" => NbtMerge::Replace,
-                                "append" => NbtMerge::Append,
-                                "merge" => NbtMerge::Merge,
-                                other => return Err(format!("unknown merge strategy {other}")),
-                            },
-                        })
-                    })
-                    .collect::<Res<Box<[_]>>>()?;
-                FuncKind::CopyCustomData { source, ops }
-            }
+            _ => self.func_kind_enchant(o, &ty)?,
+        };
+        Ok(Func { condition, kind })
+    }
+
+    /// The copy custom data, enchanting, potion, name, damage, stew, instrument and amplifier
+    /// modifiers of [`Self::func_typed`].
+    fn func_kind_enchant(&mut self, o: &Map<String, Value>, ty: &str) -> Res<FuncKind> {
+        Ok(match ty {
+            "minecraft:copy_custom_data" => copy_custom_data_kind(o)?,
             "minecraft:enchant_randomly" => FuncKind::EnchantRandomly {
                 options: o.get("options").map(holder_entries).transpose()?,
                 only_compatible: o
@@ -249,6 +218,14 @@ impl Parser<'_> {
             "minecraft:set_ominous_bottle_amplifier" => {
                 FuncKind::SetOminousBottleAmplifier(self.int_provider(field(o, "amplifier")?)?)
             }
+            _ => self.func_kind_contents(o, ty)?,
+        })
+    }
+
+    /// The filtered, exploration map, component, lore, item, attribute, contents, loot table
+    /// and player head modifiers of [`Self::func_typed`].
+    fn func_kind_contents(&mut self, o: &Map<String, Value>, ty: &str) -> Res<FuncKind> {
+        Ok(match ty {
             "minecraft:filtered" => {
                 let mark = self.unsupported.len();
                 let filter_json = field(o, "item_filter")?;
@@ -270,50 +247,7 @@ impl Parser<'_> {
                     on_fail: on_fail.map(Box::new),
                 }
             }
-            "minecraft:exploration_map" => {
-                let with_ns = |s: &str| {
-                    if s.contains(':') {
-                        s.to_owned()
-                    } else {
-                        format!("minecraft:{s}")
-                    }
-                };
-                // `RegistryCodecs.holderSet(STRUCTURE)`, required: an id, a `#tag` or a list.
-                let one = |s: &str| match s.strip_prefix('#') {
-                    Some(t) => format!("#{}", with_ns(t)),
-                    None => with_ns(s),
-                };
-                let destination: Vec<String> = match o.get("destination") {
-                    Some(Value::String(s)) => vec![one(s)],
-                    Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(one).collect(),
-                    _ => return Err("exploration_map without destination".into()),
-                };
-                let decoration = o
-                    .get("decoration")
-                    .and_then(Value::as_str)
-                    .map_or_else(|| "minecraft:mansion".to_owned(), with_ns);
-                let zoom = o
-                    .get("zoom")
-                    .and_then(Value::as_i64)
-                    .and_then(|z| i8::try_from(z).ok())
-                    .unwrap_or(2);
-                let search_radius = o
-                    .get("search_radius")
-                    .and_then(Value::as_i64)
-                    .and_then(|r| i32::try_from(r).ok())
-                    .unwrap_or(50);
-                let skip_existing_chunks = o
-                    .get("skip_existing_chunks")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(true);
-                FuncKind::ExplorationMap(Box::new(ExplorationMap {
-                    destination,
-                    decoration,
-                    zoom,
-                    search_radius,
-                    skip_existing_chunks,
-                }))
-            }
+            "minecraft:exploration_map" => exploration_map_kind(o)?,
             "minecraft:set_components" => {
                 let mut components = Vec::new();
                 for (key, value) in object(field(o, "components")?)? {
@@ -414,6 +348,14 @@ impl Parser<'_> {
             "minecraft:fill_player_head" => {
                 FuncKind::FillPlayerHead(entity_target(string(field(o, "entity")?)?)?)
             }
+            _ => self.func_kind_components(o, ty)?,
+        })
+    }
+
+    /// The component editing modifiers of [`Self::func_typed`] (book, fireworks, banner,
+    /// tooltip and custom model data), and the unknown ones.
+    fn func_kind_components(&mut self, o: &Map<String, Value>, ty: &str) -> Res<FuncKind> {
+        Ok(match ty {
             "minecraft:set_book_cover" => {
                 let mut fields = soulshale_nbt::Compound::new();
                 for key in ["title", "author", "generation"] {
@@ -524,78 +466,80 @@ impl Parser<'_> {
                     ComponentEdit::Tooltips(toggles),
                 )?
             }
-            "minecraft:set_custom_model_data" => {
-                let section = |k: &str| o.get(k).map(object).transpose();
-                let floats = match section("floats")? {
-                    Some(s) => Some((
-                        list(field(s, "values")?)?
-                            .iter()
-                            .map(|v| self.float_provider(v))
-                            .collect::<Res<Box<[_]>>>()?,
-                        ListOperation::parse(s)?,
-                    )),
-                    None => None,
-                };
-                let plain = |s: Option<&Map<String, Value>>, bools: bool| -> Res<_> {
-                    s.map(|s| -> Res<_> {
-                        let values = list(field(s, "values")?)?
-                            .iter()
-                            .map(|v| {
-                                if bools {
-                                    v.as_bool()
-                                        .map(|b| soulshale_nbt::Tag::Byte(i8::from(b)))
-                                        .ok_or_else(|| "flag is not a boolean".to_owned())
-                                } else {
-                                    string(v).map(|s| soulshale_nbt::Tag::String(s.to_owned()))
-                                }
-                            })
-                            .collect::<Res<Box<[_]>>>()?;
-                        Ok((values, ListOperation::parse(s)?))
-                    })
-                    .transpose()
-                };
-                let flags = plain(section("flags")?, true)?;
-                let strings = plain(section("strings")?, false)?;
-                let colors = match section("colors")? {
-                    Some(s) => Some((
-                        list(field(s, "values")?)?
-                            .iter()
-                            .map(|v| match v {
-                                // `RGB_COLOR_CODEC`'s vector form: `ARGB.colorFromFloat(1, r, g, b)`.
-                                Value::Array(c) => {
-                                    let ch = |i: usize| -> Res<i32> {
-                                        let f = c.get(i).map(float).transpose()?.unwrap_or(0.0);
-                                        Ok((f * 255.0).floor() as i32)
-                                    };
-                                    let argb = (255 << 24)
-                                        | ((ch(0)? & 255) << 16)
-                                        | ((ch(1)? & 255) << 8)
-                                        | (ch(2)? & 255);
-                                    Ok(IntProvider::Const(argb))
-                                }
-                                other => self.int_provider(other),
-                            })
-                            .collect::<Res<Box<[_]>>>()?,
-                        ListOperation::parse(s)?,
-                    )),
-                    None => None,
-                };
-                component_edit(
-                    "minecraft:custom_model_data",
-                    ComponentEdit::ModelData {
-                        floats,
-                        flags,
-                        strings,
-                        colors,
-                    },
-                )?
-            }
+            "minecraft:set_custom_model_data" => self.custom_model_data_kind(o)?,
             other => {
                 self.unsupported(format!("modifier {other} (does nothing)"));
                 FuncKind::Noop
             }
+        })
+    }
+
+    /// `minecraft:set_custom_model_data` of [`Self::func_typed`].
+    fn custom_model_data_kind(&mut self, o: &Map<String, Value>) -> Res<FuncKind> {
+        let section = |k: &str| o.get(k).map(object).transpose();
+        let floats = match section("floats")? {
+            Some(s) => Some((
+                list(field(s, "values")?)?
+                    .iter()
+                    .map(|v| self.float_provider(v))
+                    .collect::<Res<Box<[_]>>>()?,
+                ListOperation::parse(s)?,
+            )),
+            None => None,
         };
-        Ok(Func { condition, kind })
+        let plain = |s: Option<&Map<String, Value>>, bools: bool| -> Res<_> {
+            s.map(|s| -> Res<_> {
+                let values = list(field(s, "values")?)?
+                    .iter()
+                    .map(|v| {
+                        if bools {
+                            v.as_bool()
+                                .map(|b| soulshale_nbt::Tag::Byte(i8::from(b)))
+                                .ok_or_else(|| "flag is not a boolean".to_owned())
+                        } else {
+                            string(v).map(|s| soulshale_nbt::Tag::String(s.to_owned()))
+                        }
+                    })
+                    .collect::<Res<Box<[_]>>>()?;
+                Ok((values, ListOperation::parse(s)?))
+            })
+            .transpose()
+        };
+        let flags = plain(section("flags")?, true)?;
+        let strings = plain(section("strings")?, false)?;
+        let colors = match section("colors")? {
+            Some(s) => Some((
+                list(field(s, "values")?)?
+                    .iter()
+                    .map(|v| match v {
+                        // `RGB_COLOR_CODEC`'s vector form: `ARGB.colorFromFloat(1, r, g, b)`.
+                        Value::Array(c) => {
+                            let ch = |i: usize| -> Res<i32> {
+                                let f = c.get(i).map(float).transpose()?.unwrap_or(0.0);
+                                Ok((f * 255.0).floor() as i32)
+                            };
+                            let argb = (255 << 24)
+                                | ((ch(0)? & 255) << 16)
+                                | ((ch(1)? & 255) << 8)
+                                | (ch(2)? & 255);
+                            Ok(IntProvider::Const(argb))
+                        }
+                        other => self.int_provider(other),
+                    })
+                    .collect::<Res<Box<[_]>>>()?,
+                ListOperation::parse(s)?,
+            )),
+            None => None,
+        };
+        component_edit(
+            "minecraft:custom_model_data",
+            ComponentEdit::ModelData {
+                floats,
+                flags,
+                strings,
+                colors,
+            },
+        )
     }
 
     /// A `ContextIntProviders.CODEC` holder: a number (`constant`), a typed object or the id of
@@ -860,6 +804,95 @@ impl Parser<'_> {
             _ => Ok(FloatRange::Point(self.float_provider(v)?)),
         }
     }
+}
+
+/// `minecraft:copy_custom_data` of [`Parser::func_typed`].
+fn copy_custom_data_kind(o: &Map<String, Value>) -> Res<FuncKind> {
+    let source = match field(o, "source")? {
+        Value::String(name) => nbt_context(name)?,
+        other => {
+            let s = object(other)?;
+            match type_of(s)?.as_str() {
+                "minecraft:context" => nbt_context(string(field(s, "target")?)?)?,
+                "minecraft:storage" => {
+                    NbtSource::Storage(qualify(string(field(s, "source")?)?).into())
+                }
+                other => return Err(format!("unknown nbt provider {other}")),
+            }
+        }
+    };
+    let path = |v: &Value| -> Res<soulshale_command::nbt_path::NbtPath> {
+        let text = string(v)?;
+        let mut reader = soulshale_command::reader::StringReader::new(text);
+        soulshale_command::nbt_path::parse(
+            &mut reader,
+            &soulshale_command::limits::Limits::default(),
+        )
+        .map_err(|e| format!("invalid path {text}: {e:?}"))
+    };
+    let ops = list(field(o, "ops")?)?
+        .iter()
+        .map(|op| {
+            let op = object(op)?;
+            Ok(CopyOp {
+                source: path(field(op, "source")?)?,
+                target: path(field(op, "target")?)?,
+                op: match string(field(op, "op")?)? {
+                    "replace" => NbtMerge::Replace,
+                    "append" => NbtMerge::Append,
+                    "merge" => NbtMerge::Merge,
+                    other => return Err(format!("unknown merge strategy {other}")),
+                },
+            })
+        })
+        .collect::<Res<Box<[_]>>>()?;
+    Ok(FuncKind::CopyCustomData { source, ops })
+}
+
+/// `minecraft:exploration_map` of [`Parser::func_typed`].
+fn exploration_map_kind(o: &Map<String, Value>) -> Res<FuncKind> {
+    let with_ns = |s: &str| {
+        if s.contains(':') {
+            s.to_owned()
+        } else {
+            format!("minecraft:{s}")
+        }
+    };
+    // `RegistryCodecs.holderSet(STRUCTURE)`, required: an id, a `#tag` or a list.
+    let one = |s: &str| match s.strip_prefix('#') {
+        Some(t) => format!("#{}", with_ns(t)),
+        None => with_ns(s),
+    };
+    let destination: Vec<String> = match o.get("destination") {
+        Some(Value::String(s)) => vec![one(s)],
+        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(one).collect(),
+        _ => return Err("exploration_map without destination".into()),
+    };
+    let decoration = o
+        .get("decoration")
+        .and_then(Value::as_str)
+        .map_or_else(|| "minecraft:mansion".to_owned(), with_ns);
+    let zoom = o
+        .get("zoom")
+        .and_then(Value::as_i64)
+        .and_then(|z| i8::try_from(z).ok())
+        .unwrap_or(2);
+    let search_radius = o
+        .get("search_radius")
+        .and_then(Value::as_i64)
+        .and_then(|r| i32::try_from(r).ok())
+        .unwrap_or(50);
+    let skip_existing_chunks = o
+        .get("skip_existing_chunks")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    Ok(FuncKind::ExplorationMap(Box::new(ExplorationMap {
+        destination,
+        decoration,
+        zoom,
+        search_radius,
+        skip_existing_chunks,
+    })))
 }
 
 /// A list value.

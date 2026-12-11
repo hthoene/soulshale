@@ -227,30 +227,7 @@ fn entity_data(entity: &EntityRef<'_>, entities: &Entities, all: bool) -> Option
             });
         }
     }
-    let name = entities
-        .mob(entity.id())
-        .and_then(|m| m.custom_name.as_deref())
-        .or_else(|| {
-            entities
-                .boat(entity.id())
-                .and_then(|b| b.custom_name.as_deref())
-        })
-        .or_else(|| {
-            entities
-                .minecart(entity.id())
-                .and_then(|m| m.custom_name.as_deref())
-        })
-        .or_else(|| crate::decoration::custom_name(entities, entity.id()))
-        .or_else(|| {
-            entities
-                .cloud(entity.id())
-                .and_then(|c| c.custom_name.as_deref())
-        })
-        .or_else(|| {
-            entities
-                .item(entity.id())
-                .and_then(|i| i.custom_name.as_deref())
-        });
+    let name = custom_name(entities, entity);
     if all || name.is_some() {
         item(
             &mut out,
@@ -307,83 +284,10 @@ fn entity_data(entity: &EntityRef<'_>, entities: &Entities, all: bool) -> Option
         });
     }
     if let Some(player) = player {
-        let living = crate::player::using::living_flags(player.survival.using_item)
-            | if entities.plugin_riptide(entity.id()) {
-                4
-            } else {
-                0
-            };
-        if all || living != 0 {
-            item(&mut out, data_id::LIVING_FLAGS, serializer::BYTE, |o| {
-                o.push(living);
-            });
-        }
-        // `LivingEntity` defines the health as 1.0 and sets it to the maximum afterwards.
-        let health = player.survival.health;
-        if all || health != 1.0 {
-            item(&mut out, data_id::HEALTH, serializer::FLOAT, |o| {
-                o.extend_from_slice(&health.to_be_bytes());
-            });
-        }
-        effect_data(&mut out, &player.survival.effects, all);
-        arrow_count(&mut out, player.survival.arrows, all);
-        DataWriter::new(&mut out, all).optional_block_pos(14, player.survival.sleeping_pos);
-        let hand = player.client.main_hand;
-        if all || hand != MainHand::Right {
-            item(
-                &mut out,
-                data_id::PLAYER_MAIN_HAND,
-                serializer::HUMANOID_ARM,
-                |o| {
-                    write_varint(o, i32::from(hand == MainHand::Right));
-                },
-            );
-        }
-        let parts = player.client.model_customisation;
-        if all || parts != 0 {
-            item(
-                &mut out,
-                data_id::PLAYER_MODE_CUSTOMISATION,
-                serializer::BYTE,
-                |o| o.push(parts),
-            );
-        }
-        let absorption = player.survival.absorption;
-        if all || absorption != 0.0 {
-            item(
-                &mut out,
-                data_id::PLAYER_ABSORPTION,
-                serializer::FLOAT,
-                |o| o.extend_from_slice(&absorption.to_be_bytes()),
-            );
-        }
-        let score = player.survival.score;
-        if all || score != 0 {
-            item(&mut out, data_id::PLAYER_SCORE, serializer::INT, |o| {
-                write_varint(o, score);
-            });
-        }
-        let shoulders = &player.survival.shoulders;
-        for (id, variant) in [
-            (data_id::PLAYER_SHOULDER_LEFT, shoulders.parrot_left()),
-            (data_id::PLAYER_SHOULDER_RIGHT, shoulders.parrot_right()),
-        ] {
-            if all || variant.is_some() {
-                item(&mut out, id, serializer::OPTIONAL_UNSIGNED_INT, |o| {
-                    write_varint(o, variant.map_or(0, |v| v.saturating_add(1)));
-                });
-            }
-        }
+        player_entity_data(&mut out, player, entity, entities, all);
     }
     if let Some(mob) = entities.mob(entity.id()) {
-        let arrows = entities
-            .part_of(entity.id())
-            .and_then(|p| p.stuck_arrows.get(&entity.id()))
-            .copied()
-            .unwrap_or_default();
-        let as_player = entities.npc_player(entity.id()).is_some();
-        let riptide = entities.plugin_riptide(entity.id());
-        mob_data(&mut out, mob, arrows, all, (as_player, riptide));
+        mob_entity_data(&mut out, mob, entity, entities, all);
     }
     if let Some(special) = entities.special(entity.id()) {
         crate::mob::boss::special::entity_data(&mut out, special, all);
@@ -392,36 +296,7 @@ fn entity_data(entity: &EntityRef<'_>, entities: &Entities, all: bool) -> Option
         crate::decoration::entity_data(&mut DataWriter::new(&mut out, all), d);
     }
     if let Some(b) = entities.boat(entity.id()) {
-        if all || b.hurt_time != 0 {
-            item(&mut out, 8, serializer::INT, |o| {
-                write_varint(o, b.hurt_time);
-            });
-        }
-        if all || b.hurt_dir != 1 {
-            item(&mut out, 9, serializer::INT, |o| {
-                write_varint(o, b.hurt_dir);
-            });
-        }
-        if all || b.damage != 0.0 {
-            item(&mut out, 10, serializer::FLOAT, |o| {
-                o.extend_from_slice(&b.damage.to_be_bytes());
-            });
-        }
-        if all || b.paddles.0 {
-            item(&mut out, 11, serializer::BOOLEAN, |o| {
-                o.push(u8::from(b.paddles.0));
-            });
-        }
-        if all || b.paddles.1 {
-            item(&mut out, 12, serializer::BOOLEAN, |o| {
-                o.push(u8::from(b.paddles.1));
-            });
-        }
-        if all || b.bubble_time != 0 {
-            item(&mut out, 13, serializer::INT, |o| {
-                write_varint(o, b.bubble_time);
-            });
-        }
+        boat_data(&mut out, b, all);
     }
     if let Some(m) = entities.minecart(entity.id()) {
         minecart_data(&mut out, m, all);
@@ -437,89 +312,15 @@ fn entity_data(entity: &EntityRef<'_>, entities: &Entities, all: bool) -> Option
         crate::mob::fam::missile_encode(&mut DataWriter::new(&mut out, all), d);
     }
     if let Some(arrow) = entities.arrow(entity.id()) {
-        if all || arrow.crit {
-            item(&mut out, data_id::ARROW_FLAGS, serializer::BYTE, |o| {
-                o.push(u8::from(arrow.crit));
-            });
-        }
-        if all || arrow.pierce_level != 0 {
-            item(
-                &mut out,
-                data_id::ARROW_PIERCE_LEVEL,
-                serializer::BYTE,
-                |o| {
-                    o.push(arrow.pierce_level);
-                },
-            );
-        }
-        if all || arrow.in_ground {
-            item(
-                &mut out,
-                data_id::ARROW_IN_GROUND,
-                serializer::BOOLEAN,
-                |o| {
-                    o.push(u8::from(arrow.in_ground));
-                },
-            );
-        }
-        // `Arrow.ID_EFFECT_COLOR` (11); after 600 ticks in the ground it goes back to -1.
-        if entity.kind() == ids::ARROW {
-            let color = arrow.color();
-            if all || color != -1 || arrow.in_ground_time >= 600 {
-                item(&mut out, 11, serializer::INT, |o| write_varint(o, color));
-            }
-        }
+        arrow_data(&mut out, arrow, entity, all);
     }
     if let Some(cloud) = entities.cloud(entity.id()) {
-        if all || cloud.radius != 3.0 {
-            item(&mut out, 8, serializer::FLOAT, |o| {
-                o.extend_from_slice(&cloud.radius.to_be_bytes());
-            });
-        }
-        if all || cloud.waiting {
-            item(&mut out, 9, serializer::BOOLEAN, |o| {
-                o.push(u8::from(cloud.waiting));
-            });
-        }
-        let particle_id = |name: &str| {
-            soulshale_data::registry::PARTICLE_TYPE
-                .id(name)
-                .map_or(0, i32::from)
-        };
-        // `PowerParticleOption` of `dragon_breath`, else `ColorParticleOption` of
-        // `entity_effect`; the default is white.
-        let color = cloud.particle_color();
-        if cloud.dragon_breath {
-            item(&mut out, 10, serializer::PARTICLE, |o| {
-                write_varint(o, particle_id("minecraft:dragon_breath"));
-                o.extend_from_slice(&1.0_f32.to_be_bytes());
-            });
-        } else if all || color != -1 {
-            item(&mut out, 10, serializer::PARTICLE, |o| {
-                write_varint(o, particle_id("minecraft:entity_effect"));
-                o.extend_from_slice(&color.to_be_bytes());
-            });
-        }
+        cloud_data(&mut out, cloud, all);
     }
     if entity.kind() == ids::TNT
         && let Some(tnt) = entities.primed_tnt(entity.id())
     {
-        if all || tnt.fuse != 80 {
-            item(&mut out, data_id::TNT_FUSE, serializer::INT, |o| {
-                write_varint(o, tnt.fuse);
-            });
-        }
-        let default = soulshale_data::block::ids::TNT.default_state();
-        if all || tnt.state != default {
-            item(
-                &mut out,
-                data_id::TNT_BLOCK_STATE,
-                serializer::BLOCK_STATE,
-                |o| {
-                    write_varint(o, i32::from(tnt.state.0));
-                },
-            );
-        }
+        tnt_data(&mut out, tnt, all);
     }
     if entity.kind() == ids::ITEM
         && let Some(data) = entities.item(entity.id())
@@ -539,6 +340,251 @@ fn entity_data(entity: &EntityRef<'_>, entities: &Entities, all: bool) -> Option
     }
     out.push(0xFF);
     Some(out)
+}
+
+/// The custom name of an entity for [`entity_data`].
+#[inline]
+fn custom_name<'a>(entities: &'a Entities, entity: &EntityRef<'_>) -> Option<&'a [u8]> {
+    entities
+        .mob(entity.id())
+        .and_then(|m| m.custom_name.as_deref())
+        .or_else(|| {
+            entities
+                .boat(entity.id())
+                .and_then(|b| b.custom_name.as_deref())
+        })
+        .or_else(|| {
+            entities
+                .minecart(entity.id())
+                .and_then(|m| m.custom_name.as_deref())
+        })
+        .or_else(|| crate::decoration::custom_name(entities, entity.id()))
+        .or_else(|| {
+            entities
+                .cloud(entity.id())
+                .and_then(|c| c.custom_name.as_deref())
+        })
+        .or_else(|| {
+            entities
+                .item(entity.id())
+                .and_then(|i| i.custom_name.as_deref())
+        })
+}
+
+/// The mob items of [`entity_data`].
+#[inline]
+fn mob_entity_data(
+    out: &mut Vec<u8>,
+    mob: &crate::mob::MobData,
+    entity: &EntityRef<'_>,
+    entities: &Entities,
+    all: bool,
+) {
+    let arrows = entities
+        .part_of(entity.id())
+        .and_then(|p| p.stuck_arrows.get(&entity.id()))
+        .copied()
+        .unwrap_or_default();
+    let as_player = entities.npc_player(entity.id()).is_some();
+    let riptide = entities.plugin_riptide(entity.id());
+    mob_data(out, mob, arrows, all, (as_player, riptide));
+}
+
+/// The player items of [`entity_data`].
+#[inline]
+fn player_entity_data(
+    out: &mut Vec<u8>,
+    player: &super::PlayerData,
+    entity: &EntityRef<'_>,
+    entities: &Entities,
+    all: bool,
+) {
+    let living = crate::player::using::living_flags(player.survival.using_item)
+        | if entities.plugin_riptide(entity.id()) {
+            4
+        } else {
+            0
+        };
+    if all || living != 0 {
+        item(out, data_id::LIVING_FLAGS, serializer::BYTE, |o| {
+            o.push(living);
+        });
+    }
+    // `LivingEntity` defines the health as 1.0 and sets it to the maximum afterwards.
+    let health = player.survival.health;
+    if all || health != 1.0 {
+        item(out, data_id::HEALTH, serializer::FLOAT, |o| {
+            o.extend_from_slice(&health.to_be_bytes());
+        });
+    }
+    effect_data(out, &player.survival.effects, all);
+    arrow_count(out, player.survival.arrows, all);
+    DataWriter::new(out, all).optional_block_pos(14, player.survival.sleeping_pos);
+    let hand = player.client.main_hand;
+    if all || hand != MainHand::Right {
+        item(
+            out,
+            data_id::PLAYER_MAIN_HAND,
+            serializer::HUMANOID_ARM,
+            |o| {
+                write_varint(o, i32::from(hand == MainHand::Right));
+            },
+        );
+    }
+    let parts = player.client.model_customisation;
+    if all || parts != 0 {
+        item(
+            out,
+            data_id::PLAYER_MODE_CUSTOMISATION,
+            serializer::BYTE,
+            |o| o.push(parts),
+        );
+    }
+    let absorption = player.survival.absorption;
+    if all || absorption != 0.0 {
+        item(out, data_id::PLAYER_ABSORPTION, serializer::FLOAT, |o| {
+            o.extend_from_slice(&absorption.to_be_bytes());
+        });
+    }
+    let score = player.survival.score;
+    if all || score != 0 {
+        item(out, data_id::PLAYER_SCORE, serializer::INT, |o| {
+            write_varint(o, score);
+        });
+    }
+    let shoulders = &player.survival.shoulders;
+    for (id, variant) in [
+        (data_id::PLAYER_SHOULDER_LEFT, shoulders.parrot_left()),
+        (data_id::PLAYER_SHOULDER_RIGHT, shoulders.parrot_right()),
+    ] {
+        if all || variant.is_some() {
+            item(out, id, serializer::OPTIONAL_UNSIGNED_INT, |o| {
+                write_varint(o, variant.map_or(0, |v| v.saturating_add(1)));
+            });
+        }
+    }
+}
+
+/// The boat items of [`entity_data`].
+#[inline]
+fn boat_data(out: &mut Vec<u8>, b: &crate::vehicle::BoatData, all: bool) {
+    if all || b.hurt_time != 0 {
+        item(out, 8, serializer::INT, |o| {
+            write_varint(o, b.hurt_time);
+        });
+    }
+    if all || b.hurt_dir != 1 {
+        item(out, 9, serializer::INT, |o| {
+            write_varint(o, b.hurt_dir);
+        });
+    }
+    if all || b.damage != 0.0 {
+        item(out, 10, serializer::FLOAT, |o| {
+            o.extend_from_slice(&b.damage.to_be_bytes());
+        });
+    }
+    if all || b.paddles.0 {
+        item(out, 11, serializer::BOOLEAN, |o| {
+            o.push(u8::from(b.paddles.0));
+        });
+    }
+    if all || b.paddles.1 {
+        item(out, 12, serializer::BOOLEAN, |o| {
+            o.push(u8::from(b.paddles.1));
+        });
+    }
+    if all || b.bubble_time != 0 {
+        item(out, 13, serializer::INT, |o| {
+            write_varint(o, b.bubble_time);
+        });
+    }
+}
+
+/// The arrow items of [`entity_data`].
+#[inline]
+fn arrow_data(
+    out: &mut Vec<u8>,
+    arrow: &crate::mob::projectile::ArrowData,
+    entity: &EntityRef<'_>,
+    all: bool,
+) {
+    if all || arrow.crit {
+        item(out, data_id::ARROW_FLAGS, serializer::BYTE, |o| {
+            o.push(u8::from(arrow.crit));
+        });
+    }
+    if all || arrow.pierce_level != 0 {
+        item(out, data_id::ARROW_PIERCE_LEVEL, serializer::BYTE, |o| {
+            o.push(arrow.pierce_level);
+        });
+    }
+    if all || arrow.in_ground {
+        item(out, data_id::ARROW_IN_GROUND, serializer::BOOLEAN, |o| {
+            o.push(u8::from(arrow.in_ground));
+        });
+    }
+    // `Arrow.ID_EFFECT_COLOR` (11); after 600 ticks in the ground it goes back to -1.
+    if entity.kind() == ids::ARROW {
+        let color = arrow.color();
+        if all || color != -1 || arrow.in_ground_time >= 600 {
+            item(out, 11, serializer::INT, |o| write_varint(o, color));
+        }
+    }
+}
+
+/// The area effect cloud items of [`entity_data`].
+#[inline]
+fn cloud_data(out: &mut Vec<u8>, cloud: &crate::effect::cloud::CloudData, all: bool) {
+    if all || cloud.radius != 3.0 {
+        item(out, 8, serializer::FLOAT, |o| {
+            o.extend_from_slice(&cloud.radius.to_be_bytes());
+        });
+    }
+    if all || cloud.waiting {
+        item(out, 9, serializer::BOOLEAN, |o| {
+            o.push(u8::from(cloud.waiting));
+        });
+    }
+    let particle_id = |name: &str| {
+        soulshale_data::registry::PARTICLE_TYPE
+            .id(name)
+            .map_or(0, i32::from)
+    };
+    // `PowerParticleOption` of `dragon_breath`, else `ColorParticleOption` of
+    // `entity_effect`; the default is white.
+    let color = cloud.particle_color();
+    if cloud.dragon_breath {
+        item(out, 10, serializer::PARTICLE, |o| {
+            write_varint(o, particle_id("minecraft:dragon_breath"));
+            o.extend_from_slice(&1.0_f32.to_be_bytes());
+        });
+    } else if all || color != -1 {
+        item(out, 10, serializer::PARTICLE, |o| {
+            write_varint(o, particle_id("minecraft:entity_effect"));
+            o.extend_from_slice(&color.to_be_bytes());
+        });
+    }
+}
+
+/// The primed TNT items of [`entity_data`].
+#[inline]
+fn tnt_data(out: &mut Vec<u8>, tnt: &crate::entities::PrimedTntData, all: bool) {
+    if all || tnt.fuse != 80 {
+        item(out, data_id::TNT_FUSE, serializer::INT, |o| {
+            write_varint(o, tnt.fuse);
+        });
+    }
+    let default = soulshale_data::block::ids::TNT.default_state();
+    if all || tnt.state != default {
+        item(
+            out,
+            data_id::TNT_BLOCK_STATE,
+            serializer::BLOCK_STATE,
+            |o| {
+                write_varint(o, i32::from(tnt.state.0));
+            },
+        );
+    }
 }
 
 /// Every synched data item of an entity, as a `set_entity_data` of all values sends them
@@ -896,6 +942,98 @@ fn hurting_projectile_power(entities: &Entities, entity: EntityId) -> Option<f64
     }
 }
 
+/// The `add_entity` data of a spawning entity (`getAddEntityPacket`).
+#[inline]
+fn add_entity_data(entities: &Entities, message: &Message, hanging: Option<(i32, Vec3)>) -> i32 {
+    hanging
+        .map(|(d, _)| d)
+        .or_else(|| {
+            entities
+                .falling_block(message.entity)
+                .map(|f| i32::from(f.state.0))
+        })
+        .or_else(|| {
+            let owner = entities.arrow(message.entity)?.owner?;
+            Some(entities.store.get(owner)?.network_id().0)
+        })
+        .or_else(|| {
+            let owner = entities.missile(message.entity)?.owner?;
+            Some(entities.store.get(owner)?.network_id().0)
+        })
+        .or_else(|| {
+            let special = entities.special(message.entity)?;
+            let owner = crate::mob::boss::special::spawn_owner(special)?;
+            Some(entities.store.get(owner)?.network_id().0)
+        })
+        .unwrap_or(0)
+}
+
+/// The spawn packet of an entity with its pairing data (`sendPairingData`).
+#[inline]
+fn spawn_packets(
+    message: &Message,
+    entities: &Entities,
+    id: i32,
+    uuid: u128,
+    npc_player: Option<&crate::npc::NpcPlayer>,
+    add: Arc<SharedPacket>,
+) -> Encoded {
+    let entity = entities.store.get(message.entity);
+    let data = entity
+        .as_ref()
+        .and_then(|e| entity_data(e, entities, false));
+    let gear = entity.as_ref().and_then(|e| equipment(e, entities));
+    // Passengers and the lead (`sendPairingData`).
+    let passengers = crate::riding::passengers_packet(entities, message.entity);
+    let riding = entities
+        .vehicle_of(message.entity)
+        .and_then(|v| crate::riding::passengers_packet(entities, v));
+    let link = crate::mob::tame::link_pairing_packet(entities, message.entity);
+    let attributes = match entities.mob(message.entity) {
+        Some(m) => crate::effect::living::mob_pairing_attributes(
+            id,
+            m,
+            entities.extra(message.entity).map(|x| &x.attributes),
+        ),
+        None => entities
+            .player(message.entity)
+            .and_then(|p| crate::effect::living::player_pairing_attributes(id, p)),
+    };
+    let info = npc_player.map(|n| SharedPacket::of(&crate::npc::info_update(uuid, n)));
+    if data.is_none()
+        && attributes.is_none()
+        && gear.is_none()
+        && passengers.is_none()
+        && riding.is_none()
+        && link.is_none()
+    {
+        return info.into_iter().chain([add]).collect();
+    }
+    // `sendPairingData` bundles the spawn with its data and equipment.
+    let mut packets: Vec<_> = info.into_iter().collect();
+    packets.extend([SharedPacket::of(&BundleDelimiter), add]);
+    if let Some(items) = data {
+        packets.push(SharedPacket::of(&SetEntityData {
+            entity_id: id,
+            items: RawBytes(items),
+        }));
+    }
+    if let Some(attributes) = attributes {
+        packets.push(SharedPacket::of(&attributes));
+    }
+    if let Some(gear) = gear {
+        packets.push(SharedPacket::of(&gear));
+    }
+    for p in [passengers, riding].into_iter().flatten() {
+        packets.push(SharedPacket::of(&p));
+    }
+    if let Some(link) = link {
+        packets.push(SharedPacket::of(&link));
+    }
+    packets.push(SharedPacket::of(&BundleDelimiter));
+    packets
+}
+
 /// Encodes one tracker message. `None` skips it (the entity is gone and nothing is left to
 /// send).
 pub fn encode_update(message: &Message, entities: &Entities) -> Option<Encoded> {
@@ -932,82 +1070,9 @@ pub fn encode_update(message: &Message, entities: &Entities) -> Option<Encoded> 
                 y_head_rot,
                 // `getAddEntityPacket` data: the block state of a falling block, the owner
                 // of a projectile.
-                data: hanging
-                    .map(|(d, _)| d)
-                    .or_else(|| {
-                        entities
-                            .falling_block(message.entity)
-                            .map(|f| i32::from(f.state.0))
-                    })
-                    .or_else(|| {
-                        let owner = entities.arrow(message.entity)?.owner?;
-                        Some(entities.store.get(owner)?.network_id().0)
-                    })
-                    .or_else(|| {
-                        let owner = entities.missile(message.entity)?.owner?;
-                        Some(entities.store.get(owner)?.network_id().0)
-                    })
-                    .or_else(|| {
-                        let special = entities.special(message.entity)?;
-                        let owner = crate::mob::boss::special::spawn_owner(special)?;
-                        Some(entities.store.get(owner)?.network_id().0)
-                    })
-                    .unwrap_or(0),
+                data: add_entity_data(entities, message, hanging),
             });
-            let entity = entities.store.get(message.entity);
-            let data = entity
-                .as_ref()
-                .and_then(|e| entity_data(e, entities, false));
-            let gear = entity.as_ref().and_then(|e| equipment(e, entities));
-            // Passengers and the lead (`sendPairingData`).
-            let passengers = crate::riding::passengers_packet(entities, message.entity);
-            let riding = entities
-                .vehicle_of(message.entity)
-                .and_then(|v| crate::riding::passengers_packet(entities, v));
-            let link = crate::mob::tame::link_pairing_packet(entities, message.entity);
-            let attributes = match entities.mob(message.entity) {
-                Some(m) => crate::effect::living::mob_pairing_attributes(
-                    id,
-                    m,
-                    entities.extra(message.entity).map(|x| &x.attributes),
-                ),
-                None => entities
-                    .player(message.entity)
-                    .and_then(|p| crate::effect::living::player_pairing_attributes(id, p)),
-            };
-            let info = npc_player.map(|n| SharedPacket::of(&crate::npc::info_update(uuid, n)));
-            if data.is_none()
-                && attributes.is_none()
-                && gear.is_none()
-                && passengers.is_none()
-                && riding.is_none()
-                && link.is_none()
-            {
-                return Some(info.into_iter().chain([add]).collect());
-            }
-            // `sendPairingData` bundles the spawn with its data and equipment.
-            let mut packets: Vec<_> = info.into_iter().collect();
-            packets.extend([SharedPacket::of(&BundleDelimiter), add]);
-            if let Some(items) = data {
-                packets.push(SharedPacket::of(&SetEntityData {
-                    entity_id: id,
-                    items: RawBytes(items),
-                }));
-            }
-            if let Some(attributes) = attributes {
-                packets.push(SharedPacket::of(&attributes));
-            }
-            if let Some(gear) = gear {
-                packets.push(SharedPacket::of(&gear));
-            }
-            for p in [passengers, riding].into_iter().flatten() {
-                packets.push(SharedPacket::of(&p));
-            }
-            if let Some(link) = link {
-                packets.push(SharedPacket::of(&link));
-            }
-            packets.push(SharedPacket::of(&BundleDelimiter));
-            Some(packets)
+            Some(spawn_packets(message, entities, id, uuid, npc_player, add))
         }
         EntityUpdate::Remove => one(SharedPacket::of(&RemoveEntities {
             ids: VarIntList(vec![id]),

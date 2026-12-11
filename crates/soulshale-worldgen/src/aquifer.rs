@@ -790,18 +790,7 @@ impl NoiseBasedAquifer {
                 }
             }
         }
-        let mut distance_sqr = [i32::MAX; 4];
-        let mut closest = [0_usize; 4];
-        for &(x, y, z, index) in self.anchor_cells() {
-            let dx = x.wrapping_sub(block_x);
-            let dy = y.wrapping_sub(block_y);
-            let dz = z.wrapping_sub(block_z);
-            let new_distance = dx
-                .wrapping_mul(dx)
-                .wrapping_add(dy.wrapping_mul(dy))
-                .wrapping_add(dz.wrapping_mul(dz));
-            insert_closest(&mut distance_sqr, &mut closest, new_distance, index);
-        }
+        let (distance_sqr, closest) = self.closest_cells(block_x, block_y, block_z);
 
         let status1 = self.aquifer_status(program, ctx, closest[0]);
         let similarity12 = similarity(distance_sqr[0], distance_sqr[1]);
@@ -896,6 +885,25 @@ impl NoiseBasedAquifer {
             true
         };
         Some(fluid_state)
+    }
+
+    /// The four cells of the current anchor closest to the block: their squared distances
+    /// (ascending) and their indices alongside (`computeSubstance`'s search).
+    #[inline(always)]
+    fn closest_cells(&self, block_x: i32, block_y: i32, block_z: i32) -> ([i32; 4], [usize; 4]) {
+        let mut distance_sqr = [i32::MAX; 4];
+        let mut closest = [0_usize; 4];
+        for &(x, y, z, index) in self.anchor_cells() {
+            let dx = x.wrapping_sub(block_x);
+            let dy = y.wrapping_sub(block_y);
+            let dz = z.wrapping_sub(block_z);
+            let new_distance = dx
+                .wrapping_mul(dx)
+                .wrapping_add(dy.wrapping_mul(dy))
+                .wrapping_add(dz.wrapping_mul(dz));
+            insert_closest(&mut distance_sqr, &mut closest, new_distance, index);
+        }
+        (distance_sqr, closest)
     }
 
     /// `shouldScheduleFluidUpdate()` after the block at `(block_x, block_y, block_z)` was

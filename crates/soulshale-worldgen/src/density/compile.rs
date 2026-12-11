@@ -10,15 +10,15 @@ use soulshale_base::math::f2i;
 use soulshale_base::random::RandomSource;
 
 use super::function::{
-    ALL_AXES, AXIS_X, AXIS_Y, AXIS_Z, Axis, BinaryOp, DensityFunction, F32, Kind, ShiftKind,
-    SimpleKind, TilingMode, UnaryOp,
+    ALL_AXES, AXIS_X, AXIS_Y, AXIS_Z, Axis, BinaryOp, DensityFunction, F32, F64, Kind, NoiseRef,
+    RoundMode, ShiftKind, SimpleKind, TilingMode, UnaryOp,
 };
 use super::program::{
     ContextField, DomainWarp, GradientTiling, IntervalSelectTable, Op, OpIndex, Program,
     UpscaleSpec,
 };
 use super::spline::{Spline, SplineMultipoint, SplinePoint, SplineProgram, SplineValue};
-use super::upscale::{UpscaleMode, Upscaler};
+use super::upscale::{UpscaleAxis, UpscaleMode, Upscaler};
 use super::{CompileContext, FnId};
 use crate::noise::{Noise, blended_fbm_set};
 use crate::random::AnyRandom;
@@ -156,10 +156,6 @@ impl<'a> DensityCompiler<'a> {
         index
     }
 
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "registry, table and node indices stay far below the id type's range"
-    )]
     fn lower(&mut self, function: &DensityFunction) -> OpIndex {
         match function.kind() {
             Kind::Constant(value) => self.push(Op::Constant { value: value.0 }),
@@ -178,38 +174,7 @@ impl<'a> DensityCompiler<'a> {
                 shift_x,
                 shift_y,
                 shift_z,
-            } => {
-                let noise = self.noise_index(self.ctx.create_noise(&noise.id));
-                let (xz_scale, y_scale) = (xz_scale.0, y_scale.0);
-                if shift_x.is_zero() && shift_y.is_zero() && shift_z.is_zero() {
-                    return self.push(Op::Noise {
-                        noise,
-                        xz_scale,
-                        y_scale,
-                    });
-                }
-                let shift_x = self.compile_node(shift_x);
-                let shift_z = self.compile_node(shift_z);
-                if shift_y.is_zero() {
-                    self.push(Op::ShiftedNoiseXz {
-                        shift_x,
-                        shift_z,
-                        noise,
-                        xz_scale,
-                        y_scale,
-                    })
-                } else {
-                    let shift_y = self.compile_node(shift_y);
-                    self.push(Op::ShiftedNoiseXyz {
-                        shift_x,
-                        shift_y,
-                        shift_z,
-                        noise,
-                        xz_scale,
-                        y_scale,
-                    })
-                }
-            }
+            } => self.lower_noise(noise, *xz_scale, *y_scale, [shift_x, shift_y, shift_z]),
             Kind::EndIslands => {
                 let mut random = self.ctx.create_end_island_random();
                 random.consume_count(17292);
@@ -230,124 +195,29 @@ impl<'a> DensityCompiler<'a> {
                 to_coordinate,
                 from_value,
                 to_value,
-            } => {
-                let range = to_coordinate.wrapping_sub(*from_coordinate);
-                let factor = (to_value.0 - from_value.0) / jcast::i2f(range);
-                let tiling = match tiling {
-                    TilingMode::ClampToEdge => GradientTiling::Clamped {
-                        min: (*from_coordinate).min(*to_coordinate),
-                        max: (*from_coordinate).max(*to_coordinate),
-                    },
-                    TilingMode::Repeat => GradientTiling::Repeat { range },
-                    TilingMode::MirroredRepeat => GradientTiling::MirroredRepeat { range },
-                };
-                self.push(Op::Gradient {
-                    axis: *axis,
-                    tiling,
-                    from_coordinate: *from_coordinate,
-                    from_value: from_value.0,
-                    factor,
-                })
-            }
-            Kind::Shift { kind, noise } => {
-                let noise = self.noise_index(self.ctx.create_noise(&noise.id));
-                let y_scale = match kind {
-                    ShiftKind::Shift => 0.25,
-                    ShiftKind::ShiftA => 0.0,
-                    ShiftKind::ShiftB => return self.push(Op::ShiftB { noise }),
-                };
-                let input = self.push(Op::Noise {
-                    noise,
-                    xz_scale: 0.25,
-                    y_scale,
-                });
-                self.push(Op::ConstMul { input, value: 4.0 })
-            }
-            Kind::Unary(op, input) => {
-                let input = self.compile_node(input);
-                self.push(match op {
-                    UnaryOp::Abs => Op::Abs { input },
-                    UnaryOp::Square => Op::Square { input },
-                    UnaryOp::Cube => Op::Cube { input },
-                    UnaryOp::Sqrt => Op::Sqrt { input },
-                    UnaryOp::HalfNegative => Op::LeakyRelu {
-                        input,
-                        negative_factor: 0.5,
-                    },
-                    UnaryOp::QuarterNegative => Op::LeakyRelu {
-                        input,
-                        negative_factor: 0.25,
-                    },
-                    UnaryOp::Reciprocal => Op::Reciprocal { input },
-                    UnaryOp::Negate => Op::Negate { input },
-                    UnaryOp::Squeeze => Op::Squeeze { input },
-                    UnaryOp::Log => Op::Log { input },
-                    UnaryOp::Sign => Op::Sign { input },
-                })
-            }
+            } => self.lower_gradient(
+                *axis,
+                *tiling,
+                *from_coordinate,
+                *to_coordinate,
+                *from_value,
+                *to_value,
+            ),
+            Kind::Shift { kind, noise } => self.lower_shift(*kind, noise),
+            Kind::Unary(op, input) => self.lower_unary(*op, input),
             Kind::Round {
                 mode,
                 input,
                 multiple,
-            } => {
-                let input = self.compile_node(input);
-                if multiple.as_constant() == Some(1.0) {
-                    return self.push(Op::RoundToInteger { mode: *mode, input });
-                }
-                let multiple = self.compile_node(multiple);
-                self.push(Op::Round {
-                    mode: *mode,
-                    input,
-                    multiple,
-                })
-            }
+            } => self.lower_round(*mode, input, multiple),
             Kind::Binary(op, left_fn, right_fn) => self.lower_binary(*op, left_fn, right_fn),
-            Kind::Pow { base, exponent } => {
-                let base_op = self.compile_node(base);
-                let exponent_op = self.compile_node(exponent);
-                if let Some(base) = base.as_constant() {
-                    return self.push(Op::PowConstBase {
-                        base: f64::from(base),
-                        exponent: exponent_op,
-                    });
-                }
-                match exponent.as_constant() {
-                    Some(exponent) => self.lower_const_exponent(base_op, exponent),
-                    None => self.push(Op::Pow {
-                        base: base_op,
-                        exponent: exponent_op,
-                    }),
-                }
-            }
+            Kind::Pow { base, exponent } => self.lower_pow(base, exponent),
             Kind::Spline(spline) => self.lower_spline(spline),
             Kind::Lerp {
                 alpha,
                 first,
                 second,
-            } => {
-                let alpha_op = self.compile_node(alpha);
-                let first_op = self.compile_node(first);
-                let second_op = self.compile_node(second);
-                if let Some(first) = first.as_constant() {
-                    self.push(Op::LerpConstFirst {
-                        alpha: alpha_op,
-                        first,
-                        second: second_op,
-                    })
-                } else if let Some(second) = second.as_constant() {
-                    self.push(Op::LerpConstSecond {
-                        alpha: alpha_op,
-                        first: first_op,
-                        second,
-                    })
-                } else {
-                    self.push(Op::Lerp {
-                        alpha: alpha_op,
-                        first: first_op,
-                        second: second_op,
-                    })
-                }
-            }
+            } => self.lower_lerp(alpha, first, second),
             Kind::Clamp { input, min, max } => {
                 let input = self.compile_node(input);
                 self.push(Op::Clamp {
@@ -362,54 +232,18 @@ impl<'a> DensityCompiler<'a> {
                 max_exclusive,
                 when_in_range,
                 when_out_of_range,
-            } => {
-                let input = self.compile_node(input);
-                let (min_inclusive, max_exclusive) = (min_inclusive.0, max_exclusive.0);
-                if let (Some(when_in_range), Some(when_out_of_range)) =
-                    (when_in_range.as_constant(), when_out_of_range.as_constant())
-                {
-                    return self.push(Op::RangeChoiceConst {
-                        input,
-                        min_inclusive,
-                        max_exclusive,
-                        when_in_range,
-                        when_out_of_range,
-                    });
-                }
-                let when_in_range = self.compile_node(when_in_range);
-                let when_out_of_range = self.compile_node(when_out_of_range);
-                self.push(Op::RangeChoice {
-                    input,
-                    min_inclusive,
-                    max_exclusive,
-                    when_in_range,
-                    when_out_of_range,
-                })
-            }
+            } => self.lower_range_choice(
+                input,
+                *min_inclusive,
+                *max_exclusive,
+                when_in_range,
+                when_out_of_range,
+            ),
             Kind::IntervalSelect {
                 input,
                 thresholds,
                 functions,
-            } => {
-                let input = self.compile_node(input);
-                if thresholds.len() == 1 {
-                    let if_below = self.compile_node(&functions[0]);
-                    let if_above = self.compile_node(&functions[functions.len() - 1]);
-                    return self.push(Op::IntervalSelectSingle {
-                        input,
-                        threshold: thresholds[0].0,
-                        if_below,
-                        if_above,
-                    });
-                }
-                let functions = functions.iter().map(|f| self.compile_node(f)).collect();
-                let table = table_index(&self.program.interval_selects);
-                self.program.interval_selects.push(IntervalSelectTable {
-                    thresholds: thresholds.iter().map(|t| t.0).collect(),
-                    functions,
-                });
-                self.push(Op::IntervalSelect { input, table })
-            }
+            } => self.lower_interval_select(input, thresholds, functions),
             Kind::Cache(_) => {
                 unreachable!("cannot compile a cache before it has been deduplicated")
             }
@@ -418,181 +252,452 @@ impl<'a> DensityCompiler<'a> {
                 let input = self.compile_node(input);
                 self.push(Op::BlendDensity { input })
             }
-            Kind::Upscale { input, axes } => {
-                let [x, y, z] = *axes;
-                let input = self.compile_node(input);
-                let linear = UpscaleMode::InterpolateLinear;
-                if x.mode == linear
-                    && y.mode == linear
-                    && z.mode == linear
-                    && x.cell_size == z.cell_size
-                {
-                    return self.push(Op::Interpolated {
-                        input,
-                        cell_size_xz: x.cell_size,
-                        cell_size_y: y.cell_size,
-                        cell_size_xz_inv: 1.0 / jcast::i2f(x.cell_size),
-                        cell_size_y_inv: 1.0 / jcast::i2f(y.cell_size),
-                    });
-                }
-                let modes = axes.map(|a| a.mode);
-                let table = table_index(&self.program.upscales);
-                self.program.upscales.push(UpscaleSpec {
-                    input,
-                    axes: *axes,
-                    nearest: modes.iter().all(|&m| m == UpscaleMode::NearestNeighbor),
-                    upscaler: Upscaler::new(modes, axes.map(|a| a.cell_size)),
-                });
-                self.push(Op::Upscale { input, table })
-            }
+            Kind::Upscale { input, axes } => self.lower_upscale(input, *axes),
             Kind::DomainWarp {
                 input,
                 offset_x,
                 offset_y,
                 offset_z,
-            } => {
-                let flat = input.domain_axes() & AXIS_Y == 0;
-                let compiled = self.compile_node(input);
-                let constant = (
-                    offset_x.as_constant(),
-                    offset_y.as_constant(),
-                    offset_z.as_constant(),
-                );
-                let warp = if let (Some(ox), Some(oy), Some(oz)) = constant {
-                    DomainWarp::Const {
-                        input: compiled,
-                        offset: [f2i(ox), f2i(oy), f2i(oz)],
-                    }
-                } else {
-                    let x = self.compile_node(offset_x);
-                    let z = self.compile_node(offset_z);
-                    if flat {
-                        DomainWarp::FlatXz {
-                            input: compiled,
-                            x,
-                            z,
-                        }
-                    } else {
-                        let y = self.compile_node(offset_y);
-                        DomainWarp::General {
-                            input: compiled,
-                            x,
-                            y,
-                            z,
-                        }
-                    }
-                };
-                let table = table_index(&self.program.domain_warps);
-                self.program.domain_warps.push(warp);
-                self.push(Op::DomainWarp {
-                    input: compiled,
-                    table,
-                })
-            }
+            } => self.lower_domain_warp(input, [offset_x, offset_y, offset_z]),
             Kind::Slice {
                 axis,
                 coordinate,
                 input,
-            } => {
-                if let Kind::Slice {
-                    axis: inner_axis,
-                    coordinate: inner_coordinate,
-                    input: inner_input,
-                } = input.kind()
-                {
-                    let xz = match (axis, inner_axis) {
-                        (Axis::X, Axis::Z) => Some((*coordinate, *inner_coordinate)),
-                        (Axis::Z, Axis::X) => Some((*inner_coordinate, *coordinate)),
-                        _ => None,
-                    };
-                    if let Some((x, z)) = xz {
-                        let input = self.compile_node(inner_input);
-                        return self.push(Op::SliceXz { input, x, z });
-                    }
-                }
-                let input = self.compile_node(input);
-                let coordinate = *coordinate;
-                self.push(match axis {
-                    Axis::X => Op::SliceX {
-                        input,
-                        x: coordinate,
-                    },
-                    Axis::Y => Op::SliceY {
-                        input,
-                        y: coordinate,
-                    },
-                    Axis::Z => Op::SliceZ {
-                        input,
-                        z: coordinate,
-                    },
-                })
-            }
+            } => self.lower_slice(*axis, *coordinate, input),
             Kind::FindTopSurface {
                 density,
                 upper_bound,
                 lower_bound,
                 cell_height,
-            } => {
-                let density = self.compile_node(density);
-                let upper_bound = self.compile_node(upper_bound);
-                let input = self.push(Op::FindTopSurface {
-                    density,
-                    upper_bound,
-                    lower_bound: *lower_bound,
-                    cell_height: *cell_height,
-                });
-                self.push(Op::SliceY { input, y: 0 })
-            }
+            } => self.lower_find_top_surface(density, upper_bound, *lower_bound, *cell_height),
             Kind::BlendedNoise {
                 xz_scale,
                 y_scale,
                 xz_factor,
                 y_factor,
                 smear_scale_multiplier,
-            } => {
-                // `BlendedNoise.compileSampler(random)`.
-                let mut random = self.ctx.create_random(BLENDED_NOISE_SEED);
-                let fbm =
-                    blended_fbm_set(y_scale.0, y_factor.0, smear_scale_multiplier.0, &mut random);
-                let xz_multiplier = BLENDED_BASE_SCALE * xz_scale.0;
-                let y_multiplier = BLENDED_BASE_SCALE * y_scale.0;
-                let min_limit = self.noise_index(Arc::new(fbm.min_limit));
-                let max_limit = self.noise_index(Arc::new(fbm.max_limit));
-                let main = self.noise_index(Arc::new(fbm.main));
-                let min_limit = self.push(Op::Noise {
-                    noise: min_limit,
-                    xz_scale: xz_multiplier,
-                    y_scale: y_multiplier,
-                });
-                let max_limit = self.push(Op::Noise {
-                    noise: max_limit,
-                    xz_scale: xz_multiplier,
-                    y_scale: y_multiplier,
-                });
-                let main = self.push(Op::Noise {
-                    noise: main,
-                    xz_scale: xz_multiplier / xz_factor.0,
-                    y_scale: y_multiplier / y_factor.0,
-                });
-                let shifted = self.push(Op::ConstAdd {
-                    input: main,
-                    value: 0.5,
-                });
-                let choice = self.push(Op::Clamp {
-                    input: shifted,
-                    min: 0.0,
-                    max: 1.0,
-                });
-                self.push(Op::Lerp {
-                    alpha: choice,
-                    first: min_limit,
-                    second: max_limit,
-                })
-            }
+            } => self.lower_blended_noise(
+                *xz_scale,
+                *y_scale,
+                *xz_factor,
+                *y_factor,
+                *smear_scale_multiplier,
+            ),
             // A reference that survived rewriting (its value did not change): Vanilla's
             // `HolderHolder.compileSampler` compiles the value.
             Kind::Reference(holder) => self.compile_node(&holder.value),
         }
+    }
+
+    /// `UpscaleFunction.compileSampler`: all axes linear with equal horizontal cells is the
+    /// interpolated cell fill, anything else goes through an upscaler table.
+    fn lower_upscale(&mut self, input: &DensityFunction, axes: [UpscaleAxis; 3]) -> OpIndex {
+        let [x, y, z] = axes;
+        let input = self.compile_node(input);
+        let linear = UpscaleMode::InterpolateLinear;
+        if x.mode == linear && y.mode == linear && z.mode == linear && x.cell_size == z.cell_size {
+            return self.push(Op::Interpolated {
+                input,
+                cell_size_xz: x.cell_size,
+                cell_size_y: y.cell_size,
+                cell_size_xz_inv: 1.0 / jcast::i2f(x.cell_size),
+                cell_size_y_inv: 1.0 / jcast::i2f(y.cell_size),
+            });
+        }
+        let modes = axes.map(|a| a.mode);
+        let table = table_index(&self.program.upscales);
+        self.program.upscales.push(UpscaleSpec {
+            input,
+            axes,
+            nearest: modes.iter().all(|&m| m == UpscaleMode::NearestNeighbor),
+            upscaler: Upscaler::new(modes, axes.map(|a| a.cell_size)),
+        });
+        self.push(Op::Upscale { input, table })
+    }
+
+    /// `DomainWarpFunction.compileSampler`.
+    fn lower_domain_warp(
+        &mut self,
+        input: &DensityFunction,
+        [offset_x, offset_y, offset_z]: [&DensityFunction; 3],
+    ) -> OpIndex {
+        let flat = input.domain_axes() & AXIS_Y == 0;
+        let compiled = self.compile_node(input);
+        let constant = (
+            offset_x.as_constant(),
+            offset_y.as_constant(),
+            offset_z.as_constant(),
+        );
+        let warp = if let (Some(ox), Some(oy), Some(oz)) = constant {
+            DomainWarp::Const {
+                input: compiled,
+                offset: [f2i(ox), f2i(oy), f2i(oz)],
+            }
+        } else {
+            let x = self.compile_node(offset_x);
+            let z = self.compile_node(offset_z);
+            if flat {
+                DomainWarp::FlatXz {
+                    input: compiled,
+                    x,
+                    z,
+                }
+            } else {
+                let y = self.compile_node(offset_y);
+                DomainWarp::General {
+                    input: compiled,
+                    x,
+                    y,
+                    z,
+                }
+            }
+        };
+        let table = table_index(&self.program.domain_warps);
+        self.program.domain_warps.push(warp);
+        self.push(Op::DomainWarp {
+            input: compiled,
+            table,
+        })
+    }
+
+    /// `ShiftNoiseFunction.compileSampler`.
+    fn lower_shift(&mut self, kind: ShiftKind, noise: &NoiseRef) -> OpIndex {
+        let noise = self.noise_index(self.ctx.create_noise(&noise.id));
+        let y_scale = match kind {
+            ShiftKind::Shift => 0.25,
+            ShiftKind::ShiftA => 0.0,
+            ShiftKind::ShiftB => return self.push(Op::ShiftB { noise }),
+        };
+        let input = self.push(Op::Noise {
+            noise,
+            xz_scale: 0.25,
+            y_scale,
+        });
+        self.push(Op::ConstMul { input, value: 4.0 })
+    }
+
+    /// `UnaryFunction.compileSampler`.
+    fn lower_unary(&mut self, op: UnaryOp, input: &DensityFunction) -> OpIndex {
+        let input = self.compile_node(input);
+        self.push(match op {
+            UnaryOp::Abs => Op::Abs { input },
+            UnaryOp::Square => Op::Square { input },
+            UnaryOp::Cube => Op::Cube { input },
+            UnaryOp::Sqrt => Op::Sqrt { input },
+            UnaryOp::HalfNegative => Op::LeakyRelu {
+                input,
+                negative_factor: 0.5,
+            },
+            UnaryOp::QuarterNegative => Op::LeakyRelu {
+                input,
+                negative_factor: 0.25,
+            },
+            UnaryOp::Reciprocal => Op::Reciprocal { input },
+            UnaryOp::Negate => Op::Negate { input },
+            UnaryOp::Squeeze => Op::Squeeze { input },
+            UnaryOp::Log => Op::Log { input },
+            UnaryOp::Sign => Op::Sign { input },
+        })
+    }
+
+    /// `RoundFunction.compileSampler`.
+    fn lower_round(
+        &mut self,
+        mode: RoundMode,
+        input: &DensityFunction,
+        multiple: &DensityFunction,
+    ) -> OpIndex {
+        let input = self.compile_node(input);
+        if multiple.as_constant() == Some(1.0) {
+            return self.push(Op::RoundToInteger { mode, input });
+        }
+        let multiple = self.compile_node(multiple);
+        self.push(Op::Round {
+            mode,
+            input,
+            multiple,
+        })
+    }
+
+    /// `PowFunction.compileSampler`.
+    fn lower_pow(&mut self, base: &DensityFunction, exponent: &DensityFunction) -> OpIndex {
+        let base_op = self.compile_node(base);
+        let exponent_op = self.compile_node(exponent);
+        if let Some(base) = base.as_constant() {
+            return self.push(Op::PowConstBase {
+                base: f64::from(base),
+                exponent: exponent_op,
+            });
+        }
+        match exponent.as_constant() {
+            Some(exponent) => self.lower_const_exponent(base_op, exponent),
+            None => self.push(Op::Pow {
+                base: base_op,
+                exponent: exponent_op,
+            }),
+        }
+    }
+
+    /// `FindTopSurfaceFunction.compileSampler`.
+    fn lower_find_top_surface(
+        &mut self,
+        density: &DensityFunction,
+        upper_bound: &DensityFunction,
+        lower_bound: i32,
+        cell_height: i32,
+    ) -> OpIndex {
+        let density = self.compile_node(density);
+        let upper_bound = self.compile_node(upper_bound);
+        let input = self.push(Op::FindTopSurface {
+            density,
+            upper_bound,
+            lower_bound,
+            cell_height,
+        });
+        self.push(Op::SliceY { input, y: 0 })
+    }
+
+    /// `NoiseFunction.compileSampler`.
+    fn lower_noise(
+        &mut self,
+        noise: &NoiseRef,
+        xz_scale: F64,
+        y_scale: F64,
+        [shift_x, shift_y, shift_z]: [&DensityFunction; 3],
+    ) -> OpIndex {
+        let noise = self.noise_index(self.ctx.create_noise(&noise.id));
+        let (xz_scale, y_scale) = (xz_scale.0, y_scale.0);
+        if shift_x.is_zero() && shift_y.is_zero() && shift_z.is_zero() {
+            return self.push(Op::Noise {
+                noise,
+                xz_scale,
+                y_scale,
+            });
+        }
+        let shift_x = self.compile_node(shift_x);
+        let shift_z = self.compile_node(shift_z);
+        if shift_y.is_zero() {
+            self.push(Op::ShiftedNoiseXz {
+                shift_x,
+                shift_z,
+                noise,
+                xz_scale,
+                y_scale,
+            })
+        } else {
+            let shift_y = self.compile_node(shift_y);
+            self.push(Op::ShiftedNoiseXyz {
+                shift_x,
+                shift_y,
+                shift_z,
+                noise,
+                xz_scale,
+                y_scale,
+            })
+        }
+    }
+
+    /// `GradientFunction.compileSampler`.
+    fn lower_gradient(
+        &mut self,
+        axis: Axis,
+        tiling: TilingMode,
+        from_coordinate: i32,
+        to_coordinate: i32,
+        from_value: F32,
+        to_value: F32,
+    ) -> OpIndex {
+        let range = to_coordinate.wrapping_sub(from_coordinate);
+        let factor = (to_value.0 - from_value.0) / jcast::i2f(range);
+        let tiling = match tiling {
+            TilingMode::ClampToEdge => GradientTiling::Clamped {
+                min: from_coordinate.min(to_coordinate),
+                max: from_coordinate.max(to_coordinate),
+            },
+            TilingMode::Repeat => GradientTiling::Repeat { range },
+            TilingMode::MirroredRepeat => GradientTiling::MirroredRepeat { range },
+        };
+        self.push(Op::Gradient {
+            axis,
+            tiling,
+            from_coordinate,
+            from_value: from_value.0,
+            factor,
+        })
+    }
+
+    /// `LerpFunction.compileSampler`.
+    fn lower_lerp(
+        &mut self,
+        alpha: &DensityFunction,
+        first: &DensityFunction,
+        second: &DensityFunction,
+    ) -> OpIndex {
+        let alpha_op = self.compile_node(alpha);
+        let first_op = self.compile_node(first);
+        let second_op = self.compile_node(second);
+        if let Some(first) = first.as_constant() {
+            self.push(Op::LerpConstFirst {
+                alpha: alpha_op,
+                first,
+                second: second_op,
+            })
+        } else if let Some(second) = second.as_constant() {
+            self.push(Op::LerpConstSecond {
+                alpha: alpha_op,
+                first: first_op,
+                second,
+            })
+        } else {
+            self.push(Op::Lerp {
+                alpha: alpha_op,
+                first: first_op,
+                second: second_op,
+            })
+        }
+    }
+
+    /// `RangeChoiceFunction.compileSampler`.
+    fn lower_range_choice(
+        &mut self,
+        input: &DensityFunction,
+        min_inclusive: F32,
+        max_exclusive: F32,
+        when_in_range: &DensityFunction,
+        when_out_of_range: &DensityFunction,
+    ) -> OpIndex {
+        let input = self.compile_node(input);
+        let (min_inclusive, max_exclusive) = (min_inclusive.0, max_exclusive.0);
+        if let (Some(when_in_range), Some(when_out_of_range)) =
+            (when_in_range.as_constant(), when_out_of_range.as_constant())
+        {
+            return self.push(Op::RangeChoiceConst {
+                input,
+                min_inclusive,
+                max_exclusive,
+                when_in_range,
+                when_out_of_range,
+            });
+        }
+        let when_in_range = self.compile_node(when_in_range);
+        let when_out_of_range = self.compile_node(when_out_of_range);
+        self.push(Op::RangeChoice {
+            input,
+            min_inclusive,
+            max_exclusive,
+            when_in_range,
+            when_out_of_range,
+        })
+    }
+
+    /// `IntervalSelectFunction.compileSampler`.
+    fn lower_interval_select(
+        &mut self,
+        input: &DensityFunction,
+        thresholds: &[F32],
+        functions: &[DensityFunction],
+    ) -> OpIndex {
+        let input = self.compile_node(input);
+        if thresholds.len() == 1 {
+            let if_below = self.compile_node(&functions[0]);
+            let if_above = self.compile_node(&functions[functions.len() - 1]);
+            return self.push(Op::IntervalSelectSingle {
+                input,
+                threshold: thresholds[0].0,
+                if_below,
+                if_above,
+            });
+        }
+        let functions = functions.iter().map(|f| self.compile_node(f)).collect();
+        let table = table_index(&self.program.interval_selects);
+        self.program.interval_selects.push(IntervalSelectTable {
+            thresholds: thresholds.iter().map(|t| t.0).collect(),
+            functions,
+        });
+        self.push(Op::IntervalSelect { input, table })
+    }
+
+    /// `SliceFunction.compileSampler`.
+    fn lower_slice(&mut self, axis: Axis, coordinate: i32, input: &DensityFunction) -> OpIndex {
+        if let Kind::Slice {
+            axis: inner_axis,
+            coordinate: inner_coordinate,
+            input: inner_input,
+        } = input.kind()
+        {
+            let xz = match (axis, inner_axis) {
+                (Axis::X, Axis::Z) => Some((coordinate, *inner_coordinate)),
+                (Axis::Z, Axis::X) => Some((*inner_coordinate, coordinate)),
+                _ => None,
+            };
+            if let Some((x, z)) = xz {
+                let input = self.compile_node(inner_input);
+                return self.push(Op::SliceXz { input, x, z });
+            }
+        }
+        let input = self.compile_node(input);
+        self.push(match axis {
+            Axis::X => Op::SliceX {
+                input,
+                x: coordinate,
+            },
+            Axis::Y => Op::SliceY {
+                input,
+                y: coordinate,
+            },
+            Axis::Z => Op::SliceZ {
+                input,
+                z: coordinate,
+            },
+        })
+    }
+
+    /// `BlendedNoise.compileSampler`.
+    fn lower_blended_noise(
+        &mut self,
+        xz_scale: F64,
+        y_scale: F64,
+        xz_factor: F64,
+        y_factor: F64,
+        smear_scale_multiplier: F64,
+    ) -> OpIndex {
+        // `BlendedNoise.compileSampler(random)`.
+        let mut random = self.ctx.create_random(BLENDED_NOISE_SEED);
+        let fbm = blended_fbm_set(y_scale.0, y_factor.0, smear_scale_multiplier.0, &mut random);
+        let xz_multiplier = BLENDED_BASE_SCALE * xz_scale.0;
+        let y_multiplier = BLENDED_BASE_SCALE * y_scale.0;
+        let min_limit = self.noise_index(Arc::new(fbm.min_limit));
+        let max_limit = self.noise_index(Arc::new(fbm.max_limit));
+        let main = self.noise_index(Arc::new(fbm.main));
+        let min_limit = self.push(Op::Noise {
+            noise: min_limit,
+            xz_scale: xz_multiplier,
+            y_scale: y_multiplier,
+        });
+        let max_limit = self.push(Op::Noise {
+            noise: max_limit,
+            xz_scale: xz_multiplier,
+            y_scale: y_multiplier,
+        });
+        let main = self.push(Op::Noise {
+            noise: main,
+            xz_scale: xz_multiplier / xz_factor.0,
+            y_scale: y_multiplier / y_factor.0,
+        });
+        let shifted = self.push(Op::ConstAdd {
+            input: main,
+            value: 0.5,
+        });
+        let choice = self.push(Op::Clamp {
+            input: shifted,
+            min: 0.0,
+            max: 1.0,
+        });
+        self.push(Op::Lerp {
+            alpha: choice,
+            first: min_limit,
+            second: max_limit,
+        })
     }
 
     /// `BinaryFunction.compileSampler`.

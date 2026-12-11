@@ -253,6 +253,71 @@ fn chest_pair(state: BlockState) -> Option<([i32; 2], bool)> {
     }
 }
 
+/// The Bedrock `Patterns` layers of a banner's Java `patterns` list.
+fn banner_layers(nbt: Option<&JCompound>) -> Vec<Compound> {
+    let mut layers = Vec::new();
+    if let Some(Tag::List(list)) = nbt.and_then(|n| n.get("patterns")) {
+        for layer in list.0.iter().filter_map(Tag::as_compound).take(MAX_LAYERS) {
+            let pattern = layer
+                .get("pattern")
+                .and_then(Tag::as_str)
+                .map(|p| p.strip_prefix("minecraft:").unwrap_or(p))
+                .and_then(|p| PATTERNS.iter().find(|(j, _)| *j == p))
+                .map(|(_, b)| *b);
+            let color = layer.get("color").and_then(Tag::as_str).and_then(dye);
+            if let (Some(pattern), Some(color)) = (pattern, color) {
+                let mut l = Compound::default();
+                l.string("Pattern", pattern).int(
+                    "Color",
+                    15i32.saturating_sub(i32::try_from(color).unwrap_or(0)),
+                );
+                layers.push(l);
+            }
+        }
+    }
+    layers
+}
+
+/// The campfire's `Item1`..`Item4` slots from its Java `Items` list.
+fn campfire_items(c: &mut Compound, nbt: Option<&JCompound>, palette: &crate::data::Palette) {
+    if let Some(Tag::List(items)) = nbt.and_then(|n| n.get("Items")) {
+        for item in items.0.iter().filter_map(Tag::as_compound).take(4) {
+            let slot = item.get("Slot").and_then(Tag::as_i64).unwrap_or(0);
+            let java = item
+                .get("id")
+                .and_then(Tag::as_str)
+                .and_then(soulshale_data::item::ItemId::by_name);
+            let Some((bedrock, meta)) = java.and_then(|i| palette.items().name(i.0)) else {
+                continue;
+            };
+            let mut stack = Compound::default();
+            stack
+                .string("Name", bedrock)
+                .byte("Count", 1)
+                .short("Damage", i16::try_from(meta).unwrap_or(0));
+            let n = slot.clamp(0, 3).saturating_add(1);
+            c.compound(&format!("Item{n}"), &stack)
+                .int(&format!("ItemTime{n}"), 0);
+        }
+    }
+}
+
+/// The decorated pot's `id` and its four `sherds` (bricks where Java has none).
+fn decorated_pot(c: &mut Compound, nbt: Option<&JCompound>) {
+    let sherds: Vec<String> = match nbt.and_then(|n| n.get("sherds")) {
+        Some(Tag::List(list)) => list
+            .0
+            .iter()
+            .take(4)
+            .map(|t| t.as_str().unwrap_or("minecraft:brick").to_owned())
+            .collect(),
+        _ => Vec::new(),
+    };
+    let mut all: Vec<&str> = sherds.iter().map(String::as_str).collect();
+    all.resize(4, "minecraft:brick");
+    c.string("id", "DecoratedPot").strings("sherds", &all);
+}
+
 /// The Bedrock block actor data (a root compound) for a Java block entity at `pos` with block
 /// state `state` and its client NBT (`None` when only the block changed).
 pub fn translate(
@@ -293,26 +358,7 @@ pub fn translate(
             .byte("color", u8::try_from(color).unwrap_or(14));
     } else if name.ends_with("_banner") {
         let base = dye_prefix(name)?;
-        let mut layers = Vec::new();
-        if let Some(Tag::List(list)) = nbt.and_then(|n| n.get("patterns")) {
-            for layer in list.0.iter().filter_map(Tag::as_compound).take(MAX_LAYERS) {
-                let pattern = layer
-                    .get("pattern")
-                    .and_then(Tag::as_str)
-                    .map(|p| p.strip_prefix("minecraft:").unwrap_or(p))
-                    .and_then(|p| PATTERNS.iter().find(|(j, _)| *j == p))
-                    .map(|(_, b)| *b);
-                let color = layer.get("color").and_then(Tag::as_str).and_then(dye);
-                if let (Some(pattern), Some(color)) = (pattern, color) {
-                    let mut l = Compound::default();
-                    l.string("Pattern", pattern).int(
-                        "Color",
-                        15i32.saturating_sub(i32::try_from(color).unwrap_or(0)),
-                    );
-                    layers.push(l);
-                }
-            }
-        }
+        let layers = banner_layers(nbt);
         c.string("id", "Banner")
             .int(
                 "Base",
@@ -381,40 +427,10 @@ pub fn translate(
                 .int("totalPages", 1);
         }
     } else if name == "minecraft:decorated_pot" {
-        let sherds: Vec<String> = match nbt.and_then(|n| n.get("sherds")) {
-            Some(Tag::List(list)) => list
-                .0
-                .iter()
-                .take(4)
-                .map(|t| t.as_str().unwrap_or("minecraft:brick").to_owned())
-                .collect(),
-            _ => Vec::new(),
-        };
-        let mut all: Vec<&str> = sherds.iter().map(String::as_str).collect();
-        all.resize(4, "minecraft:brick");
-        c.string("id", "DecoratedPot").strings("sherds", &all);
+        decorated_pot(&mut c, nbt);
     } else if name.ends_with("campfire") {
         c.string("id", "Campfire");
-        if let Some(Tag::List(items)) = nbt.and_then(|n| n.get("Items")) {
-            for item in items.0.iter().filter_map(Tag::as_compound).take(4) {
-                let slot = item.get("Slot").and_then(Tag::as_i64).unwrap_or(0);
-                let java = item
-                    .get("id")
-                    .and_then(Tag::as_str)
-                    .and_then(soulshale_data::item::ItemId::by_name);
-                let Some((bedrock, meta)) = java.and_then(|i| palette.items().name(i.0)) else {
-                    continue;
-                };
-                let mut stack = Compound::default();
-                stack
-                    .string("Name", bedrock)
-                    .byte("Count", 1)
-                    .short("Damage", i16::try_from(meta).unwrap_or(0));
-                let n = slot.clamp(0, 3).saturating_add(1);
-                c.compound(&format!("Item{n}"), &stack)
-                    .int(&format!("ItemTime{n}"), 0);
-            }
-        }
+        campfire_items(&mut c, nbt, palette);
     } else if name == "minecraft:spawner" {
         let entity = nbt
             .and_then(|n| n.get("SpawnData"))

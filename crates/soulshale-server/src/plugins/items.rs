@@ -441,7 +441,7 @@ impl ItemsGlobal for Services {
             &[][..]
         } else {
             // SAFETY: the plugin passes `len` readable bytes, valid for the call.
-            unsafe { std::slice::from_raw_parts(value.bytes.ptr, value.bytes.len) }
+            unsafe { value.bytes.as_slice() }
         };
         let tag =
             persistent::tag(value.kind, bytes).ok_or_else(|| Error::invalid("invalid value"))?;

@@ -13,6 +13,8 @@
 //!              [--slack ITEMS] --variant <name>=<profile>[:<toml file>]... [<scenario>...]
 //! ```
 
+#![forbid(unsafe_code)]
+
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Mutex;

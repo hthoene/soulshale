@@ -45,6 +45,82 @@ fn idle_movement() -> Spec {
     ])
 }
 
+/// The piglin's fight activity.
+fn piglin_fight() -> ActivitySpec {
+    ActivitySpec::with_memory(
+        Activity::Fight,
+        10,
+        vec![
+            Spec::of(bh::Behavior::StopAttackingIfTargetInvalid {
+                stop_when: Some(not_nearest_valid_target),
+                on_erased: None,
+                tired: true,
+            }),
+            Spec::trigger_if(
+                has_crossbow,
+                Spec::of(bh::Behavior::BackUpIfTooClose {
+                    distance: 5,
+                    speed: 0.75,
+                }),
+            ),
+            Spec::walk_to_attack_target(1.0),
+            p(Behavior::SpearApproach {
+                speed: 1.0,
+                distance_sqr: 100.0,
+            }),
+            p(Behavior::SpearAttack {
+                charge: 1.0,
+                reposition: 1.0,
+                radius_sqr: 4.0,
+            }),
+            p(Behavior::SpearRetreat { speed: 1.0 }),
+            Spec::melee(20),
+            p(Behavior::CrossbowAttack { state: 0, delay: 0 }),
+            p(Behavior::RememberIfHoglinWasKilled),
+            Spec::erase_if(is_near_zombified, M::AttackTarget),
+        ],
+        M::AttackTarget,
+    )
+}
+
+/// The piglin's celebrate activity.
+fn piglin_celebrate() -> ActivitySpec {
+    ActivitySpec::with_memory(
+        Activity::Celebrate,
+        10,
+        vec![
+            Spec::walk_away_from(M::NearestRepellent, 1.0, 8, false),
+            Spec::look_at_entity(Some(player_holding_loved), 14.0),
+            Spec::start_attacking(Some(is_adult), find_attack_target),
+            Spec::trigger_if(
+                not_dancing,
+                Spec::of(bh::Behavior::GoToTargetLocation {
+                    memory: M::CelebrateLocation,
+                    close: 2,
+                    speed: 1.0,
+                }),
+            ),
+            Spec::trigger_if(
+                is_dancing,
+                Spec::of(bh::Behavior::GoToTargetLocation {
+                    memory: M::CelebrateLocation,
+                    close: 4,
+                    speed: 0.6,
+                }),
+            ),
+            Spec::run_one(vec![
+                (Spec::look_at_entity(Some(is_piglin), 8.0), 1),
+                (
+                    Spec::stroll_mode(0.6, 2, 1, bh::StrollMode::Land { from_water: true }),
+                    1,
+                ),
+                (Spec::do_nothing(10, 20), 1),
+            ]),
+        ],
+        M::CelebrateLocation,
+    )
+}
+
 pub(crate) fn piglin_brain() -> BrainSpec {
     let core = ActivitySpec::new(
         Activity::Core,
@@ -100,74 +176,8 @@ pub(crate) fn piglin_brain() -> BrainSpec {
         ],
         M::AdmiringItem,
     );
-    let fight = ActivitySpec::with_memory(
-        Activity::Fight,
-        10,
-        vec![
-            Spec::of(bh::Behavior::StopAttackingIfTargetInvalid {
-                stop_when: Some(not_nearest_valid_target),
-                on_erased: None,
-                tired: true,
-            }),
-            Spec::trigger_if(
-                has_crossbow,
-                Spec::of(bh::Behavior::BackUpIfTooClose {
-                    distance: 5,
-                    speed: 0.75,
-                }),
-            ),
-            Spec::walk_to_attack_target(1.0),
-            p(Behavior::SpearApproach {
-                speed: 1.0,
-                distance_sqr: 100.0,
-            }),
-            p(Behavior::SpearAttack {
-                charge: 1.0,
-                reposition: 1.0,
-                radius_sqr: 4.0,
-            }),
-            p(Behavior::SpearRetreat { speed: 1.0 }),
-            Spec::melee(20),
-            p(Behavior::CrossbowAttack { state: 0, delay: 0 }),
-            p(Behavior::RememberIfHoglinWasKilled),
-            Spec::erase_if(is_near_zombified, M::AttackTarget),
-        ],
-        M::AttackTarget,
-    );
-    let celebrate = ActivitySpec::with_memory(
-        Activity::Celebrate,
-        10,
-        vec![
-            Spec::walk_away_from(M::NearestRepellent, 1.0, 8, false),
-            Spec::look_at_entity(Some(player_holding_loved), 14.0),
-            Spec::start_attacking(Some(is_adult), find_attack_target),
-            Spec::trigger_if(
-                not_dancing,
-                Spec::of(bh::Behavior::GoToTargetLocation {
-                    memory: M::CelebrateLocation,
-                    close: 2,
-                    speed: 1.0,
-                }),
-            ),
-            Spec::trigger_if(
-                is_dancing,
-                Spec::of(bh::Behavior::GoToTargetLocation {
-                    memory: M::CelebrateLocation,
-                    close: 4,
-                    speed: 0.6,
-                }),
-            ),
-            Spec::run_one(vec![
-                (Spec::look_at_entity(Some(is_piglin), 8.0), 1),
-                (
-                    Spec::stroll_mode(0.6, 2, 1, bh::StrollMode::Land { from_water: true }),
-                    1,
-                ),
-                (Spec::do_nothing(10, 20), 1),
-            ]),
-        ],
-        M::CelebrateLocation,
-    );
+    let fight = piglin_fight();
+    let celebrate = piglin_celebrate();
     let avoid = ActivitySpec::with_memory(
         Activity::Avoid,
         10,

@@ -121,6 +121,22 @@ pub(super) fn state_for_placement(
             }
             return None;
         }
+        _ => state_for_placement_more(block, ctx, level),
+    };
+    Some(state)
+}
+
+/// `state_for_placement` of huge mushrooms, leaves, chorus plants, anvils, snowy blocks,
+/// farmland, paths, concrete powder and the plain kinds.
+fn state_for_placement_more(
+    block: BlockId,
+    ctx: &PlaceContext,
+    level: &dyn BlockReader,
+) -> BlockState {
+    use BlockKind as K;
+    let default = block.default_state();
+    let pos = ctx.pos;
+    match block.info().kind {
         K::HugeMushroomBlock => {
             let mut state = default;
             for direction in [
@@ -172,8 +188,7 @@ pub(super) fn state_for_placement(
         }
         // LightBlock, CarpetBlock, WoolCarpetBlock, CakeBlock, FlowerPotBlock: the default state.
         _ => default,
-    };
-    Some(state)
+    }
 }
 
 /// `canSurvive` of the kinds of this group.

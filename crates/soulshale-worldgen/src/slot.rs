@@ -432,12 +432,26 @@ fn noise_biomes(chunk: &slots::ProtoChunk) -> Vec<PalettedContainer<Biomes>> {
 /// Hands a proto chunk back to the runtime's chunk: the sections (light kept), its noise
 /// biomes, its block entities and the rest as generation state.
 fn put(chunk: &mut slots::ProtoChunk, mut proto: ProtoChunk) {
-    // Generation ticks are stored with delay 0 (`ProtoChunkTicks`).
-    fn saved<T>(kind: u16, tick: &ProtoTick<T>) -> SavedTick {
+    // Generation ticks are stored with delay 0 (`ProtoChunkTicks`); the ones the chunk was
+    // loaded with keep their delay (the first of a kind and position, as `ProtoChunkTicks.load`).
+    fn delays(ticks: &[SavedTick]) -> FxHashMap<(u16, BlockPos), i32> {
+        let mut delays = FxHashMap::default();
+        if ticks.iter().any(|t| t.delay != 0) {
+            for t in ticks {
+                delays.entry((t.kind, t.pos)).or_insert(t.delay);
+            }
+        }
+        delays
+    }
+    fn saved<T>(
+        delays: &FxHashMap<(u16, BlockPos), i32>,
+        kind: u16,
+        tick: &ProtoTick<T>,
+    ) -> SavedTick {
         SavedTick {
             kind,
             pos: tick.pos,
-            delay: 0,
+            delay: delays.get(&(kind, tick.pos)).copied().unwrap_or(0),
             priority: tick.priority,
         }
     }
@@ -522,17 +536,19 @@ fn put(chunk: &mut slots::ProtoChunk, mut proto: ProtoChunk) {
     chunk
         .block_entities
         .retain(|b| b.kind.is_some() && block_entity_of(&chunk.chunk, b.pos) == b.kind);
+    let block_delays = delays(&chunk.block_ticks);
     chunk.block_ticks = proto
         .block_ticks()
         .ticks()
         .iter()
-        .map(|t| saved(t.kind.0, t))
+        .map(|t| saved(&block_delays, t.kind.0, t))
         .collect();
+    let fluid_delays = delays(&chunk.fluid_ticks);
     chunk.fluid_ticks = proto
         .fluid_ticks()
         .ticks()
         .iter()
-        .map(|t| saved(t.kind, t))
+        .map(|t| saved(&fluid_delays, t.kind, t))
         .collect();
     chunk.post_processing = proto
         .post_processing()

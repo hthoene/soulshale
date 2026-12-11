@@ -60,26 +60,7 @@ impl Conv<'_> {
                     self.nbt(*direct, r)?
                 }
             }
-            S::HolderSet(registry) => {
-                let n = Self::read_entry_id(r)?;
-                match n.checked_sub(1) {
-                    None => Tag::String(format!("#{}", r.string(MAX_STRING)?)),
-                    Some(count) => {
-                        if count > MAX_ELEMENTS || count > r.remaining() {
-                            return Err(Error::Invalid("holder set size"));
-                        }
-                        let mut items = Vec::with_capacity(count);
-                        for _ in 0..count {
-                            let id = Self::read_entry_id(r)?;
-                            items.push(Tag::String(self.entry_name(registry, id)?));
-                        }
-                        match <[Tag; 1]>::try_from(items) {
-                            Ok([one]) => one,
-                            Err(items) => Tag::List(List(items)),
-                        }
-                    }
-                }
-            }
+            S::HolderSet(registry) => self.holder_set_to_nbt(registry, r)?,
             S::List(e) => {
                 let n = list_len(r)?;
                 let mut items = Vec::with_capacity(n);
@@ -106,18 +87,7 @@ impl Conv<'_> {
                 }
                 make_list(items)
             }
-            S::Map(k, v) => {
-                let n = list_len(r)?;
-                let mut c = Compound::with_capacity(n);
-                for _ in 0..n {
-                    let Tag::String(key) = self.nbt(*k, r)? else {
-                        return Err(Error::Invalid("map key"));
-                    };
-                    let value = self.nbt(*v, r)?;
-                    c.insert(key, value);
-                }
-                Tag::Compound(c)
-            }
+            S::Map(k, v) => self.map_to_nbt(k, v, r)?,
             S::Record(fields) | S::OrBare(_, fields) => {
                 let mut c = Compound::new();
                 self.fields_to_nbt(fields, r, &mut c)?;
@@ -130,25 +100,7 @@ impl Conv<'_> {
                     self.nbt(*right, r)?
                 }
             }
-            S::Dispatch(registry, cases) => {
-                let id = Self::read_entry_id(r)?;
-                let (name, fields) = if let Some(registry) = registry {
-                    let name = self.entry_name(registry, id)?;
-                    let fields = cases
-                        .iter()
-                        .find(|(n, _)| *n == name)
-                        .map(|(_, f)| *f)
-                        .ok_or(Error::Invalid("dispatch type"))?;
-                    (name, fields)
-                } else {
-                    let (name, fields) = cases.get(id).ok_or(Error::Invalid("dispatch type"))?;
-                    ((*name).to_owned(), *fields)
-                };
-                let mut c = Compound::new();
-                c.insert("type", name);
-                self.fields_to_nbt(fields, r, &mut c)?;
-                Tag::Compound(c)
-            }
+            S::Dispatch(registry, cases) => self.dispatch_to_nbt(registry, cases, r)?,
             S::Filterable(e) => {
                 let mut c = Compound::new();
                 c.insert("raw", self.nbt(*e, r)?);
@@ -174,64 +126,141 @@ impl Conv<'_> {
             }
             S::Profile => self.profile_to_nbt(r)?,
             S::Effect => self.effect_to_nbt(r)?,
-            S::Exact => {
-                let n = list_len(r)?;
-                let mut c = Compound::with_capacity(n);
-                self.deeper()?;
-                let result = (|| -> Result<()> {
-                    for _ in 0..n {
-                        let t = component_type(r)?;
-                        let value = self.value_to_nbt(t, r)?;
-                        if !is_transient(t) {
-                            let name = type_name(t).ok_or(Error::Invalid("component type"))?;
-                            c.insert(name, value);
-                        }
-                    }
-                    Ok(())
-                })();
-                self.shallower();
-                result?;
-                Tag::Compound(c)
-            }
-            S::Predicates => {
-                let n = list_len(r)?;
-                let mut c = Compound::with_capacity(n);
-                for _ in 0..n {
-                    let predicate = r.u8()? != 0;
-                    let id = Self::read_entry_id(r)?;
-                    let name = if predicate {
-                        self.entry_name("minecraft:data_component_predicate_type", id)?
-                    } else {
-                        let t = u16::try_from(id).map_err(|_| Error::Invalid("component type"))?;
-                        type_name(t)
-                            .ok_or(Error::Invalid("component type"))?
-                            .to_owned()
-                    };
-                    c.insert(name, read_tag(r)?);
-                }
-                Tag::Compound(c)
-            }
-            S::Container => {
-                let n = r.len_prefix("container slots", 256, 1)?;
-                let mut items = Vec::new();
-                for slot in 0..n {
-                    if r.u8()? != 0 {
-                        let mut c = Compound::new();
-                        c.insert(
-                            "slot",
-                            i32::try_from(slot).map_err(|_| Error::Invalid("slot"))?,
-                        );
-                        c.insert("item", self.nbt(S::Template, r)?);
-                        items.push(Tag::Compound(c));
-                    }
-                }
-                Tag::List(List(items))
-            }
+            S::Exact => self.exact_to_nbt(r)?,
+            S::Predicates => self.predicates_to_nbt(r)?,
+            S::Container => self.container_to_nbt(r)?,
             S::NbtPredicate => match read_tag(r)? {
                 tag @ Tag::Compound(_) => Tag::String(soulshale_nbt::snbt::to_string(&tag)),
                 _ => return Err(Error::Invalid("expected compound tag")),
             },
         })
+    }
+
+    /// [`S::HolderSet`]: a `#tag`, one name or a list of names.
+    #[inline]
+    fn holder_set_to_nbt(&mut self, registry: &'static str, r: &mut Reader<'_>) -> Result<Tag> {
+        let n = Self::read_entry_id(r)?;
+        Ok(match n.checked_sub(1) {
+            None => Tag::String(format!("#{}", r.string(MAX_STRING)?)),
+            Some(count) => {
+                if count > MAX_ELEMENTS || count > r.remaining() {
+                    return Err(Error::Invalid("holder set size"));
+                }
+                let mut items = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let id = Self::read_entry_id(r)?;
+                    items.push(Tag::String(self.entry_name(registry, id)?));
+                }
+                match <[Tag; 1]>::try_from(items) {
+                    Ok([one]) => one,
+                    Err(items) => Tag::List(List(items)),
+                }
+            }
+        })
+    }
+
+    /// [`S::Map`]: a compound by key.
+    #[inline]
+    fn map_to_nbt(&mut self, k: &'static S, v: &'static S, r: &mut Reader<'_>) -> Result<Tag> {
+        let n = list_len(r)?;
+        let mut c = Compound::with_capacity(n);
+        for _ in 0..n {
+            let Tag::String(key) = self.nbt(*k, r)? else {
+                return Err(Error::Invalid("map key"));
+            };
+            let value = self.nbt(*v, r)?;
+            c.insert(key, value);
+        }
+        Ok(Tag::Compound(c))
+    }
+
+    /// [`S::Dispatch`]: a compound with `type` and its fields.
+    #[inline]
+    fn dispatch_to_nbt(
+        &mut self,
+        registry: Option<&'static str>,
+        cases: &'static [(&'static str, &'static [F])],
+        r: &mut Reader<'_>,
+    ) -> Result<Tag> {
+        let id = Self::read_entry_id(r)?;
+        let (name, fields) = if let Some(registry) = registry {
+            let name = self.entry_name(registry, id)?;
+            let fields = cases
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, f)| *f)
+                .ok_or(Error::Invalid("dispatch type"))?;
+            (name, fields)
+        } else {
+            let (name, fields) = cases.get(id).ok_or(Error::Invalid("dispatch type"))?;
+            ((*name).to_owned(), *fields)
+        };
+        let mut c = Compound::new();
+        c.insert("type", name);
+        self.fields_to_nbt(fields, r, &mut c)?;
+        Ok(Tag::Compound(c))
+    }
+
+    /// [`S::Exact`]: a compound by component type.
+    #[inline]
+    fn exact_to_nbt(&mut self, r: &mut Reader<'_>) -> Result<Tag> {
+        let n = list_len(r)?;
+        let mut c = Compound::with_capacity(n);
+        self.deeper()?;
+        let result = (|| -> Result<()> {
+            for _ in 0..n {
+                let t = component_type(r)?;
+                let value = self.value_to_nbt(t, r)?;
+                if !is_transient(t) {
+                    let name = type_name(t).ok_or(Error::Invalid("component type"))?;
+                    c.insert(name, value);
+                }
+            }
+            Ok(())
+        })();
+        self.shallower();
+        result?;
+        Ok(Tag::Compound(c))
+    }
+
+    /// [`S::Predicates`]: a compound by predicate or component type.
+    #[inline]
+    fn predicates_to_nbt(&mut self, r: &mut Reader<'_>) -> Result<Tag> {
+        let n = list_len(r)?;
+        let mut c = Compound::with_capacity(n);
+        for _ in 0..n {
+            let predicate = r.u8()? != 0;
+            let id = Self::read_entry_id(r)?;
+            let name = if predicate {
+                self.entry_name("minecraft:data_component_predicate_type", id)?
+            } else {
+                let t = u16::try_from(id).map_err(|_| Error::Invalid("component type"))?;
+                type_name(t)
+                    .ok_or(Error::Invalid("component type"))?
+                    .to_owned()
+            };
+            c.insert(name, read_tag(r)?);
+        }
+        Ok(Tag::Compound(c))
+    }
+
+    /// [`S::Container`]: `[{slot, item}]`.
+    #[inline]
+    fn container_to_nbt(&mut self, r: &mut Reader<'_>) -> Result<Tag> {
+        let n = r.len_prefix("container slots", 256, 1)?;
+        let mut items = Vec::new();
+        for slot in 0..n {
+            if r.u8()? != 0 {
+                let mut c = Compound::new();
+                c.insert(
+                    "slot",
+                    i32::try_from(slot).map_err(|_| Error::Invalid("slot"))?,
+                );
+                c.insert("item", self.nbt(S::Template, r)?);
+                items.push(Tag::Compound(c));
+            }
+        }
+        Ok(Tag::List(List(items)))
     }
 
     fn fields_to_nbt(&mut self, fields: &[F], r: &mut Reader<'_>, c: &mut Compound) -> Result<()> {

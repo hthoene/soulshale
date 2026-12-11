@@ -10,30 +10,38 @@ use soulshale_abi::{Uuid, ai as abi};
 use crate::api;
 
 use crate::Plugin;
+use crate::user::UserData;
 
-/// The functions of a goal: without or with a context.
+/// The functions of a goal's spec, without its data.
+#[derive(Clone, Copy)]
+struct GoalFns<C, G, T> {
+    can_use: C,
+    can_continue: Option<C>,
+    start: Option<G>,
+    stop: Option<G>,
+    tick: T,
+}
+
+/// The functions of a goal: without or with a context (and the key it named).
 #[derive(Clone, Copy)]
 enum Fns {
-    Plain(abi::GoalSpec),
-    Context(abi::ContextGoalSpec),
+    Plain(GoalFns<abi::GoalCheckFn, abi::GoalFn, abi::GoalTickFn>),
+    Context(
+        GoalFns<abi::ContextGoalCheckFn, abi::ContextGoalFn, abi::ContextGoalTickFn>,
+        soulshale_abi::Key,
+    ),
 }
 
 /// A goal a plugin added to one mob. Dropping it frees the plugin's data.
 pub struct PluginGoal {
+    /// First, so it is freed while `plugin` is still held.
+    user: UserData,
     plugin: Arc<Plugin>,
     fns: Fns,
     priority: i32,
     flags: u32,
     target: bool,
-    user: *mut std::ffi::c_void,
-    drop: Option<soulshale_abi::DropFn>,
 }
-
-// SAFETY: the plugin's goal functions and user data are called on the mob's owner only, one
-// call at a time, under the plugin's call discipline (`Plugin::call`).
-unsafe impl Send for PluginGoal {}
-// SAFETY: as above.
-unsafe impl Sync for PluginGoal {}
 
 impl std::fmt::Debug for PluginGoal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -54,52 +62,62 @@ impl PluginGoal {
     /// or names unknown flags; its `drop` runs then.
     pub fn of_caller(spec: &abi::GoalSpec) -> api::Result<PluginGoal> {
         let ok = (spec.size as usize) >= size_of::<abi::GoalSpec>();
-        Self::new(Fns::Plain(*spec), ok, spec.drop, spec.user)
+        let fns = GoalFns {
+            can_use: spec.can_use,
+            can_continue: spec.can_continue,
+            start: spec.start,
+            stop: spec.stop,
+            tick: spec.tick,
+        };
+        let head = (spec.priority, spec.flags, spec.target != 0);
+        Self::new(Fns::Plain(fns), head, ok, (spec.user, spec.drop))
     }
 
     /// A goal with a context ([`abi::ContextGoalSpec`]) of the plugin whose owner-bound call
     /// runs now; refused as [`PluginGoal::of_caller`] refuses.
     pub fn of_caller_with_context(spec: &abi::ContextGoalSpec) -> api::Result<PluginGoal> {
         let ok = (spec.size as usize) >= size_of::<abi::ContextGoalSpec>();
-        Self::new(Fns::Context(*spec), ok, spec.drop, spec.user)
+        let fns = GoalFns {
+            can_use: spec.can_use,
+            can_continue: spec.can_continue,
+            start: spec.start,
+            stop: spec.stop,
+            tick: spec.tick,
+        };
+        let head = (spec.priority, spec.flags, spec.target != 0);
+        Self::new(
+            Fns::Context(fns, spec.key),
+            head,
+            ok,
+            (spec.user, spec.drop),
+        )
     }
 
+    /// A refused goal leaves the data to the caller; an accepted one frees it as a call of its
+    /// plugin.
     fn new(
         fns: Fns,
+        (priority, flags, target): (i32, u32, bool),
         size_ok: bool,
-        drop: Option<soulshale_abi::DropFn>,
-        user: *mut std::ffi::c_void,
+        (user, drop): (*mut std::ffi::c_void, Option<soulshale_abi::DropFn>),
     ) -> api::Result<PluginGoal> {
-        let drop_user = || {
-            if let Some(drop) = drop {
-                // SAFETY: the plugin's drop function for its own user data.
-                unsafe { drop(user) };
-            }
-        };
-        let (priority, flags, target) = match &fns {
-            Fns::Plain(s) => (s.priority, s.flags, s.target != 0),
-            Fns::Context(s) => (s.priority, s.flags, s.target != 0),
-        };
         if !size_ok || flags & !FLAGS != 0 {
-            drop_user();
             return Err(api::Error::invalid(
                 "the goal spec is too small or has unknown flags",
             ));
         }
         let Some((_, plugin)) = crate::context::calling_plugin().and_then(crate::Inner::resolve)
         else {
-            drop_user();
             return Err(api::Error::wrong_phase());
         };
-        // From here the goal owns the user data: dropping it frees them.
+        let user = UserData::new(&plugin, user, drop, "dropping a goal");
         Ok(PluginGoal {
+            user,
             plugin,
             fns,
             priority,
             flags,
             target,
-            user,
-            drop,
         })
     }
 
@@ -120,13 +138,13 @@ impl PluginGoal {
 
     /// Whether its functions get a context (a world to pass to them).
     pub fn has_context(&self) -> bool {
-        matches!(self.fns, Fns::Context(_))
+        matches!(self.fns, Fns::Context(..))
     }
 
     /// The key a goal with a context named; `None` for none.
     pub fn key(&self) -> Option<soulshale_abi::Key> {
         match self.fns {
-            Fns::Context(s) if s.key != 0 => Some(s.key),
+            Fns::Context(_, key) if key != 0 => Some(key),
             _ => None,
         }
     }
@@ -152,16 +170,16 @@ impl PluginGoal {
                 };
                 // SAFETY: the plugin's goal functions and user data live until `drop`; the
                 // record is valid for the call.
-                yes = unsafe { f(self.user, mob) };
+                yes = unsafe { f(self.user.ptr(), mob) };
             }
-            Fns::Context(s) => {
+            Fns::Context(s, _) => {
                 let f = if go_on {
                     s.can_continue.unwrap_or(s.can_use)
                 } else {
                     s.can_use
                 };
                 // SAFETY: as above; the context is valid for the call.
-                yes = unsafe { f(self.user, ctx, mob) };
+                yes = unsafe { f(self.user.ptr(), ctx, mob) };
             }
         });
         ok && yes != 0
@@ -182,13 +200,13 @@ impl PluginGoal {
             Fns::Plain(s) => {
                 if let Some(f) = if starts { s.start } else { s.stop } {
                     // SAFETY: as in `check`.
-                    unsafe { f(self.user, mob) };
+                    unsafe { f(self.user.ptr(), mob) };
                 }
             }
-            Fns::Context(s) => {
+            Fns::Context(s, _) => {
                 if let Some(f) = if starts { s.start } else { s.stop } {
                     // SAFETY: as in `check`.
-                    unsafe { f(self.user, ctx, mob) };
+                    unsafe { f(self.user.ptr(), ctx, mob) };
                 }
             }
         });
@@ -216,9 +234,9 @@ impl PluginGoal {
         };
         let ok = self.call(world, |ctx| match self.fns {
             // SAFETY: as in `check`; the action record is valid for the call.
-            Fns::Plain(s) => unsafe { (s.tick)(self.user, mob, &raw mut action) },
+            Fns::Plain(s) => unsafe { (s.tick)(self.user.ptr(), mob, &raw mut action) },
             // SAFETY: as above.
-            Fns::Context(s) => unsafe { (s.tick)(self.user, ctx, mob, &raw mut action) },
+            Fns::Context(s, _) => unsafe { (s.tick)(self.user.ptr(), ctx, mob, &raw mut action) },
         });
         if !ok {
             action.actions = 0;
@@ -227,14 +245,49 @@ impl PluginGoal {
     }
 }
 
-impl Drop for PluginGoal {
-    fn drop(&mut self) {
-        if let Some(drop) = self.drop {
-            self.plugin.call_always("dropping a goal", || {
-                // SAFETY: the plugin's drop function for its own user data, called once.
-                unsafe { drop(self.user) };
-                status::OK
-            });
-        }
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    static DROPS: AtomicUsize = AtomicUsize::new(0);
+
+    extern "C" fn count_drop(_: *mut std::ffi::c_void) {
+        DROPS.fetch_add(1, Ordering::SeqCst);
+    }
+
+    extern "C" fn never(_: *mut std::ffi::c_void, _: *const abi::GoalMob) -> soulshale_abi::Bool {
+        0
+    }
+
+    extern "C" fn idle(_: *mut std::ffi::c_void, _: *const abi::GoalMob, _: *mut abi::GoalAction) {}
+
+    /// A refused goal leaves its data to the caller: the host never calls its `drop`.
+    #[test]
+    fn a_refused_goal_does_not_free_the_callers_data() {
+        let mut spec = abi::GoalSpec {
+            size: 1,
+            priority: 0,
+            flags: 0,
+            target: 0,
+            can_use: never,
+            can_continue: None,
+            start: None,
+            stop: None,
+            tick: idle,
+            drop: Some(count_drop),
+            user: std::ptr::null_mut(),
+        };
+        // Too small.
+        assert!(PluginGoal::of_caller(&spec).is_err());
+        // Unknown flags.
+        spec.size = soulshale_abi::size_of::<abi::GoalSpec>();
+        spec.flags = 1 << 31;
+        assert!(PluginGoal::of_caller(&spec).is_err());
+        // No plugin call runs.
+        spec.flags = 0;
+        assert!(PluginGoal::of_caller(&spec).is_err());
+        assert_eq!(DROPS.load(Ordering::SeqCst), 0);
     }
 }

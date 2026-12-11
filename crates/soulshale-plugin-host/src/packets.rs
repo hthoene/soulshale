@@ -30,7 +30,8 @@ use soulshale_abi::network as net;
 use soulshale_abi::{self as abi, Status, status};
 
 use crate::context::CallCtx;
-use crate::{Inner, PluginHost, SendPtr, crash};
+use crate::user::UserData;
+use crate::{Inner, PluginHost};
 
 /// Protocol facts the packet listeners need from the server, and where they report which
 /// packets they want to see.
@@ -159,31 +160,18 @@ const STATES: [State; 5] = [
 struct Listener {
     handle: u64,
     plugin: u32,
-    tag: &'static crash::Tag,
     /// The packet id, or [`net::packet_id::ANY`].
     id: i32,
     priority: i32,
     flags: u32,
     run: net::PacketFn,
-    drop: Option<abi::DropFn>,
-    user: SendPtr,
+    /// Freed once the listener is removed and the last dispatch that saw it has finished.
+    user: UserData,
 }
 
 impl Listener {
     fn broadcast(&self) -> bool {
         self.flags & net::packet_listen::BROADCAST != 0
-    }
-}
-
-impl Drop for Listener {
-    /// Runs once the listener is removed and the last dispatch that saw it has finished.
-    fn drop(&mut self) {
-        if let Some(drop) = self.drop {
-            let _entered = crash::enter(self.tag, true);
-            // SAFETY: the plugin's drop function for its own user data, called once; no call
-            // of the listener is running any more.
-            unsafe { drop(self.user.0) };
-        }
     }
 }
 
@@ -194,20 +182,8 @@ struct TxHandler {
     handle: u64,
     plugin: u32,
     run: net::TransactionFn,
-    drop: Option<abi::DropFn>,
-    user: SendPtr,
-    tag: &'static crash::Tag,
-}
-
-impl Drop for TxHandler {
-    /// Runs once the handler is removed and the last call that saw it has finished.
-    fn drop(&mut self) {
-        if let Some(drop) = self.drop {
-            let _entered = crash::enter(self.tag, true);
-            // SAFETY: the plugin's drop function for its own user data, called once.
-            unsafe { drop(self.user.0) };
-        }
-    }
+    /// Freed once the handler is removed and the last call that saw it has finished.
+    user: UserData,
 }
 
 /// A transaction on its way to the client and back.
@@ -620,9 +596,7 @@ impl Packets {
             handle,
             plugin: plugin.local,
             run: spec.run,
-            drop: spec.drop,
-            user: SendPtr(spec.user),
-            tag: plugin.tag,
+            user: UserData::contained(plugin, spec.user, spec.drop),
         }));
         self.transactions.active.store(true, Ordering::Relaxed);
         drop(handlers);
@@ -702,13 +676,11 @@ impl Packets {
         let listener = Arc::new(Listener {
             handle,
             plugin: plugin.local,
-            tag: plugin.tag,
             id: spec.id,
             priority: spec.priority,
             flags: spec.flags,
             run: spec.run,
-            drop: spec.drop,
-            user: SendPtr(spec.user),
+            user: UserData::contained(plugin, spec.user, spec.drop),
         });
         let Some(slot) = tables.get_mut(table(direction, state)) else {
             return Err(status::ERROR);
@@ -808,7 +780,7 @@ unsafe extern "C" fn packet_set(_state: *mut c_void, body: abi::Bytes) -> Status
         return status::INVALID_ARGUMENT;
     }
     // SAFETY: the plugin passes bytes valid for the call.
-    let body = unsafe { std::slice::from_raw_parts(body.ptr, body.len) }.to_vec();
+    let body = unsafe { body.as_slice() }.to_vec();
     REPLACEMENT.with(|slot| *slot.borrow_mut() = Some(body));
     status::OK
 }
@@ -833,7 +805,7 @@ unsafe extern "C" fn packet_insert(state: *mut c_void, place: u32, body: abi::By
         return status::INVALID_ARGUMENT;
     }
     // SAFETY: the plugin passes bytes valid for the call.
-    let body = unsafe { std::slice::from_raw_parts(body.ptr, body.len) };
+    let body = unsafe { body.as_slice() };
     if !state.packets.sendable(body) {
         return status::INVALID_ARGUMENT;
     }
@@ -923,7 +895,7 @@ impl Inner {
                 plugin.call("a transaction handler", || {
                     // SAFETY: the handler and its user data live as long as this call holds
                     // it; the event and context are valid for the call.
-                    unsafe { (handler.run)(handler.user.0, ctx.as_raw(), &raw const event) }
+                    unsafe { (handler.run)(handler.user.ptr(), ctx.as_raw(), &raw const event) }
                 });
             }
         }
@@ -1014,7 +986,7 @@ impl Inner {
             let run = || {
                 // SAFETY: the plugin's listener and user data live as long as the listener,
                 // which this dispatch holds; the event and context are valid for the call.
-                unsafe { (listener.run)(listener.user.0, ctx.as_raw(), &raw mut event) }
+                unsafe { (listener.run)(listener.user.ptr(), ctx.as_raw(), &raw mut event) }
             };
             if listener.flags & net::packet_listen::CONCURRENT != 0 {
                 plugin.call_unlocked("a packet listener", run);

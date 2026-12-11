@@ -347,7 +347,7 @@ static MIMALLOC_DEFAULTS: extern "C" fn() = {
 };
 
 /// Returns freed memory of the allocators to the system. glibc's malloc serves the server
-/// itself without a release allocator, and C libraries and the Bukkit layer's Java runtime always: its
+/// itself without a release allocator, and C libraries and the Open Bukkit Layer's Java runtime always: its
 /// freed memory otherwise stays in the arenas of the threads that used it (#331).
 pub(crate) fn release_memory() {
     #[cfg(alloc = "mimalloc")]

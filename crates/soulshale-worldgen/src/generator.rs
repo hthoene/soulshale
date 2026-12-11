@@ -1204,6 +1204,7 @@ impl TerrainGenerator {
                 dirt: self.dirt,
                 tops: &tops,
                 fluid_marks: &fluid_marks,
+                column: Vec::new(),
             };
             self.material.build_surface(
                 &self.program,

@@ -156,7 +156,7 @@ fn queued(
     data: &mut ChunkData,
     f: fn(&mut dyn crate::api::World, WorldHandle, &mut ChunkData) -> crate::api::Result<()>,
 ) -> crate::api::Result<()> {
-    let data = crate::SendPtr(std::ptr::from_mut(data).cast());
+    let data: crate::SendPtr = crate::Shared(std::ptr::from_mut(data).cast());
     run_on_owner(call.inner, world.index, move |w| {
         let data = data;
         if !w.owns(&crate::api::Subject::World(world)) {
@@ -191,7 +191,7 @@ unsafe fn sections<'a>(data: &ChunkData) -> crate::api::Result<&'a mut [ChunkSec
         return Err(Error::invalid("invalid chunk batch record"));
     }
     // SAFETY: guaranteed by the caller.
-    let sections = unsafe { crate::api::generate::items_mut_arg(data.sections) };
+    let sections = unsafe { data.sections.as_mut_slice() };
     if sections
         .iter()
         .any(|s| (s.size as usize) < size_of::<ChunkSection>())
@@ -212,7 +212,7 @@ unsafe fn exact<'a, T>(
     what: &'static str,
 ) -> crate::api::Result<Option<&'a mut [T]>> {
     // SAFETY: guaranteed by the caller.
-    let slice = unsafe { crate::api::generate::items_mut_arg(items) };
+    let slice = unsafe { items.as_mut_slice() };
     match slice.len() {
         0 => Ok(None),
         n if n == len => Ok(Some(slice)),
@@ -242,7 +242,7 @@ pub unsafe fn read_batch(
     let mut lens = Vec::with_capacity(sections.len());
     for section in sections.iter() {
         // SAFETY: guaranteed by the caller; every section's arrays are its own.
-        let palette = unsafe { crate::api::generate::items_mut_arg(section.palette) };
+        let palette = unsafe { section.palette.as_mut_slice() };
         // SAFETY: as above.
         let (indices, biomes) = unsafe {
             (
@@ -310,7 +310,7 @@ pub unsafe fn write_batch(
     };
     for section in sections.iter() {
         // SAFETY: guaranteed by the caller.
-        let palette: &[u32] = unsafe { crate::api::generate::items_mut_arg(section.palette) };
+        let palette: &[u32] = unsafe { section.palette.as_mut_slice() };
         // SAFETY: as above.
         let (indices, biomes) = unsafe {
             (
@@ -333,7 +333,7 @@ pub unsafe fn write_batch(
         });
     }
     // SAFETY: guaranteed by the caller.
-    let bytes = unsafe { crate::api::generate::bytes_arg(data.block_entities_in) };
+    let bytes = unsafe { data.block_entities_in.as_slice() };
     if bytes.len() > MAX_BLOCK_ENTITY_BYTES {
         return Err(Error::new(
             soulshale_abi::status::LIMIT,

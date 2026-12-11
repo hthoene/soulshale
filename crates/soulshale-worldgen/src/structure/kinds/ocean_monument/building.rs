@@ -204,109 +204,121 @@ impl MonumentBuilding {
                 );
             }
 
-            self.generate_box(
-                level,
-                chunk_bb,
-                xoff + 4,
-                4,
-                4,
-                xoff + 6,
-                4,
-                20,
-                gray,
-                gray,
-                false,
-            );
-            self.generate_box(
-                level,
-                chunk_bb,
-                xoff + 7,
-                4,
-                4,
-                xoff + 17,
-                4,
-                6,
-                gray,
-                gray,
-                false,
-            );
-            self.generate_box(
-                level,
-                chunk_bb,
-                xoff + 18,
-                4,
-                4,
-                xoff + 20,
-                4,
-                20,
-                gray,
-                gray,
-                false,
-            );
-            self.generate_box(
-                level,
-                chunk_bb,
-                xoff + 11,
-                8,
-                11,
-                xoff + 13,
-                8,
-                20,
-                gray,
-                gray,
-                false,
-            );
-            self.place_block(level, light, xoff + 12, 9, 12, chunk_bb);
-            self.place_block(level, light, xoff + 12, 9, 15, chunk_bb);
-            self.place_block(level, light, xoff + 12, 9, 18, chunk_bb);
-            let left_pos = xoff + if is_flipped { 19 } else { 5 };
-            let right_pos = xoff + if is_flipped { 5 } else { 19 };
-
-            for z in (5..=20).rev().step_by(3) {
-                self.place_block(level, light, left_pos, 5, z, chunk_bb);
-            }
-
-            for z in (7..=19).rev().step_by(3) {
-                self.place_block(level, light, right_pos, 5, z, chunk_bb);
-            }
-
-            for i in 0..4 {
-                let pos = if is_flipped {
-                    xoff + 24 - (17 - i * 3)
-                } else {
-                    xoff + 17 - i * 3
-                };
-                self.place_block(level, light, pos, 5, 5, chunk_bb);
-            }
-
-            self.place_block(level, light, right_pos, 5, 5, chunk_bb);
-            self.generate_box(
-                level,
-                chunk_bb,
-                xoff + 11,
-                1,
-                12,
-                xoff + 13,
-                7,
-                12,
-                gray,
-                gray,
-                false,
-            );
-            self.generate_box(
-                level,
-                chunk_bb,
-                xoff + 12,
-                1,
-                11,
-                xoff + 12,
-                7,
-                13,
-                gray,
-                gray,
-                false,
-            );
+            self.generate_wing_interior(is_flipped, xoff, level, chunk_bb);
         }
+    }
+
+    /// `generateWing`, second half: the inner floors, the lamps and the central pillar.
+    fn generate_wing_interior(
+        &self,
+        is_flipped: bool,
+        xoff: i32,
+        level: &mut WorldGenRegion<'_>,
+        chunk_bb: &BoundingBox,
+    ) {
+        let (gray, light) = (base_gray(), base_light());
+        self.generate_box(
+            level,
+            chunk_bb,
+            xoff + 4,
+            4,
+            4,
+            xoff + 6,
+            4,
+            20,
+            gray,
+            gray,
+            false,
+        );
+        self.generate_box(
+            level,
+            chunk_bb,
+            xoff + 7,
+            4,
+            4,
+            xoff + 17,
+            4,
+            6,
+            gray,
+            gray,
+            false,
+        );
+        self.generate_box(
+            level,
+            chunk_bb,
+            xoff + 18,
+            4,
+            4,
+            xoff + 20,
+            4,
+            20,
+            gray,
+            gray,
+            false,
+        );
+        self.generate_box(
+            level,
+            chunk_bb,
+            xoff + 11,
+            8,
+            11,
+            xoff + 13,
+            8,
+            20,
+            gray,
+            gray,
+            false,
+        );
+        self.place_block(level, light, xoff + 12, 9, 12, chunk_bb);
+        self.place_block(level, light, xoff + 12, 9, 15, chunk_bb);
+        self.place_block(level, light, xoff + 12, 9, 18, chunk_bb);
+        let left_pos = xoff + if is_flipped { 19 } else { 5 };
+        let right_pos = xoff + if is_flipped { 5 } else { 19 };
+
+        for z in (5..=20).rev().step_by(3) {
+            self.place_block(level, light, left_pos, 5, z, chunk_bb);
+        }
+
+        for z in (7..=19).rev().step_by(3) {
+            self.place_block(level, light, right_pos, 5, z, chunk_bb);
+        }
+
+        for i in 0..4 {
+            let pos = if is_flipped {
+                xoff + 24 - (17 - i * 3)
+            } else {
+                xoff + 17 - i * 3
+            };
+            self.place_block(level, light, pos, 5, 5, chunk_bb);
+        }
+
+        self.place_block(level, light, right_pos, 5, 5, chunk_bb);
+        self.generate_box(
+            level,
+            chunk_bb,
+            xoff + 11,
+            1,
+            12,
+            xoff + 13,
+            7,
+            12,
+            gray,
+            gray,
+            false,
+        );
+        self.generate_box(
+            level,
+            chunk_bb,
+            xoff + 12,
+            1,
+            11,
+            xoff + 12,
+            7,
+            13,
+            gray,
+            gray,
+            false,
+        );
     }
 
     /// `generateEntranceArchs(level, random, chunkBB)`.

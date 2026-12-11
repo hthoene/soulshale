@@ -369,6 +369,52 @@ impl Living for PlayerLiving<'_, '_, '_> {
     }
 }
 
+/// `apply_mob_effect` on a player: a random one of `effects` with a random duration and
+/// amplifier between the bounds.
+fn player_apply_mob_effect(
+    l: &mut PlayerLiving<'_, '_, '_>,
+    effects: &[crate::effect::MobEffect],
+    [min_duration, max_duration]: [&super::LevelBased; 2],
+    [min_amplifier, max_amplifier]: [&super::LevelBased; 2],
+    level: i32,
+) {
+    let Some(n) = i32::try_from(effects.len()).ok().filter(|&n| n > 0) else {
+        return;
+    };
+    let r = &mut l.player.survival.random;
+    let Some(&kind) = usize::try_from(r.next_int_bounded(n))
+        .ok()
+        .and_then(|i| effects.get(i))
+    else {
+        return;
+    };
+    let between = |r: &mut LegacyRandom, min: f32, max: f32| r.next_float() * (max - min) + min;
+    let ticks = (between(
+        r,
+        min_duration.calculate(level),
+        max_duration.calculate(level),
+    ) * 20.0
+        + 0.5)
+        .floor() as i32;
+    let amp = ((between(
+        r,
+        min_amplifier.calculate(level),
+        max_amplifier.calculate(level),
+    ) + 0.5)
+        .floor() as i32)
+        .max(0);
+    let instance = crate::effect::EffectInstance::new(kind, ticks, amp);
+    let entity_kind = l.entity.as_ref().kind();
+    let mut host = crate::effect::living::PlayerHost {
+        entity: &mut *l.entity,
+        player: l.player,
+        env: l.env,
+        players: None,
+        names: &[],
+    };
+    crate::effect::consume::add_effect(entity_kind, instance, &mut host);
+}
+
 /// An effect on a player from its own equipment.
 fn run_player_effect(
     l: &mut PlayerLiving<'_, '_, '_>,
@@ -401,44 +447,13 @@ fn run_player_effect(
             max_duration,
             min_amplifier,
             max_amplifier,
-        } => {
-            let Some(n) = i32::try_from(effects.len()).ok().filter(|&n| n > 0) else {
-                return;
-            };
-            let r = &mut l.player.survival.random;
-            let Some(&kind) = usize::try_from(r.next_int_bounded(n))
-                .ok()
-                .and_then(|i| effects.get(i))
-            else {
-                return;
-            };
-            let between =
-                |r: &mut LegacyRandom, min: f32, max: f32| r.next_float() * (max - min) + min;
-            let ticks = (between(
-                r,
-                min_duration.calculate(level),
-                max_duration.calculate(level),
-            ) * 20.0
-                + 0.5)
-                .floor() as i32;
-            let amp = ((between(
-                r,
-                min_amplifier.calculate(level),
-                max_amplifier.calculate(level),
-            ) + 0.5)
-                .floor() as i32)
-                .max(0);
-            let instance = crate::effect::EffectInstance::new(kind, ticks, amp);
-            let entity_kind = l.entity.as_ref().kind();
-            let mut host = crate::effect::living::PlayerHost {
-                entity: &mut *l.entity,
-                player: l.player,
-                env: l.env,
-                players: None,
-                names: &[],
-            };
-            crate::effect::consume::add_effect(entity_kind, instance, &mut host);
-        }
+        } => player_apply_mob_effect(
+            l,
+            effects,
+            [min_duration, max_duration],
+            [min_amplifier, max_amplifier],
+            level,
+        ),
         EntityEffect::DamageEntity {
             damage_type,
             min_damage,

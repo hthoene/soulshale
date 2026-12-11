@@ -1,8 +1,8 @@
 //! The double rooms of the monument.
 
 use super::{
-    MonumentRoom, base_black, base_gray, base_light, generate_box_on_fill_only, generate_water_box,
-    lamp_block,
+    MonumentRoom, RoomDefinition, base_black, base_gray, base_light, generate_box_on_fill_only,
+    generate_water_box, lamp_block,
 };
 use crate::structure::StructurePiece;
 use crate::structure::piece::PieceContext;
@@ -207,287 +207,309 @@ impl MonumentRoom {
         let mut definition = room;
 
         for y in (1..=5).step_by(4) {
-            let z = 0;
-            if definition.opens(Direction::South) {
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    2,
-                    y,
-                    z,
-                    2,
-                    y + 2,
-                    z,
-                    light,
-                    light,
-                    false,
-                );
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    5,
-                    y,
-                    z,
-                    5,
-                    y + 2,
-                    z,
-                    light,
-                    light,
-                    false,
-                );
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    3,
-                    y + 2,
-                    z,
-                    4,
-                    y + 2,
-                    z,
-                    light,
-                    light,
-                    false,
-                );
-            } else {
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    0,
-                    y,
-                    z,
-                    7,
-                    y + 2,
-                    z,
-                    light,
-                    light,
-                    false,
-                );
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    0,
-                    y + 1,
-                    z,
-                    7,
-                    y + 1,
-                    z,
-                    gray,
-                    gray,
-                    false,
-                );
-            }
-
-            let z = 7;
-            if definition.opens(Direction::North) {
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    2,
-                    y,
-                    z,
-                    2,
-                    y + 2,
-                    z,
-                    light,
-                    light,
-                    false,
-                );
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    5,
-                    y,
-                    z,
-                    5,
-                    y + 2,
-                    z,
-                    light,
-                    light,
-                    false,
-                );
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    3,
-                    y + 2,
-                    z,
-                    4,
-                    y + 2,
-                    z,
-                    light,
-                    light,
-                    false,
-                );
-            } else {
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    0,
-                    y,
-                    z,
-                    7,
-                    y + 2,
-                    z,
-                    light,
-                    light,
-                    false,
-                );
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    0,
-                    y + 1,
-                    z,
-                    7,
-                    y + 1,
-                    z,
-                    gray,
-                    gray,
-                    false,
-                );
-            }
-
-            let x = 0;
-            if definition.opens(Direction::West) {
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    x,
-                    y,
-                    2,
-                    x,
-                    y + 2,
-                    2,
-                    light,
-                    light,
-                    false,
-                );
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    x,
-                    y,
-                    5,
-                    x,
-                    y + 2,
-                    5,
-                    light,
-                    light,
-                    false,
-                );
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    x,
-                    y + 2,
-                    3,
-                    x,
-                    y + 2,
-                    4,
-                    light,
-                    light,
-                    false,
-                );
-            } else {
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    x,
-                    y,
-                    0,
-                    x,
-                    y + 2,
-                    7,
-                    light,
-                    light,
-                    false,
-                );
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    x,
-                    y + 1,
-                    0,
-                    x,
-                    y + 1,
-                    7,
-                    gray,
-                    gray,
-                    false,
-                );
-            }
-
-            let x = 7;
-            if definition.opens(Direction::East) {
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    x,
-                    y,
-                    2,
-                    x,
-                    y + 2,
-                    2,
-                    light,
-                    light,
-                    false,
-                );
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    x,
-                    y,
-                    5,
-                    x,
-                    y + 2,
-                    5,
-                    light,
-                    light,
-                    false,
-                );
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    x,
-                    y + 2,
-                    3,
-                    x,
-                    y + 2,
-                    4,
-                    light,
-                    light,
-                    false,
-                );
-            } else {
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    x,
-                    y,
-                    0,
-                    x,
-                    y + 2,
-                    7,
-                    light,
-                    light,
-                    false,
-                );
-                self.generate_box(
-                    ctx.level,
-                    chunk_bb,
-                    x,
-                    y + 1,
-                    0,
-                    x,
-                    y + 1,
-                    7,
-                    gray,
-                    gray,
-                    false,
-                );
-            }
-
+            self.double_y_room_walls_ns(ctx, chunk_bb, definition, y);
+            self.double_y_room_walls_we(ctx, chunk_bb, definition, y);
             definition = above;
+        }
+    }
+
+    /// `OceanMonumentDoubleYRoom.postProcess`: the south and north walls of one storey.
+    fn double_y_room_walls_ns(
+        &self,
+        ctx: &mut PieceContext<'_, '_>,
+        chunk_bb: &BoundingBox,
+        definition: &RoomDefinition,
+        y: i32,
+    ) {
+        let (gray, light) = (base_gray(), base_light());
+        let z = 0;
+        if definition.opens(Direction::South) {
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                2,
+                y,
+                z,
+                2,
+                y + 2,
+                z,
+                light,
+                light,
+                false,
+            );
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                5,
+                y,
+                z,
+                5,
+                y + 2,
+                z,
+                light,
+                light,
+                false,
+            );
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                3,
+                y + 2,
+                z,
+                4,
+                y + 2,
+                z,
+                light,
+                light,
+                false,
+            );
+        } else {
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                0,
+                y,
+                z,
+                7,
+                y + 2,
+                z,
+                light,
+                light,
+                false,
+            );
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                0,
+                y + 1,
+                z,
+                7,
+                y + 1,
+                z,
+                gray,
+                gray,
+                false,
+            );
+        }
+
+        let z = 7;
+        if definition.opens(Direction::North) {
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                2,
+                y,
+                z,
+                2,
+                y + 2,
+                z,
+                light,
+                light,
+                false,
+            );
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                5,
+                y,
+                z,
+                5,
+                y + 2,
+                z,
+                light,
+                light,
+                false,
+            );
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                3,
+                y + 2,
+                z,
+                4,
+                y + 2,
+                z,
+                light,
+                light,
+                false,
+            );
+        } else {
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                0,
+                y,
+                z,
+                7,
+                y + 2,
+                z,
+                light,
+                light,
+                false,
+            );
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                0,
+                y + 1,
+                z,
+                7,
+                y + 1,
+                z,
+                gray,
+                gray,
+                false,
+            );
+        }
+    }
+
+    /// `OceanMonumentDoubleYRoom.postProcess`: the west and east walls of one storey.
+    fn double_y_room_walls_we(
+        &self,
+        ctx: &mut PieceContext<'_, '_>,
+        chunk_bb: &BoundingBox,
+        definition: &RoomDefinition,
+        y: i32,
+    ) {
+        let (gray, light) = (base_gray(), base_light());
+        let x = 0;
+        if definition.opens(Direction::West) {
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                x,
+                y,
+                2,
+                x,
+                y + 2,
+                2,
+                light,
+                light,
+                false,
+            );
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                x,
+                y,
+                5,
+                x,
+                y + 2,
+                5,
+                light,
+                light,
+                false,
+            );
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                x,
+                y + 2,
+                3,
+                x,
+                y + 2,
+                4,
+                light,
+                light,
+                false,
+            );
+        } else {
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                x,
+                y,
+                0,
+                x,
+                y + 2,
+                7,
+                light,
+                light,
+                false,
+            );
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                x,
+                y + 1,
+                0,
+                x,
+                y + 1,
+                7,
+                gray,
+                gray,
+                false,
+            );
+        }
+
+        let x = 7;
+        if definition.opens(Direction::East) {
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                x,
+                y,
+                2,
+                x,
+                y + 2,
+                2,
+                light,
+                light,
+                false,
+            );
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                x,
+                y,
+                5,
+                x,
+                y + 2,
+                5,
+                light,
+                light,
+                false,
+            );
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                x,
+                y + 2,
+                3,
+                x,
+                y + 2,
+                4,
+                light,
+                light,
+                false,
+            );
+        } else {
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                x,
+                y,
+                0,
+                x,
+                y + 2,
+                7,
+                light,
+                light,
+                false,
+            );
+            self.generate_box(
+                ctx.level,
+                chunk_bb,
+                x,
+                y + 1,
+                0,
+                x,
+                y + 1,
+                7,
+                gray,
+                gray,
+                false,
+            );
         }
     }
 

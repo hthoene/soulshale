@@ -181,7 +181,7 @@ impl SourceEntity {
 /// feedback, as Paper's `getBukkitSender`. `execute as` changes only the executing entity, so
 /// a player's command stays the player's (its messages and errors go to the player, with its
 /// permissions) whoever it runs as; the console, a function or a plugin running a command as
-/// an entity (a player too) gives `ENTITY`, which a Bukkit layer turns into a proxied sender
+/// an entity (a player too) gives `ENTITY`, which the Open Bukkit Layer turns into a proxied sender
 /// whose messages go to the console.
 fn plugin_sender_kind(kind: &SourceKind, entity: Option<&SourceEntity>) -> (u32, Option<u128>) {
     match (kind, entity) {
@@ -363,97 +363,12 @@ impl soulshale_command::Source for CommandSource {
                 builder.suggest_resource_ids(ids.iter().map(String::as_str));
                 return;
             }
-            suggest::TRIGGERS => {
-                let Some(e) = &self.entity else {
+            _ => {
+                let Some(names) = self.suggest_custom_more(provider, args, builder) else {
                     return;
                 };
-                let holder = if e.is_player() {
-                    e.name.clone()
-                } else {
-                    crate::player_list::Uuid(e.uuid).to_string()
-                };
-                let board = self.global.systems.scoreboard();
-                board
-                    .objectives()
-                    .filter(|o| o.criteria == soulshale_game::scoreboard::CriteriaKind::Trigger)
-                    .filter(|o| board.score(&holder, &o.name).is_some_and(|s| !s.locked))
-                    .map(|o| o.name.clone())
-                    .collect()
+                names
             }
-            suggest::RANDOM_SEQUENCES => self
-                .global
-                .systems
-                .random_sequences()
-                .ids()
-                .map(str::to_owned)
-                .collect(),
-            suggest::BANNED_PLAYERS => access.bans().into_iter().map(|b| b.name).collect(),
-            suggest::BANNED_IPS => access.ip_bans().into_iter().map(|b| b.ip).collect(),
-            suggest::SCHEDULED | suggest::STOPWATCHES => {
-                let ids: Vec<String> = if provider == suggest::SCHEDULED {
-                    let queue = self.global.systems.scheduled();
-                    queue
-                        .ids()
-                        .filter(|id| !id.starts_with('#'))
-                        .map(str::to_owned)
-                        .collect()
-                } else {
-                    let stopwatches = self.global.systems.stopwatches();
-                    stopwatches.ids().map(str::to_owned).collect()
-                };
-                builder.suggest_resource_ids(ids.iter().map(String::as_str));
-                return;
-            }
-            suggest::TEST_INSTANCES => {
-                builder.suggest_resource_ids(
-                    self.registry_entries("minecraft:test_instance")
-                        .iter()
-                        .map(String::as_str),
-                );
-                return;
-            }
-            suggest::SELECTED_PACKS | suggest::UNSELECTED_PACKS => {
-                let packs = &self.global.packs;
-                let repo = packs.repository();
-                if provider == suggest::SELECTED_PACKS {
-                    repo.selected()
-                        .iter()
-                        .map(|id| super::pack_cmd::escape_if_required(id))
-                        .collect()
-                } else {
-                    repo.available()
-                        .filter(|p| {
-                            soulshale_datapack::repository::features_allowed(
-                                &p.features,
-                                &packs.features,
-                            ) && !repo.is_selected(&p.id)
-                        })
-                        .map(|p| super::pack_cmd::escape_if_required(&p.id))
-                        .collect()
-                }
-            }
-            suggest::ADVANCEMENT_CRITERIA => {
-                let set = self.global.systems.advancements();
-                args.identifier("advancement")
-                    .and_then(|id| set.get(set.index(id)?))
-                    .map(|a| a.criteria.iter().map(|c| c.name.clone()).collect())
-                    .unwrap_or_default()
-            }
-            suggest::LEARNABLE_RECIPES => {
-                // The book holds the recipes with displays: special recipes have none.
-                let game = self.game.clone().unwrap_or_else(|| self.global.game());
-                builder.suggest_resource_ids(game.recipes.book.recipe_ids());
-                return;
-            }
-            suggest::TIMELINES => {
-                builder.suggest_resource_ids(
-                    self.registry_entries("minecraft:timeline")
-                        .iter()
-                        .map(String::as_str),
-                );
-                return;
-            }
-            _ => Vec::new(),
         };
         builder.suggest_matching(names.iter().map(String::as_str));
     }
@@ -565,6 +480,113 @@ impl soulshale_command::Source for CommandSource {
 }
 
 impl CommandSource {
+    /// The later providers of `suggest_custom`: their names, or `None` when the provider
+    /// suggested itself.
+    fn suggest_custom_more(
+        &self,
+        provider: &str,
+        args: &soulshale_command::Args,
+        builder: &mut soulshale_command::SuggestionsBuilder<'_>,
+    ) -> Option<Vec<String>> {
+        use soulshale_command::Source as _;
+        use soulshale_game::commands::suggest;
+        let access = &self.global.access;
+        let names: Vec<String> = match provider {
+            suggest::TRIGGERS => {
+                let Some(e) = &self.entity else {
+                    return None;
+                };
+                let holder = if e.is_player() {
+                    e.name.clone()
+                } else {
+                    crate::player_list::Uuid(e.uuid).to_string()
+                };
+                let board = self.global.systems.scoreboard();
+                board
+                    .objectives()
+                    .filter(|o| o.criteria == soulshale_game::scoreboard::CriteriaKind::Trigger)
+                    .filter(|o| board.score(&holder, &o.name).is_some_and(|s| !s.locked))
+                    .map(|o| o.name.clone())
+                    .collect()
+            }
+            suggest::RANDOM_SEQUENCES => self
+                .global
+                .systems
+                .random_sequences()
+                .ids()
+                .map(str::to_owned)
+                .collect(),
+            suggest::BANNED_PLAYERS => access.bans().into_iter().map(|b| b.name).collect(),
+            suggest::BANNED_IPS => access.ip_bans().into_iter().map(|b| b.ip).collect(),
+            suggest::SCHEDULED | suggest::STOPWATCHES => {
+                let ids: Vec<String> = if provider == suggest::SCHEDULED {
+                    let queue = self.global.systems.scheduled();
+                    queue
+                        .ids()
+                        .filter(|id| !id.starts_with('#'))
+                        .map(str::to_owned)
+                        .collect()
+                } else {
+                    let stopwatches = self.global.systems.stopwatches();
+                    stopwatches.ids().map(str::to_owned).collect()
+                };
+                builder.suggest_resource_ids(ids.iter().map(String::as_str));
+                return None;
+            }
+            suggest::TEST_INSTANCES => {
+                builder.suggest_resource_ids(
+                    self.registry_entries("minecraft:test_instance")
+                        .iter()
+                        .map(String::as_str),
+                );
+                return None;
+            }
+            suggest::SELECTED_PACKS | suggest::UNSELECTED_PACKS => {
+                let packs = &self.global.packs;
+                let repo = packs.repository();
+                if provider == suggest::SELECTED_PACKS {
+                    repo.selected()
+                        .iter()
+                        .map(|id| super::pack_cmd::escape_if_required(id))
+                        .collect()
+                } else {
+                    repo.available()
+                        .filter(|p| {
+                            soulshale_datapack::repository::features_allowed(
+                                &p.features,
+                                &packs.features,
+                            ) && !repo.is_selected(&p.id)
+                        })
+                        .map(|p| super::pack_cmd::escape_if_required(&p.id))
+                        .collect()
+                }
+            }
+            suggest::ADVANCEMENT_CRITERIA => {
+                let set = self.global.systems.advancements();
+                args.identifier("advancement")
+                    .and_then(|id| set.get(set.index(id)?))
+                    .map(|a| a.criteria.iter().map(|c| c.name.clone()).collect())
+                    .unwrap_or_default()
+            }
+            suggest::LEARNABLE_RECIPES => {
+                // The book holds the recipes with displays: special recipes have none.
+                let game = self.game.clone().unwrap_or_else(|| self.global.game());
+                builder.suggest_resource_ids(game.recipes.book.recipe_ids());
+                return None;
+            }
+            suggest::TIMELINES => {
+                builder.suggest_resource_ids(
+                    self.registry_entries("minecraft:timeline")
+                        .iter()
+                        .map(String::as_str),
+                );
+                return None;
+            }
+            _ => Vec::new(),
+        };
+        Some(names)
+    }
+
     /// The source as a plugin command sender.
     pub(crate) fn plugin_sender(&self) -> soulshale_plugin_host::Sender {
         let (kind, player) = plugin_sender_kind(&self.kind, self.entity.as_deref());

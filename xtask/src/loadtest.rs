@@ -27,10 +27,13 @@ use serde_json::{Value, json};
 
 use crate::Result;
 pub(crate) use load::{load_sample, load_window};
+use target_run::{prepare_and_ramp, run_settings, stop_target};
 
 mod bots;
 mod charts;
 mod load;
+mod mspt;
+mod target_run;
 #[allow(
     unused_imports,
     reason = "re-exports the split-off items to the sibling modules"
@@ -317,68 +320,8 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
             Ok(())
         };
         let limits = reset.and_then(|()| bench_json(&host, &["limit", target.name(), &o.limits]));
-        let result = limits
-            .as_ref()
-            .map_err(Clone::clone)
-            .and_then(|_| {
-                if target == Target::Soulshale && o.fresh_players {
-                    ssh(
-                        &host,
-                        &format!("systemctl stop {} && rm -rf {PLAYERS}", target.unit()),
-                    )
-                } else {
-                    Ok(())
-                }
-            })
-            .and_then(|()| {
-                if with_plugins {
-                    install_plugins(&host, &plugins)
-                } else {
-                    Ok(())
-                }
-            })
-            .and_then(|()| {
-                if target == Target::Folia {
-                    bench_cmd(
-                        &host,
-                        &["folia-threads", &folia_threads(&limits).to_string()],
-                    )
-                    .map(drop)
-                } else {
-                    Ok(())
-                }
-            })
-            .and_then(|()| deploy_or_restart(target, &o, &host, &bin_dir))
-            .and_then(|()| Session::open(&host, target, &o, &[]))
-            .and_then(|mut session| {
-                let steps = ramp(&o, &mut session);
-                session.close();
-                steps
-            });
-        // The instance is offline mode: never leave it running.
-        let stop = match target {
-            Target::Soulshale => format!("systemctl disable --now {}", target.unit()),
-            _ => format!("systemctl stop {}", target.unit()),
-        };
-        if let Err(e) = ssh(&host, &stop) {
-            eprintln!("warning: cannot stop {}: {e}", target.unit());
-        }
-        if with_plugins {
-            let names: Vec<&str> = plugins.iter().map(|p| p.name.as_str()).collect();
-            if let Err(e) = ssh(
-                &host,
-                &format!("cd {PLUGINS} && rm -rf -- {}", names.join(" ")),
-            ) {
-                eprintln!("warning: cannot remove the plugins from {PLUGINS}: {e}");
-            }
-        }
-        // Always written for Soulshale (at least the profile): a drop-in left behind would
-        // override the rule profile of every later start of the instance, `xtask bench` too.
-        if target == Target::Soulshale
-            && let Err(e) = clear_rules(&host)
-        {
-            eprintln!("warning: cannot remove {RULES_DROPIN}: {e}");
-        }
+        let result = prepare_and_ramp(&host, target, &o, &limits, &plugins, with_plugins, &bin_dir);
+        stop_target(&host, target, &plugins, with_plugins);
         let steps = match result {
             Ok(steps) => steps,
             Err(e) => {
@@ -411,29 +354,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
                 load["host_load"], hw["host_cpus"]
             );
         }
-        // Runs that only walk randomly keep the settings of the runs before movement modes.
-        if o.movements.iter().any(|m| m != "random") {
-            run["settings"]["movement"] = json!(o.movements);
-        }
-        if target == Target::Folia {
-            run["settings"]["folia_tick_threads"] = json!(folia_threads(&limits));
-        }
-        if with_plugins {
-            run["settings"]["plugins"] = plugins.iter().map(|p| p.info.clone()).collect();
-        }
-        if let (Target::Soulshale, Some(binary)) = (target, &o.binary) {
-            run["settings"]["binary"] = json!(binary.display().to_string());
-        }
-        // Runs with rules set are experiments: they neither gate nor become a baseline.
-        let with_rules = target == Target::Soulshale && !o.rules.is_empty();
-        if with_rules {
-            run["settings"]["rules"] = json!(
-                o.rules
-                    .iter()
-                    .map(|(key, value)| format!("{key}={value}"))
-                    .collect::<Vec<_>>()
-            );
-        }
+        let with_rules = run_settings(&mut run, &o, target, &limits, &plugins, with_plugins);
         let file = out_dir.join(format!("{}.json", target.name()));
         let text = serde_json::to_string_pretty(&run).map_err(|e| e.to_string())?;
         crate::write(&file, &text)?;
@@ -1034,89 +955,7 @@ fn aggregate(
     };
     let rss_kib = stats.iter().map(|s| s.1[0]).max().unwrap_or(0);
 
-    let mspt = match target {
-        Target::Soulshale => {
-            let mut ticks: Vec<f64> = d
-                .server
-                .iter()
-                .filter_map(|s| match s {
-                    Sample::Tick(t, ns) if inside(*t) => Some(*ns as f64 / 1e6),
-                    _ => None,
-                })
-                .collect();
-            ticks.sort_by(f64::total_cmp);
-            json!({
-                "source": "tick log",
-                "ticks": ticks.len(),
-                "mean": round(mean(&ticks)),
-                "p50": round(pct(&ticks, 50.0)),
-                "p95": round(pct(&ticks, 95.0)),
-                "p99": round(pct(&ticks, 99.0)),
-                "max": round(ticks.last().copied()),
-            })
-        }
-        Target::Paper | Target::Vanilla => {
-            let windows: Vec<[f64; 4]> = d
-                .server
-                .iter()
-                .filter_map(|s| match s {
-                    Sample::Query(t, v) if inside(*t) => Some(*v),
-                    _ => None,
-                })
-                .collect();
-            let col = |i: usize| -> Vec<f64> {
-                windows
-                    .iter()
-                    .map(|w| w[i])
-                    .filter(|v| v.is_finite())
-                    .collect()
-            };
-            json!({
-                "source": "/tick query, mean of 100-tick windows",
-                "windows": windows.len(),
-                "mean": round(mean(&col(3))),
-                "p50": round(mean(&col(0))),
-                "p95": round(mean(&col(1))),
-                "p99": round(mean(&col(2))),
-                "max": round(col(2).into_iter().reduce(f64::max)),
-            })
-        }
-        Target::Folia => {
-            let windows: Vec<[f64; 5]> = d
-                .server
-                .iter()
-                .filter_map(|s| match s {
-                    Sample::Regions(t, v) if inside(*t) => Some(*v),
-                    _ => None,
-                })
-                .collect();
-            let col = |i: usize| -> Vec<f64> {
-                let mut v: Vec<f64> = windows
-                    .iter()
-                    .map(|w| w[i])
-                    .filter(|v| v.is_finite())
-                    .collect();
-                v.sort_by(f64::total_cmp);
-                v
-            };
-            let worst = col(2);
-            json!({
-                "source": "/tps every 5 s: MSPT of the busiest region",
-                "windows": windows.len(),
-                "mean": round(mean(&worst)),
-                "p50": round(pct(&worst, 50.0)),
-                "p95": round(pct(&worst, 95.0)),
-                "p99": round(pct(&worst, 99.0)),
-                "max": round(worst.last().copied()),
-                "lowest_region_tps": round(mean(&col(0))),
-                "median_region_tps": round(mean(&col(1))),
-                "utilisation_percent": round(mean(&col(3))),
-                "regions": round(mean(&col(4))),
-            })
-        }
-        // Proxies do not tick.
-        _ => json!({ "source": "none" }),
-    };
+    let mspt = mspt::mspt(d, target, from, to);
 
     let reports: Vec<&(f64, Value)> = d.bots.iter().filter(|(t, _)| inside(*t)).collect();
     let samples = |key: &str, after: f64| -> Vec<f64> {
