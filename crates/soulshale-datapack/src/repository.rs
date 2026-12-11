@@ -1000,8 +1000,9 @@ mod tests {
     }
 
     fn mcmeta(extra: &str) -> String {
+        let f = current_format().0;
         format!(
-            r#"{{"pack": {{"description": "test", "min_format": 121, "max_format": 121}}{extra}}}"#
+            r#"{{"pack": {{"description": "test", "min_format": {f}, "max_format": {f}}}{extra}}}"#
         )
     }
 
@@ -1119,13 +1120,16 @@ mod tests {
         assert!(parse_metadata(r#"{"pack": {"min_format": 121, "max_format": 121}}"#).is_err());
         assert!(parse_metadata(r#"{"other": 1}"#).unwrap().is_none());
         assert!(parse_metadata(&mcmeta(r#", "features": {"enabled": ["nope"]}"#)).is_err());
-        let overlays = meta(&mcmeta(
-            r#", "overlays": {"entries": [
-                {"directory": "new", "min_format": 121, "max_format": [121, 5]},
-                {"directory": "later", "min_format": 122, "max_format": 130},
-                {"directory": "any", "min_format": 100, "max_format": 200}
-            ]}"#,
-        ))
+        let f = current_format().0;
+        let overlays = meta(&mcmeta(&format!(
+            r#", "overlays": {{"entries": [
+                {{"directory": "new", "min_format": {f}, "max_format": [{f}, 5]}},
+                {{"directory": "later", "min_format": {}, "max_format": {}}},
+                {{"directory": "any", "min_format": 100, "max_format": 200}}
+            ]}}"#,
+            f + 1,
+            f + 10
+        )))
         .overlays;
         assert_eq!(overlays, ["new", "any"]);
         assert!(
