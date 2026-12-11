@@ -260,21 +260,7 @@ pub fn scenario_from(
     let meta: Value = serde_json::from_str(&read("meta.json")?)
         .map_err(|e| format!("{}/meta.json: {e}", dir.display()))?;
     let state = start.state.as_ref().unwrap_or(&Value::Null);
-    let last_mark = marks(dir)
-        .iter()
-        .map(|m| m.0)
-        .filter(|&t| t >= start.tick && end.is_none_or(|e| t < e))
-        .map(|t| t - start.tick)
-        .max();
-    let max_ticks = max_ticks.map(|m| {
-        last_mark.map_or(m, |t| {
-            m.max(
-                u32::try_from(t)
-                    .unwrap_or(u32::MAX)
-                    .saturating_add(1 + TAIL),
-            )
-        })
-    });
+    let max_ticks = max_ticks_for(dir, start, end, max_ticks);
     let world = std::fs::canonicalize(&start.world)
         .map_err(|e| format!("{}: {e}", start.world.display()))?;
     let mut entities = Vec::new();
@@ -301,26 +287,7 @@ pub fn scenario_from(
     // The tick before which the session is cut.
     let mut cut = None;
     // The players of a checkpoint are there from the start.
-    for player in state["players"].as_array().into_iter().flatten() {
-        let Some(name) = player["name"].as_str() else {
-            continue;
-        };
-        if left_out(name) {
-            continue;
-        }
-        let pos = vec3(&player["pos"]).ok_or_else(|| format!("bad checkpoint player {player}"))?;
-        include(pos);
-        entities.push(json!({
-            "name": name,
-            "type": "minecraft:player",
-            "client": true,
-            "pos": player["pos"],
-            "rot": player["rot"],
-            "game_mode": player["game_mode"],
-            "food": player["food"],
-            "inventory": player["inventory"],
-        }));
-    }
+    checkpoint_players(state, &left_out, &mut include, &mut entities)?;
     for (n, line) in packets.lines().enumerate() {
         let Ok(entry) = serde_json::from_str::<Value>(line) else {
             // The last line of a session that is still running may be incomplete.
@@ -347,16 +314,7 @@ pub fn scenario_from(
                 cut = Some(tick);
                 break;
             }
-            let mut spec = json!({
-                "name": name,
-                "type": "minecraft:player",
-                "client": true,
-                "pos": entry["pos"],
-                "rot": entry["rot"],
-                "game_mode": entry["game_mode"],
-                "food": entry["food"],
-                "inventory": entry["inventory"],
-            });
+            let mut spec = client_player(name, &entry);
             if tick > 1 {
                 spec["join"] = json!(tick);
             }
@@ -382,33 +340,17 @@ pub fn scenario_from(
                 cut = Some(tick);
                 break;
             }
-            let mut action = json!({
-                "tick": tick,
-                "op": "packet",
-                "entity": player,
-                "packet": packet,
-                "data": data,
-            });
-            if let Some(t) = entry["target"].as_str() {
-                let t = if t.starts_with('p') && left_out(t) {
-                    "none"
-                } else {
-                    t
-                };
-                action["target"] = json!(t);
-            }
-            actions.push(action);
+            actions.push(packet_action(
+                &entry,
+                tick,
+                [player, packet, data],
+                &left_out,
+            ));
             last = last.max(tick);
         }
     }
     if entities.is_empty() {
-        if !bedrock.is_empty() && only.is_none_or(|o| bedrock.iter().any(|b| b == o)) {
-            return Err(format!(
-                "{ONLY_BEDROCK} ({}): not compared with Java Vanilla",
-                bedrock.join(", ")
-            ));
-        }
-        return Err(format!("{}: no player joined", dir.display()));
+        return Err(no_player_error(dir, only, &bedrock));
     }
     let mut ticks = match end {
         Some(e) => u32::try_from(e.saturating_sub(start.tick)).unwrap_or(u32::MAX),
@@ -420,7 +362,139 @@ pub fn scenario_from(
         actions.retain(|a| a["tick"].as_u64().is_some_and(|t| t < u64::from(cut)));
         ticks = ticks.min(cut.saturating_sub(1)).max(1);
     }
-    let region = json!([
+    let region = region(min, max);
+    let description = description(dir, only, start, state, cut, &bedrock);
+    Ok(json!({
+        "description": description,
+        "world": {
+            "seed": meta["seed"].as_i64().unwrap_or(0),
+            "snapshot": world.to_string_lossy(),
+            // The edge of the recorded world post-processes in a varying order (#499).
+            "unordered_ticks": true,
+        },
+        // The day count matters for the moon phase only (8 days).
+        "time": state["day_time"]
+            .as_i64()
+            .or_else(|| meta["day_time"].as_i64())
+            .unwrap_or(0)
+            .rem_euclid(24_000 * 8),
+        "weather": recorded(state, &meta, "weather", "clear"),
+        "difficulty": recorded(state, &meta, "difficulty", "normal"),
+        "region": region,
+        "ticks": ticks,
+        "client_tick_end": false,
+        "entities": entities,
+        "actions": actions,
+        "bedrock_players": bedrock,
+    }))
+}
+
+/// The players of the checkpoint `state` (not left out) into `entities` and the region.
+fn checkpoint_players(
+    state: &Value,
+    left_out: &impl Fn(&str) -> bool,
+    include: &mut impl FnMut([f64; 3]) -> bool,
+    entities: &mut Vec<Value>,
+) -> Result<(), String> {
+    for player in state["players"].as_array().into_iter().flatten() {
+        let Some(name) = player["name"].as_str() else {
+            continue;
+        };
+        if left_out(name) {
+            continue;
+        }
+        let pos = vec3(&player["pos"]).ok_or_else(|| format!("bad checkpoint player {player}"))?;
+        include(pos);
+        entities.push(client_player(name, player));
+    }
+    Ok(())
+}
+
+/// The text `key` of the checkpoint `state`, else of the session's `meta`, else `default`.
+fn recorded<'a>(state: &'a Value, meta: &'a Value, key: &str, default: &'a str) -> &'a str {
+    state[key]
+        .as_str()
+        .or_else(|| meta[key].as_str())
+        .unwrap_or(default)
+}
+
+/// The ticks at most (`max_ticks`), enough for the last mark before `end` and a tail.
+fn max_ticks_for(
+    dir: &Path,
+    start: &Start,
+    end: Option<u64>,
+    max_ticks: Option<u32>,
+) -> Option<u32> {
+    let last_mark = marks(dir)
+        .iter()
+        .map(|m| m.0)
+        .filter(|&t| t >= start.tick && end.is_none_or(|e| t < e))
+        .map(|t| t - start.tick)
+        .max();
+    max_ticks.map(|m| {
+        last_mark.map_or(m, |t| {
+            m.max(
+                u32::try_from(t)
+                    .unwrap_or(u32::MAX)
+                    .saturating_add(1 + TAIL),
+            )
+        })
+    })
+}
+
+/// A client player `name` as a scenario entity, from its checkpoint state or join `v`.
+fn client_player(name: &str, v: &Value) -> Value {
+    json!({
+        "name": name,
+        "type": "minecraft:player",
+        "client": true,
+        "pos": v["pos"],
+        "rot": v["rot"],
+        "game_mode": v["game_mode"],
+        "food": v["food"],
+        "inventory": v["inventory"],
+    })
+}
+
+/// The `packet` action of `entry` (`[player, packet, data]`); a left-out target is `none`.
+fn packet_action(
+    entry: &Value,
+    tick: u32,
+    [player, packet, data]: [&str; 3],
+    left_out: &impl Fn(&str) -> bool,
+) -> Value {
+    let mut action = json!({
+        "tick": tick,
+        "op": "packet",
+        "entity": player,
+        "packet": packet,
+        "data": data,
+    });
+    if let Some(t) = entry["target"].as_str() {
+        let t = if t.starts_with('p') && left_out(t) {
+            "none"
+        } else {
+            t
+        };
+        action["target"] = json!(t);
+    }
+    action
+}
+
+/// Why a session without (Java) players has no scenario.
+fn no_player_error(dir: &Path, only: Option<&str>, bedrock: &[String]) -> String {
+    if !bedrock.is_empty() && only.is_none_or(|o| bedrock.iter().any(|b| b == o)) {
+        return format!(
+            "{ONLY_BEDROCK} ({}): not compared with Java Vanilla",
+            bedrock.join(", ")
+        );
+    }
+    format!("{}: no player joined", dir.display())
+}
+
+/// The scenario region around the players' ways `min`..`max`, with its margins.
+fn region(min: [i32; 3], max: [i32; 3]) -> Value {
+    json!([
         [
             min[0] - MARGIN_XZ,
             (min[1] - MARGIN_DOWN).clamp(MIN_Y, MAX_Y),
@@ -431,7 +505,18 @@ pub fn scenario_from(
             (max[1] + MARGIN_UP).clamp(MIN_Y, MAX_Y),
             max[2] + MARGIN_XZ
         ],
-    ]);
+    ])
+}
+
+/// The scenario's description: the recording, where it starts, a cut and left-out players.
+fn description(
+    dir: &Path,
+    only: Option<&str>,
+    start: &Start,
+    state: &Value,
+    cut: Option<u32>,
+    bedrock: &[String],
+) -> String {
     let file_name = dir
         .file_name()
         .and_then(|n| n.to_str())
@@ -462,35 +547,7 @@ pub fn scenario_from(
             bedrock.join(", ")
         );
     }
-    Ok(json!({
-        "description": description,
-        "world": {
-            "seed": meta["seed"].as_i64().unwrap_or(0),
-            "snapshot": world.to_string_lossy(),
-            // The edge of the recorded world post-processes in a varying order (#499).
-            "unordered_ticks": true,
-        },
-        // The day count matters for the moon phase only (8 days).
-        "time": state["day_time"]
-            .as_i64()
-            .or_else(|| meta["day_time"].as_i64())
-            .unwrap_or(0)
-            .rem_euclid(24_000 * 8),
-        "weather": state["weather"]
-            .as_str()
-            .or_else(|| meta["weather"].as_str())
-            .unwrap_or("clear"),
-        "difficulty": state["difficulty"]
-            .as_str()
-            .or_else(|| meta["difficulty"].as_str())
-            .unwrap_or("normal"),
-        "region": region,
-        "ticks": ticks,
-        "client_tick_end": false,
-        "entities": entities,
-        "actions": actions,
-        "bedrock_players": bedrock,
-    }))
+    description
 }
 
 /// The number of blocks of the region around the players' ways `min`..`max`.

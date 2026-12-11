@@ -343,100 +343,102 @@ fn raid_victory(t: &mut Tick<'_, '_>) -> bool {
         .is_some_and(crate::raid::Raid::is_victory)
 }
 
-/// The brain of a villager (`BRAIN_PROVIDER` with `VillagerGoalPackages`).
-pub fn brain_spec(prof: u16, baby: bool) -> BrainSpec {
-    let mut activities = Vec::new();
-    if baby {
-        activities.push(ActivitySpec::with_priorities(
-            Activity::Play,
-            vec![
-                (0, Spec::move_to_target_sink_for(80, 120)),
-                full_look(),
-                (5, spec(Behavior::PlayTag)),
-                (
-                    5,
-                    Spec::run_one_if(
-                        &[(M::VisibleVillagerBabies, S::ValueAbsent)],
-                        vec![
-                            (interact_with(is_villager), 2),
-                            (interact_with(is_cat), 1),
-                            (stroll(SPEED), 1),
-                            (Spec::walk_to_look_target(SPEED, 2), 1),
-                            (jump_on_bed(), 2),
-                            (Spec::do_nothing(20, 40), 2),
-                        ],
-                    ),
+/// `VillagerGoalPackages.getPlayPackage`.
+fn play_package() -> ActivitySpec {
+    ActivitySpec::with_priorities(
+        Activity::Play,
+        vec![
+            (0, Spec::move_to_target_sink_for(80, 120)),
+            full_look(),
+            (5, spec(Behavior::PlayTag)),
+            (
+                5,
+                Spec::run_one_if(
+                    &[(M::VisibleVillagerBabies, S::ValueAbsent)],
+                    vec![
+                        (interact_with(is_villager), 2),
+                        (interact_with(is_cat), 1),
+                        (stroll(SPEED), 1),
+                        (Spec::walk_to_look_target(SPEED, 2), 1),
+                        (jump_on_bed(), 2),
+                        (Spec::do_nothing(20, 40), 2),
+                    ],
                 ),
-                (99, spec(Behavior::UpdateSchedule)),
-            ],
-        ));
-    } else {
-        let farmer = prof == profession::FARMER;
-        activities.push(
-            ActivitySpec::with_priorities(
-                Activity::Work,
-                vec![
-                    minimal_look(),
+            ),
+            (99, spec(Behavior::UpdateSchedule)),
+        ],
+    )
+}
+
+/// `VillagerGoalPackages.getWorkPackage`.
+fn work_package(prof: u16) -> ActivitySpec {
+    let farmer = prof == profession::FARMER;
+    ActivitySpec::with_priorities(
+        Activity::Work,
+        vec![
+            minimal_look(),
+            (
+                5,
+                Spec::run_one(vec![
                     (
-                        5,
-                        Spec::run_one(vec![
-                            (
-                                spec(Behavior::WorkAtPoi {
-                                    composter: farmer,
-                                    last_check: 0,
-                                }),
-                                7,
-                            ),
-                            (
-                                Spec::of(bh::Behavior::StrollAroundPoi {
-                                    memory: M::JobSite,
-                                    speed: 0.4,
-                                    max_dist: 4,
-                                    next_ok: 0,
-                                }),
-                                2,
-                            ),
-                            (
-                                Spec::of(bh::Behavior::StrollToPoi {
-                                    memory: M::JobSite,
-                                    speed: 0.4,
-                                    close: 1,
-                                    max_dist: 10,
-                                    next_ok: 0,
-                                }),
-                                5,
-                            ),
-                            (spec(Behavior::StrollToPoiList { next_ok: 0 }), 5),
-                            (
-                                spec(Behavior::HarvestFarmland {
-                                    target: None,
-                                    next_ok: 0,
-                                    worked: 0,
-                                }),
-                                if farmer { 2 } else { 5 },
-                            ),
-                            (
-                                spec(Behavior::UseBonemeal {
-                                    crop: None,
-                                    next_cycle: 0,
-                                    last_session: 0,
-                                    worked: 0,
-                                }),
-                                if farmer { 4 } else { 7 },
-                            ),
-                        ]),
+                        spec(Behavior::WorkAtPoi {
+                            composter: farmer,
+                            last_check: 0,
+                        }),
+                        7,
                     ),
-                    (10, show_trades()),
-                    (10, set_look_and_interact()),
-                    (2, walk_to_memory(M::JobSite, SPEED, 9, 100, 1200)),
-                    (3, give_gift()),
-                    (99, spec(Behavior::UpdateSchedule)),
-                ],
-            )
-            .requires(&[(M::JobSite, S::ValuePresent)]),
-        );
-    }
-    activities.push(ActivitySpec::with_priorities(
+                    (
+                        Spec::of(bh::Behavior::StrollAroundPoi {
+                            memory: M::JobSite,
+                            speed: 0.4,
+                            max_dist: 4,
+                            next_ok: 0,
+                        }),
+                        2,
+                    ),
+                    (
+                        Spec::of(bh::Behavior::StrollToPoi {
+                            memory: M::JobSite,
+                            speed: 0.4,
+                            close: 1,
+                            max_dist: 10,
+                            next_ok: 0,
+                        }),
+                        5,
+                    ),
+                    (spec(Behavior::StrollToPoiList { next_ok: 0 }), 5),
+                    (
+                        spec(Behavior::HarvestFarmland {
+                            target: None,
+                            next_ok: 0,
+                            worked: 0,
+                        }),
+                        if farmer { 2 } else { 5 },
+                    ),
+                    (
+                        spec(Behavior::UseBonemeal {
+                            crop: None,
+                            next_cycle: 0,
+                            last_session: 0,
+                            worked: 0,
+                        }),
+                        if farmer { 4 } else { 7 },
+                    ),
+                ]),
+            ),
+            (10, show_trades()),
+            (10, set_look_and_interact()),
+            (2, walk_to_memory(M::JobSite, SPEED, 9, 100, 1200)),
+            (3, give_gift()),
+            (99, spec(Behavior::UpdateSchedule)),
+        ],
+    )
+    .requires(&[(M::JobSite, S::ValuePresent)])
+}
+
+/// `VillagerGoalPackages.getCorePackage`.
+fn core_package() -> ActivitySpec {
+    ActivitySpec::with_priorities(
         Activity::Core,
         vec![
             (0, Spec::swim(0.8)),
@@ -489,47 +491,53 @@ pub fn brain_spec(prof: u16, baby: bool) -> BrainSpec {
             (10, spec(Behavior::AssignProfession)),
             (10, spec(Behavior::ResetProfession)),
         ],
-    ));
-    activities.push(
-        ActivitySpec::with_priorities(
-            Activity::Meet,
-            vec![
-                (
-                    2,
-                    Spec::trigger_one_shuffled(vec![
-                        (
-                            Spec::of(bh::Behavior::StrollAroundPoi {
-                                memory: M::MeetingPoint,
-                                speed: 0.4,
-                                max_dist: 40,
-                                next_ok: 0,
-                            }),
-                            2,
-                        ),
-                        (spec(Behavior::SocializeAtBell), 2),
-                    ]),
-                ),
-                (10, show_trades()),
-                (10, set_look_and_interact()),
-                (2, walk_to_memory(M::MeetingPoint, SPEED, 6, 100, 200)),
-                (3, give_gift()),
-                (
-                    3,
-                    spec(Behavior::ValidatePoi {
-                        memory: M::MeetingPoint,
-                    }),
-                ),
-                (
-                    3,
-                    gate_exit(&[M::InteractionTarget], spec(Behavior::TradeWithVillager)),
-                ),
-                full_look(),
-                (99, spec(Behavior::UpdateSchedule)),
-            ],
-        )
-        .requires(&[(M::MeetingPoint, S::ValuePresent)]),
-    );
-    activities.push(ActivitySpec::with_priorities(
+    )
+}
+
+/// `VillagerGoalPackages.getMeetPackage`.
+fn meet_package() -> ActivitySpec {
+    ActivitySpec::with_priorities(
+        Activity::Meet,
+        vec![
+            (
+                2,
+                Spec::trigger_one_shuffled(vec![
+                    (
+                        Spec::of(bh::Behavior::StrollAroundPoi {
+                            memory: M::MeetingPoint,
+                            speed: 0.4,
+                            max_dist: 40,
+                            next_ok: 0,
+                        }),
+                        2,
+                    ),
+                    (spec(Behavior::SocializeAtBell), 2),
+                ]),
+            ),
+            (10, show_trades()),
+            (10, set_look_and_interact()),
+            (2, walk_to_memory(M::MeetingPoint, SPEED, 6, 100, 200)),
+            (3, give_gift()),
+            (
+                3,
+                spec(Behavior::ValidatePoi {
+                    memory: M::MeetingPoint,
+                }),
+            ),
+            (
+                3,
+                gate_exit(&[M::InteractionTarget], spec(Behavior::TradeWithVillager)),
+            ),
+            full_look(),
+            (99, spec(Behavior::UpdateSchedule)),
+        ],
+    )
+    .requires(&[(M::MeetingPoint, S::ValuePresent)])
+}
+
+/// `VillagerGoalPackages.getRestPackage`.
+fn rest_package() -> ActivitySpec {
+    ActivitySpec::with_priorities(
         Activity::Rest,
         vec![
             (2, walk_to_memory(M::Home, SPEED, 1, 150, 1200)),
@@ -550,8 +558,12 @@ pub fn brain_spec(prof: u16, baby: bool) -> BrainSpec {
             minimal_look(),
             (99, spec(Behavior::UpdateSchedule)),
         ],
-    ));
-    activities.push(ActivitySpec::with_priorities(
+    )
+}
+
+/// `VillagerGoalPackages.getIdlePackage`.
+fn idle_package() -> ActivitySpec {
+    ActivitySpec::with_priorities(
         Activity::Idle,
         vec![
             (
@@ -580,9 +592,13 @@ pub fn brain_spec(prof: u16, baby: bool) -> BrainSpec {
             full_look(),
             (99, spec(Behavior::UpdateSchedule)),
         ],
-    ));
+    )
+}
+
+/// `VillagerGoalPackages.getPanicPackage`.
+fn panic_package() -> ActivitySpec {
     let runaway = SPEED * 1.5;
-    activities.push(ActivitySpec::with_priorities(
+    ActivitySpec::with_priorities(
         Activity::Panic,
         vec![
             (0, spec(Behavior::CalmDown)),
@@ -601,8 +617,12 @@ pub fn brain_spec(prof: u16, baby: bool) -> BrainSpec {
             ),
             minimal_look(),
         ],
-    ));
-    activities.push(ActivitySpec::with_priorities(
+    )
+}
+
+/// `VillagerGoalPackages.getPreRaidPackage`.
+fn pre_raid_package() -> ActivitySpec {
+    ActivitySpec::with_priorities(
         Activity::PreRaid,
         vec![
             (0, spec(Behavior::RingBell)),
@@ -616,8 +636,12 @@ pub fn brain_spec(prof: u16, baby: bool) -> BrainSpec {
             minimal_look(),
             (99, spec(Behavior::ResetRaidStatus)),
         ],
-    ));
-    activities.push(ActivitySpec::with_priorities(
+    )
+}
+
+/// `VillagerGoalPackages.getRaidPackage`.
+fn raid_package() -> ActivitySpec {
+    ActivitySpec::with_priorities(
         Activity::Raid,
         vec![
             (
@@ -645,8 +669,12 @@ pub fn brain_spec(prof: u16, baby: bool) -> BrainSpec {
             minimal_look(),
             (99, spec(Behavior::ResetRaidStatus)),
         ],
-    ));
-    activities.push(ActivitySpec::with_priorities(
+    )
+}
+
+/// `VillagerGoalPackages.getHidePackage`.
+fn hide_package() -> ActivitySpec {
+    ActivitySpec::with_priorities(
         Activity::Hide,
         vec![
             (
@@ -666,7 +694,25 @@ pub fn brain_spec(prof: u16, baby: bool) -> BrainSpec {
             ),
             minimal_look(),
         ],
-    ));
+    )
+}
+
+/// The brain of a villager (`BRAIN_PROVIDER` with `VillagerGoalPackages`).
+pub fn brain_spec(prof: u16, baby: bool) -> BrainSpec {
+    let mut activities = Vec::new();
+    if baby {
+        activities.push(play_package());
+    } else {
+        activities.push(work_package(prof));
+    }
+    activities.push(core_package());
+    activities.push(meet_package());
+    activities.push(rest_package());
+    activities.push(idle_package());
+    activities.push(panic_package());
+    activities.push(pre_raid_package());
+    activities.push(raid_package());
+    activities.push(hide_package());
     BrainSpec {
         memories: vec![
             M::Home,

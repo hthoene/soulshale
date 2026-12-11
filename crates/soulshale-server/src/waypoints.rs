@@ -666,6 +666,22 @@ impl Waypoints {
             return;
         }
 
+        self.send_pairs(entities, compute, tap, &now, &changed, &changed_slots);
+        self.players = now;
+    }
+
+    /// The pair updates of the players that `changed`: each receiver's packets as one batch,
+    /// built in parallel over the receivers.
+    #[inline]
+    fn send_pairs(
+        &mut self,
+        entities: &Entities,
+        compute: &Compute,
+        tap: &PacketTap,
+        now: &[Option<(EntityId, Snapshot)>],
+        changed: &[bool],
+        changed_slots: &[u32],
+    ) {
         let threshold = entities
             .all_players()
             .next()
@@ -691,12 +707,12 @@ impl Waypoints {
                 })
             })
             .collect();
-        let fast = Fast::new(&now, &self.players, &changed);
+        let fast = Fast::new(now, &self.players, changed);
         let ctx = PairCtx {
-            now: &now,
+            now,
             before: &self.players,
-            changed: &changed,
-            changed_slots: &changed_slots,
+            changed,
+            changed_slots,
             sources: &sources,
             fast: &fast,
             frames: &frames,
@@ -749,7 +765,6 @@ impl Waypoints {
             }
         });
         drop(rows);
-        self.players = now;
     }
 
     /// Drops the player or mob in `slot`: untracks its connections both ways and frees the slot.

@@ -214,24 +214,7 @@ impl EntityPredicate {
                     EntityPart::Passenger(Box::new(EntityPredicate::parse(value)?))
                 }
                 "minecraft:effects" => EntityPart::Effects(MobEffectsPredicate::parse(value)?),
-                "minecraft:components" => {
-                    want_entity_nbt();
-                    let mut out = Vec::new();
-                    for (k, v) in object(value)? {
-                        let name = qualify(k);
-                        let expected = match v {
-                            // Registry holders (variants) by id.
-                            Value::String(s) if name.contains('/') => {
-                                Some(soulshale_nbt::Tag::String(qualify(s)))
-                            }
-                            other => {
-                                normalized_component(&name, &crate::item_nbt::json_to_nbt(other))
-                            }
-                        };
-                        out.push((name, expected));
-                    }
-                    EntityPart::Components(out)
-                }
+                "minecraft:components" => Self::components(value)?,
                 "minecraft:predicates" => {
                     want_entity_nbt();
                     let mut out = Vec::new();
@@ -259,22 +242,7 @@ impl EntityPredicate {
                     };
                     EntityPart::Tags([list("any_of")?, list("all_of")?, list("none_of")?])
                 }
-                "minecraft:movement" => {
-                    let o = object(value)?;
-                    let mut b = [Bounds::default(); 7];
-                    for (slot, key) in b.iter_mut().zip([
-                        "x",
-                        "y",
-                        "z",
-                        "speed",
-                        "horizontal_speed",
-                        "vertical_speed",
-                        "fall_distance",
-                    ]) {
-                        *slot = Bounds::field(o, key)?;
-                    }
-                    EntityPart::Movement(b)
-                }
+                "minecraft:movement" => Self::movement(value)?,
                 "minecraft:periodic_tick" => EntityPart::PeriodicTick(
                     value
                         .as_i64()
@@ -330,6 +298,42 @@ impl EntityPredicate {
             });
         }
         Ok(EntityPredicate(parts))
+    }
+
+    /// The `minecraft:components` sub-predicate.
+    fn components(value: &Value) -> Res<EntityPart> {
+        want_entity_nbt();
+        let mut out = Vec::new();
+        for (k, v) in object(value)? {
+            let name = qualify(k);
+            let expected = match v {
+                // Registry holders (variants) by id.
+                Value::String(s) if name.contains('/') => {
+                    Some(soulshale_nbt::Tag::String(qualify(s)))
+                }
+                other => normalized_component(&name, &crate::item_nbt::json_to_nbt(other)),
+            };
+            out.push((name, expected));
+        }
+        Ok(EntityPart::Components(out))
+    }
+
+    /// The `minecraft:movement` sub-predicate.
+    fn movement(value: &Value) -> Res<EntityPart> {
+        let o = object(value)?;
+        let mut b = [Bounds::default(); 7];
+        for (slot, key) in b.iter_mut().zip([
+            "x",
+            "y",
+            "z",
+            "speed",
+            "horizontal_speed",
+            "vertical_speed",
+            "fall_distance",
+        ]) {
+            *slot = Bounds::field(o, key)?;
+        }
+        Ok(EntityPart::Movement(b))
     }
 
     /// Whether every part is evaluated, also of the nested predicates.

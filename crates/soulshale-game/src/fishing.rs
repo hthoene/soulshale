@@ -374,61 +374,14 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
     let mut data_dirty = false;
     match b.state {
         HookState::Flying => {
-            if b.hooked.is_some() {
-                set_velocity(t, Vec3::ZERO);
-                b.state = HookState::HookedInEntity;
+            let Some(dirty) = tick_flying(t, &d, &mut b, pos, aabb, in_water, &mut v) else {
                 store(t, d, b, &own);
                 return;
-            }
-            if in_water {
-                set_velocity(t, v.multiply(0.3, 0.2, 0.3));
-                b.state = HookState::Bobbing;
-                store(t, d, b, &own);
-                return;
-            }
-            // `checkCollision`: the first block or entity on the way.
-            match find_hit(t, &d, pos, v, aabb) {
-                Hit::Entity(target) => {
-                    // `Projectile.onHit`: a `#redirectable_projectile` it hits flies off along
-                    // the owner's look.
-                    crate::mob::attack::aim_deflect(t.ents, target, d.owner, d.owner);
-                    b.hooked = Some(target);
-                    b.hooked_network = t.ents.store.get(target).map_or(0, |e| e.network_id().0 + 1);
-                    data_dirty = true;
-                }
-                Hit::Block(block, at) => {
-                    // `Projectile.onHitBlock`: the block's `onProjectileHit` (target blocks,
-                    // bells, dripleaves, …) first.
-                    missile::hit_block(t.level, t.cx, t.id, block, at);
-                    // `onHitBlock`: `normalize().scale(hitResult.distanceTo(this))`, a squared
-                    // distance.
-                    let len = v.length();
-                    v = if len < 1.0e-5 {
-                        Vec3::ZERO
-                    } else {
-                        Vec3::new(v.x / len, v.y / len, v.z / len) * at.distance_to_sqr(pos)
-                    };
-                }
-                Hit::Miss => {}
-            }
+            };
+            data_dirty = dirty;
         }
         HookState::HookedInEntity => {
-            let target = b
-                .hooked
-                .and_then(|h| t.ents.store.get(h).map(|e| (e.pos(), e.dims().height)));
-            match target {
-                Some((p, h)) if alive(t.ents, b.hooked) => {
-                    if let Some(mut e) = t.ents.store.get_mut(id) {
-                        e.set_pos(Vec3::new(p.x, p.y + f64::from(h) * 0.8, p.z));
-                    }
-                }
-                _ => {
-                    b.hooked = None;
-                    b.hooked_network = 0;
-                    b.state = HookState::Flying;
-                    data_dirty = true;
-                }
-            }
+            data_dirty = follow_hooked(t, &mut b);
             store(t, d, b, &own);
             if data_dirty && let Some(mut e) = t.ents.store.get_mut(id) {
                 e.mark_data_dirty();
@@ -490,19 +443,7 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
         if vertical { 0.0 } else { v.y },
         if z_hit { 0.0 } else { v.z },
     );
-    // `updateRotation`.
-    let h = (after.x * after.x + after.z * after.z).sqrt();
-    let new_rot = Rotation {
-        y_rot: crate::mob::projectile::lerp_rotation(
-            rot.y_rot,
-            crate::mob::atan2_deg(after.x, after.z) as f32,
-        ),
-        x_rot: crate::mob::projectile::lerp_rotation(
-            rot.x_rot,
-            crate::mob::atan2_deg(after.y, h) as f32,
-        ),
-        y_head_rot: 0.0,
-    };
+    let new_rot = update_rotation(rot, after);
     if b.state == HookState::Flying && (landed || x_hit || z_hit) {
         after = Vec3::ZERO;
     }
@@ -517,6 +458,98 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
         }
     }
     store(t, d, b, &own);
+}
+
+/// The `Flying` state of `FishingHook.tick`: hooked or in water it changes the state and
+/// the tick ends (`None`); otherwise the first hit on the way. `Some(data_dirty)`.
+#[inline]
+fn tick_flying(
+    t: &mut MissileTick<'_, '_>,
+    d: &MissileData,
+    b: &mut Bobber,
+    pos: Vec3,
+    aabb: Aabb,
+    in_water: bool,
+    v: &mut Vec3,
+) -> Option<bool> {
+    let mut dirty = false;
+    if b.hooked.is_some() {
+        set_velocity(t, Vec3::ZERO);
+        b.state = HookState::HookedInEntity;
+        return None;
+    }
+    if in_water {
+        set_velocity(t, v.multiply(0.3, 0.2, 0.3));
+        b.state = HookState::Bobbing;
+        return None;
+    }
+    // `checkCollision`: the first block or entity on the way.
+    match find_hit(t, d, pos, *v, aabb) {
+        Hit::Entity(target) => {
+            // `Projectile.onHit`: a `#redirectable_projectile` it hits flies off along
+            // the owner's look.
+            crate::mob::attack::aim_deflect(t.ents, target, d.owner, d.owner);
+            b.hooked = Some(target);
+            b.hooked_network = t.ents.store.get(target).map_or(0, |e| e.network_id().0 + 1);
+            dirty = true;
+        }
+        Hit::Block(block, at) => {
+            // `Projectile.onHitBlock`: the block's `onProjectileHit` (target blocks,
+            // bells, dripleaves, …) first.
+            missile::hit_block(t.level, t.cx, t.id, block, at);
+            // `onHitBlock`: `normalize().scale(hitResult.distanceTo(this))`, a squared
+            // distance.
+            let len = v.length();
+            *v = if len < 1.0e-5 {
+                Vec3::ZERO
+            } else {
+                Vec3::new(v.x / len, v.y / len, v.z / len) * at.distance_to_sqr(pos)
+            };
+        }
+        Hit::Miss => {}
+    }
+    Some(dirty)
+}
+
+/// The `HookedInEntity` state of `FishingHook.tick`: the hook sits on the hooked entity, or
+/// flies again once it is gone. Whether the entity data changed.
+#[inline]
+fn follow_hooked(t: &mut MissileTick<'_, '_>, b: &mut Bobber) -> bool {
+    let mut dirty = false;
+    let target = b
+        .hooked
+        .and_then(|h| t.ents.store.get(h).map(|e| (e.pos(), e.dims().height)));
+    match target {
+        Some((p, h)) if alive(t.ents, b.hooked) => {
+            if let Some(mut e) = t.ents.store.get_mut(t.id) {
+                e.set_pos(Vec3::new(p.x, p.y + f64::from(h) * 0.8, p.z));
+            }
+        }
+        _ => {
+            b.hooked = None;
+            b.hooked_network = 0;
+            b.state = HookState::Flying;
+            dirty = true;
+        }
+    }
+    dirty
+}
+
+/// `updateRotation`: the rotation turned towards the motion `after`.
+#[inline]
+fn update_rotation(rot: Rotation, after: Vec3) -> Rotation {
+    let h = (after.x * after.x + after.z * after.z).sqrt();
+    Rotation {
+        y_rot: crate::mob::projectile::lerp_rotation(
+            rot.y_rot,
+            crate::mob::atan2_deg(after.x, after.z) as f32,
+        ),
+        x_rot: crate::mob::projectile::lerp_rotation(
+            rot.x_rot,
+            crate::mob::atan2_deg(after.y, h) as f32,
+        ),
+        y_head_rot: 0.0,
+    }
 }
 
 /// `pullEntity`: a tenth of `delta` (the hook to its owner) onto the entity's motion; only

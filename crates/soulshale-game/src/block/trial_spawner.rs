@@ -1041,6 +1041,55 @@ fn set_state(level: &mut Level, pos: BlockPos, state: TrialState) {
     }
 }
 
+/// `TrialSpawnerState.tickAndGetNext` of an active spawner: spawns its mobs until it is done.
+fn tick_active(
+    level: &mut Level,
+    pos: BlockPos,
+    state: TrialState,
+    game_time: i64,
+    config: &TrialConfig,
+) -> TrialState {
+    if !can_spawn_in_level(level) {
+        if let Some(s) = spawner_mut(level, pos) {
+            s.reset_statistics();
+        }
+        return TrialState::WaitingForPlayers;
+    }
+    if !has_mob_to_spawn(level, pos) {
+        return TrialState::Inactive;
+    }
+    let additional = spawner_mut(level, pos).map_or(0, |s| s.additional_players());
+    try_detect_players(level, pos, state);
+    if spawner_mut(level, pos).is_some_and(|s| s.ominous) {
+        spawn_ominous_item_spawner(level, pos);
+    }
+    let Some(s) = spawner_mut(level, pos) else {
+        return state;
+    };
+    if s.finished_spawning(config, additional) {
+        if s.current_mobs.is_empty() {
+            s.cooldown_ends_at = game_time + i64::from(s.target_cooldown_length);
+            s.total_mobs_spawned = 0;
+            s.next_mob_spawns_at = 0;
+            return TrialState::WaitingForRewardEjection;
+        }
+    } else if s.ready_to_spawn(game_time, config, additional)
+        && let Some((uuid, id)) = spawn_mob(level, pos)
+    {
+        let next = config.spawn_potentials.get_random(level.random()).cloned();
+        if let Some(s) = spawner_mut(level, pos) {
+            s.current_mobs.push((uuid, Some(id)));
+            s.total_mobs_spawned += 1;
+            s.next_mob_spawns_at = game_time + i64::from(config.ticks_between_spawn);
+            if let Some(next) = next {
+                s.next_spawn_data = Some(next);
+            }
+        }
+        mark_updated(level, pos);
+    }
+    state
+}
+
 /// `TrialSpawnerState.tickAndGetNext`.
 fn tick_and_get_next(level: &mut Level, pos: BlockPos, state: TrialState) -> TrialState {
     let game_time = level.game_time();
@@ -1087,47 +1136,7 @@ fn tick_and_get_next(level: &mut Level, pos: BlockPos, state: TrialState) -> Tri
                 }
             }
         }
-        TrialState::Active => {
-            if !can_spawn_in_level(level) {
-                if let Some(s) = spawner_mut(level, pos) {
-                    s.reset_statistics();
-                }
-                return TrialState::WaitingForPlayers;
-            }
-            if !has_mob_to_spawn(level, pos) {
-                return TrialState::Inactive;
-            }
-            let additional = spawner_mut(level, pos).map_or(0, |s| s.additional_players());
-            try_detect_players(level, pos, state);
-            if spawner_mut(level, pos).is_some_and(|s| s.ominous) {
-                spawn_ominous_item_spawner(level, pos);
-            }
-            let Some(s) = spawner_mut(level, pos) else {
-                return state;
-            };
-            if s.finished_spawning(&config, additional) {
-                if s.current_mobs.is_empty() {
-                    s.cooldown_ends_at = game_time + i64::from(s.target_cooldown_length);
-                    s.total_mobs_spawned = 0;
-                    s.next_mob_spawns_at = 0;
-                    return TrialState::WaitingForRewardEjection;
-                }
-            } else if s.ready_to_spawn(game_time, &config, additional)
-                && let Some((uuid, id)) = spawn_mob(level, pos)
-            {
-                let next = config.spawn_potentials.get_random(level.random()).cloned();
-                if let Some(s) = spawner_mut(level, pos) {
-                    s.current_mobs.push((uuid, Some(id)));
-                    s.total_mobs_spawned += 1;
-                    s.next_mob_spawns_at = game_time + i64::from(config.ticks_between_spawn);
-                    if let Some(next) = next {
-                        s.next_spawn_data = Some(next);
-                    }
-                }
-                mark_updated(level, pos);
-            }
-            state
-        }
+        TrialState::Active => tick_active(level, pos, state, game_time, &config),
         TrialState::WaitingForRewardEjection => {
             if s.ready_to_open_shutter(game_time) {
                 level.play_block_sound(

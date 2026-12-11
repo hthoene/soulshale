@@ -95,24 +95,7 @@ pub fn run(players: usize, mode: Mode) -> Result<Vec<(String, Stream)>, String> 
     let mut world = ServerWorld::with_scheduler(&scenario.world, scheduler)?;
     let block = |s: &str| parse_state(s);
     let target_lane = lanes_i - 1;
-    // The lanes' blocks: one kind per lane, walls in some, none in the placer's target lane.
-    for row in 0..rows_i {
-        let x = 1 + row * ROW;
-        for lane in 0..lanes_i - 1 {
-            let kind = match lane % 4 {
-                0 => "minecraft:stone_pressure_plate",
-                1 => "minecraft:tripwire",
-                2 => "minecraft:sweet_berry_bush[age=3]",
-                _ => "minecraft:fire",
-            };
-            world.set_block_raw(BlockPos::new(x + 3, -60, lane), block(kind)?);
-            if lane % 8 == 6 {
-                for y in [-60, -59] {
-                    world.set_block_raw(BlockPos::new(x + 7, y, lane), block("minecraft:stone")?);
-                }
-            }
-        }
-    }
+    lane_blocks(&mut world, rows_i, lanes_i)?;
     // A sticky piston beside lane 0 pushes stone into it while its redstone block is there.
     world.place_block(
         BlockPos::new(6, -60, -2),
@@ -148,32 +131,7 @@ pub fn run(players: usize, mode: Mode) -> Result<Vec<(String, Stream)>, String> 
     let mut streams: Vec<(String, Stream)> = Vec::new();
     for tick in 0..TICKS {
         // The clients accept the server's teleports (the join's, turned back moves).
-        for (i, spec) in entities.iter().enumerate() {
-            let id = world.player_id(&spec.name)?;
-            let pending = world
-                .server_mut()
-                .world(soulshale_server::WorldId(0))
-                .level()
-                .entities
-                .player(id)
-                .and_then(|p| p.connection.movement.pending_teleport());
-            if let Some((teleport, to)) = pending {
-                world.send_packet(
-                    &spec.name,
-                    ServerboundPlay::AcceptTeleportation(AcceptTeleportation {
-                        id: teleport,
-                        x: to.x,
-                        y: to.y,
-                        z: to.z,
-                        y_rot: 0.0,
-                        x_rot: 0.0,
-                    }),
-                )?;
-                if let Some(p) = pos.get_mut(i) {
-                    *p = to;
-                }
-            }
-        }
+        accept_teleports(&mut world, &entities, &mut pos)?;
         let forwards = tick < TICKS / 2;
         let step = if forwards { SPEED } else { -SPEED };
         // The placer puts stone into the cell the target walker enters now.
@@ -226,6 +184,64 @@ pub fn run(players: usize, mode: Mode) -> Result<Vec<(String, Stream)>, String> 
         }
     }
     Ok(streams)
+}
+
+/// The lanes' blocks: one kind per lane, walls in some, none in the placer's target lane.
+fn lane_blocks(world: &mut ServerWorld, rows_i: i32, lanes_i: i32) -> Result<(), String> {
+    let block = |s: &str| parse_state(s);
+    for row in 0..rows_i {
+        let x = 1 + row * ROW;
+        for lane in 0..lanes_i - 1 {
+            let kind = match lane % 4 {
+                0 => "minecraft:stone_pressure_plate",
+                1 => "minecraft:tripwire",
+                2 => "minecraft:sweet_berry_bush[age=3]",
+                _ => "minecraft:fire",
+            };
+            world.set_block_raw(BlockPos::new(x + 3, -60, lane), block(kind)?);
+            if lane % 8 == 6 {
+                for y in [-60, -59] {
+                    world.set_block_raw(BlockPos::new(x + 7, y, lane), block("minecraft:stone")?);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The clients accept the server's teleports (the join's, turned back moves); `pos` follows.
+fn accept_teleports(
+    world: &mut ServerWorld,
+    entities: &[EntitySpec],
+    pos: &mut [Vec3],
+) -> Result<(), String> {
+    for (i, spec) in entities.iter().enumerate() {
+        let id = world.player_id(&spec.name)?;
+        let pending = world
+            .server_mut()
+            .world(soulshale_server::WorldId(0))
+            .level()
+            .entities
+            .player(id)
+            .and_then(|p| p.connection.movement.pending_teleport());
+        if let Some((teleport, to)) = pending {
+            world.send_packet(
+                &spec.name,
+                ServerboundPlay::AcceptTeleportation(AcceptTeleportation {
+                    id: teleport,
+                    x: to.x,
+                    y: to.y,
+                    z: to.z,
+                    y_rot: 0.0,
+                    x_rot: 0.0,
+                }),
+            )?;
+            if let Some(p) = pos.get_mut(i) {
+                *p = to;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The packet `id + body` with what differs between runs by itself set to fixed values: the

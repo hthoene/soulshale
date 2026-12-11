@@ -51,8 +51,7 @@ missing_debug_implementations = "warn"
 
 [lints.clippy]
 undocumented_unsafe_blocks = "warn"
-# Clean code (#502). `cargo xtask lints` runs clippy and holds every warning against the committed
-# baseline `lint-baseline.toml`: existing debt may only shrink, new warnings fail the check.
+# Clean code (#502). `cargo xtask lints` runs clippy and fails on any warning.
 # Crash points: a server must keep running (tests are exempt, see clippy.toml).
 panic = "warn"
 todo = "warn"

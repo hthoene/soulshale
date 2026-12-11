@@ -167,6 +167,14 @@ pub(super) fn one_shot(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) -> bool
             brain(t).set(M::LookTarget, MemValue::Look(Tracker::entity(id, true)));
             true
         }
+        _ => one_shot_locomotion(t, b, now),
+    }
+}
+
+/// `one_shot` continued: strolling, following and memory copies.
+#[inline]
+fn one_shot_locomotion(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) -> bool {
+    match b {
         Behavior::Stroll { speed, h, v, mode } => {
             let in_water = t.mob_ref().fluids.in_water();
             let pos = match *mode {
@@ -295,6 +303,14 @@ pub(super) fn one_shot(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) -> bool
             brain(t).set_with_expiry(*target, v, i64::from(ttl));
             true
         }
+        _ => one_shot_items_and_avoid(t, b, now),
+    }
+}
+
+/// `one_shot` continued: wanted items, walking away, anger and finding land.
+#[inline]
+fn one_shot_items_and_avoid(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) -> bool {
+    match b {
         Behavior::GoToWantedItem {
             cond,
             speed,
@@ -425,6 +441,14 @@ pub(super) fn one_shot(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) -> bool
             *next_ok = now + 60;
             true
         }
+        _ => one_shot_water_and_poi(t, b, now),
+    }
+}
+
+/// `one_shot` continued: finding water, POI strolls and interaction targets.
+#[inline]
+fn one_shot_water_and_poi(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) -> bool {
+    match b {
         Behavior::TryFindWater {
             range,
             speed,
@@ -555,6 +579,14 @@ pub(super) fn one_shot(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) -> bool
             }
             true
         }
+        _ => one_shot_misc(t, b, now),
+    }
+}
+
+/// `one_shot` continued: look/interact, target locations, riding and family behaviours.
+#[inline]
+fn one_shot_misc(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) -> bool {
+    match b {
         Behavior::SetLookAndInteract { filter, range } => {
             let filter = *filter;
             let r_sqr = f64::from(*range * *range);

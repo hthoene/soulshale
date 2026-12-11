@@ -135,6 +135,13 @@ impl<'t> Eval<'t, '_> {
                 }
             }
             FuncKind::CopyCustomData { source, ops } => self.copy_custom_data(stack, source, ops),
+            _ => self.apply_enchant(&func.kind, stack),
+        }
+    }
+
+    /// The enchanting, dye and random potion modifiers of [`Self::apply`].
+    fn apply_enchant(&mut self, kind: &'t FuncKind, stack: &mut ItemStack) {
+        match kind {
             FuncKind::EnchantRandomly {
                 options,
                 only_compatible,
@@ -238,6 +245,14 @@ impl<'t> Eval<'t, '_> {
                 }
                 stack.set_component(component, crate::enchant::write(&list));
             }
+            _ => self.apply_set(kind, stack),
+        }
+    }
+
+    /// The damage, name, potion, stew, instrument, amplifier and custom data modifiers of
+    /// [`Self::apply`].
+    fn apply_set(&mut self, kind: &'t FuncKind, stack: &mut ItemStack) {
+        match kind {
             FuncKind::SetDamage { damage, add } => {
                 if crate::item::is_damageable(stack) {
                     let max = crate::item::max_damage(stack);
@@ -345,6 +360,13 @@ impl<'t> Eval<'t, '_> {
                     stack.patch_mut().set(id, wire);
                 }
             }
+            _ => self.apply_lore_filtered(kind, stack),
+        }
+    }
+
+    /// The lore, component, filtered, exploration map and item modifiers of [`Self::apply`].
+    fn apply_lore_filtered(&mut self, kind: &'t FuncKind, stack: &mut ItemStack) {
+        match kind {
             FuncKind::SetLore { lore, mode } => {
                 let Some(id) = soulshale_protocol::components_nbt::type_by_name("minecraft:lore")
                 else {
@@ -434,6 +456,14 @@ impl<'t> Eval<'t, '_> {
                     stack.item = *item;
                 }
             }
+            _ => self.apply_contents(kind, stack),
+        }
+    }
+
+    /// The attribute, container contents, loot table, player head and component edit
+    /// modifiers of [`Self::apply`].
+    fn apply_contents(&mut self, kind: &'t FuncKind, stack: &mut ItemStack) {
+        match kind {
             FuncKind::SetAttributes { modifiers, replace } => {
                 let name = "minecraft:attribute_modifiers";
                 let Some(id) = soulshale_protocol::components_nbt::type_by_name(name) else {
@@ -541,7 +571,8 @@ impl<'t> Eval<'t, '_> {
                 default,
                 edit,
             } => self.edit_component(stack, *component, default, edit),
-            FuncKind::Noop => {}
+            // `Noop`; the other kinds are applied by the earlier groups.
+            _ => {}
         }
     }
 

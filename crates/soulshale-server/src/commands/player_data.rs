@@ -304,8 +304,6 @@ fn attribute_on(
     env: &mut Env<'_>,
     target: &Target,
 ) -> Result<i32, CommandError> {
-    use soulshale_game::effect::Operation;
-    use soulshale_game::effect::attribute::Attribute;
     use soulshale_game::effect::attribute_map::{self as map, AttributeError};
     let name = args
         .identifier("attribute")
@@ -317,36 +315,13 @@ fn attribute_on(
     );
     let id_arg = || args.identifier("id").cloned().ok_or_else(|| missing("id"));
     let fail = |e: AttributeError, id: Option<&str>| -> CommandError {
-        let target = || ErrArg::Component(Box::new(display.clone()));
-        let attr = || ErrArg::Component(Box::new(description.clone()));
-        let id = || ErrArg::Str(id.unwrap_or_default().to_owned());
-        match e {
-            AttributeError::NotLiving => error("commands.attribute.failed.entity", vec![target()]),
-            AttributeError::NoAttribute => error(
-                "commands.attribute.failed.no_attribute",
-                vec![target(), attr()],
-            ),
-            AttributeError::NoModifier => error(
-                "commands.attribute.failed.no_modifier",
-                vec![attr(), target(), id()],
-            ),
-            AttributeError::ModifierPresent => error(
-                "commands.attribute.failed.modifier_already_present",
-                vec![id(), attr(), target()],
-            ),
-            AttributeError::Refused => error("command.failed", vec![]),
-        }
+        attribute_error(e, id, &display, &description)
     };
     let living = !target.kind.info().attributes.is_empty();
     if !living {
         return Err(fail(AttributeError::NotLiving, None));
     }
-    let Some(attribute) = ATTRIBUTE
-        .id(name)
-        .and_then(|i| u8::try_from(i).ok())
-        .map(Attribute)
-        .filter(|&a| map::has_attribute(target.kind, a))
-    else {
+    let Some(attribute) = known_attribute(name, target.kind) else {
         return Err(fail(AttributeError::NoAttribute, None));
     };
     let send = |env: &Env<'_>, key: &str, args: Vec<Arg>| {
@@ -362,14 +337,8 @@ fn attribute_on(
     };
     match op {
         AttributeOp::Get | AttributeOp::BaseGet => {
-            let value = match local {
-                Some(id) if op == AttributeOp::Get => {
-                    map::value(&env.level.entities, id, attribute)
-                }
-                Some(id) => map::base(&env.level.entities, id, attribute),
-                None => Ok(attribute.base_of(target.kind)),
-            }
-            .map_err(|e| fail(e, None))?;
+            let value = attribute_read(op, env, local, attribute, target.kind)
+                .map_err(|e| fail(e, None))?;
             let key = if op == AttributeOp::Get {
                 "commands.attribute.value.get.success"
             } else {
@@ -426,15 +395,7 @@ fn attribute_on(
                 .double("value")
                 .copied()
                 .ok_or_else(|| missing("value"))?;
-            let operation = match operation {
-                soulshale_game::commands::ModifierOperation::AddValue => Operation::AddValue,
-                soulshale_game::commands::ModifierOperation::AddMultipliedBase => {
-                    Operation::AddMultipliedBase
-                }
-                soulshale_game::commands::ModifierOperation::AddMultipliedTotal => {
-                    Operation::AddMultipliedTotal
-                }
-            };
+            let operation = modifier_operation(operation);
             if let Some(e) = local {
                 map::add_modifier(
                     &mut env.level.entities,
@@ -489,6 +450,82 @@ fn attribute_on(
                 vec![Arg::String(id.clone()), attr(), on(), Arg::Double(value)],
             );
             Ok((value * scale) as i32)
+        }
+    }
+}
+
+/// The error of a failed attribute change, with Vanilla's message arguments.
+fn attribute_error(
+    e: soulshale_game::effect::attribute_map::AttributeError,
+    id: Option<&str>,
+    display: &Component,
+    description: &Component,
+) -> CommandError {
+    use soulshale_game::effect::attribute_map::AttributeError;
+    let target = || ErrArg::Component(Box::new(display.clone()));
+    let attr = || ErrArg::Component(Box::new(description.clone()));
+    let id = || ErrArg::Str(id.unwrap_or_default().to_owned());
+    match e {
+        AttributeError::NotLiving => error("commands.attribute.failed.entity", vec![target()]),
+        AttributeError::NoAttribute => error(
+            "commands.attribute.failed.no_attribute",
+            vec![target(), attr()],
+        ),
+        AttributeError::NoModifier => error(
+            "commands.attribute.failed.no_modifier",
+            vec![attr(), target(), id()],
+        ),
+        AttributeError::ModifierPresent => error(
+            "commands.attribute.failed.modifier_already_present",
+            vec![id(), attr(), target()],
+        ),
+        AttributeError::Refused => error("command.failed", vec![]),
+    }
+}
+
+/// The attribute called `name`, if the entity type has it.
+fn known_attribute(
+    name: &str,
+    kind: soulshale_data::entity::EntityTypeId,
+) -> Option<soulshale_game::effect::attribute::Attribute> {
+    use soulshale_game::effect::attribute::Attribute;
+    use soulshale_game::effect::attribute_map as map;
+    ATTRIBUTE
+        .id(name)
+        .and_then(|i| u8::try_from(i).ok())
+        .map(Attribute)
+        .filter(|&a| map::has_attribute(kind, a))
+}
+
+/// The value (`Get`) or base value (`BaseGet`) read by `/attribute`; a target in another world
+/// reads the type's default.
+fn attribute_read(
+    op: AttributeOp,
+    env: &Env<'_>,
+    local: Option<EntityId>,
+    attribute: soulshale_game::effect::attribute::Attribute,
+    kind: soulshale_data::entity::EntityTypeId,
+) -> Result<f64, soulshale_game::effect::attribute_map::AttributeError> {
+    use soulshale_game::effect::attribute_map as map;
+    match local {
+        Some(id) if op == AttributeOp::Get => map::value(&env.level.entities, id, attribute),
+        Some(id) => map::base(&env.level.entities, id, attribute),
+        None => Ok(attribute.base_of(kind)),
+    }
+}
+
+/// The effect operation of a command modifier operation.
+fn modifier_operation(
+    operation: soulshale_game::commands::ModifierOperation,
+) -> soulshale_game::effect::Operation {
+    use soulshale_game::effect::Operation;
+    match operation {
+        soulshale_game::commands::ModifierOperation::AddValue => Operation::AddValue,
+        soulshale_game::commands::ModifierOperation::AddMultipliedBase => {
+            Operation::AddMultipliedBase
+        }
+        soulshale_game::commands::ModifierOperation::AddMultipliedTotal => {
+            Operation::AddMultipliedTotal
         }
     }
 }

@@ -308,6 +308,20 @@ impl ClientView {
                     blocks.insert(pos, state(jcast::l2i(c >> 12)));
                 }
             }
+            _ => self.packet_events(id, r, events)?,
+        }
+        Ok(())
+    }
+
+    /// [`Self::packet`] for game, level and entity events, boss bars and abilities and the
+    /// combat packets.
+    fn packet_events(
+        &mut self,
+        id: i32,
+        r: &mut Reader<'_>,
+        events: &mut Vec<String>,
+    ) -> Result<(), String> {
+        match id {
             cb::GameEvent::ID => {
                 let p: cb::GameEvent = decode(r)?;
                 events.push(format!("game_event {} {}", p.event, p.param));
@@ -371,6 +385,19 @@ impl ClientView {
                     self.who(p.source_direct_id)
                 ));
             }
+            _ => self.packet_effects(id, r, events)?,
+        }
+        Ok(())
+    }
+
+    /// [`Self::packet`] for sounds, particles and block events.
+    fn packet_effects(
+        &mut self,
+        id: i32,
+        r: &mut Reader<'_>,
+        events: &mut Vec<String>,
+    ) -> Result<(), String> {
+        match id {
             cb::Sound::ID if self.shown.effects => {
                 let direct = r.clone().varint().is_ok_and(|holder| holder == 0);
                 let (name, source, x, y, z, volume, pitch) = if direct {
@@ -439,6 +466,19 @@ impl ClientView {
                     .map_or_else(|| format!("#{block}"), str::to_owned);
                 events.push(format!("block_event {x} {y} {z} {block} {a} {b}"));
             }
+            _ => self.packet_state(id, r, events)?,
+        }
+        Ok(())
+    }
+
+    /// [`Self::packet`] for swings, rides, teleports, attributes, slots, scores and maps.
+    fn packet_state(
+        &mut self,
+        id: i32,
+        r: &mut Reader<'_>,
+        events: &mut Vec<String>,
+    ) -> Result<(), String> {
+        match id {
             cb::SwingAnimation::ID if self.shown.effects => {
                 let p: cb::SwingAnimation = decode(r)?;
                 events.push(format!("swing {} {:?}", self.who(p.entity_id), p.hand));

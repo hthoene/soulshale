@@ -233,6 +233,163 @@ fn honey_slide(
     }
 }
 
+/// `stepOn` of the floor below a player on the ground: magma hurts, redstone ore, sculk
+/// sensors and shriekers react.
+#[inline]
+fn step_on_floor(
+    entity: &mut EntityMut<'_>,
+    player: &mut PlayerData,
+    env: &mut Env<'_>,
+    (pos, id, flags): (Vec3, EntityId, EntityFlags),
+) {
+    let on = BlockPos::new(
+        soulshale_base::math::floor(pos.x),
+        soulshale_base::math::floor(pos.y - 0.2),
+        soulshale_base::math::floor(pos.z),
+    );
+    let on_state = env.blocks.block_state(on);
+    // `MagmaBlock.stepOn`: careful (sneaking) players are safe.
+    if on_state.is_some_and(|s| env.facts.is_hot_floor(s))
+        && !flags.contains(EntityFlags::CROUCHING)
+    {
+        let source = DamageSource::of(env.types.hot_floor);
+        hurt(entity, player, env, source, 1.0);
+    } else if on_state.is_some_and(|s| {
+        crate::block::contact::steps_on(s.block(), flags.contains(EntityFlags::CROUCHING))
+    }) {
+        // `RedStoneOreBlock.stepOn`, sculk sensors and shriekers.
+        player
+            .survival
+            .world_actions
+            .push(crate::mob::WorldAction::StepOn(on, id));
+    }
+}
+
+/// `PowderSnowBlock.entityInside`: the snowflakes of a player whose client reports a
+/// horizontal movement (`getKnownMovement`), with the level random.
+#[inline]
+fn snowflakes(player: &mut PlayerData, env: &mut Env<'_>, pos: Vec3, snow: BlockPos) {
+    // `PowderSnowBlock.entityInside`: the snowflakes of a player whose client reports a
+    // horizontal movement (`getKnownMovement`), with the level random.
+    let moved = player.connection.movement.known_movement;
+    if (moved.x != 0.0 || moved.z != 0.0) && env.random.next_boolean() {
+        let r = &mut *env.random;
+        let vx = f64::from((r.next_float() * 2.0 - 1.0) * 0.083_333_336);
+        let vz = f64::from((r.next_float() * 2.0 - 1.0) * 0.083_333_336);
+        let packet = crate::level::particles::packet(
+            crate::level::particles::simple("minecraft:snowflake"),
+            Vec3::new(pos.x, f64::from(snow.y + 1), pos.z),
+            0,
+            Vec3::new(vx, f64::from(0.05_f32), vz),
+            1.0,
+        );
+        player
+            .survival
+            .world_actions
+            .push(crate::mob::WorldAction::Particles(Box::new(packet)));
+    }
+}
+
+/// `WitherRoseBlock.entityInside`: the wither effect.
+#[inline]
+fn wither_rose(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mut Env<'_>) {
+    // `WitherRoseBlock.entityInside`.
+    let mut host = crate::effect::living::PlayerHost {
+        entity,
+        player,
+        env,
+        players: None,
+        names: &[],
+    };
+    if crate::effect::EffectHost::wants_effect_changes(&host) {
+        crate::effect::EffectHost::effects(&mut host)
+            .set_cause(crate::effect::active::effect_cause::WITHER_ROSE);
+    }
+    crate::effect::active::add(
+        &mut host,
+        crate::effect::EffectInstance::new(crate::effect::MobEffect::WITHER, 40, 0),
+    );
+    crate::effect::living::sync_player(entity, player, env);
+}
+
+/// One step of the collected effects (`StepBasedCollector.applyAndClear`).
+#[inline]
+fn apply_step(
+    entity: &mut EntityMut<'_>,
+    player: &mut PlayerData,
+    env: &mut Env<'_>,
+    step: &blocks::StepEffects,
+    pos: Vec3,
+) {
+    if step.freeze {
+        // `InsideBlockEffectType.FREEZE`.
+        player.survival.in_powder_snow = true;
+        if player_can_freeze(player) && !freeze::freeze_locked(entity) {
+            let s = &mut player.survival;
+            s.ticks_frozen = (s.ticks_frozen + 1).min(crate::mob::living::TICKS_TO_FREEZE);
+        }
+    }
+    if step.clear_freeze && !freeze::freeze_locked(entity) {
+        // `InsideBlockEffectType.CLEAR_FREEZE`.
+        player.survival.ticks_frozen = 0;
+    }
+    if let Some(damage) = step.fire {
+        // `BaseFireBlock.fireIgnite`, then the fire damage.
+        let s = &mut player.survival;
+        if s.fire_ticks < 0 {
+            s.set_fire_ticks(s.fire_ticks + 1);
+        } else {
+            s.set_fire_ticks(s.fire_ticks + env.random.next_int_between(1, 3));
+        }
+        if s.fire_ticks >= 0 {
+            let by = step.fire_pos.map_or(Combuster::Other, Combuster::Block);
+            combust(entity, player, env, 160, by);
+        }
+        let source = DamageSource::of(env.types.in_fire);
+        hurt(entity, player, env, source, damage);
+    }
+    if step.lava_blocks > 0 && !player.survival.is_dead_or_dying() {
+        // `lavaIgnite`, then `lavaHurt`.
+        let by = step.lava_pos.map_or(Combuster::Other, Combuster::Block);
+        combust(entity, player, env, 300, by);
+        let source = DamageSource::of(env.types.lava);
+        if hurt(entity, player, env, source, 4.0) {
+            let pitch = 2.0 + env.random.next_float() * 0.4;
+            let seed = crate::survival::sound_seed();
+            play_sound(
+                env.out,
+                None,
+                pos,
+                "minecraft:entity.generic.burn",
+                SoundSource::Players,
+                0.4,
+                pitch,
+                seed,
+            );
+        }
+    }
+    if let Some(snow) = step.melt_snow
+        && player.survival.fire_ticks > 0
+        && crate::hook_events::change_block(
+            env.hooks,
+            env.hook_world,
+            (entity.as_ref().uuid(), "minecraft:player"),
+            snow,
+            soulshale_data::block::BlockState::AIR,
+        )
+    {
+        // A burning player melts the powder snow (`runBefore(EXTINGUISH)`).
+        player
+            .survival
+            .world_actions
+            .push(crate::mob::WorldAction::DestroyBlock(snow, false));
+    }
+    if step.extinguish {
+        let s = &mut player.survival;
+        s.fire_ticks = s.fire_ticks.min(0);
+    }
+}
+
 /// `Entity.applyEffectsFromBlocks` at the player's position: the floor it stands on (magma),
 /// fire and lava inside its box, water and rain putting the fire out.
 pub(super) fn apply_block_effects(
@@ -249,27 +406,7 @@ pub(super) fn apply_block_effects(
     let aabb = e.aabb();
     let dims = e.dims();
     if flags.contains(EntityFlags::ON_GROUND) {
-        let on = BlockPos::new(
-            soulshale_base::math::floor(pos.x),
-            soulshale_base::math::floor(pos.y - 0.2),
-            soulshale_base::math::floor(pos.z),
-        );
-        let on_state = env.blocks.block_state(on);
-        // `MagmaBlock.stepOn`: careful (sneaking) players are safe.
-        if on_state.is_some_and(|s| env.facts.is_hot_floor(s))
-            && !flags.contains(EntityFlags::CROUCHING)
-        {
-            let source = DamageSource::of(env.types.hot_floor);
-            hurt(entity, player, env, source, 1.0);
-        } else if on_state.is_some_and(|s| {
-            crate::block::contact::steps_on(s.block(), flags.contains(EntityFlags::CROUCHING))
-        }) {
-            // `RedStoneOreBlock.stepOn`, sculk sensors and shriekers.
-            player
-                .survival
-                .world_actions
-                .push(crate::mob::WorldAction::StepOn(on, id));
-        }
+        step_on_floor(entity, player, env, (pos, id, flags));
     }
     let was_on_fire = player.survival.fire_ticks > 0;
     let was_freezing = player.survival.ticks_frozen > 0;
@@ -344,25 +481,7 @@ pub(super) fn apply_block_effects(
         crate::advancements::tracking::reset_fall_distance(player);
     }
     if let Some(snow) = inside.powder_snow.filter(|_| feet_in_snow) {
-        // `PowderSnowBlock.entityInside`: the snowflakes of a player whose client reports a
-        // horizontal movement (`getKnownMovement`), with the level random.
-        let moved = player.connection.movement.known_movement;
-        if (moved.x != 0.0 || moved.z != 0.0) && env.random.next_boolean() {
-            let r = &mut *env.random;
-            let vx = f64::from((r.next_float() * 2.0 - 1.0) * 0.083_333_336);
-            let vz = f64::from((r.next_float() * 2.0 - 1.0) * 0.083_333_336);
-            let packet = crate::level::particles::packet(
-                crate::level::particles::simple("minecraft:snowflake"),
-                Vec3::new(pos.x, f64::from(snow.y + 1), pos.z),
-                0,
-                Vec3::new(vx, f64::from(0.05_f32), vz),
-                1.0,
-            );
-            player
-                .survival
-                .world_actions
-                .push(crate::mob::WorldAction::Particles(Box::new(packet)));
-        }
+        snowflakes(player, env, pos, snow);
     }
     // The `entityInside` effects that act at once.
     if inside.cactus {
@@ -389,93 +508,11 @@ pub(super) fn apply_block_effects(
         && !player.survival.abilities.invulnerable
         && !is_invulnerable_to(player, env, env.types.wither)
     {
-        // `WitherRoseBlock.entityInside`.
-        let mut host = crate::effect::living::PlayerHost {
-            entity,
-            player,
-            env,
-            players: None,
-            names: &[],
-        };
-        if crate::effect::EffectHost::wants_effect_changes(&host) {
-            crate::effect::EffectHost::effects(&mut host)
-                .set_cause(crate::effect::active::effect_cause::WITHER_ROSE);
-        }
-        crate::effect::active::add(
-            &mut host,
-            crate::effect::EffectInstance::new(crate::effect::MobEffect::WITHER, 40, 0),
-        );
-        crate::effect::living::sync_player(entity, player, env);
+        wither_rose(entity, player, env);
     }
     // The collected effects, step by step (`StepBasedCollector.applyAndClear`).
     for step in inside.steps() {
-        if step.freeze {
-            // `InsideBlockEffectType.FREEZE`.
-            player.survival.in_powder_snow = true;
-            if player_can_freeze(player) && !freeze::freeze_locked(entity) {
-                let s = &mut player.survival;
-                s.ticks_frozen = (s.ticks_frozen + 1).min(crate::mob::living::TICKS_TO_FREEZE);
-            }
-        }
-        if step.clear_freeze && !freeze::freeze_locked(entity) {
-            // `InsideBlockEffectType.CLEAR_FREEZE`.
-            player.survival.ticks_frozen = 0;
-        }
-        if let Some(damage) = step.fire {
-            // `BaseFireBlock.fireIgnite`, then the fire damage.
-            let s = &mut player.survival;
-            if s.fire_ticks < 0 {
-                s.set_fire_ticks(s.fire_ticks + 1);
-            } else {
-                s.set_fire_ticks(s.fire_ticks + env.random.next_int_between(1, 3));
-            }
-            if s.fire_ticks >= 0 {
-                let by = step.fire_pos.map_or(Combuster::Other, Combuster::Block);
-                combust(entity, player, env, 160, by);
-            }
-            let source = DamageSource::of(env.types.in_fire);
-            hurt(entity, player, env, source, damage);
-        }
-        if step.lava_blocks > 0 && !player.survival.is_dead_or_dying() {
-            // `lavaIgnite`, then `lavaHurt`.
-            let by = step.lava_pos.map_or(Combuster::Other, Combuster::Block);
-            combust(entity, player, env, 300, by);
-            let source = DamageSource::of(env.types.lava);
-            if hurt(entity, player, env, source, 4.0) {
-                let pitch = 2.0 + env.random.next_float() * 0.4;
-                let seed = crate::survival::sound_seed();
-                play_sound(
-                    env.out,
-                    None,
-                    pos,
-                    "minecraft:entity.generic.burn",
-                    SoundSource::Players,
-                    0.4,
-                    pitch,
-                    seed,
-                );
-            }
-        }
-        if let Some(snow) = step.melt_snow
-            && player.survival.fire_ticks > 0
-            && crate::hook_events::change_block(
-                env.hooks,
-                env.hook_world,
-                (entity.as_ref().uuid(), "minecraft:player"),
-                snow,
-                soulshale_data::block::BlockState::AIR,
-            )
-        {
-            // A burning player melts the powder snow (`runBefore(EXTINGUISH)`).
-            player
-                .survival
-                .world_actions
-                .push(crate::mob::WorldAction::DestroyBlock(snow, false));
-        }
-        if step.extinguish {
-            let s = &mut player.survival;
-            s.fire_ticks = s.fire_ticks.min(0);
-        }
+        apply_step(entity, player, env, step, pos);
     }
     let raining = (env.raining_at)(block_pos(pos))
         || (env.raining_at)(BlockPos::new(

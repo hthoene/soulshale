@@ -14,7 +14,7 @@ use crate::player::world::SoundSource;
 use crate::stats::{Stat, StatType};
 use soulshale_base::{BlockPos, Direction, Vec3};
 use soulshale_config::GameMode;
-use soulshale_data::block::BlockKind;
+use soulshale_data::block::{BlockKind, BlockState};
 use soulshale_protocol::components::ids;
 use soulshale_protocol::packets::play::serverbound::Hand;
 
@@ -60,45 +60,7 @@ impl Digging {
         else {
             return false;
         };
-        // `PathBlock.getStateForPlacement`: a path that cannot survive is dirt and pushes the
-        // entities in its top sixteenth up.
-        if state.block() == soulshale_data::block::ids::DIRT
-            && soulshale_data::item::ItemId(stack.item)
-                .block()
-                .is_some_and(|b| b.info().kind == soulshale_data::block::BlockKind::PathBlock)
-            && let Some(level) = ctx.level.level_mut()
-        {
-            crate::block::contact::push_entities_up(level, place_ctx.pos, 15.0 / 16.0);
-        }
-        // `GrowingPlantHeadBlock.getStateForPlacement`: a new head gets a random age.
-        {
-            use soulshale_data::block::ids;
-            use soulshale_worldgen::behaviour::StateExt;
-            if [
-                ids::KELP,
-                ids::WEEPING_VINES,
-                ids::TWISTING_VINES,
-                ids::CAVE_VINES,
-            ]
-            .contains(&state.block())
-            {
-                let age = ctx.level.random_int(25);
-                state = state.set_int("age", age);
-            }
-        }
-        // `CoralBlock.getStateForPlacement`: without water next to it the die tick is scheduled
-        // (`scanForWater`).
-        if soulshale_worldgen::behaviour::class_of_block(state.block())
-            == soulshale_worldgen::behaviour::Class::Coral
-            && !Direction::ALL
-                .iter()
-                .any(|&d| crate::mob::is_water(ctx.level.block(target.relative(d))))
-        {
-            let delay = ctx.level.random_int(40).saturating_add(60);
-            if let Some(level) = ctx.level.level_mut() {
-                level.schedule_block_tick(target, state.block(), delay);
-            }
-        }
+        state = placement_extras(ctx, stack, place_ctx, state);
         // `GameMasterBlockItem.getPlacementState`: only creative operators.
         if is_game_master_block(state) && !(ctx.actor.creative() && ctx.actor.permission_level >= 2)
         {
@@ -157,107 +119,10 @@ impl Digging {
         // that primed at once).
         let still_there = ctx.level.block(target).block() == state.block();
         if still_there {
-            if let Some(updated) = apply_block_state_component(stack, state) {
-                ctx.level.set_block(target, updated, update::CLIENTS);
-                state = updated;
-            }
-            let mut extra = Vec::new();
-            place::placed_extra(
-                state,
-                target,
-                place_ctx,
-                &LevelReader(&*ctx.level),
-                &mut extra,
-            );
-            for (p, s) in extra {
-                ctx.level.set_block(p, s, update::ALL);
-            }
-            if state.block().info().kind == BlockKind::MossyCarpetBlock {
-                // The topper draws one boolean per side that can hang down; which sides can is
-                // fixed by the level, so count them first, then draw from the level random.
-                let mut sides = 0u8;
-                place::mossy_carpet_topper(state, target, &LevelReader(&*ctx.level), &mut || {
-                    sides = sides.saturating_add(1);
-                    false
-                });
-                let draws: Vec<bool> = (0..sides).map(|_| ctx.level.random_boolean()).collect();
-                let mut draws = draws.into_iter();
-                if let Some(topper) = place::mossy_carpet_topper(
-                    state,
-                    target,
-                    &LevelReader(&*ctx.level),
-                    &mut || draws.next().unwrap_or(false),
-                ) {
-                    ctx.level
-                        .set_block(target.relative(Direction::Up), topper, update::ALL);
-                }
-            }
+            state = place_still_there(ctx, stack, place_ctx, target, state);
         }
         let placed = ctx.level.block(target);
-        if let Some(level) = ctx.level.level_mut()
-            && placed.block() == state.block()
-        {
-            // `BlockItem.updateCustomBlockEntityTag`, `updateBlockEntityComponents` and
-            // `Block.setPlacedBy`.
-            crate::level::block_entity::apply_block_entity_data(
-                level,
-                target,
-                stack,
-                crate::block::technical::can_use_game_master_blocks(
-                    ctx.actor.creative(),
-                    ctx.actor.permission_level,
-                ),
-            );
-            crate::level::block_entity::apply_components(level, target, stack);
-            crate::block::redstone::set_placed_by(level, placed, target);
-            crate::block::crafter::set_placed_by(level, placed, target);
-            crate::block::technical::command_block::set_placed_by(
-                level,
-                placed,
-                target,
-                stack.component(ids::BLOCK_ENTITY_DATA).is_some(),
-            );
-            if placed.block() == soulshale_data::block::ids::STRUCTURE_BLOCK {
-                crate::block::technical::structure_block::set_placed_by(
-                    level,
-                    target,
-                    ctx.actor.entity,
-                );
-            }
-            if placed.block() == soulshale_data::block::ids::TRIPWIRE_HOOK {
-                crate::block::tripwire::hook_set_placed_by(level, target, placed);
-            }
-            // `JukeboxBlock.setPlacedBy`: a record in the item's block entity data.
-            if placed.block() == soulshale_data::block::ids::JUKEBOX
-                && crate::level::block_entity::block_entity_data_contains(stack, "RecordItem")
-                && let Some(with) = placed.with("has_record", "true")
-            {
-                level.set_block(target, with, crate::level::update::CLIENTS);
-            }
-            // `DriedGhastBlock.setPlacedBy`: its own sound to everyone.
-            if placed.block() == soulshale_data::block::ids::DRIED_GHAST {
-                let sound = if placed.value("waterlogged") == Some("true") {
-                    "block.dried_ghast.place_in_water"
-                } else {
-                    "block.dried_ghast.place"
-                };
-                let sound = crate::block::sound_id(sound);
-                level.play_block_sound(None, target, sound, crate::level::SOUND_BLOCKS, 1.0, 1.0);
-            }
-            // `SignBlock.setPlacedBy`: the editor of the front opens unless the sign is waxed
-            // or its front has text that is not plain.
-            if crate::block::sign::is_sign(placed.block())
-                && let Some(player) = ctx.actor.entity
-                && let Some(crate::level::BlockEntity::Sign(sign)) = level.block_entity(target)
-                && !sign.waxed
-                && sign.front.has_editable_text()
-                && crate::block::sign::open_allowed(level, player, target, true, true)
-                && let Some(crate::level::BlockEntity::Sign(sign)) = level.block_entity_mut(target)
-            {
-                sign.editor = Some(ctx.actor.uuid);
-                level.request_sign_editor(player, target, true);
-            }
-        }
+        set_placed_by(ctx, stack, target, state, placed);
         if placed.block() == state.block() {
             ctx.level.placed_by(target, placed);
         }
@@ -474,5 +339,176 @@ impl Digging {
         let ack = self.ack_up_to;
         self.ack_up_to = -1;
         (ack > -1).then_some(ack)
+    }
+}
+
+/// The state tweaks of `getStateForPlacement` that draw from the level random or touch the
+/// level: paths, growing plant heads and corals.
+fn placement_extras(
+    ctx: &mut PlayContext<'_>,
+    stack: &ItemStack,
+    place_ctx: &PlaceContext,
+    mut state: BlockState,
+) -> BlockState {
+    let target = place_ctx.pos;
+    // `PathBlock.getStateForPlacement`: a path that cannot survive is dirt and pushes the
+    // entities in its top sixteenth up.
+    if state.block() == soulshale_data::block::ids::DIRT
+        && soulshale_data::item::ItemId(stack.item)
+            .block()
+            .is_some_and(|b| b.info().kind == soulshale_data::block::BlockKind::PathBlock)
+        && let Some(level) = ctx.level.level_mut()
+    {
+        crate::block::contact::push_entities_up(level, place_ctx.pos, 15.0 / 16.0);
+    }
+    // `GrowingPlantHeadBlock.getStateForPlacement`: a new head gets a random age.
+    {
+        use soulshale_data::block::ids;
+        use soulshale_worldgen::behaviour::StateExt;
+        if [
+            ids::KELP,
+            ids::WEEPING_VINES,
+            ids::TWISTING_VINES,
+            ids::CAVE_VINES,
+        ]
+        .contains(&state.block())
+        {
+            let age = ctx.level.random_int(25);
+            state = state.set_int("age", age);
+        }
+    }
+    // `CoralBlock.getStateForPlacement`: without water next to it the die tick is scheduled
+    // (`scanForWater`).
+    if soulshale_worldgen::behaviour::class_of_block(state.block())
+        == soulshale_worldgen::behaviour::Class::Coral
+        && !Direction::ALL
+            .iter()
+            .any(|&d| crate::mob::is_water(ctx.level.block(target.relative(d))))
+    {
+        let delay = ctx.level.random_int(40).saturating_add(60);
+        if let Some(level) = ctx.level.level_mut() {
+            level.schedule_block_tick(target, state.block(), delay);
+        }
+    }
+    state
+}
+
+/// `placedState.is(block)` of `BlockItem.place`: the block state component and the extra
+/// blocks of the placed block.
+fn place_still_there(
+    ctx: &mut PlayContext<'_>,
+    stack: &ItemStack,
+    place_ctx: &PlaceContext,
+    target: BlockPos,
+    mut state: BlockState,
+) -> BlockState {
+    if let Some(updated) = apply_block_state_component(stack, state) {
+        ctx.level.set_block(target, updated, update::CLIENTS);
+        state = updated;
+    }
+    let mut extra = Vec::new();
+    place::placed_extra(
+        state,
+        target,
+        place_ctx,
+        &LevelReader(&*ctx.level),
+        &mut extra,
+    );
+    for (p, s) in extra {
+        ctx.level.set_block(p, s, update::ALL);
+    }
+    if state.block().info().kind == BlockKind::MossyCarpetBlock {
+        // The topper draws one boolean per side that can hang down; which sides can is
+        // fixed by the level, so count them first, then draw from the level random.
+        let mut sides = 0u8;
+        place::mossy_carpet_topper(state, target, &LevelReader(&*ctx.level), &mut || {
+            sides = sides.saturating_add(1);
+            false
+        });
+        let draws: Vec<bool> = (0..sides).map(|_| ctx.level.random_boolean()).collect();
+        let mut draws = draws.into_iter();
+        if let Some(topper) =
+            place::mossy_carpet_topper(state, target, &LevelReader(&*ctx.level), &mut || {
+                draws.next().unwrap_or(false)
+            })
+        {
+            ctx.level
+                .set_block(target.relative(Direction::Up), topper, update::ALL);
+        }
+    }
+    state
+}
+
+/// The block entity data, the block components and `Block.setPlacedBy` of the placed block.
+fn set_placed_by(
+    ctx: &mut PlayContext<'_>,
+    stack: &ItemStack,
+    target: BlockPos,
+    state: BlockState,
+    placed: BlockState,
+) {
+    if let Some(level) = ctx.level.level_mut()
+        && placed.block() == state.block()
+    {
+        // `BlockItem.updateCustomBlockEntityTag`, `updateBlockEntityComponents` and
+        // `Block.setPlacedBy`.
+        crate::level::block_entity::apply_block_entity_data(
+            level,
+            target,
+            stack,
+            crate::block::technical::can_use_game_master_blocks(
+                ctx.actor.creative(),
+                ctx.actor.permission_level,
+            ),
+        );
+        crate::level::block_entity::apply_components(level, target, stack);
+        crate::block::redstone::set_placed_by(level, placed, target);
+        crate::block::crafter::set_placed_by(level, placed, target);
+        crate::block::technical::command_block::set_placed_by(
+            level,
+            placed,
+            target,
+            stack.component(ids::BLOCK_ENTITY_DATA).is_some(),
+        );
+        if placed.block() == soulshale_data::block::ids::STRUCTURE_BLOCK {
+            crate::block::technical::structure_block::set_placed_by(
+                level,
+                target,
+                ctx.actor.entity,
+            );
+        }
+        if placed.block() == soulshale_data::block::ids::TRIPWIRE_HOOK {
+            crate::block::tripwire::hook_set_placed_by(level, target, placed);
+        }
+        // `JukeboxBlock.setPlacedBy`: a record in the item's block entity data.
+        if placed.block() == soulshale_data::block::ids::JUKEBOX
+            && crate::level::block_entity::block_entity_data_contains(stack, "RecordItem")
+            && let Some(with) = placed.with("has_record", "true")
+        {
+            level.set_block(target, with, crate::level::update::CLIENTS);
+        }
+        // `DriedGhastBlock.setPlacedBy`: its own sound to everyone.
+        if placed.block() == soulshale_data::block::ids::DRIED_GHAST {
+            let sound = if placed.value("waterlogged") == Some("true") {
+                "block.dried_ghast.place_in_water"
+            } else {
+                "block.dried_ghast.place"
+            };
+            let sound = crate::block::sound_id(sound);
+            level.play_block_sound(None, target, sound, crate::level::SOUND_BLOCKS, 1.0, 1.0);
+        }
+        // `SignBlock.setPlacedBy`: the editor of the front opens unless the sign is waxed
+        // or its front has text that is not plain.
+        if crate::block::sign::is_sign(placed.block())
+            && let Some(player) = ctx.actor.entity
+            && let Some(crate::level::BlockEntity::Sign(sign)) = level.block_entity(target)
+            && !sign.waxed
+            && sign.front.has_editable_text()
+            && crate::block::sign::open_allowed(level, player, target, true, true)
+            && let Some(crate::level::BlockEntity::Sign(sign)) = level.block_entity_mut(target)
+        {
+            sign.editor = Some(ctx.actor.uuid);
+            level.request_sign_editor(player, target, true);
+        }
     }
 }

@@ -766,22 +766,7 @@ impl StoreInner {
 
         let path = self.path(fk);
         let opened = region.is_none();
-        let region = if let Some(region) = region {
-            Ok(Some(region))
-        } else {
-            let create = writes.iter().any(|w| w.2.is_some());
-            if create && let Some(dir) = path.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            OpenFile::open(self.format, &path, create).map(|mut file| {
-                if self.settings.sync
-                    && let Some(OpenFile::Anvil(region)) = &mut file
-                {
-                    region.order_writes();
-                }
-                file
-            })
-        };
+        let region = self.open_file(region, &path, &writes);
         let (mut region, open_error) = match region {
             Ok(region) => (region, None),
             Err(e) => (None, Some(e)),
@@ -824,42 +809,7 @@ impl StoreInner {
                     }
                 }
                 (None, None) => {}
-                (Some(region), None) => {
-                    let mut wanted: Vec<usize> = reads.iter().map(|r| r.slot).collect();
-                    wanted.sort_unstable();
-                    wanted.dedup();
-                    let mut ahead = Vec::new();
-                    if self.settings.read_ahead && self.settings.read_cache > 0 {
-                        for &slot in &wanted {
-                            let (tx, tz) = ((slot & 31) & !3, (slot / 32) & !3);
-                            for dz in 0..4 {
-                                for dx in 0..4 {
-                                    let other = tx + dx + (tz + dz) * 32;
-                                    if wanted.binary_search(&other).is_err() {
-                                        ahead.push(other);
-                                    }
-                                }
-                            }
-                        }
-                        ahead.sort_unstable();
-                        ahead.dedup();
-                    }
-                    let (syscalls, bytes) =
-                        region.read_many((fk.1, fk.2), &wanted, &ahead, &mut read);
-                    self.counters
-                        .reads
-                        .fetch_add(syscalls as u64, Ordering::Relaxed);
-                    self.counters
-                        .bytes_read
-                        .fetch_add(bytes as u64, Ordering::Relaxed);
-                    let records = read
-                        .iter()
-                        .filter(|r| matches!(r.record, Ok(Some(_))))
-                        .count();
-                    self.counters
-                        .records_read
-                        .fetch_add(records as u64, Ordering::Relaxed);
-                }
+                (Some(region), None) => self.read_region(region, fk, &reads, &mut read),
             }
         }
 
@@ -878,48 +828,7 @@ impl StoreInner {
         file.missing = region.is_none() && open_error.is_none();
         file.present = region.as_ref().map(|r| Box::new(r.present(base)));
         file.region = region;
-        let mut failed: Option<(usize, io::Error)> = None;
-        for (slot, seq, result) in written {
-            if file.writes.get(&slot).is_none_or(|w| w.seq != seq) {
-                // A newer put of the key arrived meanwhile; it is written next.
-                file.dirty |= result.is_ok();
-                continue;
-            }
-            if let Err(e) = &result {
-                // Kept (#167): the record is the only copy of the chunk once it unloads.
-                #[allow(clippy::expect_used, reason = "the slot was looked up just above")]
-                let write = file.writes.get_mut(&slot).expect("checked above");
-                if !write.failed {
-                    write.failed = true;
-                    self.backlog.fetch_sub(write.len(), Ordering::Relaxed);
-                }
-                for (batch, index) in write.waiters.drain(..) {
-                    let error = io::Error::new(e.kind(), e.to_string());
-                    answers.push((batch, index, StoreResult::Failed(error)));
-                }
-                let first =
-                    failed.get_or_insert_with(|| (0, io::Error::new(e.kind(), e.to_string())));
-                first.0 += 1;
-                continue;
-            }
-            let Some(write) = file.writes.remove(&slot) else {
-                continue;
-            };
-            self.backlog.fetch_sub(write.len(), Ordering::Relaxed);
-            if result.is_ok() {
-                file.dirty = true;
-                self.counters
-                    .records_written
-                    .fetch_add(1, Ordering::Relaxed);
-            }
-            for (batch, index) in write.waiters {
-                let result = match &result {
-                    Ok(()) => StoreResult::Done,
-                    Err(e) => StoreResult::Failed(io::Error::new(e.kind(), e.to_string())),
-                };
-                answers.push((batch, index, result));
-            }
-        }
+        let failed = self.settle_writes(file, written, &mut answers);
         let mut found: FxHashMap<usize, ReadOutcome> = FxHashMap::default();
         for r in read {
             let meta = r.meta;
@@ -967,6 +876,127 @@ impl StoreInner {
         if opened && self.open.load(Ordering::Relaxed) > self.settings.max_open_files {
             self.evict();
         }
+    }
+
+    /// The file of a job: the one kept open, or opened now (created if a record is written).
+    fn open_file(
+        &self,
+        region: Option<OpenFile>,
+        path: &std::path::Path,
+        writes: &[WriteJob],
+    ) -> io::Result<Option<OpenFile>> {
+        if let Some(region) = region {
+            Ok(Some(region))
+        } else {
+            let create = writes.iter().any(|w| w.2.is_some());
+            if create && let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            OpenFile::open(self.format, path, create).map(|mut file| {
+                if self.settings.sync
+                    && let Some(OpenFile::Anvil(region)) = &mut file
+                {
+                    region.order_writes();
+                }
+                file
+            })
+        }
+    }
+
+    /// Reads the wanted slots of a job from its open file, with the read-ahead around them.
+    fn read_region(
+        &self,
+        region: &OpenFile,
+        fk: FileKey,
+        reads: &[PendingRead],
+        read: &mut Vec<region::RecordRead>,
+    ) {
+        let mut wanted: Vec<usize> = reads.iter().map(|r| r.slot).collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        let mut ahead = Vec::new();
+        if self.settings.read_ahead && self.settings.read_cache > 0 {
+            for &slot in &wanted {
+                let (tx, tz) = ((slot & 31) & !3, (slot / 32) & !3);
+                for dz in 0..4 {
+                    for dx in 0..4 {
+                        let other = tx + dx + (tz + dz) * 32;
+                        if wanted.binary_search(&other).is_err() {
+                            ahead.push(other);
+                        }
+                    }
+                }
+            }
+            ahead.sort_unstable();
+            ahead.dedup();
+        }
+        let (syscalls, bytes) = region.read_many((fk.1, fk.2), &wanted, &ahead, read);
+        self.counters
+            .reads
+            .fetch_add(syscalls as u64, Ordering::Relaxed);
+        self.counters
+            .bytes_read
+            .fetch_add(bytes as u64, Ordering::Relaxed);
+        let records = read
+            .iter()
+            .filter(|r| matches!(r.record, Ok(Some(_))))
+            .count();
+        self.counters
+            .records_read
+            .fetch_add(records as u64, Ordering::Relaxed);
+    }
+
+    /// Settles the writes of a job in its file: answers their waiters, keeps the failed ones;
+    /// returns the number of failed writes with the first error.
+    fn settle_writes(
+        &self,
+        file: &mut FileSlot,
+        written: Vec<(usize, u64, io::Result<()>)>,
+        answers: &mut Vec<(Arc<Batch>, usize, StoreResult)>,
+    ) -> Option<(usize, io::Error)> {
+        let mut failed: Option<(usize, io::Error)> = None;
+        for (slot, seq, result) in written {
+            if file.writes.get(&slot).is_none_or(|w| w.seq != seq) {
+                // A newer put of the key arrived meanwhile; it is written next.
+                file.dirty |= result.is_ok();
+                continue;
+            }
+            if let Err(e) = &result {
+                // Kept (#167): the record is the only copy of the chunk once it unloads.
+                #[allow(clippy::expect_used, reason = "the slot was looked up just above")]
+                let write = file.writes.get_mut(&slot).expect("checked above");
+                if !write.failed {
+                    write.failed = true;
+                    self.backlog.fetch_sub(write.len(), Ordering::Relaxed);
+                }
+                for (batch, index) in write.waiters.drain(..) {
+                    let error = io::Error::new(e.kind(), e.to_string());
+                    answers.push((batch, index, StoreResult::Failed(error)));
+                }
+                let first =
+                    failed.get_or_insert_with(|| (0, io::Error::new(e.kind(), e.to_string())));
+                first.0 += 1;
+                continue;
+            }
+            let Some(write) = file.writes.remove(&slot) else {
+                continue;
+            };
+            self.backlog.fetch_sub(write.len(), Ordering::Relaxed);
+            if result.is_ok() {
+                file.dirty = true;
+                self.counters
+                    .records_written
+                    .fetch_add(1, Ordering::Relaxed);
+            }
+            for (batch, index) in write.waiters {
+                let result = match &result {
+                    Ok(()) => StoreResult::Done,
+                    Err(e) => StoreResult::Failed(io::Error::new(e.kind(), e.to_string())),
+                };
+                answers.push((batch, index, result));
+            }
+        }
+        failed
     }
 
     /// Closes the least recently used idle files until a quarter of the limit is free again.

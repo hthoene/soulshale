@@ -392,110 +392,122 @@ pub(crate) fn modify(
             let target = summon(env, source, id, source.pos, &empty, true)?;
             one(with_entity(source, &target))
         }
-        ExecuteOp::On(relation) => {
-            let Some(own) = source.entity.as_ref().and_then(|e| e.id) else {
-                return Ok(Vec::new());
-            };
-            if source.entity.as_ref().is_some_and(|e| e.world != env.world) {
-                return Ok(Vec::new());
-            }
-            let related = match relation {
-                // `TraceableEntity.getOwner` of item entities: the thrower.
-                Relation::Origin => env
-                    .level
-                    .entities
-                    .item(own)
-                    .and_then(|i| i.thrower)
-                    .and_then(|u| select::find_uuid(&env.level.entities, u))
-                    .into_iter()
-                    .collect(),
-                // `OwnableEntity.getOwner`: tamed animals.
-                Relation::Owner => {
-                    let ents = &env.level.entities;
-                    ents.mob(own)
-                        .and_then(|m| m.owner)
-                        .and_then(|u| select::find_uuid(ents, u))
-                        .into_iter()
-                        .collect()
-                }
-                Relation::Leasher => env.level.entities.leash_holder(own).into_iter().collect(),
-                // `Targeting.getTarget`.
-                Relation::Target => env
-                    .level
-                    .entities
-                    .mob(own)
-                    .and_then(|m| m.target)
-                    .or_else(|| {
-                        soulshale_game::decoration::display::target(&env.level.entities, own)
-                    })
-                    .into_iter()
-                    .collect(),
-                // `LivingEntity.getLastAttacker`.
-                Relation::Attacker => {
-                    let ents = &env.level.entities;
-                    ents.mob(own)
-                        .and_then(|m| m.last_hurt_by_mob)
-                        .or_else(|| {
-                            ents.player(own)
-                                .and_then(|p| p.survival.last_hurt_by_mob)
-                                .map(|(id, _)| id)
-                        })
-                        .or_else(|| soulshale_game::decoration::display::last_attacker(ents, own))
-                        .into_iter()
-                        .collect()
-                }
-                Relation::Vehicle => env.level.entities.vehicle_of(own).into_iter().collect(),
-                // `getControllingPassenger`.
-                Relation::Controller => {
-                    let ents = &env.level.entities;
-                    ents.passengers_of(own)
-                        .first()
-                        .copied()
-                        .filter(|&p| soulshale_game::riding::controls(ents, p, own))
-                        .into_iter()
-                        .collect()
-                }
-                Relation::Passengers => env.level.entities.passengers_of(own).to_vec(),
-            };
-            Ok(related
-                .into_iter()
-                .filter_map(|id| select::local(&env.level.entities, env.world, id))
-                .map(|t| with_entity(source, &t))
-                .collect())
-        }
-        ExecuteOp::Store { target, result } => {
-            let kind = match target {
-                StoreTarget::Score => StoreKind::Score {
-                    holders: holder_names(args, "targets", source, env)?,
-                    objective: objective(env, args, "objective")?,
-                },
-                StoreTarget::BossbarValue | StoreTarget::BossbarMax => {
-                    let id = args.identifier("id").ok_or_else(|| missing("id"))?;
-                    if !env.global.systems.bossbar_exists(id) {
-                        return Err(CommandError::new(
-                            "commands.bossbar.unknown",
-                            vec![ErrArg::Str(id.clone())],
-                        ));
-                    }
-                    StoreKind::Bossbar {
-                        id: id.clone(),
-                        max: target == StoreTarget::BossbarMax,
-                    }
-                }
-                StoreTarget::Data(_, ty) => StoreKind::Data {
-                    target: data::target(args, "target", source, env)?,
-                    path: args
-                        .nbt_path("path")
-                        .ok_or_else(|| missing("path"))?
-                        .clone(),
-                    ty,
-                    scale: args.double("scale").copied().unwrap_or(1.0),
-                },
-            };
-            let store = Callback::Store(Arc::new(Store { kind, result }));
-            one(source.with_callback(Callback::chain(&source.callback, &store)))
-        }
+        ExecuteOp::On(relation) => Ok(on_relation(relation, source, env)),
+        ExecuteOp::Store { target, result } => store_modifier(target, result, args, source, env),
     }
+}
+
+/// `execute on`: the related entity of the source's entity.
+fn on_relation(relation: Relation, source: &CommandSource, env: &Env<'_>) -> Vec<CommandSource> {
+    let Some(own) = source.entity.as_ref().and_then(|e| e.id) else {
+        return Vec::new();
+    };
+    if source.entity.as_ref().is_some_and(|e| e.world != env.world) {
+        return Vec::new();
+    }
+    let related = match relation {
+        // `TraceableEntity.getOwner` of item entities: the thrower.
+        Relation::Origin => env
+            .level
+            .entities
+            .item(own)
+            .and_then(|i| i.thrower)
+            .and_then(|u| select::find_uuid(&env.level.entities, u))
+            .into_iter()
+            .collect(),
+        // `OwnableEntity.getOwner`: tamed animals.
+        Relation::Owner => {
+            let ents = &env.level.entities;
+            ents.mob(own)
+                .and_then(|m| m.owner)
+                .and_then(|u| select::find_uuid(ents, u))
+                .into_iter()
+                .collect()
+        }
+        Relation::Leasher => env.level.entities.leash_holder(own).into_iter().collect(),
+        // `Targeting.getTarget`.
+        Relation::Target => env
+            .level
+            .entities
+            .mob(own)
+            .and_then(|m| m.target)
+            .or_else(|| soulshale_game::decoration::display::target(&env.level.entities, own))
+            .into_iter()
+            .collect(),
+        // `LivingEntity.getLastAttacker`.
+        Relation::Attacker => {
+            let ents = &env.level.entities;
+            ents.mob(own)
+                .and_then(|m| m.last_hurt_by_mob)
+                .or_else(|| {
+                    ents.player(own)
+                        .and_then(|p| p.survival.last_hurt_by_mob)
+                        .map(|(id, _)| id)
+                })
+                .or_else(|| soulshale_game::decoration::display::last_attacker(ents, own))
+                .into_iter()
+                .collect()
+        }
+        Relation::Vehicle => env.level.entities.vehicle_of(own).into_iter().collect(),
+        // `getControllingPassenger`.
+        Relation::Controller => {
+            let ents = &env.level.entities;
+            ents.passengers_of(own)
+                .first()
+                .copied()
+                .filter(|&p| soulshale_game::riding::controls(ents, p, own))
+                .into_iter()
+                .collect()
+        }
+        Relation::Passengers => env.level.entities.passengers_of(own).to_vec(),
+    };
+    related
+        .into_iter()
+        .filter_map(|id| select::local(&env.level.entities, env.world, id))
+        .map(|t| with_entity(source, &t))
+        .collect()
+}
+
+/// `execute store`: the source with the store callback chained to its callback.
+fn store_modifier(
+    target: StoreTarget,
+    result: bool,
+    args: &Args,
+    source: &CommandSource,
+    env: &Env<'_>,
+) -> Result<Vec<CommandSource>, CommandError> {
+    let kind = match target {
+        StoreTarget::Score => StoreKind::Score {
+            holders: holder_names(args, "targets", source, env)?,
+            objective: objective(env, args, "objective")?,
+        },
+        StoreTarget::BossbarValue | StoreTarget::BossbarMax => {
+            let id = args.identifier("id").ok_or_else(|| missing("id"))?;
+            if !env.global.systems.bossbar_exists(id) {
+                return Err(CommandError::new(
+                    "commands.bossbar.unknown",
+                    vec![ErrArg::Str(id.clone())],
+                ));
+            }
+            StoreKind::Bossbar {
+                id: id.clone(),
+                max: target == StoreTarget::BossbarMax,
+            }
+        }
+        StoreTarget::Data(_, ty) => StoreKind::Data {
+            target: data::target(args, "target", source, env)?,
+            path: args
+                .nbt_path("path")
+                .ok_or_else(|| missing("path"))?
+                .clone(),
+            ty,
+            scale: args.double("scale").copied().unwrap_or(1.0),
+        },
+    };
+    let store = Callback::Store(Arc::new(Store { kind, result }));
+    Ok(vec![
+        source.with_callback(Callback::chain(&source.callback, &store)),
+    ])
 }
 
 fn floor(v: f64) -> i32 {
@@ -607,7 +619,6 @@ fn summon_one(
     finalize: bool,
     reason: u32,
 ) -> Result<Target, CommandError> {
-    use soulshale_game::entities::{FallingBlockData, PrimedTntData};
     let failed = || CommandError::new("commands.summon.failed", vec![]);
     let duplicate = || CommandError::new("commands.summon.failed.uuid", vec![]);
     let kind = EntityTypeId::by_name(id)
@@ -666,18 +677,6 @@ fn summon_one(
     if select::find_uuid(&env.level.entities, uuid).is_some() {
         return Err(duplicate());
     }
-    let short = |key: &str, default: i32| {
-        nbt.get(key)
-            .and_then(Tag::as_i64)
-            .and_then(|v| i16::try_from(v).ok())
-            .map_or(default, i32::from)
-    };
-    // `BlockState.CODEC`: a block id or `{id, properties}` (`{Name, Properties}` too).
-    let block_state = |key: &str, default: BlockState| {
-        nbt.get(key)
-            .and_then(soulshale_game::level::block_entity::read_state_codec)
-            .unwrap_or(default)
-    };
     if let Some(mob) = soulshale_game::mob::kinds::Kind::by_name(id)
         .filter(|k| k.family() != soulshale_game::mob::Family::Decor)
     {
@@ -713,44 +712,7 @@ fn summon_one(
     if soulshale_game::mob::kinds::Kind::by_name(id)
         .is_some_and(|k| k.family() == soulshale_game::mob::Family::Decor)
     {
-        // Armor stands and mannequins are no `Mob`: loaded without `finalizeSpawn`.
-        let mut full = nbt.clone();
-        full.insert("id", kind.name());
-        full.insert(
-            "Pos",
-            soulshale_nbt::List(vec![
-                Tag::Double(pos.x),
-                Tag::Double(pos.y),
-                Tag::Double(pos.z),
-            ]),
-        );
-        full.insert("UUID", soulshale_game::mob::nbt::uuid_tag(uuid));
-        let loaded =
-            soulshale_game::mob::nbt::load_mob(&full, soulshale_game::mob::new_entity_seed())
-                .ok_or_else(failed)?;
-        let network_ids = Arc::clone(env.level.network_ids_arc());
-        let id = soulshale_game::mob::spawn(
-            &mut env.level.entities,
-            &network_ids,
-            loaded.uuid,
-            loaded.pos,
-            loaded.rot,
-            loaded.data,
-        );
-        let tags: Vec<String> = match nbt.get("Tags") {
-            Some(Tag::List(l)) => {
-                l.0.iter()
-                    .filter_map(|t| t.as_str().map(str::to_owned))
-                    .collect()
-            }
-            _ => Vec::new(),
-        };
-        if let Some(mut e) = env.level.entities.store.get_mut(id) {
-            e.set_velocity(loaded.velocity);
-        }
-        env.level.entities.set_tags(id, tags);
-        soulshale_game::mob::entity_nbt::load_base(&mut env.level.entities, id, &full, true);
-        return spawned(env, id, reason);
+        return summon_decor(env, kind, uuid, pos, nbt, reason);
     }
     if kind == ids::LIGHTNING_BOLT {
         if !soulshale_game::lightning::may_strike(
@@ -778,35 +740,125 @@ fn summon_one(
         && kind != ids::TNT
         && soulshale_game::entities::Entities::has_kind_store(kind)
     {
-        // `EntityType.loadEntityRecursive` of the kinds with data: the NBT with the command's
-        // type, position and UUID.
-        let mut full = nbt.clone();
-        full.insert("id", kind.name());
-        full.insert(
-            "Pos",
-            soulshale_nbt::List(vec![
-                Tag::Double(pos.x),
-                Tag::Double(pos.y),
-                Tag::Double(pos.z),
-            ]),
-        );
-        full.insert("UUID", soulshale_game::mob::nbt::uuid_tag(uuid));
-        // An arrow's own random starts from the seed its constructor took.
-        let seed = fresh_seed.filter(|_| soulshale_game::mob::projectile::is_arrow_kind(kind));
-        if !env.level.load_entity_seeded(full, seed) {
-            return Err(failed());
-        }
-        let entities = &mut env.level.entities;
-        let id = entities.store.last_row().ok_or_else(failed)?;
-        if entities.store.get(id).is_none_or(|e| e.uuid() != uuid) {
-            return Err(failed());
-        }
-        // The orb's own random: the seed its constructor took.
-        if let (Some(seed), Some(orb)) = (fresh_seed, entities.experience_orb_mut(id)) {
-            orb.random_state = soulshale_base::random::LegacyRandom::new(seed).state();
-        }
-        return spawned(env, id, reason);
+        return summon_with_data(env, kind, uuid, pos, nbt, fresh_seed, reason);
     }
+    summon_plain(env, kind, uuid, pos, nbt, fresh_seed, reason)
+}
+
+/// [`summon_one`] of an armor stand or mannequin.
+fn summon_decor(
+    env: &mut Env<'_>,
+    kind: EntityTypeId,
+    uuid: u128,
+    pos: Vec3,
+    nbt: &soulshale_nbt::Compound,
+    reason: u32,
+) -> Result<Target, CommandError> {
+    let failed = || CommandError::new("commands.summon.failed", vec![]);
+    // Armor stands and mannequins are no `Mob`: loaded without `finalizeSpawn`.
+    let mut full = nbt.clone();
+    full.insert("id", kind.name());
+    full.insert(
+        "Pos",
+        soulshale_nbt::List(vec![
+            Tag::Double(pos.x),
+            Tag::Double(pos.y),
+            Tag::Double(pos.z),
+        ]),
+    );
+    full.insert("UUID", soulshale_game::mob::nbt::uuid_tag(uuid));
+    let loaded = soulshale_game::mob::nbt::load_mob(&full, soulshale_game::mob::new_entity_seed())
+        .ok_or_else(failed)?;
+    let network_ids = Arc::clone(env.level.network_ids_arc());
+    let id = soulshale_game::mob::spawn(
+        &mut env.level.entities,
+        &network_ids,
+        loaded.uuid,
+        loaded.pos,
+        loaded.rot,
+        loaded.data,
+    );
+    let tags: Vec<String> = match nbt.get("Tags") {
+        Some(Tag::List(l)) => {
+            l.0.iter()
+                .filter_map(|t| t.as_str().map(str::to_owned))
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    if let Some(mut e) = env.level.entities.store.get_mut(id) {
+        e.set_velocity(loaded.velocity);
+    }
+    env.level.entities.set_tags(id, tags);
+    soulshale_game::mob::entity_nbt::load_base(&mut env.level.entities, id, &full, true);
+    spawned(env, id, reason)
+}
+
+/// [`summon_one`] of the other kinds with data of their own.
+fn summon_with_data(
+    env: &mut Env<'_>,
+    kind: EntityTypeId,
+    uuid: u128,
+    pos: Vec3,
+    nbt: &soulshale_nbt::Compound,
+    fresh_seed: Option<i64>,
+    reason: u32,
+) -> Result<Target, CommandError> {
+    let failed = || CommandError::new("commands.summon.failed", vec![]);
+    // `EntityType.loadEntityRecursive` of the kinds with data: the NBT with the command's
+    // type, position and UUID.
+    let mut full = nbt.clone();
+    full.insert("id", kind.name());
+    full.insert(
+        "Pos",
+        soulshale_nbt::List(vec![
+            Tag::Double(pos.x),
+            Tag::Double(pos.y),
+            Tag::Double(pos.z),
+        ]),
+    );
+    full.insert("UUID", soulshale_game::mob::nbt::uuid_tag(uuid));
+    // An arrow's own random starts from the seed its constructor took.
+    let seed = fresh_seed.filter(|_| soulshale_game::mob::projectile::is_arrow_kind(kind));
+    if !env.level.load_entity_seeded(full, seed) {
+        return Err(failed());
+    }
+    let entities = &mut env.level.entities;
+    let id = entities.store.last_row().ok_or_else(failed)?;
+    if entities.store.get(id).is_none_or(|e| e.uuid() != uuid) {
+        return Err(failed());
+    }
+    // The orb's own random: the seed its constructor took.
+    if let (Some(seed), Some(orb)) = (fresh_seed, entities.experience_orb_mut(id)) {
+        orb.random_state = soulshale_base::random::LegacyRandom::new(seed).state();
+    }
+    spawned(env, id, reason)
+}
+
+/// [`summon_one`] of items, falling blocks, TNT and the kinds without data.
+fn summon_plain(
+    env: &mut Env<'_>,
+    kind: EntityTypeId,
+    uuid: u128,
+    pos: Vec3,
+    nbt: &soulshale_nbt::Compound,
+    fresh_seed: Option<i64>,
+    reason: u32,
+) -> Result<Target, CommandError> {
+    use soulshale_game::entities::{FallingBlockData, PrimedTntData};
+    let duplicate = || CommandError::new("commands.summon.failed.uuid", vec![]);
+    let short = |key: &str, default: i32| {
+        nbt.get(key)
+            .and_then(Tag::as_i64)
+            .and_then(|v| i16::try_from(v).ok())
+            .map_or(default, i32::from)
+    };
+    // `BlockState.CODEC`: a block id or `{id, properties}` (`{Name, Properties}` too).
+    let block_state = |key: &str, default: BlockState| {
+        nbt.get(key)
+            .and_then(soulshale_game::level::block_entity::read_state_codec)
+            .unwrap_or(default)
+    };
     // The level's allocator (the server's shared one).
     let network_id = env.level.network_ids_arc().next();
     let new = NewEntity::new(kind, network_id, uuid, pos);

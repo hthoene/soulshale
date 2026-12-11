@@ -196,19 +196,7 @@ impl WorldAction {
                     soulshale_worldgen::behaviour::update_from_neighbour_shapes(level, state, pos);
                 level.set_block(pos, state, 3);
             }
-            WorldAction::StatueName(pos, ref name) => {
-                if let Some(crate::level::block_entity::BlockEntity::CopperGolemStatue(c)) =
-                    level.block_entity_mut(pos)
-                {
-                    let mut components = c.take().map(|b| *b).unwrap_or_default();
-                    components.remove("minecraft:custom_name");
-                    if let Some(tag) = name.as_deref().and_then(nbt::component_tag) {
-                        components.insert("minecraft:custom_name", tag);
-                    }
-                    *c = (!components.is_empty()).then(|| Box::new(components));
-                    level.block_entity_changed(pos);
-                }
-            }
+            WorldAction::StatueName(pos, ref name) => set_statue_name(level, pos, name.as_deref()),
             WorldAction::LevelEvent(event, pos, data) => {
                 level.level_event(None, event, pos, data);
             }
@@ -279,21 +267,7 @@ impl WorldAction {
                 crate::block::creaking_heart::creaking_hurt(level, pos);
             }
             WorldAction::BreakDecoration(id) => crate::decoration::break_in_level(level, id),
-            WorldAction::ContainerOpen(c, open, by) => {
-                let halves = match c {
-                    crate::block::container::ContainerRef::Block(p) => [Some(p), None],
-                    crate::block::container::ContainerRef::Double(a, b) => [Some(a), Some(b)],
-                    crate::block::container::ContainerRef::Entity(_)
-                    | crate::block::container::ContainerRef::Composter(..) => [None, None],
-                };
-                for p in halves.into_iter().flatten() {
-                    if open {
-                        crate::block::container::start_open(level, p, false, Some(by));
-                    } else {
-                        crate::block::container::stop_open(level, p, false, Some(by));
-                    }
-                }
-            }
+            WorldAction::ContainerOpen(c, open, by) => container_open(level, c, open, by),
             WorldAction::ContainerSlots(c, ref slots) => {
                 for (slot, stack) in slots {
                     c.set(level, *slot, stack.clone());
@@ -314,25 +288,7 @@ impl WorldAction {
                 crate::block::redstone::set_door_open(level, pos, open, source);
             }
             WorldAction::Particles(ref p) => level.send_particles_packet((**p).clone()),
-            WorldAction::WindBurst(b) => {
-                // `ExplosionInteraction.TRIGGER` without damage (`damagesEntities` off).
-                level.explode_with(
-                    b.source,
-                    None,
-                    b.pos,
-                    b.radius,
-                    crate::level::explosion::BlockInteraction::TriggerBlock,
-                    crate::level::explosion::ExplosionStyle {
-                        damages_entities: false,
-                        knockback: b.knockback,
-                        wind_sound: Some(b.sound),
-                        resistance: crate::level::explosion::BlockResistance::WindCharge,
-                        fire: false,
-                        bad_respawn_point: false,
-                        damage: None,
-                    },
-                );
-            }
+            WorldAction::WindBurst(b) => wind_burst(level, b),
             WorldAction::Explode(_)
             | WorldAction::ExplodeWith { .. }
             | WorldAction::Level(_)
@@ -342,4 +298,62 @@ impl WorldAction {
         }
         true
     }
+}
+
+/// [`WorldAction::StatueName`]: names the copper golem statue at `pos`.
+fn set_statue_name(level: &mut crate::level::Level, pos: BlockPos, name: Option<&[u8]>) {
+    if let Some(crate::level::block_entity::BlockEntity::CopperGolemStatue(c)) =
+        level.block_entity_mut(pos)
+    {
+        let mut components = c.take().map(|b| *b).unwrap_or_default();
+        components.remove("minecraft:custom_name");
+        if let Some(tag) = name.and_then(nbt::component_tag) {
+            components.insert("minecraft:custom_name", tag);
+        }
+        *c = (!components.is_empty()).then(|| Box::new(components));
+        level.block_entity_changed(pos);
+    }
+}
+
+/// [`WorldAction::ContainerOpen`]: opens or closes the halves of a block container.
+fn container_open(
+    level: &mut crate::level::Level,
+    c: crate::block::container::ContainerRef,
+    open: bool,
+    by: EntityId,
+) {
+    let halves = match c {
+        crate::block::container::ContainerRef::Block(p) => [Some(p), None],
+        crate::block::container::ContainerRef::Double(a, b) => [Some(a), Some(b)],
+        crate::block::container::ContainerRef::Entity(_)
+        | crate::block::container::ContainerRef::Composter(..) => [None, None],
+    };
+    for p in halves.into_iter().flatten() {
+        if open {
+            crate::block::container::start_open(level, p, false, Some(by));
+        } else {
+            crate::block::container::stop_open(level, p, false, Some(by));
+        }
+    }
+}
+
+/// [`WorldAction::WindBurst`]: the knockback-only explosion of a wind charge.
+fn wind_burst(level: &mut crate::level::Level, b: WindBurst) {
+    // `ExplosionInteraction.TRIGGER` without damage (`damagesEntities` off).
+    level.explode_with(
+        b.source,
+        None,
+        b.pos,
+        b.radius,
+        crate::level::explosion::BlockInteraction::TriggerBlock,
+        crate::level::explosion::ExplosionStyle {
+            damages_entities: false,
+            knockback: b.knockback,
+            wind_sound: Some(b.sound),
+            resistance: crate::level::explosion::BlockResistance::WindCharge,
+            fire: false,
+            bad_respawn_point: false,
+            damage: None,
+        },
+    );
 }

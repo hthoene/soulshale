@@ -126,6 +126,22 @@ impl Program {
                 ctx.release(shift_z_buffer);
                 ctx.release(shift_y_buffer);
             }
+            _ => self.volume_positional(ctx, op, out, v, mask),
+        }
+    }
+
+    /// [`Self::volume_masked`] of the instructions filled by column or plane (`shift_b`, end
+    /// islands, distances, gradients).
+    #[inline(always)]
+    fn volume_positional(
+        &self,
+        ctx: &mut SamplerContext,
+        op: OpIndex,
+        out: &mut [f32],
+        v: &DensityVolume,
+        mask: Mask<'_>,
+    ) {
+        match self.ops[op as usize] {
             Op::ShiftB { noise } => {
                 // Sampled as a (z, x) plane so the noise's Y axis runs along block X.
                 let transposed = DensityVolume::with_step(
@@ -215,6 +231,21 @@ impl Program {
                     }
                 }
             }
+            _ => self.volume_binary(ctx, op, out, v, mask),
+        }
+    }
+
+    /// [`Self::volume_masked`] of the binary and constant-operand instructions.
+    #[inline(always)]
+    fn volume_binary(
+        &self,
+        ctx: &mut SamplerContext,
+        op: OpIndex,
+        out: &mut [f32],
+        v: &DensityVolume,
+        mask: Mask<'_>,
+    ) {
+        match self.ops[op as usize] {
             Op::Add { left, right } => {
                 self.binary_volume(ctx, left, right, out, v, mask, ops::add);
             }
@@ -306,6 +337,21 @@ impl Program {
                 self.volume_masked(ctx, input, out, v, mask);
                 map_in_place(out, |x| ops::cmax(x, value));
             }
+            _ => self.volume_unary(ctx, op, out, v, mask),
+        }
+    }
+
+    /// [`Self::volume_masked`] of the unary, rounding, power, lerp and clamp instructions.
+    #[inline(always)]
+    fn volume_unary(
+        &self,
+        ctx: &mut SamplerContext,
+        op: OpIndex,
+        out: &mut [f32],
+        v: &DensityVolume,
+        mask: Mask<'_>,
+    ) {
+        match self.ops[op as usize] {
             Op::Abs { input } => self.unary_volume(ctx, input, out, v, mask, ops::abs),
             Op::Square { input } => self.unary_volume(ctx, input, out, v, mask, ops::square),
             Op::Cube { input } => self.unary_volume(ctx, input, out, v, mask, ops::cube),
@@ -406,6 +452,21 @@ impl Program {
             Op::Clamp { input, min, max } => {
                 self.unary_volume(ctx, input, out, v, mask, |x| ops::clamp(x, min, max));
             }
+            _ => self.volume_select(ctx, op, out, v, mask),
+        }
+    }
+
+    /// [`Self::volume_masked`] of the choices, interval selects, caches and interpolation.
+    #[inline(always)]
+    fn volume_select(
+        &self,
+        ctx: &mut SamplerContext,
+        op: OpIndex,
+        out: &mut [f32],
+        v: &DensityVolume,
+        mask: Mask<'_>,
+    ) {
+        match self.ops[op as usize] {
             Op::RangeChoice {
                 input,
                 min_inclusive,
@@ -539,6 +600,21 @@ impl Program {
                 };
                 self.interpolated_volume(ctx, &cell, out, v, mask);
             }
+            _ => self.volume_resampled(ctx, op, out, v, mask),
+        }
+    }
+
+    /// [`Self::volume_masked`] of the slices, the surface search and the splines.
+    #[inline(always)]
+    fn volume_resampled(
+        &self,
+        ctx: &mut SamplerContext,
+        op: OpIndex,
+        out: &mut [f32],
+        v: &DensityVolume,
+        mask: Mask<'_>,
+    ) {
+        match self.ops[op as usize] {
             Op::SliceX { input, x: sx } => {
                 if v.size_x == 1 && v.min_x == sx {
                     return self.volume_masked(ctx, input, out, v, mask);
@@ -654,6 +730,8 @@ impl Program {
             Op::Spline { spline } => {
                 self.spline_volume(ctx, &self.splines[spline as usize], out, v, mask);
             }
+            // Every other instruction is handled by the dispatchers before this one.
+            _ => unreachable!("dispatched by Program::volume_masked"),
         }
     }
 

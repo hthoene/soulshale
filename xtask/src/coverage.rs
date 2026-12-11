@@ -915,15 +915,6 @@ fn summarise(minecraft: &str, classes: &[Class], stats: &Value) -> (Value, Strin
     let mut gaps: Vec<(&str, &Area)> = outer.iter().map(|(k, v)| (*k, v)).collect();
     gaps.sort_by_key(|(_, (c, _))| std::cmp::Reverse(c.im));
     gaps.truncate(TOP);
-    let gap_methods = |methods: &[(String, u64, u64)]| {
-        let mut m: Vec<&(String, u64, u64)> =
-            methods.iter().filter(|m| m.2 == 0 && m.1 > 0).collect();
-        m.sort_by_key(|m| std::cmp::Reverse(m.1));
-        m.into_iter()
-            .take(8)
-            .map(|m| m.0.clone())
-            .collect::<Vec<_>>()
-    };
     let mut package_gaps: Vec<(&str, &Counts)> = packages.iter().map(|(k, v)| (*k, v)).collect();
     package_gaps.sort_by_key(|(_, c)| std::cmp::Reverse(c.im));
     package_gaps.truncate(TOP);
@@ -995,6 +986,26 @@ fn summarise(minecraft: &str, classes: &[Class], stats: &Value) -> (Value, Strin
             c.im
         );
     }
+    gaps_md(&mut md, &gaps, &package_gaps);
+    md.push_str(
+        "\nPer package, class and method: `html/index.html` next to this file. `cargo xtask \
+         parity fuzz` weights its scenarios by `coverage.json`.\n",
+    );
+    (json, md)
+}
+
+/// The biggest untouched methods of an area (by missed instructions).
+fn gap_methods(methods: &[(String, u64, u64)]) -> Vec<String> {
+    let mut m: Vec<&(String, u64, u64)> = methods.iter().filter(|m| m.2 == 0 && m.1 > 0).collect();
+    m.sort_by_key(|m| std::cmp::Reverse(m.1));
+    m.into_iter()
+        .take(8)
+        .map(|m| m.0.clone())
+        .collect::<Vec<_>>()
+}
+
+/// The tables of the biggest uncovered gameplay areas and packages.
+fn gaps_md(md: &mut String, gaps: &[(&str, &Area)], package_gaps: &[(&str, &Counts)]) {
     let _ = writeln!(
         md,
         "\n## The {TOP} biggest uncovered gameplay areas (classes by missed instructions)\n\n\
@@ -1018,7 +1029,7 @@ fn summarise(minecraft: &str, classes: &[Class], stats: &Value) -> (Value, Strin
         "\n## The {TOP} gameplay packages with the most missed instructions\n\n\
          | Package | Covered | Missed instructions |\n|---|---|---|"
     );
-    for (name, c) in &package_gaps {
+    for (name, c) in package_gaps {
         let _ = writeln!(
             md,
             "| `{}` | {}% | {} |",
@@ -1027,9 +1038,4 @@ fn summarise(minecraft: &str, classes: &[Class], stats: &Value) -> (Value, Strin
             c.im
         );
     }
-    md.push_str(
-        "\nPer package, class and method: `html/index.html` next to this file. `cargo xtask \
-         parity fuzz` weights its scenarios by `coverage.json`.\n",
-    );
-    (json, md)
 }

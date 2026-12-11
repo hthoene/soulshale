@@ -168,7 +168,7 @@ jobs:
         with:
           # Dev (and manual runs, to measure a branch warm) write the cache; others read it.
           save-if: ${{ github.ref == 'refs/heads/dev' || github.event_name == 'workflow_dispatch' }}
-      # Clippy with the clean-code ratchet: no warning beyond lint-baseline.toml (#502).
+      # Clippy with the clean-code rules: no warning (#502).
       - run: cargo xtask lints
 
   # The tests run in parallel jobs: the world generation goldens and the game and world crates

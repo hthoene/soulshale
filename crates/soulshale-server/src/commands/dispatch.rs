@@ -326,38 +326,7 @@ pub(crate) fn execute(
         CommandId::TeleportToLocation
         | CommandId::TeleportToEntity
         | CommandId::TeleportTargetsToLocation
-        | CommandId::TeleportTargetsToEntity => {
-            let victims = match parsed.command {
-                CommandId::TeleportToLocation | CommandId::TeleportToEntity => {
-                    vec![self_target(env, source)?]
-                }
-                _ => targets(env, source, selector_arg(parsed, "targets")?, false)?,
-            };
-            let local: Vec<Target> = victims
-                .iter()
-                .filter(|t| t.entity.is_some())
-                .cloned()
-                .collect();
-            let destination = match parsed.command {
-                CommandId::TeleportToEntity | CommandId::TeleportTargetsToEntity => {
-                    Destination::Entity(targets_single(
-                        env,
-                        source,
-                        selector_arg(parsed, "destination")?,
-                    )?)
-                }
-                _ => Destination::Position {
-                    coordinates: *parsed
-                        .args
-                        .coordinates("location")
-                        .ok_or_else(|| missing("location"))?,
-                    rotation: parsed.args.coordinates("rotation").copied(),
-                },
-            };
-            let count = exec::teleport(source, env, victims, &destination)?;
-            look_at(env, source, &local, parsed)?;
-            Ok(count)
-        }
+        | CommandId::TeleportTargetsToEntity => teleport(source, env, parsed),
         CommandId::TimeQueryGameTime => Ok(exec::time_gametime(
             source,
             global,
@@ -371,50 +340,7 @@ pub(crate) fn execute(
         | CommandId::TimeAdd
         | CommandId::TimePause
         | CommandId::TimeResume
-        | CommandId::TimeRate => {
-            let clock = survival::clock(
-                source,
-                global,
-                parsed.args.identifier("clock").map(String::as_str),
-            )?;
-            match parsed.command {
-                CommandId::TimeQueryTime => Ok(survival::time_query(source, global, clock)),
-                CommandId::TimeQueryTimeline | CommandId::TimeQueryRepetition => {
-                    let timeline = parsed
-                        .args
-                        .identifier("timeline")
-                        .ok_or_else(|| missing("timeline"))?;
-                    survival::time_timeline(
-                        source,
-                        global,
-                        clock,
-                        timeline,
-                        parsed.command == CommandId::TimeQueryRepetition,
-                    )
-                }
-                CommandId::TimeSet => {
-                    let time = parsed.args.time("time").ok_or_else(|| missing("time"))?;
-                    survival::time_set(source, global, clock, *time)
-                }
-                CommandId::TimeSetMarker => {
-                    let marker = parsed
-                        .args
-                        .identifier("timemarker")
-                        .ok_or_else(|| missing("timemarker"))?;
-                    survival::time_set_marker(source, global, clock, marker)
-                }
-                CommandId::TimeAdd => {
-                    let time = parsed.args.time("time").ok_or_else(|| missing("time"))?;
-                    Ok(survival::time_add(source, global, clock, *time))
-                }
-                CommandId::TimePause => survival::time_pause(source, global, clock, true),
-                CommandId::TimeResume => survival::time_pause(source, global, clock, false),
-                _ => {
-                    let rate = parsed.args.float("rate").ok_or_else(|| missing("rate"))?;
-                    survival::time_rate(source, global, clock, *rate)
-                }
-            }
-        }
+        | CommandId::TimeRate => time(source, global, parsed),
         CommandId::GameRuleQuery(index) => Ok(survival::game_rule_query(
             source,
             global,
@@ -475,6 +401,19 @@ pub(crate) fn execute(
             super::execute::run_condition(condition, unless, &parsed.args, source, env)
         }
         CommandId::Scoreboard(op) => super::scores::run(op, &parsed.args, source, env),
+        _ => execute_other(source, env, parsed, signed),
+    }
+}
+
+/// The rest of `execute`: the commands with their own modules.
+fn execute_other(
+    source: &CommandSource,
+    env: &mut Env<'_>,
+    parsed: &Parsed<CommandId>,
+    signed: &SignedArguments,
+) -> Result<i32, CommandError> {
+    let global = env.global;
+    match parsed.command {
         CommandId::Summon
         | CommandId::RideMount
         | CommandId::RideDismount
@@ -587,6 +526,91 @@ pub(crate) fn execute(
         | CommandId::ReturnFail
         | CommandId::ReturnRun
         | CommandId::DebugFunction => Err(CommandError::new("command.unknown.command", vec![])),
+        _ => Err(CommandError::new("command.unknown.command", vec![])),
+    }
+}
+
+/// The `teleport` commands of `execute`.
+fn teleport(
+    source: &CommandSource,
+    env: &mut Env<'_>,
+    parsed: &Parsed<CommandId>,
+) -> Result<i32, CommandError> {
+    let victims = match parsed.command {
+        CommandId::TeleportToLocation | CommandId::TeleportToEntity => {
+            vec![self_target(env, source)?]
+        }
+        _ => targets(env, source, selector_arg(parsed, "targets")?, false)?,
+    };
+    let local: Vec<Target> = victims
+        .iter()
+        .filter(|t| t.entity.is_some())
+        .cloned()
+        .collect();
+    let destination = match parsed.command {
+        CommandId::TeleportToEntity | CommandId::TeleportTargetsToEntity => Destination::Entity(
+            targets_single(env, source, selector_arg(parsed, "destination")?)?,
+        ),
+        _ => Destination::Position {
+            coordinates: *parsed
+                .args
+                .coordinates("location")
+                .ok_or_else(|| missing("location"))?,
+            rotation: parsed.args.coordinates("rotation").copied(),
+        },
+    };
+    let count = exec::teleport(source, env, victims, &destination)?;
+    look_at(env, source, &local, parsed)?;
+    Ok(count)
+}
+
+/// The `time` commands of `execute`.
+fn time(
+    source: &CommandSource,
+    global: &crate::global::Global,
+    parsed: &Parsed<CommandId>,
+) -> Result<i32, CommandError> {
+    let clock = survival::clock(
+        source,
+        global,
+        parsed.args.identifier("clock").map(String::as_str),
+    )?;
+    match parsed.command {
+        CommandId::TimeQueryTime => Ok(survival::time_query(source, global, clock)),
+        CommandId::TimeQueryTimeline | CommandId::TimeQueryRepetition => {
+            let timeline = parsed
+                .args
+                .identifier("timeline")
+                .ok_or_else(|| missing("timeline"))?;
+            survival::time_timeline(
+                source,
+                global,
+                clock,
+                timeline,
+                parsed.command == CommandId::TimeQueryRepetition,
+            )
+        }
+        CommandId::TimeSet => {
+            let time = parsed.args.time("time").ok_or_else(|| missing("time"))?;
+            survival::time_set(source, global, clock, *time)
+        }
+        CommandId::TimeSetMarker => {
+            let marker = parsed
+                .args
+                .identifier("timemarker")
+                .ok_or_else(|| missing("timemarker"))?;
+            survival::time_set_marker(source, global, clock, marker)
+        }
+        CommandId::TimeAdd => {
+            let time = parsed.args.time("time").ok_or_else(|| missing("time"))?;
+            Ok(survival::time_add(source, global, clock, *time))
+        }
+        CommandId::TimePause => survival::time_pause(source, global, clock, true),
+        CommandId::TimeResume => survival::time_pause(source, global, clock, false),
+        _ => {
+            let rate = parsed.args.float("rate").ok_or_else(|| missing("rate"))?;
+            survival::time_rate(source, global, clock, *rate)
+        }
     }
 }
 

@@ -242,6 +242,18 @@ impl SubPredicate {
                     .is_some_and(|n| types.contains("minecraft:villager_type", n, world))
             }
             SubPredicate::Present(t) => effective_component(stack, *t).is_some(),
+            SubPredicate::Unsupported => false,
+            _ => self.matches_contents(stack, world),
+        }
+    }
+
+    /// `matches(components)` for the predicates on contents (potion effects, fireworks, books,
+    /// modifiers, containers); the others are handled by `matches`.
+    fn matches_contents(&self, stack: &ItemStack, world: &dyn World) -> bool {
+        use crate::item_nbt::{component_to_nbt, effective_component};
+        use soulshale_protocol::components::ids;
+        let nbt = |t: u16| effective_component(stack, t).and_then(|v| component_to_nbt(t, &v));
+        match self {
             SubPredicate::PotionEffects(potions, effects) => {
                 let Some(contents) = effective_component(stack, ids::POTION_CONTENTS)
                     .and_then(|v| crate::effect::potion::PotionContents::decode(&v))
@@ -370,7 +382,7 @@ impl SubPredicate {
                     .as_ref()
                     .is_none_or(|c| c.test(&list, |p, s| p.test(s, world)))
             }
-            SubPredicate::Unsupported => false,
+            _ => false,
         }
     }
 }

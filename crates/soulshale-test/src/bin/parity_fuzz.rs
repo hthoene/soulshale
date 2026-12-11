@@ -827,6 +827,265 @@ fn shrink(
     (best, best_outcome)
 }
 
+/// Queues the segments of the recorded session `dir` (or notes why it is not replayed).
+fn queue_session(
+    args: &Args,
+    dir: &Path,
+    batch: &mut Vec<(String, Value, u64)>,
+    sessions: &mut Vec<(String, String)>,
+    marked: &mut BTreeMap<String, String>,
+    segments: &mut BTreeMap<String, Segment>,
+    results: &mut String,
+) {
+    let stem = dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("session");
+    let base = format!("session_{}", slug(stem));
+    let bedrock = soulshale_test::session::bedrock_players(dir);
+    if !bedrock.is_empty() && soulshale_test::session::players(dir).is_empty() {
+        let text = format!(
+            "not replayed: only Bedrock players ({}), not compared with Java \
+             Vanilla",
+            bedrock.join(", ")
+        );
+        println!("{base}: {text}");
+        results.push_str(
+            &serde_json::json!({
+                "session": dir.display().to_string(),
+                "scenario": base,
+                "segment": 0,
+                "start": 0,
+                "end": null,
+                "resyncs": 0,
+                "result": "bedrock-only",
+                "divergence_tick": null,
+                "signature": null,
+                "text": text,
+                "bedrock_players": bedrock,
+            })
+            .to_string(),
+        );
+        results.push('\n');
+        sessions.push((base, text));
+        return;
+    }
+    let marks = soulshale_test::session::marks(dir)
+        .into_iter()
+        .map(|(t, note)| {
+            // Scenario ticks count from 1 at the snapshot.
+            let tick = t + 1;
+            if note.is_empty() {
+                format!("marked at tick {tick}")
+            } else {
+                format!("marked at tick {tick}: {note}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    // The segments: from the start and from each checkpoint to the next.
+    let checkpoints = if args.segments {
+        soulshale_test::session::checkpoints(dir)
+    } else {
+        Vec::new()
+    };
+    let mut bounds = vec![0];
+    bounds.extend(&checkpoints);
+    for (index, &from) in bounds.iter().enumerate() {
+        let start = if from == 0 {
+            soulshale_test::session::Start::session(dir)
+        } else {
+            let world = args.out.join("worlds").join(format!("{base}_s{index}"));
+            match soulshale_test::session::segment(dir, from, &world) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("parity-fuzz: {e}");
+                    sessions.push((format!("{base}_s{index}"), format!("not replayed: {e}")));
+                    continue;
+                }
+            }
+        };
+        let segment = Segment {
+            dir: dir.to_path_buf(),
+            index,
+            start,
+            end: bounds.get(index + 1).copied(),
+            only: None,
+            resyncs: 0,
+            bedrock: bedrock.clone(),
+        };
+        let name = if index == 0 {
+            base.clone()
+        } else {
+            format!("{base}_s{index}")
+        };
+        for (name, json, segment) in session_variants(args, &name, &segment) {
+            if !marks.is_empty() {
+                marked.insert(name.clone(), marks.clone());
+            }
+            segments.insert(name.clone(), segment);
+            batch.push((name, json, 0));
+        }
+    }
+}
+
+/// The result text of the session segment `segment` (`marks`: the session's marks).
+fn session_text(outcome: &Outcome, segment: &Segment, marks: Option<&String>) -> String {
+    // Ticks from the session's start.
+    let offset = segment.start.tick;
+    let mut result = match &outcome {
+        Outcome::Same => "replays equal".to_owned(),
+        Outcome::VanillaError(e) => {
+            format!("Vanilla rejects it: {}", e.lines().next().unwrap_or(""))
+        }
+        Outcome::Diverges(t, sig, _) => {
+            format!("diverges at tick {}: {sig}", offset + u64::from(*t))
+        }
+        Outcome::SoulshaleError(e) => {
+            format!("Soulshale fails: {}", e.lines().next().unwrap_or(""))
+        }
+    };
+    if segment.resyncs > 0 {
+        result = format!(
+            "after resync {} at tick {offset}: {result}",
+            segment.resyncs
+        );
+    }
+    if let Some(marks) = marks {
+        result = format!("{result} ({marks})");
+    }
+    if !segment.bedrock.is_empty() {
+        result = format!(
+            "{result} (Bedrock players not compared: {})",
+            segment.bedrock.join(", ")
+        );
+    }
+    result
+}
+
+/// The `sessions.jsonl` line (without the newline) of the session segment `segment`.
+fn session_line(name: &str, segment: &Segment, outcome: &Outcome, result: &str) -> String {
+    let offset = segment.start.tick;
+    let (kind, tick, signature) = match &outcome {
+        Outcome::Same => ("equal", None, None),
+        Outcome::VanillaError(_) => ("vanilla-error", None, None),
+        Outcome::Diverges(t, sig, _) => {
+            ("diverges", Some(offset + u64::from(*t)), Some(sig.clone()))
+        }
+        Outcome::SoulshaleError(_) => ("soulshale-error", None, outcome.signature()),
+    };
+    serde_json::json!({
+        "session": segment.dir.display().to_string(),
+        "scenario": name,
+        "segment": segment.index,
+        "start": segment.start.tick,
+        "end": segment.end,
+        "resyncs": segment.resyncs,
+        "result": kind,
+        "divergence_tick": tick,
+        "signature": signature,
+        "text": result,
+        "bedrock_players": segment.bedrock,
+    })
+    .to_string()
+}
+
+/// Counts and prints the outcome of the scenario `name`.
+fn count_outcome(
+    name: &str,
+    outcome: &Outcome,
+    same: &mut u64,
+    invalid: &mut u64,
+    equal: &mut Vec<String>,
+) {
+    match outcome {
+        Outcome::Same => {
+            *same += 1;
+            equal.push(name.to_owned());
+        }
+        Outcome::VanillaError(e) => {
+            *invalid += 1;
+            println!(
+                "{name}: invalid (Vanilla: {})",
+                e.lines().next().unwrap_or("")
+            );
+        }
+        Outcome::Diverges(t, sig, _) => println!("{name}: diverges at tick {t}: {sig}"),
+        Outcome::SoulshaleError(e) => {
+            println!(
+                "{name}: Soulshale fails: {}",
+                e.lines().next().unwrap_or("")
+            );
+        }
+    }
+}
+
+/// The scenarios to replay (`--replay`) into `batch`.
+fn push_replays(args: &Args, batch: &mut Vec<(String, Value, u64)>) {
+    for p in &args.replay {
+        let Ok(text) = std::fs::read_to_string(p) else {
+            eprintln!("parity-fuzz: cannot read {}", p.display());
+            continue;
+        };
+        let Ok(json) = serde_json::from_str::<Value>(&text) else {
+            eprintln!("parity-fuzz: {} is no JSON", p.display());
+            continue;
+        };
+        let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("replay");
+        batch.push((stem.to_owned(), json, 0));
+    }
+}
+
+/// The generated scenario of `seed` into `batch`.
+fn push_generated(args: &Args, seed: u64, batch: &mut Vec<(String, Value, u64)>) {
+    match &args.fluids {
+        Some(sites) => match fluid_fuzz::generate(seed, sites, args.ticks.unwrap_or(300)) {
+            Ok(json) => batch.push((format!("fluid_{seed}"), json, seed)),
+            Err(e) => eprintln!("parity-fuzz: fluid seed {seed}: {e}"),
+        },
+        None => batch.push((
+            format!("fuzz_{seed}"),
+            fuzz::generate_biased(seed, args.bias.as_ref()),
+            seed,
+        )),
+    }
+}
+
+/// Writes the shrunk scenarios of `found` into `found_dir` and their summary sections.
+fn write_found(
+    found: BTreeMap<String, (String, Value, Outcome, u64)>,
+    found_dir: &Path,
+    summary: &mut String,
+) {
+    for (sig, (name, mut json, outcome, seed)) in found {
+        let prefix = if name.starts_with("session_") {
+            "session"
+        } else if name.starts_with("fluid_") {
+            "fluid_fuzz"
+        } else {
+            "fuzz"
+        };
+        let file_name = format!("{prefix}_{}", slug(&sig));
+        if name.starts_with("fluid_") {
+            let before = json["description"].as_str().unwrap_or_default().to_owned();
+            json["description"] = Value::String(format!("{before} Shrunk: {sig}."));
+        } else if !name.starts_with("session_") {
+            json["description"] = Value::String(format!(
+                "Random parity scenario (#132), seed {seed}, shrunk: {sig}."
+            ));
+        } else {
+            json["description"] = Value::String(format!(
+                "Session replay {name} (#152), shrunk: {sig}. Needs the recording's world \
+                 snapshot (`world.snapshot`)."
+            ));
+        }
+        let text = serde_json::to_string_pretty(&json).unwrap_or_default() + "\n";
+        let path = found_dir.join(format!("{file_name}.json"));
+        let _ = std::fs::write(&path, text);
+        let _ = writeln_summary(summary, &file_name, &name, &sig, &outcome);
+    }
+}
+
 fn main() -> std::process::ExitCode {
     let args = match args() {
         Ok(a) => a,
@@ -880,111 +1139,18 @@ fn main() -> std::process::ExitCode {
             let dirs = args.sessions.iter().skip(next_session).take(group);
             next_session += group;
             for dir in dirs {
-                let stem = dir
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("session");
-                let base = format!("session_{}", slug(stem));
-                let bedrock = soulshale_test::session::bedrock_players(dir);
-                if !bedrock.is_empty() && soulshale_test::session::players(dir).is_empty() {
-                    let text = format!(
-                        "not replayed: only Bedrock players ({}), not compared with Java \
-                         Vanilla",
-                        bedrock.join(", ")
-                    );
-                    println!("{base}: {text}");
-                    results.push_str(
-                        &serde_json::json!({
-                            "session": dir.display().to_string(),
-                            "scenario": base,
-                            "segment": 0,
-                            "start": 0,
-                            "end": null,
-                            "resyncs": 0,
-                            "result": "bedrock-only",
-                            "divergence_tick": null,
-                            "signature": null,
-                            "text": text,
-                            "bedrock_players": bedrock,
-                        })
-                        .to_string(),
-                    );
-                    results.push('\n');
-                    sessions.push((base, text));
-                    continue;
-                }
-                let marks = soulshale_test::session::marks(dir)
-                    .into_iter()
-                    .map(|(t, note)| {
-                        // Scenario ticks count from 1 at the snapshot.
-                        let tick = t + 1;
-                        if note.is_empty() {
-                            format!("marked at tick {tick}")
-                        } else {
-                            format!("marked at tick {tick}: {note}")
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("; ");
-                // The segments: from the start and from each checkpoint to the next.
-                let checkpoints = if args.segments {
-                    soulshale_test::session::checkpoints(dir)
-                } else {
-                    Vec::new()
-                };
-                let mut bounds = vec![0];
-                bounds.extend(&checkpoints);
-                for (index, &from) in bounds.iter().enumerate() {
-                    let start = if from == 0 {
-                        soulshale_test::session::Start::session(dir)
-                    } else {
-                        let world = args.out.join("worlds").join(format!("{base}_s{index}"));
-                        match soulshale_test::session::segment(dir, from, &world) {
-                            Ok(s) => s,
-                            Err(e) => {
-                                eprintln!("parity-fuzz: {e}");
-                                sessions.push((
-                                    format!("{base}_s{index}"),
-                                    format!("not replayed: {e}"),
-                                ));
-                                continue;
-                            }
-                        }
-                    };
-                    let segment = Segment {
-                        dir: dir.clone(),
-                        index,
-                        start,
-                        end: bounds.get(index + 1).copied(),
-                        only: None,
-                        resyncs: 0,
-                        bedrock: bedrock.clone(),
-                    };
-                    let name = if index == 0 {
-                        base.clone()
-                    } else {
-                        format!("{base}_s{index}")
-                    };
-                    for (name, json, segment) in session_variants(&args, &name, &segment) {
-                        if !marks.is_empty() {
-                            marked.insert(name.clone(), marks.clone());
-                        }
-                        segments.insert(name.clone(), segment);
-                        batch.push((name, json, 0));
-                    }
-                }
+                queue_session(
+                    &args,
+                    dir,
+                    &mut batch,
+                    &mut sessions,
+                    &mut marked,
+                    &mut segments,
+                    &mut results,
+                );
             }
-            for p in args.replay.iter().filter(|_| !replays_done) {
-                let Ok(text) = std::fs::read_to_string(p) else {
-                    eprintln!("parity-fuzz: cannot read {}", p.display());
-                    continue;
-                };
-                let Ok(json) = serde_json::from_str::<Value>(&text) else {
-                    eprintln!("parity-fuzz: {} is no JSON", p.display());
-                    continue;
-                };
-                let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("replay");
-                batch.push((stem.to_owned(), json, 0));
+            if !replays_done {
+                push_replays(&args, &mut batch);
             }
             replays_done = true;
             // As many scenarios at once as recorders (a session's segments are many), the rest
@@ -1004,19 +1170,7 @@ fn main() -> std::process::ExitCode {
                 break;
             }
             for _ in 0..left {
-                match &args.fluids {
-                    Some(sites) => {
-                        match fluid_fuzz::generate(seed, sites, args.ticks.unwrap_or(300)) {
-                            Ok(json) => batch.push((format!("fluid_{seed}"), json, seed)),
-                            Err(e) => eprintln!("parity-fuzz: fluid seed {seed}: {e}"),
-                        }
-                    }
-                    None => batch.push((
-                        format!("fuzz_{seed}"),
-                        fuzz::generate_biased(seed, args.bias.as_ref()),
-                        seed,
-                    )),
-                }
+                push_generated(&args, seed, &mut batch);
                 seed += 1;
             }
         }
@@ -1031,59 +1185,8 @@ fn main() -> std::process::ExitCode {
         let mut resync = Vec::new();
         for ((name, json, seed), outcome) in batch.into_iter().zip(outcomes) {
             if let Some(segment) = segments.get(&name) {
-                // Ticks from the session's start.
-                let offset = segment.start.tick;
-                let mut result = match &outcome {
-                    Outcome::Same => "replays equal".to_owned(),
-                    Outcome::VanillaError(e) => {
-                        format!("Vanilla rejects it: {}", e.lines().next().unwrap_or(""))
-                    }
-                    Outcome::Diverges(t, sig, _) => {
-                        format!("diverges at tick {}: {sig}", offset + u64::from(*t))
-                    }
-                    Outcome::SoulshaleError(e) => {
-                        format!("Soulshale fails: {}", e.lines().next().unwrap_or(""))
-                    }
-                };
-                if segment.resyncs > 0 {
-                    result = format!(
-                        "after resync {} at tick {offset}: {result}",
-                        segment.resyncs
-                    );
-                }
-                if let Some(marks) = marked.get(&name) {
-                    result = format!("{result} ({marks})");
-                }
-                if !segment.bedrock.is_empty() {
-                    result = format!(
-                        "{result} (Bedrock players not compared: {})",
-                        segment.bedrock.join(", ")
-                    );
-                }
-                let (kind, tick, signature) = match &outcome {
-                    Outcome::Same => ("equal", None, None),
-                    Outcome::VanillaError(_) => ("vanilla-error", None, None),
-                    Outcome::Diverges(t, sig, _) => {
-                        ("diverges", Some(offset + u64::from(*t)), Some(sig.clone()))
-                    }
-                    Outcome::SoulshaleError(_) => ("soulshale-error", None, outcome.signature()),
-                };
-                results.push_str(
-                    &serde_json::json!({
-                        "session": segment.dir.display().to_string(),
-                        "scenario": name,
-                        "segment": segment.index,
-                        "start": segment.start.tick,
-                        "end": segment.end,
-                        "resyncs": segment.resyncs,
-                        "result": kind,
-                        "divergence_tick": tick,
-                        "signature": signature,
-                        "text": result,
-                        "bedrock_players": segment.bedrock,
-                    })
-                    .to_string(),
-                );
+                let result = session_text(&outcome, segment, marked.get(&name));
+                results.push_str(&session_line(&name, segment, &outcome, &result));
                 results.push('\n');
                 sessions.push((name.clone(), result));
                 if let Outcome::Diverges(t, ..) = &outcome
@@ -1093,26 +1196,7 @@ fn main() -> std::process::ExitCode {
                     resync.push((name.clone(), json.clone(), segment.clone(), *t));
                 }
             }
-            match &outcome {
-                Outcome::Same => {
-                    same += 1;
-                    equal.push(name.clone());
-                }
-                Outcome::VanillaError(e) => {
-                    invalid += 1;
-                    println!(
-                        "{name}: invalid (Vanilla: {})",
-                        e.lines().next().unwrap_or("")
-                    );
-                }
-                Outcome::Diverges(t, sig, _) => println!("{name}: diverges at tick {t}: {sig}"),
-                Outcome::SoulshaleError(e) => {
-                    println!(
-                        "{name}: Soulshale fails: {}",
-                        e.lines().next().unwrap_or("")
-                    );
-                }
-            }
+            count_outcome(&name, &outcome, &mut same, &mut invalid, &mut equal);
             let Some(sig) = outcome.signature() else {
                 continue;
             };
@@ -1149,45 +1233,24 @@ fn main() -> std::process::ExitCode {
         found.len(),
         started.elapsed().as_secs_f64()
     );
+    session_table(&mut summary, &sessions);
+    write_found(found, &found_dir, &mut summary);
+    let _ = std::fs::write(args.out.join("summary.md"), &summary);
+    let _ = std::fs::write(args.out.join("equal.txt"), equal.join("\n") + "\n");
+    println!("\n{summary}");
+    std::process::ExitCode::SUCCESS
+}
+
+/// The table of the replayed sessions (if any) in the summary.
+fn session_table(summary: &mut String, sessions: &[(String, String)]) {
     if !sessions.is_empty() {
         summary.push_str("| session | result |\n|---|---|\n");
-        for (name, result) in &sessions {
+        for (name, result) in sessions {
             let result = result.replace('|', "\\|");
             let _ = writeln!(summary, "| {name} | {result} |");
         }
         summary.push('\n');
     }
-    for (sig, (name, mut json, outcome, seed)) in found {
-        let prefix = if name.starts_with("session_") {
-            "session"
-        } else if name.starts_with("fluid_") {
-            "fluid_fuzz"
-        } else {
-            "fuzz"
-        };
-        let file_name = format!("{prefix}_{}", slug(&sig));
-        if name.starts_with("fluid_") {
-            let before = json["description"].as_str().unwrap_or_default().to_owned();
-            json["description"] = Value::String(format!("{before} Shrunk: {sig}."));
-        } else if !name.starts_with("session_") {
-            json["description"] = Value::String(format!(
-                "Random parity scenario (#132), seed {seed}, shrunk: {sig}."
-            ));
-        } else {
-            json["description"] = Value::String(format!(
-                "Session replay {name} (#152), shrunk: {sig}. Needs the recording's world \
-                 snapshot (`world.snapshot`)."
-            ));
-        }
-        let text = serde_json::to_string_pretty(&json).unwrap_or_default() + "\n";
-        let path = found_dir.join(format!("{file_name}.json"));
-        let _ = std::fs::write(&path, text);
-        let _ = writeln_summary(&mut summary, &file_name, &name, &sig, &outcome);
-    }
-    let _ = std::fs::write(args.out.join("summary.md"), &summary);
-    let _ = std::fs::write(args.out.join("equal.txt"), equal.join("\n") + "\n");
-    println!("\n{summary}");
-    std::process::ExitCode::SUCCESS
 }
 
 fn writeln_summary(

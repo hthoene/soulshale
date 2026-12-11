@@ -169,6 +169,97 @@ pub struct EntityPredicate {
     pub unsupported: bool,
 }
 
+/// The `flags` of an entity predicate.
+fn parse_flags(p: &mut EntityPredicate, v: &Value) {
+    let flag = |name: &str| v.get(name).and_then(Value::as_bool);
+    p.on_fire = flag("is_on_fire");
+    p.baby = flag("is_baby");
+    p.sneaking = flag("is_sneaking");
+    p.sprinting = flag("is_sprinting");
+    p.swimming = flag("is_swimming");
+    p.on_ground = flag("is_on_ground");
+    p.flying = flag("is_flying");
+    p.fall_flying = flag("is_fall_flying");
+    p.in_water = flag("is_in_water");
+    let known = [
+        "is_on_fire",
+        "is_baby",
+        "is_sneaking",
+        "is_sprinting",
+        "is_swimming",
+        "is_on_ground",
+        "is_flying",
+        "is_fall_flying",
+        "is_in_water",
+    ];
+    p.unsupported |= v
+        .as_object()
+        .is_some_and(|f| f.keys().any(|k| !known.contains(&k.as_str())));
+}
+
+/// The `components` of an entity predicate: the variants of sheep, mooshrooms and farm animals.
+fn parse_components(p: &mut EntityPredicate, v: &Value) {
+    const FARM: [&str; 3] = [
+        "minecraft:chicken/variant",
+        "minecraft:cow/variant",
+        "minecraft:pig/variant",
+    ];
+    const MOOSHROOM: &str = "minecraft:mooshroom/variant";
+    let known = v.as_object().is_some_and(|c| {
+        c.keys()
+            .all(|k| k == "minecraft:sheep/color" || k == MOOSHROOM || FARM.contains(&k.as_str()))
+    });
+    let mooshroom = v.get(MOOSHROOM);
+    p.mooshroom_variant = mooshroom.and_then(Value::as_str).and_then(|name| {
+        match name.strip_prefix("minecraft:").unwrap_or(name) {
+            "red" => Some(0),
+            "brown" => Some(1),
+            _ => None,
+        }
+    });
+    p.unsupported |= mooshroom.is_some() && p.mooshroom_variant.is_none();
+    p.sheep_color = v
+        .get("minecraft:sheep/color")
+        .and_then(Value::as_str)
+        .and_then(dye_id);
+    let farm = FARM.iter().find_map(|k| v.get(*k));
+    p.farm_variant = farm.and_then(Value::as_str).and_then(|name| {
+        match name.strip_prefix("minecraft:").unwrap_or(name) {
+            "cold" => Some(0),
+            "temperate" => Some(1),
+            "warm" => Some(2),
+            _ => None,
+        }
+    });
+    p.unsupported |= !known
+        || (v.get("minecraft:sheep/color").is_some() && p.sheep_color.is_none())
+        || (farm.is_some() && p.farm_variant.is_none());
+}
+
+/// The `movement_affected_by` of an entity predicate: only a block set (Soul Speed).
+fn parse_movement_affected_by(p: &mut EntityPredicate, v: &Value) {
+    // Only a block set (Soul Speed).
+    let block = v.get("block").filter(|_| {
+        v.as_object()
+            .is_some_and(|l| l.keys().all(|k| k == "block"))
+    });
+    let blocks = block
+        .filter(|b| {
+            b.as_object()
+                .is_some_and(|b| b.keys().all(|k| k == "blocks"))
+        })
+        .and_then(|b| b.get("blocks"));
+    p.movement_affected_by = match blocks {
+        Some(Value::String(s)) => Some(vec![s.clone()]),
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|e| e.as_str().map(str::to_owned))
+            .collect::<Option<Vec<_>>>(),
+        _ => None,
+    };
+    p.unsupported |= p.movement_affected_by.is_none();
+}
+
 impl EntityPredicate {
     /// Parses an entity predicate object. Both `type` and `minecraft:entity_type` (the
     /// component form of 26.3 enchantment requirements) name the types.
@@ -184,72 +275,8 @@ impl EntityPredicate {
                     p.types = TypeSet::parse(v);
                     p.unsupported |= p.types.is_none();
                 }
-                "flags" => {
-                    let flag = |name: &str| v.get(name).and_then(Value::as_bool);
-                    p.on_fire = flag("is_on_fire");
-                    p.baby = flag("is_baby");
-                    p.sneaking = flag("is_sneaking");
-                    p.sprinting = flag("is_sprinting");
-                    p.swimming = flag("is_swimming");
-                    p.on_ground = flag("is_on_ground");
-                    p.flying = flag("is_flying");
-                    p.fall_flying = flag("is_fall_flying");
-                    p.in_water = flag("is_in_water");
-                    let known = [
-                        "is_on_fire",
-                        "is_baby",
-                        "is_sneaking",
-                        "is_sprinting",
-                        "is_swimming",
-                        "is_on_ground",
-                        "is_flying",
-                        "is_fall_flying",
-                        "is_in_water",
-                    ];
-                    p.unsupported |= v
-                        .as_object()
-                        .is_some_and(|f| f.keys().any(|k| !known.contains(&k.as_str())));
-                }
-                "components" => {
-                    const FARM: [&str; 3] = [
-                        "minecraft:chicken/variant",
-                        "minecraft:cow/variant",
-                        "minecraft:pig/variant",
-                    ];
-                    const MOOSHROOM: &str = "minecraft:mooshroom/variant";
-                    let known = v.as_object().is_some_and(|c| {
-                        c.keys().all(|k| {
-                            k == "minecraft:sheep/color"
-                                || k == MOOSHROOM
-                                || FARM.contains(&k.as_str())
-                        })
-                    });
-                    let mooshroom = v.get(MOOSHROOM);
-                    p.mooshroom_variant = mooshroom.and_then(Value::as_str).and_then(|name| {
-                        match name.strip_prefix("minecraft:").unwrap_or(name) {
-                            "red" => Some(0),
-                            "brown" => Some(1),
-                            _ => None,
-                        }
-                    });
-                    p.unsupported |= mooshroom.is_some() && p.mooshroom_variant.is_none();
-                    p.sheep_color = v
-                        .get("minecraft:sheep/color")
-                        .and_then(Value::as_str)
-                        .and_then(dye_id);
-                    let farm = FARM.iter().find_map(|k| v.get(*k));
-                    p.farm_variant = farm.and_then(Value::as_str).and_then(|name| {
-                        match name.strip_prefix("minecraft:").unwrap_or(name) {
-                            "cold" => Some(0),
-                            "temperate" => Some(1),
-                            "warm" => Some(2),
-                            _ => None,
-                        }
-                    });
-                    p.unsupported |= !known
-                        || (v.get("minecraft:sheep/color").is_some() && p.sheep_color.is_none())
-                        || (farm.is_some() && p.farm_variant.is_none());
-                }
+                "flags" => parse_flags(&mut p, v),
+                "components" => parse_components(&mut p, v),
                 "vehicle" if v.as_object().is_some_and(serde_json::Map::is_empty) => {
                     p.in_vehicle = true;
                 }
@@ -295,28 +322,7 @@ impl EntityPredicate {
                         .filter(|&n| n > 0);
                     p.unsupported |= p.periodic_tick.is_none();
                 }
-                "movement_affected_by" => {
-                    // Only a block set (Soul Speed).
-                    let block = v.get("block").filter(|_| {
-                        v.as_object()
-                            .is_some_and(|l| l.keys().all(|k| k == "block"))
-                    });
-                    let blocks = block
-                        .filter(|b| {
-                            b.as_object()
-                                .is_some_and(|b| b.keys().all(|k| k == "blocks"))
-                        })
-                        .and_then(|b| b.get("blocks"));
-                    p.movement_affected_by = match blocks {
-                        Some(Value::String(s)) => Some(vec![s.clone()]),
-                        Some(Value::Array(a)) => a
-                            .iter()
-                            .map(|e| e.as_str().map(str::to_owned))
-                            .collect::<Option<Vec<_>>>(),
-                        _ => None,
-                    };
-                    p.unsupported |= p.movement_affected_by.is_none();
-                }
+                "movement_affected_by" => parse_movement_affected_by(&mut p, v),
                 "location" => {
                     // Only `can_see_sky` (Channeling).
                     let only = v

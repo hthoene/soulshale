@@ -13,6 +13,7 @@
 mod events;
 pub mod siege;
 mod snapshot;
+mod tick;
 
 use soulshale_abi::events::raid_stop_reason;
 use soulshale_base::jcast;
@@ -28,7 +29,7 @@ use soulshale_protocol::text::Component;
 use soulshale_world::entity::EntityId;
 
 use crate::boss_bar::BossBar;
-use crate::effect::{EffectInstance, MobEffect};
+use crate::effect::MobEffect;
 use crate::entities::Entities;
 use crate::item::EquipmentSlot;
 use crate::level::Level;
@@ -911,33 +912,9 @@ impl Raid {
                 return;
             }
             let alive = self.raiders_alive;
-            if alive == 0 && self.has_more_waves() {
-                if self.raid_cooldown_ticks <= 0 {
-                    if self.raid_cooldown_ticks == 0 && self.groups_spawned > 0 {
-                        self.raid_cooldown_ticks = 300;
-                        self.bar.set_name(raid_name(), cx.out);
-                        return;
-                    }
-                } else {
-                    let cached = self.wave_spawn_pos.is_some();
-                    let mut find = !cached && self.raid_cooldown_ticks % 5 == 0;
-                    if let Some(p) = self.wave_spawn_pos
-                        && !level.chunks.in_entity_ticking_range(p.chunk())
-                    {
-                        find = true;
-                    }
-                    if find {
-                        self.wave_spawn_pos = self.find_random_spawn_pos(level, 8);
-                    }
-                    if self.raid_cooldown_ticks == 300 || self.raid_cooldown_ticks % 20 == 0 {
-                        self.update_players(level, valid, cx.out);
-                    }
-                    self.raid_cooldown_ticks -= 1;
-                    #[allow(clippy::cast_precision_loss, reason = "Java's primitive cast")]
-                    let progress =
-                        ((300 - self.raid_cooldown_ticks) as f32 / 300.0).clamp(0.0, 1.0);
-                    self.bar.set_progress(progress, cx.out);
-                }
+            if alive == 0 && self.has_more_waves() && self.tick_wave_cooldown(level, valid, cx.out)
+            {
+                return;
             }
             if self.ticks_active % 20 == 0 {
                 self.update_players(level, valid, cx.out);
@@ -954,90 +931,17 @@ impl Raid {
                 };
                 self.bar.set_name(name, cx.out);
             }
-            let mut sound_played = false;
-            let mut attempt = 0;
-            while self.should_spawn_group() {
-                let pos = match self.wave_spawn_pos {
-                    Some(p) => Some(p),
-                    None => self.find_random_spawn_pos(level, 20),
-                };
-                if let Some(pos) = pos {
-                    self.started = true;
-                    self.spawn_group(level, raid_id, pos, cx);
-                    if !sound_played {
-                        self.play_horn(level, pos, cx.out);
-                        sound_played = true;
-                    }
-                } else {
-                    attempt += 1;
-                }
-                if attempt > 5 {
-                    let reason = raid_stop_reason::UNSPAWNABLE;
-                    self.stop_because(&level.entities, raid_id, reason, cx.out);
-                    break;
-                }
-            }
+            self.tick_spawn_groups(level, raid_id, cx);
             if self.is_started() && !self.has_more_waves() && alive == 0 {
                 if self.post_raid_ticks < 40 {
                     self.post_raid_ticks += 1;
                 } else {
-                    self.status = RaidStatus::Victory;
-                    self.finish_event(&level.entities, raid_id);
-                    for &hero in &self.heroes {
-                        let Some(&pid) = level.entities.players_by_uuid.get(&hero) else {
-                            continue;
-                        };
-                        let spectator = level
-                            .entities
-                            .player(pid)
-                            .is_some_and(|p| p.game_mode == soulshale_config::GameMode::Spectator);
-                        if spectator {
-                            continue;
-                        }
-                        crate::effect::living::add_detached(
-                            &mut level.entities,
-                            pid,
-                            EffectInstance::with_flags(
-                                MobEffect::HERO_OF_THE_VILLAGE,
-                                HERO_DURATION,
-                                self.raid_omen_level - 1,
-                                false,
-                                false,
-                                true,
-                            ),
-                        );
-                        if let Some(p) = level.entities.player_mut(pid) {
-                            p.stats.award(crate::stats::custom::RAID_WIN, 1);
-                            p.advancements.trigger_player(
-                                crate::advancements::trigger::TriggerKind::HERO_OF_THE_VILLAGE,
-                            );
-                        }
-                    }
+                    self.tick_victory(level, raid_id);
                 }
             }
             *dirty = true;
         } else if self.is_over() {
-            self.celebration_ticks += 1;
-            if self.celebration_ticks >= MAX_CELEBRATION_TICKS {
-                self.stop_because(&level.entities, raid_id, raid_stop_reason::FINISHED, cx.out);
-                return;
-            }
-            if self.celebration_ticks % 20 == 0 {
-                self.update_players(level, valid, cx.out);
-                self.bar.set_visible(true, cx.out);
-                if self.is_victory() {
-                    self.bar.set_progress(0.0, cx.out);
-                    self.bar.set_name(
-                        Component::translatable("event.minecraft.raid.victory.full", Vec::new()),
-                        cx.out,
-                    );
-                } else {
-                    self.bar.set_name(
-                        Component::translatable("event.minecraft.raid.defeat.full", Vec::new()),
-                        cx.out,
-                    );
-                }
-            }
+            self.tick_celebration(level, raid_id, valid, cx.out);
         }
     }
 

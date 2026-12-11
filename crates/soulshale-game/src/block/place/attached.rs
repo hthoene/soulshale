@@ -117,6 +117,21 @@ pub(super) fn state_for_placement(
         K::LightningRodBlock | K::WeatheringLightningRodBlock | K::AmethystClusterBlock => {
             Some(util::waterlogged(default, ctx, level).set_dir("facing", ctx.face))
         }
+        _ => state_for_placement_more(block, ctx, level),
+    }
+}
+
+/// `state_for_placement` of cocoa, tripwires, shelf mushrooms, speleothems, multiface blocks,
+/// vines, growing plants, candles, sea pickles and the plain kinds.
+fn state_for_placement_more(
+    block: BlockId,
+    ctx: &PlaceContext,
+    level: &dyn BlockReader,
+) -> Option<BlockState> {
+    use BlockKind as K;
+    let default = block.default_state();
+    let pos = ctx.pos;
+    match block.info().kind {
         K::CocoaBlock => first_horizontal(ctx, |direction| {
             let state = default.set_dir("facing", direction);
             can_survive(state, pos, level).then_some(state)

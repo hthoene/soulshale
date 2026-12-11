@@ -216,6 +216,14 @@ pub fn behavior_trigger(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) -> boo
             true
         }
         Behavior::PlayTag => play_tag(t),
+        _ => trigger_stroll_and_village(t, b, now),
+    }
+}
+
+/// `behavior_trigger` continued: strolling, homes, shelter, villages and the bell meeting.
+#[inline]
+fn trigger_stroll_and_village(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) -> bool {
+    match b {
         Behavior::VillageStroll { speed, xz, y } => {
             let pos = t.block_pos();
             let land = if is_village(t, pos) {
@@ -331,6 +339,14 @@ pub fn behavior_trigger(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) -> boo
             }
             true
         }
+        _ => trigger_panic_and_hiding(t, b, now),
+    }
+}
+
+/// `behavior_trigger` continued: calming down, ringing the bell, open sky and hiding places.
+#[inline]
+fn trigger_panic_and_hiding(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) -> bool {
+    match b {
         Behavior::CalmDown => {
             let hurt_by_near = brain_ref(t)
                 .entity(M::HurtByEntity)
@@ -434,6 +450,14 @@ pub fn behavior_trigger(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) -> boo
             }
             true
         }
+        _ => trigger_raid_and_breed(t, b, now),
+    }
+}
+
+/// `behavior_trigger` continued: raid reset, hidden state and breeding.
+#[inline]
+fn trigger_raid_and_breed(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) -> bool {
+    match b {
         Behavior::ResetRaidStatus => {
             if t.env.random.next_int_bounded(20) != 0 {
                 return false;

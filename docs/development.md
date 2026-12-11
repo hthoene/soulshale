@@ -39,7 +39,7 @@ conflicts:
 | Command | What |
 |---|---|
 | `cargo fmt --all` | Format. |
-| `cargo xtask lints` | Clippy with the clean-code ratchet: CI fails on any warning beyond `lint-baseline.toml` (see CONTRIBUTING.md). |
+| `cargo xtask lints` | Clippy with the clean-code rules: CI fails on any warning or source file over 1500 lines (see CONTRIBUTING.md). |
 | `cargo nextest run` | Tests (`.config/nextest.toml`; no fail-fast). |
 | `cargo nextest run --run-ignored all` | Including the bulk tests that CI runs nightly. The comparisons with Vanilla worlds need the worlds and their environment from `scripts/reference-worlds.sh` (`set -a; . <(scripts/reference-worlds.sh); set +a`). |
 | `cargo test --doc` | Doc tests (nextest does not run them). |

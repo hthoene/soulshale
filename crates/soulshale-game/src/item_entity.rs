@@ -940,6 +940,137 @@ fn body_at(pos: Vec3) -> Aabb {
     )
 }
 
+/// The fluid movement or gravity of [`tick`].
+#[inline]
+fn fluid_movement(
+    contact: &crate::survival::blocks::FluidContact,
+    no_gravity: bool,
+    mut v: Vec3,
+) -> Vec3 {
+    let deep = f64::from(0.1_f32);
+    if contact.water_height > deep {
+        // `setUnderwaterMovement`: float constants widened to double.
+        let m = f64::from(0.99_f32);
+        let rise = if v.y < f64::from(0.06_f32) {
+            f64::from(5.0e-4_f32)
+        } else {
+            0.0
+        };
+        v = Vec3::new(v.x * m, v.y + rise, v.z * m);
+    } else if contact.lava_height > deep {
+        // `setUnderLavaMovement`.
+        let m = f64::from(0.95_f32);
+        let rise = if v.y < f64::from(0.06_f32) {
+            f64::from(5.0e-4_f32)
+        } else {
+            0.0
+        };
+        v = Vec3::new(v.x * m, v.y + rise, v.z * m);
+    } else if !no_gravity {
+        // `applyGravity`: `add(0, -0.04, 0)`, which turns Java's -0.0 into 0.0.
+        v = Vec3::new(v.x + 0.0, v.y - 0.04, v.z + 0.0);
+    }
+    v
+}
+
+/// The colliding move of [`tick`] (not in `noPhysics`), recording its way.
+#[inline]
+fn move_item(
+    data: &mut ItemData,
+    old: Vec3,
+    (v, delta): (&mut Vec3, &mut Vec3),
+    block: &dyn crate::mob::physics::Blocks,
+    solid: &[Aabb],
+) -> Moved {
+    let half = 0.125;
+    let height = 0.25;
+    if data.stuck.length_sqr() > 1.0e-7 {
+        // `stuckSpeedMultiplier`: the slowed move, then the item stands still.
+        *delta = v.multiply(data.stuck.x, data.stuck.y, data.stuck.z);
+        data.stuck = Vec3::ZERO;
+        *v = Vec3::ZERO;
+    }
+    let moved = move_with_collisions(old, half, height, *delta, block, solid);
+    // `Entity.move` records its way; without one the item is walked where it is.
+    data.last_movement = Some(if moved.applied {
+        crate::survival::inside::Movement {
+            from: old,
+            to: moved.pos,
+            original: Some(*delta),
+        }
+    } else {
+        crate::survival::inside::Movement::still(old)
+    });
+    moved
+}
+
+/// The vertical speed after `moved` hit a block below or above (`restituteMovementAfterCollisions`
+/// of [`tick`]).
+#[inline]
+fn bounce_y(
+    moved: &Moved,
+    delta: Vec3,
+    vy: f64,
+    block: &dyn crate::mob::physics::Blocks,
+    burn: &mut Burn,
+) -> f64 {
+    let gravity = 0.04;
+    let effect = block.state(BlockPos::containing(
+        moved.pos.x,
+        moved.pos.y - f64::from(0.2_f32),
+        moved.pos.z,
+    ));
+    let restitution = if delta.y < 0.0
+        && -vy > gravity
+        && !crate::block::block_tags()
+            .suppresses_bounce
+            .contains(effect)
+    {
+        crate::block::tnt::block_bounciness(effect.block())
+    } else {
+        0.0
+    };
+    if restitution > 0.0 {
+        let portion = moved.movement.y / vy;
+        let drag = 1.0 + portion * (f64::from(0.98_f32) - 1.0);
+        burn.bounced = true;
+        (portion * gravity - vy) * drag * restitution
+    } else {
+        // `(0 - y) * 1 * 0`: a resting 0.0 stays positive.
+        (0.0 - vy) * 0.0
+    }
+}
+
+/// The air drag and ground friction of [`tick`] after the move.
+#[inline]
+fn friction(
+    mut v: Vec3,
+    out: &Ticked,
+    friction: Option<bool>,
+    block: &dyn crate::mob::physics::Blocks,
+    supporting: Option<BlockPos>,
+) -> Vec3 {
+    // `getAirDrag()` and the ground friction are floats, widened to double.
+    let air_drag = 0.98_f32;
+    let mut ground = air_drag;
+    // Paper's `frictionState`: true takes the ground's friction also in the air, false
+    // keeps the horizontal speed.
+    if out.on_ground || friction == Some(true) {
+        // `getBlockPosBelowThatAffectsMyMovement`.
+        let below = block.state(on_pos(block, out.pos, supporting, 0.500_001));
+        ground = air_drag * below.block().info().friction;
+    }
+    if friction == Some(false) {
+        ground = 1.0;
+    }
+    let (ground, air_drag) = (f64::from(ground), f64::from(air_drag));
+    v = Vec3::new(v.x * ground, v.y * air_drag, v.z * ground);
+    if out.on_ground && v.y < 0.0 {
+        v.y *= -0.5;
+    }
+    v
+}
+
 /// `ItemEntity.tick` without merging (the caller merges with the returned rate): the fluids
 /// (`fluids` of a bounding box), fire and lava (into `burn`), the movement and the lifetime.
 /// `solid` holds the boxes of the entities near it that it collides with
@@ -972,8 +1103,6 @@ pub fn tick(
     data.tick_count = data.tick_count.wrapping_add(1);
     let old = input.pos;
     let mut v = input.velocity;
-    let half = 0.125;
-    let height = 0.25;
     let body = body_at(old);
     // `Entity.baseTick`: the fluids, then the fire.
     let touched = fluids(body);
@@ -990,29 +1119,7 @@ pub fn tick(
     }
     let old_velocity = v;
     // `getFluidHeight(tag) > 0.1F`.
-    let deep = f64::from(0.1_f32);
-    if contact.water_height > deep {
-        // `setUnderwaterMovement`: float constants widened to double.
-        let m = f64::from(0.99_f32);
-        let rise = if v.y < f64::from(0.06_f32) {
-            f64::from(5.0e-4_f32)
-        } else {
-            0.0
-        };
-        v = Vec3::new(v.x * m, v.y + rise, v.z * m);
-    } else if contact.lava_height > deep {
-        // `setUnderLavaMovement`.
-        let m = f64::from(0.95_f32);
-        let rise = if v.y < f64::from(0.06_f32) {
-            f64::from(5.0e-4_f32)
-        } else {
-            0.0
-        };
-        v = Vec3::new(v.x * m, v.y + rise, v.z * m);
-    } else if !input.no_gravity {
-        // `applyGravity`: `add(0, -0.04, 0)`, which turns Java's -0.0 into 0.0.
-        v = Vec3::new(v.x + 0.0, v.y - 0.04, v.z + 0.0);
-    }
+    v = fluid_movement(&contact, input.no_gravity, v);
     // `!noCollision(this, box.deflate(1.0E-7))`: blocks, then the entities it collides with
     // (`getEntityCollisions` tests the box inflated by 1.0E-7 again).
     let inner = body.inflate(-1.0e-7, -1.0e-7, -1.0e-7);
@@ -1045,24 +1152,7 @@ pub fn tick(
                 applied: true,
             }
         } else {
-            if data.stuck.length_sqr() > 1.0e-7 {
-                // `stuckSpeedMultiplier`: the slowed move, then the item stands still.
-                delta = v.multiply(data.stuck.x, data.stuck.y, data.stuck.z);
-                data.stuck = Vec3::ZERO;
-                v = Vec3::ZERO;
-            }
-            let moved = move_with_collisions(old, half, height, delta, block, solid);
-            // `Entity.move` records its way; without one the item is walked where it is.
-            data.last_movement = Some(if moved.applied {
-                crate::survival::inside::Movement {
-                    from: old,
-                    to: moved.pos,
-                    original: Some(delta),
-                }
-            } else {
-                crate::survival::inside::Movement::still(old)
-            });
-            moved
+            move_item(data, old, (&mut v, &mut delta), block, solid)
         };
         out.pos = moved.pos;
         // `Entity.move` with `noPhysics` leaves the ground flag as it was.
@@ -1093,31 +1183,7 @@ pub fn tick(
             v.z = -v.z * 0.0;
         }
         if moved.hit_y {
-            let gravity = 0.04;
-            let effect = block.state(BlockPos::containing(
-                moved.pos.x,
-                moved.pos.y - f64::from(0.2_f32),
-                moved.pos.z,
-            ));
-            let restitution = if delta.y < 0.0
-                && -v.y > gravity
-                && !crate::block::block_tags()
-                    .suppresses_bounce
-                    .contains(effect)
-            {
-                crate::block::tnt::block_bounciness(effect.block())
-            } else {
-                0.0
-            };
-            v.y = if restitution > 0.0 {
-                let portion = moved.movement.y / v.y;
-                let drag = 1.0 + portion * (f64::from(0.98_f32) - 1.0);
-                burn.bounced = true;
-                (portion * gravity - v.y) * drag * restitution
-            } else {
-                // `(0 - y) * 1 * 0`: a resting 0.0 stays positive.
-                (0.0 - v.y) * 0.0
-            };
+            v.y = bounce_y(&moved, delta, v.y, block, burn);
         }
         // `applyEffectsFromBlocks`: `SlimeBlock.stepOn` slows a resting item.
         if !no_physics
@@ -1142,24 +1208,7 @@ pub fn tick(
             ));
             v = Vec3::new(v.x * factor, v.y, v.z * factor);
         }
-        // `getAirDrag()` and the ground friction are floats, widened to double.
-        let air_drag = 0.98_f32;
-        let mut ground = air_drag;
-        // Paper's `frictionState`: true takes the ground's friction also in the air, false
-        // keeps the horizontal speed.
-        if out.on_ground || input.friction == Some(true) {
-            // `getBlockPosBelowThatAffectsMyMovement`.
-            let below = block.state(on_pos(block, out.pos, data.supporting, 0.500_001));
-            ground = air_drag * below.block().info().friction;
-        }
-        if input.friction == Some(false) {
-            ground = 1.0;
-        }
-        let (ground, air_drag) = (f64::from(ground), f64::from(air_drag));
-        v = Vec3::new(v.x * ground, v.y * air_drag, v.z * ground);
-        if out.on_ground && v.y < 0.0 {
-            v.y *= -0.5;
-        }
+        v = friction(v, &out, input.friction, block, data.supporting);
     } else if !no_physics {
         // `applyEffectsFromBlocksForLastMovements`: `SlimeBlock.stepOn` of a resting item, then
         // the blocks on the way of its last move.

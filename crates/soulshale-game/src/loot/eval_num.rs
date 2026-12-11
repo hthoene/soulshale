@@ -36,7 +36,6 @@ impl<'t> Eval<'t, '_> {
 
     /// `ContextIntProvider.getIntUnsafe`.
     pub(super) fn int_unsafe(&mut self, p: &'t IntProvider) -> Result<i32, Arith> {
-        let long_to_int = |v: i64| i32::try_from(v).map_err(|_| Arith::not_int(v));
         Ok(match p {
             IntProvider::Const(v) => *v,
             IntProvider::Uniform(range) => {
@@ -62,39 +61,7 @@ impl<'t> Eval<'t, '_> {
                 }
                 result
             }
-            IntProvider::Aggregate(op, inputs) => match op {
-                Aggregate::Sum | Aggregate::Product | Aggregate::Average => {
-                    let mut value: i64 = i64::from(*op == Aggregate::Product);
-                    let mut count: i64 = 0;
-                    for input in inputs {
-                        let v = i64::from(self.int_unsafe(input)?);
-                        value = if *op == Aggregate::Product {
-                            value.wrapping_mul(v)
-                        } else {
-                            value.wrapping_add(v)
-                        };
-                        count += 1;
-                    }
-                    if *op == Aggregate::Average {
-                        value /= count.max(1);
-                    }
-                    long_to_int(value)?
-                }
-                Aggregate::Max => {
-                    let mut value = i32::MIN;
-                    for input in inputs {
-                        value = value.max(self.int_unsafe(input)?);
-                    }
-                    value
-                }
-                Aggregate::Min | Aggregate::Length => {
-                    let mut value = i32::MAX;
-                    for input in inputs {
-                        value = value.min(self.int_unsafe(input)?);
-                    }
-                    value
-                }
-            },
+            IntProvider::Aggregate(op, inputs) => self.int_aggregate(*op, inputs)?,
             IntProvider::Unary(op, input) => {
                 let v = self.int_unsafe(input)?;
                 match op {
@@ -107,55 +74,7 @@ impl<'t> Eval<'t, '_> {
             IntProvider::Binary(op, operands) => {
                 let left = self.int_unsafe(&operands.0)?;
                 let right = self.int_unsafe(&operands.1)?;
-                match op {
-                    Binary::Sub => left
-                        .checked_sub(right)
-                        .ok_or_else(|| Arith::new(OVERFLOW))?,
-                    // Java's `/` and `%`: a zero divisor throws, `MIN_VALUE / -1` wraps.
-                    Binary::Div => {
-                        if right == 0 {
-                            return Err(Arith::new(BY_ZERO));
-                        }
-                        left.wrapping_div(right)
-                    }
-                    Binary::Mod => {
-                        if right == 0 {
-                            return Err(Arith::new(BY_ZERO));
-                        }
-                        left.wrapping_rem(right)
-                    }
-                    // `Math.floorDivExact`, `Math.floorMod`.
-                    Binary::FloorDiv => {
-                        if right == 0 {
-                            return Err(Arith::new(BY_ZERO));
-                        }
-                        if left == i32::MIN && right == -1 {
-                            return Err(Arith::new(OVERFLOW));
-                        }
-                        left.div_euclid(right) - i32::from(right < 0 && left.rem_euclid(right) != 0)
-                    }
-                    Binary::FloorMod => {
-                        if right == 0 {
-                            return Err(Arith::new(BY_ZERO));
-                        }
-                        let m = left.wrapping_rem(right);
-                        if m != 0 && ((m < 0) != (right < 0)) {
-                            m + right
-                        } else {
-                            m
-                        }
-                    }
-                    // `Math.powExact`.
-                    Binary::Pow => {
-                        if left == 0 && right == 0 {
-                            return Err(Arith::new("Result of 0 to the power of 0 is undefined"));
-                        }
-                        let exponent =
-                            u32::try_from(right).map_err(|_| Arith::new("negative exponent"))?;
-                        left.checked_pow(exponent)
-                            .ok_or_else(|| Arith::new(OVERFLOW))?
-                    }
-                }
+                int_binary(*op, left, right)?
             }
             // `floatToIntSafe`: finite, then `(int)(long)value`.
             IntProvider::FromFloat(input) => {
@@ -223,6 +142,44 @@ impl<'t> Eval<'t, '_> {
                 v?
             }
             IntProvider::Unsupported => return Err(Arith::new("unsupported provider")),
+        })
+    }
+
+    /// An aggregate int provider ([`IntProvider::Aggregate`]).
+    fn int_aggregate(&mut self, op: Aggregate, inputs: &'t [IntProvider]) -> Result<i32, Arith> {
+        let long_to_int = |v: i64| i32::try_from(v).map_err(|_| Arith::not_int(v));
+        Ok(match op {
+            Aggregate::Sum | Aggregate::Product | Aggregate::Average => {
+                let mut value: i64 = i64::from(op == Aggregate::Product);
+                let mut count: i64 = 0;
+                for input in inputs {
+                    let v = i64::from(self.int_unsafe(input)?);
+                    value = if op == Aggregate::Product {
+                        value.wrapping_mul(v)
+                    } else {
+                        value.wrapping_add(v)
+                    };
+                    count += 1;
+                }
+                if op == Aggregate::Average {
+                    value /= count.max(1);
+                }
+                long_to_int(value)?
+            }
+            Aggregate::Max => {
+                let mut value = i32::MIN;
+                for input in inputs {
+                    value = value.max(self.int_unsafe(input)?);
+                }
+                value
+            }
+            Aggregate::Min | Aggregate::Length => {
+                let mut value = i32::MAX;
+                for input in inputs {
+                    value = value.min(self.int_unsafe(input)?);
+                }
+                value
+            }
         })
     }
 
@@ -657,4 +614,56 @@ pub(super) fn note_unsupported(parser: &mut Parser<'_>, what: &str) {
     for feature in parser.unsupported.drain(..) {
         log::warn!("{what}: unsupported {feature}");
     }
+}
+
+/// The operation of a binary int provider ([`IntProvider::Binary`]).
+fn int_binary(op: Binary, left: i32, right: i32) -> Result<i32, Arith> {
+    Ok(match op {
+        Binary::Sub => left
+            .checked_sub(right)
+            .ok_or_else(|| Arith::new(OVERFLOW))?,
+        // Java's `/` and `%`: a zero divisor throws, `MIN_VALUE / -1` wraps.
+        Binary::Div => {
+            if right == 0 {
+                return Err(Arith::new(BY_ZERO));
+            }
+            left.wrapping_div(right)
+        }
+        Binary::Mod => {
+            if right == 0 {
+                return Err(Arith::new(BY_ZERO));
+            }
+            left.wrapping_rem(right)
+        }
+        // `Math.floorDivExact`, `Math.floorMod`.
+        Binary::FloorDiv => {
+            if right == 0 {
+                return Err(Arith::new(BY_ZERO));
+            }
+            if left == i32::MIN && right == -1 {
+                return Err(Arith::new(OVERFLOW));
+            }
+            left.div_euclid(right) - i32::from(right < 0 && left.rem_euclid(right) != 0)
+        }
+        Binary::FloorMod => {
+            if right == 0 {
+                return Err(Arith::new(BY_ZERO));
+            }
+            let m = left.wrapping_rem(right);
+            if m != 0 && ((m < 0) != (right < 0)) {
+                m + right
+            } else {
+                m
+            }
+        }
+        // `Math.powExact`.
+        Binary::Pow => {
+            if left == 0 && right == 0 {
+                return Err(Arith::new("Result of 0 to the power of 0 is undefined"));
+            }
+            let exponent = u32::try_from(right).map_err(|_| Arith::new("negative exponent"))?;
+            left.checked_pow(exponent)
+                .ok_or_else(|| Arith::new(OVERFLOW))?
+        }
+    })
 }

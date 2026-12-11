@@ -616,156 +616,7 @@ impl Recipes {
             json.get(key).map(|v| ingredient(v, tag)).transpose()
         };
         let res = || result(json.get("result").ok_or("no result")?);
-        let crafting = |kind: Crafting| CraftingRecipe {
-            id: id.to_owned(),
-            kind,
-        };
         match kind {
-            "crafting_shaped" => {
-                let recipe = shaped(json, tag)?;
-                self.crafting.push(crafting(recipe));
-            }
-            "crafting_shapeless" => {
-                let ingredients = json
-                    .get("ingredients")
-                    .and_then(Value::as_array)
-                    .ok_or("no ingredients")?
-                    .iter()
-                    .map(|v| ingredient(v, tag))
-                    .collect::<Result<Vec<_>, _>>()?;
-                self.crafting.push(crafting(Crafting::Shapeless {
-                    ingredients,
-                    result: res()?,
-                }));
-            }
-            "crafting_transmute" => {
-                let (min, max) = match json.get("material_count") {
-                    None => (1, 1),
-                    Some(Value::Number(n)) => {
-                        let n = n.as_i64().and_then(|n| i32::try_from(n).ok()).unwrap_or(1);
-                        (n, n)
-                    }
-                    Some(v) => (
-                        v.get("min")
-                            .and_then(Value::as_i64)
-                            .and_then(|n| i32::try_from(n).ok())
-                            .unwrap_or(1),
-                        v.get("max")
-                            .and_then(Value::as_i64)
-                            .and_then(|n| i32::try_from(n).ok())
-                            .unwrap_or(8),
-                    ),
-                };
-                let result = json.get("result").ok_or("no result")?;
-                let result = match result {
-                    Value::String(s) => TransmuteResult {
-                        item: Some(item_id(s)?),
-                        count: 1,
-                        components: None,
-                    },
-                    v => TransmuteResult {
-                        item: v
-                            .get("id")
-                            .and_then(Value::as_str)
-                            .map(item_id)
-                            .transpose()?,
-                        count: count_of(v),
-                        components: transmute_components(v)?,
-                    },
-                };
-                self.crafting.push(crafting(Crafting::Transmute {
-                    input: ing("input")?,
-                    material: ing("material")?,
-                    min,
-                    max,
-                    add_material_count: json
-                        .get("add_material_count_to_result")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false),
-                    result,
-                }));
-            }
-            "crafting_imbue" => self.crafting.push(crafting(Crafting::Imbue {
-                source: ing("source")?,
-                material: ing("material")?,
-                result: res()?,
-            })),
-            "crafting_decorated_pot" => self.crafting.push(crafting(Crafting::DecoratedPot {
-                back: ing("back")?,
-                left: ing("left")?,
-                right: ing("right")?,
-                front: ing("front")?,
-                result: res()?,
-            })),
-            "crafting_special_repairitem" => self.crafting.push(crafting(Crafting::RepairItem)),
-            "crafting_special_bookcloning" => self.crafting.push(crafting(Crafting::BookCloning {
-                source: ing("source")?,
-                material: ing("material")?,
-                result: res()?,
-            })),
-            "crafting_dye" => self.crafting.push(crafting(Crafting::Dye {
-                target: ing("target")?,
-                dye: ing("dye")?,
-                result: transmute_result(json)?,
-            })),
-            "crafting_special_bannerduplicate" => {
-                self.crafting.push(crafting(Crafting::BannerDuplicate {
-                    banner: ing("banner")?,
-                    result: transmute_result(json)?,
-                }));
-            }
-            "crafting_special_shielddecoration" => {
-                self.crafting.push(crafting(Crafting::ShieldDecoration {
-                    banner: ing("banner")?,
-                    target: ing("target")?,
-                    result: transmute_result(json)?,
-                }));
-            }
-            "crafting_special_mapextending" => {
-                self.crafting.push(crafting(Crafting::MapExtending {
-                    map: ing("map")?,
-                    material: ing("material")?,
-                    result: transmute_result(json)?,
-                }));
-            }
-            "crafting_special_firework_star" => {
-                let mut shapes = Vec::new();
-                let map = json
-                    .get("shapes")
-                    .and_then(Value::as_object)
-                    .ok_or("no shapes")?;
-                for (name, value) in map {
-                    let shape = FIREWORK_SHAPES
-                        .iter()
-                        .position(|s| s == name)
-                        .and_then(|i| i32::try_from(i).ok())
-                        .ok_or_else(|| format!("unknown firework shape {name}"))?;
-                    shapes.push((shape, ingredient(value, tag)?));
-                }
-                self.crafting.push(crafting(Crafting::FireworkStar {
-                    shapes,
-                    trail: ing("trail")?,
-                    twinkle: ing("twinkle")?,
-                    fuel: ing("fuel")?,
-                    dye: ing("dye")?,
-                    result: res()?,
-                }));
-            }
-            "crafting_special_firework_star_fade" => {
-                self.crafting.push(crafting(Crafting::FireworkStarFade {
-                    target: ing("target")?,
-                    dye: ing("dye")?,
-                    result: res()?,
-                }));
-            }
-            "crafting_special_firework_rocket" => {
-                self.crafting.push(crafting(Crafting::FireworkRocket {
-                    shell: ing("shell")?,
-                    fuel: ing("fuel")?,
-                    star: ing("star")?,
-                    result: res()?,
-                }));
-            }
             "smelting" | "blasting" | "smoking" | "campfire_cooking" => {
                 let kind = match kind {
                     "smelting" => CookingKind::Smelting,
@@ -835,6 +686,110 @@ impl Recipes {
                     // `ItemStackTemplate.create()`.
                     output: result(json.get("output").ok_or("no output")?)?,
                 });
+            }
+            _ => return self.add_crafting(id, kind, json, tag),
+        }
+        Ok(())
+    }
+
+    /// The `crafting_*` recipe types of `Self::add`.
+    fn add_crafting(
+        &mut self,
+        id: &str,
+        kind: &str,
+        json: &Value,
+        tag: &dyn Fn(&str) -> Vec<u16>,
+    ) -> Result<(), String> {
+        let ing = |key: &str| -> Result<Ingredient, String> {
+            ingredient(json.get(key).ok_or_else(|| format!("no {key}"))?, tag)
+        };
+        let res = || result(json.get("result").ok_or("no result")?);
+        let crafting = |kind: Crafting| CraftingRecipe {
+            id: id.to_owned(),
+            kind,
+        };
+        match kind {
+            "crafting_shaped" => {
+                let recipe = shaped(json, tag)?;
+                self.crafting.push(crafting(recipe));
+            }
+            "crafting_shapeless" => {
+                let ingredients = json
+                    .get("ingredients")
+                    .and_then(Value::as_array)
+                    .ok_or("no ingredients")?
+                    .iter()
+                    .map(|v| ingredient(v, tag))
+                    .collect::<Result<Vec<_>, _>>()?;
+                self.crafting.push(crafting(Crafting::Shapeless {
+                    ingredients,
+                    result: res()?,
+                }));
+            }
+            "crafting_transmute" => {
+                self.crafting.push(crafting(transmute_recipe(json, tag)?));
+            }
+            "crafting_imbue" => self.crafting.push(crafting(Crafting::Imbue {
+                source: ing("source")?,
+                material: ing("material")?,
+                result: res()?,
+            })),
+            "crafting_decorated_pot" => self.crafting.push(crafting(Crafting::DecoratedPot {
+                back: ing("back")?,
+                left: ing("left")?,
+                right: ing("right")?,
+                front: ing("front")?,
+                result: res()?,
+            })),
+            "crafting_special_repairitem" => self.crafting.push(crafting(Crafting::RepairItem)),
+            "crafting_special_bookcloning" => self.crafting.push(crafting(Crafting::BookCloning {
+                source: ing("source")?,
+                material: ing("material")?,
+                result: res()?,
+            })),
+            "crafting_dye" => self.crafting.push(crafting(Crafting::Dye {
+                target: ing("target")?,
+                dye: ing("dye")?,
+                result: transmute_result(json)?,
+            })),
+            "crafting_special_bannerduplicate" => {
+                self.crafting.push(crafting(Crafting::BannerDuplicate {
+                    banner: ing("banner")?,
+                    result: transmute_result(json)?,
+                }));
+            }
+            "crafting_special_shielddecoration" => {
+                self.crafting.push(crafting(Crafting::ShieldDecoration {
+                    banner: ing("banner")?,
+                    target: ing("target")?,
+                    result: transmute_result(json)?,
+                }));
+            }
+            "crafting_special_mapextending" => {
+                self.crafting.push(crafting(Crafting::MapExtending {
+                    map: ing("map")?,
+                    material: ing("material")?,
+                    result: transmute_result(json)?,
+                }));
+            }
+            "crafting_special_firework_star" => {
+                self.crafting
+                    .push(crafting(firework_star_recipe(json, tag)?));
+            }
+            "crafting_special_firework_star_fade" => {
+                self.crafting.push(crafting(Crafting::FireworkStarFade {
+                    target: ing("target")?,
+                    dye: ing("dye")?,
+                    result: res()?,
+                }));
+            }
+            "crafting_special_firework_rocket" => {
+                self.crafting.push(crafting(Crafting::FireworkRocket {
+                    shell: ing("shell")?,
+                    fuel: ing("fuel")?,
+                    star: ing("star")?,
+                    result: res()?,
+                }));
             }
             other => return Err(format!("unknown recipe type {other}")),
         }
@@ -1184,6 +1139,87 @@ impl Recipes {
             .iter()
             .filter(move |r| r.ingredient.test(input))
     }
+}
+
+/// The `crafting_transmute` arm of `Recipes::add`.
+fn transmute_recipe(json: &Value, tag: &dyn Fn(&str) -> Vec<u16>) -> Result<Crafting, String> {
+    let ing = |key: &str| -> Result<Ingredient, String> {
+        ingredient(json.get(key).ok_or_else(|| format!("no {key}"))?, tag)
+    };
+    let (min, max) = match json.get("material_count") {
+        None => (1, 1),
+        Some(Value::Number(n)) => {
+            let n = n.as_i64().and_then(|n| i32::try_from(n).ok()).unwrap_or(1);
+            (n, n)
+        }
+        Some(v) => (
+            v.get("min")
+                .and_then(Value::as_i64)
+                .and_then(|n| i32::try_from(n).ok())
+                .unwrap_or(1),
+            v.get("max")
+                .and_then(Value::as_i64)
+                .and_then(|n| i32::try_from(n).ok())
+                .unwrap_or(8),
+        ),
+    };
+    let result = json.get("result").ok_or("no result")?;
+    let result = match result {
+        Value::String(s) => TransmuteResult {
+            item: Some(item_id(s)?),
+            count: 1,
+            components: None,
+        },
+        v => TransmuteResult {
+            item: v
+                .get("id")
+                .and_then(Value::as_str)
+                .map(item_id)
+                .transpose()?,
+            count: count_of(v),
+            components: transmute_components(v)?,
+        },
+    };
+    Ok(Crafting::Transmute {
+        input: ing("input")?,
+        material: ing("material")?,
+        min,
+        max,
+        add_material_count: json
+            .get("add_material_count_to_result")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        result,
+    })
+}
+
+/// The `crafting_special_firework_star` arm of `Recipes::add`.
+fn firework_star_recipe(json: &Value, tag: &dyn Fn(&str) -> Vec<u16>) -> Result<Crafting, String> {
+    let ing = |key: &str| -> Result<Ingredient, String> {
+        ingredient(json.get(key).ok_or_else(|| format!("no {key}"))?, tag)
+    };
+    let res = || result(json.get("result").ok_or("no result")?);
+    let mut shapes = Vec::new();
+    let map = json
+        .get("shapes")
+        .and_then(Value::as_object)
+        .ok_or("no shapes")?;
+    for (name, value) in map {
+        let shape = FIREWORK_SHAPES
+            .iter()
+            .position(|s| s == name)
+            .and_then(|i| i32::try_from(i).ok())
+            .ok_or_else(|| format!("unknown firework shape {name}"))?;
+        shapes.push((shape, ingredient(value, tag)?));
+    }
+    Ok(Crafting::FireworkStar {
+        shapes,
+        trail: ing("trail")?,
+        twinkle: ing("twinkle")?,
+        fuel: ing("fuel")?,
+        dye: ing("dye")?,
+        result: res()?,
+    })
 }
 
 #[cfg(test)]

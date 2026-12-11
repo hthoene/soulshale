@@ -390,7 +390,15 @@ fn group(kind: BlockKind) -> Group {
         | K::FarmlandBlock
         | K::PathBlock
         | K::ConcretePowderBlock => Group::Building,
+        _ => attached_or_plants_group(kind),
+    }
+}
 
+/// [`group`] of the kinds not in the default or building group.
+#[inline]
+fn attached_or_plants_group(kind: BlockKind) -> Group {
+    use BlockKind as K;
+    match kind {
         K::TorchBlock
         | K::WallTorchBlock
         | K::RedstoneTorchBlock
@@ -495,7 +503,15 @@ fn group(kind: BlockKind) -> Group {
         | K::ChorusFlowerBlock
         | K::DriedGhastBlock
         | K::PotentSulfurBlock => Group::Plants,
+        _ => functional_group(kind),
+    }
+}
 
+/// [`group`] of the kinds in no other group: the functional ones.
+#[inline]
+fn functional_group(kind: BlockKind) -> Group {
+    use BlockKind as K;
+    match kind {
         K::RedstoneWireBlock
         | K::RepeaterBlock
         | K::ComparatorBlock
@@ -559,6 +575,8 @@ fn group(kind: BlockKind) -> Group {
         | K::EndPortalBlock
         | K::EndGatewayBlock
         | K::FrostedIceBlock => Group::Functional,
+        // Every other kind is matched by `group` or `attached_or_plants_group` first.
+        _ => Group::Default,
     }
 }
 

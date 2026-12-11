@@ -70,67 +70,10 @@ impl Conv<'_> {
                 write_varint(out, id);
             }
             S::Reg(registry) => self.write_entry_id(registry, string(tag)?, out)?,
-            S::Holder(registry, direct) => {
-                if let Tag::String(name) = tag {
-                    let id = self.entry_id(registry, name)?;
-                    let id = i32::try_from(id)
-                        .ok()
-                        .and_then(|id| id.checked_add(1))
-                        .ok_or(Error::Invalid("registry id"))?;
-                    write_varint(out, id);
-                } else {
-                    let direct = direct.ok_or(Error::Invalid("inline holder not allowed"))?;
-                    write_varint(out, 0);
-                    self.wire(*direct, tag, out)?;
-                }
-            }
-            S::HolderSet(registry) => {
-                if let Tag::String(s) = tag
-                    && let Some(tag_id) = s.strip_prefix('#')
-                {
-                    write_varint(out, 0);
-                    write_str(out, &normalize(tag_id));
-                    return Ok(());
-                }
-                let items = match tag {
-                    Tag::String(_) => vec![tag.clone()],
-                    _ => elements(tag)?,
-                };
-                let n = items
-                    .len()
-                    .checked_add(1)
-                    .and_then(|n| i32::try_from(n).ok())
-                    .ok_or(Error::Invalid("holder set size"))?;
-                write_varint(out, n);
-                for item in &items {
-                    self.write_entry_id(registry, string(item)?, out)?;
-                }
-            }
-            S::List(e) | S::Fixed(_, e) => {
-                let items = elements(tag)?;
-                if let S::Fixed(n, _) = s {
-                    if items.len() != n {
-                        return Err(Error::Invalid("fixed list length"));
-                    }
-                } else {
-                    write_len(out, items.len());
-                }
-                for item in &items {
-                    self.wire(*e, item, out)?;
-                }
-            }
-            S::Compact(e) => {
-                let items = match tag {
-                    Tag::List(_) | Tag::ByteArray(_) | Tag::IntArray(_) | Tag::LongArray(_) => {
-                        elements(tag)?
-                    }
-                    _ => vec![tag.clone()],
-                };
-                write_len(out, items.len());
-                for item in &items {
-                    self.wire(*e, item, out)?;
-                }
-            }
+            S::Holder(registry, direct) => self.holder_to_wire(registry, direct, tag, out)?,
+            S::HolderSet(registry) => self.holder_set_to_wire(registry, tag, out)?,
+            S::List(e) | S::Fixed(_, e) => self.list_to_wire(s, e, tag, out)?,
+            S::Compact(e) => self.compact_to_wire(e, tag, out)?,
             S::Map(k, v) => {
                 let c = compound(tag)?;
                 write_len(out, c.len());
@@ -158,24 +101,7 @@ impl Conv<'_> {
                     self.wire(*right, tag, out)?;
                 }
             }
-            S::Dispatch(registry, cases) => {
-                let c = compound(tag)?;
-                let ty = string(c.get("type").ok_or(Error::Invalid("missing type"))?)?;
-                let ty = match registry {
-                    Some(_) => normalize(ty),
-                    None => ty.to_owned(),
-                };
-                let index = cases
-                    .iter()
-                    .position(|(n, _)| *n == ty)
-                    .ok_or(Error::Invalid("dispatch type"))?;
-                let (_, fields) = cases.get(index).ok_or(Error::Invalid("dispatch type"))?;
-                match registry {
-                    Some(registry) => self.write_entry_id(registry, &ty, out)?,
-                    None => write_len(out, index),
-                }
-                self.fields_to_wire(fields, c, out)?;
-            }
+            S::Dispatch(registry, cases) => self.dispatch_to_wire(registry, cases, tag, out)?,
             S::Filterable(e) => match tag {
                 Tag::Compound(c) if c.get("raw").is_some() => {
                     self.wire(*e, c.get("raw").ok_or(Error::Invalid("raw"))?, out)?;
@@ -208,68 +134,9 @@ impl Conv<'_> {
             }
             S::Profile => self.profile_to_wire(tag, out)?,
             S::Effect => self.effect_to_wire(tag, out)?,
-            S::Exact => {
-                let c = compound(tag)?;
-                write_len(out, c.len());
-                self.deeper()?;
-                let result = (|| -> Result<()> {
-                    for (key, value) in c.iter() {
-                        let t = type_by_name(key).ok_or(Error::Invalid("component type"))?;
-                        write_varint(out, i32::from(t));
-                        self.value_to_wire(t, value, out)?;
-                    }
-                    Ok(())
-                })();
-                self.shallower();
-                result?;
-            }
-            S::Predicates => {
-                let c = compound(tag)?;
-                write_len(out, c.len());
-                for (key, value) in c.iter() {
-                    let key = normalize(key);
-                    if let Ok(id) = self.entry_id("minecraft:data_component_predicate_type", &key) {
-                        write_bool(out, true);
-                        write_len(out, id);
-                        write_tag(value, out)?;
-                    } else {
-                        let t = type_by_name(&key).ok_or(Error::Invalid("component type"))?;
-                        write_bool(out, false);
-                        write_varint(out, i32::from(t));
-                        compound(value)?;
-                        write_tag(value, out)?;
-                    }
-                }
-            }
-            S::Container => {
-                let mut slots: Vec<Option<&Tag>> = Vec::new();
-                let entries = elements(tag)?;
-                for entry in &entries {
-                    let c = compound(entry)?;
-                    let slot =
-                        usize::try_from(int(c.get("slot").ok_or(Error::Invalid("slot"))?)?)
-                            .ok()
-                            .filter(|s| *s < 256)
-                            .ok_or(Error::Invalid("slot"))?;
-                    let item = c.get("item").ok_or(Error::Invalid("missing item"))?;
-                    if slots.len() <= slot {
-                        slots.resize(slot.saturating_add(1), None);
-                    }
-                    if let Some(target) = slots.get_mut(slot) {
-                        *target = Some(item);
-                    }
-                }
-                write_len(out, slots.len());
-                for slot in slots {
-                    match slot {
-                        Some(item) => {
-                            write_bool(out, true);
-                            self.wire(S::Template, item, out)?;
-                        }
-                        None => write_bool(out, false),
-                    }
-                }
-            }
+            S::Exact => self.exact_to_wire(tag, out)?,
+            S::Predicates => self.predicates_to_wire(tag, out)?,
+            S::Container => self.container_to_wire(tag, out)?,
             S::NbtPredicate => match tag {
                 Tag::String(s) => {
                     let c = soulshale_nbt::snbt::parse_compound(s)
@@ -279,6 +146,195 @@ impl Conv<'_> {
                 Tag::Compound(_) => write_tag(tag, out)?,
                 _ => return Err(Error::Invalid("nbt predicate")),
             },
+        }
+        Ok(())
+    }
+
+    /// [`S::Holder`]: the id + 1 of a name, or 0 and the inline value.
+    #[inline]
+    fn holder_to_wire(
+        &mut self,
+        registry: &'static str,
+        direct: Option<&'static S>,
+        tag: &Tag,
+        out: &mut Vec<u8>,
+    ) -> Result<()> {
+        if let Tag::String(name) = tag {
+            let id = self.entry_id(registry, name)?;
+            let id = i32::try_from(id)
+                .ok()
+                .and_then(|id| id.checked_add(1))
+                .ok_or(Error::Invalid("registry id"))?;
+            write_varint(out, id);
+        } else {
+            let direct = direct.ok_or(Error::Invalid("inline holder not allowed"))?;
+            write_varint(out, 0);
+            self.wire(*direct, tag, out)?;
+        }
+        Ok(())
+    }
+
+    /// [`S::HolderSet`]: 0 and a `#tag`, or the count + 1 and the ids.
+    #[inline]
+    fn holder_set_to_wire(
+        &mut self,
+        registry: &'static str,
+        tag: &Tag,
+        out: &mut Vec<u8>,
+    ) -> Result<()> {
+        if let Tag::String(s) = tag
+            && let Some(tag_id) = s.strip_prefix('#')
+        {
+            write_varint(out, 0);
+            write_str(out, &normalize(tag_id));
+            return Ok(());
+        }
+        let items = match tag {
+            Tag::String(_) => vec![tag.clone()],
+            _ => elements(tag)?,
+        };
+        let n = items
+            .len()
+            .checked_add(1)
+            .and_then(|n| i32::try_from(n).ok())
+            .ok_or(Error::Invalid("holder set size"))?;
+        write_varint(out, n);
+        for item in &items {
+            self.write_entry_id(registry, string(item)?, out)?;
+        }
+        Ok(())
+    }
+
+    /// [`S::List`] and [`S::Fixed`]: the elements (with their count for a list).
+    #[inline]
+    fn list_to_wire(&mut self, s: S, e: &'static S, tag: &Tag, out: &mut Vec<u8>) -> Result<()> {
+        let items = elements(tag)?;
+        if let S::Fixed(n, _) = s {
+            if items.len() != n {
+                return Err(Error::Invalid("fixed list length"));
+            }
+        } else {
+            write_len(out, items.len());
+        }
+        for item in &items {
+            self.wire(*e, item, out)?;
+        }
+        Ok(())
+    }
+
+    /// [`S::Compact`]: one element alone or a list.
+    #[inline]
+    fn compact_to_wire(&mut self, e: &'static S, tag: &Tag, out: &mut Vec<u8>) -> Result<()> {
+        let items = match tag {
+            Tag::List(_) | Tag::ByteArray(_) | Tag::IntArray(_) | Tag::LongArray(_) => {
+                elements(tag)?
+            }
+            _ => vec![tag.clone()],
+        };
+        write_len(out, items.len());
+        for item in &items {
+            self.wire(*e, item, out)?;
+        }
+        Ok(())
+    }
+
+    /// [`S::Dispatch`]: the type and its fields.
+    #[inline]
+    fn dispatch_to_wire(
+        &mut self,
+        registry: Option<&'static str>,
+        cases: &'static [(&'static str, &'static [F])],
+        tag: &Tag,
+        out: &mut Vec<u8>,
+    ) -> Result<()> {
+        let c = compound(tag)?;
+        let ty = string(c.get("type").ok_or(Error::Invalid("missing type"))?)?;
+        let ty = match registry {
+            Some(_) => normalize(ty),
+            None => ty.to_owned(),
+        };
+        let index = cases
+            .iter()
+            .position(|(n, _)| *n == ty)
+            .ok_or(Error::Invalid("dispatch type"))?;
+        let (_, fields) = cases.get(index).ok_or(Error::Invalid("dispatch type"))?;
+        match registry {
+            Some(registry) => self.write_entry_id(registry, &ty, out)?,
+            None => write_len(out, index),
+        }
+        self.fields_to_wire(fields, c, out)?;
+        Ok(())
+    }
+
+    /// [`S::Exact`]: typed component values.
+    #[inline]
+    fn exact_to_wire(&mut self, tag: &Tag, out: &mut Vec<u8>) -> Result<()> {
+        let c = compound(tag)?;
+        write_len(out, c.len());
+        self.deeper()?;
+        let result = (|| -> Result<()> {
+            for (key, value) in c.iter() {
+                let t = type_by_name(key).ok_or(Error::Invalid("component type"))?;
+                write_varint(out, i32::from(t));
+                self.value_to_wire(t, value, out)?;
+            }
+            Ok(())
+        })();
+        self.shallower();
+        result?;
+        Ok(())
+    }
+
+    /// [`S::Predicates`]: predicate types or component types with an NBT value.
+    #[inline]
+    fn predicates_to_wire(&mut self, tag: &Tag, out: &mut Vec<u8>) -> Result<()> {
+        let c = compound(tag)?;
+        write_len(out, c.len());
+        for (key, value) in c.iter() {
+            let key = normalize(key);
+            if let Ok(id) = self.entry_id("minecraft:data_component_predicate_type", &key) {
+                write_bool(out, true);
+                write_len(out, id);
+                write_tag(value, out)?;
+            } else {
+                let t = type_by_name(&key).ok_or(Error::Invalid("component type"))?;
+                write_bool(out, false);
+                write_varint(out, i32::from(t));
+                compound(value)?;
+                write_tag(value, out)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// [`S::Container`]: optional templates by slot.
+    #[inline]
+    fn container_to_wire(&mut self, tag: &Tag, out: &mut Vec<u8>) -> Result<()> {
+        let mut slots: Vec<Option<&Tag>> = Vec::new();
+        let entries = elements(tag)?;
+        for entry in &entries {
+            let c = compound(entry)?;
+            let slot = usize::try_from(int(c.get("slot").ok_or(Error::Invalid("slot"))?)?)
+                .ok()
+                .filter(|s| *s < 256)
+                .ok_or(Error::Invalid("slot"))?;
+            let item = c.get("item").ok_or(Error::Invalid("missing item"))?;
+            if slots.len() <= slot {
+                slots.resize(slot.saturating_add(1), None);
+            }
+            if let Some(target) = slots.get_mut(slot) {
+                *target = Some(item);
+            }
+        }
+        write_len(out, slots.len());
+        for slot in slots {
+            match slot {
+                Some(item) => {
+                    write_bool(out, true);
+                    self.wire(S::Template, item, out)?;
+                }
+                None => write_bool(out, false),
+            }
         }
         Ok(())
     }

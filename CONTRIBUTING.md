@@ -50,7 +50,7 @@ scripts/quick-check.sh
 
 It runs what CI checks first: `cargo fmt`, the provenance scan (below), the generated-file
 checks (`cargo xtask codegen --check`, `egg --check`, `golden check`), clippy with the clean-code
-ratchet (`cargo xtask lints`, below) and the quick tier of the parity scenarios. `cargo deny check` checks the
+rules (`cargo xtask lints`, below) and the quick tier of the parity scenarios. `cargo deny check` checks the
 licences and advisories of dependencies.
 
 ## Clean code
@@ -71,13 +71,8 @@ automatically:
 - **Small units**: source files at most 1500 lines, functions at most 150 lines. Split along a
   clear seam (a submodule per concern) instead of growing a file.
 
-`cargo xtask lints` runs clippy over the workspace and compares every warning with the committed
-baseline `lint-baseline.toml`: the existing debt per file and lint, and the length of each file
-over 1500 lines. That debt may only shrink. A warning or a file length beyond the baseline fails
-the check (the output shows the warnings of the file and lint concerned). After a clean-up, lower
-the baseline with `cargo xtask lints --update` and commit `lint-baseline.toml`. `--update` lets
-warnings move between the files of one crate (when you split a file) but refuses to raise the
-debt of a crate or to let a file grow; never raise the baseline by hand.
+`cargo xtask lints` runs clippy over the workspace and fails on any warning and on any source
+file longer than 1500 lines; the output shows the warnings of each file and lint concerned.
 
 ## Provenance
 

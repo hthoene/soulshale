@@ -135,7 +135,7 @@ step cargo xtask golden check
 # snapshots and include/soulshale.h, and the SDK's event views. Two small crates, a few seconds.
 step cargo test --locked -q -p soulshale-abi --lib
 step cargo test --locked -q -p soulshale-plugin --test generated
-# Clippy with the clean-code ratchet (#502) runs beside the parity tests once their build is
+# Clippy with the clean-code rules (#502) runs beside the parity tests once their build is
 # done (#400).
 step cargo xtask parity quick -- cargo xtask lints
 wait "$fmt"
