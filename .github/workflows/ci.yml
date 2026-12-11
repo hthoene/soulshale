@@ -463,7 +463,8 @@ jobs:
 
   # The size of the server binary (#677): `cargo xtask size` builds it with the release-fast
   # profile (the release profile without fat LTO, which takes too long for every run) and fails
-  # when it is more than 5 % above its entry in size-baseline.toml.
+  # when it is more than 5 % above its entry in size-baseline.toml. The idle-CPU guard runs
+  # here because it needs that same release-fast build.
   size:
     name: Binary size
     needs: vanilla-data
@@ -497,6 +498,11 @@ jobs:
         with:
           version: v0.19.0
       - run: cargo xtask size
+      # The busy-loop and idle-CPU guard (#975) on the server built above (plus the load bot):
+      # two idle servers with every kind of long-lived connection open, one woken from sleep;
+      # fails when a thread spins or the idle CPU is over its budget, with a table per thread.
+      - name: Idle CPU
+        run: cargo xtask idle-cpu
       # The test server deploys the newest green dev from these files instead of compiling on
       # its own CPUs: the server binary built above, the proxy and the native example plugins
       # (release-fast; the shared crates are already compiled here), with the pinned Open

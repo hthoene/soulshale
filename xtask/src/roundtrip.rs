@@ -747,6 +747,12 @@ impl Server {
         if let (Some(line), Some(mut stdin)) = (console, child.stdin.take()) {
             writeln!(stdin, "{line}").map_err(|e| format!("console input: {e}"))?;
         }
+        Self::attach(child, log_path)
+    }
+
+    /// Takes over a started server whose stdout and stderr are piped, with the output in
+    /// `log_path`.
+    pub(crate) fn attach(mut child: Child, log_path: &Path) -> Result<Self> {
         let (tx, rx) = mpsc::channel();
         let streams: [Option<Box<dyn std::io::Read + Send>>; 2] = [
             child.stdout.take().map(|s| Box::new(s) as _),
