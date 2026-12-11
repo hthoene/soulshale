@@ -387,6 +387,20 @@ fn connect(voice: &Voice, uuid: u128, link: &Arc<FakeLink>) -> Client {
     c
 }
 
+/// The last message the voice thread sent to `link` on `channel`, waiting up to five seconds
+/// for it: the voice thread handles plugin messages asynchronously.
+fn sent_on(link: &FakeLink, channel: &str) -> Vec<u8> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let sent = link.sent.lock().unwrap().clone();
+        if let Some((_, data)) = sent.iter().rev().find(|(c, _)| *c == channel) {
+            return data.clone();
+        }
+        assert!(Instant::now() < deadline, "nothing sent on {channel}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Two players in range hear each other, one far away, one in another world and one vanished
 /// player's voice is not heard by those who cannot see vanished players.
 #[test]
@@ -451,20 +465,12 @@ fn relays_voices_in_range_only() {
         channel::CREATE_GROUP,
         &hex("07467269656e6473010270770000"),
     );
-    std::thread::sleep(Duration::from_millis(50));
-    let group = {
-        let sent = links[0].sent.lock().unwrap();
-        let (_, joined) = sent
-            .iter()
-            .find(|(c, _)| *c == channel::JOINED_GROUP)
-            .unwrap()
-            .clone();
-        u128::from_be_bytes(joined[1..17].try_into().unwrap())
-    };
+    let joined = sent_on(&links[0], channel::JOINED_GROUP);
+    let group = u128::from_be_bytes(joined[1..17].try_into().unwrap());
     let mut join = group.to_be_bytes().to_vec();
     join.extend_from_slice(&hex("01027077"));
     voice.message(4, channel::JOIN_GROUP, &join);
-    std::thread::sleep(Duration::from_millis(50));
+    sent_on(&links[3], channel::JOINED_GROUP);
     clients[0].send(&mic(false), server);
     let got = clients[3].drain();
     assert_eq!(got.len(), 1);
@@ -475,14 +481,8 @@ fn relays_voices_in_range_only() {
     let mut wrong = group.to_be_bytes().to_vec();
     wrong.extend_from_slice(&hex("01027878"));
     voice.message(2, channel::JOIN_GROUP, &wrong);
-    std::thread::sleep(Duration::from_millis(50));
-    let sent = links[1].sent.lock().unwrap();
-    let (_, refused) = sent
-        .iter()
-        .rev()
-        .find(|(c, _)| *c == channel::JOINED_GROUP)
-        .unwrap();
-    assert_eq!(refused, &[0, 1]);
+    let refused = sent_on(&links[1], channel::JOINED_GROUP);
+    assert_eq!(refused, [0, 1]);
     let status = voice.status();
     assert_eq!(status.players.len(), 5);
     assert_eq!(status.groups, 1);

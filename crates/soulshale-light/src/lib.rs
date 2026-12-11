@@ -22,8 +22,16 @@
 //! neighbouring chunk, holds blocks (`LayerLightSectionStorage`). Their cells are air; a column
 //! open down to the bottom of the world has sky light sources below it as well
 //! (`ChunkSkyLightSources`: lowest source at negative infinity).
-//! Not yet ported: Vanilla's exceptions for sections it keeps no light data for (huge empty
-//! areas far from any block).
+//!
+//! Sections Vanilla keeps no light data for inside the world (none of the 27 sections around
+//! them holds a block: huge empty areas far from any block) need no rule of their own. Vanilla
+//! does not propagate into them, reads their sky light as the bottom row of the next data above
+//! (15 above all data) and copies light leaving such a column at a section edge into the data
+//! of the neighbour below (`SkyLightEngine.propagateFromEmptySections`). Every path of light
+//! within 15 steps of such a section stays in air of the 3 × 3 chunk area whose columns are
+//! sky sources in every row or in none, so these rules give the same levels as plain
+//! propagation, cell by cell (the light sweep's sky platforms check it). Only the sections sent
+//! with data differ: ours are the ones up to the chunk's highest section with blocks.
 
 mod facts;
 mod update;

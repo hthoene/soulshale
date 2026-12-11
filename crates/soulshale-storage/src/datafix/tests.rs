@@ -86,8 +86,11 @@ fn short(tag: &Tag) -> String {
 #[test]
 #[ignore = "needs SOULSHALE_DATAFIX_REFERENCE"]
 fn matches_vanilla_force_upgrade() {
-    let reference =
-        std::env::var("SOULSHALE_DATAFIX_REFERENCE").expect("SOULSHALE_DATAFIX_REFERENCE");
+    // Like the other comparisons with a world from outside: without one there is nothing to
+    // compare (the nightly run of all ignored tests has none).
+    let Some(reference) = std::env::var_os("SOULSHALE_DATAFIX_REFERENCE") else {
+        return;
+    };
     let reference = Path::new(&reference);
     let mut lines = Vec::new();
     let mut compared = 0;

@@ -618,6 +618,7 @@ public final class LightSweep {
               Blocks.STONE.defaultBlockState()));
           add("top platform gone", box(c[0], maxY() - 1, c[1], c[0] + 10, maxY() - 1, c[1] + 10, air));
         }
+        skyPlatforms();
         if (size >= 3) {
           // A chunk away, changes two chunks from it (a server's chunks next to an unloaded one
           // do not tick, so blocks change one chunk further in), loaded again with its saved
@@ -657,6 +658,51 @@ public final class LightSweep {
           }
         }
         return batches;
+      }
+
+      /**
+       * Huge empty areas: a platform far above the terrain, so Vanilla keeps no light data in the
+       * sections between it and the ground (none of them is within one section of a block), then
+       * holes in it, single blocks and a pillar in the empty area below it (on a chunk border),
+       * and parts of it gone again.
+       */
+      void skyPlatforms() {
+        BlockState air = Blocks.AIR.defaultBlockState();
+        int ground = minY;
+        for (int z = z0 * 16; z < (z0 + size) * 16; z += 4) {
+          for (int x = x0 * 16; x < (x0 + size) * 16; x += 4) {
+            ground = Math.max(ground, surface(x, z));
+          }
+        }
+        int y = Math.min(maxY() - 20, ground + 56 + random.nextInt(24));
+        if (y - ground < 48) {
+          return;
+        }
+        int[] c = column();
+        int w = 24 + random.nextInt(40);
+        int d = 24 + random.nextInt(40);
+        add("sky platform", box(c[0] - w / 2, y, c[1] - d / 2, c[0] + w / 2, y, c[1] + d / 2,
+            random.nextBoolean() ? Blocks.STONE.defaultBlockState() : Blocks.OAK_LEAVES.defaultBlockState()));
+        List<Op> ops = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+          int r = random.nextInt(3);
+          int hx = c[0] - w / 2 + random.nextInt(w);
+          int hz = c[1] - d / 2 + random.nextInt(d);
+          ops.addAll(box(hx, y, hz, hx + r, y, hz + r, air));
+        }
+        add("sky platform holes", ops);
+        ops = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+          int[] b = column();
+          ops.add(Op.set(new BlockPos(b[0], clampY(ground + 20 + random.nextInt(y - ground - 30)), b[1]),
+              random.nextBoolean() ? Blocks.GLASS.defaultBlockState() : Blocks.STONE.defaultBlockState()));
+        }
+        add("sky blocks", ops);
+        int[] p = borderColumn();
+        int low = y - 20 - random.nextInt(20);
+        add("sky pillar", box(p[0], low, p[1], p[0], y - 1, p[1], Blocks.STONE.defaultBlockState()));
+        add("sky pillar gone", box(p[0], low, p[1], p[0], y - 1, p[1], air));
+        add("sky platform half gone", box(c[0] - w / 2, y, c[1] - d / 2, c[0], y, c[1] + d / 2, air));
       }
     }
   }
