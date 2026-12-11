@@ -51,9 +51,11 @@ pub fn new_unique_seed() -> i64 {
 
 /// From now on (on this thread) new entities take their seeds from a legacy random seeded
 /// with `seed` in creation order (`None`: unique seeds again). For tick exact comparisons with
-/// Vanilla, whose recorder does the same.
+/// Vanilla, whose recorder does the same. A stream seed no UUID took yet is dropped: it
+/// belongs to the earlier stream (another scenario on this thread).
 pub fn set_entity_seed_stream(seed: Option<i64>) {
     ENTITY_SEEDS.with_borrow_mut(|(stream, _)| *stream = seed.map(LegacyRandom::new));
+    STREAM_SEED.set(None);
 }
 
 thread_local! {
@@ -168,5 +170,24 @@ pub fn swap_zone_seeds(seeds: ZoneSeeds) -> ZoneSeeds {
         entity,
         shuffle,
         orb,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A new stream starts without the seed the earlier stream's last entity left for its
+    /// UUID: otherwise the next UUID would depend on what ran on this thread before.
+    #[test]
+    fn new_stream_drops_the_pending_uuid_seed() {
+        set_entity_seed_stream(Some(1));
+        let _ = new_entity_seed();
+        set_entity_seed_stream(Some(1));
+        assert_eq!(parity_uuid(), None);
+        let _ = new_entity_seed();
+        assert!(parity_uuid().is_some());
+        set_entity_seed_stream(None);
+        assert_eq!(parity_uuid(), None);
     }
 }
