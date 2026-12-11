@@ -55,6 +55,11 @@ impl Owned for LevelView<'_> {
         }
     }
 
+    fn missing_write(&self) -> soulshale_plugin_host::api::Error {
+        // A read-only view: writes it does not answer belong to the world's own turn.
+        soulshale_plugin_host::api::Error::wrong_owner()
+    }
+
     fn owns(&self, subject: &Subject) -> bool {
         // The acting player lent with its inventory (an event without its level) is its own.
         matches!(*subject, Subject::Entity(uuid) if self.player_inventory(uuid.to_u128()).is_some())

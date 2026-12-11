@@ -14,8 +14,24 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use soulshale_command::Dispatcher;
-use soulshale_plugin_host::{NoWorlds, PluginHost, Settings, loader};
+use soulshale_plugin_host::{
+    NoWorlds, PacketInterest, PacketProtocol, PluginHost, Protocol, Settings, loader,
+};
+
+/// A protocol with a few play packets, for the packet listeners of the examples.
+struct TestProtocol;
+
+impl PacketProtocol for TestProtocol {
+    fn version(&self) -> i32 {
+        0
+    }
+
+    fn names(&self, _state: u32, _direction: u32) -> &'static [&'static str] {
+        &["minecraft:ping", "minecraft:pong", "minecraft:chat"]
+    }
+
+    fn interest(&self, _wanted: &[PacketInterest]) {}
+}
 
 /// The Rust examples: (folder, package, library).
 const EXAMPLES: [&str; 10] = [
@@ -149,6 +165,8 @@ fn examples_and_conformance_load_through_abi_2() {
             skip: Vec::new(),
             data_version: 1,
             server_jar: None,
+            packet_protocol: Some(Protocol(std::sync::Arc::new(TestProtocol))),
+            ..Settings::default()
         },
     );
     let mut loaded = host.plugins();
@@ -156,8 +174,7 @@ fn examples_and_conformance_load_through_abi_2() {
     ids.sort();
     assert_eq!(loaded, ids, "every plugin loads");
 
-    let mut dispatcher = Dispatcher::<u32>::new();
-    host.register_commands(&mut dispatcher, |n| n);
+    let trees = host.command_trees();
     for command in [
         "hello",
         "warp",
@@ -169,7 +186,7 @@ fn examples_and_conformance_load_through_abi_2() {
         "packetstats",
     ] {
         assert!(
-            dispatcher.find(&[command]).is_some(),
+            trees.iter().any(|t| t.root.name == command),
             "/{command} is in the tree"
         );
     }

@@ -127,7 +127,7 @@ impl NetworkGlobal for Services {
 
     fn send(&self, _caller: &Caller<'_>, player: Uuid, body: &[u8], flags: u32) -> Result<()> {
         let skip = skip_listeners(flags)?;
-        if !soulshale_plugin_host::api::sendable(body) {
+        if !super::packet_bridge::sendable(body) {
             return Err(Error::invalid("no clientbound play packet"));
         }
         let (sink, _) = self
@@ -147,7 +147,7 @@ impl NetworkGlobal for Services {
 
     fn receive(&self, _caller: &Caller<'_>, player: Uuid, body: &[u8], flags: u32) -> Result<()> {
         let skip = skip_listeners(flags)?;
-        if !soulshale_plugin_host::api::receivable(body) {
+        if !super::packet_bridge::receivable(body) {
             return Err(Error::invalid("no serverbound play packet that decodes"));
         }
         let (sink, _) = self

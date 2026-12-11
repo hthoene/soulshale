@@ -184,7 +184,7 @@ impl ServerWorld {
             &self.entity_updates,
             compute,
             &mut self.fan_out,
-            global.plugins.packet_tap(),
+            &global.packet_tap,
         );
     }
 }

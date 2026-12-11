@@ -80,6 +80,9 @@ pub struct Global {
     pub(crate) force_game_mode: bool,
     /// The plugins.
     pub(crate) plugins: soulshale_plugin_host::PluginHost,
+    /// The packet tap the network layer asks about every packet (the plugins' packet
+    /// listeners).
+    pub(crate) packet_tap: Arc<soulshale_protocol::tap::PacketTap>,
     /// The item stacks plugins hold (`soulshale.items`).
     pub(crate) item_stacks: Arc<crate::plugins::Stacks>,
     /// A plugin asked for chunks since the last tick (a chunk ticket or request): an empty

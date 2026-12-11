@@ -7,7 +7,6 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use soulshale_abi::{self as abi, status};
-use soulshale_data::dynamic_registries::{DIMENSION, WORLD};
 
 use crate::{Inner, Plugin, PluginHost};
 
@@ -54,6 +53,7 @@ impl Modifiers {
         &self,
         plugin: &Arc<Plugin>,
         spec: &abi::data::RegistryModifierSpec,
+        registries: &[String],
     ) -> crate::api::Result<()> {
         if (spec.size as usize) < size_of::<abi::data::RegistryModifierSpec>() {
             return Err(crate::api::Error::invalid("the spec is too small"));
@@ -68,7 +68,7 @@ impl Modifiers {
         let (Some(registry), Some(entry)) = (registry, entry) else {
             return Err(crate::api::Error::invalid("registry or entry is not UTF-8"));
         };
-        if !WORLD.iter().chain(DIMENSION.iter()).any(|r| *r == registry) {
+        if !registries.iter().any(|r| r == registry) {
             return Err(crate::api::Error::not_found(format!(
                 "{registry} is not a data-driven registry"
             )));
@@ -209,6 +209,7 @@ impl Inner {
                 "registry entries are changed in load",
             ));
         }
-        self.registry_modifiers.add(plugin, spec)
+        self.registry_modifiers
+            .add(plugin, spec, &self.settings.data_registries)
     }
 }

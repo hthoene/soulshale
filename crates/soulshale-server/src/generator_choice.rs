@@ -224,7 +224,12 @@ pub(crate) fn create(
                  generator is there again (restart once its plugin loads)",
                 info.dimension
             );
-            Ok(plugins.missing_generator(info, &record.generator, format!("missing: {e}")))
+            Ok(crate::plugins::chunk_generator::missing_generator(
+                plugins,
+                info,
+                &record.generator,
+                format!("missing: {e}"),
+            ))
         }
         other => other,
     }
@@ -258,7 +263,7 @@ fn create_strict(
                     record.generator
                 ));
             };
-            named.create(info, name, id, built_in)
+            crate::plugins::chunk_generator::create_named(&named, info, name, id, built_in)
         }
         Some(Err(e)) => Err(e),
         None if !record.generator.is_empty() => Err(format!(

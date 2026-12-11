@@ -88,12 +88,15 @@ pub(crate) fn add_late_plugin_commands(global: &Global) {
             .commands
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(next) = global
-            .plugins
-            .add_late_commands(&tree, soulshale_game::commands::CommandId::Plugin)
-        else {
+        let Some(late) = global.plugins.late_command_trees() else {
             return;
         };
+        let mut next = (**tree).clone();
+        crate::plugins::command_tree::register(
+            &mut next,
+            &late,
+            soulshale_game::commands::CommandId::Plugin,
+        );
         *tree = Arc::new(next);
     }
     for player in global.players.snapshot() {

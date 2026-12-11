@@ -26,7 +26,6 @@ use std::sync::PoisonError;
 use soulshale_abi::status;
 
 use crate::api::{Error, HostCall, Result};
-use crate::packets::Transactions;
 use crate::{Inner, Plugin};
 
 /// Frees a spec's user data the host did not take.
@@ -84,11 +83,18 @@ impl Inner {
         let tx = transactions
             .open(plugin.local, player)
             .ok_or_else(|| Error::new(status::WRONG_PHASE, "no open transactions here"))?;
+        let Some(body) = self.packets.transaction_body(tx) else {
+            transactions.cancel(player, tx);
+            return Err(Error::new(
+                status::UNSUPPORTED,
+                "the server has no ping packet",
+            ));
+        };
         let sent = <dyn crate::api::Server as NetworkGlobal>::send(
             server.api(),
             &crate::api::Caller::new(plugin),
             Uuid::from_u128(player),
-            &Transactions::body(tx),
+            &body,
             0,
         );
         if let Err(e) = sent {
@@ -123,17 +129,22 @@ impl NetworkHost for HostCall<'_> {
     }
 
     fn packet_id(&self, state: u32, direction: u32, name: &str) -> Result<i32> {
-        crate::packets::id_of(direction, state, name).map_err(Error::from)
+        self.inner
+            .packets
+            .id_of(direction, state, name)
+            .map_err(Error::from)
     }
 
     fn packet_name(&self, state: u32, direction: u32, id: i32) -> Result<String> {
-        crate::packets::name_of(direction, state, id)
+        self.inner
+            .packets
+            .name_of(direction, state, id)
             .map(str::to_owned)
             .map_err(Error::from)
     }
 
     fn protocol_version(&self) -> Result<i32> {
-        Ok(soulshale_protocol::PROTOCOL_VERSION)
+        self.inner.packets.protocol_version().map_err(Error::from)
     }
 
     fn register_channel(&self, channel: &str) -> Result<()> {
