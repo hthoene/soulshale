@@ -379,6 +379,9 @@ fn record_vanilla(
     dir: &Path,
     names: &[String],
 ) -> Vec<Result<(), String>> {
+    // The recorder JVMs run in the Vanilla work directory: hand them absolute paths.
+    let absolute = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let dir = absolute.as_path();
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| {
         for slot in &recorders.0 {
