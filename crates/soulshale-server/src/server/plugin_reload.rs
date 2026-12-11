@@ -81,10 +81,13 @@ impl Server {
         let mut commands = crate::commands::build_dispatcher(
             command_limits(&self.config),
             self.config.server.commands.bukkit_commands,
+            self.config.hosted,
         );
-        self.global
-            .plugins
-            .register_commands(&mut commands, soulshale_game::commands::CommandId::Plugin);
+        crate::plugins::command_tree::register(
+            &mut commands,
+            &self.global.plugins.command_trees(),
+            soulshale_game::commands::CommandId::Plugin,
+        );
         *self
             .global
             .commands

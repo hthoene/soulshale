@@ -437,7 +437,7 @@ impl LevelState {
 }
 
 /// The name of a difficulty in `level.dat`.
-fn difficulty_name(difficulty: Difficulty) -> &'static str {
+pub(crate) fn difficulty_name(difficulty: Difficulty) -> &'static str {
     match difficulty {
         Difficulty::Peaceful => "peaceful",
         Difficulty::Easy => "easy",

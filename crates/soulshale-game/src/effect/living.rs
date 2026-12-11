@@ -887,6 +887,12 @@ pub fn apply_mob_modifiers(m: &mut crate::mob::MobData, dirty: &[Attribute]) -> 
     {
         m.attrs = *b;
     }
+    if dirty
+        .iter()
+        .any(|&a| a == Attribute::FOLLOW_RANGE || a == Attribute::TEMPT_RANGE)
+    {
+        m.nav.update_max_visited_nodes(m.attrs.follow_range);
+    }
     let max_absorption = m.effects.attribute(Attribute::MAX_ABSORPTION, 0.0) as f32;
     m.absorption = m.absorption.min(max_absorption);
     base

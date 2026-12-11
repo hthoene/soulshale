@@ -92,7 +92,7 @@ decl! {
             REEL_IN = 4,
         }
         /// Since 1.2. Formats of [`PlayerTextEvent::text_out`] beyond [`text_format`], for
-        /// `PLAYER_CHAT` only; hosts before 2.2 ignore them.
+        /// `PLAYER_CHAT` only; hosts before 1.2 ignore them.
         pub mod chat_format: u32 {
             /// The whole chat line as a JSON text component (a plugin's chat format): sent as
             /// the message's unsigned content with a chat type that shows only the content, the

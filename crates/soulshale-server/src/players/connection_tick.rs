@@ -70,7 +70,7 @@ impl WorldPlayers {
         self.kick_floating(level, global, world, floating);
         let entities = &mut level.entities;
         self.waypoints
-            .tick(entities, global, compute, global.plugins.packet_tap(), tick);
+            .tick(entities, global, compute, &global.packet_tap, tick);
         // `PlayerList.tick`: latencies for the tab list. The first world sends them for all.
         if tick.is_multiple_of(LATENCY_UPDATE_TICKS)
             && self.level.dimension.as_str() == "minecraft:overworld"

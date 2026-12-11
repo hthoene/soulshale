@@ -397,6 +397,8 @@ pub fn render(units: &[(&str, &Abi)]) -> String {
     for (_, u) in units {
         for i in u.interfaces {
             doc(&mut out, i.docs, "");
+            let tier = crate::tiers::interface(i.name);
+            let _ = writeln!(out, "/* Tier: {}. */", tier.name());
             let _ = writeln!(out, "#define SS_{}_NAME \"{}\"", upper(i.table), i.name);
             let _ = writeln!(out, "#define SS_{}_MAJOR {}", upper(i.table), i.major);
             let _ = writeln!(out, "#define SS_{}_MINOR {}", upper(i.table), i.minor);
@@ -407,6 +409,10 @@ pub fn render(units: &[(&str, &Abi)]) -> String {
             );
             for f in i.functions {
                 doc(&mut out, f.docs, "    ");
+                let own = crate::tiers::function(i.name, f.name);
+                if own != tier {
+                    let _ = writeln!(out, "    /* Tier: {}. */", own.name());
+                }
                 let mut params: Vec<(String, Ty)> = f
                     .params
                     .iter()

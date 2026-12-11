@@ -1,4 +1,4 @@
-//! The entity properties of entities 2.10: the arrows and bee stingers stuck in a living
+//! The entity properties of entities 1.10: the arrows and bee stingers stuck in a living
 //! entity's body and their countdowns, Paper's freeze tick lock, the air drag, a pig's or
 //! strider's boost, a mob's despawning in peaceful and burning in the sun, the movement input
 //! of a living entity and whether a player counts for spawning. The game keeps them where

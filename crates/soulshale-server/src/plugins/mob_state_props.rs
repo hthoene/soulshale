@@ -1,4 +1,4 @@
-//! The entity properties and actions of entities 2.12: the states of single mob kinds that
+//! The entity properties and actions of entities 1.12: the states of single mob kinds that
 //! Bukkit and Paper read and set (foxes, pandas, cats, wolves, polar bears, llama caravans,
 //! witches, evokers, raiders, piglins, bees, dolphins, turtles, bats, sniffers, frogs,
 //! creepers, guardians, withers, horses, copper golems, creakings, armadillos, schooling fish,

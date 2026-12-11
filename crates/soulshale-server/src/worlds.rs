@@ -346,7 +346,9 @@ impl WorldFactory {
         )
         .map_err(|e| StartError::Io(format!("chunk generator of {dimension}: {e}")))?;
         // Plugins' structure events (`STRUCTURE_GENERATE`) of this world.
-        generator.set_structure_hook(global.plugins.structure_hook(u32::from(index)));
+        generator.set_structure_hook(Arc::new(crate::plugins::structure_hook::Hook(
+            global.plugins.structure_hook(u32::from(index)),
+        )));
         let slots = ChunkSlots {
             store,
             // Records that fail to decode are copied aside before the chunk is generated

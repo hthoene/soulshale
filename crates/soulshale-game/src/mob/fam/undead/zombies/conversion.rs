@@ -221,6 +221,7 @@ fn finish_curing(t: &mut Tick<'_, '_>) {
     let left_handed = t.env.random.next_float() < 0.05;
     if let Some(m) = t.ents.mob_mut(id) {
         m.attrs.follow_range *= 1.0 + bonus;
+        m.nav.update_max_visited_nodes(m.attrs.follow_range);
         m.left_handed = left_handed;
     }
     if let Some(starter) = z.cure_starter

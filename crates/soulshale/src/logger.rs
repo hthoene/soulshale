@@ -32,6 +32,12 @@ static PRINTER: Mutex<Option<Printer>> = Mutex::new(None);
 /// The writer thread of `logs/latest.log`, once started.
 static FILE: OnceLock<LogFile> = OnceLock::new();
 
+/// Gets every line, plain and without its line end ([`set_tap`]).
+type Tap = Box<dyn Fn(&str) + Send + Sync>;
+
+/// The control socket's copy of the console ([`crate::control`]).
+static TAP: OnceLock<Tap> = OnceLock::new();
+
 /// Lines one place in the server's code logs per second on average below ERROR, in bursts of
 /// [`SITE_BURST`]: a client that triggers a warning with every packet cannot flood the log
 /// and the disk. What is left out is counted on the next line from that place.
@@ -79,6 +85,9 @@ impl Sites {
 struct ConsoleLogger {
     level: LevelFilter,
     color: bool,
+    /// Hosted mode: every line plain and without IP addresses
+    /// ([`soulshale_server::hosted::redact_ips`]).
+    hosted: bool,
 }
 
 impl Log for ConsoleLogger {
@@ -137,6 +146,21 @@ impl ConsoleLogger {
         let secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
+        let tap = TAP.get();
+        if self.hosted || tap.is_some() {
+            let mut line = String::with_capacity(128);
+            let _ = write_line(&mut line, false, secs, record);
+            if self.hosted {
+                let line = soulshale_server::hosted::redact_ips(&line).into_owned();
+                if let Some(tap) = tap {
+                    tap(line.trim_end_matches('\n'));
+                }
+                return Self::write_plain(line);
+            }
+            if let Some(tap) = tap {
+                tap(line.trim_end_matches('\n'));
+            }
+        }
         let file = FILE.get().map(|file| {
             let mut line = String::with_capacity(128);
             let _ = write_line(&mut line, false, secs, record);
@@ -161,6 +185,22 @@ impl ConsoleLogger {
         }
         drop(printer);
         if let Some((file, line)) = file {
+            file.line(line);
+        }
+    }
+}
+
+impl ConsoleLogger {
+    /// A finished plain line to the console and the file.
+    fn write_plain(line: String) {
+        let mut printer = PRINTER.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(printer) = printer.as_mut() {
+            let _ = printer.print(line.clone());
+        } else {
+            let _ = std::io::stderr().lock().write_all(line.as_bytes());
+        }
+        drop(printer);
+        if let Some(file) = FILE.get() {
             file.line(line);
         }
     }
@@ -636,9 +676,15 @@ pub fn init() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(LevelFilter::Info);
+    let hosted = soulshale_config::hosted::is_on(
+        std::env::var(soulshale_config::hosted::HOSTED_ENV)
+            .ok()
+            .as_deref(),
+    );
     let logger = Box::leak(Box::new(ConsoleLogger {
         level,
-        color: color(),
+        color: color() && !hosted,
+        hosted,
     }));
     if log::set_logger(logger).is_ok() {
         log::set_max_level(level);
@@ -655,6 +701,11 @@ pub fn start_file(dir: &Path) {
         }
         Err(e) => log::warn!("Cannot start the log file writer: {e}"),
     }
+}
+
+/// Gives every log line from now on also to `tap` (once per process).
+pub fn set_tap(tap: Tap) {
+    let _ = TAP.set(tap);
 }
 
 /// Sends log lines through the console line editor from now on.

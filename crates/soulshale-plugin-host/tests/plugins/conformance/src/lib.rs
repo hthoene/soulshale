@@ -1,9 +1,12 @@
-//! Calls every function of every interface of the ABI with empty arguments (null records, empty
-//! strings, nil UUIDs) through the C ABI: in `load` with the plugin's id and in `enable` with
-//! the global owner's context. Every call must answer a known status and none may crash the
-//! host; the calls are generated from the definition, so a function the host lacks fails to
-//! build. The results go to the file named by `SOULSHALE_CONFORMANCE_OUT`, one
-//! `<phase> <interface>.<function> <status>` per line.
+//! The conformance plugin, a test kit for plugin hosts: calls every function of every
+//! interface of the ABI with empty arguments (null records, empty strings, nil UUIDs) through
+//! the C ABI, in `load` with the plugin's id and in `enable` with the global owner's context.
+//! Every call must answer a status of the ABI and none may crash the host. It takes every
+//! interface at any minor and skips the functions a server's table lacks, so it runs on any
+//! host. The results go to the file named by `SOULSHALE_CONFORMANCE_OUT` (else
+//! `conformance.txt` in the plugin's data folder), one `<phase> <interface>.<function>
+//! <status>` per line (`-1`: absent), and a summary per interface and tier to
+//! `conformance-report.txt` beside it.
 
 #![allow(
     clippy::wildcard_imports,
@@ -151,22 +154,29 @@ macro_rules! call_all {
         }
     ) => {{
         let mut minor = 0u16;
+        // Any minor: a server behind the definition serves the functions its table has.
         // SAFETY: the host's root table; the name is valid for the call.
         let table = unsafe {
-            ($root.interface)($plugin, Str::new($table::NAME), $table::MAJOR, $table::MINOR, &raw mut minor)
+            ($root.interface)($plugin, Str::new($table::NAME), $table::MAJOR, 0, &raw mut minor)
         };
-        // SAFETY: a table of this name and version.
+        // SAFETY: a table of this name; its size says which functions it has.
         match unsafe { table.cast::<$table>().as_ref() } {
-            None => $out.push((concat!(stringify!($table), " (missing)"), -1)),
+            None => $out.push((concat!(stringify!($table), " (missing)"), ABSENT)),
             Some(t) => {
                 $(
-                    // SAFETY: every argument is empty, null or a valid dummy.
-                    let status = unsafe {
-                        (t.$f)(
-                            first!($first, $plugin, $ctx),
-                            $( <$pt $(< $pa >)? as Dummy>::dummy(), )*
-                            $( <OutParam<$rty $(< $rarg >)?> as Dummy>::dummy(), )?
-                        )
+                    let end = core::mem::offset_of!($table, $f) + core::mem::size_of::<usize>();
+                    let status = if (t.size as usize) < end {
+                        ABSENT
+                    } else {
+                        // SAFETY: every argument is empty, null or a valid dummy; the table
+                        // has the function.
+                        unsafe {
+                            (t.$f)(
+                                first!($first, $plugin, $ctx),
+                                $( <$pt $(< $pa >)? as Dummy>::dummy(), )*
+                                $( <OutParam<$rty $(< $rarg >)?> as Dummy>::dummy(), )?
+                            )
+                        }
                     };
                     $out.push((concat!(stringify!($table), ".", stringify!($f)), status));
                 )*
@@ -174,6 +184,11 @@ macro_rules! call_all {
         }
     }};
 }
+
+mod report;
+
+/// The summary next to the results.
+const REPORT: &str = "conformance-report.txt";
 
 mod lifecycle {
     use super::*;
@@ -565,6 +580,9 @@ mod worldgen {
     }
 }
 
+/// The result of a function the server's table lacks (or of an interface it does not offer).
+const ABSENT: Status = -1;
+
 static ROOT: OnceLock<(&'static HostRoot, PluginId)> = OnceLock::new();
 static RESULTS: Mutex<String> = Mutex::new(String::new());
 
@@ -600,11 +618,14 @@ fn run(phase: &str, ctx: Ctx) {
     maps::call(root, plugin, ctx, &mut out);
     worldgen::call(root, plugin, ctx, &mut out);
     let mut results = RESULTS.lock().unwrap_or_else(PoisonError::into_inner);
-    for (name, status) in out {
+    for (name, status) in &out {
         let _ = writeln!(results, "{phase} {name} {status}");
     }
     if let Some(path) = results_path() {
-        let _ = std::fs::write(path, results.as_bytes());
+        let _ = std::fs::write(&path, results.as_bytes());
+        if phase == "enable" {
+            let _ = std::fs::write(path.with_file_name(REPORT), report::render(&out));
+        }
     }
 }
 
@@ -656,7 +677,7 @@ unsafe extern "C" fn load(root: *const HostRoot, plugin: PluginId) -> Status {
 
 unsafe extern "C" fn enable(ctx: Ctx) -> Status {
     run("enable", ctx);
-    // Events 2.14: a handler added after `load`, from another thread, gets the next events.
+    // Events 1.14: a handler added after `load`, from another thread, gets the next events.
     #[cfg(not(target_family = "wasm"))]
     let late = std::thread::spawn(subscribe_late)
         .join()

@@ -215,9 +215,10 @@ impl ServerBuilder {
         // Plugins load first: they register commands, events and slot providers. The Vanilla
         // data pack (downloaded and unpacked on the first start) is prepared meanwhile, once
         // the Bukkit layer and its Java runtime are installed.
-        let (plugins, vanilla) = crate::plugins::load(&dir, &config, &self.vanilla_pack, || {
-            crate::net::VanillaRoot::start(&self.vanilla_pack, &dir)
-        });
+        let (plugins, packet_tap, vanilla) =
+            crate::plugins::load(&dir, &config, &self.vanilla_pack, || {
+                crate::net::VanillaRoot::start(&self.vanilla_pack, &dir)
+            });
         phases.lap("plugins");
         let parallel = config.server.tick.parallel_dimensions;
         // One worker per core at a lower OS priority: the tick threads take a core whenever they
@@ -464,7 +465,10 @@ impl ServerBuilder {
         let (generator_provider, origin): (Box<dyn ChunkGeneratorProvider>, Origin) =
             match self.chunk_generator.take() {
                 Some((embedded, origin)) => {
-                    if let Some((id, _)) = plugins.take_chunk_generator(built_in_generators) {
+                    if let Some((id, _)) = crate::plugins::chunk_generator::take_chunk_generator(
+                        &plugins,
+                        built_in_generators,
+                    ) {
                         return Err(StartError::Slot(SlotError {
                             slot: "chunk-generator",
                             existing: origin,
@@ -473,7 +477,10 @@ impl ServerBuilder {
                     }
                     (embedded, origin)
                 }
-                None => match plugins.take_chunk_generator(built_in_generators.clone()) {
+                None => match crate::plugins::chunk_generator::take_chunk_generator(
+                    &plugins,
+                    built_in_generators.clone(),
+                ) {
                     Some((id, provider)) => (Box::new(provider), Origin::Plugin(id)),
                     None => (built_in_generators(), Origin::BuiltIn),
                 },
@@ -508,8 +515,13 @@ impl ServerBuilder {
         let mut commands = crate::commands::build_dispatcher(
             command_limits(&config),
             config.server.commands.bukkit_commands,
+            config.hosted,
         );
-        plugins.register_commands(&mut commands, soulshale_game::commands::CommandId::Plugin);
+        crate::plugins::command_tree::register(
+            &mut commands,
+            &plugins.command_trees(),
+            soulshale_game::commands::CommandId::Plugin,
+        );
         phases.lap("commands");
         let game = Arc::new(crate::blocks::game_data(packs.as_deref()));
         let game_slot = crate::global::GameSlot::new(Arc::clone(&game), self.harness);
@@ -581,6 +593,7 @@ impl ServerBuilder {
             broadcast_console_to_ops: config.properties.broadcast_console_to_ops,
             broadcast_rcon_to_ops: config.properties.broadcast_rcon_to_ops,
             plugins,
+            packet_tap,
             item_stacks: Arc::default(),
             plugin_chunk_work: std::sync::atomic::AtomicBool::new(false),
             replay_guard: (!config.server.debug.replay_library.is_empty())
@@ -633,7 +646,7 @@ impl ServerBuilder {
             (self.network, self.inherited),
             global.chat.enforce_secure,
             Arc::clone(&global.language),
-            Arc::clone(global.plugins.packet_tap()),
+            Arc::clone(&global.packet_tap),
             match config.server.threads.network {
                 0 => budget.limits().default_network_threads(),
                 n => usize::from(n),

@@ -1,4 +1,4 @@
-//! More of the entity state Paper adds to Vanilla's (entities 2.13): whether a wandering
+//! More of the entity state Paper adds to Vanilla's (entities 1.13): whether a wandering
 //! trader drinks (`setCanDrinkMilk`, `setCanDrinkPotion`), whether a wither uses portals
 //! (`setCanTravelThroughPortals`), a bee's rolling override, whether a cube mob wanders
 //! (`setWander`), whether a falling block expires (`shouldAutoExpire`), the player whose

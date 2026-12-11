@@ -14,6 +14,9 @@ use soulshale_storage::backup::{BackupSettings, Format};
 
 use super::{Server, StartError};
 
+/// Gets the archive of a backup or why it failed.
+pub(crate) type BackupDone = Box<dyn FnOnce(Result<PathBuf, String>) + Send>;
+
 /// The backup settings of `config` for the server folder `dir`.
 pub(crate) fn settings(config: &Config, dir: &Path) -> BackupSettings {
     let rules = &config.server.backup;
@@ -177,13 +180,29 @@ impl Server {
     /// written (`backup.*`), after `SERVER_BACKUP_START`; whether it started. A `label` names the
     /// archive and keeps it out of the `backup.keep` rotation.
     pub(crate) fn start_backup(&mut self, label: Option<String>) -> bool {
+        self.start_backup_then(label, None)
+    }
+
+    /// [`Self::start_backup`]; `then` gets the archive once it is written, or why the backup
+    /// failed or did not start.
+    pub(crate) fn start_backup_then(
+        &mut self,
+        label: Option<String>,
+        then: Option<BackupDone>,
+    ) -> bool {
+        let refuse = |then: Option<BackupDone>, why: &str| {
+            if let Some(then) = then {
+                then(Err(why.to_owned()));
+            }
+            false
+        };
         if self.backup_running() {
             log::warn!("Skipping a backup: the previous one is still running");
-            return false;
+            return refuse(then, "the previous backup is still running");
         }
         if !crate::operator::events::backup_start(&self.global) {
             log::info!("A plugin cancelled the backup");
-            return false;
+            return refuse(then, "a plugin cancelled the backup");
         }
         self.global.operator.backups.started();
         let settings = settings(&self.config, &self.dir);
@@ -246,6 +265,9 @@ impl Server {
                     Err(e) => log::error!("Backup of level '{level_name}' failed: {e}"),
                 }
                 let written = archive.is_ok();
+                if let Some(then) = then {
+                    then(archive.clone());
+                }
                 crate::operator::backup_finished(&global, archive, started.elapsed());
                 if let Some(remote) = remote.filter(|_| written) {
                     upload(

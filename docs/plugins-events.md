@@ -39,7 +39,7 @@ inventories (open, click, drag, close, crafting, anvils, furnaces, hoppers, ench
 brewing), worlds (chunks, saves, weather, time, portals, loading and unloading,
 pregeneration) and the server's operator tools (maintenance mode, restarts, backups, vanish;
 they can also be used through `soulshale.server` 1.2) and the built-in [voice chat](voice.md)
-(`event::VoiceConnected`, `event::VoiceDisconnected`, `event::VoiceSpeak`, events 2.13). The crate
+(`event::VoiceConnected`, `event::VoiceDisconnected`, `event::VoiceSpeak`, events 1.13). The crate
 documentation of `soulshale_plugin::event` lists every kind with its record.
 
 ## Plugin events
