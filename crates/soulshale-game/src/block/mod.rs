@@ -288,82 +288,7 @@ impl Behaviours {
 
 fn vanilla_behaviour(block: BlockId) -> BlockBehaviour {
     let mut b = BlockBehaviour::default();
-    match class_of_block(block) {
-        Class::Liquid => {
-            b.on_place = Some(fluid::liquid_on_place);
-            b.neighbor_changed = Some(fluid::liquid_neighbor_changed);
-            b.random_tick = Some(fluid::liquid_random_tick);
-            b.tick = Some(bubble::liquid_tick);
-        }
-        Class::BubbleColumn => b.tick = Some(bubble::column_tick),
-        Class::ChorusFlower => {
-            b.tick = Some(destroy_unless_survives);
-            b.random_tick = Some(growth::chorus_flower_random_tick);
-        }
-        Class::Vine => b.random_tick = Some(growth::vine_random_tick),
-        Class::PitcherCrop => b.random_tick = Some(growth::pitcher_crop_random_tick),
-        Class::Speleothem => {
-            b.tick = Some(dripstone::tick);
-            b.random_tick = Some(dripstone::random_tick);
-        }
-        Class::Falling | Class::Anvil | Class::ConcretePowder => {
-            b.on_place = Some(falling::on_place);
-            b.tick = Some(falling::tick);
-        }
-        Class::Scaffolding => {
-            b.on_place = Some(falling::scaffolding_on_place);
-            b.tick = Some(falling::scaffolding_tick);
-        }
-        Class::Brushable => {
-            b.on_place = Some(falling::brushable_on_place);
-            b.tick = Some(falling::brushable_tick);
-        }
-        Class::Cactus => {
-            b.tick = Some(destroy_unless_survives);
-            b.random_tick = Some(growth::cactus_random_tick);
-        }
-        Class::SugarCane => {
-            b.tick = Some(destroy_unless_survives);
-            b.random_tick = Some(growth::sugar_cane_random_tick);
-        }
-        Class::BambooStalk => {
-            b.tick = Some(destroy_unless_survives);
-            b.random_tick = Some(growth::bamboo_random_tick);
-        }
-        Class::BambooSapling => b.random_tick = Some(growth::bamboo_sapling_random_tick),
-        Class::ChorusPlant | Class::HangingMoss | Class::BigDripleafStem => {
-            b.tick = Some(destroy_unless_survives);
-        }
-        Class::Kelp | Class::WeepingVines | Class::TwistingVines | Class::CaveVines => {
-            b.tick = Some(destroy_unless_survives);
-            b.random_tick = Some(growth::growing_plant_head_random_tick);
-        }
-        Class::KelpPlant
-        | Class::WeepingVinesPlant
-        | Class::TwistingVinesPlant
-        | Class::CaveVinesPlant => b.tick = Some(destroy_unless_survives),
-        Class::Leaves => {
-            b.tick = Some(spread::leaves_tick);
-            b.random_tick = Some(spread::leaves_random_tick);
-        }
-        Class::Crop => b.random_tick = Some(growth::crop_random_tick),
-        Class::Stem => b.random_tick = Some(growth::stem_random_tick),
-        Class::NetherWart => b.random_tick = Some(growth::nether_wart_random_tick),
-        Class::Cocoa => b.random_tick = Some(growth::cocoa_random_tick),
-        Class::Farmland => {
-            b.tick = Some(growth::farmland_tick);
-            b.random_tick = Some(growth::farmland_random_tick);
-        }
-        Class::Path => b.tick = Some(growth::path_tick),
-        Class::Mushroom => b.random_tick = Some(spread::mushroom_random_tick),
-        Class::SnowLayer => b.random_tick = Some(weather::snow_random_tick),
-        Class::Coral => b.tick = Some(spread::coral_tick),
-        Class::CoralPlant | Class::CoralFan | Class::CoralWallFan => {
-            b.on_place = Some(spread::coral_on_place);
-            b.tick = Some(spread::coral_tick);
-        }
-        _ => {}
-    }
+    fill_by_class(block, &mut b);
     if block == ids::FIRE {
         b.tick = Some(fire::tick);
     }
@@ -452,6 +377,86 @@ fn vanilla_behaviour(block: BlockId) -> BlockBehaviour {
     dripleaf::fill(block, &mut b);
     projectile_hit::fill(block, &mut b);
     b
+}
+
+/// The behaviour of the blocks of a liquid, plant, falling, coral and similar class.
+fn fill_by_class(block: BlockId, b: &mut BlockBehaviour) {
+    match class_of_block(block) {
+        Class::Liquid => {
+            b.on_place = Some(fluid::liquid_on_place);
+            b.neighbor_changed = Some(fluid::liquid_neighbor_changed);
+            b.random_tick = Some(fluid::liquid_random_tick);
+            b.tick = Some(bubble::liquid_tick);
+        }
+        Class::BubbleColumn => b.tick = Some(bubble::column_tick),
+        Class::ChorusFlower => {
+            b.tick = Some(destroy_unless_survives);
+            b.random_tick = Some(growth::chorus_flower_random_tick);
+        }
+        Class::Vine => b.random_tick = Some(growth::vine_random_tick),
+        Class::PitcherCrop => b.random_tick = Some(growth::pitcher_crop_random_tick),
+        Class::Speleothem => {
+            b.tick = Some(dripstone::tick);
+            b.random_tick = Some(dripstone::random_tick);
+        }
+        Class::Falling | Class::Anvil | Class::ConcretePowder => {
+            b.on_place = Some(falling::on_place);
+            b.tick = Some(falling::tick);
+        }
+        Class::Scaffolding => {
+            b.on_place = Some(falling::scaffolding_on_place);
+            b.tick = Some(falling::scaffolding_tick);
+        }
+        Class::Brushable => {
+            b.on_place = Some(falling::brushable_on_place);
+            b.tick = Some(falling::brushable_tick);
+        }
+        Class::Cactus => {
+            b.tick = Some(destroy_unless_survives);
+            b.random_tick = Some(growth::cactus_random_tick);
+        }
+        Class::SugarCane => {
+            b.tick = Some(destroy_unless_survives);
+            b.random_tick = Some(growth::sugar_cane_random_tick);
+        }
+        Class::BambooStalk => {
+            b.tick = Some(destroy_unless_survives);
+            b.random_tick = Some(growth::bamboo_random_tick);
+        }
+        Class::BambooSapling => b.random_tick = Some(growth::bamboo_sapling_random_tick),
+        Class::ChorusPlant | Class::HangingMoss | Class::BigDripleafStem => {
+            b.tick = Some(destroy_unless_survives);
+        }
+        Class::Kelp | Class::WeepingVines | Class::TwistingVines | Class::CaveVines => {
+            b.tick = Some(destroy_unless_survives);
+            b.random_tick = Some(growth::growing_plant_head_random_tick);
+        }
+        Class::KelpPlant
+        | Class::WeepingVinesPlant
+        | Class::TwistingVinesPlant
+        | Class::CaveVinesPlant => b.tick = Some(destroy_unless_survives),
+        Class::Leaves => {
+            b.tick = Some(spread::leaves_tick);
+            b.random_tick = Some(spread::leaves_random_tick);
+        }
+        Class::Crop => b.random_tick = Some(growth::crop_random_tick),
+        Class::Stem => b.random_tick = Some(growth::stem_random_tick),
+        Class::NetherWart => b.random_tick = Some(growth::nether_wart_random_tick),
+        Class::Cocoa => b.random_tick = Some(growth::cocoa_random_tick),
+        Class::Farmland => {
+            b.tick = Some(growth::farmland_tick);
+            b.random_tick = Some(growth::farmland_random_tick);
+        }
+        Class::Path => b.tick = Some(growth::path_tick),
+        Class::Mushroom => b.random_tick = Some(spread::mushroom_random_tick),
+        Class::SnowLayer => b.random_tick = Some(weather::snow_random_tick),
+        Class::Coral => b.tick = Some(spread::coral_tick),
+        Class::CoralPlant | Class::CoralFan | Class::CoralWallFan => {
+            b.on_place = Some(spread::coral_on_place);
+            b.tick = Some(spread::coral_tick);
+        }
+        _ => {}
+    }
 }
 
 /// The common `tick` of plants that break when they lose their support: `if

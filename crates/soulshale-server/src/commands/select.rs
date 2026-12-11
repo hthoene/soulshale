@@ -435,16 +435,6 @@ pub(crate) fn select(
 ) -> Vec<Target> {
     let (entities, global) = (&env.level.entities, env.global);
     let here = source.world;
-    // An entity of another world at hand: known like a player there, without entity and place.
-    let remote = |entities: &Entities, world: WorldId, id: EntityId| {
-        local(entities, world, id)
-            .filter(|t| !t.is_player())
-            .map(|t| Target {
-                entity: None,
-                place: None,
-                ..t
-            })
-    };
     let players = || online_players(entities, global, here);
     if let Some(name) = &selector.player_name {
         // `getPlayerByName`, made unambiguous: the exact spelling, else the only player
@@ -472,7 +462,7 @@ pub(crate) fn select(
             return local(entities, here, id).into_iter().collect();
         }
         let other = env.other_levels().find_map(|(world, level)| {
-            remote(&level.entities, world, find_uuid(&level.entities, uuid)?)
+            remote_target(&level.entities, world, find_uuid(&level.entities, uuid)?)
         });
         if let Some(other) = other {
             return vec![other];
@@ -528,62 +518,7 @@ pub(crate) fn select(
             }
         }
     } else {
-        let type_id = selector
-            .limit_to_type
-            .as_deref()
-            .and_then(EntityTypeId::by_name);
-        // The source's world first, then the players of the other worlds.
-        for id in entities.store.ids() {
-            let kind = entities.store.loc(id).map(|l| l.kind);
-            if found.len() >= limit {
-                break;
-            }
-            if type_id.is_some_and(|t| kind != Some(t)) {
-                continue;
-            }
-            if let Some(t) = local(entities, here, id)
-                && matches(selector, &t, &ctx)
-            {
-                found.push(t);
-            }
-        }
-        if !selector.world_limited {
-            for (world, level) in env.other_levels() {
-                let ctx = Ctx {
-                    entities: &level.entities,
-                    level,
-                    global,
-                    origin,
-                    aabb: ctx.aabb,
-                };
-                for id in level.entities.store.ids() {
-                    let kind = level.entities.store.loc(id).map(|l| l.kind);
-                    if found.len() >= limit {
-                        break;
-                    }
-                    if type_id.is_some_and(|t| kind != Some(t)) {
-                        continue;
-                    }
-                    if let Some(t) = local(&level.entities, world, id)
-                        && !t.is_player()
-                        && matches(selector, &t, &ctx)
-                        && let Some(t) = remote(&level.entities, world, id)
-                    {
-                        found.push(t);
-                    }
-                }
-            }
-        }
-        if !selector.world_limited && type_id.is_none_or(|t| t == ids::PLAYER) {
-            for p in players() {
-                if found.len() >= limit {
-                    break;
-                }
-                if p.world != here && matches(selector, &p, &ctx) {
-                    found.push(p);
-                }
-            }
-        }
+        select_entities(selector, env, &ctx, here, limit, &mut found);
     }
     let distance = |t: &Target| {
         t.place.map_or(f64::INFINITY, |(pos, _, _)| {
@@ -599,6 +534,86 @@ pub(crate) fn select(
     }
     found.truncate(usize::try_from(selector.max_results).unwrap_or(usize::MAX));
     found
+}
+
+/// An entity of another world at hand: known like a player there, without entity and place.
+fn remote_target(entities: &Entities, world: WorldId, id: EntityId) -> Option<Target> {
+    local(entities, world, id)
+        .filter(|t| !t.is_player())
+        .map(|t| Target {
+            entity: None,
+            place: None,
+            ..t
+        })
+}
+
+/// The entity scan of [`select`] for a selector that includes non-players.
+#[inline]
+fn select_entities(
+    selector: &EntitySelector,
+    env: &Env<'_>,
+    ctx: &Ctx<'_>,
+    here: WorldId,
+    limit: usize,
+    found: &mut Vec<Target>,
+) {
+    let (entities, global, origin) = (ctx.entities, ctx.global, ctx.origin);
+    let type_id = selector
+        .limit_to_type
+        .as_deref()
+        .and_then(EntityTypeId::by_name);
+    // The source's world first, then the players of the other worlds.
+    for id in entities.store.ids() {
+        let kind = entities.store.loc(id).map(|l| l.kind);
+        if found.len() >= limit {
+            break;
+        }
+        if type_id.is_some_and(|t| kind != Some(t)) {
+            continue;
+        }
+        if let Some(t) = local(entities, here, id)
+            && matches(selector, &t, ctx)
+        {
+            found.push(t);
+        }
+    }
+    if !selector.world_limited {
+        for (world, level) in env.other_levels() {
+            let ctx = Ctx {
+                entities: &level.entities,
+                level,
+                global,
+                origin,
+                aabb: ctx.aabb,
+            };
+            for id in level.entities.store.ids() {
+                let kind = level.entities.store.loc(id).map(|l| l.kind);
+                if found.len() >= limit {
+                    break;
+                }
+                if type_id.is_some_and(|t| kind != Some(t)) {
+                    continue;
+                }
+                if let Some(t) = local(&level.entities, world, id)
+                    && !t.is_player()
+                    && matches(selector, &t, &ctx)
+                    && let Some(t) = remote_target(&level.entities, world, id)
+                {
+                    found.push(t);
+                }
+            }
+        }
+    }
+    if !selector.world_limited && type_id.is_none_or(|t| t == ids::PLAYER) {
+        for p in online_players(entities, global, here) {
+            if found.len() >= limit {
+                break;
+            }
+            if p.world != here && matches(selector, &p, ctx) {
+                found.push(p);
+            }
+        }
+    }
 }
 
 /// The entity of this world with a UUID.

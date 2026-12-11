@@ -434,74 +434,82 @@ impl Conditions {
                 entity: condition(o, "entity")?,
                 item: item(o, "item")?,
             },
-            K::ITEM_DURABILITY_CHANGED => Data::Durability {
-                item: item(o, "item")?,
-                durability: bounds(o, "durability")?,
-                delta: bounds(o, "delta")?,
-            },
-            K::LEVITATION => Data::Levitation {
-                distance: o
-                    .get("distance")
-                    .map(DistancePredicate::parse)
-                    .transpose()?,
-                duration: bounds(o, "duration")?,
-            },
-            K::EFFECTS_CHANGED => Data::Effects {
-                effects: o
-                    .get("effects")
-                    .map(MobEffectsPredicate::parse)
-                    .transpose()?,
-                source: condition(o, "source")?,
-            },
-            K::NETHER_TRAVEL
-            | K::FALL_FROM_HEIGHT
-            | K::RIDE_ENTITY_IN_LAVA
-            | K::FALL_AFTER_EXPLOSION => Data::Distance {
-                start: o
-                    .get("start_position")
-                    .map(LocationPredicate::parse)
-                    .transpose()?,
-                distance: o
-                    .get("distance")
-                    .map(DistancePredicate::parse)
-                    .transpose()?,
-                cause: condition(o, "cause")?,
-            },
-            K::FISHING_ROD_HOOKED => Data::Fishing {
-                rod: item(o, "rod")?,
-                entity: condition(o, "entity")?,
-                item: item(o, "item")?,
-            },
-            K::CHANNELED_LIGHTNING | K::KILLED_BY_ARROW => Data::Victims {
-                victims: condition_list(o, "victims")?,
-                unique_types: bounds(o, "unique_entity_types")?,
-                weapon: item(o, "fired_from_weapon")?,
-            },
-            K::SPEAR_MOBS => Data::Count(o.get("count").and_then(Value::as_i64)),
-            K::BEE_NEST_DESTROYED => Data::BeeNest {
-                blocks: o.get("blocks").map(IdSet::parse).transpose()?,
-                state: o.get("state").map(StateMatcher::parse).transpose()?,
-                item: item(o, "item")?,
-                bees: bounds(o, "num_bees_inside")?,
-            },
-            K::TARGET_HIT => Data::Target {
-                signal: bounds(o, "signal_strength")?,
-                projectile: condition(o, "projectile")?,
-            },
-            K::PLAYER_GENERATES_CONTAINER_LOOT => Data::Loot(IdSet::parse(
-                o.get("loot_tables").ok_or("missing loot_tables")?,
-            )?),
-            K::LIGHTNING_STRIKE => Data::Lightning {
-                lightning: condition(o, "lightning")?,
-                bystander: condition(o, "bystander")?,
-            },
-            _ => return Err(format!("unknown trigger {}", kind.0)),
+            _ => parse_more_data(kind, o)?,
         };
         Ok(Conditions {
             player: condition(o, "player")?,
             data,
         })
     }
+}
+
+/// The data of the criteria of the remaining kinds of `Conditions::parse`.
+fn parse_more_data(kind: TriggerKind, o: &Map<String, Value>) -> Res<Data> {
+    type K = TriggerKind;
+    Ok(match kind {
+        K::ITEM_DURABILITY_CHANGED => Data::Durability {
+            item: item(o, "item")?,
+            durability: bounds(o, "durability")?,
+            delta: bounds(o, "delta")?,
+        },
+        K::LEVITATION => Data::Levitation {
+            distance: o
+                .get("distance")
+                .map(DistancePredicate::parse)
+                .transpose()?,
+            duration: bounds(o, "duration")?,
+        },
+        K::EFFECTS_CHANGED => Data::Effects {
+            effects: o
+                .get("effects")
+                .map(MobEffectsPredicate::parse)
+                .transpose()?,
+            source: condition(o, "source")?,
+        },
+        K::NETHER_TRAVEL
+        | K::FALL_FROM_HEIGHT
+        | K::RIDE_ENTITY_IN_LAVA
+        | K::FALL_AFTER_EXPLOSION => Data::Distance {
+            start: o
+                .get("start_position")
+                .map(LocationPredicate::parse)
+                .transpose()?,
+            distance: o
+                .get("distance")
+                .map(DistancePredicate::parse)
+                .transpose()?,
+            cause: condition(o, "cause")?,
+        },
+        K::FISHING_ROD_HOOKED => Data::Fishing {
+            rod: item(o, "rod")?,
+            entity: condition(o, "entity")?,
+            item: item(o, "item")?,
+        },
+        K::CHANNELED_LIGHTNING | K::KILLED_BY_ARROW => Data::Victims {
+            victims: condition_list(o, "victims")?,
+            unique_types: bounds(o, "unique_entity_types")?,
+            weapon: item(o, "fired_from_weapon")?,
+        },
+        K::SPEAR_MOBS => Data::Count(o.get("count").and_then(Value::as_i64)),
+        K::BEE_NEST_DESTROYED => Data::BeeNest {
+            blocks: o.get("blocks").map(IdSet::parse).transpose()?,
+            state: o.get("state").map(StateMatcher::parse).transpose()?,
+            item: item(o, "item")?,
+            bees: bounds(o, "num_bees_inside")?,
+        },
+        K::TARGET_HIT => Data::Target {
+            signal: bounds(o, "signal_strength")?,
+            projectile: condition(o, "projectile")?,
+        },
+        K::PLAYER_GENERATES_CONTAINER_LOOT => Data::Loot(IdSet::parse(
+            o.get("loot_tables").ok_or("missing loot_tables")?,
+        )?),
+        K::LIGHTNING_STRIKE => Data::Lightning {
+            lightning: condition(o, "lightning")?,
+            bystander: condition(o, "bystander")?,
+        },
+        _ => return Err(format!("unknown trigger {}", kind.0)),
+    })
 }
 
 /// An entity of an event (`EntityPredicate.createContext(player, entity)`), as it was then.
@@ -823,15 +831,7 @@ impl Conditions {
             })
         };
         // `EntityPredicate.createContext(player, entity)`: the entity at the player's position.
-        let entity_test = |c: &Condition, e: Option<&EntityView<'_>>| {
-            c.test(&Context {
-                world,
-                this: e,
-                origin: Some(origin),
-                block_state: None,
-                tool: None,
-            })
-        };
+        let entity_test = |c: &Condition, e: Option<&EntityView<'_>>| test_entity(ctx, c, e);
         let entity = |c: &Option<Box<Condition>>, e: Option<&EntityView<'_>>| {
             c.as_ref().is_none_or(|c| entity_test(c, e))
         };
@@ -917,6 +917,22 @@ impl Conditions {
             (Data::Bounds(levels), Event::ConstructBeacon(n)) => levels.matches(f64::from(*n)),
             (Data::Bounds(distance), Event::UsedEnderEye(sqr)) => distance.matches_sqr(*sqr),
             (Data::Entity(c), Event::Entity(_, e)) => entity(c, Some(e)),
+            _ => self.data_matches_entities(event, ctx),
+        }
+    }
+
+    /// `data_matches` for the breeding, curing, item, movement and fishing triggers.
+    fn data_matches_entities(&self, event: &Event, ctx: &TriggerContext<'_>) -> bool {
+        let world = ctx.world;
+        let origin = ctx.player.pos;
+        let entity_test = |c: &Condition, e: Option<&EntityView<'_>>| test_entity(ctx, c, e);
+        let entity = |c: &Option<Box<Condition>>, e: Option<&EntityView<'_>>| {
+            c.as_ref().is_none_or(|c| entity_test(c, e))
+        };
+        let item = |p: &Option<ItemPredicate>, stack: &ItemStack| {
+            p.as_ref().is_none_or(|p| p.test(stack, world))
+        };
+        match (&self.data, event) {
             (
                 Data::Bred {
                     parent,
@@ -999,6 +1015,21 @@ impl Conditions {
                             || caught.iter().any(|s| p.test(s, world))
                     })
             }
+            _ => self.data_matches_rest(event, ctx),
+        }
+    }
+
+    /// `data_matches` for the victims, bee nest, target, loot and lightning triggers.
+    fn data_matches_rest(&self, event: &Event, ctx: &TriggerContext<'_>) -> bool {
+        let world = ctx.world;
+        let entity_test = |c: &Condition, e: Option<&EntityView<'_>>| test_entity(ctx, c, e);
+        let entity = |c: &Option<Box<Condition>>, e: Option<&EntityView<'_>>| {
+            c.as_ref().is_none_or(|c| entity_test(c, e))
+        };
+        let item = |p: &Option<ItemPredicate>, stack: &ItemStack| {
+            p.as_ref().is_none_or(|p| p.test(stack, world))
+        };
+        match (&self.data, event) {
             (Data::Victims { victims, .. }, Event::ChanneledLightning(struck)) => victims
                 .iter()
                 .all(|c| struck.iter().any(|e| entity_test(c, Some(e)))),
@@ -1064,6 +1095,17 @@ impl Conditions {
             _ => false,
         }
     }
+}
+
+/// `EntityPredicate.createContext(player, entity)`: the entity at the player's position.
+fn test_entity(ctx: &TriggerContext<'_>, c: &Condition, e: Option<&EntityView<'_>>) -> bool {
+    c.test(&Context {
+        world: ctx.world,
+        this: e,
+        origin: Some(ctx.player.pos),
+        block_state: None,
+        tool: None,
+    })
 }
 
 /// `InventoryChangeTrigger.TriggerInstance.matches`.

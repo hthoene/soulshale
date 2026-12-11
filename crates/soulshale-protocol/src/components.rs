@@ -987,6 +987,14 @@ impl<'a> Validator<'a, '_> {
                 self.sound()
             }
             "repairable" => self.holder_set("minecraft:item"),
+            _ => self.value_more(name),
+        }
+    }
+
+    /// [`Self::value`] for the component types from `death_protection` to `lodestone_tracker`.
+    #[inline]
+    fn value_more(&mut self, name: &str) -> Result<()> {
+        match name {
             "death_protection" => self.consume_effects(),
             "blocks_attacks" => {
                 self.float()?;
@@ -1106,6 +1114,15 @@ impl<'a> Validator<'a, '_> {
                 })?;
                 self.bool().map(drop)
             }
+            _ => self.value_rest(name),
+        }
+    }
+
+    /// [`Self::value`] for the component types from `firework_explosion` on and those without
+    /// a stream codec.
+    #[inline]
+    fn value_rest(&mut self, name: &str) -> Result<()> {
+        match name {
             "firework_explosion" => self.firework_explosion(),
             "fireworks" => {
                 self.varint()?;

@@ -62,7 +62,8 @@ fn newest_bedrock_version_joins_walks_and_meets_java_players() {
     joins_walks_and_meets_java_players(Version::latest());
 }
 
-fn joins_walks_and_meets_java_players(version: &'static Version) {
+/// A fresh server directory for `version` (flat test world, Bedrock frontend, offline).
+fn test_dir(version: &Version) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "soulshale-bedrock-join-{}-{}",
         std::process::id(),
@@ -81,6 +82,61 @@ fn joins_walks_and_meets_java_players(version: &'static Version) {
     )
     .unwrap();
     std::fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
+    dir
+}
+
+/// The Java player sees the Bedrock player walking east and its chat.
+fn java_sees_bedrock_player(java: &mut TestClient<TcpStream>) {
+    // The Java player sees the Bedrock player walking east and its chat.
+    let mut bedrock_entity = None;
+    let mut start_x = None;
+    let mut moved = false;
+    let mut chatted = false;
+    let deadline = Instant::now() + TIMEOUT;
+    while !(moved && chatted) {
+        assert!(
+            Instant::now() < deadline,
+            "moved {moved}, chatted {chatted}"
+        );
+        match java_until(java, "Bedrock player updates", |_| true) {
+            ClientboundPlay::PlayerInfoUpdate(u) => {
+                for e in &u.entries {
+                    if let Some(p) = &e.profile {
+                        assert_ne!(p.name, "Bedrock Tester");
+                    }
+                }
+            }
+            ClientboundPlay::AddEntity(e)
+                if e.uuid.0 == soulshale_protocol::types::Uuid::offline(".Bedrock_Tester").0 =>
+            {
+                bedrock_entity = Some(e.entity_id);
+                start_x = Some(e.position.x);
+            }
+            ClientboundPlay::EntityPositionSync(s) if Some(s.entity_id) == bedrock_entity => {
+                if let soulshale_protocol::packets::play::clientbound::PositionPath::Linear(p) =
+                    s.path
+                {
+                    moved |= p.x > start_x.unwrap_or(f64::MAX) + 0.5;
+                }
+            }
+            ClientboundPlay::MoveEntityPos(m) if Some(m.entity_id) == bedrock_entity => {
+                moved = true;
+            }
+            ClientboundPlay::MoveEntityPosRot(m) if Some(m.entity_id) == bedrock_entity => {
+                moved = true;
+            }
+            ClientboundPlay::PlayerChat(c) => chatted |= c.content.contains("hello from bedrock"),
+            ClientboundPlay::SystemChat(c) => {
+                chatted |= c.content.plain().contains("hello from bedrock");
+            }
+            _ => {}
+        }
+    }
+    assert!(bedrock_entity.is_some());
+}
+
+fn joins_walks_and_meets_java_players(version: &'static Version) {
+    let dir = test_dir(version);
     let mut builder = ServerBuilder::new(dir);
     builder.vanilla_pack(VanillaPack::None).network(false);
     let server = builder.start().expect("server starts");
@@ -221,52 +277,7 @@ fn joins_walks_and_meets_java_players(version: &'static Version) {
         bedrock
     });
 
-    // The Java player sees the Bedrock player walking east and its chat.
-    let mut bedrock_entity = None;
-    let mut start_x = None;
-    let mut moved = false;
-    let mut chatted = false;
-    let deadline = Instant::now() + TIMEOUT;
-    while !(moved && chatted) {
-        assert!(
-            Instant::now() < deadline,
-            "moved {moved}, chatted {chatted}"
-        );
-        match java_until(&mut java, "Bedrock player updates", |_| true) {
-            ClientboundPlay::PlayerInfoUpdate(u) => {
-                for e in &u.entries {
-                    if let Some(p) = &e.profile {
-                        assert_ne!(p.name, "Bedrock Tester");
-                    }
-                }
-            }
-            ClientboundPlay::AddEntity(e)
-                if e.uuid.0 == soulshale_protocol::types::Uuid::offline(".Bedrock_Tester").0 =>
-            {
-                bedrock_entity = Some(e.entity_id);
-                start_x = Some(e.position.x);
-            }
-            ClientboundPlay::EntityPositionSync(s) if Some(s.entity_id) == bedrock_entity => {
-                if let soulshale_protocol::packets::play::clientbound::PositionPath::Linear(p) =
-                    s.path
-                {
-                    moved |= p.x > start_x.unwrap_or(f64::MAX) + 0.5;
-                }
-            }
-            ClientboundPlay::MoveEntityPos(m) if Some(m.entity_id) == bedrock_entity => {
-                moved = true;
-            }
-            ClientboundPlay::MoveEntityPosRot(m) if Some(m.entity_id) == bedrock_entity => {
-                moved = true;
-            }
-            ClientboundPlay::PlayerChat(c) => chatted |= c.content.contains("hello from bedrock"),
-            ClientboundPlay::SystemChat(c) => {
-                chatted |= c.content.plain().contains("hello from bedrock");
-            }
-            _ => {}
-        }
-    }
-    assert!(bedrock_entity.is_some());
+    java_sees_bedrock_player(&mut java);
 
     handle.stop();
     thread.join().unwrap();

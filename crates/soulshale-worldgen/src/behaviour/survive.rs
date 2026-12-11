@@ -84,6 +84,20 @@ pub(crate) fn can_survive(level: &impl BlockLevel, state: BlockState, pos: Block
                 && double_plant_can_survive(level, class, state, pos)
         }
 
+        _ => attached_can_survive(level, class, state, pos),
+    }
+}
+
+/// [`can_survive`] of the blocks attached to a face of a neighbour and of the blocks on a
+/// particular support, up to `DoorBlock`.
+fn attached_can_survive(
+    level: &impl BlockLevel,
+    class: Class,
+    state: BlockState,
+    pos: BlockPos,
+) -> bool {
+    let t = &tags().blocks;
+    match class {
         Class::AmethystCluster
         | Class::BaseCoralWallFan
         | Class::CoralWallFan
@@ -176,6 +190,19 @@ pub(crate) fn can_survive(level: &impl BlockLevel, state: BlockState, pos: Block
                 below.block() == state.block()
             }
         }
+        _ => other_can_survive(level, class, state, pos),
+    }
+}
+
+/// [`can_survive`] of the remaining block classes.
+fn other_can_survive(
+    level: &impl BlockLevel,
+    class: Class,
+    state: BlockState,
+    pos: BlockPos,
+) -> bool {
+    let t = &tags().blocks;
+    match class {
         Class::FaceAttachedHorizontalDirectional => {
             can_attach(level, pos, face_connected_direction(state).opposite())
         }

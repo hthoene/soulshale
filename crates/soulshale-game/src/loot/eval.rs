@@ -278,21 +278,7 @@ impl<'t> Eval<'t, '_> {
 
     pub(super) fn test(&mut self, cond: &'t Cond) -> bool {
         match cond {
-            Cond::Ref(i) => {
-                let tables = self.tables;
-                let Some(c) = usize::try_from(*i)
-                    .ok()
-                    .and_then(|i| tables.predicates.get(i))
-                else {
-                    return false;
-                };
-                if !self.enter() {
-                    return false;
-                }
-                let result = self.test(c);
-                self.depth -= 1;
-                result
-            }
+            Cond::Ref(i) => self.test_ref(*i),
             Cond::Const(b) => *b,
             Cond::Inverted(c) => !self.test(c),
             Cond::AnyOf(terms) => terms.iter().any(|c| self.test(c)),
@@ -351,25 +337,7 @@ impl<'t> Eval<'t, '_> {
             Cond::ThisPresent => {
                 self.ctx.this_present || self.ctx.this_entity.is_some() || self.ctx.entity.is_some()
             }
-            Cond::Entity(target, p, full) => {
-                let Some(e) = self.ctx.entity else {
-                    // Block loot and the commands: the full predicate on the context's entity.
-                    return match (full, self.ctx.world, self.ctx.entity_of(*target)) {
-                        (Some(full), Some(world), Some(id)) => {
-                            world.entity_matches(id, full, self.ctx.origin)
-                        }
-                        _ => false,
-                    };
-                };
-                let facts = match target {
-                    EntityTarget::This => Some(e.this),
-                    EntityTarget::Attacker => e.attacker,
-                    EntityTarget::DirectAttacker => e.direct_attacker,
-                    EntityTarget::AttackingPlayer => e.last_damage_player,
-                    EntityTarget::TargetEntity | EntityTarget::InteractingEntity => None,
-                };
-                p.test(facts.as_ref(), e.tags)
-            }
+            Cond::Entity(target, p, full) => self.test_entity(*target, p, full.as_deref()),
             Cond::KilledByPlayer => self
                 .ctx
                 .entity
@@ -397,50 +365,11 @@ impl<'t> Eval<'t, '_> {
                 clock,
                 period,
                 value,
-            } => {
-                let Some(mut time) = self.ctx.world.and_then(|w| w.clock_ticks(clock)) else {
-                    return false;
-                };
-                if let Some(period) = period {
-                    time = time.checked_rem(*period).unwrap_or(time);
-                }
-                let time = time as i32;
-                self.int_range_holds(value, time)
-            }
+            } => self.test_time(clock, *period, value),
             Cond::EnvironmentDiscrete(attribute, value) => {
-                let positional = crate::environment::DISCRETE_ATTRIBUTES
-                    .get(usize::from(*attribute))
-                    .is_some_and(|a| a.positional);
-                let at = if positional {
-                    match self.ctx.origin {
-                        Some(o) => Some(o),
-                        None => {
-                            return *value == crate::environment::Discrete::default_of(*attribute);
-                        }
-                    }
-                } else {
-                    None
-                };
-                let actual = self
-                    .ctx
-                    .world
-                    .and_then(|w| w.environment(*attribute, at))
-                    .unwrap_or_else(|| crate::environment::Discrete::default_of(*attribute));
-                actual == *value
+                self.test_environment_discrete(*attribute, value)
             }
-            Cond::MatchBlockFull(p) => match (self.ctx.world, self.ctx.block_state) {
-                (Some(world), Some(state)) => {
-                    let nbt = self.ctx.block_entity_nbt.and_then(|f| f());
-                    let components: Option<Vec<(u16, Box<[u8]>)>> =
-                        self.ctx.block_entity.map(|f| {
-                            all_component_types()
-                                .filter_map(|t| f(t).map(|v| (t, v)))
-                                .collect()
-                        });
-                    world.block_matches(p, state, nbt.as_ref(), components.as_deref())
-                }
-                _ => false,
-            },
+            Cond::MatchBlockFull(p) => self.test_match_block_full(p),
             Cond::EnvironmentFloat(attribute, value) => {
                 let actual = match self.ctx.environment {
                     Some(env) => env(*attribute, self.ctx.origin),
@@ -473,23 +402,7 @@ impl<'t> Eval<'t, '_> {
                     self.float_range_holds(test, v)
                 }
             }
-            Cond::Scores(target, scores) => {
-                let Some(id) = self.ctx.entity_of(*target) else {
-                    return false;
-                };
-                if self.ctx.score.is_none() && self.ctx.world.is_none() {
-                    return false;
-                }
-                for (objective, range) in scores {
-                    let Some(v) = self.entity_score(id, objective) else {
-                        return false;
-                    };
-                    if !self.int_range_holds(range, v) {
-                        return false;
-                    }
-                }
-                true
-            }
+            Cond::Scores(target, scores) => self.test_scores(*target, scores),
             Cond::DamageSource(p) => self.ctx.entity.is_some_and(|e| {
                 e.source
                     .as_ref()
@@ -499,19 +412,144 @@ impl<'t> Eval<'t, '_> {
                 enchantment,
                 unenchanted,
                 enchanted,
-            } => {
-                let level = self
-                    .ctx
-                    .entity
-                    .map_or(0, |e| (e.attacker_enchantment_level)(enchantment));
-                let chance = if level > 0 {
-                    enchanted.calculate(level)
-                } else {
-                    *unenchanted
-                };
-                self.rng.next_float() < chance
+            } => self.test_enchanted_chance(enchantment, *unenchanted, enchanted),
+        }
+    }
+
+    /// A named predicate ([`Cond::Ref`]).
+    fn test_ref(&mut self, i: u32) -> bool {
+        let tables = self.tables;
+        let Some(c) = usize::try_from(i)
+            .ok()
+            .and_then(|i| tables.predicates.get(i))
+        else {
+            return false;
+        };
+        if !self.enter() {
+            return false;
+        }
+        let result = self.test(c);
+        self.depth -= 1;
+        result
+    }
+
+    /// `entity_properties` ([`Cond::Entity`]).
+    fn test_entity(
+        &self,
+        target: EntityTarget,
+        p: &crate::predicate::EntityPredicate,
+        full: Option<&crate::advancements::predicate::EntityPredicate>,
+    ) -> bool {
+        let Some(e) = self.ctx.entity else {
+            // Block loot and the commands: the full predicate on the context's entity.
+            return match (full, self.ctx.world, self.ctx.entity_of(target)) {
+                (Some(full), Some(world), Some(id)) => {
+                    world.entity_matches(id, full, self.ctx.origin)
+                }
+                _ => false,
+            };
+        };
+        let facts = match target {
+            EntityTarget::This => Some(e.this),
+            EntityTarget::Attacker => e.attacker,
+            EntityTarget::DirectAttacker => e.direct_attacker,
+            EntityTarget::AttackingPlayer => e.last_damage_player,
+            EntityTarget::TargetEntity | EntityTarget::InteractingEntity => None,
+        };
+        p.test(facts.as_ref(), e.tags)
+    }
+
+    /// `time_check` ([`Cond::Time`]).
+    fn test_time(&mut self, clock: &str, period: Option<i64>, value: &'t IntRange) -> bool {
+        let Some(mut time) = self.ctx.world.and_then(|w| w.clock_ticks(clock)) else {
+            return false;
+        };
+        if let Some(period) = period {
+            time = time.checked_rem(period).unwrap_or(time);
+        }
+        let time = time as i32;
+        self.int_range_holds(value, time)
+    }
+
+    /// `environment_attribute_check` of a discrete attribute ([`Cond::EnvironmentDiscrete`]).
+    fn test_environment_discrete(
+        &self,
+        attribute: u16,
+        value: &crate::environment::Discrete,
+    ) -> bool {
+        let positional = crate::environment::DISCRETE_ATTRIBUTES
+            .get(usize::from(attribute))
+            .is_some_and(|a| a.positional);
+        let at = if positional {
+            match self.ctx.origin {
+                Some(o) => Some(o),
+                None => {
+                    return *value == crate::environment::Discrete::default_of(attribute);
+                }
+            }
+        } else {
+            None
+        };
+        let actual = self
+            .ctx
+            .world
+            .and_then(|w| w.environment(attribute, at))
+            .unwrap_or_else(|| crate::environment::Discrete::default_of(attribute));
+        actual == *value
+    }
+
+    /// `match_block` with block entity data ([`Cond::MatchBlockFull`]).
+    fn test_match_block_full(&self, p: &crate::advancements::predicate::BlockPredicate) -> bool {
+        match (self.ctx.world, self.ctx.block_state) {
+            (Some(world), Some(state)) => {
+                let nbt = self.ctx.block_entity_nbt.and_then(|f| f());
+                let components: Option<Vec<(u16, Box<[u8]>)>> = self.ctx.block_entity.map(|f| {
+                    all_component_types()
+                        .filter_map(|t| f(t).map(|v| (t, v)))
+                        .collect()
+                });
+                world.block_matches(p, state, nbt.as_ref(), components.as_deref())
+            }
+            _ => false,
+        }
+    }
+
+    /// `entity_scores` ([`Cond::Scores`]).
+    fn test_scores(&mut self, target: EntityTarget, scores: &'t [(Box<str>, IntRange)]) -> bool {
+        let Some(id) = self.ctx.entity_of(target) else {
+            return false;
+        };
+        if self.ctx.score.is_none() && self.ctx.world.is_none() {
+            return false;
+        }
+        for (objective, range) in scores {
+            let Some(v) = self.entity_score(id, objective) else {
+                return false;
+            };
+            if !self.int_range_holds(range, v) {
+                return false;
             }
         }
+        true
+    }
+
+    /// `random_chance_with_enchanted_bonus` ([`Cond::EnchantedChance`]).
+    fn test_enchanted_chance(
+        &mut self,
+        enchantment: &str,
+        unenchanted: f32,
+        enchanted: &crate::enchant::LevelBased,
+    ) -> bool {
+        let level = self
+            .ctx
+            .entity
+            .map_or(0, |e| (e.attacker_enchantment_level)(enchantment));
+        let chance = if level > 0 {
+            enchanted.calculate(level)
+        } else {
+            unenchanted
+        };
+        self.rng.next_float() < chance
     }
 
     /// `ItemPredicate.test(stack)`; `enchantment_level` gives the stack's level of an

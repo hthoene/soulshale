@@ -217,6 +217,19 @@ pub(crate) fn run(
             );
             Ok(count(n))
         }
+        _ => membership(op, args, source, env),
+    }
+}
+
+/// `/team empty`, `join` and `leave`; the team options go on to [`modify_option`].
+fn membership(
+    op: TeamOp,
+    args: &Args,
+    source: &CommandSource,
+    env: &mut Env<'_>,
+) -> Result<i32, CommandError> {
+    let global = env.global;
+    match op {
         TeamOp::Empty => {
             let team = team_arg(env, args)?;
             if team.players.is_empty() {

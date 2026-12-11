@@ -172,6 +172,28 @@ fn write_tail(
     io::write_varu32(out, net_id);
 }
 
+/// The item of slot `o` in the `k`-th variant (combination of the `groups`' items).
+fn variant_item(o: &[u16], k: usize, groups: &[&Vec<u16>]) -> Option<u16> {
+    match o.len() {
+        0 => None,
+        1 => o.first().copied(),
+        _ => {
+            // The k-th combination of the groups' items.
+            let mut rest = k;
+            let mut pick = None;
+            for g in groups {
+                let len = g.len().max(1);
+                if *g == o {
+                    pick = g.get(rest.checked_rem(len).unwrap_or(0)).copied();
+                    break;
+                }
+                rest = rest.checked_div(len).unwrap_or(0);
+            }
+            pick
+        }
+    }
+}
+
 impl Recipes {
     fn entry(&self, net_id: u32) -> Option<&Entry> {
         let i = usize::try_from(net_id.checked_sub(1)?).ok()?;
@@ -299,6 +321,34 @@ impl Recipes {
         n
     }
 
+    /// The armor trim recipe (when there is room) into `trim`.
+    fn write_trim(&mut self, trim: &mut Vec<u8>) {
+        if self.java.len() < MAX_RECIPES {
+            self.java.push(Entry::Trim);
+            let net_id = u32::try_from(self.java.len()).unwrap_or(0);
+            io::write_str(trim, "minecraft:smithing_armor_trim");
+            write_tag_descriptor(trim, "minecraft:trim_templates");
+            write_tag_descriptor(trim, "minecraft:trimmable_armors");
+            write_tag_descriptor(trim, "minecraft:trim_materials");
+            io::write_str(trim, "smithing_table");
+            io::write_varu32(trim, net_id);
+        }
+    }
+
+    /// The multi recipes (while there is room) into `multi`; `n_multi` counted up.
+    fn write_multi(&mut self, multi: &mut Vec<u8>, mut n_multi: usize) -> usize {
+        for uuid in MULTI_RECIPES {
+            if self.java.len() >= MAX_RECIPES {
+                break;
+            }
+            self.java.push(Entry::Multi);
+            io::write_uuid(multi, uuid);
+            io::write_varu32(multi, u32::try_from(self.java.len()).unwrap_or(0));
+            n_multi = n_multi.saturating_add(1);
+        }
+        n_multi
+    }
+
     /// The body of a `crafting_data` with the crafting displays of `entries` (`replace`: the
     /// whole book, the client's recipes are cleared first). `None` when nothing is sent.
     pub fn add(
@@ -410,24 +460,7 @@ impl Recipes {
                 }
                 io::write_len(out, slots.len());
                 for o in &slots {
-                    let item = match o.len() {
-                        0 => None,
-                        1 => o.first().copied(),
-                        _ => {
-                            // The k-th combination of the groups' items.
-                            let mut rest = k;
-                            let mut pick = None;
-                            for g in &groups {
-                                let len = g.len().max(1);
-                                if *g == o {
-                                    pick = g.get(rest.checked_rem(len).unwrap_or(0)).copied();
-                                    break;
-                                }
-                                rest = rest.checked_div(len).unwrap_or(0);
-                            }
-                            pick
-                        }
-                    };
+                    let item = variant_item(o, k, &groups);
                     write_descriptor(out, item.and_then(|i| items.name(i)));
                 }
                 write_tail(
@@ -448,25 +481,8 @@ impl Recipes {
         let mut n_multi = 0usize;
         if replace {
             n_shapeless = n_shapeless.saturating_add(self.write_stonecutter(items, &mut shapeless));
-            if self.java.len() < MAX_RECIPES {
-                self.java.push(Entry::Trim);
-                let net_id = u32::try_from(self.java.len()).unwrap_or(0);
-                io::write_str(&mut trim, "minecraft:smithing_armor_trim");
-                write_tag_descriptor(&mut trim, "minecraft:trim_templates");
-                write_tag_descriptor(&mut trim, "minecraft:trimmable_armors");
-                write_tag_descriptor(&mut trim, "minecraft:trim_materials");
-                io::write_str(&mut trim, "smithing_table");
-                io::write_varu32(&mut trim, net_id);
-            }
-            for uuid in MULTI_RECIPES {
-                if self.java.len() >= MAX_RECIPES {
-                    break;
-                }
-                self.java.push(Entry::Multi);
-                io::write_uuid(&mut multi, uuid);
-                io::write_varu32(&mut multi, u32::try_from(self.java.len()).unwrap_or(0));
-                n_multi = n_multi.saturating_add(1);
-            }
+            self.write_trim(&mut trim);
+            n_multi = self.write_multi(&mut multi, n_multi);
         }
         if n_shaped == 0 && n_shapeless == 0 && n_transform == 0 && !replace {
             return None;

@@ -7,36 +7,7 @@ impl Chunks {
     pub(super) fn run_step(&mut self, pos: ChunkPos, next: ChunkStatus, radius: i32, write: i32) {
         match next {
             ChunkStatus::Spawn | ChunkStatus::Full => {
-                if let Some(holder) = self.holders.map_mut().get_mut(&pos)
-                    && let Some(chunk) = holder.chunk.as_mut()
-                {
-                    let chunk = Arc::make_mut(chunk);
-                    chunk.status = next;
-                    // A loaded chunk lit again had this step before.
-                    let stored = holder.relit_from.is_some_and(|status| status >= next);
-                    if next == ChunkStatus::Full {
-                        if let Some(generation) = chunk.generation.take()
-                            && Arc::strong_count(&generation.0) == 1
-                        {
-                            self.dead.other.push(Box::new(generation));
-                        }
-                        chunk.chunk.pack_blocks();
-                        if !stored {
-                            self.generated_full.push(pos);
-                        }
-                        holder.relit_from = None;
-                    }
-                    holder.sync_full();
-                    holder.touch(pos, &mut self.changed);
-                    if next == ChunkStatus::Spawn
-                        && !stored
-                        && self.slots.generator.spawns_original_mobs()
-                    {
-                        self.generated.push(pos);
-                    }
-                }
-                self.promote(pos);
-                self.wake(pos);
+                self.finish_step(pos, next);
                 return;
             }
             _ => {}
@@ -53,42 +24,7 @@ impl Chunks {
             return;
         };
         holder.busy = true;
-        let mut neighbours = Vec::new();
-        let (mut written, mut finished) = (Vec::new(), Vec::new());
-        for dz in -radius..=radius {
-            for dx in -radius..=radius {
-                if dx == 0 && dz == 0 {
-                    continue;
-                }
-                let other = ChunkPos::new(pos.x + dx, pos.z + dz);
-                let Some(holder) = self.holders.map_mut().get_mut(&other) else {
-                    continue;
-                };
-                let Some(chunk) = holder.chunk.as_ref() else {
-                    continue;
-                };
-                // A finished chunk (stored or promoted as full) is read-only for generation, as
-                // in Vanilla (`ImposterProtoChunk`, #774); one lit again keeps its stored status
-                // for the generator.
-                let relit_full = holder.relit_from == Some(ChunkStatus::Full);
-                let is_finished = chunk.status == ChunkStatus::Full || relit_full;
-                if !is_finished && dx.abs() <= write && dz.abs() <= write {
-                    holder.busy = true;
-                    written.push(other);
-                }
-                let chunk = if relit_full && write > 0 {
-                    let mut stored = ProtoChunk::clone(chunk);
-                    stored.status = ChunkStatus::Full;
-                    Arc::new(stored)
-                } else {
-                    Arc::clone(chunk)
-                };
-                if is_finished && dx.abs() <= write && dz.abs() <= write {
-                    finished.push(Arc::clone(&chunk));
-                }
-                neighbours.push(chunk);
-            }
-        }
+        let (neighbours, mut written, finished) = self.step_neighbours(pos, radius, write);
         self.in_flight += 1;
         let tx = self.done_tx.clone();
         let priority = job_priority(urgency(level, next.reach(), urgent), level, rank);
@@ -217,5 +153,86 @@ impl Chunks {
                 );
             }
         }
+    }
+
+    /// The last steps (spawn, full): they run on the world thread, without a job.
+    #[inline]
+    fn finish_step(&mut self, pos: ChunkPos, next: ChunkStatus) {
+        if let Some(holder) = self.holders.map_mut().get_mut(&pos)
+            && let Some(chunk) = holder.chunk.as_mut()
+        {
+            let chunk = Arc::make_mut(chunk);
+            chunk.status = next;
+            // A loaded chunk lit again had this step before.
+            let stored = holder.relit_from.is_some_and(|status| status >= next);
+            if next == ChunkStatus::Full {
+                if let Some(generation) = chunk.generation.take()
+                    && Arc::strong_count(&generation.0) == 1
+                {
+                    self.dead.other.push(Box::new(generation));
+                }
+                chunk.chunk.pack_blocks();
+                if !stored {
+                    self.generated_full.push(pos);
+                }
+                holder.relit_from = None;
+            }
+            holder.sync_full();
+            holder.touch(pos, &mut self.changed);
+            if next == ChunkStatus::Spawn && !stored && self.slots.generator.spawns_original_mobs()
+            {
+                self.generated.push(pos);
+            }
+        }
+        self.promote(pos);
+        self.wake(pos);
+    }
+
+    /// The neighbours a step reads (copies), the positions it writes and the finished
+    /// neighbours in its write radius.
+    #[inline]
+    fn step_neighbours(
+        &mut self,
+        pos: ChunkPos,
+        radius: i32,
+        write: i32,
+    ) -> (Vec<Arc<ProtoChunk>>, Vec<ChunkPos>, Vec<Arc<ProtoChunk>>) {
+        let mut neighbours = Vec::new();
+        let (mut written, mut finished) = (Vec::new(), Vec::new());
+        for dz in -radius..=radius {
+            for dx in -radius..=radius {
+                if dx == 0 && dz == 0 {
+                    continue;
+                }
+                let other = ChunkPos::new(pos.x + dx, pos.z + dz);
+                let Some(holder) = self.holders.map_mut().get_mut(&other) else {
+                    continue;
+                };
+                let Some(chunk) = holder.chunk.as_ref() else {
+                    continue;
+                };
+                // A finished chunk (stored or promoted as full) is read-only for generation, as
+                // in Vanilla (`ImposterProtoChunk`, #774); one lit again keeps its stored status
+                // for the generator.
+                let relit_full = holder.relit_from == Some(ChunkStatus::Full);
+                let is_finished = chunk.status == ChunkStatus::Full || relit_full;
+                if !is_finished && dx.abs() <= write && dz.abs() <= write {
+                    holder.busy = true;
+                    written.push(other);
+                }
+                let chunk = if relit_full && write > 0 {
+                    let mut stored = ProtoChunk::clone(chunk);
+                    stored.status = ChunkStatus::Full;
+                    Arc::new(stored)
+                } else {
+                    Arc::clone(chunk)
+                };
+                if is_finished && dx.abs() <= write && dz.abs() <= write {
+                    finished.push(Arc::clone(&chunk));
+                }
+                neighbours.push(chunk);
+            }
+        }
+        (neighbours, written, finished)
     }
 }

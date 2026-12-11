@@ -608,6 +608,18 @@ fn details_diff(
         .as_ref()
         .and_then(|g| g.0.downcast_ref::<ProtoChunk>());
     // Starts.
+    let (ours, references) = our_starts(state, generator);
+    starts_diff(&ours, expected, out);
+    references_diff(&references, expected, out);
+    // Block entities.
+    block_entities_diff(chunk, expected, out);
+}
+
+/// Our starts (as JSON) and structure references of a chunk, by structure name.
+fn our_starts(
+    state: Option<&ProtoChunk>,
+    generator: Option<&TerrainGenerator>,
+) -> (BTreeMap<String, Value>, BTreeMap<String, Vec<i64>>) {
     let mut ours: BTreeMap<String, Value> = BTreeMap::new();
     let mut references: BTreeMap<String, Vec<i64>> = BTreeMap::new();
     if let (Some(state), Some(generator)) = (state, generator) {
@@ -645,6 +657,11 @@ fn details_diff(
             references.insert(registry.structure(*structure).name.clone(), keys);
         }
     }
+    (ours, references)
+}
+
+/// Differences between our starts and the expected ones.
+fn starts_diff(ours: &BTreeMap<String, Value>, expected: &Value, out: &mut Vec<String>) {
     let mut vanilla: BTreeMap<String, &Value> = BTreeMap::new();
     for start in expected["starts"].as_array().into_iter().flatten() {
         vanilla.insert(
@@ -652,7 +669,7 @@ fn details_diff(
             start,
         );
     }
-    for (name, start) in &ours {
+    for (name, start) in ours {
         match vanilla.remove(name) {
             None => out.push(format!(
                 "start of {name} at {} not expected",
@@ -683,6 +700,14 @@ fn details_diff(
     for (name, v) in vanilla {
         out.push(format!("start of {name} at {} missing", v["chunk"]));
     }
+}
+
+/// The first structure whose references differ from the expected ones.
+fn references_diff(
+    references: &BTreeMap<String, Vec<i64>>,
+    expected: &Value,
+    out: &mut Vec<String>,
+) {
     let expected_refs: BTreeMap<String, Vec<i64>> = expected["references"]
         .as_object()
         .map(|m| {
@@ -700,7 +725,7 @@ fn details_diff(
                 .collect()
         })
         .unwrap_or_default();
-    if references != expected_refs {
+    if *references != expected_refs {
         let keys: Vec<&String> = references.keys().chain(expected_refs.keys()).collect();
         for key in keys {
             let (a, b) = (references.get(key), expected_refs.get(key));
@@ -725,7 +750,10 @@ fn details_diff(
             }
         }
     }
-    // Block entities.
+}
+
+/// Differences in block entities (type and NBT).
+fn block_entities_diff(chunk: &slots::ProtoChunk, expected: &Value, out: &mut Vec<String>) {
     let mut expected_be: HashMap<BlockPos, &Value> = expected["block_entities"]
         .as_array()
         .into_iter()
@@ -982,6 +1010,70 @@ fn compare(
     area
 }
 
+/// The ulp-sensitive sin/cos inputs of the features near the area's differing chunks
+/// (distinct, sorted), the candidates of the known-limit probe (#300).
+fn trig_candidates(area: &Area, trig_inputs: &HashMap<ChunkPos, Vec<f64>>) -> Vec<f64> {
+    let mut candidates: Vec<f64> = Vec::new();
+    for (p, inputs) in trig_inputs {
+        let near = area
+            .differing
+            .iter()
+            .any(|d| (d.x - p.x).abs() <= 1 && (d.z - p.z).abs() <= 1);
+        for &x in inputs.iter().filter(|_| near) {
+            if !candidates.iter().any(|c| c.to_bits() == x.to_bits()) {
+                candidates.push(x);
+            }
+        }
+    }
+    candidates.sort_by(f64::total_cmp);
+    candidates
+}
+
+/// The report's details of a differing area: the most frequent block and biome pairs and the
+/// first other differences.
+fn write_area_details(details: &mut String, area: Area) {
+    let mut pairs: Vec<_> = area.pairs.into_iter().collect();
+    pairs.sort_by_key(|p| std::cmp::Reverse(p.1));
+    for ((a, b), n) in pairs.iter().take(15) {
+        let _ = writeln!(details, "- {n} blocks: ours `{a}`, Vanilla `{b}`");
+    }
+    let mut pairs: Vec<_> = area.biome_pairs.into_iter().collect();
+    pairs.sort_by_key(|p| std::cmp::Reverse(p.1));
+    for ((a, b), n) in pairs.iter().take(5) {
+        let _ = writeln!(details, "- {n} biome cells: ours `{a}`, Vanilla `{b}`");
+    }
+    for line in area.lines.iter().take(max_lines()) {
+        let _ = writeln!(details, "- {line}");
+    }
+    if area.lines.len() > max_lines() {
+        let _ = writeln!(details, "- … {} more", area.lines.len() - max_lines());
+    }
+}
+
+/// The area's row of the report's table, and its summary line on stdout.
+fn report_area(report: &mut String, label: &str, known: &str, area: &Area) {
+    let equal = (area.blocks - area.block_diffs) as f64 * 100.0 / area.blocks.max(1) as f64;
+    let _ = writeln!(
+        report,
+        "| {label}{known} | {} | {} | {} | {} | {} | {} | {equal:.4} % |",
+        area.chunks,
+        area.identical,
+        area.block_diffs,
+        area.biome_diffs,
+        area.height_diffs,
+        area.other_diffs
+    );
+    println!(
+        "{label}: {} of {} chunks identical, {} blocks, {} biomes, {} heights, {} other differ{known}",
+        area.identical,
+        area.chunks,
+        area.block_diffs,
+        area.biome_diffs,
+        area.height_diffs,
+        area.other_diffs
+    );
+}
+
 #[test]
 #[ignore = "needs Vanilla sweep files (cargo xtask worldgen sweep)"]
 fn sweep_matches_vanilla() {
@@ -1057,20 +1149,7 @@ fn sweep_matches_vanilla() {
         let known_limit = if area.identical == area.chunks || java_math().is_some() {
             None
         } else {
-            let mut candidates: Vec<f64> = Vec::new();
-            for (p, inputs) in &trig_inputs {
-                let near = area
-                    .differing
-                    .iter()
-                    .any(|d| (d.x - p.x).abs() <= 1 && (d.z - p.z).abs() <= 1);
-                for &x in inputs.iter().filter(|_| near) {
-                    if !candidates.iter().any(|c| c.to_bits() == x.to_bits()) {
-                        candidates.push(x);
-                    }
-                }
-            }
-            candidates.sort_by(f64::total_cmp);
-            candidates
+            trig_candidates(&area, &trig_inputs)
                 .into_iter()
                 .flat_map(|input| {
                     TRIG_ULP_SHIFTS
@@ -1090,32 +1169,13 @@ fn sweep_matches_vanilla() {
                     shifted.identical == shifted.chunks
                 })
         };
-        let equal = (area.blocks - area.block_diffs) as f64 * 100.0 / area.blocks.max(1) as f64;
         let known = known_limit.map_or(String::new(), |s| {
             format!(
                 " (known limit: sin/cos ulp, #300; identical with sin {:+} / cos {:+} ulp at {:?})",
                 s.sin, s.cos, s.input
             )
         });
-        let _ = writeln!(
-            report,
-            "| {label}{known} | {} | {} | {} | {} | {} | {} | {equal:.4} % |",
-            area.chunks,
-            area.identical,
-            area.block_diffs,
-            area.biome_diffs,
-            area.height_diffs,
-            area.other_diffs
-        );
-        println!(
-            "{label}: {} of {} chunks identical, {} blocks, {} biomes, {} heights, {} other differ{known}",
-            area.identical,
-            area.chunks,
-            area.block_diffs,
-            area.biome_diffs,
-            area.height_diffs,
-            area.other_diffs
-        );
+        report_area(&mut report, &label, &known, &area);
         if area.identical != area.chunks {
             if known_limit.is_some() {
                 known_limits += 1;
@@ -1123,22 +1183,7 @@ fn sweep_matches_vanilla() {
                 failed += 1;
             }
             let _ = writeln!(details, "\n### {label}{known}\n");
-            let mut pairs: Vec<_> = area.pairs.into_iter().collect();
-            pairs.sort_by_key(|p| std::cmp::Reverse(p.1));
-            for ((a, b), n) in pairs.iter().take(15) {
-                let _ = writeln!(details, "- {n} blocks: ours `{a}`, Vanilla `{b}`");
-            }
-            let mut pairs: Vec<_> = area.biome_pairs.into_iter().collect();
-            pairs.sort_by_key(|p| std::cmp::Reverse(p.1));
-            for ((a, b), n) in pairs.iter().take(5) {
-                let _ = writeln!(details, "- {n} biome cells: ours `{a}`, Vanilla `{b}`");
-            }
-            for line in area.lines.iter().take(max_lines()) {
-                let _ = writeln!(details, "- {line}");
-            }
-            if area.lines.len() > max_lines() {
-                let _ = writeln!(details, "- … {} more", area.lines.len() - max_lines());
-            }
+            write_area_details(&mut details, area);
         }
     }
     let speeds: Vec<String> = per_kind

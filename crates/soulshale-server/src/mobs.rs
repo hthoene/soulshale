@@ -54,6 +54,7 @@ impl BlockAccess for NoBlocks {
 
 mod bosses;
 mod entity_phase;
+mod entity_tick;
 mod environment;
 mod gravity;
 mod player_events;
@@ -786,43 +787,7 @@ impl WorldMobs {
             self.settings.parallel_pathfinding && path_threads > 1 && !self.scarce;
         self.cx.begin_tick(env, self.settings, has_players);
         self.cx.team_push = crate::scoreboard::team_push(global);
-        // `PiglinAi.angerNearbyPiglins` of the block uses and breaks of the players' packets.
-        let anger = std::mem::take(&mut level.output().piglin_anger);
-        if !anger.is_empty() {
-            let mut ents = std::mem::take(&mut level.entities);
-            let mut random = level.lend_random();
-            {
-                let blocks = WorldBlocks(&level.chunks);
-                let raining = |_| false;
-                let mut no_gateway = |_| false;
-                let names = |name: &str, uuid| crate::scoreboard::display_name(global, name, uuid);
-                let teams = |holder: &str| crate::scoreboard::entity_team(global, holder);
-                let mut env = survival.env(
-                    &mut random,
-                    state,
-                    &rules,
-                    &blocks,
-                    &raining,
-                    dimension,
-                    &mut no_gateway,
-                    &hooks,
-                    &names,
-                    &teams,
-                );
-                for (player, only_if_seen) in anger {
-                    soulshale_game::mob::fam::brainy::piglin::anger_nearby_piglins(
-                        level,
-                        &mut ents,
-                        &mut env,
-                        &mut self.cx,
-                        player,
-                        only_if_seen,
-                    );
-                }
-            }
-            level.restore_random(random);
-            level.entities = ents;
-        }
+        self.anger_piglins(level, survival, global, dimension, &rules, &hooks);
         // What spawner blocks read when the block entities tick after the entities.
         level.spawner_env = soulshale_game::block::spawner::SpawnerEnv {
             env,
@@ -887,53 +852,15 @@ impl WorldMobs {
         self.ride_walk = walk;
         let mut profile = run.profile;
         self.cx.ai_throttled = false;
-        // The parallel path phase: the searches queued by the entities' tick run against the
-        // world as it is now; each mob takes its path at its next tick.
-        if !self.cx.paths.is_empty() {
-            let view = level.view();
-            let (requests, lanes) = self.cx.paths.lanes(path_threads);
-            match &survival.compute {
-                Some(compute) => compute.parts(lanes, 1, |_, part| {
-                    for lane in part {
-                        lane.run(requests, &view);
-                    }
-                }),
-                None => lanes.iter_mut().for_each(|lane| lane.run(requests, &view)),
-            }
-            self.cx.paths.deliver();
-        }
+        self.run_paths(level, survival, path_threads);
         if let Some(profile) = &mut profile {
             profile.finish();
         }
         self.entity_profile = profile;
         boss::wither::sweep_boss_bars(&mut self.cx, &ents, &mut survival.effects);
-        let mut random = level.lend_random();
-        {
-            let blocks = WorldBlocks(&level.chunks);
-            let raining = |_| false;
-            let mut no_gateway = |_| false;
-            let names = |name: &str, uuid| crate::scoreboard::display_name(global, name, uuid);
-            let teams = |holder: &str| crate::scoreboard::entity_team(global, holder);
-            let mut env = survival.env(
-                &mut random,
-                state,
-                &rules,
-                &blocks,
-                &raining,
-                dimension,
-                &mut no_gateway,
-                &hooks,
-                &names,
-                &teams,
-            );
-            // Leads of knots and loaded mobs.
-            let mut discarded = Vec::new();
-            tame::tick_leashes(level, &mut ents, &mut env, &mut discarded);
-            for d in discarded {
-                ents.despawn(d);
-            }
-        }
-        level.restore_random(random);
+        entity_tick::tick_leashes(
+            level, &mut ents, survival, global, dimension, &rules, &hooks,
+        );
         level.entities = ents;
         if !self.cx.actions.is_empty() {
             self.apply_actions(level, survival, global, dimension);

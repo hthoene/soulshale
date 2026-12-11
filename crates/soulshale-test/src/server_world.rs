@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::json;
 use soulshale_base::random::LegacyRandom;
-use soulshale_base::{BlockPos, Vec3};
+use soulshale_base::{BlockPos, ChunkPos, Vec3};
 use soulshale_chunk::slots::{
     ChunkGenerator, ChunkGeneratorProvider, ChunkStore, ChunkStoreProvider, FlatGenerator,
     MemoryStore, WorldInfo,
@@ -280,7 +280,6 @@ impl ServerWorld {
         spec: &WorldSpec,
         scheduler: Box<dyn soulshale_server::Scheduler>,
     ) -> Result<Self, String> {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
         crate::assert_vanilla_environment();
         install();
         soulshale_game::mob::set_parity_shuffle_seed(Some(PARITY_SHUFFLE_SEED));
@@ -290,46 +289,7 @@ impl ServerWorld {
         if spec.weather != "clear" {
             return Err("scenarios across dimensions have clear weather".to_owned());
         }
-        let dir = std::env::temp_dir().join(format!(
-            "soulshale-dimensions-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let io = |e: std::io::Error| e.to_string();
-        std::fs::write(dir.join("eula.txt"), "eula=true\n").map_err(io)?;
-        // Scenarios run the `vanilla` profile, not the default, unless they name another (the
-        // fluid fuzzer's profile runs, #372); the harness steps the dimensions one after
-        // another in every profile. A snapshot's chunks are Anvil records.
-        let mut toml = format!("profile = \"{}\"\n", spec.profile);
-        if spec.snapshot.is_some() {
-            toml.push_str("\n[storage]\nworld-format = \"anvil\"\n");
-        }
-        if spec.profile != "vanilla" {
-            toml.push_str("\n[performance.tick]\nparallel-dimensions = false\n");
-        }
-        toml.push_str(&spec.config);
-        std::fs::write(dir.join("soulshale.toml"), toml).map_err(io)?;
-        std::fs::write(
-            dir.join("server.properties"),
-            format!(
-                "level-seed={}\nview-distance={}\nsimulation-distance={VIEW_DISTANCE}\n\
-                 online-mode=false\nmax-tick-time=-1\npause-when-empty-seconds=0\n\
-                 spawn-protection=0\ngamemode=survival\ngenerate-structures={}\n",
-                spec.seed,
-                spec.view_distance,
-                spec.snapshot.is_none()
-            ),
-        )
-        .map_err(io)?;
-        let cache = std::env::var_os("SOULSHALE_CACHE").map_or_else(
-            || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/vanilla-cache"),
-            PathBuf::from,
-        );
-        let cache = std::fs::canonicalize(&cache).unwrap_or(cache);
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&cache, dir.join("cache")).map_err(io)?;
+        let dir = server_dir(spec)?;
         let pack_dimensions = match &spec.datapack {
             Some(name) => install_datapack(&dir.join("world"), name)?,
             None => Vec::new(),
@@ -405,23 +365,7 @@ impl ServerWorld {
             use_echoes: Vec::new(),
             client_players: Vec::new(),
         };
-        // The recorder's rules (`ScenarioRecorder.rules`).
-        let mut rules: Vec<(String, String)> = [
-            ("random_tick_speed", "0"),
-            ("spawn_mobs", "false"),
-            ("advance_time", "false"),
-            ("advance_weather", "false"),
-        ]
-        .iter()
-        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-        .collect();
-        for (k, v) in &spec.rules {
-            rules.retain(|(name, _)| name != k);
-            rules.push((k.clone(), v.clone()));
-        }
-        for (k, v) in rules {
-            world.server.command(&format!("gamerule {k} {v}"));
-        }
+        world.apply_rules(spec);
         // The recorder's difficulty (`ScenarioRecorder.timeAndDifficulty`); the time of day
         // is set after the warm-up, whose ticks would advance the clock.
         world
@@ -468,50 +412,7 @@ impl ServerWorld {
         for ticket in predecorated {
             level.chunks.remove_ticket(ticket);
         }
-        let mut settled = false;
-        for _ in 0..SETTLE_LIMIT {
-            if spec.snapshot.is_some() {
-                // A snapshot loads without game ticks (`ScenarioRecorder.settle`): its scheduled
-                // ticks keep their delays, and the data packs' functions first run in tick 1.
-                for (id, _) in &areas {
-                    let level = world.server.world(*id).level_mut();
-                    level.tick_chunk_runtime();
-                    level.tick_entity_manager();
-                    level.post_process();
-                }
-            } else {
-                world.server.step();
-            }
-            settled = areas.iter().all(|(id, chunks)| {
-                let level = world.server.world_ref(*id).level();
-                chunks.iter().all(|&pos| {
-                    level.chunks.visibility(pos) == Visibility::Ticking
-                        && level.is_block_ticking(pos)
-                        && level.chunks.entities_loaded(pos)
-                })
-            });
-            if settled {
-                break;
-            }
-        }
-        if !settled {
-            let mut why = String::new();
-            for (id, chunks) in &areas {
-                let level = world.server.world_ref(*id).level();
-                for &pos in chunks {
-                    let state = (
-                        level.chunks.visibility(pos),
-                        level.is_block_ticking(pos),
-                        level.chunks.entities_loaded(pos),
-                    );
-                    if state != (Visibility::Ticking, true, true) {
-                        why = format!("world {} chunk {pos:?}: {state:?}", id.0);
-                        break;
-                    }
-                }
-            }
-            return Err(format!("the scenario regions do not become ticking: {why}"));
-        }
+        world.settle(spec, &areas)?;
         // The warm-up ran the custom spawners; they start fresh like the recorder's.
         world.server.world(overworld).fresh_custom_spawners();
         // The scenario starts at game time 0 like the recorder's.
@@ -527,6 +428,80 @@ impl ServerWorld {
             }
         }
         Ok(world)
+    }
+
+    /// The recorder's rules (`ScenarioRecorder.rules`), then the scenario's.
+    fn apply_rules(&mut self, spec: &WorldSpec) {
+        let mut rules: Vec<(String, String)> = [
+            ("random_tick_speed", "0"),
+            ("spawn_mobs", "false"),
+            ("advance_time", "false"),
+            ("advance_weather", "false"),
+        ]
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+        for (k, v) in &spec.rules {
+            rules.retain(|(name, _)| name != k);
+            rules.push((k.clone(), v.clone()));
+        }
+        for (k, v) in rules {
+            self.server.command(&format!("gamerule {k} {v}"));
+        }
+    }
+
+    /// Steps the server until the chunks of `areas` tick with their entities (at most
+    /// `SETTLE_LIMIT` steps).
+    fn settle(
+        &mut self,
+        spec: &WorldSpec,
+        areas: &[(WorldId, Vec<ChunkPos>)],
+    ) -> Result<(), String> {
+        let mut settled = false;
+        for _ in 0..SETTLE_LIMIT {
+            if spec.snapshot.is_some() {
+                // A snapshot loads without game ticks (`ScenarioRecorder.settle`): its scheduled
+                // ticks keep their delays, and the data packs' functions first run in tick 1.
+                for (id, _) in areas {
+                    let level = self.server.world(*id).level_mut();
+                    level.tick_chunk_runtime();
+                    level.tick_entity_manager();
+                    level.post_process();
+                }
+            } else {
+                self.server.step();
+            }
+            settled = areas.iter().all(|(id, chunks)| {
+                let level = self.server.world_ref(*id).level();
+                chunks.iter().all(|&pos| {
+                    level.chunks.visibility(pos) == Visibility::Ticking
+                        && level.is_block_ticking(pos)
+                        && level.chunks.entities_loaded(pos)
+                })
+            });
+            if settled {
+                break;
+            }
+        }
+        if !settled {
+            let mut why = String::new();
+            for (id, chunks) in areas {
+                let level = self.server.world_ref(*id).level();
+                for &pos in chunks {
+                    let state = (
+                        level.chunks.visibility(pos),
+                        level.is_block_ticking(pos),
+                        level.chunks.entities_loaded(pos),
+                    );
+                    if state != (Visibility::Ticking, true, true) {
+                        why = format!("world {} chunk {pos:?}: {state:?}", id.0);
+                        break;
+                    }
+                }
+            }
+            return Err(format!("the scenario regions do not become ticking: {why}"));
+        }
+        Ok(())
     }
 
     /// [`crate::world::WorldFactory`] of scenarios across dimensions.
@@ -1409,4 +1384,51 @@ pub fn factory(spec: &WorldSpec, execution: Execution) -> Box<dyn ScenarioWorld>
     } else {
         crate::game_world::GameWorld::factory(spec, execution)
     }
+}
+
+/// A fresh server directory for `spec`: EULA, `soulshale.toml`, `server.properties` and the
+/// Vanilla cache.
+fn server_dir(spec: &WorldSpec) -> Result<PathBuf, String> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "soulshale-dimensions-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let io = |e: std::io::Error| e.to_string();
+    std::fs::write(dir.join("eula.txt"), "eula=true\n").map_err(io)?;
+    // Scenarios run the `vanilla` profile, not the default, unless they name another (the
+    // fluid fuzzer's profile runs, #372); the harness steps the dimensions one after
+    // another in every profile. A snapshot's chunks are Anvil records.
+    let mut toml = format!("profile = \"{}\"\n", spec.profile);
+    if spec.snapshot.is_some() {
+        toml.push_str("\n[storage]\nworld-format = \"anvil\"\n");
+    }
+    if spec.profile != "vanilla" {
+        toml.push_str("\n[performance.tick]\nparallel-dimensions = false\n");
+    }
+    toml.push_str(&spec.config);
+    std::fs::write(dir.join("soulshale.toml"), toml).map_err(io)?;
+    std::fs::write(
+        dir.join("server.properties"),
+        format!(
+            "level-seed={}\nview-distance={}\nsimulation-distance={VIEW_DISTANCE}\n\
+             online-mode=false\nmax-tick-time=-1\npause-when-empty-seconds=0\n\
+             spawn-protection=0\ngamemode=survival\ngenerate-structures={}\n",
+            spec.seed,
+            spec.view_distance,
+            spec.snapshot.is_none()
+        ),
+    )
+    .map_err(io)?;
+    let cache = std::env::var_os("SOULSHALE_CACHE").map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/vanilla-cache"),
+        PathBuf::from,
+    );
+    let cache = std::fs::canonicalize(&cache).unwrap_or(cache);
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&cache, dir.join("cache")).map_err(io)?;
+    Ok(dir)
 }

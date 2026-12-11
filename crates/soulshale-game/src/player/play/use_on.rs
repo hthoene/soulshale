@@ -18,7 +18,9 @@ use block_effects::apply_player_effects;
 use dig_events::spawn_protection_message;
 use soulshale_base::{BlockPos, Direction, Vec3};
 use soulshale_config::GameMode;
+use soulshale_data::block::BlockState;
 use soulshale_protocol::packets::play::serverbound::Hand;
+use std::ops::ControlFlow;
 use wear::hurt_and_break;
 
 impl Digging {
@@ -157,196 +159,20 @@ impl Digging {
         let has_items =
             !ctx.inventory.selected_item().is_empty() || !ctx.inventory.offhand.is_empty();
         let suppress_use = ctx.actor.sneaking && has_items;
-        if !suppress_use {
-            // The game master blocks: `useItemOn` tries with an empty hand, `useWithoutItem`
-            // opens the edit screen for operators in creative and passes for everyone else.
-            if is_game_master_block(state) {
-                let editor = crate::block::technical::Editor {
-                    player: ctx.actor.entity,
-                    uuid: ctx.actor.uuid,
-                    allowed: crate::block::technical::can_use_game_master_blocks(
-                        ctx.actor.creative(),
-                        ctx.actor.permission_level,
-                    ),
-                    permission_level: ctx.actor.permission_level,
-                    sink,
-                };
-                if hand == Hand::MainHand
-                    && let Some(level) = ctx.level.level_mut()
-                    && crate::block::technical::use_without_item(level, pos, &editor)
-                {
-                    ctx.trigger(Event::DefaultBlockUse(pos));
-                    any_block_use(ctx, hand, pos, self.use_before);
-                    return true;
-                }
-            } else if hand == Hand::MainHand && crate::block::shelf::is_shelf(state.block()) {
-                // `ShelfBlock.useItemOn`: swaps with the hotbar, so it gets the inventory.
-                let before = ctx.inventory.selected_item().clone();
-                let selected = ctx.inventory.selected;
-                let infinite = ctx.actor.creative();
-                let result = match ctx.level.level_mut() {
-                    Some(level) => crate::block::shelf::use_item_on(
-                        level,
-                        state,
-                        pos,
-                        face,
-                        hit,
-                        infinite,
-                        &mut ctx.inventory.items[..9],
-                        selected,
-                    ),
-                    None => None,
-                };
-                if let Some(result) = result {
-                    ctx.trigger(Event::ItemUsedOnBlock(pos, before));
-                    any_block_use(ctx, hand, pos, self.use_before);
-                    self.swing_server = result == crate::block::Interaction::SuccessServer;
-                    return self.swing_server || result == crate::block::Interaction::Success;
-                }
-            } else if hand == Hand::MainHand
-                && ctx.actor.leads_mobs
-                && crate::mob::tame::is_knot_block(state)
-                && let Some(player) = ctx.actor.entity
-                && ctx
-                    .level
-                    .level_mut()
-                    .is_some_and(|l| crate::mob::tame::binds_player_mobs(&l.entities, player, pos))
-            {
-                // `FenceBlock.useWithoutItem` -> `LeadItem.bindPlayerMobs` (`SUCCESS_SERVER` when
-                // a mob gets tied, else `PASS` and the item is used): the world ties the
-                // player's leashed mobs to the fence next.
-                self.bind_fence = Some(pos);
-                ctx.trigger(Event::DefaultBlockUse(pos));
-                any_block_use(ctx, hand, pos, self.use_before);
-                self.swing_server = true;
-                return true;
-            } else {
-                // `state.useItemOn(stack, …)`, then `useWithoutItem` for the main hand when it
-                // tries with an empty hand.
-                let (has_use, has_item_use) = ctx.level.level_mut().map_or((false, false), |l| {
-                    let b = l.behaviours().get(state.block());
-                    (b.use_without_item.is_some(), b.use_item_on.is_some())
-                });
-                if (has_use || has_item_use)
-                    && let Some(player) = ctx.actor.entity
-                {
-                    let use_ctx = crate::block::UseContext {
-                        player,
-                        may_build: ctx.actor.game_mode != GameMode::Adventure,
-                        yaw: ctx.actor.y_rot,
-                        face,
-                        hit,
-                        infinite: ctx.actor.creative(),
-                        // `canEat(false)`: creative players are invulnerable.
-                        can_eat: ctx.actor.creative()
-                            || ctx
-                                .food
-                                .as_deref()
-                                .is_some_and(crate::survival::food::FoodData::needs_food),
-                        game_master: ctx.actor.creative() && ctx.actor.permission_level >= 2,
-                        main_hand: hand == Hand::MainHand,
-                        off_hand_item: ctx.inventory.offhand.item,
-                        respawn_here: ctx.actor.respawn_here,
-                    };
-                    let mut held = match hand {
-                        Hand::MainHand => ctx.inventory.selected_item().clone(),
-                        Hand::OffHand => ctx.inventory.offhand.clone(),
-                    };
-                    let before = held.clone();
-                    let item_use = match ctx.level.level_mut() {
-                        Some(level) if has_item_use => level.use_item_on(pos, &use_ctx, &mut held),
-                        _ => crate::block::ItemInteraction::TryWithEmptyHand,
-                    };
-                    let (result, item_used) = match item_use {
-                        crate::block::ItemInteraction::Done(result)
-                        | crate::block::ItemInteraction::DoneWithStack(result) => {
-                            let with_stack =
-                                matches!(item_use, crate::block::ItemInteraction::DoneWithStack(_));
-                            if held != before && (with_stack || !ctx.actor.creative()) {
-                                let slot = match hand {
-                                    Hand::MainHand => ctx.inventory.selected_item_mut(),
-                                    Hand::OffHand => Some(&mut ctx.inventory.offhand),
-                                };
-                                if let Some(slot) = slot {
-                                    *slot = held;
-                                }
-                            }
-                            (Some(result), true)
-                        }
-                        crate::block::ItemInteraction::TryWithEmptyHand
-                            if hand == Hand::MainHand && has_use =>
-                        {
-                            let used = ctx
-                                .level
-                                .level_mut()
-                                .map(|level| level.use_without_item(pos, &use_ctx));
-                            (used, false)
-                        }
-                        _ => (None, false),
-                    };
-                    apply_player_effects(ctx, hand);
-                    self.open_requested(ctx, sink);
-                    if let Some(
-                        result @ (crate::block::Interaction::Success
-                        | crate::block::Interaction::SuccessServer
-                        | crate::block::Interaction::Consume),
-                    ) = result
-                    {
-                        ctx.trigger(if item_used {
-                            Event::ItemUsedOnBlock(pos, before)
-                        } else {
-                            Event::DefaultBlockUse(pos)
-                        });
-                        any_block_use(ctx, hand, pos, self.use_before);
-                        self.swing_server = result == crate::block::Interaction::SuccessServer;
-                        return self.swing_server || result == crate::block::Interaction::Success;
-                    }
-                } else if has_use_action(state) {
-                    // Blocks whose use is not implemented yet consume the click.
-                    return false;
-                }
-            }
+        if !suppress_use
+            && let Some(done) =
+                self.use_block_first(ctx, item_use::Click { hand, pos, face }, hit, state, sink)
+        {
+            return done;
         }
         let stack = match hand {
             Hand::MainHand => ctx.inventory.selected_item().clone(),
             Hand::OffHand => ctx.inventory.offhand.clone(),
         };
-        // `VaultBlock.useItemOn`: an active vault takes the key, the use is consumed.
-        if !suppress_use
-            && state.block() == soulshale_data::block::ids::VAULT
-            && let Some(level) = ctx.level.level_mut()
-            && let Some(taken) = crate::block::vault::use_item_on(
-                level,
-                pos,
-                ctx.actor.uuid,
-                ctx.actor.entity,
-                ctx.actor.luck,
-                &stack,
-            )
-        {
-            if taken {
-                // `VaultBlockEntity.tryInsertKey`: the key counts as used.
-                ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
-            }
-            let Some(level) = ctx.level.level_mut() else {
-                return true;
-            };
-            if taken && !ctx.actor.creative() {
-                let count = crate::block::vault::key_count(level, pos);
-                let slot = match hand {
-                    Hand::MainHand => ctx.inventory.selected_item_mut(),
-                    Hand::OffHand => Some(&mut ctx.inventory.offhand),
-                };
-                if let Some(slot) = slot {
-                    slot.shrink(count);
-                }
-            }
-            ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
-            any_block_use(ctx, hand, pos, self.use_before);
-            // `VaultBlock.useItemOn`: `SUCCESS_SERVER`.
-            self.swing_server = true;
-            return true;
-        }
+        let stack = match self.use_vault(ctx, hand, pos, state, suppress_use, stack) {
+            ControlFlow::Break(done) => return done,
+            ControlFlow::Continue(stack) => stack,
+        };
         if stack.is_empty() {
             return false;
         }
@@ -363,128 +189,15 @@ impl Digging {
         // allows (map on a banner, compass on a lodestone, decorations).
         let may_build =
             ctx.actor.game_mode != GameMode::Adventure || item_use::can_place_on(ctx, &stack, pos);
-        if crate::map::is_map_item(used.0)
-            && may_build
-            && let Some(level) = ctx.level.level_mut()
-            && let Some(ok) = crate::map::use_on_banner(level, &stack, pos)
-        {
-            // `MapItem.useOn` on a banner.
-            if ok {
-                ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
-                self.item_used = true;
-                ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
-                any_block_use(ctx, hand, pos, self.use_before);
-            }
-            return ok;
-        }
-        if used == soulshale_data::item::ids::COMPASS
-            && may_build
-            && ctx.level.block(pos).block() == soulshale_data::block::ids::LODESTONE
-        {
-            // `CompassItem.useOn`.
-            ctx.level.play_sound(
-                None,
-                Vec3::new(
-                    f64::from(pos.x) + 0.5,
-                    f64::from(pos.y) + 0.5,
-                    f64::from(pos.z) + 0.5,
-                ),
-                u16::try_from(
-                    crate::survival::sound_event("minecraft:item.lodestone_compass.lock").0,
-                )
-                .unwrap_or(0),
-                crate::player::world::SoundSource::Players,
-                1.0,
-                1.0,
-            );
-            let dimension = ctx.level.dimension().to_owned();
-            let creative = ctx.actor.creative();
-            let slot = match hand {
-                Hand::MainHand => ctx.inventory.selected_item_mut(),
-                Hand::OffHand => Some(&mut ctx.inventory.offhand),
-            };
-            let extra =
-                slot.and_then(|s| crate::carried::bind_lodestone(s, &dimension, pos, creative));
-            if let Some(mut compass) = extra
-                && !ctx.inventory.add(None, &mut compass, creative)
-            {
-                ctx.drops.push(Drop {
-                    stack: compass,
-                    thrown: false,
-                });
-            }
-            ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
-            self.item_used = true;
-            ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
-            any_block_use(ctx, hand, pos, self.use_before);
-            return true;
-        }
-        if used == soulshale_data::item::ids::FLINT_AND_STEEL
-            || used == soulshale_data::item::ids::ENDER_EYE
-        {
-            // `ItemStack.useOn`: adventure players need `can_place_on`.
-            if ctx.actor.game_mode == GameMode::Adventure
-                && !item_use::can_place_on(ctx, &stack, pos)
-            {
-                return false;
-            }
-            let done = if used == soulshale_data::item::ids::FLINT_AND_STEEL {
-                self.use_flint_and_steel(ctx, hand, pos, face)
-            } else {
-                use_ender_eye(ctx, hand, pos)
-            };
-            if done {
-                // `ItemStack.useOn` of a successful item interaction, then
-                // `ITEM_USED_ON_BLOCK` and `ANY_BLOCK_USE`.
-                ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
-                self.item_used = true;
-                ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
-                any_block_use(ctx, hand, pos, self.use_before);
-            }
-            return done;
-        }
-        if used == soulshale_data::item::ids::END_CRYSTAL {
-            let placing = crate::gameplay_actions::Placing {
-                player: ctx.actor.entity,
-                against: pos,
-                face,
-                hand: hand_index(hand),
-                item: &stack,
-            };
-            if !ctx.level.use_end_crystal(pos, &placing) {
-                return false;
-            }
-            if !ctx.actor.creative() {
-                let slot = match hand {
-                    Hand::MainHand => ctx.inventory.selected_item_mut(),
-                    Hand::OffHand => Some(&mut ctx.inventory.offhand),
-                };
-                if let Some(slot) = slot {
-                    slot.shrink(1);
-                }
-            }
-            ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
-            self.item_used = true;
-            ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
-            any_block_use(ctx, hand, pos, self.use_before);
-            return true;
-        }
-        // `BrushItem.useOn`: the click's ray hit this block, brushing starts (`CONSUME`: no
-        // swing, but the statistic and the triggers of a used item).
-        if used == soulshale_data::item::ids::BRUSH {
-            if ctx.actor.game_mode == GameMode::Adventure
-                && !item_use::can_place_on(ctx, &stack, pos)
-            {
-                return false;
-            }
-            self.start_using = Some(hand);
-            ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
-            self.item_used = true;
-            ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
-            any_block_use(ctx, hand, pos, self.use_before);
-            return false;
-        }
         let click = item_use::Click { hand, pos, face };
+        let stack = match self.use_map_or_compass(ctx, click, stack, used, may_build) {
+            ControlFlow::Break(done) => return done,
+            ControlFlow::Continue(stack) => stack,
+        };
+        let stack = match self.use_tool_item(ctx, click, stack, used) {
+            ControlFlow::Break(done) => return done,
+            ControlFlow::Continue(stack) => stack,
+        };
         if let Some(result) = item_use::use_on(ctx, click, sink) {
             if matches!(
                 result,
@@ -552,6 +265,405 @@ impl Digging {
             self.consumable_fallback(ctx, hand, &stack, pos);
         }
         placed
+    }
+
+    /// The block's own use of `useItemOn` (not when sneaking with items): `Some` when it
+    /// decides the click.
+    fn use_block_first(
+        &mut self,
+        ctx: &mut PlayContext<'_>,
+        click: item_use::Click,
+        hit: Vec3,
+        state: BlockState,
+        sink: &dyn PacketSink,
+    ) -> Option<bool> {
+        let item_use::Click { hand, pos, face: _ } = click;
+        // The game master blocks: `useItemOn` tries with an empty hand, `useWithoutItem`
+        // opens the edit screen for operators in creative and passes for everyone else.
+        if is_game_master_block(state) {
+            self.use_game_master_block(ctx, hand, pos, sink)
+        } else if hand == Hand::MainHand && crate::block::shelf::is_shelf(state.block()) {
+            self.use_shelf(ctx, click, hit, state)
+        } else if hand == Hand::MainHand
+            && ctx.actor.leads_mobs
+            && crate::mob::tame::is_knot_block(state)
+            && let Some(player) = ctx.actor.entity
+            && ctx
+                .level
+                .level_mut()
+                .is_some_and(|l| crate::mob::tame::binds_player_mobs(&l.entities, player, pos))
+        {
+            // `FenceBlock.useWithoutItem` -> `LeadItem.bindPlayerMobs` (`SUCCESS_SERVER` when
+            // a mob gets tied, else `PASS` and the item is used): the world ties the
+            // player's leashed mobs to the fence next.
+            self.bind_fence = Some(pos);
+            ctx.trigger(Event::DefaultBlockUse(pos));
+            any_block_use(ctx, hand, pos, self.use_before);
+            self.swing_server = true;
+            Some(true)
+        } else {
+            // `state.useItemOn(stack, …)`, then `useWithoutItem` for the main hand when it
+            // tries with an empty hand.
+            self.use_block_behaviour(ctx, click, hit, state, sink)
+        }
+    }
+
+    /// The game master blocks of `useItemOn`: `Some` when the edit screen opened.
+    fn use_game_master_block(
+        &mut self,
+        ctx: &mut PlayContext<'_>,
+        hand: Hand,
+        pos: BlockPos,
+        sink: &dyn PacketSink,
+    ) -> Option<bool> {
+        let editor = crate::block::technical::Editor {
+            player: ctx.actor.entity,
+            uuid: ctx.actor.uuid,
+            allowed: crate::block::technical::can_use_game_master_blocks(
+                ctx.actor.creative(),
+                ctx.actor.permission_level,
+            ),
+            permission_level: ctx.actor.permission_level,
+            sink,
+        };
+        if hand == Hand::MainHand
+            && let Some(level) = ctx.level.level_mut()
+            && crate::block::technical::use_without_item(level, pos, &editor)
+        {
+            ctx.trigger(Event::DefaultBlockUse(pos));
+            any_block_use(ctx, hand, pos, self.use_before);
+            return Some(true);
+        }
+        None
+    }
+
+    /// `ShelfBlock.useItemOn` of `useItemOn`: `Some` when the shelf took the click.
+    fn use_shelf(
+        &mut self,
+        ctx: &mut PlayContext<'_>,
+        click: item_use::Click,
+        hit: Vec3,
+        state: BlockState,
+    ) -> Option<bool> {
+        let item_use::Click { hand, pos, face } = click;
+        // `ShelfBlock.useItemOn`: swaps with the hotbar, so it gets the inventory.
+        let before = ctx.inventory.selected_item().clone();
+        let selected = ctx.inventory.selected;
+        let infinite = ctx.actor.creative();
+        let result = match ctx.level.level_mut() {
+            Some(level) => crate::block::shelf::use_item_on(
+                level,
+                state,
+                pos,
+                face,
+                hit,
+                infinite,
+                &mut ctx.inventory.items[..9],
+                selected,
+            ),
+            None => None,
+        };
+        if let Some(result) = result {
+            ctx.trigger(Event::ItemUsedOnBlock(pos, before));
+            any_block_use(ctx, hand, pos, self.use_before);
+            self.swing_server = result == crate::block::Interaction::SuccessServer;
+            return Some(self.swing_server || result == crate::block::Interaction::Success);
+        }
+        None
+    }
+
+    /// `state.useItemOn(stack, …)` and `useWithoutItem` of `useItemOn`: `Some` when the block
+    /// decides the click.
+    fn use_block_behaviour(
+        &mut self,
+        ctx: &mut PlayContext<'_>,
+        click: item_use::Click,
+        hit: Vec3,
+        state: BlockState,
+        sink: &dyn PacketSink,
+    ) -> Option<bool> {
+        let item_use::Click { hand, pos, face } = click;
+        let (has_use, has_item_use) = ctx.level.level_mut().map_or((false, false), |l| {
+            let b = l.behaviours().get(state.block());
+            (b.use_without_item.is_some(), b.use_item_on.is_some())
+        });
+        if (has_use || has_item_use)
+            && let Some(player) = ctx.actor.entity
+        {
+            let use_ctx = crate::block::UseContext {
+                player,
+                may_build: ctx.actor.game_mode != GameMode::Adventure,
+                yaw: ctx.actor.y_rot,
+                face,
+                hit,
+                infinite: ctx.actor.creative(),
+                // `canEat(false)`: creative players are invulnerable.
+                can_eat: ctx.actor.creative()
+                    || ctx
+                        .food
+                        .as_deref()
+                        .is_some_and(crate::survival::food::FoodData::needs_food),
+                game_master: ctx.actor.creative() && ctx.actor.permission_level >= 2,
+                main_hand: hand == Hand::MainHand,
+                off_hand_item: ctx.inventory.offhand.item,
+                respawn_here: ctx.actor.respawn_here,
+            };
+            let mut held = match hand {
+                Hand::MainHand => ctx.inventory.selected_item().clone(),
+                Hand::OffHand => ctx.inventory.offhand.clone(),
+            };
+            let before = held.clone();
+            let item_use = match ctx.level.level_mut() {
+                Some(level) if has_item_use => level.use_item_on(pos, &use_ctx, &mut held),
+                _ => crate::block::ItemInteraction::TryWithEmptyHand,
+            };
+            let (result, item_used) = match item_use {
+                crate::block::ItemInteraction::Done(result)
+                | crate::block::ItemInteraction::DoneWithStack(result) => {
+                    let with_stack =
+                        matches!(item_use, crate::block::ItemInteraction::DoneWithStack(_));
+                    if held != before && (with_stack || !ctx.actor.creative()) {
+                        let slot = match hand {
+                            Hand::MainHand => ctx.inventory.selected_item_mut(),
+                            Hand::OffHand => Some(&mut ctx.inventory.offhand),
+                        };
+                        if let Some(slot) = slot {
+                            *slot = held;
+                        }
+                    }
+                    (Some(result), true)
+                }
+                crate::block::ItemInteraction::TryWithEmptyHand
+                    if hand == Hand::MainHand && has_use =>
+                {
+                    let used = ctx
+                        .level
+                        .level_mut()
+                        .map(|level| level.use_without_item(pos, &use_ctx));
+                    (used, false)
+                }
+                _ => (None, false),
+            };
+            apply_player_effects(ctx, hand);
+            self.open_requested(ctx, sink);
+            if let Some(
+                result @ (crate::block::Interaction::Success
+                | crate::block::Interaction::SuccessServer
+                | crate::block::Interaction::Consume),
+            ) = result
+            {
+                ctx.trigger(if item_used {
+                    Event::ItemUsedOnBlock(pos, before)
+                } else {
+                    Event::DefaultBlockUse(pos)
+                });
+                any_block_use(ctx, hand, pos, self.use_before);
+                self.swing_server = result == crate::block::Interaction::SuccessServer;
+                return Some(self.swing_server || result == crate::block::Interaction::Success);
+            }
+        } else if has_use_action(state) {
+            // Blocks whose use is not implemented yet consume the click.
+            return Some(false);
+        }
+        None
+    }
+
+    /// `VaultBlock.useItemOn` of `useItemOn`: `Break` when the vault took the click, else the
+    /// stack back.
+    fn use_vault(
+        &mut self,
+        ctx: &mut PlayContext<'_>,
+        hand: Hand,
+        pos: BlockPos,
+        state: BlockState,
+        suppress_use: bool,
+        stack: ItemStack,
+    ) -> ControlFlow<bool, ItemStack> {
+        // `VaultBlock.useItemOn`: an active vault takes the key, the use is consumed.
+        if !suppress_use
+            && state.block() == soulshale_data::block::ids::VAULT
+            && let Some(level) = ctx.level.level_mut()
+            && let Some(taken) = crate::block::vault::use_item_on(
+                level,
+                pos,
+                ctx.actor.uuid,
+                ctx.actor.entity,
+                ctx.actor.luck,
+                &stack,
+            )
+        {
+            if taken {
+                // `VaultBlockEntity.tryInsertKey`: the key counts as used.
+                ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
+            }
+            let Some(level) = ctx.level.level_mut() else {
+                return ControlFlow::Break(true);
+            };
+            if taken && !ctx.actor.creative() {
+                let count = crate::block::vault::key_count(level, pos);
+                let slot = match hand {
+                    Hand::MainHand => ctx.inventory.selected_item_mut(),
+                    Hand::OffHand => Some(&mut ctx.inventory.offhand),
+                };
+                if let Some(slot) = slot {
+                    slot.shrink(count);
+                }
+            }
+            ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
+            any_block_use(ctx, hand, pos, self.use_before);
+            // `VaultBlock.useItemOn`: `SUCCESS_SERVER`.
+            self.swing_server = true;
+            return ControlFlow::Break(true);
+        }
+        ControlFlow::Continue(stack)
+    }
+
+    /// `MapItem.useOn` on a banner and `CompassItem.useOn` on a lodestone: `Break` when the
+    /// item took the click, else the stack back.
+    fn use_map_or_compass(
+        &mut self,
+        ctx: &mut PlayContext<'_>,
+        click: item_use::Click,
+        stack: ItemStack,
+        used: soulshale_data::item::ItemId,
+        may_build: bool,
+    ) -> ControlFlow<bool, ItemStack> {
+        let item_use::Click { hand, pos, face: _ } = click;
+        if crate::map::is_map_item(used.0)
+            && may_build
+            && let Some(level) = ctx.level.level_mut()
+            && let Some(ok) = crate::map::use_on_banner(level, &stack, pos)
+        {
+            // `MapItem.useOn` on a banner.
+            if ok {
+                ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
+                self.item_used = true;
+                ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
+                any_block_use(ctx, hand, pos, self.use_before);
+            }
+            return ControlFlow::Break(ok);
+        }
+        if used == soulshale_data::item::ids::COMPASS
+            && may_build
+            && ctx.level.block(pos).block() == soulshale_data::block::ids::LODESTONE
+        {
+            // `CompassItem.useOn`.
+            ctx.level.play_sound(
+                None,
+                Vec3::new(
+                    f64::from(pos.x) + 0.5,
+                    f64::from(pos.y) + 0.5,
+                    f64::from(pos.z) + 0.5,
+                ),
+                u16::try_from(
+                    crate::survival::sound_event("minecraft:item.lodestone_compass.lock").0,
+                )
+                .unwrap_or(0),
+                crate::player::world::SoundSource::Players,
+                1.0,
+                1.0,
+            );
+            let dimension = ctx.level.dimension().to_owned();
+            let creative = ctx.actor.creative();
+            let slot = match hand {
+                Hand::MainHand => ctx.inventory.selected_item_mut(),
+                Hand::OffHand => Some(&mut ctx.inventory.offhand),
+            };
+            let extra =
+                slot.and_then(|s| crate::carried::bind_lodestone(s, &dimension, pos, creative));
+            if let Some(mut compass) = extra
+                && !ctx.inventory.add(None, &mut compass, creative)
+            {
+                ctx.drops.push(Drop {
+                    stack: compass,
+                    thrown: false,
+                });
+            }
+            ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
+            self.item_used = true;
+            ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
+            any_block_use(ctx, hand, pos, self.use_before);
+            return ControlFlow::Break(true);
+        }
+        ControlFlow::Continue(stack)
+    }
+
+    /// Flint and steel, ender eyes, end crystals and brushes on a block: `Break` when the item
+    /// decides the click, else the stack back.
+    fn use_tool_item(
+        &mut self,
+        ctx: &mut PlayContext<'_>,
+        click: item_use::Click,
+        stack: ItemStack,
+        used: soulshale_data::item::ItemId,
+    ) -> ControlFlow<bool, ItemStack> {
+        let item_use::Click { hand, pos, face } = click;
+        if used == soulshale_data::item::ids::FLINT_AND_STEEL
+            || used == soulshale_data::item::ids::ENDER_EYE
+        {
+            // `ItemStack.useOn`: adventure players need `can_place_on`.
+            if ctx.actor.game_mode == GameMode::Adventure
+                && !item_use::can_place_on(ctx, &stack, pos)
+            {
+                return ControlFlow::Break(false);
+            }
+            let done = if used == soulshale_data::item::ids::FLINT_AND_STEEL {
+                self.use_flint_and_steel(ctx, hand, pos, face)
+            } else {
+                use_ender_eye(ctx, hand, pos)
+            };
+            if done {
+                // `ItemStack.useOn` of a successful item interaction, then
+                // `ITEM_USED_ON_BLOCK` and `ANY_BLOCK_USE`.
+                ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
+                self.item_used = true;
+                ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
+                any_block_use(ctx, hand, pos, self.use_before);
+            }
+            return ControlFlow::Break(done);
+        }
+        if used == soulshale_data::item::ids::END_CRYSTAL {
+            let placing = crate::gameplay_actions::Placing {
+                player: ctx.actor.entity,
+                against: pos,
+                face,
+                hand: hand_index(hand),
+                item: &stack,
+            };
+            if !ctx.level.use_end_crystal(pos, &placing) {
+                return ControlFlow::Break(false);
+            }
+            if !ctx.actor.creative() {
+                let slot = match hand {
+                    Hand::MainHand => ctx.inventory.selected_item_mut(),
+                    Hand::OffHand => Some(&mut ctx.inventory.offhand),
+                };
+                if let Some(slot) = slot {
+                    slot.shrink(1);
+                }
+            }
+            ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
+            self.item_used = true;
+            ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
+            any_block_use(ctx, hand, pos, self.use_before);
+            return ControlFlow::Break(true);
+        }
+        // `BrushItem.useOn`: the click's ray hit this block, brushing starts (`CONSUME`: no
+        // swing, but the statistic and the triggers of a used item).
+        if used == soulshale_data::item::ids::BRUSH {
+            if ctx.actor.game_mode == GameMode::Adventure
+                && !item_use::can_place_on(ctx, &stack, pos)
+            {
+                return ControlFlow::Break(false);
+            }
+            self.start_using = Some(hand);
+            ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
+            self.item_used = true;
+            ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
+            any_block_use(ctx, hand, pos, self.use_before);
+            return ControlFlow::Break(false);
+        }
+        ControlFlow::Continue(stack)
     }
 
     /// The end of `BlockItem.useOn`: a block item with `consumable` that was not placed is used

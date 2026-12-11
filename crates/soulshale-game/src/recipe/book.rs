@@ -101,6 +101,174 @@ fn stack(s: &ItemStack) -> SlotDisplay {
     SlotDisplay::ItemStack(s.clone())
 }
 
+/// The displays and placement requirements of a crafting recipe, `None` for the special
+/// ones.
+fn crafting_displays(
+    kind: &Crafting,
+    table: &SlotDisplay,
+) -> Option<(Vec<RecipeDisplay>, Vec<Ingredient>)> {
+    Some(match kind {
+        Crafting::Shaped {
+            width,
+            height,
+            cells,
+            ingredients,
+            result,
+            ..
+        } => (
+            vec![RecipeDisplay::Shaped {
+                width: i32::try_from(*width).unwrap_or(0),
+                height: i32::try_from(*height).unwrap_or(0),
+                ingredients: cells
+                    .iter()
+                    .map(|c| {
+                        c.and_then(|c| ingredients.get(c))
+                            .map_or(SlotDisplay::Empty, tag)
+                    })
+                    .collect(),
+                result: stack(result),
+                station: table.clone(),
+            }],
+            cells
+                .iter()
+                .filter_map(|c| c.and_then(|c| ingredients.get(c)).cloned())
+                .collect(),
+        ),
+        Crafting::Shapeless {
+            ingredients,
+            result,
+        } => (
+            vec![RecipeDisplay::Shapeless {
+                ingredients: ingredients.iter().map(tag).collect(),
+                result: stack(result),
+                station: table.clone(),
+            }],
+            ingredients.clone(),
+        ),
+        Crafting::Transmute {
+            input,
+            material,
+            min,
+            max,
+            add_material_count,
+            result,
+        } => {
+            let mut displays = Vec::new();
+            let mut slots = vec![tag(input)];
+            for count in *min..=*max {
+                slots.push(tag(material));
+                let size = if *add_material_count {
+                    count.saturating_add(result.count)
+                } else {
+                    result.count
+                };
+                let result = match result.item {
+                    Some(item) => stack(&ItemStack::new(item, size)),
+                    None => SlotDisplay::Composite(
+                        input
+                            .items()
+                            .iter()
+                            .map(|&item| stack(&ItemStack::new(item, size)))
+                            .collect(),
+                    ),
+                };
+                displays.push(RecipeDisplay::Shapeless {
+                    ingredients: slots.clone(),
+                    result,
+                    station: table.clone(),
+                });
+            }
+            let mut req = vec![input.clone()];
+            for _ in 0..*max {
+                req.push(material.clone());
+            }
+            (displays, req)
+        }
+        Crafting::Imbue {
+            source,
+            material,
+            result,
+        } => {
+            let m = tag(material);
+            let s = SlotDisplay::WithAnyPotion(Box::new(tag(source)));
+            let mut cells = vec![m; 9];
+            if let Some(c) = cells.get_mut(4) {
+                *c = s;
+            }
+            let mut req = vec![material.clone(); 9];
+            if let Some(c) = req.get_mut(4) {
+                *c = source.clone();
+            }
+            (
+                vec![RecipeDisplay::Shaped {
+                    width: 3,
+                    height: 3,
+                    ingredients: cells,
+                    result: SlotDisplay::WithAnyPotion(Box::new(stack(result))),
+                    station: table.clone(),
+                }],
+                req,
+            )
+        }
+        Crafting::Dye { target, dye, .. } => {
+            let dyes = SlotDisplay::OnlyWithComponent(Box::new(tag(dye)), components::DYE);
+            (
+                vec![RecipeDisplay::Shapeless {
+                    ingredients: vec![tag(target), dyes.clone()],
+                    result: SlotDisplay::Dyed(Box::new(dyes), Box::new(tag(target))),
+                    station: table.clone(),
+                }],
+                vec![target.clone(), dye.clone()],
+            )
+        }
+        // `CustomRecipe`s are special: no displays, never added to a book.
+        _ => return None,
+    })
+}
+
+/// The display, trim pattern and placement requirements of a smithing recipe.
+fn smithing_display(r: &Smithing) -> (RecipeDisplay, Option<Box<str>>, Vec<Ingredient>) {
+    let station = SlotDisplay::Item(items::SMITHING_TABLE.0);
+    let opt = |i: &Option<Ingredient>| i.as_ref().map_or(SlotDisplay::Empty, tag);
+    match r {
+        Smithing::Transform {
+            template,
+            base,
+            addition,
+            result,
+        } => (
+            RecipeDisplay::Smithing {
+                template: opt(template),
+                base: opt(base),
+                addition: opt(addition),
+                result: stack(result),
+                station,
+            },
+            None,
+            [template, base, addition]
+                .into_iter()
+                .filter_map(Clone::clone)
+                .collect(),
+        ),
+        Smithing::Trim {
+            template,
+            base,
+            addition,
+            pattern,
+        } => (
+            RecipeDisplay::Smithing {
+                template: tag(template),
+                base: tag(base),
+                addition: tag(addition),
+                result: SlotDisplay::Empty,
+                station,
+            },
+            Some(Box::from(pattern.as_str())),
+            vec![template.clone(), base.clone(), addition.clone()],
+        ),
+    }
+}
+
 impl Book {
     /// `RecipeManager.unpackRecipeInfo` over the loaded recipes.
     pub fn build(recipes: &Recipes, info: &HashMap<String, RecipeInfo>) -> Book {
@@ -115,122 +283,8 @@ impl Book {
                 Some("redstone") => "minecraft:crafting_redstone",
                 _ => "minecraft:crafting_misc",
             });
-            let (displays, requirements): (Vec<RecipeDisplay>, Vec<Ingredient>) = match &r.kind {
-                Crafting::Shaped {
-                    width,
-                    height,
-                    cells,
-                    ingredients,
-                    result,
-                    ..
-                } => (
-                    vec![RecipeDisplay::Shaped {
-                        width: i32::try_from(*width).unwrap_or(0),
-                        height: i32::try_from(*height).unwrap_or(0),
-                        ingredients: cells
-                            .iter()
-                            .map(|c| {
-                                c.and_then(|c| ingredients.get(c))
-                                    .map_or(SlotDisplay::Empty, tag)
-                            })
-                            .collect(),
-                        result: stack(result),
-                        station: table.clone(),
-                    }],
-                    cells
-                        .iter()
-                        .filter_map(|c| c.and_then(|c| ingredients.get(c)).cloned())
-                        .collect(),
-                ),
-                Crafting::Shapeless {
-                    ingredients,
-                    result,
-                } => (
-                    vec![RecipeDisplay::Shapeless {
-                        ingredients: ingredients.iter().map(tag).collect(),
-                        result: stack(result),
-                        station: table.clone(),
-                    }],
-                    ingredients.clone(),
-                ),
-                Crafting::Transmute {
-                    input,
-                    material,
-                    min,
-                    max,
-                    add_material_count,
-                    result,
-                } => {
-                    let mut displays = Vec::new();
-                    let mut slots = vec![tag(input)];
-                    for count in *min..=*max {
-                        slots.push(tag(material));
-                        let size = if *add_material_count {
-                            count.saturating_add(result.count)
-                        } else {
-                            result.count
-                        };
-                        let result = match result.item {
-                            Some(item) => stack(&ItemStack::new(item, size)),
-                            None => SlotDisplay::Composite(
-                                input
-                                    .items()
-                                    .iter()
-                                    .map(|&item| stack(&ItemStack::new(item, size)))
-                                    .collect(),
-                            ),
-                        };
-                        displays.push(RecipeDisplay::Shapeless {
-                            ingredients: slots.clone(),
-                            result,
-                            station: table.clone(),
-                        });
-                    }
-                    let mut req = vec![input.clone()];
-                    for _ in 0..*max {
-                        req.push(material.clone());
-                    }
-                    (displays, req)
-                }
-                Crafting::Imbue {
-                    source,
-                    material,
-                    result,
-                } => {
-                    let m = tag(material);
-                    let s = SlotDisplay::WithAnyPotion(Box::new(tag(source)));
-                    let mut cells = vec![m; 9];
-                    if let Some(c) = cells.get_mut(4) {
-                        *c = s;
-                    }
-                    let mut req = vec![material.clone(); 9];
-                    if let Some(c) = req.get_mut(4) {
-                        *c = source.clone();
-                    }
-                    (
-                        vec![RecipeDisplay::Shaped {
-                            width: 3,
-                            height: 3,
-                            ingredients: cells,
-                            result: SlotDisplay::WithAnyPotion(Box::new(stack(result))),
-                            station: table.clone(),
-                        }],
-                        req,
-                    )
-                }
-                Crafting::Dye { target, dye, .. } => {
-                    let dyes = SlotDisplay::OnlyWithComponent(Box::new(tag(dye)), components::DYE);
-                    (
-                        vec![RecipeDisplay::Shapeless {
-                            ingredients: vec![tag(target), dyes.clone()],
-                            result: SlotDisplay::Dyed(Box::new(dyes), Box::new(tag(target))),
-                            station: table.clone(),
-                        }],
-                        vec![target.clone(), dye.clone()],
-                    )
-                }
-                // `CustomRecipe`s are special: no displays, never added to a book.
-                _ => continue,
+            let Some((displays, requirements)) = crafting_displays(&r.kind, &table) else {
+                continue;
             };
             book.add(
                 &r.id,
@@ -302,45 +356,7 @@ impl Book {
         let smithing = category("minecraft:smithing");
         for (i, (id, r)) in recipes.smithing.iter().enumerate() {
             let meta = info.get(id).cloned().unwrap_or_default();
-            let station = SlotDisplay::Item(items::SMITHING_TABLE.0);
-            let opt = |i: &Option<Ingredient>| i.as_ref().map_or(SlotDisplay::Empty, tag);
-            let (display, pattern, req) = match r {
-                Smithing::Transform {
-                    template,
-                    base,
-                    addition,
-                    result,
-                } => (
-                    RecipeDisplay::Smithing {
-                        template: opt(template),
-                        base: opt(base),
-                        addition: opt(addition),
-                        result: stack(result),
-                        station,
-                    },
-                    None,
-                    [template, base, addition]
-                        .into_iter()
-                        .filter_map(Clone::clone)
-                        .collect(),
-                ),
-                Smithing::Trim {
-                    template,
-                    base,
-                    addition,
-                    pattern,
-                } => (
-                    RecipeDisplay::Smithing {
-                        template: tag(template),
-                        base: tag(base),
-                        addition: tag(addition),
-                        result: SlotDisplay::Empty,
-                        station,
-                    },
-                    Some(Box::from(pattern.as_str())),
-                    vec![template.clone(), base.clone(), addition.clone()],
-                ),
-            };
+            let (display, pattern, req) = smithing_display(r);
             let first = book.entries.len();
             book.add(
                 id,

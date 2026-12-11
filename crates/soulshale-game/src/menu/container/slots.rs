@@ -434,44 +434,7 @@ impl MenuSlots for ContainerView<'_> {
                 }
                 super::super::finish_quick_move(self, index, stack, &original, ctx, drops)
             }
-            MenuKind::Crafting => {
-                let moved = if index == 0 {
-                    // `item.onCraftedBy(stack, player)` before moving.
-                    crate::map::on_crafted(self.level, &mut stack);
-                    let moved = super::super::move_to(self, &mut stack, 10, 46, true);
-                    if moved {
-                        self.on_quick_craft(index, original.count - stack.count);
-                    }
-                    moved
-                } else if (10..46).contains(&index) {
-                    super::super::move_to(self, &mut stack, 1, 10, false)
-                        || if index < 37 {
-                            super::super::move_to(self, &mut stack, 37, 46, false)
-                        } else {
-                            super::super::move_to(self, &mut stack, 10, 37, false)
-                        }
-                } else {
-                    super::super::move_to(self, &mut stack, 10, 46, false)
-                };
-                if !moved {
-                    return ItemStack::EMPTY;
-                }
-                let result = super::super::finish_quick_move(
-                    self,
-                    index,
-                    stack.clone(),
-                    &original,
-                    ctx,
-                    drops,
-                );
-                if index == 0 && !result.is_empty() && !stack.is_empty() {
-                    drops.push(Drop {
-                        stack,
-                        thrown: false,
-                    });
-                }
-                result
-            }
+            MenuKind::Crafting => self.crafting_quick_move(index, ctx, drops, &original, stack),
             MenuKind::Stonecutter
             | MenuKind::Anvil
             | MenuKind::Grindstone
@@ -479,44 +442,7 @@ impl MenuSlots for ContainerView<'_> {
             | MenuKind::Enchantment
             | MenuKind::Loom
             | MenuKind::CartographyTable => ItemStack::EMPTY,
-            MenuKind::BrewingStand => {
-                use crate::block::brewing;
-                let moved = if index > 4 {
-                    if brewing::is_fuel(&original) {
-                        if super::super::move_to(self, &mut stack, 4, 5, false) {
-                            // Vanilla moved part of the slot's own stack and stops the shift
-                            // click here: the slot keeps the rest.
-                            if let Some(target) = self.item_mut(index) {
-                                *target = stack;
-                            }
-                            self.set_changed(index);
-                            return ItemStack::EMPTY;
-                        }
-                        if brewing::is_reagent(&stack)
-                            && !super::super::move_to(self, &mut stack, 3, 4, false)
-                        {
-                            return ItemStack::EMPTY;
-                        }
-                        true
-                    } else if brewing::is_reagent(&stack) {
-                        super::super::move_to(self, &mut stack, 3, 4, false)
-                    } else if brewing::is_potion_input(&original) {
-                        super::super::move_to(self, &mut stack, 0, 3, false)
-                    } else if (5..32).contains(&index) {
-                        super::super::move_to(self, &mut stack, 32, 41, false)
-                    } else if (32..41).contains(&index) {
-                        super::super::move_to(self, &mut stack, 5, 32, false)
-                    } else {
-                        super::super::move_to(self, &mut stack, 5, 41, false)
-                    }
-                } else {
-                    super::super::move_to(self, &mut stack, 5, 41, true)
-                };
-                if !moved {
-                    return ItemStack::EMPTY;
-                }
-                super::super::finish_quick_move(self, index, stack, &original, ctx, drops)
-            }
+            MenuKind::BrewingStand => self.brewing_quick_move(index, ctx, drops, &original, stack),
             MenuKind::Furnace(_) => {
                 let moved = if index == 2 {
                     let moved = super::super::move_to(self, &mut stack, 3, 39, true);
@@ -581,5 +507,95 @@ impl MenuSlots for ContainerView<'_> {
 
     fn data(&self, index: usize) -> i32 {
         data::data(self.menu, self.level, index)
+    }
+}
+
+impl ContainerView<'_> {
+    /// `CraftingMenu.quickMoveStack`.
+    fn crafting_quick_move(
+        &mut self,
+        index: usize,
+        ctx: ClickContext,
+        drops: &mut Vec<Drop>,
+        original: &ItemStack,
+        mut stack: ItemStack,
+    ) -> ItemStack {
+        let moved = if index == 0 {
+            // `item.onCraftedBy(stack, player)` before moving.
+            crate::map::on_crafted(self.level, &mut stack);
+            let moved = super::super::move_to(self, &mut stack, 10, 46, true);
+            if moved {
+                self.on_quick_craft(index, original.count - stack.count);
+            }
+            moved
+        } else if (10..46).contains(&index) {
+            super::super::move_to(self, &mut stack, 1, 10, false)
+                || if index < 37 {
+                    super::super::move_to(self, &mut stack, 37, 46, false)
+                } else {
+                    super::super::move_to(self, &mut stack, 10, 37, false)
+                }
+        } else {
+            super::super::move_to(self, &mut stack, 10, 46, false)
+        };
+        if !moved {
+            return ItemStack::EMPTY;
+        }
+        let result =
+            super::super::finish_quick_move(self, index, stack.clone(), original, ctx, drops);
+        if index == 0 && !result.is_empty() && !stack.is_empty() {
+            drops.push(Drop {
+                stack,
+                thrown: false,
+            });
+        }
+        result
+    }
+
+    /// `BrewingStandMenu.quickMoveStack`.
+    fn brewing_quick_move(
+        &mut self,
+        index: usize,
+        ctx: ClickContext,
+        drops: &mut Vec<Drop>,
+        original: &ItemStack,
+        mut stack: ItemStack,
+    ) -> ItemStack {
+        use crate::block::brewing;
+        let moved = if index > 4 {
+            if brewing::is_fuel(original) {
+                if super::super::move_to(self, &mut stack, 4, 5, false) {
+                    // Vanilla moved part of the slot's own stack and stops the shift
+                    // click here: the slot keeps the rest.
+                    if let Some(target) = self.item_mut(index) {
+                        *target = stack;
+                    }
+                    self.set_changed(index);
+                    return ItemStack::EMPTY;
+                }
+                if brewing::is_reagent(&stack)
+                    && !super::super::move_to(self, &mut stack, 3, 4, false)
+                {
+                    return ItemStack::EMPTY;
+                }
+                true
+            } else if brewing::is_reagent(&stack) {
+                super::super::move_to(self, &mut stack, 3, 4, false)
+            } else if brewing::is_potion_input(original) {
+                super::super::move_to(self, &mut stack, 0, 3, false)
+            } else if (5..32).contains(&index) {
+                super::super::move_to(self, &mut stack, 32, 41, false)
+            } else if (32..41).contains(&index) {
+                super::super::move_to(self, &mut stack, 5, 32, false)
+            } else {
+                super::super::move_to(self, &mut stack, 5, 41, false)
+            }
+        } else {
+            super::super::move_to(self, &mut stack, 5, 41, true)
+        };
+        if !moved {
+            return ItemStack::EMPTY;
+        }
+        super::super::finish_quick_move(self, index, stack, original, ctx, drops)
     }
 }

@@ -36,6 +36,9 @@ use soulshale_data::version::DATA_VERSION;
 use soulshale_nbt::read::Cursor;
 use soulshale_nbt::{Budget, Compound, List, Tag, TagType};
 
+mod read_parts;
+use read_parts::{SectionTags, extra_bytes, read_heightmaps, unpack_post_processing};
+
 /// Oldest data version read: 1.20. Chunks of older versions than this server's are upgraded by
 /// [`crate::datafix`] when they load; older worlds are opened once in current Vanilla first.
 pub const OLDEST_DATA_VERSION: i32 = crate::datafix::OLDEST_DATA_VERSION;
@@ -273,8 +276,10 @@ impl Codec {
         let mut post_processing_tag = None;
         // Entries of the extra compound, and of its section list (unknown section tags).
         let mut extra: Vec<u8> = Vec::new();
-        let mut section_tags: Vec<u8> = Vec::new();
-        let mut section_tag_count = 0i32;
+        let mut section_tags = SectionTags {
+            bytes: Vec::new(),
+            count: 0,
+        };
         let mut cache = FxHashMap::default();
 
         c.named_root()?;
@@ -291,70 +296,15 @@ impl Codec {
                 (b"isLightOn", _) => light_on = c.int(ty)? == Some(1),
                 (b"InhabitedTime", _) => inhabited_time = c.int(ty)?.unwrap_or(0),
                 (b"LastUpdate", _) => last_update = c.int(ty)?.unwrap_or(0),
-                (b"sections", TagType::List) => {
-                    let (element, n) = c.enter_list()?;
-                    for _ in 0..n {
-                        if element != TagType::Compound {
-                            c.skip(element)?;
-                            continue;
-                        }
-                        let section = self.section(c, &mut cache, pos)?;
-                        let Some(y) = section.y else { continue };
-                        let Some(light_index) = usize::try_from(y - i64::from(min_section) + 1)
-                            .ok()
-                            .filter(|&i| i <= count + 1)
-                        else {
-                            continue;
-                        };
-                        if let Some(layer) = section.block_light.and_then(|b| light_layer(b, false))
-                        {
-                            light.block_mut()[light_index] = layer;
-                        }
-                        if info.has_sky_light
-                            && let Some(layer) =
-                                section.sky_light.and_then(|b| light_layer(b, true))
-                        {
-                            light.sky_mut()[light_index] = layer;
-                        }
-                        if !section.unknown.is_empty() {
-                            section_tags.push(TagType::Byte.id());
-                            push_name(&mut section_tags, "Y");
-                            section_tags.push(y.to_le_bytes()[0]);
-                            section_tags.extend_from_slice(&section.unknown);
-                            section_tags.push(0);
-                            section_tag_count += 1;
-                        }
-                        let Some(index) = light_index.checked_sub(1).filter(|&i| i < count) else {
-                            continue;
-                        };
-                        if let Some(section) = section.section {
-                            sections[index] = Arc::new(section);
-                        }
-                    }
-                    c.leave_list();
-                }
-                (b"Heightmaps", TagType::Compound) => {
-                    c.enter_compound()?;
-                    while let Some((ty, name)) = c.entry()? {
-                        let kind = match name {
-                            b"WORLD_SURFACE_WG" => HeightmapKind::WorldSurfaceWg,
-                            b"WORLD_SURFACE" => HeightmapKind::WorldSurface,
-                            b"OCEAN_FLOOR_WG" => HeightmapKind::OceanFloorWg,
-                            b"OCEAN_FLOOR" => HeightmapKind::OceanFloor,
-                            b"MOTION_BLOCKING" => HeightmapKind::MotionBlocking,
-                            b"MOTION_BLOCKING_NO_LEAVES" => HeightmapKind::MotionBlockingNoLeaves,
-                            _ => {
-                                c.skip(ty)?;
-                                continue;
-                            }
-                        };
-                        if ty == TagType::LongArray {
-                            heightmaps[usize::from(kind.id())] = c.array(ty)?;
-                        } else {
-                            c.skip(ty)?;
-                        }
-                    }
-                }
+                (b"sections", TagType::List) => self.read_sections(
+                    c,
+                    &mut cache,
+                    pos,
+                    &mut sections,
+                    &mut light,
+                    &mut section_tags,
+                )?,
+                (b"Heightmaps", TagType::Compound) => read_heightmaps(c, &mut heightmaps)?,
                 (b"block_entities", TagType::List) => {
                     let (element, n) = c.enter_list()?;
                     for _ in 0..n {
@@ -417,39 +367,10 @@ impl Codec {
         });
         let chunk = Chunk::from_stored(min_section, sections, light, stored);
 
-        let mut post_processing = Vec::new();
-        if let Some(Tag::List(list)) = &post_processing_tag {
-            for (index, section) in list.0.iter().enumerate() {
-                let Tag::List(offsets) = section else {
-                    continue;
-                };
-                let section_y = min_section + jcast::len(index);
-                for packed in offsets.0.iter().filter_map(Tag::as_i64) {
-                    // `ProtoChunk.unpackOffsetCoordinates`.
-                    let packed = jcast::l2i(packed);
-                    post_processing.push(BlockPos::new(
-                        pos.x * 16 + (packed & 15),
-                        section_y * 16 + (packed >> 4 & 15),
-                        pos.z * 16 + (packed >> 8 & 15),
-                    ));
-                }
-            }
-        }
+        let post_processing =
+            unpack_post_processing(post_processing_tag.as_ref(), pos, min_section);
 
-        if section_tag_count > 0 {
-            extra.push(TagType::List.id());
-            push_name(&mut extra, SECTION_TAGS);
-            extra.push(TagType::Compound.id());
-            extra.extend_from_slice(&section_tag_count.to_be_bytes());
-            extra.extend_from_slice(&section_tags);
-        }
-        let extra = (!extra.is_empty()).then(|| {
-            let mut bytes = Vec::with_capacity(extra.len() + 2);
-            bytes.push(TagType::Compound.id());
-            bytes.extend_from_slice(&extra);
-            bytes.push(0);
-            Arc::from(bytes)
-        });
+        let extra = extra_bytes(extra, &section_tags);
         Ok(ProtoChunk {
             pos,
             status,
@@ -466,6 +387,61 @@ impl Codec {
             extra,
             generation: None,
         })
+    }
+
+    /// The `sections` list of a chunk: its sections, their light and their other tags.
+    #[inline]
+    fn read_sections<'b>(
+        &self,
+        c: &mut Cursor<'_, 'b>,
+        cache: &mut PaletteCache<'b>,
+        pos: ChunkPos,
+        sections: &mut [Arc<Section>],
+        light: &mut ChunkLight,
+        section_tags: &mut SectionTags,
+    ) -> Result<(), ReadError> {
+        let info = &self.info;
+        let min_section = info.min_y >> 4;
+        let count = (info.height / 16) as usize;
+        let (element, n) = c.enter_list()?;
+        for _ in 0..n {
+            if element != TagType::Compound {
+                c.skip(element)?;
+                continue;
+            }
+            let section = self.section(c, cache, pos)?;
+            let Some(y) = section.y else { continue };
+            let Some(light_index) = usize::try_from(y - i64::from(min_section) + 1)
+                .ok()
+                .filter(|&i| i <= count + 1)
+            else {
+                continue;
+            };
+            if let Some(layer) = section.block_light.and_then(|b| light_layer(b, false)) {
+                light.block_mut()[light_index] = layer;
+            }
+            if info.has_sky_light
+                && let Some(layer) = section.sky_light.and_then(|b| light_layer(b, true))
+            {
+                light.sky_mut()[light_index] = layer;
+            }
+            if !section.unknown.is_empty() {
+                section_tags.bytes.push(TagType::Byte.id());
+                push_name(&mut section_tags.bytes, "Y");
+                section_tags.bytes.push(y.to_le_bytes()[0]);
+                section_tags.bytes.extend_from_slice(&section.unknown);
+                section_tags.bytes.push(0);
+                section_tags.count += 1;
+            }
+            let Some(index) = light_index.checked_sub(1).filter(|&i| i < count) else {
+                continue;
+            };
+            if let Some(section) = section.section {
+                sections[index] = Arc::new(section);
+            }
+        }
+        c.leave_list();
+        Ok(())
     }
 
     /// One compound of the `sections` list.

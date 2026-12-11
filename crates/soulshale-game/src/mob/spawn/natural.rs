@@ -1,7 +1,7 @@
 //! The natural spawn round: chunk selection, mob picking and placement per category.
 
 use super::super::MobData;
-use super::super::fam::{GroupData, Relation, SpawnReason};
+use super::super::fam::{ExtraMob, GroupData, Relation, SpawnReason};
 use super::super::kinds::Kind;
 use super::super::nearby::{NearbyPlayers, RADIUS};
 use super::{
@@ -884,22 +884,7 @@ fn spawn_category_for_chunk<R: Round>(
         return;
     }
     let start = BlockPos::new(x0, y, z0);
-    let in_chunk = here.as_deref().and_then(|c| {
-        let index = usize::try_from((y >> 4) - c.chunk.min_section()).ok()?;
-        (index < c.chunk.sections().len()).then_some((c, index))
-    });
-    let conductor = match in_chunk {
-        // A section of conductors only answers without visiting it.
-        Some((c, index)) if c.chunk.section_all_conductors(index) => true,
-        Some((c, index)) => BlockState(c.chunk.sections()[index].block(
-            (x0 & 15) as u32,
-            (y & 15) as u32,
-            (z0 & 15) as u32,
-        ))
-        .has(flags::REDSTONE_CONDUCTOR),
-        None => round.level().block(start).has(flags::REDSTONE_CONDUCTOR),
-    };
-    if conductor {
+    if is_conductor(round.level(), here.as_deref(), start) {
         return;
     }
     // `canSpawnEntitiesInChunk` of the chunks the positions fall into, and the spawn list of
@@ -939,21 +924,9 @@ fn spawn_category_for_chunk<R: Round>(
                 continue;
             }
             if current.is_none() {
-                // `getRandomSpawnMobAt`: most water ambient spawns fail in some biomes.
-                if category == Category::WaterAmbient
-                    && table
-                        .biome(round.level().biome(pos))
-                        .is_some_and(|b| b.is("minecraft:reduced_water_ambient_spawns"))
-                    && round.random().next_float() < 0.98
-                {
-                    break;
-                }
-                let list = {
-                    let (level, structures) = round.level_structures();
-                    mobs_at(level, table, structures, category, pos, here.as_deref())
-                };
-                listed = Some((pos, list));
-                let Some(entry) = pick(list, round.random()) else {
+                let Some(entry) =
+                    random_spawn_mob_at(round, table, category, pos, here.as_deref(), &mut listed)
+                else {
                     break;
                 };
                 max = entry.sample_count(round.random());
@@ -1000,34 +973,9 @@ fn spawn_category_for_chunk<R: Round>(
             }
             let follows = super::super::fam::wildlife::fish::school_leader(kind, group)
                 .and_then(|l| members.get(usize::try_from(l).ok()?).copied());
-            let extra = round.with_level_random(|level, random| {
-                finalize_in_group(
-                    level,
-                    Some(table),
-                    &input.env,
-                    &mut mob,
-                    pos,
-                    input.difficulty,
-                    group_index,
-                    &mut group,
-                    SpawnReason::Natural,
-                    random,
-                )
-            });
-            // `AbstractCubeMob.onSyncedDataUpdated(ID_SIZE)`: a cube whose spawn size changed
-            // turns (and its body) to its head yaw, the constructor's.
-            let resized = matches!(kind, Kind::Slime | Kind::MagmaCube | Kind::SulfurCube)
-                && super::super::fam::undead::cubes::size(&mob) != 1;
-            let y_rot = if resized {
-                super::super::constructor_y_rot(seed)
-            } else {
-                y_rot
-            };
-            let look = if resized {
-                (y_rot, y_rot)
-            } else {
-                natural_look(seed)
-            };
+            let extra =
+                finalize_natural(round, table, input, &mut mob, pos, group_index, &mut group);
+            let (y_rot, look) = spawn_rotation(kind, &mob, seed, y_rot);
             group_index += 1;
             cluster += 1;
             group_size += 1;
@@ -1058,4 +1006,104 @@ fn spawn_category_for_chunk<R: Round>(
             }
         }
     }
+}
+
+/// `isRedstoneConductor` of the start position of a spawn attempt (part of
+/// [`spawn_category_for_chunk`]), from the kept chunk when it holds the position.
+#[inline]
+fn is_conductor(level: &Level, here: Option<&ProtoChunk>, start: BlockPos) -> bool {
+    let (x0, y, z0) = (start.x, start.y, start.z);
+    let in_chunk = here.and_then(|c| {
+        let index = usize::try_from((y >> 4) - c.chunk.min_section()).ok()?;
+        (index < c.chunk.sections().len()).then_some((c, index))
+    });
+    match in_chunk {
+        // A section of conductors only answers without visiting it.
+        Some((c, index)) if c.chunk.section_all_conductors(index) => true,
+        Some((c, index)) => BlockState(c.chunk.sections()[index].block(
+            (x0 & 15) as u32,
+            (y & 15) as u32,
+            (z0 & 15) as u32,
+        ))
+        .has(flags::REDSTONE_CONDUCTOR),
+        None => level.block(start).has(flags::REDSTONE_CONDUCTOR),
+    }
+}
+
+/// `getRandomSpawnMobAt` for the first position of a group (part of
+/// [`spawn_category_for_chunk`]): `listed` keeps the spawn list of `pos`; `None` ends the
+/// group.
+#[inline]
+fn random_spawn_mob_at<'t, R: Round>(
+    round: &mut R,
+    table: &'t SpawnTable,
+    category: Category,
+    pos: BlockPos,
+    here: Option<&ProtoChunk>,
+    listed: &mut Option<(BlockPos, &'t [SpawnEntry])>,
+) -> Option<SpawnEntry> {
+    // `getRandomSpawnMobAt`: most water ambient spawns fail in some biomes.
+    if category == Category::WaterAmbient
+        && table
+            .biome(round.level().biome(pos))
+            .is_some_and(|b| b.is("minecraft:reduced_water_ambient_spawns"))
+        && round.random().next_float() < 0.98
+    {
+        return None;
+    }
+    let list = {
+        let (level, structures) = round.level_structures();
+        mobs_at(level, table, structures, category, pos, here)
+    };
+    *listed = Some((pos, list));
+    pick(list, round.random())
+}
+
+/// `finalizeSpawn` of a naturally spawned mob in its group (part of
+/// [`spawn_category_for_chunk`]).
+#[inline]
+fn finalize_natural<R: Round>(
+    round: &mut R,
+    table: &SpawnTable,
+    input: &SpawnInput<'_>,
+    mob: &mut MobData,
+    pos: BlockPos,
+    group_index: u32,
+    group: &mut GroupData,
+) -> Vec<ExtraMob> {
+    round.with_level_random(|level, random| {
+        finalize_in_group(
+            level,
+            Some(table),
+            &input.env,
+            mob,
+            pos,
+            input.difficulty,
+            group_index,
+            group,
+            SpawnReason::Natural,
+            random,
+        )
+    })
+}
+
+/// The yaw and the head look of a naturally spawned mob (part of
+/// [`spawn_category_for_chunk`]).
+#[inline]
+fn spawn_rotation(kind: Kind, mob: &MobData, seed: i64, y_rot: f32) -> (f32, (f32, f32)) {
+    // `AbstractCubeMob.onSyncedDataUpdated(ID_SIZE)`: a cube whose spawn size changed
+    // turns (and its body) to its head yaw, the constructor's.
+    let resized = matches!(kind, Kind::Slime | Kind::MagmaCube | Kind::SulfurCube)
+        && super::super::fam::undead::cubes::size(mob) != 1;
+    let y_rot = if resized {
+        super::super::constructor_y_rot(seed)
+    } else {
+        y_rot
+    };
+    let look = if resized {
+        (y_rot, y_rot)
+    } else {
+        natural_look(seed)
+    };
+    (y_rot, look)
 }

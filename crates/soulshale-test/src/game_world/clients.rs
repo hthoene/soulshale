@@ -5,9 +5,12 @@ use soulshale_base::BlockPos;
 use soulshale_data::entity::ids;
 use soulshale_game::entities::Entities;
 use soulshale_game::mob;
+use soulshale_game::player::PlayerData;
 use soulshale_game::player::chat::ChatSettings;
+use soulshale_game::player::connection::PlayerState;
+use soulshale_game::player::movement::Body;
 use soulshale_game::survival::player::{self as survival_player};
-use soulshale_world::entity::{EntityId, Rotation};
+use soulshale_world::entity::{EntityFlags, EntityId, EntityMut, EntityRef, Pose, Rotation};
 use std::sync::Arc;
 
 /// The packet-level players: their packets go through the real handlers
@@ -102,11 +105,10 @@ impl GameWorld {
     pub(super) fn handle_clients(&mut self) -> Result<(), String> {
         use soulshale_config::GameMode;
         use soulshale_config::{Profile, RuleSet, WorldRules};
-        use soulshale_game::player::connection::{ChatContext, Handled, PlayerState};
-        use soulshale_game::player::movement::{Body, MoveContext};
+        use soulshale_game::player::connection::{ChatContext, Handled};
+        use soulshale_game::player::movement::MoveContext;
         use soulshale_game::player::play::PlayContext;
         use soulshale_game::survival::rules::Rule;
-        use soulshale_world::entity::{EntityFlags, Pose};
         if self.clients.is_empty() {
             return Ok(());
         }
@@ -148,24 +150,7 @@ impl GameWorld {
             else {
                 continue;
             };
-            let flags = entity.flags();
-            let rot = entity.rot();
-            let before = PlayerState {
-                body: Body {
-                    pos: entity.pos(),
-                    velocity: entity.velocity(),
-                    y_rot: rot.y_rot,
-                    x_rot: rot.x_rot,
-                    on_ground: flags.contains(EntityFlags::ON_GROUND),
-                    horizontal_collision: false,
-                    fall_flying: flags.contains(EntityFlags::FALL_FLYING),
-                },
-                shift_key_down: flags.contains(EntityFlags::CROUCHING),
-                sprinting: flags.contains(EntityFlags::SPRINTING),
-                client: None,
-                respawn: false,
-                flying: player.survival.flying,
-            };
+            let before = client_state(&entity, player);
             let mut state = before.clone();
             let actor = soulshale_server::player_actor(
                 &entity,
@@ -247,47 +232,22 @@ impl GameWorld {
             let Some(mut entity) = self.level.entities.store.get_mut(id) else {
                 continue;
             };
-            // `WorldPlayers::handle_packets`: the state the packets changed.
-            let body = state.body;
-            if body.pos != before.body.pos {
-                entity.set_pos(body.pos);
-            }
-            if body.velocity != before.body.velocity {
-                entity.set_velocity(body.velocity);
-            }
-            if body.y_rot != before.body.y_rot || body.x_rot != before.body.x_rot {
-                entity.set_rot(Rotation {
-                    y_rot: body.y_rot,
-                    x_rot: body.x_rot,
-                    y_head_rot: body.y_rot,
-                });
-            }
-            entity.set_flags(EntityFlags::ON_GROUND, body.on_ground);
-            entity.set_flags(EntityFlags::SPRINTING, state.sprinting);
-            player.survival.flying = state.flying;
-            if state.shift_key_down != before.shift_key_down || state.flying != before.flying {
-                entity.set_flags(EntityFlags::CROUCHING, state.shift_key_down);
-                let pose = if state.shift_key_down && !state.flying {
-                    Pose::Crouching
-                } else {
-                    Pose::Standing
-                };
-                entity.set_pose(pose);
-                entity.set_dims(soulshale_game::player::scaled_dimensions(
-                    pose,
-                    soulshale_game::effect::attribute_map::scale_of(
-                        &player.survival.effects.modifiers,
-                    ),
-                ));
-            }
+            apply_client_state(&mut entity, player, &state, &before);
         }
         self.level.entities.restore_players(players);
         if let Some(reason) = kicked {
             return Err(format!("a client player left: {reason}"));
         }
+        self.after_client_packets(&ids);
+        Ok(())
+    }
+
+    /// After the client packets: the moves' fall damage and exhaustion, then the players'
+    /// entity actions and vehicle inputs.
+    fn after_client_packets(&mut self, ids: &[EntityId]) {
         // `WorldSurvival::moves`: fall damage and exhaustion of the accepted moves.
         self.with_env(|_, ents, env, _| {
-            for &id in &ids {
+            for &id in ids {
                 let Some((mut entity, data)) = ents.player_entity_mut(id) else {
                     continue;
                 };
@@ -299,7 +259,7 @@ impl GameWorld {
         let mut pending = Vec::new();
         let mut inputs = Vec::new();
         let riding = !self.level.entities.riding_is_empty();
-        for &id in &ids {
+        for &id in ids {
             let Some(p) = self.level.entities.player_mut(id) else {
                 continue;
             };
@@ -335,7 +295,6 @@ impl GameWorld {
         );
         self.finish_removals();
         self.spawn_drops();
-        Ok(())
     }
 
     /// The game events of the players (steps, item use) at the level.
@@ -551,5 +510,66 @@ pub(super) fn touch_orb(
     // The orb goes when its last merged orb was taken.
     if ents.experience_orb(orb).is_some_and(|d| d.count <= 0) {
         ents.despawn(orb);
+    }
+}
+
+/// The movement state of the client player `entity` before its packets.
+fn client_state(entity: &EntityRef<'_>, player: &PlayerData) -> PlayerState {
+    let flags = entity.flags();
+    let rot = entity.rot();
+    PlayerState {
+        body: Body {
+            pos: entity.pos(),
+            velocity: entity.velocity(),
+            y_rot: rot.y_rot,
+            x_rot: rot.x_rot,
+            on_ground: flags.contains(EntityFlags::ON_GROUND),
+            horizontal_collision: false,
+            fall_flying: flags.contains(EntityFlags::FALL_FLYING),
+        },
+        shift_key_down: flags.contains(EntityFlags::CROUCHING),
+        sprinting: flags.contains(EntityFlags::SPRINTING),
+        client: None,
+        respawn: false,
+        flying: player.survival.flying,
+    }
+}
+
+/// `WorldPlayers::handle_packets`: the state the packets changed into the entity.
+fn apply_client_state(
+    entity: &mut EntityMut<'_>,
+    player: &mut PlayerData,
+    state: &PlayerState,
+    before: &PlayerState,
+) {
+    let body = state.body;
+    if body.pos != before.body.pos {
+        entity.set_pos(body.pos);
+    }
+    if body.velocity != before.body.velocity {
+        entity.set_velocity(body.velocity);
+    }
+    if body.y_rot != before.body.y_rot || body.x_rot != before.body.x_rot {
+        entity.set_rot(Rotation {
+            y_rot: body.y_rot,
+            x_rot: body.x_rot,
+            y_head_rot: body.y_rot,
+        });
+    }
+    entity.set_flags(EntityFlags::ON_GROUND, body.on_ground);
+    entity.set_flags(EntityFlags::SPRINTING, state.sprinting);
+    player.survival.flying = state.flying;
+    if state.shift_key_down != before.shift_key_down || state.flying != before.flying {
+        entity.set_flags(EntityFlags::CROUCHING, state.shift_key_down);
+        let pose = if state.shift_key_down && !state.flying {
+            Pose::Crouching
+        } else {
+            Pose::Standing
+        };
+        entity.set_pose(pose);
+        entity.set_dims(soulshale_game::player::scaled_dimensions(
+            pose,
+            soulshale_game::effect::attribute_map::scale_of(&player.survival.effects.modifiers),
+        ));
     }
 }

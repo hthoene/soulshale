@@ -10,7 +10,7 @@
 //! the same way, with `--warn`, so a release is never held up by it.
 //!
 //! More than [`MAX_GROWTH_PERCENT`] above the baseline fails. `--update` records the current
-//! size: raising the baseline is a deliberate, reviewed change, like `lint-baseline.toml`.
+//! size: raising the baseline is a deliberate, reviewed change.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;

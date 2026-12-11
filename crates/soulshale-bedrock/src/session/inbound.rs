@@ -138,34 +138,7 @@ impl Session {
         match (self.phase, pid) {
             (_, id::DISCONNECT | id::PACKET_VIOLATION_WARNING) => self.client_complaint(pid, body),
             (Phase::NetworkSettings, id::REQUEST_NETWORK_SETTINGS) => {
-                let protocol = crate::io::Reader::new(body).be_i32()?;
-                let accepted = self.shared.config.accepts(protocol);
-                let Some(version) = Version::of(protocol).filter(|_| accepted) else {
-                    log::info!(
-                        "Bedrock client {} speaks unsupported protocol {protocol}",
-                        self.shown()
-                    );
-                    let (oldest, latest) = self.shared.config.accepted_range();
-                    let s = if protocol < oldest.protocol {
-                        status::FAILED_CLIENT
-                    } else {
-                        status::FAILED_SERVER
-                    };
-                    self.send(id::PLAY_STATUS, &bp::play_status(s));
-                    self.kick(&format!(
-                        "This server runs Bedrock {} to {}",
-                        oldest.name(),
-                        latest.last_release()
-                    ));
-                    return Ok(());
-                };
-                self.version = version;
-                log::debug!("Bedrock client {} speaks protocol {protocol}", self.shown());
-                let threshold = self.shared.config.compression_threshold;
-                self.send(id::NETWORK_SETTINGS, &bp::network_settings(threshold));
-                self.flush_batch();
-                self.codec.enable_compression();
-                self.phase = Phase::Login;
+                self.request_network_settings(body)?;
             }
             (Phase::Login, id::LOGIN) => {
                 let mut r = crate::io::Reader::new(body);
@@ -202,26 +175,7 @@ impl Session {
             (Phase::Playing, id::SET_LOCAL_PLAYER_AS_INITIALIZED) => {
                 self.java_send(&psb::PlayerLoaded);
             }
-            (Phase::Playing, id::PLAYER_AUTH_INPUT) => {
-                let input = bp::read_auth_input(body, self.version)?;
-                let extra = bp::read_auth_input_extra(body, self.version)?;
-                self.auth_input(&input, extra.vehicle_rotation);
-                if let Some(t) = extra.item_interaction {
-                    self.transaction(t);
-                }
-                if !extra.block_actions.is_empty() {
-                    self.block_actions(&extra.block_actions);
-                }
-                if let Some(req) = extra.stack_request {
-                    let resp = self.stack_request(&req);
-                    self.send(
-                        id::ITEM_STACK_RESPONSE,
-                        &bp::item_stack_response(&[resp], self.version),
-                    );
-                }
-                self.flush_swing(input.has(input::MISSED_SWING));
-                self.combat_tick();
-            }
+            (Phase::Playing, id::PLAYER_AUTH_INPUT) => self.player_auth_input(body)?,
             (Phase::Playing, id::ANIMATE) => {
                 if body.first() == Some(&bp::animate::SWING_ARM) {
                     self.swing_pending = true;
@@ -264,25 +218,7 @@ impl Session {
                     self.shared.forms.answer(self.uuid, form, data.as_deref());
                 }
             }
-            (Phase::Playing, id::TEXT) => {
-                let message = bp::read_text_message(body)?;
-                let message: String = message
-                    .chars()
-                    .filter(|c| !c.is_control())
-                    .take(256)
-                    .collect();
-                if !message.is_empty() {
-                    self.java_send(&psb::Chat {
-                        message,
-                        timestamp: i64::try_from(login::now_secs())
-                            .unwrap_or(0)
-                            .saturating_mul(1000),
-                        salt: 0,
-                        signature: None,
-                        last_seen: soulshale_protocol::chat::LastSeenUpdate::default(),
-                    });
-                }
-            }
+            (Phase::Playing, id::TEXT) => self.text_packet(body)?,
             (Phase::Playing, id::COMMAND_REQUEST) => {
                 let line = bp::read_command(body)?;
                 let command: String = line
@@ -300,6 +236,85 @@ impl Session {
             }
             // Everything else (emotes, ...) is not translated.
             _ => {}
+        }
+        Ok(())
+    }
+
+    /// `RequestNetworkSettings`: the client's protocol decides the version (or the kick).
+    fn request_network_settings(&mut self, body: &[u8]) -> crate::io::Result<()> {
+        let protocol = crate::io::Reader::new(body).be_i32()?;
+        let accepted = self.shared.config.accepts(protocol);
+        let Some(version) = Version::of(protocol).filter(|_| accepted) else {
+            log::info!(
+                "Bedrock client {} speaks unsupported protocol {protocol}",
+                self.shown()
+            );
+            let (oldest, latest) = self.shared.config.accepted_range();
+            let s = if protocol < oldest.protocol {
+                status::FAILED_CLIENT
+            } else {
+                status::FAILED_SERVER
+            };
+            self.send(id::PLAY_STATUS, &bp::play_status(s));
+            self.kick(&format!(
+                "This server runs Bedrock {} to {}",
+                oldest.name(),
+                latest.last_release()
+            ));
+            return Ok(());
+        };
+        self.version = version;
+        log::debug!("Bedrock client {} speaks protocol {protocol}", self.shown());
+        let threshold = self.shared.config.compression_threshold;
+        self.send(id::NETWORK_SETTINGS, &bp::network_settings(threshold));
+        self.flush_batch();
+        self.codec.enable_compression();
+        self.phase = Phase::Login;
+        Ok(())
+    }
+
+    /// `PlayerAuthInput`: the movement and the actions that come with it.
+    #[inline]
+    fn player_auth_input(&mut self, body: &[u8]) -> crate::io::Result<()> {
+        let input = bp::read_auth_input(body, self.version)?;
+        let extra = bp::read_auth_input_extra(body, self.version)?;
+        self.auth_input(&input, extra.vehicle_rotation);
+        if let Some(t) = extra.item_interaction {
+            self.transaction(t);
+        }
+        if !extra.block_actions.is_empty() {
+            self.block_actions(&extra.block_actions);
+        }
+        if let Some(req) = extra.stack_request {
+            let resp = self.stack_request(&req);
+            self.send(
+                id::ITEM_STACK_RESPONSE,
+                &bp::item_stack_response(&[resp], self.version),
+            );
+        }
+        self.flush_swing(input.has(input::MISSED_SWING));
+        self.combat_tick();
+        Ok(())
+    }
+
+    /// `Text`: a chat message (control characters dropped).
+    fn text_packet(&mut self, body: &[u8]) -> crate::io::Result<()> {
+        let message = bp::read_text_message(body)?;
+        let message: String = message
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(256)
+            .collect();
+        if !message.is_empty() {
+            self.java_send(&psb::Chat {
+                message,
+                timestamp: i64::try_from(login::now_secs())
+                    .unwrap_or(0)
+                    .saturating_mul(1000),
+                salt: 0,
+                signature: None,
+                last_seen: soulshale_protocol::chat::LastSeenUpdate::default(),
+            });
         }
         Ok(())
     }

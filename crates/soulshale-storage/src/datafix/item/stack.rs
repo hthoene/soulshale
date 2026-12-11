@@ -174,6 +174,11 @@ impl Stack {
                 self.set("minecraft:potion_contents", contents);
             }
         }
+        self.fix_books_and_more();
+    }
+
+    /// The part of [`Self::fix`] from the books on: components of single items.
+    fn fix_books_and_more(&mut self) {
         if self.is("minecraft:writable_book")
             && let Some(pages) = self.book_pages()
         {

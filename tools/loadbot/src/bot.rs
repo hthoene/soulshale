@@ -22,13 +22,9 @@ use soulshale_protocol::packets::login::{
 use soulshale_protocol::packets::play::clientbound::{
     AddEntity, DisguisedChat, EntityPositionSync, MoveEntityPos, MoveEntityPosRot, OpenScreen,
     PlayerChat, PlayerPosition, PositionPath, RemoveEntities, SetActionBarText, SetTitleText,
-    SystemChat, TabList, TeleportEntity, VecDelta, relative,
+    SystemChat, TabList, TeleportEntity, VecDelta,
 };
-use soulshale_protocol::packets::play::serverbound::{
-    AcceptTeleportation, Attack, ChunkBatchReceived, ClientCommand, ClientCommandAction,
-    ClientTickEnd, DigAction, Hand, MoveFlags, MovePlayerPosRot, PlayerActionPacket, PlayerLoaded,
-    Punch, UseItemOn,
-};
+use soulshale_protocol::packets::play::serverbound::{Attack, MoveFlags, MovePlayerPosRot, Punch};
 use soulshale_protocol::sets::{ClientboundConfiguration, ClientboundLogin};
 use soulshale_protocol::text::Component;
 use soulshale_protocol::types::{BlockPos, Uuid};
@@ -38,8 +34,10 @@ use tokio::sync::{OwnedSemaphorePermit, watch};
 use crate::{Cheat, Config, Metrics, Movement};
 
 mod io;
+mod play;
 
 use io::Inflater;
+use play::{BotRefs, PlayState};
 
 /// Walking speed in blocks per tick (Vanilla's 4.317 blocks per second).
 const WALK_SPEED: f64 = 4.317 / 20.0;
@@ -274,26 +272,26 @@ impl Bot {
 
         // Play: answer what must be answered, walk once the first chunk is there.
         let mut pos: Option<(f64, f64, f64)> = None;
-        let mut home = (0.0, 0.0);
+        let home = (0.0, 0.0);
         // The next server teleport sets home (after a respawn).
-        let mut home_reset = false;
-        let mut yaw: f64 = self.rng.next_f64() * 360.0;
-        let mut movement = *self.movement.borrow_and_update();
-        let mut next_turn = turn_deadline(movement);
+        let home_reset = false;
+        let yaw: f64 = self.rng.next_f64() * 360.0;
+        let movement = *self.movement.borrow_and_update();
+        let next_turn = turn_deadline(movement);
         // Spread: the point this bot flies to (picked when the mode starts).
-        let mut goal: Option<(f64, f64)> = None;
-        let mut loaded: HashSet<(i32, i32)> = HashSet::new();
+        let goal: Option<(f64, f64)> = None;
+        let loaded: HashSet<(i32, i32)> = HashSet::new();
         // The ground of the chunks the random walk can reach: bots walk on the terrain
         // instead of into it, which the server would answer with a setback.
-        let mut ground: HashMap<(i32, i32), Ground> = HashMap::new();
+        let ground: HashMap<(i32, i32), Ground> = HashMap::new();
         // Full view: every chunk within the view distance (a circle) has arrived.
-        let mut full_view = false;
+        let full_view = false;
         let view = i32::from(self.config.view_distance.max(1));
         // Chunks that entered the view after the full view and did not arrive yet, with the
         // time they entered; the chunk the bot stood in when they were last updated.
-        let mut wanted: HashMap<(i32, i32), Instant> = HashMap::new();
-        let mut wanted_center: Option<(i32, i32)> = None;
-        let mut near_wait = crate::near::NearWait::default();
+        let wanted: HashMap<(i32, i32), Instant> = HashMap::new();
+        let wanted_center: Option<(i32, i32)> = None;
+        let near_wait = crate::near::NearWait::default();
         let mut tick = tokio::time::interval_at(
             tokio::time::Instant::now() + Duration::from_millis(self.rng.next_u64() % 50),
             tick_period(movement),
@@ -302,481 +300,76 @@ impl Bot {
         let mut probe = tokio::time::interval(PROBE_INTERVAL);
         let chat_every = (self.config.chat_interval > 0.0)
             .then(|| Duration::from_secs_f64(self.config.chat_interval));
-        let mut next_chat = tokio::time::Instant::now()
+        let next_chat = tokio::time::Instant::now()
             + chat_every.map_or(Duration::ZERO, |d| d.mul_f64(self.rng.next_f64()));
         let mut actions = Vec::new();
         // Survival: entities in view, the running building round, tick counters.
-        let mut seen: HashMap<i32, Seen> = HashMap::new();
-        let mut build: Option<Build> = None;
-        let mut ticks: u64 = 0;
-        let mut next_build: u64 = BUILD_EVERY / 2 + self.rng.next_u64() % BUILD_EVERY;
-        let mut next_attack: u64 = 0;
-        let mut sequence: i32 = 0;
+        let seen: HashMap<i32, Seen> = HashMap::new();
+        let build: Option<Build> = None;
+        let ticks: u64 = 0;
+        let next_build: u64 = BUILD_EVERY / 2 + self.rng.next_u64() % BUILD_EVERY;
+        let next_attack: u64 = 0;
+        let sequence: i32 = 0;
         // The container id of the menu opened last (`!click`, `!close`).
-        let mut screen: i32 = 0;
-        let mut dead = false;
+        let screen: i32 = 0;
+        let dead = false;
         // Cheat modes: their state, created at their first tick.
-        let mut cheat: Option<CheatState> = None;
+        let cheat: Option<CheatState> = None;
         // Setbacks: teleports after the first one.
-        let mut teleported = false;
+        let teleported = false;
+        let mut st = PlayState {
+            started,
+            home,
+            home_reset,
+            yaw,
+            movement,
+            next_turn,
+            goal,
+            loaded,
+            ground,
+            full_view,
+            view,
+            wanted,
+            wanted_center,
+            near_wait,
+            chat_every,
+            next_chat,
+            seen,
+            build,
+            ticks,
+            next_build,
+            next_attack,
+            sequence,
+            screen,
+            dead,
+            cheat,
+            teleported,
+        };
+        let mut bot = BotRefs {
+            name: &self.name,
+            rng: &mut self.rng,
+            config: &self.config,
+            metrics: &self.metrics,
+            movement: &mut self.movement,
+            say: &mut self.say,
+        };
         loop {
             tokio::select! {
                 ready = conn.stream.readable() => {
                     ready.map_err(|e| format!("read: {e}"))?;
                     conn.fill()?;
-                    conn.drain_play(&mut actions, tracks_entities(movement), self.config.log_chat)?;
+                    conn.drain_play(&mut actions, tracks_entities(st.movement), bot.config.log_chat)?;
                     for action in actions.drain(..) {
-                        match action {
-                            Action::KeepAlive(id) => {
-                                let mut b = body(ids::play::serverbound::KEEP_ALIVE);
-                                id.encode(&mut b);
-                                conn.queue_body(&b)?;
-                            }
-                            Action::Ping(id) => {
-                                let mut b = body(ids::play::serverbound::PONG);
-                                id.encode(&mut b);
-                                conn.queue_body(&b)?;
-                            }
-                            Action::Teleport(t) => {
-                                // Relative teleports (`/tp ~ ~25 ~`) carry offsets; the bot's
-                                // pitch counts as 0.
-                                let rel = |bit: i32, current: f64, v: f64| {
-                                    if t.relatives & bit != 0 { current + v } else { v }
-                                };
-                                let (cx, cy, cz) = pos.unwrap_or_default();
-                                let c = &t.change;
-                                let p = (
-                                    rel(relative::X, cx, c.position.x),
-                                    rel(relative::Y, cy, c.position.y),
-                                    rel(relative::Z, cz, c.position.z),
-                                );
-                                conn.queue(&AcceptTeleportation {
-                                    id: t.teleport_id,
-                                    x: p.0,
-                                    y: p.1,
-                                    z: p.2,
-                                    y_rot: rel(relative::Y_ROT, yaw, f64::from(c.y_rot)) as f32,
-                                    x_rot: c.x_rot,
-                                })?;
-                                let own = cheat.as_mut().is_some_and(CheatState::teleported);
-                                if teleported && !own {
-                                    self.metrics.setbacks.fetch_add(1, Ordering::Relaxed);
-                                }
-                                teleported = true;
-                                if pos.is_none() || home_reset {
-                                    home = (p.0, p.2);
-                                    home_reset = false;
-                                } else if *joined {
-                                    self.metrics.teleports.fetch_add(1, Ordering::Relaxed);
-                                }
-                                pos = Some(p);
-                            }
-                            Action::BatchFinished => conn.queue(&ChunkBatchReceived {
-                                desired_chunks_per_tick: 64.0,
-                            })?,
-                            Action::Forget(cx, cz) => {
-                                loaded.remove(&(cx, cz));
-                                ground.remove(&(cx, cz));
-                                self.metrics.chunks_forgotten.fetch_add(1, Ordering::Relaxed);
-                            }
-                            Action::Chunk(cx, cz, heights) => {
-                                // Chunks within the walk radius around home (the walk turns
-                                // back at the radius, so it reaches a bit beyond).
-                                let reach = self.config.radius + 32.0;
-                                let (dx, dz) = (
-                                    (f64::from(cx) * 16.0 + 8.0 - home.0).abs(),
-                                    (f64::from(cz) * 16.0 + 8.0 - home.1).abs(),
-                                );
-                                if let Some(heights) = heights
-                                    && dx < reach
-                                    && dz < reach
-                                {
-                                    ground.insert((cx, cz), heights);
-                                }
-                                if let Some(since) = wanted.remove(&(cx, cz))
-                                    && let Ok(mut v) = self.metrics.chunk_ms.lock()
-                                {
-                                    v.push(since.elapsed().as_secs_f64() * 1e3);
-                                }
-                                near_wait.arrived((cx, cz), &self.metrics.near_chunk_ms);
-                                loaded.insert((cx, cz));
-                                self.metrics.chunks.fetch_add(1, Ordering::Relaxed);
-                            }
-                            Action::Pong(sent) => {
-                                let now = micros_since(started);
-                                let ms = now.saturating_sub(u64::try_from(sent).unwrap_or(0)) as f64 / 1e3;
-                                if let Ok(mut v) = self.metrics.rtt_ms.lock() {
-                                    v.push(ms);
-                                }
-                            }
-                            Action::Chat(kind, json, name) => {
-                                crate::control::log_text(&self.name, kind, &json, name.as_deref());
-                            }
-                            Action::Screen(id, title) => {
-                                screen = id;
-                                crate::control::log_text(&self.name, "screen", &title, None);
-                            }
-                            Action::Disconnect(reason, json) => {
-                                self.metrics.kicks.fetch_add(1, Ordering::Relaxed);
-                                eprintln!("kick {}: {json}", self.name);
-                                if self.config.log_chat {
-                                    crate::control::log_text(&self.name, "kick", &json, None);
-                                }
-                                return Err(format!("kicked: {reason}"));
-                            }
-                            Action::StartConfiguration => {
-                                // A proxy's server switch or a server restart that keeps the
-                                // players: the world comes anew.
-                                conn.queue(&soulshale_protocol::packets::play::serverbound::ConfigurationAcknowledged)?;
-                                conn.flush().await?;
-                                conn.configure().await?;
-                                eprintln!("reconfigured {}", self.name);
-                                pos = None;
-                                teleported = false;
-                                loaded.clear();
-                                ground.clear();
-                                seen.clear();
-                                wanted.clear();
-                                full_view = false;
-                            }
-                            Action::Entity(id, e) => {
-                                seen.insert(id, e);
-                            }
-                            Action::EntityMoved(id, d) => {
-                                if let Some(e) = seen.get_mut(&id) {
-                                    (0..3).for_each(|i| e.pos[i] += d[i]);
-                                }
-                            }
-                            Action::EntityAt(id, pos) => {
-                                if let Some(e) = seen.get_mut(&id) {
-                                    e.pos = pos;
-                                }
-                            }
-                            Action::EntitiesRemoved(ids) => {
-                                for id in ids {
-                                    seen.remove(&id);
-                                }
-                            }
-                            Action::Health(health) => {
-                                if health <= 0.0 && !dead {
-                                    dead = true;
-                                    build = None;
-                                    self.metrics.deaths.fetch_add(1, Ordering::Relaxed);
-                                    conn.queue(&ClientCommand {
-                                        action: ClientCommandAction::PerformRespawn,
-                                    })?;
-                                } else if health > 0.0 {
-                                    dead = false;
-                                }
-                            }
-                            Action::Respawned => {
-                                seen.clear();
-                                // The walk continues around the respawn point.
-                                home_reset = true;
-                            }
-                        }
+                        play::handle_action(&mut st, &mut bot, conn, &mut pos, *joined, action).await?;
                     }
-                    // In the world once the position and a first chunk are there, in either
-                    // order (Paper may send chunks before the position).
-                    if !*joined && pos.is_some() && !loaded.is_empty() {
-                        *joined = true;
-                        permit.take();
-                        let ms = started.elapsed().as_secs_f64() * 1e3;
-                        if let Ok(mut v) = self.metrics.join_ms.lock() {
-                            v.push(ms);
-                        }
-                        self.metrics.joined.fetch_add(1, Ordering::Relaxed);
-                        self.metrics.online.fetch_add(1, Ordering::Relaxed);
-                        conn.queue(&PlayerLoaded)?;
-                    }
-                    if *joined
-                        && !full_view
-                        && let Some((x, _, z)) = pos
-                    {
-                        let (cx, cz) = ((x / 16.0).floor() as i32, (z / 16.0).floor() as i32);
-                        full_view = (-view..=view).all(|dz| {
-                            (-view..=view).all(|dx| {
-                                dx * dx + dz * dz > view * view
-                                    || loaded.contains(&(cx + dx, cz + dz))
-                            })
-                        });
-                        if full_view && let Ok(mut v) = self.metrics.full_view_ms.lock() {
-                            v.push(started.elapsed().as_secs_f64() * 1e3);
-                        }
-                    }
+                    play::after_read(&mut st, &bot, conn, pos, joined, permit)?;
                     conn.flush().await?;
                 }
                 _ = tick.tick(), if *joined => {
-                    ticks += 1;
-                    let Some((x, y, z)) = pos.as_mut() else { continue };
-                    let center = ((*x / 16.0).floor() as i32, (*z / 16.0).floor() as i32);
-                    if full_view && wanted_center != Some(center) {
-                        let inside = |c: (i32, i32), p: (i32, i32)| {
-                            let (dx, dz) = (p.0 - c.0, p.1 - c.1);
-                            dx * dx + dz * dz <= view * view
-                        };
-                        // Chunks that left the view unsent were missed.
-                        let now = Instant::now();
-                        let before = wanted.len();
-                        wanted.retain(|&p, _| inside(center, p));
-                        self.metrics
-                            .view_missed
-                            .fetch_add((before - wanted.len()) as u64, Ordering::Relaxed);
-                        let before = wanted.len();
-                        for dz in -view..=view {
-                            for dx in -view..=view {
-                                let p = (center.0 + dx, center.1 + dz);
-                                if inside(center, p)
-                                    && !loaded.contains(&p)
-                                    && wanted_center.is_none_or(|old| !inside(old, p))
-                                {
-                                    wanted.entry(p).or_insert(now);
-                                }
-                            }
-                        }
-                        self.metrics
-                            .view_entered
-                            .fetch_add((wanted.len() - before) as u64, Ordering::Relaxed);
-                        wanted_center = Some(center);
-                    }
-                    near_wait.moved(center, &loaded, &self.metrics.near_chunk_ms);
-                    if self.movement.has_changed().unwrap_or(false) {
-                        let was_straight = matches!(movement, Movement::Straight { .. });
-                        movement = *self.movement.borrow_and_update();
-                        next_turn = turn_deadline(movement);
-                        home = (*x, *z);
-                        // Straight flight after straight flight keeps its direction, so it goes on
-                        // into new terrain whatever other random draws came before (#442).
-                        if !(was_straight && matches!(movement, Movement::Straight { .. })) {
-                            yaw = self.rng.next_f64() * 360.0;
-                        }
-                        goal = None;
-                        cheat = None;
-                        if !tracks_entities(movement) {
-                            seen.clear();
-                        }
-                        if tick.period() != tick_period(movement) {
-                            tick = tokio::time::interval(tick_period(movement));
-                            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-                        }
-                    }
-                    let speed = match movement {
-                        Movement::Still | Movement::Cheat(_) => 0.0,
-                        Movement::Spread { radius } => {
-                            let (gx, gz) = *goal.get_or_insert_with(|| {
-                                // Uniform in the disk around the point where the mode started.
-                                let r = radius * self.rng.next_f64().sqrt();
-                                let a = self.rng.next_f64() * std::f64::consts::TAU;
-                                (*x + r * a.cos(), *z + r * a.sin())
-                            });
-                            let (dx, dz) = (gx - *x, gz - *z);
-                            let left = (dx * dx + dz * dz).sqrt();
-                            yaw = (-dx).atan2(dz).to_degrees();
-                            climb(y, (SPREAD_SPEED / 20.0).min(left))
-                        }
-                        Movement::Survival => {
-                            // Dead bots wait for the respawn; building and fighting bots
-                            // stand.
-                            let mut speed = WALK_SPEED;
-                            if dead {
-                                speed = 0.0;
-                            } else if let Some(b) = build {
-                                speed = 0.0;
-                                let dig = BlockPos { x: b.pos.x, y: b.pos.y, z: b.pos.z };
-                                if ticks == b.at + 2 {
-                                    conn.queue(&PlayerActionPacket {
-                                        action: DigAction::StartDestroyBlock,
-                                        pos: dig,
-                                        direction: 1,
-                                        sequence: next(&mut sequence),
-                                    })?;
-                                } else if ticks >= b.at + 2 + DIG_TICKS {
-                                    conn.queue(&PlayerActionPacket {
-                                        action: DigAction::StopDestroyBlock,
-                                        pos: dig,
-                                        direction: 1,
-                                        sequence: next(&mut sequence),
-                                    })?;
-                                    lower(&mut ground, b.pos);
-                                    self.metrics.broken.fetch_add(1, Ordering::Relaxed);
-                                    build = None;
-                                }
-                            } else if let Some((id, d, ex, ez)) = nearest_mob(&seen, (*x, *y, *z))
-                                && d < CHASE_RANGE
-                                && (ex - home.0).hypot(ez - home.1) < self.config.radius + CHASE_RANGE
-                            {
-                                yaw = (-(ex - *x)).atan2(ez - *z).to_degrees();
-                                if d < ATTACK_RANGE {
-                                    speed = 0.0;
-                                    if ticks >= next_attack {
-                                        next_attack = ticks + ATTACK_EVERY;
-                                        conn.queue(&Attack { entity_id: id })?;
-                                        self.metrics.attacks.fetch_add(1, Ordering::Relaxed);
-                                    }
-                                }
-                            } else if ticks >= next_build {
-                                next_build = ticks + BUILD_EVERY;
-                                // The column two blocks ahead: out of the bot's box, in reach.
-                                let rad = yaw.to_radians();
-                                let bx = (*x - rad.sin() * 2.0).floor() as i32;
-                                let bz = (*z + rad.cos() * 2.0).floor() as i32;
-                                if let Some(top) = raise(&mut ground, bx, bz) {
-                                    speed = 0.0;
-                                    conn.queue(&UseItemOn {
-                                        hand: Hand::MainHand,
-                                        pos: BlockPos { x: bx, y: top - 1, z: bz },
-                                        face: 1,
-                                        cursor_x: 0.5,
-                                        cursor_y: 1.0,
-                                        cursor_z: 0.5,
-                                        inside: false,
-                                        world_border_hit: false,
-                                        sequence: next(&mut sequence),
-                                    })?;
-                                    self.metrics.placed.fetch_add(1, Ordering::Relaxed);
-                                    build = Some(Build {
-                                        pos: BlockPos { x: bx, y: top, z: bz },
-                                        at: ticks,
-                                    });
-                                }
-                            } else {
-                                // Drift the heading, turn back home outside the radius.
-                                let (dx, dz) = (*x - home.0, *z - home.1);
-                                if dx * dx + dz * dz > self.config.radius * self.config.radius {
-                                    yaw = (-dx).atan2(dz).to_degrees()
-                                        + 180.0
-                                        + self.rng.range(-30.0, 30.0);
-                                } else {
-                                    yaw += self.rng.range(-15.0, 15.0);
-                                }
-                            }
-                            speed
-                        }
-                        Movement::Random => {
-                            // Drift the heading, turn back home outside the radius.
-                            let (dx, dz) = (*x - home.0, *z - home.1);
-                            if dx * dx + dz * dz > self.config.radius * self.config.radius {
-                                yaw = (-dx).atan2(dz).to_degrees()
-                                    + 180.0
-                                    + self.rng.range(-30.0, 30.0);
-                            } else {
-                                yaw += self.rng.range(-15.0, 15.0);
-                            }
-                            WALK_SPEED
-                        }
-                        Movement::Straight { speed, turn } => {
-                            if let Some(at) = next_turn
-                                && tokio::time::Instant::now() >= at
-                            {
-                                next_turn = Some(at + Duration::from_secs_f64(turn));
-                                yaw = self.rng.next_f64() * 360.0;
-                            }
-                            climb(y, speed / 20.0)
-                        }
-                    };
-                    if self.say.has_changed().unwrap_or(false) {
-                        let text = self.say.borrow_and_update().clone();
-                        if let Some(text) = crate::control::addressed(&self.name, &text) {
-                            crate::control::say(conn, text, &mut sequence, screen)?;
-                        }
-                    }
-                    if let Movement::Cheat(kind) = movement {
-                        let here = (*x, *y, *z);
-                        cheat
-                            .get_or_insert_with(|| CheatState::new(here, yaw))
-                            .tick(kind, conn, &seen, &ground, (x, y, z))?;
-                        conn.queue(&ClientTickEnd)?;
-                        conn.flush().await?;
-                        continue;
-                    }
-                    if movement == Movement::Still {
-                        conn.queue(&ClientTickEnd)?;
-                        conn.flush().await?;
-                        continue;
-                    }
-                    let rad = yaw.to_radians();
-                    let (old_x, old_z) = (*x, *z);
-                    *x -= rad.sin() * speed;
-                    *z += rad.cos() * speed;
-                    if matches!(movement, Movement::Random | Movement::Survival)
-                        && let Some(new) = ground_at(&ground, *x, *z)
-                        && (new > *y + MAX_CLIMB || new < *y - MAX_DROP || new > *y + 1e-6)
-                    {
-                        // Walls and cliffs turn the bot around; a step up is climbed first,
-                        // straight up, then walked onto. A walker that jumped onto tree tops or
-                        // dropped off cliffs in one move would be set back by every server
-                        // ("moved too quickly"), and Vanilla logs each setback on its main thread.
-                        *x = old_x;
-                        *z = old_z;
-                        if new > *y + MAX_CLIMB || new < *y - MAX_DROP {
-                            yaw += 180.0 + self.rng.range(-45.0, 45.0);
-                        } else {
-                            *y = new.min(*y + CLIMB_STEP);
-                        }
-                    } else if matches!(movement, Movement::Straight { .. } | Movement::Spread { .. })
-                        && speed > 0.0
-                    {
-                        // Like the game client, which does not move in chunks it does not
-                        // have: the bot waits at the edge of its chunks.
-                        let chunk = ((*x / 16.0).floor() as i32, (*z / 16.0).floor() as i32);
-                        if loaded.contains(&chunk) {
-                            let cm = (*x - old_x).hypot(*z - old_z) * 100.0;
-                            self.metrics.flown_cm.fetch_add(cm as u64, Ordering::Relaxed);
-                        } else {
-                            *x = old_x;
-                            *z = old_z;
-                            self.metrics.stalled_ticks.fetch_add(1, Ordering::Relaxed);
-                        }
-                        self.metrics.flight_ticks.fetch_add(1, Ordering::Relaxed);
-                    } else if matches!(movement, Movement::Random | Movement::Survival)
-                        && let Some(new) = ground_at(&ground, *x, *z)
-                    {
-                        // Up at once; down only once the box left the higher ground, as
-                        // the server moves along y first, at the old position.
-                        *y = match ground_at(&ground, old_x, old_z) {
-                            Some(old) if new < *y => new.max(old.min(*y)),
-                            _ => new,
-                        };
-                    }
-                    conn.queue(&MovePlayerPosRot {
-                        x: *x,
-                        y: *y,
-                        z: *z,
-                        y_rot: (yaw.rem_euclid(360.0)) as f32,
-                        x_rot: 0.0,
-                        flags: MoveFlags {
-                            on_ground: matches!(movement, Movement::Random | Movement::Survival),
-                            horizontal_collision: false,
-                        },
-                    })?;
-                    conn.queue(&ClientTickEnd)?;
-                    if let Some(every) = chat_every
-                        && tokio::time::Instant::now() >= next_chat
-                    {
-                        next_chat += every;
-                        let n = self.rng.next_u64() % 1000;
-                        conn.queue_body(&chat_body(&format!("hello from {} #{n}", self.name)))?;
-                    }
-                    conn.flush().await?;
+                    play::tick_moves(&mut st, &mut bot, conn, &mut pos, &mut tick).await?;
                 }
                 _ = probe.tick(), if *joined => {
-                    if let Some((x, _, z)) = pos {
-                        let (cx, cz) = ((x / 16.0).floor() as i32, (z / 16.0).floor() as i32);
-                        let mut missing = 0;
-                        for dz in -NEAR..=NEAR {
-                            for dx in -NEAR..=NEAR {
-                                missing += u64::from(!loaded.contains(&(cx + dx, cz + dz)));
-                            }
-                        }
-                        self.metrics.near_missing.fetch_add(missing, Ordering::Relaxed);
-                        self.metrics.near_checked.fetch_add(
-                            ((2 * NEAR + 1) * (2 * NEAR + 1)) as u64,
-                            Ordering::Relaxed,
-                        );
-                    }
-                    let mut b = body(ids::play::serverbound::PING_REQUEST);
-                    i64::try_from(micros_since(started)).unwrap_or(i64::MAX).encode(&mut b);
-                    conn.queue_body(&b)?;
+                    play::probe(&st, &bot, conn, pos)?;
                     conn.flush().await?;
                 }
             }

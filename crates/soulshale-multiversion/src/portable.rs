@@ -423,6 +423,142 @@ impl Items<'_> {
         Ok(())
     }
 
+    /// `potion_contents`: potion, color, custom effects and (1.21.2) custom name.
+    #[inline]
+    fn potion_contents(
+        &self,
+        from: i32,
+        to: i32,
+        r: &mut Reader<'_>,
+        out: &mut Vec<u8>,
+    ) -> Result<()> {
+        if io::boolean(r, out)? {
+            let potion = r.varint()?;
+            write_varint(out, self.id("minecraft:potion", potion).unwrap_or(0));
+        }
+        if io::boolean(r, out)? {
+            io::bytes(r, out, 4)?;
+        }
+        let n = io::len(r, 256, 2)?;
+        let mut list = Vec::new();
+        let mut kept = 0usize;
+        for _ in 0..n {
+            let effect = r.varint()?;
+            let mut details = Vec::new();
+            effect_details(r, &mut details, 0)?;
+            if let Some(effect) = self.id("minecraft:mob_effect", effect) {
+                write_varint(&mut list, effect);
+                list.extend_from_slice(&details);
+                kept = kept.saturating_add(1);
+            }
+        }
+        io::write_len(out, kept);
+        out.extend_from_slice(&list);
+        // Custom name (1.21.2).
+        let mut custom = Vec::new();
+        if from >= V1_21_2 {
+            if io::boolean(r, &mut custom)? {
+                io::string(r, &mut custom)?;
+            }
+        } else {
+            custom.push(0);
+        }
+        if to >= V1_21_2 {
+            out.extend_from_slice(&custom);
+        }
+        Ok(())
+    }
+
+    /// `custom_model_data`: lists from 1.21.4 on, one integer before. `false` drops it.
+    #[inline]
+    fn custom_model_data(
+        from: i32,
+        to: i32,
+        r: &mut Reader<'_>,
+        out: &mut Vec<u8>,
+    ) -> Result<bool> {
+        if from >= V1_21_4 {
+            let mut value = Vec::new();
+            let floats = io::len(r, 1024, 4)?;
+            let mut first = None;
+            io::write_len(&mut value, floats);
+            for _ in 0..floats {
+                let f = r.f32()?;
+                first.get_or_insert(f);
+                value.extend_from_slice(&f.to_be_bytes());
+            }
+            let flags = io::len(r, 1024, 1)?;
+            io::write_len(&mut value, flags);
+            io::bytes(r, &mut value, flags)?;
+            let strings = io::len(r, 1024, 1)?;
+            io::write_len(&mut value, strings);
+            for _ in 0..strings {
+                io::string(r, &mut value)?;
+            }
+            let colors = io::len(r, 1024, 4)?;
+            io::write_len(&mut value, colors);
+            io::bytes(r, &mut value, colors.saturating_mul(4))?;
+            if to >= V1_21_4 {
+                out.extend_from_slice(&value);
+            } else {
+                // Before 1.21.4 one integer: the first float.
+                let Some(f) = first else { return Ok(false) };
+                let v = f.clamp(-2.0e9, 2.0e9).round();
+                #[allow(clippy::as_conversions, reason = "in range after the clamp")]
+                write_varint(out, jcast::f2i(v));
+            }
+        } else {
+            let v = r.varint()?;
+            if to >= V1_21_4 {
+                #[allow(clippy::as_conversions, reason = "lossless for model numbers")]
+                let f = jcast::i2f(v);
+                out.push(1);
+                out.extend_from_slice(&f.to_be_bytes());
+                out.extend_from_slice(&[0, 0, 0]);
+            } else {
+                write_varint(out, v);
+            }
+        }
+        Ok(true)
+    }
+
+    /// `container`: optional stacks (templates with a presence flag from 26.1 on).
+    #[inline]
+    fn container(&self, from: i32, to: i32, r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<()> {
+        let nested = Items {
+            depth: self.depth.saturating_add(1),
+            ..*self
+        };
+        // Optional stacks: templates with a presence flag from 26.1 on.
+        let n = io::len(r, 256, 1)?;
+        io::write_len(out, n);
+        for _ in 0..n {
+            let present = if from >= V26_1 {
+                r.u8()? != 0
+            } else {
+                let mut peek = r.clone();
+                let present = peek.varint()? > 0;
+                if !present {
+                    r.varint()?;
+                }
+                present
+            };
+            if !present {
+                if to >= V26_1 {
+                    out.push(0);
+                } else {
+                    write_varint(out, 0);
+                }
+                continue;
+            }
+            if to >= V26_1 {
+                out.push(1);
+            }
+            nested.particle_item(r, out)?;
+        }
+        Ok(())
+    }
+
     /// One portable component value from the source into the target version. `false` drops it.
     fn component(&self, name: &str, r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<bool> {
         let (from, to) = (self.from(), self.to());
@@ -480,122 +616,12 @@ impl Items<'_> {
                 let show = read_show(r)?;
                 write_show(out, show);
             }
-            "potion_contents" => {
-                if io::boolean(r, out)? {
-                    let potion = r.varint()?;
-                    write_varint(out, self.id("minecraft:potion", potion).unwrap_or(0));
-                }
-                if io::boolean(r, out)? {
-                    io::bytes(r, out, 4)?;
-                }
-                let n = io::len(r, 256, 2)?;
-                let mut list = Vec::new();
-                let mut kept = 0usize;
-                for _ in 0..n {
-                    let effect = r.varint()?;
-                    let mut details = Vec::new();
-                    effect_details(r, &mut details, 0)?;
-                    if let Some(effect) = self.id("minecraft:mob_effect", effect) {
-                        write_varint(&mut list, effect);
-                        list.extend_from_slice(&details);
-                        kept = kept.saturating_add(1);
-                    }
-                }
-                io::write_len(out, kept);
-                out.extend_from_slice(&list);
-                // Custom name (1.21.2).
-                let mut custom = Vec::new();
-                if from >= V1_21_2 {
-                    if io::boolean(r, &mut custom)? {
-                        io::string(r, &mut custom)?;
-                    }
-                } else {
-                    custom.push(0);
-                }
-                if to >= V1_21_2 {
-                    out.extend_from_slice(&custom);
-                }
-            }
-            "custom_model_data" => {
-                if from >= V1_21_4 {
-                    let mut value = Vec::new();
-                    let floats = io::len(r, 1024, 4)?;
-                    let mut first = None;
-                    io::write_len(&mut value, floats);
-                    for _ in 0..floats {
-                        let f = r.f32()?;
-                        first.get_or_insert(f);
-                        value.extend_from_slice(&f.to_be_bytes());
-                    }
-                    let flags = io::len(r, 1024, 1)?;
-                    io::write_len(&mut value, flags);
-                    io::bytes(r, &mut value, flags)?;
-                    let strings = io::len(r, 1024, 1)?;
-                    io::write_len(&mut value, strings);
-                    for _ in 0..strings {
-                        io::string(r, &mut value)?;
-                    }
-                    let colors = io::len(r, 1024, 4)?;
-                    io::write_len(&mut value, colors);
-                    io::bytes(r, &mut value, colors.saturating_mul(4))?;
-                    if to >= V1_21_4 {
-                        out.extend_from_slice(&value);
-                    } else {
-                        // Before 1.21.4 one integer: the first float.
-                        let Some(f) = first else { return Ok(false) };
-                        let v = f.clamp(-2.0e9, 2.0e9).round();
-                        #[allow(clippy::as_conversions, reason = "in range after the clamp")]
-                        write_varint(out, jcast::f2i(v));
-                    }
-                } else {
-                    let v = r.varint()?;
-                    if to >= V1_21_4 {
-                        #[allow(clippy::as_conversions, reason = "lossless for model numbers")]
-                        let f = jcast::i2f(v);
-                        out.push(1);
-                        out.extend_from_slice(&f.to_be_bytes());
-                        out.extend_from_slice(&[0, 0, 0]);
-                    } else {
-                        write_varint(out, v);
-                    }
-                }
-            }
+            "potion_contents" => self.potion_contents(from, to, r, out)?,
+            "custom_model_data" => return Self::custom_model_data(from, to, r, out),
             "container" | "bundle_contents" if self.depth >= MAX_NESTING => {
                 return Err(Error::Invalid("item nesting"));
             }
-            "container" => {
-                let nested = Items {
-                    depth: self.depth.saturating_add(1),
-                    ..*self
-                };
-                // Optional stacks: templates with a presence flag from 26.1 on.
-                let n = io::len(r, 256, 1)?;
-                io::write_len(out, n);
-                for _ in 0..n {
-                    let present = if from >= V26_1 {
-                        r.u8()? != 0
-                    } else {
-                        let mut peek = r.clone();
-                        let present = peek.varint()? > 0;
-                        if !present {
-                            r.varint()?;
-                        }
-                        present
-                    };
-                    if !present {
-                        if to >= V26_1 {
-                            out.push(0);
-                        } else {
-                            write_varint(out, 0);
-                        }
-                        continue;
-                    }
-                    if to >= V26_1 {
-                        out.push(1);
-                    }
-                    nested.particle_item(r, out)?;
-                }
-            }
+            "container" => self.container(from, to, r, out)?,
             "bundle_contents" => {
                 let nested = Items {
                     depth: self.depth.saturating_add(1),

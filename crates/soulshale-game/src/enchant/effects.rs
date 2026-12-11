@@ -371,38 +371,7 @@ impl EntityEffect {
                 .get("duration")
                 .and_then(LevelBased::parse)
                 .map_or(EntityEffect::Unsupported, EntityEffect::Ignite),
-            "apply_mob_effect" => {
-                let names: Vec<&str> = match o.get("to_apply") {
-                    Some(Value::String(s)) => vec![s.as_str()],
-                    Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect(),
-                    _ => Vec::new(),
-                };
-                let effects = names
-                    .iter()
-                    .filter_map(|n| crate::effect::MobEffect::by_name(n))
-                    .collect();
-                let lb = |k: &str| o.get(k).and_then(LevelBased::parse);
-                match (
-                    lb("min_duration"),
-                    lb("max_duration"),
-                    lb("min_amplifier"),
-                    lb("max_amplifier"),
-                ) {
-                    (
-                        Some(min_duration),
-                        Some(max_duration),
-                        Some(min_amplifier),
-                        Some(max_amplifier),
-                    ) => EntityEffect::ApplyMobEffect {
-                        effects,
-                        min_duration,
-                        max_duration,
-                        min_amplifier,
-                        max_amplifier,
-                    },
-                    _ => EntityEffect::Unsupported,
-                }
-            }
+            "apply_mob_effect" => Self::parse_apply_mob_effect(o),
             "damage_entity" => {
                 let lb = |k: &str| o.get(k).and_then(LevelBased::parse);
                 match (
@@ -422,96 +391,13 @@ impl EntityEffect {
                 .get("amount")
                 .and_then(LevelBased::parse)
                 .map_or(EntityEffect::Unsupported, EntityEffect::ChangeItemDamage),
-            "explode" => {
-                let trigger = o
-                    .get("block_interaction")
-                    .and_then(Value::as_str)
-                    .is_some_and(|b| b == "trigger");
-                // The look of a wind charge burst (gusts, no block particles).
-                let wind_look = o.get("small_particle").and_then(|p| p.get("type"))
-                    == Some(&Value::from("minecraft:gust_emitter_small"))
-                    && o.get("large_particle").and_then(|p| p.get("type"))
-                        == Some(&Value::from("minecraft:gust_emitter_large"))
-                    && o.get("block_particles")
-                        .is_none_or(|b| b.as_array().is_some_and(Vec::is_empty))
-                    && o.get("offset").is_none()
-                    && o.get("immune_blocks").is_none_or(|b| {
-                        b.as_str() == Some("#minecraft:blocks_wind_charge_explosions")
-                    });
-                let harmless = o.get("attribute_to_user").is_none()
-                    && o.get("damage_type").is_none()
-                    && o.get("create_fire").is_none_or(|f| f == false);
-                match (
-                    o.get("radius").and_then(LevelBased::parse),
-                    o.get("knockback_multiplier").and_then(LevelBased::parse),
-                    o.get("sound").and_then(Value::as_str),
-                ) {
-                    (Some(radius), Some(knockback), Some(sound))
-                        if trigger && harmless && wind_look =>
-                    {
-                        EntityEffect::WindBurst {
-                            radius: radius.calculate(1),
-                            knockback,
-                            sound: sound.to_owned(),
-                        }
-                    }
-                    _ => super::world::WorldEffect::parse("explode", o)
-                        .map_or(EntityEffect::Unsupported, |w| {
-                            EntityEffect::World(Box::new(w))
-                        }),
-                }
-            }
-            "play_sound" => {
-                let f = |k: &str| o.get(k).map(super::world::FloatProvider::parse);
-                let sounds: Vec<String> = match o.get("sound") {
-                    Some(Value::String(s)) => vec![s.clone()],
-                    Some(Value::Array(a)) => a
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_owned)
-                        .collect(),
-                    _ => Vec::new(),
-                };
-                let one = super::world::FloatProvider::Constant(1.0);
-                match (
-                    f("volume").unwrap_or(Some(one.clone())),
-                    f("pitch").unwrap_or(Some(one)),
-                ) {
-                    (Some(volume), Some(pitch)) if !sounds.is_empty() => EntityEffect::PlaySound {
-                        sounds,
-                        volume,
-                        pitch,
-                    },
-                    _ => EntityEffect::Unsupported,
-                }
-            }
+            "explode" => Self::parse_explode(o),
+            "play_sound" => Self::parse_play_sound(o),
             "apply_exhaustion" => o
                 .get("amount")
                 .and_then(LevelBased::parse)
                 .map_or(EntityEffect::Unsupported, EntityEffect::ApplyExhaustion),
-            "apply_impulse" => {
-                let vec3 = |k: &str| {
-                    let a = o.get(k)?.as_array()?;
-                    match a.as_slice() {
-                        [x, y, z] => Some([x.as_f64()?, y.as_f64()?, z.as_f64()?]),
-                        _ => None,
-                    }
-                };
-                match (
-                    vec3("direction"),
-                    vec3("coordinate_scale"),
-                    o.get("magnitude").and_then(LevelBased::parse),
-                ) {
-                    (Some(direction), Some(coordinate_scale), Some(magnitude)) => {
-                        EntityEffect::ApplyImpulse {
-                            direction,
-                            coordinate_scale,
-                            magnitude,
-                        }
-                    }
-                    _ => EntityEffect::Unsupported,
-                }
-            }
+            "apply_impulse" => Self::parse_apply_impulse(o),
             "all_of" => EntityEffect::AllOf(
                 o.get("effects")
                     .and_then(Value::as_array)
@@ -522,40 +408,158 @@ impl EntityEffect {
                 .map_or(EntityEffect::Unsupported, |p| {
                     EntityEffect::SpawnParticles(Box::new(p))
                 }),
-            "attribute" => {
-                let attribute = o.get("attribute").and_then(Value::as_str).and_then(|name| {
-                    soulshale_data::entity::ATTRIBUTES
-                        .iter()
-                        .find(|a| a.name == super::world::qualify(name))
-                        .map(|a| a.name)
-                });
-                let operation = o.get("operation").and_then(Value::as_str).and_then(|op| {
-                    ["add_value", "add_multiplied_base", "add_multiplied_total"]
-                        .iter()
-                        .position(|x| *x == op)
-                        .and_then(|i| u8::try_from(i).ok())
-                });
-                match (
-                    o.get("id").and_then(Value::as_str),
-                    attribute,
-                    o.get("amount").and_then(LevelBased::parse),
-                    operation,
-                ) {
-                    (Some(id), Some(attribute), Some(amount), Some(operation)) => {
-                        EntityEffect::Attribute(Box::new(LocationAttribute {
-                            id: super::world::qualify(id),
-                            attribute,
-                            amount,
-                            operation,
-                        }))
-                    }
-                    _ => EntityEffect::Unsupported,
-                }
-            }
+            "attribute" => Self::parse_attribute(o),
             kind => super::world::WorldEffect::parse(kind, o)
                 .map_or(EntityEffect::Unsupported, |w| {
                     EntityEffect::World(Box::new(w))
                 }),
+        }
+    }
+
+    fn parse_apply_mob_effect(o: &serde_json::Map<String, Value>) -> EntityEffect {
+        let names: Vec<&str> = match o.get("to_apply") {
+            Some(Value::String(s)) => vec![s.as_str()],
+            Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect(),
+            _ => Vec::new(),
+        };
+        let effects = names
+            .iter()
+            .filter_map(|n| crate::effect::MobEffect::by_name(n))
+            .collect();
+        let lb = |k: &str| o.get(k).and_then(LevelBased::parse);
+        match (
+            lb("min_duration"),
+            lb("max_duration"),
+            lb("min_amplifier"),
+            lb("max_amplifier"),
+        ) {
+            (Some(min_duration), Some(max_duration), Some(min_amplifier), Some(max_amplifier)) => {
+                EntityEffect::ApplyMobEffect {
+                    effects,
+                    min_duration,
+                    max_duration,
+                    min_amplifier,
+                    max_amplifier,
+                }
+            }
+            _ => EntityEffect::Unsupported,
+        }
+    }
+
+    fn parse_explode(o: &serde_json::Map<String, Value>) -> EntityEffect {
+        let trigger = o
+            .get("block_interaction")
+            .and_then(Value::as_str)
+            .is_some_and(|b| b == "trigger");
+        // The look of a wind charge burst (gusts, no block particles).
+        let wind_look = o.get("small_particle").and_then(|p| p.get("type"))
+            == Some(&Value::from("minecraft:gust_emitter_small"))
+            && o.get("large_particle").and_then(|p| p.get("type"))
+                == Some(&Value::from("minecraft:gust_emitter_large"))
+            && o.get("block_particles")
+                .is_none_or(|b| b.as_array().is_some_and(Vec::is_empty))
+            && o.get("offset").is_none()
+            && o.get("immune_blocks")
+                .is_none_or(|b| b.as_str() == Some("#minecraft:blocks_wind_charge_explosions"));
+        let harmless = o.get("attribute_to_user").is_none()
+            && o.get("damage_type").is_none()
+            && o.get("create_fire").is_none_or(|f| f == false);
+        match (
+            o.get("radius").and_then(LevelBased::parse),
+            o.get("knockback_multiplier").and_then(LevelBased::parse),
+            o.get("sound").and_then(Value::as_str),
+        ) {
+            (Some(radius), Some(knockback), Some(sound)) if trigger && harmless && wind_look => {
+                EntityEffect::WindBurst {
+                    radius: radius.calculate(1),
+                    knockback,
+                    sound: sound.to_owned(),
+                }
+            }
+            _ => super::world::WorldEffect::parse("explode", o)
+                .map_or(EntityEffect::Unsupported, |w| {
+                    EntityEffect::World(Box::new(w))
+                }),
+        }
+    }
+
+    fn parse_play_sound(o: &serde_json::Map<String, Value>) -> EntityEffect {
+        let f = |k: &str| o.get(k).map(super::world::FloatProvider::parse);
+        let sounds: Vec<String> = match o.get("sound") {
+            Some(Value::String(s)) => vec![s.clone()],
+            Some(Value::Array(a)) => a
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect(),
+            _ => Vec::new(),
+        };
+        let one = super::world::FloatProvider::Constant(1.0);
+        match (
+            f("volume").unwrap_or(Some(one.clone())),
+            f("pitch").unwrap_or(Some(one)),
+        ) {
+            (Some(volume), Some(pitch)) if !sounds.is_empty() => EntityEffect::PlaySound {
+                sounds,
+                volume,
+                pitch,
+            },
+            _ => EntityEffect::Unsupported,
+        }
+    }
+
+    fn parse_apply_impulse(o: &serde_json::Map<String, Value>) -> EntityEffect {
+        let vec3 = |k: &str| {
+            let a = o.get(k)?.as_array()?;
+            match a.as_slice() {
+                [x, y, z] => Some([x.as_f64()?, y.as_f64()?, z.as_f64()?]),
+                _ => None,
+            }
+        };
+        match (
+            vec3("direction"),
+            vec3("coordinate_scale"),
+            o.get("magnitude").and_then(LevelBased::parse),
+        ) {
+            (Some(direction), Some(coordinate_scale), Some(magnitude)) => {
+                EntityEffect::ApplyImpulse {
+                    direction,
+                    coordinate_scale,
+                    magnitude,
+                }
+            }
+            _ => EntityEffect::Unsupported,
+        }
+    }
+
+    fn parse_attribute(o: &serde_json::Map<String, Value>) -> EntityEffect {
+        let attribute = o.get("attribute").and_then(Value::as_str).and_then(|name| {
+            soulshale_data::entity::ATTRIBUTES
+                .iter()
+                .find(|a| a.name == super::world::qualify(name))
+                .map(|a| a.name)
+        });
+        let operation = o.get("operation").and_then(Value::as_str).and_then(|op| {
+            ["add_value", "add_multiplied_base", "add_multiplied_total"]
+                .iter()
+                .position(|x| *x == op)
+                .and_then(|i| u8::try_from(i).ok())
+        });
+        match (
+            o.get("id").and_then(Value::as_str),
+            attribute,
+            o.get("amount").and_then(LevelBased::parse),
+            operation,
+        ) {
+            (Some(id), Some(attribute), Some(amount), Some(operation)) => {
+                EntityEffect::Attribute(Box::new(LocationAttribute {
+                    id: super::world::qualify(id),
+                    attribute,
+                    amount,
+                    operation,
+                }))
+            }
+            _ => EntityEffect::Unsupported,
         }
     }
 
