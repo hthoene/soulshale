@@ -1292,6 +1292,11 @@ fn fill_cell(
         return;
     }
     let rows = jcast::index(y1 - y0 + 1);
+    // `coefficientsZ`, once per cell instead of once per column.
+    let mut alphas_z = [0.0f32; 64];
+    for z in z0..=z1 {
+        alphas_z[jcast::index(z)] = upscale_alpha(z, cell.size_xz);
+    }
     for x in x0..=x1 {
         let alpha_x = upscale_alpha(x, cell.size_xz);
         // Per (y, z) corner pair: combined along X.
@@ -1300,7 +1305,7 @@ fn fill_cell(
         let s01 = upscale_linear(alpha_x, v001, v101);
         let s11 = upscale_linear(alpha_x, v011, v111);
         for z in z0..=z1 {
-            let alpha_z = upscale_alpha(z, cell.size_xz);
+            let alpha_z = alphas_z[jcast::index(z)];
             let v0 = upscale_linear(alpha_z, s00, s01);
             let v1 = upscale_linear(alpha_z, s10, s11);
             let step = (v1 - v0) * cell.size_y_inv;

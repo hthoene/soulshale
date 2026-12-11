@@ -54,6 +54,8 @@ pub struct ColumnTerrain<'a> {
     /// The noise fluids marked for post-processing (`scheduleFluidUpdateForIndex`): bit
     /// `(x * 16 + z) * height + (y - min_y)` (local x and z).
     pub fluid_marks: &'a [u64],
+    /// Scratch for the states of a carved column.
+    pub column: Vec<BlockState>,
 }
 
 /// The bit of the block at chunk-local `(x, z)` and height `y` in [`ColumnTerrain::fluid_marks`].
@@ -738,12 +740,14 @@ impl MaterialSystem {
         let mut carved_top = false;
         // The column as it is before the walk: the walk only changes the block it is at, and
         // reads that one and those below it.
-        let mut column = Vec::with_capacity(jcast::index(top - min_y + 1));
+        let mut column = std::mem::take(&mut terrain.column);
+        column.clear();
         chunk.column_states(block_x, block_z, min_y, top, &mut column);
         let state_at = |y: i32| column[jcast::index(y - min_y)];
+        let carved_at = mask.column(lx, lz);
         for y in (min_y..=top).rev() {
             let state = state_at(y);
-            let carved = mask.get(lx, y, lz);
+            let carved = carved_at(y);
             if state.is_air() {
                 (solid_above, fluid_height) = (0, i32::MIN);
                 carved_top &= carved;
@@ -792,6 +796,7 @@ impl MaterialSystem {
                 carved_top = false;
             }
         }
+        terrain.column = column;
     }
 
     /// `topMaterial`: the block the material rule puts at the top of a column at `(x, y, z)`,

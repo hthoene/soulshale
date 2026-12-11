@@ -61,6 +61,17 @@ impl CarvingMask {
         self.words[index / 64] & (1 << (index % 64)) != 0
     }
 
+    /// [`get`](Self::get) for the blocks of the column at `(x, z)` (chunk-relative, in 0..16).
+    pub fn column(&self, x: i32, z: i32) -> impl Fn(i32) -> bool + '_ {
+        let base = self.index(x, self.min_y, z);
+        move |y| {
+            (self.min_y..=self.max_y).contains(&y) && {
+                let index = base + jcast::index(y - self.min_y);
+                self.words[index / 64] & (1 << (index % 64)) != 0
+            }
+        }
+    }
+
     /// Whether any block of the column at `(x, z)` (chunk-relative) from `from_y` through
     /// `to_y` is carved: [`get`](Self::get) over the column, a word at a time.
     pub fn any_in_column(&self, x: i32, z: i32, from_y: i32, to_y: i32) -> bool {

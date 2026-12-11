@@ -146,23 +146,22 @@ impl ChunkBiomeZoom {
                 let (from_z, to_z) = cell(qz);
                 for qy in 0..5 {
                     let (from_y, to_y) = cell(qy);
-                    let mut put = |x: i32, y: i32, z: i32, id: u8| {
-                        indices[BlockBiomes::index(x as u32, y as u32, z as u32)] = id;
-                    };
                     if let Some(biome) = self.uniform_cell(qx, below + qy, qz) {
                         let Some(id) = id_of(biome) else {
                             return false;
                         };
                         for z in from_z..=to_z {
                             for y in from_y..=to_y {
-                                for x in from_x..=to_x {
-                                    put(x, y, z, id);
-                                }
+                                let row = BlockBiomes::index(0, y as u32, z as u32);
+                                indices[row + from_x as usize..=row + to_x as usize].fill(id);
                             }
                         }
                         continue;
                     }
                     let zoom = CellZoom::new(self, [qx, below + qy, qz]);
+                    let mut put = |x: i32, y: i32, z: i32, id: u8| {
+                        indices[BlockBiomes::index(x as u32, y as u32, z as u32)] = id;
+                    };
                     let (mut last, mut last_id) = (None, 0);
                     for x in from_x..=to_x {
                         for z in from_z..=to_z {
