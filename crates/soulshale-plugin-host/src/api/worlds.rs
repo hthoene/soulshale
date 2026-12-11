@@ -46,6 +46,7 @@ impl WorldsHost for HostCall<'_> {
             structures: spec.flags & world_create_flag::NO_STRUCTURES == 0,
             dimension_type: "",
             spawn: None,
+            base: crate::WorldCreator::base_of(spec.flags),
         };
         if spec.size as usize >= std::mem::offset_of!(WorldCreate, spawn) {
             // SAFETY: the plugin's string is valid for the call.

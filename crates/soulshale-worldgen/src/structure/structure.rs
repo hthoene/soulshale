@@ -354,7 +354,31 @@ impl<'a> GenerationContext<'a> {
 
     /// `biomeResolver().getNoiseBiome(quartX, quartY, quartZ)`.
     pub fn noise_biome(&mut self, quart_x: i32, quart_y: i32, quart_z: i32) -> BiomeId {
+        if let Some(biomes) = self.generator.structure_biomes() {
+            let mut out = [BiomeId::default()];
+            biomes.biomes(&[[quart_x, quart_y, quart_z]], &mut out);
+            return out[0];
+        }
         self.biome_resolver.noise_biome(quart_x, quart_y, quart_z)
+    }
+
+    /// Whether `test` holds for the biomes of all `quarts` (`getBiomesWithin` checks); a
+    /// plugin's biomes are asked in one batch.
+    pub fn all_noise_biomes(
+        &mut self,
+        quarts: impl Iterator<Item = [i32; 3]>,
+        test: impl Fn(BiomeId) -> bool,
+    ) -> bool {
+        if let Some(biomes) = self.generator.structure_biomes() {
+            let quarts: Vec<[i32; 3]> = quarts.collect();
+            let mut out = vec![BiomeId::default(); quarts.len()];
+            biomes.biomes(&quarts, &mut out);
+            return out.into_iter().all(test);
+        }
+        let resolver = &mut self.biome_resolver;
+        quarts
+            .into_iter()
+            .all(|[x, y, z]| test(resolver.noise_biome(x, y, z)))
     }
 
     /// `isValidBiome(stub)` for the stub's position.
@@ -374,6 +398,14 @@ impl<'a> GenerationContext<'a> {
         let (quart_x, quart_z) = (block_x >> 2, block_z >> 2);
         let (min_quart_y, max_quart_y) = (min_block_y >> 2, max_block_y >> 2);
         let generator = self.generator;
+        if let Some(biomes) = generator.structure_biomes() {
+            let quarts: Vec<[i32; 3]> = (min_quart_y..=max_quart_y)
+                .map(|quart_y| [quart_x, quart_y, quart_z])
+                .collect();
+            let mut out = vec![BiomeId::default(); quarts.len()];
+            biomes.biomes(&quarts, &mut out);
+            return out.into_iter().any(|biome| self.valid_biome(biome));
+        }
         let mut resolver = generator.biome_source().create_resolver_for_chunk(
             generator.program(),
             generator.climate(),

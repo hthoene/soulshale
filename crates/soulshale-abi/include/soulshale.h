@@ -703,6 +703,15 @@ typedef SsStatus (*SsGeneratorStepsFn)(void *instance, SsGenStepMask *out);
 typedef SsStatus (*SsGeneratorStepFn)(void *instance, uint32_t step, SsItems_GenChunk chunks);
 
 /**
+ * Writes the biomes the plugin's biome step gives at `positions` to `out` (one
+ * `GenWorld::biomes` id per position; `out` is pre-filled with the world's default
+ * biome). Positions are the lowest corners of 4×4×4 cells, which the built-in
+ * structures check (starts, stronghold rings) as Bukkit's custom biome source answers
+ * them. Called from many threads at once.
+ */
+typedef SsStatus (*SsGeneratorBiomesFn)(void *instance, SsItems_BlockPos positions, SsItemsMut_u32 out);
+
+/**
  * Populates a batch of generated chunks: their blocks are filled in, changes are kept.
  */
 typedef SsStatus (*SsPopulateFn)(void *user, const SsGenWorld *world, SsItems_GenChunk chunks);
@@ -9081,6 +9090,13 @@ struct SsGeneratorSpec {
      * when that does not run). Called from many threads at once.
      */
     SsGeneratorStepFn run_step;
+    /**
+     * The biomes of the plugin's biome step at single cells, for the built-in
+     * structures of an instance with its own `BIOMES` part and built-in `STRUCTURES`;
+     * null: those ask the built-in biome source. Records that end before this field
+     * have none.
+     */
+    SsGeneratorBiomesFn biomes;
 };
 
 /**
@@ -10506,7 +10522,7 @@ struct SsAi {
  */
 #define SS_WORLDS_NAME "soulshale.worlds"
 #define SS_WORLDS_MAJOR 1
-#define SS_WORLDS_MINOR 13
+#define SS_WORLDS_MINOR 14
 struct SsWorlds {
     uint32_t size;
     uint16_t major;
@@ -11620,7 +11636,7 @@ struct SsNetwork {
  */
 #define SS_SLOTS_NAME "soulshale.slots"
 #define SS_SLOTS_MAJOR 1
-#define SS_SLOTS_MINOR 0
+#define SS_SLOTS_MINOR 1
 struct SsSlots {
     uint32_t size;
     uint16_t major;
@@ -13463,6 +13479,9 @@ struct SsWorldgen {
 #define SS_WORLD_CREATE_FLAG_NO_STRUCTURES 2u
 #define SS_WORLD_CREATE_FLAG_EXISTING 4u
 #define SS_WORLD_CREATE_FLAG_SPAWN 8u
+#define SS_WORLD_CREATE_FLAG_FLAT_BASE 16u
+#define SS_WORLD_CREATE_FLAG_AMPLIFIED_BASE 32u
+#define SS_WORLD_CREATE_FLAG_LARGE_BIOMES_BASE 64u
 
 /**
  * Flags of `WorldInfo`.

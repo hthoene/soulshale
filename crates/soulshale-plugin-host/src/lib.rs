@@ -95,6 +95,25 @@ pub struct WorldCreator<'a> {
     pub dimension_type: &'a str,
     /// The spawn of a new world instead of the search (position, yaw).
     pub spawn: Option<([f64; 3], f32)>,
+    /// The world type a plugin generator's built-in parts are (`flat`, `amplified`,
+    /// `large_biomes`); empty for `normal`.
+    pub base: &'a str,
+}
+
+impl WorldCreator<'_> {
+    /// The [`WorldCreator::base`] of a record's flags.
+    pub fn base_of(flags: u32) -> &'static str {
+        use soulshale_abi::worlds::world_create_flag as f;
+        if flags & f::FLAT_BASE != 0 {
+            "flat"
+        } else if flags & f::AMPLIFIED_BASE != 0 {
+            "amplified"
+        } else if flags & f::LARGE_BIOMES_BASE != 0 {
+            "large_biomes"
+        } else {
+            ""
+        }
+    }
 }
 
 /// Where an entity is.

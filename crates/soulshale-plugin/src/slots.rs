@@ -212,6 +212,7 @@ pub fn generator(
         destroy,
         steps,
         run_step,
+        biomes: None,
     };
     raw::slots::generator(&spec)
 }

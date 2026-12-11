@@ -208,6 +208,8 @@ pub struct TerrainGenerator {
     spawn_target: Vec<SpawnTarget>,
     /// `getOrigin(randomState)`, computed on first use.
     origin: OnceLock<ChunkPos>,
+    /// A plugin's biomes for the structures' biome checks instead of `biome_source`.
+    structure_biomes: OnceLock<Arc<dyn soulshale_chunk::slots::StructureBiomes>>,
     /// The layers of a flat generator (`FlatLevelSource`); `None` for the noise generator.
     flat: Option<FlatTerrain>,
 }
@@ -461,6 +463,7 @@ impl TerrainGenerator {
             dirt: block("minecraft:dirt")?,
             spawn_target,
             origin: OnceLock::new(),
+            structure_biomes: OnceLock::new(),
             random_state,
             flat: flat_terrain,
         })
@@ -546,6 +549,17 @@ impl TerrainGenerator {
     /// The biome source.
     pub fn biome_source(&self) -> &BiomeSource {
         &self.biome_source
+    }
+
+    /// The biomes the structures check instead of the biome source, if a plugin set them.
+    pub fn structure_biomes(&self) -> Option<&dyn soulshale_chunk::slots::StructureBiomes> {
+        self.structure_biomes.get().map(|b| &**b)
+    }
+
+    /// Makes the structures check `biomes` instead of the biome source (once, before the
+    /// first structure start or ring search).
+    pub fn set_structure_biomes(&self, biomes: Arc<dyn soulshale_chunk::slots::StructureBiomes>) {
+        let _ = self.structure_biomes.set(biomes);
     }
 
     /// The climate functions of the biome source (`Climate.Sampler`).
