@@ -1,7 +1,7 @@
 //! The C header of the ABI (`include/soulshale.h`), generated from [`crate::layout`]: every
 //! record, constant, function type and interface table with its documentation. Names get the
-//! prefix `Ss` (types) or `SS_` (constants: `SS_<GROUP>_<NAME>`); generic records are spelled
-//! per element type (`SsItems_Uuid`, `SsListSink_Str`).
+//! prefix `Soul` (types) or `SOUL_` (constants: `SOUL_<GROUP>_<NAME>`); generic records are spelled
+//! per element type (`SoulItems_Uuid`, `SoulListSink_Str`).
 
 extern crate alloc;
 
@@ -193,8 +193,8 @@ fn c_name(name: &str, arg: Option<&Ty>) -> String {
         return prim.into();
     }
     match arg {
-        Some(Ty::Named(a, None)) => format!("Ss{name}_{a}"),
-        _ => format!("Ss{name}"),
+        Some(Ty::Named(a, None)) => format!("Soul{name}_{a}"),
+        _ => format!("Soul{name}"),
     }
 }
 
@@ -289,7 +289,7 @@ fn generics(ty: &Ty, found: &mut BTreeSet<(String, String)>) {
 
 fn record(out: &mut String, s: &StructLayout) {
     doc(out, s.docs, "");
-    let _ = writeln!(out, "struct Ss{} {{", s.name);
+    let _ = writeln!(out, "struct Soul{} {{", s.name);
     for f in s.fields {
         field(out, f);
     }
@@ -337,12 +337,12 @@ pub fn render(units: &[(&str, &Abi)]) -> String {
         crate::ABI_MAJOR,
         crate::ABI_MINOR
     );
-    let _ = writeln!(out, "typedef struct SsContext SsContext;");
+    let _ = writeln!(out, "typedef struct SoulContext SoulContext;");
     for s in units.iter().flat_map(|(_, u)| u.structs) {
-        let _ = writeln!(out, "typedef struct Ss{0} Ss{0};", s.name);
+        let _ = writeln!(out, "typedef struct Soul{0} Soul{0};", s.name);
     }
     for i in units.iter().flat_map(|(_, u)| u.interfaces) {
-        let _ = writeln!(out, "typedef struct Ss{0} Ss{0};", i.table);
+        let _ = writeln!(out, "typedef struct Soul{0} Soul{0};", i.table);
     }
     out.push('\n');
     let mut found = BTreeSet::new();
@@ -368,7 +368,7 @@ pub fn render(units: &[(&str, &Abi)]) -> String {
         let _ = writeln!(
             out,
             "typedef {};\n",
-            declare(&resolve(parse(t.definition)), &format!("Ss{}", t.name))
+            declare(&resolve(parse(t.definition)), &format!("Soul{}", t.name))
         );
     }
     for (name, elem) in &found {
@@ -376,7 +376,7 @@ pub fn render(units: &[(&str, &Abi)]) -> String {
             &mut out,
             name,
             &c_name(elem, None),
-            &format!("Ss{name}_{elem}"),
+            &format!("Soul{name}_{elem}"),
         );
     }
     for (_, u) in units {
@@ -385,7 +385,7 @@ pub fn render(units: &[(&str, &Abi)]) -> String {
             let _ = writeln!(
                 out,
                 "typedef {};\n",
-                declare(&resolve(parse(t.definition)), &format!("Ss{}", t.name))
+                declare(&resolve(parse(t.definition)), &format!("Soul{}", t.name))
             );
         }
     }
@@ -399,12 +399,12 @@ pub fn render(units: &[(&str, &Abi)]) -> String {
             doc(&mut out, i.docs, "");
             let tier = crate::tiers::interface(i.name);
             let _ = writeln!(out, "/* Tier: {}. */", tier.name());
-            let _ = writeln!(out, "#define SS_{}_NAME \"{}\"", upper(i.table), i.name);
-            let _ = writeln!(out, "#define SS_{}_MAJOR {}", upper(i.table), i.major);
-            let _ = writeln!(out, "#define SS_{}_MINOR {}", upper(i.table), i.minor);
+            let _ = writeln!(out, "#define SOUL_{}_NAME \"{}\"", upper(i.table), i.name);
+            let _ = writeln!(out, "#define SOUL_{}_MAJOR {}", upper(i.table), i.major);
+            let _ = writeln!(out, "#define SOUL_{}_MINOR {}", upper(i.table), i.minor);
             let _ = writeln!(
                 out,
-                "struct Ss{} {{\n    uint32_t size;\n    uint16_t major;\n    uint16_t minor;",
+                "struct Soul{} {{\n    uint32_t size;\n    uint16_t major;\n    uint16_t minor;",
                 i.table
             );
             for f in i.functions {
@@ -432,7 +432,7 @@ pub fn render(units: &[(&str, &Abi)]) -> String {
             doc(&mut out, g.docs, "");
             let prefix = format!("{}::", g.name);
             for c in u.consts.iter().filter(|c| c.name.starts_with(&prefix)) {
-                let name = format!("SS_{}_{}", g.name.to_uppercase(), &c.name[prefix.len()..]);
+                let name = format!("SOUL_{}_{}", g.name.to_uppercase(), &c.name[prefix.len()..]);
                 let value = match normalize_ty(c.ty).as_str() {
                     "u32" | "Key" | "BlockState" | "Bool" => {
                         format!("{}u", c.value.cast_unsigned() & u64::from(u32::MAX))
