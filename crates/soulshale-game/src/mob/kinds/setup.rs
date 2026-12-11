@@ -224,6 +224,16 @@ pub fn finalize_spawn(
     std::mem::swap(&mut m.random, random);
 }
 
+/// `Mob.finalizeSpawn`'s own part: the follow range bonus and left-handedness, drawn from
+/// the random [`finalize_spawn`] lends the mob.
+pub fn mob_spawn_part(m: &mut MobData) {
+    let bonus = m.random.triangle(0.0, 0.114_850_000_000_000_01);
+    m.attrs.follow_range *= 1.0 + bonus;
+    m.nav.update_max_visited_nodes(m.attrs.follow_range);
+    m.spawn_bonus = bonus;
+    m.left_handed = m.random.next_float() < 0.05;
+}
+
 fn finalize_spawn_inner(m: &mut MobData, ctx: &mut fam::SpawnContext<'_>) {
     if m.kind == Kind::CaveSpider
         || m.kind == Kind::Axolotl && ctx.reason == fam::SpawnReason::Bucket
@@ -233,15 +243,14 @@ fn finalize_spawn_inner(m: &mut MobData, ctx: &mut fam::SpawnContext<'_>) {
         return;
     }
     // `Mob.finalizeSpawn`: follow range bonus and left-handedness; the kinds that call
-    // `super.finalizeSpawn` after their own draws run it last.
-    let mob_part = |m: &mut MobData| {
-        let bonus = m.random.triangle(0.0, 0.114_850_000_000_000_01);
-        m.attrs.follow_range *= 1.0 + bonus;
-        m.nav.update_max_visited_nodes(m.attrs.follow_range);
-        m.spawn_bonus = bonus;
-        m.left_handed = m.random.next_float() < 0.05;
-    };
+    // `super.finalizeSpawn` after their own draws run it last, the kinds with draws on both
+    // sides of it run it themselves.
+    let mob_part = mob_spawn_part;
     if !m.kind.classic() {
+        if fam::mob_spawn_part_inside(m.kind) {
+            fam::finalize_spawn(m, ctx);
+            return;
+        }
         let last = fam::mob_spawn_part_last(m.kind);
         if !last {
             mob_part(m);

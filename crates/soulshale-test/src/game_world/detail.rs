@@ -212,11 +212,15 @@ pub(crate) fn entity_detail(
         .filter(|m| m.kind.family() != soulshale_game::mob::Family::Decor)
     {
         d.insert("rng".into(), json!(m.random.state()));
-        // `Mob.getTarget()` (`asValidTarget`): no creative or spectator player.
-        if let Some(t) = m
-            .target
-            .filter(|&t| ents.player(t).is_none_or(|p| !p.unseen_or_creative()))
-        {
+        // `Mob.getTarget()` (`asValidTarget`): no creative or spectator player, and none
+        // `canAttack` turns down for being dead.
+        if let Some(t) = m.target.filter(|&t| {
+            ents.player(t)
+                .is_none_or(|p| !p.unseen_or_creative() && !p.survival.is_dead_or_dying())
+                && ents
+                    .mob(t)
+                    .is_none_or(soulshale_game::mob::MobData::is_alive)
+        }) {
             let name = name_of(t).unwrap_or_else(|| {
                 ents.store
                     .get(t)
