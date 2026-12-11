@@ -457,8 +457,19 @@ public final class ScenarioRecorder {
         features.add(f.getAsString());
       }
     }
+    // `"hardcore": true`: a hardcore world (hard difficulty, a death respawns as a spectator).
+    boolean hardcore = scenario.has("hardcore") && scenario.get("hardcore").getAsBoolean();
+    if (hardcore && !dimensions) {
+      throw new IllegalArgumentException("\"hardcore\" needs \"dimensions\"");
+    }
+    // `"server"` (session replays): the recorded server's settings (`ParityServer`).
+    ParityServer.NEXT_SETTINGS.set(
+        scenario.has("server") && scenario.get("server").isJsonObject()
+            ? scenario.getAsJsonObject("server")
+            : null);
     ParityServer server =
-        ParityServer.start(dir, seed, layers, biome, true, datapack, normalEnd, features);
+        ParityServer.start(
+            dir, seed, layers, biome, true, datapack, normalEnd, features, hardcore);
     ScenarioEntities entities = null;
     // The checkpoint (#392), written once the server has stopped and saved its world.
     Path checkpointTo = null;

@@ -33,10 +33,16 @@ const COMMAND_STORAGE: &str = "command_storage";
 
 /// `CommandStorage`: compounds by id, saved per namespace as `<namespace>:command_storage`.
 #[derive(Debug, Default)]
-pub(crate) struct CommandStorage {
+pub struct CommandStorage {
     entries: BTreeMap<String, Compound>,
     /// Namespaces changed since the last save.
     dirty: BTreeSet<String>,
+}
+
+/// Swaps the server's command storage with `storage`: a headless world beside the server
+/// lends its own storage to the server's commands (the parity harness).
+pub fn swap_command_storage(global: &crate::Global, storage: &mut CommandStorage) {
+    std::mem::swap(&mut *global.systems.storage(), storage);
 }
 
 fn split_id(id: &str) -> (&str, &str) {

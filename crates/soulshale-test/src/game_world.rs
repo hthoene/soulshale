@@ -385,6 +385,8 @@ pub struct GameWorld {
     /// The scenario's own teams and scores; the command server has them while
     /// [`GameWorld::board_lent`].
     scoreboard: soulshale_game::scoreboard::Scoreboard,
+    /// The scenario's command storage, lent to the command server like the scoreboard.
+    command_storage: soulshale_server::CommandStorage,
     board_lent: bool,
 }
 
@@ -444,6 +446,9 @@ impl GameWorld {
             d => return Err(format!("unknown difficulty `{d}`")),
         };
         level.settings.difficulty = difficulty;
+        if let Some(max) = spec.server.max_chained_neighbor_updates {
+            level.settings.max_chained_neighbor_updates = max;
+        }
         // The world starts at day time 0 unless the scenario sets one; time advances with
         // `advance_time` (off by default). The environment holds the scenario's weather from
         // the start: without `advance_time` and `advance_weather` it is never computed again
@@ -482,6 +487,7 @@ impl GameWorld {
             clients: Vec::new(),
             network_names: Vec::new(),
             scoreboard: soulshale_game::scoreboard::Scoreboard::new(),
+            command_storage: soulshale_server::CommandStorage::default(),
             board_lent: false,
         };
         // A snapshot's missing chunks decorate one at a time in the recorder's order first
@@ -689,6 +695,18 @@ impl GameWorld {
         self.names.push((spec.uuid(index), spec.name.clone()));
         if spec.op {
             self.ops.push(id);
+        }
+        // `isUnderSpawnProtection` of a recorded server: around its spawn, only while it has
+        // operators, who are exempt.
+        let server = &self.spec.server;
+        if let Some([x, _, z]) = server.spawn
+            && server.operators
+            && server.spawn_protection > 0
+        {
+            self.level.settings.spawn_protection = soulshale_game::level::SpawnProtection {
+                area: Some((x, z, server.spawn_protection)),
+                operators: self.ops.clone(),
+            };
         }
         if spec.client {
             self.clients.push(Client {
@@ -931,17 +949,19 @@ fn apply_rules(
 }
 
 impl GameWorld {
-    /// Runs `f` with the scenario's scoreboard lent to the command server (other scenarios
-    /// wait meanwhile).
+    /// Runs `f` with the scenario's scoreboard and command storage lent to the command server
+    /// (other scenarios wait meanwhile).
     fn with_board<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
         let global = command_server();
         let _lending = BOARD_LENDING
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         soulshale_server::swap_scoreboard(global, &mut self.scoreboard);
+        soulshale_server::swap_command_storage(global, &mut self.command_storage);
         self.board_lent = true;
         let r = f(self);
         self.board_lent = false;
+        soulshale_server::swap_command_storage(global, &mut self.command_storage);
         soulshale_server::swap_scoreboard(global, &mut self.scoreboard);
         r
     }

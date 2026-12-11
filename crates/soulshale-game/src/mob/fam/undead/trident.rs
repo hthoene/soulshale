@@ -196,14 +196,29 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
         }
     } else {
         set_in_ground_time(&mut d, 0);
+        // The step and the rotation use the motion from the start of the tick; in water
+        // (`isInWater` of the last `baseTick`: never in the first tick) the inertia comes
+        // before the step, else after it.
+        let movement = velocity;
+        let in_water = d.life > 1
+            && crate::survival::blocks::fluid_contact(
+                &t.level.view(),
+                crate::survival::blocks::fluid_facts(),
+                aabb,
+                pos,
+            )
+            .in_water();
+        if in_water {
+            velocity = velocity * f64::from(0.99_f32);
+        }
         // A returning trident comes back handle first.
         let y_rot = if no_physics {
-            atan2_deg(-velocity.x, -velocity.z)
+            atan2_deg(-movement.x, -movement.z)
         } else {
-            atan2_deg(velocity.x, velocity.z)
+            atan2_deg(movement.x, movement.z)
         } as f32;
-        let hd = (velocity.x * velocity.x + velocity.z * velocity.z).sqrt();
-        let x_rot = atan2_deg(velocity.y, hd) as f32;
+        let hd = (movement.x * movement.x + movement.z * movement.z).sqrt();
+        let x_rot = atan2_deg(movement.y, hd) as f32;
         rot.x_rot = lerp_rotation(rot.x_rot, x_rot);
         rot.y_rot = lerp_rotation(rot.y_rot, y_rot);
         if !d.left_owner {
@@ -212,7 +227,7 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
                 .inflate(1.0, 1.0, 1.0);
             d.left_owner = crate::mob::projectile::outside_owner_range(t.ents, owner, &grown);
         }
-        let to = pos + velocity;
+        let to = pos + movement;
         if no_physics {
             pos = to;
         } else {
@@ -291,8 +306,10 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
                 pos = to;
             }
         }
-        // `applyInertia`: tridents keep their speed in water (0.99) like in the air.
-        velocity = velocity * f64::from(0.99_f32);
+        // `applyInertia` in the air: tridents keep their speed in water (0.99) like in the air.
+        if !in_water {
+            velocity = velocity * f64::from(0.99_f32);
+        }
         if !no_physics && !d.in_ground && !no_gravity {
             // `applyGravity`: `movement.add(0, -gravity, 0)` (turns -0.0 into 0.0); nothing
             // without gravity (`NoGravity`).

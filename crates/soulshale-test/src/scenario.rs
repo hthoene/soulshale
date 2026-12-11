@@ -74,6 +74,12 @@
 //!   during the tick, normalized (`view`, see [`crate::client_view`]): entities added and
 //!   removed, boss bars, login and respawn (dimension changes), block changes in view, game
 //!   events, abilities and inventory slots. Default `false`.
+//! - `server` (session replays): the recorded server's `spawn_protection` around `spawn`
+//!   (`[x, y, z]`, only while it had `operators`), `allow_flight`,
+//!   `max_chained_neighbor_updates` and `entity_broadcast_range_percentage`, set alike on both
+//!   servers.
+//! - `hardcore`: with `dimensions`, the world is a hardcore world (`hardcore=true`: hard
+//!   difficulty, a death respawns as a spectator).
 //! - `end`: with `dimensions`, `"normal"` generates the End like a new Vanilla world (the
 //!   main island with its spikes and crystals) instead of flat; the dragon fight starts once a
 //!   player is there. Default `"flat"`.
@@ -251,6 +257,64 @@ use std::path::Path;
 use serde_json::Value;
 use soulshale_base::{BlockPos, ChunkPos};
 
+/// Server settings (`"server"`, written by session replays from the recorded server): what
+/// `server.properties` sets on a dedicated server, the same on both servers.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ServerSpec {
+    /// `spawn-protection` around `spawn` (0: none); only while the server has `operators`.
+    pub spawn_protection: i32,
+    /// Whether the server has operators (`isUnderSpawnProtection` protects nothing without).
+    pub operators: bool,
+    /// The world spawn (also set with `setworldspawn` by the scenario).
+    pub spawn: Option<[i32; 3]>,
+    /// `allow-flight`; `None` keeps the parity server's default (allowed).
+    pub allow_flight: Option<bool>,
+    /// `max-chained-neighbor-updates`; `None` keeps the default.
+    pub max_chained_neighbor_updates: Option<i32>,
+    /// `entity-broadcast-range-percentage`; `None` keeps the default (100).
+    pub entity_broadcast_range_percentage: Option<i32>,
+}
+
+impl ServerSpec {
+    fn parse(v: Option<&Value>) -> Result<ServerSpec, String> {
+        let Some(v) = v.filter(|v| !v.is_null()) else {
+            return Ok(ServerSpec::default());
+        };
+        let int = |key: &str| -> Result<Option<i32>, String> {
+            v.get(key)
+                .filter(|x| !x.is_null())
+                .map(|x| {
+                    x.as_i64()
+                        .and_then(|i| i32::try_from(i).ok())
+                        .ok_or_else(|| format!("server.{key}: not an integer"))
+                })
+                .transpose()
+        };
+        let spawn = match v.get("spawn").filter(|x| !x.is_null()) {
+            None => None,
+            Some(p) => {
+                let coord = |i: usize| {
+                    p.get(i)
+                        .and_then(Value::as_i64)
+                        .and_then(|c| i32::try_from(c).ok())
+                };
+                match (coord(0), coord(1), coord(2)) {
+                    (Some(px), Some(py), Some(pz)) => Some([px, py, pz]),
+                    _ => return Err("server.spawn: not [x, y, z]".to_owned()),
+                }
+            }
+        };
+        Ok(ServerSpec {
+            spawn_protection: int("spawn_protection")?.unwrap_or(0),
+            operators: v.get("operators").and_then(Value::as_bool).unwrap_or(false),
+            spawn,
+            allow_flight: v.get("allow_flight").and_then(Value::as_bool),
+            max_chained_neighbor_updates: int("max_chained_neighbor_updates")?,
+            entity_broadcast_range_percentage: int("entity_broadcast_range_percentage")?,
+        })
+    }
+}
+
 /// The traced state of a position in a chunk that is not accessible.
 pub const UNLOADED: &str = "<unloaded>";
 
@@ -348,6 +412,10 @@ pub struct WorldSpec {
     pub view_events: bool,
     /// Whether the End generates like a new Vanilla world (`"end": "normal"`).
     pub normal_end: bool,
+    /// Whether the world is a hardcore world (`"hardcore": true`).
+    pub hardcore: bool,
+    /// Server settings of a recorded session (`"server"`).
+    pub server: ServerSpec,
     /// Experimental feature flags of the world (`"features"`).
     pub features: Vec<String>,
     /// Whether frames hold the region's block entities (`"block_entities": true`, #244).
@@ -885,8 +953,9 @@ impl Scenario {
             Some("normal") => true,
             Some(other) => return Err(format!("unknown \"end\" {other}: flat or normal")),
         };
-        if (client_view || normal_end) && !dimensions {
-            return Err("\"client_view\" and \"end\" need \"dimensions\"".to_owned());
+        let hardcore = v.get("hardcore").and_then(Value::as_bool).unwrap_or(false);
+        if (client_view || normal_end || hardcore) && !dimensions {
+            return Err("\"client_view\", \"end\" and \"hardcore\" need \"dimensions\"".to_owned());
         }
         let ops = |key: &str, actions: bool| -> Result<Vec<Op>, String> {
             v.get(key)
@@ -1000,6 +1069,8 @@ impl Scenario {
                 client_waypoints,
                 view_events,
                 normal_end,
+                hardcore,
+                server: ServerSpec::parse(v.get("server"))?,
                 features,
             },
             min,

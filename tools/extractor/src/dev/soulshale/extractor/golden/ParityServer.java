@@ -99,6 +99,61 @@ public final class ParityServer extends MinecraftServer {
   /** Runs every queued task at once, also those Vanilla holds back for a few ticks. */
   private boolean runEveryTask;
 
+  /**
+   * The server settings of the next server this thread starts ({@code "server"} of a scenario,
+   * from a recorded session): {@code spawn_protection} around the world spawn while {@code
+   * operators}, {@code allow_flight}, {@code max_chained_neighbor_updates}, {@code
+   * entity_broadcast_range_percentage}; {@code null} keeps the defaults.
+   */
+  public static final ThreadLocal<com.google.gson.JsonObject> NEXT_SETTINGS = new ThreadLocal<>();
+
+  private final com.google.gson.JsonObject settings = NEXT_SETTINGS.get();
+
+  private boolean has(String key) {
+    return settings != null && settings.has(key) && !settings.get(key).isJsonNull();
+  }
+
+  @Override
+  public boolean allowFlight() {
+    return has("allow_flight") ? settings.get("allow_flight").getAsBoolean() : super.allowFlight();
+  }
+
+  @Override
+  public int getMaxChainedNeighborUpdates() {
+    return has("max_chained_neighbor_updates")
+        ? settings.get("max_chained_neighbor_updates").getAsInt()
+        : super.getMaxChainedNeighborUpdates();
+  }
+
+  @Override
+  public int getScaledTrackingDistance(int range) {
+    return has("entity_broadcast_range_percentage")
+        ? settings.get("entity_broadcast_range_percentage").getAsInt() * range / 100
+        : super.getScaledTrackingDistance(range);
+  }
+
+  /** {@code DedicatedServer.isUnderSpawnProtection} with the recorded server's settings. */
+  @Override
+  public boolean isUnderSpawnProtection(
+      ServerLevel level,
+      net.minecraft.core.BlockPos pos,
+      net.minecraft.world.entity.player.Player player) {
+    int radius = has("spawn_protection") ? settings.get("spawn_protection").getAsInt() : 0;
+    boolean operators =
+        !getPlayerList().getOps().isEmpty()
+            || (has("operators") && settings.get("operators").getAsBoolean());
+    var respawn = level.getRespawnData();
+    if (radius <= 0
+        || level.dimension() != respawn.dimension()
+        || !operators
+        || getPlayerList().isOp(player.nameAndId())) {
+      return false;
+    }
+    net.minecraft.core.BlockPos spawn = respawn.pos();
+    int dist = Math.max(Math.abs(pos.getX() - spawn.getX()), Math.abs(pos.getZ() - spawn.getZ()));
+    return dist <= radius;
+  }
+
   private ParityServer(
       Thread thread,
       LevelStorageSource.LevelStorageAccess access,
@@ -183,6 +238,24 @@ public final class ParityServer extends MinecraftServer {
       boolean normalEnd,
       List<String> features)
       throws Exception {
+    return start(dir, seed, layers, biome, flatOthers, datapack, normalEnd, features, false);
+  }
+
+  /**
+   * Like {@link #start(Path, long, List, String, boolean, Path, boolean, List)}; with {@code
+   * hardcore} the new world is a hardcore world.
+   */
+  public static ParityServer start(
+      Path dir,
+      long seed,
+      List<Layer> layers,
+      String biome,
+      boolean flatOthers,
+      Path datapack,
+      boolean normalEnd,
+      List<String> features,
+      boolean hardcore)
+      throws Exception {
     Files.createDirectories(dir);
     LevelStorageSource.LevelStorageAccess access =
         LevelStorageSource.createDefault(dir).validateAndCreateAccess("world");
@@ -204,7 +277,8 @@ public final class ParityServer extends MinecraftServer {
     }
     PackRepository packs = ServerPacksSource.createPackRepository(access);
     packs.reload();
-    WorldStem stem = loadStem(packs, seed, layers, biome, flatOthers, normalEnd, features);
+    WorldStem stem =
+        loadStem(packs, seed, layers, biome, flatOthers, normalEnd, features, hardcore);
     ParityServer server = new ParityServer(Thread.currentThread(), access, packs, stem);
     if (!server.initServer()) {
       throw new IllegalStateException("parity server failed to start");
@@ -215,7 +289,7 @@ public final class ParityServer extends MinecraftServer {
   /** The Vanilla data pack and world settings, loaded like {@code WorldLoader} does at start. */
   public static WorldStem loadStem(
       PackRepository packs, long seed, List<Layer> layers, String biome) throws Exception {
-    return loadStem(packs, seed, layers, biome, false, false, List.of());
+    return loadStem(packs, seed, layers, biome, false, false, List.of(), false);
   }
 
   /** The Nether of the scenarios: bedrock and netherrack up to y 3. */
@@ -233,7 +307,8 @@ public final class ParityServer extends MinecraftServer {
       String biome,
       boolean flatOthers,
       boolean normalEnd,
-      List<String> features)
+      List<String> features,
+      boolean hardcore)
       throws Exception {
     WorldDataConfiguration config = WorldDataConfiguration.DEFAULT;
     if (!features.isEmpty()) {
@@ -260,7 +335,14 @@ public final class ParityServer extends MinecraftServer {
     }
     LevelSettings settings =
         new LevelSettings(
-            "Parity", GameType.CREATIVE, LevelSettings.DifficultySettings.DEFAULT, false, config);
+            "Parity",
+            GameType.CREATIVE,
+            new LevelSettings.DifficultySettings(
+                LevelSettings.DifficultySettings.DEFAULT.difficulty(),
+                hardcore,
+                LevelSettings.DifficultySettings.DEFAULT.locked()),
+            false,
+            config);
     WorldLoader.InitConfig init =
         new WorldLoader.InitConfig(
             new WorldLoader.PackConfig(packs, config, false, true),

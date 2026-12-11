@@ -316,10 +316,19 @@ impl ServerWorld {
             format!(
                 "level-seed={}\nview-distance={}\nsimulation-distance={VIEW_DISTANCE}\n\
                  online-mode=false\nmax-tick-time=-1\npause-when-empty-seconds=0\n\
-                 spawn-protection=0\ngamemode=survival\ngenerate-structures={}\n",
+                 spawn-protection={}\ngamemode=survival\ngenerate-structures={}\nhardcore={}\n\
+                 {}max-chained-neighbor-updates={}\n\
+                 entity-broadcast-range-percentage={}\n",
                 spec.seed,
                 spec.view_distance,
-                spec.snapshot.is_none()
+                spec.server.spawn_protection,
+                spec.snapshot.is_none(),
+                spec.hardcore,
+                spec.server
+                    .allow_flight
+                    .map_or_else(String::new, |a| format!("allow-flight={a}\n")),
+                spec.server.max_chained_neighbor_updates.unwrap_or(1_000_000),
+                spec.server.entity_broadcast_range_percentage.unwrap_or(100),
             ),
         )
         .map_err(io)?;
