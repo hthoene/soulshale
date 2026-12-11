@@ -21,6 +21,7 @@ use crate::mth::{
 };
 use crate::noise::Noise;
 use crate::volume::DensityVolume;
+use wide::f32x4;
 
 mod volume;
 #[allow(
@@ -430,51 +431,21 @@ fn select_in_range(
 ) {
     let len = out.len();
     let (input, other) = (&input[..len], &other[..len]);
-    let mut i = 0;
-    #[cfg(target_arch = "x86_64")]
-    {
-        use std::arch::x86_64::{
-            _mm_and_ps, _mm_andnot_ps, _mm_cmpge_ps, _mm_cmplt_ps, _mm_loadu_ps, _mm_or_ps,
-            _mm_set1_ps, _mm_storeu_ps,
-        };
-        // SAFETY: SSE is part of every x86-64 target; every access covers `i..i + 4` with
-        // `i + 4 <= len`, the length of all three slices.
-        unsafe {
-            let (min, max) = (_mm_set1_ps(min_inclusive), _mm_set1_ps(max_exclusive));
-            while i + 4 <= len {
-                let x = _mm_loadu_ps(input.as_ptr().add(i));
-                // All ones where `x >= min && x < max` (false for NaN, as the scalar test).
-                let keep = _mm_and_ps(_mm_cmpge_ps(x, min), _mm_cmplt_ps(x, max));
-                let kept = _mm_and_ps(keep, _mm_loadu_ps(out.as_ptr().add(i)));
-                let taken = _mm_andnot_ps(keep, _mm_loadu_ps(other.as_ptr().add(i)));
-                _mm_storeu_ps(out.as_mut_ptr().add(i), _mm_or_ps(kept, taken));
-                i += 4;
-            }
-        }
+    let (out4, out_rest) = out.as_chunks_mut::<4>();
+    let (input4, input_rest) = input.as_chunks::<4>();
+    let (other4, other_rest) = other.as_chunks::<4>();
+    let (min, max) = (f32x4::splat(min_inclusive), f32x4::splat(max_exclusive));
+    for ((out, &input), &other) in out4.iter_mut().zip(input4).zip(other4) {
+        let x = f32x4::new(input);
+        // All ones where `x >= min && x < max` (false for NaN, as the scalar test).
+        let keep = x.simd_ge(min) & x.simd_lt(max);
+        *out = keep
+            .bitselect(f32x4::new(*out), f32x4::new(other))
+            .to_array();
     }
-    #[cfg(target_arch = "aarch64")]
-    {
-        use std::arch::aarch64::{
-            vandq_u32, vbslq_f32, vcgeq_f32, vcltq_f32, vdupq_n_f32, vld1q_f32, vst1q_f32,
-        };
-        // SAFETY: NEON is part of every aarch64 target; every access covers `i..i + 4` with
-        // `i + 4 <= len`, the length of all three slices.
-        unsafe {
-            let (min, max) = (vdupq_n_f32(min_inclusive), vdupq_n_f32(max_exclusive));
-            while i + 4 <= len {
-                let x = vld1q_f32(input.as_ptr().add(i));
-                // All ones where `x >= min && x < max` (false for NaN, as the scalar test).
-                let keep = vandq_u32(vcgeq_f32(x, min), vcltq_f32(x, max));
-                let kept = vld1q_f32(out.as_ptr().add(i));
-                let taken = vld1q_f32(other.as_ptr().add(i));
-                vst1q_f32(out.as_mut_ptr().add(i), vbslq_f32(keep, kept, taken));
-                i += 4;
-            }
-        }
-    }
-    for i in i..len {
-        if !in_range(input[i], min_inclusive, max_exclusive) {
-            out[i] = other[i];
+    for ((out, &input), &other) in out_rest.iter_mut().zip(input_rest).zip(other_rest) {
+        if !in_range(input, min_inclusive, max_exclusive) {
+            *out = other;
         }
     }
 }
