@@ -350,7 +350,7 @@ output_by_pointer!(PlayerInfo, PlayerState, PlayTimes, PlayerPosition);
 
 interface! {
     /// Online players.
-    pub interface Players = "soulshale.players" (1, 12), export soulshale_players {
+    pub interface Players = "soulshale.players" (1, 13), export soulshale_players {
         /// The online players.
         fn online(plugin: PluginId) -> Each<Uuid> [global];
         /// The UUID of an online player by name (case-insensitive); [`status::NOT_FOUND`] for
@@ -516,6 +516,16 @@ interface! {
         /// them. Nothing changes for a player without saved data. Reads the file on the
         /// calling thread. [`status::NOT_FOUND`] for a player not in this world.
         fn load_data(ctx: Ctx, player: Uuid) [write(player)];
+
+        /// Since 1.13. The player's own client sees the player anew (Paper's
+        /// `CraftPlayer.refreshPlayer`): with `respawn` it first respawns into the same world
+        /// keeping all data (a new client player, which shows the current profile's skin) and
+        /// gets its place again (a teleport without event, the player does not move); then,
+        /// with or without `respawn`, its world's spawn point, difficulty, border, time and
+        /// weather, its abilities, health, food and experience, inventory
+        /// and selected slot, effects, operator level and commands, and its vehicle. Without
+        /// `respawn` it repairs the client after a plugin sent its own respawn packet.
+        fn refresh(ctx: Ctx, player: Uuid, respawn: Bool) [write(player)];
     }
 }
 
