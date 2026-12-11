@@ -1,5 +1,5 @@
-//! `server.properties`: Vanilla's keys with Vanilla's meaning and defaults, in Java's
-//! `.properties` format.
+//! `server.properties`: Vanilla's keys with Vanilla's meaning and defaults (the `motd` aside),
+//! in Java's `.properties` format.
 //!
 //! Like Vanilla, the file is written back on start with every known key, so admins see all
 //! options. Unknown keys are kept.
@@ -337,8 +337,9 @@ properties! {
     max_tick_time: i64 = "max-tick-time", 60_000;
     /// Maximum world border radius.
     max_world_size: i32 = "max-world-size", 29_999_984, range = [1, 29_999_984];
-    /// Message of the day in the server list.
-    motd: String = "motd", "A Minecraft Server".to_owned();
+    /// Message of the day in the server list. Soulshale's own default; an existing value in
+    /// `server.properties` is kept as it is.
+    motd: String = "motd", "A Soulshale Server".to_owned();
     /// Packets larger than this many bytes are compressed; -1 disables compression.
     network_compression_threshold: i32 = "network-compression-threshold", 256;
     /// Authenticate players with Mojang.
@@ -513,4 +514,33 @@ fn escape(s: &str, is_key: bool) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    /// A fresh `server.properties` gets Soulshale's MOTD; a value already in the file, even
+    /// Vanilla's default, is never replaced.
+    #[test]
+    fn default_motd_only_fills_a_missing_key() {
+        let dir = std::env::temp_dir().join(format!("soulshale-motd-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(crate::PROPERTIES_FILE);
+
+        let fresh = crate::load_properties(&path, true).unwrap();
+        assert_eq!(fresh.motd, "A Soulshale Server");
+        let written = fs::read_to_string(&path).unwrap();
+        assert!(written.contains("\nmotd=A Soulshale Server\n"), "{written}");
+
+        for kept in ["A Minecraft Server", "My server"] {
+            fs::write(&path, format!("motd={kept}\n")).unwrap();
+            let loaded = crate::load_properties(&path, true).unwrap();
+            assert_eq!(loaded.motd, kept);
+            let written = fs::read_to_string(&path).unwrap();
+            assert!(written.contains(&format!("\nmotd={kept}\n")), "{written}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
