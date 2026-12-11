@@ -980,7 +980,15 @@ write_if_changed /usr/local/bin/soulshale-bench 755 <<'EOF'
 #                                  are), so the bots never take CPU time from the server
 #   lock <owner>                   waits for the benchmark lock (/run/soulshale-bench.lock), prints
 #                                  "busy <owner>" while another run holds it, then "locked", and
-#                                  holds it until stdin closes (xtask bench and loadtest take it)
+#                                  holds it until stdin closes (xtask bench and loadtest take it);
+#                                  stops the background work first (`yield`) and refuses the lock
+#                                  when it does not stop; starts it again afterwards (`resume`)
+#   yield                          stops the units listed in /etc/soulshale-bench.yield (one per
+#                                  line: background work such as a Vanilla comparison worker that
+#                                  must not run during a benchmark); fails when one stays active
+#   resume                         starts them again when the lock is free and no run of the
+#                                  benchmark series is under way (soulshale-bench-resume.timer
+#                                  every 10 minutes, and after every lock and series tick)
 #   forceload <target> <radius> <timeout s>
 #                                  pre-generation with Vanilla commands over RCON (paper, vanilla):
 #                                  `tick freeze`, then `forceload add` over the chunks within
@@ -1000,6 +1008,8 @@ cmd=${1:?usage: soulshale-bench <command> [<target>] ...}
 shift
 target=${1:-}
 
+# The units that give way to every benchmark (`yield`, `resume`).
+yield_units() { grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' /etc/soulshale-bench.yield 2> /dev/null || true; }
 unit_of() {
     case $1 in
         soulshale) echo soulshale@30901.service ;;
@@ -1465,10 +1475,40 @@ print(json.dumps({"chunks": n}))
             echo "busy $(cat /run/soulshale-bench.owner 2> /dev/null)"
             flock 9
         fi
+        # The background work gives way for the whole run and comes back once the lock is
+        # released, also when the caller dies (ssh closes: SIGHUP).
+        trap 'exec 9>&-; "$0" resume || true' EXIT
+        trap 'exit 1' HUP INT TERM
+        if ! "$0" yield; then
+            echo "refused: background work still active, the run would be disturbed" >&2
+            exit 1
+        fi
         echo "${target:-unknown} since $(date -u '+%Y-%m-%d %H:%M UTC')" > /run/soulshale-bench.owner
         echo locked
         # The lock (fd 9) lives as long as this process: until the caller closes stdin.
         cat > /dev/null
+        ;;
+    yield)
+        for unit in $(yield_units); do
+            systemctl stop "$unit" 2> /dev/null || true
+        done
+        busy=
+        for unit in $(yield_units); do
+            systemctl is-active --quiet "$unit" && busy+=" $unit"
+        done
+        [ -z "$busy" ] || { echo "still active:$busy" >&2; exit 1; }
+        ;;
+    resume)
+        units=$(yield_units)
+        [ -n "$units" ] || exit 0
+        exec 8>> /run/soulshale-bench.lock
+        flock -n 8 || exit 0
+        if pid=$(cat /run/soulshale-bench.series 2> /dev/null) && [ -n "$pid" ] \
+            && kill -0 "$pid" 2> /dev/null; then
+            exit 0
+        fi
+        # shellcheck disable=SC2086
+        systemctl start --no-block $units
         ;;
     chunky)
         paper_global=/opt/paper-loadtest/config/paper-global.yml
@@ -1924,7 +1964,9 @@ flock -n 9 || exit 0
 # The reservation of the bench for this tick (see `soulshale-bench lock`); it ends with the tick.
 series=/run/soulshale-bench.series
 echo $$ > "$series"
-trap '[ "$(cat "$series" 2> /dev/null)" = $$ ] && rm -f "$series"' EXIT
+# The background work (`soulshale-bench yield`) is stopped while a tick works on a run and
+# comes back when the tick ends and the lock is free.
+trap '[ "$(cat "$series" 2> /dev/null)" = $$ ] && rm -f "$series"; exec 8>&-; soulshale-bench resume' EXIT
 # Waits until runs that took the lock before the reservation are done.
 wait_free() {
     local said=false
@@ -1963,6 +2005,7 @@ if [ ! -s "$state/current" ]; then
     rm -f "$state/force"
     echo "new run ${dir##*/} for dev ${sha:0:12}, sections $(paste -sd ' ' "$dir/sections.txt")"
 fi
+soulshale-bench yield || { echo "the background work does not stop: no run now"; exit 0; }
 dir=$(cat "$state/current")
 sha=$(cat "$dir/sha")
 code=$(cat "$dir/code")
@@ -2183,7 +2226,27 @@ OnBootSec=
 OnCalendar=
 OnCalendar=*-*-* 22..23,00..06:00/10:00 Europe/Berlin
 EOF
+# Starts the background work again (`soulshale-bench resume`) when a benchmark ended without
+# doing it (killed lock holder): only while the bench is free.
+write_if_changed /etc/systemd/system/soulshale-bench-resume.service <<'EOF'
+[Unit]
+Description=Start the background work again when the bench is free (soulshale-bench resume)
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/soulshale-bench resume
+EOF
+write_if_changed /etc/systemd/system/soulshale-bench-resume.timer <<'EOF'
+[Unit]
+Description=Start the background work again when the bench is free, every 10 minutes
+[Timer]
+OnBootSec=3min
+OnCalendar=*:5/10
+AccuracySec=10s
+[Install]
+WantedBy=timers.target
+EOF
     systemctl daemon-reload
+    systemctl enable --quiet --now soulshale-bench-resume.timer
     if [ "${SOULSHALE_BENCH_AUTO:-on}" = off ]; then
         # Stops only the timer: a series already running finishes its current tick.
         systemctl disable --quiet --now soulshale-bench-auto.timer
@@ -2477,6 +2540,23 @@ Environment=SOULSHALE_VERIFY_TERRAIN=32
 EOF
 done
 systemctl daemon-reload
+
+echo "== 128-MiB test server (Soulshale 30128: a release build under a small machine's limits)"
+# Deployed by hand (soulshale-deploy 30128 < release binary), not by soulshale-autodeploy. A real
+# unit (soulshale@30128 with this drop-in, enabled below when the instance exists), so it comes
+# back after a reboot: 128 MiB without swap, one CPU, low CPU weight; the rule profile comes from
+# its soulshale.toml (the template's SOULSHALE_PROFILE is dropped).
+install -d /etc/systemd/system/soulshale@30128.service.d
+write_if_changed /etc/systemd/system/soulshale@30128.service.d/small.conf <<'EOF'
+[Service]
+Environment=
+Environment=RUST_BACKTRACE=1
+MemoryMax=128M
+MemorySwapMax=0
+CPUQuota=100%
+CPUWeight=20
+Restart=on-failure
+EOF
 
 echo "== replay viewer (Soulshale 30101: watch recorded sessions, #386)"
 # Whitelisted test accounts (OP 4) watch the recorded sessions of 30100 and 30001 as spectators:
@@ -3288,6 +3368,28 @@ sha=
 log() {
     printf '%s %s %s\n' "$(date '+%F %T')" "${sha:0:12}" "$*" | tee -a "$logfile"
 }
+# Test servers that would not come back after a reboot: every service listening on a TCP port in
+# 30000-30999 must be an enabled unit file, not a transient (systemd-run) or disabled unit or a
+# process in a login session. 30900/30901 only run during benchmarks; hosted servers are started
+# by soulshale-agent.
+unit_warnings() {
+    local port pid unit state
+    ss -Hltnp 2> /dev/null | awk '{print $4, $NF}' | while read -r addr proc; do
+        port=${addr##*:}
+        [[ "$port" =~ ^30[0-9]{3}$ ]] && [ "$port" != 30900 ] && [ "$port" != 30901 ] || continue
+        pid=$(grep -o 'pid=[0-9]*' <<< "$proc" | head -n 1 | cut -d= -f2)
+        [ -n "$pid" ] || continue
+        unit=$(ps -o unit= -p "$pid" 2> /dev/null | tr -d ' ')
+        echo "$port ${unit:-?}"
+    done | sort -u -k2,2 | while read -r port unit; do
+        case $unit in soulshale-hosted@*) continue ;; esac
+        state=$(systemctl is-enabled "$unit" 2> /dev/null)
+        case $state in
+            enabled | indirect | alias) ;;
+            *) echo "port $port: $unit is ${state:-not a unit file}, it would not start after a reboot" ;;
+        esac
+    done
+}
 
 case "${1:-run}" in
     status)
@@ -3302,10 +3404,11 @@ case "${1:-run}" in
                 grep -c 'Terrain self-check')"
         done
         echo "terrain self-check mismatches (24 h):$checks"
+        unit_warnings | sed 's/^/WARNING: /'
         tail -n "${2:-15}" "$logfile" 2> /dev/null
         exit 0
         ;;
-    run) ;;
+    run) unit_warnings | while read -r w; do log "WARNING: $w"; done ;;
     *)
         echo "usage: soulshale-autodeploy [run | status [<lines>]]" >&2
         exit 2
@@ -4030,6 +4133,7 @@ for dir in /opt/soulshale/30[0-9][0-9][0-9]; do
     esac
 done
 systemctl enable --quiet --now soulshale-autodeploy.timer
+[ -x /opt/soulshale/30128/soulshale ] && systemctl enable --quiet soulshale@30128.service
 # A new auto-deployed instance gets the deployed dev binary of 30001 right away, not only with
 # the next green dev commit.
 for port in 30100 30101; do
