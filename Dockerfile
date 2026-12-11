@@ -129,7 +129,7 @@ RUN mkdir -p /rootfs/data /rootfs/tmp /rootfs/bin && chown 10001:10001 /rootfs/d
 
 FROM busybox:stable-musl@sha256:3c6ae8008e2c2eedd141725c30b20d9c36b026eb796688f88205845ef17aa213 AS busybox
 
-# The glibc files soulshale-gnu and the Bukkit layer's Java runtime load, from Debian of the
+# The glibc files soulshale-gnu and the Open Bukkit Layer's Java runtime load, from Debian of the
 # target platform. Only copied, nothing runs, so no emulation.
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS debian
 FROM scratch AS glibc-amd64

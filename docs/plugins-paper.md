@@ -2,7 +2,7 @@
 
 [Plugin development](plugins.md) › Coming from Paper
 
-Paper and Spigot plugins run unchanged on the Bukkit layer ([Paper and Spigot
+Paper and Spigot plugins run unchanged on the Open Bukkit Layer ([Paper and Spigot
 plugins](plugins.md#paper-and-spigot-plugins)). For native plugins, these are the counterparts
 of Paper's API:
 
@@ -35,5 +35,5 @@ of Paper's API:
 | Adventure components, MiniMessage | `Text`, `text!` markup |
 
 Not covered yet: maps, villager trades as an API, per-player scoreboards, fake blocks and hidden
-entities per player, resource packs, the server list ping; the Bukkit layer covers them for
+entities per player, resource packs, the server list ping; the Open Bukkit Layer covers them for
 Paper plugins.

@@ -53,6 +53,6 @@ an option Soulshale does not have).
 
 ## Plugins
 
-Paper and Spigot plugins in `plugins/` run on the Bukkit layer as on any Soulshale server
-(`plugins.bukkit.auto-setup` installs it on the first start, see [plugins](plugins.md)). The log
+Paper and Spigot plugins in `plugins/` run on the Open Bukkit Layer as on any Soulshale server
+(`plugins.openbukkit.auto-setup` installs it on the first start, see [plugins](plugins.md)). The log
 of the first start lists the plugin jars it found.

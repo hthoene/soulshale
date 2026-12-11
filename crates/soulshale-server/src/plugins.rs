@@ -38,7 +38,6 @@ mod blocks;
 mod body_props;
 mod bossbars;
 mod builtin_entries;
-mod bukkit_setup;
 mod chunk_batch;
 pub(crate) mod chunk_generator;
 mod chunk_requests;
@@ -72,6 +71,7 @@ mod mob_state_props;
 mod network;
 mod npcs;
 mod object_state_props;
+mod openbukkit;
 mod owners;
 mod packet_bridge;
 mod paper_props;
@@ -98,8 +98,6 @@ mod world_queries;
 mod worlds;
 
 pub(crate) use bedrock_forms::BedrockForms;
-pub(crate) use bukkit_setup::jars_allowed as bukkit_jars_allowed;
-pub(crate) use bukkit_setup::java_binary;
 pub(crate) use chunk_requests::tick_chunk_runtime;
 pub(crate) use chunk_state::PluginTickets;
 pub(crate) use client_events::{
@@ -107,6 +105,9 @@ pub(crate) use client_events::{
 };
 pub(crate) use data::registry_changes;
 pub(crate) use items::Stacks;
+pub(crate) use openbukkit::LAYER_ID as OPENBUKKIT_ID;
+pub(crate) use openbukkit::jars_allowed as bukkit_jars_allowed;
+pub(crate) use openbukkit::java_binary;
 pub(crate) use player_events::{
     game_mode_change, is_empty as text_is_empty, login, new_component, player_kick, player_message,
     plugin_game_mode, virtual_host,
@@ -117,7 +118,7 @@ pub(crate) use populators::with_populators;
 const BACKGROUND_PRIORITY: u32 = 1 << 20;
 
 /// Loads the plugins of `dir/plugins` with the `plugins.*` settings, with the packet tap the
-/// network layer asks about every packet. `prepared` runs when the Bukkit layer and its Java
+/// network layer asks about every packet. `prepared` runs when the Open Bukkit Layer and its Java
 /// runtime are installed, before the plugins load; its result is returned with them.
 pub(crate) fn load<T>(
     dir: &std::path::Path,
@@ -128,10 +129,10 @@ pub(crate) fn load<T>(
     let rules = &config.server.plugins;
     let mut skip = Vec::new();
     if rules.enabled {
-        if bukkit_setup::jars_allowed(&dir.join("plugins"), &config.server.bukkit) {
-            bukkit_setup::prepare(&dir.join("plugins"), &config.server.bukkit);
+        if openbukkit::jars_allowed(&dir.join("plugins"), &config.server.openbukkit) {
+            openbukkit::prepare(&dir.join("plugins"), &config.server.openbukkit);
         } else {
-            skip.push(bukkit_setup::LAYER_ID.to_owned());
+            skip.push(openbukkit::LAYER_ID.to_owned());
         }
     }
     let prepared = prepared();

@@ -871,7 +871,7 @@ fn serve(ctx: &Ctx, kind: Kind, name: &str, phase: Phase) -> Result<()> {
             cmd = Command::new(&ctx.soulshale);
             clean_env(&mut cmd);
             cmd.env("SOULSHALE_EULA", "true")
-                .env("SOULSHALE_PLUGINS__BUKKIT__AUTO_SETUP", "false");
+                .env("SOULSHALE_PLUGINS__OPENBUKKIT__AUTO_SETUP", "false");
             if let Some(f) = format {
                 cmd.env("SOULSHALE_STORAGE__WORLD_FORMAT", f);
             }

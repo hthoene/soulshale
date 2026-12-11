@@ -227,7 +227,7 @@ impl ServerBuilder {
 
         // Plugins load first: they register commands, events and slot providers. The Vanilla
         // data pack (downloaded and unpacked on the first start) is prepared meanwhile, once
-        // the Bukkit layer and its Java runtime are installed.
+        // the Open Bukkit Layer and its Java runtime are installed.
         let (plugins, packet_tap, vanilla) =
             crate::plugins::load(&dir, &config, &self.vanilla_pack, || {
                 crate::net::VanillaRoot::start(&self.vanilla_pack, &dir)

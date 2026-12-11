@@ -1242,7 +1242,7 @@ impl Inner {
 
 /// The warning when a start goes without a crashed plugin.
 const WITHOUT: &str = "WARNING: what it provides is off while players can join: with the \
-                       Bukkit layer every Paper/Spigot plugin, including protection, permission \
+                       Open Bukkit Layer every Paper/Spigot plugin, including protection, permission \
                        and login plugins. Stop the server if it must not run without them";
 
 fn canonical(path: &Path) -> PathBuf {

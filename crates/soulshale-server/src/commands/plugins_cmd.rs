@@ -1,5 +1,5 @@
 //! Paper's `plugins` (`pl`) and Bukkit's `version` (`ver`, `about`): the plugins of the server,
-//! native ones and those the Paper/Spigot layer hosts, and the version of the server or of a
+//! native ones and those the Open Bukkit Layer hosts, and the version of the server or of a
 //! plugin. Also the `plugins` field of Query.
 
 use soulshale_plugin_host::PluginEntry;

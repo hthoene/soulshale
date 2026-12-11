@@ -51,7 +51,7 @@ const MULTIVERSE_WORLDS: &str = "plugins/Multiverse-Core/worlds.yml";
 /// Where the original `server.properties` is kept before Soulshale writes it back.
 pub const BACKUP_DIR: &str = "soulshale-migration";
 
-/// The first line of the `bukkit.yml` the Bukkit layer writes into a Soulshale server folder.
+/// The first line of the `bukkit.yml` the Open Bukkit Layer writes into a Soulshale server folder.
 const OWN_BUKKIT_YML: &str = "Soulshale's own settings are in";
 
 /// Whether `dir` is the folder of a Bukkit, Spigot or Paper server. The `bukkit.yml` the Bukkit
@@ -310,8 +310,8 @@ fn success_log(
     let jars = plugin_jars(dir);
     if !jars.is_empty() {
         log.push(format!(
-            "plugins/: {} Paper/Spigot plugin(s) ({}) run on the Bukkit layer \
-             (plugins.bukkit.auto-setup installs it into plugins/bukkit/ if it is missing)",
+            "plugins/: {} Paper/Spigot plugin(s) ({}) run on the Open Bukkit Layer \
+             (plugins.openbukkit.auto-setup installs it into plugins/openbukkit/ if it is missing)",
             jars.len(),
             jars.join(", ")
         ));

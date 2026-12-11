@@ -181,7 +181,7 @@ impl SourceEntity {
 /// feedback, as Paper's `getBukkitSender`. `execute as` changes only the executing entity, so
 /// a player's command stays the player's (its messages and errors go to the player, with its
 /// permissions) whoever it runs as; the console, a function or a plugin running a command as
-/// an entity (a player too) gives `ENTITY`, which a Bukkit layer turns into a proxied sender
+/// an entity (a player too) gives `ENTITY`, which the Open Bukkit Layer turns into a proxied sender
 /// whose messages go to the console.
 fn plugin_sender_kind(kind: &SourceKind, entity: Option<&SourceEntity>) -> (u32, Option<u128>) {
     match (kind, entity) {

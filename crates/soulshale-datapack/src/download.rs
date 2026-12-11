@@ -1,4 +1,4 @@
-//! Progress lines for the downloads of the first start (Mojang's server jar, the Bukkit layer,
+//! Progress lines for the downloads of the first start (Mojang's server jar, the Open Bukkit Layer,
 //! the Java runtime), so a slow download never looks like a hung server.
 
 use std::io::Read;

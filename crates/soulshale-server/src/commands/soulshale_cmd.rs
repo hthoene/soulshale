@@ -372,14 +372,11 @@ struct ServerFacts {
     memory_limit: Option<u64>,
     cores: f64,
     plugins: usize,
-    /// Whether the Bukkit layer (a JVM inside the process) is enabled.
+    /// Whether the Open Bukkit Layer (a JVM inside the process) is enabled.
     jvm: bool,
     /// Bytes of freed memory the allocator keeps for reuse, if it tells.
     reserve: Option<u64>,
 }
-
-/// The plugin id of the Bukkit layer.
-const BUKKIT_LAYER: &str = "bukkit";
 
 /// A byte figure, or `unknown` where the system did not tell it.
 fn bytes_or_unknown(bytes: Option<u64>) -> String {
@@ -411,7 +408,7 @@ fn on_server(
                 .plugins
                 .plugins()
                 .iter()
-                .any(|id| id == BUKKIT_LAYER),
+                .any(|id| id == crate::plugins::OPENBUKKIT_ID),
             reserve: server.memory_reserve(),
         };
         let only_name = only.and_then(|w| server.global().dimensions.name(w).map(str::to_owned));
@@ -486,7 +483,7 @@ fn status(
     lines.push(lines_hover(mspt, &details));
     let mut memory = vec![format!("Peak: {}", bytes_or_unknown(process.peak))];
     if facts.jvm {
-        memory.push("Includes the Bukkit layer's JVM".to_owned());
+        memory.push("Includes the Open Bukkit Layer's JVM".to_owned());
     }
     lines.push(lines_hover(
         style::text(t(

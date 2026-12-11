@@ -1,11 +1,10 @@
-# The soulshale-bukkit release that `plugins.bukkit.auto-setup` installs for this Soulshale
+# The Open Bukkit Layer release that `plugins.openbukkit.auto-setup` installs for this Soulshale
 # version: a line `version <x.y.z>`, then the lines of the release's SHA256SUMS
-# (`<sha256>  soulshale-bukkit-<version>-<target>.tar.gz`; releases up to 0.1.8 name them
-# `vanillite-bukkit-...`, from before the rename). A target without a line gets a log
+# (`<sha256>  openbukkit-<version>-<target>.tar.gz`). A target without a line gets a log
 # line that says how to build and install the layer by hand. The line `java <release>` is
 # `java` of the layer's plugin.toml, the oldest Java the layer runs on: auto-setup and the
 # server jar read it from here, no other place names it.
-# Written by scripts/release/pin-bukkit-layer.sh <version> (checks the release's attestation).
+# Written by scripts/release/pin-openbukkit.sh <version> (checks the release's attestation).
 version 0.1.30
 java 25
 1c92f40258a173cb1bf75005927c311a2bed945b9d21731b6320fd25d77d1fe3  soulshale-bukkit-0.1.30-aarch64-apple-darwin.tar.gz

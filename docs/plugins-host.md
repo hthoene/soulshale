@@ -82,7 +82,7 @@ Every function has a tier, listed in
 | common | entities, blocks, chunks, items, inventories, scoreboard, bossbars, recipes, advancements, ai, network, slots, maps, raids, loot, worldgen | The rest of the Vanilla game. |
 | extension | hosting, bedrock, plus single functions of the other tiers | Features only some servers have: operator tools (maintenance, restarts, backups, pre-generation), `server_rule`, chunk captures and queued chunk I/O, multi-version client info. |
 
-The Bukkit layer needs, **to start**:
+The Open Bukkit Layer needs, **to start**:
 
 - data (the configuration store);
 - lifecycle (`data_dir`);
@@ -118,7 +118,7 @@ scoreboard. Without the rest, only the Bukkit methods that use it fail, with
 ## Owners, contexts and threads
 
 - `[global]` functions may be called from **any thread**, including plugin threads (the
-  Bukkit layer's JVM). They answer from server-wide state, which may be up to one tick old.
+  Open Bukkit Layer's JVM). They answer from server-wide state, which may be up to one tick old.
 - `[read(x)]` and `[write(x)]` take the `Ctx` of a callback. A host may accept any live context
   that can reach the subject `x`, which is simplest for a single-threaded server. `WRONG_OWNER`
   is the refusal a multithreaded host gives when the context's owner does not own `x`. A
@@ -132,7 +132,7 @@ scoreboard. Without the rest, only the Bukkit methods that use it fail, with
   | `WORLD`, `REGION`, `ENTITY` | During the owning world's turn. |
   | `BACKGROUND` | On a background thread. |
 
-  Plugins with `EXCLUSIVE_LIFECYCLE` (the Bukkit layer) need `EXCLUSIVE`. A single-threaded
+  Plugins with `EXCLUSIVE_LIFECYCLE` (the Open Bukkit Layer) need `EXCLUSIVE`. A single-threaded
   server can run every owner on its main thread.
 - Threading of a plugin: `threading = "concurrent"` in `plugin.toml`, or the `CONCURRENT` flag
   in its `PluginInfo` (ABI 1.2). Without either, the plugin is *serialized*: the host never
@@ -158,7 +158,7 @@ server gives through `ServerHost::spawn_background`.
 - **Which kinds you fire.** List them in `events.fired_kinds` (events 1.25). `subscribe`
   answers `UNSUPPORTED` for a built-in kind you never fire, so plugins know at once that it never
   comes. With the crate, set `Settings::fired_events`.
-- **Dispatch contract (the Bukkit layer relies on it):**
+- **Dispatch contract (the Open Bukkit Layer relies on it):**
   - one event record per dispatch, passed unchanged to every handler;
   - handlers called in ascending priority, each exactly once;
   - `MONITOR` last;
@@ -193,11 +193,11 @@ server gives through `ServerHost::spawn_background`.
   - the protocol version;
   - the server software's name and version.
 
-  The Bukkit layer reports these to plugins (`Bukkit.getName()`, `getDataVersion()`). With the
+  The Open Bukkit Layer reports these to plugins (`Bukkit.getName()`, `getDataVersion()`). With the
   crate, set `Settings::game` and `Settings::data_version`.
 - Block states: a block type's states have consecutive ids, starting at
   `BlockTypeInfo.first_state` (data 1.8). WorldEdit relies on it through the layer.
-- Files: the Bukkit layer reads `server.properties` and writes `bukkit.yml`, `commands.yml` and
+- Files: the Open Bukkit Layer reads `server.properties` and writes `bukkit.yml`, `commands.yml` and
   `config/` in the working directory. Run the server with its server folder as the working
   directory.
 
@@ -226,5 +226,5 @@ After the server started, the plugin's data folder holds two files:
   - answers *wrongly*: `PANICKED` or a status the ABI does not know.
 
 A host is conformant when no call crashed it and the *wrong* column is zero everywhere. The
-served share of the core tier says how far the Bukkit layer gets. The kit checks that every
+served share of the core tier says how far the Open Bukkit Layer gets. The kit checks that every
 function answers, not that the answers are right. Run real plugins for that.

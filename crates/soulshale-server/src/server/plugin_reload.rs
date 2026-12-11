@@ -34,16 +34,16 @@ impl Server {
         Ok(())
     }
 
-    /// `plugins.bukkit.pins` before hosted plugins load from disk: refused when a jar in
+    /// `plugins.openbukkit.pins` before hosted plugins load from disk: refused when a jar in
     /// `plugins/` is not pinned (the log names it), as at the start.
     pub(crate) fn hosted_jars_pinned(&self) -> Result<(), String> {
         if crate::plugins::bukkit_jars_allowed(
             self.global.plugins.dir(),
-            &self.config.server.bukkit,
+            &self.config.server.openbukkit,
         ) {
             Ok(())
         } else {
-            Err("a plugin jar is not in plugins.bukkit.pins (see the server log)".into())
+            Err("a plugin jar is not in plugins.openbukkit.pins (see the server log)".into())
         }
     }
 

@@ -4,8 +4,8 @@
 //! whether Soulshale behaves correctly afterwards.
 //!
 //! A base folder is made once: a Soulshale server (default profile) with a Bukkit plugin
-//! (Chunky from Modrinth, or `--plugin <jar>`) and the Bukkit layer installed by
-//! `plugins.bukkit.auto-setup`, whose player `bot00000` (the load bot) visited the Nether and
+//! (Chunky from Modrinth, or `--plugin <jar>`) and the Open Bukkit Layer installed by
+//! `plugins.openbukkit.auto-setup`, whose player `bot00000` (the load bot) visited the Nether and
 //! the End, got 7 diamonds and is an operator. Each dimension holds a gold block marker at a
 //! forceloaded position. Every scenario copies the base folder, applies its action, starts
 //! the server and checks: it starts (or refuses with an error naming the problem, where that
@@ -241,8 +241,8 @@ fn run_scenario(ctx: &Ctx, sc: &Scenario) -> Outcome {
         } else {
             for heavy in [
                 "cache",
-                "plugins/bukkit/runtime",
-                "plugins/bukkit/libraries",
+                "plugins/openbukkit/runtime",
+                "plugins/openbukkit/libraries",
                 "libraries",
                 "versions",
             ] {
