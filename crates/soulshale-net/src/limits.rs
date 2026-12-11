@@ -551,6 +551,39 @@ impl ByteBudget {
     }
 }
 
+impl ByteBudget {
+    /// How long until the budget is no longer overdrawn.
+    fn overdrawn_for(&self) -> Duration {
+        Duration::try_from_secs_f64((-self.tokens).max(0.0) / self.rate).unwrap_or(Duration::ZERO)
+    }
+}
+
+/// Takes `bytes` from `budget` (none: no limit); false when the client sent more than allowed.
+/// A `patient` connection (an operator's, [`crate::ClientDetails::set_rate_exempt`]) waits
+/// until the budget allows the bytes instead: the client is read slower, not kicked.
+pub(crate) async fn admit_bytes(
+    budget: &mut Option<ByteBudget>,
+    bytes: usize,
+    patient: bool,
+) -> bool {
+    let Some(b) = budget.as_mut() else {
+        return true;
+    };
+    if b.take(bytes) {
+        return true;
+    }
+    if patient {
+        tokio::time::sleep(b.overdrawn_for()).await;
+    }
+    patient
+}
+
+/// The buckets an operator is exempt from (chat, commands, tab completion, plugin messages):
+/// Vanilla throttles chat and commands only for players who are no operator.
+pub(crate) const fn operator_exempt(bucket: Bucket) -> bool {
+    matches!(bucket, Bucket::Chat | Bucket::Command | Bucket::Payload)
+}
+
 /// Token buckets of one connection.
 #[derive(Debug)]
 pub struct RateLimiter {

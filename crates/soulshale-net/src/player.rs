@@ -5,7 +5,7 @@ use crate::outbound::Outbound;
 use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use tokio::sync::{Notify, oneshot};
 
@@ -170,6 +170,8 @@ pub struct ClientDetails {
     resumed: OnceLock<std::time::Duration>,
     received: AtomicU64,
     sent: Arc<crate::sent_log::SentLog>,
+    /// [`ClientDetails::set_rate_exempt`].
+    rate_exempt: AtomicBool,
 }
 
 impl ClientDetails {
@@ -181,7 +183,20 @@ impl ClientDetails {
             resumed: OnceLock::new(),
             received: AtomicU64::new(0),
             sent,
+            rate_exempt: AtomicBool::new(false),
         }
+    }
+
+    /// The game marks an operator (Vanilla's spam throttle exempts them too): chat, command
+    /// and plugin message volume never kicks it, and a burst beyond the inbound queue or the
+    /// inbound byte limit makes the connection read slower instead of kicking. Set at the join
+    /// and again whenever the player's permissions change.
+    pub fn set_rate_exempt(&self, exempt: bool) {
+        self.rate_exempt.store(exempt, Ordering::Relaxed);
+    }
+
+    pub(crate) fn rate_exempt(&self) -> bool {
+        self.rate_exempt.load(Ordering::Relaxed)
     }
 
     pub(crate) fn set_protocol(&self, protocol: i32) {
