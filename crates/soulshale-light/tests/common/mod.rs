@@ -121,7 +121,10 @@ impl fmt::Display for Stats {
 
 /// The light a chunk stored for a cell (`kind` as in [`Diff`]), read like [`World::compare`]
 /// reads it: a sky layer Vanilla did not save repeats the bottom row of the next layer above.
-#[allow(clippy::cast_sign_loss, reason = "a cell of the overworld's build height")]
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "a cell of the overworld's build height"
+)]
 pub fn stored_light(chunk: &ProtoChunk, kind: char, pos: [i32; 3]) -> u8 {
     let layer = ((pos[1] - MIN_Y) >> 4) as usize + 1;
     let (x, y, z) = (
