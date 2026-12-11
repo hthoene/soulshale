@@ -128,11 +128,11 @@ fn main() -> ExitCode {
 /// Waits until standard input has data; `false` once it belongs to a new process.
 #[cfg(unix)]
 fn stdin_ready(released: &AtomicBool) -> bool {
+    use std::os::fd::AsFd as _;
     loop {
         if released.load(Ordering::Acquire) {
             return false;
         }
-        use std::os::fd::AsFd as _;
         let stdin = std::io::stdin();
         let mut fds = [nix::poll::PollFd::new(
             stdin.as_fd(),

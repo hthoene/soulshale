@@ -140,6 +140,44 @@ fn main() -> ExitCode {
     }
 }
 
+/// What the previous program of this process handed over: players, the update note (unless
+/// this process has its own), the sleeping listener's sockets and the control socket. Drops
+/// the inheritance: the first thread starts after this.
+#[cfg(unix)]
+fn take_over(
+    inheritance: soulshale_base::inherit::Inheritance,
+    update_note: Option<String>,
+) -> TakenOver {
+    let taken = TakenOver {
+        handed: soulshale_net::handover::Package::inherited(&inheritance),
+        update_note: update_note.or_else(|| update::take_note(&inheritance)),
+        woken: sleep::woken(&inheritance),
+        control_inherited: control::inherited(&inheritance),
+    };
+    drop(inheritance);
+    taken
+}
+
+/// See [`take_over`].
+#[cfg(unix)]
+struct TakenOver {
+    handed: Option<Result<soulshale_net::handover::Package, String>>,
+    update_note: Option<String>,
+    woken: Option<(soulshale_server::Inherited, &'static str)>,
+    control_inherited: control::Inherited,
+}
+
+/// Warns when the server runs as root.
+#[cfg(unix)]
+fn warn_if_root() {
+    if nix::unistd::geteuid().is_root() {
+        log::warn!(
+            "Running as root: a flaw in the server or a plugin would get full control of the \
+             machine. Start it as an unprivileged user."
+        );
+    }
+}
+
 /// The server folder of `run` (`--dir`); `None` after an invalid option.
 fn run_dir(mut args: impl Iterator<Item = String>) -> Option<PathBuf> {
     let mut dir = PathBuf::from(".");
@@ -173,15 +211,12 @@ fn run(
     let plugins = runtime.plugins();
     let program = handover::program();
     #[cfg(unix)]
-    let (handed, update_note, woken, control_inherited) = {
-        let handed = soulshale_net::handover::Package::inherited(&inheritance);
-        let update_note = update_note.or_else(|| update::take_note(&inheritance));
-        let woken = sleep::woken(&inheritance);
-        let control_inherited = control::inherited(&inheritance);
-        // Before the first thread starts.
-        drop(inheritance);
-        (handed, update_note, woken, control_inherited)
-    };
+    let TakenOver {
+        handed,
+        update_note,
+        woken,
+        control_inherited,
+    } = take_over(inheritance, update_note);
     #[cfg(not(unix))]
     let (handed, update_note): (Option<Result<soulshale_net::handover::Package, String>>, _) =
         (None, update_note.or_else(update::take_note));
@@ -209,12 +244,7 @@ fn run(
         None => log::info!("CPU build: {}", cpu::level()),
     }
     #[cfg(unix)]
-    if nix::unistd::geteuid().is_root() {
-        log::warn!(
-            "Running as root: a flaw in the server or a plugin would get full control of the \
-             machine. Start it as an unprivileged user."
-        );
-    }
+    warn_if_root();
 
     let mut handed = match handed {
         Some(Ok(package)) => Some(package),
