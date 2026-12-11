@@ -567,14 +567,7 @@ pub fn update_text(
         log::warn!("A player just tried to change a non-editable sign");
         return;
     }
-    let logged = level
-        .logs_signs()
-        .then(|| level.block_entity_nbt(pos))
-        .flatten();
     write_text(level, pos, player, front, lines);
-    if logged.is_some() {
-        level.log_sign_change(pos, player, logged);
-    }
 }
 
 /// [`update_text`] of an editable sign.

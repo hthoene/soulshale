@@ -9,11 +9,11 @@ pub enum SoulshaleOp {
     Help,
     /// `soulshale version`.
     Version,
-    /// `soulshale status`.
+    /// `soulshale status`: version, uptime, TPS, MSPT, memory, CPU and the worlds.
     Status,
-    /// `soulshale tps`, `tps`.
+    /// Paper's `tps` (also `soulshale:tps`).
     Tps,
-    /// `soulshale mspt`, `mspt`.
+    /// Paper's `mspt` (also `soulshale:mspt`).
     Mspt,
     /// `soulshale profile [<seconds>]`.
     Profile,
@@ -46,11 +46,11 @@ pub enum SoulshaleOp {
     ConfigSearch,
     /// `soulshale debug <player>`.
     Debug,
-    /// `soulshale session`: the session recording (#374).
+    /// `soulshale session`: the session recording (#374), only with `debug.session-recording`.
     Session,
     /// `soulshale session mark [<note>]`.
     SessionMark,
-    /// `soulshale replay [<args>]`: the replay viewer.
+    /// `soulshale replay [<args>]`: the replay viewer, only with `debug.replay-library`.
     Replay,
     /// `soulshale tablist <targets> set <header> <footer>`: the player list header and footer.
     TabListSet,
@@ -96,10 +96,10 @@ pub enum SoulshaleOp {
     BackupRestoreCancel,
     /// `soulshale backup export <backup>`: an incremental backup as one zip archive.
     BackupExport,
+    /// `soulshale backup save`: what the worlds still have to write.
+    BackupSave,
     /// `soulshale schedule ...`: the scheduled tasks (#716).
     Schedule(ScheduleOp),
-    /// `soulshale save [status]`: what the worlds still have to write.
-    SaveStatus,
     /// `soulshale players [<page>]`.
     Players,
     /// `soulshale ping [<player>]`.
@@ -138,22 +138,6 @@ pub enum SoulshaleOp {
     TrimPurge,
     /// `soulshale dump`: a zip for bug reports.
     Dump,
-    /// `soulshale vanish [<player>]`.
-    Vanish,
-    /// `soulshale inspect`: the block log's inspector mode (#668).
-    Inspect,
-    /// `soulshale blocklog lookup [<filters>]`.
-    BlockLogLookup,
-    /// `soulshale blocklog page <page>`: another page of the last lookup.
-    BlockLogPage,
-    /// `soulshale blocklog confirm`: applies the planned rollback or restore.
-    BlockLogConfirm,
-    /// `soulshale blocklog cancel`.
-    BlockLogCancel,
-    /// `soulshale rollback <filters>`.
-    Rollback,
-    /// `soulshale restore <filters>`.
-    Restore,
     /// `soulshale tunnel [status]`: the tunnel to the relay (#673).
     Tunnel,
     /// `soulshale tunnel on`.
@@ -187,35 +171,22 @@ impl SoulshaleOp {
     /// level.
     pub const PING_OTHERS: (&'static str, u8) =
         ("soulshale.command.ping.others", level::GAMEMASTERS);
-    /// Permission node of `soulshale vanish <player>` (another player), with its default level.
-    pub const VANISH_OTHERS: (&'static str, u8) =
-        ("soulshale.command.vanish.others", level::ADMINS);
-    /// Permission node of seeing vanished players, with its default level.
-    pub const VANISH_SEE: (&'static str, u8) = ("soulshale.command.vanish.see", level::ADMINS);
+    /// Permission node of Paper's `tps`, with its default level.
+    pub const TPS: (&'static str, u8) = ("soulshale.command.tps", level::GAMEMASTERS);
+    /// Permission node of Paper's `mspt`, with its default level.
+    pub const MSPT: (&'static str, u8) = ("soulshale.command.mspt", level::GAMEMASTERS);
     /// Permission node of joining while maintenance mode is on, with its default level.
     pub const MAINTENANCE_BYPASS: (&'static str, u8) =
         ("soulshale.command.maintenance.bypass", level::ADMINS);
 
     /// The subcommands with their permission nodes and default permission levels, in help
     /// order.
-    pub const SUBCOMMANDS: [(SoulshaleOp, &'static str, &'static str, u8); 35] = [
+    pub const SUBCOMMANDS: [(SoulshaleOp, &'static str, &'static str, u8); 27] = [
         (
             SoulshaleOp::Version,
             "version",
             "soulshale.command.version",
             level::ALL,
-        ),
-        (
-            SoulshaleOp::Tps,
-            "tps",
-            "soulshale.command.tps",
-            level::GAMEMASTERS,
-        ),
-        (
-            SoulshaleOp::Mspt,
-            "mspt",
-            "soulshale.command.mspt",
-            level::GAMEMASTERS,
         ),
         (
             SoulshaleOp::Status,
@@ -314,18 +285,6 @@ impl SoulshaleOp {
             level::ADMINS,
         ),
         (
-            SoulshaleOp::SaveStatus,
-            "save",
-            "soulshale.command.save",
-            level::ADMINS,
-        ),
-        (
-            SoulshaleOp::Vanish,
-            "vanish",
-            "soulshale.command.vanish",
-            level::ADMINS,
-        ),
-        (
             SoulshaleOp::Maintenance,
             "maintenance",
             "soulshale.command.maintenance",
@@ -366,30 +325,6 @@ impl SoulshaleOp {
             "dump",
             "soulshale.command.dump",
             level::OWNERS,
-        ),
-        (
-            SoulshaleOp::Inspect,
-            "inspect",
-            "soulshale.command.inspect",
-            level::ADMINS,
-        ),
-        (
-            SoulshaleOp::BlockLogLookup,
-            "blocklog",
-            "soulshale.command.blocklog",
-            level::ADMINS,
-        ),
-        (
-            SoulshaleOp::Rollback,
-            "rollback",
-            "soulshale.command.rollback",
-            level::ADMINS,
-        ),
-        (
-            SoulshaleOp::Restore,
-            "restore",
-            "soulshale.command.restore",
-            level::ADMINS,
         ),
         (
             SoulshaleOp::Tunnel,

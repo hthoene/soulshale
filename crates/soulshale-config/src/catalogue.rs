@@ -334,44 +334,6 @@ rules! {
             /// A named backup (`pre-trim`) before a world's first trim when backups are set up.
             backup_first: bool = "backup-first", Setting, vanilla = true;
         }
-        /// The block log (`/soulshale inspect`, `/soulshale blocklog lookup`, `/soulshale
-        /// rollback` and `restore`): who changed which block when, so that griefing can be
-        /// looked up and undone. Each world keeps its log in `<dimension folder>/blocklog/`,
-        /// compressed and only appended to, written in the background; the tick only notes the
-        /// changes. Off in the `vanilla` and `technical` profiles (no extra files), on in the
-        /// others: a change that was not logged cannot be rolled back later.
-        blocklog: BlockLogRules = "blocklog" {
-            /// Records block changes. Off: nothing is recorded and lookups find only what was
-            /// recorded before.
-            enabled: bool = "enabled", Setting, vanilla = false, paper = true, spigot = true;
-            /// Days entries are kept; older ones are deleted at the start and once a day.
-            /// 0 keeps them all.
-            keep_days: u32 = "keep-days", Setting, range = [0, 36_500], vanilla = 30;
-            /// MiB the log of one world may take on disk; the oldest entries go first.
-            /// 0: no limit.
-            max_size_mb: u32 = "max-size-mb", Setting, range = [0, 16_777_216], vanilla = 2048;
-            /// Records the blocks players break, place and change (doors, levers, buckets,
-            /// commands they run), with the blocks that fall off with them.
-            record_players: bool = "record-players", Setting, vanilla = true;
-            /// Records the items players put into and take out of containers.
-            record_containers: bool = "record-containers", Setting, vanilla = true;
-            /// Records sign texts players write.
-            record_signs: bool = "record-signs", Setting, vanilla = true;
-            /// Records the blocks explosions destroy (as `#tnt`, `#creeper`, ...).
-            record_explosions: bool = "record-explosions", Setting, vanilla = true;
-            /// Records fire spreading and burning blocks (as `#fire`).
-            record_fire: bool = "record-fire", Setting, vanilla = true;
-            /// Records water and lava flowing into air and away (as `#water`, `#lava`).
-            record_fluids: bool = "record-fluids", Setting, vanilla = true;
-            /// Records the blocks pistons move (as `#piston`).
-            record_pistons: bool = "record-pistons", Setting, vanilla = true;
-            /// Records the blocks mobs change (as `#enderman`, `#ravager`, ...).
-            record_entities: bool = "record-entities", Setting, vanilla = true;
-            /// Milliseconds per tick a rollback or restore may set blocks in a world; a large
-            /// one takes several ticks and the server keeps running meanwhile.
-            rollback_tick_millis: u32 = "rollback-tick-millis", Setting, range = [1, 1000],
-                vanilla = 20;
-        }
         /// The watchdog that detects a hanging server. The hard limit is `max-tick-time` in
         /// `server.properties`.
         watchdog: WatchdogRules = "watchdog" {
@@ -575,8 +537,9 @@ rules! {
             /// copied (the overworld tick waits for the copy); then every tick the players'
             /// serverbound play packets are written, until the last player has left. Chat,
             /// commands, signs, books and plugin messages are left out, and players get
-            /// anonymous ids instead of their names, addresses and UUIDs. `/soulshale session
-            /// mark [<note>]` marks the running session for checking; `meta.json` also counts
+            /// anonymous ids instead of their names, addresses and UUIDs. `/soulshale session`
+            /// exists only while this is on; `/soulshale session mark [<note>]` marks the
+            /// running session for checking; `meta.json` also counts
             /// what the players did (activity score), so busy sessions can be picked first. The
             /// replay viewer (`replay-library`) plays recordings in game.
             session_recording: bool = "session-recording", Setting, restart = true,
@@ -599,7 +562,7 @@ rules! {
             /// permission `soulshale.command.replay` (default: operator level 3) control it
             /// with hotbar items and menus (recordings by source server, play, speed, seek,
             /// follow a player), the others may follow a player and read the info. Empty turns
-            /// it off.
+            /// it off, and `/soulshale replay` does not exist then.
             replay_library: String = "replay-library", Setting, restart = true,
                 vanilla = String::new();
         }

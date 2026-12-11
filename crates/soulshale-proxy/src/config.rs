@@ -78,8 +78,8 @@ bungee-plugin-channel = true
 server-commands = []
 # Proxy admins: player names or UUIDs (names count only with online-mode). They may join every
 # personal world without an invite and follow players (/world follow <player>), are operators
-# on the Soulshale servers behind the proxy while they play there (never written to ops.json),
-# and their /soulshale vanish holds on every server. Empty: nobody.
+# on the Soulshale servers behind the proxy while they play there (never written to ops.json).
+# Empty: nobody.
 admins = []
 # Accept players that a server sent here with a transfer packet.
 accepts-transfers = false

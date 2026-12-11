@@ -84,7 +84,7 @@ pub(crate) struct Player {
     /// The client's compression threshold, offered to backends for a trusted link; `None` if
     /// the link is off.
     pub(crate) link_threshold: Option<i32>,
-    /// [`velocity::Standing::bits`] of the player for the next login (admin, vanished).
+    /// [`velocity::Standing::bits`] of the player for the next login (admin).
     pub(crate) standing: Arc<std::sync::atomic::AtomicU8>,
 }
 

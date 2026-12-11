@@ -13,7 +13,6 @@
 
 pub mod attributes;
 pub mod block_entity;
-pub mod block_log;
 pub mod border;
 pub mod difficulty;
 mod entity_storage;
@@ -382,8 +381,6 @@ pub struct Level {
         Option<crate::poi::PoiType>,
         Option<crate::poi::PoiType>,
     )>,
-    /// The block log's recorder (#668); `None` while the log is off.
-    blocklog: Option<Box<block_log::Recorder>>,
 }
 
 // Read-only phases share the level between threads (tile region mode, `tiles`).
@@ -516,7 +513,6 @@ impl Level {
             loot_access: None,
             hooks: None,
             poi_changes: Vec::new(),
-            blocklog: None,
         };
         level.entities.poi = crate::poi::PoiManager::new_live();
         // Chunks that are visible already queue their entities for the end of the first tick.

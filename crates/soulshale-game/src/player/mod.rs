@@ -174,29 +174,16 @@ impl sink::PacketSink for NoSink {
 }
 
 impl PlayerData {
-    /// The player is vanished (`/soulshale vanish`).
-    #[inline]
-    pub fn vanished(&self) -> bool {
-        self.connection.chunks.vanish.vanished
-    }
-
-    /// `isSpectator()` as the world around the player sees it: a spectator, or a vanished
-    /// player, which mobs, block triggers, vibrations and other entities ignore alike. The
-    /// player's own mechanics (flight, collisions with blocks) keep reading
-    /// [`PlayerData::game_mode`].
+    /// `isSpectator()` as the world around the player sees it: mobs, block triggers,
+    /// vibrations and other entities ignore a spectator.
     #[inline]
     pub fn unseen(&self) -> bool {
-        self.game_mode == GameMode::Spectator || self.vanished()
+        self.game_mode == GameMode::Spectator
     }
 
-    /// Takes the world actions of the player's moves; a vanished player's leave no trace
-    /// ([`crate::mob::WorldAction::leaves_trace`]).
+    /// Takes the world actions of the player's moves.
     pub fn take_world_actions(&mut self) -> impl Iterator<Item = crate::mob::WorldAction> + '_ {
-        let vanished = self.vanished();
-        self.survival
-            .world_actions
-            .drain(..)
-            .filter(move |a| !vanished || !a.leaves_trace())
+        self.survival.world_actions.drain(..)
     }
 
     /// [`PlayerData::unseen`] or in creative mode (`NO_CREATIVE_OR_SPECTATOR` negated).
@@ -510,9 +497,6 @@ pub fn locale_change(
         });
     }
 }
-
-#[cfg(test)]
-mod vanish_tests;
 
 #[cfg(test)]
 mod eye_tests {

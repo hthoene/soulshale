@@ -16,7 +16,6 @@ use soulshale_game::gameplay_actions::remove_cause::PICKUP as PICKED_UP;
 use soulshale_game::hooks::GameHooks;
 use soulshale_game::item::ItemStack;
 use soulshale_game::level::Level;
-use soulshale_game::level::block_log::Cause;
 use soulshale_game::player::join;
 use soulshale_game::player::play::{PlayContext, throw_item};
 use soulshale_game::stats::{Stat, StatType, custom};
@@ -66,7 +65,7 @@ impl WorldPlayers {
             let Some(entity) = level.entities.store.get(id) else {
                 continue;
             };
-            let mut actor = actor_of(
+            let actor = actor_of(
                 &entity,
                 player.game_mode,
                 &player.survival,
@@ -74,7 +73,6 @@ impl WorldPlayers {
                 global,
                 &level.chunks,
             );
-            actor.vanished = player.vanished();
             let aabb = entity.aabb();
             let network_id = entity.network_id().0;
             let uuid = entity.uuid();
@@ -94,7 +92,6 @@ impl WorldPlayers {
             }
             // Bukkit's `PrepareItemCraftEvent` of a 2 × 2 grid a plugin changed.
             player.inventory.craft_prepare_event(&hooks, uuid);
-            let logged = level.log_cause_begin(|_| Cause::Player(uuid));
             {
                 let mut level = WorldLevel {
                     level: &mut *level,
@@ -136,7 +133,6 @@ impl WorldPlayers {
                     dig.destroy_block(&mut play, pos, sink.as_ref());
                 }
             }
-            level.log_cause_end(logged);
             // `LivingEntity.tick`: `detectEquipmentUpdates` (with Paper's armour and equipment
             // change events) before `aiStep`, so what the player picks up below counts next tick.
             let events = gear_hooks.as_deref().map(|h| (h as &dyn GameHooks, uuid));
@@ -192,7 +188,6 @@ impl WorldPlayers {
                 }
                 None => own.inflate(1.0, 0.5, 1.0),
             };
-            // A vanished player picks nothing up (items, arrows, orbs), as vanish plugins do.
             if !player.unseen() && player.survival.health > 0.0 {
                 let store = &level.entities.store;
                 let mut near = Vec::new();
@@ -338,7 +333,6 @@ impl WorldPlayers {
                         spectator: player.game_mode == GameMode::Spectator,
                         infinite: player.game_mode == GameMode::Creative,
                         disconnected: false,
-                        vanished: player.vanished(),
                     };
                     let mut drops = Vec::new();
                     menus::close(
@@ -557,8 +551,8 @@ impl WorldPlayers {
         let entities = &mut level.entities;
         entities.despawn(id);
         // Vanilla's order: the message, the entity removal (sent by the tracker this tick),
-        // then the tab list entry. A vanished player leaves silently.
-        if let Some(message) = message.filter(|_| !global.players.is_vanished(uuid)) {
+        // then the tab list entry.
+        if let Some(message) = message {
             global
                 .players
                 .broadcast_system(message, false, Some(Uuid(uuid)));

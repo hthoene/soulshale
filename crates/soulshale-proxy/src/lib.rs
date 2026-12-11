@@ -24,7 +24,6 @@ mod haproxy;
 mod link;
 mod ondemand;
 mod session;
-mod vanish;
 mod worlds;
 mod zlib;
 
@@ -62,8 +61,6 @@ pub(crate) struct Online {
     pub(crate) control: tokio::sync::mpsc::Sender<Control>,
     /// Host and port the client connected with, if it can be transferred (1.20.5 and newer).
     pub(crate) transfer_to: Option<(Arc<str>, u16)>,
-    /// A vanished proxy admin: left out of everything the proxy shows of its players.
-    pub(crate) vanished: bool,
 }
 
 /// An order to a player's session from elsewhere on the proxy.
@@ -79,8 +76,6 @@ pub(crate) enum Control {
     Payload(Vec<u8>),
     /// Reconnect to this host and port (the new proxy process after `proxy upgrade`).
     Transfer(Arc<str>, u16),
-    /// The admin's vanish changed on the proxy: tell its server.
-    Vanish(bool),
 }
 
 /// Orders queued per session; more are dropped.
@@ -119,13 +114,23 @@ pub(crate) struct Shared {
     pub(crate) worlds: Option<Arc<worlds::Worlds>>,
     /// Upgrades without disconnects (`proxy upgrade`).
     pub(crate) handover: handover::Handover,
-    /// The vanished admins.
-    pub(crate) vanished: vanish::Vanished,
     /// The Bedrock frontend, when it runs.
     bedrock: Mutex<Option<soulshale_bedrock::Frontend>>,
 }
 
 impl Shared {
+    /// Whether the player is one of the proxy's admins.
+    pub(crate) fn is_admin(&self, id: Uuid, name: &str) -> bool {
+        self.config().is_admin(name, &id.to_string())
+    }
+
+    /// What the proxy vouches for about the player at a server's login.
+    pub(crate) fn standing(&self, id: Uuid, name: &str) -> soulshale_net::velocity::Standing {
+        soulshale_net::velocity::Standing {
+            admin: self.is_admin(id, name),
+        }
+    }
+
     /// The current configuration.
     pub(crate) fn config(&self) -> Arc<ProxyConfig> {
         match self.config.read() {
@@ -267,7 +272,7 @@ impl Shared {
     /// Renders the server list status from the player table.
     pub(crate) fn update_status(&self, players: &HashMap<Uuid, Online>) {
         let config = self.config();
-        let visible = players.values().filter(|p| !p.vanished).count();
+        let visible = players.len();
         self.bedrock_status
             .set_online(u32::try_from(visible).unwrap_or(u32::MAX));
         self.status.update(&StatusInfo {
@@ -277,7 +282,6 @@ impl Shared {
                 .unwrap_or(i32::MAX),
             sample: players
                 .iter()
-                .filter(|(_, p)| !p.vanished)
                 .take(12)
                 .map(|(id, p)| (p.name.clone(), *id))
                 .collect(),
@@ -496,7 +500,6 @@ impl Proxy {
             on_demand: Arc::new(ondemand::OnDemand::new(Arc::new(system))),
             worlds: open_worlds(&config)?,
             handover: handover::Handover::default(),
-            vanished: vanish::Vanished::open(config.dir.as_deref()),
             bedrock: Mutex::new(None),
             config: RwLock::new(Arc::new(config)),
         });
@@ -670,11 +673,7 @@ fn start_query(
                 return;
             };
             let list: Vec<String> = match shared.players.lock() {
-                Ok(players) => players
-                    .values()
-                    .filter(|p| !p.vanished)
-                    .map(|p| p.name.clone())
-                    .collect(),
+                Ok(players) => players.values().map(|p| p.name.clone()).collect(),
                 Err(_) => continue,
             };
             names.set(list);

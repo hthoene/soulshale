@@ -1,5 +1,5 @@
-//! Event records of the server's operator tools: maintenance mode, restarts, backups, chunk
-//! pregeneration and vanish (`/soulshale`).
+//! Event records of the server's operator tools: maintenance mode, restarts, backups and chunk
+//! pregeneration (`/soulshale`).
 
 use crate::prelude::*;
 
@@ -51,7 +51,7 @@ decl! {
             /// Whether every chunk is done (`WORLD_PREGEN_FINISH`; false when cancelled).
             pub finished: Bool,
         }
-        /// Since 1.9. `PLAYER_VANISH`.
+        /// Since 1.9. `PLAYER_VANISH` (reserved, never sent).
         pub struct VanishEvent {
             /// Header; cancellable: the player stays as it is.
             pub header: EventHeader,

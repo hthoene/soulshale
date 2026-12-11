@@ -33,13 +33,6 @@ pub mod voice;
 /// without the slash, as UTF-8.
 pub const PROXY_COMMAND_CHANNEL: &str = "soulshale:proxy_command";
 
-/// The play plugin channel of a proxy admin's vanish ([`velocity::Standing`]), one byte (1 =
-/// vanished, 0 = visible): the server tells the `soulshale-proxy` in front of it when the
-/// admin's vanish changed there, and the proxy tells the server to change it. The server
-/// accepts it only from players the proxy vouched for as admins with the forwarding secret; the
-/// proxy never passes it on from clients.
-pub const PROXY_VANISH_CHANNEL: &str = "soulshale:proxy_vanish";
-
 pub use auth::{
     AuthResult, Authenticator, KeyPair, SessionServer, is_valid_player_name, off_io, server_hash,
 };

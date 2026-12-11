@@ -109,17 +109,3 @@ pub(crate) fn pregen(global: &Global, p: Pregen, finish: Option<bool>) -> bool {
         )
         || finish.is_some()
 }
-
-/// `PLAYER_VANISH`; whether it may change.
-pub(crate) fn vanish(global: &Global, player: u128, vanished: bool) -> bool {
-    !wants(global, slot::PLAYER_VANISH)
-        || !fire(
-            global,
-            GameEvent {
-                kind: slot::PLAYER_VANISH,
-                player,
-                value: i64::from(vanished),
-                ..GameEvent::default()
-            },
-        )
-}

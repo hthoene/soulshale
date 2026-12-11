@@ -75,9 +75,6 @@ pub struct VoiceBody {
     /// The eye position.
     pub pos: [f64; 3],
     pub spectator: bool,
-    /// Vanished: heard only by players who see vanished players.
-    pub vanished: bool,
-    pub sees_vanished: bool,
 }
 
 impl VoiceBody {

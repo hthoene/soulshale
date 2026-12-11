@@ -1259,8 +1259,8 @@ impl EventKind for ServerBackupFinish {
     type Event<'a> = BackupEvent<'a>;
 }
 
-///  Since 1.9. A player is about to vanish or to be shown again
-///  (`VanishEvent`); cancellable. Runs on the global owner.
+///  Since 1.9. Reserved, never sent: the server has no vanish of its own
+///  (`VanishEvent`).
 #[derive(Debug)]
 pub enum PlayerVanish {}
 

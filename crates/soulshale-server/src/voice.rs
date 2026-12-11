@@ -182,8 +182,6 @@ impl VoiceLink for Link {
             world: p.world,
             pos: [p.eye.x, p.eye.y, p.eye.z],
             spectator: p.spectator,
-            vanished: p.vanish.vanished,
-            sees_vanished: p.vanish.sees,
         })
     }
 

@@ -166,7 +166,6 @@ pub(super) fn protections(
         settings.protect_radius,
         &mut protected,
     );
-    trim::protect_block_log(&target.dir, &mut protected);
     let spawn = match target.name.as_str() {
         "minecraft:overworld" => {
             let spawn = global.systems.spawn();

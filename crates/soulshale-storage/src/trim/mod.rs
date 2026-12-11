@@ -5,8 +5,7 @@
 //! - [`rules`] judges a chunk by its records: time players spent near it (`InhabitedTime`),
 //!   block entities and entities players made or used, unknown data.
 //! - [`Protected`] keeps the chunks around places of players (respawn points, last positions,
-//!   death locations, lit portals, lodestones), the world spawn, players online and the
-//!   changes of the block log.
+//!   death locations, lit portals, lodestones), the world spawn and players online.
 //! - [`run::scan`] makes a [`Plan`] without changing anything; [`run::apply`] trims region by
 //!   region: it reads the chunks again, judges them again, writes them to the undo store
 //!   ([`trash`]) durably, removes them where the world did not save them meanwhile
@@ -51,8 +50,6 @@ pub enum Keep {
     Spawn,
     /// A player is near it, or it is loaded.
     Player,
-    /// The block log recorded changes in it.
-    BlockLog,
     /// It holds data this server does not know (plugins, mods, a newer version).
     UnknownData,
     /// A record of it could not be read.
@@ -61,14 +58,13 @@ pub enum Keep {
 
 impl Keep {
     /// Every reason, in the order shown.
-    pub const ALL: [Keep; 9] = [
+    pub const ALL: [Keep; 8] = [
         Keep::Inhabited,
         Keep::BlockEntity,
         Keep::Entity,
         Keep::Protected,
         Keep::Spawn,
         Keep::Player,
-        Keep::BlockLog,
         Keep::UnknownData,
         Keep::Unreadable,
     ];
@@ -82,7 +78,6 @@ impl Keep {
             Keep::Protected => "protected",
             Keep::Spawn => "spawn",
             Keep::Player => "player",
-            Keep::BlockLog => "block_log",
             Keep::UnknownData => "unknown_data",
             Keep::Unreadable => "unreadable",
         }
@@ -97,7 +92,6 @@ impl Keep {
             Keep::Protected => "near respawn points, last positions, deaths, portals, lodestones",
             Keep::Spawn => "near the world spawn",
             Keep::Player => "a player is near or the chunk is loaded",
-            Keep::BlockLog => "the block log recorded changes",
             Keep::UnknownData => "data of plugins or mods",
             Keep::Unreadable => "unreadable records (left alone)",
         }
@@ -232,21 +226,6 @@ pub fn protect_players(level_dir: &Path, dimension: &str, radius: i32, out: &mut
                 out.add_block(pos, radius, Keep::Protected);
             }
         }
-    }
-}
-
-/// Protects the chunks the block log of a dimension (`<dimension folder>/blocklog`) recorded
-/// changes in.
-pub fn protect_block_log(dimension_dir: &Path, out: &mut Protected) {
-    let log = crate::blocklog::Log::new(dimension_dir.join("blocklog"));
-    let result = log.for_each(&crate::blocklog::Filter::default(), |e| {
-        out.add_block(e.pos, 0, Keep::BlockLog);
-    });
-    if let Err(e) = result {
-        log::warn!(
-            "Trim: cannot read the block log of {}: {e}",
-            dimension_dir.display()
-        );
     }
 }
 

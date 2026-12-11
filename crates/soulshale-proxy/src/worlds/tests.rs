@@ -70,11 +70,11 @@ async fn create_invite_ports_and_retention() {
             .join("server.properties")
             .is_file()
     );
-    let a = worlds.target(&server_name(Uuid(1)), true).unwrap().unwrap();
-    let b = worlds.target(&server_name(Uuid(2)), true).unwrap().unwrap();
+    let a = worlds.target(&server_name(Uuid(1))).unwrap().unwrap();
+    let b = worlds.target(&server_name(Uuid(2))).unwrap().unwrap();
     assert_ne!(a.address, b.address);
-    assert!(worlds.target(&server_name(Uuid(3)), true).unwrap().is_err());
-    assert!(worlds.target("world-nobody", true).is_none());
+    assert!(worlds.target(&server_name(Uuid(3))).unwrap().is_err());
+    assert!(worlds.target("world-nobody").is_none());
     // Invites: by name, then bound to the UUID that used it.
     let shared_less =
         |w: &Worlds, who: Me<'_>, owner: &str| matches!(w.join(who, owner), Outcome::Go(..));
@@ -95,7 +95,7 @@ async fn create_invite_ports_and_retention() {
     on_demand.observe(&server_name(Uuid(2)), false);
     let later = Instant::now() + Duration::from_secs(120);
     worlds.tick(&on_demand, &HashMap::new(), later);
-    assert!(worlds.target(&server_name(Uuid(3)), true).unwrap().is_ok());
+    assert!(worlds.target(&server_name(Uuid(3))).unwrap().is_ok());
     {
         let mut state = worlds.lock();
         for w in state.worlds.iter_mut().filter(|w| w.owner != Uuid(3)) {
@@ -177,7 +177,7 @@ async fn delete_confirmation_and_limit() {
         Ok(None)
     ));
     assert!(worlds.lock().deleting.contains(&Uuid(1)));
-    assert!(worlds.target(&server_name(Uuid(1)), true).unwrap().is_err());
+    assert!(worlds.target(&server_name(Uuid(1))).unwrap().is_err());
     assert!(matches!(worlds.home(owner), Outcome::Reply(_)));
     // Done: re-creating counts as the third change and warns.
     {

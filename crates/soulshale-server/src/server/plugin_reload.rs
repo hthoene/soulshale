@@ -78,10 +78,8 @@ impl Server {
     /// Builds the command tree anew (the restarted plugin's old commands leave it) and sends
     /// it to every player.
     fn rebuild_commands(&self) {
-        let mut commands = crate::commands::build_dispatcher(
-            command_limits(&self.config),
-            self.config.server.commands.bukkit_commands,
-        );
+        let mut commands =
+            crate::commands::build_dispatcher(command_limits(&self.config), &self.config);
         self.global
             .plugins
             .register_commands(&mut commands, soulshale_game::commands::CommandId::Plugin);

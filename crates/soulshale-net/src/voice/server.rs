@@ -36,8 +36,8 @@ struct Client {
     group: Option<u128>,
     last_seen: Instant,
     body: Option<VoiceBody>,
-    /// The other players got its state; with whether it was vanished then.
-    announced: Option<bool>,
+    /// The other players got its state.
+    announced: bool,
     /// Microphone packets in the current second.
     mic_window: (Instant, u32),
 }
@@ -55,19 +55,6 @@ impl Client {
 
     fn has_mod(&self) -> bool {
         self.key.is_some()
-    }
-
-    fn vanished(&self) -> bool {
-        self.body.is_some_and(|b| b.vanished)
-    }
-
-    fn sees_vanished(&self) -> bool {
-        self.body.is_some_and(|b| b.sees_vanished)
-    }
-
-    /// Whether `self` may see (and hear) the player `other`.
-    fn sees(&self, other: &Client) -> bool {
-        !other.vanished() || self.sees_vanished()
     }
 
     /// Whether it may send another microphone packet now.
@@ -169,7 +156,7 @@ impl Server {
                         group: None,
                         last_seen: Instant::now(),
                         body: None,
-                        announced: None,
+                        announced: false,
                         mic_window: (Instant::now(), 0),
                     },
                 );
@@ -179,7 +166,7 @@ impl Server {
                     if c.connected {
                         self.hooks.disconnected(uuid);
                     }
-                    if c.announced.is_some() {
+                    if c.announced {
                         self.to_modded(|_, _| true, channel::REMOVE_STATE, &wire::uuid(uuid));
                     }
                     self.clean_groups();
@@ -208,16 +195,15 @@ impl Server {
         }
     }
 
-    /// Tells the players with the mod who see `uuid` its state.
+    /// Tells the players with the mod `uuid`'s state.
     fn broadcast_state(&mut self, uuid: u128) {
         let Some(c) = self.clients.get(&uuid) else {
             return;
         };
         let state = wire::state(&c.state(uuid));
-        self.to_modded(|id, r| id == uuid || r.sees(c), channel::STATE, &state);
-        let vanished = c.vanished();
+        self.to_modded(|_, _| true, channel::STATE, &state);
         if let Some(c) = self.clients.get_mut(&uuid) {
-            c.announced = Some(vanished);
+            c.announced = true;
         }
         self.publish();
     }
@@ -335,9 +321,7 @@ impl Server {
         };
         let me = &self.clients;
         if let Some(c) = me.get(&uuid) {
-            let visible = me
-                .iter()
-                .filter(|(id, o)| o.announced.is_some() && (**id == uuid || c.sees(o)));
+            let visible = me.iter().filter(|(_, o)| o.announced);
             let count = visible.clone().count();
             let states = wire::states(Exact(visible.map(|(id, o)| o.state(*id)), count));
             c.link.send(channel::STATES, states);
@@ -364,38 +348,21 @@ impl Server {
         self.publish();
     }
 
-    /// Reads the players' positions; announces new players and vanish changes.
+    /// Reads the players' positions; announces new players.
     fn refresh(&mut self) {
         let mut changed = Vec::new();
         for (id, c) in &mut self.clients {
             c.body = c.link.body();
-            if c.body.is_some() && c.announced != Some(c.vanished()) {
-                if c.announced.is_none() {
-                    // In a world now: the client's play connection is set up, it may hear of
-                    // the channels again (configuration announced them already).
-                    let channels = channel::SERVERBOUND.join("\0").into_bytes();
-                    c.link.send("minecraft:register", channels);
-                }
+            if c.body.is_some() && !c.announced {
+                // In a world now: the client's play connection is set up, it may hear of the
+                // channels again (configuration announced them already).
+                let channels = channel::SERVERBOUND.join("\0").into_bytes();
+                c.link.send("minecraft:register", channels);
                 changed.push(*id);
             }
         }
         for uuid in changed {
-            let Some(c) = self.clients.get(&uuid) else {
-                continue;
-            };
-            if c.announced.is_some() && c.vanished() {
-                // Vanished: gone for those who do not see vanished players.
-                self.to_modded(
-                    |id, r| id != uuid && !r.sees_vanished(),
-                    channel::REMOVE_STATE,
-                    &wire::uuid(uuid),
-                );
-                if let Some(c) = self.clients.get_mut(&uuid) {
-                    c.announced = Some(true);
-                }
-            } else {
-                self.broadcast_state(uuid);
-            }
+            self.broadcast_state(uuid);
         }
     }
 
@@ -590,15 +557,14 @@ impl Server {
         }
         let range_sq = distance * distance;
         let groups = &self.groups;
-        let Some(speaker) = self.clients.get(&uuid) else {
+        if !self.clients.contains_key(&uuid) {
             self.plain = plain;
             return;
-        };
+        }
         let hears = |id: u128, r: &Client| {
             id != uuid
                 && r.group
                     .is_none_or(|rg| Some(rg) != group && groups.kind(rg) != GroupKind::Isolated)
-                && r.sees(speaker)
                 && r.body
                     .is_some_and(|rb| rb.world == body.world && rb.distance_sq(&body) <= range_sq)
         };

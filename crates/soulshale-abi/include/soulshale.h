@@ -6278,7 +6278,7 @@ struct SsPregenEvent {
 };
 
 /**
- * Since 1.9. `PLAYER_VANISH`.
+ * Since 1.9. `PLAYER_VANISH` (reserved, never sent).
  */
 struct SsVanishEvent {
     /**
@@ -10190,14 +10190,12 @@ struct SsServer {
      */
     SsStatus (*cancel_pregen)(SsPluginId plugin, SsWorldHandle world, SsBool *out);
     /**
-     * Since 1.2. Whether a player is vanished (`/soulshale vanish`), online or not.
+     * Since 1.2. Reserved: the server has no vanish of its own (plugins hide players
+     * with `players.set_entity_hidden`); always false.
      */
     SsStatus (*vanished)(SsPluginId plugin, SsUuid player, SsBool *out);
     /**
-     * Since 1.2. Vanishes a player or shows it again, as `/soulshale vanish`: hidden
-     * from players without `soulshale.command.vanish.see` (world, tab list, server list,
-     * join and quit messages); kept across restarts. Applies with the next tick (after
-     * `PLAYER_VANISH`).
+     * Since 1.2. Reserved: the server has no vanish of its own; `status::UNSUPPORTED`.
      */
     SsStatus (*set_vanished)(SsPluginId plugin, SsUuid player, SsBool vanished);
     /**

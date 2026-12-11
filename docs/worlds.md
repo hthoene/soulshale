@@ -272,7 +272,6 @@ nothing of players:
   named, tamed, leashed, saddled, persistent, from a bucket, built by players or a villager
   that traded;
 - no data of plugins or mods, and every record of it is readable;
-- the block log ([block log](commands.md#block-log)) recorded no change in it;
 - it is not within `trim.protect-radius` chunks (4) of a place of players: their respawn points
   (beds, respawn anchors), last positions and death locations, lit nether portals and
   lodestones; not within `trim.spawn-radius` chunks (16) of the world spawn (in the End of
