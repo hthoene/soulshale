@@ -75,6 +75,9 @@ pub struct PlayerAdvancements {
     selected_tab: Option<u32>,
     /// Unfinished criteria by trigger type (`activeTriggers`).
     listeners: Vec<BTreeSet<(u32, u16)>>,
+    /// The most criteria each trigger type's `HashMap` held since it was made: its table size,
+    /// which orders the awards of one trigger.
+    listener_peak: Vec<usize>,
     /// Events fired by the game since the last [`process`](Self::process).
     events: Vec<Event>,
     /// Advancements completed since the last [`take_completed`](Self::take_completed).
@@ -103,6 +106,7 @@ impl PlayerAdvancements {
             first_packet: true,
             selected_tab: None,
             listeners: vec![BTreeSet::new(); TRIGGERS.len()],
+            listener_peak: vec![0; TRIGGERS.len()],
             events: Vec::new(),
             completed: Vec::new(),
             seen_inventory: Vec::new(),
@@ -366,10 +370,14 @@ impl PlayerAdvancements {
             return;
         };
         for (c, criterion) in (0u16..).zip(&a.criteria) {
+            let kind = criterion.trigger.index();
             if !self.criterion_done(index, c)
-                && let Some(l) = self.listeners.get_mut(criterion.trigger.index())
+                && let Some(l) = self.listeners.get_mut(kind)
             {
                 l.insert((index, c));
+                if let Some(peak) = self.listener_peak.get_mut(kind) {
+                    *peak = (*peak).max(l.len());
+                }
             }
         }
     }
@@ -381,10 +389,17 @@ impl PlayerAdvancements {
             return;
         };
         for (c, criterion) in (0u16..).zip(&a.criteria) {
+            let kind = criterion.trigger.index();
             if (done || self.criterion_done(index, c))
-                && let Some(l) = self.listeners.get_mut(criterion.trigger.index())
+                && let Some(l) = self.listeners.get_mut(kind)
             {
                 l.remove(&(index, c));
+                // `removeListener` drops the emptied map; the next one starts small.
+                if l.is_empty()
+                    && let Some(peak) = self.listener_peak.get_mut(kind)
+                {
+                    *peak = 0;
+                }
             }
         }
     }
@@ -485,7 +500,7 @@ impl PlayerAdvancements {
             progress: self,
         };
         let ctx = ctx.with_world(&world);
-        let matched: Vec<(u32, u16)> = listeners
+        let mut matched: Vec<(u32, u16)> = listeners
             .iter()
             .copied()
             .filter(|&(a, c)| {
@@ -494,6 +509,24 @@ impl PlayerAdvancements {
                     .is_some_and(|c| c.conditions.matches(event, &ctx))
             })
             .collect();
+        // The listeners are a `HashMap` by `TriggerInstanceKey(advancement, criterion)`, filled
+        // in the advancements' order: the awards follow its iteration order.
+        if matched.len() > 1 {
+            let peak = self
+                .listener_peak
+                .get(event.kind().index())
+                .copied()
+                .unwrap_or(0);
+            crate::entities::java_hash_order_sized(&mut matched, peak, |&(a, c)| {
+                set.get(a).map_or(0, |a| {
+                    let name = a
+                        .criteria
+                        .get(usize::from(c))
+                        .map_or("", |c| c.name.as_str());
+                    trigger_key_hash(&a.id, name)
+                })
+            });
+        }
         for (a, c) in matched {
             self.award(a, c);
         }
@@ -626,6 +659,15 @@ impl PlayerAdvancements {
 }
 
 /// `Identifier.hashCode`.
+/// `TriggerInstanceKey.hashCode` (a record: `31 * advancement + criterion`) of an advancement
+/// id (`namespace:path`) and a criterion name.
+fn trigger_key_hash(id: &str, criterion: &str) -> i32 {
+    let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
+    let hash = soulshale_base::math::java_string_hash;
+    let id = 31i32.wrapping_mul(hash(namespace)).wrapping_add(hash(path));
+    31i32.wrapping_mul(id).wrapping_add(hash(criterion))
+}
+
 fn id_hash(id: &Identifier) -> i32 {
     31i32
         .wrapping_mul(soulshale_base::math::java_string_hash(id.namespace()))

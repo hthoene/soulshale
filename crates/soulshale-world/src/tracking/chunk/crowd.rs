@@ -240,7 +240,7 @@ impl Crowd {
                 base: core.pos[row],
                 y_rot: pack_degrees(rot.y_rot),
                 x_rot: pack_degrees(rot.x_rot),
-                y_head_rot: pack_degrees(rot.y_head_rot),
+                y_head_rot: pack_degrees(core.head_rot(row)),
             });
         }
         let Some(stream) = stream.as_mut() else {
@@ -310,7 +310,7 @@ impl Crowd {
         let rot = core.rot[row];
         let y_rot = pack_degrees(rot.y_rot);
         let x_rot = pack_degrees(rot.x_rot);
-        let y_head_rot = pack_degrees(rot.y_head_rot);
+        let y_head_rot = pack_degrees(core.head_rot(row));
         let pos_changed = (pos - stream.base).length_sqr() >= MIN_MOVE_SQR;
         if !self.stream.is_empty() {
             let rot_changed = y_rot != stream.y_rot || x_rot != stream.x_rot;
@@ -352,7 +352,7 @@ impl Crowd {
                     velocity: core.velocity[row],
                     y_rot: rot.y_rot,
                     x_rot: rot.x_rot,
-                    y_head_rot: rot.y_head_rot,
+                    y_head_rot: core.head_rot(row),
                     on_ground,
                     step: None,
                 }),

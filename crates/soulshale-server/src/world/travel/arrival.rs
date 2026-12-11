@@ -198,15 +198,7 @@ impl ServerWorld {
             keep_all,
             spawn_route,
         );
-        let data = &mut traveller.data;
-        let view = ChunkView {
-            center: ChunkPos::new(
-                soulshale_base::math::floor(body.pos.x) >> 4,
-                soulshale_base::math::floor(body.pos.z) >> 4,
-            ),
-            view_distance: effective_view_distance(&data.client, self.players.view_distance()),
-        };
-        data.chunk_view = view;
+        let view = traveller.data.chunk_view;
         let Traveller {
             uuid,
             network_id,
@@ -215,6 +207,7 @@ impl ServerWorld {
             persistent,
             mount,
             attributes,
+            sent_data,
             ..
         } = traveller;
         let id = self.level.entities.spawn_player_as(
@@ -235,49 +228,22 @@ impl ServerWorld {
             entity.set_flags(EntityFlags::ON_GROUND, false);
             entity.mark_data_dirty();
         }
+        if let Some(sent) = sent_data {
+            self.fan_out.restore_sent(id, sent);
+        }
         self.players
             .add_dirty_attributes(&mut self.level.entities, id, attributes);
-        // `sendPlayerPermissionLevel`: the operator level and the command tree.
-        if let Some(source) =
-            crate::commands::player_source(&self.level.entities, global, id, self.id)
-        {
-            crate::commands::send_permissions(global, sink.as_ref(), network_id.0, &source);
-        }
-        let anchor = self.respawn_anchor_sound(keep_all, id);
+        let anchor = self.send_placed(
+            global,
+            id,
+            network_id.0,
+            keep_all,
+            &sink,
+            view,
+            traveller_uuid,
+        );
         let player = self.level.entities.player_mut(id)?;
-        if keep_all.is_none() {
-            // `sendLevelInfo`, `sendAllPlayerInfo`, then the transition's own effects.
-            join::send_level_info(
-                sink.as_ref(),
-                &self.players.level,
-                &crate::border::level_packets(&self.level.border, global),
-                &crate::survival::time_for(global, traveller_uuid, self.id),
-                &crate::survival::weather_for(global, traveller_uuid, self.survival.join_weather()),
-            );
-        }
-        player.inventory.send_all(sink.as_ref());
-        // A new client player (not after a dimension change, which keeps the attributes):
-        // the equipment's attribute modifiers again.
-        if keep_all != Some(true) {
-            player.survival.equipment_modifiers =
-                soulshale_game::effect::attribute::Modifiers::default();
-            if let Some(update) = soulshale_game::effect::living::player_equipment_update(
-                network_id.0,
-                player,
-                true,
-                &[],
-            ) {
-                sink.send(&update);
-            }
-        }
-        sink.send(&SetHeldSlot {
-            slot: i32::try_from(player.inventory.selected).unwrap_or(0),
-        });
         send_arrival_sounds(&sink, anchor, landing.sound);
-        player
-            .connection
-            .chunks
-            .update_view(view.center, view.view_distance, sink.as_ref());
         // `handleClientCommand(PERFORM_RESPAWN)`: a hardcore death respawns as a spectator.
         if keep_all == Some(false) && self.players.level.hardcore {
             join::set_game_mode(player, GameMode::Spectator, false, || {
@@ -305,6 +271,90 @@ impl ServerWorld {
             );
         }
         None
+    }
+
+    /// The packets of the player once it is placed, up to the arrival sounds: a dimension
+    /// change's triggers and abilities, a respawn's permissions and chunk centre, then the
+    /// level info, the inventory, the equipment's attributes, the held slot and the post
+    /// effects. Returns the respawn anchor's sound (`None` without one).
+    #[allow(clippy::too_many_arguments, reason = "the parts of the arrival")]
+    fn send_placed(
+        &mut self,
+        global: &Global,
+        id: EntityId,
+        network_id: i32,
+        keep_all: Option<bool>,
+        sink: &Arc<dyn PacketSink>,
+        view: ChunkView,
+        traveller_uuid: u128,
+    ) -> Option<(BlockPos, i64)> {
+        if keep_all.is_none() {
+            // `triggerDimensionChangeTriggers` awards at once (its announcement), then the
+            // abilities.
+            let dimension = global.dimensions.name_or_overworld(self.id);
+            let mut env = crate::commands::Env {
+                level: &mut self.level,
+                global,
+                world: self.id,
+                others: Vec::new(),
+            };
+            crate::progress::settle(&mut env, dimension);
+            if let Some(player) = self.level.entities.player(id) {
+                join::send_abilities(sink.as_ref(), &player.survival);
+            }
+        }
+        // `sendPlayerPermissionLevel` of a respawn: the operator level and the command tree
+        // (a dimension change sent them before the player moved).
+        if keep_all.is_some()
+            && let Some(source) =
+                crate::commands::player_source(&self.level.entities, global, id, self.id)
+        {
+            crate::commands::send_permissions(global, sink.as_ref(), network_id, &source);
+        }
+        let anchor = self.respawn_anchor_sound(keep_all, id);
+        let Some(player) = self.level.entities.player_mut(id) else {
+            return anchor;
+        };
+        if keep_all.is_none() {
+            // `sendLevelInfo`, `sendAllPlayerInfo`, then the transition's own effects.
+            join::send_level_info(
+                sink.as_ref(),
+                &self.players.level,
+                &crate::border::level_packets(&self.level.border, global),
+                &crate::survival::time_for(global, traveller_uuid, self.id),
+                &crate::survival::weather_for(global, traveller_uuid, self.survival.join_weather()),
+            );
+        }
+        if keep_all.is_some() {
+            // `addRespawnedPlayer`: the chunk centre.
+            player
+                .connection
+                .chunks
+                .update_view(view.center, view.view_distance, sink.as_ref());
+        }
+        player.inventory.send_all(sink.as_ref());
+        // A new client player (not after a dimension change, which keeps the attributes):
+        // the equipment's attribute modifiers again.
+        if keep_all != Some(true) {
+            player.survival.equipment_modifiers =
+                soulshale_game::effect::attribute::Modifiers::default();
+            if let Some(update) = soulshale_game::effect::living::player_equipment_update(
+                network_id,
+                player,
+                true,
+                &[],
+            ) {
+                sink.send(&update);
+            }
+        }
+        if keep_all.is_none() {
+            // `sendAllPlayerInfo`, then `sendPostEffects`.
+            sink.send(&SetHeldSlot {
+                slot: i32::try_from(player.inventory.selected).unwrap_or(0),
+            });
+            crate::commands::send_post_effects(player);
+        }
+        anchor
     }
 
     /// `teleport(TeleportTransition)`'s dimension change triggers, a respawn's `restoreFrom`
@@ -400,8 +450,17 @@ impl ServerWorld {
             data_to_keep: keep_all.map_or(KEEP_ALL_DATA, u8::from),
         };
         let difficulty = crate::survival::change_difficulty(&global.level);
+        let missing = soulshale_protocol::packets::play::clientbound::GameEvent {
+            event: soulshale_protocol::packets::play::clientbound::GameEvent::NO_RESPAWN_BLOCK_AVAILABLE,
+            param: 0.0,
+        };
         if keep_all.is_some() {
-            // `PlayerList.respawn`'s order.
+            // `PlayerList.respawn`'s order: `restoreFrom` sets the game mode of the new player
+            // (its abilities) first.
+            join::send_abilities(sink.as_ref(), &data.survival);
+            if respawn_missing {
+                sink.send(&missing);
+            }
             sink.send(&respawn);
             data.connection.movement.teleport_relative(
                 &mut body,
@@ -411,12 +470,6 @@ impl ServerWorld {
                 landing.relatives,
                 sink.as_ref(),
             );
-            if respawn_missing {
-                sink.send(&soulshale_protocol::packets::play::clientbound::GameEvent {
-                    event: soulshale_protocol::packets::play::clientbound::GameEvent::NO_RESPAWN_BLOCK_AVAILABLE,
-                    param: 0.0,
-                });
-            }
             join::send_spawn_position(sink.as_ref(), info);
             sink.send(&difficulty);
             sink.send(&SetExperience {
@@ -424,6 +477,7 @@ impl ServerWorld {
                 level: data.survival.xp.level,
                 total: data.survival.xp.total,
             });
+            crate::commands::send_post_effects(data);
             join::send_level_info(
                 sink.as_ref(),
                 info,
@@ -443,18 +497,27 @@ impl ServerWorld {
                     portal.entered_nether_pos = None;
                 }
             }
-            sink.send(&respawn);
-            if !traveller.removed_entities.is_empty() {
-                sink.send(&RemoveEntities {
-                    ids: VarIntList(std::mem::take(&mut traveller.removed_entities)),
-                });
-            }
-            sink.send(&difficulty);
             // `TeleportTransition.missingRespawnBlock` out of the End: the bed or anchor is gone.
             if spawn_route && landing.missing {
-                sink.send(&soulshale_protocol::packets::play::clientbound::GameEvent {
-                    event: soulshale_protocol::packets::play::clientbound::GameEvent::NO_RESPAWN_BLOCK_AVAILABLE,
-                    param: 0.0,
+                sink.send(&missing);
+            }
+            sink.send(&respawn);
+            sink.send(&difficulty);
+            // `sendPlayerPermissionLevel`: the operator level and the command tree.
+            crate::commands::send_traveller_permissions(
+                global,
+                sink,
+                traveller.network_id.0,
+                traveller_uuid,
+                data.profile.name.clone(),
+                self.id,
+                landing.pos,
+                (landing.y_rot, landing.x_rot),
+            );
+            // `removePlayerImmediately`: each entity the player saw is removed for it.
+            for id in std::mem::take(&mut traveller.removed_entities) {
+                sink.send(&RemoveEntities {
+                    ids: VarIntList(vec![id]),
                 });
             }
             data.connection.movement.teleport_relative(
@@ -480,7 +543,21 @@ impl ServerWorld {
                 distance: info.simulation_distance,
             });
         }
-        join::send_abilities(sink.as_ref(), &data.survival);
+        let view = ChunkView {
+            center: ChunkPos::new(
+                soulshale_base::math::floor(body.pos.x) >> 4,
+                soulshale_base::math::floor(body.pos.z) >> 4,
+            ),
+            view_distance: effective_view_distance(&data.client, self.players.view_distance()),
+        };
+        data.chunk_view = view;
+        if keep_all.is_none() {
+            // `addDuringTeleport` (the chunk centre); the triggers and the abilities follow
+            // once the player is placed.
+            data.connection
+                .chunks
+                .update_view(view.center, view.view_distance, sink.as_ref());
+        }
         body
     }
 
@@ -555,6 +632,7 @@ impl ServerWorld {
             x_rot,
             tags,
             persistent,
+            sent_data,
             ..
         } = traveller;
         let id = self.level.entities.spawn_player_as(
@@ -572,6 +650,9 @@ impl ServerWorld {
         self.level.entities.set_persistent_data(id, persistent);
         if let Some(mut entity) = self.level.entities.store.get_mut(id) {
             entity.set_velocity(velocity);
+        }
+        if let Some(sent) = sent_data {
+            self.fan_out.restore_sent(id, sent);
         }
     }
 
@@ -608,10 +689,7 @@ impl ServerWorld {
                     // `Direction.WEST.toYRot()`.
                     y_rot: 90.0,
                     x_rot: 0.0,
-                    relatives: relative::DELTA_X
-                        | relative::DELTA_Y
-                        | relative::DELTA_Z
-                        | relative::X_ROT,
+                    relatives: super::KEEP_MOTION | relative::X_ROT,
                     sound: true,
                     ticket: Some(containing(pos)),
                     missing: false,
@@ -679,11 +757,20 @@ impl ServerWorld {
                 ticket: None,
                 missing: false,
             }),
-            &Route::Command { pos, y_rot, x_rot } => Some(Landing {
+            &Route::Command {
                 pos,
                 y_rot,
                 x_rot,
-                relatives: 0,
+                keep_rotation,
+            } => Some(Landing {
+                pos,
+                y_rot: if keep_rotation { 0.0 } else { y_rot },
+                x_rot: if keep_rotation { 0.0 } else { x_rot },
+                relatives: if keep_rotation {
+                    relative::Y_ROT | relative::X_ROT
+                } else {
+                    0
+                },
                 sound: false,
                 ticket: None,
                 missing: false,

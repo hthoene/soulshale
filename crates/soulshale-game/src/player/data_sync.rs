@@ -68,6 +68,10 @@ fn all_items(entities: &Entities, id: EntityId) -> Option<Sent> {
     })
 }
 
+/// What was sent of one entity's synched data, while it travels between worlds.
+#[derive(Debug)]
+pub struct SentData(Sent);
+
 /// What was sent of the entities' synched data ([module docs](self)).
 #[derive(Debug, Default)]
 pub struct DataSync {
@@ -75,6 +79,17 @@ pub struct DataSync {
 }
 
 impl DataSync {
+    /// Takes what was sent of the entity's values (a player that leaves for another world).
+    pub fn take(&mut self, id: EntityId) -> Option<SentData> {
+        self.sent.remove(&id).map(SentData)
+    }
+
+    /// Gives the entity what was sent of its values elsewhere: a player that came from another
+    /// world stays the same `ServerPlayer`, its values dirty only if they were not sent there.
+    pub fn restore(&mut self, id: EntityId, sent: SentData) {
+        self.sent.insert(id, sent.0);
+    }
+
     /// The `set_entity_data` of an entity whose data changed: the values that differ from
     /// those sent last (from their defaults the first time); `None` when none does.
     pub fn changes(

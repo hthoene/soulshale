@@ -31,16 +31,11 @@ impl LightChange {
     /// levels it set): an absent block layer reads as 0, an absent sky layer as the data above.
     pub fn between(old: &ChunkLight, new: &ChunkLight) -> LightChange {
         let diff = |a: &[LightNibbles], b: &[LightNibbles], sky: bool| {
-            let reads = |layers: &[LightNibbles], index: usize| match layers.get(index) {
-                Some(LightNibbles::Absent) | None if sky => {
-                    LightNibbles::sky_below(layers.get(index + 1..).unwrap_or(&[]))
-                }
-                Some(layer) => layer.clone(),
-                None => LightNibbles::Absent,
-            };
             let mut mask = SectionMask::default();
             for index in 0..a.len().max(b.len()).min(256) {
-                if a.get(index) != b.get(index) && !reads(a, index).same_levels(&reads(b, index)) {
+                if a.get(index) != b.get(index)
+                    && !reads(a, index, sky).same_levels(&reads(b, index, sky))
+                {
                     mask.set(index);
                 }
             }
@@ -50,6 +45,36 @@ impl LightChange {
             sky: diff(old.sky(), new.sky(), true),
             block: diff(old.block(), new.block(), false),
             stamp: 0,
+        }
+    }
+
+    /// `LayerLightSectionStorage.setStoredLevel` reports the sections around every cell it
+    /// sets (`SectionPos.aroundAndAtBlockPos`), so a level changed at a section's border is a
+    /// light update of the section next to it too, its own levels unchanged. For the changed
+    /// sections of `self` between `old` and `new`, calls `mark(dx, dz, sky, index)` for every
+    /// section such a cell reaches: in this chunk (`dx = dz = 0`) or the one next to it.
+    pub fn affected(
+        &self,
+        old: &ChunkLight,
+        new: &ChunkLight,
+        mut mark: impl FnMut(i32, i32, bool, usize),
+    ) {
+        for (sky, mask, a, b) in [
+            (true, self.sky, old.sky(), new.sky()),
+            (false, self.block, old.block(), new.block()),
+        ] {
+            let count = a.len().max(b.len()).min(256);
+            for index in (0..count).filter(|&i| mask.contains(i)) {
+                let around = around_changed(&reads(a, index, sky), &reads(b, index, sky));
+                for bit in (0..27i32).filter(|&bit| around & (1u32 << bit) != 0) {
+                    let (dx, dy, dz) = (bit % 3 - 1, bit / 3 % 3 - 1, bit / 9 - 1);
+                    if let Some(index) = index.checked_add_signed(dy as isize)
+                        && index < count
+                    {
+                        mark(dx, dz, sky, index);
+                    }
+                }
+            }
         }
     }
 
@@ -66,6 +91,54 @@ impl LightChange {
         }
         self.stamp = self.stamp.max(other.stamp);
     }
+}
+
+/// The levels of light section `index` (an absent sky layer reads as the data above, an
+/// absent block layer as 0).
+fn reads(layers: &[LightNibbles], index: usize, sky: bool) -> LightNibbles {
+    match layers.get(index) {
+        Some(LightNibbles::Absent) | None if sky => {
+            LightNibbles::sky_below(layers.get(index + 1..).unwrap_or(&[]))
+        }
+        Some(layer) => layer.clone(),
+        None => LightNibbles::Absent,
+    }
+}
+
+/// The sections (bit `dx+1 + 3*(dy+1) + 9*(dz+1)`) that `aroundAndAtBlockPos` of the cells
+/// whose levels differ between `a` and `b` reaches.
+fn around_changed(a: &LightNibbles, b: &LightNibbles) -> u32 {
+    const ALL: u32 = (1 << 27) - 1;
+    // The offsets a local coordinate reaches: the own section, and the one before or after
+    // at the border.
+    let reach = |c: u32| match c {
+        0 => 0b011,
+        15 => 0b110,
+        _ => 0b010,
+    };
+    let mut around = 0;
+    for y in 0..16 {
+        for z in 0..16 {
+            for x in 0..16 {
+                if a.get(x, y, z) == b.get(x, y, z) {
+                    continue;
+                }
+                let (rx, ry, rz) = (reach(x), reach(y), reach(z));
+                for bit in 0..27u32 {
+                    if rx & (1 << (bit % 3)) != 0
+                        && ry & (1 << (bit / 3 % 3)) != 0
+                        && rz & (1 << (bit / 9)) != 0
+                    {
+                        around |= 1 << bit;
+                    }
+                }
+                if around == ALL {
+                    return around;
+                }
+            }
+        }
+    }
+    around
 }
 
 /// Adds a light change of a full chunk for the light update packets, stamped as the world's

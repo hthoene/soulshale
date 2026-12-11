@@ -807,6 +807,9 @@ pub struct Ticked {
     pub on_ground: bool,
     /// The velocity changed noticeably (`needsSync`).
     pub needs_sync: bool,
+    /// `horizontalCollision` and `verticalCollision` of the move, `None` without one (they
+    /// stay as they were).
+    pub collision: Option<(bool, bool)>,
     /// The entity crossed a block boundary (merges every 2 ticks instead of 40).
     pub moved_block: bool,
     /// The entity is gone (empty stack, lifetime over or below the world).
@@ -1150,6 +1153,7 @@ pub fn tick(
             move_item(data, old, (&mut v, &mut delta), block, solid)
         };
         out.pos = moved.pos;
+        out.collision = Some((moved.hit_x || moved.hit_z, moved.hit_y));
         // `Entity.move` with `noPhysics` leaves the ground flag as it was.
         if !no_physics {
             out.on_ground = moved.hit_y && delta.y < 0.0;

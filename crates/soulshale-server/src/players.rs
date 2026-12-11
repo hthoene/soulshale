@@ -16,7 +16,7 @@ use soulshale_config::GameMode;
 use soulshale_game::entities::Entities;
 use soulshale_game::level::Level;
 use soulshale_game::player::chat::ChatInbox;
-use soulshale_game::player::data_sync::DataSync;
+use soulshale_game::player::data_sync::{DataSync, SentData};
 use soulshale_game::player::encode::encode_update;
 use soulshale_game::player::join::{self, LevelInfo};
 use soulshale_game::player::play::Actor;
@@ -102,6 +102,17 @@ pub(crate) struct FanOut {
 }
 
 impl FanOut {
+    /// What was sent of a leaving player's synched data ([`DataSync::take`]).
+    pub(crate) fn take_sent(&mut self, id: EntityId) -> Option<SentData> {
+        self.data.take(id)
+    }
+
+    /// What was sent of an arriving player's synched data in its old world
+    /// ([`DataSync::restore`]).
+    pub(crate) fn restore_sent(&mut self, id: EntityId, sent: SentData) {
+        self.data.restore(id, sent);
+    }
+
     fn run(
         &mut self,
         entities: &Entities,
@@ -600,10 +611,18 @@ impl WorldPlayers {
     pub(crate) fn update_player_attributes(&mut self, entities: &mut Entities) {
         let (store, parts) = entities.split_parts();
         for (id, player) in parts.iter_mut().flat_map(|p| p.players.iter_mut()) {
-            let Some(entity) = store.get(id) else {
+            let Some(mut entity) = store.get_mut(id) else {
                 continue;
             };
-            let network_id = entity.network_id().0;
+            soulshale_game::effect::living::sync_player_attributes(&mut entity, player);
+            let network_id = entity.as_ref().network_id().0;
+            self.dirty_attributes.extend(
+                player
+                    .survival
+                    .attribute_updates
+                    .drain(..)
+                    .map(|update| (id, update)),
+            );
             if let Some(update) =
                 soulshale_game::effect::living::player_range_update(network_id, player)
             {

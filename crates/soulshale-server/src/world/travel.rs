@@ -108,6 +108,9 @@ pub(crate) struct Traveller {
     /// Attribute changes not sent yet (`attributesToSync` of the same player); none after a
     /// respawn, whose player is new.
     attributes: Vec<soulshale_protocol::packets::play::clientbound::UpdateAttributes>,
+    /// What was sent of its synched data in `from` (none after a respawn, whose player is
+    /// new): values not sent there yet go out after the arrival.
+    sent_data: Option<soulshale_game::player::data_sync::SentData>,
 }
 
 /// Where a traveller goes in its new world.
@@ -133,8 +136,14 @@ enum Route {
     /// To where its ender pearl landed (`ThrownEnderpearl.onHit` across worlds).
     Pearl(PearlArrival),
     /// `/tp` and `/teleport` into this world (`TeleportCommand.performTeleport`): to an exact
-    /// place, without motion.
-    Command { pos: Vec3, y_rot: f32, x_rot: f32 },
+    /// place, without motion. `keep_rotation`: no rotation was given, the client gets it as
+    /// relative (`Relative.Y_ROT`, `X_ROT` with 0).
+    Command {
+        pos: Vec3,
+        y_rot: f32,
+        x_rot: f32,
+        keep_rotation: bool,
+    },
 }
 
 /// An entity besides players on its way into a world through a portal
@@ -188,8 +197,11 @@ enum GatewayExit {
 }
 
 /// `Relative.union(Relative.DELTA, Relative.ROTATION)`: velocity and rotation are kept.
-const KEEP_MOTION_AND_ROTATION: i32 =
-    relative::DELTA_X | relative::DELTA_Y | relative::DELTA_Z | relative::Y_ROT | relative::X_ROT;
+const KEEP_MOTION_AND_ROTATION: i32 = KEEP_MOTION | relative::Y_ROT | relative::X_ROT;
+
+/// `Relative.DELTA`: the velocity is kept, turned by the rotation change.
+pub(super) const KEEP_MOTION: i32 =
+    relative::DELTA_X | relative::DELTA_Y | relative::DELTA_Z | relative::ROTATE_DELTA;
 
 impl ServerWorld {
     /// `EndGatewayBlock.getPortalDestination`: the player moves to the gateway's exit once the

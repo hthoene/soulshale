@@ -116,12 +116,14 @@ impl ServerWorld {
                     pos: new,
                     y_rot: rot.y_rot,
                     x_rot: rot.x_rot,
+                    keep_rotation: false,
                 },
                 // Entities keep their motion and rotation (see `place_entity`).
                 _ => Route::Command {
                     pos: new,
                     y_rot: 0.0,
                     x_rot: 0.0,
+                    keep_rotation: false,
                 },
             },
         ))
@@ -401,6 +403,7 @@ impl ServerWorld {
                 pos: landing.pos,
                 y_rot: rider.y_rot,
                 x_rot: rider.x_rot,
+                keep_rotation: false,
             };
             self.arrive(global, rider);
         }
@@ -440,10 +443,7 @@ impl ServerWorld {
                     // `Direction.WEST.toYRot()`.
                     y_rot: 90.0,
                     x_rot: 0.0,
-                    relatives: relative::DELTA_X
-                        | relative::DELTA_Y
-                        | relative::DELTA_Z
-                        | relative::X_ROT,
+                    relatives: super::KEEP_MOTION | relative::X_ROT,
                     sound: true,
                     ticket: Some(containing(pos)),
                     missing: false,
@@ -578,6 +578,7 @@ impl ServerWorld {
         );
         if entity.kind() == soulshale_data::entity::ids::PLAYER {
             let (mut target, mut pos, mut y_rot, mut x_rot) = (target, pos, y_rot, x_rot);
+            let mut keep_rotation = rotation.is_none();
             if let Some(cause) = cause
                 && let Some(hooks) = self
                     .level
@@ -601,14 +602,20 @@ impl ServerWorld {
                     None => self.id,
                     Some(w) => crate::commands::exec::plugin_world(global, w).unwrap_or(target),
                 };
+                keep_rotation &= (place.yaw, place.pitch) == (y_rot, x_rot);
                 (pos, y_rot, x_rot) = (place.vec(), place.yaw, place.pitch);
             }
             // `ServerPlayer.teleportTo`: `resetFlyingTicks`.
             if let Some(p) = self.level.entities.player_mut(id) {
                 p.connection.movement.floating.reset_ticks();
             }
-            let Some(mut traveller) = self.take_player(id, Route::Command { pos, y_rot, x_rot })
-            else {
+            let route = Route::Command {
+                pos,
+                y_rot,
+                x_rot,
+                keep_rotation,
+            };
+            let Some(mut traveller) = self.take_player(id, route) else {
                 return;
             };
             traveller.velocity = Vec3::new(0.0, 0.0, 0.0);
@@ -734,6 +741,10 @@ impl ServerWorld {
         } else {
             attributes
         };
+        let sent_data = self
+            .fan_out
+            .take_sent(id)
+            .filter(|_| !matches!(route, Route::Respawn { .. }));
         // No world saves it until it arrives: a stop meanwhile must not restore older data.
         self.players.save_player(&self.level, None, id);
         let entity = self.level.entities.store.get(id)?;
@@ -771,6 +782,7 @@ impl ServerWorld {
             mount: None,
             removed_entities,
             attributes,
+            sent_data,
         })
     }
 
@@ -917,21 +929,10 @@ fn teleport_set_position(nbt: &mut soulshale_nbt::Compound, landing: &Landing) -
     let old_pos: Vec<f64> = nbt_doubles(nbt.get("Pos"));
     let motion: Vec<f64> = nbt_doubles(nbt.get("Motion"));
     let rotation: Vec<f32> = nbt_floats(nbt.get("Rotation"));
-    let keep = |flag: i32, i: usize| {
-        if landing.relatives & flag != 0 {
-            motion.get(i).copied().unwrap_or(0.0)
-        } else {
-            0.0
-        }
-    };
-    let motion = [
-        keep(relative::DELTA_X, 0),
-        keep(relative::DELTA_Y, 1),
-        keep(relative::DELTA_Z, 2),
-    ];
+    let old = |i: usize| rotation.get(i).copied().unwrap_or(0.0);
     let turn = |flag: i32, i: usize, value: f32| {
         if landing.relatives & flag != 0 {
-            rotation.get(i).copied().unwrap_or(0.0) + value
+            old(i) + value
         } else {
             value
         }
@@ -940,6 +941,27 @@ fn teleport_set_position(nbt: &mut soulshale_nbt::Compound, landing: &Landing) -
         turn(relative::Y_ROT, 0, landing.y_rot),
         turn(relative::X_ROT, 1, landing.x_rot).clamp(-90.0, 90.0),
     );
+    let mut current = Vec3::new(
+        motion.first().copied().unwrap_or(0.0),
+        motion.get(1).copied().unwrap_or(0.0),
+        motion.get(2).copied().unwrap_or(0.0),
+    );
+    if landing.relatives & relative::ROTATE_DELTA != 0 {
+        current =
+            soulshale_game::player::movement::rotate_delta(current, old(0) - y_rot, old(1) - x_rot);
+    }
+    let keep = |flag: i32, value: f64| {
+        if landing.relatives & flag != 0 {
+            value
+        } else {
+            0.0
+        }
+    };
+    let motion = [
+        keep(relative::DELTA_X, current.x),
+        keep(relative::DELTA_Y, current.y),
+        keep(relative::DELTA_Z, current.z),
+    ];
     nbt.insert(
         "Pos",
         Tag::List(List(vec![

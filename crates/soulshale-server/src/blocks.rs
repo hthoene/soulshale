@@ -919,6 +919,10 @@ pub fn tick_item(
         e.set_pos(ticked.pos);
         e.set_velocity(ticked.velocity);
         e.set_flags(EntityFlags::ON_GROUND, ticked.on_ground);
+        if let Some((horizontal, vertical)) = ticked.collision {
+            e.set_flags(EntityFlags::HORIZONTAL_COLLISION, horizontal);
+            e.set_flags(EntityFlags::VERTICAL_COLLISION, vertical);
+        }
         if ticked.needs_sync {
             e.set_flags(EntityFlags::HAS_IMPULSE, true);
         }

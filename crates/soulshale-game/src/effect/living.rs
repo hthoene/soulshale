@@ -29,6 +29,7 @@ use crate::survival::damage::DamageSource;
 use crate::survival::player::{self, Env};
 use crate::survival::{Effect, play_sound};
 mod add;
+mod equipment;
 pub use add::add_detached;
 pub use add::add_detached_by;
 pub use add::add_detached_from;
@@ -40,6 +41,7 @@ pub use add::add_to_entity_by;
 pub use add::add_to_entity_from;
 pub use add::add_to_player;
 pub use add::remove_queued;
+pub use equipment::{player_equipment_modifiers, player_equipment_update};
 
 /// The damage source of an effect's damage.
 fn source_of(env: &Env<'_>, kind: HurtKind) -> DamageSource {
@@ -570,9 +572,16 @@ pub fn sync_player(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mu
             }
         }
     }
-    let fx = &mut player.survival.effects;
     // The flags of dirty effects follow in `update_dirty_flags`.
     spectator_invisible(entity, player.game_mode);
+    sync_player_attributes(entity, player);
+}
+
+/// `onAttributeUpdated` of the player's changed attributes and their `update_attributes` for
+/// the tracking (`attributesToSync`): after its effects ticked, and before the tracking sends
+/// them (also what changed since, like the powder snow's speed penalty).
+pub fn sync_player_attributes(entity: &mut EntityMut<'_>, player: &mut PlayerData) {
+    let fx = &mut player.survival.effects;
     if !fx.modifiers.is_dirty() {
         return;
     }
@@ -598,16 +607,19 @@ pub fn sync_player(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mu
             }
         }
     }
-    // The equipment's modifiers go along: the client replaces an attribute's modifiers.
-    if s.equipment_modifiers.is_empty() {
-        push_attributes(entity, &dirty, &s.effects, ids::PLAYER, None, env.out);
+    // The equipment's modifiers go along: the client replaces an attribute's modifiers. The
+    // tracking sends them with the player's other dirty attributes.
+    let network_id = entity.as_ref().network_id().0;
+    let update = if s.equipment_modifiers.is_empty() {
+        attributes_update(network_id, &dirty, &s.effects, ids::PLAYER, None)
     } else {
         let mut fx = s.effects.clone();
         for m in s.equipment_modifiers.iter() {
             fx.modifiers.set(m.attribute, &m.id, m.amount, m.operation);
         }
-        push_attributes(entity, &dirty, &fx, ids::PLAYER, None, env.out);
-    }
+        attributes_update(network_id, &dirty, &fx, ids::PLAYER, None)
+    };
+    s.attribute_updates.extend(update);
 }
 
 /// `update_attributes` of the syncable attributes in `dirty` to everyone tracking the entity
@@ -620,6 +632,25 @@ fn push_attributes(
     base: Option<&Attrs>,
     out: &mut Vec<Effect>,
 ) {
+    let e = entity.as_ref();
+    let Some(update) = attributes_update(e.network_id().0, dirty, fx, kind, base) else {
+        return;
+    };
+    out.push(Effect::Tracking {
+        entity: e.id(),
+        with_self: true,
+        packet: SharedPacket::of(&update),
+    });
+}
+
+/// The `update_attributes` of the syncable attributes in `dirty`; `None` if none is.
+fn attributes_update(
+    network_id: i32,
+    dirty: &[Attribute],
+    fx: &ActiveEffects,
+    kind: EntityTypeId,
+    base: Option<&Attrs>,
+) -> Option<UpdateAttributes> {
     let synced: Vec<(Attribute, f64)> = dirty
         .iter()
         .filter(|a| a.syncable())
@@ -632,93 +663,11 @@ fn push_attributes(
         })
         .collect();
     if synced.is_empty() {
-        return;
+        return None;
     }
-    let e = entity.as_ref();
-    out.push(Effect::Tracking {
-        entity: e.id(),
-        with_self: true,
-        packet: SharedPacket::of(&UpdateAttributes {
-            body: attribute::encode_update(e.network_id().0, &synced, &fx.modifiers),
-        }),
-    });
-}
-
-/// `collectEquipmentChanges` → `ItemStack.forEachModifier`: the attribute modifiers of a
-/// player's equipment (item and enchantment modifiers per slot) with those of the active
-/// location-based enchantments (Soul Speed).
-pub fn player_equipment_modifiers(player: &PlayerData) -> attribute::Modifiers {
-    let mut out = attribute::Modifiers::default();
-    let mut list = Vec::new();
-    for slot in crate::player::encode::EQUIPMENT_SLOTS {
-        let stack = player.inventory.equipment(slot);
-        if stack.is_empty() {
-            continue;
-        }
-        for (i, a) in soulshale_data::entity::ATTRIBUTES.iter().enumerate() {
-            let Ok(id) = u8::try_from(i) else {
-                break;
-            };
-            list.clear();
-            crate::item::attribute_modifier_ids(stack, slot, a.name, &mut list);
-            for (key, op, amount) in &list {
-                let operation = match op {
-                    0 => super::Operation::AddValue,
-                    1 => super::Operation::AddMultipliedBase,
-                    _ => super::Operation::AddMultipliedTotal,
-                };
-                out.set(Attribute(id), key, *amount, operation);
-            }
-        }
-    }
-    crate::enchant::location::location_modifiers(player, &mut out);
-    out.take_dirty();
-    out
-}
-
-/// The `update_attributes` of a player's attributes whose equipment modifiers changed (all
-/// of them when `full`, after a join or respawn), with the effect modifiers; `None` when
-/// nothing changed. `slots` (ordinals) changed their item: `handleEquipmentChanges` removes
-/// and adds the modifiers of their items again, which marks those attributes dirty even when
-/// the modifiers stay the same (a worn item that lost durability).
-pub fn player_equipment_update(
-    network_id: i32,
-    player: &mut PlayerData,
-    full: bool,
-    slots: &[u8],
-) -> Option<UpdateAttributes> {
-    let new = player_equipment_modifiers(player);
-    let old = &player.survival.equipment_modifiers;
-    let mut changed: Vec<Attribute> = Vec::new();
-    if full {
-        // The base values a command or plugin set (`getSyncableAttributes`).
-        changed.extend(player.survival.effects.modifiers.bases().map(|(a, _)| a));
-    }
-    slots::touched_attributes(player, slots, &mut changed);
-    for m in old.iter().chain(new.iter()) {
-        if changed.contains(&m.attribute) {
-            continue;
-        }
-        let a: Vec<_> = old.of(m.attribute).collect();
-        let b: Vec<_> = new.of(m.attribute).collect();
-        if full || a != b {
-            changed.push(m.attribute);
-        }
-    }
-    // `AttributeMap.getInstance` keeps every instance an equipment modifier touched: they stay
-    // in the saved `attributes` after the item is gone.
-    for m in new.iter() {
-        let base = player
-            .survival
-            .effects
-            .modifiers
-            .base(m.attribute)
-            .unwrap_or_else(|| m.attribute.base_of(ids::PLAYER));
-        player.survival.attributes.entry(m.attribute, base);
-    }
-    player.survival.equipment_modifiers = new;
-    player.survival.equipment_dirty = false;
-    player_attributes(network_id, player, &changed)
+    Some(UpdateAttributes {
+        body: attribute::encode_update(network_id, &synced, &fx.modifiers),
+    })
 }
 
 /// The `update_attributes` of a player's syncable `attributes` with all their modifiers

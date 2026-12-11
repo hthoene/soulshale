@@ -209,6 +209,28 @@ pub fn wrap_degrees(angle: f32) -> f32 {
 }
 
 /// `Entity.absSnapRotationTo` (with `setXRot`'s clamp).
+/// `PositionMoveRotation.calculateAbsolute` with `ROTATE_DELTA`: the motion turned by the
+/// rotation change (`xRot`, then `yRot` of the differences in degrees).
+pub fn rotate_delta(v: Vec3, diff_y_rot: f32, diff_x_rot: f32) -> Vec3 {
+    let turn = |degrees: f32| {
+        // `(float) Math.toRadians(degrees)`.
+        #[allow(
+            clippy::as_conversions,
+            clippy::cast_possible_truncation,
+            reason = "Java's primitive cast"
+        )]
+        let radians = f64::from(f64::from(degrees).to_radians() as f32);
+        (
+            f64::from(soulshale_base::math::cos(radians)),
+            f64::from(soulshale_base::math::sin(radians)),
+        )
+    };
+    let (cos, sin) = turn(diff_x_rot);
+    let v = Vec3::new(v.x, v.y * cos + v.z * sin, v.z * cos - v.y * sin);
+    let (cos, sin) = turn(diff_y_rot);
+    Vec3::new(v.x * cos + v.z * sin, v.y, v.z * cos - v.x * sin)
+}
+
 pub(crate) fn snap_rotation(body: &mut Body, y_rot: f32, x_rot: f32) {
     if y_rot.is_finite() {
         body.y_rot = y_rot % 360.0;
@@ -435,14 +457,23 @@ impl Movement {
             rel(relative::Y, current.y, pos.y),
             rel(relative::Z, current.z, pos.z),
         );
-        body.velocity = Vec3::new(
-            rel(relative::DELTA_X, body.velocity.x, 0.0),
-            rel(relative::DELTA_Y, body.velocity.y, 0.0),
-            rel(relative::DELTA_Z, body.velocity.z, 0.0),
-        );
         let (abs_y, abs_x) = (
             rel_f(relative::Y_ROT, body.y_rot, y_rot),
             rel_f(relative::X_ROT, body.x_rot, x_rot),
+        );
+        let velocity = if relatives & relative::ROTATE_DELTA != 0 {
+            rotate_delta(
+                body.velocity,
+                body.y_rot - abs_y,
+                body.x_rot - abs_x.clamp(-90.0, 90.0),
+            )
+        } else {
+            body.velocity
+        };
+        body.velocity = Vec3::new(
+            rel(relative::DELTA_X, velocity.x, 0.0),
+            rel(relative::DELTA_Y, velocity.y, 0.0),
+            rel(relative::DELTA_Z, velocity.z, 0.0),
         );
         snap_rotation(body, abs_y, abs_x);
         self.awaiting_position = Some(body.pos);
