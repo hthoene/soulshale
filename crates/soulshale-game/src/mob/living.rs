@@ -750,7 +750,6 @@ fn block_speed_factor(t: &Tick<'_, '_>) -> f32 {
 /// `canSpawnSprintParticle` → `spawnSprintParticle`: the particles are the client's, the
 /// server still draws their position.
 fn sprint_particle(t: &mut Tick<'_, '_>) {
-    use soulshale_data::block::BlockKind as K;
     // `canSpawnSprintParticle`: iron golems walking one in five ticks, rabbits never.
     let can = match t.mob_ref().kind {
         super::Kind::Rabbit => false,
@@ -773,7 +772,16 @@ fn sprint_particle(t: &mut Tick<'_, '_>) {
         return;
     }
     let state = t.level.block(on_pos(t, f64::from(0.2_f32)));
-    let invisible = matches!(
+    if !render_invisible(state) {
+        let r = &mut t.mob().random;
+        let _ = (r.next_double(), r.next_double());
+    }
+}
+
+/// `getRenderShape() == RenderShape.INVISIBLE`: no sprint particles come from the block.
+pub(crate) fn render_invisible(state: BlockState) -> bool {
+    use soulshale_data::block::BlockKind as K;
+    matches!(
         state.block().info().kind,
         K::AirBlock
             | K::BarrierBlock
@@ -784,11 +792,7 @@ fn sprint_particle(t: &mut Tick<'_, '_>) {
             | K::EndPortalBlock
             | K::StructureVoidBlock
             | K::MovingPistonBlock
-    );
-    if !invisible {
-        let r = &mut t.mob().random;
-        let _ = (r.next_double(), r.next_double());
-    }
+    )
 }
 
 /// `getOnPos(offset)`: with a supporting block its column at `offset` below the feet (the

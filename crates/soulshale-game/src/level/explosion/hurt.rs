@@ -600,6 +600,10 @@ pub(super) fn shape_clips(state: BlockState, pos: BlockPos, from: Vec3, to: Vec3
     if shape.is_empty() {
         return false;
     }
+    // Bamboo and the speleothems collide where their random offset moves them.
+    let mut moved = Vec::new();
+    let offset = crate::mob::physics::collision_offset(state, pos.x, pos.z);
+    let shape = crate::mob::physics::moved_shape(shape, offset, &mut moved);
     let diff = to - from;
     if diff.length_sqr() < 1.0e-7 {
         return false;

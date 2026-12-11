@@ -241,6 +241,36 @@ pub fn collision_offset(state: BlockState, x: i32, z: i32) -> (f64, f64) {
     (at(seed), at(seed >> 8))
 }
 
+/// `state.getOffset(pos)` in X and Z when the shape kind `flag` of `state` moves with the
+/// random offset (`flags::OUTLINE_OFFSET`, `VISUAL_OFFSET`, …: flowers and bamboo saplings move
+/// their outline, tall grass keeps it), `(0, 0)` otherwise.
+pub fn shape_offset(state: BlockState, flag: u32, x: i32, z: i32) -> (f64, f64) {
+    if state.has(flag) {
+        collision_offset(state, x, z)
+    } else {
+        (0.0, 0.0)
+    }
+}
+
+/// `shape.move(dx, 0, dz)` of a block-local shape: `shape` itself without an offset, else its
+/// boxes moved into `buf`.
+pub fn moved_shape<'a>(
+    shape: &'a [[f64; 6]],
+    (dx, dz): (f64, f64),
+    buf: &'a mut Vec<[f64; 6]>,
+) -> &'a [[f64; 6]] {
+    if dx == 0.0 && dz == 0.0 {
+        return shape;
+    }
+    buf.clear();
+    buf.extend(
+        shape
+            .iter()
+            .map(|b| [b[0] + dx, b[1], b[2] + dz, b[3] + dx, b[4], b[5] + dz]),
+    );
+    buf
+}
+
 /// How powder snow collides with an entity (`PowderSnowBlock.getCollisionShape` with the
 /// entity's context); its plain collision shape is empty.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1256,25 +1286,41 @@ fn clip_with(
     let mut bx = floor(from_x);
     let mut by = floor(from_y);
     let mut bz = floor(from_z);
-    let hit = |pos: BlockPos| -> Option<(BlockPos, Vec3)> {
+    let mut moved = Vec::new();
+    let mut hit = |pos: BlockPos| -> Option<(BlockPos, Vec3)> {
         let state = blocks.state(pos);
-        let shape = match shapes {
-            Shapes::Visual => state.visual_shape(),
-            Shapes::Outline => state.outline_shape(),
-            Shapes::Collider => state.collision_shape(),
-            Shapes::Entity(bottom) => context_shape(state, f64::from(pos.y), Some(bottom)),
+        // The random offset moves the visual and collision shapes of bamboo and the
+        // speleothems, and the outline of flowers too (`getShape(...).move(getOffset(pos))`).
+        let (shape, offset) = match shapes {
+            Shapes::Visual => (
+                state.visual_shape(),
+                shape_offset(state, flags::VISUAL_OFFSET, pos.x, pos.z),
+            ),
+            Shapes::Outline => (
+                state.outline_shape(),
+                shape_offset(state, flags::OUTLINE_OFFSET, pos.x, pos.z),
+            ),
+            Shapes::Collider => (
+                state.collision_shape(),
+                collision_offset(state, pos.x, pos.z),
+            ),
+            Shapes::Entity(bottom) => (
+                context_shape(state, f64::from(pos.y), Some(bottom)),
+                collision_offset(state, pos.x, pos.z),
+            ),
             Shapes::FallResetting => {
-                if crate::block::block_tags()
+                let shape: Shape = if crate::block::block_tags()
                     .fall_damage_resetting
                     .contains(state)
                 {
                     FULL_BLOCK
                 } else {
                     &[]
-                }
+                };
+                (shape, (0.0, 0.0))
             }
         };
-        let block = shape_clip(from, to, pos, shape);
+        let block = shape_clip(from, to, pos, moved_shape(shape, offset, &mut moved));
         let fluid = state.fluid_state();
         let takes = match fluids {
             Fluids::None => false,

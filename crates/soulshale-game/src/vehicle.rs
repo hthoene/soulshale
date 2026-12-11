@@ -275,6 +275,7 @@ fn ground_friction(level: &Level, aabb: &Aabb) -> f32 {
     let lily = soulshale_data::block::ids::LILY_PAD;
     let mut friction = 0.0;
     let mut count = 0;
+    let mut moved = Vec::new();
     for x in x0..x1 {
         for z in z0..z1 {
             let edges = i32::from(x == x0 || x == x1 - 1) + i32::from(z == z0 || z == z1 - 1);
@@ -291,7 +292,10 @@ fn ground_friction(level: &Level, aabb: &Aabb) -> f32 {
                     continue;
                 }
                 let (ox, oy, oz) = (f64::from(x), f64::from(y), f64::from(z));
-                let hit = state.collision_shape().iter().any(|b| {
+                let offset = crate::mob::physics::collision_offset(state, x, z);
+                let shape =
+                    crate::mob::physics::moved_shape(state.collision_shape(), offset, &mut moved);
+                let hit = shape.iter().any(|b| {
                     Aabb::new(
                         ox + b[0],
                         oy + b[1],

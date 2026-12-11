@@ -65,17 +65,24 @@ fn clip_outline(
     let hit = |pos: BlockPos| -> Option<(BlockPos, Direction, Vec3)> {
         let state = level.block(pos);
         let (ox, oy, oz) = (f64::from(pos.x), f64::from(pos.y), f64::from(pos.z));
+        // Flowers, bamboo and the speleothems: the outline moved by the random offset.
+        let (dx, dz) = crate::mob::physics::shape_offset(
+            state,
+            soulshale_data::block::flags::OUTLINE_OFFSET,
+            pos.x,
+            pos.z,
+        );
         let boxes: Vec<Aabb> = state
             .outline_shape()
             .iter()
             .map(|b| {
                 Aabb::new(
-                    ox + b[0],
+                    ox + (b[0] + dx),
                     oy + b[1],
-                    oz + b[2],
-                    ox + b[3],
+                    oz + (b[2] + dz),
+                    ox + (b[3] + dx),
                     oy + b[4],
-                    oz + b[5],
+                    oz + (b[5] + dz),
                 )
             })
             .collect();

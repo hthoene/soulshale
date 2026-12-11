@@ -390,7 +390,10 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
 
 /// Whether `pos` is inside the collision shape of the block at `bp`.
 fn inside_shape(state: BlockState, bp: BlockPos, pos: Vec3) -> bool {
-    state.collision_shape().iter().any(|b| {
+    let mut moved = Vec::new();
+    let offset = crate::mob::physics::collision_offset(state, bp.x, bp.z);
+    let shape = crate::mob::physics::moved_shape(state.collision_shape(), offset, &mut moved);
+    shape.iter().any(|b| {
         Aabb::new(
             f64::from(bp.x) + b[0],
             f64::from(bp.y) + b[1],

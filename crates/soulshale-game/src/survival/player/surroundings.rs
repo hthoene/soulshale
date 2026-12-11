@@ -19,7 +19,7 @@ pub(super) fn update_fluids(
     if contact.in_water() {
         reset_fall_distance(player);
         if !was_in_water && !player.survival.first_tick && player.game_mode != GameMode::Spectator {
-            water_splash(entity, env);
+            water_splash(entity, player, env);
         }
     }
     // `isPushedByFluid` (not flying): `applyCurrentsTo` sums the impulses of water (0.014) and
@@ -91,10 +91,10 @@ fn fluid_impulse(entity: &EntityMut<'_>, env: &Env<'_>, water: bool, scale: f64)
     sum * (1.0 / f64::from(count)) * scale
 }
 
-/// `Player.doWaterSplashEffect`: the splash sound and the `splash` game event (the bubble and
-/// splash particles are the clients'; the player's own random is not modelled, so the pitch
-/// and the particle draws do not touch the level random).
-fn water_splash(entity: &EntityMut<'_>, env: &mut Env<'_>) {
+/// `Entity.doWaterSplashEffect` of a player: the splash sound and the `splash` game event. The
+/// bubble and splash particles are the clients', but the server still draws the pitch and
+/// their positions from the player's random (`1 + width * 20` of each).
+fn water_splash(entity: &EntityMut<'_>, player: &mut PlayerData, env: &mut Env<'_>) {
     let e = entity.as_ref();
     let v = e.velocity();
     let point_two = f64::from(0.2f32);
@@ -105,9 +105,20 @@ fn water_splash(entity: &EntityMut<'_>, env: &mut Env<'_>) {
     } else {
         "minecraft:entity.player.splash.high_speed"
     };
-    let seed = crate::survival::sound_seed();
-    let mut r = LegacyRandom::new(seed);
+    let r = &mut player.survival.random;
     let pitch = 1.0 + (r.next_float() - r.next_float()) * 0.4;
+    let count = 1.0 + e.dims().width * 20.0;
+    let mut i = 0_u16;
+    while f32::from(i) < count {
+        let _ = (r.next_double(), r.next_double(), r.next_double());
+        i += 1;
+    }
+    let mut i = 0_u16;
+    while f32::from(i) < count {
+        let _ = (r.next_double(), r.next_double());
+        i += 1;
+    }
+    let seed = crate::survival::sound_seed();
     let id = e.id();
     crate::survival::play_sound(
         env.out,
@@ -117,7 +128,7 @@ fn water_splash(entity: &EntityMut<'_>, env: &mut Env<'_>) {
         SoundSource::Players,
         speed,
         pitch,
-        r.next_long(),
+        seed,
     );
     crate::survival::game_event(
         env.out,

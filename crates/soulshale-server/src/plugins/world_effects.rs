@@ -279,10 +279,27 @@ fn block_hit(level: &Level, pos: BlockPos, from: Vec3, to: Vec3, flags: u32) -> 
     let state = level.block(pos);
     let block = if flags & raytrace_flag::BLOCKS == 0 {
         None
-    } else if flags & raytrace_flag::OUTLINE != 0 {
-        shape_clip(state.outline_shape(), pos, from, to)
     } else {
-        shape_clip(state.collision_shape(), pos, from, to)
+        // Bamboo, flowers and the speleothems: the shape moved by the random offset.
+        use soulshale_game::mob::physics::{collision_offset, moved_shape, shape_offset};
+        let mut moved = Vec::new();
+        let (shape, offset) = if flags & raytrace_flag::OUTLINE != 0 {
+            (
+                state.outline_shape(),
+                shape_offset(
+                    state,
+                    soulshale_data::block::flags::OUTLINE_OFFSET,
+                    pos.x,
+                    pos.z,
+                ),
+            )
+        } else {
+            (
+                state.collision_shape(),
+                collision_offset(state, pos.x, pos.z),
+            )
+        };
+        shape_clip(moved_shape(shape, offset, &mut moved), pos, from, to)
     };
     let fluid = state.fluid_state();
     let liquid = if flags & raytrace_flag::FLUIDS != 0
