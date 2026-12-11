@@ -3373,7 +3373,7 @@
 [lints."crates/soulshale/src/main.rs"]
 "clippy::redundant_closure_for_method_calls" = 1
 "clippy::semicolon_if_nothing_returned" = 1
-"clippy::single_match_else" = 2
+"clippy::single_match_else" = 1
 
 [lints."crates/soulshale/src/terminal.rs"]
 "clippy::borrow_as_ptr" = 1

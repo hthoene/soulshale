@@ -1684,6 +1684,7 @@ dependencies = [
  "log",
  "mimalloc",
  "rustyline",
+ "serde_json",
  "soulshale-config",
  "soulshale-data",
  "soulshale-net",

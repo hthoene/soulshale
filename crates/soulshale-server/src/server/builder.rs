@@ -508,6 +508,7 @@ impl ServerBuilder {
         let mut commands = crate::commands::build_dispatcher(
             command_limits(&config),
             config.server.commands.bukkit_commands,
+            config.hosted,
         );
         plugins.register_commands(&mut commands, soulshale_game::commands::CommandId::Plugin);
         phases.lap("commands");
