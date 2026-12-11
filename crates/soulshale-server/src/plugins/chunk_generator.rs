@@ -151,6 +151,18 @@ const TERRAIN_PLUGIN: [u32; 4] = [
 /// Chunks per populate call: each brings the arrays of its 3×3 area.
 const POPULATE_BATCH: usize = 4;
 
+/// The built-in parts of the features step for the built-in steps `built_in`, `None` without
+/// any. Structures' pieces are placed with the decorations only, as Bukkit's
+/// `addVanillaDecorations` places them: a generator with structures but no decorations (the
+/// worlds of plot plugins) keeps the starts (`/locate`, structure spawns) but gets no
+/// pieces in its terrain.
+fn feature_steps(built_in: u32) -> Option<FeatureSteps> {
+    (built_in & gen_step::DECORATIONS != 0).then_some(FeatureSteps {
+        features: true,
+        structures: built_in & gen_step::STRUCTURES != 0,
+    })
+}
+
 /// The generator of one world, created by a plugin.
 struct PluginGenerator {
     inner: GeneratorInstance,
@@ -420,18 +432,10 @@ impl ChunkGenerator for PluginGenerator {
             }
             ChunkStatus::Terrain => self.terrain_step(targets, neighbours),
             ChunkStatus::Features => {
-                let steps = self.built_in_steps();
-                if let Some(built_in) =
-                    self.built_in_for(gen_step::DECORATIONS | gen_step::STRUCTURES)
+                if let Some(steps) = feature_steps(self.built_in_steps())
+                    && let Some(built_in) = &self.built_in
                 {
-                    built_in.generate_features_steps(
-                        targets,
-                        neighbours,
-                        FeatureSteps {
-                            features: steps & gen_step::DECORATIONS != 0,
-                            structures: steps & gen_step::STRUCTURES != 0,
-                        },
-                    );
+                    built_in.generate_features_steps(targets, neighbours, steps);
                 }
                 if self.plugin_steps() & gen_step::POPULATE != 0 {
                     self.populate(targets, neighbours);
@@ -720,4 +724,20 @@ fn valid_biome(biome: u32, count: usize) -> Option<u16> {
     u16::try_from(biome)
         .ok()
         .filter(|&id| usize::from(id) < count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn structure_pieces_come_only_with_the_decorations() {
+        assert!(feature_steps(gen_step::STRUCTURES | gen_step::BIOMES).is_none());
+        assert!(feature_steps(0).is_none());
+        let only_features = feature_steps(gen_step::DECORATIONS).unwrap_or(FeatureSteps::ALL);
+        assert!(only_features.features && !only_features.structures);
+        let both = feature_steps(gen_step::DECORATIONS | gen_step::STRUCTURES)
+            .unwrap_or(FeatureSteps::ALL);
+        assert!(both.features && both.structures);
+    }
 }

@@ -350,7 +350,7 @@ output_by_pointer!(PlayerInfo, PlayerState, PlayTimes, PlayerPosition);
 
 interface! {
     /// Online players.
-    pub interface Players = "soulshale.players" (1, 11), export soulshale_players {
+    pub interface Players = "soulshale.players" (1, 12), export soulshale_players {
         /// The online players.
         fn online(plugin: PluginId) -> Each<Uuid> [global];
         /// The UUID of an online player by name (case-insensitive); [`status::NOT_FOUND`] for
@@ -504,6 +504,18 @@ interface! {
         /// `set_profile` takes and shows at once. `textures` carries the skin from the
         /// session server or the proxy. [`status::NOT_FOUND`] for a player that is not online.
         fn profile_properties(plugin: PluginId, player: Uuid) -> Str [global];
+        /// Since 1.12. Reads the online player's saved data again over it (Paper's
+        /// `Player.loadData`, `Entity.load` of its data file, after the server's queued writes
+        /// of it): motion, on-ground, rotation, the survival state (health, food, experience,
+        /// effects, attributes, abilities, respawn point, ...), inventory, equipment, selected
+        /// slot, ender chest, recipe book, tags and persistent data replace the live ones.
+        /// Game modes, statistics and advancements stay (they are read at the join only), the
+        /// player stays in its world; a saved position other than the live one moves the
+        /// player there as the server corrects a client that is elsewhere (a teleport of cause
+        /// `UNKNOWN` with its event). Clients learn the changes as the server's ticks send
+        /// them. Nothing changes for a player without saved data. Reads the file on the
+        /// calling thread. [`status::NOT_FOUND`] for a player not in this world.
+        fn load_data(ctx: Ctx, player: Uuid) [write(player)];
     }
 }
 

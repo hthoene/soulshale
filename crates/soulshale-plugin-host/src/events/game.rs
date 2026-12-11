@@ -32,10 +32,14 @@ pub struct GameEvent<'a> {
     pub cause: u32,
     /// An identifier of the kind.
     pub key: &'a str,
+    /// The block state of the kinds that take one in `key`, in place of its text there.
+    pub key_state: Option<u32>,
     /// A block.
     pub pos: [i32; 3],
     /// A block state as text.
     pub state: &'a str,
+    /// The block state, in place of its text in `state`.
+    pub block_state: Option<u32>,
     /// Where from.
     pub from: Location,
     /// Where to.
