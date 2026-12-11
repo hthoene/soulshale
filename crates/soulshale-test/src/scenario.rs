@@ -50,7 +50,10 @@
 //!   ticket loads its chunks at once, like Vanilla's synchronous loads of a teleport. Then
 //!   `dimension` is the dimension of the region (default the overworld), `views` are more
 //!   regions whose entities the frames hold (`[{"dimension": ..., "region": [min, max]}]`,
-//!   their chunks forced like the region's), entities outside the overworld have their
+//!   their chunks forced like the region's), `view_distance` the server's view distance and
+//!   the one the players' clients ask for (default 2; the simulation distance stays 2, so the
+//!   chunks between load with ticking entities that only `checkDespawn` visits), entities
+//!   outside the overworld have their
 //!   `dim` in their detail, and a block op works in its `dimension` (default the overworld).
 //!   Scenario entities start in the overworld; the level random of every dimension starts
 //!   from the world seed.
@@ -306,6 +309,9 @@ pub struct WorldSpec {
     pub client_tick_end: bool,
     /// Runs with all three dimensions in Vanilla's order (`"dimensions": true`).
     pub dimensions: bool,
+    /// With `dimensions`, the server's view distance and the one the players' clients ask for
+    /// (`"view_distance"`, default 2); the simulation distance stays 2.
+    pub view_distance: u32,
     /// The dimension of the region.
     pub dimension: String,
     /// More regions whose entities the frames hold (with `dimensions`).
@@ -762,6 +768,15 @@ impl Scenario {
             .get("dimensions")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let view_distance = v
+            .get("view_distance")
+            .and_then(Value::as_u64)
+            .map_or(Ok(2), |d| {
+                u32::try_from(d)
+                    .ok()
+                    .filter(|d| (2..=32).contains(d))
+                    .ok_or("view_distance must be 2 to 32")
+            })?;
         let dimension = v
             .get("dimension")
             .and_then(Value::as_str)
@@ -950,6 +965,7 @@ impl Scenario {
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
                 dimensions,
+                view_distance,
                 dimension,
                 views,
                 sleep_state: v

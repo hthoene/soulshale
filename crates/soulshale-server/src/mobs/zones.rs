@@ -393,7 +393,21 @@ fn tick_mob(job: &mut Job, shared: &Shared<'_>, id: EntityId) {
     };
     entity.set_old_pos();
     let pos = entity.as_ref().pos();
-    if !level.is_block_ticking(BlockPos::containing(pos.x, pos.y, pos.z).chunk()) {
+    let chunk = BlockPos::containing(pos.x, pos.y, pos.z).chunk();
+    let difficulty = run.state.difficulty();
+    // `checkDespawn` of the whole tick list: also outside the simulation distance and for
+    // inactive mobs.
+    let despawn_idle = |ents: &mut soulshale_game::entities::Entities, cx: &mob::MobContext| {
+        let removed = mob::living::check_despawn_idle(ents, cx, difficulty, id);
+        if removed {
+            ents.despawn_removed_mob(id);
+        }
+        removed
+    };
+    if !level.is_block_ticking(chunk) {
+        if level.chunks.visibility(chunk) == soulshale_world::chunks::Visibility::Ticking {
+            despawn_idle(ents, cx);
+        }
         return;
     }
     let mut think = false;
@@ -403,12 +417,20 @@ fn tick_mob(job: &mut Job, shared: &Shared<'_>, id: EntityId) {
             Decision::Active => {}
             Decision::Throttled => cx.ai_throttled = true,
             Decision::Inactive => {
+                if despawn_idle(ents, cx) {
+                    return;
+                }
                 if let Some(m) = ents.mob_mut(id) {
                     activation::age(m);
                 }
                 return;
             }
-            Decision::Think => think = true,
+            Decision::Think => {
+                if despawn_idle(ents, cx) {
+                    return;
+                }
+                think = true;
+            }
         }
     }
     if !think && portal::tick_portal(level, ents, id, run.in_end, &mut cx.travel) {
