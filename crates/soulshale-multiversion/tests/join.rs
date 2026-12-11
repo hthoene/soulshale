@@ -680,9 +680,16 @@ fn join_walk_see(dir: &str, release: &'static str) {
                 if r.varint().unwrap() != newbie_id {
                     return None;
                 }
-                // 26.3: properties (on ground, step count) in front, one linear delta.
+                // 26.3: properties (on ground, step count) in front; a living entity's
+                // delta is one step (tick offset, delta) as Vanilla's stepped tracker sends.
                 if proto >= 777 {
-                    assert_eq!(r.varint().unwrap() >> 1, 0, "{release} {n}: one delta");
+                    match r.varint().unwrap() >> 1 {
+                        0 => {}
+                        1 => {
+                            r.varint().unwrap();
+                        }
+                        steps => panic!("{release} {n}: {steps} steps"),
+                    }
                 }
                 let dx = r.i16().unwrap();
                 r.take(4).unwrap();
@@ -707,9 +714,19 @@ fn join_walk_see(dir: &str, release: &'static str) {
                     return None;
                 }
                 if proto >= 777 {
-                    // 26.3: a linear position path, yaw, pitch, on ground.
-                    assert_eq!(r.varint().unwrap(), 0, "{release} position path");
-                    r.take(24 + 8 + 1).unwrap();
+                    // 26.3: a position path (linear, or one step for a living entity),
+                    // yaw, pitch, on ground.
+                    match r.varint().unwrap() {
+                        0 => r.take(24).unwrap(),
+                        1 => {
+                            assert_eq!(r.varint().unwrap(), 1, "{release} one path step");
+                            let step = r.take(24).unwrap();
+                            r.varint().unwrap();
+                            step
+                        }
+                        kind => panic!("{release} position path kind {kind}"),
+                    };
+                    r.take(8 + 1).unwrap();
                 } else {
                     r.take(24 + 24 + 8 + 1).unwrap();
                 }
