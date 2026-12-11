@@ -494,12 +494,9 @@ view-distance = 8
 
 | Key | Kind | Restart | `vanilla` | `technical` | `paper` | `spigot` | `performance` | `crowd` | Description |
 |---|---|---|---|---|---|---|---|---|---|
-| `too-fast-check` | security |  | `true` | `true` | `true` | `true` | `true` | `true` | Players that move faster than Vanilla allows are teleported back ("moved too quickly"). Vanilla's `playerMovementCheck` game rule. Environment: `SOULSHALE_MOVEMENT__TOO_FAST_CHECK`. |
-| `elytra-too-fast-check` | security |  | `true` | `true` | `true` | `true` | `true` | `true` | The "moved too quickly" check also applies while gliding with an elytra. Vanilla's `elytraMovementCheck` game rule. Environment: `SOULSHALE_MOVEMENT__ELYTRA_TOO_FAST_CHECK`. |
 | `too-fast-lag-compensation` | fix |  | `false` | `false` | `true` | `true` | `true` | `true` | The "moved too quickly" check counts the moves a client sent in real time. Vanilla allows one move's distance per move packet handled since the last tick, but counts a batch of more than 5 as a single packet: on a lagging server, or behind a link that delivers packets in bursts, a player flying fast is teleported back. Deviation: up to 20 packets of a batch count as long as the client sent no more moves than 20 per second of real time (with a burst of up to 20); a client that sends more is still counted like Vanilla. Environment: `SOULSHALE_MOVEMENT__TOO_FAST_LAG_COMPENSATION`. |
 | `wrong-movement-check` | security |  | `true` | `true` | `true` | `true` | `true` | `true` | Players whose movement does not match the server's collision result ("moved wrongly") or that move into a block are teleported back, like Vanilla's `handleMovePlayer`. Off accepts every move that passes the other checks. Environment: `SOULSHALE_MOVEMENT__WRONG_MOVEMENT_CHECK`. |
 | `unsent-chunk-check` | fix |  | `false` | `false` | `true` | `true` | `true` | `true` | Players that try to move into a chunk the server has not sent them yet (still loading or generating) are held where they are (teleported back) until it is there, so a fast flight (elytra, riptide) or a client that stopped waiting for its terrain never falls through the missing ground into the void or ends up inside the terrain once it arrives. Spectators are not held. Off in the `vanilla` and `technical` profiles: Vanilla accepts such moves, and its client glides on through chunks it does not have. Environment: `SOULSHALE_MOVEMENT__UNSENT_CHUNK_CHECK`. |
-| `flying-kick` | security |  | `true` | `true` | `true` | `true` | `true` | `true` | Players floating in the air (or steering a vehicle through it) longer than Vanilla allows are kicked unless `allow-flight` is on. Environment: `SOULSHALE_MOVEMENT__FLYING_KICK`. |
 
 #### `[portals]`
 
@@ -547,7 +544,6 @@ view-distance = 8
 |---|---|---|---|---|---|---|---|---|---|
 | `max-block-ticks` | performance |  | `65536` | `65536` | `65536` | `65536` | `65536` | `65536` | Scheduled block ticks run per tick. Integer from 1 to 1000000. Environment: `SOULSHALE_PERFORMANCE__SIMULATION__MAX_BLOCK_TICKS`. |
 | `max-fluid-ticks` | performance |  | `65536` | `65536` | `65536` | `65536` | `65536` | `65536` | Scheduled fluid ticks run per tick. Integer from 1 to 1000000. Environment: `SOULSHALE_PERFORMANCE__SIMULATION__MAX_FLUID_TICKS`. |
-| `max-chained-neighbor-updates` | performance |  | `"vanilla"` | `"vanilla"` | `"vanilla"` | `"vanilla"` | `"vanilla"` | `"vanilla"` | Chained neighbour and shape updates of one block change before the rest is skipped; "vanilla" uses `max-chained-neighbor-updates` of server.properties. Integer from 1 to 100000000. Also accepts `"vanilla"`. Environment: `SOULSHALE_PERFORMANCE__SIMULATION__MAX_CHAINED_NEIGHBOR_UPDATES`. |
 | `max-relights-per-tick` | performance |  | `1024` | `1024` | `1024` | `1024` | `1024` | `1024` | Chunks whose light is updated together after block changes, in one background job that recomputes only the cells the changes reach; the rest follows in the next job. Lower values split bursts into smaller jobs. Integer from 1 to 65536. Environment: `SOULSHALE_PERFORMANCE__SIMULATION__MAX_RELIGHTS_PER_TICK`. |
 
 #### `[performance.collisions]`

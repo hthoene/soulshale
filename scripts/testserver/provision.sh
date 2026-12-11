@@ -2396,14 +2396,12 @@ systemctl daemon-reload
 
 echo "== chunk generation test server (Soulshale 30030: flight, no movement checks)"
 # Players fly fast through new terrain to test chunk generation and loading: the server never
-# teleports them back ("moved too quickly") and never kicks them for flying.
+# teleports them back ("moved too quickly": the game rules `player_movement_check` and
+# `elytra_movement_check`, stored in the world) and never kicks them for flying (`allow-flight`).
 install -d /etc/systemd/system/soulshale@30030.service.d
 write_if_changed /etc/systemd/system/soulshale@30030.service.d/chunk-test.conf <<'EOF'
 [Service]
-Environment=SOULSHALE_MOVEMENT__TOO_FAST_CHECK=false
-Environment=SOULSHALE_MOVEMENT__ELYTRA_TOO_FAST_CHECK=false
 Environment=SOULSHALE_MOVEMENT__WRONG_MOVEMENT_CHECK=false
-Environment=SOULSHALE_MOVEMENT__FLYING_KICK=false
 EOF
 install -d -o soulshale -g soulshale /opt/soulshale/30030
 props30030=/opt/soulshale/30030/server.properties
@@ -2411,6 +2409,10 @@ props30030=/opt/soulshale/30030/server.properties
 for kv in allow-flight=true view-distance=16 simulation-distance=10 spawn-protection=0; do
     grep -q "^${kv%%=*}=" "$props30030" && sed -i "s|^${kv%%=*}=.*|$kv|" "$props30030" \
         || echo "$kv" >> "$props30030"
+done
+for rule in player_movement_check elytra_movement_check; do
+    soulshale-console 30030 gamerule "$rule" false \
+        || echo "30030: run 'gamerule $rule false' on its console once it runs"
 done
 
 echo "== public test server (Soulshale 30100: friends, session recording, #375)"

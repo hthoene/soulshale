@@ -242,7 +242,7 @@ impl Movement {
         if contains_invalid_values(pos, y_rot, x_rot) {
             return Err(Kick::invalid_vehicle_movement());
         }
-        self.floating.flight_allowed = ctx.allow_flight || !ctx.rules.flying_kick;
+        self.floating.flight_allowed = ctx.allow_flight;
         let pos = Vec3::new(
             clamp_horizontal(pos.x),
             clamp_vertical(pos.y),
@@ -366,8 +366,8 @@ impl Movement {
             log::warn!("Player moved wrongly {held} more times in the last second");
             self.wrongly_logged = Some(self.tick_count);
         }
-        // TODO(milestone 3): the "floating too long" kick (`movement.flying-kick`) needs
-        // `noBlocksAround`, i.e. block collision.
+        // TODO(milestone 3): the "floating too long" kick needs `noBlocksAround`, i.e. block
+        // collision.
     }
 
     /// `client_tick_end`.
@@ -610,11 +610,10 @@ impl Movement {
             })
     }
 
-    /// `shouldCheckPlayerMovement`: the game rules, and the server's own switches on top.
+    /// `shouldCheckPlayerMovement`: the `player_movement_check` and `elytra_movement_check`
+    /// game rules.
     fn should_check_movement(ctx: MoveContext<'_>, fall_flying: bool) -> bool {
-        ctx.movement_check
-            && ctx.rules.too_fast_check
-            && (!fall_flying || (ctx.elytra_movement_check && ctx.rules.elytra_too_fast_check))
+        ctx.movement_check && (!fall_flying || ctx.elytra_movement_check)
     }
 
     /// `handlePlayerPositionChange` without vehicles.
@@ -747,7 +746,6 @@ impl Movement {
         self.floating.player = delta.y >= -0.03125
             && !stands_on_something
             && !ctx.allow_flight
-            && ctx.rules.flying_kick
             && !ctx.may_fly
             && !body.fall_flying
             && ctx.blocks.is_some_and(|blocks| {

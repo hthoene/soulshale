@@ -920,20 +920,17 @@ pub(crate) fn exploit_settings(
     }
 }
 
-/// Sets the budgets of `performance.simulation`; `vanilla_max_chained` is
+/// Sets the budgets of `performance.simulation`; `max_chained` is
 /// `max-chained-neighbor-updates` of `server.properties`.
 pub fn apply_simulation_rules(
     settings: &mut soulshale_game::level::LevelSettings,
     rules: &soulshale_config::WorldRules,
-    vanilla_max_chained: i32,
+    max_chained: i32,
 ) {
     let simulation = &rules.simulation;
     settings.max_block_ticks = usize::try_from(simulation.max_block_ticks).unwrap_or(usize::MAX);
     settings.max_fluid_ticks = usize::try_from(simulation.max_fluid_ticks).unwrap_or(usize::MAX);
-    settings.max_chained_neighbor_updates = match simulation.max_chained_neighbor_updates {
-        soulshale_config::VanillaOr::Value(v) => i32::try_from(v).unwrap_or(i32::MAX),
-        soulshale_config::VanillaOr::Vanilla => vanilla_max_chained,
-    };
+    settings.max_chained_neighbor_updates = max_chained;
     settings.exploits = exploit_settings(rules);
     settings.item_obfuscation = (&rules.item_obfuscation).into();
     let writing = &rules.writing;
