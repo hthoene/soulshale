@@ -3,6 +3,44 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## 0.1.0-beta.26
+
+### Minecraft 26.4
+
+- Soulshale runs Minecraft Java 26.4. Worlds from 26.3 are upgraded when they load; world
+  generation, biomes per block and the new blocks behave as in Vanilla 26.4.
+- Bedrock players join with Bedrock 26.70.
+
+### Gameplay
+
+- Mobs spawn and despawn across the whole view distance like in Vanilla, so nights have as many
+  monsters as they should.
+- Mob follow range bonuses are drawn in Vanilla's order, and raiders spawn facing and walking
+  through villages as in Vanilla.
+- Anti-Xray and the fast-break check are off in every profile by default.
+- A dig the client resumes after an abort is accepted.
+
+### Performance
+
+- A server woken from sleep no longer keeps one CPU core busy.
+- Less work while the server is idle: fewer idle threads and cheaper chunk scheduling.
+- Tracking and the locator bar cost less with many players close together.
+
+### Plugins
+
+- Open Bukkit Layer 0.1.32 runs on Minecraft 26.4. Plugins still see the Paper 26.3 API, so the
+  blocks and items new in 26.4 appear to them as air for now; the world keeps them.
+- Plugins can load an online player's saved data again.
+- Plugin generator worlds place structure pieces only with decorations and find their first spawn
+  from chunk 0, 0.
+
+### Server owners
+
+- Settings that only repeated a Vanilla game rule or server property are gone; use the Vanilla one.
+- The control socket offers command suggestions and coloured output and log lines.
+- Fatal errors on Windows leave a line in the log.
+- aarch64 Linux releases are built natively.
+
 ## 0.1.0-beta.25
 
 ### Plugins
