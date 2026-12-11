@@ -567,7 +567,7 @@ fn suite(root: &Path, args: &[&str]) -> Result<()> {
         }
         results.insert(
             scenario.name.to_owned(),
-            scenario_entry(scenario, &stamp, &json!(code_commit), per_server),
+            scenario_entry(scenario, &stamp, &json!(code_commit), &per_server),
         );
     }
     let run = json!({

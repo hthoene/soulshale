@@ -1,6 +1,6 @@
 //! Startup, the tick loop (a port of Vanilla's `MinecraftServer.runServer`), world threads,
 //! global phases, autosave, config reload and shutdown.
-
+use soulshale_base::jcast;
 use std::collections::VecDeque;
 use std::fs::{self, File};
 use std::io::Write as _;
@@ -592,6 +592,10 @@ impl Server {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .record_tick(self.tick_count, started, elapsed_nanos);
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "tick durations stay far below 2^52 nanoseconds"
+        )]
         let elapsed = elapsed_nanos as f64;
         self.average_tick_nanos = self.average_tick_nanos * 0.8 + elapsed * 0.2;
         if let Some(log) = &mut self.tick_log {
@@ -1304,21 +1308,18 @@ impl Server {
         finished.plugins = self.global.plugins.stop_timings();
         let global = Arc::clone(&self.global);
         let dir = self.dir.join("profiles");
-        self.gather_worlds(
-            |w| w.take_profile(),
-            move |worlds| {
-                let worlds: Vec<_> = worlds.into_iter().flatten().collect();
-                match finished.kind {
-                    crate::profiler::Kind::Profile => {
-                        crate::commands::profile_finished(&global, &dir, &finished, &worlds);
-                    }
-                    crate::profiler::Kind::Lag => {
-                        crate::commands::lag_finished(&global, &finished, &worlds);
-                    }
+        self.gather_worlds(super::world::ServerWorld::take_profile, move |worlds| {
+            let worlds: Vec<_> = worlds.into_iter().flatten().collect();
+            match finished.kind {
+                crate::profiler::Kind::Profile => {
+                    crate::commands::profile_finished(&global, &dir, &finished, &worlds);
                 }
-                global.diagnostics.profiler.collected();
-            },
-        );
+                crate::profiler::Kind::Lag => {
+                    crate::commands::lag_finished(&global, &finished, &worlds);
+                }
+            }
+            global.diagnostics.profiler.collected();
+        });
     }
 
     /// Ticks until the next autosave (Vanilla's `computeNextAutosaveInterval`).
@@ -1328,11 +1329,11 @@ impl Server {
             VanillaOr::Vanilla => {
                 let tick_rate = self.global.tick_rate();
                 let rate = if tick_rate.is_sprinting() {
-                    1e9 / (self.average_tick_nanos as f32 + 1.0)
+                    1e9 / (jcast::d2f(self.average_tick_nanos) + 1.0)
                 } else {
                     tick_rate.tick_rate()
                 };
-                ((rate * AUTOSAVE_SECONDS) as i64).max(100)
+                jcast::f2l(rate * AUTOSAVE_SECONDS).max(100)
             }
         }
     }

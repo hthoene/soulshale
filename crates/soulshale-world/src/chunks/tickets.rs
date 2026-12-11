@@ -1,4 +1,9 @@
 //! Chunk tickets, simulation tickets and the level changes they cause.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "view and simulation distances are clamped to 2..32, chunk levels fit u8"
+)]
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
@@ -129,7 +134,7 @@ impl Chunks {
     /// The simulation ticket level that lets a player's surroundings tick
     /// (`DistanceManager.getPlayerTicketLevel`).
     pub fn player_simulation_level(&self) -> u8 {
-        (ENTITY_TICKING_LEVEL as i32 - self.settings.simulation_distance).max(0) as u8
+        (i32::from(ENTITY_TICKING_LEVEL) - self.settings.simulation_distance).max(0) as u8
     }
 
     /// Whether a chunk is full and loaded to block ticking (Vanilla's ticking chunk: its

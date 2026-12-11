@@ -506,7 +506,7 @@ pub(crate) fn teleport(
     source: &CommandSource,
     env: &mut super::Env<'_>,
     targets: Vec<Target>,
-    destination: Destination,
+    destination: &Destination,
 ) -> Result<i32, CommandError> {
     let global = env.global;
     let count = i32::try_from(targets.len()).unwrap_or(i32::MAX);
@@ -641,20 +641,14 @@ pub(crate) fn teleport(
                 )?;
             }
             let coords = [pos.x, pos.y, pos.z].map(|v| Arg::String(format_double(v)));
-            let message = match targets.as_slice() {
-                [one] => {
-                    let mut args = vec![Arg::from(one.display(global))];
-                    args.extend(coords);
-                    Component::translatable_args("commands.teleport.success.location.single", args)
-                }
-                _ => {
-                    let mut args = vec![Arg::Int(count)];
-                    args.extend(coords);
-                    Component::translatable_args(
-                        "commands.teleport.success.location.multiple",
-                        args,
-                    )
-                }
+            let message = if let [one] = targets.as_slice() {
+                let mut args = vec![Arg::from(one.display(global))];
+                args.extend(coords);
+                Component::translatable_args("commands.teleport.success.location.single", args)
+            } else {
+                let mut args = vec![Arg::Int(count)];
+                args.extend(coords);
+                Component::translatable_args("commands.teleport.success.location.multiple", args)
             };
             source.send_success(global, message, true);
         }
@@ -891,7 +885,7 @@ pub(crate) fn kick(
     source: &CommandSource,
     global: &Global,
     targets: &[Target],
-    reason: Component,
+    reason: &Component,
 ) -> i32 {
     for target in targets {
         if let Some((sink, _)) = global.players.connection(Uuid(target.uuid)) {

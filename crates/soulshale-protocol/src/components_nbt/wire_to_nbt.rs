@@ -53,12 +53,11 @@ impl Conv<'_> {
             S::Reg(registry) => Tag::String(self.entry_name(registry, Self::read_entry_id(r)?)?),
             S::Holder(registry, direct) => {
                 let id = Self::read_entry_id(r)?;
-                match id.checked_sub(1) {
-                    Some(id) => Tag::String(self.entry_name(registry, id)?),
-                    None => {
-                        let direct = direct.ok_or(Error::Invalid("inline holder not storable"))?;
-                        self.nbt(*direct, r)?
-                    }
+                if let Some(id) = id.checked_sub(1) {
+                    Tag::String(self.entry_name(registry, id)?)
+                } else {
+                    let direct = direct.ok_or(Error::Invalid("inline holder not storable"))?;
+                    self.nbt(*direct, r)?
                 }
             }
             S::HolderSet(registry) => {
@@ -111,9 +110,8 @@ impl Conv<'_> {
                 let n = list_len(r)?;
                 let mut c = Compound::with_capacity(n);
                 for _ in 0..n {
-                    let key = match self.nbt(*k, r)? {
-                        Tag::String(key) => key,
-                        _ => return Err(Error::Invalid("map key")),
+                    let Tag::String(key) = self.nbt(*k, r)? else {
+                        return Err(Error::Invalid("map key"));
                     };
                     let value = self.nbt(*v, r)?;
                     c.insert(key, value);
@@ -134,21 +132,17 @@ impl Conv<'_> {
             }
             S::Dispatch(registry, cases) => {
                 let id = Self::read_entry_id(r)?;
-                let (name, fields) = match registry {
-                    Some(registry) => {
-                        let name = self.entry_name(registry, id)?;
-                        let fields = cases
-                            .iter()
-                            .find(|(n, _)| *n == name)
-                            .map(|(_, f)| *f)
-                            .ok_or(Error::Invalid("dispatch type"))?;
-                        (name, fields)
-                    }
-                    None => {
-                        let (name, fields) =
-                            cases.get(id).ok_or(Error::Invalid("dispatch type"))?;
-                        ((*name).to_owned(), *fields)
-                    }
+                let (name, fields) = if let Some(registry) = registry {
+                    let name = self.entry_name(registry, id)?;
+                    let fields = cases
+                        .iter()
+                        .find(|(n, _)| *n == name)
+                        .map(|(_, f)| *f)
+                        .ok_or(Error::Invalid("dispatch type"))?;
+                    (name, fields)
+                } else {
+                    let (name, fields) = cases.get(id).ok_or(Error::Invalid("dispatch type"))?;
+                    ((*name).to_owned(), *fields)
                 };
                 let mut c = Compound::new();
                 c.insert("type", name);

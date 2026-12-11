@@ -193,7 +193,7 @@ impl ServerBuilder {
         let mut phases = crate::startup::StartupPhases::new();
         crate::startup::log_starting(&self.version);
         let dir = self.dir;
-        fs::create_dir_all(&dir).map_err(|e| StartError::io(&dir, e))?;
+        fs::create_dir_all(&dir).map_err(|e| StartError::io(&dir, &e))?;
         log::info!("Loading properties");
         let mut config = Config::load(&dir)?;
         if let Some(on) = self.plugins {
@@ -220,7 +220,7 @@ impl ServerBuilder {
                 config.properties.simulation_distance
             );
         }
-        if !crate::eula::check(&dir).map_err(|e| StartError::io(&dir, e))? {
+        if !crate::eula::check(&dir).map_err(|e| StartError::io(&dir, &e))? {
             return Err(StartError::Eula(crate::eula::file(&dir)));
         }
         phases.lap("config");
@@ -248,23 +248,22 @@ impl ServerBuilder {
             0 => budget.default_workers(),
             n => usize::from(n),
         };
-        let (scheduler, origin) = match self.scheduler.take() {
-            Some(filled) => filled,
-            None => {
-                // Tick helpers for the parallel tick phases: one per core besides the tick
-                // thread, at the tick threads' priority (the workers run below it).
-                let phase_threads = match config.server.threads.tick_phases {
-                    0 => budget.limits().default_workers(),
-                    n => usize::from(n),
-                };
-                let pool = ComputePool::with_budget(
-                    workers,
-                    phase_threads.saturating_sub(1),
-                    Arc::clone(&budget),
-                )
-                .map_err(|e| StartError::io(&dir, e))?;
-                (Box::new(pool) as Box<dyn Scheduler>, Origin::BuiltIn)
-            }
+        let (scheduler, origin) = if let Some(filled) = self.scheduler.take() {
+            filled
+        } else {
+            // Tick helpers for the parallel tick phases: one per core besides the tick
+            // thread, at the tick threads' priority (the workers run below it).
+            let phase_threads = match config.server.threads.tick_phases {
+                0 => budget.limits().default_workers(),
+                n => usize::from(n),
+            };
+            let pool = ComputePool::with_budget(
+                workers,
+                phase_threads.saturating_sub(1),
+                Arc::clone(&budget),
+            )
+            .map_err(|e| StartError::io(&dir, &e))?;
+            (Box::new(pool) as Box<dyn Scheduler>, Origin::BuiltIn)
         };
         log::info!(
             "Slot scheduler: {origin} ({} compute workers)",
@@ -283,7 +282,7 @@ impl ServerBuilder {
         let level_dir = dir.join(&level_name);
         let session_lock = backup::lock_and_restore(&dir, &level_dir, &config)?;
         let layout = crate::world_format::layout(&config);
-        let writer = FileWriter::start().map_err(|e| StartError::io(&level_dir, e))?;
+        let writer = FileWriter::start().map_err(|e| StartError::io(&level_dir, &e))?;
         let player_store = PlayerDataStore::new(&level_dir).with_writer(writer.clone());
         phases.lap("lock");
         // Mojang's profile key signers are fetched while the data packs load.
@@ -798,7 +797,7 @@ impl ServerBuilder {
             crash::emergency_save(Arc::clone(&routes), Arc::clone(&global)),
             crash::EMERGENCY_SAVE_TIME,
         )
-        .map_err(|e| StartError::io(&dir, e))?;
+        .map_err(|e| StartError::io(&dir, &e))?;
 
         let mut server = Server {
             dir,
@@ -867,7 +866,7 @@ impl ServerBuilder {
         {
             log::warn!("Starting {bots} test bot(s) (debug.test-bots); not for production use");
             server.test_bots = crate::test_bot::uuids(bots);
-            crate::test_bot::spawn(opener, bots);
+            crate::test_bot::spawn(&opener, bots);
         }
         phases.lap("finish");
         phases.log();

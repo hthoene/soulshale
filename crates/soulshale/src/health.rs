@@ -1,5 +1,10 @@
 //! `soulshale health`: a status ping against the local server, for container health checks.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "VarInt encoding keeps the low 7 bits on purpose"
+)]
 
+use soulshale_base::jcast;
 use std::io::{Read as _, Write as _};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::PathBuf;
@@ -18,13 +23,14 @@ pub fn run(mut args: impl Iterator<Item = String>, usage: &str) -> ExitCode {
     while let Some(arg) = args.next() {
         match (arg.as_str(), args.next()) {
             ("--dir", Some(path)) => dir = PathBuf::from(path),
-            ("--port", Some(value)) => match value.parse::<u16>() {
-                Ok(value) => port = Some(value),
-                Err(_) => {
+            ("--port", Some(value)) => {
+                if let Ok(value) = value.parse::<u16>() {
+                    port = Some(value);
+                } else {
                     eprintln!("Invalid port {value:?}");
                     return ExitCode::FAILURE;
                 }
-            },
+            }
             _ => {
                 eprintln!("Invalid option {arg:?}\n\n{usage}");
                 return ExitCode::FAILURE;
@@ -68,7 +74,7 @@ fn ping(port: u16) -> std::io::Result<()> {
     handshake.extend_from_slice(&port.to_be_bytes());
     write_var_int(&mut handshake, 1); // Next state: status.
     let mut out = Vec::new();
-    write_var_int(&mut out, handshake.len() as i32);
+    write_var_int(&mut out, jcast::len(handshake.len()));
     out.extend_from_slice(&handshake);
     out.extend_from_slice(&[0x01, 0x00]); // Status request.
     stream.write_all(&out)?;
@@ -92,7 +98,7 @@ fn ping(port: u16) -> std::io::Result<()> {
 }
 
 fn write_var_int(out: &mut Vec<u8>, value: i32) {
-    let mut value = value as u32;
+    let mut value = value.cast_unsigned();
     loop {
         if value < 0x80 {
             out.push(value as u8);
@@ -110,7 +116,7 @@ fn read_var_int(input: &mut impl std::io::Read) -> std::io::Result<i32> {
         input.read_exact(&mut byte)?;
         value |= u32::from(byte[0] & 0x7f) << shift;
         if byte[0] & 0x80 == 0 {
-            return Ok(value as i32);
+            return Ok(value.cast_signed());
         }
     }
     Err(invalid("VarInt too long"))

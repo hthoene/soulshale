@@ -58,7 +58,7 @@ pub(crate) fn provider_answer_exact(inner: &Inner, player: u128, node: &str) -> 
                 user.0,
                 abi::Uuid::from_u128(player),
                 abi::Str::new(node),
-                &mut answer,
+                &raw mut answer,
             )
         }
     });

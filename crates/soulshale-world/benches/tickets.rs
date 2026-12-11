@@ -1,6 +1,7 @@
 //! Chunk ticket levels: a player ticket (view distance 10, level 22) changing chunk, as a
 //! remove + add and as a move, alone and among other players.
 
+use soulshale_base::jcast;
 use std::hint::black_box;
 
 use microbench::{Bench, bench_group, bench_main};
@@ -30,7 +31,7 @@ fn walk() -> Vec<ChunkPos> {
 fn levels(max: u8, others: usize, level: u8) -> TicketLevels {
     let mut levels = TicketLevels::with_max(max);
     let mut changes = Vec::new();
-    for i in 0..others as i32 {
+    for i in 0..jcast::len(others) {
         levels.add(
             ChunkPos::new((i * 7) % 40 - 12, (i * 13) % 40 - 12),
             level,
@@ -56,7 +57,7 @@ fn bench(c: &mut Bench, name: &str, max: u8, others: usize, level: u8) {
             state.add(black_box(to), level, &mut changes);
             state.remove(black_box(from), level, &mut changes);
             black_box(changes.len());
-        })
+        });
     });
     let mut state = levels(max, others, level);
     state.add(path[0], level, &mut changes);
@@ -69,7 +70,7 @@ fn bench(c: &mut Bench, name: &str, max: u8, others: usize, level: u8) {
             changes.clear();
             state.shift(black_box(from), black_box(to), level, &mut changes);
             black_box(changes.len());
-        })
+        });
     });
     group.finish();
 }

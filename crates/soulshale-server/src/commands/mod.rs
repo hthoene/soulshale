@@ -203,6 +203,10 @@ impl<'a> Env<'a> {
 
     /// Runs `f` as an execution on `world` with this world among its others (a source that
     /// left its world, `execute in`), or here when `world` is not at hand.
+    #[allow(
+        clippy::mut_mut,
+        reason = "swaps which world the borrowed level points to, not the levels themselves"
+    )]
     pub(crate) fn at<R>(&mut self, world: WorldId, f: impl FnOnce(&mut Env<'a>) -> R) -> R {
         let home = self.world;
         let other = if world != home && home.index() < self.others.len() {
@@ -721,7 +725,7 @@ pub(crate) fn run_player_command(
     id: EntityId,
     world: WorldId,
     command: &str,
-    signed: Option<SignedCommand>,
+    signed: Option<&SignedCommand>,
 ) -> Option<Component> {
     let entities = &mut level.entities;
     let source = player_source(entities, global, id, world)?;
@@ -735,7 +739,7 @@ pub(crate) fn run_player_command(
         let sink = Arc::clone(&player.connection.sink);
         let chain = &mut player.connection.chat.chain;
         let enforce = global.chat.enforce_secure;
-        let result = match &signed {
+        let result = match signed {
             None if enforce && !signable.is_empty() => {
                 log::error!(
                     "Received unsigned command packet from {name}, but the command requires signable arguments: {command}"
@@ -1095,7 +1099,7 @@ impl soulshale_game::block::technical::command_block::CommandRunner for BlockCom
         run: &soulshale_game::block::technical::command_block::CommandRun<'_>,
     ) -> soulshale_game::block::technical::command_block::CommandOutcome {
         let Some(global) = self.global.upgrade() else {
-            return Default::default();
+            return soulshale_game::block::technical::command_block::CommandOutcome::default();
         };
         let output = Arc::new(source::BlockOutput::new(run.track_output, run.name.clone()));
         let entity = run

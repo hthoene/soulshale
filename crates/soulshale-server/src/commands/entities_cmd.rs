@@ -213,18 +213,17 @@ fn effect_give(
         }
         // The source's entity id only holds in its own world.
         let by = by.filter(|_| target.world == home);
-        let changed = match env.target_level(target) {
-            Some((level, id)) => add_queued_from(&mut level.entities, id, instance.clone(), by),
+        let changed = if let Some((level, id)) = env.target_level(target) {
+            add_queued_from(&mut level.entities, id, instance.clone(), by)
+        } else {
             // An entity of another world: applied on its world's thread; counted as changed
             // when its kind can be affected.
-            None => {
-                let instance = instance.clone();
-                on_entity(env, target, move |entities, id, _, _| {
-                    add_queued(entities, id, instance);
-                });
-                soulshale_game::effect::can_be_affected(target.kind, effect)
-                    && !soulshale_game::effect::refuses_all_effects(target.kind)
-            }
+            let instance = instance.clone();
+            on_entity(env, target, move |entities, id, _, _| {
+                add_queued(entities, id, instance);
+            });
+            soulshale_game::effect::can_be_affected(target.kind, effect)
+                && !soulshale_game::effect::refuses_all_effects(target.kind)
         };
         tracker.track(&target.display(env.global), i32::from(changed));
     }
@@ -286,14 +285,13 @@ fn effect_clear(
             continue;
         }
         let only = effect.as_ref().map(|(e, _)| *e);
-        let changed = match env.target_level(target) {
-            Some((level, id)) => remove_effects(&mut level.entities, id, only),
-            None => {
-                on_entity(env, target, move |entities, id, _, _| {
-                    remove_effects(entities, id, only);
-                });
-                true
-            }
+        let changed = if let Some((level, id)) = env.target_level(target) {
+            remove_effects(&mut level.entities, id, only)
+        } else {
+            on_entity(env, target, move |entities, id, _, _| {
+                remove_effects(entities, id, only);
+            });
+            true
         };
         tracker.track(&target.display(env.global), i32::from(changed));
     }
@@ -810,7 +808,7 @@ fn rotate(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i32,
         }
     };
     on_entity(env, &target, move |entities, id, _, _| {
-        turn(entities, id, how)
+        turn(entities, id, how);
     });
     source.send_success(
         env.global,
@@ -870,26 +868,23 @@ fn damage(args: &Args, source: &CommandSource, env: &mut Env<'_>) -> Result<i32,
         responsible_player: None,
         own_blocked_by_item: false,
     };
-    let hurt = match target.entity {
-        Some(id) => {
-            let dimension = env.global.dimensions.name_or_overworld(target.world);
-            hurt_any(env.level, env.global, dimension, id, damage_source, amount)
-        }
-        None => {
-            // Entity ids of this world mean nothing in the target's world.
-            let remote = DamageSource {
-                cause: None,
-                direct: None,
-                ..damage_source
-            };
-            let uuid = target.uuid;
-            on_level(env, target.world, move |level, global, dimension| {
-                if let Some(id) = select::find_uuid(&level.entities, uuid) {
-                    hurt_any(level, global, dimension, id, remote, amount);
-                }
-            });
-            true
-        }
+    let hurt = if let Some(id) = target.entity {
+        let dimension = env.global.dimensions.name_or_overworld(target.world);
+        hurt_any(env.level, env.global, dimension, id, damage_source, amount)
+    } else {
+        // Entity ids of this world mean nothing in the target's world.
+        let remote = DamageSource {
+            cause: None,
+            direct: None,
+            ..damage_source
+        };
+        let uuid = target.uuid;
+        on_level(env, target.world, move |level, global, dimension| {
+            if let Some(id) = select::find_uuid(&level.entities, uuid) {
+                hurt_any(level, global, dimension, id, remote, amount);
+            }
+        });
+        true
     };
     if !hurt {
         return Err(CommandError::new("commands.damage.invulnerable", vec![]));

@@ -241,7 +241,7 @@ impl WorldPlayers {
                                 uuid,
                                 |e| {
                                     e.other = item_uuid;
-                                    e.other_type = "minecraft:item".to_owned();
+                                    "minecraft:item".clone_into(&mut e.other_type);
                                     e.item = snbt;
                                     e.value = i64::from(room);
                                 },

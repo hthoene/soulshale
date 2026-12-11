@@ -131,7 +131,7 @@ impl GeneratorProvider {
         let s = self.plugin.call_provider(|| {
             // SAFETY: the plugin's function and user data live as long as its library; the
             // record and output are valid for the call.
-            unsafe { (spec.create)(spec.user, &info, &mut instance) }
+            unsafe { (spec.create)(spec.user, &raw const info, &raw mut instance) }
         });
         if s != status::OK {
             return Err(format!(
@@ -149,7 +149,7 @@ impl GeneratorProvider {
         };
         let s = self.plugin.call_provider(|| {
             // SAFETY: the instance comes from `create`; the record is valid for the call.
-            unsafe { (spec.steps)(instance, &mut mask) }
+            unsafe { (spec.steps)(instance, &raw mut mask) }
         });
         // Made before the check: dropping it destroys the instance.
         let generator = GeneratorInstance {
@@ -534,7 +534,7 @@ impl PluginPopulator {
         let s = self.plugin.call("a chunk populator", || {
             // SAFETY: the plugin's function and user data live as long as its library; the
             // records and arrays are valid for the call.
-            unsafe { (spec.populate)(spec.user, &info, Items::new(&records)) }
+            unsafe { (spec.populate)(spec.user, &raw const info, Items::new(&records)) }
         });
         s == status::OK
     }

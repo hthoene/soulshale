@@ -644,6 +644,10 @@ impl WorldSurvival {
     }
 
     /// The entity tick of players (`ServerPlayer.tick`).
+    #[allow(
+        clippy::unused_self,
+        reason = "one per-tick hook shape for all player systems; the call site stays the same"
+    )]
     pub(crate) fn tick_entities(&mut self, entities: &mut Entities) {
         for (_, data) in entities.all_players_mut() {
             player::tick_entity(data);

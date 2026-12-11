@@ -21,7 +21,13 @@
 //! Values that do not fit the persistent codec (e.g. an inline painting variant, which Vanilla
 //! can send but not save) fail to convert; callers keep such values in their own form. Values
 //! read from NBT are checked with [`crate::components::validate`] before they are used.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "colour channels: Vanilla's (int) then (byte) casts, bit for bit"
+)]
 
+use soulshale_base::jcast;
 use soulshale_data::registry::{DATA_COMPONENT_TYPE, Registry};
 use soulshale_nbt::{Budget, Compound, List, Tag};
 
@@ -966,7 +972,7 @@ fn double(tag: &Tag) -> Result<f64> {
         Tag::Byte(v) => Ok(f64::from(v)),
         Tag::Short(v) => Ok(f64::from(v)),
         Tag::Int(v) => Ok(f64::from(v)),
-        Tag::Long(v) => Ok(v as f64),
+        Tag::Long(v) => Ok(jcast::l2d(v)),
         _ => Err(Error::Invalid("expected number")),
     }
 }
@@ -977,7 +983,7 @@ fn float(tag: &Tag) -> Result<f32> {
     match *tag {
         Tag::Float(v) => Ok(v),
         // Narrowing rounds to nearest like Java's (float) cast.
-        _ => double(tag).map(|v| v as f32),
+        _ => double(tag).map(jcast::d2f),
     }
 }
 

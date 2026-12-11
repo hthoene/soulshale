@@ -3,6 +3,7 @@
 //! small cache, the `minecraft:tick` and `minecraft:load` tags run by the game loop.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -340,7 +341,7 @@ fn compile(
             continue;
         };
         match first {
-            '#' => continue,
+            '#' => {}
             '/' => {
                 if line.get(1..2) == Some("/") {
                     return Err(format!(
@@ -365,9 +366,10 @@ fn compile(
                     .get_or_insert_with(|| plain.drain(..).map(MacroEntry::Plain).collect());
                 let vars = vars
                     .into_iter()
-                    .map(|v| match parameters.iter().position(|p| *p == v) {
-                        Some(i) => i,
-                        None => {
+                    .map(|v| {
+                        if let Some(i) = parameters.iter().position(|p| *p == v) {
+                            i
+                        } else {
                             parameters.push(v);
                             parameters.len().saturating_sub(1)
                         }
@@ -412,11 +414,12 @@ fn compile(
 fn error_text(e: &CommandError, _line: &str) -> String {
     let mut text = error_message(e).plain();
     if let (Some(c), Some(cursor)) = (e.context(), e.cursor) {
-        text.push_str(&format!(
+        let _ = write!(
+            text,
             " at position {cursor}: {}{}<--[HERE]",
             if c.ellipsis { "..." } else { "" },
             c.before
-        ));
+        );
     }
     text
 }

@@ -48,24 +48,20 @@ fn third_party() {
     let source = std::env::var_os("SOULSHALE_THIRD_PARTY_LICENSES")
         .filter(|path| !path.is_empty())
         .map(PathBuf::from);
-    let embedded = match source {
-        Some(path) => {
-            println!("cargo:rerun-if-changed={}", path.display());
-            let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
-                panic!("SOULSHALE_THIRD_PARTY_LICENSES={}: {e}", path.display())
-            });
-            std::fs::write(&out, text).expect("write THIRD-PARTY-LICENSES");
-            true
-        }
-        None => {
-            std::fs::write(
-                &out,
-                "This build does not include the third-party licences. Release builds do; \
-                 scripts/release/third-party-licenses.py writes them.\n",
-            )
-            .expect("write THIRD-PARTY-LICENSES");
-            false
-        }
+    let embedded = if let Some(path) = source {
+        println!("cargo:rerun-if-changed={}", path.display());
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("SOULSHALE_THIRD_PARTY_LICENSES={}: {e}", path.display()));
+        std::fs::write(&out, text).expect("write THIRD-PARTY-LICENSES");
+        true
+    } else {
+        std::fs::write(
+            &out,
+            "This build does not include the third-party licences. Release builds do; \
+             scripts/release/third-party-licenses.py writes them.\n",
+        )
+        .expect("write THIRD-PARTY-LICENSES");
+        false
     };
     println!(
         "cargo:rustc-env=SOULSHALE_THIRD_PARTY={}",

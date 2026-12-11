@@ -50,7 +50,7 @@ impl Session {
         self.claimed_name = Some(key);
         self.uuid = uuid;
         self.name = name;
-        self.xuid = verified.identity.xuid.clone();
+        self.xuid.clone_from(&verified.identity.xuid);
         if let Some(lang) = field(&verified.client_data, "LanguageCode").as_str() {
             self.language = lang.to_ascii_lowercase().chars().take(16).collect();
         }
@@ -114,13 +114,7 @@ impl Session {
             self.client_to_server_handshake();
             return;
         }
-        let handshake = match login::handshake(&verified.identity.client_key) {
-            Ok(h) => h,
-            Err(e) => {
-                self.kick(&e.0);
-                return;
-            }
-        };
+        let handshake = login::handshake(&verified.identity.client_key);
         self.send(
             id::SERVER_TO_CLIENT_HANDSHAKE,
             &bp::server_to_client_handshake(&handshake.jwt),

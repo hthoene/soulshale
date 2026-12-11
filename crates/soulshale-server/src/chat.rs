@@ -54,9 +54,14 @@ pub(crate) fn handle_requests(
                 crate::commands::handle_admin(level, global, id, world, request);
                 None
             }
-            ChatRequest::Command { command, signed } => {
-                crate::commands::run_player_command(level, global, id, world, &command, signed)
-            }
+            ChatRequest::Command { command, signed } => crate::commands::run_player_command(
+                level,
+                global,
+                id,
+                world,
+                &command,
+                signed.as_ref(),
+            ),
             ChatRequest::OpenBook(hand) => {
                 crate::commands::resolve_book(level, global, id, world, BookAt::Hand(hand));
                 None

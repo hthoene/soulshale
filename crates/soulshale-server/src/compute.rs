@@ -82,7 +82,7 @@ impl fmt::Debug for Compute {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Compute")
             .field("workers", &self.scheduler.workers())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -247,7 +247,7 @@ impl Compute {
         let scope = Scope {
             compute: self,
             state: Arc::new(ScopeState::default()),
-            _scope: PhantomData,
+            _invariant: PhantomData,
             _env: PhantomData,
         };
         let result = panic::catch_unwind(AssertUnwindSafe(|| f(&scope)));
@@ -269,7 +269,7 @@ impl Compute {
 pub struct Scope<'scope, 'env: 'scope> {
     compute: &'scope Compute,
     state: Arc<ScopeState>,
-    _scope: PhantomData<&'scope mut &'scope ()>,
+    _invariant: PhantomData<&'scope mut &'scope ()>,
     _env: PhantomData<&'env mut &'env ()>,
 }
 

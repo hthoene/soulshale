@@ -54,7 +54,7 @@ enum ItemCheck {
 struct TagWorld<'a>(&'a crate::systems::RegistryTags);
 
 impl soulshale_game::advancements::predicate::World for TagWorld<'_> {
-    fn dimension(&self) -> &str {
+    fn dimension(&self) -> &'static str {
         ""
     }
 
@@ -452,17 +452,16 @@ pub(crate) fn clear(
     let counting = max == 0;
     let mut tracker = Tracker::<Component>::default();
     for player in &players {
-        let count = match env.target_level(player) {
-            Some((level, id)) => clear_player(&mut level.entities, id, &accepted, counting, max),
-            None => {
-                if !counting {
-                    let accepted = accepted.clone();
-                    on_player(env, player, move |level, id| {
-                        clear_player(&mut level.entities, id, &accepted, false, max);
-                    });
-                }
-                0
+        let count = if let Some((level, id)) = env.target_level(player) {
+            clear_player(&mut level.entities, id, &accepted, counting, max)
+        } else {
+            if !counting {
+                let accepted = accepted.clone();
+                on_player(env, player, move |level, id| {
+                    clear_player(&mut level.entities, id, &accepted, false, max);
+                });
             }
+            0
         };
         tracker.track(&player.display(env.global), count);
     }

@@ -6,85 +6,22 @@
 [lines]
 
 [lints."crates/soulshale-bedrock/src/blockentity.rs"]
-"clippy::map_unwrap_or" = 1
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-bedrock/src/chunk.rs"]
-"clippy::verbose_bit_mask" = 1
-
-[lints."crates/soulshale-bedrock/src/client.rs"]
-"clippy::unused_async" = 1
-"clippy::unused_async_trait_impl" = 1
-
-[lints."crates/soulshale-bedrock/src/commands.rs"]
-"clippy::assert_is_empty" = 1
-"clippy::needless_pass_by_value" = 1
-
-[lints."crates/soulshale-bedrock/src/items.rs"]
-"clippy::struct_field_names" = 1
-
-[lints."crates/soulshale-bedrock/src/items/tests.rs"]
-"clippy::assert_is_empty" = 1
-
-[lints."crates/soulshale-bedrock/src/login.rs"]
-"clippy::unnecessary_wraps" = 1
-
-[lints."crates/soulshale-bedrock/src/nethernet.rs"]
-"clippy::doc_markdown" = 1
-"clippy::format_collect" = 1
-
-[lints."crates/soulshale-bedrock/src/packets/inventory.rs"]
-"clippy::match_same_arms" = 1
-
-[lints."crates/soulshale-bedrock/src/png.rs"]
-"clippy::manual_midpoint" = 1
-
-[lints."crates/soulshale-bedrock/src/raknet.rs"]
-"clippy::assert_is_empty" = 1
-"clippy::default_trait_access" = 3
 
 [lints."crates/soulshale-bedrock/src/recipes.rs"]
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-bedrock/src/session/connect.rs"]
-"clippy::assigning_clones" = 1
-
-[lints."crates/soulshale-bedrock/src/session/container.rs"]
-"clippy::struct_field_names" = 1
-
-[lints."crates/soulshale-bedrock/src/session/dialog.rs"]
-"clippy::manual_midpoint" = 1
-
-[lints."crates/soulshale-bedrock/src/session/hud.rs"]
-"clippy::assert_is_empty" = 1
-
 [lints."crates/soulshale-bedrock/src/session/inbound.rs"]
-"clippy::default_trait_access" = 1
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-bedrock/src/session/inventory.rs"]
-"clippy::match_same_arms" = 5
 
 [lints."crates/soulshale-bedrock/src/session/java.rs"]
-"clippy::match_same_arms" = 1
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-bedrock/src/session/piston.rs"]
-"clippy::assert_is_empty" = 2
-
-[lints."crates/soulshale-bedrock/src/session/play.rs"]
-"clippy::match_same_arms" = 2
 
 [lints."crates/soulshale-bedrock/src/session/play/entities.rs"]
 "clippy::too_many_lines" = 2
 
 [lints."crates/soulshale-bedrock/src/session/play/other.rs"]
-"clippy::match_same_arms" = 1
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-bedrock/src/session/utility.rs"]
-"clippy::decimal_bitwise_operands" = 2
-"clippy::needless_pass_by_value" = 1
 
 [lints."crates/soulshale-bedrock/tests/gameplay.rs"]
 "clippy::too_many_lines" = 1
@@ -94,14 +31,9 @@
 
 [lints."crates/soulshale-game/src/advancements/mod.rs"]
 "clippy::items_after_statements" = 2
-"clippy::manual_midpoint" = 1
 "clippy::unnecessary_literal_bound" = 1
 
-[lints."crates/soulshale-game/src/advancements/predicate.rs"]
-"clippy::struct_excessive_bools" = 1
-
 [lints."crates/soulshale-game/src/advancements/predicate/entity.rs"]
-"clippy::match_same_arms" = 2
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-game/src/advancements/predicate/sub.rs"]
@@ -129,7 +61,6 @@
 
 [lints."crates/soulshale-game/src/block/bonemeal.rs"]
 "clippy::bool_to_int_with_if" = 2
-"clippy::match_same_arms" = 1
 "clippy::nonminimal_bool" = 1
 "clippy::too_many_lines" = 1
 
@@ -147,20 +78,15 @@
 "clippy::items_after_statements" = 1
 
 [lints."crates/soulshale-game/src/block/container.rs"]
-"clippy::match_same_arms" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-game/src/block/crafter.rs"]
 "clippy::explicit_iter_loop" = 1
 
-[lints."crates/soulshale-game/src/block/creaking_heart.rs"]
-"clippy::manual_midpoint" = 3
-
 [lints."crates/soulshale-game/src/block/decor.rs"]
 "clippy::items_after_statements" = 1
 
 [lints."crates/soulshale-game/src/block/dispenser.rs"]
-"clippy::manual_midpoint" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-game/src/block/dispenser/tests.rs"]
@@ -170,7 +96,6 @@
 "clippy::manual_let_else" = 1
 
 [lints."crates/soulshale-game/src/block/eggs.rs"]
-"clippy::match_same_arms" = 1
 "clippy::nonminimal_bool" = 1
 
 [lints."crates/soulshale-game/src/block/fire.rs"]
@@ -194,7 +119,6 @@
 
 [lints."crates/soulshale-game/src/block/mod.rs"]
 "clippy::cast_possible_truncation" = 1
-"clippy::struct_excessive_bools" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-game/src/block/note.rs"]
@@ -206,7 +130,6 @@
 
 [lints."crates/soulshale-game/src/block/piston/moving.rs"]
 "clippy::if_not_else" = 1
-"clippy::manual_midpoint" = 1
 
 [lints."crates/soulshale-game/src/block/piston/resolver.rs"]
 "clippy::cast_possible_truncation" = 2
@@ -225,7 +148,6 @@
 
 [lints."crates/soulshale-game/src/block/place/functional.rs"]
 "clippy::assert_is_empty" = 1
-"clippy::match_same_arms" = 3
 "clippy::unnecessary_wraps" = 1
 
 [lints."crates/soulshale-game/src/block/place/mod.rs"]
@@ -236,19 +158,16 @@
 [lints."crates/soulshale-game/src/block/place/plants.rs"]
 "clippy::assert_is_empty" = 1
 "clippy::if_not_else" = 1
-"clippy::match_same_arms" = 1
 
 [lints."crates/soulshale-game/src/block/place/util.rs"]
 "clippy::cast_possible_truncation" = 1
 "clippy::cast_precision_loss" = 1
-"clippy::manual_midpoint" = 2
 "clippy::return_self_not_must_use" = 5
 
 [lints."crates/soulshale-game/src/block/plate.rs"]
 "clippy::cast_possible_truncation" = 1
 "clippy::cast_precision_loss" = 2
 "clippy::items_after_statements" = 1
-"clippy::match_same_arms" = 1
 "clippy::single_match_else" = 1
 
 [lints."crates/soulshale-game/src/block/portal.rs"]
@@ -268,7 +187,6 @@
 [lints."crates/soulshale-game/src/block/redstone/diode.rs"]
 "clippy::cast_possible_truncation" = 1
 "clippy::cast_precision_loss" = 1
-"clippy::match_same_arms" = 1
 
 [lints."crates/soulshale-game/src/block/redstone/mod.rs"]
 "clippy::cast_possible_truncation" = 1
@@ -316,7 +234,6 @@
 
 [lints."crates/soulshale-game/src/block/sign.rs"]
 "clippy::explicit_iter_loop" = 1
-"clippy::manual_midpoint" = 2
 "clippy::single_match_else" = 1
 
 [lints."crates/soulshale-game/src/block/spawner_tests.rs"]
@@ -332,17 +249,12 @@
 
 [lints."crates/soulshale-game/src/block/technical/structure_block.rs"]
 "clippy::assigning_clones" = 3
-"clippy::struct_excessive_bools" = 1
 
 [lints."crates/soulshale-game/src/block/technical/test_instance.rs"]
 "clippy::return_self_not_must_use" = 3
 
 [lints."crates/soulshale-game/src/block/tnt.rs"]
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-game/src/block/transformer.rs"]
-"clippy::match_same_arms" = 1
-"clippy::struct_excessive_bools" = 1
 
 [lints."crates/soulshale-game/src/block/tree.rs"]
 "clippy::cast_sign_loss" = 1
@@ -381,15 +293,11 @@
 [lints."crates/soulshale-game/src/consumable.rs"]
 "clippy::option_option" = 1
 
-[lints."crates/soulshale-game/src/decoration/cushion.rs"]
-"clippy::manual_midpoint" = 1
-
 [lints."crates/soulshale-game/src/decoration/hanging.rs"]
 "clippy::items_after_statements" = 1
 "clippy::needless_pass_by_value" = 2
 
 [lints."crates/soulshale-game/src/decoration/matrix.rs"]
-"clippy::manual_midpoint" = 3
 "clippy::needless_for_each" = 1
 
 [lints."crates/soulshale-game/src/decoration/mod.rs"]
@@ -398,11 +306,9 @@
 [lints."crates/soulshale-game/src/decoration/stand.rs"]
 "clippy::items_after_statements" = 1
 "clippy::redundant_closure_for_method_calls" = 1
-"clippy::struct_excessive_bools" = 1
 
 [lints."crates/soulshale-game/src/effect/cloud.rs"]
 "clippy::items_after_statements" = 1
-"clippy::manual_midpoint" = 2
 
 [lints."crates/soulshale-game/src/effect/instance.rs"]
 "clippy::return_self_not_must_use" = 1
@@ -430,16 +336,11 @@
 
 [lints."crates/soulshale-game/src/enchant/world.rs"]
 "clippy::items_after_statements" = 1
-"clippy::match_same_arms" = 1
 "clippy::redundant_closure_for_method_calls" = 2
 "clippy::single_match_else" = 1
 
-[lints."crates/soulshale-game/src/environment.rs"]
-"clippy::manual_midpoint" = 3
-
 [lints."crates/soulshale-game/src/experience_orb.rs"]
 "clippy::if_not_else" = 1
-"clippy::manual_midpoint" = 4
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-game/src/firework.rs"]
@@ -456,12 +357,9 @@
 
 [lints."crates/soulshale-game/src/item.rs"]
 "clippy::assert_is_empty" = 2
-"clippy::struct_excessive_bools" = 1
 
 [lints."crates/soulshale-game/src/item_entity.rs"]
-"clippy::manual_midpoint" = 4
 "clippy::redundant_closure_for_method_calls" = 1
-"clippy::struct_excessive_bools" = 2
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-game/src/item_nbt.rs"]
@@ -481,7 +379,6 @@
 "clippy::redundant_closure_for_method_calls" = 1
 
 [lints."crates/soulshale-game/src/level/explosion/hurt.rs"]
-"clippy::manual_midpoint" = 4
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-game/src/level/game_event.rs"]
@@ -508,9 +405,6 @@
 "clippy::cast_possible_wrap" = 1
 "clippy::cast_sign_loss" = 4
 
-[lints."crates/soulshale-game/src/level/settings.rs"]
-"clippy::struct_excessive_bools" = 2
-
 [lints."crates/soulshale-game/src/level/signal.rs"]
 "clippy::cast_sign_loss" = 2
 
@@ -528,7 +422,6 @@
 
 [lints."crates/soulshale-game/src/loot/eval.rs"]
 "clippy::explicit_iter_loop" = 1
-"clippy::match_same_arms" = 1
 "clippy::single_match_else" = 2
 "clippy::too_many_lines" = 1
 
@@ -564,7 +457,6 @@
 "clippy::cast_sign_loss" = 2
 "clippy::nonminimal_bool" = 1
 "clippy::semicolon_if_nothing_returned" = 1
-"clippy::struct_excessive_bools" = 1
 
 [lints."crates/soulshale-game/src/map/data.rs"]
 "clippy::assigning_clones" = 4
@@ -576,13 +468,8 @@
 
 [lints."crates/soulshale-game/src/menu/container.rs"]
 "clippy::items_after_statements" = 1
-"clippy::struct_excessive_bools" = 1
-
-[lints."crates/soulshale-game/src/menu/container/kind.rs"]
-"clippy::match_same_arms" = 3
 
 [lints."crates/soulshale-game/src/menu/container/slots.rs"]
-"clippy::match_same_arms" = 1
 "clippy::too_many_lines" = 1
 "clippy::unnested_or_patterns" = 2
 
@@ -604,21 +491,17 @@
 [lints."crates/soulshale-game/src/menu/workstation.rs"]
 "clippy::comparison_chain" = 1
 "clippy::items_after_statements" = 3
-"clippy::match_same_arms" = 1
 "clippy::single_match_else" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-game/src/minecart/improved.rs"]
 "clippy::if_not_else" = 1
-"clippy::struct_excessive_bools" = 1
 
 [lints."crates/soulshale-game/src/minecart/mod.rs"]
 "clippy::default_trait_access" = 1
 "clippy::map_unwrap_or" = 1
-"clippy::struct_excessive_bools" = 1
 
 [lints."crates/soulshale-game/src/minecart/movement.rs"]
-"clippy::manual_midpoint" = 2
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-game/src/mob/activation.rs"]
@@ -626,16 +509,13 @@
 
 [lints."crates/soulshale-game/src/mob/animal.rs"]
 "clippy::map_unwrap_or" = 1
-"clippy::match_same_arms" = 1
 "clippy::used_underscore_binding" = 2
 
 [lints."crates/soulshale-game/src/mob/animal/spawn_egg.rs"]
 "clippy::items_after_statements" = 1
 
 [lints."crates/soulshale-game/src/mob/attack.rs"]
-"clippy::match_same_arms" = 1
 "clippy::needless_pass_by_value" = 1
-"clippy::struct_excessive_bools" = 1
 
 [lints."crates/soulshale-game/src/mob/attack/enchant_effects.rs"]
 "clippy::items_after_statements" = 1
@@ -643,13 +523,11 @@
 
 [lints."crates/soulshale-game/src/mob/boss/dragon/fight.rs"]
 "clippy::single_match_else" = 2
-"clippy::struct_excessive_bools" = 1
 "clippy::unused_self" = 1
 
 [lints."crates/soulshale-game/src/mob/boss/dragon/mod.rs"]
 "clippy::cast_precision_loss" = 2
 "clippy::cast_sign_loss" = 3
-"clippy::manual_midpoint" = 2
 "clippy::single_match_else" = 1
 
 [lints."crates/soulshale-game/src/mob/boss/dragon/phase.rs"]
@@ -678,20 +556,11 @@
 [lints."crates/soulshale-game/src/mob/boss/wither.rs"]
 "clippy::items_after_statements" = 2
 
-[lints."crates/soulshale-game/src/mob/boss/wither/skull.rs"]
-"clippy::match_same_arms" = 1
-
-[lints."crates/soulshale-game/src/mob/brain/behavior.rs"]
-"clippy::match_same_arms" = 1
-
 [lints."crates/soulshale-game/src/mob/brain/behavior/one_shots.rs"]
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-game/src/mob/brain/behavior/run.rs"]
 "clippy::semicolon_if_nothing_returned" = 6
-
-[lints."crates/soulshale-game/src/mob/brain/memory.rs"]
-"clippy::match_same_arms" = 11
 
 [lints."crates/soulshale-game/src/mob/brain/mod.rs"]
 "clippy::return_self_not_must_use" = 2
@@ -711,13 +580,6 @@
 [lints."crates/soulshale-game/src/mob/fam/brainy/armadillo.rs"]
 "clippy::nonminimal_bool" = 1
 
-[lints."crates/soulshale-game/src/mob/fam/brainy/goat.rs"]
-"clippy::match_same_arms" = 3
-
-[lints."crates/soulshale-game/src/mob/fam/brainy/mod.rs"]
-"clippy::match_same_arms" = 5
-"clippy::struct_excessive_bools" = 1
-
 [lints."crates/soulshale-game/src/mob/fam/brainy/piglin.rs"]
 "clippy::if_not_else" = 1
 
@@ -735,21 +597,17 @@
 "clippy::items_after_statements" = 3
 
 [lints."crates/soulshale-game/src/mob/fam/companion/fox.rs"]
-"clippy::match_same_arms" = 2
 "clippy::too_many_lines" = 1
 "clippy::wildcard_imports" = 1
 
 [lints."crates/soulshale-game/src/mob/fam/companion/horse.rs"]
 "clippy::cast_possible_truncation" = 4
-"clippy::manual_midpoint" = 1
 
 [lints."crates/soulshale-game/src/mob/fam/companion/llama.rs"]
 "clippy::nonminimal_bool" = 1
 
 [lints."crates/soulshale-game/src/mob/fam/companion/mod.rs"]
-"clippy::match_same_arms" = 8
 "clippy::semicolon_if_nothing_returned" = 1
-"clippy::struct_excessive_bools" = 1
 
 [lints."crates/soulshale-game/src/mob/fam/companion/wolf.rs"]
 "clippy::bool_to_int_with_if" = 1
@@ -763,8 +621,6 @@
 "clippy::single_match_else" = 1
 
 [lints."crates/soulshale-game/src/mob/fam/illager/mod.rs"]
-"clippy::match_same_arms" = 8
-"clippy::struct_excessive_bools" = 1
 "clippy::wildcard_imports" = 1
 
 [lints."crates/soulshale-game/src/mob/fam/illager/raider.rs"]
@@ -772,7 +628,6 @@
 "clippy::single_match_else" = 1
 
 [lints."crates/soulshale-game/src/mob/fam/illager/shulker.rs"]
-"clippy::manual_midpoint" = 3
 "clippy::nonminimal_bool" = 1
 "clippy::semicolon_if_nothing_returned" = 6
 "clippy::single_match_else" = 1
@@ -783,9 +638,6 @@
 [lints."crates/soulshale-game/src/mob/fam/mount/ai.rs"]
 "clippy::semicolon_if_nothing_returned" = 1
 
-[lints."crates/soulshale-game/src/mob/fam/mount/ai/behaviors.rs"]
-"clippy::match_same_arms" = 1
-
 [lints."crates/soulshale-game/src/mob/fam/mount/allay.rs"]
 "clippy::cast_possible_truncation" = 2
 "clippy::map_unwrap_or" = 1
@@ -795,22 +647,13 @@
 "clippy::items_after_statements" = 1
 "clippy::return_self_not_must_use" = 2
 
-[lints."crates/soulshale-game/src/mob/fam/mount/creaking.rs"]
-"clippy::manual_midpoint" = 4
-
 [lints."crates/soulshale-game/src/mob/fam/mount/ghast.rs"]
 "clippy::if_not_else" = 1
 "clippy::items_after_statements" = 1
 
-[lints."crates/soulshale-game/src/mob/fam/mount/mod.rs"]
-"clippy::match_same_arms" = 1
-
 [lints."crates/soulshale-game/src/mob/fam/mount/transport.rs"]
 "clippy::if_not_else" = 1
 "clippy::redundant_closure_for_method_calls" = 1
-
-[lints."crates/soulshale-game/src/mob/fam/mount/wind.rs"]
-"clippy::match_same_arms" = 1
 
 [lints."crates/soulshale-game/src/mob/fam/undead/arthropods.rs"]
 "clippy::redundant_closure_for_method_calls" = 1
@@ -818,23 +661,12 @@
 
 [lints."crates/soulshale-game/src/mob/fam/undead/cubes.rs"]
 "clippy::if_not_else" = 1
-"clippy::struct_excessive_bools" = 1
-
-[lints."crates/soulshale-game/src/mob/fam/undead/phantom.rs"]
-"clippy::match_same_arms" = 1
 
 [lints."crates/soulshale-game/src/mob/fam/undead/trident.rs"]
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-game/src/mob/fam/undead/zombies.rs"]
-"clippy::match_same_arms" = 2
-"clippy::struct_excessive_bools" = 1
-
 [lints."crates/soulshale-game/src/mob/fam/undead/zombies/finalize.rs"]
 "clippy::if_not_else" = 1
-
-[lints."crates/soulshale-game/src/mob/fam/undead/zombies/tests.rs"]
-"clippy::match_same_arms" = 1
 
 [lints."crates/soulshale-game/src/mob/fam/village/ai.rs"]
 "clippy::redundant_closure_for_method_calls" = 2
@@ -876,8 +708,6 @@
 
 [lints."crates/soulshale-game/src/mob/fam/wildlife/mod.rs"]
 "clippy::items_after_statements" = 4
-"clippy::match_same_arms" = 3
-"clippy::struct_excessive_bools" = 1
 
 [lints."crates/soulshale-game/src/mob/fam/wildlife/mooshroom.rs"]
 "clippy::bool_to_int_with_if" = 2
@@ -886,18 +716,13 @@
 "clippy::decimal_bitwise_operands" = 2
 
 [lints."crates/soulshale-game/src/mob/goals.rs"]
-"clippy::match_same_arms" = 4
 "clippy::redundant_closure_for_method_calls" = 1
 
 [lints."crates/soulshale-game/src/mob/goals/conditions.rs"]
-"clippy::match_same_arms" = 2
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-game/src/mob/goals/plugin.rs"]
 "clippy::redundant_closure_for_method_calls" = 2
-
-[lints."crates/soulshale-game/src/mob/goals/running.rs"]
-"clippy::match_same_arms" = 5
 
 [lints."crates/soulshale-game/src/mob/kinds/setup.rs"]
 "clippy::same_functions_in_if_condition" = 1
@@ -918,20 +743,11 @@
 [lints."crates/soulshale-game/src/mob/living/sounds.rs"]
 "clippy::items_after_statements" = 1
 
-[lints."crates/soulshale-game/src/mob/missile.rs"]
-"clippy::struct_excessive_bools" = 1
-
-[lints."crates/soulshale-game/src/mob/mod.rs"]
-"clippy::manual_midpoint" = 1
-"clippy::struct_excessive_bools" = 2
-
 [lints."crates/soulshale-game/src/mob/movement.rs"]
 "clippy::items_after_statements" = 1
 
 [lints."crates/soulshale-game/src/mob/nav.rs"]
-"clippy::manual_midpoint" = 3
 "clippy::option_option" = 2
-"clippy::struct_excessive_bools" = 1
 
 [lints."crates/soulshale-game/src/mob/nav/move_control.rs"]
 "clippy::items_after_statements" = 1
@@ -941,7 +757,6 @@
 
 [lints."crates/soulshale-game/src/mob/path.rs"]
 "clippy::enum_glob_use" = 2
-"clippy::struct_excessive_bools" = 1
 
 [lints."crates/soulshale-game/src/mob/path/swim_fly.rs"]
 "clippy::items_after_statements" = 2
@@ -955,12 +770,6 @@
 "clippy::unnecessary_wraps" = 1
 "clippy::unused_self" = 1
 
-[lints."crates/soulshale-game/src/mob/physics.rs"]
-"clippy::manual_midpoint" = 2
-
-[lints."crates/soulshale-game/src/mob/projectile.rs"]
-"clippy::struct_excessive_bools" = 1
-
 [lints."crates/soulshale-game/src/mob/projectile/arrow_tick.rs"]
 "clippy::too_many_lines" = 1
 
@@ -968,14 +777,10 @@
 "clippy::cast_sign_loss" = 2
 
 [lints."crates/soulshale-game/src/mob/spawn/natural.rs"]
-"clippy::match_same_arms" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-game/src/mob/spawn/tests.rs"]
 "clippy::assert_is_empty" = 1
-
-[lints."crates/soulshale-game/src/mob/tame.rs"]
-"clippy::manual_midpoint" = 3
 
 [lints."crates/soulshale-game/src/mob/tame/shear_leads.rs"]
 "clippy::redundant_closure_for_method_calls" = 1
@@ -997,7 +802,6 @@
 [lints."crates/soulshale-game/src/player/connection.rs"]
 "clippy::semicolon_if_nothing_returned" = 2
 "clippy::single_match_else" = 1
-"clippy::struct_excessive_bools" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-game/src/player/connection/handlers.rs"]
@@ -1016,12 +820,10 @@
 
 [lints."crates/soulshale-game/src/player/movement.rs"]
 "clippy::single_match_else" = 1
-"clippy::struct_excessive_bools" = 2
 
 [lints."crates/soulshale-game/src/player/play.rs"]
 "clippy::cast_possible_truncation" = 1
 "clippy::items_after_statements" = 2
-"clippy::struct_excessive_bools" = 2
 
 [lints."crates/soulshale-game/src/player/play/breaking.rs"]
 "clippy::cast_precision_loss" = 2
@@ -1033,7 +835,6 @@
 
 [lints."crates/soulshale-game/src/player/play/placing.rs"]
 "clippy::items_after_statements" = 3
-"clippy::manual_midpoint" = 1
 "clippy::too_many_lines" = 1
 "clippy::unused_self" = 1
 
@@ -1058,7 +859,6 @@
 "clippy::single_match_else" = 2
 
 [lints."crates/soulshale-game/src/predicate.rs"]
-"clippy::struct_excessive_bools" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-game/src/raid/mod.rs"]
@@ -1080,7 +880,6 @@
 [lints."crates/soulshale-game/src/recipe/mod.rs"]
 "clippy::explicit_iter_loop" = 1
 "clippy::items_after_statements" = 1
-"clippy::match_same_arms" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-game/src/recipe/place.rs"]
@@ -1097,9 +896,6 @@
 "clippy::assert_is_empty" = 1
 "clippy::format_push_string" = 3
 
-[lints."crates/soulshale-game/src/survival/blocks.rs"]
-"clippy::struct_excessive_bools" = 1
-
 [lints."crates/soulshale-game/src/survival/combat.rs"]
 "clippy::unnecessary_wraps" = 1
 
@@ -1111,7 +907,6 @@
 
 [lints."crates/soulshale-game/src/survival/player.rs"]
 "clippy::return_self_not_must_use" = 1
-"clippy::struct_excessive_bools" = 3
 
 [lints."crates/soulshale-game/src/survival/player/hurt.rs"]
 "clippy::option_option" = 1
@@ -1145,453 +940,91 @@
 [lints."crates/soulshale-light/src/update.rs"]
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-light/tests/vanilla_light_sweep.rs"]
-"clippy::needless_for_each" = 1
-
-[lints."crates/soulshale-multiversion/src/chain.rs"]
-"clippy::mut_mut" = 4
-
-[lints."crates/soulshale-multiversion/src/common.rs"]
-"clippy::cast_possible_truncation" = 1
-
-[lints."crates/soulshale-multiversion/src/entity_data.rs"]
-"clippy::match_same_arms" = 3
-
 [lints."crates/soulshale-multiversion/src/portable.rs"]
-"clippy::cast_possible_truncation" = 1
-"clippy::cast_precision_loss" = 1
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-multiversion/src/recipe.rs"]
-"clippy::unused_self" = 1
-
-[lints."crates/soulshale-multiversion/src/step.rs"]
-"clippy::cast_possible_truncation" = 3
-"clippy::cast_precision_loss" = 1
-"clippy::cast_sign_loss" = 3
-
-[lints."crates/soulshale-multiversion/src/step/entity.rs"]
-"clippy::cast_possible_truncation" = 1
-"clippy::match_same_arms" = 2
-
-[lints."crates/soulshale-multiversion/src/step/older.rs"]
-"clippy::cast_possible_truncation" = 1
-"clippy::match_same_arms" = 1
-"clippy::verbose_bit_mask" = 1
 
 [lints."crates/soulshale-multiversion/src/v26_2.rs"]
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-multiversion/tests/steps.rs"]
-"clippy::cast_possible_truncation" = 4
-"clippy::cast_possible_wrap" = 2
-
-[lints."crates/soulshale-plugin-host/src/crash.rs"]
-"clippy::borrow_as_ptr" = 4
-
-[lints."crates/soulshale-plugin-host/src/entry.rs"]
-"clippy::borrow_as_ptr" = 1
-
-[lints."crates/soulshale-plugin-host/src/generator.rs"]
-"clippy::borrow_as_ptr" = 4
-
-[lints."crates/soulshale-plugin-host/src/lib.rs"]
-"clippy::assert_is_empty" = 1
-"clippy::borrow_as_ptr" = 1
-
-[lints."crates/soulshale-plugin-host/src/loader.rs"]
-"clippy::format_collect" = 1
-"clippy::single_match_else" = 1
-
-[lints."crates/soulshale-plugin-host/src/packets.rs"]
-"clippy::borrow_as_ptr" = 3
-
-[lints."crates/soulshale-plugin-host/src/permissions.rs"]
-"clippy::borrow_as_ptr" = 1
-
-[lints."crates/soulshale-protocol/src/client.rs"]
-"clippy::default_trait_access" = 1
-"clippy::semicolon_if_nothing_returned" = 1
-
 [lints."crates/soulshale-protocol/src/components.rs"]
-"clippy::cast_possible_truncation" = 1
-"clippy::redundant_closure_for_method_calls" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-protocol/src/components_nbt.rs"]
-"clippy::cast_possible_truncation" = 2
-"clippy::cast_precision_loss" = 1
-"clippy::cast_sign_loss" = 1
-"clippy::match_same_arms" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-protocol/src/components_nbt/nbt_to_wire.rs"]
-"clippy::single_match_else" = 2
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-protocol/src/components_nbt/tests.rs"]
-"clippy::cast_precision_loss" = 1
-"clippy::needless_raw_string_hashes" = 2
 
 [lints."crates/soulshale-protocol/src/components_nbt/wire_to_nbt.rs"]
-"clippy::manual_let_else" = 1
-"clippy::single_match_else" = 2
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-protocol/src/compress.rs"]
-"clippy::single_match_else" = 2
-
-[lints."crates/soulshale-protocol/src/item.rs"]
-"clippy::elidable_lifetime_names" = 1
-"clippy::redundant_closure_for_method_calls" = 1
-"clippy::return_self_not_must_use" = 2
-
-[lints."crates/soulshale-protocol/src/packets/play.rs"]
-"clippy::needless_for_each" = 1
-"clippy::struct_excessive_bools" = 2
-"clippy::wildcard_imports" = 2
-
-[lints."crates/soulshale-protocol/src/packets/play/survival.rs"]
-"clippy::single_match_else" = 1
-
-[lints."crates/soulshale-protocol/src/packets/play/technical.rs"]
-"clippy::struct_excessive_bools" = 1
-
-[lints."crates/soulshale-protocol/src/packets/play/world.rs"]
-"clippy::assigning_clones" = 1
-
-[lints."crates/soulshale-protocol/src/shared.rs"]
-"clippy::explicit_iter_loop" = 1
-"clippy::single_match_else" = 1
-
-[lints."crates/soulshale-protocol/src/text/decode.rs"]
-"clippy::redundant_closure_for_method_calls" = 3
-
-[lints."crates/soulshale-protocol/src/text/encode.rs"]
-"clippy::ref_option" = 1
-
-[lints."crates/soulshale-protocol/src/types.rs"]
-"clippy::cast_possible_truncation" = 7
-"clippy::cast_precision_loss" = 3
-"clippy::cast_sign_loss" = 5
-
-[lints."crates/soulshale-protocol/tests/exploits.rs"]
-"clippy::cast_possible_truncation" = 3
-"clippy::cast_possible_wrap" = 2
 
 [lints."crates/soulshale-server/examples/chunk_bench.rs"]
-"clippy::cast_lossless" = 1
-"clippy::cast_possible_truncation" = 3
-"clippy::cast_precision_loss" = 11
-"clippy::cast_sign_loss" = 3
-"clippy::redundant_closure_for_method_calls" = 3
-"clippy::struct_excessive_bools" = 1
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-server/src/access.rs"]
-"clippy::single_match_else" = 1
-
-[lints."crates/soulshale-server/src/admin.rs"]
-"clippy::assert_is_empty" = 1
-"clippy::single_match_else" = 2
-
-[lints."crates/soulshale-server/src/anti_xray.rs"]
-"clippy::cast_possible_truncation" = 12
-"clippy::cast_possible_wrap" = 1
-"clippy::cast_sign_loss" = 5
-"clippy::manual_bit_width" = 1
-"clippy::redundant_closure_for_method_calls" = 3
 
 [lints."crates/soulshale-server/src/blocks.rs"]
-"clippy::manual_midpoint" = 2
-"clippy::redundant_closure_for_method_calls" = 1
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-server/src/bossbars.rs"]
-"clippy::assert_is_empty" = 1
-
-[lints."crates/soulshale-server/src/budget.rs"]
-"clippy::cast_possible_truncation" = 3
-"clippy::cast_precision_loss" = 2
-"clippy::cast_sign_loss" = 3
-"clippy::unchecked_time_subtraction" = 1
-
-[lints."crates/soulshale-server/src/command_state.rs"]
-"clippy::struct_field_names" = 1
-
-[lints."crates/soulshale-server/src/commands/advancement_cmd.rs"]
-"clippy::single_match_else" = 1
 
 [lints."crates/soulshale-server/src/commands/bans.rs"]
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-server/src/commands/data_cmd.rs"]
-"clippy::format_push_string" = 1
-"clippy::map_unwrap_or" = 2
-"clippy::needless_pass_by_value" = 1
-
 [lints."crates/soulshale-server/src/commands/dispatch.rs"]
-"clippy::too_many_lines" = 1
-"clippy::unnecessary_wraps" = 1
-
-[lints."crates/soulshale-server/src/commands/engine.rs"]
-"clippy::format_push_string" = 1
-"clippy::needless_pass_by_value" = 1
-"clippy::single_match_else" = 1
-
-[lints."crates/soulshale-server/src/commands/entities_cmd.rs"]
-"clippy::semicolon_if_nothing_returned" = 1
-"clippy::single_match_else" = 3
-
-[lints."crates/soulshale-server/src/commands/exec.rs"]
-"clippy::needless_pass_by_value" = 2
-"clippy::single_match_else" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-server/src/commands/execute.rs"]
-"clippy::if_not_else" = 2
 "clippy::too_many_lines" = 2
-
-[lints."crates/soulshale-server/src/commands/functions.rs"]
-"clippy::format_push_string" = 1
-"clippy::needless_continue" = 1
-"clippy::single_match_else" = 1
-
-[lints."crates/soulshale-server/src/commands/gametest.rs"]
-"clippy::struct_excessive_bools" = 1
-
-[lints."crates/soulshale-server/src/commands/gametest/commands.rs"]
-"clippy::match_same_arms" = 1
-"clippy::redundant_closure_for_method_calls" = 1
-
-[lints."crates/soulshale-server/src/commands/gametest/execution.rs"]
-"clippy::assigning_clones" = 1
-"clippy::format_push_string" = 2
-"clippy::needless_pass_by_value" = 1
-
-[lints."crates/soulshale-server/src/commands/items.rs"]
-"clippy::semicolon_if_nothing_returned" = 1
-"clippy::single_match_else" = 1
-
-[lints."crates/soulshale-server/src/commands/items/filter.rs"]
-"clippy::single_match_else" = 1
-"clippy::unnecessary_literal_bound" = 1
-
-[lints."crates/soulshale-server/src/commands/items/slots.rs"]
-"clippy::single_match_else" = 1
-
-[lints."crates/soulshale-server/src/commands/locate.rs"]
-"clippy::single_match_else" = 1
 
 [lints."crates/soulshale-server/src/commands/loot_cmd.rs"]
-"clippy::semicolon_if_nothing_returned" = 1
-"clippy::single_match_else" = 1
-"clippy::too_many_lines" = 2
-
-[lints."crates/soulshale-server/src/commands/mod.rs"]
-"clippy::default_trait_access" = 1
-"clippy::mut_mut" = 2
-"clippy::needless_pass_by_value" = 1
-
-[lints."crates/soulshale-server/src/commands/nbt_ops.rs"]
-"clippy::match_same_arms" = 1
-"clippy::needless_for_each" = 3
-
-[lints."crates/soulshale-server/src/commands/player_data.rs"]
-"clippy::single_match_else" = 4
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-server/src/commands/plugins_cmd.rs"]
-"clippy::single_match_else" = 1
-
-[lints."crates/soulshale-server/src/commands/scores.rs"]
-"clippy::map_unwrap_or" = 1
-"clippy::single_match_else" = 1
+[lints."crates/soulshale-server/src/commands/player_data.rs"]
+"clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-server/src/commands/select.rs"]
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-server/src/commands/soulshale_cmd.rs"]
-"clippy::cast_possible_truncation" = 2
-"clippy::cast_precision_loss" = 1
-"clippy::format_push_string" = 1
-
-[lints."crates/soulshale-server/src/commands/sound.rs"]
-"clippy::map_unwrap_or" = 1
-"clippy::single_match_else" = 1
-
 [lints."crates/soulshale-server/src/commands/source.rs"]
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-server/src/commands/survival.rs"]
-"clippy::single_match_else" = 1
 
 [lints."crates/soulshale-server/src/commands/teams.rs"]
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-server/src/commands/world_cmd.rs"]
-"clippy::needless_pass_by_value" = 1
-"clippy::single_match_else" = 2
-
-[lints."crates/soulshale-server/src/compute.rs"]
-"clippy::missing_fields_in_debug" = 1
-"clippy::struct_field_names" = 1
-
-[lints."crates/soulshale-server/src/diagnostics.rs"]
-"clippy::cast_possible_truncation" = 4
-"clippy::cast_precision_loss" = 3
-
-[lints."crates/soulshale-server/src/generator_choice.rs"]
-"clippy::single_match_else" = 1
-
-[lints."crates/soulshale-server/src/global.rs"]
-"clippy::struct_excessive_bools" = 1
-
-[lints."crates/soulshale-server/src/level.rs"]
-"clippy::assigning_clones" = 2
-"clippy::struct_excessive_bools" = 1
-
 [lints."crates/soulshale-server/src/mobs.rs"]
-"clippy::default_trait_access" = 6
-"clippy::items_after_statements" = 4
-"clippy::nonminimal_bool" = 1
-"clippy::semicolon_if_nothing_returned" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-server/src/mobs/entity_action.rs"]
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-server/src/net.rs"]
-"clippy::implicit_clone" = 1
-
-[lints."crates/soulshale-server/src/packs.rs"]
-"clippy::needless_pass_by_value" = 2
-"clippy::single_match_else" = 1
-"clippy::unused_self" = 1
-
 [lints."crates/soulshale-server/src/players.rs"]
 "clippy::too_many_lines" = 1
-"clippy::unused_self" = 1
 
 [lints."crates/soulshale-server/src/players/joining.rs"]
-"clippy::default_trait_access" = 2
 "clippy::too_many_lines" = 2
 
 [lints."crates/soulshale-server/src/players/tick.rs"]
-"clippy::assigning_clones" = 1
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-server/src/plugins/chunk_batch.rs"]
-"clippy::cast_possible_wrap" = 3
-
-[lints."crates/soulshale-server/src/plugins/chunk_state.rs"]
-"clippy::unnecessary_wraps" = 2
-
-[lints."crates/soulshale-server/src/plugins/entity_props.rs"]
-"clippy::match_same_arms" = 2
-
-[lints."crates/soulshale-server/src/plugins/world_effects.rs"]
-"clippy::items_after_statements" = 1
-
-[lints."crates/soulshale-server/src/profiler.rs"]
-"clippy::cast_precision_loss" = 2
-
-[lints."crates/soulshale-server/src/replay_guard.rs"]
-"clippy::unused_self" = 1
-
-[lints."crates/soulshale-server/src/server.rs"]
-"clippy::cast_possible_truncation" = 2
-"clippy::cast_precision_loss" = 1
-"clippy::redundant_closure_for_method_calls" = 1
 
 [lints."crates/soulshale-server/src/server/builder.rs"]
-"clippy::single_match_else" = 1
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-server/src/server/lent.rs"]
-"clippy::doc_markdown" = 1
-
-[lints."crates/soulshale-server/src/server/replay.rs"]
-"clippy::cast_possible_truncation" = 3
-"clippy::single_match_else" = 1
-
-[lints."crates/soulshale-server/src/server/replay/playback.rs"]
-"clippy::match_same_arms" = 1
-"clippy::unused_self" = 2
 
 [lints."crates/soulshale-server/src/server/replay/viewer_ui.rs"]
-"clippy::match_same_arms" = 1
-"clippy::needless_pass_by_value" = 1
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-server/src/server/start_error.rs"]
-"clippy::needless_pass_by_value" = 1
-
-[lints."crates/soulshale-server/src/session_recording.rs"]
-"clippy::single_match_else" = 1
-
-[lints."crates/soulshale-server/src/startup.rs"]
-"clippy::format_push_string" = 1
-
-[lints."crates/soulshale-server/src/survival.rs"]
-"clippy::unused_self" = 1
-
-[lints."crates/soulshale-server/src/test_bot.rs"]
-"clippy::cast_possible_truncation" = 1
-"clippy::needless_pass_by_value" = 1
-
-[lints."crates/soulshale-server/src/tick_rate.rs"]
-"clippy::cast_possible_truncation" = 3
-"clippy::cast_precision_loss" = 10
-"clippy::cast_sign_loss" = 2
-
-[lints."crates/soulshale-server/src/watchdog.rs"]
-"clippy::cast_precision_loss" = 3
-
 [lints."crates/soulshale-server/src/waypoints.rs"]
-"clippy::single_match_else" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-server/src/world.rs"]
-"clippy::default_trait_access" = 1
 "clippy::too_many_lines" = 1
-"clippy::unchecked_time_subtraction" = 1
-
-[lints."crates/soulshale-server/src/world/recording.rs"]
-"clippy::cast_possible_truncation" = 2
-
-[lints."crates/soulshale-server/src/world/travel.rs"]
-"clippy::option_option" = 2
 
 [lints."crates/soulshale-server/src/world/travel/arrival.rs"]
-"clippy::default_trait_access" = 1
-"clippy::manual_let_else" = 1
-"clippy::single_match_else" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-server/src/world/travel/departure.rs"]
-"clippy::items_after_statements" = 6
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-server/src/world_setup.rs"]
-"clippy::assigning_clones" = 1
-"clippy::map_unwrap_or" = 1
-"clippy::needless_pass_by_value" = 1
-
-[lints."crates/soulshale-server/src/world_updates.rs"]
-"clippy::cast_possible_truncation" = 3
-"clippy::cast_sign_loss" = 2
-"clippy::single_match_else" = 1
 
 [lints."crates/soulshale-server/src/worlds.rs"]
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-server/tests/admin.rs"]
-"clippy::default_trait_access" = 1
-"clippy::semicolon_if_nothing_returned" = 2
-
 [lints."crates/soulshale-server/tests/join_smoke.rs"]
-"clippy::cast_possible_truncation" = 3
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-storage/src/chunk_nbt.rs"]
@@ -1603,9 +1036,6 @@
 [lints."crates/soulshale-storage/src/datafix/item/stack.rs"]
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-storage/src/lib.rs"]
-"clippy::unused_self" = 1
-
 [lints."crates/soulshale-storage/src/own_codec.rs"]
 "clippy::too_many_lines" = 1
 
@@ -1613,38 +1043,15 @@
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-test/src/bin/parity_fuzz.rs"]
-"clippy::cast_possible_truncation" = 2
-"clippy::doc_markdown" = 1
-"clippy::format_push_string" = 1
 "clippy::too_many_lines" = 1
-"clippy::unchecked_time_subtraction" = 2
 
 [lints."crates/soulshale-test/src/client_view.rs"]
-"clippy::cast_possible_truncation" = 4
-"clippy::redundant_closure_for_method_calls" = 1
-"clippy::single_match_else" = 1
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-test/src/fluid_fuzz.rs"]
-"clippy::cast_possible_truncation" = 7
-"clippy::cast_possible_wrap" = 6
-"clippy::cast_sign_loss" = 7
-"clippy::manual_bit_width" = 1
-"clippy::manual_midpoint" = 2
-"clippy::single_match_else" = 1
-
 [lints."crates/soulshale-test/src/fuzz.rs"]
-"clippy::cast_possible_truncation" = 24
-"clippy::cast_possible_wrap" = 2
-"clippy::cast_precision_loss" = 4
-"clippy::cast_sign_loss" = 3
-"clippy::struct_excessive_bools" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-test/src/fuzz/actions.rs"]
-"clippy::cast_possible_truncation" = 20
-"clippy::cast_precision_loss" = 5
-"clippy::cast_sign_loss" = 3
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-test/src/game_world/click.rs"]
@@ -1653,137 +1060,26 @@
 [lints."crates/soulshale-test/src/game_world/clients.rs"]
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-test/src/game_world/detail.rs"]
-"clippy::match_same_arms" = 1
-"clippy::match_wildcard_for_single_variants" = 1
-
-[lints."crates/soulshale-test/src/game_world/scenario.rs"]
-"clippy::single_match_else" = 1
-
 [lints."crates/soulshale-test/src/game_world/tick.rs"]
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-test/src/golden.rs"]
-"clippy::format_collect" = 1
-
 [lints."crates/soulshale-test/src/scenario.rs"]
-"clippy::cast_possible_truncation" = 2
-"clippy::cast_sign_loss" = 1
-"clippy::format_collect" = 1
-"clippy::map_unwrap_or" = 2
-"clippy::struct_excessive_bools" = 2
 "clippy::too_many_lines" = 2
 
 [lints."crates/soulshale-test/src/server_world.rs"]
-"clippy::default_trait_access" = 1
-"clippy::items_after_statements" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-test/src/session.rs"]
-"clippy::cast_possible_truncation" = 1
-"clippy::needless_continue" = 1
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-test/src/soak.rs"]
-"clippy::cast_lossless" = 1
-"clippy::cast_precision_loss" = 1
-"clippy::items_after_statements" = 1
-"clippy::option_option" = 1
-"clippy::single_match_else" = 1
 
 [lints."crates/soulshale-test/src/stream_identity.rs"]
-"clippy::format_collect" = 1
 "clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-test/src/trace.rs"]
-"clippy::cast_possible_truncation" = 10
-"clippy::cast_possible_wrap" = 5
-"clippy::cast_sign_loss" = 17
-"clippy::map_unwrap_or" = 3
-"clippy::semicolon_if_nothing_returned" = 1
-
-[lints."crates/soulshale-test/src/world.rs"]
-"clippy::cast_possible_truncation" = 1
-"clippy::cast_possible_wrap" = 1
-"clippy::cast_sign_loss" = 4
-
-[lints."crates/soulshale-test/tests/mob_bench.rs"]
-"clippy::cast_possible_truncation" = 2
-"clippy::cast_precision_loss" = 4
-"clippy::cast_sign_loss" = 2
-
-[lints."crates/soulshale-test/tests/session_replay.rs"]
-"clippy::cast_possible_truncation" = 2
-
-[lints."crates/soulshale-test/tests/summon_nbt.rs"]
-"clippy::assert_is_empty" = 1
-
-[lints."crates/soulshale-world/benches/tickets.rs"]
-"clippy::cast_possible_truncation" = 1
-"clippy::cast_possible_wrap" = 1
-"clippy::semicolon_if_nothing_returned" = 2
-
-[lints."crates/soulshale-world/src/chunks/access.rs"]
-"clippy::cast_possible_truncation" = 3
-"clippy::cast_possible_wrap" = 3
-"clippy::cast_sign_loss" = 4
-
-[lints."crates/soulshale-world/src/chunks/levels.rs"]
-"clippy::cast_possible_truncation" = 8
-"clippy::cast_possible_wrap" = 2
-"clippy::cast_sign_loss" = 7
-
-[lints."crates/soulshale-world/src/chunks/mod.rs"]
-"clippy::cast_possible_truncation" = 5
-"clippy::cast_possible_wrap" = 4
-"clippy::cast_sign_loss" = 2
-"clippy::nonminimal_bool" = 2
-"clippy::struct_excessive_bools" = 2
-
-[lints."crates/soulshale-world/src/chunks/simulation.rs"]
-"clippy::cast_possible_truncation" = 6
-"clippy::cast_possible_wrap" = 2
-"clippy::cast_precision_loss" = 2
-"clippy::cast_sign_loss" = 6
-"clippy::single_match_else" = 1
 
 [lints."crates/soulshale-world/src/chunks/step.rs"]
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-world/src/chunks/stored.rs"]
-"clippy::cast_possible_truncation" = 4
-"clippy::cast_possible_wrap" = 4
-"clippy::cast_sign_loss" = 2
-
-[lints."crates/soulshale-world/src/chunks/tickets.rs"]
-"clippy::cast_lossless" = 1
-"clippy::cast_possible_truncation" = 2
-"clippy::cast_sign_loss" = 2
-
-[lints."crates/soulshale-world/src/chunks/view.rs"]
-"clippy::cast_sign_loss" = 2
-"clippy::redundant_closure_for_method_calls" = 1
-
-[lints."crates/soulshale-world/src/entity/sections.rs"]
-"clippy::needless_bitwise_bool" = 2
-"clippy::stable_sort_primitive" = 1
-
-[lints."crates/soulshale-world/src/ticks.rs"]
-"clippy::cast_sign_loss" = 3
-
-[lints."crates/soulshale-world/src/ticks/java.rs"]
-"clippy::cast_possible_truncation" = 3
-"clippy::cast_possible_wrap" = 4
-"clippy::cast_precision_loss" = 2
-"clippy::cast_sign_loss" = 8
-
 [lints."crates/soulshale-world/src/tracking/chunk.rs"]
-"clippy::needless_pass_by_value" = 1
-"clippy::single_match_else" = 2
 "clippy::too_many_lines" = 2
-
-[lints."crates/soulshale-world/src/tracking/mod.rs"]
-"clippy::return_self_not_must_use" = 1
 
 [lints."crates/soulshale-worldgen/src/../tests/common/mod.rs"]
 "clippy::cast_possible_truncation" = 3
@@ -1797,9 +1093,6 @@
 "clippy::if_not_else" = 1
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale-worldgen/src/behaviour/geometry.rs"]
-"clippy::manual_midpoint" = 2
-
 [lints."crates/soulshale-worldgen/src/behaviour/portal.rs"]
 "clippy::return_self_not_must_use" = 1
 
@@ -1809,12 +1102,10 @@
 "clippy::return_self_not_must_use" = 6
 
 [lints."crates/soulshale-worldgen/src/behaviour/survive.rs"]
-"clippy::match_same_arms" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-worldgen/src/behaviour/update.rs"]
 "clippy::if_not_else" = 1
-"clippy::match_same_arms" = 3
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-worldgen/src/biome/climate.rs"]
@@ -1896,7 +1187,6 @@
 
 [lints."crates/soulshale-worldgen/src/density/function.rs"]
 "clippy::cast_precision_loss" = 2
-"clippy::match_same_arms" = 2
 
 [lints."crates/soulshale-worldgen/src/density/kernel.rs"]
 "clippy::cast_possible_truncation" = 2
@@ -1905,7 +1195,6 @@
 
 [lints."crates/soulshale-worldgen/src/density/parse.rs"]
 "clippy::cast_possible_truncation" = 3
-"clippy::match_same_arms" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-worldgen/src/density/program.rs"]
@@ -1955,7 +1244,6 @@
 "clippy::cast_possible_truncation" = 1
 "clippy::cast_possible_wrap" = 1
 "clippy::cast_sign_loss" = 2
-"clippy::manual_midpoint" = 2
 
 [lints."crates/soulshale-worldgen/src/feature/kinds/terrain/monster_room.rs"]
 "clippy::cast_possible_truncation" = 1
@@ -1968,7 +1256,6 @@
 "clippy::cast_possible_wrap" = 1
 "clippy::cast_precision_loss" = 6
 "clippy::cast_sign_loss" = 5
-"clippy::manual_midpoint" = 2
 
 [lints."crates/soulshale-worldgen/src/feature/kinds/terrain/rule_test.rs"]
 "clippy::needless_for_each" = 1
@@ -2030,9 +1317,6 @@
 [lints."crates/soulshale-worldgen/src/feature/kinds/vegetation/mod.rs"]
 "clippy::cast_precision_loss" = 1
 
-[lints."crates/soulshale-worldgen/src/feature/kinds/vegetation/multiface.rs"]
-"clippy::manual_midpoint" = 2
-
 [lints."crates/soulshale-worldgen/src/feature/kinds/vegetation/util.rs"]
 "clippy::cast_possible_truncation" = 2
 "clippy::cast_possible_wrap" = 1
@@ -2064,7 +1348,6 @@
 "clippy::cast_possible_wrap" = 2
 "clippy::cast_precision_loss" = 4
 "clippy::cast_sign_loss" = 4
-"clippy::manual_midpoint" = 1
 
 [lints."crates/soulshale-worldgen/src/generator.rs"]
 "clippy::cast_possible_truncation" = 2
@@ -2123,7 +1406,6 @@
 "clippy::cast_possible_truncation" = 7
 "clippy::cast_possible_wrap" = 1
 "clippy::cast_sign_loss" = 4
-"clippy::match_same_arms" = 2
 "clippy::needless_pass_by_value" = 2
 
 [lints."crates/soulshale-worldgen/src/noise/perlin.rs"]
@@ -2185,7 +1467,6 @@
 "clippy::trivially_copy_pass_by_ref" = 1
 
 [lints."crates/soulshale-worldgen/src/structure/kinds/jigsaw/placement.rs"]
-"clippy::manual_midpoint" = 2
 "clippy::redundant_closure_for_method_calls" = 2
 "clippy::too_many_lines" = 1
 
@@ -2195,12 +1476,10 @@
 "clippy::cast_sign_loss" = 2
 
 [lints."crates/soulshale-worldgen/src/structure/kinds/jungle_temple.rs"]
-"clippy::struct_excessive_bools" = 1
 "clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-worldgen/src/structure/kinds/mineshaft.rs"]
 "clippy::cast_possible_truncation" = 1
-"clippy::manual_midpoint" = 3
 
 [lints."crates/soulshale-worldgen/src/structure/kinds/nether_fortress.rs"]
 "clippy::cast_possible_truncation" = 1
@@ -2234,8 +1513,6 @@
 "clippy::cast_possible_truncation" = 3
 "clippy::cast_possible_wrap" = 3
 "clippy::cast_sign_loss" = 3
-"clippy::manual_midpoint" = 1
-"clippy::struct_excessive_bools" = 2
 "clippy::unused_self" = 2
 
 [lints."crates/soulshale-worldgen/src/structure/kinds/shipwreck.rs"]
@@ -2279,7 +1556,6 @@
 
 [lints."crates/soulshale-worldgen/src/structure/placement.rs"]
 "clippy::cast_possible_truncation" = 3
-"clippy::manual_midpoint" = 1
 
 [lints."crates/soulshale-worldgen/src/structure/start.rs"]
 "clippy::cast_possible_truncation" = 2
@@ -2310,7 +1586,6 @@
 "clippy::cast_possible_wrap" = 3
 "clippy::cast_sign_loss" = 4
 "clippy::items_after_statements" = 1
-"clippy::manual_midpoint" = 1
 "clippy::single_match_else" = 1
 
 [lints."crates/soulshale-worldgen/src/template/transform.rs"]
@@ -2429,36 +1704,14 @@
 "clippy::redundant_closure_for_method_calls" = 1
 "clippy::too_many_lines" = 1
 
-[lints."crates/soulshale/build.rs"]
-"clippy::single_match_else" = 1
-
-[lints."crates/soulshale/src/health.rs"]
-"clippy::cast_possible_truncation" = 3
-"clippy::cast_possible_wrap" = 2
-"clippy::cast_sign_loss" = 1
-"clippy::single_match_else" = 1
-
-[lints."crates/soulshale/src/main.rs"]
-"clippy::redundant_closure_for_method_calls" = 1
-"clippy::semicolon_if_nothing_returned" = 1
-"clippy::single_match_else" = 1
-
 [lints."tools/loadbot/src/bot.rs"]
 "clippy::too_many_lines" = 1
-
-[lints."tools/microbench/src/lib.rs"]
-"clippy::iter_not_returning_iterator" = 1
-
-[lints."xtask/src/bench/publish.rs"]
-"clippy::needless_pass_by_value" = 1
 
 [lints."xtask/src/bench/report.rs"]
 "clippy::too_many_lines" = 2
 
 [lints."xtask/src/coverage.rs"]
-"clippy::needless_pass_by_value" = 1
 "clippy::too_many_lines" = 1
-"clippy::unnecessary_wraps" = 1
 
 [lints."xtask/src/devenv.rs"]
 "clippy::too_many_lines" = 1
@@ -2472,20 +1725,8 @@
 [lints."xtask/src/loadtest.rs"]
 "clippy::too_many_lines" = 2
 
-[lints."xtask/src/merge.rs"]
-"clippy::option_option" = 1
-
 [lints."xtask/src/parity_worlds.rs"]
-"clippy::format_collect" = 1
-"clippy::index_refutable_slice" = 1
-"clippy::option_option" = 1
-"clippy::struct_field_names" = 1
 "clippy::too_many_lines" = 1
-
-[lints."xtask/src/realclients.rs"]
-"clippy::assigning_clones" = 1
-"clippy::needless_pass_by_value" = 1
 
 [lints."xtask/src/version.rs"]
 "clippy::too_many_lines" = 1
-"clippy::unnecessary_wraps" = 1

@@ -5,6 +5,7 @@
 //! limit (`maxCommandForks`) bound one execution (SEC: recursion and fork bombs).
 
 use std::collections::VecDeque;
+use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -626,7 +627,7 @@ impl Engine {
         let command = parsed.command;
         if is_custom_command(command) {
             for source in sources {
-                self.custom_command(command, &line, source, mods, frame, env);
+                self.custom_command(command, &line, &source, mods, frame, env);
             }
             return;
         }
@@ -660,99 +661,95 @@ impl Engine {
         env: &mut Env<'_>,
     ) {
         let next_stage = stage.saturating_add(1);
-        match modifier {
-            CommandId::ReturnRun => {
-                if sources.is_empty() {
-                    if mods.is_return {
-                        self.queue(frame, Action::Fallthrough);
-                    }
+        if modifier == CommandId::ReturnRun {
+            if sources.is_empty() {
+                if mods.is_return {
+                    self.queue(frame, Action::Fallthrough);
+                }
+                return;
+            }
+            self.discard(frame.control);
+            self.queue(
+                frame,
+                Action::Build(Build {
+                    line: line.clone(),
+                    stage: next_stage,
+                    original,
+                    sources,
+                    later: None,
+                    mods: Mods {
+                        is_return: true,
+                        ..mods
+                    },
+                }),
+            );
+        } else {
+            // `scheduleFunctionConditionsAndTest`.
+            let when_nonzero = modifier == CommandId::ExecuteIfFunction;
+            let args = match line.parsed.stages.get(stage) {
+                Some(s) => &s.args,
+                None => return,
+            };
+            let found = match functions::resolve(env.global, args, "name") {
+                Ok(found) => found,
+                Err(e) => {
+                    handle_error(&original, env, &e, mods.forked);
                     return;
                 }
-                self.discard(frame.control);
-                self.queue(
-                    frame,
-                    Action::Build(Build {
-                        line: line.clone(),
-                        stage: next_stage,
-                        original,
-                        sources,
-                        later: None,
-                        mods: Mods {
-                            is_return: true,
-                            ..mods
-                        },
-                    }),
-                );
+            };
+            if found.is_empty() {
+                return;
             }
-            _ => {
-                // `scheduleFunctionConditionsAndTest`.
-                let when_nonzero = modifier == CommandId::ExecuteIfFunction;
-                let args = match line.parsed.stages.get(stage) {
-                    Some(s) => &s.args,
-                    None => return,
-                };
-                let found = match functions::resolve(env.global, args, "name") {
-                    Ok(found) => found,
-                    Err(e) => {
+            let mut instantiated = Vec::with_capacity(found.len());
+            for function in &found {
+                match function.instantiate(None, env.global) {
+                    Ok(i) => instantiated.push(i),
+                    Err(reason) => {
+                        let e = CommandError::new(
+                            "commands.execute.function.instantiationFailure",
+                            vec![
+                                ErrArg::Str(function.id.to_string()),
+                                ErrArg::Component(reason),
+                            ],
+                        );
                         handle_error(&original, env, &e, mods.forked);
-                        return;
-                    }
-                };
-                if found.is_empty() {
-                    return;
-                }
-                let mut instantiated = Vec::with_capacity(found.len());
-                for function in &found {
-                    match function.instantiate(None, env.global) {
-                        Ok(i) => instantiated.push(i),
-                        Err(reason) => {
-                            let e = CommandError::new(
-                                "commands.execute.function.instantiationFailure",
-                                vec![
-                                    ErrArg::Str(function.id.to_string()),
-                                    ErrArg::Component(reason),
-                                ],
-                            );
-                            handle_error(&original, env, &e, mods.forked);
-                            // Vanilla stops instantiating at the first failure and runs the
-                            // functions instantiated before it.
-                            break;
-                        }
+                        // Vanilla stops instantiating at the first failure and runs the
+                        // functions instantiated before it.
+                        break;
                     }
                 }
-                let instantiated: Arc<[Arc<Instantiated>]> = instantiated.into();
-                let passed = Arc::new(Mutex::new(Vec::with_capacity(sources.len())));
-                for source in sources {
-                    let context =
-                        functions::function_sender(&source.with_callback(Callback::Empty));
-                    let output = Callback::Condition(Arc::new(Condition {
-                        when_nonzero,
-                        source,
-                        passed: Arc::clone(&passed),
-                    }));
-                    self.queue(
-                        frame,
-                        Action::Isolated {
-                            functions: Arc::clone(&instantiated),
-                            source: context,
-                            output,
-                        },
-                    );
-                }
-                // The sources that pass are only known after the calls: the continuation
-                // reads them when it runs.
+            }
+            let instantiated: Arc<[Arc<Instantiated>]> = instantiated.into();
+            let passed = Arc::new(Mutex::new(Vec::with_capacity(sources.len())));
+            for source in sources {
+                let context = functions::function_sender(&source.with_callback(Callback::Empty));
+                let output = Callback::Condition(Arc::new(Condition {
+                    when_nonzero,
+                    source,
+                    passed: Arc::clone(&passed),
+                }));
                 self.queue(
                     frame,
-                    Action::Build(Build {
-                        line: line.clone(),
-                        stage: next_stage,
-                        original,
-                        sources: Vec::new(),
-                        later: Some(passed),
-                        mods,
-                    }),
+                    Action::Isolated {
+                        functions: Arc::clone(&instantiated),
+                        source: context,
+                        output,
+                    },
                 );
             }
+            // The sources that pass are only known after the calls: the continuation
+            // reads them when it runs.
+            self.queue(
+                frame,
+                Action::Build(Build {
+                    line: line.clone(),
+                    stage: next_stage,
+                    original,
+                    sources: Vec::new(),
+                    later: Some(passed),
+                    mods,
+                }),
+            );
         }
     }
 
@@ -761,7 +758,7 @@ impl Engine {
         &mut self,
         command: CommandId,
         line: &Line,
-        source: CommandSource,
+        source: &CommandSource,
         mods: Mods,
         frame: &Frame,
         env: &mut Env<'_>,
@@ -779,14 +776,14 @@ impl Engine {
                 self.discard(frame.control);
             }
             CommandId::DebugFunction => {
-                if let Err(e) = self.debug_function(line, &source, mods, frame, env) {
-                    handle_error(&source, env, &e, mods.forked);
+                if let Err(e) = self.debug_function(line, source, mods, frame, env) {
+                    handle_error(source, env, &e, mods.forked);
                     source.callback.fire(env, false, 0);
                 }
             }
             _ => {
-                if let Err(e) = self.function_command(command, line, &source, mods, frame, env) {
-                    handle_error(&source, env, &e, mods.forked);
+                if let Err(e) = self.function_command(command, line, source, mods, frame, env) {
+                    handle_error(source, env, &e, mods.forked);
                     source.callback.fire(env, false, 0);
                 }
             }
@@ -890,12 +887,13 @@ impl Engine {
             match function.instantiate(None, env.global) {
                 Ok(instantiated) => {
                     let size = instantiated.lines.len();
-                    trace.push_str(&format!(
+                    let _ = write!(
+                        trace,
                         "{0}
     [F] {0} size={size}
 ",
                         function.id
-                    ));
+                    );
                     self.queue(
                         frame,
                         Action::Call {

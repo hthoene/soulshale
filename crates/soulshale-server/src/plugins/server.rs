@@ -405,7 +405,7 @@ impl ServerGlobal for Services {
             None,
         );
         source.silent = true;
-        crate::packs::reload(&global, ids, source);
+        crate::packs::reload(&global, &ids, &source);
         Ok(())
     }
 

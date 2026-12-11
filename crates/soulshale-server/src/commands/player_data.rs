@@ -170,16 +170,13 @@ pub(crate) fn experience(
                 add_experience(level, id, amount, levels);
             });
             true
+        } else if let Some((level, id)) = env.target_level(player) {
+            set_experience(level, id, amount, levels)
         } else {
-            match env.target_level(player) {
-                Some((level, id)) => set_experience(level, id, amount, levels),
-                None => {
-                    on_player(env, player, move |level, id| {
-                        set_experience(level, id, amount, levels);
-                    });
-                    true
-                }
-            }
+            on_player(env, player, move |level, id| {
+                set_experience(level, id, amount, levels);
+            });
+            true
         };
         tracker.track(&player.display(env.global), i32::from(changed));
     }
@@ -239,16 +236,15 @@ pub(crate) fn recipe(
         let here = env.target_level(player).and_then(|(level, id)| {
             with_player_hooks(&mut level.entities, id, &kinds, |p, ev| apply(p, ev, &refs))
         });
-        let changed = match here {
-            Some(changed) => changed,
-            None => {
-                let list = ids.clone();
-                super::items::on_player(env, player, move |level, id| {
-                    let refs: Vec<&str> = list.iter().map(String::as_str).collect();
-                    with_player_hooks(&mut level.entities, id, &kinds, |p, ev| apply(p, ev, &refs));
-                });
-                ids.len()
-            }
+        let changed = if let Some(changed) = here {
+            changed
+        } else {
+            let list = ids.clone();
+            super::items::on_player(env, player, move |level, id| {
+                let refs: Vec<&str> = list.iter().map(String::as_str).collect();
+                with_player_hooks(&mut level.entities, id, &kinds, |p, ev| apply(p, ev, &refs));
+            });
+            ids.len()
         };
         tracker.track(
             &player.display(env.global),
@@ -405,18 +401,17 @@ fn attribute_on(
             Ok(1)
         }
         AttributeOp::BaseReset => {
-            let value = match local {
-                Some(id) => map::reset_base(&mut env.level.entities, id, attribute, true)
-                    .map_err(|e| fail(e, None))?,
-                None => {
-                    remote(
-                        env,
-                        Box::new(move |ents, id| {
-                            let _ = map::reset_base(ents, id, attribute, true);
-                        }),
-                    );
-                    attribute.base_of(target.kind)
-                }
+            let value = if let Some(id) = local {
+                map::reset_base(&mut env.level.entities, id, attribute, true)
+                    .map_err(|e| fail(e, None))?
+            } else {
+                remote(
+                    env,
+                    Box::new(move |ents, id| {
+                        let _ = map::reset_base(ents, id, attribute, true);
+                    }),
+                );
+                attribute.base_of(target.kind)
             };
             send(
                 env,
@@ -440,8 +435,8 @@ fn attribute_on(
                     Operation::AddMultipliedTotal
                 }
             };
-            match local {
-                Some(e) => map::add_modifier(
+            if let Some(e) = local {
+                map::add_modifier(
                     &mut env.level.entities,
                     e,
                     attribute,
@@ -450,17 +445,15 @@ fn attribute_on(
                     operation,
                     true,
                 )
-                .map_err(|err| fail(err, Some(&id)))?,
-                None => {
-                    let id = id.clone();
-                    remote(
-                        env,
-                        Box::new(move |ents, e| {
-                            let _ =
-                                map::add_modifier(ents, e, attribute, &id, amount, operation, true);
-                        }),
-                    );
-                }
+                .map_err(|err| fail(err, Some(&id)))?;
+            } else {
+                let id = id.clone();
+                remote(
+                    env,
+                    Box::new(move |ents, e| {
+                        let _ = map::add_modifier(ents, e, attribute, &id, amount, operation, true);
+                    }),
+                );
             }
             send(
                 env,

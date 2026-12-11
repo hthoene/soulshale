@@ -194,7 +194,7 @@ impl Stopwatch {
 #[derive(Debug)]
 pub(crate) struct Stopwatches {
     start: std::time::Instant,
-    stopwatches: BTreeMap<String, Stopwatch>,
+    by_id: BTreeMap<String, Stopwatch>,
     /// Changed since the last save (`setDirty`).
     dirty: bool,
 }
@@ -203,7 +203,7 @@ impl Default for Stopwatches {
     fn default() -> Self {
         Stopwatches {
             start: std::time::Instant::now(),
-            stopwatches: BTreeMap::new(),
+            by_id: BTreeMap::new(),
             dirty: false,
         }
     }
@@ -217,7 +217,7 @@ impl Stopwatches {
         if let Some(Tag::Compound(saved)) = data.get("stopwatches") {
             for (id, tag) in saved.iter() {
                 if let Some(ms) = tag.as_i64() {
-                    out.stopwatches.insert(
+                    out.by_id.insert(
                         id.to_owned(),
                         Stopwatch {
                             creation_time: now,
@@ -232,12 +232,12 @@ impl Stopwatches {
 
     /// `pack` when the data is to be saved: `isDirty` holds while there are stopwatches.
     pub(crate) fn take_dirty_nbt(&mut self) -> Option<Compound> {
-        if !std::mem::take(&mut self.dirty) && self.stopwatches.is_empty() {
+        if !std::mem::take(&mut self.dirty) && self.by_id.is_empty() {
             return None;
         }
         let now = self.now();
-        let mut saved = Compound::with_capacity(self.stopwatches.len());
-        for (id, s) in &self.stopwatches {
+        let mut saved = Compound::with_capacity(self.by_id.len());
+        for (id, s) in &self.by_id {
             saved.insert(id.as_str(), Tag::Long(s.elapsed_ms(now)));
         }
         Some(Compound::new().with("stopwatches", saved))
@@ -250,19 +250,19 @@ impl Stopwatches {
 
     /// `get`.
     pub(crate) fn get(&self, id: &str) -> Option<Stopwatch> {
-        self.stopwatches.get(id).copied()
+        self.by_id.get(id).copied()
     }
 
     /// `add` of a stopwatch started now; `false` if the id exists.
     pub(crate) fn add(&mut self, id: &str) -> bool {
-        if self.stopwatches.contains_key(id) {
+        if self.by_id.contains_key(id) {
             return false;
         }
         let started = Stopwatch {
             creation_time: self.now(),
             accumulated: 0,
         };
-        self.stopwatches.insert(id.to_owned(), started);
+        self.by_id.insert(id.to_owned(), started);
         self.dirty = true;
         true
     }
@@ -270,7 +270,7 @@ impl Stopwatches {
     /// `update` with a stopwatch started now; `false` if the id is unknown.
     pub(crate) fn restart(&mut self, id: &str) -> bool {
         let now = self.now();
-        let Some(s) = self.stopwatches.get_mut(id) else {
+        let Some(s) = self.by_id.get_mut(id) else {
             return false;
         };
         *s = Stopwatch {
@@ -283,14 +283,14 @@ impl Stopwatches {
 
     /// `remove`.
     pub(crate) fn remove(&mut self, id: &str) -> bool {
-        let removed = self.stopwatches.remove(id).is_some();
+        let removed = self.by_id.remove(id).is_some();
         self.dirty |= removed;
         removed
     }
 
     /// `ids`.
     pub(crate) fn ids(&self) -> impl Iterator<Item = &str> {
-        self.stopwatches.keys().map(String::as_str)
+        self.by_id.keys().map(String::as_str)
     }
 }
 

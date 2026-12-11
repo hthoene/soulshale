@@ -220,6 +220,8 @@ fn nearest_face(d: Vec3) -> u32 {
 /// enters them and the face it enters through (a start inside hits at once, the face facing
 /// the ray).
 fn shape_clip(boxes: &[[f64; 6]], pos: BlockPos, from: Vec3, to: Vec3) -> Option<(f64, u32)> {
+    // `AABB.clip` → `getDirection`: x (west, east), then y (down, up), then z (north, south).
+    const FACES: [[u32; 2]; 3] = [[4, 5], [0, 1], [2, 3]];
     if boxes.is_empty() {
         return None;
     }
@@ -241,8 +243,6 @@ fn shape_clip(boxes: &[[f64; 6]], pos: BlockPos, from: Vec3, to: Vec3) -> Option
         let face = nearest_face(Vec3::new(d[0], d[1], d[2])) ^ 1;
         return Some((0.001, face));
     }
-    // `AABB.clip` → `getDirection`: x (west, east), then y (down, up), then z (north, south).
-    const FACES: [[u32; 2]; 3] = [[4, 5], [0, 1], [2, 3]];
     let mut scale = 1.0;
     let mut hit = None;
     for b in boxes {

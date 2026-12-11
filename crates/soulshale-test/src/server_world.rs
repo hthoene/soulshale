@@ -280,6 +280,7 @@ impl ServerWorld {
         spec: &WorldSpec,
         scheduler: Box<dyn soulshale_server::Scheduler>,
     ) -> Result<Self, String> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
         crate::assert_vanilla_environment();
         install();
         soulshale_game::mob::set_parity_shuffle_seed(Some(PARITY_SHUFFLE_SEED));
@@ -289,7 +290,6 @@ impl ServerWorld {
         if spec.weather != "clear" {
             return Err("scenarios across dimensions have clear weather".to_owned());
         }
-        static NEXT: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
             "soulshale-dimensions-{}-{}",
             std::process::id(),
@@ -1212,7 +1212,7 @@ impl ScenarioWorld for ServerWorld {
                     soulshale_protocol::packets::play::serverbound::Interact {
                         entity_id,
                         hand: Hand::MainHand,
-                        location: Default::default(),
+                        location: soulshale_protocol::types::LpVec3::default(),
                         using_secondary_action: false,
                     },
                 ),

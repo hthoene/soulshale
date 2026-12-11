@@ -155,7 +155,7 @@ impl AnvilCodec {
     }
 
     /// The root compound of a record.
-    fn read_root(&self, pos: ChunkPos, record: &[u8]) -> io::Result<soulshale_nbt::Compound> {
+    fn read_root(pos: ChunkPos, record: &[u8]) -> io::Result<soulshale_nbt::Compound> {
         read_root(pos, &Self::read_nbt(pos, record)?)
     }
 
@@ -199,7 +199,7 @@ impl ChunkCodec for AnvilCodec {
         _: &RecordMeta,
         record: &[u8],
     ) -> io::Result<Vec<Arc<[u8]>>> {
-        let root = self.read_root(pos, record)?;
+        let root = Self::read_root(pos, record)?;
         chunk_nbt::read_entities(pos, &root)
     }
 
@@ -214,7 +214,7 @@ impl ChunkCodec for AnvilCodec {
         _: &RecordMeta,
         record: &[u8],
     ) -> io::Result<Option<Arc<[u8]>>> {
-        let root = self.read_root(pos, record)?;
+        let root = Self::read_root(pos, record)?;
         chunk_nbt::read_poi(pos, root).map(Some)
     }
 

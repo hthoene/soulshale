@@ -388,25 +388,22 @@ impl ItemInput {
             let type_id = DATA_COMPONENT_TYPE
                 .id(component)
                 .ok_or_else(|| unsupported(&format!("item component {component}")))?;
-            match value {
-                Some(value) => {
-                    let bytes = encode_component(component, value, env.global).map_err(|m| {
-                        error(
-                            "arguments.item.component.malformed",
-                            vec![ErrArg::Str(component.clone()), ErrArg::Str(m)],
-                        )
-                    })?;
-                    // The hover text shows the decoded value, as Vanilla encodes the patch.
-                    let names = ServerNames(env.global.game());
-                    let shown = components_nbt::to_nbt(type_id, &bytes, &names)
-                        .unwrap_or_else(|_| value.clone());
-                    stack.set_component(type_id, bytes.into());
-                    nbt.insert(component.clone(), shown);
-                }
-                None => {
-                    stack.remove_component(type_id);
-                    nbt.insert(format!("!{component}"), Compound::new());
-                }
+            if let Some(value) = value {
+                let bytes = encode_component(component, value, env.global).map_err(|m| {
+                    error(
+                        "arguments.item.component.malformed",
+                        vec![ErrArg::Str(component.clone()), ErrArg::Str(m)],
+                    )
+                })?;
+                // The hover text shows the decoded value, as Vanilla encodes the patch.
+                let names = ServerNames(env.global.game());
+                let shown = components_nbt::to_nbt(type_id, &bytes, &names)
+                    .unwrap_or_else(|_| value.clone());
+                stack.set_component(type_id, bytes.into());
+                nbt.insert(component.clone(), shown);
+            } else {
+                stack.remove_component(type_id);
+                nbt.insert(format!("!{component}"), Compound::new());
             }
         }
         Ok(ItemInput {
@@ -564,7 +561,7 @@ pub(crate) fn give(
     for player in &players {
         let stack = prototype.clone();
         on_player(env, player, move |level, id| {
-            give_to(level, id, &stack, count, max)
+            give_to(level, id, &stack, count, max);
         });
         tracker.track(&player.display(env.global), 1);
     }

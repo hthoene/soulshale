@@ -333,7 +333,7 @@ impl WorldFactory {
         };
         // Trims (#715) watch what the world writes while they work.
         let (store, watch) = soulshale_storage::trim::WatchedStore::wrap(
-            store.map_err(|e| StartError::io(&info.dir, e))?,
+            store.map_err(|e| StartError::io(&info.dir, &e))?,
         );
         global.operator.trim.register(id, watch);
         let generator = crate::generator_choice::create(

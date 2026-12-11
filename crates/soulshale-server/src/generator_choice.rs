@@ -69,12 +69,11 @@ pub(crate) fn bukkit_yml(server_dir: &Path, world: &str) -> Option<String> {
         return None;
     }
     let generator = format!("bukkit:{}", bukkit_yml_generator(&text, world)?);
-    match plugin_generator(&generator) {
-        Some(Ok(_)) => Some(generator),
-        _ => {
-            log::warn!("bukkit.yml: ignoring the generator {generator:?} of world {world}");
-            None
-        }
+    if let Some(Ok(_)) = plugin_generator(&generator) {
+        Some(generator)
+    } else {
+        log::warn!("bukkit.yml: ignoring the generator {generator:?} of world {world}");
+        None
     }
 }
 

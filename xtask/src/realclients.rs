@@ -980,14 +980,14 @@ impl Session {
         // The window gets the keyboard focus (there is no window manager).
         let mut window = String::new();
         while window.is_empty() && start.elapsed() < Duration::from_secs(400) {
-            window = self
+            self
                 // By class: newer clients set a UTF-8 window name xdotool does not match.
                 .xdo(&["search", "--onlyvisible", "--class", "."])
                 .unwrap_or_default()
                 .lines()
                 .last()
                 .unwrap_or_default()
-                .to_owned();
+                .clone_into(&mut window);
             sleep_ms(500);
         }
         if window.is_empty() {
@@ -1107,7 +1107,7 @@ impl Session {
         )
     }
 
-    fn shift_click(&self, at: (String, String)) -> Result<()> {
+    fn shift_click(&self, at: &(String, String)) -> Result<()> {
         self.xdo(&[
             "mousemove",
             &at.0,
@@ -1137,7 +1137,7 @@ impl Session {
         self.screenshot("inventory");
         // Hotbar slot 0 of the inventory screen (176 × 166): shift-click moves the stack into
         // the main inventory.
-        self.shift_click(Self::slot(8, 142, 166))?;
+        self.shift_click(&Self::slot(8, 142, 166))?;
         sleep_ms(1000);
         self.key("Escape")?;
         sleep_ms(500);
@@ -1165,7 +1165,7 @@ impl Session {
         sleep_ms(1500);
         self.screenshot("chest");
         // Slot 0 of a single chest's screen (176 × 168).
-        self.shift_click(Self::slot(8, 18, 168))?;
+        self.shift_click(&Self::slot(8, 18, 168))?;
         sleep_ms(1000);
         self.key("Escape")?;
         sleep_ms(500);

@@ -8,6 +8,12 @@
 //! rewritten; everything else only gets its packet id rewritten. Packets whose Java shape
 //! changed in the step ([`Tables::changed`]) and that are not handled here are dropped rather
 //! than sent in a form the client cannot read.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "wire format conversion: values are clamped to the target type's range first"
+)]
 
 use std::sync::{Arc, Mutex, PoisonError};
 

@@ -361,12 +361,11 @@ pub fn bedrock_players(packets: &str) -> Vec<String> {
         else {
             continue;
         };
-        let i = match moves.iter().position(|m| m.0 == player) {
-            Some(i) => i,
-            None => {
-                moves.push((player.to_owned(), 0, false));
-                moves.len() - 1
-            }
+        let i = if let Some(i) = moves.iter().position(|m| m.0 == player) {
+            i
+        } else {
+            moves.push((player.to_owned(), 0, false));
+            moves.len() - 1
         };
         match packet {
             "move_player_pos_rot" => moves[i].1 += 1,

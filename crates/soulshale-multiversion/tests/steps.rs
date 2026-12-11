@@ -10,8 +10,13 @@
     clippy::as_conversions,
     reason = "tests may unwrap, index and do unchecked arithmetic on the values they build"
 )]
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
+)]
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_multiversion::{Accepted, ClientboundHalf, ServerboundHalf, State};
 use soulshale_protocol::codec::{write_str, write_varint};
 
@@ -498,7 +503,7 @@ fn step_1_21_4_chunk_and_click() {
         if old {
             sec.push(0);
         }
-        b.extend(varint(sec.len() as i32));
+        b.extend(varint(jcast::len(sec.len())));
         b.extend(sec);
         b.push(0);
         // Light: four empty masks (long arrays before 26.3), no arrays.
@@ -727,7 +732,7 @@ fn slot(protocol: i32, name: &str) -> Vec<u8> {
         "composite",
     ];
     let list: &[&str] = if protocol >= 775 { &new } else { &old };
-    varint(list.iter().position(|n| *n == name).unwrap() as i32)
+    varint(jcast::len(list.iter().position(|n| *n == name).unwrap()))
 }
 
 /// An item stack of `count` without components: a template from 26.1 on, a stack before.

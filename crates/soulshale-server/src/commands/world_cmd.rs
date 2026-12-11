@@ -391,15 +391,12 @@ pub(super) fn spawn_point(
         Arg::Float(config.pitch),
         text(config.dimension.clone()),
     ];
-    let key = match targets {
-        [one] => {
-            args.push(Arg::from(display_name(&one.name, one.uuid)));
-            "commands.spawnpoint.success.single"
-        }
-        _ => {
-            args.push(Arg::Int(count));
-            "commands.spawnpoint.success.multiple"
-        }
+    let key = if let [one] = targets {
+        args.push(Arg::from(display_name(&one.name, one.uuid)));
+        "commands.spawnpoint.success.single"
+    } else {
+        args.push(Arg::Int(count));
+        "commands.spawnpoint.success.multiple"
     };
     source.send_success(env.global, Component::translatable_args(key, args), true);
     Ok(count)
@@ -602,7 +599,7 @@ type Area = (f64, f64, f64, f64);
 
 /// `SpreadPlayersCommand.spreadPlayers` on the world of the source.
 pub(super) fn spread_players(
-    targets: Vec<Target>,
+    targets: &[Target],
     args: &Args,
     source: &CommandSource,
     env: &mut Env<'_>,
@@ -690,13 +687,12 @@ pub(super) fn spread_players(
     let mut assigned: Vec<(Option<String>, usize)> = Vec::new();
     for (target, key) in targets.iter().zip(&team_keys) {
         let index = if teams {
-            match assigned.iter().find(|(k, _)| k == key) {
-                Some((_, i)) => *i,
-                None => {
-                    assigned.push((key.clone(), next));
-                    next = next.saturating_add(1);
-                    next.saturating_sub(1)
-                }
+            if let Some((_, i)) = assigned.iter().find(|(k, _)| k == key) {
+                *i
+            } else {
+                assigned.push((key.clone(), next));
+                next = next.saturating_add(1);
+                next.saturating_sub(1)
             }
         } else {
             next = next.saturating_add(1);

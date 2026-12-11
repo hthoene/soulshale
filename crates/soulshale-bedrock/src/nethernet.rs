@@ -16,6 +16,7 @@
 //!
 //! The protocol follows the description of go-nethernet (MIT, df-mc); no code is taken from it.
 
+use std::fmt::Write as _;
 use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -164,7 +165,10 @@ fn load_key(path: Option<&Path>) -> p384::SecretKey {
         return key;
     }
     let key = <p384::SecretKey as p384::elliptic_curve::Generate>::generate();
-    let text: String = key.to_bytes().iter().map(|b| format!("{b:02x}")).collect();
+    let text: String = key.to_bytes().iter().fold(String::new(), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    });
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -1260,7 +1264,7 @@ mod tests {
         assert_eq!(joined, payload);
     }
 
-    /// The packets a client sends right before it closes the channel (its packet_violation_warning
+    /// The packets a client sends right before it closes the channel (its `packet_violation_warning`
     /// when it rejects a packet) are still handed out; the close follows (#280: the complaint was
     /// dropped, so the log never named the rejected packet).
     #[test]

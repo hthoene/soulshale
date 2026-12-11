@@ -935,7 +935,7 @@ pub struct Items {
     shield: i16,
     /// Java tipped arrow, potion, splash potion and lingering potion: their metadata is the
     /// Bedrock potion id (plus one for arrows).
-    potion_items: [u16; 4],
+    potions: [u16; 4],
     /// Bedrock id of `minecraft:lodestone_compass` (a Java compass with a lodestone target).
     lodestone_compass: i16,
 }
@@ -1029,7 +1029,7 @@ impl Items {
             .and_then(|j| to_bedrock.get(usize::from(j)))
             .map_or(0, |b| b.0);
         let item = |n: &str| soulshale_data::registry::ITEM.id(n).unwrap_or(u16::MAX);
-        let potion_items = [
+        let potions = [
             item("minecraft:tipped_arrow"),
             item("minecraft:potion"),
             item("minecraft:splash_potion"),
@@ -1048,7 +1048,7 @@ impl Items {
             lore_component,
             names,
             shield,
-            potion_items,
+            potions,
             lodestone_compass,
         }
     }
@@ -1272,9 +1272,9 @@ impl Items {
             return None;
         }
         if let Some(p) = potion(stack) {
-            if stack.item == self.potion_items[0] {
+            if stack.item == self.potions[0] {
                 meta = p.saturating_add(1);
-            } else if self.potion_items[1..].contains(&stack.item) {
+            } else if self.potions[1..].contains(&stack.item) {
                 meta = p;
             }
         } else if stack.item == soulshale_data::item::ids::GOAT_HORN.0 {

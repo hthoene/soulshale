@@ -23,6 +23,7 @@
 //! after a divergence starts the rest of a segment the same way from Vanilla's state at the
 //! divergent tick (`"checkpoint"` of the Vanilla recorder).
 
+use soulshale_base::jcast;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -287,7 +288,7 @@ pub fn scenario_from(
         }
         let (mut lo, mut hi) = (min, max);
         for i in 0..3 {
-            let c = p[i].floor() as i32;
+            let c = jcast::d2i(p[i].floor());
             lo[i] = lo[i].min(c);
             hi[i] = hi[i].max(c);
         }
@@ -361,7 +362,7 @@ pub fn scenario_from(
             }
             entities.push(spec);
         } else if entry["player"].as_str().is_some_and(left_out) {
-            continue;
+            // A left-out player's actions are dropped.
         } else if let (Some(player), Some(command)) =
             (entry["player"].as_str(), entry["command"].as_str())
         {

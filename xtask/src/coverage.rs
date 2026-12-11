@@ -138,7 +138,7 @@ pub fn run_coverage(root: &Path, args: &[&str]) -> Result<()> {
                 .arg("dev.soulshale.extractor.golden.ScenarioRecorder");
             cmd
         };
-        let failed = record_all(&java, &scenarios, &out, jobs)?;
+        let failed = record_all(&java, &scenarios, &out, jobs);
         println!(
             "coverage: recorded in {:.0} s, {} failed",
             started.elapsed().as_secs_f64(),
@@ -194,7 +194,7 @@ pub fn run_coverage(root: &Path, args: &[&str]) -> Result<()> {
         .collect();
     let (classes, excluded) = exclude(classes);
     stats["excluded_instructions"] = json!(excluded.im + excluded.ic);
-    let (json, md) = summarise(&key.minecraft, &classes, stats);
+    let (json, md) = summarise(&key.minecraft, &classes, &stats);
     write(&out.join("coverage.json"), &(json.to_string() + "\n"))?;
     write(&out.join("summary.md"), &md)?;
     if let Some(file) = history {
@@ -351,7 +351,7 @@ fn record_all(
     scenarios: &[PathBuf],
     out: &Path,
     jobs: usize,
-) -> Result<Vec<String>> {
+) -> Vec<String> {
     let queue: Mutex<VecDeque<usize>> = Mutex::new((0..scenarios.len()).collect());
     let failed = Mutex::new(Vec::new());
     // Scenarios that failed once: a recorder JVM can also die from outside (the OOM killer of
@@ -418,9 +418,9 @@ fn record_all(
             });
         }
     });
-    Ok(failed
+    failed
         .into_inner()
-        .unwrap_or_else(std::sync::PoisonError::into_inner))
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Waits for a recorder; one that makes no progress for [`STALL`] is stopped with SIGTERM (its
@@ -868,7 +868,7 @@ fn is_gameplay(system: &str) -> bool {
 type Area = (Counts, Vec<(String, u64, u64)>);
 
 /// `coverage.json` and `summary.md`.
-fn summarise(minecraft: &str, classes: &[Class], stats: Value) -> (Value, String) {
+fn summarise(minecraft: &str, classes: &[Class], stats: &Value) -> (Value, String) {
     let mut systems: BTreeMap<&str, (Counts, usize, usize)> = BTreeMap::new();
     let mut total = Counts::default();
     let mut gameplay = Counts::default();

@@ -78,13 +78,13 @@ impl Codec {
         }
         COMPRESSORS.with(|compressors| {
             let mut compressors = compressors.borrow_mut();
-            let index = match compressors.iter().position(|(l, _)| *l == self.level) {
-                Some(index) => index,
-                None => {
-                    let level = libdeflater::CompressionLvl::new(self.level).unwrap_or_default();
-                    compressors.push((self.level, libdeflater::Compressor::new(level)));
-                    compressors.len().saturating_sub(1)
-                }
+            let index = if let Some(index) = compressors.iter().position(|(l, _)| *l == self.level)
+            {
+                index
+            } else {
+                let level = libdeflater::CompressionLvl::new(self.level).unwrap_or_default();
+                compressors.push((self.level, libdeflater::Compressor::new(level)));
+                compressors.len().saturating_sub(1)
             };
             let compressor = &mut compressors
                 .get_mut(index)
@@ -123,14 +123,11 @@ fn compress_with(
     let bound = compressor.zlib_compress_bound(data.len());
     out.resize(start.saturating_add(bound), 0);
     let target = out.get_mut(start..).ok_or(Error::BadFrame("compress"))?;
-    match compressor.zlib_compress(data, target) {
-        Ok(n) => {
-            out.truncate(start.saturating_add(n));
-            Ok(())
-        }
-        Err(_) => {
-            out.truncate(start);
-            Err(Error::BadFrame("compression failed"))
-        }
+    if let Ok(n) = compressor.zlib_compress(data, target) {
+        out.truncate(start.saturating_add(n));
+        Ok(())
+    } else {
+        out.truncate(start);
+        Err(Error::BadFrame("compression failed"))
     }
 }

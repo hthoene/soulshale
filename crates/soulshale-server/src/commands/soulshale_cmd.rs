@@ -4,7 +4,13 @@
 //! needs every world runs on the worlds between their ticks and answers a moment later.
 //!
 //! Texts are translatable (`soulshale.command.*`) with their English text as the fallback.
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
+)]
 
+use soulshale_base::jcast;
+use std::fmt::Write as _;
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -108,14 +114,14 @@ pub(crate) fn run(
         SoulshaleOp::Tps => {
             let (windows, rate) = windows(global);
             source.send_system(global, tps_line(&windows, rate));
-            Ok(windows.first().map_or(0, |w| w.tps.round() as i32))
+            Ok(windows.first().map_or(0, |w| jcast::d2i(w.tps.round())))
         }
         SoulshaleOp::Mspt => {
             let (windows, rate) = windows(global);
             for line in mspt_lines(&windows, rate) {
                 source.send_system(global, line);
             }
-            Ok(windows.first().map_or(0, |w| w.mean.round() as i32))
+            Ok(windows.first().map_or(0, |w| jcast::d2i(w.mean.round())))
         }
         SoulshaleOp::Status => on_server(global, source, Detail::Counts, None, status),
         SoulshaleOp::Memory => on_server(global, source, Detail::Memory, None, memory),
@@ -609,7 +615,7 @@ pub(super) fn chunk_line(
     if !hover.is_empty() {
         hover.push('\n');
     }
-    hover.push_str(&format!("{short}, blocks {x} {z}\nClick to teleport"));
+    let _ = write!(hover, "{short}, blocks {x} {z}\nClick to teleport");
     style::run(
         style::item(
             style::name(format!("{short} {} {}", pos.x, pos.z))

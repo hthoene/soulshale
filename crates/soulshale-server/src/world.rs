@@ -364,7 +364,7 @@ impl ServerWorld {
             effects: LevelEffects::default(),
             reported: RuleCounters::default(),
             scratch: Vec::new(),
-            tile_costs: Default::default(),
+            tile_costs: soulshale_game::level::tiles::TileCosts::default(),
             survival,
             mobs,
             player_scratch: Vec::new(),
@@ -1122,7 +1122,10 @@ impl ServerWorld {
         };
         let loads = now.sync_loads.count - self.reported.sync_loads.count;
         if loads > 0 {
-            let waited = now.sync_loads.waited - self.reported.sync_loads.waited;
+            let waited = now
+                .sync_loads
+                .waited
+                .saturating_sub(self.reported.sync_loads.waited);
             log::info!(
                 "{}: {loads} synchronous chunk loads blocked the tick for {} ms in the last minute",
                 self.dimension,

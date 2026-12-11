@@ -1,5 +1,9 @@
 //! Translations every step needs in the same way, driven by the step's [`Tables`]: the
 //! synchronised registries and tags of the configuration, sounds, statistics, the command tree.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "wire format conversion: values are clamped to the target type's range first"
+)]
 
 use crate::Result;
 use crate::chunk::{self, Kind};

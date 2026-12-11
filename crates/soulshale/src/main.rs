@@ -314,7 +314,7 @@ fn run(
             terminal::spawn_console(handle, early_console);
             Some(server.run_or_sleep())
         });
-    let exit_code = match server_thread.map(|thread| thread.join()) {
+    let exit_code = match server_thread.map(std::thread::JoinHandle::join) {
         Ok(Ok(Some(Ended::KeepPlayers(code, package)))) => {
             terminal::finish();
             handover::exec(package, program.as_deref());
@@ -456,7 +456,7 @@ fn convert(mut args: impl Iterator<Item = String>) -> ExitCode {
         match (arg.as_str(), args.next().as_deref()) {
             ("--dir", Some(path)) => dir = PathBuf::from(path),
             ("--to", Some("soulshale" | "vanillite")) => {
-                to = Some(soulshale_storage::WorldFormat::Soulshale)
+                to = Some(soulshale_storage::WorldFormat::Soulshale);
             }
             ("--to", Some("anvil")) => to = Some(soulshale_storage::WorldFormat::Anvil),
             _ => {
@@ -479,12 +479,11 @@ fn convert(mut args: impl Iterator<Item = String>) -> ExitCode {
 fn upgrade_world(mut args: impl Iterator<Item = String>) -> ExitCode {
     let mut dir = PathBuf::from(".");
     while let Some(arg) = args.next() {
-        match (arg.as_str(), args.next()) {
-            ("--dir", Some(path)) => dir = PathBuf::from(path),
-            _ => {
-                eprintln!("Invalid option {arg:?}\n\n{USAGE}");
-                return ExitCode::FAILURE;
-            }
+        if let ("--dir", Some(path)) = (arg.as_str(), args.next()) {
+            dir = PathBuf::from(path);
+        } else {
+            eprintln!("Invalid option {arg:?}\n\n{USAGE}");
+            return ExitCode::FAILURE;
         }
     }
     logger::init();

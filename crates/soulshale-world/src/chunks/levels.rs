@@ -8,6 +8,11 @@
 //! tickets the scheduler places at chunks that really must be generated (#47 D3), so already
 //! generated terrain keeps no pyramid in memory. Each chunk keeps a histogram of the levels its tickets give it, so adding or
 //! removing a ticket costs one update per chunk in its reach and never rescans other tickets.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "chunk levels and distances are small (below 64) and fit u8"
+)]
 
 use soulshale_base::ChunkPos;
 use soulshale_base::hash::FxHashMap;
@@ -144,7 +149,8 @@ impl TicketLevels {
         }
         let reach = i32::from(self.max - level);
         if let (Some(a), Some(b)) = (from, to)
-            && (a.x.abs_diff(b.x) > 2 * reach as u32 || a.z.abs_diff(b.z) > 2 * reach as u32)
+            && (a.x.abs_diff(b.x) > 2 * reach.cast_unsigned()
+                || a.z.abs_diff(b.z) > 2 * reach.cast_unsigned())
         {
             // The squares do not overlap: sweeping their bounding box would only waste time.
             self.sweep(Some(a), None, level, reach, changes);
@@ -172,7 +178,7 @@ impl TicketLevels {
         let given = |center: Option<ChunkPos>, x: i32, z: i32| match center {
             Some(c) => {
                 let d = c.x.abs_diff(x).max(c.z.abs_diff(z));
-                if d > reach as u32 {
+                if d > reach.cast_unsigned() {
                     UNLOADED
                 } else {
                     level + d as u8
@@ -252,6 +258,7 @@ pub(super) fn visibility_of_level(level: u8) -> super::Visibility {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use soulshale_base::jcast;
 
     #[test]
     fn levels_follow_tickets() {
@@ -282,7 +289,7 @@ mod tests {
             seed ^= seed << 13;
             seed ^= seed >> 7;
             seed ^= seed << 17;
-            (seed % u64::from(bound)) as i32
+            jcast::l2i((seed % u64::from(bound)).cast_signed())
         };
         for max in [MAX_LEVEL, BLOCK_TICKING_LEVEL] {
             let mut levels = TicketLevels::with_max(max);
@@ -293,18 +300,19 @@ mod tests {
                 changes.clear();
                 match next(4) {
                     0 | 1 if !tickets.is_empty() => {
-                        let i = next(tickets.len() as u32) as usize;
+                        let i = jcast::index(next(tickets.len() as u32));
                         let (from, level) = tickets[i];
-                        let step = [1, 1, 1, 3, 60][next(5) as usize];
+                        let step = [1, 1, 1, 3, 60][jcast::index(next(5))];
                         let to = ChunkPos::new(
-                            from.x + next(2 * step + 1) - step as i32,
-                            from.z + next(2 * step + 1) - step as i32,
+                            from.x + next(2 * step + 1) - step.cast_signed(),
+                            from.z + next(2 * step + 1) - step.cast_signed(),
                         );
                         levels.shift(from, to, level, &mut changes);
                         tickets[i].0 = to;
                     }
                     2 if !tickets.is_empty() => {
-                        let (pos, level) = tickets.swap_remove(next(tickets.len() as u32) as usize);
+                        let (pos, level) =
+                            tickets.swap_remove(jcast::index(next(tickets.len() as u32)));
                         levels.remove(pos, level, &mut changes);
                     }
                     _ => {

@@ -857,7 +857,7 @@ impl Hooks<'_> {
 
 impl GameHooks for Hooks<'_> {
     fn wants(&self, kind: u32) -> bool {
-        self.host.wants(kind) || self.guard.is_some_and(|g| g.wants(kind))
+        self.host.wants(kind) || self.guard.is_some() && crate::replay_guard::Guard::wants(kind)
     }
 
     fn event(&self, world: HookWorld<'_>, event: &mut soulshale_game::hooks::Event) {

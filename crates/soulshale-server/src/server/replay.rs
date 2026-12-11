@@ -26,7 +26,12 @@
 //! divergence, follow a player, the recordings, info), which the viewer sets again every
 //! second with the state in their names and lore; the recordings menu lists the library with
 //! a filter by source server and for divergent recordings.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
+)]
 
+use soulshale_base::jcast;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -380,36 +385,33 @@ impl Info {
         let json: Option<serde_json::Value> = std::fs::read_to_string(dir.join("info.json"))
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok());
-        match json {
-            Some(j) => {
-                match &j["source"] {
-                    serde_json::Value::String(s) => info.source.clone_from(s),
-                    serde_json::Value::Number(n) => info.source = n.to_string(),
-                    _ => {}
-                }
-                info.players = j["players"].as_u64().unwrap_or(0) as usize;
-                info.ticks = j["ticks"].as_u64().unwrap_or(0);
-                info.packets = j["packets"].as_u64().unwrap_or(0);
-                info.verdict = j["verdict"].as_str().map(str::to_owned);
-                info.divergence = j["divergence_tick"].as_u64();
-                info.marked = j["marked"].as_bool().unwrap_or(false);
+        if let Some(j) = json {
+            match &j["source"] {
+                serde_json::Value::String(s) => info.source.clone_from(s),
+                serde_json::Value::Number(n) => info.source = n.to_string(),
+                _ => {}
             }
-            None => {
-                // Not indexed yet: counted from the packets.
-                let text = std::fs::read_to_string(dir.join("packets.jsonl")).unwrap_or_default();
-                for l in text.lines() {
-                    if l.contains("\"join\"") {
-                        info.players += 1;
-                    } else {
-                        info.packets += 1;
-                    }
-                    if let Some(t) = l
-                        .strip_prefix("{\"tick\":")
-                        .and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next())
-                        .and_then(|t| t.parse::<u64>().ok())
-                    {
-                        info.ticks = info.ticks.max(t);
-                    }
+            info.players = j["players"].as_u64().unwrap_or(0) as usize;
+            info.ticks = j["ticks"].as_u64().unwrap_or(0);
+            info.packets = j["packets"].as_u64().unwrap_or(0);
+            info.verdict = j["verdict"].as_str().map(str::to_owned);
+            info.divergence = j["divergence_tick"].as_u64();
+            info.marked = j["marked"].as_bool().unwrap_or(false);
+        } else {
+            // Not indexed yet: counted from the packets.
+            let text = std::fs::read_to_string(dir.join("packets.jsonl")).unwrap_or_default();
+            for l in text.lines() {
+                if l.contains("\"join\"") {
+                    info.players += 1;
+                } else {
+                    info.packets += 1;
+                }
+                if let Some(t) = l
+                    .strip_prefix("{\"tick\":")
+                    .and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next())
+                    .and_then(|t| t.parse::<u64>().ok())
+                {
+                    info.ticks = info.ticks.max(t);
                 }
             }
         }
@@ -486,7 +488,7 @@ impl Recording {
                     tick,
                     name,
                     pos: [f(&e["pos"], 0), f(&e["pos"], 1), f(&e["pos"], 2)],
-                    rot: [f(&e["rot"], 0) as f32, f(&e["rot"], 1) as f32],
+                    rot: [jcast::d2f(f(&e["rot"], 0)), jcast::d2f(f(&e["rot"], 1))],
                     game_mode: s("game_mode").unwrap_or_else(|| "survival".to_owned()),
                     food: e["food"].as_i64().and_then(|f| i32::try_from(f).ok()),
                     inventory: e["inventory"]
@@ -589,7 +591,7 @@ fn prepare_folder(
     crate::world_setup::WorldGen::create_single(
         &folder,
         (DIMENSION, spec.environment.kind()),
-        generator,
+        generator.as_ref(),
         spec.seed.unwrap_or(0),
         true,
     )

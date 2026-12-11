@@ -488,8 +488,7 @@ pub(crate) fn run(
             board.set_display(slot_id, Some(&name));
             let display = board
                 .objective(&name)
-                .map(|o| o.display_name.clone())
-                .unwrap_or_else(Component::empty);
+                .map_or_else(Component::empty, |o| o.display_name.clone());
             drop(board);
             source.send_success(
                 env.global,
@@ -616,8 +615,8 @@ pub(crate) fn run(
                 }
             }
             let objective = formatted(env, &name);
-            match op {
-                S::Set => tracker.feedback(source, env, true, false, None, |one, n, _| match one {
+            if op == S::Set {
+                tracker.feedback(source, env, true, false, None, |one, n, _| match one {
                     Some(h) => t(
                         "commands.scoreboard.players.set.success.single",
                         vec![c(objective), c(h.display.clone()), Arg::Int(amount)],
@@ -626,25 +625,24 @@ pub(crate) fn run(
                         "commands.scoreboard.players.set.success.multiple",
                         vec![c(objective), Arg::Int(n), Arg::Int(amount)],
                     ),
-                }),
-                _ => {
-                    let key = if op == S::Add { "add" } else { "remove" };
-                    tracker.feedback(source, env, true, true, None, |one, n, total| match one {
-                        Some(h) => t(
-                            &format!("commands.scoreboard.players.{key}.success.single"),
-                            vec![
-                                Arg::Int(amount),
-                                c(objective),
-                                c(h.display.clone()),
-                                Arg::Int(total),
-                            ],
-                        ),
-                        None => t(
-                            &format!("commands.scoreboard.players.{key}.success.multiple"),
-                            vec![Arg::Int(amount), c(objective), Arg::Int(n)],
-                        ),
-                    })
-                }
+                })
+            } else {
+                let key = if op == S::Add { "add" } else { "remove" };
+                tracker.feedback(source, env, true, true, None, |one, n, total| match one {
+                    Some(h) => t(
+                        &format!("commands.scoreboard.players.{key}.success.single"),
+                        vec![
+                            Arg::Int(amount),
+                            c(objective),
+                            c(h.display.clone()),
+                            Arg::Int(total),
+                        ],
+                    ),
+                    None => t(
+                        &format!("commands.scoreboard.players.{key}.success.multiple"),
+                        vec![Arg::Int(amount), c(objective), Arg::Int(n)],
+                    ),
+                })
             }
         }
         S::ResetAll => {

@@ -398,7 +398,11 @@ mod tests {
         };
         let bounds = b.bounds(Instant::now());
         assert_eq!(bounds, [-10.0, -10.0, 10.0, 10.0]);
-        assert!(wall(bounds, 5.0, [0.0, 64.0, 0.0]).is_empty());
+        assert!(
+            wall(bounds, 5.0, [0.0, 64.0, 0.0]).is_empty(),
+            "{:?}",
+            wall(bounds, 5.0, [0.0, 64.0, 0.0])
+        );
         let near = wall(bounds, 5.0, [8.0, 64.0, 0.0]);
         assert_eq!(near.len(), 30);
         assert!(near.iter().all(|p| p[0] == 10.0));

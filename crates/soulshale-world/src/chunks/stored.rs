@@ -2,6 +2,7 @@
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
+use soulshale_base::jcast;
 
 impl Chunks {
     /// Live chunks the next [`Chunks::tick`] unloads unless a ticket comes back meanwhile (the
@@ -273,15 +274,18 @@ impl Chunks {
                     continue;
                 }
                 let around: [Option<Arc<ProtoChunk>>; 9] = std::array::from_fn(|i| {
-                    let at =
-                        ChunkPos::new(center.x + i as i32 % 3 - 1, center.z + i as i32 / 3 - 1);
+                    let at = ChunkPos::new(
+                        center.x + jcast::len(i) % 3 - 1,
+                        center.z + jcast::len(i) / 3 - 1,
+                    );
                     if at == pos {
                         Some(Arc::clone(unloaded))
                     } else {
                         self.holders.get(&at).and_then(lit)
                     }
                 });
-                let unloaded_index = ((pos.z - center.z + 1) * 3 + (pos.x - center.x + 1)) as usize;
+                let unloaded_index =
+                    jcast::index((pos.z - center.z + 1) * 3 + (pos.x - center.x + 1));
                 let area: [Option<&soulshale_chunk::Chunk>; 9] =
                     std::array::from_fn(|i| around[i].as_ref().map(|c| &c.chunk));
                 let Some(mut light) = around[4].as_ref().map(|c| c.chunk.light().clone()) else {
@@ -324,11 +328,14 @@ impl Chunks {
                     continue;
                 }
                 let around: [Option<Arc<ProtoChunk>>; 9] = std::array::from_fn(|i| {
-                    let at =
-                        ChunkPos::new(center.x + i as i32 % 3 - 1, center.z + i as i32 / 3 - 1);
+                    let at = ChunkPos::new(
+                        center.x + jcast::len(i) % 3 - 1,
+                        center.z + jcast::len(i) / 3 - 1,
+                    );
                     self.holders.get(&at).and_then(lit)
                 });
-                let loaded_index = ((pos.z - center.z + 1) * 3 + (pos.x - center.x + 1)) as usize;
+                let loaded_index =
+                    jcast::index((pos.z - center.z + 1) * 3 + (pos.x - center.x + 1));
                 let area: [Option<&soulshale_chunk::Chunk>; 9] =
                     std::array::from_fn(|i| around[i].as_ref().map(|c| &c.chunk));
                 let Some(mut light) = around[4].as_ref().map(|c| c.chunk.light().clone()) else {

@@ -117,9 +117,9 @@ impl Queued {
 
 fn unique_key(kind: u16, y: i16, x: i8, z: i8) -> u64 {
     (u64::from(kind) << 32)
-        | (u64::from(y as u16) << 16)
-        | (u64::from(x as u8) << 8)
-        | u64::from(z as u8)
+        | (u64::from(y.cast_unsigned()) << 16)
+        | (u64::from(x.cast_unsigned()) << 8)
+        | u64::from(z.cast_unsigned())
 }
 
 impl Ord for Queued {

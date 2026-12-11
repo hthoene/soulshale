@@ -18,6 +18,7 @@
 //!    into the bulk store, Soulshale compares every tick and the first diverging tick gets a
 //!    full diff (`target/parity-worlds/<name>.md`, `summary.md`).
 
+use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -56,7 +57,7 @@ struct World {
     contents: String,
     licence: String,
     source: String,
-    world_path: Option<String>,
+    path: Option<String>,
     seed: i64,
     region: Option<[[i32; 3]; 2]>,
     ticks: Option<u32>,
@@ -71,6 +72,10 @@ struct World {
     snapshot_entities: bool,
     /// Where the scripted player stands (`player`; relative for schematics); `None` = the
     /// default spot, `Some(None)` = no player (`player = "none"`).
+    #[allow(
+        clippy::option_option,
+        reason = "three states from the manifest: default spot, no player, a given spot"
+    )]
     player: Option<Option<[f64; 3]>>,
     /// A command or data pack world (`commands`, #352): it runs on the server with all
     /// dimensions, with its data packs and command saved data, frames hold the scoreboard and
@@ -390,7 +395,7 @@ fn read_manifest(path: &Path) -> Result<Vec<World>> {
             contents: need("contents")?,
             licence: need("licence")?,
             source: s("source").unwrap_or_else(|| url.clone()),
-            world_path: s("world_path"),
+            path: s("world_path"),
             seed: e.get("seed").and_then(toml::Value::as_integer).unwrap_or(0),
             region,
             ticks: e
@@ -444,8 +449,8 @@ fn read_manifest(path: &Path) -> Result<Vec<World>> {
     }
     let mut names: Vec<&str> = worlds.iter().map(|w| w.name.as_str()).collect();
     names.sort_unstable();
-    if let Some(d) = names.windows(2).find(|p| p[0] == p[1]) {
-        return Err(format!("world {} is twice in the manifest", d[0]));
+    if let Some([d, _]) = names.windows(2).find(|p| p[0] == p[1]) {
+        return Err(format!("world {d} is twice in the manifest"));
     }
     Ok(worlds)
 }
@@ -641,7 +646,7 @@ fn prepare(
         focus = Some([0, 1, 0]);
         commands.extend(forceload([0, 0], [0, 0]));
     } else if w.format == "world" {
-        unpack_world(&file, w.world_path.as_deref(), &world)?;
+        unpack_world(&file, w.path.as_deref(), &world)?;
         let text = world_prep(
             work_dir,
             classpath,
@@ -1226,7 +1231,10 @@ fn fuzz_scenario(
          parity worlds {}` (the sequence is the same on every run).\n\n{}\n",
         w.name,
         w.name,
-        log.iter().map(|l| format!("- {l}\n")).collect::<String>()
+        log.iter().fold(String::new(), |mut s, l| {
+            let _ = writeln!(s, "- {l}");
+            s
+        })
     );
     Some((name, s, text))
 }

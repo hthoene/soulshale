@@ -29,45 +29,42 @@ pub(crate) fn clock(
     named: Option<&str>,
 ) -> Result<(usize, String), CommandError> {
     let level = &global.level;
-    match named {
-        Some(name) => {
-            let id = if name.contains(':') {
-                name.to_owned()
-            } else {
-                format!("minecraft:{name}")
-            };
-            level
-                .clocks()
-                .index(&id)
-                .map(|i| (i, id.clone()))
-                .ok_or_else(|| {
-                    error(
-                        "argument.resource.not_found",
-                        vec![
-                            ErrArg::Str(id),
-                            ErrArg::Str("minecraft:world_clock".to_owned()),
-                        ],
-                    )
-                })
-        }
-        None => {
-            let dimension = global.dimensions.name_or_overworld(source.world);
-            let clock = global.dimensions.default_clock(source.world);
-            match clock {
-                Some(i) => {
-                    let id = level
-                        .clocks()
-                        .clocks
-                        .get(i)
-                        .map(|c| c.id.clone())
-                        .unwrap_or_default();
-                    Ok((i, id))
-                }
-                None => Err(error(
-                    "commands.time.no_default_clock",
-                    vec![ErrArg::Str(dimension.to_owned())],
-                )),
+    if let Some(name) = named {
+        let id = if name.contains(':') {
+            name.to_owned()
+        } else {
+            format!("minecraft:{name}")
+        };
+        level
+            .clocks()
+            .index(&id)
+            .map(|i| (i, id.clone()))
+            .ok_or_else(|| {
+                error(
+                    "argument.resource.not_found",
+                    vec![
+                        ErrArg::Str(id),
+                        ErrArg::Str("minecraft:world_clock".to_owned()),
+                    ],
+                )
+            })
+    } else {
+        let dimension = global.dimensions.name_or_overworld(source.world);
+        let clock = global.dimensions.default_clock(source.world);
+        match clock {
+            Some(i) => {
+                let id = level
+                    .clocks()
+                    .clocks
+                    .get(i)
+                    .map(|c| c.id.clone())
+                    .unwrap_or_default();
+                Ok((i, id))
             }
+            None => Err(error(
+                "commands.time.no_default_clock",
+                vec![ErrArg::Str(dimension.to_owned())],
+            )),
         }
     }
 }

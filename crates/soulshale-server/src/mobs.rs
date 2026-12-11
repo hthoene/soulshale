@@ -142,8 +142,8 @@ pub(crate) struct ItemTick {
 impl WorldMobs {
     /// [`crate::world::ServerWorld::fresh_custom_spawners`]; the siege keeps no counter.
     pub(crate) fn fresh_custom_spawners(&mut self) {
-        self.phantoms = Default::default();
-        self.patrols = Default::default();
+        self.phantoms = soulshale_game::mob::fam::undead::phantom::PhantomSpawner::default();
+        self.patrols = soulshale_game::mob::fam::illager::patrol::PatrolSpawner::default();
         self.cats = spawn::CatSpawner::default();
         if let Some(t) = &mut self.traders {
             t.tick_delay = 1200;
@@ -173,13 +173,13 @@ impl WorldMobs {
             generated: Vec::new(),
             scratch: Vec::new(),
             ticks: 0,
-            activation: Default::default(),
+            activation: soulshale_game::mob::activation::Activation::default(),
             activation_players: Vec::new(),
             bolt_hits: Vec::new(),
-            phantoms: Default::default(),
-            patrols: Default::default(),
+            phantoms: soulshale_game::mob::fam::undead::phantom::PhantomSpawner::default(),
+            patrols: soulshale_game::mob::fam::illager::patrol::PatrolSpawner::default(),
             cats: spawn::CatSpawner::default(),
-            siege: Default::default(),
+            siege: soulshale_game::raid::siege::VillageSiege::default(),
             raids_data: None,
             traders: None,
             trader_data: None,
@@ -650,9 +650,9 @@ impl WorldMobs {
         players: &[(EntityId, Vec3)],
         roll_siege: bool,
     ) {
-        level.flush_poi_changes();
         use soulshale_game::mob::fam::illager::patrol::{self, PatrolInput};
         use soulshale_game::mob::fam::undead::phantom;
+        level.flush_poi_changes();
         let rest = |id: EntityId| {
             level.entities.player(id).map_or(0, |p| {
                 p.stats.get(soulshale_game::stats::custom::TIME_SINCE_REST)
@@ -1052,7 +1052,7 @@ impl WorldMobs {
                     level.level_event(None, event, pos, data);
                 }
                 WorldAction::ConvertTeam { from, to, leave } => {
-                    crate::scoreboard::convert_team(global, from, to, leave)
+                    crate::scoreboard::convert_team(global, from, to, leave);
                 }
                 WorldAction::SetDoorOpen(pos, open, source) => {
                     soulshale_game::block::redstone::set_door_open(level, pos, open, source);
@@ -1163,7 +1163,7 @@ impl WorldMobs {
             if ents.boat(hurt.target).is_some() || ents.minecart(hurt.target).is_some() {
                 // `VehicleEntity.ignoreExplosion`: mob explosions without mob griefing.
                 let mob_source = hurt.indirect.is_some_and(|c| ents.mob(c).is_some());
-                if !(mob_source && !rules.bool(Rule::MOB_GRIEFING)) {
+                if !mob_source || rules.bool(Rule::MOB_GRIEFING) {
                     item_use::hurt_vehicle(
                         &mut ents,
                         &mut env,

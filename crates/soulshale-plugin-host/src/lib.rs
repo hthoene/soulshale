@@ -1042,7 +1042,7 @@ impl PluginHost {
                 write: collect_bytes,
             };
             // SAFETY: validated entry; the sink lives for the call.
-            old.call("save_state", || unsafe { save(&sink) });
+            old.call("save_state", || unsafe { save(&raw const sink) });
         }
         if old.enabled.load(Ordering::Acquire) {
             let mut ctx = context::CallCtx::new(None, &old);
@@ -1340,7 +1340,7 @@ mod tests {
         inner.set_hosted(0, Vec::new());
         assert_eq!(names(&host), ["C"]);
         inner.forget(1);
-        assert!(host.list().is_empty());
+        assert_eq!(host.list(), [] as [PluginEntry; 0]);
     }
 
     #[test]

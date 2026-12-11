@@ -243,7 +243,9 @@
 //!   snapshot) or `none`; a target that does not exist is the id -1 (an unknown entity). For
 //!   `spectator_action` the target's UUID replaces the body.
 
+use soulshale_base::jcast;
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::Path;
 
 use serde_json::Value;
@@ -451,7 +453,12 @@ impl PacketOp {
 
 /// Hex text of bytes (`data` of packet actions).
 pub fn to_hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
 }
 
 fn from_hex(text: &str) -> Result<Vec<u8>, String> {
@@ -600,7 +607,7 @@ impl EntitySpec {
     /// The fixed UUID of the scenario entity with index `index` (`ScenarioEntities.uuid`).
     pub fn uuid(&self, index: usize) -> u128 {
         let most = 0x5641_4E49_0000_0000_u64 | (index as u64 + 1);
-        (u128::from(most) << 64) | u128::from(self.seed as u64)
+        (u128::from(most) << 64) | u128::from(self.seed.cast_unsigned())
     }
 }
 
@@ -884,8 +891,9 @@ impl Scenario {
         let ops = |key: &str, actions: bool| -> Result<Vec<Op>, String> {
             v.get(key)
                 .and_then(Value::as_array)
-                .map(|a| a.iter().map(|o| op(o, actions)).collect())
-                .unwrap_or(Ok(Vec::new()))
+                .map_or(Ok(Vec::new()), |a| {
+                    a.iter().map(|o| op(o, actions)).collect()
+                })
         };
         Ok(Self {
             name: name.to_owned(),
@@ -1006,8 +1014,7 @@ impl Scenario {
             entities: v
                 .get("entities")
                 .and_then(Value::as_array)
-                .map(|a| a.iter().map(entity).collect())
-                .unwrap_or(Ok(Vec::new()))?,
+                .map_or(Ok(Vec::new()), |a| a.iter().map(entity).collect())?,
             diverges: divergence(name)?,
             entity_seed: v
                 .get("entity_seed")
@@ -1083,10 +1090,12 @@ fn entity(v: &Value) -> Result<EntitySpec, String> {
     let kind = s("type").ok_or("an entity needs a type")?;
     let seed = v.get("seed").and_then(Value::as_i64);
     let rot = |i: usize| {
-        v.get("rot")
-            .and_then(|r| r.get(i))
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0) as f32
+        jcast::d2f(
+            v.get("rot")
+                .and_then(|r| r.get(i))
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0),
+        )
     };
     Ok(EntitySpec {
         name: s("name").ok_or("an entity needs a name")?,
@@ -1393,10 +1402,11 @@ fn op(v: &Value, action: bool) -> Result<Op, String> {
             hurt: Some(Hurt {
                 entity: s("entity").ok_or("hurt needs an entity")?,
                 by: s("by"),
-                amount: v
-                    .get("amount")
-                    .and_then(Value::as_f64)
-                    .ok_or("hurt needs an amount")? as f32,
+                amount: jcast::d2f(
+                    v.get("amount")
+                        .and_then(Value::as_f64)
+                        .ok_or("hurt needs an amount")?,
+                ),
             }),
             ..Op::default()
         });

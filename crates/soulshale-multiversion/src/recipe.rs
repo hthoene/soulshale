@@ -642,7 +642,7 @@ impl OldBook {
         let mut entries = Vec::with_capacity(n);
         for _ in 0..n {
             let id = r.varint()?;
-            let recipe = self.recipe(items, id, r)?;
+            let recipe = Self::recipe(items, id, r)?;
             let flags = r.u8()?;
             entries.push((id, recipe, flags));
         }
@@ -718,7 +718,6 @@ impl OldBook {
     /// for displays without old recipe (stonecutter displays: the stonecutter recipes come from
     /// `update_recipes`; displays without result).
     fn recipe(
-        &self,
         items: &Items<'_>,
         id: i32,
         r: &mut Reader<'_>,
