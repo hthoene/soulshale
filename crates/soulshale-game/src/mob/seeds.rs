@@ -54,6 +54,9 @@ pub fn new_unique_seed() -> i64 {
 /// Vanilla, whose recorder does the same.
 pub fn set_entity_seed_stream(seed: Option<i64>) {
     ENTITY_SEEDS.with_borrow_mut(|(stream, _)| *stream = seed.map(LegacyRandom::new));
+    // A seed an earlier stream left on this thread (no entity took its UUID) must not name an
+    // entity of the new one: streams repeat their seeds.
+    STREAM_SEED.set(None);
 }
 
 thread_local! {
@@ -132,6 +135,8 @@ pub fn random_uuid(random: &mut impl RandomSource) -> u128 {
 #[derive(Debug)]
 pub struct ZoneSeeds {
     entity: (Option<LegacyRandom>, LegacyRandom),
+    /// The last stream seed not yet taken for a UUID ([`parity_uuid`]).
+    last: Option<i64>,
     shuffle: Option<i64>,
     orb: LegacyRandom,
 }
@@ -151,6 +156,7 @@ pub fn zone_seeds(count: usize) -> Vec<ZoneSeeds> {
                     stream.then(|| LegacyRandom::new(seed)),
                     LegacyRandom::new(seed ^ 0x5DEE_CE66),
                 ),
+                last: None,
                 shuffle,
                 orb: LegacyRandom::new(seed ^ 0x2545_F491),
             }
@@ -162,11 +168,31 @@ pub fn zone_seeds(count: usize) -> Vec<ZoneSeeds> {
 /// the zone's job).
 pub fn swap_zone_seeds(seeds: ZoneSeeds) -> ZoneSeeds {
     let entity = ENTITY_SEEDS.replace(seeds.entity);
+    let last = STREAM_SEED.replace(seeds.last);
     let shuffle = SHUFFLE_SEED.replace(seeds.shuffle);
     let orb = crate::experience_orb::swap_entity_random(seeds.orb);
     ZoneSeeds {
         entity,
+        last,
         shuffle,
         orb,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A seed left by one parity stream never names an entity of the next one on the thread:
+    /// streams repeat their seeds, so two entities would share a UUID.
+    #[test]
+    fn a_new_stream_forgets_the_last_seed() {
+        set_entity_seed_stream(Some(7));
+        let _ = new_entity_seed();
+        set_entity_seed_stream(Some(7));
+        assert_eq!(parity_uuid(), None);
+        let _ = new_entity_seed();
+        assert!(parity_uuid().is_some());
+        set_entity_seed_stream(None);
     }
 }
