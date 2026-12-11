@@ -118,7 +118,7 @@ impl Populating {
     fn populate(&self, stage: u32, targets: &mut [ProtoChunk]) {
         let height = usize::try_from(self.world.height).unwrap_or(0);
         let min_y = self.world.min_y;
-        let mut chunks: Vec<(ChunkPos, Vec<u32>)> = targets
+        let mut chunks: Vec<([i32; 2], Vec<u32>)> = targets
             .iter()
             .map(|t| {
                 let mut blocks = Vec::with_capacity(256 * height);
@@ -130,11 +130,12 @@ impl Populating {
                         }
                     }
                 }
-                (t.pos, blocks)
+                ([t.pos.x, t.pos.z], blocks)
             })
             .collect();
+        let world = super::chunk_generator::generator_world(&self.world, "", "");
         for populator in self.populators.iter().filter(|p| p.stage() == stage) {
-            populator.populate(&self.world, &mut chunks);
+            populator.populate(&world, &mut chunks);
         }
         // `Chunk::set_block` leaves unchanged blocks alone.
         for (target, (_, after)) in targets.iter_mut().zip(&chunks) {

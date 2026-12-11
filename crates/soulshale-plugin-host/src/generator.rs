@@ -1,115 +1,101 @@
-//! Plugin generators: the `chunk-generator` slot filled by a plugin and the named generators
-//! worlds choose (`plugin:<name>[:<id>]`), adapters that implement the slot's Rust trait over
-//! the plugin's [`slots::GeneratorSpec`].
+//! Plugin generators: the `chunk-generator` slot filled by a plugin, the named generators
+//! worlds choose (`plugin:<name>[:<id>]`) and chunk populators, as safe calls into the
+//! plugins' providers ([`slots::GeneratorSpec`], [`slots::PopulatorSpec`]) on
+//! [`GenChunk`] records. The server adapts them to its chunk pipeline: it fills the records'
+//! arrays from its chunks and writes them back.
 //!
-//! The plugin fills its steps of a batch of chunks in one call, as dense arrays of numeric
-//! block state ids; the adapter writes them into the chunks. The other steps are left to the
-//! server (light, finishing). A world for which the slot's
-//! provider creates no generator keeps the built-in one; a world whose named generator creates
-//! none does not start.
-//!
-//! An instance reports its steps ([`slots::GenStepMask`]): the built-in parts that run (Bukkit's
-//! `shouldGenerate*`; the adapter then wraps the world's built-in generator) and its own parts,
-//! which `run_step` runs right after the built-in part of the same step (biomes, noise, surface
-//! and bedrock, carvers, and the populators on the 3×3 area of each chunk after the features).
-//!
-//! A generator that fails stops only its world's generation ([`ChunkGenerator::failed`]); the
-//! server keeps running and lists it in [`PluginHost::generator_failures`] (#714).
+//! A generator that fails is not called again ([`GeneratorInstance::failed`]); its world
+//! generates no new chunks while the server keeps running, and it is listed in
+//! [`PluginHost::generator_failures`].
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
 
 use soulshale_abi::slots::{self, GenChunk, GenWorld, GeneratorSpec, PopulatorSpec, gen_step};
 use soulshale_abi::{self as abi, Items, ItemsMut, status};
-use soulshale_base::ChunkPos;
-use soulshale_chunk::chunk::Chunk;
-use soulshale_chunk::slots::{
-    ChunkGenerator, ChunkGeneratorProvider, ChunkStatus, FeatureSteps, Neighbours, ProtoChunk,
-    TerrainChunk, TerrainStep, TerrainSteps, WorldInfo,
-};
-use soulshale_data::block::BlockState;
 
 use crate::{Inner, Plugin, PluginHost};
 
-/// The provider of a plugin, with the built-in provider for the worlds it leaves alone.
-pub struct PluginGeneratorProvider {
+/// The world a generator or populator works for.
+#[derive(Clone, Copy, Debug)]
+pub struct GeneratorWorld<'a> {
+    /// The dimension, e.g. `minecraft:overworld`.
+    pub dimension: &'a str,
+    /// The lowest block Y.
+    pub min_y: i32,
+    /// The height in blocks.
+    pub height: u32,
+    /// The seed.
+    pub seed: i64,
+    /// The biome names by the numeric ids the arrays hold.
+    pub biomes: &'a [String],
+    /// The world's name (the folder).
+    pub name: &'a str,
+    /// The id the world chose the generator with (`<generator>:<id>`), empty for the slot's.
+    pub id: &'a str,
+}
+
+/// The record of a world for a plugin: `biomes` the names it indexes.
+fn gen_world(world: &GeneratorWorld<'_>, biomes: &[abi::Str]) -> GenWorld {
+    GenWorld {
+        size: abi::size_of::<GenWorld>(),
+        dimension: abi::Str::new(world.dimension),
+        min_y: world.min_y,
+        height: world.height,
+        seed: world.seed,
+        name: abi::Str::new(world.name),
+        generator_id: abi::Str::new(world.id),
+        biomes: Items::new(biomes),
+    }
+}
+
+/// A generator a plugin provides: the `chunk-generator` slot's or a named one
+/// (`register_generator`), which worlds choose with `generator = "plugin:<name>[:<id>]"`.
+pub struct GeneratorProvider {
     host: Arc<Inner>,
     plugin: Arc<Plugin>,
     spec: GeneratorSpec,
-    fallback: Box<dyn ChunkGeneratorProvider>,
 }
 
 // SAFETY: the spec holds the plugin's functions and user data, which providers declare
 // thread-safe by contract.
-unsafe impl Send for PluginGeneratorProvider {}
+unsafe impl Send for GeneratorProvider {}
 // SAFETY: as above.
-unsafe impl Sync for PluginGeneratorProvider {}
+unsafe impl Sync for GeneratorProvider {}
 
-impl std::fmt::Debug for PluginGeneratorProvider {
+impl std::fmt::Debug for GeneratorProvider {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PluginGeneratorProvider")
+        f.debug_struct("GeneratorProvider")
             .field("plugin", &self.plugin.id())
             .finish_non_exhaustive()
     }
 }
 
 impl PluginHost {
-    /// The plugin that fills the `chunk-generator` slot, if any: its id and the provider,
-    /// which falls back to `built_in` for worlds the plugin leaves alone.
-    pub fn take_chunk_generator(
-        &self,
-        built_in: impl FnOnce() -> Box<dyn ChunkGeneratorProvider>,
-    ) -> Option<(String, PluginGeneratorProvider)> {
+    /// The generator of the plugin that fills the `chunk-generator` slot, if any (once).
+    pub fn take_chunk_generator(&self) -> Option<GeneratorProvider> {
         let (local, spec) = self
             .inner
             .generator
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take()?;
-        let plugin = self.inner.plugin(local)?;
-        Some((
-            plugin.id().to_owned(),
-            PluginGeneratorProvider {
-                host: Arc::clone(&self.inner),
-                plugin,
-                spec,
-                fallback: built_in(),
-            },
-        ))
+        Some(GeneratorProvider {
+            host: Arc::clone(&self.inner),
+            plugin: self.inner.plugin(local)?,
+            spec,
+        })
     }
-}
 
-/// A named generator of a plugin (`register_generator`), chosen per world with
-/// `generator = "plugin:<name>[:<id>]"`.
-pub struct NamedGenerator {
-    host: Arc<Inner>,
-    plugin: Arc<Plugin>,
-    spec: GeneratorSpec,
-}
-
-// SAFETY: as for `PluginGeneratorProvider`.
-unsafe impl Send for NamedGenerator {}
-// SAFETY: as above.
-unsafe impl Sync for NamedGenerator {}
-
-impl std::fmt::Debug for NamedGenerator {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("NamedGenerator")
-            .field("plugin", &self.plugin.id())
-            .finish_non_exhaustive()
-    }
-}
-
-impl PluginHost {
     /// The generator a plugin registered as `name`, if any.
-    pub fn named_generator(&self, name: &str) -> Option<NamedGenerator> {
+    pub fn named_generator(&self, name: &str) -> Option<GeneratorProvider> {
         let named = self
             .inner
             .named_generators
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let (_, local, spec) = named.iter().find(|(n, _, _)| n == name)?;
-        Some(NamedGenerator {
+        Some(GeneratorProvider {
             host: Arc::clone(&self.inner),
             plugin: self.inner.plugin(*local)?,
             spec: *spec,
@@ -128,147 +114,63 @@ impl PluginHost {
     }
 }
 
-impl NamedGenerator {
-    /// The id of the plugin that registered it.
+impl GeneratorProvider {
+    /// The id of the plugin that provides it.
     pub fn plugin(&self) -> &str {
         self.plugin.id()
     }
 
-    /// The generator of the world `name` with the id `id` (`plugin:<generator>:<id>`);
-    /// `built_in` runs the built-in steps the plugin asks for ([`gen_step`]). An error
-    /// when the plugin fails or has no generator for the world: the world must not start then.
-    pub fn create(
-        &self,
-        world: &WorldInfo,
-        name: &str,
-        id: &str,
-        built_in: &dyn ChunkGeneratorProvider,
-    ) -> Result<Arc<dyn ChunkGenerator>, String> {
-        let instance = create_instance(&self.plugin, &self.spec, world, name, id)?;
-        if instance.is_null() {
+    /// The generator of a world: `None` when the plugin has none for it (the world keeps its
+    /// built-in one, or does not start with a named generator); an error when the plugin
+    /// fails.
+    pub fn create(&self, world: &GeneratorWorld<'_>) -> Result<Option<GeneratorInstance>, String> {
+        let biomes: Vec<abi::Str> = world.biomes.iter().map(|b| abi::Str::new(b)).collect();
+        let info = gen_world(world, &biomes);
+        let spec = self.spec;
+        let mut instance = std::ptr::null_mut();
+        let s = self.plugin.call_provider(|| {
+            // SAFETY: the plugin's function and user data live as long as its library; the
+            // record and output are valid for the call.
+            unsafe { (spec.create)(spec.user, &info, &mut instance) }
+        });
+        if s != status::OK {
             return Err(format!(
-                "plugin {} has no generator{} for {}",
-                self.plugin.id(),
-                if id.is_empty() {
-                    String::new()
-                } else {
-                    format!(" {id:?}")
-                },
-                world.dimension
+                "plugin {} could not create a generator (status {s})",
+                self.plugin.id()
             ));
         }
-        log::info!("Plugin {} generates {}", self.plugin.id(), world.dimension);
-        let owner = Owner {
-            host: Arc::clone(&self.host),
-            generator_id: id.to_owned(),
-        };
-        PluginGenerator::create(owner, &self.plugin, self.spec, instance, world, built_in)
-    }
-}
-
-/// The record of a world for a plugin: `biomes` the names it indexes.
-fn gen_world(world: &WorldInfo, name: &str, id: &str, biomes: &[abi::Str]) -> GenWorld {
-    GenWorld {
-        size: abi::size_of::<GenWorld>(),
-        dimension: abi::Str::new(&world.dimension),
-        min_y: world.min_y,
-        height: world.height,
-        seed: world.seed,
-        name: abi::Str::new(name),
-        generator_id: abi::Str::new(id),
-        biomes: Items::new(biomes),
-    }
-}
-
-/// Calls a generator's `create`: the instance, null when the plugin has none for the world.
-fn create_instance(
-    plugin: &Plugin,
-    spec: &GeneratorSpec,
-    world: &WorldInfo,
-    name: &str,
-    id: &str,
-) -> Result<*mut std::ffi::c_void, String> {
-    let biomes: Vec<abi::Str> = world.biomes.iter().map(|b| abi::Str::new(b)).collect();
-    let info = gen_world(world, name, id, &biomes);
-    let mut instance = std::ptr::null_mut();
-    let s = plugin.call_provider(|| {
-        // SAFETY: the plugin's function and user data live as long as its library; the
-        // record and output are valid for the call.
-        unsafe { (spec.create)(spec.user, &info, &mut instance) }
-    });
-    if s != status::OK {
-        return Err(format!(
-            "plugin {} could not create a generator (status {s})",
-            plugin.id()
-        ));
-    }
-    Ok(instance)
-}
-
-impl ChunkGeneratorProvider for PluginGeneratorProvider {
-    fn create(&self, world: &WorldInfo) -> Result<Arc<dyn ChunkGenerator>, String> {
-        let instance = create_instance(&self.plugin, &self.spec, world, "", "")?;
         if instance.is_null() {
-            log::info!(
-                "Plugin {} keeps the built-in generator for {}",
-                self.plugin.id(),
-                world.dimension
-            );
-            return self.fallback.create(world);
+            return Ok(None);
         }
-        log::info!("Plugin {} generates {}", self.plugin.id(), world.dimension);
-        let owner = Owner {
-            host: Arc::clone(&self.host),
-            generator_id: String::new(),
+        let mut mask = slots::GenStepMask {
+            size: abi::size_of::<slots::GenStepMask>(),
+            built_in: 0,
+            plugin: 0,
         };
-        PluginGenerator::create(
-            owner,
-            &self.plugin,
-            self.spec,
-            instance,
-            world,
-            &*self.fallback,
-        )
+        let s = self.plugin.call_provider(|| {
+            // SAFETY: the instance comes from `create`; the record is valid for the call.
+            unsafe { (spec.steps)(instance, &mut mask) }
+        });
+        // Made before the check: dropping it destroys the instance.
+        let generator = GeneratorInstance {
+            host: Arc::clone(&self.host),
+            generator_id: world.id.to_owned(),
+            plugin: Arc::clone(&self.plugin),
+            spec,
+            instance: crate::SendPtr(instance),
+            dimension: world.dimension.to_owned(),
+            built_in: mask.built_in,
+            plugin_steps: mask.plugin,
+            broken: AtomicBool::new(false),
+        };
+        if s != status::OK {
+            return Err(format!(
+                "plugin {} could not report its generator's steps (status {s})",
+                self.plugin.id()
+            ));
+        }
+        Ok(Some(generator))
     }
-}
-
-/// The built-in parts of the terrain step.
-const TERRAIN_BUILT_IN: u32 = gen_step::NOISE | gen_step::SURFACE | gen_step::CAVES;
-/// The plugin's parts of the terrain step, in order.
-const TERRAIN_PLUGIN: [u32; 4] = [
-    gen_step::NOISE,
-    gen_step::SURFACE,
-    gen_step::BEDROCK,
-    gen_step::CAVES,
-];
-/// Chunks per populate call: each brings the arrays of its 3×3 area.
-const POPULATE_BATCH: usize = 4;
-
-/// The built-in parts of the features step for the built-in steps `built_in`, `None` without
-/// any. Structures' pieces are placed with the decorations only, as Bukkit's
-/// `addVanillaDecorations` places them: a generator with structures but no decorations (the
-/// worlds of plot plugins) keeps the starts (`/locate`, structure spawns) but gets no
-/// pieces in its terrain.
-fn feature_steps(built_in: u32) -> Option<FeatureSteps> {
-    (built_in & gen_step::DECORATIONS != 0).then_some(FeatureSteps {
-        features: true,
-        structures: built_in & gen_step::STRUCTURES != 0,
-    })
-}
-
-/// The steps of an instance ([`slots::GenStepMask`]).
-#[derive(Clone, Copy, Debug)]
-struct Steps {
-    built_in: u32,
-    plugin: u32,
-}
-
-/// Where a generator reports that it failed.
-struct Owner {
-    host: Arc<Inner>,
-    /// The id the world chose it with (`<generator>:<id>`), empty for a plugin's default
-    /// provider: a hosting plugin's generator names the hosted plugin first (`Iris:...`).
-    generator_id: String,
 }
 
 /// A plugin world generator that failed (#710): its world generates no new chunks until the
@@ -297,148 +199,57 @@ impl GeneratorFailure {
     }
 }
 
-impl PluginHost {
-    /// A stand-in for the plugin generator `generator` (`<name>:<id>`) of an existing world
-    /// that is not there (its plugin did not load, or created none): failed from the start, so
-    /// the world loads its saved chunks but generates none, and operators and `/plugins` are
-    /// told like for a generator that failed (#763). `what` says why it is missing.
-    pub fn missing_generator(
-        &self,
-        world: &WorldInfo,
-        generator: &str,
-        what: String,
-    ) -> Arc<dyn ChunkGenerator> {
-        let mut parts = generator.split(':');
-        let host = parts.next().unwrap_or_default().to_owned();
-        let plugin = parts
-            .next()
-            .filter(|p| !p.is_empty())
-            .map_or_else(|| host.clone(), str::to_owned);
-        self.inner
-            .generator_failures
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(GeneratorFailure {
-                plugin,
-                host,
-                world: world.dimension.clone(),
-                what,
-            });
-        Arc::new(MissingGenerator {
-            host: Arc::clone(&self.inner),
-            world: world.clone(),
-        })
-    }
-
-    /// The plugin world generators that failed and whose worlds are still loaded, in the
-    /// order they failed.
-    pub fn generator_failures(&self) -> Vec<GeneratorFailure> {
-        self.inner
-            .generator_failures
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-}
-
-/// The generator of one world, created by a plugin.
-struct PluginGenerator {
-    owner: Owner,
+/// The generator of one world, created by a plugin: its steps ([`slots::GenStepMask`]) and
+/// [`GeneratorInstance::run`]. Dropping it destroys the plugin's instance.
+pub struct GeneratorInstance {
+    host: Arc<Inner>,
+    /// The id the world chose it with (`<generator>:<id>`), empty for a plugin's default
+    /// provider: a hosting plugin's generator names the hosted plugin first (`Iris:...`).
+    generator_id: String,
     plugin: Arc<Plugin>,
     spec: GeneratorSpec,
     instance: crate::SendPtr,
-    world: WorldInfo,
-    steps: Steps,
-    /// The world's built-in generator, for the built-in parts.
-    built_in: Option<Arc<dyn ChunkGenerator>>,
+    dimension: String,
+    built_in: u32,
+    plugin_steps: u32,
     /// The plugin failed: it is not called again and the world generates nothing more.
     broken: AtomicBool,
 }
 
 // SAFETY: the spec holds the plugin's functions and user data and the instance, which
 // providers declare thread-safe by contract.
-unsafe impl Send for PluginGenerator {}
+unsafe impl Send for GeneratorInstance {}
 // SAFETY: as above.
-unsafe impl Sync for PluginGenerator {}
+unsafe impl Sync for GeneratorInstance {}
 
-impl std::fmt::Debug for PluginGenerator {
+impl std::fmt::Debug for GeneratorInstance {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PluginGenerator")
+        f.debug_struct("GeneratorInstance")
             .field("plugin", &self.plugin.id())
-            .field("world", &self.world.dimension)
-            .field("steps", &self.steps)
+            .field("world", &self.dimension)
             .finish_non_exhaustive()
     }
 }
 
-impl PluginGenerator {
-    /// The adapter of a created instance; asks it for its steps and creates the world's
-    /// built-in generator when it has built-in parts.
-    fn create(
-        owner: Owner,
-        plugin: &Arc<Plugin>,
-        spec: GeneratorSpec,
-        instance: *mut std::ffi::c_void,
-        world: &WorldInfo,
-        built_in: &dyn ChunkGeneratorProvider,
-    ) -> Result<Arc<dyn ChunkGenerator>, String> {
-        let mut mask = slots::GenStepMask {
-            size: abi::size_of::<slots::GenStepMask>(),
-            built_in: 0,
-            plugin: 0,
-        };
-        let s = plugin.call_provider(|| {
-            // SAFETY: the instance comes from `create`; the record is valid for the call.
-            unsafe { (spec.steps)(instance, &mut mask) }
-        });
-        let mut generator = PluginGenerator {
-            owner,
-            plugin: Arc::clone(plugin),
-            spec,
-            instance: crate::SendPtr(instance),
-            world: world.clone(),
-            steps: Steps {
-                built_in: mask.built_in,
-                plugin: mask.plugin,
-            },
-            built_in: None,
-            broken: AtomicBool::new(false),
-        };
-        if s != status::OK {
-            return Err(format!(
-                "plugin {} could not report its generator's steps (status {s})",
-                plugin.id()
-            ));
-        }
-        if mask.built_in != 0 {
-            log::info!(
-                "Plugin {} generates {} with built-in steps {:#x}",
-                plugin.id(),
-                world.dimension,
-                mask.built_in
-            );
-            generator.built_in = Some(built_in.create(world)?);
-        }
-        Ok(Arc::new(generator))
+impl GeneratorInstance {
+    /// The id of the plugin.
+    pub fn plugin(&self) -> &str {
+        self.plugin.id()
     }
 
-    /// The built-in parts.
-    fn built_in_steps(&self) -> u32 {
-        self.steps.built_in
+    /// The built-in parts the server runs ([`gen_step`] bits).
+    pub fn built_in_steps(&self) -> u32 {
+        self.built_in
     }
 
-    /// The plugin's parts.
-    fn plugin_steps(&self) -> u32 {
-        self.steps.plugin
+    /// The plugin's own parts ([`gen_step`] bits).
+    pub fn plugin_steps(&self) -> u32 {
+        self.plugin_steps
     }
 
-    /// The built-in generator when one of `steps` is a built-in part.
-    fn built_in_for(&self, steps: u32) -> Option<&Arc<dyn ChunkGenerator>> {
-        if self.built_in_steps() & steps != 0 {
-            self.built_in.as_ref()
-        } else {
-            None
-        }
+    /// Whether the generator failed (its world generates no new chunks).
+    pub fn failed(&self) -> bool {
+        self.broken.load(Ordering::Acquire)
     }
 
     /// The generator failed: the world cannot be generated further without it, so it stops
@@ -458,16 +269,15 @@ impl PluginGenerator {
              generates no new chunks until the next start (the plugin's log above says why); \
              saved chunks still load and the other worlds go on",
             self.plugin.id(),
-            self.world.dimension,
+            self.dimension,
         );
         let failure = GeneratorFailure {
             plugin: self.blamed(),
             host: self.plugin.id().to_owned(),
-            world: self.world.dimension.clone(),
+            world: self.dimension.clone(),
             what: format!("{what}: {how}"),
         };
-        self.owner
-            .host
+        self.host
             .generator_failures
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -477,10 +287,9 @@ impl PluginGenerator {
     /// The plugin `/plugins` shows for this generator: the hosted plugin of the native one
     /// whose name starts the generator id, else the native plugin.
     fn blamed(&self) -> String {
-        let first = self.owner.generator_id.split(':').next().unwrap_or("");
+        let first = self.generator_id.split(':').next().unwrap_or("");
         if !first.is_empty() {
             let hosted = self
-                .owner
                 .host
                 .hosted
                 .read()
@@ -499,7 +308,7 @@ impl PluginGenerator {
 
     /// Calls the plugin's `run_step` on `records`; `false` when it fails or failed before (the
     /// world then generates nothing more).
-    fn run(&self, step: u32, records: &[GenChunk]) -> bool {
+    pub fn run(&self, step: u32, records: &[GenChunk]) -> bool {
         if self.broken.load(Ordering::Acquire) {
             return false;
         }
@@ -519,305 +328,14 @@ impl PluginGenerator {
         }
         true
     }
-
-    /// The plugin's terrain without built-in terrain parts: each of `steps` in order, on blocks
-    /// pre-filled with air; blocks and biomes are written back.
-    fn terrain(&self, targets: &mut [ProtoChunk], steps: &[u32]) {
-        let area = Area::new(0, &self.world);
-        let air = u32::from(self.world.air);
-        let mut blocks: Vec<Vec<u32>> = Vec::with_capacity(targets.len());
-        let mut biomes: Vec<Vec<u32>> = Vec::with_capacity(targets.len());
-        for t in targets.iter() {
-            let mut q = vec![0; area.biomes_len()];
-            area.read(&t.chunk, 0, 0, None, &mut q);
-            blocks.push(vec![air; area.blocks_len()]);
-            biomes.push(q);
-        }
-        let records: Vec<GenChunk> = targets
-            .iter()
-            .zip(blocks.iter_mut().zip(biomes.iter_mut()))
-            .map(|(t, (b, q))| area.record(t.pos, Some(b), q))
-            .collect();
-        for &step in steps {
-            if !self.run(step, &records) {
-                return;
-            }
-        }
-        drop(records);
-        for (t, (b, q)) in targets.iter_mut().zip(blocks.iter().zip(&biomes)) {
-            area.write(
-                &mut t.chunk,
-                0,
-                0,
-                Some(b),
-                q,
-                Some(air),
-                self.world.biomes.len(),
-            );
-        }
-    }
-
-    /// The plugin's parts `steps` of one chunk inside the built-in terrain step: its blocks are
-    /// copied out and the changed ones written back; biomes are read only.
-    fn terrain_hook(&self, chunk: &mut dyn TerrainChunk, steps: &[u32]) {
-        let area = Area::new(0, &self.world);
-        let mut blocks = vec![0; area.blocks_len()];
-        let mut biomes = vec![0; area.biomes_len()];
-        chunk.read_blocks(&mut blocks);
-        chunk.read_biomes(&mut biomes);
-        let records = [area.record(chunk.pos(), Some(&mut blocks), &mut biomes)];
-        for &step in steps {
-            if !self.run(step, &records) {
-                return;
-            }
-        }
-        chunk.write_blocks(&blocks);
-    }
-
-    /// The plugin's biomes: records with the chunks' biomes and no blocks.
-    fn biomes(&self, targets: &mut [ProtoChunk]) {
-        let area = Area::new(0, &self.world);
-        let mut biomes: Vec<Vec<u32>> = targets
-            .iter()
-            .map(|t| {
-                let mut q = vec![0; area.biomes_len()];
-                area.read(&t.chunk, 0, 0, None, &mut q);
-                q
-            })
-            .collect();
-        let records: Vec<GenChunk> = targets
-            .iter()
-            .zip(biomes.iter_mut())
-            .map(|(t, q)| area.record(t.pos, None, q))
-            .collect();
-        if !self.run(gen_step::BIOMES, &records) {
-            return;
-        }
-        drop(records);
-        for (t, q) in targets.iter_mut().zip(&biomes) {
-            area.write(&mut t.chunk, 0, 0, None, q, None, self.world.biomes.len());
-        }
-    }
-
-    /// The plugin's populators on the 3×3 area of each target, a few targets per call; the
-    /// chunks of the area that changed take the changes (nothing outside the area is kept).
-    fn populate(&self, targets: &mut [ProtoChunk], neighbours: &mut Neighbours<'_>) {
-        let area = Area::new(1, &self.world);
-        let air = u32::from(self.world.air);
-        let count = self.world.biomes.len();
-        for group in targets.chunks_mut(POPULATE_BATCH) {
-            let mut blocks: Vec<Vec<u32>> = Vec::with_capacity(group.len());
-            let mut biomes: Vec<Vec<u32>> = Vec::with_capacity(group.len());
-            for t in group.iter() {
-                let mut b = vec![air; area.blocks_len()];
-                let mut q = vec![u32::from(self.world.default_biome); area.biomes_len()];
-                for (ox, oz, pos) in area.chunks(t.pos) {
-                    let chunk = if pos == t.pos {
-                        Some(&t.chunk)
-                    } else {
-                        neighbours.get(pos).map(|n| &n.chunk)
-                    };
-                    if let Some(chunk) = chunk {
-                        area.read(chunk, ox, oz, Some(&mut b), &mut q);
-                    }
-                }
-                blocks.push(b);
-                biomes.push(q);
-            }
-            let records: Vec<GenChunk> = group
-                .iter()
-                .zip(blocks.iter_mut().zip(biomes.iter_mut()))
-                .map(|(t, (b, q))| area.record(t.pos, Some(b), q))
-                .collect();
-            if !self.run(gen_step::POPULATE, &records) {
-                return;
-            }
-            drop(records);
-            for (t, (b, q)) in group.iter_mut().zip(blocks.iter().zip(&biomes)) {
-                for (ox, oz, pos) in area.chunks(t.pos) {
-                    if pos == t.pos {
-                        area.write(&mut t.chunk, ox, oz, Some(b), q, None, count);
-                    } else if neighbours
-                        .get(pos)
-                        .is_some_and(|n| area.differs(&n.chunk, ox, oz, b, q, count))
-                        && let Some(n) = neighbours.get_mut(pos)
-                    {
-                        area.write(&mut n.chunk, ox, oz, Some(b), q, None, count);
-                    }
-                }
-            }
-        }
-    }
-
-    /// The terrain step: the built-in parts with the plugin's after each, or the plugin's
-    /// alone.
-    fn terrain_step(&self, targets: &mut [ProtoChunk], neighbours: &mut Neighbours<'_>) {
-        let steps = self.steps;
-        let plugin: Vec<u32> = TERRAIN_PLUGIN
-            .into_iter()
-            .filter(|s| steps.plugin & s != 0)
-            .collect();
-        let Some(built_in) = self.built_in_for(TERRAIN_BUILT_IN) else {
-            if !plugin.is_empty() {
-                self.terrain(targets, &plugin);
-            }
-            return;
-        };
-        let parts = TerrainSteps {
-            noise: steps.built_in & gen_step::NOISE != 0,
-            surface: steps.built_in & gen_step::SURFACE != 0,
-            carvers: steps.built_in & gen_step::CAVES != 0,
-        };
-        let after = |part: TerrainStep| -> Vec<u32> {
-            let ids: &[u32] = match part {
-                TerrainStep::Noise => &[gen_step::NOISE],
-                TerrainStep::Surface => &[gen_step::SURFACE, gen_step::BEDROCK],
-                TerrainStep::Carvers => &[gen_step::CAVES],
-            };
-            ids.iter().copied().filter(|s| plugin.contains(s)).collect()
-        };
-        let parts_after = [
-            after(TerrainStep::Noise),
-            after(TerrainStep::Surface),
-            after(TerrainStep::Carvers),
-        ];
-        built_in.generate_terrain_steps(targets, neighbours, parts, &mut |part, chunk| {
-            let ids = &parts_after[part as usize];
-            if !ids.is_empty() {
-                self.terrain_hook(chunk, ids);
-            }
-        });
-    }
 }
 
-impl ChunkGenerator for PluginGenerator {
-    fn new_chunk(&self, pos: ChunkPos) -> ProtoChunk {
-        match &self.built_in {
-            Some(built_in) => built_in.new_chunk(pos),
-            None => ProtoChunk::empty(pos, &self.world),
-        }
-    }
-
-    fn generate(
-        &self,
-        status: ChunkStatus,
-        targets: &mut [ProtoChunk],
-        neighbours: &mut Neighbours<'_>,
-    ) {
-        if targets.is_empty() {
-            return;
-        }
-        match status {
-            ChunkStatus::StructureStarts | ChunkStatus::StructureReferences => {
-                if let Some(built_in) = self.built_in_for(gen_step::STRUCTURES) {
-                    built_in.generate(status, targets, neighbours);
-                }
-            }
-            ChunkStatus::Biomes => {
-                if let Some(built_in) = self.built_in_for(gen_step::BIOMES) {
-                    built_in.generate(status, targets, neighbours);
-                }
-                if self.plugin_steps() & gen_step::BIOMES != 0 {
-                    self.biomes(targets);
-                }
-            }
-            ChunkStatus::Terrain => self.terrain_step(targets, neighbours),
-            ChunkStatus::Features => {
-                if let Some(steps) = feature_steps(self.built_in_steps())
-                    && let Some(built_in) = &self.built_in
-                {
-                    built_in.generate_features_steps(targets, neighbours, steps);
-                }
-                if self.plugin_steps() & gen_step::POPULATE != 0 {
-                    self.populate(targets, neighbours);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn prepare(&self) {
-        if let Some(built_in) = self.built_in_for(gen_step::STRUCTURES) {
-            built_in.prepare();
-        }
-    }
-
-    fn release_memory(&self) {
-        if let Some(built_in) = &self.built_in {
-            built_in.release_memory();
-        }
-    }
-
-    fn trim_idle(&self) {
-        if let Some(built_in) = &self.built_in {
-            built_in.trim_idle();
-        }
-    }
-
-    fn spawns_original_mobs(&self) -> bool {
-        self.built_in_for(gen_step::MOBS)
-            .is_some_and(|g| g.spawns_original_mobs())
-    }
-
-    fn runs_plugin_code(&self) -> bool {
-        true
-    }
-
-    fn failed(&self) -> bool {
-        self.broken.load(Ordering::Acquire)
-    }
-
-    fn set_structure_hook(&self, hook: Arc<dyn soulshale_chunk::slots::StructureHook>) {
-        if let Some(built_in) = &self.built_in {
-            built_in.set_structure_hook(hook);
-        }
-    }
-}
-
-/// [`PluginHost::missing_generator`].
-struct MissingGenerator {
-    host: Arc<Inner>,
-    world: WorldInfo,
-}
-
-impl std::fmt::Debug for MissingGenerator {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MissingGenerator")
-            .field("world", &self.world.dimension)
-            .finish_non_exhaustive()
-    }
-}
-
-impl ChunkGenerator for MissingGenerator {
-    fn new_chunk(&self, pos: ChunkPos) -> ProtoChunk {
-        ProtoChunk::empty(pos, &self.world)
-    }
-
-    fn generate(&self, _: ChunkStatus, _: &mut [ProtoChunk], _: &mut Neighbours<'_>) {}
-
-    fn failed(&self) -> bool {
-        true
-    }
-}
-
-impl Drop for MissingGenerator {
-    fn drop(&mut self) {
-        let world = &self.world.dimension;
-        self.host
-            .generator_failures
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .retain(|f| f.world != *world);
-    }
-}
-
-impl Drop for PluginGenerator {
+impl Drop for GeneratorInstance {
     fn drop(&mut self) {
         if *self.broken.get_mut() {
             // The world is gone: a new generator of it starts without the failure.
-            let world = &self.world.dimension;
-            self.owner
-                .host
+            let world = &self.dimension;
+            self.host
                 .generator_failures
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -832,216 +350,67 @@ impl Drop for PluginGenerator {
     }
 }
 
-/// The geometry of a [`GenChunk`]'s arrays: `w` block columns per side (`2 * radius + 1`
-/// chunks), the world's height.
-#[derive(Clone, Copy, Debug)]
-struct Area {
-    radius: u32,
-    w: usize,
-    min_y: i32,
-    height: usize,
+/// The failure of a missing generator ([`PluginHost::missing_generator`]), listed until this
+/// is dropped (its world is gone).
+#[derive(Debug)]
+pub struct MissingGeneratorGuard {
+    host: Arc<Inner>,
+    world: String,
 }
 
-impl Area {
-    fn new(radius: u32, world: &WorldInfo) -> Self {
-        Area {
-            radius,
-            w: 16 * (2 * radius as usize + 1),
-            min_y: world.min_y,
-            height: world.height as usize,
-        }
+impl Drop for MissingGeneratorGuard {
+    fn drop(&mut self) {
+        let world = &self.world;
+        self.host
+            .generator_failures
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|f| f.world != *world);
     }
+}
 
-    fn blocks_len(&self) -> usize {
-        self.w * self.w * self.height
-    }
-
-    fn biomes_len(&self) -> usize {
-        (self.w / 4) * (self.w / 4) * (self.height / 4)
-    }
-
-    /// The chunks of the area around `center`: offset in chunks from its lowest corner, and
-    /// position.
-    fn chunks(&self, center: ChunkPos) -> impl Iterator<Item = (usize, usize, ChunkPos)> {
-        let side = 2 * self.radius as usize + 1;
-        let r = self.radius as i32;
-        (0..side * side).map(move |i| {
-            let (ox, oz) = (i % side, i / side);
-            (
-                ox,
-                oz,
-                ChunkPos::new(center.x - r + ox as i32, center.z - r + oz as i32),
-            )
-        })
-    }
-
-    /// The record of the chunk at `pos` over the arrays.
-    fn record(&self, pos: ChunkPos, blocks: Option<&mut Vec<u32>>, biomes: &mut [u32]) -> GenChunk {
-        let (ptr, len) = blocks.map_or((std::ptr::null_mut(), 0), |b| (b.as_mut_ptr(), b.len()));
-        GenChunk {
-            size: abi::size_of::<GenChunk>(),
-            x: pos.x,
-            z: pos.z,
-            radius: self.radius,
-            min_y: self.min_y,
-            height: self.height as u32,
-            blocks: ItemsMut { ptr, len },
-            biomes: ItemsMut {
-                ptr: biomes.as_mut_ptr(),
-                len: biomes.len(),
-            },
-        }
-    }
-
-    /// Index of a block of the chunk at offset `ox`, `oz` (local `x`, `z`, section-relative `y`
-    /// of section `s`).
-    fn block_index(&self, ox: usize, oz: usize, s: usize, x: usize, y: usize, z: usize) -> usize {
-        ((s * 16 + y) * self.w + oz * 16 + z) * self.w + ox * 16 + x
-    }
-
-    fn biome_index(&self, ox: usize, oz: usize, s: usize, x: usize, y: usize, z: usize) -> usize {
-        let q = self.w / 4;
-        ((s * 4 + y) * q + oz * 4 + z) * q + ox * 4 + x
-    }
-
-    /// Copies the chunk at offset `ox`, `oz` into the arrays.
-    fn read(
+impl PluginHost {
+    /// Lists the plugin generator `generator` (`<name>:<id>`) of the existing world
+    /// `dimension` as failed because it is not there (its plugin did not load, or created
+    /// none): the server loads the world's saved chunks but generates none. `what` says why it
+    /// is missing; the failure is listed until the guard is dropped.
+    pub fn missing_generator(
         &self,
-        chunk: &Chunk,
-        ox: usize,
-        oz: usize,
-        blocks: Option<&mut [u32]>,
-        biomes: &mut [u32],
-    ) {
-        let sections = &chunk.sections()[..chunk.sections().len().min(self.height / 16)];
-        if let Some(blocks) = blocks {
-            for (s, section) in sections.iter().enumerate() {
-                for y in 0..16 {
-                    for z in 0..16 {
-                        for x in 0..16 {
-                            blocks[self.block_index(ox, oz, s, x, y, z)] =
-                                u32::from(section.block(x as u32, y as u32, z as u32));
-                        }
-                    }
-                }
-            }
-        }
-        for (s, section) in sections.iter().enumerate() {
-            for y in 0..4 {
-                for z in 0..4 {
-                    for x in 0..4 {
-                        biomes[self.biome_index(ox, oz, s, x, y, z)] =
-                            u32::from(section.biome(x as u32, y as u32, z as u32));
-                    }
-                }
-            }
-        }
-    }
-
-    /// Whether the arrays differ from the chunk at offset `ox`, `oz` (in valid entries).
-    fn differs(
-        &self,
-        chunk: &Chunk,
-        ox: usize,
-        oz: usize,
-        blocks: &[u32],
-        biomes: &[u32],
-        biome_count: usize,
-    ) -> bool {
-        let sections = &chunk.sections()[..chunk.sections().len().min(self.height / 16)];
-        for (s, section) in sections.iter().enumerate() {
-            for y in 0..16 {
-                for z in 0..16 {
-                    for x in 0..16 {
-                        let state = blocks[self.block_index(ox, oz, s, x, y, z)];
-                        if valid_state(state)
-                            .is_some_and(|id| id != section.block(x as u32, y as u32, z as u32))
-                        {
-                            return true;
-                        }
-                    }
-                }
-            }
-            for y in 0..4 {
-                for z in 0..4 {
-                    for x in 0..4 {
-                        let biome = biomes[self.biome_index(ox, oz, s, x, y, z)];
-                        if valid_biome(biome, biome_count)
-                            .is_some_and(|id| id != section.biome(x as u32, y as u32, z as u32))
-                        {
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
-        false
-    }
-
-    /// Writes the arrays into the chunk at offset `ox`, `oz`: changed valid entries, blocks
-    /// equal to `skip` left alone.
-    #[allow(clippy::too_many_arguments, reason = "hot path: plain inputs")]
-    fn write(
-        &self,
-        chunk: &mut Chunk,
-        ox: usize,
-        oz: usize,
-        blocks: Option<&[u32]>,
-        biomes: &[u32],
-        skip: Option<u32>,
-        biome_count: usize,
-    ) {
-        let count = chunk.sections().len().min(self.height / 16);
-        for s in 0..count {
-            for y in 0..4 {
-                for z in 0..4 {
-                    for x in 0..4 {
-                        let Some(id) =
-                            valid_biome(biomes[self.biome_index(ox, oz, s, x, y, z)], biome_count)
-                        else {
-                            continue;
-                        };
-                        let (x, y, z) = (x as u32, y as u32, z as u32);
-                        if chunk.sections()[s].biome(x, y, z) != id {
-                            chunk.section_mut(s).biomes_mut().set_at(x, y, z, id);
-                        }
-                    }
-                }
-            }
-        }
-        let Some(blocks) = blocks else {
-            return;
-        };
-        // A section at a time, the heightmaps once: as `set_block` on each block in this order.
-        let mut any = false;
-        for s in 0..count {
-            any |= chunk.write_section_blocks(s, |entry| {
-                let (x, z, y) = (entry & 15, (entry >> 4) & 15, entry >> 8);
-                let state = blocks[self.block_index(ox, oz, s, x, y, z)];
-                if Some(state) == skip {
-                    return None;
-                }
-                valid_state(state)
+        dimension: &str,
+        generator: &str,
+        what: String,
+    ) -> MissingGeneratorGuard {
+        let mut parts = generator.split(':');
+        let host = parts.next().unwrap_or_default().to_owned();
+        let plugin = parts
+            .next()
+            .filter(|p| !p.is_empty())
+            .map_or_else(|| host.clone(), str::to_owned);
+        self.inner
+            .generator_failures
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(GeneratorFailure {
+                plugin,
+                host,
+                world: dimension.to_owned(),
+                what,
             });
-        }
-        if any {
-            chunk.prime_live_heightmaps();
+        MissingGeneratorGuard {
+            host: Arc::clone(&self.inner),
+            world: dimension.to_owned(),
         }
     }
-}
 
-/// A plugin's block state id, if it names one.
-fn valid_state(state: u32) -> Option<u16> {
-    u16::try_from(state)
-        .ok()
-        .filter(|&id| BlockState(id).is_valid())
-}
-
-/// A plugin's biome id, if the world has it.
-fn valid_biome(biome: u32, count: usize) -> Option<u16> {
-    u16::try_from(biome)
-        .ok()
-        .filter(|&id| usize::from(id) < count)
+    /// The plugin world generators that failed and whose worlds are still loaded, in the
+    /// order they failed.
+    pub fn generator_failures(&self) -> Vec<GeneratorFailure> {
+        self.inner
+            .generator_failures
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
 }
 
 /// A chunk populator of a plugin ([`PopulatorSpec`]): runs on generated chunks
@@ -1094,20 +463,24 @@ impl PluginPopulator {
         self.plugin.id()
     }
 
-    /// Populates chunks: `chunks` holds per chunk its position and its block state ids
+    /// Populates chunks: `chunks` holds per chunk its position (x, z) and its block state ids
     /// (`((y - min_y) * 16 + z) * 16 + x`), changed in place. Returns `false` when the plugin
     /// failed or is disabled (the chunks keep what it wrote before).
-    pub fn populate(&self, world: &WorldInfo, chunks: &mut [(ChunkPos, Vec<u32>)]) -> bool {
+    pub fn populate(
+        &self,
+        world: &GeneratorWorld<'_>,
+        chunks: &mut [([i32; 2], Vec<u32>)],
+    ) -> bool {
         if chunks.is_empty() {
             return true;
         }
-        let info = gen_world(world, "", "", &[]);
+        let info = gen_world(world, &[]);
         let records: Vec<GenChunk> = chunks
             .iter_mut()
-            .map(|(pos, blocks)| GenChunk {
+            .map(|([x, z], blocks)| GenChunk {
                 size: abi::size_of::<GenChunk>(),
-                x: pos.x,
-                z: pos.z,
+                x: *x,
+                z: *z,
                 radius: 0,
                 min_y: world.min_y,
                 height: world.height,
@@ -1138,20 +511,4 @@ pub(crate) fn valid_generator_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn structure_pieces_come_only_with_the_decorations() {
-        assert!(feature_steps(gen_step::STRUCTURES | gen_step::BIOMES).is_none());
-        assert!(feature_steps(0).is_none());
-        let only_features = feature_steps(gen_step::DECORATIONS).unwrap_or(FeatureSteps::ALL);
-        assert!(only_features.features && !only_features.structures);
-        let both = feature_steps(gen_step::DECORATIONS | gen_step::STRUCTURES)
-            .unwrap_or(FeatureSteps::ALL);
-        assert!(both.features && both.structures);
-    }
 }

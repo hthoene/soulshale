@@ -5,8 +5,8 @@
 //! 1. discovers and validates the packages in `plugins/` and calls their `load` before the
 //!    worlds exist ([`PluginHost::load`]), so plugins can register commands, events and slot
 //!    providers;
-//! 2. adds the plugins' commands to the command tree ([`PluginHost::register_commands`]) and
-//!    hands their providers to the slots ([`PluginHost::take_chunk_generator`]);
+//! 2. hands the plugins' command trees to the server ([`PluginHost::command_trees`]) and
+//!    hands their generators to the server ([`PluginHost::take_chunk_generator`]);
 //! 3. enables them once the server runs ([`PluginHost::enable_all`]), fires events at the
 //!    server's hook points, runs scheduled tasks on their owners, and disables them at
 //!    shutdown.
@@ -21,6 +21,7 @@
 pub mod api;
 mod children;
 mod commands;
+mod console;
 mod context;
 pub mod crash;
 mod entry;
@@ -30,6 +31,7 @@ mod goals;
 pub mod loader;
 mod packets;
 mod permissions;
+mod pins;
 mod registry;
 mod restart;
 mod scheduler;
@@ -45,16 +47,20 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, Weak};
 
 use soulshale_abi::{self as abi, Status, status};
-use soulshale_protocol::text::style;
 
-pub use commands::{Arg, ArgValue, SUGGEST_PREFIX, Sender};
+pub use commands::{Arg, ArgValue, CommandNode, CommandTree, SUGGEST_PREFIX, Sender};
 pub use events::{
     GameEvent, InteractTarget, LoginOutcome, NewText, PlaceFacts, PlayerDeath, TextDecision,
 };
-pub use generator::PluginPopulator;
-pub use generator::{GeneratorFailure, NamedGenerator, PluginGeneratorProvider};
+pub use generator::{
+    GeneratorFailure, GeneratorInstance, GeneratorProvider, GeneratorWorld, MissingGeneratorGuard,
+    PluginPopulator,
+};
 pub use goals::PluginGoal;
 pub use loader::{Manifest, Threading};
+pub use packets::{
+    Around, PacketInterest, PacketProtocol, PacketStage, Peer, Protocol, Verdict, packet_id,
+};
 pub use restart::{MANAGER_SERVICE, ManagerRequest, ManagerTable, RestartDone, manager_op};
 pub use scheduler::{ChunkRequest, ChunkRequestDone};
 use serial_lock::SerialLock;
@@ -243,6 +249,12 @@ pub struct Settings {
     pub data_version: i32,
     /// Provides Mojang's server jar (`vanilla_server_jar`); `None` when the server has none.
     pub server_jar: Option<ServerJar>,
+    /// The server's packet protocol for packet listeners; `None` refuses them
+    /// ([`PacketProtocol`]).
+    pub packet_protocol: Option<Protocol>,
+    /// The data-driven registries plugins may change in `load` (`data.modify_registry`), e.g.
+    /// `minecraft:worldgen/biome`; empty refuses every change.
+    pub data_registries: Vec<String>,
 }
 
 /// Returns the path of Mojang's server jar, downloading it first when needed.
@@ -594,7 +606,24 @@ pub struct PluginHost {
     inner: Arc<Inner>,
 }
 
+/// A [`PluginHost`] that does not keep it alive (for the server's network layer, which the
+/// host's server keeps alive in turn).
+#[derive(Clone, Debug)]
+pub struct WeakPluginHost(Weak<Inner>);
+
+impl WeakPluginHost {
+    /// The host, unless it is gone.
+    pub fn upgrade(&self) -> Option<PluginHost> {
+        self.0.upgrade().map(|inner| PluginHost { inner })
+    }
+}
+
 impl PluginHost {
+    /// A handle that does not keep the host alive.
+    pub fn downgrade(&self) -> WeakPluginHost {
+        WeakPluginHost(Arc::downgrade(&self.inner))
+    }
+
     /// A host without plugins.
     pub fn empty() -> PluginHost {
         Self::new(PathBuf::new(), Settings::default())
@@ -606,6 +635,7 @@ impl PluginHost {
             .iter()
             .position(|w| w.strong_count() == 0)
             .unwrap_or(hosts.len());
+        let packets = packets::Packets::new(settings.packet_protocol.clone().map(|p| p.0));
         let inner = Arc::new(Inner {
             index: u16::try_from(index).unwrap_or(u16::MAX),
             dir,
@@ -617,7 +647,7 @@ impl PluginHost {
             restarting: AtomicU32::new(0),
             restart: restart::Restart::default(),
             events: events::Events::default(),
-            packets: packets::Packets::default(),
+            packets,
             commands: commands::Commands::default(),
             permission: RwLock::new(None),
             permission_defaults: RwLock::new(HashMap::new()),
@@ -634,10 +664,6 @@ impl PluginHost {
             tick: AtomicU64::new(0),
             dev_copies: AtomicU32::new(0),
         });
-        inner
-            .packets
-            .tap
-            .install(Arc::new(packets::Bridge(Arc::downgrade(&inner))));
         if index == hosts.len() {
             hosts.push(Arc::downgrade(&inner));
         } else if let Some(slot) = hosts.get_mut(index) {
@@ -674,7 +700,7 @@ impl PluginHost {
             .map_or(0, |d| d.as_secs());
         let crashed = crash::review(dir, &installed, now, host.inner.settings.skip_crashed);
         let file = dir.join(crash::CRASH_FILE);
-        let pins = parse_pins(&host.inner.settings.pins);
+        let pins = pins::parse(&host.inner.settings.pins);
         for package in packages {
             let id = package.manifest.id.clone();
             if host.inner.settings.skip.contains(&id) {
@@ -714,7 +740,7 @@ impl PluginHost {
                 ),
                 None => {}
             }
-            if let Some(refused) = pin_refusal(&pins, &id, &package.sha256) {
+            if let Some(refused) = pins::refusal(&pins, &id, &package.sha256) {
                 log::error!("Skipping plugin {id}: {refused}");
                 host.failed(&package, &refused);
                 continue;
@@ -777,7 +803,7 @@ impl PluginHost {
         }
         log::info!(
             "Loading plugin {} {} (SHA-256 {})",
-            style::console(style::NAME, &manifest.id),
+            crate::console::name(&manifest.id),
             manifest.version,
             package.sha256
         );
@@ -945,8 +971,8 @@ impl PluginHost {
             if result == status::OK {
                 log::info!(
                     "{} plugin {} {}",
-                    style::console(style::SUCCESS, "Enabled"),
-                    style::console(style::NAME, plugin.id()),
+                    crate::console::success("Enabled"),
+                    crate::console::name(plugin.id()),
                     plugin.manifest.version
                 );
             } else if result != status::DISABLED {
@@ -1009,7 +1035,7 @@ impl PluginHost {
             .find(|p| p.manifest.id == id)
             .ok_or_else(|| format!("the package of {id} is gone"))?;
         if let Some(refused) =
-            pin_refusal(&parse_pins(&self.inner.settings.pins), id, &package.sha256)
+            pins::refusal(&pins::parse(&self.inner.settings.pins), id, &package.sha256)
         {
             return Err(refused);
         }
@@ -1248,23 +1274,6 @@ fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
 }
 
-/// Why `plugins.pins` refuses package `id` with the library hash `sha256`: once pins are set,
-/// only listed packages with their pinned hash load.
-fn pin_refusal(pins: &HashMap<&str, &str>, id: &str, sha256: &str) -> Option<String> {
-    if pins.is_empty() {
-        return None;
-    }
-    match pins.get(id) {
-        Some(pin) if pin.eq_ignore_ascii_case(sha256) => None,
-        Some(pin) => Some(format!(
-            "its SHA-256 {sha256} does not match the pin {pin} (plugins.pins)"
-        )),
-        None => Some(format!(
-            "it is not listed in plugins.pins (SHA-256 {sha256}); only pinned plugins load"
-        )),
-    }
-}
-
 /// Collects bytes into the `Vec<u8>` behind `state` (a plugin's saved state).
 unsafe extern "C" fn collect_bytes(state: *mut std::ffi::c_void, data: abi::Bytes) {
     let _ = std::panic::catch_unwind(|| {
@@ -1277,13 +1286,6 @@ unsafe extern "C" fn collect_bytes(state: *mut std::ffi::c_void, data: abi::Byte
             out.extend_from_slice(unsafe { std::slice::from_raw_parts(data.ptr, data.len) });
         }
     });
-}
-
-fn parse_pins(pins: &str) -> HashMap<&str, &str> {
-    pins.split(',')
-        .filter_map(|p| p.split_once('='))
-        .map(|(id, sha)| (id.trim(), sha.trim()))
-        .collect()
 }
 
 #[cfg(test)]
