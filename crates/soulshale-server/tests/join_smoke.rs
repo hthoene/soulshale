@@ -106,6 +106,9 @@ struct Player {
     /// `test:walk` came in an advancements update (it may arrive while waiting for other
     /// packets: the `location` trigger runs every 20 ticks).
     walk_added: bool,
+    /// The advancements of the first, resetting advancements update (it comes with the
+    /// level tick after joining and may arrive while the join still waits for chunks).
+    reset_added: Option<Vec<String>>,
     /// An advancement was announced in chat.
     announced: bool,
     /// While set, it sends this position every tick like a real client: the server pairs
@@ -151,6 +154,10 @@ impl Player {
                 ClientboundPlay::Disconnect(d) => panic!("kicked: {}", d.reason.plain()),
                 ClientboundPlay::UpdateAdvancements(u) => {
                     self.walk_added |= u.added.iter().any(|e| e.id.as_str() == "test:walk");
+                    if u.reset {
+                        self.reset_added =
+                            Some(u.added.iter().map(|e| e.id.as_str().to_owned()).collect());
+                    }
                 }
                 _ => {}
             }
@@ -189,6 +196,7 @@ fn connect(opener: &VirtualOpener, name: &str) -> Player {
         uuid: uuid.0,
         commands: Vec::new(),
         walk_added: false,
+        reset_added: None,
         announced: false,
         idle: None,
         last_idle: Instant::now(),
@@ -416,13 +424,16 @@ fn two_players_join_see_each_other_and_rejoin() {
     let rejoined = join(&mut alice_again);
     assert_eq!(rejoined, target);
     // Her advancements were saved and come back with the first, resetting update.
-    alice_again.until("saved advancements", |p| match p {
-        ClientboundPlay::UpdateAdvancements(u) if u.reset => {
-            assert!(u.added.iter().any(|e| e.id.as_str() == "test:a"));
-            Some(())
-        }
-        _ => None,
-    });
+    if alice_again.reset_added.is_none() {
+        alice_again.until("saved advancements", |p| {
+            matches!(p, ClientboundPlay::UpdateAdvancements(u) if u.reset).then_some(())
+        });
+    }
+    let saved = alice_again.reset_added.as_deref().unwrap_or_default();
+    assert!(
+        saved.iter().any(|id| id == "test:a"),
+        "saved advancements: {saved:?}"
+    );
     sees_spawn(&mut b, alice_again.uuid);
 
     handle.stop();
