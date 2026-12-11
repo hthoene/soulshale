@@ -13,14 +13,23 @@
 //!
 //! Chunk data and light (`level_chunk_with_light`, `light_update`, `chunks_biomes`) are
 //! compared by length and 64-bit FNV-1a hash of id and body (`<packet>:<id hex>#<length>:<hash
-//! hex>`): exact as well, without the bodies in the goldens.
+//! hex>`): exact as well, without the bodies in the goldens; a light update adds its chunk
+//! (`@<x>,<z>`). `SOULSHALE_WIRE_RAW=1` keeps the bodies whole on both sides (for a look at a
+//! difference; the goldens must be recorded with it as well).
 //!
 //! What differs between two runs of the same server by itself is set to fixed values, field by
-//! field, on both sides; nothing else is left out or reordered but the chunks of a batch:
+//! field, on both sides; nothing else is left out or reordered but the chunks of a batch and
+//! the chunks of a tick's block broadcast:
 //!
 //! - consecutive `level_chunk_with_light` packets are compared as a set (sorted by their
 //!   line): a batch sends the chunks nearest to the player first, and equally near ones in no
 //!   defined order (Vanilla: hash set order; Soulshale: the order its parallel jobs finish);
+//! - a run of broadcast packets (`light_update`, `block_update`, `section_blocks_update`,
+//!   `block_entity_data`) is compared chunk by chunk in chunk order, each chunk's packets in
+//!   the order sent: Vanilla broadcasts the changed chunks in identity hash order;
+//! - the recorder writes the heightmaps of a chunk packet in type order and the attributes of
+//!   `update_attributes` in id order: Vanilla collects them in hash maps and sets keyed by
+//!   identity, whose order changes from run to run;
 //!
 //! - the seeds of `sound` and `sound_entity` (their last 8 bytes) are 0: both servers draw them
 //!   from a random of their own that nothing seeds (the client picks a sound's variant by it);
@@ -42,7 +51,7 @@
 //! matches now is reported (remove it), without failing, since a stream that matches only on
 //! some runs must not fail others. `SOULSHALE_PACKET_DIVERGENCES=write` writes the ticks that
 //! differ into the scenario's file instead (`add`: adds them to those listed), keeping its
-//! cause; `SOULSHALE_WIRE_DUMP=<dir>` writes both streams of a failing scenario as
+//! cause; `SOULSHALE_WIRE_DUMP=<dir>` writes both streams of each scenario (serial run) as
 //! `<scenario>.vanilla` and `<scenario>.soulshale` (`<tick> <line>` each) into `<dir>`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -170,13 +179,25 @@ impl Wire {
         for packet in packets {
             let text = match packet {
                 Recorded::Raw(p) => match id_of(p) {
-                    Some((id, at)) if DIGESTED.contains(&id) => format!(
-                        "{}:{}#{}:{:016x}",
-                        name_of(id),
-                        hex(&p[..at]),
-                        p.len(),
-                        fnv(p)
-                    ),
+                    Some((id, at))
+                        if DIGESTED.contains(&id)
+                            && std::env::var_os("SOULSHALE_WIRE_RAW").is_none() =>
+                    {
+                        let mut text = format!(
+                            "{}:{}#{}:{:016x}",
+                            name_of(id),
+                            hex(&p[..at]),
+                            p.len(),
+                            fnv(p)
+                        );
+                        if id == ids::LIGHT_UPDATE {
+                            let mut r = Reader::new(&p[at..]);
+                            if let (Ok(x), Ok(z)) = (r.varint(), r.varint()) {
+                                let _ = write!(text, "@{x},{z}");
+                            }
+                        }
+                        text
+                    }
                     Some((id, _)) => format!("{}:{}", name_of(id), hex(&self.normalise(p))),
                     None => format!("?:{}", hex(p)),
                 },
@@ -199,10 +220,74 @@ impl Wire {
         if chunks < texts.len() {
             texts[chunks..].sort_unstable();
         }
+        sort_broadcasts(&mut texts);
         if std::mem::replace(&mut self.joined, true) {
             texts
         } else {
             Vec::new()
+        }
+    }
+}
+
+/// The packets a chunk broadcasts its changes with (`ChunkHolder.broadcastChanges`).
+const BROADCAST: [&str; 4] = [
+    "light_update:",
+    "block_update:",
+    "section_blocks_update:",
+    "block_entity_data:",
+];
+
+/// The chunk of a [`BROADCAST`] line: the position after `@` of a light update, else the
+/// block or section position the body starts with.
+fn broadcast_chunk(line: &str) -> Option<(i32, i32)> {
+    if line.starts_with("light_update:") {
+        let (x, z) = line.rsplit_once('@')?.1.split_once(',')?;
+        return Some((x.parse().ok()?, z.parse().ok()?));
+    }
+    let bytes = crate::trace::unhex(line.split_once(':')?.1)?;
+    let (_, at) = id_of(&bytes)?;
+    let long = i64::from_be_bytes(bytes.get(at..at + 8)?.try_into().ok()?);
+    // `SectionPos.asLong` or `BlockPos.asLong`.
+    let (x, z) = if line.starts_with("section_blocks_update:") {
+        (long >> 42, (long << 22) >> 42)
+    } else {
+        ((long >> 38) >> 4, ((long << 26) >> 38) >> 4)
+    };
+    Some((i32::try_from(x).ok()?, i32::try_from(z).ok()?))
+}
+
+/// Puts the chunks' broadcasts of a tick in chunk order: Vanilla broadcasts the chunks with
+/// changes in the order of a set of their holders by identity hash, which changes from run to
+/// run. A chunk's packets (its light update first, then its sections, each with its block
+/// entities) stay together and in their order.
+fn sort_broadcasts(texts: &mut [String]) {
+    let mut i = 0;
+    while i < texts.len() {
+        if !BROADCAST.iter().any(|p| texts[i].starts_with(p)) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < texts.len() && BROADCAST.iter().any(|p| texts[i].starts_with(p)) {
+            i += 1;
+        }
+        // The run's chunk groups: a new one at a light update or another chunk.
+        let mut groups: Vec<ChunkGroup> = Vec::new();
+        for line in &texts[start..i] {
+            let chunk = broadcast_chunk(line);
+            match groups.last_mut() {
+                Some((c, lines)) if *c == chunk && !line.starts_with("light_update:") => {
+                    lines.push(line.clone());
+                }
+                _ => groups.push((chunk, vec![line.clone()])),
+            }
+        }
+        groups.sort_by_key(|(chunk, _)| *chunk);
+        for (slot, line) in texts[start..i]
+            .iter_mut()
+            .zip(groups.into_iter().flat_map(|(_, lines)| lines))
+        {
+            *slot = line;
         }
     }
 }
@@ -227,6 +312,9 @@ impl Wires {
         out
     }
 }
+
+/// A chunk's packets in a broadcast run (`None`: packets of no chunk).
+type ChunkGroup = (Option<(i32, i32)>, Vec<String>);
 
 /// The ticks whose streams differ between `expected` and `actual`.
 fn differing(expected: &Trace, actual: &Trace) -> BTreeSet<u32> {
@@ -372,6 +460,9 @@ pub fn check(
     let known = known(&path)?;
     let mut ticks = differing(expected, serial);
     ticks.extend(differing(expected, parallel));
+    if let Ok(dir) = std::env::var("SOULSHALE_WIRE_DUMP") {
+        dump(&dir, &scenario.name, expected, serial);
+    }
     match std::env::var("SOULSHALE_PACKET_DIVERGENCES").as_deref() {
         Ok(mode @ ("write" | "add")) => {
             let cause = known.as_ref().map_or("", |k| k.0.as_str());

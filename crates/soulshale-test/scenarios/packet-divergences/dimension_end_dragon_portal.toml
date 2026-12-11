@@ -1,3 +1,3 @@
 # Ticks whose packet stream differs from Vanilla's (soulshale-test packet_stream.rs).
-cause = "chunk data (Vanilla sends one more light array per flat chunk) and batch sizes; entity data (Soulshale sends full values where Vanilla sends the dirty ones); attribute modifiers (Soulshale leaves out base and equipment modifiers); recipes and advancements after the join (harness); also commands, player_abilities, player_position, post_effects, respawn, set_chunk_cache_center, system_chat, update_advancements"
+cause = "chunk loading and sending (other chunks per batch or tick); entity data, attributes and effects (other values or ticks); advancement and recipe updates (other order or ticks); chat, command feedback and scoreboard (other order or content); respawn, dimension change and player state (other order or content)"
 ticks = "1-3"

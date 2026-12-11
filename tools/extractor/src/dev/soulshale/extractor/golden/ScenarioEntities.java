@@ -734,8 +734,13 @@ final class ScenarioEntities {
       clientbound.codec().encode(buf, typed);
       byte[] bytes = new byte[buf.readableBytes()];
       buf.readBytes(bytes);
+      if (typed.type().id().getPath().equals("level_chunk_with_light")) {
+        bytes = sortedHeightmaps(bytes);
+      } else if (typed.type().id().getPath().equals("update_attributes")) {
+        bytes = sortedAttributes(bytes);
+      }
       sb.append(i == 0 ? "\"" : ",\"");
-      if (DIGESTED_PACKETS.contains(typed.type().id().getPath())) {
+      if (DIGESTED_PACKETS.contains(typed.type().id().getPath()) && System.getenv("SOULSHALE_WIRE_RAW") == null) {
         int idLength = 1;
         while ((bytes[idLength - 1] & 0x80) != 0) {
           idLength++;
@@ -749,12 +754,91 @@ final class ScenarioEntities {
             .append(bytes.length)
             .append(':')
             .append(java.util.HexFormat.of().toHexDigits(hash));
+        // The chunk of a light update, to order the chunks' broadcasts of a tick.
+        if (typed
+            instanceof net.minecraft.network.protocol.game.ClientboundLightUpdatePacket light) {
+          sb.append('@').append(light.x()).append(',').append(light.z());
+        }
       } else {
         sb.append(java.util.HexFormat.of().formatHex(bytes));
       }
       sb.append('"');
     }
     sb.append(']');
+  }
+
+  /**
+   * A chunk packet (id and body) with its heightmaps in type order: the packet collects them
+   * into a hash map keyed by the type enum, whose identity hash codes change the order from run
+   * to run.
+   */
+  private static byte[] sortedHeightmaps(byte[] bytes) {
+    int[] at = {0};
+    readVarInt(bytes, at);
+    at[0] += 8;
+    int count = readVarInt(bytes, at);
+    int start = at[0];
+    java.util.TreeMap<Integer, byte[]> heightmaps = new java.util.TreeMap<>();
+    for (int i = 0; i < count; i++) {
+      int from = at[0];
+      int type = readVarInt(bytes, at);
+      int longs = readVarInt(bytes, at);
+      at[0] += longs * 8;
+      heightmaps.put(type, java.util.Arrays.copyOfRange(bytes, from, at[0]));
+    }
+    byte[] out = bytes.clone();
+    int to = start;
+    for (byte[] heightmap : heightmaps.values()) {
+      System.arraycopy(heightmap, 0, out, to, heightmap.length);
+      to += heightmap.length;
+    }
+    return out;
+  }
+
+  /**
+   * An attributes packet (id and body) with its attributes in id order: the entity collects the
+   * dirty ones in a hash set of instances, whose identity hash codes change the order from run
+   * to run.
+   */
+  private static byte[] sortedAttributes(byte[] bytes) {
+    int[] at = {0};
+    readVarInt(bytes, at);
+    readVarInt(bytes, at);
+    int count = readVarInt(bytes, at);
+    int start = at[0];
+    java.util.TreeMap<Integer, byte[]> attributes = new java.util.TreeMap<>();
+    for (int i = 0; i < count; i++) {
+      int from = at[0];
+      int attribute = readVarInt(bytes, at);
+      at[0] += 8;
+      int modifiers = readVarInt(bytes, at);
+      for (int m = 0; m < modifiers; m++) {
+        int length = readVarInt(bytes, at);
+        at[0] += length + 8;
+        readVarInt(bytes, at);
+      }
+      attributes.put(attribute, java.util.Arrays.copyOfRange(bytes, from, at[0]));
+    }
+    byte[] out = bytes.clone();
+    int to = start;
+    for (byte[] attribute : attributes.values()) {
+      System.arraycopy(attribute, 0, out, to, attribute.length);
+      to += attribute.length;
+    }
+    return out;
+  }
+
+  /** The VarInt at {@code at[0]}, moving it past. */
+  private static int readVarInt(byte[] bytes, int[] at) {
+    int value = 0;
+    int shift = 0;
+    byte b;
+    do {
+      b = bytes[at[0]++];
+      value |= (b & 0x7f) << shift;
+      shift += 7;
+    } while ((b & 0x80) != 0);
+    return value;
   }
 
   /** The chunk rate the scenario clients ask for ({@code chunk_batch_received}). */
@@ -842,6 +926,8 @@ final class ScenarioEntities {
     }
     boolean sneak = action.has("sneak") && action.get("sneak").getAsBoolean();
     p.setShiftKeyDown(sneak);
+    // `handlePlayerAction` and `handleUseItemOn` acknowledge the client's sequence (0).
+    p.connection.ackBlockChangesUpTo(0);
     if (attack) {
       p.gameMode.handleBlockBreakAction(
           pos,
@@ -950,12 +1036,15 @@ final class ScenarioEntities {
               byName.get(action.get("target").getAsString()),
               net.minecraft.world.InteractionHand.MAIN_HAND,
               net.minecraft.world.phys.Vec3.ZERO);
-      default ->
-          player.gameMode.useItem(
-              player,
-              player.level(),
-              player.getItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND),
-              net.minecraft.world.InteractionHand.MAIN_HAND);
+      default -> {
+        // `handleUseItem` acknowledges the client's sequence (0).
+        player.connection.ackBlockChangesUpTo(0);
+        player.gameMode.useItem(
+            player,
+            player.level(),
+            player.getItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND),
+            net.minecraft.world.InteractionHand.MAIN_HAND);
+      }
     }
   }
 
