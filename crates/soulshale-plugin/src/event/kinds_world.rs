@@ -1258,13 +1258,3 @@ impl EventKind for ServerBackupFinish {
     const KIND: u32 = abi::events::event::SERVER_BACKUP_FINISH;
     type Event<'a> = BackupEvent<'a>;
 }
-
-///  Since 1.9. Reserved, never sent: the server has no vanish of its own
-///  (`VanishEvent`).
-#[derive(Debug)]
-pub enum PlayerVanish {}
-
-impl EventKind for PlayerVanish {
-    const KIND: u32 = abi::events::event::PLAYER_VANISH;
-    type Event<'a> = VanishEvent<'a>;
-}

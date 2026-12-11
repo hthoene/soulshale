@@ -107,8 +107,7 @@ pub(crate) fn fire(
         | s::SERVER_RESTART_SCHEDULE
         | s::SERVER_RESTART_CANCEL
         | s::SERVER_BACKUP_START
-        | s::SERVER_BACKUP_FINISH
-        | s::PLAYER_VANISH => server(e, kind, c, conv, h),
+        | s::SERVER_BACKUP_FINISH => server(e, kind, c, conv, h),
         s::PLAYER_PRE_LOGIN => {
             record!(
                 h,
@@ -212,19 +211,8 @@ fn server(e: &mut GameEvent<'_>, kind: u32, c: &mut bool, conv: &mut Conv, h: Ha
                 }
             );
         }
-        s::SERVER_BACKUP_START | s::SERVER_BACKUP_FINISH => {
-            record!(h, c, kind, ev::BackupEvent { path: text, ok: on });
-        }
         _ => {
-            record!(
-                h,
-                c,
-                kind,
-                ev::VanishEvent {
-                    player: u(e.player),
-                    vanished: on
-                }
-            );
+            record!(h, c, kind, ev::BackupEvent { path: text, ok: on });
         }
     }
 }

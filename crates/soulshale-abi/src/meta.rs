@@ -399,7 +399,6 @@ pub const EVENT_RECORDS: &[EventRecord] = &[
     record(event::SERVER_RESTART_CANCEL, "RestartEvent"),
     record(event::SERVER_BACKUP_START, "BackupEvent"),
     record(event::SERVER_BACKUP_FINISH, "BackupEvent"),
-    record(event::PLAYER_VANISH, "VanishEvent"),
 ];
 
 const fn record(kind: u32, record: &'static str) -> EventRecord {

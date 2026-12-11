@@ -210,7 +210,6 @@ typedef struct SsMaintenanceEvent SsMaintenanceEvent;
 typedef struct SsRestartEvent SsRestartEvent;
 typedef struct SsBackupEvent SsBackupEvent;
 typedef struct SsPregenEvent SsPregenEvent;
-typedef struct SsVanishEvent SsVanishEvent;
 typedef struct SsCommandNode SsCommandNode;
 typedef struct SsCommandSpec SsCommandSpec;
 typedef struct SsSender SsSender;
@@ -6327,24 +6326,6 @@ struct SsPregenEvent {
 };
 
 /**
- * Since 1.9. `PLAYER_VANISH` (reserved, never sent).
- */
-struct SsVanishEvent {
-    /**
-     * Header; cancellable: the player stays as it is.
-     */
-    SsEventHeader header;
-    /**
-     * The player.
-     */
-    SsUuid player;
-    /**
-     * Whether it vanishes (false: it is shown again).
-     */
-    SsBool vanished;
-};
-
-/**
  * One node of a command tree.
  */
 struct SsCommandNode {
@@ -9615,7 +9596,7 @@ struct SsData {
 /* Tier: core. */
 #define SS_EVENTS_NAME "soulshale.events"
 #define SS_EVENTS_MAJOR 1
-#define SS_EVENTS_MINOR 25
+#define SS_EVENTS_MINOR 26
 struct SsEvents {
     uint32_t size;
     uint16_t major;
@@ -10172,7 +10153,7 @@ struct SsBossBars {
 /* Tier: core. */
 #define SS_SERVER_NAME "soulshale.server"
 #define SS_SERVER_MAJOR 1
-#define SS_SERVER_MINOR 5
+#define SS_SERVER_MINOR 6
 struct SsServer {
     uint32_t size;
     uint16_t major;
@@ -10285,17 +10266,6 @@ struct SsServer {
      */
     /* Tier: extension. */
     SsStatus (*cancel_pregen)(SsPluginId plugin, SsWorldHandle world, SsBool *out);
-    /**
-     * Since 1.2. Reserved: the server has no vanish of its own (plugins hide players
-     * with `players.set_entity_hidden`); always false.
-     */
-    /* Tier: extension. */
-    SsStatus (*vanished)(SsPluginId plugin, SsUuid player, SsBool *out);
-    /**
-     * Since 1.2. Reserved: the server has no vanish of its own; `status::UNSUPPORTED`.
-     */
-    /* Tier: extension. */
-    SsStatus (*set_vanished)(SsPluginId plugin, SsUuid player, SsBool vanished);
     /**
      * Since 1.3. The durations of the last 100 ticks in nanoseconds
      * (`MinecraftServer.tickTimesNanos`, Paper's `getTickTimes`): entry `tick % 100` is
@@ -12406,7 +12376,6 @@ struct SsWorldgen {
 #define SS_EVENT_SERVER_RESTART_CANCEL 2563u
 #define SS_EVENT_SERVER_BACKUP_START 2564u
 #define SS_EVENT_SERVER_BACKUP_FINISH 2565u
-#define SS_EVENT_PLAYER_VANISH 2566u
 #define SS_EVENT_FIRST_CUSTOM 65536u
 
 /**
