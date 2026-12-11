@@ -344,7 +344,14 @@ impl ServerWorld {
                 }))
                 .map_err(|e| e.to_string())?;
         }
-        let server = builder.start().map_err(|e| e.to_string())?;
+        let mut server = builder.start().map_err(|e| e.to_string())?;
+        // The recorder's flat world (`isFlatWorld`) and the sea levels of its generators: flat
+        // ones -63, the normal overworld of a snapshot 63, the normal End 0.
+        server.set_generator_info(!normal_overworld, |dimension| match dimension {
+            OVERWORLD if normal_overworld => 63,
+            END if normal_end => 0,
+            _ => -63,
+        });
         if spec.profile == "vanilla" {
             crate::assert_vanilla_profile(server.config().profile);
         } else if server.config().profile.to_string() != spec.profile {
@@ -622,17 +629,14 @@ impl ServerWorld {
             .player_by_uuid(uuid)
             .ok_or("the scenario player did not join")?;
         let pos = Vec3::new(spec.pos[0], spec.pos[1], spec.pos[2]);
-        // `snapTo` with head and body facing the yaw; the server moves the player (it has no
-        // client).
-        soulshale_game::player::movement::teleport_within_world(
-            &mut overworld.entities,
-            id,
-            pos,
-            spec.rot[0],
-            spec.rot[1],
-            0,
-        );
+        // `snapTo` with head and body facing the yaw: the player moves without a teleport
+        // packet (the join's teleport ids stay Vanilla's).
+        if let Some(p) = overworld.entities.player_mut(id) {
+            p.connection.movement.reset_position(pos);
+            p.survival.teleported();
+        }
         if let Some(mut e) = overworld.entities.store.get_mut(id) {
+            e.set_pos(pos);
             e.set_rot(soulshale_world::entity::Rotation {
                 y_rot: spec.rot[0],
                 x_rot: spec.rot[1],
@@ -662,6 +666,11 @@ impl ServerWorld {
         if let Some(p) = overworld.entities.player_mut(id) {
             // A client player moves by its packets.
             p.survival.simulate_movement = !spec.client;
+            // The recorder's player joins in the world's game mode (creative) and is then set
+            // to the scenario's (`previousPlayerGameType`).
+            if p.game_mode != soulshale_config::GameMode::Creative {
+                p.previous_game_mode = Some(soulshale_config::GameMode::Creative);
+            }
             for (slot, item, count) in &spec.inventory {
                 let item = soulshale_data::item::ItemId::by_name(item)
                     .ok_or_else(|| format!("unknown item {item}"))?;

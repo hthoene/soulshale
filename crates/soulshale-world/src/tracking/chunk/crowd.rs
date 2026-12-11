@@ -295,6 +295,7 @@ impl Crowd {
                 x_rot: unpack_degrees(sync.x_rot),
                 y_head_rot: unpack_degrees(sync.y_head_rot),
                 on_ground,
+                step: None,
             };
             out.push(id, network_id, update, span);
             out.push(id, network_id, EntityUpdate::HeadRot(sync.y_head_rot), span);
@@ -337,12 +338,14 @@ impl Crowd {
                     y_rot,
                     x_rot,
                     on_ground,
+                    step: None,
                 }),
                 Some(((dx, dy), dz)) => Some(EntityUpdate::Pos {
                     dx,
                     dy,
                     dz,
                     on_ground,
+                    step: None,
                 }),
                 None => Some(EntityUpdate::Sync {
                     pos,
@@ -351,6 +354,7 @@ impl Crowd {
                     x_rot: rot.x_rot,
                     y_head_rot: rot.y_head_rot,
                     on_ground,
+                    step: None,
                 }),
             };
             let head =
@@ -377,6 +381,7 @@ impl Crowd {
                 x_rot: unpack_degrees(x_rot),
                 y_head_rot: unpack_degrees(y_head_rot),
                 on_ground,
+                step: None,
             };
             out.push(id, network_id, update, span);
             out.push(id, network_id, EntityUpdate::HeadRot(y_head_rot), span);

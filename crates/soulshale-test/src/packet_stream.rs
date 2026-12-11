@@ -27,9 +27,9 @@
 //! - a run of broadcast packets (`light_update`, `block_update`, `section_blocks_update`,
 //!   `block_entity_data`) is compared chunk by chunk in chunk order, each chunk's packets in
 //!   the order sent: Vanilla broadcasts the changed chunks in identity hash order;
-//! - the recorder writes the heightmaps of a chunk packet in type order and the attributes of
-//!   `update_attributes` in id order: Vanilla collects them in hash maps and sets keyed by
-//!   identity, whose order changes from run to run;
+//! - the recorder writes the heightmaps of a chunk packet in type order, the attributes of
+//!   `update_attributes` and the clocks of `set_time` in id order: Vanilla collects them in
+//!   hash maps and sets keyed by identity, whose order changes from run to run;
 //!
 //! - the seeds of `sound` and `sound_entity` (their last 8 bytes) are 0: both servers draw them
 //!   from a random of their own that nothing seeds (the client picks a sound's variant by it);

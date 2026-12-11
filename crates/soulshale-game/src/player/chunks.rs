@@ -5,6 +5,7 @@
 //! Per player the work is bounded: a view change touches only the chunks entering or leaving,
 //! and one tick sends at most the client's desired batch size (at most 64 chunks).
 
+use soulshale_base::java_long_set::{JavaLongSet, least_k};
 use std::sync::Arc;
 
 use soulshale_base::ChunkPos;
@@ -146,6 +147,9 @@ fn distance_squared(a: ChunkPos, b: ChunkPos) -> i32 {
 pub struct PlayerChunks {
     view: Option<ChunkView>,
     pending: FxHashSet<ChunkPos>,
+    /// The pending chunks that are ready, as Vanilla's `pendingChunks` holds them: its order
+    /// breaks the ties between chunks as near.
+    ordered: JavaLongSet,
     /// Pending chunks the client still has from an earlier send ([`PlayerChunks::resend`]).
     refreshing: FxHashSet<ChunkPos>,
     memory_connection: bool,
@@ -190,6 +194,7 @@ impl PlayerChunks {
         PlayerChunks {
             view: None,
             pending: FxHashSet::default(),
+            ordered: JavaLongSet::new(),
             refreshing: FxHashSet::default(),
             memory_connection,
             all_at_once: memory_connection,
@@ -390,6 +395,7 @@ impl PlayerChunks {
         self.view = None;
         self.motion = (0, 0);
         self.pending.clear();
+        self.ordered = JavaLongSet::new();
         self.refreshing.clear();
         self.sent_radius = None;
         self.sent_light.clear();
@@ -400,6 +406,7 @@ impl PlayerChunks {
         self.sent_radius = None;
         // A chunk waiting to go out again is still on the client.
         let refreshing = !self.refreshing.is_empty() && self.refreshing.remove(&pos);
+        self.ordered.remove(pos.as_long());
         if !self.pending.remove(&pos) || refreshing {
             sink.send(&ForgetLevelChunk { pos: pos.as_long() });
             self.report(pos, false);
@@ -480,13 +487,9 @@ impl PlayerChunks {
         let center = self.focus().unwrap_or(view.center);
         // The quota is at most 64 here.
         let mut max = usize::try_from(soulshale_base::math::floor_f(self.batch_quota)).unwrap_or(0);
+        self.order_ready(source);
         let chosen = &mut self.scratch;
-        chosen.extend(
-            self.pending
-                .iter()
-                .copied()
-                .filter(|&pos| source.is_ready(pos)),
-        );
+        chosen.extend(self.ordered.iter().map(ChunkPos::from_long));
         // Before the client's first answer: everything ready around the spawn at once.
         let first = self.max_unacknowledged_batches == 1;
         if self.fast_fill && first {
@@ -500,11 +503,37 @@ impl PlayerChunks {
         }
         let key = |pos: &ChunkPos| distance_squared(center, *pos);
         if !self.all_at_once && chosen.len() > max {
-            // The `max` nearest in linear time, then only those sorted.
-            chosen.select_nth_unstable_by_key(max, key);
-            chosen.truncate(max);
+            // `Comparators.least`: the `max` nearest, ties as the selection leaves them.
+            let least = least_k(chosen.iter().copied(), max, key);
+            chosen.clear();
+            chosen.extend(least);
+        } else {
+            chosen.sort_by_key(key);
         }
-        chosen.sort_unstable_by_key(key);
+    }
+
+    /// Brings [`Self::ordered`] up to date: the chunks no longer pending leave it, the pending
+    /// ones that became ready join it in view order (x, then z), as they would join Vanilla's
+    /// `pendingChunks`.
+    fn order_ready(&mut self, source: &dyn ChunkSource) {
+        let gone: Vec<i64> = self
+            .ordered
+            .iter()
+            .filter(|&k| !self.pending.contains(&ChunkPos::from_long(k)))
+            .collect();
+        for k in gone {
+            self.ordered.remove(k);
+        }
+        let mut ready: Vec<ChunkPos> = self
+            .pending
+            .iter()
+            .copied()
+            .filter(|&pos| !self.ordered.contains(pos.as_long()) && source.is_ready(pos))
+            .collect();
+        ready.sort_unstable_by_key(|p| (p.x, p.z));
+        for pos in ready {
+            self.ordered.add(pos.as_long());
+        }
     }
 
     /// Sends the batch [`Self::choose_next_chunks`] chose: the second half of
@@ -515,6 +544,7 @@ impl PlayerChunks {
         for &pos in &chosen {
             if let Some(packet) = source.chunk_packet(pos) {
                 self.pending.remove(&pos);
+                self.ordered.remove(pos.as_long());
                 if !self.refreshing.is_empty() {
                     self.refreshing.remove(&pos);
                 }

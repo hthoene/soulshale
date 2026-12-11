@@ -266,6 +266,16 @@ impl fmt::Debug for TrackerInput<'_> {
     }
 }
 
+/// The one step of a living entity's move (`SteppedInterpolationTracker.getPositionPath`): the
+/// ticks since its last update and `startImmediately` (`needsSync`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PathStep {
+    /// Ticks since the entity's last update.
+    pub ticks: i32,
+    /// The client drops the interpolation it runs.
+    pub start_immediately: bool,
+}
+
 /// One change of an entity, as Vanilla's `ServerEntity` would send it. Angles are protocol
 /// bytes (`Mth.packDegrees`), position deltas are in 1/4096 blocks.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -304,6 +314,8 @@ pub enum EntityUpdate {
         y_head_rot: f32,
         /// On ground.
         on_ground: bool,
+        /// The path's step, if any.
+        step: Option<PathStep>,
     },
     /// Relative move (`move_entity_pos`).
     Pos {
@@ -315,6 +327,8 @@ pub enum EntityUpdate {
         dz: i16,
         /// On ground.
         on_ground: bool,
+        /// The path's step, if any.
+        step: Option<PathStep>,
     },
     /// Relative move and rotation (`move_entity_pos_rot`).
     PosRot {
@@ -330,6 +344,8 @@ pub enum EntityUpdate {
         x_rot: i8,
         /// On ground.
         on_ground: bool,
+        /// The path's step, if any.
+        step: Option<PathStep>,
     },
     /// Rotation (`move_entity_rot`).
     Rot {
@@ -350,6 +366,9 @@ pub enum EntityUpdate {
     /// The dirty synched data (`set_entity_data`; attributes too for living entities). The
     /// encoder packs it from the entity's current state.
     Data,
+    /// The attribute changes of the entity (`update_attributes` of `sendDirtyEntityData`),
+    /// which the world keeps: to the entity itself and its viewers.
+    Attributes,
     /// Minecart movement (`move_minecart_along_track`, `ServerEntity.handleMinecartPosRot`):
     /// with `pending` the steps the minecart recorded since the last one (the encoder reads
     /// them from the entity), else one step of weight 1 with these values.

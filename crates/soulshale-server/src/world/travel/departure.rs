@@ -728,6 +728,12 @@ impl ServerWorld {
             self.survival.tracker.seen_of(id, &mut seen);
             seen.into_iter().map(|n| n.0).collect()
         };
+        let attributes = self.players.take_dirty_attributes(id);
+        let attributes = if matches!(route, Route::Respawn { .. }) {
+            Vec::new()
+        } else {
+            attributes
+        };
         // No world saves it until it arrives: a stop meanwhile must not restore older data.
         self.players.save_player(&self.level, None, id);
         let entity = self.level.entities.store.get(id)?;
@@ -764,6 +770,7 @@ impl ServerWorld {
             persistent,
             mount: None,
             removed_entities,
+            attributes,
         })
     }
 

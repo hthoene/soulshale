@@ -105,6 +105,9 @@ pub(crate) struct Traveller {
     /// Network ids the player tracked in `from` (`removePlayerImmediately` → `ChunkMap.removeEntity`
     /// runs after `ClientboundRespawnPacket` on cross-dimension travel).
     removed_entities: Vec<i32>,
+    /// Attribute changes not sent yet (`attributesToSync` of the same player); none after a
+    /// respawn, whose player is new.
+    attributes: Vec<soulshale_protocol::packets::play::clientbound::UpdateAttributes>,
 }
 
 /// Where a traveller goes in its new world.

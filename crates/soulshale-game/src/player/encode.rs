@@ -915,6 +915,35 @@ fn equipment(entity: &EntityRef<'_>, entities: &Entities) -> Option<SetEquipment
     })
 }
 
+/// A move's `VecDelta`: one step for a living entity's path, else linear.
+fn vec_delta(d: [i16; 3], step: Option<soulshale_world::tracking::PathStep>) -> VecDelta {
+    match step {
+        Some(s) => VecDelta::OneStep(s.ticks, d, s.start_immediately),
+        None => VecDelta::Linear(d),
+    }
+}
+
+/// `ServerEntity.sendChanges` motion: hurting projectiles bundle their acceleration power.
+fn tracked_motion(message: &Message, entities: &Entities, velocity: Vec3) -> Encoded {
+    let id = message.network_id.0;
+    let motion = SharedPacket::of(&SetEntityMotion {
+        entity_id: id,
+        movement: LpVec3(wire_vec(velocity)),
+    });
+    match hurting_projectile_power(entities, message.entity) {
+        Some(power) => vec![
+            SharedPacket::of(&BundleDelimiter),
+            motion,
+            SharedPacket::of(&ProjectilePower {
+                entity_id: id,
+                power,
+            }),
+            SharedPacket::of(&BundleDelimiter),
+        ],
+        None => vec![motion],
+    }
+}
+
 /// The equipment slots of a player in Vanilla order.
 pub const EQUIPMENT_SLOTS: [EquipmentSlot; 6] = [
     EquipmentSlot::MainHand,
@@ -1093,9 +1122,13 @@ pub fn encode_update(message: &Message, entities: &Entities) -> Option<Encoded> 
             x_rot,
             y_head_rot,
             on_ground,
+            step,
         } => one(SharedPacket::of(&EntityPositionSync {
             entity_id: id,
-            path: PositionPath::Linear(wire_vec(pos)),
+            path: match step {
+                Some(s) => PositionPath::OneStep(wire_vec(pos), s.ticks, s.start_immediately),
+                None => PositionPath::Linear(wire_vec(pos)),
+            },
             y_rot,
             x_rot,
             y_head_rot,
@@ -1106,9 +1139,10 @@ pub fn encode_update(message: &Message, entities: &Entities) -> Option<Encoded> 
             dy,
             dz,
             on_ground,
+            step,
         } => one(SharedPacket::of(&MoveEntityPos {
             entity_id: id,
-            delta: VecDelta::Linear([dx, dy, dz]),
+            delta: vec_delta([dx, dy, dz], step),
             on_ground,
         })),
         EntityUpdate::PosRot {
@@ -1118,9 +1152,10 @@ pub fn encode_update(message: &Message, entities: &Entities) -> Option<Encoded> 
             y_rot,
             x_rot,
             on_ground,
+            step,
         } => one(SharedPacket::of(&MoveEntityPosRot {
             entity_id: id,
-            delta: VecDelta::Linear([dx, dy, dz]),
+            delta: vec_delta([dx, dy, dz], step),
             y_rot,
             x_rot,
             on_ground,
@@ -1143,25 +1178,9 @@ pub fn encode_update(message: &Message, entities: &Entities) -> Option<Encoded> 
             entity_id: id,
             movement: LpVec3(wire_vec(velocity)),
         })),
-        EntityUpdate::TrackedMotion(velocity) => {
-            let motion = SharedPacket::of(&SetEntityMotion {
-                entity_id: id,
-                movement: LpVec3(wire_vec(velocity)),
-            });
-            // `ServerEntity.sendChanges`: hurting projectiles bundle their acceleration power.
-            match hurting_projectile_power(entities, message.entity) {
-                Some(power) => Some(vec![
-                    SharedPacket::of(&BundleDelimiter),
-                    motion,
-                    SharedPacket::of(&ProjectilePower {
-                        entity_id: id,
-                        power,
-                    }),
-                    SharedPacket::of(&BundleDelimiter),
-                ]),
-                None => one(motion),
-            }
-        }
+        EntityUpdate::TrackedMotion(velocity) => Some(tracked_motion(message, entities, velocity)),
+        // The world's fan-out sends the attribute changes it keeps.
+        EntityUpdate::Attributes => None,
         EntityUpdate::Data => {
             let entity = entities.store.get(message.entity)?;
             let items = entity_data(&entity, entities, true)?;

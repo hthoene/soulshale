@@ -791,6 +791,9 @@ mod entities {
         Linear([i16; 3]),
         /// Steps, and `startImmediately` (the client drops the interpolation it runs).
         Stepped(Vec<(i32, [i16; 3])>, bool),
+        /// One step (as [`Self::Stepped`], without its list): the tick offset, the delta and
+        /// `startImmediately`.
+        OneStep(i32, [i16; 3], bool),
     }
 
     impl VecDelta {
@@ -798,6 +801,7 @@ mod entities {
             match self {
                 Self::Linear(_) => 0,
                 Self::Stepped(s, _) => i32::try_from(s.len()).unwrap_or(i32::MAX),
+                Self::OneStep(..) => 1,
             }
         }
 
@@ -811,6 +815,13 @@ mod entities {
                         for v in d {
                             v.encode(out);
                         }
+                    }
+                }
+                Self::OneStep(ticks, d, start) => {
+                    start.encode(out);
+                    write_varint(out, *ticks);
+                    for v in d {
+                        v.encode(out);
                     }
                 }
             }
@@ -945,6 +956,8 @@ mod entities {
         /// Positions with tick offsets (the last one is the end position), and
         /// `startImmediately`.
         Stepped(Vec<(Vec3, i32)>, bool),
+        /// One step (as [`Self::Stepped`], without its list).
+        OneStep(Vec3, i32, bool),
     }
 
     impl Encode for PositionPath {
@@ -961,6 +974,13 @@ mod entities {
                         p.encode(out);
                         write_varint(out, *t);
                     }
+                    start.encode(out);
+                }
+                Self::OneStep(p, t, start) => {
+                    write_varint(out, 1);
+                    write_varint(out, 1);
+                    p.encode(out);
+                    write_varint(out, *t);
                     start.encode(out);
                 }
             }

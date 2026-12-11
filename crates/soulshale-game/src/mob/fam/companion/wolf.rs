@@ -492,12 +492,13 @@ pub fn encode(w: &mut DataWriter<'_>, m: &MobData) {
     w.boolean(20, s.interested, false);
     w.int(21, i32::from(s.collar), 14);
     super::encode_long(w, 22, m.anger_end, -1);
-    super::encode_holder(w, 23, serializer::WOLF_VARIANT, m.variant);
+    super::encode_holder(w, 23, serializer::WOLF_VARIANT, m.variant, VARIANT_PALE);
     super::encode_holder(
         w,
         24,
         serializer::WOLF_SOUND_VARIANT,
         i32::from(s.sound_variant),
+        i32::from(SOUND_CLASSIC),
     );
 }
 

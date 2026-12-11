@@ -62,6 +62,7 @@ impl Default for Survival {
             attributes: crate::mob::entity_nbt::NbtAttributes::default(),
             equipment_dirty: false,
             creative_ranges: None,
+            sprint_modifier: (false, 0),
             speed_instance: false,
             pending_teleports: Vec::new(),
             ticks_frozen: 0,

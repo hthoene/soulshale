@@ -309,6 +309,20 @@ impl Compound {
             .sort_by_key(|(name, _)| java_spread_hash(name) & mask);
     }
 
+    /// [`Compound::sort_java_hash_order`] of this compound and of every compound inside it
+    /// (in values and lists): what Vanilla writes of a tag its codecs built.
+    pub fn sort_java_hash_order_deep(&mut self) {
+        fn deep(tag: &mut Tag) {
+            match tag {
+                Tag::Compound(c) => c.sort_java_hash_order_deep(),
+                Tag::List(l) => l.0.iter_mut().for_each(deep),
+                _ => {}
+            }
+        }
+        self.0.iter_mut().for_each(|(_, v)| deep(v));
+        self.sort_java_hash_order();
+    }
+
     /// Builder form of [`Compound::sort_java_hash_order`].
     #[must_use]
     pub fn in_java_hash_order(mut self) -> Self {

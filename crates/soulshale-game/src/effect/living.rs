@@ -678,11 +678,14 @@ pub fn player_equipment_modifiers(player: &PlayerData) -> attribute::Modifiers {
 
 /// The `update_attributes` of a player's attributes whose equipment modifiers changed (all
 /// of them when `full`, after a join or respawn), with the effect modifiers; `None` when
-/// nothing changed.
+/// nothing changed. `slots` (ordinals) changed their item: `handleEquipmentChanges` removes
+/// and adds the modifiers of their items again, which marks those attributes dirty even when
+/// the modifiers stay the same (a worn item that lost durability).
 pub fn player_equipment_update(
     network_id: i32,
     player: &mut PlayerData,
     full: bool,
+    slots: &[u8],
 ) -> Option<UpdateAttributes> {
     let new = player_equipment_modifiers(player);
     let old = &player.survival.equipment_modifiers;
@@ -691,6 +694,7 @@ pub fn player_equipment_update(
         // The base values a command or plugin set (`getSyncableAttributes`).
         changed.extend(player.survival.effects.modifiers.bases().map(|(a, _)| a));
     }
+    slots::touched_attributes(player, slots, &mut changed);
     for m in old.iter().chain(new.iter()) {
         if changed.contains(&m.attribute) {
             continue;
@@ -742,6 +746,14 @@ fn player_attributes(
             all.set(attribute, id, amount, super::Operation::AddValue);
         }
     }
+    if player.survival.sprint_modifier.0 {
+        all.set(
+            Attribute::MOVEMENT_SPEED,
+            SPRINTING,
+            f64::from(0.3_f32),
+            super::Operation::AddMultipliedTotal,
+        );
+    }
     Some(UpdateAttributes {
         body: attribute::encode_update(network_id, &synced, &all),
     })
@@ -778,6 +790,24 @@ pub fn player_range_update(network_id: i32, player: &mut PlayerData) -> Option<U
             Attribute::ENTITY_INTERACTION_RANGE,
         ],
     )
+}
+
+/// `LivingEntity.SPEED_MODIFIER_SPRINTING` (0.3 of the total).
+const SPRINTING: &str = "minecraft:sprinting";
+
+/// `setSprinting` of a player since the last call (its flag, or the client's toggles
+/// counted by `sprint_changes`): the movement speed with or without the sprinting modifier.
+pub fn player_sprint_update(
+    network_id: i32,
+    player: &mut PlayerData,
+    sprinting: bool,
+) -> Option<UpdateAttributes> {
+    let now = (sprinting, player.connection.sprint_changes);
+    if player.survival.sprint_modifier == now {
+        return None;
+    }
+    player.survival.sprint_modifier = now;
+    player_attributes(network_id, player, &[Attribute::MOVEMENT_SPEED])
 }
 
 /// `updateFrozenEffectMovementSpeedPenalty` in the player's first `aiStep` creates its
@@ -1457,6 +1487,7 @@ pub fn add_to_mob(m: &mut crate::mob::MobData, new: EffectInstance) -> bool {
 }
 
 mod death;
+mod slots;
 pub use death::player_death_effects;
 
 mod bare;

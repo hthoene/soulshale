@@ -167,6 +167,19 @@ impl Server {
         }
     }
 
+    /// Sets what the players of each world are told of its generator (`isFlat` of the world
+    /// data, the level's `getSeaLevel`) for worlds whose chunks come from generators the
+    /// world settings do not describe.
+    pub fn set_generator_info(&mut self, flat: bool, sea_level: impl Fn(&str) -> i32) {
+        if let Worlds::Sequential(worlds) = &mut self.worlds {
+            for world in worlds.iter_mut().flatten() {
+                let level = &mut world.players.level;
+                level.is_flat = flat;
+                level.sea_level = sea_level(level.dimension.as_str());
+            }
+        }
+    }
+
     /// A survival player without saved data joins like [`Server::accept`] admits one, on a
     /// connection nobody reads. Its packets go through the returned sender.
     pub fn join_without_network(

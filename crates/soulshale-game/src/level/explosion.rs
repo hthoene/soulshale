@@ -436,6 +436,7 @@ impl Level {
             wind_sound: style.wind_sound,
             look: self.custom_explosion.as_ref().map(|c| c.look.clone()),
         });
+        self.output.order.push(super::EventKind::Explosion);
         self.pending_blast = Some(PendingBlast {
             targets,
             source,

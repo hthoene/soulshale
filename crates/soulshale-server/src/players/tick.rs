@@ -235,6 +235,10 @@ impl WorldPlayers {
             thrown,
             taken_projectiles,
         } = lists;
+        // `ServerPlayer.take`: `broadcastChanges` right after the take packet.
+        let mut takers: Vec<EntityId> = taken_orbs.iter().map(|&(_, p)| p).collect();
+        takers.extend(taken_projectiles.iter().map(|&(_, p)| p));
+        takers.extend(taken.iter().map(|&(_, p, _)| p));
         let entities = &mut level.entities;
         for (picker, thrower, stack) in thrown {
             soulshale_game::mob::animal::item_picked_up(entities, picker, thrower, &stack);
@@ -332,6 +336,9 @@ impl WorldPlayers {
                     p.stats.fire_new(&hooks, uuid);
                 }
             }
+        }
+        if !takers.is_empty() {
+            broadcast_inventories(level, Some(&takers));
         }
     }
 
@@ -682,11 +689,13 @@ fn equipment_updates(
     let Ticking { id, uuid, .. } = *me;
     let events = ctx.gear_hooks.map(|h| (h as &dyn GameHooks, uuid));
     let changed = player.equipment_changes(events);
+    let slots: Vec<u8> = changed.iter().map(|(slot, _)| *slot).collect();
     // `collectEquipmentChanges`: the attribute modifiers of the new equipment (and of
     // Frost Walker / Soul Speed) to the client and its trackers.
     if (!changed.is_empty() || player.survival.equipment_dirty)
-        && let Some(update) =
-            soulshale_game::effect::living::player_equipment_update(network_id, player, false)
+        && let Some(update) = soulshale_game::effect::living::player_equipment_update(
+            network_id, player, false, &slots,
+        )
     {
         lists.attributes.push((id, update));
     }
@@ -845,19 +854,9 @@ fn tick_inventory(
     }
     let sink = &player.connection.sink;
     if player.inventory.container.is_some() {
-        // `containerMenu.broadcastChanges`, then `stillValid`.
+        // `doTick`'s `stillValid` (`broadcastChanges` runs in `ServerPlayer.tick`,
+        // [`broadcast_inventories`]).
         use soulshale_game::menu::container as menus;
-        menus::with_view(
-            &mut player.inventory,
-            level,
-            actor.pos,
-            Some(&mut player.survival.xp),
-            Some(&mut player.survival.random),
-            |view| {
-                view.flush_result_updates(sink.as_ref());
-                soulshale_game::menu::broadcast_changes(view, sink.as_ref());
-            },
-        );
         let in_range = |pos| actor.within_block_range(pos, 4.0);
         let in_entity_range = |b: &soulshale_base::Aabb| actor.within_entity_range(b, 4.0);
         if !menus::still_valid(
@@ -891,7 +890,37 @@ fn tick_inventory(
                 throw_item(&mut world, &actor, drop, &mut player.survival.own_random);
             }
         }
-    } else {
-        player.inventory.broadcast_changes(sink.as_ref());
     }
+}
+
+/// `containerMenu.broadcastChanges` of the players in `only` (all without): what changed of
+/// the open container (or the inventory menu) since it last ran. Vanilla runs it at the start
+/// of `ServerPlayer.tick` in the level tick and when a player takes an item.
+pub(crate) fn broadcast_inventories(level: &mut Level, only: Option<&[EntityId]>) {
+    let mut players = level.entities.lend_players();
+    for (id, player) in players.iter_mut() {
+        if only.is_some_and(|ids| !ids.contains(&id)) {
+            continue;
+        }
+        let Some(pos) = level.entities.store.get(id).map(|e| e.pos()) else {
+            continue;
+        };
+        let sink = &player.connection.sink;
+        if player.inventory.container.is_some() {
+            soulshale_game::menu::container::with_view(
+                &mut player.inventory,
+                level,
+                pos,
+                Some(&mut player.survival.xp),
+                Some(&mut player.survival.random),
+                |view| {
+                    view.flush_result_updates(sink.as_ref());
+                    soulshale_game::menu::broadcast_changes(view, sink.as_ref());
+                },
+            );
+        } else {
+            player.inventory.broadcast_changes(sink.as_ref());
+        }
+    }
+    level.entities.restore_players(players);
 }

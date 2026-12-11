@@ -1,3 +1,3 @@
 # Ticks whose packet stream differs from Vanilla's (soulshale-test packet_stream.rs).
-cause = "chunk loading and sending (other chunks per batch or tick); light updates (other light near changed blocks); sounds, particles and events (other order or ticks)"
-ticks = "1-2,32,62,92,122,152,182"
+cause = "chunk loading and sending (other chunks per batch or tick; spawn chunks Vanilla saved and reloaded keep palettes in first-occurrence order); light updates (Vanilla relights neighbour chunks of changed blocks); sounds, particles and events (other order or ticks)"
+ticks = "1-2,32,62,92,122,152,182-183"

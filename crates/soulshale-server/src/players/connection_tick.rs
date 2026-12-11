@@ -97,6 +97,7 @@ impl WorldPlayers {
         world: crate::world::WorldId,
         compute: &Compute,
     ) {
+        super::tick::broadcast_inventories(level, None);
         crate::progress::tick(
             level,
             global,

@@ -336,9 +336,12 @@ impl WorldPlayers {
         // The first `collectEquipmentChanges`: the equipment's attribute modifiers.
         player.survival.equipment_modifiers =
             soulshale_game::effect::attribute::Modifiers::default();
-        if let Some(update) =
-            soulshale_game::effect::living::player_equipment_update(info.network_id, player, true)
-        {
+        if let Some(update) = soulshale_game::effect::living::player_equipment_update(
+            info.network_id,
+            player,
+            true,
+            &[],
+        ) {
             info.sink.send(&update);
         }
         // `sendPostEffects` of the first tick (an empty list changes nothing on the client).

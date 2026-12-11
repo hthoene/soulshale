@@ -428,6 +428,9 @@ pub struct Survival {
     pub creative_ranges: Option<bool>,
     /// The movement speed instance exists (created in the player's first `aiStep`).
     pub speed_instance: bool,
+    /// The sprinting speed modifier as last sent, and the client's sprint toggles counted
+    /// then (`setSprinting` removes and adds it, which syncs the movement speed).
+    pub sprint_modifier: (bool, u32),
     /// `teleport_randomly` effects (diameter, directional particles) of a death protection
     /// used in a hurt, applied with the entities next ([`crate::player::chorus::
     /// apply_pending_teleports`]).

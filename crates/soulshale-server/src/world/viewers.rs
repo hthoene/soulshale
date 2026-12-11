@@ -135,6 +135,7 @@ impl ServerWorld {
             .mob_speed_instances(&self.level.entities, &mobs);
         self.players
             .update_player_attributes(&mut self.level.entities);
+        self.players.sprint_attributes(&mut self.level.entities);
         self.entity_updates.clear();
         let entities = &self.level.entities;
         let input = TrackerInput {
@@ -151,15 +152,15 @@ impl ServerWorld {
             .tracker
             .send_changes(&input, &mut self.entity_updates);
         self.level.entities.store.clear_sync_flags();
+        self.fan_out.attributes = self.players.take_due_attributes(
+            &mut self.level.entities,
+            self.entity_updates.attributes_due(),
+        );
         self.send_tracked(compute, global);
+        self.fan_out.attributes.clear();
         soulshale_game::minecart::steps_sent(
             &mut self.level.entities,
             self.entity_updates.steps_sent(),
-        );
-        self.players.send_dirty_attributes(
-            &mut self.level.entities,
-            &*self.survival.tracker,
-            self.entity_updates.attributes_due(),
         );
     }
 
@@ -167,6 +168,20 @@ impl ServerWorld {
     /// those that left (`ChunkMap.addEntity` and `removeEntity` pair at once), then delivers
     /// what waited for them.
     pub(super) fn pair_entities(&mut self, compute: &Compute, global: &Global) {
+        self.pair_changes(compute, global);
+        self.survival.deliver_later(&mut self.level, global);
+    }
+
+    /// `ChunkMap.addEntity` and `removeEntity` pair at once: the entities the players'
+    /// packets and the commands added or removed so far pair before what comes after them.
+    pub(crate) fn pair_added(&mut self, global: &Global) {
+        if let Some(compute) = self.survival.compute.clone() {
+            self.pair_changes(&compute, global);
+        }
+    }
+
+    /// Pairs the entities added since the tracker last ran and removes those that left.
+    fn pair_changes(&mut self, compute: &Compute, global: &Global) {
         let store = &self.level.entities.store;
         if !store.removed().is_empty() || store.len() != self.tracked_len {
             self.entity_updates.clear();
@@ -190,7 +205,6 @@ impl ServerWorld {
             self.tracked_len = self.level.entities.store.len();
             self.send_tracked(compute, global);
         }
-        self.survival.deliver_later(&mut self.level, global);
     }
 
     /// Sends the tracker's updates to their viewers.

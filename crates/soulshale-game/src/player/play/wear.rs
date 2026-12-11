@@ -93,6 +93,6 @@ pub(super) fn equipment_broken(ctx: &mut PlayContext<'_>, hand: Hand) {
     let (network_id, pos) = (ctx.actor.network_id, ctx.actor.pos);
     if let Some(level) = ctx.level.level_mut() {
         let packet = crate::durability::break_packet(network_id, slot);
-        level.output().nearby_packets.push((pos, 128.0, packet));
+        level.output().push_nearby((pos, 128.0, packet));
     }
 }

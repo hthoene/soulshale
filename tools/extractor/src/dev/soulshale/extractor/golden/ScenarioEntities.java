@@ -738,6 +738,8 @@ final class ScenarioEntities {
         bytes = sortedHeightmaps(bytes);
       } else if (typed.type().id().getPath().equals("update_attributes")) {
         bytes = sortedAttributes(bytes);
+      } else if (typed.type().id().getPath().equals("set_time")) {
+        bytes = sortedClocks(bytes);
       }
       sb.append(i == 0 ? "\"" : ",\"");
       if (DIGESTED_PACKETS.contains(typed.type().id().getPath()) && System.getenv("SOULSHALE_WIRE_RAW") == null) {
@@ -824,6 +826,33 @@ final class ScenarioEntities {
     for (byte[] attribute : attributes.values()) {
       System.arraycopy(attribute, 0, out, to, attribute.length);
       to += attribute.length;
+    }
+    return out;
+  }
+
+  /**
+   * A time packet (id and body) with its clocks in id order: the packet collects them into a
+   * hash map keyed by holders, whose identity hash codes change the order from run to run.
+   */
+  private static byte[] sortedClocks(byte[] bytes) {
+    int[] at = {0};
+    readVarInt(bytes, at);
+    at[0] += 8;
+    int count = readVarInt(bytes, at);
+    int start = at[0];
+    java.util.TreeMap<Integer, byte[]> clocks = new java.util.TreeMap<>();
+    for (int i = 0; i < count; i++) {
+      int from = at[0];
+      int clock = readVarInt(bytes, at);
+      while ((bytes[at[0]++] & 0x80) != 0) {}
+      at[0] += 8;
+      clocks.put(clock, java.util.Arrays.copyOfRange(bytes, from, at[0]));
+    }
+    byte[] out = bytes.clone();
+    int to = start;
+    for (byte[] clock : clocks.values()) {
+      System.arraycopy(clock, 0, out, to, clock.length);
+      to += clock.length;
     }
     return out;
   }
