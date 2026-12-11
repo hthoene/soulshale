@@ -124,6 +124,9 @@ public final class ScenarioRecorder {
   /** View and simulation distance of scenarios across dimensions. */
   private static final int VIEW_DISTANCE = 2;
 
+  /** The chunks around the origin a settle waits for in the End: the dragon ticket's full ones. */
+  private static final int DRAGON_ARENA = 10;
+
   private static final String OVERWORLD = "minecraft:overworld";
 
   private ScenarioRecorder() {}
@@ -964,6 +967,14 @@ public final class ScenarioRecorder {
         Area area = areas.computeIfAbsent(level, l -> new Area(cx, cz));
         area.add(cx - radius, cz - radius);
         area.add(cx + radius, cz + radius);
+      }
+      // The dragon fight's ticket (radius 9 around the origin while players are in the End):
+      // its chunks would otherwise load in the background and tick from a wall-time-dependent
+      // tick on. Soulshale's scenario world settles them in one step.
+      if (level.getDragonFight() != null && !level.players().isEmpty()) {
+        Area area = areas.computeIfAbsent(level, l -> new Area(0, 0));
+        area.add(-DRAGON_ARENA, -DRAGON_ARENA);
+        area.add(DRAGON_ARENA, DRAGON_ARENA);
       }
     }
     for (ServerLevel level : server.getAllLevels()) {

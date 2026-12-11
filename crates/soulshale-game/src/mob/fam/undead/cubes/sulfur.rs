@@ -8,7 +8,8 @@ use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_world::entity::EntityId;
 
-pub(super) fn is_primed(m: &MobData) -> bool {
+/// `SulfurCube.isPrimed`: the fuse burns.
+pub fn is_primed(m: &MobData) -> bool {
     cs(m).is_some_and(|c| c.fuse >= 0)
 }
 
