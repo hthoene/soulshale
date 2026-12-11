@@ -196,7 +196,10 @@ fn stopped_dig_finishes_like_vanilla() {
             digging.tick(ctx, &sink);
         });
     }
-    assert!(level.block(FLOOR).is(blocks::STONE), "broke before its dig time");
+    assert!(
+        level.block(FLOOR).is(blocks::STONE),
+        "broke before its dig time"
+    );
     for _ in 0..20 {
         with_ctx(&mut level, GameMode::Survival, ItemStack::EMPTY, |ctx| {
             digging.tick(ctx, &sink);

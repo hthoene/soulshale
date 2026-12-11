@@ -939,10 +939,10 @@ pub fn destroy_with_loot(level: &mut Level, d: LootVehicleDrop) {
     for stack in items {
         crate::block::container::drop_item_stack(level, base, stack);
     }
-    if d.entity_drops {
-        if let Some(stack) = d.drop {
-            crate::block::drops::spawn_item_moving(level, d.pos, stack, None, 10, None);
-        }
+    if d.entity_drops
+        && let Some(stack) = d.drop
+    {
+        crate::block::drops::spawn_item_moving(level, d.pos, stack, None, 10, None);
     }
 }
 

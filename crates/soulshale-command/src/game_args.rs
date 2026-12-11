@@ -323,7 +323,10 @@ pub(crate) fn parse(
             if let Some(context) = loot_context(ty)
                 && !source.validates(registry, &value, context)
             {
-                return Err(CommandError::new("argument.resource.validation_failed", vec![]));
+                return Err(CommandError::new(
+                    "argument.resource.validation_failed",
+                    vec![],
+                ));
             }
             game(GameValue::InlineOrId(value))
         }

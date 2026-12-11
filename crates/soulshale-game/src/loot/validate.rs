@@ -306,7 +306,10 @@ impl Validator<'_> {
                     self.entry(c);
                 }
             }
-            EntryKind::Item(_) | EntryKind::Items { .. } | EntryKind::Empty | EntryKind::Dynamic(_) => {}
+            EntryKind::Item(_)
+            | EntryKind::Items { .. }
+            | EntryKind::Empty
+            | EntryKind::Dynamic(_) => {}
         }
     }
 
@@ -326,7 +329,7 @@ impl Validator<'_> {
             Cond::Ref(i) => self.named(Named::Predicate(*i)),
             Cond::Inverted(c) => self.cond(c),
             Cond::AnyOf(terms) | Cond::AllOf(terms) => {
-                for t in terms.iter() {
+                for t in &**terms {
                     self.cond(t);
                 }
             }
@@ -340,7 +343,7 @@ impl Validator<'_> {
             }
             Cond::Time { value, .. } => self.int_range(value),
             Cond::Scores(_, scores) => {
-                for (_, range) in scores.iter() {
+                for (_, range) in &**scores {
                     self.int_range(range);
                 }
             }
@@ -362,14 +365,21 @@ impl Validator<'_> {
                 seen.pop();
                 v
             }
-            Cond::Const(_) => None,
             Cond::Inverted(c) => self.constant(c, seen).map(|v| !v),
-            Cond::AnyOf(terms) => terms
-                .iter()
-                .fold(Some(false), |acc, t| or(acc, self.constant(t, seen))),
-            Cond::AllOf(terms) => terms
-                .iter()
-                .fold(Some(true), |acc, t| and(acc, self.constant(t, seen))),
+            Cond::AnyOf(terms) => {
+                let mut acc = Some(false);
+                for t in &**terms {
+                    acc = or(acc, self.constant(t, seen));
+                }
+                acc
+            }
+            Cond::AllOf(terms) => {
+                let mut acc = Some(true);
+                for t in &**terms {
+                    acc = and(acc, self.constant(t, seen));
+                }
+                acc
+            }
             Cond::SurvivesExplosion => (!self.set.has(EXPLOSION_RADIUS)).then_some(true),
             Cond::MatchTool(_) | Cond::ToolFull(_) => user(TOOL),
             Cond::MatchBlock(_) => user(BLOCK_STATE),
@@ -393,7 +403,8 @@ impl Validator<'_> {
                     .is_some_and(|a| a.positional);
                 if positional { user(ORIGIN) } else { None }
             }
-            Cond::RandomChance(_)
+            Cond::Const(_)
+            | Cond::RandomChance(_)
             | Cond::TableBonus { .. }
             | Cond::Weather { .. }
             | Cond::IntValue(..)
@@ -412,7 +423,7 @@ impl Validator<'_> {
         match &f.kind {
             FuncKind::Ref(i) => self.named(Named::Modifier(*i)),
             FuncKind::Sequence(fs) => {
-                for f in fs.iter() {
+                for f in &**fs {
                     self.func(f);
                 }
             }
@@ -456,7 +467,7 @@ impl Validator<'_> {
             }
             FuncKind::SetRandomDyes(p) | FuncKind::SetOminousBottleAmplifier(p) => self.int(p),
             FuncKind::SetEnchantments { enchantments, .. } => {
-                for (_, p) in enchantments.iter() {
+                for (_, p) in &**enchantments {
                     self.int(p);
                 }
             }
@@ -467,18 +478,18 @@ impl Validator<'_> {
                 }
             }
             FuncKind::SetStewEffect(effects) => {
-                for (_, p, _) in effects.iter() {
+                for (_, p, _) in &**effects {
                     self.int(p);
                 }
             }
             FuncKind::ExplorationMap(_) => self.needs(ORIGIN),
             FuncKind::SetAttributes { modifiers, .. } => {
-                for m in modifiers.iter() {
+                for m in &**modifiers {
                     self.float(&m.amount);
                 }
             }
             FuncKind::SetContents { entries, .. } => {
-                for e in entries.iter() {
+                for e in &**entries {
                     self.entry(e);
                 }
             }
@@ -494,12 +505,12 @@ impl Validator<'_> {
             FuncKind::Edit { edit, .. } => {
                 if let super::ComponentEdit::ModelData { floats, colors, .. } = edit.as_ref() {
                     if let Some((ps, _)) = floats {
-                        for p in ps.iter() {
+                        for p in &**ps {
                             self.float(p);
                         }
                     }
                     if let Some((ps, _)) = colors {
-                        for p in ps.iter() {
+                        for p in &**ps {
                             self.int(p);
                         }
                     }
@@ -552,7 +563,7 @@ impl Validator<'_> {
     fn int(&mut self, p: &IntProvider) {
         match p {
             IntProvider::Const(_) | IntProvider::Unsupported => {}
-            IntProvider::Uniform(b) => {
+            IntProvider::Uniform(b) | IntProvider::Binary(_, b) => {
                 self.int(&b.0);
                 self.int(&b.1);
             }
@@ -561,15 +572,11 @@ impl Validator<'_> {
                 self.float(&b.1);
             }
             IntProvider::Aggregate(_, inputs) => {
-                for p in inputs.iter() {
+                for p in &**inputs {
                     self.int(p);
                 }
             }
             IntProvider::Unary(_, p) => self.int(p),
-            IntProvider::Binary(_, b) => {
-                self.int(&b.0);
-                self.int(&b.1);
-            }
             IntProvider::FromFloat(p) => self.float(p),
             IntProvider::Score(b) => {
                 if let ScoreTarget::Entity(t) = &b.0 {
@@ -588,7 +595,7 @@ impl Validator<'_> {
                 }
             }
             IntProvider::Dispatcher(b) => {
-                for (c, p) in b.0.iter() {
+                for (c, p) in &*b.0 {
                     if self.can_pass(Some(c)) {
                         self.int(p);
                     }
@@ -596,7 +603,7 @@ impl Validator<'_> {
                 self.int(&b.1);
             }
             IntProvider::Weighted(entries, _) => {
-                for (p, _) in entries.iter() {
+                for (p, _) in &**entries {
                     self.int(p);
                 }
             }
@@ -612,7 +619,7 @@ impl Validator<'_> {
                 self.float(&b.1);
             }
             FloatProvider::Aggregate(_, inputs) => {
-                for p in inputs.iter() {
+                for p in &**inputs {
                     self.float(p);
                 }
             }
@@ -629,7 +636,7 @@ impl Validator<'_> {
                 }
             }
             FloatProvider::Dispatcher(b) => {
-                for (c, p) in b.0.iter() {
+                for (c, p) in &*b.0 {
                     if self.can_pass(Some(c)) {
                         self.float(p);
                     }
@@ -637,7 +644,7 @@ impl Validator<'_> {
                 self.float(&b.1);
             }
             FloatProvider::Weighted(entries, _) => {
-                for (p, _) in entries.iter() {
+                for (p, _) in &**entries {
                     self.float(p);
                 }
             }

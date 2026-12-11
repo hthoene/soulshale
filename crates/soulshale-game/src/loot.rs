@@ -66,10 +66,10 @@ mod parse_func;
 mod tables;
 mod validate;
 
-pub use validate::{ParamSet, Validated};
 pub use parse::*;
 pub use parse_func::*;
 pub use tables::*;
+pub use validate::{ParamSet, Validated};
 
 /// Most nested tables, predicate and modifier references one evaluation follows (Vanilla
 /// detects reference cycles; this bounds them).

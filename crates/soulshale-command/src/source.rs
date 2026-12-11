@@ -66,7 +66,12 @@ pub trait Source {
     /// `ValidationWrapper.Provider.IMMEDIATE`: whether a loot table, predicate, item modifier
     /// or context number provider of `registry` validates in the loot context key set
     /// `context`. Without a game everything passes.
-    fn validates(&self, _registry: &str, _value: &crate::game_values::InlineOrId, _context: &str) -> bool {
+    fn validates(
+        &self,
+        _registry: &str,
+        _value: &crate::game_values::InlineOrId,
+        _context: &str,
+    ) -> bool {
         true
     }
 
