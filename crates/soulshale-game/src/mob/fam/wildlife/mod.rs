@@ -881,13 +881,7 @@ impl FamilyHooks for Hooks {
     }
 
     fn jump_in_liquid(t: &mut Tick<'_, '_>) -> bool {
-        // `Bee.jumpInLiquid`: a small push up, whether or not it can float.
-        if t.mob_ref().kind != Kind::Bee {
-            return false;
-        }
-        let v = t.velocity();
-        t.set_velocity(Vec3::new(v.x, v.y + 0.01, v.z));
-        true
+        t.mob_ref().kind == Kind::Bee && bee::jump_in_liquid(t)
     }
 
     fn ai_step_start(t: &mut Tick<'_, '_>) {
