@@ -20,7 +20,12 @@
 //! is valid, so a crash at any point leaves the file as of its last flush. Space of replaced
 //! records is reused only after that flush. A record whose checksum fails is taken from the
 //! older index copy if that one still has an intact version of it.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "fixed-width fields of a file format: each length, index or hash is bounded to its field (or cut to it on purpose)"
+)]
 
+use soulshale_base::jcast;
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -537,8 +542,8 @@ impl VwrFile {
                                 crate::unreadable::keep_raw(
                                     &self.dir,
                                     ChunkPos::new(
-                                        region.0 * 32 + (slot & 31) as i32,
-                                        region.1 * 32 + (slot / 32) as i32,
+                                        region.0 * 32 + jcast::len(slot & 31),
+                                        region.1 * 32 + jcast::len(slot / 32),
                                     ),
                                     record,
                                 );
@@ -571,8 +576,8 @@ impl VwrFile {
     /// an error if that one is gone or damaged too.
     fn older_version(&self, slot: usize, region: (i32, i32)) -> io::Result<(RecordMeta, Vec<u8>)> {
         let pos = ChunkPos::new(
-            region.0 * 32 + (slot & 31) as i32,
-            region.1 * 32 + (slot / 32) as i32,
+            region.0 * 32 + jcast::len(slot & 31),
+            region.1 * 32 + jcast::len(slot / 32),
         );
         let damaged = || {
             invalid(format!(
@@ -647,7 +652,7 @@ mod tests {
     }
 
     fn pos(slot: usize) -> ChunkPos {
-        ChunkPos::new((slot & 31) as i32, (slot / 32) as i32)
+        ChunkPos::new(jcast::len(slot & 31), jcast::len(slot / 32))
     }
 
     /// Records survive a reopen with their metadata; neighbours come in one read.

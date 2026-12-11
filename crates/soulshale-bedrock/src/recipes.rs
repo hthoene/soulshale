@@ -135,19 +135,16 @@ fn result(d: &SlotDisplay) -> Option<ItemStack> {
 
 /// Writes an `ItemDescriptorCount`: a named item, or the empty descriptor for `None`.
 fn write_descriptor(out: &mut Vec<u8>, item: Option<(&str, u16)>) {
-    match item {
-        Some((name, meta)) => {
-            io::write_varu32(out, 1);
-            io::write_str(out, "name");
-            io::write_str(out, name);
-            io::write_vari32(out, i32::from(meta));
-            io::write_vari32(out, 1);
-        }
-        None => {
-            io::write_varu32(out, 0);
-            io::write_vari32(out, 32767);
-            io::write_vari32(out, 0);
-        }
+    if let Some((name, meta)) = item {
+        io::write_varu32(out, 1);
+        io::write_str(out, "name");
+        io::write_str(out, name);
+        io::write_vari32(out, i32::from(meta));
+        io::write_vari32(out, 1);
+    } else {
+        io::write_varu32(out, 0);
+        io::write_vari32(out, 32767);
+        io::write_vari32(out, 0);
     }
 }
 

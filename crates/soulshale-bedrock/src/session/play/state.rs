@@ -418,7 +418,7 @@ impl Session {
         let own = self.own_runtime();
         let dims = if same {
             // Bedrock drops its chunks only on a dimension change: pass through another one.
-            [Some(if dim == 0 { 1 } else { 0 }), Some(dim)]
+            [Some(i32::from(dim == 0)), Some(dim)]
         } else {
             [Some(dim), None]
         };

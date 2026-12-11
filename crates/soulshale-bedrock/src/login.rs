@@ -557,7 +557,7 @@ pub fn offline_request(secret: &p384::SecretKey, xuid: &str, gamertag: &str) -> 
 pub fn spawn_key_refresh(keys: Arc<TokenKeys>, runtime: &tokio::runtime::Handle) {
     runtime.spawn(async move {
         loop {
-            if keys.stale(Duration::from_secs(1800)) {
+            if keys.stale(Duration::from_mins(30)) {
                 let k = Arc::clone(&keys);
                 match tokio::task::spawn_blocking(move || k.fetch(Duration::from_secs(10))).await {
                     Ok(Ok(n)) => log::debug!("Fetched {n} Bedrock token key(s)"),

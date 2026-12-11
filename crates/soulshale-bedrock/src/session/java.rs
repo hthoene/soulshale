@@ -49,7 +49,7 @@ impl Session {
                 self.java_send(&csb::ClientInformation(info));
             }
             Ok(ClientboundLogin::LoginDisconnect(d)) => {
-                self.kick(&reason_text(&d.reason.0, &self.shared.config.language))
+                self.kick(&reason_text(&d.reason.0, &self.shared.config.language));
             }
             Ok(ClientboundLogin::CustomQuery(q)) => {
                 self.java_send(&soulshale_protocol::packets::login::CustomQueryAnswer {
@@ -277,7 +277,7 @@ impl Session {
                 Some((m.amplifier, m.duration, m.flags)),
             ),
             ClientboundPlay::RemoveMobEffect(m) => {
-                self.java_mob_effect(m.entity_id, m.effect, None)
+                self.java_mob_effect(m.entity_id, m.effect, None);
             }
             ClientboundPlay::Cooldown(c) => self.java_cooldown(&c),
             ClientboundPlay::MapItemData(m) => self.java_map_data(m),

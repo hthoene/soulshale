@@ -619,8 +619,7 @@ fn jar_data(jar: &Path) -> Result<BTreeMap<String, u32>> {
 fn datapack_group(path: &str) -> (String, String) {
     let parts: Vec<&str> = path.split('/').collect();
     let (body, ns) = match parts.as_slice() {
-        ["data", ns, rest @ ..] => (rest.to_vec(), *ns),
-        ["assets", ns, rest @ ..] => (rest.to_vec(), *ns),
+        ["data" | "assets", ns, rest @ ..] => (rest.to_vec(), *ns),
         _ => (parts.clone(), ""),
     };
     let depth = match body.first() {
@@ -651,13 +650,13 @@ fn datapack_report(
     r: &mut String,
     areas: &mut Areas,
 ) -> Result<()> {
-    let (o, n) = (jar_data(&old.inner_jar)?, jar_data(&new.inner_jar)?);
     #[derive(Default)]
     struct Diff {
         added: Vec<String>,
         removed: Vec<String>,
         changed: Vec<String>,
     }
+    let (o, n) = (jar_data(&old.inner_jar)?, jar_data(&new.inner_jar)?);
     let mut groups: BTreeMap<String, Diff> = BTreeMap::new();
     for path in o.keys().chain(n.keys()).collect::<BTreeSet<_>>() {
         let (group, name) = datapack_group(path);

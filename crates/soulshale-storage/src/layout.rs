@@ -226,7 +226,7 @@ mod tests {
     }
 
     /// Saves `chunks` into `storage`, loads them back and checks that the chunk NBT is the same.
-    fn save_and_reload(storage: &RegionStore, anvil: &AnvilCodec, chunks: Vec<ProtoChunk>) {
+    fn save_and_reload(storage: &RegionStore, anvil: &AnvilCodec, chunks: &[ProtoChunk]) {
         let codec = anvil.nbt();
         let expected: Vec<Compound> = chunks.iter().map(|c| codec.write(c).unwrap()).collect();
         let positions: Vec<ChunkPos> = chunks.iter().map(|c| c.pos).collect();
@@ -270,7 +270,7 @@ mod tests {
             let dir = WorldLayout::Spigot.dimension_dir(&server, "world", dimension);
             let info = info(dimension, dir.clone());
             let storage = store(&info);
-            let chunks = (-2..2)
+            let chunks: Vec<ProtoChunk> = (-2..2)
                 .map(|x| {
                     let mut chunk = ProtoChunk::empty(ChunkPos::new(x, x * 7), &info);
                     chunk.inhabited_time = i64::from(x) * 100;
@@ -280,7 +280,7 @@ mod tests {
             save_and_reload(
                 &storage,
                 &AnvilCodec::new(&info, Compression::Deflate),
-                chunks,
+                &chunks,
             );
             assert!(dir.join("region").join("r.-1.-1.mca").is_file());
         }
@@ -314,10 +314,9 @@ mod tests {
             assert_eq!(fs::read_to_string(file).unwrap(), d);
         }
         assert!(server.join("world_nether").join("level.dat").is_file());
-        assert!(
-            adopt_layout(&server, "world", WorldLayout::Vanilla, &DIMENSIONS)
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            adopt_layout(&server, "world", WorldLayout::Vanilla, &DIMENSIONS).unwrap(),
+            [] as [std::string::String; 0]
         );
         let moved = adopt_layout(&server, "world", WorldLayout::Spigot, &DIMENSIONS).unwrap();
         assert_eq!(moved.len(), 2, "{moved:?}");
@@ -352,14 +351,14 @@ mod tests {
             let info = info(dimension, to.clone());
             let codec = Codec::new(&info);
             let raw = raw_chunks(&from);
-            let chunks = raw
+            let chunks: Vec<ProtoChunk> = raw
                 .iter()
-                .map(|(pos, root)| codec.read(*pos, root.clone()).unwrap())
+                .map(|(pos, root)| codec.read(*pos, root).unwrap())
                 .collect();
             save_and_reload(
                 &store(&info),
                 &AnvilCodec::new(&info, Compression::Deflate),
-                chunks,
+                &chunks,
             );
             let resaved: std::collections::HashMap<_, _> = raw_chunks(&to).into_iter().collect();
             for (pos, root) in &raw {

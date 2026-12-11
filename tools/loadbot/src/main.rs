@@ -41,6 +41,13 @@
 //! one JSON line `{"bot", "kind", "json"}` (the component as JSON; player chat also `name`). Every second one JSON line with the
 //! metrics of that second goes to stdout (see [`Metrics::report`]). Driven by
 //! `cargo xtask loadtest`.
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    reason = "a load-test client: positions and statistics need no exact conversions"
+)]
 
 mod bot;
 mod control;
@@ -346,7 +353,7 @@ fn parse_args() -> Result<(Config, bool), String> {
         let mut value = || it.next().ok_or_else(|| format!("{arg} needs a value"));
         let bad = |e: &dyn std::fmt::Display| format!("{arg}: {e}");
         match arg.as_str() {
-            "--host" => config.host = value()?.clone(),
+            "--host" => config.host.clone_from(value()?),
             "--port" => config.port = value()?.parse().map_err(|e| bad(&e))?,
             "--join-rate" => config.join_rate = value()?.parse().map_err(|e| bad(&e))?,
             "--join-concurrency" => {
@@ -356,7 +363,7 @@ fn parse_args() -> Result<(Config, bool), String> {
             "--radius" => config.radius = value()?.parse().map_err(|e| bad(&e))?,
             "--chat-interval" => config.chat_interval = value()?.parse().map_err(|e| bad(&e))?,
             "--view-distance" => config.view_distance = value()?.parse().map_err(|e| bad(&e))?,
-            "--prefix" => config.prefix = value()?.clone(),
+            "--prefix" => config.prefix.clone_from(value()?),
             "--seed" => config.seed = value()?.parse().map_err(|e| bad(&e))?,
             "--movement" => config.movement = Movement::parse(value()?)?,
             "--log-chat" => config.log_chat = true,

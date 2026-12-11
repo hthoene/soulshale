@@ -75,6 +75,10 @@ pub mod shared {
 
 /// The Java entity data values the frontend translates.
 #[derive(Debug, Clone, Default, PartialEq)]
+#[allow(
+    clippy::option_option,
+    reason = "an update of entity data: `None` leaves a field, `Some(None)` clears it"
+)]
 pub struct Data {
     pub flags: Option<u8>,
     pub custom_name: Option<Option<String>>,
@@ -417,12 +421,6 @@ pub fn painting_title(java: &str) -> String {
 
 pub fn villager_variants(data: [i32; 3]) -> (i32, i32) {
     use soulshale_data::registry::Registry;
-    let name = |registry: &str, id: i32| {
-        u16::try_from(id)
-            .ok()
-            .and_then(|i| Registry::by_name(registry)?.name(i))
-            .map(|n| n.strip_prefix("minecraft:").unwrap_or(n))
-    };
     const PROFESSIONS: &[&str] = &[
         "none",
         "farmer",
@@ -443,6 +441,12 @@ pub fn villager_variants(data: [i32; 3]) -> (i32, i32) {
     const TYPES: &[&str] = &[
         "plains", "desert", "jungle", "savanna", "snow", "swamp", "taiga",
     ];
+    let name = |registry: &str, id: i32| {
+        u16::try_from(id)
+            .ok()
+            .and_then(|i| Registry::by_name(registry)?.name(i))
+            .map(|n| n.strip_prefix("minecraft:").unwrap_or(n))
+    };
     let index = |list: &[&str], n: Option<&str>| {
         n.and_then(|n| list.iter().position(|p| *p == n))
             .and_then(|i| i32::try_from(i).ok())

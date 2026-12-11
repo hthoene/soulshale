@@ -2,6 +2,10 @@
 //!
 //! Entries never span two words; a word holds `64 / bits` entries, the first in the lowest bits.
 //! Words are stored as big-endian bytes, which is the wire layout, so encoding is a plain copy.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "bit packing: every narrowing cast takes a value masked or bounded to the target width"
+)]
 
 /// One packed 64-bit word, big-endian.
 pub type Word = [u8; 8];

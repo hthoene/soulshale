@@ -123,17 +123,17 @@ fn run_sweep(root: &Path, args: &[&str], sweep: &Sweep) -> Result<()> {
                     value("--seed")?
                         .parse()
                         .map_err(|e| format!("--seed: {e}"))?,
-                )
+                );
             }
             "--seeds" => {
                 seeds = value("--seeds")?
                     .parse()
-                    .map_err(|e| format!("--seeds: {e}"))?
+                    .map_err(|e| format!("--seeds: {e}"))?;
             }
             "--size" => {
                 size = value("--size")?
                     .parse()
-                    .map_err(|e| format!("--size: {e}"))?
+                    .map_err(|e| format!("--size: {e}"))?;
             }
             "--world-seed" => explicit.push(
                 value("--world-seed")?

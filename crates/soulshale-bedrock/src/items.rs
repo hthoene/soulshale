@@ -1041,7 +1041,6 @@ impl Items {
             .find(|(_, n)| &***n == "minecraft:lodestone_compass")
             .map_or(0, |(&id, _)| id);
         Items {
-            potion_items,
             to_bedrock,
             creative,
             block,
@@ -1049,6 +1048,7 @@ impl Items {
             lore_component,
             names,
             shield,
+            potion_items,
             lodestone_compass,
         }
     }

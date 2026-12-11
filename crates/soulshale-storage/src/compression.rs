@@ -1,5 +1,9 @@
 //! Chunk compression of region files (Vanilla's `RegionFileVersion`): gzip, zlib (deflate),
 //! none and LZ4 in lz4-java's `LZ4BlockOutputStream` format.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "fixed-width fields of a file format: each length, index or hash is bounded to its field (or cut to it on purpose)"
+)]
 
 use std::io::{self, Read, Write};
 

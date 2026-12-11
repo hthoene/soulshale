@@ -16,6 +16,7 @@
 //! (`hardware`) and the host load during the run (`load`), so numbers stay comparable when the
 //! machine changes and runs on an overloaded host are marked unreliable.
 
+use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -207,7 +208,7 @@ fn parse(args: &[&str]) -> Result<Options> {
                 o.view_distance = value()?.parse().map_err(|e| format!("{arg}: {e}"))?;
             }
             "--release" => o.profile = "release",
-            "--limits" => o.limits = value()?.to_owned(),
+            "--limits" => value()?.clone_into(&mut o.limits),
             "--fresh-players" => o.fresh_players = true,
             "--fresh-world" => o.fresh_world = true,
             "--binary" => o.binary = Some(PathBuf::from(value()?)),
@@ -663,9 +664,9 @@ fn set_rules(host: &str, rules: &[(String, String)]) -> Result<()> {
         script = format!("install -d {dir} && printf '[Service]\\n");
         for (key, value) in rules {
             let name = key.to_uppercase().replace('.', "__").replace('-', "_");
-            script.push_str(&format!("Environment=SOULSHALE_{name}={value}\\n"));
+            let _ = write!(script, "Environment=SOULSHALE_{name}={value}\\n");
         }
-        script.push_str(&format!("' > {RULES_DROPIN}"));
+        let _ = write!(script, "' > {RULES_DROPIN}");
     }
     ssh(host, &format!("{script} && systemctl daemon-reload"))
 }

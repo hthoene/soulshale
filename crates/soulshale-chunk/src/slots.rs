@@ -98,6 +98,7 @@ impl ChunkStatus {
     }
 
     /// The previous status; `Empty` for `Empty`.
+    #[must_use]
     pub const fn parent(self) -> Self {
         match self {
             Self::Empty | Self::StructureStarts => Self::Empty,
@@ -213,6 +214,10 @@ impl ChunkStatus {
     /// The farthest distance at which a chunk on its way to full needs a chunk at this status
     /// (the largest `d` with [`ChunkStatus::around_full`]`(d)` at least this status): the step
     /// to this status is waited for by chunks up to this far away.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "`RADIUS_AROUND_FULL` is 11"
+    )]
     pub const fn reach(self) -> u8 {
         match self {
             Self::Empty | Self::StructureStarts => RADIUS_AROUND_FULL as u8,
@@ -487,22 +492,22 @@ impl TerrainChunk for ProtoChunk {
 
     fn read_blocks(&self, out: &mut [u32]) {
         let min_y = self.chunk.min_y();
-        for (i, slot) in out.iter_mut().enumerate() {
-            let (x, z, y) = ((i % 16) as u32, ((i / 16) % 16) as u32, (i / 256) as i32);
+        for (slot, i) in out.iter_mut().zip(0u32..) {
+            let (x, z, y) = (i % 16, (i / 16) % 16, (i / 256).cast_signed());
             *slot = self.chunk.block(x, min_y + y, z).map_or(0, u32::from);
         }
     }
 
     fn write_blocks(&mut self, blocks: &[u32]) {
         let min_y = self.chunk.min_y();
-        for (i, &state) in blocks.iter().enumerate() {
+        for (&state, i) in blocks.iter().zip(0u32..) {
             let Ok(id) = u16::try_from(state) else {
                 continue;
             };
             if !soulshale_data::block::BlockState(id).is_valid() {
                 continue;
             }
-            let (x, z, y) = ((i % 16) as u32, ((i / 16) % 16) as u32, (i / 256) as i32);
+            let (x, z, y) = (i % 16, (i / 16) % 16, (i / 256).cast_signed());
             self.chunk.set_block(x, min_y + y, z, id);
         }
     }

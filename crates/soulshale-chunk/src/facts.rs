@@ -94,7 +94,7 @@ pub fn block_flags(state: BlockStateId) -> u8 {
 #[inline]
 pub fn block_state_count() -> u32 {
     // The length was checked to fit in 16 bits at install.
-    installed().block_flags.len() as u32
+    u32::try_from(installed().block_flags.len()).unwrap_or(u32::MAX)
 }
 
 /// Bits per entry of the direct (global) block state palette.
@@ -174,10 +174,14 @@ pub fn install_vanilla(
 }
 
 /// `Mth.ceillog2`: bits needed for `count` distinct values (0 for 0 or 1).
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the bit width of a `u32` is at most 32"
+)]
 pub const fn ceil_log2(count: u32) -> u8 {
     if count <= 1 {
         0
     } else {
-        (32 - (count - 1).leading_zeros()) as u8
+        (count - 1).bit_width() as u8
     }
 }

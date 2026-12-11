@@ -307,7 +307,7 @@ pub fn item_stack_response(responses: &[StackResponse], v: &Version) -> Vec<u8> 
     let mut out = Vec::new();
     io::write_len(&mut out, responses.len());
     for resp in responses {
-        out.push(if resp.containers.is_some() { 0 } else { 1 });
+        out.push(u8::from(resp.containers.is_none()));
         io::write_vari32(&mut out, resp.id);
         match &resp.containers {
             Some(containers) if !containers.is_empty() => {

@@ -77,7 +77,9 @@ fn visit(tag: &mut Tag, f: &mut dyn FnMut(&mut Compound)) {
         Tag::Compound(c) => {
             f(c);
             if let Some(extra) = list_mut(c, "extra") {
-                extra.iter_mut().for_each(|t| visit(t, f));
+                for t in extra.iter_mut() {
+                    visit(t, f);
+                }
             }
             if let Some(separator) = c.get_mut("separator") {
                 visit(separator, f);
@@ -138,26 +140,23 @@ fn from_json(value: &serde_json::Value) -> Option<Tag> {
                     .filter(|d| d.fract() == 0.0 && d.abs() < 9.2e18)
                     .map(|d| d as i64)
             });
-            match integral {
-                Some(l) => {
-                    if let Ok(b) = i8::try_from(l) {
-                        Tag::Byte(b)
-                    } else if let Ok(s) = i16::try_from(l) {
-                        Tag::Short(s)
-                    } else if let Ok(i) = i32::try_from(l) {
-                        Tag::Int(i)
-                    } else {
-                        Tag::Long(l)
-                    }
+            if let Some(l) = integral {
+                if let Ok(b) = i8::try_from(l) {
+                    Tag::Byte(b)
+                } else if let Ok(s) = i16::try_from(l) {
+                    Tag::Short(s)
+                } else if let Ok(i) = i32::try_from(l) {
+                    Tag::Int(i)
+                } else {
+                    Tag::Long(l)
                 }
-                None => {
-                    let d = n.as_f64().unwrap_or(0.0);
-                    let f = d as f32;
-                    if f64::from(f) == d {
-                        Tag::Float(f)
-                    } else {
-                        Tag::Double(d)
-                    }
+            } else {
+                let d = n.as_f64().unwrap_or(0.0);
+                let f = d as f32;
+                if f64::from(f) == d {
+                    Tag::Float(f)
+                } else {
+                    Tag::Double(d)
                 }
             }
         }

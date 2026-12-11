@@ -117,7 +117,7 @@ pub(crate) fn vanilla_server(
     drop(tx);
     let mut stdin = child.stdin.take().ok_or("no server stdin")?;
     let mut log_file = std::fs::File::create(log).map_err(|e| format!("{}: {e}", log.display()))?;
-    let deadline = Instant::now() + Duration::from_secs(30 * 60);
+    let deadline = Instant::now() + Duration::from_mins(30);
     let mut wait_for = |what: &[&str], limit: Duration| -> Result<String> {
         let until = (Instant::now() + limit).min(deadline);
         loop {
@@ -142,7 +142,7 @@ pub(crate) fn vanilla_server(
         }
     };
     let result = (|| -> Result<()> {
-        wait_for(&["Done ("], Duration::from_secs(25 * 60))?;
+        wait_for(&["Done ("], Duration::from_mins(25))?;
         let send = |stdin: &mut std::process::ChildStdin, line: &str| -> Result<()> {
             writeln!(stdin, "{line}").map_err(|e| format!("server stdin: {e}"))
         };

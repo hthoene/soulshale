@@ -20,9 +20,8 @@ use crate::files;
 /// generated again and saved over it.
 pub fn keep_raw(folder: &Path, pos: ChunkPos, bytes: &[u8]) {
     let stream = match folder.file_name().and_then(|n| n.to_str()) {
-        Some("region") => "chunk",
+        Some("region") | None => "chunk",
         Some(name) => name,
-        None => "chunk",
     };
     let dir = folder.parent().unwrap_or(folder).join("unreadable");
     write_kept(&dir, stream, pos, bytes, "raw");

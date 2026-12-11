@@ -7,6 +7,7 @@
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
     clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
     reason = "tests may unwrap, index and do unchecked arithmetic on the values they build"
 )]
 
@@ -39,9 +40,7 @@ async fn until(
         let Ok((p, body)) = next else {
             continue;
         };
-        if p == id::DISCONNECT {
-            panic!("{what}: disconnected");
-        }
+        assert!(p != id::DISCONNECT, "{what}: disconnected");
         if p == pid && f(&body) {
             return body;
         }

@@ -167,18 +167,20 @@ const _: () = assert!(g::v26_2::NEXT_PROTOCOL == soulshale_protocol::PROTOCOL_VE
 const _: () = {
     let mut i = 0;
     while i < LEGACY_STEPS.len() {
-        let next = match i + 1 < LEGACY_STEPS.len() {
-            true => LEGACY_STEPS[i + 1].protocol,
-            false => STEPS[0].protocol,
+        let next = if i + 1 < LEGACY_STEPS.len() {
+            LEGACY_STEPS[i + 1].protocol
+        } else {
+            STEPS[0].protocol
         };
         assert!(LEGACY_STEPS[i].next_protocol == next);
         i += 1;
     }
     let mut i = 0;
     while i < STEPS.len() {
-        let next = match i + 1 < STEPS.len() {
-            true => STEPS[i + 1].protocol,
-            false => g::v26_2::PROTOCOL,
+        let next = if i + 1 < STEPS.len() {
+            STEPS[i + 1].protocol
+        } else {
+            g::v26_2::PROTOCOL
         };
         assert!(STEPS[i].next_protocol == next);
         i += 1;

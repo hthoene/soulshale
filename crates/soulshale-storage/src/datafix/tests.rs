@@ -275,7 +275,7 @@ fn component_fixes() {
     assert_same(
         &item(
             4000,
-            r##"{id:"minecraft:stone",count:1,components:{
+            r#"{id:"minecraft:stone",count:1,components:{
                 "minecraft:food":{nutrition:4,eat_seconds:2f,using_converts_to:{id:"minecraft:bowl",count:1}},
                 "minecraft:custom_model_data":7,
                 "minecraft:fire_resistant":{},
@@ -283,7 +283,7 @@ fn component_fixes() {
                 "minecraft:pot_decorations":["minecraft:brick","minecraft:angler_pottery_sherd"],
                 "minecraft:dyed_color":{rgb:5,show_in_tooltip:0b},
                 "minecraft:hide_additional_tooltip":{},
-                "minecraft:container":[]}}"##,
+                "minecraft:container":[]}}"#,
         ),
         r##"{id:"minecraft:stone",count:1,components:{
             "minecraft:food":{nutrition:4},
@@ -469,11 +469,11 @@ fn old_chunks_decode() {
     let codec = crate::chunk_nbt::tests::codec(&chunks);
     for (pos, _, mut root) in chunks {
         root.insert("DataVersion", 3955);
-        codec.read(pos, root).unwrap();
+        codec.read(pos, &root).unwrap();
     }
 }
 
-/// The entity chunks of a 1.21.1 world (escape_room of the parity corpus, from its download
+/// The entity chunks of a 1.21.1 world (`escape_room` of the parity corpus, from its download
 /// cache when present) load with every boat of the old single type split by wood.
 #[test]
 fn escape_room_entities_upgrade() {
@@ -491,7 +491,10 @@ fn escape_room_entities_upgrade() {
     std::fs::create_dir_all(&dir).unwrap();
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).unwrap();
-        let name = entry.name().map(|n| n.into_owned()).unwrap_or_default();
+        let name = entry
+            .name()
+            .map(std::borrow::Cow::into_owned)
+            .unwrap_or_default();
         if let Some(region) = name.strip_prefix("Escape/entities/")
             && region.ends_with(".mca")
         {
@@ -501,7 +504,10 @@ fn escape_room_entities_upgrade() {
     }
     let records = records(&dir);
     std::fs::remove_dir_all(&dir).unwrap();
-    assert!(!records.is_empty());
+    assert_ne!(
+        records,
+        [] as [(soulshale_base::ChunkPos, soulshale_nbt::Compound); 0]
+    );
     let mut boats = 0;
     for (pos, mut root) in records {
         assert_eq!(data_version(&root), 3955);

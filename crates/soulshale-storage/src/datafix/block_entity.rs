@@ -83,7 +83,7 @@ pub(super) fn step(c: &mut Compound, key: i32) {
         3813_0 => match id.as_str() {
             "minecraft:beehive" => rename_and_fix(c, "FlowerPos", "flower_pos", fix_block_pos),
             "minecraft:end_gateway" => {
-                rename_and_fix(c, "ExitPortal", "exit_portal", fix_block_pos)
+                rename_and_fix(c, "ExitPortal", "exit_portal", fix_block_pos);
             }
             _ => {}
         },
@@ -603,9 +603,7 @@ fn blending_data(root: &mut Compound, dimension: &str) {
         return;
     };
     let status = super::ns(status.as_str().unwrap_or("empty")).into_owned();
-    let sections = if !SKIP.contains(&status.as_str()) {
-        Some((-4, 20))
-    } else {
+    let sections = if SKIP.contains(&status.as_str()) {
         root.get("below_zero_retrogen")
             .and_then(Tag::as_compound)
             .map(|retrogen| {
@@ -613,6 +611,8 @@ fn blending_data(root: &mut Compound, dimension: &str) {
             })
             .filter(|target| !SKIP.contains(&target.as_str()))
             .map(|_| (0, 16))
+    } else {
+        Some((-4, 20))
     };
     if let Some((min, max)) = sections {
         let mut blending = Compound::new();

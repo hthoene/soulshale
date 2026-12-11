@@ -36,7 +36,7 @@ const CLI: (&str, &str) = (
 /// Scenarios per recorder JVM.
 const CHUNK: usize = 8;
 /// A recorder that finishes no scenario for this long is stopped.
-const STALL: Duration = Duration::from_secs(15 * 60);
+const STALL: Duration = Duration::from_mins(15);
 /// Areas listed in the summary.
 const TOP: usize = 30;
 
@@ -90,8 +90,7 @@ pub fn run_coverage(root: &Path, args: &[&str]) -> Result<()> {
     let work_dir = root.join("target/vanilla").join(&key.minecraft);
     // The last run's figures, for `--report-only`.
     let mut stats = crate::read_json(&out.join("coverage.json"))
-        .map(|j| j["run"].clone())
-        .unwrap_or_else(|_| json!({}));
+        .map_or_else(|_| json!({}), |j| j["run"].clone());
     if !report_only {
         for d in ["exec", "traces", "logs", "html"] {
             remove_dir(&out.join(d))?;
@@ -365,7 +364,9 @@ fn record_all(
             s.spawn(|| {
                 loop {
                     let chunk: Vec<usize> = {
-                        let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
+                        let mut q = queue
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
                         let retry = q
                             .front()
                             .is_some_and(|i| retried.lock().is_ok_and(|r| r.contains(i)));
@@ -396,23 +397,30 @@ fn record_all(
                     if ok < chunk.len() {
                         let first = retried
                             .lock()
-                            .unwrap_or_else(|e| e.into_inner())
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
                             .insert(chunk[ok]);
-                        let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
+                        let mut q = queue
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
                         q.extend(&chunk[ok + 1..]);
                         let name = scenarios[chunk[ok]].display().to_string();
                         if first {
                             q.push_front(chunk[ok]);
                         } else {
                             println!("coverage: {name} failed (log: logs/run-{n:04}.log)");
-                            failed.lock().unwrap_or_else(|e| e.into_inner()).push(name);
+                            failed
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .push(name);
                         }
                     }
                 }
             });
         }
     });
-    Ok(failed.into_inner().unwrap_or_else(|e| e.into_inner()))
+    Ok(failed
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner))
 }
 
 /// Waits for a recorder; one that makes no progress for [`STALL`] is stopped with SIGTERM (its
