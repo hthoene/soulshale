@@ -210,6 +210,13 @@ pub struct ServerWorld {
     /// What the scenario players' clients receive (`"client_view"`), by name.
     captures: Vec<(String, Arc<Capture>)>,
     clients: crate::client_view::ClientViews,
+    /// The scenario players' packet streams (`"client_packets"`) and the lines of the last
+    /// frame.
+    wires: (crate::packet_stream::Wires, Vec<String>),
+    /// Whether the server's tick count is still to be set to 0 at frame 0
+    /// (`"client_packets"`, like the recorder): the game time sync every 20 ticks then comes
+    /// in the same ticks on both sides.
+    pin_tick_count: bool,
     /// The block clicks of this tick by player: the recorder calls `gameMode.useItemOn`
     /// directly, so the two `block_update`s `handleUseItemOn` answers the packet with (the
     /// clicked block and its neighbour on the face) are not in its client view.
@@ -362,6 +369,8 @@ impl ServerWorld {
                 .with_effects(spec.client_effects)
                 .with_particles(spec.client_particles)
                 .with_waypoints(spec.client_waypoints),
+            wires: Default::default(),
+            pin_tick_count: spec.client_packets,
             use_echoes: Vec::new(),
             client_players: Vec::new(),
         };
@@ -1106,11 +1115,28 @@ impl ScenarioWorld for ServerWorld {
                 )?;
             }
         }
+        if std::mem::take(&mut self.pin_tick_count) {
+            self.server.set_tick_count(0);
+        }
+        if self.spec.client_packets {
+            self.wires.1 = self.wires.0.frame(packets.iter().map(|(n, p)| {
+                (
+                    n.as_str(),
+                    p.iter()
+                        .map(|b| crate::packet_stream::Recorded::Raw(b))
+                        .collect(),
+                )
+            }));
+        }
         Ok(self.clients.frame(
             packets
                 .iter()
                 .map(|(n, p)| (n.as_str(), p.iter().map(Vec::as_slice).collect())),
         ))
+    }
+
+    fn client_wire(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.wires.1)
     }
 
     /// As the server at the origin of the overworld, before the tick.

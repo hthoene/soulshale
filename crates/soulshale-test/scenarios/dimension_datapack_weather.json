@@ -4,6 +4,7 @@
   "datapack": "custom_dimension",
   "dimension": "soulshale_test:flatland",
   "client_view": true,
+  "client_packets": true,
   "rules": {"spawn_monsters": "false", "advance_weather": "true"},
   "region": [[-2, 0, -2], [5, 10, 5]],
   "views": [{"dimension": "minecraft:overworld", "region": [[2, -61, 2], [10, -57, 10]]}],

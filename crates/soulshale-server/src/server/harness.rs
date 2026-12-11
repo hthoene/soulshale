@@ -148,6 +148,12 @@ impl Server {
         (scores, storage)
     }
 
+    /// Sets the server's tick count (`MinecraftServer.tickCount`), which times the game time
+    /// sync among others.
+    pub fn set_tick_count(&mut self, ticks: u64) {
+        self.tick_count = ticks;
+    }
+
     /// Sets the game time of the server and every world (the overworld data's `setGameTime`).
     pub fn set_game_time(&mut self, time: i64) {
         self.global

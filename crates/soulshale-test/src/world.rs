@@ -122,6 +122,11 @@ pub trait ScenarioWorld {
     fn client_view(&mut self) -> Result<Vec<String>, String> {
         Err("this world has no clients to observe".to_owned())
     }
+    /// The packet stream lines of the last [`ScenarioWorld::client_view`]
+    /// (`"client_packets"` scenarios, see [`crate::packet_stream`]).
+    fn client_wire(&mut self) -> Vec<String> {
+        Vec::new()
+    }
     /// Runs a `hurt` action.
     fn hurt(&mut self, hurt: &Hurt) -> Result<(), String> {
         Err(format!("this world cannot hurt `{}`", hurt.entity))
