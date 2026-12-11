@@ -383,7 +383,7 @@ impl WorldPlayers {
         // The player kind data leaves the level while the packets are handled, so the block
         // handlers can change the level (`setBlock` with its updates) meanwhile. Nothing in
         // between adds or removes players.
-        self.recording.begin_tick(&mut level.entities);
+        self.recording.begin_tick(&mut level.entities, global);
         let mut players = level.entities.lend_players();
         let ahead = self.collide_ahead(&mut players, level, ctx, compute);
         // The holders of leads (`FenceBlock.useWithoutItem` ties their mobs to fences).

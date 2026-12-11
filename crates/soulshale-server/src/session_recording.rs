@@ -19,12 +19,17 @@
 //!   `marks` (`[{"tick":t,"note":"..."}]`, `/soulshale session mark [<note>]`; the note is
 //!   not in the packets), `activity` (counts of what the Java players did, and its `score`, to pick
 //!   busy sessions first; idle ticks and Bedrock players add nothing) and
-//!   `bedrock_players` (their anonymous ids);
+//!   `bedrock_players` (their anonymous ids), `server` (the settings of `server.properties`
+//!   and `soulshale.toml` that change the simulation: `profile`, `spawn_protection`,
+//!   `allow_flight`, ...) and `settings` (at the start: `view_distance`, `simulation_distance`,
+//!   `spawn`, `border`, the game `rules` that are not at their default, `packs`, `features`,
+//!   whether the server has `operators`; a checkpoint's `state.json` has its own);
 //! - `packets.jsonl`, one entry per line, `tick` counting from 0 at the snapshot:
 //!   - `{"tick":0,"join":"p0","pos":[x,y,z],"rot":[yaw,pitch],"game_mode":"survival",
 //!     "food":20,"inventory":[[slot,"minecraft:stone",64],...],"edition":"java"}` (Vanilla
 //!     `Inventory` slots; item components are not kept; `edition` is `bedrock` for a player of
-//!     the Bedrock frontend or with a Floodgate UUID);
+//!     the Bedrock frontend or with a Floodgate UUID; `op`: an operator, exempt from spawn
+//!     protection);
 //!   - `{"tick":3,"player":"p0","packet":"use_item_on","data":"<hex body>"}`, with
 //!     `"target"` for packets that name an entity (`attack`, `interact`, `player_command`,
 //!     `pick_item_from_entity`, `spectator_action`): the anonymous id of a recorded player,
@@ -85,6 +90,8 @@ pub(crate) struct SessionStart {
     pub(crate) game_time: i64,
     pub(crate) weather: &'static str,
     pub(crate) difficulty: &'static str,
+    /// What else changes the simulation now ([`settings`]), a JSON object.
+    pub(crate) settings: String,
 }
 
 /// The session recording of one world.
@@ -97,6 +104,8 @@ pub(crate) struct SessionRecording {
     converting: Option<std::thread::JoinHandle<()>>,
     /// Ticks between two checkpoints; 0 writes none.
     checkpoint_ticks: u64,
+    /// The server's settings that change the simulation ([`server_settings`]), a JSON object.
+    server: String,
     /// The thread writing the last checkpoint.
     checkpointing: Option<std::thread::JoinHandle<()>>,
 }
@@ -154,6 +163,8 @@ struct Session {
     interventions: Option<u64>,
     /// The last `untracked` entry written (no repeats within a tick).
     untracked: Option<String>,
+    /// The anonymous ids of the recorded players that were operators when they joined.
+    operators: Vec<String>,
 }
 
 /// What the players of a session did: busy sessions can be picked first.
@@ -508,12 +519,17 @@ pub fn bedrock_players(packets: &str) -> Vec<String> {
 impl SessionRecording {
     /// Records sessions into `dir`, or nothing; a checkpoint every `checkpoint_minutes` (0:
     /// none).
-    pub(crate) fn new(dir: Option<PathBuf>, checkpoint_minutes: u32) -> SessionRecording {
+    pub(crate) fn new(
+        dir: Option<PathBuf>,
+        checkpoint_minutes: u32,
+        config: &soulshale_config::Config,
+    ) -> SessionRecording {
         SessionRecording {
             dir,
             session: None,
             converting: None,
             checkpoint_ticks: u64::from(checkpoint_minutes) * 1200,
+            server: server_settings(config),
             checkpointing: None,
         }
     }
@@ -569,9 +585,10 @@ impl SessionRecording {
             ) else {
                 continue;
             };
+            let op = session.operators.contains(anonymous);
             let _ = write!(
                 players,
-                "{}{{\"name\":\"{anonymous}\",{}}}",
+                "{}{{\"name\":\"{anonymous}\",\"op\":{op},{}}}",
                 if players.is_empty() { "" } else { "," },
                 player_fields(
                     entity.pos(),
@@ -583,8 +600,8 @@ impl SessionRecording {
         }
         let head = format!(
             "{{\"tick\":{tick},\"day_time\":{},\"game_time\":{},\"weather\":\"{}\",\
-             \"difficulty\":\"{}\",\"players\":[{players}]",
-            start.day_time, start.game_time, start.weather, start.difficulty
+             \"difficulty\":\"{}\",\"settings\":{},\"players\":[{players}]",
+            start.day_time, start.game_time, start.weather, start.difficulty, start.settings
         );
         let root = session.dir.join("checkpoints");
         let codec = soulshale_storage::AnvilCodec::new(info, Compression::Deflate);
@@ -658,7 +675,7 @@ impl SessionRecording {
             return;
         };
         let started = std::time::Instant::now();
-        match Session::create(&root, info, start) {
+        match Session::create(&root, info, start, &self.server) {
             Ok((session, converting)) => {
                 if converting.is_some() {
                     self.converting = converting;
@@ -678,7 +695,7 @@ impl SessionRecording {
     }
 
     /// Before the packets of a tick: the players that joined or left since the last tick.
-    pub(crate) fn begin_tick(&mut self, entities: &mut Entities) {
+    pub(crate) fn begin_tick(&mut self, entities: &mut Entities, global: &crate::global::Global) {
         let Some(session) = &mut self.session else {
             return;
         };
@@ -694,14 +711,19 @@ impl SessionRecording {
             let anonymous = format!("p{}", session.joins);
             session.joins += 1;
             let bedrock = is_bedrock(entity.uuid(), player);
+            // Operators are exempt from spawn protection (`isUnderSpawnProtection`).
+            let op = global.access.op_level(entity.uuid()).is_some();
             let line = format!(
-                "{{\"tick\":{},\"join\":\"{anonymous}\",{}}}",
+                "{{\"tick\":{},\"join\":\"{anonymous}\",{},\"op\":{op}}}",
                 session.tick,
                 player_fields(entity.pos(), entity.rot(), player, bedrock)
             );
             session.write(&line);
             if bedrock {
                 session.bedrock.push(anonymous.clone());
+            }
+            if op {
+                session.operators.push(anonymous.clone());
             }
             session.players.push((id, entity.network_id().0, anonymous));
             player.connection.recorded = Some(Vec::new());
@@ -922,6 +944,7 @@ impl Session {
         root: &Path,
         info: &WorldInfo,
         start: &SessionStart,
+        server: &str,
     ) -> Result<(Session, Option<std::thread::JoinHandle<()>>), String> {
         let world_dir = &info.dir;
         let dir = root.join(utc_name(std::time::SystemTime::now()));
@@ -951,8 +974,13 @@ impl Session {
         };
         let meta_head = format!(
             "{{\"format\":1,\"seed\":{},\"day_time\":{},\"game_time\":{},\"weather\":\"{}\",\
-             \"difficulty\":\"{}\"",
-            start.seed, start.day_time, start.game_time, start.weather, start.difficulty
+             \"difficulty\":\"{}\",\"server\":{server},\"settings\":{}",
+            start.seed,
+            start.day_time,
+            start.game_time,
+            start.weather,
+            start.difficulty,
+            start.settings
         );
         std::fs::write(dir.join("meta.json"), format!("{meta_head}}}\n"))
             .map_err(|e| e.to_string())?;
@@ -971,6 +999,7 @@ impl Session {
             moved_tick: None,
             interventions: None,
             untracked: None,
+            operators: Vec::new(),
         };
         Ok((session, converting))
     }
@@ -1238,6 +1267,28 @@ fn write_checkpoint(
         file.sync()?;
     }
     Ok((count, bytes))
+}
+
+/// The settings of `server.properties` and `soulshale.toml` that change the simulation, as
+/// `meta.json` keeps them in `server`: the profile (a replay compares Soulshale's `vanilla`
+/// profile with Vanilla on the same inputs; the others deviate by design) and the properties
+/// Vanilla also has.
+fn server_settings(config: &soulshale_config::Config) -> String {
+    let p = &config.properties;
+    serde_json::json!({
+        "profile": config.profile.name(),
+        "spawn_protection": p.spawn_protection,
+        "op_permission_level": p.op_permission_level,
+        "allow_flight": p.allow_flight,
+        "force_gamemode": p.force_gamemode,
+        "hardcore": p.hardcore,
+        "max_chained_neighbor_updates": p.max_chained_neighbor_updates,
+        "entity_broadcast_range_percentage": p.entity_broadcast_range_percentage,
+        "max_world_size": p.max_world_size,
+        "player_idle_timeout": p.player_idle_timeout,
+        "rate_limit": p.rate_limit,
+    })
+    .to_string()
 }
 
 /// The root of a command line in lower case, without a namespace (at most 32 characters).

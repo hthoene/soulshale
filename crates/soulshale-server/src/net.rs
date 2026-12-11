@@ -302,6 +302,7 @@ pub(crate) fn prepare(
                 players.recording = crate::session_recording::SessionRecording::new(
                     Some(dir.join(&config.server.debug.session_recording_dir)),
                     config.server.debug.session_checkpoint_minutes,
+                    config,
                 );
             }
             players

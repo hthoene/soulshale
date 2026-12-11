@@ -77,6 +77,47 @@ impl ServerWorld {
                 soulshale_game::survival::rules::Difficulty::Normal => "normal",
                 soulshale_game::survival::rules::Difficulty::Hard => "hard",
             },
+            settings: self.session_settings(global),
         }
+    }
+
+    /// What changes the simulation besides the chunks, as a session keeps it in `settings`: the
+    /// view and simulation distance, the world spawn, the world border, the game rules that are
+    /// not at their default, the enabled data packs and feature flags, and whether the server
+    /// has operators (spawn protection only applies then).
+    fn session_settings(&self, global: &Global) -> String {
+        use soulshale_game::survival::rules::{RULES, Rule};
+        let (view, simulation) = global.dimensions.distances(self.id()).unwrap_or((0, 0));
+        let spawn = global.level.spawn().map(|s| {
+            serde_json::json!({"dimension": s.dimension, "pos": s.pos, "yaw": s.yaw, "pitch": s.pitch})
+        });
+        let rules = global.level.rules();
+        let changed: serde_json::Map<String, serde_json::Value> = RULES
+            .iter()
+            .filter_map(|info| {
+                let rule = Rule::by_name(info.name)?;
+                let value = rules.get(rule);
+                (value != info.default).then(|| {
+                    (
+                        info.name.to_owned(),
+                        serde_json::Value::String(rule.serialize(value)),
+                    )
+                })
+            })
+            .collect();
+        drop(rules);
+        let border = &self.level.border;
+        let packs = global.packs.repository().selected().to_vec();
+        serde_json::json!({
+            "view_distance": view,
+            "simulation_distance": simulation,
+            "spawn": spawn,
+            "border": {"center": [border.center_x(), border.center_z()], "size": border.size()},
+            "rules": changed,
+            "packs": packs,
+            "features": global.packs.features,
+            "operators": !global.access.ops().is_empty(),
+        })
+        .to_string()
     }
 }

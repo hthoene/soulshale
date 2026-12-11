@@ -294,7 +294,8 @@ pub fn scenario_from(
     let world = std::fs::canonicalize(&start.world)
         .map_err(|e| format!("{}: {e}", start.world.display()))?;
     let mut entities = Vec::new();
-    let mut actions = Vec::new();
+    let settings = Settings::of(&meta, state);
+    let mut actions = settings.actions.clone();
     let mut last = 0u32;
     let (mut min, mut max) = ([i32::MAX; 3], [i32::MIN; 3]);
     // Takes `p` into the region; false (and the region unchanged) when it would get too large.
@@ -337,6 +338,7 @@ pub fn scenario_from(
             "game_mode": player["game_mode"],
             "food": player["food"],
             "inventory": player["inventory"],
+            "op": player["op"].as_bool().unwrap_or(false),
         }));
     }
     for (n, line) in packets.lines().enumerate() {
@@ -496,6 +498,9 @@ pub fn scenario_from(
             " {ENDS_UNTRACKED} {t}: changed outside the recording ({what})."
         );
     }
+    for note in &settings.notes {
+        let _ = write!(description, " {note}");
+    }
     if !bedrock.is_empty() {
         let _ = write!(
             description,
@@ -528,10 +533,161 @@ pub fn scenario_from(
         "region": region,
         "ticks": ticks,
         "client_tick_end": false,
+        "rules": settings.rules,
+        "features": settings.features,
+        "server": settings.server,
         "entities": entities,
         "actions": actions,
         "bedrock_players": bedrock,
     }))
+}
+
+/// Game rules the scenario worlds reproduce (the game world's); a recording's others are named
+/// in the description.
+const REPLAYED_RULES: &[&str] = &[
+    "random_tick_speed",
+    "water_source_conversion",
+    "lava_source_conversion",
+    "block_drops",
+    "entity_drops",
+    "max_snow_accumulation_height",
+    "fire_spread_radius_around_player",
+    "spread_vines",
+    "spawn_mobs",
+    "spawn_monsters",
+    "ender_pearls_vanish_on_death",
+    "advance_time",
+    "advance_weather",
+    "mob_griefing",
+    "mob_drops",
+    "tnt_explodes",
+    "tnt_explosion_drop_decay",
+    "players_sleeping_percentage",
+    "natural_health_regeneration",
+    "max_minecart_speed",
+];
+
+/// The default world border (`WorldBorder.Settings.DEFAULT`): size and centre.
+const BORDER_SIZE: f64 = 59_999_968.0;
+
+/// What a recording keeps of the server's settings (`server` and `settings` of `meta.json`, a
+/// checkpoint's `settings`), as the scenario reproduces it on both servers.
+#[derive(Default)]
+struct Settings {
+    /// `"server"` of the scenario: spawn protection, flight, neighbour updates, tracking range.
+    server: Value,
+    /// `"rules"`: the recorded game rules the scenario worlds reproduce.
+    rules: serde_json::Map<String, Value>,
+    /// `"features"`: the experimental feature flags.
+    features: Vec<Value>,
+    /// Commands before tick 1: the world spawn and the world border.
+    actions: Vec<Value>,
+    /// What the description says about the rest.
+    notes: Vec<String>,
+}
+
+impl Settings {
+    fn of(meta: &Value, state: &Value) -> Settings {
+        let server = &meta["server"];
+        let now = if state["settings"].is_object() {
+            &state["settings"]
+        } else {
+            &meta["settings"]
+        };
+        let mut out = Settings::default();
+        if !server.is_object() || !now.is_object() {
+            out.notes.push(
+                "Recorded without the server's settings: the scenario's defaults.".to_owned(),
+            );
+            return out;
+        }
+        let command = |c: String| json!({"tick": 1, "op": "command", "command": c});
+        let spawn = &now["spawn"];
+        let spawn_pos = spawn["pos"]
+            .as_array()
+            .filter(|_| spawn["dimension"].as_str() == Some("minecraft:overworld"))
+            .and_then(|p| {
+                Some([
+                    p.first()?.as_i64()?,
+                    p.get(1)?.as_i64()?,
+                    p.get(2)?.as_i64()?,
+                ])
+            });
+        if let Some([x, y, z]) = spawn_pos {
+            let yaw = spawn["yaw"].as_f64().unwrap_or(0.0);
+            let pitch = spawn["pitch"].as_f64().unwrap_or(0.0);
+            out.actions
+                .push(command(format!("setworldspawn {x} {y} {z} {yaw} {pitch}")));
+        }
+        let border = &now["border"];
+        if let (Some(cx), Some(cz), Some(size)) = (
+            border["center"][0].as_f64(),
+            border["center"][1].as_f64(),
+            border["size"].as_f64(),
+        ) {
+            if cx != 0.0 || cz != 0.0 {
+                out.actions
+                    .push(command(format!("worldborder center {cx} {cz}")));
+            }
+            if (size - BORDER_SIZE).abs() > 1.0e-6 {
+                out.actions.push(command(format!("worldborder set {size}")));
+            }
+        }
+        out.server = json!({
+            "spawn_protection": server["spawn_protection"],
+            "operators": now["operators"],
+            "spawn": spawn_pos,
+            "allow_flight": server["allow_flight"],
+            "max_chained_neighbor_updates": server["max_chained_neighbor_updates"],
+            "entity_broadcast_range_percentage": server["entity_broadcast_range_percentage"],
+        });
+        let mut skipped = Vec::new();
+        for (rule, value) in now["rules"].as_object().into_iter().flatten() {
+            if REPLAYED_RULES.contains(&rule.as_str()) {
+                out.rules.insert(rule.clone(), value.clone());
+            } else {
+                skipped.push(format!("{rule}={}", value.as_str().unwrap_or("?")));
+            }
+        }
+        out.features = now["features"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|f| f.as_str() != Some("minecraft:vanilla"))
+            .cloned()
+            .collect();
+        let profile = server["profile"].as_str().unwrap_or("vanilla");
+        if profile != "vanilla" {
+            out.notes.push(format!(
+                "Recorded in the `{profile}` profile; Soulshale replays in `vanilla`, which is \
+                 compared with Vanilla on the same inputs."
+            ));
+        }
+        if !skipped.is_empty() {
+            out.notes.push(format!(
+                "Game rules not reproduced: {}.",
+                skipped.join(", ")
+            ));
+        }
+        let packs: Vec<&str> = now["packs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|p| *p != "vanilla" && !p.starts_with("minecraft:"))
+            // Feature packs come with their flags.
+            .filter(|p| {
+                !out.features
+                    .iter()
+                    .any(|f| f.as_str() == Some(&format!("minecraft:{p}")))
+            })
+            .collect();
+        if !packs.is_empty() {
+            out.notes
+                .push(format!("Data packs not reproduced: {}.", packs.join(", ")));
+        }
+        out
+    }
 }
 
 /// The number of blocks of the region around the players' ways `min`..`max`.
