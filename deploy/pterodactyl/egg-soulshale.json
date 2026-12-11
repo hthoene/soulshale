@@ -904,7 +904,7 @@
     },
     {
       "name": "Performance: Entity Tracking › Overload Tick Millis",
-      "description": "Overload protection: while a world tick takes longer than this many milliseconds (smoothed), movement updates of tracked entities (position, rotation, head) are sent less often, up to `overload-max-interval-scale` times their Vanilla interval, and back at the Vanilla rate once ticks are fast again. Spawns, removals and entity data are never delayed. \"disabled\" keeps Vanilla's intervals: an overloaded server then slows down like Vanilla. Applies to every world. Range: 1 to 1000. Also accepts disabled. Empty: soulshale.toml decides, else the profile (paper profile: 45). soulshale.toml: performance.entity-tracking.overload-tick-millis.",
+      "description": "Overload protection: while world ticks take longer than this many milliseconds on average over a second (each tick counted at most twice this value, so single slow ticks change nothing), movement updates of tracked entities (position, rotation, head) are sent less often, up to `overload-max-interval-scale` times their Vanilla interval, and back at the Vanilla rate once ticks are fast again. Spawns, removals and entity data are never delayed. \"disabled\" keeps Vanilla's intervals: an overloaded server then slows down like Vanilla. Applies to every world. Range: 1 to 1000. Also accepts disabled. Empty: soulshale.toml decides, else the profile (paper profile: 45). soulshale.toml: performance.entity-tracking.overload-tick-millis.",
       "env_variable": "SOULSHALE_PERFORMANCE__ENTITY_TRACKING__OVERLOAD_TICK_MILLIS",
       "default_value": "",
       "user_viewable": true,
@@ -1714,7 +1714,7 @@
     },
     {
       "name": "Performance: Overload › Tick Millis",
-      "description": "Smoothed world tick time in milliseconds above which the regulator sheds load. Applies to every world. Range: 1 to 1000. Also accepts disabled. Empty: soulshale.toml decides, else the profile (paper profile: 45). soulshale.toml: performance.overload.tick-millis.",
+      "description": "World tick time in milliseconds (the mean over `step-seconds`) above which the regulator sheds load. Applies to every world. Range: 1 to 1000. Also accepts disabled. Empty: soulshale.toml decides, else the profile (paper profile: 45). soulshale.toml: performance.overload.tick-millis.",
       "env_variable": "SOULSHALE_PERFORMANCE__OVERLOAD__TICK_MILLIS",
       "default_value": "",
       "user_viewable": true,
