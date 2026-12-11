@@ -555,7 +555,14 @@ fn spawn_thread(
         Role::Helper => format!("Tick helper #{index}"),
         Role::Plugin => format!("Plugin compute #{index}"),
     };
-    thread::Builder::new().name(name).spawn(move || match role {
+    let mut builder = thread::Builder::new().name(name);
+    if role == Role::Plugin {
+        // Plugin generators run their (Java) code on top of the chunk work here: the stack of
+        // the tick threads, so that a Windows thread (larger frames than on Linux) does not
+        // overflow, which ends the process without a report.
+        builder = builder.stack_size(TICK_THREAD_STACK);
+    }
+    builder.spawn(move || match role {
         Role::Worker => {
             if let Some(budget) = &shared.budget {
                 budget.worker_started();
