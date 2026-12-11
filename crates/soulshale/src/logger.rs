@@ -7,7 +7,9 @@
 //! lines are yellow, ERROR lines red, DEBUG and TRACE lines dim, and `§` codes in messages
 //! become terminal colours (the server marks its important lines with them, in the colours of
 //! its commands: `soulshale_protocol::text::style::console`). Everywhere else the codes are
-//! stripped and lines stay plain text. `SOULSHALE_COLOR=always|never` overrides the detection,
+//! stripped and lines stay plain text. ANSI colours in messages (plugins that colour their own
+//! output) are read as the same codes, and the carriage returns of Windows line ends are left
+//! out. `SOULSHALE_COLOR=always|never` overrides the detection,
 //! `NO_COLOR` turns colours off, `FORCE_COLOR` or `CLICOLOR_FORCE` on.
 //!
 //! With [`start_file`] the same lines, always plain, also go to `logs/latest.log` ([`logfile`]).
@@ -201,8 +203,10 @@ fn write_line(
         out: &mut codes,
         left: MAX_MESSAGE_CHARS,
         cut: 0,
+        escape: None,
     };
     write!(safe, "{}", record.args())?;
+    safe.finish()?;
     if safe.cut > 0 {
         let cut = safe.cut;
         write!(codes, "... ({cut} more characters)")?;
@@ -224,12 +228,56 @@ const MAX_MESSAGE_CHARS: usize = 16 * 1024;
 /// become visible escapes (`\u{1b}`), so a message cannot move the terminal's cursor, set
 /// its title or clipboard, or hide text, and a line break indents the next line, so a
 /// message cannot forge a log line of its own. Bidirectional overrides are escaped as well.
+/// Carriage returns are left out (Windows line ends of plugin output and stack traces), and
+/// ANSI colour sequences (`ESC [ … m`) become `§` codes ([`sgr`]): colours on a colour console,
+/// nothing in the log file.
 struct Sanitize<'a, W> {
     out: &'a mut W,
     /// Characters still written.
     left: usize,
     /// Characters left out past the limit.
     cut: usize,
+    /// An escape sequence begun (`ESC`, `[` and its parameters), held until it ends.
+    escape: Option<String>,
+}
+
+/// Characters of an ANSI colour sequence at most (`ESC [ 38;2;255;255;255 m` has 19).
+const MAX_ESCAPE: usize = 32;
+
+impl<W: fmt::Write> Sanitize<'_, W> {
+    /// After the message: an escape sequence left open is shown escaped.
+    fn finish(&mut self) -> fmt::Result {
+        match self.escape.take() {
+            Some(sequence) => self.unfinished(&sequence),
+            None => Ok(()),
+        }
+    }
+
+    /// An escape sequence that is no colour: escaped, as every other control character.
+    fn unfinished(&mut self, sequence: &str) -> fmt::Result {
+        self.out.write_str("\\u{1b}")?;
+        self.out.write_str(sequence.get(1..).unwrap_or_default())
+    }
+
+    /// The next character `c` of an escape sequence; whether it belongs to it.
+    fn escaped(&mut self, mut sequence: String, c: char) -> Result<bool, fmt::Error> {
+        let parameters = sequence.len() > 1;
+        match c {
+            '[' if !parameters => {}
+            '0'..='9' | ';' if parameters && sequence.len() < MAX_ESCAPE => {}
+            'm' if parameters => {
+                sgr(self.out, sequence.get(2..).unwrap_or_default())?;
+                return Ok(true);
+            }
+            _ => {
+                self.unfinished(&sequence)?;
+                return Ok(false);
+            }
+        }
+        sequence.push(c);
+        self.escape = Some(sequence);
+        Ok(true)
+    }
 }
 
 impl<W: fmt::Write> fmt::Write for Sanitize<'_, W> {
@@ -244,20 +292,110 @@ impl<W: fmt::Write> fmt::Write for Sanitize<'_, W> {
                 return Ok(());
             }
             self.left = self.left.saturating_sub(1);
+            let next = i.saturating_add(c.len_utf8());
+            if let Some(sequence) = self.escape.take()
+                && self.escaped(sequence, c)?
+            {
+                start = next;
+                continue;
+            }
             let unsafe_char = (c.is_control() && c != '\t')
                 || matches!(c, '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
             if !unsafe_char {
                 continue;
             }
             self.out.write_str(s.get(start..i).unwrap_or_default())?;
-            start = i.saturating_add(c.len_utf8());
-            if c == '\n' {
-                self.out.write_str("\n    ")?;
-            } else {
-                write!(self.out, "\\u{{{:x}}}", u32::from(c))?;
+            start = next;
+            match c {
+                '\n' => self.out.write_str("\n    ")?,
+                // Windows line ends; alone it could only move the cursor back.
+                '\r' => {}
+                '\u{1b}' => self.escape = Some(c.to_string()),
+                _ => write!(self.out, "\\u{{{:x}}}", u32::from(c))?,
             }
         }
         self.out.write_str(s.get(start..).unwrap_or_default())
+    }
+}
+
+/// The `§` colour codes of the 16 ANSI colours (30–37, then the bright 90–97).
+const ANSI_CODES: [char; 16] = [
+    '0', '4', '2', '6', '1', '5', '3', '7', '8', 'c', 'a', 'e', '9', 'd', 'b', 'f',
+];
+
+/// Writes the parameters of an ANSI SGR sequence (`ESC [ parameters m`) as `§` codes: the
+/// colours (16, 256 and true colour) and the formats Minecraft has (bold, italic, underlined,
+/// struck through), a reset as `§r`. The rest (backgrounds, blinking, hidden text) is left out.
+fn sgr(out: &mut impl fmt::Write, parameters: &str) -> fmt::Result {
+    let mut reset = false;
+    let mut colour = None;
+    let mut formats = String::new();
+    let mut values = parameters.split(';').map(|p| p.parse::<u32>().unwrap_or(0));
+    while let Some(value) = values.next() {
+        match value {
+            0 | 39 => {
+                reset = true;
+                colour = None;
+                formats.clear();
+            }
+            1 => formats.push_str("§l"),
+            3 => formats.push_str("§o"),
+            4 => formats.push_str("§n"),
+            9 => formats.push_str("§m"),
+            30..=37 | 90..=97 => {
+                let index = if value >= 90 { value - 82 } else { value - 30 };
+                colour = ANSI_CODES.get(index as usize).map(|c| format!("§{c}"));
+            }
+            38 | 48 => {
+                let picked = match values.next() {
+                    Some(5) => values.next().map(palette),
+                    Some(2) => {
+                        let mut channel = || values.next().unwrap_or(0).min(255);
+                        Some(Ok((channel(), channel(), channel())))
+                    }
+                    _ => None,
+                };
+                if value == 38 {
+                    colour = match picked {
+                        Some(Ok((r, g, b))) => {
+                            let mut hex = String::from("§x");
+                            for digit in format!("{:06x}", r << 16 | g << 8 | b).chars() {
+                                hex.push('§');
+                                hex.push(digit);
+                            }
+                            Some(hex)
+                        }
+                        Some(Err(code)) => Some(format!("§{code}")),
+                        None => colour,
+                    };
+                }
+            }
+            _ => {}
+        }
+    }
+    if reset && colour.is_none() {
+        out.write_str("§r")?;
+    }
+    if let Some(colour) = colour {
+        out.write_str(&colour)?;
+    }
+    out.write_str(&formats)
+}
+
+/// A colour of the 256-colour palette: the 16 ANSI colours as their `§` code, else its RGB.
+fn palette(index: u32) -> Result<(u32, u32, u32), char> {
+    const LEVELS: [u32; 6] = [0, 95, 135, 175, 215, 255];
+    let level = |i: u32| LEVELS.get(i as usize).copied().unwrap_or(255);
+    match index {
+        0..=15 => Err(ANSI_CODES.get(index as usize).copied().unwrap_or('f')),
+        16..=231 => {
+            let i = index - 16;
+            Ok((level(i / 36), level(i / 6 % 6), level(i % 6)))
+        }
+        _ => {
+            let grey = 8 + 10 * (index.min(255) - 232);
+            Ok((grey, grey, grey))
+        }
     }
 }
 
@@ -611,6 +749,19 @@ mod tests {
         assert_eq!(
             line(Level::Debug, "d", true),
             "\x1b[90m[01:02:03] [T/\x1b[0m\x1b[90mDEBUG\x1b[90m]:\x1b[0m \x1b[90md\x1b[0m\n"
+        );
+    }
+
+    #[test]
+    fn plugin_output_keeps_its_colours_without_control_characters() {
+        let message = "\x1b[32mloaded\x1b[0m world\r\n\tat x\r\n\x1b[1;38;5;196mbad\x1b[2Kend\x1b[";
+        assert_eq!(
+            line(Level::Info, message, false),
+            "[01:02:03] [T/INFO]: loaded world\n    \tat x\n    bad\\u{1b}[2Kend\\u{1b}[\n"
+        );
+        assert_eq!(
+            line(Level::Info, "\x1b[32mok\x1b[0m", true),
+            "\x1b[90m[01:02:03] [T/\x1b[0mINFO\x1b[90m]:\x1b[0m \x1b[0;32mok\x1b[0m\x1b[0m\n"
         );
     }
 

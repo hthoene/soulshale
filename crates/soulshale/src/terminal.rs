@@ -349,14 +349,20 @@ mod kernel32 {
 }
 
 /// After a failed start: when the console window belongs to this process alone (started with a
-/// double click), waits for Enter so the window does not close before the message is read.
+/// double click), or to it and the Java process of the server jar (`SOULSHALE_JAR`), waits for
+/// Enter so the window does not close before the message is read.
 #[cfg(windows)]
 pub fn hold_window() {
     use kernel32::GetConsoleProcessList;
-    let mut ids = [0u32; 2];
-    // SAFETY: `ids` has room for the 2 entries the call may write.
-    let count = unsafe { GetConsoleProcessList(ids.as_mut_ptr(), 2) };
-    if count == 1 && std::io::stdin().is_terminal() {
+    let own = if std::env::var_os("SOULSHALE_JAR").is_some() {
+        2
+    } else {
+        1
+    };
+    let mut ids = [0u32; 3];
+    // SAFETY: `ids` has room for the 3 entries the call may write.
+    let count = unsafe { GetConsoleProcessList(ids.as_mut_ptr(), 3) };
+    if count == own && std::io::stdin().is_terminal() {
         print!("Press Enter to close this window");
         let _ = std::io::stdout().flush();
         let _ = std::io::stdin().lock().read_line(&mut String::new());
