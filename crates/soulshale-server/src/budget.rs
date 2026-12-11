@@ -10,9 +10,9 @@
 //!   [`Budget::set_blocked`]), and only while the process stays below its CPU quota in the
 //!   current 100 ms period, so the kernel never throttles the tick.
 //! - The compute workers (one per core by default) run at a lower OS priority than the tick
-//!   threads ([`Budget::worker_started`]; with two cores or more in the idle scheduling class):
-//!   the tick wins a core whenever both want it, and generation still gets every core the tick
-//!   leaves.
+//!   threads ([`Budget::worker_started`]; with two cores or more in the idle scheduling class,
+//!   unless the budget is below the CPUs the process may run on): the tick wins a core whenever
+//!   both want it, and generation still gets every core the tick leaves.
 //! - Caches size themselves from [`Budget::cache_bytes`].
 //! - Below a few hundred MiB the memory tiers ([`MemoryPlan`]) size generation and the
 //!   workers smaller and start the view distance low; above them nothing changes.
@@ -150,6 +150,8 @@ pub struct Limits {
     pub cpu: f64,
     /// Where `cpu` comes from.
     pub cpu_source: &'static str,
+    /// CPUs the process may run on (CPU affinity and cpuset), at least `cpu` rounded up.
+    pub allowed_cpus: f64,
     /// Memory limit in bytes, if any.
     pub memory: Option<u64>,
     /// Where `memory` comes from.
@@ -160,6 +162,7 @@ impl Limits {
     /// The configured limits (`performance.budget`), detected where they are 0.
     pub fn detect(cpu: f64, memory_mib: u32) -> Self {
         let cores = std::thread::available_parallelism().map_or(1, usize::from) as f64;
+        let allowed = allowed_cpus().map_or(cores, |n| n as f64);
         let (cpu, cpu_source) = if cpu > 0.0 {
             (cpu, "performance.budget.cpu")
         } else {
@@ -169,6 +172,7 @@ impl Limits {
                 _ => (cores, AVAILABLE_CORES),
             }
         };
+        let allowed_cpus = allowed.max(cpu.ceil());
         let (memory, memory_source) = if memory_mib > 0 {
             (
                 Some(u64::from(memory_mib) << 20),
@@ -183,9 +187,17 @@ impl Limits {
         Limits {
             cpu,
             cpu_source,
+            allowed_cpus,
             memory,
             memory_source,
         }
+    }
+
+    /// The CPU budget is below the CPUs the process may run on (a CPU quota or
+    /// `performance.budget.cpu` on a larger machine): the other cores belong to other
+    /// processes, as on shared hosts and in containers.
+    pub fn shares_cpus(&self) -> bool {
+        self.cpu.ceil() < self.allowed_cpus
     }
 
     /// Network I/O threads for `performance.threads.network = 0`: one per two cores, at
@@ -265,12 +277,15 @@ impl std::fmt::Debug for Budget {
 
 impl Budget {
     /// A budget for `limits` whose compute workers run at nice value `worker_nice`, and in
-    /// the idle scheduling class with `worker_idle` unless the cores are scarce.
+    /// the idle scheduling class with `worker_idle` unless the cores are scarce or shared
+    /// ([`Limits::shares_cpus`]): idle-class threads lose their core to every runnable
+    /// thread of the machine, and their group's share of each core shrinks with their weight,
+    /// so on a busy shared host the workers would get far less than the budget.
     pub fn new(limits: Limits, worker_nice: u8, worker_idle: bool) -> Self {
         Budget {
             memory: MemoryPlan::of(limits.memory),
             worker_nice: i32::from(worker_nice),
-            worker_idle: worker_idle && limits.cpu >= SCARCE_CORES,
+            worker_idle: worker_idle && limits.cpu >= SCARCE_CORES && !limits.shares_cpus(),
             scarce: limits.cpu < SCARCE_CORES,
             paced: limits.cpu_source != AVAILABLE_CORES,
             limits,
@@ -646,6 +661,27 @@ fn system_memory_limit() -> Option<(u64, &'static str)> {
         .map(|limit| (limit, "job object memory limit"))
 }
 
+/// The number of CPUs in the process's affinity mask (`Cpus_allowed_list`, which also reflects
+/// the cpuset of its cgroup); `None` where the kernel does not say.
+fn allowed_cpus() -> Option<usize> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let list = status
+        .lines()
+        .find_map(|l| l.strip_prefix("Cpus_allowed_list:"))?;
+    cpu_list_len(list.trim())
+}
+
+/// The number of CPUs in a kernel CPU list such as `0-3,13,26-27`.
+fn cpu_list_len(list: &str) -> Option<usize> {
+    let mut n = 0;
+    for part in list.split(',').filter(|p| !p.is_empty()) {
+        let (a, b) = part.split_once('-').unwrap_or((part, part));
+        let (a, b): (usize, usize) = (a.parse().ok()?, b.parse().ok()?);
+        n += b.checked_sub(a)? + 1;
+    }
+    (n > 0).then_some(n)
+}
+
 /// CPU time of the whole process.
 fn process_cpu() -> Duration {
     #[cfg(unix)]
@@ -782,6 +818,7 @@ mod tests {
         Limits {
             cpu,
             cpu_source: "test",
+            allowed_cpus: cpu.ceil(),
             memory,
             memory_source: "test",
         }
@@ -840,5 +877,33 @@ mod tests {
             Budget::new(limits(1.0, Some(128 << 20)), 0, false).default_workers(),
             1
         );
+    }
+
+    /// Idle-class workers on a shared machine got about 20 % fewer cores than their budget
+    /// under host load: with a budget below the CPUs the process may run on, they keep the
+    /// normal class (and `compute-nice`).
+    #[test]
+    fn workers_keep_the_normal_class_on_shared_cpus() {
+        let alone = limits(2.0, None);
+        let shared = Limits {
+            allowed_cpus: 8.0,
+            ..alone
+        };
+        assert!(!alone.shares_cpus());
+        assert!(shared.shares_cpus());
+        assert!(Budget::new(alone, 10, true).worker_idle);
+        assert!(!Budget::new(shared, 10, true).worker_idle);
+        assert_eq!(Budget::new(shared, 10, true).worker_nice, 10);
+        assert!(!Budget::new(limits(1.0, None), 10, true).worker_idle);
+        let fractional = Limits {
+            cpu: 2.5,
+            allowed_cpus: 3.0,
+            ..alone
+        };
+        assert!(!fractional.shares_cpus());
+        assert_eq!(cpu_list_len("0-3,13,17,26-27"), Some(8));
+        assert_eq!(cpu_list_len("5"), Some(1));
+        assert_eq!(cpu_list_len(""), None);
+        assert_eq!(cpu_list_len("3-1"), None);
     }
 }
