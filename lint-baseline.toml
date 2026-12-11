@@ -1280,7 +1280,6 @@
 "clippy::cast_possible_wrap" = 2
 
 [lints."crates/soulshale-server/examples/chunk_bench.rs"]
-"clippy::borrow_as_ptr" = 1
 "clippy::cast_lossless" = 1
 "clippy::cast_possible_truncation" = 3
 "clippy::cast_precision_loss" = 11
@@ -1312,7 +1311,6 @@
 "clippy::assert_is_empty" = 1
 
 [lints."crates/soulshale-server/src/budget.rs"]
-"clippy::borrow_as_ptr" = 1
 "clippy::cast_possible_truncation" = 3
 "clippy::cast_precision_loss" = 2
 "clippy::cast_sign_loss" = 3
