@@ -2018,7 +2018,6 @@
 "clippy::needless_pass_by_value" = 1
 
 [lints."crates/soulshale-server/examples/chunk_bench.rs"]
-"clippy::borrow_as_ptr" = 1
 "clippy::cast_lossless" = 1
 "clippy::cast_possible_truncation" = 3
 "clippy::cast_precision_loss" = 11
@@ -2054,7 +2053,6 @@
 "clippy::many_single_char_names" = 1
 
 [lints."crates/soulshale-server/src/budget.rs"]
-"clippy::borrow_as_ptr" = 1
 "clippy::cast_possible_truncation" = 3
 "clippy::cast_precision_loss" = 2
 "clippy::cast_sign_loss" = 3

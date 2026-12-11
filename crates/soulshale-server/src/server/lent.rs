@@ -167,9 +167,10 @@ impl LentWorlds<'_> {
     pub(super) fn overworld_and_others(
         &mut self,
     ) -> Option<(&mut ServerWorld, crate::commands::OtherLevels<'_>)> {
-        let mut worlds = self.lent.iter_mut().map(|slot| {
-            slot.as_mut().and_then(LentWorld::world)
-        });
+        let mut worlds = self
+            .lent
+            .iter_mut()
+            .map(|slot| slot.as_mut().and_then(LentWorld::world));
         let overworld = worlds.next().flatten()?;
         let others = std::iter::once(None)
             .chain(worlds.map(|w| w.map(ServerWorld::level_mut)))
