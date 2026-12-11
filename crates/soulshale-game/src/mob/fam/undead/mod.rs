@@ -423,7 +423,7 @@ pub fn spawn_extras(
 
 /// `spawnAtLocation`: an item entity at `pos` with the default random motion.
 pub fn drop_item(env: &mut Env<'_>, pos: Vec3, stack: crate::item::ItemStack) {
-    if stack.is_empty() {
+    if stack.is_empty() || crate::item::is_broken(&stack) {
         return;
     }
     let (uuid, y_rot, velocity, item_random) = crate::mob::new_item_entity();

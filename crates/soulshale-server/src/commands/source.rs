@@ -445,6 +445,34 @@ impl soulshale_command::Source for CommandSource {
         builder.suggest_matching(names.iter().map(String::as_str));
     }
 
+    fn validates(
+        &self,
+        registry: &str,
+        value: &soulshale_command::game_values::InlineOrId,
+        context: &str,
+    ) -> bool {
+        use soulshale_command::game_values::InlineOrId;
+        use soulshale_game::loot::{ParamSet, Validated};
+        let Some(set) = ParamSet::by_name(context) else {
+            return true;
+        };
+        let game = self.game.clone().unwrap_or_else(|| self.global.game());
+        let (id, json) = match value {
+            InlineOrId::Id(id) => (Some(id.as_str()), None),
+            InlineOrId::Inline(tag) => (None, Some(crate::world_setup::nbt_to_json(tag))),
+        };
+        let inline = json.as_ref();
+        let what = match registry {
+            "minecraft:loot_table" => Validated::Table(id, inline),
+            "minecraft:predicate" => Validated::Predicate(id, inline),
+            "minecraft:item_modifier" => Validated::Modifier(id, inline),
+            "minecraft:context_int_provider" => Validated::Int(id, inline),
+            "minecraft:context_float_provider" => Validated::Float(id, inline),
+            _ => return true,
+        };
+        game.loot.validates(what, set)
+    }
+
     fn resource_exists(&self, registry: &str, id: &str) -> bool {
         // The reloadable registries of the data packs.
         let game = self.game.clone().unwrap_or_else(|| self.global.game());

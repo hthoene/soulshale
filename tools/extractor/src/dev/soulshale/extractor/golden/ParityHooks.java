@@ -9,6 +9,7 @@ import java.util.concurrent.CompletableFuture;
 import net.minecraft.core.Holder;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
@@ -242,21 +243,27 @@ public final class ParityHooks {
     }
   }
 
+  /** Mixed into a stream seed for the entity's UUID (Soulshale's {@code UUID_SALT}). */
+  private static final long UUID_SALT = 0x5555555555555555L;
+
   /** Called at the end of the {@code Entity} constructor. */
   public static synchronized void entityCreated(Object entity) {
-    long seed;
+    Entity e = (Entity) entity;
     Long load = LOAD_SEED.get();
     if (load != null) {
       LOAD_SEED.remove();
-      seed = load;
+      e.getRandom().setSeed(load);
     } else if (next != null) {
-      seed = next;
+      e.getRandom().setSeed(next);
       next = null;
     } else if (stream != null) {
-      seed = stream.nextLong();
-    } else {
-      return;
+      long seed = stream.nextLong();
+      e.getRandom().setSeed(seed);
+      // The UUID came from a unique seed; since 26.4 it seeds what orbs and fishing hooks
+      // draw (setSynchronizedRandomSeed). Soulshale derives it from the stream seed the same
+      // way.
+      e.setUUID(Mth.createInsecureUUID(RandomSource.create(seed ^ UUID_SALT)));
     }
-    ((Entity) entity).getRandom().setSeed(seed);
   }
+
 }

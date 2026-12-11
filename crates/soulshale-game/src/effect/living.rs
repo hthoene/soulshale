@@ -565,16 +565,8 @@ pub fn sync_player(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mu
         }
     }
     let fx = &mut player.survival.effects;
-    if fx.take_dirty() {
-        update_flags(entity, fx);
-    }
-    // `ServerPlayer.updateInvisibilityStatus`: spectators are invisible.
-    if player.game_mode == soulshale_config::GameMode::Spectator
-        && !entity.as_ref().flags().contains(EntityFlags::INVISIBLE)
-    {
-        entity.set_flags(EntityFlags::INVISIBLE, true);
-        entity.mark_data_dirty();
-    }
+    // The flags of dirty effects follow in `update_dirty_flags`.
+    spectator_invisible(entity, player.game_mode);
     if !fx.modifiers.is_dirty() {
         return;
     }
@@ -737,6 +729,63 @@ pub fn player_equipment_update(
 
 /// `updateInvisibilityStatus` + `updateGlowingStatus`; the particles are part of the entity
 /// data, so the data is marked dirty.
+/// `ChunkMap.sendEntityChanges` → `updateDataBeforeSync` → `updateDirtyEffects` (26.4: after
+/// the entity tick, no longer before it): the invisibility and glowing flags of the players and
+/// mobs whose effects changed. An effect given before the entities tick is not seen by them
+/// until the next tick.
+pub fn update_dirty_flags(ents: &mut Entities) {
+    let Entities {
+        store,
+        parts,
+        effect_flags,
+        ..
+    } = ents;
+    for part in parts.iter_mut() {
+        for (id, player) in part.players.iter_mut() {
+            if !player.survival.effects.take_dirty() {
+                continue;
+            }
+            if let Some(mut entity) = store.get_mut(id) {
+                update_flags(&mut entity, &player.survival.effects);
+                spectator_invisible(&mut entity, player.game_mode);
+            }
+        }
+    }
+    for id in effect_flags.drain(..) {
+        let Some(m) = store
+            .loc(id)
+            .and_then(|loc| parts.get_mut(loc.part as usize)?.mobs.get_mut(loc.kind_row))
+        else {
+            continue;
+        };
+        let Some(mut entity) = store.get_mut(id) else {
+            continue;
+        };
+        if !m.effects.take_dirty() {
+            continue;
+        }
+        update_flags(&mut entity, &m.effects);
+        // `ArmorStand.updateInvisibilityStatus` keeps its own `Invisible`; the `Glowing` tag
+        // stays (`isCurrentlyGlowing`: the effect or the tag).
+        if let Some(s) = crate::decoration::stand::state(m) {
+            entity.set_flags(EntityFlags::INVISIBLE, s.invisible);
+            if s.glowing {
+                entity.set_flags(EntityFlags::GLOWING, true);
+            }
+        }
+    }
+}
+
+/// `ServerPlayer.updateInvisibilityStatus`: spectators are invisible.
+fn spectator_invisible(entity: &mut EntityMut<'_>, mode: soulshale_config::GameMode) {
+    if mode == soulshale_config::GameMode::Spectator
+        && !entity.as_ref().flags().contains(EntityFlags::INVISIBLE)
+    {
+        entity.set_flags(EntityFlags::INVISIBLE, true);
+        entity.mark_data_dirty();
+    }
+}
+
 fn update_flags(entity: &mut EntityMut<'_>, fx: &ActiveEffects) {
     entity.set_flags(EntityFlags::INVISIBLE, fx.has(MobEffect::INVISIBILITY));
     // `isCurrentlyGlowing`: the effect or the `Glowing` tag.
@@ -804,6 +853,7 @@ pub fn sync_mob(ents: &mut Entities, out: &mut Vec<Effect>, id: EntityId) {
         parts,
         waypoint_mobs,
         waypoint_retrack,
+        effect_flags,
         ..
     } = ents;
     let Some(mobs) = store
@@ -824,16 +874,8 @@ pub fn sync_mob(ents: &mut Entities, out: &mut Vec<Effect>, id: EntityId) {
     if m.effects.has_events() {
         m.effects.take_events();
     }
-    if m.effects.take_dirty() {
-        update_flags(&mut entity, &m.effects);
-        // `ArmorStand.updateInvisibilityStatus` keeps its own `Invisible`; the `Glowing` tag
-        // stays (`isCurrentlyGlowing`: the effect or the tag).
-        if let Some(s) = crate::decoration::stand::state(m) {
-            entity.set_flags(EntityFlags::INVISIBLE, s.invisible);
-            if s.glowing {
-                entity.set_flags(EntityFlags::GLOWING, true);
-            }
-        }
+    if m.effects.is_dirty() {
+        effect_flags.push(id);
     }
     if !m.effects.modifiers.is_dirty() {
         return;

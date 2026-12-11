@@ -39,14 +39,8 @@ impl Digging {
                 self.has_delayed_destroy = false;
                 self.dig_gone(pos);
             } else {
-                // Vanilla passes `delayedTickStart` itself as the ticks spent: the block breaks
-                // on the first tick after the stop once the game mode is old enough. The
-                // fast-break check counts the ticks since the dig started instead.
-                let ticks = if self.fast_break_check {
-                    self.game_ticks.wrapping_sub(self.delayed_tick_start)
-                } else {
-                    self.delayed_tick_start
-                };
+                // The ticks since the dig started.
+                let ticks = self.game_ticks.wrapping_sub(self.delayed_tick_start);
                 let progress = self.increment_progress(ctx, state, pos, ticks);
                 if progress >= 1.0 {
                     self.has_delayed_destroy = false;

@@ -35,9 +35,7 @@ use crate::mob::path::{malus_of, path_type_static};
 mod skull;
 pub use skull::*;
 
-use crate::mob::{
-    ExplosionRequest, Kind, MobContext, MobData, Tick, WorldAction, atan2_deg, kinds, living,
-};
+use crate::mob::{ExplosionRequest, Kind, MobContext, MobData, Tick, WorldAction, kinds, living};
 use crate::survival::damage::{DamageSource, tag};
 use crate::survival::player::Env;
 use crate::survival::rules::{Difficulty, Rule};
@@ -824,7 +822,9 @@ pub fn ai_step_before(t: &mut Tick<'_, '_>) {
     }
     t.set_velocity(v);
     if v.x * v.x + v.z * v.z > 0.05 {
-        let y_rot = atan2_deg(v.z, v.x) as f32 - 90.0;
+        // `(float) Mth.atan2(z, x) * Mth.RAD_TO_DEG - 90`: a float product.
+        let y_rot =
+            soulshale_base::math::atan2(v.z, v.x) as f32 * (180.0 / std::f32::consts::PI) - 90.0;
         let mut rot = t.core().rot();
         rot.y_rot = y_rot;
         t.core_mut().set_rot(rot);

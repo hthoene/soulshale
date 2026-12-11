@@ -185,6 +185,10 @@ pub struct Entities {
     /// The mobs whose `waypoint_transmit_range` was updated since the last locator bar update
     /// (`onAttributeUpdated`: `trackWaypoint` remakes their connections).
     pub waypoint_retrack: FxHashSet<EntityId>,
+    /// Mobs whose effects changed the synched effect data (`effectsDirty`): their invisibility
+    /// and glowing flags follow after the entity tick (`ChunkMap.sendEntityChanges`, see
+    /// [`crate::effect::living::update_dirty_flags`]).
+    pub(crate) effect_flags: Vec<EntityId>,
     /// The UUIDs of the player NPCs removed since [`Entities::take_npcs_gone`].
     pub(crate) npcs_gone: Vec<u128>,
     /// The cause of the orbs added now ([`Entities::with_orb_cause`]).
@@ -249,6 +253,7 @@ impl Default for Entities {
             npcs: FxHashMap::default(),
             waypoint_mobs: FxHashSet::default(),
             waypoint_retrack: FxHashSet::default(),
+            effect_flags: Vec::new(),
             npcs_gone: Vec::new(),
             orb_cause: None,
             destroyed: Vec::new(),

@@ -249,6 +249,9 @@ pub(crate) fn spawn_primed(
 /// `Mth.createInsecureUUID(entity.random)`: entities draw their UUID from their own random,
 /// not the level's, so spawning one does not shift the level random.
 pub fn insecure_uuid() -> u128 {
+    if let Some(uuid) = crate::mob::parity_uuid() {
+        return uuid;
+    }
     thread_local! {
         static RANDOM: RefCell<LegacyRandom> = RefCell::new(LegacyRandom::new(seed()));
     }

@@ -192,6 +192,11 @@ impl ActiveEffects {
         std::mem::take(&mut self.dirty)
     }
 
+    /// Whether [`Self::take_dirty`] would report a change.
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
     /// `updateEffectVisibility`: the synched effect data is refreshed with the next sync.
     pub fn mark_dirty(&mut self) {
         self.dirty = true;

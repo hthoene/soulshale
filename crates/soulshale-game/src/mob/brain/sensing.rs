@@ -45,19 +45,16 @@ pub fn visibility_percent(t: &Tick<'_, '_>, id: EntityId) -> f64 {
         .store
         .get(id)
         .is_some_and(|e| e.flags().contains(EntityFlags::INVISIBLE));
+    // The effect counts once `updateDirtyEffects` set the flag (after the entity tick).
     let worn = if let Some(m) = t.ents.mob(id) {
-        (flagged || m.effects.has(crate::effect::MobEffect::INVISIBILITY)).then(|| {
+        flagged.then(|| {
             armor
                 .iter()
                 .filter(|s| !m.equipment.get(**s).is_empty())
                 .count()
         })
     } else if let Some(p) = t.ents.player(id) {
-        (flagged
-            || p.survival
-                .effects
-                .has(crate::effect::MobEffect::INVISIBILITY))
-        .then(|| {
+        flagged.then(|| {
             armor
                 .iter()
                 .filter(|s| !p.inventory.equipment(**s).is_empty())

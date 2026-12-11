@@ -64,9 +64,12 @@ pub use eval_num::*;
 mod parse;
 mod parse_func;
 mod tables;
+mod validate;
+
 pub use parse::*;
 pub use parse_func::*;
 pub use tables::*;
+pub use validate::{ParamSet, Validated};
 
 /// Most nested tables, predicate and modifier references one evaluation follows (Vanilla
 /// detects reference cycles; this bounds them).
@@ -990,6 +993,8 @@ enum FuncKind {
     SetName {
         target: u16,
         name: Option<Box<[u8]>>,
+        /// `entity`: the entity the name's text is resolved for.
+        entity: Option<EntityTarget>,
     },
     /// `set_potion`: the `minecraft:potion` id.
     SetPotion(u32),
@@ -1010,6 +1015,8 @@ enum FuncKind {
     SetLore {
         lore: Box<[soulshale_nbt::Tag]>,
         mode: ListOperation,
+        /// `entity`: the entity the lines' text is resolved for.
+        entity: Option<EntityTarget>,
     },
     /// `set_item` (`transmuteCopy`): the new item.
     SetItem(u16),
