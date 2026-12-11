@@ -127,7 +127,8 @@ const KIT_REPLAY: &str = r#"#!/usr/bin/env bash
 # replay <out dir> <parity_fuzz arguments>...: replays with this kit (cargo xtask parity kit),
 # e.g. `replay out --session <recording dir> --segments`. The pinned Vanilla server is
 # downloaded (SHA-1 checked) and unpacked once into $SOULSHALE_REPLAY_VANILLA/<version>/, which
-# is also the recorder's work dir. Java from $JAVA (default: java on PATH).
+# is also the recorder's work dir and the source of Soulshale's Vanilla data pack. Java from
+# $JAVA (default: java on PATH).
 set -euo pipefail
 kit=$(cd "$(dirname "$0")" && pwd)
 out=${1:?usage: replay <out dir> <parity_fuzz arguments>...}
@@ -144,6 +145,9 @@ if [ ! -f "$inner" ]; then
     (cd "$vanilla" && "$java" -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --help > /dev/null)
     [ -f "$inner" ] || { echo "replay: $inner missing after unpacking" >&2; exit 1; }
 fi
+# Soulshale's side reads the Vanilla data pack from the same server jar, unpacked next to it.
+export SOULSHALE_SERVER_JAR=$vanilla/server.jar
+export SOULSHALE_CACHE=${SOULSHALE_CACHE:-$vanilla/soulshale-cache}
 cp=$kit/classes
 while IFS= read -r jar; do
     cp+=:$jar
