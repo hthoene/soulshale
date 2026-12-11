@@ -177,10 +177,7 @@ impl Level {
         dist: Vec3,
         speed: f64,
     ) {
-        self.output
-            .particles
-            .push(packet(particle, pos, count, dist, speed));
-        self.output.order.push(super::EventKind::Particles);
+        self.send_particles_packet(packet(particle, pos, count, dist, speed));
     }
 
     /// `broadcastEntityEvent(entity, event)` for the players near the entity.
@@ -207,6 +204,10 @@ impl Level {
 
     /// `sendParticles` with all of the packet's fields.
     pub fn send_particles_packet(&mut self, packet: LevelParticles) {
+        if self.sends_live() {
+            self.output.live.send_particles(&self.entities, &packet);
+            return;
+        }
         self.output.particles.push(packet);
         self.output.order.push(super::EventKind::Particles);
     }

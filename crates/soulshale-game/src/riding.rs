@@ -380,7 +380,6 @@ pub fn start_riding(
     if let Some(p) = ents.player_mut(passenger) {
         p.connection.movement.passenger = true;
     }
-    crate::effect::living::send_vehicle_effects(ents, passenger, vehicle, true);
     if let Some(m) = ents.mob_mut(passenger) {
         m.nav.stop();
     }
@@ -404,6 +403,14 @@ pub fn start_riding(
                 0.0,
                 relative::Y_ROT | relative::X_ROT,
             );
+        }
+        // `sendActiveEffects` of a living vehicle, then the vehicle's passengers to the player
+        // at once (before the tracking's).
+        crate::effect::living::send_vehicle_effects(ents, passenger, vehicle, true);
+        if let Some(p) = ents.player(passenger)
+            && let Some(packet) = set_passengers(ents, vehicle)
+        {
+            p.connection.sink.send(&packet);
         }
     }
     send_passengers(ents, env, vehicle);
@@ -881,11 +888,8 @@ impl TickWalk {
                         continue;
                     }
                     // `Player.rideTick`: `wantsToStopRiding` (the client's shift input) gets
-                    // off instead and lets go of the key (`setShiftKeyDown(false)`).
+                    // off instead; the key stays down until the client lets go of it.
                     if player.is_some_and(|p| p.connection.vehicle.input.shift) {
-                        if let Some(mut e) = ents.store.get_mut(id) {
-                            e.set_flags(EntityFlags::CROUCHING, false);
-                        }
                         self.stack.push(Step::Passengers(id));
                         return Some(Walk::StopRiding(id));
                     }

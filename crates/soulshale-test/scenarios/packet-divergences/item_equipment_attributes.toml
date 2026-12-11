@@ -1,3 +1,3 @@
 # Ticks whose packet stream differs from Vanilla's (soulshale-test packet_stream.rs).
-cause = "entity data, attributes and effects (other values or ticks: riding pose, mob speed float precision); inventory sync (Soulshale broadcasts menu changes in the connection tick, Vanilla in ServerPlayer.tick); advancement and recipe updates (recipe ingredients list the items of a tag in another order; the tab position of an advancement with siblings follows the children set of Vanilla, ordered by identity hashes that change from run to run; player tick output not interleaved with level events)"
-ticks = "1-5,10-11,66,70-71,95"
+cause = "inventory sync (Soulshale broadcasts menu changes in the connection tick, Vanilla in ServerPlayer.tick); advancement and recipe updates (recipe ingredients list the items of a tag in another order; the tab position of an advancement with siblings follows the children set of Vanilla, ordered by identity hashes that change from run to run; player tick output not interleaved with level events)"
+ticks = "1-2,66,70,95"

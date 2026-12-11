@@ -921,7 +921,7 @@ fn send_arrival_sounds(sink: &Arc<dyn PacketSink>, anchor: Option<(BlockPos, i64
         ));
     }
     if sound {
-        sink.send_shared(&Arc::new(crate::world_updates::level_event_packet(
+        sink.send_shared(&Arc::new(soulshale_game::level::live::level_event_packet(
             PORTAL_TRAVEL_SOUND,
             BlockPos::new(0, 0, 0),
             0,

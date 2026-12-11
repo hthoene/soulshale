@@ -8,12 +8,14 @@
     reason = "packed section-relative coordinates: the low byte is meant"
 )]
 
-use soulshale_base::jcast;
 use std::sync::Arc;
 
 use soulshale_base::hash::FxHashMap;
 use soulshale_base::{BlockPos, ChunkPos, SectionPos};
 use soulshale_game::entities::Entities;
+use soulshale_game::level::live::{
+    EVENT_RANGE, block_pos_long, level_event_packet, particles_reach, sound_packet, sound_range,
+};
 use soulshale_game::level::{EventKind, Level, LevelOutput, SectionChanges};
 use soulshale_protocol::SharedPacket;
 use soulshale_protocol::codec::{write_varint, write_varlong};
@@ -21,9 +23,6 @@ use soulshale_protocol::ids::play::clientbound as ids;
 use soulshale_protocol::packets::play::clientbound::AddEntityMotion;
 use soulshale_protocol::types::LpVec3;
 use soulshale_world::chunks::LightChange;
-
-/// Range of level events and block events in blocks (`PlayerList.broadcast(..., 64.0, ...)`).
-const EVENT_RANGE: f64 = 64.0;
 
 /// Scratch space of the broadcast, kept between ticks.
 #[derive(Debug, Default)]
@@ -434,23 +433,12 @@ fn send_particles(
     particles: &soulshale_game::level::particles::LevelParticles,
 ) {
     let packet = SharedPacket::of(particles);
-    let range = if particles.override_limiter {
-        512.0
-    } else {
-        32.0
-    };
     for (id, player) in entities.all_players() {
-        let Some(entity) = entities.store.get(id) else {
-            continue;
-        };
-        // `BlockPos.closerToCenterThan`.
-        let p = entity.pos();
-        let (dx, dy, dz) = (
-            p.x.floor() + 0.5 - particles.x,
-            p.y.floor() + 0.5 - particles.y,
-            p.z.floor() + 0.5 - particles.z,
-        );
-        if dx * dx + dy * dy + dz * dz < range * range {
+        if entities
+            .store
+            .get(id)
+            .is_some_and(|e| particles_reach(e.pos(), particles))
+        {
             player.connection.sink.send_shared(&packet);
         }
     }
@@ -465,25 +453,13 @@ fn send_within(
     packet: &Arc<SharedPacket>,
 ) {
     for (id, player) in entities.all_players() {
-        if Some(id) == except {
-            continue;
-        }
-        let Some(entity) = entities.store.get(id) else {
-            continue;
-        };
-        let p = entity.pos();
-        let (dx, dy, dz) = (x - p.x, y - p.y, z - p.z);
-        if dx * dx + dy * dy + dz * dz < range * range {
+        if Some(id) != except
+            && let Some(entity) = entities.store.get(id)
+            && soulshale_game::level::live::within(entity.pos(), (x, y, z), range)
+        {
             player.connection.sink.send_shared(packet);
         }
     }
-}
-
-/// `BlockPos.asLong`.
-fn block_pos_long(pos: BlockPos) -> i64 {
-    ((i64::from(pos.x) & 0x3FF_FFFF) << 38)
-        | ((i64::from(pos.z) & 0x3FF_FFFF) << 12)
-        | (i64::from(pos.y) & 0xFFF)
 }
 
 /// `SectionPos.asLong`.
@@ -657,40 +633,9 @@ fn explode_packet(
     Arc::new(SharedPacket::new(body))
 }
 
-/// `sound`: a registry sound event at a position.
-fn sound_packet(sound: &soulshale_game::level::Sound) -> Arc<SharedPacket> {
-    let mut body = Vec::with_capacity(40);
-    write_varint(&mut body, ids::SOUND);
-    write_varint(&mut body, i32::from(sound.sound) + 1);
-    write_varint(&mut body, i32::from(sound.source));
-    for v in [sound.x, sound.y, sound.z] {
-        body.extend_from_slice(&jcast::d2i(v * 8.0).to_be_bytes());
-    }
-    body.extend_from_slice(&sound.volume.to_be_bytes());
-    body.extend_from_slice(&sound.pitch.to_be_bytes());
-    body.extend_from_slice(&sound.seed.to_be_bytes());
-    Arc::new(SharedPacket::new(body))
-}
-
 /// `level_event` (not global).
 fn level_event(event: i32, pos: BlockPos, data: i32) -> Arc<SharedPacket> {
     Arc::new(level_event_packet(event, pos, data, false))
-}
-
-/// `ClientboundLevelEventPacket`; `global` events are heard everywhere.
-pub(crate) fn level_event_packet(
-    event: i32,
-    pos: BlockPos,
-    data: i32,
-    global: bool,
-) -> SharedPacket {
-    let mut body = Vec::with_capacity(20);
-    write_varint(&mut body, ids::LEVEL_EVENT);
-    body.extend_from_slice(&event.to_be_bytes());
-    body.extend_from_slice(&block_pos_long(pos).to_be_bytes());
-    body.extend_from_slice(&data.to_be_bytes());
-    body.push(u8::from(global));
-    SharedPacket::new(body)
 }
 
 /// How far [`send_events_in_order`] got through each kind of event of an output.
@@ -786,16 +731,10 @@ fn send_event(output: &LevelOutput, sent: &mut Sent, kind: EventKind, targets: &
             if let Some(sound) = output.sounds.get(sent.sounds) {
                 sent.sounds += 1;
                 let packet = sound_packet(sound);
-                // `SoundEvent.getRange(volume)`.
-                let range = if sound.volume > 1.0 {
-                    16.0 * f64::from(sound.volume)
-                } else {
-                    16.0
-                };
                 send_within(
                     entities,
                     (sound.x, sound.y, sound.z),
-                    range,
+                    sound_range(sound.volume),
                     sound.except,
                     &packet,
                 );

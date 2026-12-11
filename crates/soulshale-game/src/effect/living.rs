@@ -501,80 +501,90 @@ pub fn send_vehicle_effects(ents: &mut Entities, player: EntityId, vehicle: Enti
 /// absorption first).
 pub fn sync_player(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mut Env<'_>) {
     let network_id = entity.as_ref().network_id().0;
-    let fx = &mut player.survival.effects;
-    if fx.has_events() {
-        let kind = crate::advancements::trigger::TriggerKind::EFFECTS_CHANGED;
-        for event in fx.take_events() {
-            match event {
-                EffectEvent::Update {
-                    instance,
-                    blend,
-                    source,
-                } => {
-                    player
-                        .connection
-                        .sink
-                        .send(&update_packet(network_id, &instance, blend));
-                    // `onEffectAdded`: where Levitation started.
-                    if blend && instance.effect == MobEffect::LEVITATION {
-                        crate::advancements::tracking::levitation_started(
-                            player,
-                            entity.as_ref().pos(),
-                        );
-                    }
-                    // `onEffectAdded` / `onEffectUpdated`: `EFFECTS_CHANGED` with the source;
-                    // its view is taken with the world's entities (`view::resolve_combat`).
-                    if player.advancements.listens(kind) {
-                        match source {
-                            Some(source) => player.advancements.combat.push(
-                                crate::advancements::view::PendingCombat::EffectsChanged { source },
-                            ),
-                            None => player
-                                .advancements
-                                .trigger(crate::advancements::trigger::Event::EffectsChanged(None)),
-                        }
-                    }
-                }
-                EffectEvent::Resend(instance) => {
-                    player
-                        .connection
-                        .sink
-                        .send(&update_packet(network_id, &instance, false));
-                }
-                EffectEvent::Remove(effect) => {
-                    player.connection.sink.send(&RemoveMobEffect {
-                        entity_id: network_id,
-                        effect: i32::from(effect.0),
-                    });
-                    if effect == MobEffect::LEVITATION {
-                        player.survival.tracking.levitation = None;
-                    }
-                    // `onEffectsRemoved`: `EFFECTS_CHANGED` without a source.
-                    player.advancements.trigger_with(kind, || {
-                        crate::advancements::trigger::Event::EffectsChanged(None)
-                    });
-                }
-                EffectEvent::Sound(sound) => {
-                    // `Level.playSound`: the seed comes from `soundSeedGenerator`, not the
-                    // level random.
-                    let seed = crate::survival::sound_seed();
-                    play_sound(
-                        env.out,
-                        None,
-                        entity.as_ref().pos(),
-                        &sound,
-                        SoundSource::Players,
-                        1.0,
-                        1.0,
-                        seed,
-                    );
-                }
-            }
-        }
+    let pos = entity.as_ref().pos();
+    for sound in send_player_events(network_id, pos, player) {
+        // `Level.playSound`: the seed comes from `soundSeedGenerator`, not the level random.
+        let seed = crate::survival::sound_seed();
+        play_sound(
+            env.out,
+            None,
+            pos,
+            &sound,
+            SoundSource::Players,
+            1.0,
+            1.0,
+            seed,
+        );
     }
     // The flags of dirty effects follow in `update_dirty_flags`.
     spectator_invisible(entity, player.game_mode);
     sync_player_attributes(entity, player);
+}
+
+/// `onEffectAdded` / `onEffectUpdated` / `onEffectsRemoved` of a player: its client gets the
+/// `update_mob_effect` / `remove_mob_effect` of the queued events at once, the advancements
+/// learn of them. Returns the sounds of added effects for the caller to play.
+pub(crate) fn send_player_events(
+    network_id: i32,
+    pos: soulshale_base::Vec3,
+    player: &mut PlayerData,
+) -> Vec<Box<str>> {
+    let mut sounds = Vec::new();
+    if !player.survival.effects.has_events() {
+        return sounds;
+    }
+    let kind = crate::advancements::trigger::TriggerKind::EFFECTS_CHANGED;
+    for event in player.survival.effects.take_events() {
+        match event {
+            EffectEvent::Update {
+                instance,
+                blend,
+                source,
+            } => {
+                player
+                    .connection
+                    .sink
+                    .send(&update_packet(network_id, &instance, blend));
+                // `onEffectAdded`: where Levitation started.
+                if blend && instance.effect == MobEffect::LEVITATION {
+                    crate::advancements::tracking::levitation_started(player, pos);
+                }
+                // `onEffectAdded` / `onEffectUpdated`: `EFFECTS_CHANGED` with the source; its
+                // view is taken with the world's entities (`view::resolve_combat`).
+                if player.advancements.listens(kind) {
+                    match source {
+                        Some(source) => player.advancements.combat.push(
+                            crate::advancements::view::PendingCombat::EffectsChanged { source },
+                        ),
+                        None => player
+                            .advancements
+                            .trigger(crate::advancements::trigger::Event::EffectsChanged(None)),
+                    }
+                }
+            }
+            EffectEvent::Resend(instance) => {
+                player
+                    .connection
+                    .sink
+                    .send(&update_packet(network_id, &instance, false));
+            }
+            EffectEvent::Remove(effect) => {
+                player.connection.sink.send(&RemoveMobEffect {
+                    entity_id: network_id,
+                    effect: i32::from(effect.0),
+                });
+                if effect == MobEffect::LEVITATION {
+                    player.survival.tracking.levitation = None;
+                }
+                // `onEffectsRemoved`: `EFFECTS_CHANGED` without a source.
+                player.advancements.trigger_with(kind, || {
+                    crate::advancements::trigger::Event::EffectsChanged(None)
+                });
+            }
+            EffectEvent::Sound(sound) => sounds.push(sound),
+        }
+    }
+    sounds
 }
 
 /// `onAttributeUpdated` of the player's changed attributes and their `update_attributes` for
@@ -1151,7 +1161,22 @@ pub fn with_host_from<R>(
         };
         f(&mut host)
     };
-    // A player's packets go out with its next tick's sync.
+    // `onEffectAdded` and its kin send the player's effect packets at once.
+    let pos = entity.as_ref().pos();
+    let network_id = entity.as_ref().network_id().0;
+    for sound in send_player_events(network_id, pos, data) {
+        let seed = crate::survival::sound_seed();
+        play_sound(
+            env.out,
+            None,
+            pos,
+            &sound,
+            SoundSource::Players,
+            1.0,
+            1.0,
+            seed,
+        );
+    }
     Some(r)
 }
 

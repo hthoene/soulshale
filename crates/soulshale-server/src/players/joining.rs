@@ -418,9 +418,17 @@ impl WorldPlayers {
             effects: &mut *blocks.effects,
             swings: Vec::new(),
         };
+        // Vanilla sends the sounds, level events and particles of a packet while it handles
+        // it, between what the handler sends its player directly.
+        level.output().live.begin(
+            players
+                .iter()
+                .map(|(id, p)| (id, std::sync::Arc::clone(&p.connection.sink))),
+        );
         for (row, (id, player)) in players.iter_mut().enumerate() {
             self.handle_player(&mut tick, level, row, id, player);
         }
+        level.output().live.end();
         let swings = tick.swings;
         level.entities.restore_players(players);
         soulshale_game::block::contact::push_up_deferred(level);

@@ -372,6 +372,9 @@ fn run_line(env: &mut Env<'_>, line: engine::Line, source: CommandSource) {
     let mut engine = functions::new_engine(env.global);
     engine.queue_command(line, source, engine::Callback::Empty);
     engine.run(env);
+    // `ServerScoreboard.onScoreChanged` and its kin send at once: the changes go out before
+    // what the tick does next.
+    crate::scoreboard::flush(env.global);
 }
 
 /// Installs the structure search of exploration maps with the current registry tags.
