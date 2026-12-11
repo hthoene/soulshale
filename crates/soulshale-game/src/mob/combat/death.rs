@@ -392,6 +392,8 @@ pub(super) fn die(
                 loot.push(crate::item::ItemStack::new(item, 1));
             }
         }
+        // `spawnAtLocation` leaves out broken stacks (an equipment drop damaged to its end).
+        loot.retain(|s| !crate::item::is_broken(s));
         drops = loot;
     }
     // `dropExperience`: the reward is drawn after the loot (item entities use their own random).

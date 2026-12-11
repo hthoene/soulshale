@@ -1111,10 +1111,6 @@ pub fn hurt_boat(
             pickup_delay: 10,
             stack,
         });
-        if !items.is_empty() {
-            // `chestVehicleDestroyed` drops the (now empty) contents once more.
-            crate::minecart::drop_contents(env, pos, &vec![ItemStack::EMPTY; items.len()]);
-        }
     }
     if anger && let Some(p) = by_player {
         cx.actions.push(crate::mob::WorldAction::PiglinAnger(p));

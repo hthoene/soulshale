@@ -126,6 +126,12 @@ pub fn is_damageable(stack: &ItemStack) -> bool {
         }
 }
 
+/// `isBroken`: a damageable stack whose damage reached its maximum. `Entity.spawnAtLocation`
+/// drops no such stack.
+pub fn is_broken(stack: &ItemStack) -> bool {
+    is_damageable(stack) && damage(stack) >= max_damage(stack)
+}
+
 /// The damage type tag of the stack's `damage_resistant` component (`DamageResistant.types`,
 /// e.g. `minecraft:is_fire`): the patched one, else the item's default.
 pub fn damage_resistant(stack: &ItemStack) -> Option<&str> {

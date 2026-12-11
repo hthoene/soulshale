@@ -908,10 +908,6 @@ fn destroy_minecart(
     drop_contents(env, pos, &items);
     if entity_drops {
         spawn_at_location(env, pos, stack);
-        if !items.is_empty() {
-            // `chestVehicleDestroyed` drops the (now empty) contents once more.
-            drop_contents(env, pos, &vec![ItemStack::EMPTY; items.len()]);
-        }
     }
     if anger && let Some(p) = by_player {
         cx.actions.push(WorldAction::PiglinAnger(p));
@@ -935,8 +931,7 @@ pub struct LootVehicleDrop {
 
 /// `destroy` of a container vehicle with a loot table: `remove(KILLED)` rolls the table
 /// (`getItem` → `unpackChestVehicleLootTable(null)`) and drops the contents; with entity
-/// drops the vehicle's item follows and `chestVehicleDestroyed` drops the (now empty)
-/// contents once more.
+/// drops the vehicle's item follows.
 pub fn destroy_with_loot(level: &mut Level, d: LootVehicleDrop) {
     let mut items = vec![ItemStack::EMPTY; d.slots];
     crate::block::chest_loot::fill(level, &d.table, d.seed, d.pos, 0.0, None, &mut items);
@@ -947,9 +942,6 @@ pub fn destroy_with_loot(level: &mut Level, d: LootVehicleDrop) {
     if d.entity_drops {
         if let Some(stack) = d.drop {
             crate::block::drops::spawn_item_moving(level, d.pos, stack, None, 10, None);
-        }
-        for _ in 0..d.slots {
-            crate::block::container::drop_item_stack(level, base, ItemStack::EMPTY);
         }
     }
 }

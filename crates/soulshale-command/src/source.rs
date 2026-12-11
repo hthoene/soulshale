@@ -63,6 +63,13 @@ pub trait Source {
         Ok(())
     }
 
+    /// `ValidationWrapper.Provider.IMMEDIATE`: whether a loot table, predicate, item modifier
+    /// or context number provider of `registry` validates in the loot context key set
+    /// `context`. Without a game everything passes.
+    fn validates(&self, _registry: &str, _value: &crate::game_values::InlineOrId, _context: &str) -> bool {
+        true
+    }
+
     /// Whether a registry has an entry (resource arguments resolve at parse time).
     fn resource_exists(&self, registry: &str, id: &str) -> bool {
         soulshale_data::registry::Registry::by_name(registry).is_none_or(|r| r.id(id).is_some())

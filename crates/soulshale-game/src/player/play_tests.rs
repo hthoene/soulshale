@@ -176,10 +176,9 @@ fn profile_rule(profile: Profile) -> bool {
 }
 
 /// A survival player that stops digging stone by hand at once does not break it with the stop
-/// (less than 70 % done). The delayed destroy that follows counts like Vanilla's, with the tick
-/// the dig started at instead of the ticks spent (`incrementDestroyProgress(state, pos,
-/// delayedTickStart)`): a dig from the game mode's first tick never finishes, a later one
-/// breaks the block on the next tick (#180).
+/// (less than 70 % done). The delayed destroy that follows counts the ticks since the dig
+/// started (`incrementDestroyProgress(state, pos, gameTicks - delayedTickStart)`, since 26.4):
+/// the block breaks once the whole dig time is over.
 #[test]
 fn stopped_dig_finishes_like_vanilla() {
     assert!(!profile_rule(Profile::Vanilla) && !profile_rule(Profile::Technical));
@@ -190,28 +189,19 @@ fn stopped_dig_finishes_like_vanilla() {
         digging.handle_action(ctx, DigAction::StartDestroyBlock, FLOOR, 1, 1, &sink);
         digging.handle_action(ctx, DigAction::StopDestroyBlock, FLOOR, 1, 2, &sink);
     });
-    assert!(level.block(FLOOR).is(blocks::STONE));
-    // Stone by hand: 1.5 hardness, wrong tool → 1 / 1.5 / 100 per tick.
-    for _ in 0..160 {
-        with_ctx(&mut level, GameMode::Survival, ItemStack::EMPTY, |ctx| {
-            digging.tick(ctx, &sink);
-        });
-    }
-    assert!(level.block(FLOOR).is(blocks::STONE), "started at tick 0");
-    let mut digging = Digging::new();
-    for _ in 0..200 {
-        with_ctx(&mut level, GameMode::Survival, ItemStack::EMPTY, |ctx| {
-            digging.tick(ctx, &sink);
-        });
-    }
-    with_ctx(&mut level, GameMode::Survival, ItemStack::EMPTY, |ctx| {
-        digging.handle_action(ctx, DigAction::StartDestroyBlock, FLOOR, 1, 3, &sink);
-        digging.handle_action(ctx, DigAction::StopDestroyBlock, FLOOR, 1, 4, &sink);
-    });
     assert!(level.block(FLOOR).is(blocks::STONE), "not with the stop");
-    with_ctx(&mut level, GameMode::Survival, ItemStack::EMPTY, |ctx| {
-        digging.tick(ctx, &sink);
-    });
+    // Stone by hand: 1.5 hardness, wrong tool → 1 / 1.5 / 100 per tick, 150 ticks.
+    for _ in 0..140 {
+        with_ctx(&mut level, GameMode::Survival, ItemStack::EMPTY, |ctx| {
+            digging.tick(ctx, &sink);
+        });
+    }
+    assert!(level.block(FLOOR).is(blocks::STONE), "broke before its dig time");
+    for _ in 0..20 {
+        with_ctx(&mut level, GameMode::Survival, ItemStack::EMPTY, |ctx| {
+            digging.tick(ctx, &sink);
+        });
+    }
     assert!(
         level.block(FLOOR).is_air(),
         "delayed destroy did not finish"

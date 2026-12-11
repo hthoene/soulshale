@@ -319,7 +319,13 @@ pub(crate) fn parse(
         | ArgumentType::Dialog
         | ArgumentType::Feature => {
             let registry = inline_registry(ty).unwrap_or("minecraft:empty");
-            game(GameValue::InlineOrId(parse_inline_or_id(r, ctx, registry)?))
+            let value = parse_inline_or_id(r, ctx, registry)?;
+            if let Some(context) = loot_context(ty)
+                && !source.validates(registry, &value, context)
+            {
+                return Err(CommandError::new("argument.resource.validation_failed", vec![]));
+            }
+            game(GameValue::InlineOrId(value))
         }
         ArgumentType::Particle => {
             let id = parse_identifier(r)?;
@@ -458,6 +464,18 @@ fn parse_resource_or_tag(
             .at(r));
         }
         Ok(ResourceOrTag::Resource(id))
+    }
+}
+
+/// The loot context key set a `ValidatableResourceOrIdArgument` validates its value in.
+fn loot_context(ty: &ArgumentType) -> Option<&'static str> {
+    match ty {
+        ArgumentType::LootTable { context }
+        | ArgumentType::ContextFloatProvider { context }
+        | ArgumentType::ContextIntProvider { context } => Some(context),
+        ArgumentType::LootPredicate => Some("minecraft:command_predicate"),
+        ArgumentType::LootModifier => Some("minecraft:command_modifier"),
+        _ => None,
     }
 }
 

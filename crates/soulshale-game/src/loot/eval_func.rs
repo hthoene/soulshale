@@ -254,7 +254,7 @@ impl<'t> Eval<'t, '_> {
                     log::warn!("Couldn't set damage of loot item {stack:?}");
                 }
             }
-            FuncKind::SetName { target, name } => {
+            FuncKind::SetName { target, name, .. } => {
                 if let Some(name) = name {
                     stack.set_component(*target, name.clone());
                 }
@@ -345,7 +345,7 @@ impl<'t> Eval<'t, '_> {
                     stack.patch_mut().set(id, wire);
                 }
             }
-            FuncKind::SetLore { lore, mode } => {
+            FuncKind::SetLore { lore, mode, .. } => {
                 let Some(id) = soulshale_protocol::components_nbt::type_by_name("minecraft:lore")
                 else {
                     return;
