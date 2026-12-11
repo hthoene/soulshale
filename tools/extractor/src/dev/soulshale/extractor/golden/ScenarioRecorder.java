@@ -623,6 +623,8 @@ public final class ScenarioRecorder {
           scenario.has("client_combat") && scenario.get("client_combat").getAsBoolean();
       entities.clientEffects =
           scenario.has("client_effects") && scenario.get("client_effects").getAsBoolean();
+      entities.clientParticles =
+          scenario.has("client_particles") && scenario.get("client_particles").getAsBoolean();
       entities.clientWaypoints =
           scenario.has("client_waypoints") && scenario.get("client_waypoints").getAsBoolean();
       trace.frame(level, 0, true);

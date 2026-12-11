@@ -107,11 +107,17 @@ final class ScenarioEntities {
   /** Also records the sound and hand swing packets ({@code "client_effects"}). */
   boolean clientEffects;
 
+  /** Also records the particle and block event packets ({@code "client_particles"}). */
+  boolean clientParticles;
+
   /** Also records the locator bar packets ({@code "client_waypoints"}). */
   boolean clientWaypoints;
 
   private static final java.util.Set<String> EFFECT_PACKETS =
       java.util.Set.of("sound", "swing_animation");
+
+  private static final java.util.Set<String> PARTICLE_PACKETS =
+      java.util.Set.of("level_particles", "block_event");
 
   private static final java.util.Set<String> COMBAT_PACKETS =
       java.util.Set.of(
@@ -627,6 +633,7 @@ final class ScenarioEntities {
             && !(clientAttributes && path.equals("update_attributes"))
             && !(clientCombat && COMBAT_PACKETS.contains(path))
             && !(clientEffects && EFFECT_PACKETS.contains(path))
+            && !(clientParticles && PARTICLE_PACKETS.contains(path))
             && !(clientWaypoints && path.equals("waypoint"))) {
           continue;
         }

@@ -64,6 +64,9 @@
 //!   got: motion, hurt animation, damage events, animations, teleports and rotations.
 //! - `client_effects`: with `client_view`, the view also holds the sounds and hand swings
 //!   the players got.
+//! - `client_particles`: with `client_view`, the view also holds the particles
+//!   (`level_particles`) and block events (`block_event`: lids, note blocks, bells, pot
+//!   wobbles) the players got.
 //! - `client_waypoints`: with `client_view`, the view also holds the locator bar packets the
 //!   players got (`waypoint`).
 //! - `client_view`: with `dimensions`, frames also hold what the players' clients received
@@ -333,6 +336,9 @@ pub struct WorldSpec {
     /// Whether the client view holds the sounds and hand swings (`"client_effects": true`;
     /// the recorder then records them).
     pub client_effects: bool,
+    /// Whether the client view holds the particles and block events (`"client_particles":
+    /// true`; the recorder then records them).
+    pub client_particles: bool,
     /// Whether the client view holds the locator bar packets (`"client_waypoints": true`; the
     /// recorder then records them).
     pub client_waypoints: bool,
@@ -846,6 +852,10 @@ impl Scenario {
             .get("client_effects")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let client_particles = v
+            .get("client_particles")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let client_waypoints = v
             .get("client_waypoints")
             .and_then(Value::as_bool)
@@ -978,6 +988,7 @@ impl Scenario {
                 client_attributes,
                 client_combat,
                 client_effects,
+                client_particles,
                 client_waypoints,
                 view_events,
                 normal_end,
