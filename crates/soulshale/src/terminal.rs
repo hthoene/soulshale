@@ -275,7 +275,7 @@ impl Mode {
 
     fn restore(&self) {
         // SAFETY: `self.0` is a termios `tcgetattr` filled.
-        unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &self.0) };
+        unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &raw const self.0) };
     }
 }
 

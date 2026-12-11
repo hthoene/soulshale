@@ -265,7 +265,7 @@ impl ChunkTracker {
                 continue;
             };
             forget(
-                tracked,
+                &tracked,
                 &mut self.by_chunk,
                 &self.viewer_slot,
                 &mut self.viewers,
@@ -288,9 +288,10 @@ impl ChunkTracker {
                 continue;
             };
             let chunk = core.section[row].chunk();
-            let slot = match viewer_of(&self.viewer_slot, &self.viewers, viewer.entity) {
-                Some(slot) => slot,
-                None => {
+            let slot =
+                if let Some(slot) = viewer_of(&self.viewer_slot, &self.viewers, viewer.entity) {
+                    slot
+                } else {
                     let state = ViewerState {
                         entity: viewer.entity,
                         row: 0,
@@ -303,15 +304,12 @@ impl ChunkTracker {
                         queued: self.stamp.wrapping_sub(1),
                         filtered: false,
                     };
-                    let slot = match self.free_viewers.pop() {
-                        Some(slot) => {
-                            self.viewers[slot as usize] = Some(state);
-                            slot
-                        }
-                        None => {
-                            self.viewers.push(Some(state));
-                            u32::try_from(self.viewers.len() - 1).unwrap_or(NONE)
-                        }
+                    let slot = if let Some(slot) = self.free_viewers.pop() {
+                        self.viewers[slot as usize] = Some(state);
+                        slot
+                    } else {
+                        self.viewers.push(Some(state));
+                        u32::try_from(self.viewers.len() - 1).unwrap_or(NONE)
                     };
                     let i = index(viewer.entity) as usize;
                     if self.viewer_slot.len() <= i {
@@ -322,8 +320,7 @@ impl ChunkTracker {
                         crowd.new_viewer(slot);
                     }
                     slot
-                }
-            };
+                };
             let Some(Some(state)) = self.viewers.get_mut(slot as usize) else {
                 continue;
             };
@@ -395,7 +392,7 @@ fn queue(moved: &mut Vec<u32>, state: &mut ViewerState, slot: u32, stamp: u32) {
 
 /// Forgets a tracked entity and sends `Remove` to its viewers.
 fn forget(
-    tracked: Tracked,
+    tracked: &Tracked,
     by_chunk: &mut FxHashMap<i64, Vec<u32>>,
     viewer_slot: &[u32],
     viewers: &mut [Option<ViewerState>],
@@ -531,7 +528,7 @@ impl EntityTracker for ChunkTracker {
             }
             if let Some(stale) = slot.take() {
                 let crowd = pairing.crowd.as_deref_mut();
-                forget(stale, by_chunk, viewer_slot, pairing.viewers, crowd, out);
+                forget(&stale, by_chunk, viewer_slot, pairing.viewers, crowd, out);
             }
             let section = core.section[row];
             let chunk = section.chunk();
@@ -666,7 +663,7 @@ impl EntityTracker for ChunkTracker {
             // An entity that left without a removal record: forget it like a removed one.
             if let Some(stale) = slot.take_if(|t| t.id != id) {
                 forget(
-                    stale,
+                    &stale,
                     by_chunk,
                     viewer_slot,
                     pairing.viewers,

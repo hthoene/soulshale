@@ -1,4 +1,8 @@
 //! Older client layouts: legacy play packets, player info, chat and teams.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "wire format conversion: values are clamped to the target type's range first"
+)]
 
 use super::{Cx, V1_21, V1_21_2, V1_21_4, V1_21_5, V26_1, V26_2, angle, json_slice, nbt_slice};
 use crate::Result;
@@ -237,7 +241,7 @@ impl Cx<'_, '_> {
         let rot = [r.f32()?, r.f32()?];
         let relatives = r.i32()?;
         let on_ground = r.u8()?;
-        if relatives & 7 == 0 {
+        if relatives.trailing_zeros() >= 3 {
             write_varint(out, self.old_id(Cb::TeleportEntity)?);
             write_varint(out, entity);
             for c in pos {

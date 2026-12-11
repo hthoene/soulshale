@@ -755,16 +755,15 @@ fn read_list<T>(
             return Vec::new();
         }
     };
-    match serde_json::from_str::<serde_json::Value>(&text) {
-        Ok(serde_json::Value::Array(items)) => items.iter().filter_map(parse).collect(),
-        _ => {
-            log::error!(
-                "{} is not a JSON list; it is ignored and left as it is",
-                path.display()
-            );
-            unreadable.push(file);
-            Vec::new()
-        }
+    if let Ok(serde_json::Value::Array(items)) = serde_json::from_str::<serde_json::Value>(&text) {
+        items.iter().filter_map(parse).collect()
+    } else {
+        log::error!(
+            "{} is not a JSON list; it is ignored and left as it is",
+            path.display()
+        );
+        unreadable.push(file);
+        Vec::new()
     }
 }
 

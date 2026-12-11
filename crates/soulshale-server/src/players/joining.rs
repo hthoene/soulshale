@@ -329,7 +329,8 @@ impl WorldPlayers {
             *last = player.inventory.equipment(slot).clone();
         }
         // The first `collectEquipmentChanges`: the equipment's attribute modifiers.
-        player.survival.equipment_modifiers = Default::default();
+        player.survival.equipment_modifiers =
+            soulshale_game::effect::attribute::Modifiers::default();
         if let Some(update) =
             soulshale_game::effect::living::player_equipment_update(network_id, player, true)
         {
@@ -760,7 +761,10 @@ impl WorldPlayers {
             return false;
         }
         self.moves_ahead.clear();
-        self.moves_ahead.resize(players.len(), Default::default());
+        self.moves_ahead.resize(
+            players.len(),
+            soulshale_game::player::movement::MovesAhead::default(),
+        );
         let store = &level.entities.store;
         // Partition by partition, in the order the handling walks the players.
         let mut base = 0;

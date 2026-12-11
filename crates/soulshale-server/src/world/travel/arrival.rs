@@ -171,9 +171,8 @@ impl ServerWorld {
             Route::NetherPortal { .. } | Route::EndPlatform | Route::Spawn
         );
         let spawn_route = matches!(traveller.route, Route::Spawn);
-        let landing = match self.landing(global, &traveller) {
-            Some(landing) => landing,
-            None => return Some(traveller),
+        let Some(landing) = self.landing(global, &traveller) else {
+            return Some(traveller);
         };
         if traveller.route_is_back() {
             self.place_back(traveller);
@@ -414,7 +413,8 @@ impl ServerWorld {
         // A new client player (not after a dimension change, which keeps the attributes):
         // the equipment's attribute modifiers again.
         if keep_all != Some(true) {
-            player.survival.equipment_modifiers = Default::default();
+            player.survival.equipment_modifiers =
+                soulshale_game::effect::attribute::Modifiers::default();
             if let Some(update) =
                 soulshale_game::effect::living::player_equipment_update(network_id.0, player, true)
             {
@@ -677,29 +677,26 @@ impl ServerWorld {
         let level = &mut self.level;
         // `getExitPortal`.
         let found = portal::find_closest_portal(level, approx, portal::search_radius(to_nether));
-        let (exit, ticket) = match found {
-            Some(pos) => {
-                let state = level.block(pos);
-                let axis = HorizontalAxis::of(state)?;
-                let rect = portal::largest_rectangle_around(pos, axis, |p| level.block(p) == state);
-                (rect, Some(pos))
+        let (exit, ticket) = if let Some(pos) = found {
+            let state = level.block(pos);
+            let axis = HorizontalAxis::of(state)?;
+            let rect = portal::largest_rectangle_around(pos, axis, |p| level.block(p) == state);
+            (rect, Some(pos))
+        } else {
+            if spectator {
+                return None;
             }
-            None => {
-                if spectator {
-                    return None;
-                }
-                let logical_height = global
-                    .dimensions
-                    .facts(self.id)
-                    .map_or(256, |t| t.logical_height);
-                let created =
-                    portal::create_portal_by(level, approx, entry.axis, logical_height, entity);
-                let Some(created) = created else {
-                    log::error!("Unable to create a portal, likely target out of worldborder");
-                    return None;
-                };
-                (created, None)
-            }
+            let logical_height = global
+                .dimensions
+                .facts(self.id)
+                .map_or(256, |t| t.logical_height);
+            let created =
+                portal::create_portal_by(level, approx, entry.axis, logical_height, entity);
+            let Some(created) = created else {
+                log::error!("Unable to create a portal, likely target out of worldborder");
+                return None;
+            };
+            (created, None)
         };
         // `createDimensionTransition`.
         let exit_axis =

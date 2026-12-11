@@ -79,6 +79,9 @@ inline_always = "allow"
 # Vanilla compares file names case-sensitively (`String.endsWith(".mca")`), and so do we: a
 # case-insensitive check would take files that Vanilla ignores.
 case_sensitive_file_extension_comparisons = "allow"
+manual_midpoint = "allow"
+struct_excessive_bools = "allow"
+match_same_arms = "allow"
 unwrap_used = "deny"
 expect_used = "deny"
 indexing_slicing = "deny"

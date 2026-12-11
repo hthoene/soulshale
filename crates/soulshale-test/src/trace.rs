@@ -46,10 +46,15 @@
 //!   results it reported (`CommandResultCallback`).
 //! - Light (scenarios with `"light": true`): `"light":[count,level,...]` in every frame, run-length
 //!   pairs over the region in y, z, x order; a level is `sky << 4 | block` as a client sees it.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
+)]
 
 mod blocks;
 mod parse;
 
+use soulshale_base::jcast;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
@@ -106,7 +111,7 @@ impl EntityObs {
     pub fn float_bits(v: &Value) -> Option<f32> {
         v.as_i64()
             .and_then(|b| i32::try_from(b).ok())
-            .map(|b| f32::from_bits(b as u32))
+            .map(|b| f32::from_bits(b.cast_unsigned()))
     }
 
     /// The differences of `actual` from this (expected) observation of the same entity.
@@ -208,9 +213,9 @@ impl Trace {
     /// Size of the region in x, y and z.
     pub fn size(&self) -> [usize; 3] {
         [
-            (self.max.x - self.min.x + 1).max(0) as usize,
-            (self.max.y - self.min.y + 1).max(0) as usize,
-            (self.max.z - self.min.z + 1).max(0) as usize,
+            jcast::index((self.max.x - self.min.x + 1).max(0)),
+            jcast::index((self.max.y - self.min.y + 1).max(0)),
+            jcast::index((self.max.z - self.min.z + 1).max(0)),
         ]
     }
 
@@ -218,9 +223,9 @@ impl Trace {
     pub fn pos_of(&self, i: usize) -> BlockPos {
         let [sx, _, sz] = self.size();
         BlockPos::new(
-            self.min.x + (i % sx) as i32,
-            self.min.y + (i / (sx * sz)) as i32,
-            self.min.z + (i / sx % sz) as i32,
+            self.min.x + jcast::len(i % sx),
+            self.min.y + jcast::len(i / (sx * sz)),
+            self.min.z + jcast::len(i / sx % sz),
         )
     }
 
@@ -315,12 +320,11 @@ impl Trace {
                 let mut list = f
                     .get("block_entities")
                     .and_then(Value::as_array)
-                    .map(|a| {
+                    .map_or(Some(Vec::new()), |a| {
                         a.iter()
                             .map(|e| e.as_str().map(str::to_owned))
                             .collect::<Option<Vec<_>>>()
                     })
-                    .unwrap_or(Some(Vec::new()))
                     .ok_or("block entities are strings")?;
                 list.sort_unstable();
                 list
@@ -328,23 +332,21 @@ impl Trace {
             feedback: f
                 .get("feedback")
                 .and_then(Value::as_array)
-                .map(|a| {
+                .map_or(Some(Vec::new()), |a| {
                     a.iter()
                         .map(|e| e.as_str().map(str::to_owned))
                         .collect::<Option<Vec<_>>>()
                 })
-                .unwrap_or(Some(Vec::new()))
                 .ok_or("feedback lines are strings")?,
             scores: {
                 let mut list = f
                     .get("scores")
                     .and_then(Value::as_array)
-                    .map(|a| {
+                    .map_or(Some(Vec::new()), |a| {
                         a.iter()
                             .map(|e| e.as_str().map(str::to_owned))
                             .collect::<Option<Vec<_>>>()
                     })
-                    .unwrap_or(Some(Vec::new()))
                     .ok_or("scores are strings")?;
                 list.sort_unstable();
                 list
@@ -423,11 +425,13 @@ impl Trace {
         for list in [&frame.block_ticks, &frame.fluid_ticks] {
             h.add(list.len() as u64);
             for t in list {
-                h.add(u64::from(t.pos.x as u32) << 32 | u64::from(t.pos.z as u32));
-                h.add(u64::from(t.pos.y as u32));
+                h.add(
+                    u64::from(t.pos.x.cast_unsigned()) << 32 | u64::from(t.pos.z.cast_unsigned()),
+                );
+                h.add(u64::from(t.pos.y.cast_unsigned()));
                 h.add(fnv(t.kind.as_bytes()));
-                h.add(t.delay as u64);
-                h.add(i64::from(t.priority) as u64);
+                h.add(t.delay.cast_unsigned());
+                h.add(i64::from(t.priority).cast_unsigned());
             }
         }
         let mut keys: Vec<_> = frame.entities.iter().map(EntityObs::key).collect();
@@ -446,7 +450,7 @@ impl Trace {
             w[..chunk.len()].copy_from_slice(chunk);
             h.add(u64::from_le_bytes(w));
         }
-        h.add(frame.level_rng.map_or(u64::MAX, |r| r as u64));
+        h.add(frame.level_rng.map_or(u64::MAX, i64::cast_unsigned));
         h.add(u64::from(frame.level_rng.is_some()));
         for e in &frame.view {
             h.add(fnv(e.as_bytes()));
@@ -477,10 +481,16 @@ impl Trace {
     pub fn index_of(&self, p: BlockPos) -> Option<usize> {
         let [sx, sy, sz] = self.size();
         let (x, y, z) = (p.x - self.min.x, p.y - self.min.y, p.z - self.min.z);
-        if x < 0 || y < 0 || z < 0 || x as usize >= sx || y as usize >= sy || z as usize >= sz {
+        if x < 0
+            || y < 0
+            || z < 0
+            || jcast::index(x) >= sx
+            || jcast::index(y) >= sy
+            || jcast::index(z) >= sz
+        {
             return None;
         }
-        Some((y as usize * sz + z as usize) * sx + x as usize)
+        Some((jcast::index(y) * sz + jcast::index(z)) * sx + jcast::index(x))
     }
 
     /// The trace in the recorder's format.
@@ -542,8 +552,8 @@ impl Trace {
             write_ticks(&mut s, &f.fluid_ticks);
             s.push_str(",\"entities\":[");
             for (i, e) in f.entities.iter().enumerate() {
-                let p = e.pos.map(|v| v.to_bits() as i64);
-                let m = e.motion.map(|v| v.to_bits() as i64);
+                let p = e.pos.map(|v| v.to_bits().cast_signed());
+                let m = e.motion.map(|v| v.to_bits().cast_signed());
                 let _ = write!(
                     s,
                     "{}[\"{}\",{},{},{},{},{},{}",
@@ -792,7 +802,7 @@ fn block_entity_diff(t: u32, expected: &[String], actual: &[String], out: &mut V
                 "tick {t} block entity {pos}: missing, expected {e}"
             )),
             Some(a) if a != e => {
-                out.push(format!("tick {t} block entity {pos}: {a}, expected {e}"))
+                out.push(format!("tick {t} block entity {pos}: {a}, expected {e}"));
             }
             Some(_) => {}
         }
@@ -885,7 +895,7 @@ pub fn canonical_nbt(out: &mut String, tag: &soulshale_nbt::Tag) {
         }
         Tag::Float(v) => {
             if v.round_ties_even() == *v && v.abs() < 1.0e6 && v.to_bits() != 0x8000_0000 {
-                let _ = write!(out, "{}.0f", *v as i64);
+                let _ = write!(out, "{}.0f", jcast::f2l(*v));
             } else {
                 let _ = write!(out, "f:{:x}", v.to_bits());
             }
@@ -893,7 +903,7 @@ pub fn canonical_nbt(out: &mut String, tag: &soulshale_nbt::Tag) {
         Tag::Double(v) => {
             if v.round_ties_even() == *v && v.abs() < 1.0e6 && v.to_bits() != 0x8000_0000_0000_0000
             {
-                let _ = write!(out, "{}.0d", *v as i64);
+                let _ = write!(out, "{}.0d", jcast::d2l(*v));
             } else {
                 let _ = write!(out, "d:{:x}", v.to_bits());
             }
@@ -1027,7 +1037,7 @@ fn entities(v: Option<&Value>) -> Result<Vec<EntityObs>, String> {
             let bits = |i: usize| {
                 e.get(i)
                     .and_then(Value::as_i64)
-                    .map(|b| f64::from_bits(b as u64))
+                    .map(|b| f64::from_bits(b.cast_unsigned()))
                     .ok_or_else(|| format!("bad entity {e}"))
             };
             Ok(EntityObs {

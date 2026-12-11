@@ -129,22 +129,22 @@ pub(super) fn initial_spawn(
 /// Locks the world folder for this process (`session.lock`, like Vanilla): a second server on
 /// the same folder fails to start instead of corrupting it.
 pub(crate) fn lock_world(level_dir: &Path) -> Result<File, StartError> {
-    fs::create_dir_all(level_dir).map_err(|e| StartError::io(level_dir, e))?;
+    fs::create_dir_all(level_dir).map_err(|e| StartError::io(level_dir, &e))?;
     let path = level_dir.join("session.lock");
     let mut file = File::options()
         .create(true)
         .truncate(false)
         .write(true)
         .open(&path)
-        .map_err(|e| StartError::io(&path, e))?;
+        .map_err(|e| StartError::io(&path, &e))?;
     match file.try_lock() {
         Ok(()) => {}
         Err(fs::TryLockError::WouldBlock) => return Err(StartError::WorldInUse(path)),
-        Err(fs::TryLockError::Error(e)) => return Err(StartError::io(&path, e)),
+        Err(fs::TryLockError::Error(e)) => return Err(StartError::io(&path, &e)),
     }
     // Vanilla writes a snowman into the lock file.
     file.set_len(0)
         .and_then(|()| file.write_all("\u{2603}".as_bytes()))
-        .map_err(|e| StartError::io(&path, e))?;
+        .map_err(|e| StartError::io(&path, &e))?;
     Ok(file)
 }

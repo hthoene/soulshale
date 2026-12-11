@@ -13,6 +13,7 @@ use crate::io;
 use crate::legacy::V1_20_5;
 use crate::step::{V1_21, V1_21_2, V1_21_4, V1_21_5, V26_1};
 use crate::table::Tables;
+use soulshale_base::jcast;
 use soulshale_protocol::Error;
 use soulshale_protocol::codec::{Reader, write_varint};
 
@@ -544,13 +545,13 @@ impl Items<'_> {
                         let Some(f) = first else { return Ok(false) };
                         let v = f.clamp(-2.0e9, 2.0e9).round();
                         #[allow(clippy::as_conversions, reason = "in range after the clamp")]
-                        write_varint(out, v as i32);
+                        write_varint(out, jcast::f2i(v));
                     }
                 } else {
                     let v = r.varint()?;
                     if to >= V1_21_4 {
                         #[allow(clippy::as_conversions, reason = "lossless for model numbers")]
-                        let f = v as f32;
+                        let f = jcast::i2f(v);
                         out.push(1);
                         out.extend_from_slice(&f.to_be_bytes());
                         out.extend_from_slice(&[0, 0, 0]);

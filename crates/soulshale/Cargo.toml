@@ -11,6 +11,7 @@ publish = false
 homepage.workspace = true
 
 [dependencies]
+soulshale-base.workspace = true
 soulshale-config.workspace = true
 soulshale-data.workspace = true
 soulshale-net.workspace = true

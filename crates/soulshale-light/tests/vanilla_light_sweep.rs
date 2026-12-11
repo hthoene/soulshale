@@ -574,13 +574,11 @@ fn run_area(file: &Path) -> (String, Area) {
                     let pos = ChunkPos::new(r.i32(), r.i32());
                     if op == 1 {
                         let chunk = chunks.remove(&pos).expect("unloaded chunk loaded");
-                        forget_unkept(&chunks, &chunk)
-                            .into_iter()
-                            .for_each(|(at, light)| {
-                                *Arc::make_mut(chunks.get_mut(&at).unwrap())
-                                    .chunk
-                                    .light_mut() = light;
-                            });
+                        for (at, light) in forget_unkept(&chunks, &chunk) {
+                            *Arc::make_mut(chunks.get_mut(&at).unwrap())
+                                .chunk
+                                .light_mut() = light;
+                        }
                         saved.insert(pos, codec.write(&chunk).expect("save chunk"));
                     } else {
                         let root = saved.remove(&pos).expect("loaded chunk saved");

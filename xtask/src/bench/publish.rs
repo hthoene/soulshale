@@ -78,7 +78,7 @@ fn remote_run(host: &str, stamp: &str) -> Result<Value> {
         if !per_server.is_empty() {
             scenarios.insert(
                 scenario.name.to_owned(),
-                scenario_entry(scenario, stamp, &Value::Null, per_server),
+                scenario_entry(scenario, stamp, &Value::Null, &per_server),
             );
         }
     }
@@ -111,7 +111,7 @@ pub(super) fn scenario_entry(
     scenario: &Scenario,
     stamp: &str,
     commit: &Value,
-    results: Map<String, Value>,
+    results: &Map<String, Value>,
 ) -> Value {
     json!({
         "title": scenario.title,

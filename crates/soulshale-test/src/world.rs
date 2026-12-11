@@ -6,6 +6,7 @@
 //! flat chunks on `soulshale-chunk` without any game mechanics, enough for the scenarios of what
 //! exists today (chunk loading, block set and get).
 
+use soulshale_base::jcast;
 use std::collections::HashMap;
 
 use soulshale_base::{BlockPos, ChunkPos};
@@ -264,7 +265,7 @@ impl FlatWorld {
                 for (i, state) in layers.iter().enumerate() {
                     for z in 0..16 {
                         for x in 0..16 {
-                            chunk.set_block(x, MIN_Y + i as i32, z, state.0);
+                            chunk.set_block(x, MIN_Y + jcast::len(i), z, state.0);
                         }
                     }
                 }
@@ -276,7 +277,12 @@ impl FlatWorld {
 impl ScenarioWorld for FlatWorld {
     fn set_block_raw(&mut self, pos: BlockPos, state: BlockState) {
         let chunk = self.chunk(pos);
-        chunk.set_block((pos.x & 15) as u32, pos.y, (pos.z & 15) as u32, state.0);
+        chunk.set_block(
+            (pos.x & 15).cast_unsigned(),
+            pos.y,
+            (pos.z & 15).cast_unsigned(),
+            state.0,
+        );
     }
 
     fn place_block(&mut self, pos: BlockPos, state: BlockState) {
@@ -288,7 +294,11 @@ impl ScenarioWorld for FlatWorld {
         if let Some(chunk) = self.chunks.get(&(pos.x >> 4, pos.z >> 4)) {
             return BlockState(
                 chunk
-                    .block((pos.x & 15) as u32, pos.y, (pos.z & 15) as u32)
+                    .block(
+                        (pos.x & 15).cast_unsigned(),
+                        pos.y,
+                        (pos.z & 15).cast_unsigned(),
+                    )
                     .unwrap_or(BlockState::AIR.0),
             );
         }

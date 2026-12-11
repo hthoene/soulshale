@@ -180,7 +180,7 @@ pub mod serverbound {
             let pos = BlockPos::decode(r)?;
             let mut lines: [String; 4] = Default::default();
             for line in &mut lines {
-                *line = r.string(384)?.to_owned();
+                r.string(384)?.clone_into(line);
             }
             // `ByteBufCodecs.idMapper`: unknown ids are the first value (back).
             let front = r.varint()? == 1;

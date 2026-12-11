@@ -54,7 +54,7 @@ impl WorldPrep {
             });
             data.add_brand("soulshale", true);
             data.write(&new.folder)
-                .map_err(|e| StartError::io(&new.folder, e))?;
+                .map_err(|e| StartError::io(&new.folder, &e))?;
         }
         prepare_levels(std::slice::from_mut(world));
         Ok(())

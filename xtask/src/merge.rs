@@ -253,6 +253,10 @@ fn rustfmt(text: &str) -> Option<String> {
 }
 
 /// Three-way merge of one value: the side that changed wins; both changed alike is fine.
+#[allow(
+    clippy::option_option,
+    reason = "None is a conflict, Some(None) a removed value"
+)]
 fn merge3<T: PartialEq + Clone>(
     base: Option<&T>,
     ours: Option<&T>,

@@ -24,7 +24,7 @@ pub enum StartError {
 }
 
 impl StartError {
-    pub(crate) fn io(path: &Path, error: io::Error) -> StartError {
+    pub(crate) fn io(path: &Path, error: &io::Error) -> StartError {
         StartError::Io(format!("{}: {error}", path.display()))
     }
 }

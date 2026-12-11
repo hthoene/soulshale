@@ -132,7 +132,7 @@ impl WorldGen {
         let overworld = soulshale_storage::dimension_dir(level_dir, "minecraft:overworld");
         for dir in [level_dir, overworld.as_path()] {
             let data = soulshale_storage::read_saved_data(dir, WORLD_GEN_SETTINGS)
-                .map_err(|e| StartError::io(dir, e))?;
+                .map_err(|e| StartError::io(dir, &e))?;
             if let Some(data) = data {
                 return Ok(Some(Self::from_nbt(&data)));
             }
@@ -257,7 +257,7 @@ impl WorldGen {
             .with("seed", seed)
             .with("dimensions", stems);
         soulshale_storage::write_saved_data(level_dir, WORLD_GEN_SETTINGS, data.clone())
-            .map_err(|e| StartError::io(level_dir, e))?;
+            .map_err(|e| StartError::io(level_dir, &e))?;
         log::info!("New world: preset {preset}, seed {seed}");
         Ok(Self::from_nbt(&data).bake(packs))
     }
@@ -272,7 +272,7 @@ impl WorldGen {
             }
             let dir = soulshale_storage::dimension_dir(level_dir, &stem.id);
             let data = soulshale_storage::read_saved_data(&dir, WORLD_GEN_SETTINGS)
-                .map_err(|e| StartError::io(&dir, e))?;
+                .map_err(|e| StartError::io(&dir, &e))?;
             stem.seed = data.map(|d| Self::from_nbt(&d).seed);
         }
         Ok(self)
@@ -293,7 +293,7 @@ impl WorldGen {
     pub(crate) fn create_single(
         level_dir: &Path,
         (id, kind): (&str, &str),
-        generator: Option<serde_json::Value>,
+        generator: Option<&serde_json::Value>,
         seed: i64,
         generate_structures: bool,
     ) -> Result<Self, StartError> {
@@ -309,7 +309,7 @@ impl WorldGen {
             .with("seed", seed)
             .with("dimensions", soulshale_nbt::Compound::new().with(id, stem));
         soulshale_storage::write_saved_data(level_dir, WORLD_GEN_SETTINGS, data.clone())
-            .map_err(|e| StartError::io(level_dir, e))?;
+            .map_err(|e| StartError::io(level_dir, &e))?;
         Ok(Self::from_nbt(&data))
     }
 
@@ -326,7 +326,7 @@ impl WorldGen {
     pub(crate) fn renamed(mut self, from: &str, to: &str) -> Self {
         self.stems.retain(|s| s.id == from);
         for stem in &mut self.stems {
-            stem.id = to.to_owned();
+            to.clone_into(&mut stem.id);
         }
         self
     }
@@ -656,9 +656,10 @@ pub(crate) fn world_info(
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(false);
     let biome_registry = packs.and_then(|p| p.registry("minecraft:worldgen/biome"));
-    let biomes: Arc<[String]> = biome_registry
-        .map(|r| r.entries().iter().map(|e| e.id.clone()).collect())
-        .unwrap_or_else(|| Arc::from(["minecraft:plains".to_owned()]));
+    let biomes: Arc<[String]> = biome_registry.map_or_else(
+        || Arc::from(["minecraft:plains".to_owned()]),
+        |r| r.entries().iter().map(|e| e.id.clone()).collect(),
+    );
     let default_biome = biomes
         .iter()
         .position(|b| b == "minecraft:plains")

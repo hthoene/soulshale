@@ -514,7 +514,7 @@ mod tests {
         });
         let bar = loaded.get_mut("test:bar").expect("loaded");
         assert_eq!((bar.value(), bar.max(), bar.visible()), (50, 100, false));
-        assert!(bar.shown().is_empty());
+        assert_eq!(bar.shown(), []);
         loaded.player_connected(2, &mut out);
         assert_eq!(loaded.get("test:bar").expect("bar").shown(), &[2]);
     }

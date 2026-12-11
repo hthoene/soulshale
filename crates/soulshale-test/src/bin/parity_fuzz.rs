@@ -57,8 +57,13 @@
     clippy::panic,
     reason = "test harness: a broken scenario or golden must stop the test run loudly"
 )]
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
+)]
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -526,11 +531,11 @@ fn evaluate(
         "parity-fuzz: {} scenario(s): Vanilla {:.1} s, Soulshale {:.1} s{}",
         batch.len(),
         vanilla_time.as_secs_f64(),
-        (first_round - vanilla_time).as_secs_f64(),
+        first_round.saturating_sub(vanilla_time).as_secs_f64(),
         if recordings > 1 {
             format!(
                 ", fresh sites recorded up to {recordings} times {:.1} s",
-                (started.elapsed() - first_round).as_secs_f64()
+                started.elapsed().saturating_sub(first_round).as_secs_f64()
             )
         } else {
             String::new()
@@ -542,7 +547,7 @@ fn evaluate(
 /// Vanilla recordings of a fresh site at most (#406).
 const FRESH_RECORDINGS: usize = 5;
 /// Equal first recordings after which a fresh site counts as deterministic in Vanilla: two
-/// agree often where it is not (fluid_1036, #406).
+/// agree often where it is not (`fluid_1036`, #406).
 const AGREE: usize = 3;
 
 /// A fresh-site scenario recorded again: Soulshale's traces and Vanilla's recordings so far.
@@ -1148,7 +1153,7 @@ fn main() -> std::process::ExitCode {
         summary.push_str("| session | result |\n|---|---|\n");
         for (name, result) in &sessions {
             let result = result.replace('|', "\\|");
-            summary.push_str(&format!("| {name} | {result} |\n"));
+            let _ = writeln!(summary, "| {name} | {result} |");
         }
         summary.push('\n');
     }
@@ -1192,7 +1197,6 @@ fn writeln_summary(
     sig: &str,
     outcome: &Outcome,
 ) -> std::fmt::Result {
-    use std::fmt::Write as _;
     writeln!(out, "## {file}\n\nFrom `{from}`: {sig}\n")?;
     match outcome {
         Outcome::Diverges(t, _, diff) => {

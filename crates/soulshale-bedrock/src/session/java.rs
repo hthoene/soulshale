@@ -280,7 +280,7 @@ impl Session {
                 self.java_mob_effect(m.entity_id, m.effect, None);
             }
             ClientboundPlay::Cooldown(c) => self.java_cooldown(&c),
-            ClientboundPlay::MapItemData(m) => self.java_map_data(m),
+            ClientboundPlay::MapItemData(m) => self.java_map_data(&m),
             // Bedrock opens written books itself.
             ClientboundPlay::OpenBook(_) => {}
             ClientboundPlay::Unhandled { id } => self.java_unhandled(id, body),

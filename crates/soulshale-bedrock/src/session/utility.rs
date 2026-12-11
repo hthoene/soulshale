@@ -206,7 +206,7 @@ impl Session {
 
     /// `map_item_data`: the colours go into the session's copy of the map; the changed
     /// rectangle and the decorations go to the client once it is in the world.
-    pub(super) fn java_map_data(&mut self, m: pcb::MapItemData) {
+    pub(super) fn java_map_data(&mut self, m: &pcb::MapItemData) {
         if !self.maps.contains_key(&m.map_id) && self.maps.len() >= MAX_MAPS {
             self.maps.clear();
         }
@@ -382,8 +382,8 @@ mod tests {
     #[test]
     fn map_colors_follow_vanilla_brightness() {
         // GRASS (1) at LOW, NORMAL, HIGH; id 0 is transparent.
-        assert_eq!(map_pixel(4), 0xFF00_0000 | 89 << 16 | 125 << 8 | 39);
-        assert_eq!(map_pixel(6), 0xFF00_0000 | 127 << 16 | 178 << 8 | 56);
+        assert_eq!(map_pixel(4), 0xFF00_0000 | 0x59 << 16 | 0x7D << 8 | 0x27);
+        assert_eq!(map_pixel(6), 0xFF00_0000 | 0x7F << 16 | 0xB2 << 8 | 0x38);
         assert_eq!(map_pixel(0), 0);
         assert_eq!(map_pixel(3), 0);
         assert_eq!(decoration_image(-1), None);

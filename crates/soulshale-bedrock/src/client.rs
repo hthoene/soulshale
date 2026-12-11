@@ -151,6 +151,11 @@ impl Client {
     }
 
     /// Sends one packet.
+    #[allow(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "async like the rest of the client API, so callers stay the same when it awaits"
+    )]
     pub async fn send(&mut self, packet: u32, body: &[u8]) -> Result<(), String> {
         let mut plain = Vec::new();
         batch::push_packet(&mut plain, packet, body);

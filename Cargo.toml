@@ -143,6 +143,15 @@ inline_always = "allow"
 # Vanilla compares file names case-sensitively (`String.endsWith(".mca")`), and so do we: a
 # case-insensitive check would take files that Vanilla ignores.
 case_sensitive_file_extension_comparisons = "allow"
+# Vanilla averages as `(a + b) / 2` and `(a + b) * 0.5`; `midpoint()` rounds and overflows
+# differently, so parity needs Java's arithmetic.
+manual_midpoint = "allow"
+# Packet, config and state structs mirror Vanilla's fields, flags included; folding bools into
+# enums or bitflags would only hide the one-to-one mapping.
+struct_excessive_bools = "allow"
+# Ported `switch` statements keep one arm per Vanilla case, in Vanilla's order, so they can be
+# compared side by side; merging arms with equal bodies breaks that.
+match_same_arms = "allow"
 
 # Build profiles. See `docs/development.md` for when to use which.
 [profile.dev]

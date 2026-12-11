@@ -606,16 +606,15 @@ impl Waypoints {
         let mut now: Vec<Option<(EntityId, Snapshot)>> = Vec::new();
         now.resize_with(self.players.len(), || None);
         for (id, snap) in now_list.drain(..) {
-            let slot = match self.slot_of.get(&id) {
-                Some(&slot) => slot,
-                None => {
-                    let slot = self
-                        .free
-                        .pop()
-                        .unwrap_or_else(|| u32::try_from(self.players.len()).unwrap_or(u32::MAX));
-                    self.slot_of.insert(id, slot);
-                    slot
-                }
+            let slot = if let Some(&slot) = self.slot_of.get(&id) {
+                slot
+            } else {
+                let slot = self
+                    .free
+                    .pop()
+                    .unwrap_or_else(|| u32::try_from(self.players.len()).unwrap_or(u32::MAX));
+                self.slot_of.insert(id, slot);
+                slot
             };
             let i = slot as usize;
             if self.players.len() <= i {

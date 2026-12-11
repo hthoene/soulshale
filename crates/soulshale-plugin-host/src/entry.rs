@@ -25,7 +25,7 @@ impl Entry {
     /// `load` must be the validated entry of a plugin with the id `plugin`.
     pub(crate) unsafe fn load(&self, plugin: abi::PluginId) -> Status {
         // SAFETY: guaranteed by the caller; the root table is static.
-        unsafe { (self.load)(&crate::api::root::ROOT, plugin) }
+        unsafe { (self.load)(&raw const crate::api::root::ROOT, plugin) }
     }
 
     /// The entry of a child plugin (`hosting.add_child`): its hosting plugin runs its

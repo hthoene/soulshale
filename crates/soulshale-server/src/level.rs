@@ -160,7 +160,7 @@ impl LevelState {
         level_data.add_brand(BRAND, true);
         level_data.game_type = setup.game_type;
         // Like `DedicatedServer.forceDifficulty`: `server.properties` decides.
-        level_data.difficulty = difficulty_name(difficulty).to_owned();
+        difficulty_name(difficulty).clone_into(&mut level_data.difficulty);
         if level_data.spawn.is_none() {
             let (pos, yaw) = setup.spawn;
             let block = [pos.x, pos.y, pos.z].map(|v| v.floor() as i32);
@@ -270,7 +270,7 @@ impl LevelState {
             difficulty
         };
         self.difficulty.store(difficulty.id(), Ordering::Relaxed);
-        data.difficulty = difficulty_name(difficulty).to_owned();
+        difficulty_name(difficulty).clone_into(&mut data.difficulty);
     }
 
     /// A field of `level.dat` the server does not model (fields of older versions).

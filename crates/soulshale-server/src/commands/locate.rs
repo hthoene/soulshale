@@ -842,21 +842,18 @@ fn place_template(
         )
         .chunk(),
     );
-    let (area, placed) = match &generator {
-        Some(generator) => {
-            let mut area = PlaceArea::copy(env.level, generator, min, max);
-            let placed = area.run(generator, |region| {
-                template.place_in_world(region, pos, pos, &settings, &mut random, flags)
-            });
-            (area, placed)
-        }
-        None => {
-            let mut area = PlaceArea::copy_plain(env.level, min, max);
-            let placed = area.run_plain(env.level.seed(), |region| {
-                template.place_in_world(region, pos, pos, &settings, &mut random, flags)
-            });
-            (area, placed)
-        }
+    let (area, placed) = if let Some(generator) = &generator {
+        let mut area = PlaceArea::copy(env.level, generator, min, max);
+        let placed = area.run(generator, |region| {
+            template.place_in_world(region, pos, pos, &settings, &mut random, flags)
+        });
+        (area, placed)
+    } else {
+        let mut area = PlaceArea::copy_plain(env.level, min, max);
+        let placed = area.run_plain(env.level.seed(), |region| {
+            template.place_in_world(region, pos, pos, &settings, &mut random, flags)
+        });
+        (area, placed)
     };
     area.apply(env.level);
     if !placed {

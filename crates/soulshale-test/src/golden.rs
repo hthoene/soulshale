@@ -14,6 +14,7 @@
 //! check` verifies the repository tier without Java.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use sha1::{Digest, Sha1};
@@ -73,7 +74,12 @@ impl Key {
 pub fn text_sha1(text: &str) -> String {
     let mut h = Sha1::new();
     h.update(text.replace('\r', "").as_bytes());
-    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    h.finalize()
+        .iter()
+        .fold(String::with_capacity(40), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
 }
 
 /// The bulk golden store for the current key.

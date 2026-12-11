@@ -70,21 +70,20 @@ impl Conv<'_> {
                 write_varint(out, id);
             }
             S::Reg(registry) => self.write_entry_id(registry, string(tag)?, out)?,
-            S::Holder(registry, direct) => match tag {
-                Tag::String(name) => {
+            S::Holder(registry, direct) => {
+                if let Tag::String(name) = tag {
                     let id = self.entry_id(registry, name)?;
                     let id = i32::try_from(id)
                         .ok()
                         .and_then(|id| id.checked_add(1))
                         .ok_or(Error::Invalid("registry id"))?;
                     write_varint(out, id);
-                }
-                _ => {
+                } else {
                     let direct = direct.ok_or(Error::Invalid("inline holder not allowed"))?;
                     write_varint(out, 0);
                     self.wire(*direct, tag, out)?;
                 }
-            },
+            }
             S::HolderSet(registry) => {
                 if let Tag::String(s) = tag
                     && let Some(tag_id) = s.strip_prefix('#')
@@ -436,15 +435,12 @@ impl Conv<'_> {
             write_bool(out, flag("ambient", false)?);
             write_bool(out, particles);
             write_bool(out, flag("show_icon", particles)?);
-            match details.get("hidden_effect") {
-                Some(hidden) => {
-                    write_bool(out, true);
-                    details = compound(hidden)?;
-                }
-                None => {
-                    write_bool(out, false);
-                    return Ok(());
-                }
+            if let Some(hidden) = details.get("hidden_effect") {
+                write_bool(out, true);
+                details = compound(hidden)?;
+            } else {
+                write_bool(out, false);
+                return Ok(());
             }
         }
         Err(Error::Invalid("hidden mob effects nested too deeply"))

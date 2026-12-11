@@ -344,7 +344,7 @@ pub(crate) fn prepare(
         let entries = packs
             .as_ref()
             .and_then(|p| p.registry(name))
-            .map(|r| r.entries().iter().map(|e| e.id.to_string()).collect())
+            .map(|r| r.entries().iter().map(|e| e.id.clone()).collect())
             .unwrap_or_default();
         (name.to_owned(), entries)
     })

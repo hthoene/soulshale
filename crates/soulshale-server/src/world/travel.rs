@@ -482,6 +482,10 @@ impl ServerWorld {
 
 /// A player handed from one world to the world that asked for it while that world waits
 /// (sequential dimensions): [`TickContext::in_world`] ran the request at once.
+#[allow(
+    clippy::option_option,
+    reason = "None: the asking world stopped waiting; Some(None): no traveller yet"
+)]
 struct HandOver {
     /// `None` once the asking world stopped waiting.
     slot: std::sync::Mutex<Option<Option<Traveller>>>,
@@ -494,6 +498,10 @@ impl HandOver {
         }
     }
 
+    #[allow(
+        clippy::option_option,
+        reason = "the guarded hand-over slot, see HandOver"
+    )]
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<Option<Traveller>>> {
         self.slot
             .lock()

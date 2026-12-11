@@ -111,6 +111,10 @@ pub(super) fn profiles(
 
 /// `MessageArgument.Message.resolveComponent`: the text with its selectors replaced by the
 /// names they select.
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "Vanilla's resolveComponent throws; callers keep that error path"
+)]
 pub(super) fn resolve_message(
     env: &Env<'_>,
     source: &CommandSource,
@@ -304,7 +308,7 @@ pub(crate) fn execute(
                 Some(message) => resolve_message(env, source, message)?,
                 None => Component::translatable("multiplayer.disconnect.kicked", vec![]),
             };
-            Ok(exec::kick(source, global, &targets, reason))
+            Ok(exec::kick(source, global, &targets, &reason))
         }
         CommandId::List => Ok(exec::list(source, global, false)),
         CommandId::ListUuids => Ok(exec::list(source, global, true)),
@@ -350,7 +354,7 @@ pub(crate) fn execute(
                     rotation: parsed.args.coordinates("rotation").copied(),
                 },
             };
-            let count = exec::teleport(source, env, victims, destination)?;
+            let count = exec::teleport(source, env, victims, &destination)?;
             look_at(env, source, &local, parsed)?;
             Ok(count)
         }
@@ -565,7 +569,7 @@ pub(crate) fn execute(
         }
         CommandId::SpreadPlayers => {
             let targets = targets(env, source, selector_arg(parsed, "targets")?, false)?;
-            super::world_cmd::spread_players(targets, &parsed.args, source, env)
+            super::world_cmd::spread_players(&targets, &parsed.args, source, env)
         }
         CommandId::Tick(op) => super::world_cmd::tick(op, &parsed.args, source, global),
         CommandId::WorldBorder(op) => super::border_cmd::run(op, &parsed.args, source, env),

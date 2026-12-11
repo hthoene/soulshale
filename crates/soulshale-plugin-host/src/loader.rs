@@ -6,6 +6,7 @@
 //! `plugin.toml`, which suits development builds).
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -379,7 +380,12 @@ pub fn sha256_bytes(bytes: &[u8]) -> String {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
 }
 
 /// Orders packages so that dependencies come first; packages with missing dependencies or in
@@ -431,19 +437,16 @@ pub fn order(packages: Vec<Package>) -> Vec<Package> {
                     .all(|d| done.contains(d) || !by_id.contains_key(d) || d == *id)
             })
         });
-        match ready.cloned() {
-            Some(id) => {
-                if let Some(p) = by_id.remove(&id) {
-                    ordered.push(p);
-                }
-                done.push(id);
+        if let Some(id) = ready.cloned() {
+            if let Some(p) = by_id.remove(&id) {
+                ordered.push(p);
             }
-            None => {
-                for id in by_id.keys() {
-                    log::error!("Skipping plugin {id}: its dependencies form a cycle");
-                }
-                break;
+            done.push(id);
+        } else {
+            for id in by_id.keys() {
+                log::error!("Skipping plugin {id}: its dependencies form a cycle");
             }
+            break;
         }
     }
     ordered

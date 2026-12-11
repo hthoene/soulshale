@@ -186,12 +186,14 @@ fn configuration_sends_links_code_of_conduct_and_required_pack() {
     bob.handshake("localhost", addr.port(), Intent::Login)
         .unwrap();
     bob.login("Bob", None).unwrap();
-    bob.send(&csb::ClientInformation(Default::default()))
-        .unwrap();
+    bob.send(&csb::ClientInformation(
+        soulshale_protocol::packets::common::ClientInfo::default(),
+    ))
+    .unwrap();
     let reason = loop {
         match ClientboundConfiguration::decode(&bob.recv_raw().unwrap()).unwrap() {
             ClientboundConfiguration::SelectKnownPacks(p) => {
-                bob.send(&csb::SelectKnownPacks { packs: p.packs }).unwrap()
+                bob.send(&csb::SelectKnownPacks { packs: p.packs }).unwrap();
             }
             ClientboundConfiguration::CodeOfConduct(c) => {
                 assert_eq!(c.text, "Be nice.");
@@ -206,7 +208,7 @@ fn configuration_sends_links_code_of_conduct_and_required_pack() {
                 .unwrap();
             }
             ClientboundConfiguration::KeepAlive(k) => {
-                bob.send(&csb::KeepAlive { id: k.id }).unwrap()
+                bob.send(&csb::KeepAlive { id: k.id }).unwrap();
             }
             ClientboundConfiguration::Disconnect(d) => break d.reason,
             ClientboundConfiguration::FinishConfiguration(_) => panic!("joined"),

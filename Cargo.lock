@@ -1685,6 +1685,7 @@ dependencies = [
  "mimalloc",
  "rustyline",
  "serde_json",
+ "soulshale-base",
  "soulshale-config",
  "soulshale-data",
  "soulshale-net",
@@ -1933,6 +1934,7 @@ version = "0.1.0-beta.25"
 dependencies = [
  "log",
  "serde_json",
+ "soulshale-base",
  "soulshale-data",
  "soulshale-datagen",
  "soulshale-nbt",
@@ -2011,6 +2013,7 @@ dependencies = [
  "aes 0.8.4",
  "libdeflater",
  "serde_json",
+ "soulshale-base",
  "soulshale-data",
  "soulshale-macros",
  "soulshale-nbt",

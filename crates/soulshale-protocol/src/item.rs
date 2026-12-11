@@ -221,6 +221,7 @@ impl ItemStack {
     }
 
     /// A copy with another count (`copyWithCount`).
+    #[must_use]
     pub fn with_count(&self, count: i32) -> ItemStack {
         if count <= 0 {
             return ItemStack::EMPTY;
@@ -232,6 +233,7 @@ impl ItemStack {
     }
 
     /// Takes up to `n` items into a new stack (`split`).
+    #[must_use]
     pub fn split(&mut self, n: i32) -> ItemStack {
         let n = n.min(self.count).max(0);
         let taken = self.with_count(n);
@@ -461,11 +463,7 @@ fn touched(p: Option<&ComponentPatch>) -> impl Iterator<Item = u16> + '_ {
 }
 
 /// `get(type)` of an item with patch `p`.
-fn effective<'a>(
-    item: u16,
-    p: Option<&'a ComponentPatch>,
-    t: u16,
-) -> Option<std::borrow::Cow<'a, [u8]>> {
+fn effective(item: u16, p: Option<&ComponentPatch>, t: u16) -> Option<std::borrow::Cow<'_, [u8]>> {
     if let Some(p) = p {
         if let Some(v) = p.get(t) {
             return Some(std::borrow::Cow::Borrowed(v));
@@ -552,7 +550,7 @@ pub struct InstalledRegistries;
 impl Registries for InstalledRegistries {
     fn size(&self, registry: &str) -> Option<usize> {
         soulshale_data::registry::Registry::by_name(registry)
-            .map(|r| r.len())
+            .map(soulshale_data::registry::Registry::len)
             .or_else(|| INSTALLED.get()?.info.sizes.get(registry).copied())
     }
 

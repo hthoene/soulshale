@@ -1,7 +1,12 @@
 //! Block access, block changes, post-processing and light changes.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "section-relative coordinates are below 16"
+)]
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
+use soulshale_base::jcast;
 
 impl Chunks {
     /// A full chunk.
@@ -118,9 +123,11 @@ impl Chunks {
             self.holders.stamp(holder);
             self.note_read(chunk_pos);
         }
-        chunk
-            .chunk
-            .block((pos.x & 15) as u32, pos.y, (pos.z & 15) as u32)
+        chunk.chunk.block(
+            (pos.x & 15).cast_unsigned(),
+            pos.y,
+            (pos.z & 15).cast_unsigned(),
+        )
     }
 
     /// [`Chunks::accessible_block`] of all 4096 blocks of a section, in section index order
@@ -194,9 +201,9 @@ impl Chunks {
             return None;
         }
         let old = Arc::make_mut(chunk).chunk.set_block(
-            (pos.x & 15) as u32,
+            (pos.x & 15).cast_unsigned(),
             pos.y,
-            (pos.z & 15) as u32,
+            (pos.z & 15).cast_unsigned(),
             state,
         )?;
         holder.touch(chunk_pos, &mut self.changed);
@@ -238,13 +245,17 @@ impl Chunks {
             };
             let (x, y, z) = (
                 (index & 15) as u32,
-                (section_y << 4) | (index >> 8) as i32,
+                (section_y << 4) | jcast::len(index >> 8),
                 ((index >> 4) & 15) as u32,
             );
             let Some(old) = chunk.set_block(x, y, z, state) else {
                 continue;
             };
-            let block = BlockPos::new((pos.x << 4) | x as i32, y, (pos.z << 4) | z as i32);
+            let block = BlockPos::new(
+                (pos.x << 4) | x.cast_signed(),
+                y,
+                (pos.z << 4) | z.cast_signed(),
+            );
             self.block_changes.push(block);
             if self.slots.light.changes_light(old, state) {
                 self.relight.entry(pos).or_default().push(block);

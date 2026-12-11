@@ -20,6 +20,12 @@
 //!   registered by the binary).
 //!
 //! Only *when* work runs changes, never its result: the `vanilla` profile stays exact.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
+)]
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -506,7 +512,7 @@ impl Budget {
         if used < allowed {
             None
         } else {
-            Some(PERIOD - elapsed)
+            Some(PERIOD.saturating_sub(elapsed))
         }
     }
 
@@ -649,7 +655,7 @@ fn process_cpu() -> Duration {
             tv_nsec: 0,
         };
         // SAFETY: `ts` is a valid, writable timespec.
-        if unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut ts) } == 0 {
+        if unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &raw mut ts) } == 0 {
             return Duration::new(
                 u64::try_from(ts.tv_sec).unwrap_or(0),
                 u32::try_from(ts.tv_nsec).unwrap_or(0),

@@ -93,7 +93,7 @@ impl<'a> LentWorlds<'a> {
         }
     }
 
-    /// Opens an extra world now; its WORLD_LOAD event waits for the next global phase (the
+    /// Opens an extra world now; its `WORLD_LOAD` event waits for the next global phase (the
     /// plugin that opens it is in a call).
     fn open_now(&mut self, creator: &WorldCreator<'_>, create: bool) -> Result<u32, Status> {
         let spec = crate::worlds::WorldSpec::from_creator(creator)?;

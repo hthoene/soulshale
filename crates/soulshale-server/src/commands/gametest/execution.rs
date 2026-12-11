@@ -16,6 +16,7 @@ use soulshale_game::block::technical::test_instance::{self, Data, Status, TestIn
 use soulshale_game::level::{Level, update};
 use soulshale_protocol::text::{Arg, Color, Component, NamedColor};
 use soulshale_worldgen::template::transform::Rotation;
+use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -196,7 +197,7 @@ fn run_batch(tests: &mut GameTests, step: &mut Step<'_, '_>, index: usize) {
     for &i in &spawned {
         runner.infos[i].in_batch = true;
     }
-    runner.batches[index].tests = spawned.clone();
+    runner.batches[index].tests.clone_from(&spawned);
     tests.ticking.extend(spawned);
 }
 
@@ -664,7 +665,7 @@ fn report_failure(
     global: &Global,
     i: usize,
     description: Component,
-    message: String,
+    message: &str,
     root: Option<&TestError>,
 ) {
     let info = &runner.infos[i];
@@ -728,7 +729,7 @@ fn handle_retry(tests: &mut GameTests, step: &mut Step<'_, '_>, i: usize, passed
         report.attempts - report.successes
     );
     if !retry.unlimited() {
-        report_as.push_str(&format!(", Left: {:4}", retry.tries - report.attempts));
+        let _ = write!(report_as, ", Left: {:4}", retry.tries - report.attempts);
     }
     report_as.push(']');
     let name = format!(
@@ -844,7 +845,7 @@ fn test_failed(tests: &mut GameTests, step: &mut Step<'_, '_>, i: usize) {
             global,
             i,
             description,
-            message,
+            &message,
             Some(&error),
         );
         if has_retries {
@@ -856,10 +857,11 @@ fn test_failed(tests: &mut GameTests, step: &mut Step<'_, '_>, i: usize) {
             test.id, report.attempts, test.max_attempts
         );
         if test.required_successes > 1 {
-            text.push_str(&format!(
+            let _ = write!(
+                text,
                 ", successes: {} ({} required)",
                 report.successes, test.required_successes
-            ));
+            );
         }
         say(global, NamedColor::Yellow, text);
         if test.max_attempts - report.attempts + report.successes >= test.required_successes {
@@ -881,7 +883,7 @@ fn test_failed(tests: &mut GameTests, step: &mut Step<'_, '_>, i: usize) {
                 global,
                 i,
                 Component::text(cause),
-                message,
+                &message,
                 Some(&error),
             );
         }

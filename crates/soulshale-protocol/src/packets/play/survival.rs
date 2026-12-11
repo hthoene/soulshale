@@ -449,12 +449,11 @@ impl Particle {
                 r.varint()?;
             }
             "vibration" => {
-                match r.varint()? {
-                    0 => r.skip(8)?,
-                    _ => {
-                        r.varint()?;
-                        r.skip(4)?;
-                    }
+                if r.varint()? == 0 {
+                    r.skip(8)?;
+                } else {
+                    r.varint()?;
+                    r.skip(4)?;
                 }
                 r.varint()?;
             }

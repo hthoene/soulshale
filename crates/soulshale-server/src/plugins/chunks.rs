@@ -182,7 +182,8 @@ impl ChunksWrite for PluginWorld<'_> {
         loaded: bool,
     ) -> Result<()> {
         valid_chunk(x, z)?;
-        Ok(chunk_state::force_load(self, x, z, loaded)?)
+        chunk_state::force_load(self, x, z, loaded);
+        Ok(())
     }
 
     fn unload(&mut self, _world: WorldHandle, x: i32, z: i32, save: bool) -> Result<bool> {
@@ -232,7 +233,8 @@ impl ChunksWrite for PluginWorld<'_> {
         // The ticket is the calling plugin's: the one whose callback runs on this thread.
         let plugin = soulshale_plugin_host::crash::current_plugin()
             .ok_or_else(|| Error::new(status::WRONG_PHASE, "no plugin call"))?;
-        Ok(chunk_state::chunk_ticket(self, &plugin, x, z, held)?)
+        chunk_state::chunk_ticket(self, &plugin, x, z, held);
+        Ok(())
     }
 
     fn read(&mut self, _world: WorldHandle, data: &mut ChunkData) -> Result<()> {

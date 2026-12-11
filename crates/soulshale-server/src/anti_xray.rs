@@ -2,7 +2,12 @@
 //! clients as other blocks. The masking depends only on the chunk and its neighbours, never on
 //! the player, so a masked chunk packet is encoded once and shared like an unmasked one. After a
 //! block change the hidden blocks around it are sent with their real state.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "section coordinates, palette sizes and bit widths are bounded by the 4096-block section"
+)]
 
+use soulshale_base::jcast;
 use std::sync::Arc;
 
 use soulshale_base::hash::{FxHashMap, FxHashSet};
@@ -123,8 +128,12 @@ impl AntiXray {
         let mut values: Box<Blocks> = Box::new([0; 4096]);
         let mut changes: Vec<(usize, u16)> = Vec::new();
         // The fakes depend on the chunk position only, never on the real blocks.
-        let mut random = (i64::from(pos.x) as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-            ^ (i64::from(pos.z) as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+        let mut random = i64::from(pos.x)
+            .cast_unsigned()
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ i64::from(pos.z)
+                .cast_unsigned()
+                .wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
         let mut out: Option<Vec<Arc<Section>>> = None;
         for (index, section) in sections.iter().enumerate() {
             let base_y = chunk
@@ -157,7 +166,7 @@ impl AntiXray {
                     continue;
                 }
                 let (x, ly, z) = (i & 15, i >> 8, (i >> 4) & 15);
-                let y = base_y.saturating_add(ly as i32);
+                let y = base_y.saturating_add(jcast::len(ly));
                 if y >= self.max_y {
                     break;
                 }
@@ -237,7 +246,7 @@ impl AntiXray {
     ) {
         let mut seen: FxHashSet<BlockPos> = changed
             .values()
-            .flat_map(|c| c.positions())
+            .flat_map(soulshale_game::level::SectionChanges::positions)
             .copied()
             .collect();
         let r = self.radius;
@@ -318,7 +327,7 @@ fn encode(values: &Blocks, like: &Section) -> Option<Section> {
     let blocks = match palette.len() {
         0 | 1 => PalettedContainer::new(palette.first().copied().unwrap_or(0)),
         len @ 2..=256 => {
-            let bits = (usize::BITS - (len - 1).leading_zeros()).max(4) as u8;
+            let bits = (len - 1).bit_width().max(4) as u8;
             let data = bits::pack(4096, bits, |i| indices[i]);
             PalettedContainer::from_parts(bits, &palette, &data).ok()?
         }
@@ -433,9 +442,9 @@ pub(crate) mod tests {
     fn block_of(sections: &[Section], pos: BlockPos) -> u16 {
         let index = usize::try_from((pos.y + 64) >> 4).expect("index");
         sections[index].block(
-            (pos.x & 15) as u32,
-            (pos.y & 15) as u32,
-            (pos.z & 15) as u32,
+            (pos.x & 15).cast_unsigned(),
+            (pos.y & 15).cast_unsigned(),
+            (pos.z & 15).cast_unsigned(),
         )
     }
 
@@ -468,7 +477,7 @@ pub(crate) mod tests {
         packets.invalidate(&mut chunks, &[], &mut changed);
         let updates: Vec<BlockPos> = changed
             .values()
-            .flat_map(|c| c.positions())
+            .flat_map(soulshale_game::level::SectionChanges::positions)
             .copied()
             .collect();
         assert!(updates.contains(&covered));
@@ -495,7 +504,7 @@ pub(crate) mod tests {
         assert!(
             changed
                 .values()
-                .flat_map(|c| c.positions())
+                .flat_map(soulshale_game::level::SectionChanges::positions)
                 .all(|p| *p == covered)
         );
     }

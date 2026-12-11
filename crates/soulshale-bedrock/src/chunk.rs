@@ -776,7 +776,9 @@ mod tests {
         let stone = u32::from(map.entry(1));
         let air = map.air;
         // Bedrock index x << 8 | z << 4 | y: y = 0 is stone for every column.
-        assert!((0..ENTRIES).all(|i| blocks[i] == if i & 15 == 0 { stone } else { air }));
+        assert!(
+            (0..ENTRIES).all(|i| blocks[i] == if i.trailing_zeros() >= 4 { stone } else { air })
+        );
         // 24 biome storages: one plains storage, then "same as before".
         assert_eq!(read_storage(&mut p)[0], 1);
         assert_eq!(p.rest(), [[0xffu8; 23].as_slice(), &[0]].concat());

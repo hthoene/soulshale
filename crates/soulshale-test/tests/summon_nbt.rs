@@ -382,7 +382,10 @@ fn pig_drops(nbt: &str) -> Vec<String> {
 #[test]
 fn death_loot_table_replaces_the_types_table() {
     assert!(pig_drops("{NoAI:1b}").contains(&"minecraft:porkchop".to_owned()));
-    assert!(pig_drops("{NoAI:1b,DeathLootTable:\"minecraft:empty\"}").is_empty());
+    assert_eq!(
+        pig_drops("{NoAI:1b,DeathLootTable:\"minecraft:empty\"}"),
+        [] as [std::string::String; 0]
+    );
     for seed in ["", ",DeathLootTableSeed:42L"] {
         let drops = pig_drops(&format!(
             "{{NoAI:1b,DeathLootTable:\"minecraft:entities/cow\"{seed}}}"

@@ -12,6 +12,7 @@ use soulshale_command::{Arg as ErrArg, ArgValue, Args};
 use soulshale_game::commands::{DataOp, ModifyOp, ModifySource, TagOp};
 use soulshale_nbt::{Compound, List, Tag};
 use soulshale_protocol::text::{Arg, Color, Component, NamedColor, java_double, java_float};
+use std::fmt::Write as _;
 
 use super::data::{self, DataTarget};
 use super::exec::format_list;
@@ -63,8 +64,7 @@ impl Accessor {
                 let display = env
                     .level_ref(*world)
                     .and_then(|l| select::local(&l.entities, *world, *id))
-                    .map(|t| t.display(env.global))
-                    .unwrap_or_else(Component::empty);
+                    .map_or_else(Component::empty, |t| t.display(env.global));
                 ("entity", vec![Arg::from(display)])
             }
             DataTarget::Block(pos) => ("block", vec![pos.x.into(), pos.y.into(), pos.z.into()]),
@@ -100,8 +100,10 @@ impl Accessor {
             DataTarget::Entity { id, world, .. } => env
                 .level_ref(*world)
                 .and_then(|l| select::local(&l.entities, *world, *id))
-                .map(|t| vec![Arg::from(t.display(env.global))])
-                .unwrap_or_else(|| self.name.clone()),
+                .map_or_else(
+                    || self.name.clone(),
+                    |t| vec![Arg::from(t.display(env.global))],
+                ),
             _ => self.name.clone(),
         };
         Component::translatable_args(format!("commands.data.{}.modified", self.kind), name)
@@ -627,7 +629,9 @@ fn quote_and_escape(input: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\u{c}' => out.push_str("\\f"),
             '\r' => out.push_str("\\r"),
-            c if c < ' ' => out.push_str(&format!("\\x{:02X}", u32::from(c))),
+            c if c < ' ' => {
+                let _ = write!(out, "\\x{:02X}", u32::from(c));
+            }
             c => out.push(c),
         }
     }
@@ -663,8 +667,8 @@ impl Pretty {
         self.styled("<...>", Color::Named(NamedColor::Gray));
     }
 
-    fn number(&mut self, value: String, suffix: Option<&str>) {
-        self.styled(&value, NUMBER);
+    fn number(&mut self, value: &str, suffix: Option<&str>) {
+        self.styled(value, NUMBER);
         if let Some(suffix) = suffix {
             self.styled(suffix, NUMBER_TYPE);
         }
@@ -676,7 +680,7 @@ impl Pretty {
         self.plain(";");
         for (i, v) in values.iter().take(MAX_LENGTH).enumerate() {
             self.plain(" ");
-            self.number(v.to_string(), suffix);
+            self.number(&v.to_string(), suffix);
             if i.saturating_add(1) != values.len() {
                 self.plain(",");
             }
@@ -704,12 +708,12 @@ impl Pretty {
                 self.styled(chars.as_str(), STRING);
                 self.plain(&q);
             }
-            Tag::Byte(v) => self.number(v.to_string(), Some("b")),
-            Tag::Short(v) => self.number(v.to_string(), Some("s")),
-            Tag::Int(v) => self.number(v.to_string(), None),
-            Tag::Long(v) => self.number(v.to_string(), Some("L")),
-            Tag::Float(v) => self.number(java_float(*v), Some("f")),
-            Tag::Double(v) => self.number(java_double(*v), Some("d")),
+            Tag::Byte(v) => self.number(&v.to_string(), Some("b")),
+            Tag::Short(v) => self.number(&v.to_string(), Some("s")),
+            Tag::Int(v) => self.number(&v.to_string(), None),
+            Tag::Long(v) => self.number(&v.to_string(), Some("L")),
+            Tag::Float(v) => self.number(&java_float(*v), Some("f")),
+            Tag::Double(v) => self.number(&java_double(*v), Some("d")),
             Tag::ByteArray(a) => self.array("B", a, Some("b")),
             Tag::IntArray(a) => self.array("I", a, None),
             Tag::LongArray(a) => self.array("L", a, Some("L")),

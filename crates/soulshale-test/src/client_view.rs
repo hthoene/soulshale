@@ -53,6 +53,7 @@
 //! in it; the game mode after the join tick is compared (abilities, game events, respawns). A frame's view lists the events of every player as
 //! `<player> <event>`, sorted.
 
+use soulshale_base::jcast;
 use std::collections::{BTreeMap, HashMap};
 
 use soulshale_protocol::Packet;
@@ -299,8 +300,12 @@ impl ClientView {
                 let sz = (p.section << 22 >> 42) as i32;
                 for c in p.changes {
                     let (x, z, y) = ((c >> 8) & 15, (c >> 4) & 15, c & 15);
-                    let pos = (sx * 16 + x as i32, sy * 16 + y as i32, sz * 16 + z as i32);
-                    blocks.insert(pos, state((c >> 12) as i32));
+                    let pos = (
+                        sx * 16 + jcast::l2i(x),
+                        sy * 16 + jcast::l2i(y),
+                        sz * 16 + jcast::l2i(z),
+                    );
+                    blocks.insert(pos, state(jcast::l2i(c >> 12)));
                 }
             }
             cb::GameEvent::ID => {
@@ -377,7 +382,7 @@ impl ClientView {
                     let name = u16::try_from(p.sound.0)
                         .ok()
                         .and_then(|id| soulshale_data::registry::SOUND_EVENT.name(id))
-                        .map_or_else(|| format!("#{}", p.sound.0), |n| n.to_owned());
+                        .map_or_else(|| format!("#{}", p.sound.0), std::borrow::ToOwned::to_owned);
                     (name, p.source, p.x, p.y, p.z, p.volume, p.pitch)
                 };
                 events.push(format!(
@@ -618,12 +623,11 @@ impl ClientView {
 
     fn boss(&mut self, p: cb::BossEvent) {
         use cb::BossEventOperation as Op;
-        let index = match self.bosses.iter().position(|(u, _)| *u == p.id.0) {
-            Some(i) => i,
-            None => {
-                self.bosses.push((p.id.0, None));
-                self.bosses.len() - 1
-            }
+        let index = if let Some(i) = self.bosses.iter().position(|(u, _)| *u == p.id.0) {
+            i
+        } else {
+            self.bosses.push((p.id.0, None));
+            self.bosses.len() - 1
         };
         let state = &mut self.bosses[index].1;
         // The fields of a bar: name, progress, color, overlay, flags.

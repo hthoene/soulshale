@@ -354,7 +354,7 @@ fn common_goal_name(goal: &CommonGoal) -> &'static str {
             MoveGoal::BreathAir => "BreathAirGoal",
             MoveGoal::TryFindLiquid { .. } => "TryFindWaterGoal",
             MoveGoal::ClimbOnTopOfPowderSnow => "ClimbOnTopOfPowderSnowGoal",
-            _ => "RandomStrollGoal",
+            MoveGoal::Wander { .. } => "RandomStrollGoal",
         },
     }
 }

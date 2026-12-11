@@ -923,7 +923,7 @@ impl Inner {
                 plugin.call("a transaction handler", || {
                     // SAFETY: the handler and its user data live as long as this call holds
                     // it; the event and context are valid for the call.
-                    unsafe { (handler.run)(handler.user.0, ctx.as_raw(), &event) }
+                    unsafe { (handler.run)(handler.user.0, ctx.as_raw(), &raw const event) }
                 });
             }
         }
@@ -1005,7 +1005,7 @@ impl Inner {
                     ptr: current.as_ptr(),
                     len: current.len(),
                 },
-                out: &out,
+                out: &raw const out,
                 address: abi::Str::new(address),
             };
             REPLACEMENT.with(|slot| slot.borrow_mut().take());
@@ -1014,7 +1014,7 @@ impl Inner {
             let run = || {
                 // SAFETY: the plugin's listener and user data live as long as the listener,
                 // which this dispatch holds; the event and context are valid for the call.
-                unsafe { (listener.run)(listener.user.0, ctx.as_raw(), &mut event) }
+                unsafe { (listener.run)(listener.user.0, ctx.as_raw(), &raw mut event) }
             };
             if listener.flags & net::packet_listen::CONCURRENT != 0 {
                 plugin.call_unlocked("a packet listener", run);

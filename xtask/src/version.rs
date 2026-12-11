@@ -291,7 +291,7 @@ pub fn update(root: &Path, args: &[&str]) -> Result<()> {
                  that.\n\n",
             );
         }
-        golden_report(root, &tree, finalise, &mut r, &mut areas)?;
+        golden_report(root, &tree, finalise, &mut r, &mut areas);
     } else {
         r.push_str("not recorded (see the pipeline steps)\n");
     }
@@ -869,16 +869,10 @@ fn removed_names(
 // ---------------------------------------------------------------------------------------------
 // Goldens
 
-fn golden_report(
-    root: &Path,
-    tree: &Path,
-    finalise: bool,
-    r: &mut String,
-    areas: &mut Areas,
-) -> Result<()> {
+fn golden_report(root: &Path, tree: &Path, finalise: bool, r: &mut String, areas: &mut Areas) {
     if finalise {
         r.push_str("recorded in place; `git diff --stat` shows which goldens changed\n");
-        return Ok(());
+        return;
     }
     for (dir, area) in GOLDEN_DIRS {
         let list = |base: &Path| -> BTreeMap<String, String> {
@@ -935,7 +929,6 @@ fn golden_report(
          `target/goldens/`.",
         rel(root, tree)
     );
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------

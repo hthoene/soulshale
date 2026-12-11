@@ -2,7 +2,13 @@
 //! `ServerLevel.levelEvent`, `ServerLevel.runBlockEvents`): light updates, changed blocks per
 //! section, block events and level events. Each packet is encoded once and sent to the players
 //! that see it.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "packed section-relative coordinates: the low byte is meant"
+)]
 
+use soulshale_base::jcast;
 use std::sync::Arc;
 
 use soulshale_base::hash::FxHashMap;
@@ -493,15 +499,14 @@ fn explode_packet(
         };
         write_varint(&mut body, main.kind);
         body.extend_from_slice(&main.options);
-        match SOUND_EVENT.id(&look.sound) {
-            Some(id) => write_varint(&mut body, i32::from(id) + 1),
-            None => {
-                // A direct `SoundEvent` without a fixed range.
-                write_varint(&mut body, 0);
-                write_varint(&mut body, i32::try_from(look.sound.len()).unwrap_or(0));
-                body.extend_from_slice(look.sound.as_bytes());
-                body.push(0);
-            }
+        if let Some(id) = SOUND_EVENT.id(&look.sound) {
+            write_varint(&mut body, i32::from(id) + 1);
+        } else {
+            // A direct `SoundEvent` without a fixed range.
+            write_varint(&mut body, 0);
+            write_varint(&mut body, i32::try_from(look.sound.len()).unwrap_or(0));
+            body.extend_from_slice(look.sound.as_bytes());
+            body.push(0);
         }
         write_varint(
             &mut body,
@@ -557,7 +562,7 @@ fn sound_packet(sound: &soulshale_game::level::Sound) -> Arc<SharedPacket> {
     write_varint(&mut body, i32::from(sound.sound) + 1);
     write_varint(&mut body, i32::from(sound.source));
     for v in [sound.x, sound.y, sound.z] {
-        body.extend_from_slice(&((v * 8.0) as i32).to_be_bytes());
+        body.extend_from_slice(&jcast::d2i(v * 8.0).to_be_bytes());
     }
     body.extend_from_slice(&sound.volume.to_be_bytes());
     body.extend_from_slice(&sound.pitch.to_be_bytes());

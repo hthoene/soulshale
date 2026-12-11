@@ -4,6 +4,12 @@
 //! `MOBS=zombie,cow` picks the kinds (default: zombie, villager, cow, sheep, bat, cod),
 //! `COUNT` the number of mobs (default 1000) and `TICKS` the ticks (default 100). Under
 //! callgrind (`--toggle-collect='*mob_bench_step*'`) the cost per tick is the difference of a `TICKS=N` and a `TICKS=2N` run.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
+)]
 
 use soulshale_base::BlockPos;
 use soulshale_test::scenario::Scenario;

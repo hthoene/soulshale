@@ -10,6 +10,10 @@
 //! `debug_stick_state`, `recipes`, `lock`, `container_loot`) still go on the wire: Vanilla
 //! falls back to `ByteBufCodecs.fromCodecWithRegistries`, one NBT tag that the receiver parses
 //! with the type's persistent codec. Their tags are checked against the shape of that codec.
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "component ids index a registry of fewer than 2^16 entries"
+)]
 
 use crate::codec::{DecodeLimited, Error, Reader, Result};
 use crate::text::Component;
@@ -67,7 +71,7 @@ pub struct StaticRegistries;
 
 impl Registries for StaticRegistries {
     fn size(&self, registry: &str) -> Option<usize> {
-        Registry::by_name(registry).map(|r| r.len())
+        Registry::by_name(registry).map(soulshale_data::registry::Registry::len)
     }
 }
 

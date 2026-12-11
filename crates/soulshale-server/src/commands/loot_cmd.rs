@@ -463,7 +463,7 @@ fn drops(
                     };
                     match data.loot.block_random_sequence(state) {
                         Some(key) => level.with_random_sequence(key, |r| {
-                            data.loot.block_drops(&ctx, r, &mut out)
+                            data.loot.block_drops(&ctx, r, &mut out);
                         }),
                         None => data.loot.block_drops(&ctx, &mut random, &mut out),
                     }
@@ -591,29 +591,25 @@ fn output(
             for drop in drops.iter().filter(|d| !d.is_empty()) {
                 for player in &players {
                     let stack = drop.clone();
-                    let added = match env.target_level(player) {
-                        Some((level, id)) => {
-                            let Some(p) = level.entities.player_mut(id) else {
-                                continue;
-                            };
-                            let infinite = p.game_mode == soulshale_config::GameMode::Creative;
-                            let mut s = stack;
-                            let added = p.inventory.add(None, &mut s, infinite);
-                            send_inventory(&mut level.entities, id);
-                            added
-                        }
-                        None => {
-                            items::on_player(env, player, move |level, id| {
-                                if let Some(p) = level.entities.player_mut(id) {
-                                    let infinite =
-                                        p.game_mode == soulshale_config::GameMode::Creative;
-                                    let mut s = stack;
-                                    p.inventory.add(None, &mut s, infinite);
-                                    send_inventory(&mut level.entities, id);
-                                }
-                            });
-                            true
-                        }
+                    let added = if let Some((level, id)) = env.target_level(player) {
+                        let Some(p) = level.entities.player_mut(id) else {
+                            continue;
+                        };
+                        let infinite = p.game_mode == soulshale_config::GameMode::Creative;
+                        let mut s = stack;
+                        let added = p.inventory.add(None, &mut s, infinite);
+                        send_inventory(&mut level.entities, id);
+                        added
+                    } else {
+                        items::on_player(env, player, move |level, id| {
+                            if let Some(p) = level.entities.player_mut(id) {
+                                let infinite = p.game_mode == soulshale_config::GameMode::Creative;
+                                let mut s = stack;
+                                p.inventory.add(None, &mut s, infinite);
+                                send_inventory(&mut level.entities, id);
+                            }
+                        });
+                        true
                     };
                     if added {
                         used.track(drop, 1);

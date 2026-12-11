@@ -540,8 +540,7 @@ mod tests {
         assert_eq!(skull_type("minecraft:piglin_head"), Some(6));
         assert_eq!(skull_type("minecraft:piston_head"), None);
         let pot = soulshale_data::block::BlockId::by_name("minecraft:potted_poppy")
-            .map(|b| u32::from(b.default_state().0))
-            .unwrap_or(0);
+            .map_or(0, |b| u32::from(b.default_state().0));
         let plant = crate::data::V26_60.potted_plant(pot).unwrap_or_default();
         assert!(plant.windows(5).any(|w| w == b"poppy"));
         let actor = translate([0, 64, 0], pot, None, &crate::data::V26_60).unwrap_or_default();

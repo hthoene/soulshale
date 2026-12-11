@@ -188,7 +188,7 @@ fn walk(
     tree: &CommandTree,
     node: usize,
     path: &mut Vec<Param>,
-    line: Option<String>,
+    line: Option<&str>,
     out: &mut Vec<Vec<Param>>,
 ) -> bool {
     if out.len() > MAX_OVERLOADS || path.len() > MAX_DEPTH {
@@ -232,10 +232,7 @@ fn walk(
                 let asks = suggestions
                     .as_ref()
                     .is_some_and(|s| s.as_str() == "minecraft:ask_server");
-                let soft = line
-                    .as_deref()
-                    .filter(|_| asks)
-                    .and_then(|l| b.soft_enum(name, l));
+                let soft = line.filter(|_| asks).and_then(|l| b.soft_enum(name, l));
                 let param = match soft {
                     Some(i) => Param {
                         name: name.clone(),
@@ -253,7 +250,7 @@ fn walk(
             _ => continue,
         };
         path.push(param);
-        let ok = walk(b, tree, child, path, next, out);
+        let ok = walk(b, tree, child, path, next.as_deref(), out);
         path.pop();
         if !ok {
             return false;
@@ -279,7 +276,14 @@ pub fn available_commands(tree: &CommandTree) -> (Vec<u8>, Vec<Probe>) {
         let mut overloads = Vec::new();
         let mut path = Vec::new();
         let line = Some(format!("/{name} "));
-        if !walk(&mut b, tree, index, &mut path, line, &mut overloads) {
+        if !walk(
+            &mut b,
+            tree,
+            index,
+            &mut path,
+            line.as_deref(),
+            &mut overloads,
+        ) {
             overloads.clear();
         }
         if tree.nodes.get(index).is_some_and(|n| n.executable) {
@@ -403,7 +407,12 @@ mod tests {
             ],
         };
         let (body, probes) = available_commands(&tree);
-        assert!(probes.is_empty());
+        assert_eq!(
+            probes.len(),
+            0,
+            "{:?}",
+            probes.iter().map(|p| &p.line).collect::<Vec<_>>()
+        );
         let text = String::from_utf8_lossy(&body);
         assert!(text.contains("gamemode"));
         assert!(text.contains("spectator"));

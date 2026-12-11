@@ -236,34 +236,33 @@ pub(crate) fn advancement(
             crate::progress::grant_rewards(env, id);
             Some(count)
         });
-        let count = match here {
-            Some(count) => count,
-            None => {
-                let (uuid, targets) = (player.uuid, list.clone());
-                let global = env.global.arc();
-                env.global
-                    .run_in_world(player.world, move |w: &mut ServerWorld| {
-                        let world = w.id();
-                        let level = w.level_mut();
-                        let (Some(id), Some(global)) =
-                            (select::find_uuid(&level.entities, uuid), global)
-                        else {
-                            return;
-                        };
-                        perform_on(level, id, action, &targets, criterion_index, show);
-                        let mut env = Env {
-                            level,
-                            global: &global,
-                            world,
-                            others: Vec::new(),
-                        };
-                        crate::progress::grant_rewards(&mut env, id);
-                    });
-                if criterion_index.is_some() {
-                    1
-                } else {
-                    i32::try_from(list.len()).unwrap_or(i32::MAX)
-                }
+        let count = if let Some(count) = here {
+            count
+        } else {
+            let (uuid, targets) = (player.uuid, list.clone());
+            let global = env.global.arc();
+            env.global
+                .run_in_world(player.world, move |w: &mut ServerWorld| {
+                    let world = w.id();
+                    let level = w.level_mut();
+                    let (Some(id), Some(global)) =
+                        (select::find_uuid(&level.entities, uuid), global)
+                    else {
+                        return;
+                    };
+                    perform_on(level, id, action, &targets, criterion_index, show);
+                    let mut env = Env {
+                        level,
+                        global: &global,
+                        world,
+                        others: Vec::new(),
+                    };
+                    crate::progress::grant_rewards(&mut env, id);
+                });
+            if criterion_index.is_some() {
+                1
+            } else {
+                i32::try_from(list.len()).unwrap_or(i32::MAX)
             }
         };
         tracker.track(&player.display(env.global), count);
