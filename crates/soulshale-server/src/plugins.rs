@@ -134,6 +134,10 @@ pub(crate) fn load<T>(
         } else {
             skip.push(openbukkit::LAYER_ID.to_owned());
         }
+        // Never two Bukkit layers in one server: the one from before the rename goes.
+        if openbukkit::retire_former(&dir.join("plugins")) {
+            skip.push(openbukkit::FORMER_LAYER_ID.to_owned());
+        }
     }
     let prepared = prepared();
     let tap = Arc::new(soulshale_protocol::tap::PacketTap::new());

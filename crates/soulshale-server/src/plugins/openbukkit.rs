@@ -26,6 +26,11 @@ pub(crate) const LAYER_ID: &str = "openbukkit";
 /// Where an update keeps the replaced layer until the new one is in place
 /// (below `plugins/`).
 const PREVIOUS_LAYER: &str = ".cache/openbukkit-previous";
+/// The plugin id and folder of the layer before its rename (layer 0.1.30 and older).
+pub(crate) const FORMER_LAYER_ID: &str = "bukkit";
+/// Where the former layer's folder is kept once the Open Bukkit Layer replaces it (below
+/// `plugins/`).
+const FORMER_LAYER_KEPT: &str = ".cache/bukkit-former-layer";
 /// Where the layer releases are published.
 const RELEASES: &str = "https://github.com/hthoene/open-bukkit-layer/releases";
 /// Oldest Java release the pinned layer runs on (an operator's Java of at least this is used as
@@ -129,6 +134,55 @@ pub(crate) fn jars_allowed(plugins: &Path, rules: &OpenBukkitRules) -> bool {
         }
     }
     allowed
+}
+
+/// Moves the layer of before the rename (`plugins/bukkit/`, plugin id `bukkit`) to
+/// [`FORMER_LAYER_KEPT`] once the Open Bukkit Layer is installed. Both would load: each starts a
+/// JVM of its own runtime in the server process, and the second one fails (its Java library
+/// binds to the first JVM's: on Windows an access violation while it starts), besides loading
+/// every Bukkit plugin twice. Returns whether the former layer is still in `plugins` (it could
+/// not be moved): the server must then skip it.
+pub(crate) fn retire_former(plugins: &Path) -> bool {
+    let former = plugins.join(FORMER_LAYER_ID);
+    let Ok(manifest) = fs::read_to_string(former.join("plugin.toml")) else {
+        return false;
+    };
+    let field = |name: &str| {
+        manifest.lines().find_map(|line| {
+            let (key, value) = line.split_once('=')?;
+            (key.trim() == name).then(|| value.trim().trim_matches('"').to_owned())
+        })
+    };
+    if field("id").as_deref() != Some(FORMER_LAYER_ID)
+        || !plugins.join(LAYER_ID).join("plugin.toml").is_file()
+    {
+        return false;
+    }
+    let version = field("version").unwrap_or_default();
+    let kept = plugins.join(FORMER_LAYER_KEPT);
+    let _ = fs::remove_dir_all(&kept);
+    let moved = kept
+        .parent()
+        .is_some_and(|parent| fs::create_dir_all(parent).is_ok())
+        && fs::rename(&former, &kept).is_ok();
+    if moved {
+        log::warn!(
+            "{} (the Bukkit layer {version} from before its rename) is moved to {}: the Open Bukkit \
+             Layer in {} replaces it, and both in one server stop it. Settings of its config.toml \
+             can be carried over to the new one by hand.",
+            former.display(),
+            kept.display(),
+            plugins.join(LAYER_ID).display()
+        );
+    } else {
+        log::error!(
+            "{} (the Bukkit layer {version} from before its rename) could not be moved away and is \
+             not loaded: the Open Bukkit Layer in {} replaces it. Delete the folder.",
+            former.display(),
+            plugins.join(LAYER_ID).display()
+        );
+    }
+    !moved
 }
 
 /// Puts the layer an interrupted update moved away back in place.
@@ -940,6 +994,33 @@ mod tests {
         assert!(fs::rename(&layer, plugins.join(PREVIOUS_LAYER)).is_ok());
         recover(&plugins);
         assert_eq!(read("plugin.toml").as_deref(), Some("new"));
+        let _ = fs::remove_dir_all(&plugins);
+    }
+
+    #[test]
+    fn the_former_layer_moves_away_once_the_open_bukkit_layer_is_there() {
+        let plugins = temp_dir("former-layer");
+        let manifest = "id = \"bukkit\"\nversion = \"0.1.30\"\nlibrary = \"soulshale_jvm\"\n";
+        write(&plugins.join("bukkit/plugin.toml"), manifest);
+        write(&plugins.join("bukkit/config.toml"), "mine");
+        // Alone it stays: it is the server's Bukkit layer.
+        assert!(!retire_former(&plugins));
+        assert!(plugins.join("bukkit/plugin.toml").is_file());
+        write(
+            &plugins.join("openbukkit/plugin.toml"),
+            "id = \"openbukkit\"\n",
+        );
+        assert!(!retire_former(&plugins));
+        assert!(!plugins.join("bukkit").exists());
+        let kept = plugins.join(FORMER_LAYER_KEPT);
+        assert_eq!(
+            fs::read_to_string(kept.join("config.toml")).ok().as_deref(),
+            Some("mine")
+        );
+        // A plugin's own folder of that name is not the former layer.
+        write(&plugins.join("bukkit/plugin.toml"), "id = \"other\"\n");
+        assert!(!retire_former(&plugins));
+        assert!(plugins.join("bukkit/plugin.toml").is_file());
         let _ = fs::remove_dir_all(&plugins);
     }
 
