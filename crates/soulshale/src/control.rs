@@ -4,20 +4,23 @@
 //! Requests carry an `op` and an optional `id`, which the answer repeats:
 //! - `state`: `starting`, `awake`, `asleep` or `stopping`, the players, the version and the
 //!   95th percentile of the tick time;
-//! - `run` (`line`, `source`: `ui`, `console` or `admin`): a command, answered with its
-//!   `feedback` lines; `commands.blocked` refuses it unless the source is `admin`;
+//! - `run` (`line`, `source`: `ui`, `console` or `admin`, `colors`): a command, answered with
+//!   its `feedback` lines (with `colors` with `§` codes); `commands.blocked` refuses it unless
+//!   the source is `admin`;
+//! - `suggest` (`line`, `source`): the console's tab completion of `line`, the `start`
+//!   (characters) of the range the `suggestions` replace; never waits for or wakes the server;
 //! - `query` (`what`: `ops`, `whitelist`, `bans`, `difficulty`, `gamerules`);
 //! - `save` (answered once everything is written), `backup` (`name`; answered with the
 //!   archive's `path`), `export` (`path`: the world as one zip archive);
 //! - `move_out`: sends every player to the address they joined with, then stops;
 //! - `stop`; `log_tail` (`lines`, default 500).
 //!
-//! Events go to every client: `log` (each console line, without colours; with
-//! `log-ips=false` without IP addresses), `players` (`count`), `sleep`, `wake`, `stopping`.
+//! Events go to every client: `log` (each console line, without colours, and with them as `§`
+//! codes in `colored` when it has any; with `log-ips=false` without IP addresses), `players` (`count`), `sleep`, `wake`, `stopping`.
 //!
 //! When the server falls asleep (`performance.sleep`), the clients get `sleep` and are
-//! disconnected; the sleeping listener keeps the socket and answers `state`, `stop`,
-//! `move_out` and `log_tail` itself. Any other request wakes the server, which answers it on
+//! disconnected; the sleeping listener keeps the socket and answers `state`, `suggest` (none),
+//! `stop`, `move_out` and `log_tail` itself. Any other request wakes the server, which answers it on
 //! the same connection.
 
 use std::collections::VecDeque;
@@ -154,7 +157,7 @@ pub fn start(inherited: Inherited, socket: Option<&Path>) -> Option<Arc<Control>
     let writer = Arc::clone(&control);
     spawn("Control writer", move || writer.write_events(&rx));
     let tap = Arc::clone(&control);
-    crate::logger::set_tap(Box::new(move |line| tap.log_line(line)));
+    crate::logger::set_tap(Box::new(move |line, coded| tap.log_line(line, coded)));
     if let Some((fd, request)) = inherited.client {
         let stream = UnixStream::from(fd);
         let served = Arc::clone(&control);
@@ -285,6 +288,14 @@ impl Control {
                 };
                 ask(&handle, request, Duration::from_secs(30))
             }
+            // Suggestions never wait for a start or wake the server.
+            "suggest" => match &*lock(&self.phase) {
+                Phase::Awake(handle) => {
+                    let handle = handle.clone();
+                    ask(&handle, request, Duration::from_secs(5))
+                }
+                Phase::Starting | Phase::Stopping => no_suggestions(request),
+            },
             _ => {
                 let Some(handle) = self.wait_awake() else {
                     return error("the server is stopping");
@@ -390,9 +401,9 @@ impl Control {
         }
     }
 
-    /// A console line (from the logger: plain, with `log-ips=false` without IP addresses).
-    /// Must not log.
-    fn log_line(&self, line: &str) {
+    /// A console line (from the logger: plain and, when it has colours, with them as `§` codes;
+    /// with `log-ips=false` without IP addresses). Must not log.
+    fn log_line(&self, line: &str, coded: Option<&str>) {
         {
             let mut tail = lock(&self.tail);
             if tail.len() >= TAIL {
@@ -400,7 +411,10 @@ impl Control {
             }
             tail.push_back(line.to_owned());
         }
-        self.event(json!({"event": "log", "line": line}));
+        self.event(match coded {
+            Some(coded) => json!({"event": "log", "line": line, "colored": coded}),
+            None => json!({"event": "log", "line": line}),
+        });
     }
 
     /// The writer thread: events to every client; a client that cannot take one is dropped.
@@ -579,6 +593,7 @@ fn asleep_answer(client: &mut AsleepClient, line: &str) -> Option<AsleepWake> {
         .unwrap_or_default();
     let answer = match op {
         "state" => json!({"ok": true, "state": "asleep", "players": 0}),
+        "suggest" => no_suggestions(&request),
         "log_tail" => json!({"ok": true, "lines": file_tail(&server_dir(), tail_lines(&request))}),
         "stop" | "move_out" => {
             send(
@@ -596,6 +611,15 @@ fn asleep_answer(client: &mut AsleepClient, line: &str) -> Option<AsleepWake> {
     };
     send(&mut client.stream, &request_answer(&request, answer));
     None
+}
+
+/// The answer to `suggest` while the server cannot give one (starting, asleep, stopping).
+fn no_suggestions(request: &Value) -> Value {
+    let line = request
+        .get("line")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    json!({"ok": true, "start": line.chars().count(), "suggestions": []})
 }
 
 fn request_answer(request: &Value, mut answer: Value) -> Value {
@@ -638,6 +662,13 @@ mod tests {
         let answer: Value = serde_json::from_str(&line).unwrap();
         assert_eq!(answer["state"], "asleep");
         assert_eq!(answer["id"], 7);
+        // Tab completion does not wake the server.
+        assert!(asleep_answer(&mut client, r#"{"op":"suggest","line":"time s"}"#).is_none());
+        line.clear();
+        BufReader::new(&mut theirs).read_line(&mut line).unwrap();
+        let answer: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(answer["start"], 6);
+        assert_eq!(answer["suggestions"], json!([]));
         assert!(matches!(
             asleep_answer(&mut client, r#"{"op":"run","line":"time set day"}"#),
             Some(AsleepWake::Server { request, .. }) if request.contains("time set day")

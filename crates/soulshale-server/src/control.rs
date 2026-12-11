@@ -15,11 +15,17 @@ pub const MAX_LINE: usize = 1000;
 /// A console line as the control socket runs it: one line, control characters removed, at
 /// most [`MAX_LINE`] characters.
 pub fn clean_line(line: &str) -> String {
+    typed_line(line).trim().to_owned()
+}
+
+/// A line as typed so far, for suggestions: [`clean_line`] that keeps the spaces at its end
+/// (`"gamerule "` asks for the rules).
+fn typed_line(line: &str) -> String {
     line.chars()
         .filter(|c| !c.is_control())
         .take(MAX_LINE)
         .collect::<String>()
-        .trim()
+        .trim_start()
         .to_owned()
 }
 
@@ -93,7 +99,7 @@ fn error(why: impl Into<String>) -> Value {
 }
 
 impl ServerHandle {
-    /// Answers a request of the control socket (`run`, `state`, `query`, `save`,
+    /// Answers a request of the control socket (`run`, `suggest`, `state`, `query`, `save`,
     /// `backup`, `export`, `move_out`) between the ticks. `reply` is dropped without an
     /// answer when the server stops first.
     pub fn control(&self, request: &Value, reply: ControlReply) {
@@ -106,10 +112,25 @@ impl ServerHandle {
             "run" => {
                 let line = clean_line(&text("line").unwrap_or_default());
                 let admin = text("source").as_deref() == Some("admin");
+                let colors = request.get("colors").and_then(Value::as_bool) == Some(true);
                 if line.is_empty() {
                     return reply(error("empty command"));
                 }
-                self.run_global(move |server| server.control_run(line, admin, reply));
+                self.run_global(move |server| server.control_run(line, admin, colors, reply));
+            }
+            "suggest" => {
+                let line = typed_line(&text("line").unwrap_or_default());
+                let level = if text("source").as_deref() == Some("admin") {
+                    crate::commands::BLOCKED_LEVEL
+                } else {
+                    4
+                };
+                self.run_global(move |server| {
+                    let (start, list) =
+                        crate::commands::suggestions_at(server.global(), &line, level);
+                    let start = line.get(..start).map_or(0, |s| s.chars().count());
+                    reply(json!({"ok": true, "start": start, "suggestions": list}));
+                });
             }
             "state" => self.run_global(move |server| server.control_state(reply)),
             "query" => {
@@ -152,7 +173,7 @@ fn backup_name(name: &str) -> Result<Option<String>, String> {
 }
 
 impl Server {
-    fn control_run(&mut self, line: String, admin: bool, reply: ControlReply) {
+    fn control_run(&mut self, line: String, admin: bool, colors: bool, reply: ControlReply) {
         let blocked = &self.config().server.commands.blocked;
         if !admin && let Some(entry) = crate::commands::blocked_by(&line, blocked) {
             return reply(error(format!(
@@ -168,7 +189,7 @@ impl Server {
             let feedback: Vec<&str> = text.lines().collect();
             reply(json!({"ok": true, "feedback": feedback}));
         });
-        self.run_remote_command(line, RconOutput::control(level), answer);
+        self.run_remote_command(line, RconOutput::control(level, colors), answer);
     }
 
     /// The state with the tick figures of the last 100 ticks and what the worlds hold
