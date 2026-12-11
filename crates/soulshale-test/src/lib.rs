@@ -32,6 +32,7 @@ pub mod farm;
 pub mod fluid_fuzz;
 pub mod fuzz;
 pub mod game_world;
+pub mod generate;
 pub mod golden;
 pub mod runner;
 pub mod scenario;
