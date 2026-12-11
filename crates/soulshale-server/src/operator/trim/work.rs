@@ -214,23 +214,16 @@ pub(super) fn format_of(dir: &Path) -> &'static str {
 /// Bytes free on the disk of `path`; `None` where the system does not tell.
 #[cfg(unix)]
 pub(crate) fn free_space(path: &Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
     let mut existing = path;
     while !existing.exists() {
         existing = existing.parent()?;
     }
-    let c = std::ffi::CString::new(existing.as_os_str().as_bytes()).ok()?;
-    // SAFETY: an all-zero `statvfs` is a valid value of the plain C struct.
-    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
-    // SAFETY: `c` is a NUL-terminated path and `stat` a valid struct for the call to fill.
-    if unsafe { libc::statvfs(c.as_ptr(), &raw mut stat) } != 0 {
-        return None;
-    }
+    let stat = nix::sys::statvfs::statvfs(existing).ok()?;
     #[allow(
         clippy::useless_conversion,
         reason = "the field types differ between systems"
     )]
-    Some(u64::from(stat.f_bavail).saturating_mul(u64::from(stat.f_frsize)))
+    Some(u64::from(stat.blocks_available()).saturating_mul(u64::from(stat.fragment_size())))
 }
 
 /// Bytes free on the disk of `path`; `None` where the system does not tell.

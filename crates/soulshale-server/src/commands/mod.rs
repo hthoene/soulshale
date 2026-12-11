@@ -373,25 +373,13 @@ pub(crate) fn install_map_explorer(global: &Global) {
     }));
 }
 
-/// The local time zone's offset from UTC at the Unix time `secs` (`localtime_r`), for the
-/// command block output stamps.
+/// The local time zone's offset from UTC at the Unix time `secs` (the system's time zone, as
+/// `localtime_r` sees it), for the command block output stamps; 0 outside jiff's range.
 #[cfg(unix)]
-#[allow(
-    clippy::useless_conversion,
-    clippy::as_conversions,
-    clippy::cast_possible_truncation,
-    reason = "`c_long` is `i32` on 32-bit targets; the offset fits in i32"
-)]
 pub(crate) fn local_offset(secs: i64) -> i64 {
-    let time = secs as libc::time_t;
-    let mut tm = std::mem::MaybeUninit::<libc::tm>::zeroed();
-    // SAFETY: `localtime_r` only reads `time` and writes the broken-down time into `tm`.
-    let filled = unsafe { !libc::localtime_r(&raw const time, tm.as_mut_ptr()).is_null() };
-    if !filled {
-        return 0;
-    }
-    // SAFETY: `localtime_r` filled `tm` (and it was zeroed before).
-    i64::from(unsafe { tm.assume_init() }.tm_gmtoff)
+    jiff::Timestamp::from_second(secs).map_or(0, |time| {
+        i64::from(jiff::tz::TimeZone::system().to_offset(time).seconds())
+    })
 }
 
 /// Installs the local time zone of the command block output stamps.
