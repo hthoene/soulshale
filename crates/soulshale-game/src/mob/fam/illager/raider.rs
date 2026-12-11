@@ -1023,13 +1023,16 @@ pub fn move_through_can_continue(t: &mut Tick<'_, '_>, v: &MoveThroughVillage) -
     t.target().is_none() && !closer_to_center(v.poi, t.pos(), width + 1.0) && !v.stuck
 }
 
+/// `RaiderMoveThroughVillageGoal`'s speed modifier: the float `1.05F` widened to a double.
+const MOVE_THROUGH_VILLAGE_SPEED: f64 = 1.049_999_952_316_284_2;
+
 pub fn move_through_start(t: &mut Tick<'_, '_>, v: &mut MoveThroughVillage) {
     t.mob().no_action_time = 0;
     let p = v.poi;
     nav::move_to_pos(
         t,
         Vec3::new(f64::from(p.x), f64::from(p.y), f64::from(p.z)),
-        1.05,
+        MOVE_THROUGH_VILLAGE_SPEED,
     );
     v.stuck = false;
 }
@@ -1049,11 +1052,13 @@ pub fn move_through_tick(t: &mut Tick<'_, '_>, v: &mut MoveThroughVillage) {
         return;
     }
     let towards = randompos::bottom_center(v.poi);
-    let next = randompos::default_pos_towards(t, 16, 7, towards, std::f64::consts::PI / 10.0)
+    // `(float) (Math.PI / 10)`.
+    let pi10 = f64::from(std::f32::consts::PI / 10.0);
+    let next = randompos::default_pos_towards(t, 16, 7, towards, pi10)
         .or_else(|| randompos::default_pos_towards(t, 8, 7, towards, randompos::half_pi()));
     match next {
         Some(p) => {
-            nav::move_to_pos(t, p, 1.05);
+            nav::move_to_pos(t, p, MOVE_THROUGH_VILLAGE_SPEED);
         }
         None => v.stuck = true,
     }
