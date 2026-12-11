@@ -1,3 +1,3 @@
 # Ticks whose packet stream differs from Vanilla's (soulshale-test packet_stream.rs).
-cause = "chunk loading and sending (other chunks per batch or tick; spawn chunks Vanilla saved and reloaded keep palettes in first-occurrence order); light updates (Vanilla lights on its own thread, nondeterministic: its updates come a tick earlier or later); sounds, particles and events (other order or ticks)"
+cause = "chunk loading and sending (other chunks per batch or tick; spawn chunks Vanilla saved and reloaded keep palettes in first-occurrence order); light updates (Vanilla lights on its own thread, nondeterministic: its updates come a tick earlier or later); sounds, particles and events (other order or ticks: those of the entity phase wait for the level broadcast, Vanilla sends them as they happen)"
 ticks = "1-2,122,182-183"

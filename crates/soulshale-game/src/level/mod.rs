@@ -22,6 +22,7 @@ pub mod explosion;
 pub mod forced;
 pub mod game_event;
 mod generation;
+pub mod live;
 pub mod locate;
 pub mod mob_env;
 mod neighbors;
@@ -250,6 +251,9 @@ pub struct LevelOutput {
     pub order: Vec<EventKind>,
     /// How many of [`Self::order`] happened before `broadcastChangedChunks`.
     pub before_chunks: usize,
+    /// The players that get sounds, level events and particles at once while the server
+    /// handles packets ([`live`]).
+    pub live: live::LiveReceivers,
 }
 
 /// The kind of an event of [`LevelOutput`], for [`LevelOutput::order`].
@@ -1185,7 +1189,7 @@ impl Level {
         pitch: f32,
         seed: i64,
     ) {
-        self.output.sounds.push(Sound {
+        let sound = Sound {
             sound,
             source,
             x,
@@ -1195,7 +1199,17 @@ impl Level {
             pitch,
             seed,
             except,
-        });
+        };
+        if self.sends_live() {
+            let packet = live::sound_packet(&sound);
+            let range = live::sound_range(volume);
+            let entities = &self.entities;
+            self.output
+                .live
+                .send_within(entities, (x, y, z), range, except, &packet);
+            return;
+        }
+        self.output.sounds.push(sound);
         self.output.order.push(EventKind::Sound);
     }
 
@@ -1231,6 +1245,12 @@ impl Level {
         self.output().push_nearby((pos, range, packet));
     }
 
+    /// Whether events go out at once ([`live`]): while the server handles packets and no
+    /// event that waits (an explosion, a global level event, an entity packet) came before.
+    pub(crate) fn sends_live(&self) -> bool {
+        !self.output.live.is_empty() && self.output.order.iter().all(|&k| k == EventKind::Block)
+    }
+
     /// `globalLevelEvent(event, pos, data)`.
     pub fn global_level_event(&mut self, event: i32, pos: BlockPos, data: i32) {
         self.output.global_level_events.push((event, pos, data));
@@ -1239,6 +1259,15 @@ impl Level {
 
     /// `levelEvent(source, event, pos, data)`.
     pub fn level_event(&mut self, source: Option<EntityId>, event: i32, pos: BlockPos, data: i32) {
+        if self.sends_live() {
+            let packet = Arc::new(live::level_event_packet(event, pos, data, false));
+            let at = (f64::from(pos.x), f64::from(pos.y), f64::from(pos.z));
+            let entities = &self.entities;
+            self.output
+                .live
+                .send_within(entities, at, live::EVENT_RANGE, source, &packet);
+            return;
+        }
         self.output.level_events.push(LevelEvent {
             event,
             pos,

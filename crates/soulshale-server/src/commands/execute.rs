@@ -704,6 +704,10 @@ fn summon_one(
         // Only a given `Brain` makes a new brain (`readAdditionalSaveData`): the saved one would
         // draw the sensor delays again.
         loaded.remove("Brain");
+        // Only the given `attributes` become instances (`AttributeMap.load`): the saved list
+        // holds every attribute the kind writes, which would all count as given and go out
+        // with the mob's pairing.
+        loaded.remove("attributes");
         super::data_cmd::merge_compound(&mut loaded, nbt);
         loaded.remove("Pos");
         data::apply_entity_nbt(&mut env.level.entities, id, &loaded)?;

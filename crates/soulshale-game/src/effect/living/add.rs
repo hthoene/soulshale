@@ -84,10 +84,23 @@ pub(super) fn add_bare(
     if let Some(m) = ents.mob_mut(id) {
         return active::add_from(&mut BareMobHost { m, kind, gate }, new, source);
     }
+    let Some(at) = ents.store.get(id).map(|e| (e.network_id().0, e.pos())) else {
+        return false;
+    };
     let Some(data) = ents.player_mut(id) else {
         return false;
     };
-    active::add_from(&mut BareHost { player: data, gate }, new, source)
+    let changed = active::add_from(&mut BareHost { player: data, gate }, new, source);
+    send_now(data, at);
+    changed
+}
+
+/// `onEffectAdded` and its kin outside the player's tick: the effect packets go out at once,
+/// the sounds with the player's next tick.
+fn send_now(player: &mut PlayerData, (network_id, pos): (i32, soulshale_base::Vec3)) {
+    for sound in send_player_events(network_id, pos, player) {
+        player.survival.effects.push_sound(&sound);
+    }
 }
 
 /// `addEffect(effect, source)` on any living entity: players and mobs, with `canBeAffected`.
@@ -172,8 +185,13 @@ pub fn remove_queued(ents: &mut Entities, id: EntityId, only: Option<MobEffect>)
     if let Some(m) = ents.mob_mut(id) {
         return remove(&mut BareMobHost { m, kind, gate });
     }
+    let Some(at) = ents.store.get(id).map(|e| (e.network_id().0, e.pos())) else {
+        return false;
+    };
     let Some(player) = ents.player_mut(id) else {
         return false;
     };
-    remove(&mut BareHost { player, gate })
+    let removed = remove(&mut BareHost { player, gate });
+    send_now(player, at);
+    removed
 }

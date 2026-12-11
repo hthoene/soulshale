@@ -188,6 +188,14 @@ impl MobEffect {
 use Operation::{AddMultipliedTotal as Total, AddValue as Add};
 use attribute::Attribute as A;
 
+// `MobEffects` gives these amounts as float literals: the modifiers hold them widened.
+#[allow(clippy::cast_lossless, reason = "f64::from is not const")]
+const F0_2: f64 = 0.2_f32 as f64;
+#[allow(clippy::cast_lossless, reason = "f64::from is not const")]
+const F0_15: f64 = 0.15_f32 as f64;
+#[allow(clippy::cast_lossless, reason = "f64::from is not const")]
+const F0_1: f64 = 0.1_f32 as f64;
+
 const fn m(attribute: A, id: &'static str, amount: f64, operation: Operation) -> ModifierTemplate {
     ModifierTemplate {
         attribute,
@@ -214,27 +222,27 @@ use Category::{Beneficial as B, Harmful as H, Neutral as N};
 /// `MobEffects` in registration order (the registry ids).
 static EFFECTS: [EffectInfo; 41] = [
     EffectInfo {
-        modifiers: &[m(A::MOVEMENT_SPEED, "minecraft:effect.speed", 0.2, Total)],
+        modifiers: &[m(A::MOVEMENT_SPEED, "minecraft:effect.speed", F0_2, Total)],
         ..e("speed", B, 3_402_751)
     },
     EffectInfo {
         modifiers: &[m(
             A::MOVEMENT_SPEED,
             "minecraft:effect.slowness",
-            -0.15,
+            -F0_15,
             Total,
         )],
         ..e("slowness", H, 9_154_528)
     },
     EffectInfo {
-        modifiers: &[m(A::ATTACK_SPEED, "minecraft:effect.haste", 0.1, Total)],
+        modifiers: &[m(A::ATTACK_SPEED, "minecraft:effect.haste", F0_1, Total)],
         ..e("haste", B, 14_270_531)
     },
     EffectInfo {
         modifiers: &[m(
             A::ATTACK_SPEED,
             "minecraft:effect.mining_fatigue",
-            -0.1,
+            -F0_1,
             Total,
         )],
         ..e("mining_fatigue", H, 4_866_583)

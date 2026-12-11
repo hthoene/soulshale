@@ -71,7 +71,11 @@ impl WorldPlayers {
         };
         for (id, player) in players.iter_mut() {
             let sink = &player.connection.sink;
-            if let Some(sequence) = player.connection.play.take_ack() {
+            // A player the server moves itself (a test player without a client) has no
+            // connection tick that acknowledges.
+            if let Some(sequence) = player.connection.play.take_ack()
+                && !player.survival.simulate_movement
+            {
                 sink.send(&BlockChangedAck { sequence });
             }
             let Some(entity) = level.entities.store.get(id) else {

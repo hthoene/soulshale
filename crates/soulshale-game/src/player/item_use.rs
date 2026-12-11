@@ -106,7 +106,31 @@ pub enum Used {
 
 /// `ServerPlayerGameMode.useItem` of the items that need entities: boats, the carrot on a
 /// stick, thrown items, rockets, fishing rods, equipment swaps, and items used over time.
+/// A use that changed the held stack sends the whole inventory menu unless the player now
+/// uses it over time (`sendAllDataToRemote`).
 pub fn use_item(
+    level: &Level,
+    ents: &mut Entities,
+    env: &mut Env<'_>,
+    cx: &mut MobContext,
+    network_ids: &NetworkIds,
+    player: EntityId,
+    hand: Hand,
+) {
+    let i = hand_index(ents, player, hand);
+    let before = ents.player(player).map(|p| p.inventory.get(i).clone());
+    use_held(level, ents, env, cx, network_ids, player, hand);
+    if let Some(before) = before
+        && let Some(p) = ents.player_mut(player)
+        && p.survival.using_item.is_none()
+        && !item::matches(&before, p.inventory.get(i))
+    {
+        let sink = std::sync::Arc::clone(&p.connection.sink);
+        p.inventory.send_all(sink.as_ref());
+    }
+}
+
+fn use_held(
     level: &Level,
     ents: &mut Entities,
     env: &mut Env<'_>,

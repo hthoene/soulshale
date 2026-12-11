@@ -217,8 +217,10 @@ fn use_item_on(
         soulshale_base::Vec3::ZERO,
         0.0,
     );
+    // `setChanged` (saved with the chunk) without `sendBlockUpdated`: clients learn the
+    // item when the chunk is sent again.
+    level.block_entities.touch(pos.chunk());
     super::container::set_changed(level, pos);
-    level.block_entity_changed(pos);
     level.game_event_block(
         events().block_change,
         pos,
