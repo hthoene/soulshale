@@ -16,6 +16,11 @@
 //! so Vanilla cannot judge them. The scenario lists them in `bedrock_players`; one without
 //! Java players is no scenario ([`ONLY_BEDROCK`]).
 //!
+//! A replay ends before the first `untracked` entry (a command of the server, an own or plugin
+//! command, a plugin call that may have changed the world or a player outside the recording):
+//! Vanilla cannot follow it from there, the next segment starts again from its checkpoint
+//! ([`ends_untracked`]).
+//!
 //! Segments (#392): a recording with checkpoints (`checkpoints/<tick>/`, written by the server
 //! every few minutes) splits into segments, each from one checkpoint to the next, that replay
 //! independently ([`Start`], [`segment`]): the segment's world is the session's snapshot with
@@ -72,6 +77,17 @@ pub fn players(dir: &Path) -> Vec<String> {
 pub fn bedrock_players(dir: &Path) -> Vec<String> {
     let text = std::fs::read_to_string(dir.join("packets.jsonl")).unwrap_or_default();
     soulshale_server::bedrock_players(&text)
+}
+
+/// What the description of a scenario that ends at an untracked change says.
+const ENDS_UNTRACKED: &str = "Ends before tick";
+
+/// Whether the scenario of a session ends before an untracked change of the world or a player
+/// (`untracked` in the recording).
+pub fn ends_untracked(scenario: &Value) -> bool {
+    scenario["description"]
+        .as_str()
+        .is_some_and(|d| d.contains(ENDS_UNTRACKED))
 }
 
 /// Whether the scenario of a session was cut ([`LARGE_REGION`]).
@@ -300,6 +316,8 @@ pub fn scenario_from(
     };
     // The tick before which the session is cut.
     let mut cut = None;
+    // The tick before which it ends at an untracked change, and what it was.
+    let mut untracked: Option<(u32, String)> = None;
     // The players of a checkpoint are there from the start.
     for player in state["players"].as_array().into_iter().flatten() {
         let Some(name) = player["name"].as_str() else {
@@ -336,6 +354,13 @@ pub fn scenario_from(
         }
         let tick = u32::try_from(recorded - start.tick + 1).map_err(|_| bad())?;
         if max_ticks.is_some_and(|m| tick > m) {
+            break;
+        }
+        if let Some(what) = entry["untracked"].as_str() {
+            let who = entry["player"]
+                .as_str()
+                .map_or_else(String::new, |p| format!(" of {p}"));
+            untracked = Some((tick, format!("{what}{who}")));
             break;
         }
         if let Some(name) = entry["join"].as_str() {
@@ -416,6 +441,16 @@ pub fn scenario_from(
     }
     .min(max_ticks.unwrap_or(u32::MAX))
     .max(1);
+    if let Some((t, what)) = &untracked {
+        if *t <= 1 {
+            return Err(format!(
+                "{}: changed outside the recording at its start ({what}): not compared",
+                dir.display()
+            ));
+        }
+        actions.retain(|a| a["tick"].as_u64().is_some_and(|a| a < u64::from(*t)));
+        ticks = ticks.min(t - 1);
+    }
     if let Some(cut) = cut {
         actions.retain(|a| a["tick"].as_u64().is_some_and(|t| t < u64::from(cut)));
         ticks = ticks.min(cut.saturating_sub(1)).max(1);
@@ -455,6 +490,12 @@ pub fn scenario_from(
         ),
         None => format!("Session replay of the recording {name} (#152)."),
     };
+    if let Some((t, what)) = &untracked {
+        let _ = write!(
+            description,
+            " {ENDS_UNTRACKED} {t}: changed outside the recording ({what})."
+        );
+    }
     if !bedrock.is_empty() {
         let _ = write!(
             description,

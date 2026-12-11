@@ -327,7 +327,9 @@ pub(crate) fn read(
     subject: Subject,
     f: impl FnOnce(&dyn WorldRead) -> Result<()>,
 ) -> Result<()> {
-    write(raw, subject, |world| f(world))
+    // SAFETY: checked against the contexts of this thread's running callbacks.
+    let mut ctx = unsafe { ctx(raw) }.ok_or_else(Error::wrong_phase)?;
+    on_owner(&mut ctx, &subject, |world| f(world))
 }
 
 /// Runs a `[write]` function on the world that owns `subject`.
@@ -338,6 +340,9 @@ pub(crate) fn write(
 ) -> Result<()> {
     // SAFETY: checked against the contexts of this thread's running callbacks.
     let mut ctx = unsafe { ctx(raw) }.ok_or_else(Error::wrong_phase)?;
+    ctx.plugin
+        .writes
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     on_owner(&mut ctx, &subject, f)
 }
 

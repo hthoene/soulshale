@@ -411,7 +411,11 @@ impl Inner {
                 }
             }
         };
+        let before = cancelled;
         event.fire(&mut cancelled, &mut conv, &mut handlers);
+        if cancelled != before {
+            self.recancelled.fetch_add(1, Ordering::Relaxed);
+        }
         cancelled
     }
 
@@ -452,6 +456,26 @@ impl Inner {
             // SAFETY: as above.
             unsafe { (*header).cancelled = cancelled };
         }
+    }
+}
+
+impl crate::PluginHost {
+    /// A count that grows with every plugin call that may have changed a world or a player
+    /// (`[write]` functions) and every event whose handlers changed whether it is cancelled;
+    /// it may also shrink (a reloaded plugin starts again from 0). For session recordings.
+    pub fn interventions(&self) -> u64 {
+        let plugins = self
+            .inner
+            .plugins
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        plugins
+            .iter()
+            .map(|p| p.writes.load(Ordering::Relaxed))
+            .fold(
+                self.inner.recancelled.load(Ordering::Relaxed),
+                u64::wrapping_add,
+            )
     }
 }
 

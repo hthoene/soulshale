@@ -35,6 +35,14 @@
 //!     runs them as the player's bot at that level, in the replay world), with the names of online players replaced by their anonymous ids
 //!     (`none` for players that are not recorded);
 //!   - `{"tick":9,"leave":"p0"}` (left the server or the overworld);
+//!   - `{"tick":7,"untracked":"command spawn","player":"p0"}`: something that may have
+//!     changed the world or a player outside what the session keeps happened in or right
+//!     before that tick, so a replay cannot follow it from there: a command that is not kept
+//!     ([`untracked_effect`]: own commands like `soulshale inspect`, plugin commands, kept
+//!     commands of a player below the game master level are not, they fail) with its root,
+//!     `console <root>`, `rcon <root>` or `server <root>` (the server's own, e.g. the replay
+//!     viewer's) for commands of the server and `plugin` for plugin calls that may change a
+//!     world (`[write]` functions) or events whose handlers changed whether they are cancelled;
 //! - `checkpoints/<tick>/` (`debug.session-checkpoint-minutes`): every few minutes the
 //!   state before that tick's packets, from which the replay starts a segment of its own:
 //!   `world/` (`region/`, `entities/`, `poi/` in Anvil) with the full chunks within the view
@@ -142,6 +150,10 @@ struct Session {
     positions: Vec<(String, [f64; 3])>,
     /// The last tick in which a player moved.
     moved_tick: Option<u64>,
+    /// The plugins' intervention count at the end of the last tick.
+    interventions: Option<u64>,
+    /// The last `untracked` entry written (no repeats within a tick).
+    untracked: Option<String>,
 }
 
 /// What the players of a session did: busy sessions can be picked first.
@@ -265,6 +277,118 @@ pub(crate) fn kept_command(command: &str) -> bool {
             .enumerate()
             .all(|(i, word)| *word != "run" || words[0] != "execute" || kept(words.get(i + 1)))
 }
+
+/// Whether `command` (of a player, the console or RCON) may change the world or a player in a
+/// way the replay compares: every command except those of [`WITHOUT_EFFECT`] and the
+/// `soulshale` subcommands of [`SOULSHALE_WITHOUT_EFFECT`] (messages, lists, measurements,
+/// administration whose effects are recorded as leaves or only come at the next start).
+pub(crate) fn untracked_effect(command: &str) -> bool {
+    let mut words = command
+        .trim()
+        .trim_start_matches('/')
+        .split_whitespace()
+        .map(str::to_ascii_lowercase);
+    let Some(root) = words.next() else {
+        return false;
+    };
+    let root = root.rsplit(':').next().unwrap_or(&root);
+    if WITHOUT_EFFECT.contains(&root) {
+        return false;
+    }
+    if !matches!(root, "soulshale" | "soul") {
+        return true;
+    }
+    let sub = words.next();
+    let then = words.next();
+    let Some(sub) = sub else {
+        return false;
+    };
+    match SOULSHALE_WITHOUT_EFFECT.iter().find(|(s, _)| *s == sub) {
+        Some((_, None)) => false,
+        Some((_, Some(only))) => then.is_some_and(|t| !only.contains(&t.as_str())),
+        None => true,
+    }
+}
+
+/// Commands that change nothing a replay compares: chat, lists, saving, administration whose
+/// effect is a leave (`kick`, `ban`), measurements and the plugin layer's information.
+const WITHOUT_EFFECT: &[&str] = &[
+    "?",
+    "about",
+    "ban",
+    "ban-ip",
+    "banlist",
+    "debug",
+    "deop",
+    "help",
+    "icanhasbukkit",
+    "jfr",
+    "kick",
+    "list",
+    "locate",
+    "me",
+    "msg",
+    "mspt",
+    "op",
+    "pardon",
+    "pardon-ip",
+    "perf",
+    "pl",
+    "plugins",
+    "save-all",
+    "save-off",
+    "save-on",
+    "say",
+    "seed",
+    "stop",
+    "teammsg",
+    "tell",
+    "tellraw",
+    "title",
+    "tm",
+    "tps",
+    "ver",
+    "version",
+    "w",
+    "whitelist",
+];
+
+/// `soulshale` subcommands that change nothing a replay compares, with the words that may follow
+/// (`None`: any). `inspect`, `vanish`, the block log, `reload`, `plugins` that load or stop
+/// plugins, `config set`/`reset`, `fork` copies and teleports, `pregen` and `trim` change what
+/// the replay sees. `schedule` only plans commands, which count when they run (console).
+#[allow(clippy::type_complexity, reason = "a table")]
+const SOULSHALE_WITHOUT_EFFECT: &[(&str, Option<&[&str]>)] = &[
+    ("backup", None),
+    ("chunks", None),
+    ("config", Some(&["list", "get", "search"])),
+    ("debug", None),
+    ("dump", None),
+    ("entities", None),
+    ("fork", Some(&["list"])),
+    ("help", None),
+    ("lag", None),
+    ("maintenance", None),
+    ("memory", None),
+    ("mspt", None),
+    ("ping", None),
+    ("players", None),
+    ("plugins", Some(&["list"])),
+    ("pregen", Some(&["status"])),
+    ("profile", None),
+    ("restart", None),
+    ("save", None),
+    ("schedule", None),
+    ("session", None),
+    ("status", None),
+    ("tablist", None),
+    ("tps", None),
+    ("trim", Some(&["status"])),
+    ("tunnel", None),
+    ("version", None),
+    ("voice", None),
+    ("worlds", None),
+];
 
 const COMMANDS: &[&str] = &[
     "advancement",
@@ -620,7 +744,12 @@ impl SessionRecording {
                     .store
                     .get(id)
                     .map_or(0, |e| crate::commands::permission_level(global, e.uuid()));
-                if level < soulshale_game::commands::level::GAMEMASTERS {
+                let permitted = level >= soulshale_game::commands::level::GAMEMASTERS;
+                if !(permitted && kept_command(command)) {
+                    // A kept command below the game master level fails.
+                    if !kept_command(command) && untracked_effect(command) {
+                        session.untracked(&format!("command {}", root(command)), Some(&anonymous));
+                    }
                     continue;
                 }
                 if let Some(command) = session.anonymous_command(command, entities) {
@@ -690,6 +819,16 @@ impl SessionRecording {
         }
     }
 
+    /// A command of the server (`kind`: `console`, `rcon`, `server`) that runs before the next
+    /// tick: an `untracked` entry when it may change what a replay compares.
+    pub(crate) fn server_command(&mut self, kind: &str, command: &str) {
+        if let Some(session) = &mut self.session
+            && untracked_effect(command)
+        {
+            session.untracked(&format!("{kind} {}", root(command)), None);
+        }
+    }
+
     /// `/soulshale session`: whether recording is on and the running session.
     pub(crate) fn state(&self) -> RecordingState {
         RecordingState {
@@ -735,10 +874,22 @@ impl SessionRecording {
     }
 
     /// After the tick's packets: the players that left; the session ends without players.
-    pub(crate) fn end_tick(&mut self, entities: &Entities) {
+    pub(crate) fn end_tick(
+        &mut self,
+        entities: &Entities,
+        plugins: &soulshale_plugin_host::PluginHost,
+    ) {
         let Some(session) = &mut self.session else {
             return;
         };
+        let interventions = plugins.interventions();
+        if session
+            .interventions
+            .replace(interventions)
+            .is_some_and(|last| last != interventions)
+        {
+            session.untracked("plugin", None);
+        }
         session.leaves(entities);
         if session.moved_tick == Some(session.tick) {
             session.activity.moving_ticks += 1;
@@ -818,6 +969,8 @@ impl Session {
             activity: Activity::default(),
             positions: Vec::new(),
             moved_tick: None,
+            interventions: None,
+            untracked: None,
         };
         Ok((session, converting))
     }
@@ -884,6 +1037,23 @@ impl Session {
                 }
             }
             None => self.positions.push((player.to_owned(), pos)),
+        }
+    }
+
+    /// Writes an `untracked` entry for this tick, unless the last one was the same.
+    fn untracked(&mut self, what: &str, player: Option<&str>) {
+        let mut line = format!(
+            "{{\"tick\":{},\"untracked\":{}",
+            self.tick,
+            serde_json::Value::String(what.to_owned())
+        );
+        if let Some(p) = player {
+            let _ = write!(line, ",\"player\":\"{p}\"");
+        }
+        line.push('}');
+        if self.untracked.as_deref() != Some(line.as_str()) {
+            self.write(&line);
+            self.untracked = Some(line);
         }
     }
 
@@ -1068,6 +1238,24 @@ fn write_checkpoint(
         file.sync()?;
     }
     Ok((count, bytes))
+}
+
+/// The root of a command line in lower case, without a namespace (at most 32 characters).
+fn root(command: &str) -> String {
+    let word = command
+        .trim()
+        .trim_start_matches('/')
+        .split_whitespace()
+        .next()
+        .unwrap_or("");
+    word.rsplit(':')
+        .next()
+        .unwrap_or(word)
+        .chars()
+        .filter(|c| c.is_ascii_graphic() && *c != '"' && *c != '\\')
+        .take(32)
+        .collect::<String>()
+        .to_ascii_lowercase()
 }
 
 fn uuid_reference(uuid: u128) -> String {

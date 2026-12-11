@@ -548,10 +548,14 @@ rules! {
             /// When the first player joins, the world is saved and the overworld's chunks are
             /// copied (the overworld tick waits for the copy); then every tick the players'
             /// serverbound play packets are written, until the last player has left. Chat,
-            /// commands, signs, books and plugin messages are left out, and players get
-            /// anonymous ids instead of their names, addresses and UUIDs. `/soulshale session`
-            /// exists only while this is on; `/soulshale session mark [<note>]` marks the
-            /// running session for checking; `meta.json` also counts
+            /// commands other than the game commands of game masters, signs, books and plugin
+            /// messages are left out, and players get anonymous ids instead of their names,
+            /// addresses and UUIDs. Where a command of the console, RCON or the server, an own
+            /// or plugin command or a plugin may have changed the world or a player, the
+            /// recording notes it, and the replay compares only up to there and again from the
+            /// next checkpoint. `/soulshale session` exists only while this is on;
+            /// `/soulshale session mark [<note>]` marks the running session for checking;
+            /// `meta.json` also counts
             /// what the players did (activity score), so busy sessions can be picked first. The
             /// replay viewer (`replay-library`) plays recordings in game.
             session_recording: bool = "session-recording", Setting, restart = true,
