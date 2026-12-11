@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use soulshale_abi as abi;
 
 /// The target triple of this server; libraries for other targets are refused.
-pub const TARGET: &str = env!("SOULSHALE_TARGET");
+pub const TARGET: &str = abi::TARGET;
 
 /// Largest `plugin.toml` accepted.
 const MAX_MANIFEST: u64 = 64 * 1024;

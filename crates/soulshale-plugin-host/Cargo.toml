@@ -8,7 +8,9 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
-publish = false
+readme = "README.md"
+keywords = ["minecraft", "plugin", "server", "ffi", "bukkit"]
+categories = ["game-development", "api-bindings"]
 
 [dependencies]
 arc-swap.workspace = true

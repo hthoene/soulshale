@@ -1,5 +1,3 @@
-use soulshale_base::jcast;
-
 /// Binary type id of a tag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -117,6 +115,7 @@ impl Tag {
     /// Any numeric value widened to `i64` (floating values are truncated like Java's casts).
     #[allow(
         clippy::as_conversions,
+        clippy::cast_possible_truncation,
         reason = "numeric tags widen like Java's casts, as documented"
     )]
     pub fn as_i64(&self) -> Option<i64> {
@@ -126,8 +125,8 @@ impl Tag {
             Self::Int(v) => Some(i64::from(v)),
             Self::Long(v) => Some(v),
             // `as` saturates and maps NaN to 0, which is what Java's (long) cast does.
-            Self::Float(v) => Some(jcast::f2l(v)),
-            Self::Double(v) => Some(jcast::d2l(v)),
+            Self::Float(v) => Some(v as i64),
+            Self::Double(v) => Some(v as i64),
             _ => None,
         }
     }
