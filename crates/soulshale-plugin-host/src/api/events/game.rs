@@ -501,7 +501,7 @@ fn entity_more(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers
             );
         }
         k::PROJECTILE_HIT => {
-            let state = conv.state(e.state);
+            let state = conv.state_or(e.block_state, e.state);
             record!(
                 h,
                 c,
@@ -548,7 +548,7 @@ fn explode(
 ) {
     let blocks = positions(e.text);
     let mut destroy = vec![1u8; blocks.len()];
-    let (world, source_state) = (conv.world(e.world), conv.state(e.state));
+    let (world, source_state) = (conv.world(e.world), conv.state_or(e.block_state, e.state));
     #[allow(clippy::cast_possible_truncation, reason = "an explosion radius")]
     let radius = e.amount as f32;
     let r = record!(
@@ -593,7 +593,7 @@ fn block(
     let (world, at) = (conv.world(e.world), pos(e.pos));
     match e.kind {
         k::BLOCK_DROP => {
-            let (state, drops) = (conv.state(e.state), conv.items(e.item));
+            let (state, drops) = (conv.state_or(e.block_state, e.state), conv.items(e.item));
             let slot = conv.items_slot();
             let r = record!(
                 h,
@@ -619,7 +619,10 @@ fn block(
         | k::LEAVES_DECAY
         | k::BLOCK_BURN => {
             let kind = e.kind;
-            let (old_state, new_state) = (conv.state(e.key), conv.state(e.state));
+            let (old_state, new_state) = (
+                conv.state_or(e.key_state, e.key),
+                conv.state_or(e.block_state, e.state),
+            );
             record!(
                 h,
                 c,
@@ -633,7 +636,10 @@ fn block(
             );
         }
         k::BLOCK_FLUID_FLOW => {
-            let (old_state, new_state) = (conv.state(e.key), conv.state(e.state));
+            let (old_state, new_state) = (
+                conv.state_or(e.key_state, e.key),
+                conv.state_or(e.block_state, e.state),
+            );
             record!(
                 h,
                 c,
@@ -662,7 +668,7 @@ fn block(
             );
         }
         k::BLOCK_FERTILIZE => {
-            let state = conv.state(e.state);
+            let state = conv.state_or(e.block_state, e.state);
             record!(
                 h,
                 c,
@@ -679,7 +685,7 @@ fn block(
             );
         }
         k::STRUCTURE_GROW => {
-            let state = conv.state(e.key);
+            let state = conv.state_or(e.key_state, e.key);
             record!(
                 h,
                 c,
@@ -708,7 +714,7 @@ fn block_more(
     let (world, at) = (conv.world(e.world), pos(e.pos));
     match e.kind {
         k::BLOCK_PISTON => {
-            let (state, all) = (conv.state(e.state), positions(e.text));
+            let (state, all) = (conv.state_or(e.block_state, e.state), positions(e.text));
             // The game lists the moved blocks first, `extra` of them, then the broken ones.
             let (moved, broken) =
                 all.split_at(usize::try_from(e.extra).unwrap_or(0).min(all.len()));
@@ -746,7 +752,7 @@ fn block_more(
             );
         }
         k::BLOCK_DISPENSE => {
-            let (state, item) = (conv.state(e.state), conv.item(e.item));
+            let (state, item) = (conv.state_or(e.block_state, e.state), conv.item(e.item));
             let before = conv.snbt(item);
             let r = record!(
                 h,
@@ -984,7 +990,7 @@ fn furnace(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers<'_>
     match e.kind {
         k::FURNACE_SMELT => {
             let (state, input, result) = (
-                conv.state(e.state),
+                conv.state_or(e.block_state, e.state),
                 conv.item(e.other_item),
                 conv.item(e.item),
             );
@@ -1004,7 +1010,7 @@ fn furnace(e: &mut GameEvent<'_>, c: &mut bool, conv: &mut Conv, h: Handlers<'_>
             take_item(e, conv, before.as_deref(), r.result);
         }
         k::FURNACE_BURN => {
-            let (state, fuel) = (conv.state(e.state), conv.item(e.item));
+            let (state, fuel) = (conv.state_or(e.block_state, e.state), conv.item(e.item));
             let r = record!(
                 h,
                 c,
