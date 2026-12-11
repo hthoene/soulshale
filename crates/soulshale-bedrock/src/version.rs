@@ -18,6 +18,9 @@ const P26_50: i32 = 2193;
 /// Bedrock 1.26.60: passenger-of-block data, swing hand, biome override of chunks, PlayFab id in
 /// the player list instead of the skin, a new item stack request action (16).
 const P26_60: i32 = 2225;
+/// Bedrock 1.26.70: the SCTP recovery profile in network settings, start delay and entity
+/// attachment of `play_sound`, transfer UI options.
+const P26_70: i32 = 2259;
 
 /// One supported Bedrock network protocol.
 #[derive(Debug)]
@@ -50,9 +53,14 @@ static V2225: Version = Version {
     releases: "1.26.60-1.26.66",
     palette: &data::V26_60,
 };
+static V2259: Version = Version {
+    protocol: P26_70,
+    releases: "1.26.70",
+    palette: &data::V26_70,
+};
 
 /// The supported protocols, oldest first.
-pub static SUPPORTED: [&Version; 4] = [&V2168, &V2169, &V2193, &V2225];
+pub static SUPPORTED: [&Version; 5] = [&V2168, &V2169, &V2193, &V2225, &V2259];
 
 impl Version {
     /// The version of a protocol number.
@@ -62,7 +70,7 @@ impl Version {
 
     /// The newest supported version (advertised in the server list).
     pub fn latest() -> &'static Version {
-        &V2225
+        &V2259
     }
 
     /// The oldest supported version.
@@ -96,6 +104,13 @@ impl Version {
     #[inline]
     pub fn before_26_60(&self) -> bool {
         self.protocol < P26_60
+    }
+
+    /// Before 1.26.70: `network_settings` ends without the SCTP recovery profile,
+    /// `play_sound` without start delay and attachment, `transfer` without UI options.
+    #[inline]
+    pub fn before_26_70(&self) -> bool {
+        self.protocol < P26_70
     }
 }
 

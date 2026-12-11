@@ -70,6 +70,8 @@ pub static V26_40: Palette = palette!("26_40");
 pub static V26_50: Palette = palette!("26_50");
 /// Bedrock 1.26.60-1.26.66.
 pub static V26_60: Palette = palette!("26_60");
+/// Bedrock 1.26.70.
+pub static V26_70: Palette = palette!("26_70");
 
 impl Palette {
     /// The block state table.
@@ -297,9 +299,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn table_covers_java_26_3() {
-        for p in [&V26_40, &V26_50, &V26_60] {
-            assert_eq!(p.blocks().len(), 35_723, "{}", p.name);
+    fn table_covers_java_26_4() {
+        for p in [&V26_40, &V26_50, &V26_60, &V26_70] {
+            assert_eq!(p.blocks().len(), 37_840, "{}", p.name);
             assert_eq!(
                 p.items().len(),
                 soulshale_data::item::ITEMS.len(),
@@ -307,7 +309,7 @@ mod tests {
                 p.name
             );
         }
-        let b = V26_60.blocks();
+        let b = V26_70.blocks();
         // Java water (state 89) maps to Bedrock water, oak stairs waterlogged carry the flag.
         assert_eq!(u32::from(b.entry(89) & !WATERLOGGED), b.water);
         assert_ne!(b.entry(5463) & WATERLOGGED, 0);
@@ -328,7 +330,7 @@ mod tests {
         let shield_java = soulshale_data::registry::ITEM
             .id("minecraft:shield")
             .unwrap();
-        for p in [&V26_40, &V26_50, &V26_60] {
+        for p in [&V26_40, &V26_50, &V26_60, &V26_70] {
             let shield = p.items().bedrock(shield_java).0;
             let mut r = Reader::new(p.creative);
             let mut shields = 0;
