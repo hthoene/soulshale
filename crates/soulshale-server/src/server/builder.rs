@@ -714,6 +714,7 @@ impl ServerBuilder {
         };
         let mut worlds = Vec::with_capacity(dimensions.len());
         let mut generators_stored = false;
+        let mut plugin_overworld = false;
         for (id, dimension, kind) in dimensions.iter() {
             let players = world_players
                 .next()
@@ -732,6 +733,9 @@ impl ServerBuilder {
             if store {
                 global.level.set_generator(dimension, &generator);
                 generators_stored = true;
+            }
+            if worlds.is_empty() {
+                plugin_overworld = crate::generator_choice::is_plugin(&generator);
             }
             let place = crate::worlds::WorldPlace {
                 dir: layout.dimension_dir(&dir, &level_name, dimension),
@@ -752,7 +756,12 @@ impl ServerBuilder {
             global.level.save_level_dat();
         }
         if !spawn_known {
-            startup::initial_spawn(&mut worlds, &global, world_gen.flat_spawn_height());
+            startup::initial_spawn(
+                &mut worlds,
+                &global,
+                world_gen.flat_spawn_height(),
+                plugin_overworld,
+            );
         }
         phases.lap("initial spawn");
         startup::prepare_dimensions(&mut worlds, &global);
