@@ -47,7 +47,7 @@ generator and structure slots) are in `crates/soulshale-server/src/plugins/`.
 
 **Any other language implements the C ABI directly.** It provides:
 
-- the root table (`SsHostRoot`: `log`, `last_error`, `interface`);
+- the root table (`SoulHostRoot`: `log`, `last_error`, `interface`);
 - one table per interface it offers;
 - the `[host]` functions: registration, scheduling, events, configuration.
 
