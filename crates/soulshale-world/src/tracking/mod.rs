@@ -1,8 +1,9 @@
 //! Entity tracking (architecture 11): which player sees which entity, and what changed.
 //!
-//! The `EntityTracker` slot runs once per world tick after the entities ticked. It reads the
-//! core columns and the viewers, and writes typed updates ([`TrackerOutput`]): each update
-//! is one [`Message`] with the list of viewers that must receive it. The tracker knows no
+//! The `EntityTracker` slot pairs once per world tick before the entities tick and sends their
+//! changes after they ticked. It reads the core columns and the viewers, and writes typed
+//! updates ([`TrackerOutput`]): each update is one [`Message`] with the list of viewers that
+//! must receive it. The tracker knows no
 //! packets. The game encodes each message exactly once and hands the same encoded packet to
 //! all its viewers ([`TrackerOutput::fan_out`]).
 //!
@@ -22,8 +23,14 @@ pub use chunk::{ChunkTracker, ChunkTrackerProvider};
 
 /// The `entity-tracker` slot: one instance per world, owned by the world's thread.
 pub trait EntityTracker: Send + Sync {
-    /// Computes this tick's visibility changes and movement updates. `out` is empty on entry.
+    /// Computes this tick's visibility changes (Vanilla's `ChunkMap.tick`, before the entities
+    /// tick). `out` is empty on entry.
     fn update(&mut self, input: &TrackerInput<'_>, out: &mut TrackerOutput);
+
+    /// Movement and data updates of the tracked entities (`ChunkMap.sendEntityChanges` →
+    /// `ServerEntity.sendChanges`), after the entities ticked and the entities added since
+    /// paired ([`EntityTracker::pair_changes`]). `out` is empty on entry.
+    fn send_changes(&mut self, input: &TrackerInput<'_>, out: &mut TrackerOutput);
 
     /// Pairs the entities added since the last call with the viewers that see them and sends
     /// `Remove` for those removed since (`ChunkMap.addEntity` / `removeEntity` pair at once,

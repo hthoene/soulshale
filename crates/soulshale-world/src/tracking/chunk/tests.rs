@@ -99,6 +99,7 @@ fn parallel_checks_match_serial_order() {
                 fork,
             };
             tracker.update(&input, out);
+            tracker.send_changes(&input, out);
         }
         let [a, b] = &outputs;
         assert!(!a.messages.is_empty(), "round {round} sends nothing");
@@ -139,6 +140,7 @@ fn position_sync_flag_sends_absolute_position() {
             fork: &inline_fork,
         };
         tracker.update(&input, &mut out);
+        tracker.send_changes(&input, &mut out);
         out.messages()
             .iter()
             .filter(|m| m.entity == ghast)
