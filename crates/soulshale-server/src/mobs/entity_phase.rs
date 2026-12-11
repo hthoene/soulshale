@@ -13,6 +13,7 @@ use soulshale_game::mob::{self, projectile};
 use soulshale_game::portal;
 use soulshale_game::survival::rules::GameRules;
 use soulshale_game::vehicle::{self, BoatKind};
+use soulshale_world::chunks::Visibility;
 use soulshale_world::entity::EntityId;
 
 use super::{ItemTick, WorldMobs};
@@ -165,6 +166,10 @@ impl WorldMobs {
         }
         let chunk = BlockPos::containing(pos.x, pos.y, pos.z).chunk();
         if !level.is_block_ticking(chunk) {
+            // `checkDespawn` runs for the whole tick list, also outside the simulation distance.
+            if is_mob && level.chunks.visibility(chunk) == Visibility::Ticking {
+                self.despawn_idle(ents, state.difficulty(), id);
+            }
             return;
         }
         if kind == ids::EXPERIENCE_ORB {
@@ -185,12 +190,20 @@ impl WorldMobs {
                 Decision::Active => {}
                 Decision::Throttled => self.cx.ai_throttled = true,
                 Decision::Inactive => {
+                    if self.despawn_idle(ents, state.difficulty(), id) {
+                        return;
+                    }
                     if let Some(m) = ents.mob_mut(id) {
                         soulshale_game::mob::activation::age(m);
                     }
                     return;
                 }
-                Decision::Think => think = true,
+                Decision::Think => {
+                    if self.despawn_idle(ents, state.difficulty(), id) {
+                        return;
+                    }
+                    think = true;
+                }
             }
         }
         // Throwables handle portals inside their tick (`ThrowableProjectile.tick`).
@@ -269,5 +282,20 @@ impl WorldMobs {
             ents.despawn_removed_mob(id);
         }
         self.cx.despawn_removed(&mut *ents);
+    }
+
+    /// `checkDespawn` of a mob that does not tick ([`mob::living::check_despawn_idle`]);
+    /// a despawned mob leaves the world. Returns whether it did.
+    fn despawn_idle(
+        &mut self,
+        ents: &mut Entities,
+        difficulty: soulshale_game::survival::rules::Difficulty,
+        id: EntityId,
+    ) -> bool {
+        if !mob::living::check_despawn_idle(ents, &self.cx, difficulty, id) {
+            return false;
+        }
+        ents.despawn_removed_mob(id);
+        true
     }
 }

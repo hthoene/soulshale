@@ -271,6 +271,46 @@ fn fast_break_check_rejects_start_stop() {
     );
 }
 
+/// `anticheat.digging.fast-break-check`: a client that looks away while digging (abort) and
+/// back at the same block goes on digging it without a new start. Its stop counts from the
+/// start like in Vanilla instead of being rejected, which put the block back again and again.
+/// Once the block is gone, a new block at the same place needs its whole dig time again.
+#[test]
+fn fast_break_check_accepts_dig_resumed_after_abort() {
+    let mut level = TestLevel::default();
+    let sink = Sink::default();
+    let mut digging = Digging::new();
+    digging.fast_break_check = profile_rule(Profile::Paper);
+    let act = |level: &mut TestLevel, digging: &mut Digging, action, seq| {
+        with_ctx(level, GameMode::Survival, ItemStack::EMPTY, |ctx| {
+            digging.handle_action(ctx, action, FLOOR, 1, seq, &sink);
+        });
+    };
+    let tick = |level: &mut TestLevel, digging: &mut Digging, n: u32| {
+        for _ in 0..n {
+            with_ctx(level, GameMode::Survival, ItemStack::EMPTY, |ctx| {
+                digging.tick(ctx, &sink);
+            });
+        }
+    };
+    tick(&mut level, &mut digging, 200);
+    act(&mut level, &mut digging, DigAction::StartDestroyBlock, 1);
+    tick(&mut level, &mut digging, 20);
+    act(&mut level, &mut digging, DigAction::AbortDestroyBlock, 0);
+    // Stone by hand takes 150 ticks, counted again from the client's return.
+    tick(&mut level, &mut digging, 160);
+    act(&mut level, &mut digging, DigAction::StopDestroyBlock, 2);
+    tick(&mut level, &mut digging, 1);
+    assert!(level.block(FLOOR).is_air(), "resumed dig was rejected");
+    level.set_block(FLOOR, blocks::STONE.default_state(), 0);
+    act(&mut level, &mut digging, DigAction::StopDestroyBlock, 3);
+    tick(&mut level, &mut digging, 30);
+    assert!(
+        level.block(FLOOR).is(blocks::STONE),
+        "new block broke without its dig time"
+    );
+}
+
 /// Reach hacks: blocks beyond the interaction range can be neither broken nor used.
 #[test]
 fn out_of_reach_blocks_are_untouched() {

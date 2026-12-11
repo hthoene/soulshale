@@ -794,6 +794,42 @@ impl Survival {
         s
     }
 
+    /// Reads the survival fields of a player data file over this live state (`Entity.load` of
+    /// an online player, Paper's `Player.loadData`): what [`Survival::load`] reads replaces
+    /// the live value, the rest (cooldowns, the item in use, what clients were last sent, ...)
+    /// stays. The equipment's attribute modifiers count as not applied, as after a join.
+    pub fn reload(&mut self, data: &Compound) {
+        let l = Survival::load(data);
+        self.food = l.food;
+        self.effects = l.effects;
+        self.attributes = l.attributes;
+        self.equipment_modifiers = l.equipment_modifiers;
+        self.equipment_dirty = true;
+        self.health = l.health;
+        self.absorption = l.absorption;
+        self.air = l.air;
+        self.max_air = l.max_air;
+        self.fire_ticks = l.fire_ticks;
+        self.fall_distance = l.fall_distance;
+        self.hurt_time = l.hurt_time;
+        self.death_time = l.death_time;
+        self.xp = l.xp;
+        self.score = l.score;
+        self.origin = l.origin;
+        self.abilities = l.abilities;
+        self.flying = l.flying;
+        self.warden_spawn_tracker = l.warden_spawn_tracker;
+        self.portal = l.portal;
+        self.raid_omen.position = l.raid_omen.position;
+        self.tracking = l.tracking;
+        self.spawn_extra_particles_on_fall = l.spawn_extra_particles_on_fall;
+        self.last_death = l.last_death;
+        self.respawn = l.respawn;
+        self.sleep_timer = l.sleep_timer;
+        self.shoulders = l.shoulders;
+        self.keep_inventory_override = l.keep_inventory_override;
+    }
+
     /// Writes the survival fields into a player data file (Vanilla's names and types).
     pub fn save(&self, out: &mut Compound) {
         out.insert("Health", Tag::Float(self.health));

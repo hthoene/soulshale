@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: scripts/bench/publish-nightly.sh [--dry-run] [--force]
+# Usage: scripts/bench/publish-nightly.sh [--dry-run] [--force [--note <text>]]
 #
 # Publishes the newest finished run of the nightly benchmark series (soulshale-bench-auto,
 # scripts/testserver/provision.sh) when it is normal (#762):
@@ -16,19 +16,27 @@
 #    normal landing). Not normal: publishes nothing, prints `SKIPPED` with the reasons, stores
 #    them as gate.txt in the run directory on the benchmark machine and exits with 3.
 # --dry-run: only the gate, nothing pushed or stored. --force: gate the run even when it was
-# published or skipped before (the gate still refuses a run that is not newer than dev's).
+# published or skipped before, and publish it even when it is not normal (by hand, after someone
+# looked at the findings): --note says why; it goes with the findings into the commit message
+# and gate.txt. `bench publish` still refuses a run that is not newer than dev's.
 # Work directory: $SOULSHALE_PUBLISH_DIR (default target/bench/publish of this checkout);
 # $SOULSHALE_PUBLISH_REF: another commit than origin/dev to gate and publish from (tests).
 set -euo pipefail
 dry=false
 force=false
-for arg in "$@"; do
-    case $arg in
+note=
+usage() { sed -n '2,/^set /p' "$0" | sed '$d' | cut -c3- >&2; exit 2; }
+while [ $# -gt 0 ]; do
+    case $1 in
         --dry-run) dry=true ;;
         --force) force=true ;;
-        *) sed -n '2,/^set /p' "$0" | sed '$d' | cut -c3- >&2; exit 2 ;;
+        --note) [ $# -ge 2 ] || usage; note=$2; shift ;;
+        --note=*) note=${1#--note=} ;;
+        *) usage ;;
     esac
+    shift
 done
+[ -z "$note" ] || $force || usage
 host=${SOULSHALE_NIGHTLY_HOST:?set SOULSHALE_NIGHTLY_HOST to the ssh host of the nightly benchmark machine}
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 work=${SOULSHALE_PUBLISH_DIR:-$repo/target/bench/publish}
@@ -104,13 +112,27 @@ ok=true
     fi
 } > "$verdict"
 
-if ! $ok; then
+if ! $ok && ! $force; then
     echo "SKIPPED: run $id is not normal, nothing published"
     grep -v '^error: gate' "$verdict"
     $dry || remote "cat > $dir/gate.txt" < "$verdict"
     exit 3
 fi
-cat "$verdict"
+grep -v '^error: gate' "$verdict"
+body="The run passed the publish gate (cargo xtask bench gate, benchmarks/gate.toml): its 4c8g
+results go into benchmarks/README.md and benchmarks/results/, the 1c1g results into
+benchmarks/1c1g/; scenarios it did not measure keep their last published results."
+if ! $ok; then
+    note=${note:-published by hand although the gate found it not normal}
+    echo "FORCED: run $id is not normal, published anyway: $note"
+    echo "forced by hand: $note" >> "$verdict"
+    body="The run did not pass the publish gate (cargo xtask bench gate, benchmarks/gate.toml) and
+is published by hand: $note
+$(grep '^- ' "$verdict")
+
+Its 4c8g results go into benchmarks/README.md and benchmarks/results/, the 1c1g results into
+benchmarks/1c1g/; scenarios it did not measure keep their last published results."
+fi
 if $dry; then
     echo "DRY RUN: run $id would be published"
     exit 0
@@ -131,9 +153,7 @@ git -C "$tree" checkout --quiet -B "$branch"
 git -C "$tree" add benchmarks
 git -C "$tree" commit --quiet -m "Benchmarks: publish the nightly run of $date on dev ${id#*-} (#762)
 
-The run passed the publish gate (cargo xtask bench gate, benchmarks/gate.toml): its 4c8g
-results go into benchmarks/README.md and benchmarks/results/, the 1c1g results into
-benchmarks/1c1g/; scenarios it did not measure keep their last published results.
+$body
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git -C "$tree" push --quiet --force origin "$branch"

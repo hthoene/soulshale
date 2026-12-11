@@ -55,7 +55,8 @@ decl! {
             CAVES = 4,
             /// The features, before the plugin's `POPULATE` (built-in only).
             DECORATIONS = 8,
-            /// The structures: starts, and their pieces with the features (built-in only).
+            /// The structures: starts, and their pieces with the features, so only together
+            /// with `DECORATIONS` (as Bukkit; built-in only).
             STRUCTURES = 16,
             /// The first animals of new chunks (built-in only).
             MOBS = 32,

@@ -117,7 +117,7 @@ pub(crate) fn fire(
             );
         }
         event::ENTITY_CHANGE_BLOCK => {
-            let (world, state) = (conv.world(e.world), conv.state(e.state));
+            let (world, state) = (conv.world(e.world), conv.state_or(e.block_state, e.state));
             record!(
                 h,
                 c,

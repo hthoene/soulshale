@@ -140,7 +140,7 @@ pub fn physics(
         Event {
             pos,
             state: Some(state),
-            key: state_text(source.default_state()),
+            key_state: Some(source.default_state()),
             from: crate::hooks::Place {
                 pos: [f64::from(pos.x), f64::from(pos.y), f64::from(pos.z)],
                 ..crate::hooks::Place::default()
