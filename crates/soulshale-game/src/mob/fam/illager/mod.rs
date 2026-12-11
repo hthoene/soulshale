@@ -504,6 +504,7 @@ impl FamilyHooks for Hooks {
             }
             Kind::Vindicator => {
                 raider::finalize_spawn(m, ctx);
+                crate::mob::kinds::mob_spawn_part(m);
                 raider::finalize_vindicator(m, ctx);
             }
             Kind::Illusioner => {
