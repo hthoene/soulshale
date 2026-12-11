@@ -14,6 +14,7 @@ mod cave;
 mod mask;
 pub mod providers;
 
+use soulshale_base::jcast;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rustc_hash::FxHashMap;
@@ -125,7 +126,7 @@ impl Skip<'_> {
                 min_gen_y,
             } => {
                 let y_index = y - min_gen_y;
-                (xd * xd + zd * zd) * f64::from(width_factor_per_height[(y_index - 1) as usize])
+                (xd * xd + zd * zd) * f64::from(width_factor_per_height[jcast::index(y_index - 1)])
                     + yd * yd / 6.0
                     >= 1.0
             }
@@ -229,6 +230,10 @@ pub struct CarverPlan {
 }
 
 impl CarverPlan {
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
+    )]
     fn push(&mut self, cut: Cut, skip: Skip<'_>) {
         let mut cut = cut;
         match skip {
@@ -284,6 +289,10 @@ impl CarverPlan {
 }
 
 impl Cuts for CarverPlan {
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
+    )]
     fn room(&mut self, x: f64, y: f64, z: f64, horizontal: f64, vertical: f64, skip: Skip<'_>) {
         let tunnel_end = self.cuts.len() as u32 + 1;
         self.push(
@@ -333,6 +342,10 @@ impl Cuts for CarverPlan {
         self.cuts.len()
     }
 
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
+    )]
     fn close(&mut self, start: usize, own_end: usize) {
         let end = self.cuts.len() as u32;
         for cut in &mut self.cuts[start..own_end] {
@@ -376,6 +389,10 @@ impl CarverPlans {
     /// The plan of `source` with `carvers` for carving `chunk`; `None` if it depends on more
     /// than the source (a carver drew a Gaussian, whose cache `WorldgenRandom` keeps across
     /// sources).
+    #[allow(
+        clippy::cast_possible_wrap,
+        reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
+    )]
     fn get(
         &self,
         registry: &CarverRegistry,
@@ -463,6 +480,10 @@ impl CarverRegistry {
     }
 
     /// Adds (or replaces) a carver.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
+    )]
     pub fn insert(&mut self, name: String, carver: WorldCarver) -> CarverId {
         if let Some(id) = self.id(&name) {
             self.carvers[id.0 as usize] = carver;
@@ -474,6 +495,10 @@ impl CarverRegistry {
     }
 
     /// The id of a carver by registry name (`minecraft:` may be omitted).
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
+    )]
     pub fn id(&self, name: &str) -> Option<CarverId> {
         let name = name.strip_prefix('#').unwrap_or(name);
         let qualified;
@@ -530,6 +555,10 @@ impl CarverRegistry {
 /// `min_gen_y + 1 ..= min_gen_y + gen_depth - 8` (a chunk that is not being upgraded).
 ///
 /// With `plans`, each source's ellipsoids come from its shared [`CarverPlan`] where it has one.
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
+)]
 pub fn carve_chunk<'a>(
     registry: &CarverRegistry,
     biome_carvers: &dyn Fn(ChunkPos) -> &'a [CarverId],
@@ -728,10 +757,11 @@ fn block_z(chunk: ChunkPos, offset: i32) -> i32 {
 
 /// The `probability` field: `Codec.floatRange(0, 1)`.
 fn probability(json: &Value) -> Result<f32, Error> {
-    let p = json
-        .get("probability")
-        .and_then(Value::as_f64)
-        .ok_or_else(|| Error::new("carver: missing probability"))? as f32;
+    let p = jcast::d2f(
+        json.get("probability")
+            .and_then(Value::as_f64)
+            .ok_or_else(|| Error::new("carver: missing probability"))?,
+    );
     if (0.0..=1.0).contains(&p) {
         Ok(p)
     } else {

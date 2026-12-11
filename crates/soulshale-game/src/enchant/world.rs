@@ -265,6 +265,7 @@ impl BlockTest {
 
     /// `test(level, pos)`.
     pub fn test(&self, level: &Level, pos: BlockPos) -> bool {
+        use soulshale_protocol::components_nbt::RegistryNames;
         match self {
             BlockTest::True => true,
             BlockTest::MatchingBlocks(o, entries) => {
@@ -309,7 +310,6 @@ impl BlockTest {
                 let Some(d) = crate::player::play::game_data() else {
                     return false;
                 };
-                use soulshale_protocol::components_nbt::RegistryNames;
                 let id = soulshale_protocol::item::InstalledRegistries
                     .entry_id(BIOME, &name)
                     .and_then(|id| u32::try_from(id).ok());
@@ -392,7 +392,9 @@ impl StateProvider {
                 .and_then(|entries| {
                     entries
                         .iter()
-                        .map(|e| BlockId::by_name(e).map(|b| b.default_state()))
+                        .map(|e| {
+                            BlockId::by_name(e).map(soulshale_data::block::BlockId::default_state)
+                        })
                         .collect::<Option<Vec<_>>>()
                         .map(StateProvider::RandomBlock)
                 }),
@@ -521,12 +523,11 @@ impl StateProvider {
             }
             StateProvider::Rotated(source, direction) => {
                 // `Direction.getRandom(random)` before the source's state.
-                let direction = match direction {
-                    Some(d) => *d,
-                    None => {
-                        let i = usize::try_from(random.next_int_bounded(6)).unwrap_or(0);
-                        Direction::ALL.get(i).copied().unwrap_or(Direction::Down)
-                    }
+                let direction = if let Some(d) = direction {
+                    *d
+                } else {
+                    let i = usize::try_from(random.next_int_bounded(6)).unwrap_or(0);
+                    Direction::ALL.get(i).copied().unwrap_or(Direction::Down)
                 };
                 Some(state_provider::rotate(
                     source.get_state(level, random, pos),
@@ -1269,8 +1270,10 @@ pub fn sound(
     let source = if ents.player(entity).is_some() {
         SoundSource::Players
     } else {
-        ents.mob(entity)
-            .map_or(SoundSource::Neutral, |m| m.sound_source())
+        ents.mob(entity).map_or(
+            SoundSource::Neutral,
+            super::super::mob::MobData::sound_source,
+        )
     };
     let (v, p) = with_ents_random(ents, entity, |r| (volume.sample(r), pitch.sample(r)));
     Some((sound, source, v, p))

@@ -63,7 +63,7 @@ impl ServicesKeys {
         self.keys.is_empty()
     }
 
-    /// `SignatureValidator.from(keySet, PROFILE_KEY)`: SHA1withRSA by any of the keys.
+    /// `SignatureValidator.from(keySet, PROFILE_KEY)`: `SHA1withRSA` by any of the keys.
     fn validate(&self, payload: &[u8], signature: &[u8]) -> bool {
         let digest = Sha1::digest(payload);
         self.keys.iter().any(|key| {
@@ -165,7 +165,7 @@ impl ChatSession {
         self.data.expires_at < now
     }
 
-    /// SHA256withRSA by the player's key.
+    /// `SHA256withRSA` by the player's key.
     fn verify(&self, payload: &[u8], signature: &MessageSignature) -> bool {
         let digest = Sha256::digest(payload);
         self.key
@@ -544,7 +544,7 @@ impl SignatureCache {
         let mut queue: VecDeque<MessageSignature> = last_seen.iter().cloned().collect();
         queue.push_back(signature.clone());
         let new: Vec<MessageSignature> = queue.iter().cloned().collect();
-        for slot in self.entries.iter_mut() {
+        for slot in &mut self.entries {
             let Some(next) = queue.pop_back() else {
                 break;
             };

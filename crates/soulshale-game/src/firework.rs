@@ -350,7 +350,9 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
             let hand = if is_fall_flying(t.ents, a) {
                 let (look, movement) = {
                     let ae = t.ents.store.get(a);
-                    let r = ae.as_ref().map_or(Rotation::default(), |e| e.rot());
+                    let r = ae
+                        .as_ref()
+                        .map_or(Rotation::default(), soulshale_world::entity::EntityRef::rot);
                     (
                         view_vector(r.x_rot, r.y_rot),
                         ae.map_or(Vec3::ZERO, |e| e.velocity()),

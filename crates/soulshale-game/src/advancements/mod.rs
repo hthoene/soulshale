@@ -855,6 +855,24 @@ mod tests {
     /// `story/root` through `inventory_changed`.
     #[test]
     fn vanilla_advancements() {
+        impl World for Nowhere {
+            fn dimension(&self) -> &'static str {
+                "minecraft:overworld"
+            }
+            fn block(
+                &self,
+                _: soulshale_base::BlockPos,
+            ) -> Option<soulshale_data::block::BlockState> {
+                None
+            }
+            fn biome(&self, _: soulshale_base::BlockPos) -> Option<String> {
+                None
+            }
+            fn in_tag(&self, _: &str, _: &str, _: &str) -> bool {
+                false
+            }
+        }
+        struct Nowhere;
         use crate::advancements::predicate::{EntityView, World};
         use crate::advancements::trigger::{TriggerContext, TriggerKind};
         use crate::inventory::PlayerInventory;
@@ -886,24 +904,6 @@ mod tests {
         assert_eq!(set.get(root).unwrap().entry().x, 0.0);
         assert_eq!(set.get(mine).unwrap().entry().x, 1.0);
 
-        struct Nowhere;
-        impl World for Nowhere {
-            fn dimension(&self) -> &str {
-                "minecraft:overworld"
-            }
-            fn block(
-                &self,
-                _: soulshale_base::BlockPos,
-            ) -> Option<soulshale_data::block::BlockState> {
-                None
-            }
-            fn biome(&self, _: soulshale_base::BlockPos) -> Option<String> {
-                None
-            }
-            fn in_tag(&self, _: &str, _: &str, _: &str) -> bool {
-                false
-            }
-        }
         let mut progress = super::PlayerAdvancements::load(std::sync::Arc::clone(&set), None);
         assert!(progress.listens(TriggerKind::INVENTORY_CHANGED));
         let mut inventory = PlayerInventory::default();

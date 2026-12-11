@@ -156,6 +156,7 @@ impl BoundingBox {
     }
 
     /// `moved(dx, dy, dz)`.
+    #[must_use]
     pub fn moved(&self, dx: i32, dy: i32, dz: i32) -> Self {
         let mut moved = *self;
         moved.translate(dx, dy, dz);
@@ -163,6 +164,7 @@ impl BoundingBox {
     }
 
     /// `inflatedBy(x, y, z)`.
+    #[must_use]
     pub fn inflated_by(&self, x: i32, y: i32, z: i32) -> Self {
         Self::new(
             self.min_x - x,

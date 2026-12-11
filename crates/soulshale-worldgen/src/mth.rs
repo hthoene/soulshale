@@ -3,6 +3,8 @@
 //!
 //! Keep Vanilla's operation order, never use `mul_add`, and convert with the helpers below.
 
+use soulshale_base::jcast;
+
 /// Java `Math.min(float, float)`: NaN if either is NaN, and `-0.0 < 0.0`.
 #[inline]
 pub fn min_f(a: f32, b: f32) -> f32 {
@@ -86,13 +88,13 @@ pub fn cube_f(x: f32) -> f32 {
 /// `Mth.sqrt(float)`: `(float) Math.sqrt(x)`.
 #[inline]
 pub fn sqrt_f(x: f32) -> f32 {
-    f64::from(x).sqrt() as f32
+    jcast::d2f(f64::from(x).sqrt())
 }
 
 /// `Mth.floor(float)`: `(int) Math.floor(v)`.
 #[inline]
 pub fn floor_f(v: f32) -> i32 {
-    f64::from(v).floor() as i32
+    jcast::d2i(f64::from(v).floor())
 }
 
 /// `Mth.length(float, float)`: `(float) Math.sqrt(lengthSquared)`.
@@ -127,7 +129,7 @@ pub fn round_f(x: f32) -> i32 {
     let floor = x.floor();
     let diff = x - floor;
     let r = if diff >= 0.5 { floor + 1.0 } else { floor };
-    r as i32
+    jcast::f2i(r)
 }
 
 /// `Mth.roundToward(input, multiple)`: rounds `input` up to a multiple of `multiple`.

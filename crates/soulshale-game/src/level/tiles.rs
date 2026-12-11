@@ -826,8 +826,8 @@ mod tests {
         assert!(!run(fork).applies(&one_tile));
         assert!(run(fork).applies(&[ChunkPos::new(0, 0), ChunkPos::new(2, 1)]));
         // The tiled round draws from other streams.
-        assert!(with(run(fork), false) != serial);
+        assert_ne!(with(run(fork), false), serial);
         // A synchronous load at the border of the loaded chunks: still tiled, same result.
-        assert!(with(run(fork), true) == with(run(fork), false));
+        assert_eq!(with(run(fork), true), with(run(fork), false));
     }
 }

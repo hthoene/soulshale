@@ -19,9 +19,14 @@
 //! Structures are generated unless `SOULSHALE_COMPARE_STRUCTURES=0`; then chunks within one
 //! chunk of a structure start or reference in the Vanilla world are skipped. Run with
 //! `cargo test --release -p soulshale-worldgen --test vanilla_world_compare -- --ignored --nocapture`.
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "test data: golden counts, indices and hashes fit the target types"
+)]
 
 mod common;
 
+use soulshale_base::jcast;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -75,7 +80,11 @@ impl BlockLevel for Grid<'_> {
         let chunk = &self.chunks[(self.index)(ChunkPos::new(pos.x >> 4, pos.z >> 4))];
         chunk
             .chunk
-            .block((pos.x & 15) as u32, pos.y, (pos.z & 15) as u32)
+            .block(
+                (pos.x & 15).cast_unsigned(),
+                pos.y,
+                (pos.z & 15).cast_unsigned(),
+            )
             .map_or(BlockState::AIR, BlockState)
     }
 
@@ -166,7 +175,7 @@ fn compare_with_vanilla_world() {
         dimension,
         dir: dir.clone(),
         min_y,
-        height: height as u32,
+        height: height.cast_unsigned(),
         seed,
         has_sky_light,
         default_biome: terrain.biomes().id_of("minecraft:plains").unwrap(),
@@ -181,13 +190,13 @@ fn compare_with_vanilla_world() {
     // and structure starts and biomes 8 chunks further out.
     const MARGIN: i32 = 12;
     let (gx0, gz0, gx1, gz1) = (x0 - MARGIN, z0 - MARGIN, x1 + MARGIN, z1 + MARGIN);
-    let width = (gx1 - gx0 + 1) as usize;
-    let index = |p: ChunkPos| (p.z - gz0) as usize * width + (p.x - gx0) as usize;
+    let width = jcast::index(gx1 - gx0 + 1);
+    let index = |p: ChunkPos| jcast::index(p.z - gz0) * width + jcast::index(p.x - gx0);
     let mut chunks: Vec<Arc<slots::ProtoChunk>> = (gz0..=gz1)
         .flat_map(|z| (gx0..=gx1).map(move |x| ChunkPos::new(x, z)))
         .map(|p| Arc::new(generator.new_chunk(p)))
         .collect();
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
 
     let step = |chunks: &mut Vec<Arc<slots::ProtoChunk>>, status: ChunkStatus, ring: i32| {
         let todo: Vec<ChunkPos> = chunks
@@ -288,9 +297,12 @@ fn compare_with_vanilla_world() {
                 }
                 let chunk = Arc::make_mut(&mut chunks[index(pos)]);
                 for (p, state) in changes {
-                    chunk
-                        .chunk
-                        .set_block((p.x & 15) as u32, p.y, (p.z & 15) as u32, state.0);
+                    chunk.chunk.set_block(
+                        (p.x & 15).cast_unsigned(),
+                        p.y,
+                        (p.z & 15).cast_unsigned(),
+                        state.0,
+                    );
                 }
             }
         }
@@ -563,9 +575,9 @@ fn compare_with_vanilla_world() {
                             {
                                 println!(
                                     "{pos:?} {} {} {}: ours {} vanilla {}",
-                                    x * 16 + lx as i32,
-                                    min_y + si as i32 * 16 + y as i32,
-                                    z * 16 + lz as i32,
+                                    x * 16 + lx.cast_signed(),
+                                    min_y + jcast::len(si) * 16 + y.cast_signed(),
+                                    z * 16 + lz.cast_signed(),
                                     name(sa),
                                     name(sb)
                                 );

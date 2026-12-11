@@ -1,5 +1,6 @@
 //! Nether fossils (`NetherFossilStructure`, `NetherFossilPieces`).
 
+use soulshale_base::jcast;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -90,7 +91,7 @@ impl StructureType for NetherFossilStructure {
             // `NetherFossilPieces.addPieces`.
             let random = &mut ctx.random.random;
             let rotation = Rotation::random(random);
-            let index = random.next_int_bounded(FOSSILS.len() as i32) as usize;
+            let index = jcast::index(random.next_int_bounded(jcast::len(FOSSILS.len())));
             builder.add_piece(Box::new(NetherFossilPiece::new(
                 FOSSILS[index],
                 self.templates[index].get(),

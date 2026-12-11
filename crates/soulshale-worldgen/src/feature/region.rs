@@ -1,5 +1,6 @@
 //! `WorldGenRegion`: the 3×3 chunks a feature stage step may read and write.
 
+use soulshale_base::jcast;
 use soulshale_base::random::PositionalRandomFactory;
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::{BiomeId, HeightmapKind};
@@ -98,7 +99,7 @@ impl<'a> WorldGenRegion<'a> {
         random_state: &RandomState,
         sea_level: i32,
     ) -> Self {
-        let side = (2 * radius + 1) as usize;
+        let side = jcast::index(2 * radius + 1);
         assert_eq!(chunks.len(), side * side, "region needs (2r+1)² chunks");
         let middle = &chunks[chunks.len() / 2];
         let center = middle.pos();
@@ -294,13 +295,15 @@ impl<'a> WorldGenRegion<'a> {
     /// The index of chunk `(chunk_x, chunk_z)` in [`Self::chunks`], `None` outside the region.
     #[inline]
     fn slot(&self, chunk_x: i32, chunk_z: i32) -> Option<usize> {
-        let side = (2 * self.radius + 1) as u32;
-        let column = chunk_x
+        let side = (2 * self.radius + 1).cast_unsigned();
+        let column = (chunk_x
             .wrapping_sub(self.center.x)
-            .wrapping_add(self.radius) as u32;
-        let row = chunk_z
+            .wrapping_add(self.radius))
+        .cast_unsigned();
+        let row = (chunk_z
             .wrapping_sub(self.center.z)
-            .wrapping_add(self.radius) as u32;
+            .wrapping_add(self.radius))
+        .cast_unsigned();
         (column < side && row < side).then(|| (row * side + column) as usize)
     }
 
@@ -418,7 +421,7 @@ impl<'a> WorldGenRegion<'a> {
     pub fn height_at(&self, kind: HeightmapKind, x: i32, z: i32) -> i32 {
         match self.slot(x >> 4, z >> 4) {
             Some(index) => {
-                self.chunks[index].heightmap(kind, (x & 15) as usize, (z & 15) as usize) + 1
+                self.chunks[index].heightmap(kind, jcast::index(x & 15), jcast::index(z & 15)) + 1
             }
             None => self.far_height(kind, x, z),
         }
@@ -604,7 +607,7 @@ impl<'a> WorldGenRegion<'a> {
             None => entity,
         };
         let [x, _, z] = entity_pos(&entity);
-        let pos = BlockPos::new(x.floor() as i32, 0, z.floor() as i32);
+        let pos = BlockPos::new(jcast::d2i(x.floor()), 0, jcast::d2i(z.floor()));
         if !self.is_read_only(pos) {
             self.chunk_mut(pos).add_entity(entity);
         }

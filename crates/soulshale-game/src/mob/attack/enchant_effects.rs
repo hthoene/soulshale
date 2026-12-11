@@ -196,7 +196,7 @@ pub(crate) fn run_entity_effect_at(
             } else if let Some(p) = ents.player_mut(target) {
                 p.survival.random.next_float()
             } else {
-                crate::experience_orb::with_entity_random(|r| r.next_float())
+                crate::experience_orb::with_entity_random(soulshale_base::RandomSource::next_float)
             };
             let amount = roll * (max - min) + min;
             let Some(kind) = env.types.kind(damage_type) else {
@@ -346,11 +346,11 @@ fn apply_impulse(
 /// `Entity.calculateViewQuaternion(xRot, yRot).transform(v)`: JOML's
 /// `Quaternionf().rotationY(-yRot°).rotateX(xRot°)` in floats applied to a double vector.
 fn look_transform(x_rot: f32, y_rot: f32, v: [f64; 3]) -> Vec3 {
+    const PI2: f32 = 6.283_185_5;
     // `org.joml.Math.sin` and `cosFromSin` without fast math.
     let sin = |a: f32| soulshale_base::jmath::sin(f64::from(a)) as f32;
     let cos_from_sin = |sin: f32, angle: f32| {
         let cos = f64::from(1.0 - sin * sin).sqrt() as f32;
-        const PI2: f32 = 6.283_185_5;
         let a = angle + 1.570_796_4;
         let mut b = a - (a / PI2) as i32 as f32 * PI2;
         if b < 0.0 {

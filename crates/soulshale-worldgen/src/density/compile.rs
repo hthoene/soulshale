@@ -2,6 +2,7 @@
 //! functions (inline references, deduplicate caches, slice uniform axes) and lowers them into one
 //! [`Program`].
 
+use soulshale_base::jcast;
 use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
@@ -119,6 +120,10 @@ impl<'a> DensityCompiler<'a> {
         prepared
     }
 
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     fn noise_index(&mut self, noise: Arc<Noise>) -> u32 {
         let next = self.program.noises.len() as u32;
         let index = *self
@@ -146,6 +151,10 @@ impl<'a> DensityCompiler<'a> {
         index
     }
 
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     fn lower(&mut self, function: &DensityFunction) -> OpIndex {
         match function.kind() {
             Kind::Constant(value) => self.push(Op::Constant { value: value.0 }),
@@ -218,7 +227,7 @@ impl<'a> DensityCompiler<'a> {
                 to_value,
             } => {
                 let range = to_coordinate.wrapping_sub(*from_coordinate);
-                let factor = (to_value.0 - from_value.0) / range as f32;
+                let factor = (to_value.0 - from_value.0) / jcast::i2f(range);
                 let tiling = match tiling {
                     TilingMode::ClampToEdge => GradientTiling::Clamped {
                         min: (*from_coordinate).min(*to_coordinate),
@@ -414,8 +423,8 @@ impl<'a> DensityCompiler<'a> {
                     input,
                     cell_size_xz: *cell_size_xz,
                     cell_size_y: *cell_size_y,
-                    cell_size_xz_inv: 1.0 / *cell_size_xz as f32,
-                    cell_size_y_inv: 1.0 / *cell_size_y as f32,
+                    cell_size_xz_inv: 1.0 / jcast::i2f(*cell_size_xz),
+                    cell_size_y_inv: 1.0 / jcast::i2f(*cell_size_y),
                 })
             }
             Kind::Slice {
@@ -645,6 +654,10 @@ impl<'a> DensityCompiler<'a> {
     }
 
     /// `SplineFunction.Sampler`: coordinates deduplicated by function, then flat tables.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     fn lower_spline(&mut self, spline: &Spline) -> OpIndex {
         let mut slots: FxHashMap<DensityFunction, u32> = FxHashMap::default();
         let mut table = SplineProgram {
@@ -659,6 +672,10 @@ impl<'a> DensityCompiler<'a> {
         self.push(Op::Spline { spline: index })
     }
 
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "registry, table and node indices stay far below the id type's range"
+    )]
     fn flatten_spline(
         &mut self,
         spline: &Spline,
@@ -669,15 +686,14 @@ impl<'a> DensityCompiler<'a> {
             Spline::Constant(F32(value)) => return SplineValue::Constant(*value),
             Spline::Multipoint(m) => m,
         };
-        let coordinate = match slots.get(&m.coordinate) {
-            Some(&slot) => slot,
-            None => {
-                let slot = table.coordinates.len() as u32;
-                let op = self.compile_node(&m.coordinate);
-                table.coordinates.push(op);
-                slots.insert(m.coordinate.clone(), slot);
-                slot
-            }
+        let coordinate = if let Some(&slot) = slots.get(&m.coordinate) {
+            slot
+        } else {
+            let slot = table.coordinates.len() as u32;
+            let op = self.compile_node(&m.coordinate);
+            table.coordinates.push(op);
+            slots.insert(m.coordinate.clone(), slot);
+            slot
         };
         let values: Vec<SplineValue> = m
             .values

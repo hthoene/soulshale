@@ -1,5 +1,6 @@
 //! Ruined portals (`RuinedPortalStructure`, `RuinedPortalPiece`).
 
+use soulshale_base::jcast;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -220,10 +221,10 @@ impl StructureType for RuinedPortalStructure {
         };
         let air_pocket = sample(random, setup.air_pocket_probability);
         let (name, template) = if random.next_float() < 0.05 {
-            let index = random.next_int_bounded(GIANT_PORTALS.len() as i32) as usize;
+            let index = jcast::index(random.next_int_bounded(jcast::len(GIANT_PORTALS.len())));
             (GIANT_PORTALS[index], self.giant_portals[index].get())
         } else {
-            let index = random.next_int_bounded(PORTALS.len() as i32) as usize;
+            let index = jcast::index(random.next_int_bounded(jcast::len(PORTALS.len())));
             (PORTALS[index], self.portals[index].get())
         };
         let rotation = Rotation::random(random);
@@ -536,7 +537,7 @@ impl RuinedPortalPiece {
         );
         let bb = self.template.base.bounding_box;
         let center = bb.center();
-        let max_distance = PROBABILITY_BY_DISTANCE.len() as i32;
+        let max_distance = jcast::len(PROBABILITY_BY_DISTANCE.len());
         let average_width = (bb.x_span() + bb.z_span()) / 2;
         let adjustment = random.next_int_bounded(1.max(8 - average_width / 2));
         let heightmap = self.vertical_placement.heightmap();
@@ -547,7 +548,7 @@ impl RuinedPortalPiece {
                 if adjusted >= max_distance {
                     continue;
                 }
-                let probability = PROBABILITY_BY_DISTANCE[adjusted as usize];
+                let probability = PROBABILITY_BY_DISTANCE[jcast::index(adjusted)];
                 if random.next_double() >= f64::from(probability) {
                     continue;
                 }
@@ -589,6 +590,10 @@ impl RuinedPortalPiece {
     }
 
     /// `maybeAddVines(random, level, pos)`.
+    #[allow(
+        clippy::unused_self,
+        reason = "Vanilla instance method, kept as a method of its type like in Java"
+    )]
     fn maybe_add_vines(
         &self,
         random: &mut impl RandomSource,
@@ -614,6 +619,10 @@ impl RuinedPortalPiece {
     }
 
     /// `maybeAddLeavesAbove(random, level, pos)`.
+    #[allow(
+        clippy::unused_self,
+        reason = "Vanilla instance method, kept as a method of its type like in Java"
+    )]
     fn maybe_add_leaves_above(
         &self,
         random: &mut impl RandomSource,

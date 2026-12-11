@@ -1099,7 +1099,9 @@ pub(crate) fn target_event(
     let mut ev = crate::hooks::Event {
         entity: e.uuid(),
         entity_type: e.kind().name().to_owned(),
-        other: target.as_ref().map_or(0, |t| t.uuid()),
+        other: target
+            .as_ref()
+            .map_or(0, soulshale_world::entity::EntityRef::uuid),
         other_type: target
             .as_ref()
             .map_or_else(String::new, |t| t.kind().name().to_owned()),

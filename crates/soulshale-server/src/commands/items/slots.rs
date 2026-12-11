@@ -133,7 +133,7 @@ pub(crate) fn slot_put(
         });
     }
     if let EntitySlot::Frame = slot {
-        return soulshale_game::decoration::hanging::set_frame_item(entities, id, stack);
+        return soulshale_game::decoration::hanging::set_frame_item(entities, id, &stack);
     }
     if let EntitySlot::MobInventory(i) = slot {
         return entities

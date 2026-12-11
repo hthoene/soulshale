@@ -685,7 +685,7 @@ mod tests {
         while let Some(e) = book.wire_entry(id) {
             let mut out = Vec::new();
             soulshale_protocol::codec::Encode::encode(&e, &mut out);
-            assert!(!out.is_empty());
+            assert!(!out.is_empty(), "empty");
             id += 1;
         }
         assert!(id > 1000, "{id} displays");

@@ -131,14 +131,16 @@ fn empty_bucket_picks_up_a_source_into_a_free_slot() {
     let mut level = level_with(&[stack(items::BUCKET, 1)]);
     fire(&mut level);
     assert_eq!(items_on_ground(&level), 1);
-    assert!(contents(&level).is_empty());
+    let got = &contents(&level);
+    assert!(got.is_empty(), "{got:?}");
 }
 
 #[test]
 fn tnt_is_primed_in_front() {
     let mut level = level_with(&[stack(items::TNT, 1)]);
     fire(&mut level);
-    assert!(contents(&level).is_empty());
+    let got = &contents(&level);
+    assert!(got.is_empty(), "{got:?}");
     assert_eq!(level.entities.all_tnts().count(), 1);
 
     let mut level = level_with(&[stack(items::TNT, 1)]);
@@ -209,7 +211,8 @@ fn honeycomb_waxes_copper_and_glowstone_charges_anchors() {
         .set_direction("facing", Direction::South);
     level.set_block(TARGET, stairs, update::ALL);
     fire(&mut level);
-    assert!(contents(&level).is_empty());
+    let got = &contents(&level);
+    assert!(got.is_empty(), "{got:?}");
     let waxed = level.block(TARGET);
     assert!(waxed.is(ids::WAXED_EXPOSED_CUT_COPPER_STAIRS));
     assert_eq!(waxed.direction("facing"), Some(Direction::South));
@@ -218,7 +221,8 @@ fn honeycomb_waxes_copper_and_glowstone_charges_anchors() {
     level.set_block(TARGET, ids::RESPAWN_ANCHOR.default_state(), update::ALL);
     fire(&mut level);
     assert_eq!(level.block(TARGET).int("charges"), Some(1));
-    assert!(contents(&level).is_empty());
+    let got = &contents(&level);
+    assert!(got.is_empty(), "{got:?}");
 }
 
 #[test]
@@ -254,7 +258,8 @@ fn shulker_box_is_placed_with_its_name() {
     assert!(placed.is(ids::BLUE_SHULKER_BOX));
     // The block below the target is not empty: the box is placed on the up face.
     assert_eq!(placed.direction("facing"), Some(Direction::Up));
-    assert!(contents(&level).is_empty());
+    let got = &contents(&level);
+    assert!(got.is_empty(), "{got:?}");
     match level.block_entity(TARGET) {
         Some(crate::level::BlockEntity::Container(c)) => assert!(c.custom_name.is_some()),
         other => panic!("no shulker box block entity: {other:?}"),

@@ -300,31 +300,27 @@ pub fn save_mob(core: &EntityRef<'_>, m: &MobData) -> Compound {
             if let Some(cause) = m.love_cause {
                 out.insert("LoveCause", uuid_ints(cause));
             }
-            match m.kind {
-                Kind::Sheep => {
-                    out.insert("Color", super::fam::classic::sheep(m).color as i8);
-                    out.insert("Sheared", m.sheared);
+            if m.kind == Kind::Sheep {
+                out.insert("Color", super::fam::classic::sheep(m).color as i8);
+                out.insert("Sheared", m.sheared);
+            } else {
+                let (variants, sounds) = super::kinds::farm_registries(m.kind);
+                let v = super::variants::entry_name(variants, m.variant, || {
+                    variant_name(m.variant).to_owned()
+                });
+                out.insert("variant", v);
+                let sv = super::variants::entry_name(sounds, i32::from(m.sound_variant), || {
+                    super::kinds::sound_variant_names(m.kind)
+                        .get(usize::from(m.sound_variant))
+                        .map_or_else(String::new, |v| format!("minecraft:{v}"))
+                });
+                if !sv.is_empty() {
+                    out.insert("sound_variant", sv);
                 }
-                _ => {
-                    let (variants, sounds) = super::kinds::farm_registries(m.kind);
-                    let v = super::variants::entry_name(variants, m.variant, || {
-                        variant_name(m.variant).to_owned()
-                    });
-                    out.insert("variant", v);
-                    let sv =
-                        super::variants::entry_name(sounds, i32::from(m.sound_variant), || {
-                            super::kinds::sound_variant_names(m.kind)
-                                .get(usize::from(m.sound_variant))
-                                .map_or_else(String::new, |v| format!("minecraft:{v}"))
-                        });
-                    if !sv.is_empty() {
-                        out.insert("sound_variant", sv);
-                    }
-                    if m.kind == Kind::Chicken {
-                        let c = super::fam::classic::chicken(m);
-                        out.insert("EggLayTime", c.egg_time);
-                        out.insert("IsChickenJockey", c.jockey);
-                    }
+                if m.kind == Kind::Chicken {
+                    let c = super::fam::classic::chicken(m);
+                    out.insert("EggLayTime", c.egg_time);
+                    out.insert("IsChickenJockey", c.jockey);
                 }
             }
         }

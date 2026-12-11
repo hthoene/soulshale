@@ -328,7 +328,12 @@ pub fn use_item_on(
             *s = new;
         }
         set_changed(level, pos, event);
-        if !removed_empty {
+        if removed_empty {
+            if held_empty {
+                return None;
+            }
+            play_sound(level, pos, "block.shelf.place_item");
+        } else {
             play_sound(
                 level,
                 pos,
@@ -338,11 +343,6 @@ pub fn use_item_on(
                     "block.shelf.single_swap"
                 },
             );
-        } else {
-            if held_empty {
-                return None;
-            }
-            play_sound(level, pos, "block.shelf.place_item");
         }
         return Some(Interaction::SuccessServer);
     }

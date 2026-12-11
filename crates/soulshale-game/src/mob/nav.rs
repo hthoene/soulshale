@@ -834,6 +834,10 @@ struct PendingMove {
     reach_range: i32,
     climb: Option<BlockPos>,
     /// The search's path once delivered (`Some(None)`: none found).
+    #[allow(
+        clippy::option_option,
+        reason = "None: not delivered yet; Some(None): no path found"
+    )]
     result: Option<Option<Path>>,
 }
 
@@ -845,6 +849,10 @@ struct PendingAnswer {
     targets: Vec<BlockPos>,
     reach_range: i32,
     max_path_length: Option<f32>,
+    #[allow(
+        clippy::option_option,
+        reason = "None: not delivered yet; Some(None): no path found"
+    )]
     result: Option<Option<Path>>,
 }
 

@@ -1230,6 +1230,10 @@ impl StructurePiece for MineshaftPiece {
     }
 
     /// `addAdditionalSaveData`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
+    )]
     fn additional_save_data(&self) -> Option<Compound> {
         let mut tag = Compound::new();
         tag.insert("MST", Tag::Int(self.mineshaft_type.ordinal()));

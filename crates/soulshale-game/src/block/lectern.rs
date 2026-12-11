@@ -3,6 +3,7 @@
 //! comparators read the page.
 
 use soulshale_abi::events::event;
+use soulshale_base::jcast;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_world::entity::EntityId;
@@ -31,7 +32,7 @@ impl Lectern {
     /// `getRedstoneSignal()`.
     pub fn redstone_signal(&self) -> i32 {
         let progress = if self.page_count > 1 {
-            self.page as f32 / (self.page_count as f32 - 1.0)
+            jcast::i2f(self.page) / (jcast::i2f(self.page_count) - 1.0)
         } else {
             1.0
         };
@@ -41,7 +42,7 @@ impl Lectern {
                 .book
                 .component(soulshale_protocol::components::ids::WRITTEN_BOOK_CONTENT)
                 .is_some();
-        (progress * 14.0).floor() as i32 + i32::from(has_book)
+        jcast::f2i((progress * 14.0).floor()) + i32::from(has_book)
     }
 
     /// `loadAdditional`.
@@ -213,9 +214,9 @@ pub fn drop_book(level: &mut Level, pos: BlockPos, state: BlockState, lectern: &
     let direction = state.direction("facing").unwrap_or(Direction::North);
     let [dx, _, dz] = direction.normal();
     let at = soulshale_base::Vec3::new(
-        f64::from(pos.x) + 0.5 + f64::from(0.25 * dx as f32),
+        f64::from(pos.x) + 0.5 + f64::from(0.25 * jcast::i2f(dx)),
         f64::from(pos.y) + 1.0,
-        f64::from(pos.z) + 0.5 + f64::from(0.25 * dz as f32),
+        f64::from(pos.z) + 0.5 + f64::from(0.25 * jcast::i2f(dz)),
     );
     super::drops::spawn_item_moving(level, at, lectern.book.clone(), None, 10, None);
 }

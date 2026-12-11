@@ -1,7 +1,12 @@
 //! Comparison of decorated chunks with the Vanilla goldens.
+#![allow(
+    clippy::cast_possible_wrap,
+    reason = "test data: golden counts, indices and hashes fit the target types"
+)]
 
 use super::*;
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::math::java_string_hash;
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::HeightmapKind;
@@ -59,7 +64,7 @@ fn decorated_chunk_diff(chunk: &ProtoChunk, golden: &Value, out: &mut Vec<String
         if section_hash(section) != int(expected) {
             out.push(format!(
                 "{at} section {index} (y {}): blocks differ",
-                chunk.min_y() + index as i32 * 16
+                chunk.min_y() + jcast::len(index) * 16
             ));
         }
     }
@@ -125,7 +130,11 @@ fn block_entities_diff(chunk: &ProtoChunk, golden: &[Value], at: &str, out: &mut
         .iter()
         .map(|e| {
             (
-                BlockPos::new(int(&e[0]) as i32, int(&e[1]) as i32, int(&e[2]) as i32),
+                BlockPos::new(
+                    jcast::l2i(int(&e[0])),
+                    jcast::l2i(int(&e[1])),
+                    jcast::l2i(int(&e[2])),
+                ),
                 e,
             )
         })
@@ -300,11 +309,11 @@ fn decoration_matches_vanilla() {
     let mut summary = Summary::new("decorated areas");
     for area in list(&golden["areas"]) {
         let structure = area["structure"].as_str().expect("structure");
-        if !selected(&filter, structure) {
+        if !selected(filter.as_deref(), structure) {
             continue;
         }
         let generator = generators.get(area);
-        let center = ChunkPos::new(int(&area["x"]) as i32, int(&area["z"]) as i32);
+        let center = ChunkPos::new(jcast::l2i(int(&area["x"])), jcast::l2i(int(&area["z"])));
         let item = format!("around chunk [{}, {}]", center.x, center.z);
         let mut diffs = Vec::new();
 
@@ -325,7 +334,7 @@ fn decoration_matches_vanilla() {
             }
         }
         generator.generate_biomes(&mut biomes);
-        let at = |dx: i32, dz: i32| ((dz + 3) * 7 + dx + 3) as usize;
+        let at = |dx: i32, dz: i32| jcast::index((dz + 3) * 7 + dx + 3);
         let mut jobs = Vec::with_capacity(25);
         for dz in -2..=2 {
             for dx in -2..=2 {
@@ -347,7 +356,7 @@ fn decoration_matches_vanilla() {
         'decorate: for dz in -1..=1 {
             for dx in -1..=1 {
                 let pos = ChunkPos::new(center.x + dx, center.z + dz);
-                let index = ((dz + 2) * 5 + dx + 2) as usize;
+                let index = jcast::index((dz + 2) * 5 + dx + 2);
                 let before: Vec<usize> = chunks.iter().map(|c| c.entities().len()).collect();
                 let structures = starts.referenced(&chunks[index]);
                 let outcome = catch_unwind(AssertUnwindSafe(|| {
@@ -365,7 +374,7 @@ fn decoration_matches_vanilla() {
                     ));
                     break 'decorate;
                 }
-                let decorated = ((dz + 1) * 3 + dx + 1) as i64;
+                let decorated = i64::from((dz + 1) * 3 + dx + 1);
                 for (chunk, before) in chunks.iter().zip(&before) {
                     added.extend(
                         chunk.entities()[*before..]

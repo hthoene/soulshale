@@ -389,7 +389,9 @@ impl EffectHost for MobHost<'_, '_, '_> {
 
 /// `tickEffects` of a player, with the client sync.
 pub fn tick_player(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mut Env<'_>) {
-    if !player.survival.effects.is_empty() {
+    if player.survival.effects.is_empty() {
+        sync_player(entity, player, env);
+    } else {
         let mut host = PlayerHost {
             entity,
             player,
@@ -399,8 +401,6 @@ pub fn tick_player(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mu
         };
         active::tick(&mut host);
         sync_player(host.entity, host.player, host.env);
-    } else {
-        sync_player(entity, player, env);
     }
 }
 

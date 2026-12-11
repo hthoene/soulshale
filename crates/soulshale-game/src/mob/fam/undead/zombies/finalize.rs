@@ -40,9 +40,7 @@ fn zombie_finalize_with(m: &mut MobData, ctx: &mut SpawnContext<'_>, roll_baby: 
     }
     // `ZombieGroupData(getSpawnAsBabyOdds(random), true)` once per spawn group: the later
     // members take the first one's baby status; other group data skips the zombie part.
-    let baby = if !roll_baby {
-        Some(false)
-    } else {
+    let baby = if roll_baby {
         match ctx.group {
             GroupData::None => {
                 let baby = m.random.next_float() < 0.05;
@@ -52,6 +50,8 @@ fn zombie_finalize_with(m: &mut MobData, ctx: &mut SpawnContext<'_>, roll_baby: 
             GroupData::Zombie(baby) => Some(baby),
             _ => None,
         }
+    } else {
+        Some(false)
     };
     if let Some(baby) = baby {
         if baby {

@@ -5,6 +5,7 @@
 //! duplications come from item and block drops around pistons and hooks that do not exist in
 //! this port yet, so Vanilla's update logic is kept as is.
 
+use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{Aabb, BlockPos, Direction};
 use soulshale_data::block::{BlockId, BlockState, ids};
@@ -200,7 +201,7 @@ fn calculate_state(
             break;
         }
         if !wire.is(ids::TRIPWIRE) && i != wire_source {
-            wires[i as usize] = None;
+            wires[jcast::index(i)] = None;
             attached = false;
         } else {
             if i == wire_source {
@@ -209,7 +210,7 @@ fn calculate_state(
             let armed = !wire.flag("disarmed");
             let wire_powered = wire.flag("powered");
             powered_now |= armed && wire_powered;
-            wires[i as usize] = Some(wire);
+            wires[jcast::index(i)] = Some(wire);
             if i == wire_source {
                 level.schedule_block_tick(pos, block, 10);
                 attached &= armed;
@@ -250,7 +251,7 @@ fn calculate_state(
     if was_attached != attached {
         for i in 1..receiver {
             let test = step(pos, direction, i);
-            let Some(wire) = wires[i as usize] else {
+            let Some(wire) = wires[jcast::index(i)] else {
                 continue;
             };
             let current = level.block(test);
@@ -266,6 +267,10 @@ fn calculate_state(
 }
 
 /// `emitState`: the click, attach and detach sounds.
+#[allow(
+    clippy::fn_params_excessive_bools,
+    reason = "Vanilla's signature: one flag per block state property"
+)]
 fn emit_state(
     level: &mut Level,
     pos: BlockPos,

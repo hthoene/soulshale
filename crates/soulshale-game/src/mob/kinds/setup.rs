@@ -355,6 +355,10 @@ fn spider_finalize(m: &mut MobData, ctx: &mut fam::SpawnContext<'_>) {
 
 /// `Zombie.finalizeSpawn`'s chicken jockey of a baby: 5 % ride a free chicken nearby, else
 /// 5 % a new chicken.
+#[allow(
+    clippy::same_functions_in_if_condition,
+    reason = "Vanilla draws a new random number in each condition"
+)]
 pub fn zombie_chicken_jockey(m: &mut MobData, ctx: &mut fam::SpawnContext<'_>) {
     if m.random.next_float() < 0.05 {
         let p = ctx.pos;

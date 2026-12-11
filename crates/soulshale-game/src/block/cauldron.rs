@@ -406,6 +406,10 @@ fn banner(
 
 /// `BannerPatternLayers.removeLast` of the wire value: `None` without layers, `Some(None)`
 /// when no layer is left, else the remaining layers.
+#[allow(
+    clippy::option_option,
+    reason = "None: absent; Some(None): present but empty, like Vanilla's optional of an optional"
+)]
 fn remove_last_layer(value: &[u8]) -> Option<Option<Box<[u8]>>> {
     use soulshale_protocol::codec::Reader;
     let mut r = Reader::new(value);

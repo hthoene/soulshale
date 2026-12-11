@@ -7,9 +7,16 @@
 //! - [`procedural_decoration_matches_vanilla`]: the decorated areas of these structures in
 //!   `structure_decoration.json` (blocks per section, heightmaps, post-processing marks, block
 //!   entities, ticks). Entities (chest minecarts) are not spawned and not compared.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "test data: golden counts, indices and hashes fit the target types"
+)]
 
 mod common;
 
+use soulshale_base::jcast;
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -64,8 +71,8 @@ impl Generators {
                 let spec = DimensionSpec {
                     noise_settings: dimension,
                     biome_source: &source,
-                    min_y: int(&world["min_y"]) as i32,
-                    height: int(&world["height"]) as i32,
+                    min_y: jcast::l2i(int(&world["min_y"])),
+                    height: jcast::l2i(int(&world["height"])),
                     has_sky_light: dimension == "minecraft:overworld",
                 };
                 TerrainGenerator::new(common::packs(), spec, seed).expect("generator")
@@ -178,8 +185,8 @@ fn procedural_starts_match_vanilla() {
         let world = &worlds[int(&start["w"]) as usize];
         let generator = generators.get(world);
         let pos = ChunkPos::new(
-            int(&start["chunk"][0]) as i32,
-            int(&start["chunk"][1]) as i32,
+            jcast::l2i(int(&start["chunk"][0])),
+            jcast::l2i(int(&start["chunk"][1])),
         );
         let label = format!(
             "{structure} in world {} chunk [{}, {}]",
@@ -301,7 +308,7 @@ impl Snapshot {
         });
         let mut post_processing = vec![(0_i64, 0_i64); chunk.sections().len()];
         for &(x, y, z) in chunk.post_processing() {
-            let packed = ((x & 15) | ((y & 15) << 4) | ((z & 15) << 8)) as i16;
+            let packed = jcast::i2s((x & 15) | ((y & 15) << 4) | ((z & 15) << 8));
             let entry = &mut post_processing[chunk.section_index(y)];
             entry.0 += 1;
             entry.1 = entry.1.wrapping_mul(31).wrapping_add(i64::from(packed));
@@ -323,7 +330,10 @@ impl Snapshot {
             heightmaps,
             post_processing,
             block_entities,
-            block_ticks: tick_hash(chunk.block_ticks().ticks(), |b| b.name()),
+            block_ticks: tick_hash(
+                chunk.block_ticks().ticks(),
+                soulshale_data::block::BlockId::name,
+            ),
             fluid_ticks: tick_hash(chunk.fluid_ticks().ticks(), |f| {
                 soulshale_data::registry::FLUID.name(f).unwrap_or("")
             }),
@@ -340,9 +350,9 @@ impl Snapshot {
                 .iter()
                 .map(|v| {
                     (
-                        int(&v[0]) as i32,
-                        int(&v[1]) as i32,
-                        int(&v[2]) as i32,
+                        jcast::l2i(int(&v[0])),
+                        jcast::l2i(int(&v[1])),
+                        jcast::l2i(int(&v[2])),
                         v[3].as_str().unwrap_or_default().to_owned(),
                     )
                 })
@@ -358,7 +368,7 @@ impl Snapshot {
             if a != e {
                 out.push(format!(
                     "{at} section y {}: blocks differ",
-                    min_y + index as i32 * 16
+                    min_y + jcast::len(index) * 16
                 ));
             }
         }
@@ -374,7 +384,7 @@ impl Snapshot {
             if a != e {
                 out.push(format!(
                     "{at} section y {}: post-processing marks differ ({} marks, expected {})",
-                    min_y + index as i32 * 16,
+                    min_y + jcast::len(index) * 16,
                     a.0,
                     e.0
                 ));
@@ -444,7 +454,7 @@ fn decorate(generator: &TerrainGenerator, center: ChunkPos) -> Vec<ProtoChunk> {
         })
         .collect();
     generator.generate_biomes(&mut biomes);
-    let index = |dx: i32, dz: i32| ((dz + 3) * 7 + dx + 3) as usize;
+    let index = |dx: i32, dz: i32| jcast::index((dz + 3) * 7 + dx + 3);
     // Terrain within 2.
     let mut jobs = Vec::new();
     for dz in -2..=2 {
@@ -466,7 +476,7 @@ fn decorate(generator: &TerrainGenerator, center: ChunkPos) -> Vec<ProtoChunk> {
         for dx in -1..=1 {
             let pos = at(dx, dz);
             let structures =
-                ReferencedStarts::collect(&chunks[((dz + 2) * 5 + dx + 2) as usize], |p| {
+                ReferencedStarts::collect(&chunks[jcast::index((dz + 2) * 5 + dx + 2)], |p| {
                     &starts[&p]
                 });
             let region: [&mut ProtoChunk; 9] = chunks
@@ -494,8 +504,8 @@ fn procedural_decoration_matches_vanilla() {
         }
         total += 1;
         let generator = generators.get(area);
-        let center = ChunkPos::new(int(&area["x"]) as i32, int(&area["z"]) as i32);
-        let min_y = int(&area["min_y"]) as i32;
+        let center = ChunkPos::new(jcast::l2i(int(&area["x"])), jcast::l2i(int(&area["z"])));
+        let min_y = jcast::l2i(int(&area["min_y"]));
         let label = format!("{structure} around chunk [{}, {}]", center.x, center.z);
         let mut diffs = Vec::new();
         match catch_unwind(AssertUnwindSafe(|| decorate(generator, center))) {

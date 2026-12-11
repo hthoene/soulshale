@@ -8,6 +8,7 @@ use soulshale_protocol::codec::{Decode, Reader};
 use soulshale_protocol::commands::{CommandTree, NodeKind};
 use soulshale_protocol::packets::play::clientbound::CommandSuggestions;
 use soulshale_protocol::text::{Component, Content};
+use std::fmt::Write as _;
 
 const OUR_COMMANDS: &[&str] = &[
     "advancement",
@@ -181,7 +182,9 @@ fn paths(t: &CommandTree) -> Vec<String> {
         for &c in &t.nodes[iu].children {
             let cu = usize::try_from(c).expect("index");
             if !seen[cu] {
-                paths[cu] = format!("{} {}", paths[iu], label(t, c)).trim().to_owned();
+                format!("{} {}", paths[iu], label(t, c))
+                    .trim()
+                    .clone_into(&mut paths[cu]);
                 queue.push_back(c);
             }
         }
@@ -210,12 +213,13 @@ fn render(t: &CommandTree, i: i32, paths: &[String], depth: usize, out: &mut Str
         .redirect
         .map(|r| format!(" -> {}", paths[usize::try_from(r).expect("index")]))
         .unwrap_or_default();
-    out.push_str(&format!(
-        "{}{kind} executable={} restricted={}{redirect}\n",
+    let _ = writeln!(
+        out,
+        "{}{kind} executable={} restricted={}{redirect}",
         "  ".repeat(depth),
         n.executable,
         n.restricted
-    ));
+    );
     for &c in &n.children {
         render(t, c, paths, depth + 1, out);
     }
@@ -279,7 +283,7 @@ fn player_tree_matches_vanilla() {
     }
 }
 
-fn tooltip_key(c: &Option<Component>) -> Option<String> {
+fn tooltip_key(c: Option<&Component>) -> Option<String> {
     match c.as_ref().map(|c| &c.content) {
         Some(Content::Translatable { key, .. }) => Some(key.clone()),
         Some(Content::Text(t)) => Some(t.clone()),
@@ -301,7 +305,7 @@ fn answer(p: &CommandSuggestions, only: Option<&[&str]>) -> Answer {
         .suggestions
         .iter()
         .filter(|s| only.is_none_or(|o| o.contains(&s.text.as_str())))
-        .map(|s| (s.text.clone(), tooltip_key(&s.tooltip)))
+        .map(|s| (s.text.clone(), tooltip_key(s.tooltip.as_ref())))
         .collect();
     (p.start, p.length, list)
 }

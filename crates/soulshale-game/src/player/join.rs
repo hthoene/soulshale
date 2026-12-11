@@ -291,6 +291,10 @@ pub struct InfoEntry {
 
 /// `ClientboundPlayerInfoUpdatePacket.createPlayerInitializing`.
 pub fn player_info_add<'a>(players: impl IntoIterator<Item = &'a InfoEntry>) -> PlayerInfoUpdate {
+    #[allow(
+        clippy::wildcard_imports,
+        reason = "the flag constants of this module, named like in Vanilla"
+    )]
     use info_action::*;
     PlayerInfoUpdate {
         actions: ADD_PLAYER

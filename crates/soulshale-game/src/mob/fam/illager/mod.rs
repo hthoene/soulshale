@@ -855,6 +855,10 @@ impl FamilyHooks for Hooks {
     // --- Goals ------------------------------------------------------------------------
 
     fn goal_flags(g: &Goal) -> u8 {
+        #[allow(
+            clippy::wildcard_imports,
+            reason = "the flag constants of this module, named like in Vanilla"
+        )]
         use goals::flag::*;
         match g {
             Goal::Idle | Goal::Spell(_) => 0,

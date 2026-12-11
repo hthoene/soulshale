@@ -563,7 +563,7 @@ fn set_item(
     env: &mut Env<'_>,
     cx: &mut MobContext,
     id: EntityId,
-    stack: ItemStack,
+    stack: &ItemStack,
 ) {
     let Some(DecorData::Frame(f)) = ents.decor_mut(id).map(|d| &mut d.data) else {
         return;
@@ -596,7 +596,7 @@ pub fn held_item(ents: &Entities, id: EntityId) -> Option<&ItemStack> {
 
 /// `ItemFrame.getSlot(0).set` from a command (`/item`, `/loot`): the frame holds one of
 /// `stack`. Its sound and comparator update are left out. Whether `id` is a frame.
-pub fn set_frame_item(ents: &mut Entities, id: EntityId, stack: ItemStack) -> bool {
+pub fn set_frame_item(ents: &mut Entities, id: EntityId, stack: &ItemStack) -> bool {
     let Some(DecorData::Frame(f)) = ents.decor_mut(id).map(|d| &mut d.data) else {
         return false;
     };
@@ -668,7 +668,7 @@ fn drop_frame_item(
     if fixed {
         return;
     }
-    set_item(ents, env, cx, id, ItemStack::EMPTY);
+    set_item(ents, env, cx, id, &ItemStack::EMPTY);
     if !env.rules.bool(crate::survival::rules::Rule::ENTITY_DROPS) {
         if caused_by.is_none() {
             remove_framed_map(level, ents, id, &stack);
@@ -802,7 +802,7 @@ pub fn interact_frame(
             // `InteractionResult.FAIL`.
             return Interaction::Consume;
         }
-        set_item(ents, env, cx, id, held);
+        set_item(ents, env, cx, id, &held);
         game_event(
             cx,
             ents,
@@ -962,9 +962,9 @@ pub(crate) fn attached_pos(tag: &Compound, pos: Vec3) -> BlockPos {
 
 /// `Painting.addAdditionalSaveData`.
 pub fn save_painting(p: &Painting, out: &mut Compound) {
+    use soulshale_protocol::components_nbt::RegistryNames;
     out.insert("facing", data_2d(p.attached.direction) as i8);
     out.insert("block_pos", super::block_pos_tag(p.attached.pos));
-    use soulshale_protocol::components_nbt::RegistryNames;
     if let Some(name) = soulshale_protocol::item::InstalledRegistries
         .entry_name("minecraft:painting_variant", p.variant as usize)
     {

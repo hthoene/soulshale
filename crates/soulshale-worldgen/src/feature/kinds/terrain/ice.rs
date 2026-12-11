@@ -1,6 +1,7 @@
 //! Ice and snow features: `BlueIceFeature`, `IcebergFeature`, `SpikeFeature` and
 //! `SnowAndFreezeFeature` (`freeze_top_layer`).
 
+use soulshale_base::jcast;
 use std::f64::consts::PI;
 
 use serde_json::Value;
@@ -169,9 +170,10 @@ impl FeatureType for IcebergFeature {
                 while y_off > -under_water_height {
                     let new_a = if is_ellipse {
                         ceil_f(
-                            a as f32
+                            jcast::i2f(a)
                                 * (1.0
-                                    - (y_off * y_off) as f32 / (under_water_height as f32 * 8.0)),
+                                    - jcast::i2f(y_off * y_off)
+                                        / (jcast::i2f(under_water_height) * 8.0)),
                         )
                     } else {
                         a
@@ -402,7 +404,7 @@ fn ellipse_c(y_off: i32, height: i32, shape_ellipse_c: i32) -> i32 {
 
 /// `signedDistanceCircle` around the origin.
 fn signed_distance_circle<R: RandomSource>(xo: i32, zo: i32, radius: i32, random: &mut R) -> f64 {
-    let off = 10.0 * clamp_f(random.next_float(), 0.2, 0.8) / radius as f32;
+    let off = 10.0 * clamp_f(random.next_float(), 0.2, 0.8) / jcast::i2f(radius);
     let (xo, zo, radius) = (f64::from(xo), f64::from(zo), f64::from(radius));
     f64::from(off) + xo * xo + zo * zo - radius * radius
 }
@@ -432,28 +434,29 @@ fn signed_distance_ellipse(
 /// `heightDependentRadiusRound`.
 fn radius_round<R: RandomSource>(random: &mut R, y_off: i32, height: i32, width: i32) -> i32 {
     let k = 3.5 - random.next_float();
-    let mut scale = (1.0 - (y_off * y_off) as f32 / (height as f32 * k)) * width as f32;
+    let mut scale =
+        (1.0 - jcast::i2f(y_off * y_off) / (jcast::i2f(height) * k)) * jcast::i2f(width);
     if height > 15 + random.next_int_bounded(5) {
         let temp_y_off = if y_off < 3 + random.next_int_bounded(6) {
             y_off / 2
         } else {
             y_off
         };
-        scale = (1.0 - temp_y_off as f32 / (height as f32 * k * 0.4)) * width as f32;
+        scale = (1.0 - jcast::i2f(temp_y_off) / (jcast::i2f(height) * k * 0.4)) * jcast::i2f(width);
     }
     ceil_f(scale / 2.0)
 }
 
 /// `heightDependentRadiusEllipse`.
 fn radius_ellipse(y_off: i32, height: i32, width: i32) -> i32 {
-    let scale = (1.0 - (y_off * y_off) as f32 / (height as f32 * 1.0)) * width as f32;
+    let scale = (1.0 - jcast::i2f(y_off * y_off) / (jcast::i2f(height) * 1.0)) * jcast::i2f(width);
     ceil_f(scale / 2.0)
 }
 
 /// `heightDependentRadiusSteep`.
 fn radius_steep<R: RandomSource>(random: &mut R, y_off: i32, height: i32, width: i32) -> i32 {
     let k = 1.0 + random.next_float() / 2.0;
-    let scale = (1.0 - y_off as f32 / (height as f32 * k)) * width as f32;
+    let scale = (1.0 - jcast::i2f(y_off) / (jcast::i2f(height) * k)) * jcast::i2f(width);
     ceil_f(scale / 2.0)
 }
 
@@ -537,12 +540,12 @@ impl FeatureType for SpikeFeature {
         }
 
         for y_off in 0..height {
-            let scale = (1.0 - y_off as f32 / height as f32) * width as f32;
+            let scale = (1.0 - jcast::i2f(y_off) / jcast::i2f(height)) * jcast::i2f(width);
             let new_width = ceil_f(scale);
             for xo in -new_width..=new_width {
-                let dx = xo.abs() as f32 - 0.25;
+                let dx = jcast::i2f(xo.abs()) - 0.25;
                 for zo in -new_width..=new_width {
-                    let dz = zo.abs() as f32 - 0.25;
+                    let dz = jcast::i2f(zo.abs()) - 0.25;
                     let inside = xo == 0 && zo == 0 || dx * dx + dz * dz <= scale * scale;
                     if !inside {
                         continue;

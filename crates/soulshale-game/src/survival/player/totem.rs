@@ -10,7 +10,7 @@ pub(super) fn use_totem(
     player: &mut PlayerData,
     env: &mut Env<'_>,
     slot: crate::item::EquipmentSlot,
-    effects: Vec<crate::consumable::ConsumeEffect>,
+    effects: &[crate::consumable::ConsumeEffect],
 ) {
     let index = match slot {
         crate::item::EquipmentSlot::OffHand => crate::inventory::OFFHAND,
@@ -60,7 +60,7 @@ pub(super) fn use_totem(
         let mut rolls = rolls.into_iter();
         let mut roll = || rolls.next().unwrap_or(0.0);
         crate::totem::apply_effects(
-            &effects,
+            effects,
             soulshale_data::entity::ids::PLAYER,
             &mut host,
             &mut roll,
@@ -117,7 +117,7 @@ pub(super) fn save(
     revive: bool,
 ) -> bool {
     match hand {
-        Some((slot, effects)) => use_totem(entity, player, env, slot, effects),
+        Some((slot, effects)) => use_totem(entity, player, env, slot, &effects),
         None if revive => set_health(entity, &mut player.survival, 1.0),
         None => return false,
     }

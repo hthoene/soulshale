@@ -1,6 +1,7 @@
 //! `MonsterRoomFeature`: the dungeon with a spawner and up to two loot chests.
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockState, ids};
@@ -125,7 +126,7 @@ impl FeatureType for MonsterRoomFeature {
         if is(level.block(origin), ids::SPAWNER)
             && let Some(spawner) = level.block_entity_mut(origin)
         {
-            let mob = MOBS[random.next_int_bounded(MOBS.len() as i32) as usize];
+            let mob = MOBS[jcast::index(random.next_int_bounded(jcast::len(MOBS.len())))];
             set_spawner_entity_id(spawner, mob);
         }
         true
@@ -149,22 +150,21 @@ fn reorient(level: &WorldGenRegion<'_>, pos: BlockPos, state: BlockState) -> Blo
             solid_neighbour = Some(direction);
         }
     }
-    let facing = match solid_neighbour {
-        Some(direction) => direction.opposite(),
-        None => {
-            let solid = |d: Direction| is_solid_render(level.block(pos.relative(d)));
-            let mut lock = horizontal_facing(state).unwrap_or(Direction::North);
-            if solid(lock) {
-                lock = lock.opposite();
-            }
-            if solid(lock) {
-                lock = clockwise(lock);
-            }
-            if solid(lock) {
-                lock = lock.opposite();
-            }
-            lock
+    let facing = if let Some(direction) = solid_neighbour {
+        direction.opposite()
+    } else {
+        let solid = |d: Direction| is_solid_render(level.block(pos.relative(d)));
+        let mut lock = horizontal_facing(state).unwrap_or(Direction::North);
+        if solid(lock) {
+            lock = lock.opposite();
         }
+        if solid(lock) {
+            lock = clockwise(lock);
+        }
+        if solid(lock) {
+            lock = lock.opposite();
+        }
+        lock
     };
     state
         .with("facing", direction_name(facing))

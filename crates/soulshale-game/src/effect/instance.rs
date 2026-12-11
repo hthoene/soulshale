@@ -144,6 +144,7 @@ impl EffectInstance {
     }
 
     /// `withScaledDuration(scale)`: at least one tick.
+    #[must_use]
     pub fn with_scaled_duration(&self, scale: f32) -> EffectInstance {
         let mut copy = self.copy_details();
         let d = self.map_duration(|d| ((d as f32 * scale).floor() as i32).max(1));

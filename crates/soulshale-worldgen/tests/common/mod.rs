@@ -5,6 +5,11 @@
 //! jar instead of downloading it. Goldens are recorded by `cargo xtask golden regen`.
 
 #![allow(dead_code, reason = "shared by several test crates; each uses a part")]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "test data: golden counts, indices and hashes fit the target types"
+)]
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -122,5 +127,5 @@ pub fn f32_bits(v: &Value) -> f32 {
 
 /// A double stored as its bit pattern in a golden.
 pub fn f64_bits(v: &Value) -> f64 {
-    f64::from_bits(v.as_i64().expect("double bits") as u64)
+    f64::from_bits(v.as_i64().expect("double bits").cast_unsigned())
 }

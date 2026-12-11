@@ -201,7 +201,7 @@ fn kept_facts_give_the_same_paths() {
         for round in 0..60 {
             if round % 20 == 19 {
                 // Some blocks change: a new read epoch.
-                for _ in 0..1 + 199 * (world % 3) {
+                for _ in 0..=199 * (world % 3) {
                     let i = usize::try_from(random.next_int_bounded(48 * 48 * 16)).unwrap_or(0);
                     blocks.blocks[i] = if blocks.blocks[i].is_air() {
                         ids::WATER.default_state()
@@ -238,7 +238,7 @@ fn kept_facts_give_the_same_paths() {
             mob.can_open_doors = round % 5 == 0;
             mob.can_walk_over_fences = round % 7 == 0;
             mob.max_up_step = if round % 6 == 0 { 1.0 } else { 0.6 };
-            let targets: Vec<BlockPos> = (0..1 + round % 2)
+            let targets: Vec<BlockPos> = (0..=round % 2)
                 .map(|_| {
                     BlockPos::new(
                         coord(&mut random),

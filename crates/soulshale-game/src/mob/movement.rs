@@ -386,14 +386,14 @@ fn in_powder_snow(t: &Tick<'_, '_>) -> bool {
 /// `BreathAirGoal.findAirPosition`: the first block of the column (and its four sides) up to
 /// 8 above that gives air, else 8 above.
 fn find_air_position(t: &mut Tick<'_, '_>) {
+    // `BlockPos.neighborColumn`: the column, then north, east, south and west of it.
+    const STEPS: [(i32, i32); 5] = [(0, 0), (0, -1), (1, 0), (0, 1), (-1, 0)];
     let b = t.block_pos();
     let p = t.pos();
     let gives_air = |state: BlockState| {
         (state.fluid_state().is_empty() || state.block() == ids::BUBBLE_COLUMN)
             && super::path::is_pathfindable_land(state)
     };
-    // `BlockPos.neighborColumn`: the column, then north, east, south and west of it.
-    const STEPS: [(i32, i32); 5] = [(0, 0), (0, -1), (1, 0), (0, 1), (-1, 0)];
     let mut dest = None;
     'search: for (dx, dz) in STEPS {
         for y in b.y..=b.y + 8 {

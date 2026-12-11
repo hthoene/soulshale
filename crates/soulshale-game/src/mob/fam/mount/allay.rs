@@ -2,6 +2,7 @@
 //! one slot inventory and bring them to the player (or a liked note block), heal over time,
 //! dance and duplicate with amethyst shards. Their brain is in [`super::ai`].
 
+use soulshale_base::jcast;
 use soulshale_base::{BlockPos, SectionPos, Vec3};
 use soulshale_nbt::{Compound, List, Tag};
 use soulshale_world::entity::EntityId;
@@ -142,7 +143,7 @@ pub fn after_tick(t: &mut Tick<'_, '_>) {
     let old = a.listener_section.replace(section);
     for (kind, radius) in [
         (EntityListener::Vibration, VIBRATION_RANGE),
-        (EntityListener::Jukebox, JUKEBOX_RADIUS as i32),
+        (EntityListener::Jukebox, jcast::d2i(JUKEBOX_RADIUS)),
     ] {
         let listener = |section| Listener::Entity {
             id,
@@ -250,15 +251,10 @@ pub(crate) fn handle_game_event(
         .as_deref()
         .and_then(|b| b.pos(crate::mob::brain::MemoryType::LikedNoteblockPosition))
     {
-        let here = level
-            .entities
-            .store
-            .get(id)
-            .map(|e| {
-                let p = e.pos();
-                BlockPos::containing(p.x, p.y, p.z)
-            })
-            .unwrap_or(liked);
+        let here = level.entities.store.get(id).map_or(liked, |e| {
+            let p = e.pos();
+            BlockPos::containing(p.x, p.y, p.z)
+        });
         let chessboard = (liked.x - here.x)
             .abs()
             .max((liked.y - here.y).abs())
@@ -272,7 +268,7 @@ pub(crate) fn handle_game_event(
     }
     let time = level.game_time();
     let projectile_owner = sculk_vibration::event_projectile_owner(level, context);
-    let distance = source.distance_to_sqr(destination).sqrt() as f32;
+    let distance = jcast::d2f(source.distance_to_sqr(destination).sqrt());
     let Some(m) = level.entities.mob_mut(id) else {
         return;
     };

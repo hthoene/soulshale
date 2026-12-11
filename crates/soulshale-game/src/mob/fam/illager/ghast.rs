@@ -1,5 +1,6 @@
 //! Ghasts: floating around, shooting large fireballs, dying to reflected ones.
 
+use soulshale_base::jcast;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 use soulshale_base::{Aabb, BlockPos, Vec3};
 use soulshale_chunk::HeightmapKind;
@@ -69,11 +70,13 @@ pub fn face_movement_direction(t: &mut Tick<'_, '_>) {
     let y_rot = match t.target().and_then(|id| t.other(id)) {
         None => {
             let v = t.velocity();
-            Some(-(soulshale_base::math::atan2(v.x, v.z) as f32) * (180.0 / std::f32::consts::PI))
+            Some(
+                -jcast::d2f(soulshale_base::math::atan2(v.x, v.z)) * (180.0 / std::f32::consts::PI),
+            )
         }
         Some(o) if o.pos.distance_to_sqr(p) < 4096.0 => {
             let (xd, zd) = (o.pos.x - p.x, o.pos.z - p.z);
-            Some(-(soulshale_base::math::atan2(xd, zd) as f32) * (180.0 / std::f32::consts::PI))
+            Some(-jcast::d2f(soulshale_base::math::atan2(xd, zd)) * (180.0 / std::f32::consts::PI))
         }
         Some(_) => None,
     };

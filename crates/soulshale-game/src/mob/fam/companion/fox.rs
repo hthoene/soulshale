@@ -78,6 +78,10 @@ pub enum Goal {
 }
 
 pub fn flags(g: &Goal) -> u8 {
+    #[allow(
+        clippy::wildcard_imports,
+        reason = "the flag constants of this module, named like in Vanilla"
+    )]
     use flag::*;
     match g {
         Goal::Float => JUMP,

@@ -255,12 +255,14 @@ impl ActivitySpec {
     }
 
     /// Adds requirements (`conditions`).
+    #[must_use]
     pub fn requires(mut self, requirements: &[(MemoryType, MemoryStatus)]) -> ActivitySpec {
         self.requirements.extend_from_slice(requirements);
         self
     }
 
     /// Adds memories to erase when the activity stops.
+    #[must_use]
     pub fn erases(mut self, memories: &[MemoryType]) -> ActivitySpec {
         self.erase_when_stopped.extend_from_slice(memories);
         self

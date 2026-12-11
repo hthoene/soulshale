@@ -1,6 +1,7 @@
 //! `StructurePlaceSettings` and the random sources template placement reads.
 
 use soulshale_base::BlockPos;
+use soulshale_base::jcast;
 use soulshale_base::math::get_seed;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 
@@ -201,6 +202,6 @@ impl<'p> StructurePlaceSettings<'p> {
         }
         let size = i32::try_from(palettes.len()).ok()?;
         let index = self.random(pos, placement).next_int(size);
-        palettes.get(index as usize)
+        palettes.get(jcast::index(index))
     }
 }

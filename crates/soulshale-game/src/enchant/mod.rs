@@ -8,6 +8,7 @@ pub mod location;
 pub mod world;
 
 pub use effects::*;
+use soulshale_base::jcast;
 
 use std::collections::HashMap;
 
@@ -160,10 +161,10 @@ impl LevelValue {
                 .and_then(|i| values.get(i))
                 .copied()
                 .unwrap_or_else(|| fallback.calculate(level)),
-            LevelValue::Exponent(base, power) => soulshale_base::jmath::pow(
+            LevelValue::Exponent(base, power) => jcast::d2f(soulshale_base::jmath::pow(
                 f64::from(base.calculate(level)),
                 f64::from(power.calculate(level)),
-            ) as f32,
+            )),
         }
     }
 }
@@ -970,6 +971,7 @@ mod provider_tests {
         // An unknown provider does nothing.
         let mut stack = ItemStack::new(axe, 1);
         e.enchant_from_provider(&mut stack, "minecraft:none", 0.0, &mut random);
-        assert!(crate::item::enchantments(&stack).is_empty());
+        let got = &crate::item::enchantments(&stack);
+        assert!(got.is_empty(), "{got:?}");
     }
 }

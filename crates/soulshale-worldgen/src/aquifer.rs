@@ -11,6 +11,7 @@
 //! whether a value comes from a cache or is computed anew, the calls here happen in exactly
 //! Vanilla's order with the context of the chunk.
 
+use soulshale_base::jcast;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rustc_hash::FxHashMap;
@@ -522,7 +523,7 @@ impl NoiseBasedAquifer {
         let min_grid_z = grid_z(volume.min_z + -5);
         let max_grid_z = grid_z(volume.max_z() + -5) + 1;
         let grid_size_z = max_grid_z - min_grid_z + 1;
-        let total = (grid_size_x * grid_size_y * grid_size_z) as usize;
+        let total = jcast::index(grid_size_x * grid_size_y * grid_size_z);
         let mut aquifer = Self {
             functions,
             positional,
@@ -680,7 +681,7 @@ impl NoiseBasedAquifer {
         let x = grid_x - self.min_grid_x;
         let y = grid_y - self.min_grid_y;
         let z = grid_z - self.min_grid_z;
-        ((y * self.grid_size_z + z) * self.grid_size_x + x) as usize
+        jcast::index((y * self.grid_size_z + z) * self.grid_size_x + x)
     }
 
     #[inline]
@@ -990,9 +991,7 @@ impl NoiseBasedAquifer {
                     let spaced_z = z_anchor + z1;
                     let index = self.index(spaced_x, spaced_y, spaced_z);
                     let existing = self.location_cache[index];
-                    let location = if existing != NO_LOCATION {
-                        existing
-                    } else {
+                    let location = if existing == NO_LOCATION {
                         let mut random = self.positional.at(spaced_x, spaced_y, spaced_z);
                         let lx = from_grid_x(spaced_x, random.next_int_bounded(10));
                         let ly = from_grid_y(spaced_y, random.next_int_bounded(9));
@@ -1000,6 +999,8 @@ impl NoiseBasedAquifer {
                         let location = BlockPos::new(lx, ly, lz).as_long();
                         self.location_cache[index] = location;
                         location
+                    } else {
+                        existing
                     };
                     let pos = BlockPos::from_long(location);
                     self.anchor_slots[slot].1[cell] = (pos.x, pos.y, pos.z, index);

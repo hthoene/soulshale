@@ -366,6 +366,10 @@ impl Level {
     /// entity's kind is not modelled, or with `strict` a passenger's (the caller discards what
     /// was created). Without `strict` such passengers are left out, as Vanilla drops entities
     /// it cannot load.
+    #[allow(
+        clippy::option_option,
+        reason = "None: absent; Some(None): present but empty, like Vanilla's optional of an optional"
+    )]
     fn load_with_passengers(
         &mut self,
         mut nbt: Compound,
@@ -725,10 +729,10 @@ impl Level {
                 "block_state",
                 super::block_entity::write_state_codec(data.state),
             );
-            if data.explosion_power != 4.0 {
-                nbt.insert("explosion_power", data.explosion_power);
-            } else {
+            if data.explosion_power == 4.0 {
                 nbt.remove("explosion_power");
+            } else {
+                nbt.insert("explosion_power", data.explosion_power);
             }
             if let Some(owner) = data.owner.and_then(|o| self.entities.store.get(o)) {
                 nbt.insert("owner", uuid_tag(owner.uuid()));
@@ -794,15 +798,13 @@ impl Level {
             return;
         };
         let stored = c.poi.as_deref().and_then(|bytes| {
-            match soulshale_nbt::read::read_network(
-                &mut &bytes[..],
-                &mut Budget::record(bytes.len()),
-            ) {
-                Ok(Some(Tag::Compound(root))) => Some(root),
-                _ => {
-                    log::warn!("Unreadable POI of chunk {}, {}", chunk.x, chunk.z);
-                    None
-                }
+            if let Ok(Some(Tag::Compound(root))) =
+                soulshale_nbt::read::read_network(&mut &bytes[..], &mut Budget::record(bytes.len()))
+            {
+                Some(root)
+            } else {
+                log::warn!("Unreadable POI of chunk {}, {}", chunk.x, chunk.z);
+                None
             }
         });
         let min = c.chunk.min_section();
@@ -1027,6 +1029,10 @@ pub fn load_detached(
 #[allow(
     clippy::too_many_lines,
     reason = "one branch per stored entity family, in Vanilla's type order"
+)]
+#[allow(
+    clippy::option_option,
+    reason = "None: absent; Some(None): present but empty, like Vanilla's optional of an optional"
 )]
 fn create_entity_in(
     ents: &mut crate::entities::Entities,

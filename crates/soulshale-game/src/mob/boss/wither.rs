@@ -93,9 +93,7 @@ fn state_mut(m: &mut MobData) -> Option<&mut State> {
 /// Whether an entity type is in `#wither_friends` (`#undead`: `#skeletons`, `#zombies`, the
 /// wither and the phantom).
 pub fn is_wither_friend(kind: soulshale_data::entity::EntityTypeId) -> bool {
-    if let Some(b) = crate::entity_tags::has(kind, crate::entity_tags::bit::WITHER_FRIENDS) {
-        return b;
-    }
+    static IDS: OnceLock<Vec<u16>> = OnceLock::new();
     // Without data packs: Vanilla's tag.
     const FRIENDS: [&str; 17] = [
         "minecraft:skeleton",
@@ -116,7 +114,9 @@ pub fn is_wither_friend(kind: soulshale_data::entity::EntityTypeId) -> bool {
         "minecraft:wither",
         "minecraft:phantom",
     ];
-    static IDS: OnceLock<Vec<u16>> = OnceLock::new();
+    if let Some(b) = crate::entity_tags::has(kind, crate::entity_tags::bit::WITHER_FRIENDS) {
+        return b;
+    }
     IDS.get_or_init(|| {
         FRIENDS
             .iter()

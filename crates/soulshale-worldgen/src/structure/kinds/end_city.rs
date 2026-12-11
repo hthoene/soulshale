@@ -658,6 +658,10 @@ fn is_in_spawnable_bounds(pos: BlockPos) -> bool {
 ///
 /// The frame's position is the centre of its bounding box (`ItemFrame.createBoundingBox`): the
 /// block's centre moved 0.46875 against `direction`, towards the wall it hangs on.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
+)]
 fn elytra_item_frame(pos: BlockPos, direction: Direction) -> Compound {
     const SHIFT_TO_BLOCK_WALL: f64 = 0.46875;
     let [dx, _, dz] = direction.normal();

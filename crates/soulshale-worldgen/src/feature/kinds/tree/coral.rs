@@ -4,6 +4,7 @@
 //! every block of the shape; there is no shared coral base class any more.
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction};
 
@@ -38,7 +39,7 @@ impl FeatureType for CoralTreeFeature {
         let branches = ctx.random.next_int_bounded(3) + 2;
         let mut directions = HORIZONTAL;
         shuffle(&mut directions, ctx.random);
-        for &branch_direction in &directions[..branches as usize] {
+        for &branch_direction in &directions[..jcast::index(branches)] {
             let mut pos = trunk_top.relative(branch_direction);
             let branch_height = ctx.random.next_int_bounded(5) + 2;
             let mut segment_length = 0;
@@ -83,7 +84,7 @@ impl FeatureType for CoralClawFeature {
             counter_clockwise(claw_direction),
         ];
         shuffle(&mut possible, ctx.random);
-        for &branch_direction in &possible[..branches as usize] {
+        for &branch_direction in &possible[..jcast::index(branches)] {
             let mut pos = origin;
             let sideways_length = ctx.random.next_int_bounded(2) + 1;
             pos = pos.relative(branch_direction);
@@ -92,7 +93,7 @@ impl FeatureType for CoralClawFeature {
             } else {
                 pos = pos.offset(0, 1, 0);
                 let choices = [branch_direction, Direction::Up];
-                let segment = choices[ctx.random.next_int_bounded(2) as usize];
+                let segment = choices[jcast::index(ctx.random.next_int_bounded(2))];
                 (segment, ctx.random.next_int_bounded(3) + 3)
             };
             let mut i = 0;

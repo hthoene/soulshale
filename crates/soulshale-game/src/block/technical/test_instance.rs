@@ -112,6 +112,7 @@ impl Data {
     }
 
     /// `withStatus`: clears the error.
+    #[must_use]
     pub fn with_status(&self, status: Status) -> Data {
         Data {
             status,
@@ -121,6 +122,7 @@ impl Data {
     }
 
     /// `withError`: finished with an error.
+    #[must_use]
     pub fn with_error(&self, error: Component) -> Data {
         Data {
             status: Status::Finished,
@@ -228,6 +230,7 @@ impl BlockBox {
     }
 
     /// `inflatedBy(amount)`.
+    #[must_use]
     pub fn inflated(self, amount: i32) -> BlockBox {
         BlockBox {
             min: BlockPos::new(

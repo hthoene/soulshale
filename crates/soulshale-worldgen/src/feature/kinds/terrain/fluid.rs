@@ -1,6 +1,7 @@
 //! Fluid related features: `LakeFeature`, `SpringFeature` and `UnderwaterMagmaFeature`.
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockState, flags as state_flags, ids};
@@ -37,7 +38,7 @@ struct LakeGrid([bool; 2048]);
 impl LakeGrid {
     #[inline]
     fn get(&self, x: i32, z: i32, y: i32) -> bool {
-        self.0[((x * 16 + z) * 8 + y) as usize]
+        self.0[jcast::index((x * 16 + z) * 8 + y)]
     }
 
     /// Whether a cell outside the lake touches the lake (the `check` of `place`).
@@ -89,7 +90,7 @@ impl FeatureType for LakeFeature {
                         let yd = (f64::from(yy) - yp) / (yr / 2.0);
                         let zd = (f64::from(zz) - zp) / (zr / 2.0);
                         if xd * xd + yd * yd + zd * zd < 1.0 {
-                            grid.0[((xx * 16 + zz) * 8 + yy) as usize] = true;
+                            grid.0[jcast::index((xx * 16 + zz) * 8 + yy)] = true;
                         }
                     }
                 }
@@ -204,6 +205,13 @@ impl FeatureType for SpringFeature {
     }
 
     fn place(&self, ctx: &mut FeatureContext<'_, '_>, origin: BlockPos) -> bool {
+        const SIDES: [Direction; 5] = [
+            Direction::West,
+            Direction::East,
+            Direction::North,
+            Direction::South,
+            Direction::Down,
+        ];
         let level = &mut *ctx.level;
         let valid = |pos: BlockPos| self.valid_blocks.contains(level.block(pos));
         if !valid(origin.relative(Direction::Up)) {
@@ -216,19 +224,12 @@ impl FeatureType for SpringFeature {
         if !current.is_air() && !self.valid_blocks.contains(current) {
             return false;
         }
-        const SIDES: [Direction; 5] = [
-            Direction::West,
-            Direction::East,
-            Direction::North,
-            Direction::South,
-            Direction::Down,
-        ];
         let rocks = SIDES.iter().filter(|&&d| valid(origin.relative(d))).count();
         let holes = SIDES
             .iter()
             .filter(|&&d| level.is_empty_block(origin.relative(d)))
             .count();
-        if rocks as i32 == self.rock_count && holes as i32 == self.hole_count {
+        if jcast::len(rocks) == self.rock_count && jcast::len(holes) == self.hole_count {
             level.set_block(origin, self.state.block_state(), flags::CLIENTS);
             schedule_fluid_tick(level, origin, self.state);
             return true;

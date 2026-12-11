@@ -549,14 +549,14 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
         let ya = f64::from(movement.y as f32);
         fall_distance -= ya;
     }
-    let on_ground = if fall_speed != 0.0 {
-        below
-    } else {
+    let on_ground = if fall_speed == 0.0 {
         level
             .entities
             .store
             .get(id)
             .is_some_and(|e| e.flags().contains(EntityFlags::ON_GROUND))
+    } else {
+        below
     };
     let landed = on_ground && fall_distance > 0.0;
     if on_ground {

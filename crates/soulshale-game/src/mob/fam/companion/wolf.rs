@@ -186,6 +186,7 @@ pub fn apply_taming_side_effects(m: &mut MobData) {
 }
 
 fn sound_set(m: &MobData, sound: &str) -> &'static str {
+    static TABLE: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     if let Some(s) = variants::sound(
         variants::SoundVariant::Wolf,
         st(m).sound_variant,
@@ -200,7 +201,6 @@ fn sound_set(m: &MobData, sound: &str) -> &'static str {
         .copied()
         .unwrap_or("classic");
     let baby = m.baby;
-    static TABLE: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     let table = TABLE.get_or_init(|| {
         let mut out = Vec::new();
         for v in SOUND_NAMES {
@@ -352,10 +352,8 @@ pub fn hurt_filter(h: &mut Hurt<'_, '_>, amount: f32) -> Option<f32> {
             3
         } else if f < 0.69 {
             2
-        } else if f < 0.95 {
-            1
         } else {
-            0
+            i32::from(f < 0.95)
         }
     };
     if broke {

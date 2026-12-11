@@ -1139,18 +1139,7 @@ fn stop_holding_off_hand(t: &mut Tick<'_, '_>, bartering: bool) {
         wants: |_, _| true,
         preferred_weapon: None,
     };
-    if !t.mob_ref().baby {
-        let currency = is_barter_currency(t.mob_ref(), &stack);
-        if bartering && currency {
-            let items = barter_items(t);
-            throw_items_to_player_or_random(t, items);
-        } else if !currency {
-            let equipped = equipment::equip_item_if_possible(t, &stack, &rules);
-            if equipped.is_empty() {
-                put_in_inventory(t, stack);
-            }
-        }
-    } else {
+    if t.mob_ref().baby {
         let equipped = equipment::equip_item_if_possible(t, &stack, &rules);
         if equipped.is_empty() {
             let main = t.mob_ref().equipment.get(EquipmentSlot::MainHand).clone();
@@ -1164,6 +1153,17 @@ fn stop_holding_off_hand(t: &mut Tick<'_, '_>, bartering: bool) {
             m.equipment.set_guaranteed_drop(EquipmentSlot::MainHand);
             m.persistent = true;
             equipment::broadcast(t);
+        }
+    } else {
+        let currency = is_barter_currency(t.mob_ref(), &stack);
+        if bartering && currency {
+            let items = barter_items(t);
+            throw_items_to_player_or_random(t, items);
+        } else if !currency {
+            let equipped = equipment::equip_item_if_possible(t, &stack, &rules);
+            if equipped.is_empty() {
+                put_in_inventory(t, stack);
+            }
         }
     }
 }

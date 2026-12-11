@@ -1,6 +1,7 @@
 //! Structure placement (`world/level/levelgen/structure/placement`): which chunks may hold a
 //! start of a structure set.
 
+use soulshale_base::jcast;
 use std::sync::OnceLock;
 
 use serde_json::Value;
@@ -76,7 +77,10 @@ impl FrequencyReductionMethod {
                 let mut random = WorldgenRandom::new(0);
                 random.random.set_seed(i64::from(cx ^ (cz << 4)) ^ seed);
                 random.random.next_int();
-                random.random.next_int_bounded((1.0 / probability) as i32) == 0
+                random
+                    .random
+                    .next_int_bounded(jcast::f2i(1.0 / probability))
+                    == 0
             }
             Self::LegacyType2 => {
                 let mut random = WorldgenRandom::new(0);
@@ -299,7 +303,7 @@ impl Spreading {
                 for (o, v) in out.iter_mut().zip(offset) {
                     *o = v
                         .as_i64()
-                        .map(|v| v as i32)
+                        .map(jcast::l2i)
                         .ok_or_else(|| Error::new("locate_offset is not a vector"))?;
                 }
                 out
@@ -347,5 +351,5 @@ pub(crate) fn java_round(value: f64) -> i32 {
     } else {
         floor
     };
-    rounded as i64 as i32
+    jcast::l2i(jcast::d2l(rounded))
 }

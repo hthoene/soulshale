@@ -463,6 +463,10 @@ mod tests {
         EntityId::from_raw(RawKey::from_bits(1 << 32 | n).expect("live key"))
     }
 
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "same signature as its siblings; Vanilla's counterpart may return null"
+    )]
     fn named(name: &str) -> Option<AttackerName> {
         Some(AttackerName {
             name: Component::text(name),

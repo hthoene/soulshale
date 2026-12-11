@@ -4,10 +4,17 @@
 //! ground level delta and junctions).
 //! The decoration areas of `structure_decoration.json` centred on jigsaw structures must match
 //! Vanilla block for block.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "test data: golden counts, indices and hashes fit the target types"
+)]
 
 mod common;
 
+use soulshale_base::jcast;
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
 use std::sync::Mutex;
 
 use serde_json::{Value, json};
@@ -160,8 +167,8 @@ fn jigsaw_starts_match_vanilla() {
             .entry((
                 start["w"].as_u64().expect("world") as usize,
                 ChunkPos::new(
-                    start["chunk"][0].as_i64().expect("x") as i32,
-                    start["chunk"][1].as_i64().expect("z") as i32,
+                    jcast::l2i(start["chunk"][0].as_i64().expect("x")),
+                    jcast::l2i(start["chunk"][1].as_i64().expect("z")),
                 ),
             ))
             .or_default()
@@ -175,8 +182,8 @@ fn jigsaw_starts_match_vanilla() {
         }
         let w = start["w"].as_u64().expect("world") as usize;
         let chunk = ChunkPos::new(
-            start["chunk"][0].as_i64().expect("x") as i32,
-            start["chunk"][1].as_i64().expect("z") as i32,
+            jcast::l2i(start["chunk"][0].as_i64().expect("x")),
+            jcast::l2i(start["chunk"][1].as_i64().expect("z")),
         );
         let structure = start["structure"].as_str().expect("structure").to_owned();
         expected.entry((w, chunk)).or_default().insert(
@@ -198,7 +205,7 @@ fn jigsaw_starts_match_vanilla() {
             .as_array()
             .expect("area")
             .iter()
-            .map(|v| v.as_i64().expect("int") as i32)
+            .map(|v| jcast::l2i(v.as_i64().expect("int")))
             .collect();
         let mut chunks = Vec::new();
         for z in area[1]..area[1] + area[3] {
@@ -208,8 +215,8 @@ fn jigsaw_starts_match_vanilla() {
         }
         for chunk in world["chunks"].as_array().expect("chunks") {
             chunks.push(ChunkPos::new(
-                chunk[0].as_i64().expect("x") as i32,
-                chunk[1].as_i64().expect("z") as i32,
+                jcast::l2i(chunk[0].as_i64().expect("x")),
+                jcast::l2i(chunk[1].as_i64().expect("z")),
             ));
         }
         let actual: Mutex<Vec<(ChunkPos, BTreeMap<String, Start>)>> = Mutex::new(Vec::new());
@@ -426,7 +433,7 @@ impl Snapshot {
         });
         let mut post_processing = vec![(0_i64, 0_i64); chunk.sections().len()];
         for &(x, y, z) in chunk.post_processing() {
-            let packed = ((x & 15) | ((y & 15) << 4) | ((z & 15) << 8)) as i16;
+            let packed = jcast::i2s((x & 15) | ((y & 15) << 4) | ((z & 15) << 8));
             let entry = &mut post_processing[chunk.section_index(y)];
             entry.0 += 1;
             entry.1 = entry.1.wrapping_mul(31).wrapping_add(i64::from(packed));
@@ -448,7 +455,10 @@ impl Snapshot {
             heightmaps,
             post_processing,
             block_entities,
-            block_ticks: tick_hash(chunk.block_ticks().ticks(), |b| b.name()),
+            block_ticks: tick_hash(
+                chunk.block_ticks().ticks(),
+                soulshale_data::block::BlockId::name,
+            ),
             fluid_ticks: tick_hash(chunk.fluid_ticks().ticks(), |f| {
                 soulshale_data::registry::FLUID.name(f).unwrap_or("")
             }),
@@ -465,9 +475,9 @@ impl Snapshot {
                 .iter()
                 .map(|v| {
                     (
-                        int(&v[0]) as i32,
-                        int(&v[1]) as i32,
-                        int(&v[2]) as i32,
+                        jcast::l2i(int(&v[0])),
+                        jcast::l2i(int(&v[1])),
+                        jcast::l2i(int(&v[2])),
                         v[3].as_str().unwrap_or_default().to_owned(),
                     )
                 })
@@ -481,10 +491,10 @@ impl Snapshot {
     fn diff(&self, expected: &Self, pos: ChunkPos, min_y: i32, out: &mut Vec<Diff>) {
         let at = format!("chunk [{}, {}]", pos.x, pos.z);
         let (x, z) = (pos.min_block_x(), pos.min_block_z());
-        let max_y = min_y + self.sections.len() as i32 * 16 - 1;
+        let max_y = min_y + jcast::len(self.sections.len()) * 16 - 1;
         let column = BoundingBox::new(x, min_y, z, x + 15, max_y, z + 15);
         let section = |index: usize| {
-            let y = min_y + index as i32 * 16;
+            let y = min_y + jcast::len(index) * 16;
             BoundingBox::new(x, y, z, x + 15, y + 15, z + 15)
         };
         for (index, (a, e)) in self.sections.iter().zip(&expected.sections).enumerate() {
@@ -492,7 +502,7 @@ impl Snapshot {
                 out.push(Diff {
                     text: format!(
                         "{at} section {index} (y {}): blocks differ",
-                        min_y + index as i32 * 16
+                        min_y + jcast::len(index) * 16
                     ),
                     region: section(index),
                 });
@@ -628,8 +638,8 @@ fn jigsaw_decoration_matches_vanilla() {
             continue;
         }
         total += 1;
-        let center = ChunkPos::new(int(&area["x"]) as i32, int(&area["z"]) as i32);
-        let min_y = int(&area["min_y"]) as i32;
+        let center = ChunkPos::new(jcast::l2i(int(&area["x"])), jcast::l2i(int(&area["z"])));
+        let min_y = jcast::l2i(int(&area["min_y"]));
         let (jigsaw, other): (Vec<_>, Vec<_>) =
             decorate_area(generator, center, min_y, list(&area["chunks"]))
                 .into_iter()
@@ -670,12 +680,12 @@ fn jigsaw_decoration_matches_vanilla() {
     );
     let mut text = String::new();
     for (label, diffs) in &failures {
-        text += &format!("\n{label}:");
+        let _ = write!(text, "\n{label}:");
         for diff in diffs.iter().take(12) {
-            text += &format!("\n    {diff}");
+            let _ = write!(text, "\n    {diff}");
         }
         if diffs.len() > 12 {
-            text += &format!("\n    ... {} more", diffs.len() - 12);
+            let _ = write!(text, "\n    ... {} more", diffs.len() - 12);
         }
     }
     assert!(
@@ -736,7 +746,7 @@ fn decorate_area(
         }
     }
     generator.generate_biomes(&mut biomes);
-    let at = |dx: i32, dz: i32| ((dz + 3) * 7 + dx + 3) as usize;
+    let at = |dx: i32, dz: i32| jcast::index((dz + 3) * 7 + dx + 3);
     let mut jobs = Vec::new();
     for dz in -2..=2 {
         for dx in -2..=2 {

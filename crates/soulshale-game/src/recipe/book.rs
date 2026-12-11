@@ -238,7 +238,7 @@ impl Book {
                 displays,
                 &meta,
                 cat,
-                requirements,
+                &requirements,
                 &mut groups,
             );
         }
@@ -278,7 +278,7 @@ impl Book {
                 vec![display],
                 &meta,
                 category(cat),
-                vec![r.ingredient.clone()],
+                std::slice::from_ref(&r.ingredient),
                 &mut groups,
             );
         }
@@ -295,7 +295,7 @@ impl Book {
                 vec![display],
                 &meta,
                 category("minecraft:stonecutter"),
-                vec![r.ingredient.clone()],
+                std::slice::from_ref(&r.ingredient),
                 &mut groups,
             );
         }
@@ -348,7 +348,7 @@ impl Book {
                 vec![display],
                 &meta,
                 smithing,
-                req,
+                &req,
                 &mut groups,
             );
             if let Some(e) = book.entries.get_mut(first) {
@@ -367,7 +367,7 @@ impl Book {
         displays: Vec<RecipeDisplay>,
         meta: &RecipeInfo,
         category: i32,
-        requirements: Vec<Ingredient>,
+        requirements: &[Ingredient],
         groups: &mut HashMap<Box<str>, i32>,
     ) {
         let group = meta.group.as_ref().map(|g| {
@@ -386,7 +386,7 @@ impl Book {
                 trim_pattern: None,
                 group,
                 category,
-                requirements: Some(requirements.clone()),
+                requirements: Some(requirements.to_vec()),
             });
         }
     }
@@ -638,7 +638,7 @@ impl PlayerRecipeBook {
                     .0
                     .iter()
                     .filter_map(|t| match t {
-                        Tag::String(s) => Some(s.to_string()),
+                        Tag::String(s) => Some(s.clone()),
                         _ => None,
                     })
                     .collect(),

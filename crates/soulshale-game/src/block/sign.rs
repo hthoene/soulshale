@@ -267,7 +267,7 @@ pub fn facing_front(state: BlockState, pos: BlockPos, player: Vec3) -> bool {
     let (cx, cz) = if state.block().info().kind == BlockKind::WallSignBlock {
         let shape = state.outline_shape();
         let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
-        for part in shape.iter() {
+        for part in shape {
             b = [
                 b[0].min(part[0]),
                 b[1].min(part[2]),
@@ -511,25 +511,22 @@ fn use_item_on(
         if !text.has_message() {
             return ItemInteraction::TryWithEmptyHand;
         }
-        match dye {
-            Some(color) => {
-                let changed = text.color != color;
-                text.color = color;
-                ("item.dye.use", changed)
-            }
-            None => {
-                let glow = id == items::GLOW_INK_SAC;
-                let changed = text.glowing != glow;
-                text.glowing = glow;
-                (
-                    if glow {
-                        "item.glow_ink_sac.use"
-                    } else {
-                        "item.ink_sac.use"
-                    },
-                    changed,
-                )
-            }
+        if let Some(color) = dye {
+            let changed = text.color != color;
+            text.color = color;
+            ("item.dye.use", changed)
+        } else {
+            let glow = id == items::GLOW_INK_SAC;
+            let changed = text.glowing != glow;
+            text.glowing = glow;
+            (
+                if glow {
+                    "item.glow_ink_sac.use"
+                } else {
+                    "item.ink_sac.use"
+                },
+                changed,
+            )
         }
     };
     if !changed {

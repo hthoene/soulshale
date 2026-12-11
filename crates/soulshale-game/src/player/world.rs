@@ -97,6 +97,10 @@ pub trait PlayLevel {
     /// The level itself, for gameplay that works on block entities and block behaviours
     /// (block use, containers); `None` in tests without a level.
     /// The world's dimension.
+    #[allow(
+        clippy::unnecessary_literal_bound,
+        reason = "implementors return their world's own dimension name"
+    )]
     fn dimension(&self) -> &str {
         "minecraft:overworld"
     }

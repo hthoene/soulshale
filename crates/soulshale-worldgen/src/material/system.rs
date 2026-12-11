@@ -1,6 +1,7 @@
 //! `MaterialSystem`: builds the surface of a chunk by running the material rule tree down every
 //! column, plus the eroded badlands pillars and frozen ocean icebergs.
 
+use soulshale_base::jcast;
 use std::sync::{Arc, Mutex};
 
 use rustc_hash::FxHashMap;
@@ -406,8 +407,8 @@ impl MaterialSystem {
 
         for x in 0..16 {
             for z in 0..16 {
-                let block_x = min_block_x + x as i32;
-                let block_z = min_block_z + z as i32;
+                let block_x = min_block_x + jcast::len(x);
+                let block_z = min_block_z + jcast::len(z);
                 let starting_height = chunk.height_at(WgHeightmap::WorldSurface, x, z) + 1;
                 let surface_biome = biome_at(block_x, starting_height, block_z);
                 if Some(surface_biome) == self.eroded_badlands {
@@ -441,7 +442,7 @@ impl MaterialSystem {
                     }
                     last.1
                 }));
-                let kind_at = |y: i32| kinds[(y - (end_y - 1)) as usize];
+                let kind_at = |y: i32| kinds[jcast::index(y - (end_y - 1))];
                 // Set once skipping is allowed for this column (see `surface_level_is_free`).
                 let mut min_surface_level = None;
 
@@ -481,7 +482,7 @@ impl MaterialSystem {
                                 loop {
                                     // A run of blocks the tree does nothing to: stepped over
                                     // at once, to its bottom or to the end of the stone run.
-                                    let quiet = quiet_runs[(y - end_y) as usize] as i32;
+                                    let quiet = quiet_runs[jcast::index(y - end_y)].cast_signed();
                                     if quiet > 0 {
                                         let limit = next_ceiling_stone_y.max(end_y);
                                         let lowest = y - quiet + 1;
@@ -495,7 +496,7 @@ impl MaterialSystem {
                                         stone_above_depth += y - lowest + 1;
                                         y = lowest - 1;
                                     }
-                                    let folded = below_surface[(y - end_y) as usize];
+                                    let folded = below_surface[jcast::index(y - end_y)];
                                     if folded.ores != 0 && context.ore_may_place(folded.ores, y) {
                                         break;
                                     }
@@ -504,11 +505,12 @@ impl MaterialSystem {
                                         BelowSurface::Place(state) => {
                                             // The run of the same block below, down to the
                                             // bottom of the stone run: placed at once.
-                                            let run = place_runs[(y - end_y) as usize] as i32;
+                                            let run =
+                                                place_runs[jcast::index(y - end_y)].cast_signed();
                                             let lowest =
                                                 (y - run + 1).max(next_ceiling_stone_y).max(end_y);
-                                            let from = (lowest.min(y) - (end_y - 1)) as usize;
-                                            let to = (y - (end_y - 1)) as usize;
+                                            let from = jcast::index(lowest.min(y) - (end_y - 1));
+                                            let to = jcast::index(y - (end_y - 1));
                                             if to - from < 1
                                                 || !chunk.replace_solid_run(
                                                     block_x,
@@ -519,7 +521,8 @@ impl MaterialSystem {
                                                 )
                                             {
                                                 for at in (lowest.min(y)..=y).rev() {
-                                                    let old = column[(at - (end_y - 1)) as usize];
+                                                    let old =
+                                                        column[jcast::index(at - (end_y - 1))];
                                                     if !chunk.replace_solid(
                                                         block_x, at, block_z, old, state,
                                                     ) {
@@ -554,12 +557,12 @@ impl MaterialSystem {
                                 && stone_above_depth > floor_reach
                                 && stone_below_depth > ceiling_reach
                             {
-                                let folded = deep_in_stone[(y - end_y) as usize];
+                                let folded = deep_in_stone[jcast::index(y - end_y)];
                                 if folded.ores == 0 || !context.ore_may_place(folded.ores, y) {
                                     match folded.outcome {
                                         BelowSurface::Nothing => continue,
                                         BelowSurface::Place(state) => {
-                                            let old = column[(y - (end_y - 1)) as usize];
+                                            let old = column[jcast::index(y - (end_y - 1))];
                                             if !chunk.replace_solid(block_x, y, block_z, old, state)
                                             {
                                                 set_column_block(chunk, block_x, y, block_z, state);
@@ -626,7 +629,7 @@ impl MaterialSystem {
             &self.unfolded,
             self.no_biome_folds.clone(),
         );
-        let (local_x, local_z) = ((x & 15) as usize, (z & 15) as usize);
+        let (local_x, local_z) = (jcast::index(x & 15), jcast::index(z & 15));
         let gradient_x = surface_gradient_x(chunk, local_x, local_z);
         let gradient_z = surface_gradient_z(chunk, local_x, local_z);
         context.update_xz(x, z, gradient_x, gradient_z);
@@ -642,8 +645,11 @@ impl MaterialSystem {
             0.0,
             f64::from(block_z),
         ));
-        (noise_value * 2.75 + 3.0 + self.noise_random.at(block_x, 0, block_z).next_double() * 0.25)
-            as i32
+        jcast::d2i(
+            noise_value * 2.75
+                + 3.0
+                + self.noise_random.at(block_x, 0, block_z).next_double() * 0.25,
+        )
     }
 
     /// `getSurfaceSecondary(x, z)`.
@@ -661,8 +667,8 @@ impl MaterialSystem {
                 .get(f64::from(block_x), 0.0, f64::from(block_z))
                 * 4.0,
         );
-        let len = CLAY_BAND_COUNT as i32;
-        self.clay_bands[(y.wrapping_add(offset).wrapping_add(len) % len) as usize]
+        let len = jcast::len(CLAY_BAND_COUNT);
+        self.clay_bands[jcast::index(y.wrapping_add(offset).wrapping_add(len) % len)]
     }
 
     /// `erodedBadlandsExtension`: terracotta pillars above eroded badlands.
@@ -750,13 +756,13 @@ impl MaterialSystem {
         let max_snow_depth = 2 + random.next_int_bounded(4);
         let min_snow_height = sea_level + 18 + random.next_int_bounded(10);
         let mut snow_depth = 0;
-        let start_y = height.max((top as i32).wrapping_add(1));
+        let start_y = height.max(jcast::d2i(top).wrapping_add(1));
         for y in (min_surface_level..=start_y).rev() {
             let place = (chunk.block(block_x, y, block_z).is_air()
-                && y < extension_top as i32
+                && y < jcast::d2i(extension_top)
                 && random.next_double() > 0.01)
                 || (chunk.block(block_x, y, block_z).block() == self.water
-                    && y > extension_bottom as i32
+                    && y > jcast::d2i(extension_bottom)
                     && y < sea_level
                     && random.next_double() > 0.15);
             if place {
@@ -775,14 +781,14 @@ impl MaterialSystem {
 pub fn generate_bands(random: &mut impl RandomSource) -> [BlockState; CLAY_BAND_COUNT] {
     let terracotta = default_state("minecraft:terracotta");
     let mut bands = [terracotta; CLAY_BAND_COUNT];
-    let len = CLAY_BAND_COUNT as i32;
+    let len = jcast::len(CLAY_BAND_COUNT);
 
     let orange = default_state("minecraft:orange_terracotta");
     let mut i = 0;
     while i < len {
         i += random.next_int_bounded(5) + 1;
         if i < len {
-            bands[i as usize] = orange;
+            bands[jcast::index(i)] = orange;
         }
         i += 1;
     }
@@ -812,12 +818,12 @@ pub fn generate_bands(random: &mut impl RandomSource) -> [BlockState; CLAY_BAND_
     let mut count = 0;
     let mut start = 0;
     while count < white_band_count && start < len {
-        bands[start as usize] = white;
+        bands[jcast::index(start)] = white;
         if start - 1 > 0 && random.next_boolean() {
-            bands[start as usize - 1] = light_gray;
+            bands[jcast::index(start) - 1] = light_gray;
         }
         if start + 1 < len && random.next_boolean() {
-            bands[start as usize + 1] = light_gray;
+            bands[jcast::index(start) + 1] = light_gray;
         }
         count += 1;
         start += random.next_int_bounded(16) + 4;
@@ -832,14 +838,14 @@ fn make_bands(
     base_width: i32,
     state: BlockState,
 ) {
-    let len = CLAY_BAND_COUNT as i32;
+    let len = jcast::len(CLAY_BAND_COUNT);
     let band_count = random.next_int_between_inclusive(6, 15);
     for _ in 0..band_count {
         let width = base_width + random.next_int_bounded(3);
         let start = random.next_int_bounded(len);
         let mut p = 0;
         while start + p < len && p < width {
-            bands[(start + p) as usize] = state;
+            bands[jcast::index(start + p)] = state;
             p += 1;
         }
     }

@@ -394,9 +394,9 @@ pub(super) fn cauldron_tick(level: &mut Level, state: BlockState, pos: BlockPos)
         return;
     };
     // `getCauldronFillFluidType`.
-    let drip = match fluid_above(level, tip, level.block(tip)) {
-        Some((_, d @ (Drip::Water | Drip::Lava), _)) => d,
-        _ => return,
+    let Some((_, drip @ (Drip::Water | Drip::Lava), _)) = fluid_above(level, tip, level.block(tip))
+    else {
+        return;
     };
     if !cauldron_receives(state, drip) {
         return;

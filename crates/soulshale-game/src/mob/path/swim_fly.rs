@@ -76,10 +76,8 @@ impl PathFinder {
         pos: u32,
         breaching: bool,
     ) -> usize {
-        let (px, py, pz) = {
-            let n = self.n(pos);
-            (n.x, n.y, n.z)
-        };
+        // `Direction.Plane.HORIZONTAL` (north, east, south, west) with the clockwise next.
+        const HORIZONTAL: [(usize, usize); 4] = [(2, 5), (5, 3), (3, 4), (4, 2)];
         // `Direction.values()`: down, up, north, south, west, east.
         const DIRS: [(i32, i32, i32); 6] = [
             (0, -1, 0),
@@ -89,6 +87,10 @@ impl PathFinder {
             (-1, 0, 0),
             (1, 0, 0),
         ];
+        let (px, py, pz) = {
+            let n = self.n(pos);
+            (n.x, n.y, n.z)
+        };
         let mut nodes = [NONE; 6];
         let mut count = 0;
         for (i, &(dx, dy, dz)) in DIRS.iter().enumerate() {
@@ -102,8 +104,6 @@ impl PathFinder {
             }
         }
         let has_malus = |s: &Self, n: u32| n != NONE && s.n(n).cost_malus >= 0.0;
-        // `Direction.Plane.HORIZONTAL` (north, east, south, west) with the clockwise next.
-        const HORIZONTAL: [(usize, usize); 4] = [(2, 5), (5, 3), (3, 4), (4, 2)];
         for &(a, b) in &HORIZONTAL {
             if has_malus(self, nodes[a]) && has_malus(self, nodes[b]) {
                 let (ax, az) = (DIRS[a].0 + DIRS[b].0, DIRS[a].2 + DIRS[b].2);

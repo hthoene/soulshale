@@ -17,6 +17,7 @@ pub(crate) mod wire;
 #[cfg(test)]
 mod tests;
 
+use soulshale_base::jcast;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_world::entity::EntityId;
@@ -258,7 +259,7 @@ pub(crate) fn connected_direction(state: BlockState) -> Direction {
 
 /// `Direction.fromYRot(yaw)`: the horizontal direction a player looks in.
 pub(crate) fn direction_from_yaw(yaw: f32) -> Direction {
-    match ((f64::from(yaw) / 90.0 + 0.5).floor() as i32) & 3 {
+    match jcast::d2i((f64::from(yaw) / 90.0 + 0.5).floor()) & 3 {
         0 => Direction::South,
         1 => Direction::West,
         2 => Direction::North,

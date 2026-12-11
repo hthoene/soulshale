@@ -1157,7 +1157,9 @@ mod holder_order_tests {
             "a", "b", "steve", "c", "z", "x", "y", "Alpha", "#fake", "p1", "p2", "p3", "p4", "p5",
             "p6", "p7", "p8", "p9", "q1", "q2", "q3",
         ];
-        keys.iter().for_each(|k| t.insert(k));
+        for k in &keys {
+            t.insert(k);
+        }
         let order: Vec<&str> = t.iter().collect();
         assert_eq!(
             order.join(","),
@@ -1171,9 +1173,9 @@ mod holder_order_tests {
         let order: Vec<&str> = t.iter().collect();
         assert_eq!(order.join(","), "c,steve,x,q3,a,z,#fake,y,Alpha");
         let mut t = HolderTable::default();
-        ["steve", "a", "b", "z", "c"]
-            .iter()
-            .for_each(|k| t.insert(k));
+        for k in &["steve", "a", "b", "z", "c"] {
+            t.insert(k);
+        }
         let order: Vec<&str> = t.iter_ascending().collect();
         assert_eq!(order.join(","), "b,z,a,steve,c");
     }

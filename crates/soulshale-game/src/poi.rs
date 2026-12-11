@@ -139,7 +139,7 @@ fn by_state() -> &'static [u8] {
     static TABLE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     TABLE.get_or_init(|| {
         let mut table = vec![NONE; soulshale_data::block::STATE_COUNT];
-        for info in soulshale_data::block::BLOCKS.iter() {
+        for info in &soulshale_data::block::BLOCKS {
             let name = info.name.strip_prefix("minecraft:").unwrap_or(info.name);
             let ty = match name {
                 "blast_furnace" => PoiType::Armorer,
@@ -294,17 +294,16 @@ impl PoiSection {
         self.records.insert(key, record);
         self.seq += 1;
         let seq = self.seq;
-        let set = match self.by_type.iter().position(|(t, _)| *t == record.ty) {
-            Some(i) => &mut self.by_type[i].1,
-            None => {
-                let at = self
-                    .by_type
-                    .iter()
-                    .position(|(t, _)| *t > record.ty)
-                    .unwrap_or(self.by_type.len());
-                self.by_type.insert(at, (record.ty, TypeSet::default()));
-                &mut self.by_type[at].1
-            }
+        let set = if let Some(i) = self.by_type.iter().position(|(t, _)| *t == record.ty) {
+            &mut self.by_type[i].1
+        } else {
+            let at = self
+                .by_type
+                .iter()
+                .position(|(t, _)| *t > record.ty)
+                .unwrap_or(self.by_type.len());
+            self.by_type.insert(at, (record.ty, TypeSet::default()));
+            &mut self.by_type[at].1
         };
         set.insert(key, seq);
         true
@@ -318,15 +317,12 @@ impl PoiSection {
 
     fn remove(&mut self, pos: BlockPos) -> bool {
         let key = relative(pos);
-        match self.records.remove(&key) {
-            Some(r) => {
-                self.unlink(key, r.ty);
-                true
-            }
-            None => {
-                log::warn!("POI data mismatch: never registered at {pos:?}");
-                false
-            }
+        if let Some(r) = self.records.remove(&key) {
+            self.unlink(key, r.ty);
+            true
+        } else {
+            log::warn!("POI data mismatch: never registered at {pos:?}");
+            false
         }
     }
 

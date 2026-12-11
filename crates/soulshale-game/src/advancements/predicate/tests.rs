@@ -4,7 +4,7 @@ use serde_json::json;
 struct Flat;
 
 impl World for Flat {
-    fn dimension(&self) -> &str {
+    fn dimension(&self) -> &'static str {
         "minecraft:overworld"
     }
     fn block(&self, pos: BlockPos) -> Option<BlockState> {
@@ -195,7 +195,7 @@ fn entity_data_and_collection_sub_predicates() {
 fn block_component_matchers() {
     struct Named;
     impl World for Named {
-        fn dimension(&self) -> &str {
+        fn dimension(&self) -> &'static str {
             "minecraft:overworld"
         }
         fn block(&self, pos: BlockPos) -> Option<BlockState> {

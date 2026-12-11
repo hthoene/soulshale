@@ -11,6 +11,7 @@
 //! caller-owned chunks, so a scheduler (or a future accelerated backend) can amortise setup over
 //! a batch and complete batches asynchronously on its own threads.
 
+use soulshale_base::jcast;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -388,7 +389,7 @@ impl TerrainGenerator {
                     .filter(|(_, s)| {
                         !HeightmapKind::MotionBlocking.matches(facts::block_flags(s.0))
                     })
-                    .map(|(i, &s)| (i as i32, s))
+                    .map(|(i, &s)| (jcast::len(i), s))
                     .collect(),
             }),
             _ => None,
@@ -810,7 +811,7 @@ impl TerrainGenerator {
             let states = flat
                 .layers
                 .iter()
-                .take(level.height.max(0) as usize)
+                .take(jcast::index(level.height.max(0)))
                 .map(|layer| layer.unwrap_or(BlockState::AIR))
                 .collect();
             return NoiseColumn {
@@ -854,7 +855,7 @@ impl TerrainGenerator {
         let volume = DensityVolume::new(1, height, 1, x, min_y, z);
         if let Some(column) = column.as_deref_mut() {
             column.clear();
-            column.resize(height as usize, BlockState::AIR);
+            column.resize(jcast::index(height), BlockState::AIR);
         }
         let mut ctx = SamplerContext::new(true);
         let mut aquifer = Aquifer::for_chunk(
@@ -876,7 +877,7 @@ impl TerrainGenerator {
                 .compute_substance(&self.program, &mut ctx, x, block_y, z, f64::from(value))
                 .unwrap_or(self.settings.default_block);
             if let Some(column) = column.as_deref_mut() {
-                column[y as usize] = state;
+                column[jcast::index(y)] = state;
             }
             if let Some(kind) = tester
                 && kind.matches(facts::block_flags(state.0))
@@ -1182,22 +1183,22 @@ impl TerrainGenerator {
             .sample_volume(ctx, self.final_density, density, volume);
         let default_block = self.settings.default_block;
         // Every row is written per column before the column is read.
-        if states.len() < volume.size_y as usize {
-            states.resize(volume.size_y as usize, BlockState::AIR);
+        if states.len() < jcast::index(volume.size_y) {
+            states.resize(jcast::index(volume.size_y), BlockState::AIR);
         }
-        let states = &mut states[..volume.size_y as usize];
+        let states = &mut states[..jcast::index(volume.size_y)];
         for z in 0..volume.size_z {
             let block_z = volume.block_z(z);
             for x in 0..volume.size_x {
                 let block_x = volume.block_x(x);
                 let start = volume.index(x, 0, z);
-                let column = &density[start..start + volume.size_y as usize];
+                let column = &density[start..start + jcast::index(volume.size_y)];
                 // The column's blocks, top down as Vanilla fills it (the aquifer and the
                 // post-processing marks follow that order).
                 for y in (0..volume.size_y).rev() {
                     let block_y = volume.block_y(y);
-                    let value = column[y as usize];
-                    states[y as usize] = if value > 0.0 {
+                    let value = column[jcast::index(y)];
+                    states[jcast::index(y)] = if value > 0.0 {
                         default_block
                     } else if block_y >= air_from_y {
                         // (Also for a NaN density, which is not solid in the aquifer either.)
@@ -1229,6 +1230,10 @@ impl TerrainGenerator {
 
     /// Sets the blocks of a column block by block, top down, with the heightmap updates of
     /// `doFill` (for a chunk that already holds blocks).
+    #[allow(
+        clippy::unused_self,
+        reason = "Vanilla instance method, kept as a method of its type like in Java"
+    )]
     fn write_column(
         &self,
         chunk: &mut ProtoChunk,
@@ -1237,14 +1242,14 @@ impl TerrainGenerator {
         min_y: i32,
         states: &[BlockState],
     ) {
-        let (lx, lz) = ((block_x & 15) as usize, (block_z & 15) as usize);
+        let (lx, lz) = (jcast::index(block_x & 15), jcast::index(block_z & 15));
         // Below the first block a heightmap matches, its updates change nothing.
         let (mut surface_done, mut ocean_floor_done) = (false, false);
         for (row, &state) in states.iter().enumerate().rev() {
             if state == BlockState::AIR {
                 continue;
             }
-            let block_y = min_y + row as i32;
+            let block_y = min_y + jcast::len(row);
             chunk.set_block_raw(block_x, block_y, block_z, state);
             if !(surface_done && ocean_floor_done) {
                 let flags = facts::block_flags(state.0);
@@ -1262,6 +1267,7 @@ impl TerrainGenerator {
 
     /// `generateCarvers` and `applyCarvingMask`.
     fn carve(&self, chunk: &mut ProtoChunk, aquifer: &mut Aquifer, ctx: &mut SamplerContext) {
+        const RANGE: i32 = 8;
         let pos = chunk.pos();
         let context =
             WorldGenerationContext::for_settings(&self.settings, chunk.min_y(), chunk.height());
@@ -1270,7 +1276,6 @@ impl TerrainGenerator {
         let mut resolver = self
             .biome_source
             .create_uncached_resolver(&self.program, &self.climate);
-        const RANGE: i32 = 8;
         let side = (2 * RANGE + 1) as usize;
         let mut source_carvers: Vec<&[CarverId]> = Vec::with_capacity(side * side);
         if let Some(custom) = self.custom_biomes() {
@@ -1299,8 +1304,8 @@ impl TerrainGenerator {
             }
         }
         let lookup = |source: ChunkPos| {
-            let dx = (source.x - pos.x + RANGE) as usize;
-            let dz = (source.z - pos.z + RANGE) as usize;
+            let dx = jcast::index(source.x - pos.x + RANGE);
+            let dz = jcast::index(source.z - pos.z + RANGE);
             source_carvers[dx * side + dz]
         };
         let mask = carve_chunk(

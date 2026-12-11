@@ -2,6 +2,7 @@
 //! biomes (quarts) with seeded jitter ("biome zoom"), plus `obfuscateSeed` and
 //! `LinearCongruentialGenerator`.
 
+use soulshale_base::jcast;
 use soulshale_chunk::BiomeId;
 
 use super::source::BiomeResolver;
@@ -127,7 +128,7 @@ fn square(d: f64) -> f64 {
 /// `getFiddle(rval)`.
 #[inline]
 fn fiddle(rval: i64) -> f64 {
-    let uniform = (rval >> 24).rem_euclid(1024) as f64 / 1024.0;
+    let uniform = jcast::l2d((rval >> 24).rem_euclid(1024)) / 1024.0;
     (uniform - 0.5) * 0.9
 }
 
@@ -223,7 +224,12 @@ mod tests {
 
     #[test]
     fn sha256_known_vectors() {
-        let hex = |d: [u8; 32]| d.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let hex = |d: [u8; 32]| {
+            d.iter().fold(String::new(), |mut s, b| {
+                let _ = std::fmt::Write::write_fmt(&mut s, format_args!("{b:02x}"));
+                s
+            })
+        };
         assert_eq!(
             hex(sha256(b"")),
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"

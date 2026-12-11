@@ -21,6 +21,7 @@ pub mod size;
 pub mod trunk;
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::random::{DecorationRandom, RandomSource};
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockState, ids};
@@ -368,7 +369,7 @@ pub const HORIZONTAL: [Direction; 4] = [
 /// `Direction.Plane.HORIZONTAL.getRandomDirection(random)`.
 #[inline]
 pub fn random_horizontal<R: RandomSource>(random: &mut R) -> Direction {
-    HORIZONTAL[random.next_int_bounded(4) as usize]
+    HORIZONTAL[jcast::index(random.next_int_bounded(4))]
 }
 
 /// `Direction.getClockWise()` (horizontal directions; vertical ones are returned unchanged,
@@ -410,7 +411,7 @@ pub const fn dist_manhattan(a: BlockPos, b: BlockPos) -> i32 {
 /// `Util.shuffle(list, random)`.
 pub fn shuffle<T, R: RandomSource>(list: &mut [T], random: &mut R) {
     for i in (2..=list.len()).rev() {
-        let swap_to = random.next_int_bounded(i as i32) as usize;
+        let swap_to = jcast::index(random.next_int_bounded(jcast::len(i)));
         list.swap(i - 1, swap_to);
     }
 }

@@ -1,6 +1,7 @@
 //! Features placing structure templates: `fossil` (`FossilFeature`) and `template`
 //! (`TemplateFeature`).
 
+use soulshale_base::jcast;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -74,7 +75,7 @@ impl FeatureType for FossilFeature {
         let level = &mut *ctx.level;
         let random = &mut *ctx.random;
         let rotation = Rotation::random(random);
-        let index = random.next_int_bounded(self.fossils.len() as i32) as usize;
+        let index = jcast::index(random.next_int_bounded(jcast::len(self.fossils.len())));
         let (fossil, overlay) = &self.fossils[index];
         let (fossil, overlay) = (fossil.get(), overlay.get());
         let (chunk_x, chunk_z) = (origin.x >> 4, origin.z >> 4);
@@ -126,14 +127,16 @@ impl FeatureType for FossilFeature {
 
 /// `FossilFeature.countEmptyCorners`: corners of the box that are air, lava or water.
 fn count_empty_corners(level: &WorldGenRegion<'_>, bounds: &BoundingBox) -> i32 {
-    bounds
-        .corners()
-        .into_iter()
-        .filter(|&pos| {
-            let state = level.block(pos);
-            state.is_air() || state.block() == ids::LAVA || state.block() == ids::WATER
-        })
-        .count() as i32
+    jcast::len(
+        bounds
+            .corners()
+            .into_iter()
+            .filter(|&pos| {
+                let state = level.block(pos);
+                state.is_air() || state.block() == ids::LAVA || state.block() == ids::WATER
+            })
+            .count(),
+    )
 }
 
 /// `TemplateFeature.TemplateEntry`: a template and the rotations it may be placed with.
@@ -191,8 +194,8 @@ impl FeatureType for TemplateFeature {
     fn place(&self, ctx: &mut FeatureContext<'_, '_>, origin: BlockPos) -> bool {
         let random = &mut *ctx.random;
         let entry = self.templates.get_random(random);
-        let rotation =
-            entry.rotations[random.next_int_bounded(entry.rotations.len() as i32) as usize];
+        let rotation = entry.rotations
+            [jcast::index(random.next_int_bounded(jcast::len(entry.rotations.len())))];
         let template = entry.template.get();
         let size = template.size();
         // `getRotatedOffset`: the axis' negative direction, rotated, times half the size.
@@ -250,7 +253,7 @@ mod tests {
             .map(|i| generator.new_chunk(ChunkPos::new(i % 7 - 3, i / 7 - 3)))
             .collect();
         generator.generate_biomes(&mut biomes);
-        let at = |dx: i32, dz: i32| ((dz + 3) * 7 + dx + 3) as usize;
+        let at = |dx: i32, dz: i32| jcast::index((dz + 3) * 7 + dx + 3);
         let mut jobs = Vec::new();
         for dz in -1..=1 {
             for dx in -1..=1 {
@@ -318,7 +321,7 @@ mod tests {
                     63,
                 );
                 let mut random = DecorationRandom::new(seed);
-                let origin = BlockPos::new(4 + seed as i32, 40, 8);
+                let origin = BlockPos::new(4 + jcast::l2i(seed), 40, 8);
                 let mut ctx = FeatureContext {
                     level: &mut region,
                     env: &env,

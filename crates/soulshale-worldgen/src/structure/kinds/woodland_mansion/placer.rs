@@ -8,6 +8,7 @@ use crate::structure::piece::HORIZONTAL;
 use crate::template::structure::zero_position_with_transform;
 use crate::template::transform::{clockwise, counter_clockwise};
 use crate::template::{Mirror, Rotation};
+use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction};
 
@@ -165,7 +166,7 @@ impl<R: RandomSource> MansionPiecePlacer<'_, R> {
     ) {
         let floor_origin = above(
             origin,
-            8 * floor_num as i32 + if floor_num == 2 { 3 } else { 0 },
+            8 * jcast::len(floor_num) + if floor_num == 2 { 3 } else { 0 },
         );
         let rooms = &mansion.floor_rooms[floor_num];
         let grid = if floor_num == 2 {
@@ -249,7 +250,11 @@ impl<R: RandomSource> MansionPiecePlacer<'_, R> {
                     }
                 }
                 let door_dir = if !door_dirs.is_empty() {
-                    Some(door_dirs[self.random.next_int_bounded(door_dirs.len() as i32) as usize])
+                    Some(
+                        door_dirs[jcast::index(
+                            self.random.next_int_bounded(jcast::len(door_dirs.len())),
+                        )],
+                    )
                 } else if (room_data & cell::ROOM_ORIGIN_FLAG) == cell::ROOM_ORIGIN_FLAG {
                     Some(Direction::Up)
                 } else {
@@ -609,6 +614,10 @@ impl<R: RandomSource> MansionPiecePlacer<'_, R> {
     }
 
     /// `traverseInnerTurn(pieces, data)`.
+    #[allow(
+        clippy::unused_self,
+        reason = "Vanilla instance method, kept as a method of its type like in Java"
+    )]
     fn traverse_inner_turn(&mut self, data: &mut PlacementData) {
         data.position = relative(data.position, data.rotation.rotate(Direction::South), 6);
         data.position = relative(data.position, data.rotation.rotate(Direction::East), 8);
@@ -628,7 +637,7 @@ impl<R: RandomSource> MansionPiecePlacer<'_, R> {
         if door_dir != Some(Direction::East) {
             match door_dir {
                 Some(Direction::North) => {
-                    piece_rot = piece_rot.rotated(Rotation::Counterclockwise90)
+                    piece_rot = piece_rot.rotated(Rotation::Counterclockwise90);
                 }
                 Some(Direction::West) => piece_rot = piece_rot.rotated(Rotation::Clockwise180),
                 Some(Direction::South) => piece_rot = piece_rot.rotated(Rotation::Clockwise90),
@@ -653,9 +662,6 @@ impl<R: RandomSource> MansionPiecePlacer<'_, R> {
         floor: Floor,
         is_stairs_room: bool,
     ) {
-        use Direction::{East, North, South, Up, West};
-        let r = |direction: Direction| rotation.rotate(direction);
-        let (east, south) = (r(East), r(South));
         // (template kind, east offset, south offset, rotation, mirror); the template name is
         // drawn after the position, as in Vanilla.
         enum Kind {
@@ -663,6 +669,9 @@ impl<R: RandomSource> MansionPiecePlacer<'_, R> {
             Front,
             Secret,
         }
+        use Direction::{East, North, South, Up, West};
+        let r = |direction: Direction| rotation.rotate(direction);
+        let (east, south) = (r(East), r(South));
         let (kind, pos, rot, mirror) = match (door_dir, room_dir) {
             (East, Some(South)) => (
                 Kind::Side,

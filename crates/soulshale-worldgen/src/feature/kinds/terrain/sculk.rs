@@ -6,6 +6,7 @@
 //! `updateCursors` reduces to dropping discharged and far away cursors.
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockState, flags as state_flags, ids};
@@ -292,17 +293,14 @@ impl Spreader<'_> {
             self.on_discharged(behaviour, level, current, cursor.pos);
             return;
         }
-        match self.valid_movement_pos(level, cursor.pos, random, origin) {
-            Some(transfer) => {
-                self.on_discharged(behaviour, level, current, cursor.pos);
-                cursor.pos = transfer;
-                current = level.block(transfer);
-            }
-            None => {
-                self.on_discharged(behaviour, level, current, cursor.pos);
-                cursor.charge = 0;
-                return;
-            }
+        if let Some(transfer) = self.valid_movement_pos(level, cursor.pos, random, origin) {
+            self.on_discharged(behaviour, level, current, cursor.pos);
+            cursor.pos = transfer;
+            current = level.block(transfer);
+        } else {
+            self.on_discharged(behaviour, level, current, cursor.pos);
+            cursor.charge = 0;
+            return;
         }
         if Behaviour::of(current).is_sculk() {
             cursor.facings = Some(available_faces(current));
@@ -362,7 +360,7 @@ impl Spreader<'_> {
                 if spread_veins && self.attempt_place_sculk(level, cursor.pos, random) {
                     cursor.charge - 1
                 } else if random.next_int_bounded(CHARGE_DECAY_RATE) == 0 {
-                    floor_f(cursor.charge as f32 * 0.5)
+                    floor_f(jcast::i2f(cursor.charge) * 0.5)
                 } else {
                     cursor.charge
                 }
@@ -472,6 +470,10 @@ impl Spreader<'_> {
     }
 
     /// `SculkBehaviour.onDischarged`: only veins react.
+    #[allow(
+        clippy::unused_self,
+        reason = "Vanilla instance method, kept as a method of its type like in Java"
+    )]
     fn on_discharged(
         &self,
         behaviour: Behaviour,
@@ -661,10 +663,10 @@ fn is_pos_unreasonable(pos: BlockPos, origin: BlockPos) -> bool {
 /// `SculkBlock.getDecayPenalty`.
 fn decay_penalty(pos: BlockPos, origin: BlockPos, charge: i32) -> i32 {
     let outer_distance_squared =
-        square_f(pos.dist_sqr(origin).sqrt() as f32 - NO_GROWTH_RADIUS as f32);
+        square_f(jcast::d2f(pos.dist_sqr(origin).sqrt()) - jcast::i2f(NO_GROWTH_RADIUS));
     let max_reach_squared = (24 - NO_GROWTH_RADIUS) * (24 - NO_GROWTH_RADIUS);
-    let distance_factor = min_f(1.0, outer_distance_squared / max_reach_squared as f32);
-    1.max((charge as f32 * distance_factor * 0.5) as i32)
+    let distance_factor = min_f(1.0, outer_distance_squared / jcast::i2f(max_reach_squared));
+    1.max(jcast::f2i(jcast::i2f(charge) * distance_factor * 0.5))
 }
 
 /// `SculkBlock.getRandomGrowthState` for world generation.

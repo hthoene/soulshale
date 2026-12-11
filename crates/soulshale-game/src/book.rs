@@ -175,13 +175,14 @@ pub fn resolve_for_item(
             break;
         };
         let filtered = match filtered {
-            Some(f) => match page(f) {
-                Some(f) => Some(f),
-                None => {
+            Some(f) => {
+                if let Some(f) = page(f) {
+                    Some(f)
+                } else {
                     ok = false;
                     break;
                 }
-            },
+            }
             None => None,
         };
         pages.push((raw, filtered));

@@ -513,6 +513,10 @@ impl DragonFight {
 
     /// `hasActiveExitPortal`: an end portal block entity in the chunks -8..=8 around the
     /// centre (of the loaded ones; Vanilla loads them).
+    #[allow(
+        clippy::unused_self,
+        reason = "Vanilla instance method, kept as a method of its type like in Java"
+    )]
     fn has_active_exit_portal(&mut self, level: &Level) -> bool {
         (-8..=8).any(|x| {
             (-8..=8).any(|z| {
@@ -711,24 +715,23 @@ impl DragonFight {
 
     /// `spawnExitPortal(activated)`.
     fn spawn_exit_portal(&mut self, level: &mut Level, active: bool) {
-        let at = match self.exit_portal {
-            Some(p) => p,
-            None => {
-                let y = height(
-                    level,
-                    HeightmapKind::MotionBlockingNoLeaves,
-                    self.origin.x,
-                    self.origin.z,
-                );
-                let mut p = BlockPos::new(self.origin.x, y - 1, self.origin.z);
-                while level.block(p).block() == ids::BEDROCK && p.y > 63 {
-                    p = p.offset(0, -1, 0);
-                }
-                let p = BlockPos::new(p.x, p.y.max(level.min_y() + 1), p.z);
-                self.exit_portal = Some(p);
-                self.dirty = true;
-                p
+        let at = if let Some(p) = self.exit_portal {
+            p
+        } else {
+            let y = height(
+                level,
+                HeightmapKind::MotionBlockingNoLeaves,
+                self.origin.x,
+                self.origin.z,
+            );
+            let mut p = BlockPos::new(self.origin.x, y - 1, self.origin.z);
+            while level.block(p).block() == ids::BEDROCK && p.y > 63 {
+                p = p.offset(0, -1, 0);
             }
+            let p = BlockPos::new(p.x, p.y.max(level.min_y() + 1), p.z);
+            self.exit_portal = Some(p);
+            self.dirty = true;
+            p
         };
         portal::place_podium(level, at, active);
     }
@@ -775,16 +778,15 @@ impl DragonFight {
         if !self.dragon_killed || self.respawn_stage.is_some() {
             return;
         }
-        let location = match self.exit_portal {
-            Some(p) => p,
-            None => {
-                if self.find_exit_portal(level).is_none() {
-                    self.spawn_exit_portal(level, true);
-                }
-                match self.exit_portal {
-                    Some(p) => p,
-                    None => return,
-                }
+        let location = if let Some(p) = self.exit_portal {
+            p
+        } else {
+            if self.find_exit_portal(level).is_none() {
+                self.spawn_exit_portal(level, true);
+            }
+            match self.exit_portal {
+                Some(p) => p,
+                None => return,
             }
         };
         let center = location.offset(0, 1, 0);

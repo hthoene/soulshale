@@ -1,6 +1,7 @@
 //! Chiseled bookshelves (`ChiseledBookShelfBlock`, `ChiseledBookShelfBlockEntity`): six book
 //! slots picked by where the front face is hit; the block state shows the filled slots.
 
+use soulshale_base::jcast;
 use soulshale_base::{BlockPos, Direction, Vec3};
 use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_data::item::ids as items;
@@ -101,15 +102,15 @@ pub fn selectable_hit_slot(
         hit.z - f64::from(block.z),
     );
     let (x, y) = match face {
-        Direction::North => ((1.0 - rx) as f32, ry as f32),
-        Direction::South => (rx as f32, ry as f32),
-        Direction::West => (rz as f32, ry as f32),
-        Direction::East => ((1.0 - rz) as f32, ry as f32),
+        Direction::North => (jcast::d2f(1.0 - rx), jcast::d2f(ry)),
+        Direction::South => (jcast::d2f(rx), jcast::d2f(ry)),
+        Direction::West => (jcast::d2f(rz), jcast::d2f(ry)),
+        Direction::East => (jcast::d2f(1.0 - rz), jcast::d2f(ry)),
         Direction::Up | Direction::Down => return None,
     };
     let section = |c: f32, n: i32| -> i32 {
-        let size = 16.0 / n as f32;
-        ((c * 16.0 / size).floor() as i32).clamp(0, n - 1)
+        let size = 16.0 / jcast::i2f(n);
+        jcast::f2i((c * 16.0 / size).floor()).clamp(0, n - 1)
     };
     let row = section(1.0 - y, rows);
     let column = section(x, columns);

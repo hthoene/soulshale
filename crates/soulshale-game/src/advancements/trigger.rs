@@ -327,12 +327,12 @@ fn condition_list(o: &Map<String, Value>, key: &str) -> Res<Vec<Condition>> {
 impl Conditions {
     /// Parses the `conditions` of a criterion of `kind`.
     pub fn parse(kind: TriggerKind, v: Option<&Value>) -> Res<Conditions> {
+        type K = TriggerKind;
         let empty = Map::new();
         let o = match v {
             Some(v) => object(v)?,
             None => &empty,
         };
-        type K = TriggerKind;
         let data = match kind {
             K::IMPOSSIBLE
             | K::TICK

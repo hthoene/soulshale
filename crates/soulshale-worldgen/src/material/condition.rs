@@ -8,6 +8,7 @@
 //! directly here. The caches that do save work (biome, noise values, surface secondary, minimum
 //! surface level) live in [`MaterialRuleContext`].
 
+use soulshale_base::jcast;
 use soulshale_base::math;
 use soulshale_base::random::{PositionalRandomFactory, RandomSource};
 use soulshale_chunk::BiomeId;
@@ -214,13 +215,13 @@ impl MaterialRuleContext<'_> {
                 let secondary_surface_depth = if secondary_depth_range == 0 {
                     0
                 } else {
-                    math::map(
+                    jcast::d2i(math::map(
                         self.surface_secondary(),
                         -1.0,
                         1.0,
                         0.0,
                         f64::from(secondary_depth_range),
-                    ) as i32
+                    ))
                 };
                 stone_depth
                     <= 1_i32

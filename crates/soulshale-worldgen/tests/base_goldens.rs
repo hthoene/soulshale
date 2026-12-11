@@ -4,6 +4,7 @@
 mod common;
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::math;
 use soulshale_base::random::{
     LegacyRandom, PositionalRandomFactory, RandomSource, Seed128, XoroshiroRandom,
@@ -120,7 +121,7 @@ fn seed_upgrade_and_hash() {
 #[test]
 fn get_seed() {
     for e in common::golden("base")["get_seed"].as_array().unwrap() {
-        let [x, y, z] = [0, 1, 2].map(|i| i64_of(&e[i]) as i32);
+        let [x, y, z] = [0, 1, 2].map(|i| jcast::l2i(i64_of(&e[i])));
         assert_eq!(
             math::get_seed(x, y, z),
             i64_of(&e[3]),
@@ -136,7 +137,7 @@ fn sin_table() {
     for i in 0..65536 {
         hash = hash
             .wrapping_mul(31)
-            .wrapping_add(i64::from(math::sin_table_entry(i).to_bits() as i32));
+            .wrapping_add(i64::from(math::sin_table_entry(i).to_bits().cast_signed()));
     }
     assert_eq!(hash, i64_of(&golden["sin_table_hash"]), "Mth.SIN table");
     for e in golden["sin"].as_array().unwrap() {

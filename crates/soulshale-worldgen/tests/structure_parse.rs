@@ -4,6 +4,7 @@
 
 mod common;
 
+use soulshale_base::jcast;
 use std::collections::HashMap;
 
 use serde_json::json;
@@ -319,7 +320,7 @@ fn base_height_matches_noise_fill() {
             .collect();
         generator.generate_biomes(&mut biomes);
         let neighbours =
-            NeighbourBiomes::collect(|dx, dz| &biomes[((dz + 1) * 3 + dx + 1) as usize]);
+            NeighbourBiomes::collect(|dx, dz| &biomes[jcast::index((dz + 1) * 3 + dx + 1)]);
         let mut job = TerrainJob {
             chunk: biomes[4].clone(),
             neighbours,
@@ -340,8 +341,8 @@ fn base_height_matches_noise_fill() {
         });
         for (x, z, surface, floor) in heights {
             let (bx, bz) = (
-                center.min_block_x() + x as i32,
-                center.min_block_z() + z as i32,
+                center.min_block_x() + jcast::len(x),
+                center.min_block_z() + jcast::len(z),
             );
             assert_eq!(
                 generator.base_height(bx, bz, HeightmapKind::WorldSurfaceWg, level),

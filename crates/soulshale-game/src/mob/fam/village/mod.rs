@@ -219,37 +219,37 @@ impl FamilyHooks for Hooks {
         by_kind!(
             ents.mob(vehicle).map_or(Kind::Villager, |m| m.kind),
             rider_jump(ents, env, vehicle, strength)
-        )
+        );
     }
     fn is_food(kind: Kind, item: u16) -> bool {
         by_kind!(kind, is_food(kind, item))
     }
     fn init(m: &mut MobData) {
-        by_kind!(m.kind, init(m))
+        by_kind!(m.kind, init(m));
     }
     fn register_goals(m: &mut MobData) {
-        by_kind!(m.kind, register_goals(m))
+        by_kind!(m.kind, register_goals(m));
     }
     fn created(m: &mut MobData, game_time: i64, day_time: i64) {
-        by_kind!(m.kind, created(m, game_time, day_time))
+        by_kind!(m.kind, created(m, game_time, day_time));
     }
     fn finalize_spawn(m: &mut MobData, ctx: &mut SpawnContext<'_>) {
-        by_kind!(m.kind, finalize_spawn(m, ctx))
+        by_kind!(m.kind, finalize_spawn(m, ctx));
     }
     fn before_tick(t: &mut Tick<'_, '_>) {
-        by_kind!(t.mob_ref().kind, before_tick(t))
+        by_kind!(t.mob_ref().kind, before_tick(t));
     }
     fn after_tick(t: &mut Tick<'_, '_>) {
-        by_kind!(t.mob_ref().kind, after_tick(t))
+        by_kind!(t.mob_ref().kind, after_tick(t));
     }
     fn ai_step_start(t: &mut Tick<'_, '_>) {
-        by_kind!(t.mob_ref().kind, ai_step_start(t))
+        by_kind!(t.mob_ref().kind, ai_step_start(t));
     }
     fn ai_step(t: &mut Tick<'_, '_>) {
-        by_kind!(t.mob_ref().kind, ai_step(t))
+        by_kind!(t.mob_ref().kind, ai_step(t));
     }
     fn custom_server_ai_step(t: &mut Tick<'_, '_>) {
-        by_kind!(t.mob_ref().kind, custom_server_ai_step(t))
+        by_kind!(t.mob_ref().kind, custom_server_ai_step(t));
     }
     fn travel(t: &mut Tick<'_, '_>, input: Vec3) -> bool {
         by_kind!(t.mob_ref().kind, travel(t, input))
@@ -267,7 +267,7 @@ impl FamilyHooks for Hooks {
         by_kind!(t.mob_ref().kind, look_control(t))
     }
     fn after_base_tick(t: &mut Tick<'_, '_>) {
-        by_kind!(t.mob_ref().kind, after_base_tick(t))
+        by_kind!(t.mob_ref().kind, after_base_tick(t));
     }
     fn thunder_hit(h: &mut Hurt<'_, '_>) -> bool {
         by_kind!(
@@ -279,16 +279,16 @@ impl FamilyHooks for Hooks {
         by_kind!(m.kind, is_immobile(m))
     }
     fn on_fall_damage(t: &mut Tick<'_, '_>, distance: f64) {
-        by_kind!(t.mob_ref().kind, on_fall_damage(t, distance))
+        by_kind!(t.mob_ref().kind, on_fall_damage(t, distance));
     }
     fn do_hurt_target(t: &mut Tick<'_, '_>, target: EntityId) -> Option<bool> {
         by_kind!(t.mob_ref().kind, do_hurt_target(t, target))
     }
     fn after_attack(t: &mut Tick<'_, '_>, target: EntityId) {
-        by_kind!(t.mob_ref().kind, after_attack(t, target))
+        by_kind!(t.mob_ref().kind, after_attack(t, target));
     }
     fn perform_ranged_attack(t: &mut Tick<'_, '_>, target: EntityId, power: f32) {
-        by_kind!(t.mob_ref().kind, perform_ranged_attack(t, target, power))
+        by_kind!(t.mob_ref().kind, perform_ranged_attack(t, target, power));
     }
     fn hurt_filter(h: &mut Hurt<'_, '_>, amount: f32) -> Option<f32> {
         by_kind!(
@@ -303,13 +303,13 @@ impl FamilyHooks for Hooks {
         by_kind!(
             h.ents.mob(h.target).map_or(Kind::Villager, |m| m.kind),
             after_hurt(h, amount)
-        )
+        );
     }
     fn on_die(h: &mut Hurt<'_, '_>) {
         by_kind!(
             h.ents.mob(h.target).map_or(Kind::Villager, |m| m.kind),
             on_die(h)
-        )
+        );
     }
     fn interact(ix: &mut Interact<'_, '_>) -> Interaction {
         by_kind!(
@@ -332,13 +332,13 @@ impl FamilyHooks for Hooks {
         child: &mut MobData,
         random: &mut LegacyRandom,
     ) {
-        by_kind!(parent.kind, breed_offspring(parent, partner, child, random))
+        by_kind!(parent.kind, breed_offspring(parent, partner, child, random));
     }
     fn encode_data(w: &mut DataWriter<'_>, m: &MobData) {
-        by_kind!(m.kind, encode_data(w, m))
+        by_kind!(m.kind, encode_data(w, m));
     }
     fn pick_up_items(t: &mut Tick<'_, '_>) {
-        by_kind!(t.mob_ref().kind, pick_up_items(t))
+        by_kind!(t.mob_ref().kind, pick_up_items(t));
     }
     fn wants_to_pick_up(t: &Tick<'_, '_>, stack: &ItemStack) -> bool {
         by_kind!(t.mob_ref().kind, wants_to_pick_up(t, stack))
@@ -347,10 +347,10 @@ impl FamilyHooks for Hooks {
         by_kind!(m.kind, living_flags(m))
     }
     fn save(m: &MobData, out: &mut Compound) {
-        by_kind!(m.kind, save(m, out))
+        by_kind!(m.kind, save(m, out));
     }
     fn load(m: &mut MobData, tag: &Compound) {
-        by_kind!(m.kind, load(m, tag))
+        by_kind!(m.kind, load(m, tag));
     }
 
     fn goal_flags(g: &Goal) -> u8 {

@@ -16,6 +16,7 @@ pub mod phase;
 #[cfg(test)]
 pub(crate) mod sim_tests;
 
+use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{Aabb, BlockPos, Vec3};
 use soulshale_chunk::HeightmapKind;
@@ -81,12 +82,12 @@ impl FlightHistory {
         if self.head == 64 {
             self.head = 0;
         }
-        self.samples[self.head as usize] = (y, y_rot);
+        self.samples[jcast::index(self.head)] = (y, y_rot);
     }
 
     /// `get(delay)`.
     pub fn get(&self, delay: i32) -> (f64, f32) {
-        self.samples[((self.head - delay) & 63) as usize]
+        self.samples[jcast::index((self.head - delay) & 63)]
     }
 }
 
@@ -502,7 +503,7 @@ fn move_parts(t: &mut Tick<'_, '_>) {
         let dd = (i + 1) as f32 * 2.0;
         set(
             t,
-            3 + i as usize,
+            3 + jcast::index(i),
             f64::from(-(ss1 * 1.5 + ss * dd) * cc_tilt),
             p0.0 - p1.0 - f64::from((dd + 1.5) * ss_tilt) + 1.5,
             f64::from((cc1 * 1.5 + cc * dd) * cc_tilt),
@@ -759,7 +760,7 @@ pub fn tick_death(t: &mut Tick<'_, '_>) -> bool {
     #[allow(clippy::cast_possible_truncation, reason = "Java's primitive cast")]
     if death_time > 150 && death_time % 5 == 0 && drops {
         let pos = t.pos();
-        let amount = (xp as f32 * 0.08).floor() as i32;
+        let amount = (jcast::i2f(xp) * 0.08).floor() as i32;
         combat::award_experience(t.env, pos, amount);
     }
     if death_time == 1 && !t.mob_ref().silent {
@@ -777,7 +778,7 @@ pub fn tick_death(t: &mut Tick<'_, '_>) -> bool {
         if drops {
             let pos = t.pos();
             #[allow(clippy::cast_possible_truncation, reason = "Java's primitive cast")]
-            let amount = (xp as f32 * 0.2).floor() as i32;
+            let amount = (jcast::i2f(xp) * 0.2).floor() as i32;
             combat::award_experience(t.env, pos, amount);
         }
         if st_ref(t).in_fight {
@@ -993,19 +994,16 @@ pub fn on_crystal_destroyed(
     crystal: EntityId,
     source: &DamageSource,
 ) {
-    let player = match source.cause.filter(|c| ents.player(*c).is_some()) {
-        Some(p) => Some(p),
-        None => {
-            // `getNearestPlayer(CRYSTAL_DESTROY_TARGETING, pos)`: without a targeter the range
-            // does not apply; nobody in peaceful.
-            let pos = ents.store.get(crystal).map(|e| {
-                let p = e.pos();
-                Vec3::new(p.x.floor(), p.y.floor(), p.z.floor())
-            });
-            pos.and_then(|pos| {
-                phase::nearest_player(ents, env, pos, None, phase::Targeting::default())
-            })
-        }
+    let player = if let Some(p) = source.cause.filter(|c| ents.player(*c).is_some()) {
+        Some(p)
+    } else {
+        // `getNearestPlayer(CRYSTAL_DESTROY_TARGETING, pos)`: without a targeter the range
+        // does not apply; nobody in peaceful.
+        let pos = ents.store.get(crystal).map(|e| {
+            let p = e.pos();
+            Vec3::new(p.x.floor(), p.y.floor(), p.z.floor())
+        });
+        pos.and_then(|pos| phase::nearest_player(ents, env, pos, None, phase::Targeting::default()))
     };
     let nearest = ents
         .mob(dragon)

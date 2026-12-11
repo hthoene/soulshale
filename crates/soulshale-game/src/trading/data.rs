@@ -357,7 +357,7 @@ fn components(v: Option<&Value>) -> Result<Components, String> {
 /// A `components` object as a patch (added values and `!` removals).
 fn component_patch(v: Option<&Value>) -> Result<soulshale_protocol::item::ComponentPatch, String> {
     let Some(v) = v else {
-        return Ok(Default::default());
+        return Ok(soulshale_protocol::item::ComponentPatch::default());
     };
     let Tag::Compound(c) = json_to_nbt(v) else {
         return Err("components are not an object".into());

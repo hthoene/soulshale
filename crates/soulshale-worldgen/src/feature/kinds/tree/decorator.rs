@@ -3,6 +3,7 @@
 
 use rustc_hash::FxHashSet;
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::random::{DecorationRandom, RandomSource};
 use soulshale_base::{BlockPos, Direction};
 use soulshale_chunk::HeightmapKind;
@@ -501,10 +502,10 @@ fn shelf_mushroom(c: &mut DecoratorContext<'_, '_, '_>, probability: f32) {
     let last = c.logs[c.logs.len() - 1];
     if first.y == last.y {
         // `placeOnFallenLog`.
-        let directions = if first.x != last.x {
-            [Direction::North, Direction::South]
-        } else {
+        let directions = if first.x == last.x {
             [Direction::East, Direction::West]
+        } else {
+            [Direction::North, Direction::South]
         };
         for i in 0..c.logs.len() {
             let log = c.logs[i];
@@ -710,7 +711,8 @@ fn attached_to_leaves(
     let mut leaves = c.leaves.clone();
     shuffle(&mut leaves, c.random());
     for leaf in leaves {
-        let direction = directions[c.random().next_int_bounded(directions.len() as i32) as usize];
+        let direction =
+            directions[jcast::index(c.random().next_int_bounded(jcast::len(directions.len())))];
         let placement = leaf.relative(direction);
         if !blacklist.contains(&placement)
             && c.random().next_float() < probability
@@ -785,7 +787,8 @@ fn attached_to_logs(
     let mut logs = c.logs.clone();
     shuffle(&mut logs, c.random());
     for log in logs {
-        let direction = directions[c.random().next_int_bounded(directions.len() as i32) as usize];
+        let direction =
+            directions[jcast::index(c.random().next_int_bounded(jcast::len(directions.len())))];
         let placement = log.relative(direction);
         if c.random().next_float() <= probability && c.is_air(placement) {
             let state = block_provider.get_state(c.ctx.level, c.ctx.random, placement);

@@ -289,7 +289,7 @@ fn living_alive(ents: &Entities, id: EntityId) -> bool {
     if let Some(p) = ents.player(id) {
         return p.survival.health > 0.0;
     }
-    ents.mob(id).is_some_and(|m| m.is_alive())
+    ents.mob(id).is_some_and(super::mob::MobData::is_alive)
 }
 
 /// `isAlive()` of the entities lightning can hit.

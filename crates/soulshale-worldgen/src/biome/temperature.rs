@@ -6,6 +6,7 @@
 //! position only; the computation is a pure function of the position (and the sea level, which
 //! is constant per dimension), so the port computes it directly.
 
+use soulshale_base::jcast;
 use std::sync::OnceLock;
 
 use soulshale_base::random::LegacyRandom;
@@ -84,11 +85,11 @@ impl BiomeData {
         };
         let snow_level = sea_level.wrapping_add(17);
         if y > snow_level {
-            let v = noises()
-                .temperature
-                .get2(f64::from(x as f32 / 8.0), f64::from(z as f32 / 8.0))
-                * 8.0;
-            adjusted - (v + y as f32 - snow_level as f32) * 0.05 / 40.0
+            let v = noises().temperature.get2(
+                f64::from(jcast::i2f(x) / 8.0),
+                f64::from(jcast::i2f(z) / 8.0),
+            ) * 8.0;
+            adjusted - (v + jcast::i2f(y) - jcast::i2f(snow_level)) * 0.05 / 40.0
         } else {
             adjusted
         }

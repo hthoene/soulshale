@@ -135,7 +135,7 @@ impl Dynamic {
     }
 
     /// Blocks from a player beyond which the interval is the maximum.
-    fn full_distance(&self) -> f64 {
+    fn full_distance(self) -> f64 {
         let max = f64::from(self.max_interval.max(1));
         (max * f64::from(1u32 << self.distance_shift.min(16))).sqrt()
     }

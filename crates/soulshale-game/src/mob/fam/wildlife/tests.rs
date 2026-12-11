@@ -85,10 +85,13 @@ fn finalize_spawn_rolls_variants_like_the_seed() {
 #[test]
 fn tropical_fish_variants_pack_like_vanilla() {
     // Stripey (large, 1), orange (1) on gray (7).
-    assert_eq!(fish::common_variant(0), 257 | 1 << 16 | 7 << 24);
+    assert_eq!(fish::common_variant(0), 0x101 | 1 << 16 | 7 << 24);
     // Kob (small, 0), red (14) on white (0).
     assert_eq!(fish::common_variant(18), 14 << 16);
-    assert_eq!(fish::pack_variant(1281, 15, 15), 1281 | 15 << 16 | 15 << 24);
+    assert_eq!(
+        fish::pack_variant(1281, 15, 15),
+        0x501 | 15 << 16 | 15 << 24
+    );
     assert_eq!(fish::DEFAULT_TROPICAL_VARIANT, 0);
 }
 

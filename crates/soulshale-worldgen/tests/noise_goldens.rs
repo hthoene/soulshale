@@ -1,11 +1,16 @@
 //! Noise generators against Vanilla goldens (`NoiseGoldens.java`): `NormalNoise` instances of a
 //! `RandomState`, the legacy nether biome noises, the end island simplex noise and the
 //! `BlendedNoise` fbm stacks. Every value is compared bit for bit.
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "test data: golden counts, indices and hashes fit the target types"
+)]
 
 mod common;
 
 use common::{f32_bits, f64_bits, golden, packs};
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 use soulshale_worldgen::RandomState;
 use soulshale_worldgen::interval::Interval;
@@ -37,7 +42,7 @@ impl Setup {
                     .as_array()
                     .unwrap()
                     .iter()
-                    .map(|c| c.as_i64().unwrap() as i32)
+                    .map(|c| jcast::l2i(c.as_i64().unwrap()))
                     .collect();
                 let volume =
                     DensityVolume::with_step(d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8]);
@@ -188,7 +193,7 @@ fn end_island_simplex() {
                 let (x, z) = (cx * 13 + cz, cz - cx * 61);
                 report.f32(
                     || format!("{what} get2({x}, {z})"),
-                    noise.get2(x as f64, z as f64),
+                    noise.get2(jcast::l2d(x), jcast::l2d(z)),
                     &entry["islands"][i],
                 );
                 i += 1;

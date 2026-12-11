@@ -1159,29 +1159,28 @@ fn tick_and_get_next(level: &mut Level, pos: BlockPos, state: TrialState) -> Tri
                 );
                 return TrialState::Cooldown;
             }
-            let table = match s.ejecting_loot_table.clone() {
-                Some(t) => Some(t),
-                None => {
-                    let total: i32 = config.loot_tables_to_eject.iter().map(|(_, w)| *w).sum();
-                    let picked = if total > 0 {
-                        let mut roll = level.random().next_int_bounded(total);
-                        config
-                            .loot_tables_to_eject
-                            .iter()
-                            .find(|(_, w)| {
-                                let hit = roll < *w;
-                                roll -= w;
-                                hit
-                            })
-                            .map(|(t, _)| t.clone())
-                    } else {
-                        None
-                    };
-                    if let Some(s) = spawner_mut(level, pos) {
-                        s.ejecting_loot_table.clone_from(&picked);
-                    }
-                    picked
+            let table = if let Some(t) = s.ejecting_loot_table.clone() {
+                Some(t)
+            } else {
+                let total: i32 = config.loot_tables_to_eject.iter().map(|(_, w)| *w).sum();
+                let picked = if total > 0 {
+                    let mut roll = level.random().next_int_bounded(total);
+                    config
+                        .loot_tables_to_eject
+                        .iter()
+                        .find(|(_, w)| {
+                            let hit = roll < *w;
+                            roll -= w;
+                            hit
+                        })
+                        .map(|(t, _)| t.clone())
+                } else {
+                    None
+                };
+                if let Some(s) = spawner_mut(level, pos) {
+                    s.ejecting_loot_table.clone_from(&picked);
                 }
+                picked
             };
             if let Some(table) = table {
                 eject_reward(level, pos, &table);

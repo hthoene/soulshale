@@ -14,6 +14,10 @@ use super::util::{self, DirExt, HORIZONTAL, StateExt, Support};
 use super::{BlockReader, PlaceContext};
 
 /// `getStateForPlacement` of the kinds of this group (no survival check).
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "same signature as its siblings; Vanilla's counterpart may return null"
+)]
 pub(super) fn state_for_placement(
     block: BlockId,
     ctx: &PlaceContext,
@@ -748,6 +752,6 @@ mod tests {
         assert_eq!(out, vec![(BlockPos::new(0, 65, 0), super::super::AIR)]);
         out.clear();
         super::super::destroy_extra(head, BlockPos::new(0, 66, 0), &level, false, &mut out);
-        assert!(out.is_empty());
+        assert!(out.is_empty(), "{out:?}");
     }
 }

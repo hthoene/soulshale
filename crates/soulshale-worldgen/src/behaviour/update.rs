@@ -1066,13 +1066,13 @@ fn growing_plant_head(
         }
     };
     if dir == growth.opposite() {
-        if !can_survive(level, state, pos) {
-            level.schedule_block_tick(pos, head, 1);
-        } else {
+        if can_survive(level, state, pos) {
             let ahead = level.block(pos.relative(growth));
             if ahead.is(head) || ahead.is(body) {
                 return to_body(state);
             }
+        } else {
+            level.schedule_block_tick(pos, head, 1);
         }
     }
     if dir != growth || !neighbour.is(head) && !neighbour.is(body) {

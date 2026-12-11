@@ -134,25 +134,23 @@ pub fn can_add_item(m: &Merchant, stack: &ItemStack) -> bool {
 
 /// The trade sets the merchant's offers come from (`updateTrades`).
 fn trade_sets(m: &MobData) -> Vec<String> {
-    match m.kind {
-        // `WanderingTrader.updateTrades`.
-        Kind::WanderingTrader => vec![
+    // `WanderingTrader.updateTrades`.
+    if m.kind == Kind::WanderingTrader {
+        return vec![
             "minecraft:wandering_trader/buying".into(),
             "minecraft:wandering_trader/uncommon".into(),
             "minecraft:wandering_trader/common".into(),
-        ],
-        _ => {
-            let v = &state(m).villager;
-            let profession = soulshale_data::registry::VILLAGER_PROFESSION
-                .name(v.profession)
-                .unwrap_or("minecraft:none");
-            let path = profession.strip_prefix("minecraft:").unwrap_or(profession);
-            if matches!(path, "none" | "nitwit") || !(1..=5).contains(&v.level) {
-                Vec::new()
-            } else {
-                vec![format!("minecraft:{path}/level_{}", v.level)]
-            }
-        }
+        ];
+    }
+    let v = &state(m).villager;
+    let profession = soulshale_data::registry::VILLAGER_PROFESSION
+        .name(v.profession)
+        .unwrap_or("minecraft:none");
+    let path = profession.strip_prefix("minecraft:").unwrap_or(profession);
+    if matches!(path, "none" | "nitwit") || !(1..=5).contains(&v.level) {
+        Vec::new()
+    } else {
+        vec![format!("minecraft:{path}/level_{}", v.level)]
     }
 }
 
@@ -166,6 +164,8 @@ fn add_offers_from_set(
     offers: &mut MerchantOffers,
     random: &mut LegacyRandom,
 ) {
+    static TYPES: std::sync::OnceLock<crate::survival::damage::DamageTypes> =
+        std::sync::OnceLock::new();
     let Some(data) = crate::player::play::game_data() else {
         return;
     };
@@ -173,8 +173,6 @@ fn add_offers_from_set(
         log::debug!("Missing expected trade set {key}");
         return;
     };
-    static TYPES: std::sync::OnceLock<crate::survival::damage::DamageTypes> =
-        std::sync::OnceLock::new();
     let types = TYPES.get_or_init(|| crate::survival::damage::DamageTypes::new(Vec::new()));
     let facts = crate::predicate::EntityFacts {
         kind: Some(m.kind.type_id()),

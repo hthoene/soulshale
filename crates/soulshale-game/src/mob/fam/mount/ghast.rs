@@ -339,7 +339,7 @@ pub fn add_passenger(
 /// `HappyGhast.addPassenger` after `super.addPassenger`: the still timeout.
 pub fn passenger_added(ents: &mut crate::entities::Entities, id: EntityId) {
     let above = player_above_of(ents, id);
-    set_still_timeout(ents, id, |s| if !above { 0 } else { s.min(10) });
+    set_still_timeout(ents, id, |s| if above { s.min(10) } else { 0 });
 }
 
 /// `HappyGhast.removePassenger`: a still timeout of 10; once empty the home is cleared and
@@ -862,13 +862,6 @@ fn random_position(t: &mut Tick<'_, '_>, center: Vec3) -> Vec3 {
 
 /// `isGoodTarget`: an air block with a block within `distance_to_blocks` in some direction.
 fn good_target(level: &Level, target: Vec3, distance_to_blocks: i32) -> bool {
-    if distance_to_blocks <= 0 {
-        return true;
-    }
-    let pos = BlockPos::containing(target.x, target.y, target.z);
-    if !level.block(pos).is_air() {
-        return false;
-    }
     const DIRS: [(i32, i32, i32); 6] = [
         (0, -1, 0),
         (0, 1, 0),
@@ -877,6 +870,13 @@ fn good_target(level: &Level, target: Vec3, distance_to_blocks: i32) -> bool {
         (-1, 0, 0),
         (1, 0, 0),
     ];
+    if distance_to_blocks <= 0 {
+        return true;
+    }
+    let pos = BlockPos::containing(target.x, target.y, target.z);
+    if !level.block(pos).is_air() {
+        return false;
+    }
     for (dx, dy, dz) in DIRS {
         for i in 1..distance_to_blocks {
             let p = BlockPos::new(pos.x + dx * i, pos.y + dy * i, pos.z + dz * i);

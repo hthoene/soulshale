@@ -246,5 +246,6 @@ fn trial_spawner_runs_through_its_states() {
         tick(&mut level);
     }
     assert_eq!(trial_state(&level), TrialState::Cooldown);
-    assert!(trial_spawner(&level).detected_players.is_empty());
+    let got = &trial_spawner(&level).detected_players;
+    assert!(got.is_empty(), "{got:?}");
 }

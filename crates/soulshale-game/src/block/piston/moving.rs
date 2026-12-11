@@ -560,9 +560,7 @@ pub fn move_other(
     let step = ents.mob(id).map_or(0.0, |m| m.attrs.step_height as f32);
     let solid = entity_collisions(level, ents, id, aabb, wanted);
     NOCLIP.set(piston);
-    let moved = if !solid.is_empty() {
-        collide_with_entities(level, aabb, wanted, &solid, boxes)
-    } else {
+    let moved = if solid.is_empty() {
         crate::mob::physics::collide_in_context(
             &level.view(),
             aabb,
@@ -574,6 +572,8 @@ pub fn move_other(
             crate::mob::physics::SnowCollision::None,
             true,
         )
+    } else {
+        collide_with_entities(level, aabb, wanted, &solid, boxes)
     };
     NOCLIP.set(None);
     let length = moved.length_sqr();

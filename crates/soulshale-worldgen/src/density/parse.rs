@@ -1,6 +1,7 @@
 //! `DensityFunction.CODEC` and the codecs of every density function type
 //! (`DensityFunctions.bootstrap`), reading `worldgen/density_function` JSON.
 
+use soulshale_base::jcast;
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -48,14 +49,16 @@ fn f64_field(map: &Map<String, Value>, name: &str) -> Result<f64, Error> {
 
 /// A `Codec.FLOAT` field.
 fn f32_field(map: &Map<String, Value>, name: &str) -> Result<f32, Error> {
-    Ok(f64_field(map, name)? as f32)
+    Ok(jcast::d2f(f64_field(map, name)?))
 }
 
 /// A `NOISE_VALUE_CODEC` field.
 fn noise_value(value: &Value, name: &str) -> Result<f32, Error> {
-    let value = value
-        .as_f64()
-        .ok_or_else(|| err(format!("{name} is not a number")))? as f32;
+    let value = jcast::d2f(
+        value
+            .as_f64()
+            .ok_or_else(|| err(format!("{name} is not a number")))?,
+    );
     if (-MAX_REASONABLE_NOISE_VALUE..=MAX_REASONABLE_NOISE_VALUE).contains(&value) {
         Ok(value)
     } else {
@@ -455,7 +458,7 @@ impl<'a> DensityParser<'a> {
     /// `CubicSpline.codec(SplineFunction.Coordinate.CODEC)`.
     fn spline(&mut self, json: &Value) -> Result<Spline, Error> {
         if let Some(value) = json.as_f64() {
-            return Ok(Spline::Constant(F32(value as f32)));
+            return Ok(Spline::Constant(F32(jcast::d2f(value))));
         }
         let map = json
             .as_object()

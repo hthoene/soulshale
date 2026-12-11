@@ -1,6 +1,7 @@
 //! `GradientNoise`: the permutation table, coordinate offsets and gradient vectors shared by
 //! Perlin and simplex noise.
 
+use soulshale_base::jcast;
 use soulshale_base::random::RandomSource;
 
 /// `GradientNoise.GRADIENT` as `float`s (Java converts the `int` components with `i2f`/`i2d`,
@@ -44,6 +45,10 @@ pub(super) struct GradientNoise {
 
 impl GradientNoise {
     /// `GradientNoise(random, noiseOffsetScale)`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "Vanilla's (float)/(double)/(byte) casts of small counters and indices, bit for bit"
+    )]
     pub fn new(random: &mut impl RandomSource, noise_offset_scale: f64) -> Self {
         let offset_x = random.next_double() * noise_offset_scale;
         let offset_y = random.next_double() * noise_offset_scale;
@@ -53,7 +58,7 @@ impl GradientNoise {
             *p = i as u8;
         }
         for i in 0..256 {
-            let offset = random.next_int_bounded(256 - i as i32) as usize;
+            let offset = jcast::index(random.next_int_bounded(256 - jcast::len(i)));
             perms.swap(i, offset + i);
         }
         let mut pairs = [0_u32; 256];
@@ -73,13 +78,13 @@ impl GradientNoise {
     /// `permute(x)`.
     #[inline(always)]
     pub fn permute(&self, x: i32) -> i32 {
-        i32::from(self.perms[(x & 0xFF) as usize])
+        i32::from(self.perms[jcast::index(x & 0xFF)])
     }
 
     /// `permute(x)` and `permute(x + 1)` with their gradients.
     #[inline(always)]
     pub fn pair(&self, x: i32) -> Pair {
-        Pair(self.pairs[(x & 0xFF) as usize])
+        Pair(self.pairs[jcast::index(x & 0xFF)])
     }
 }
 
@@ -92,13 +97,13 @@ impl Pair {
     /// `permute(x)`.
     #[inline(always)]
     pub fn first(self) -> i32 {
-        (self.0 & 0xFF) as i32
+        (self.0 & 0xFF).cast_signed()
     }
 
     /// `permute(x + 1)`.
     #[inline(always)]
     pub fn second(self) -> i32 {
-        ((self.0 >> 8) & 0xFF) as i32
+        ((self.0 >> 8) & 0xFF).cast_signed()
     }
 
     /// `permuteToGrad(x)`.

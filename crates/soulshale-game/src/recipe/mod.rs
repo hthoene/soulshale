@@ -859,7 +859,7 @@ impl Recipes {
                 } => {
                     let mut out = Vec::new();
                     let mut slots = Vec::with_capacity(cells.len());
-                    for cell in cells.iter() {
+                    for cell in cells {
                         match cell.and_then(|c| ingredients.get(c)) {
                             Some(ing) => {
                                 slots.push(Some(out.len()));
@@ -1006,11 +1006,11 @@ impl Recipes {
 
     /// The fuel value of `stack` in a furnace; `fast` for blast furnaces and smokers.
     pub fn fuel(&self, stack: &ItemStack, fast: bool) -> Option<Fuel> {
+        // `FuelValues.burnDuration`: the stack's own `cooking_fuel` (patched or removed).
+        use soulshale_protocol::components::ids::COOKING_FUEL;
         if stack.is_empty() {
             return None;
         }
-        // `FuelValues.burnDuration`: the stack's own `cooking_fuel` (patched or removed).
-        use soulshale_protocol::components::ids::COOKING_FUEL;
         if let Some(p) = stack.patch() {
             if let Some(v) = p.get(COOKING_FUEL) {
                 let mut r = soulshale_protocol::codec::Reader::new(v);

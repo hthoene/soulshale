@@ -109,6 +109,10 @@ fn component_id(name: &str) -> Option<u16> {
 }
 
 /// The patched value of a component: `Some(None)` when the patch removes it.
+#[allow(
+    clippy::option_option,
+    reason = "None: absent; Some(None): present but empty, like Vanilla's optional of an optional"
+)]
 fn patched(stack: &ItemStack, name: &str) -> Option<Option<Box<[u8]>>> {
     let id = component_id(name)?;
     let p = stack.patch()?;
@@ -138,6 +142,10 @@ fn read_sound(r: &mut Reader<'_>) -> Option<Sound> {
         .map(Cow::Borrowed)
 }
 
+#[allow(
+    clippy::option_option,
+    reason = "None: absent; Some(None): present but empty, like Vanilla's optional of an optional"
+)]
 fn read_optional_sound(r: &mut Reader<'_>) -> Option<Option<Sound>> {
     if read_bool(r)? {
         read_sound(r).map(Some)
@@ -146,6 +154,10 @@ fn read_optional_sound(r: &mut Reader<'_>) -> Option<Option<Sound>> {
     }
 }
 
+#[allow(
+    clippy::option_option,
+    reason = "None: absent; Some(None): present but empty, like Vanilla's optional of an optional"
+)]
 fn read_condition(r: &mut Reader<'_>) -> Option<Option<Condition>> {
     if !read_bool(r)? {
         return Some(None);
@@ -939,7 +951,7 @@ pub fn damage_entities(
 /// The sound source of an entity (`getSoundSource`).
 fn sound_source(ents: &Entities, id: EntityId) -> SoundSource {
     ents.mob(id)
-        .map_or(SoundSource::Players, |m| m.sound_source())
+        .map_or(SoundSource::Players, super::mob::MobData::sound_source)
 }
 
 /// `makeSound(causer)` of the weapon components: heard by everyone but the causer.

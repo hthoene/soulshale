@@ -1,6 +1,7 @@
 //! Trunk placers (`trunkplacers/`): place a tree's logs and say where its foliage goes.
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::math::{cos, floor, floor_f};
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction};
@@ -366,12 +367,14 @@ impl TrunkPlacer {
         let mut attachments = self.giant(w, tree_height, origin);
         let mut branch_height = tree_height - 2 - w.random().next_int_bounded(4);
         while branch_height > tree_height / 2 {
-            let angle = w.random().next_float() * std::f64::consts::TAU as f32;
+            let angle = w.random().next_float() * jcast::d2f(std::f64::consts::TAU);
             let mut bx = 0;
             let mut bz = 0;
             for b in 0..5 {
-                bx = (1.5_f32 + cos(f64::from(angle)) * b as f32) as i32;
-                bz = (1.5_f32 + soulshale_base::math::sin(f64::from(angle)) * b as f32) as i32;
+                bx = jcast::f2i(1.5_f32 + cos(f64::from(angle)) * jcast::i2f(b));
+                bz = jcast::f2i(
+                    1.5_f32 + soulshale_base::math::sin(f64::from(angle)) * jcast::i2f(b),
+                );
                 let pos = origin.offset(bx, branch_height - 3 + b / 2, bz);
                 self.place_log(w, pos, None);
             }
@@ -678,7 +681,7 @@ impl TrunkPlacer {
             if distance == 0 {
                 return FoliageAttachment::new(branch_end.offset(0, 1, 0), 0, false);
             }
-            let chance = (branch_end.y - log_pos.y).abs() as f32 / distance as f32;
+            let chance = jcast::i2f((branch_end.y - log_pos.y).abs()) / jcast::i2f(distance);
             let grow_vertically = w.random().next_float() < chance;
             log_pos = log_pos.relative(if grow_vertically {
                 vertical_direction
@@ -712,7 +715,7 @@ impl TrunkPlacer {
                     .iter()
                     .copied()
                     .filter(|d| !matches!(d, Direction::Up | Direction::Down));
-                for branch_direction in horizontal.take(branches.max(0) as usize) {
+                for branch_direction in horizontal.take(jcast::index(branches.max(0))) {
                     self.place_log(
                         w,
                         pos.relative(branch_direction),
@@ -765,7 +768,7 @@ impl TrunkPlacer {
                         let branch_top = if branch_height > f64::from(trunk_top) {
                             trunk_top
                         } else {
-                            branch_height as i32
+                            jcast::d2i(branch_height)
                         };
                         let check_branch_base = BlockPos::new(origin.x, branch_top, origin.z);
                         if self.make_limb(w, check_branch_base, check_start, false) {
@@ -804,11 +807,11 @@ impl TrunkPlacer {
         }
         let delta = end.offset(-start.x, -start.y, -start.z);
         let steps = delta.x.abs().max(delta.y.abs().max(delta.z.abs()));
-        let dx = delta.x as f32 / steps as f32;
-        let dy = delta.y as f32 / steps as f32;
-        let dz = delta.z as f32 / steps as f32;
+        let dx = jcast::i2f(delta.x) / jcast::i2f(steps);
+        let dy = jcast::i2f(delta.y) / jcast::i2f(steps);
+        let dz = jcast::i2f(delta.z) / jcast::i2f(steps);
         for i in 0..=steps {
-            let fi = i as f32;
+            let fi = jcast::i2f(i);
             let pos = start.offset(
                 floor_f(0.5 + fi * dx),
                 floor_f(0.5 + fi * dy),
@@ -843,11 +846,11 @@ fn fancy_trim_branches(height: i32, local_y: i32) -> bool {
 
 /// `FancyTrunkPlacer.treeShape`.
 fn fancy_tree_shape(height: i32, y: i32) -> f32 {
-    if (y as f32) < height as f32 * 0.3_f32 {
+    if jcast::i2f(y) < jcast::i2f(height) * 0.3_f32 {
         return -1.0;
     }
-    let radius = height as f32 / 2.0;
-    let adjacent = radius - y as f32;
+    let radius = jcast::i2f(height) / 2.0;
+    let adjacent = radius - jcast::i2f(y);
     let mut distance = crate::mth::sqrt_f(radius * radius - adjacent * adjacent);
     if adjacent == 0.0 {
         distance = radius;

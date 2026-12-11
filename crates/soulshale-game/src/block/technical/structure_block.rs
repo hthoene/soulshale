@@ -236,8 +236,8 @@ impl StructureBlock {
     /// `loadAdditional` (the mode of the block follows in [`loaded`]).
     pub fn load(&mut self, nbt: &Compound) {
         self.set_name(string_or(nbt, "name", ""));
-        self.author = string_or(nbt, "author", "").to_owned();
-        self.metadata = string_or(nbt, "metadata", "").to_owned();
+        string_or(nbt, "author", "").clone_into(&mut self.author);
+        string_or(nbt, "metadata", "").clone_into(&mut self.metadata);
         let offset = |key, default| int_or(nbt, key, default).clamp(-MAX_OFFSET, MAX_OFFSET);
         self.offset = BlockPos::new(offset("posX", 0), offset("posY", 1), offset("posZ", 0));
         let size = |key| int_or(nbt, key, 0).clamp(0, MAX_SIZE);
@@ -308,7 +308,7 @@ impl StructureBlock {
 
     /// `loadStructureInfo(template)`: the template's author and size.
     fn load_info(&mut self, template: &StructureTemplate) {
-        self.author = template.author().to_owned();
+        template.author().clone_into(&mut self.author);
         self.size = template.size();
     }
 

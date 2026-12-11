@@ -6,6 +6,7 @@
 //! 48 and 70.
 
 use serde_json::Value;
+use soulshale_base::jcast;
 use soulshale_base::random::{DecorationRandom, LegacyRandom, RandomSource};
 use soulshale_base::{BlockPos, ChunkPos, Direction};
 use soulshale_data::block::{BlockState, ids};
@@ -66,9 +67,11 @@ fn generate_pieces(builder: &mut StructurePiecesBuilder, ctx: &mut GenerationCon
     };
     generator.add_children(&start);
     while !generator.pending.is_empty() {
-        let index = generator
-            .random
-            .next_int_bounded(generator.pending.len() as i32) as usize;
+        let index = jcast::index(
+            generator
+                .random
+                .next_int_bounded(jcast::len(generator.pending.len())),
+        );
         let piece = generator.pending.remove(index);
         generator.add_children(&piece);
     }

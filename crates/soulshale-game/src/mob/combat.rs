@@ -499,7 +499,10 @@ fn hurt_mob_inner(
     if invulnerable_to(ents, env, target, &source) || immune_to_damage(ents, env, target, &source) {
         return false;
     }
-    if ents.mob(target).is_some_and(|m| m.is_dead_or_dying()) {
+    if ents
+        .mob(target)
+        .is_some_and(super::MobData::is_dead_or_dying)
+    {
         return false;
     }
     let amount = match super::boss::filter_hurt(level, ents, env, cx, target, &source, amount) {

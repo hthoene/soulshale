@@ -96,7 +96,7 @@ impl Noise {
     ) {
         match &self.0 {
             Kind::Perlin(n) => {
-                n.add_to_volume_masked(buffer, volume, xz_scale, y_scale, amplitude, mask)
+                n.add_to_volume_masked(buffer, volume, xz_scale, y_scale, amplitude, mask);
             }
             Kind::SmearedPerlin(n) => {
                 n.add_to_volume_masked(buffer, volume, xz_scale, y_scale, amplitude, mask);

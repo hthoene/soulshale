@@ -252,6 +252,8 @@ fn affect_entities_around(
     potion_box: Aabb,
     center: Vec3,
 ) {
+    // `extinguishFire`: `playEntityOnFireExtinguishedSound`, then `clearFire`.
+    use soulshale_base::random::RandomSource;
     let hurts = contents.is_in("minecraft:hurts_water_sensitive_entities");
     let extinguishes = contents.is_in("minecraft:extinguishes_entities");
     let area = potion_box.inflate(4.0, 2.0, 4.0);
@@ -274,8 +276,6 @@ fn affect_entities_around(
             };
             crate::mob::combat::hurt(level, ents, env, cx, id, source, 1.0);
         }
-        // `extinguishFire`: `playEntityOnFireExtinguishedSound`, then `clearFire`.
-        use soulshale_base::random::RandomSource;
         let extinguished = if !extinguishes {
             None
         } else if let Some(m) = ents.mob_mut(id)

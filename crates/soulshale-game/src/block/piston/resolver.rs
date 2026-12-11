@@ -1,5 +1,6 @@
 //! `PistonStructureResolver`: the blocks a piston moves and the blocks it breaks.
 
+use soulshale_base::jcast;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockState, ids};
 
@@ -105,7 +106,7 @@ impl Resolver {
             return false;
         }
         while is_sticky(next) {
-            let pos = offset(start, back, block_count as i32);
+            let pos = offset(start, back, jcast::len(block_count));
             let previous = next;
             next = level.block(pos);
             if next.is_air()
@@ -122,7 +123,7 @@ impl Resolver {
         }
         let mut blocks_added = 0;
         for i in (0..block_count).rev() {
-            out.to_push.push(offset(start, back, i as i32));
+            out.to_push.push(offset(start, back, jcast::len(i)));
             blocks_added += 1;
         }
         let mut i = 1;

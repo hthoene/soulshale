@@ -2,6 +2,7 @@
 //! one stack of items inside (`ContainerSingleItem`), wobbling when used.
 
 use soulshale_base::BlockPos;
+use soulshale_base::jcast;
 use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_nbt::{Compound, Tag};
 use soulshale_protocol::components::ids as components;
@@ -193,7 +194,7 @@ fn use_item_on(
         } else {
             pot.item.grow(1);
         }
-        pot.item.count as f32 / item::max_stack_size(&pot.item) as f32
+        jcast::i2f(pot.item.count) / jcast::i2f(item::max_stack_size(&pot.item))
     } else {
         0.0
     };
