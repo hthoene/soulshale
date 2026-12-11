@@ -355,6 +355,7 @@ pub mod data {
     pub fn item(out: &mut Vec<u8>, id: u8, serializer: i32, value: impl FnOnce(&mut Vec<u8>)) {
         #[cfg(test)]
         crate::player::encode::layout_tests::record(id, serializer);
+        crate::player::data_sync::mark_item(out);
         out.push(id);
         write_varint(out, serializer);
         value(out);

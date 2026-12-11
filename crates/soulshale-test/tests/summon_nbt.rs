@@ -240,7 +240,7 @@ fn attributes_apply_before_health() {
             assert_eq!(m.max_health(), 40.0);
             let given = &world.level().entities.extra(id).unwrap().attributes.clone();
             let m = world.level().entities.mob(id).unwrap();
-            assert!(mob_pairing_attributes(1, m, Some(given)).is_some());
+            assert!(mob_pairing_attributes(1, m, false, Some(given)).is_some());
             for _ in 0..5 {
                 world.step();
             }

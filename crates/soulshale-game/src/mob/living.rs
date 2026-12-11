@@ -471,6 +471,13 @@ fn burn_undead(t: &mut Tick<'_, '_>) {
     }
 }
 
+/// `updateFrozenEffectMovementSpeedPenalty` in the mob's first `aiStep` creates its movement
+/// speed instance: the tracking sends it (`sendDirtyEntityData`), pairing from then on.
+fn speed_instance(t: &mut Tick<'_, '_>) {
+    t.core_mut().set_flags(EntityFlags::SPEED_INSTANCE, true);
+    t.cx.speed_instances.push(t.id);
+}
+
 /// `LivingEntity.aiStep` with `Mob.aiStep`'s additions.
 fn ai_step(t: &mut Tick<'_, '_>) {
     // `EnderDragon.aiStep` replaces `LivingEntity.aiStep` entirely: no tiny-velocity cut-off,
@@ -478,6 +485,9 @@ fn ai_step(t: &mut Tick<'_, '_>) {
     if t.mob_ref().kind == super::Kind::EnderDragon {
         super::boss::ai_step_override(t);
         return;
+    }
+    if !t.core().flags().contains(EntityFlags::SPEED_INSTANCE) {
+        speed_instance(t);
     }
     // The kind's `aiStep` override before it calls `super.aiStep()`.
     if t.mob_ref().kind.family() != super::Family::Classic {

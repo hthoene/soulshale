@@ -843,6 +843,8 @@ pub struct MobContext {
     /// on their way (`applyEffectsFromBlocks`).
     pub movements: Vec<crate::survival::inside::Movement>,
     pub actions: Vec<WorldAction>,
+    /// Mobs whose first `aiStep` created their movement speed instance: the tracking sends it.
+    pub speed_instances: Vec<EntityId>,
     pub env: Environment,
     pub settings: MobSettings,
     /// Path nodes left this tick (`u64::MAX` = unlimited).

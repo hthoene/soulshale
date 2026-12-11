@@ -537,6 +537,28 @@ impl Enchantments {
             .reduce(f32::max)
     }
 
+    /// [`Self::attribute_modifiers`] with the modifiers' ids (`idForSlot`: the effect's id
+    /// and `/` and the slot's name).
+    pub fn attribute_modifier_ids(
+        &self,
+        stack: &ItemStack,
+        slot: EquipmentSlot,
+        attribute: &str,
+        out: &mut Vec<(String, u8, f64)>,
+    ) {
+        for (e, level) in self.of(stack) {
+            if !e.works_in(slot) {
+                continue;
+            }
+            for a in &e.attributes {
+                if a.attribute == attribute {
+                    let id = format!("{}/{}", a.id, crate::enchant::location::slot_name(slot));
+                    out.push((id, a.operation, f64::from(a.amount.calculate(level))));
+                }
+            }
+        }
+    }
+
     /// The `minecraft:attributes` modifiers of a stack's enchantments for `attribute` in
     /// `slot`: `(operation, amount)`.
     pub fn attribute_modifiers(

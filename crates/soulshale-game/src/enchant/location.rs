@@ -38,7 +38,7 @@ const SLOTS: [EquipmentSlot; 8] = [
 ];
 
 /// `EquipmentSlot.getSerializedName`.
-fn slot_name(slot: EquipmentSlot) -> &'static str {
+pub(crate) fn slot_name(slot: EquipmentSlot) -> &'static str {
     match slot {
         EquipmentSlot::MainHand => "mainhand",
         EquipmentSlot::OffHand => "offhand",

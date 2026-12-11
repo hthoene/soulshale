@@ -194,6 +194,7 @@ fn minecart_data(out: &mut Vec<u8>, m: &crate::minecart::MinecartData, all: bool
 fn item(out: &mut Vec<u8>, id: u8, serializer: i32, value: impl FnOnce(&mut Vec<u8>)) {
     #[cfg(test)]
     layout_tests::record(id, serializer);
+    super::data_sync::mark_item(out);
     out.push(id);
     write_varint(out, serializer);
     value(out);
@@ -202,7 +203,11 @@ fn item(out: &mut Vec<u8>, id: u8, serializer: i32, value: impl FnOnce(&mut Vec<
 /// The synched data of an entity: all values (`all`) or only those that differ from their
 /// defaults (`getNonDefaultValues`, for pairing). Ends with the `0xFF` terminator; `None` when
 /// nothing is to be sent.
-fn entity_data(entity: &EntityRef<'_>, entities: &Entities, all: bool) -> Option<Vec<u8>> {
+pub(crate) fn entity_data(
+    entity: &EntityRef<'_>,
+    entities: &Entities,
+    all: bool,
+) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(16);
     // `setSharedFlagOnFire`: clients also see the fire of `HasVisualFire`.
     let visual_fire = entity
@@ -993,6 +998,10 @@ fn spawn_packets(
         Some(m) => crate::effect::living::mob_pairing_attributes(
             id,
             m,
+            entity.as_ref().is_some_and(|e| {
+                e.flags()
+                    .contains(soulshale_world::entity::EntityFlags::SPEED_INSTANCE)
+            }),
             entities.extra(message.entity).map(|x| &x.attributes),
         ),
         None => entities

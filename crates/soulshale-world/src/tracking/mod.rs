@@ -418,6 +418,9 @@ pub struct TrackerOutput {
     /// Minecarts whose recorded steps this update sent, with or without viewers
     /// (`lerpSteps.clear()`): the game clears them.
     steps_sent: Vec<EntityId>,
+    /// Entities with [`crate::entity::EntityFlags::ATTRIBUTES_DIRTY`] this update sent
+    /// movement or data of: their attribute changes go out now.
+    attributes_due: Vec<EntityId>,
 }
 
 impl TrackerOutput {
@@ -426,6 +429,7 @@ impl TrackerOutput {
         self.messages = Vec::new();
         self.viewers = Vec::new();
         self.steps_sent = Vec::new();
+        self.attributes_due = Vec::new();
     }
 
     /// Empties the output, keeping its capacity.
@@ -433,11 +437,22 @@ impl TrackerOutput {
         self.messages.clear();
         self.viewers.clear();
         self.steps_sent.clear();
+        self.attributes_due.clear();
     }
 
     /// Records that the pending minecart steps of `entity` went out.
     pub fn push_steps_sent(&mut self, entity: EntityId) {
         self.steps_sent.push(entity);
+    }
+
+    /// Records that the attribute changes of `entity` are due.
+    pub fn push_attributes_due(&mut self, entity: EntityId) {
+        self.attributes_due.push(entity);
+    }
+
+    /// The entities whose attribute changes go out with this update, in update order.
+    pub fn attributes_due(&self) -> &[EntityId] {
+        &self.attributes_due
     }
 
     /// The minecarts whose pending steps this update sent.

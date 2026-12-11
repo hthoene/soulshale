@@ -625,6 +625,8 @@ pub struct EquipmentDrop {
 /// One `minecraft:attributes` entry.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AttributeEffect {
+    /// The modifier's id; the slot's name is appended (`idForSlot`).
+    pub id: String,
     pub attribute: &'static str,
     pub amount: LevelBased,
     /// `AttributeModifier.Operation` ordinal.
@@ -801,6 +803,7 @@ impl Enchantment {
                     .iter()
                     .position(|x| *x == op)?;
                 Some(AttributeEffect {
+                    id: e.get("id")?.as_str()?.to_owned(),
                     attribute,
                     amount: LevelBased::parse(e.get("amount")?)?,
                     operation: u8::try_from(operation).ok()?,

@@ -52,6 +52,7 @@ impl MobContext {
         finders.push(finder);
         self.paths.absorb(std::mem::take(&mut zone.paths));
         self.actions.append(&mut zone.actions);
+        self.speed_instances.append(&mut zone.speed_instances);
         self.discarded.append(&mut zone.discarded);
         self.dragon_events.append(&mut zone.dragon_events);
         self.menus.append(&mut zone.menus);

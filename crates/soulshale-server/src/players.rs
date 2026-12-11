@@ -16,6 +16,7 @@ use soulshale_config::GameMode;
 use soulshale_game::entities::Entities;
 use soulshale_game::level::Level;
 use soulshale_game::player::chat::ChatInbox;
+use soulshale_game::player::data_sync::DataSync;
 use soulshale_game::player::encode::encode_update;
 use soulshale_game::player::join::{self, LevelInfo};
 use soulshale_game::player::play::Actor;
@@ -30,7 +31,7 @@ use soulshale_protocol::{Direction, SharedPacket, State};
 use soulshale_storage::player_data::{self, PlayerDataStore};
 use soulshale_world::chunks::Chunks;
 use soulshale_world::entity::{EntityFlags, EntityId, EntityRef, Pose};
-use soulshale_world::tracking::{EntityTracker, TrackerOutput};
+use soulshale_world::tracking::{EntityTracker, EntityUpdate, TrackerOutput};
 
 use crate::blocks::LevelEffects;
 use crate::chunk_packets::ChunkPackets;
@@ -94,6 +95,8 @@ pub(crate) struct FanOut {
     batches: Vec<Vec<Vec<u8>>>,
     /// Size of each batch at the last tick, by job and viewer slot: its capacity this tick.
     last_sizes: Vec<Vec<usize>>,
+    /// The synched data sent of each entity: `set_entity_data` carries only what changed.
+    data: DataSync,
 }
 
 impl FanOut {
@@ -215,7 +218,14 @@ impl FanOut {
         let mut pairs = 0usize;
         let mut last: Option<&[EntityId]> = None;
         for (index, message) in messages.iter().enumerate() {
-            let Some(packets) = encode_update(message, entities) else {
+            let packets = if matches!(message.update, EntityUpdate::Data) {
+                self.data
+                    .changes(entities, message.entity, message.network_id.0)
+                    .map(|p| vec![p])
+            } else {
+                encode_update(message, entities)
+            };
+            let Some(packets) = packets else {
                 continue;
             };
             let start = self.arena.len();
@@ -577,13 +587,82 @@ impl WorldPlayers {
     /// and tick, which is queued as a single entry ([`FanOut`]).
     /// The attribute updates of the last tick's equipment changes to the players and those
     /// tracking them.
+    /// `updatePlayerAttributes` in the players' `ServerPlayer.tick`: the interaction ranges of
+    /// a player's first tick or after a change into or out of creative mode, sent with this
+    /// tick's entity tracking.
+    pub(crate) fn update_player_attributes(&mut self, entities: &mut Entities) {
+        let (store, parts) = entities.split_parts();
+        for (id, player) in parts.iter_mut().flat_map(|p| p.players.iter_mut()) {
+            let Some(entity) = store.get(id) else {
+                continue;
+            };
+            let network_id = entity.network_id().0;
+            if let Some(update) =
+                soulshale_game::effect::living::player_range_update(network_id, player)
+            {
+                self.dirty_attributes.push((id, update));
+            }
+        }
+        self.mark_dirty_attributes(entities);
+    }
+
+    /// The movement speed instances the mobs' first `aiStep` created, for this tick's
+    /// tracking.
+    pub(crate) fn mob_speed_instances(&mut self, entities: &Entities, mobs: &[EntityId]) {
+        for &id in mobs {
+            let (Some(entity), Some(mob)) = (entities.store.get(id), entities.mob(id)) else {
+                continue;
+            };
+            if let Some(update) = soulshale_game::effect::living::mob_attributes_update(
+                entity.network_id().0,
+                mob,
+                &[soulshale_game::effect::attribute::Attribute::MOVEMENT_SPEED],
+            ) {
+                self.dirty_attributes.push((id, update));
+            }
+        }
+    }
+
+    /// Flags the entities with attribute changes waiting for the tracker.
+    pub(crate) fn mark_dirty_attributes(&self, entities: &mut Entities) {
+        for (id, _) in &self.dirty_attributes {
+            if let Some(mut entity) = entities.store.get_mut(*id) {
+                entity.set_flags(EntityFlags::ATTRIBUTES_DIRTY, true);
+            }
+        }
+    }
+
+    /// `ServerEntity.sendDirtyEntityData`: the attribute changes of the entities the tracker
+    /// updated this tick (`due`) to them and their viewers; the others wait.
     pub(crate) fn send_dirty_attributes(
         &mut self,
-        entities: &Entities,
+        entities: &mut Entities,
         tracker: &dyn soulshale_world::tracking::EntityTracker,
+        due: &[EntityId],
     ) {
-        for (id, packet) in self.dirty_attributes.drain(..) {
-            let packet = SharedPacket::of(&packet);
+        if self.dirty_attributes.is_empty() {
+            return;
+        }
+        let mut sent = Vec::new();
+        self.dirty_attributes.retain_mut(|(id, packet)| {
+            if entities.store.get(*id).is_none() {
+                return false;
+            }
+            if !due.contains(id) {
+                return true;
+            }
+            sent.push((*id, std::mem::take(&mut packet.body)));
+            false
+        });
+        for (id, _) in &sent {
+            if let Some(mut entity) = entities.store.get_mut(*id) {
+                entity.set_flags(EntityFlags::ATTRIBUTES_DIRTY, false);
+            }
+        }
+        for (id, body) in sent {
+            let packet = SharedPacket::of(
+                &soulshale_protocol::packets::play::clientbound::UpdateAttributes { body },
+            );
             if let Some(p) = entities.player(id) {
                 p.connection.sink.send_shared(&packet);
             }

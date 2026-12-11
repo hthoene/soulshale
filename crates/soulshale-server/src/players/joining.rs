@@ -160,6 +160,8 @@ impl WorldPlayers {
         };
         entity.set_flags(EntityFlags::ON_GROUND, on_ground);
         entity.set_velocity(motion);
+        // A new `ServerPlayer`'s values (its health) are dirty until the tracker sends them.
+        entity.mark_data_dirty();
         let network_id = entity.as_ref().network_id().0;
         let mut body = body_of(entities, id);
         let Some(player) = entities.player_mut(id) else {

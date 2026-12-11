@@ -660,15 +660,14 @@ pub fn player_equipment_modifiers(player: &PlayerData) -> attribute::Modifiers {
                 break;
             };
             list.clear();
-            crate::item::attribute_modifiers(stack, slot, a.name, &mut list);
-            for (n, &(op, amount)) in list.iter().enumerate() {
+            crate::item::attribute_modifier_ids(stack, slot, a.name, &mut list);
+            for (key, op, amount) in &list {
                 let operation = match op {
                     0 => super::Operation::AddValue,
                     1 => super::Operation::AddMultipliedBase,
                     _ => super::Operation::AddMultipliedTotal,
                 };
-                let key = format!("soulshale:equipment/{}/{n}", slot.ordinal());
-                out.set(Attribute(id), &key, amount, operation);
+                out.set(Attribute(id), key, *amount, operation);
             }
         }
     }
@@ -715,8 +714,18 @@ pub fn player_equipment_update(
     }
     player.survival.equipment_modifiers = new;
     player.survival.equipment_dirty = false;
+    player_attributes(network_id, player, &changed)
+}
+
+/// The `update_attributes` of a player's syncable `attributes` with all their modifiers
+/// (effects, equipment, the creative mode ranges); `None` when none is syncable.
+fn player_attributes(
+    network_id: i32,
+    player: &PlayerData,
+    attributes: &[Attribute],
+) -> Option<UpdateAttributes> {
     let own = &player.survival.effects.modifiers;
-    let synced: Vec<(Attribute, f64)> = changed
+    let synced: Vec<(Attribute, f64)> = attributes
         .iter()
         .filter(|a| a.syncable())
         .map(|&a| (a, own.base(a).unwrap_or_else(|| a.base_of(ids::PLAYER))))
@@ -728,9 +737,57 @@ pub fn player_equipment_update(
     for m in player.survival.equipment_modifiers.iter() {
         all.set(m.attribute, &m.id, m.amount, m.operation);
     }
+    if player.survival.creative_ranges == Some(true) {
+        for (attribute, id, amount) in CREATIVE_RANGES {
+            all.set(attribute, id, amount, super::Operation::AddValue);
+        }
+    }
     Some(UpdateAttributes {
         body: attribute::encode_update(network_id, &synced, &all),
     })
+}
+
+/// The interaction range modifiers of creative mode (`ServerPlayer.updatePlayerAttributes`).
+const CREATIVE_RANGES: [(Attribute, &str, f64); 2] = [
+    (
+        Attribute::BLOCK_INTERACTION_RANGE,
+        "minecraft:creative_mode_block_range",
+        0.5,
+    ),
+    (
+        Attribute::ENTITY_INTERACTION_RANGE,
+        "minecraft:creative_mode_entity_range",
+        2.0,
+    ),
+];
+
+/// `ServerPlayer.updatePlayerAttributes` in the player's tick: its first tick creates the
+/// interaction range instances, which carry the creative mode modifiers while it is in
+/// creative mode; a new instance or a changed modifier goes to the client.
+pub fn player_range_update(network_id: i32, player: &mut PlayerData) -> Option<UpdateAttributes> {
+    let creative = player.game_mode == soulshale_config::GameMode::Creative;
+    if player.survival.creative_ranges == Some(creative) {
+        return None;
+    }
+    player.survival.creative_ranges = Some(creative);
+    player_attributes(
+        network_id,
+        player,
+        &[
+            Attribute::BLOCK_INTERACTION_RANGE,
+            Attribute::ENTITY_INTERACTION_RANGE,
+        ],
+    )
+}
+
+/// `updateFrozenEffectMovementSpeedPenalty` in the player's first `aiStep` creates its
+/// movement speed instance, which goes to the client.
+pub fn player_speed_instance(network_id: i32, player: &mut PlayerData) -> Option<UpdateAttributes> {
+    if player.survival.speed_instance {
+        return None;
+    }
+    player.survival.speed_instance = true;
+    player_attributes(network_id, player, &[Attribute::MOVEMENT_SPEED])
 }
 
 /// `updateInvisibilityStatus` + `updateGlowingStatus`; the particles are part of the entity
@@ -959,6 +1016,7 @@ pub fn mob_attribute_base(m: &crate::mob::MobData, a: Attribute) -> Option<f64> 
 pub fn mob_pairing_attributes(
     network_id: i32,
     m: &crate::mob::MobData,
+    speed_instance: bool,
     given: Option<&crate::mob::entity_nbt::NbtAttributes>,
 ) -> Option<UpdateAttributes> {
     let kind = m.kind.type_id();
@@ -978,6 +1036,7 @@ pub fn mob_pairing_attributes(
         if listed
             || base.to_bits() != default.to_bits()
             || m.effects.modifiers.of(a).next().is_some()
+            || (a == Attribute::MOVEMENT_SPEED && speed_instance)
         {
             synced.push((a, base));
         }
@@ -987,26 +1046,49 @@ pub fn mob_pairing_attributes(
     })
 }
 
-/// The `update_attributes` of the attributes a command or plugin changed on a player, for the
-/// players that start to see it (`ServerEntity.sendPairingData`).
+/// The `update_attributes` of a mob's `attributes` with their modifiers.
+pub fn mob_attributes_update(
+    network_id: i32,
+    m: &crate::mob::MobData,
+    attributes: &[Attribute],
+) -> Option<UpdateAttributes> {
+    let kind = m.kind.type_id();
+    let synced: Vec<(Attribute, f64)> = attributes
+        .iter()
+        .filter(|a| a.syncable())
+        .map(|&a| {
+            let own = mob_attribute_base(m, a).or_else(|| m.effects.modifiers.base(a));
+            (a, own.unwrap_or_else(|| a.base_of(kind)))
+        })
+        .collect();
+    (!synced.is_empty()).then(|| UpdateAttributes {
+        body: attribute::encode_update(network_id, &synced, &m.effects.modifiers),
+    })
+}
+
+/// The `update_attributes` of the attributes a command or plugin changed on a player and of
+/// the instances its ticks created, for the players that start to see it
+/// (`ServerEntity.sendPairingData`).
 pub fn player_pairing_attributes(network_id: i32, p: &PlayerData) -> Option<UpdateAttributes> {
-    let own = &p.survival.effects.modifiers;
-    let synced: Vec<(Attribute, f64)> = p
+    let mut attributes: Vec<Attribute> = p
         .survival
         .attributes
         .0
         .iter()
-        .filter(|a| a.attribute.syncable())
-        .map(|a| {
-            let base = own
-                .base(a.attribute)
-                .unwrap_or_else(|| a.attribute.base_of(ids::PLAYER));
-            (a.attribute, base)
-        })
+        .map(|a| a.attribute)
         .collect();
-    (!synced.is_empty()).then(|| UpdateAttributes {
-        body: attribute::encode_update(network_id, &synced, own),
-    })
+    if p.survival.creative_ranges.is_some() {
+        attributes.extend([
+            Attribute::BLOCK_INTERACTION_RANGE,
+            Attribute::ENTITY_INTERACTION_RANGE,
+        ]);
+    }
+    if p.survival.speed_instance {
+        attributes.push(Attribute::MOVEMENT_SPEED);
+    }
+    attributes.sort_unstable_by_key(|a| a.0);
+    attributes.dedup();
+    player_attributes(network_id, p, &attributes)
 }
 
 /// `AttributeInstance.setBaseValue` of an attribute a mob keeps a value of; the value with

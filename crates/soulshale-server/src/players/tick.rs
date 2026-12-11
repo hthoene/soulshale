@@ -110,6 +110,11 @@ impl WorldPlayers {
             player.inventory.craft_prepare_event(&hooks, uuid);
             tick_play(&ctx, level, blocks, player, &me);
             equipment_updates(&ctx, player, &me, network_id, &mut lists);
+            if let Some(update) =
+                soulshale_game::effect::living::player_speed_instance(network_id, player)
+            {
+                lists.attributes.push((id, update));
+            }
             // `Player.aiStep` → `touch`: item entities in the box grown by (1, 0.5, 1), where
             // the player's server-side travel took it (as its push and the cubes' touch,
             // `player_ai_step_end`).
@@ -183,6 +188,7 @@ impl WorldPlayers {
         // `detectEquipmentUpdates` changed the attributes in the player's tick; the tracking
         // of the next tick sends them.
         self.dirty_attributes.extend(attributes);
+        self.mark_dirty_attributes(entities);
         for (id, packet) in equipment {
             let packet = SharedPacket::of(&packet);
             for viewer in blocks.tracker.seen_by(id) {

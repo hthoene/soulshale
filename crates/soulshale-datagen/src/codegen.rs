@@ -890,7 +890,7 @@ fn items(data: &Path, regs: &Value) -> Result<String> {
 }
 
 /// An item's default `minecraft:attribute_modifiers` as `ItemModifier` literals: attribute id,
-/// amount, operation and slot group ordinals.
+/// modifier id, amount, operation and slot group ordinals.
 fn item_modifiers(name: &str, c: &Value, attr_ids: &HashMap<&str, usize>) -> Result<String> {
     let mut modifiers = String::new();
     for m in c["minecraft:attribute_modifiers"]
@@ -917,7 +917,8 @@ fn item_modifiers(name: &str, c: &Value, attr_ids: &HashMap<&str, usize>) -> Res
         .ok_or_else(|| format!("{name}: unknown slot group {slot}"))?;
         let _ = write!(
             modifiers,
-            "ItemModifier {{ attribute: {attribute}, amount: {}, operation: {operation}, slot: {slot} }}, ",
+            "ItemModifier {{ attribute: {attribute}, id: {:?}, amount: {}, operation: {operation}, slot: {slot} }}, ",
+            m["id"].as_str().unwrap_or_default(),
             f64_of(&m["amount"])
         );
     }

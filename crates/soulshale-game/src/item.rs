@@ -766,6 +766,41 @@ pub fn attribute_modifiers(
     }
 }
 
+/// [`attribute_modifiers`] with the modifiers' ids, as `(id, operation, amount)`.
+pub fn attribute_modifier_ids(
+    stack: &ItemStack,
+    slot: EquipmentSlot,
+    attribute: &str,
+    out: &mut Vec<(String, u8, f64)>,
+) {
+    if stack.is_empty() {
+        return;
+    }
+    if let Some(id) = attribute_id(attribute) {
+        match patched(stack, ids::ATTRIBUTE_MODIFIERS) {
+            Patched::Value(v) => {
+                for m in read_attribute_modifiers(v).unwrap_or_default() {
+                    if m.attribute == id && crate::enchant::slot_group_matches(m.slot_group, slot) {
+                        out.push((m.id, m.operation, m.amount));
+                    }
+                }
+            }
+            Patched::Removed => {}
+            Patched::Default => {
+                for m in item_id(stack).info().modifiers {
+                    if m.attribute == id && crate::enchant::slot_group_matches(m.slot, slot) {
+                        out.push((m.id.to_owned(), m.operation, m.amount));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(data) = crate::player::play::game_data() {
+        data.enchants
+            .attribute_modifier_ids(stack, slot, attribute, out);
+    }
+}
+
 /// `AttributeInstance.calculateValue`: the base plus the modifiers in operation order,
 /// clamped to the attribute's range.
 pub fn attribute_value(base: f64, modifiers: &[(u8, f64)], min: f64, max: f64) -> f64 {
