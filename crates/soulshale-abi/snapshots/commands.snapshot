@@ -1,4 +1,4 @@
-abi 1.2
+abi 1.3
 type CommandFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,invocation:*constCommandInvocation,result:*muti32,)->Status
 type SuggestFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,request:*constSuggestRequest,sink:*constListSink<Str>,)->Status
 const node::LITERAL: u32 = 0
@@ -58,25 +58,27 @@ struct CommandSpec size=48 align=8
   suggest: Option<SuggestFn> @32
   user: *mutc_void @40
 struct Sender size=56 align=8
-  kind: u32 @0
+  size: u32 @0
+  kind: u32 @4
   entity: Uuid @8
   world: WorldHandle @24
   pos: Vec3 @32
-struct CommandArg size=112 align=8
-  name: Str @0
-  kind: u32 @16
-  integer: i64 @24
-  number: f64 @32
-  text: Str @40
-  pos: BlockPos @56
-  vec: Vec3 @72
-  entities: Items<Uuid> @96
-struct CommandInvocation size=96 align=8
+struct CommandArg size=120 align=8
+  size: u32 @0
+  name: Str @8
+  kind: u32 @24
+  integer: i64 @32
+  number: f64 @40
+  text: Str @48
+  pos: BlockPos @64
+  vec: Vec3 @80
+  entities: Items<Uuid> @104
+struct CommandInvocation size=48 align=8
   size: u32 @0
   command: u32 @4
-  sender: Sender @8
-  line: Str @64
-  args: Items<CommandArg> @80
+  sender: *constSender @8
+  line: Str @16
+  args: Items<CommandArg> @32
 struct CommandResult size=16 align=4
   known: Bool @0
   parsed: Bool @4
@@ -88,12 +90,12 @@ struct ServerCommand size=48 align=8
   permission: Str @24
   level: u32 @40
   alias: Bool @44
-struct SuggestRequest size=96 align=8
+struct SuggestRequest size=48 align=8
   size: u32 @0
   provider: u32 @4
-  sender: Sender @8
-  remaining: Str @64
-  args: Items<CommandArg> @80
+  sender: *constSender @8
+  remaining: Str @16
+  args: Items<CommandArg> @32
 struct Commands size=64 align=8
   add(plugin:PluginId,spec:In<CommandSpec>) [host] @8
   run_console(plugin:PluginId,line:Str) [global] @16

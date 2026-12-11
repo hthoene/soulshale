@@ -110,7 +110,7 @@ fn build_c(out: &Path) -> Option<PathBuf> {
     let status = Command::new("cc")
         .args(["-shared", "-fPIC", "-O1", "-I"])
         .arg(root().join("crates/soulshale-abi/include"))
-        .arg(format!("-DSS_TARGET=\"{}\"", loader::TARGET))
+        .arg(format!("-DSOUL_TARGET=\"{}\"", loader::TARGET))
         .arg("-o")
         .arg(&library)
         .arg(folder.join("hello.c"))

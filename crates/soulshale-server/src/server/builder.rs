@@ -25,6 +25,8 @@ pub struct ServerBuilder {
     memory_reserve: Option<fn() -> Option<u64>>,
     /// [`ServerBuilder::sleep`].
     sleep: bool,
+    /// Overrides `plugins.enabled` ([`ServerBuilder::plugins`]).
+    plugins: Option<bool>,
     /// [`ServerBuilder::inherit`].
     inherited: Option<soulshale_net::Inherited>,
     /// [`ServerBuilder::adopt`].
@@ -60,6 +62,7 @@ impl ServerBuilder {
             thread_memory_release: None,
             memory_reserve: None,
             sleep: false,
+            plugins: None,
             inherited: None,
             handed: None,
             version: format!(
@@ -97,6 +100,13 @@ impl ServerBuilder {
     /// until a player logs in. The server binary sets it.
     pub fn sleep(&mut self, on: bool) -> &mut Self {
         self.sleep = on;
+        self
+    }
+
+    /// Overrides `plugins.enabled` of the configuration (off: the static build that cannot
+    /// load plugins).
+    pub fn plugins(&mut self, on: bool) -> &mut Self {
+        self.plugins = Some(on);
         self
     }
 
@@ -186,6 +196,9 @@ impl ServerBuilder {
         fs::create_dir_all(&dir).map_err(|e| StartError::io(&dir, &e))?;
         log::info!("Loading properties");
         let mut config = Config::load(&dir)?;
+        if let Some(on) = self.plugins {
+            config.server.plugins.enabled = on;
+        }
         log::info!("Using profile {}", config.profile);
         let (budget, hardware) = crate::hardware::Hardware::setup(&dir, &mut config, self.network);
         if config.profile != Profile::Vanilla {

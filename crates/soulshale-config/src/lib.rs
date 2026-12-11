@@ -45,26 +45,6 @@ pub const SOULSHALE_FILE: &str = "soulshale.toml";
 /// File name of the configuration before the project was renamed (#480): read when
 /// [`SOULSHALE_FILE`] is missing and renamed to it on the first start.
 pub const LEGACY_FILE: &str = "vanillite.toml";
-/// Prefix of the environment variables before the rename (#480), still accepted.
-pub const LEGACY_ENV_PREFIX: &str = "VANILLITE_";
-
-/// Accepts the environment variables of the old name (#480): every `VANILLITE_<KEY>` becomes
-/// `SOULSHALE_<KEY>` unless that is set. Call it first thing in `main`, before any thread starts.
-pub fn adopt_legacy_env() {
-    for (name, value) in std::env::vars_os() {
-        let Some(key) = name
-            .to_str()
-            .and_then(|n| n.strip_prefix(LEGACY_ENV_PREFIX))
-        else {
-            continue;
-        };
-        let new = format!("SOULSHALE_{key}");
-        if std::env::var_os(&new).is_none() {
-            // SAFETY: called at the start of `main`, while the process has a single thread.
-            unsafe { std::env::set_var(new, value) };
-        }
-    }
-}
 
 /// The loaded configuration of a server.
 #[derive(Clone, Debug)]

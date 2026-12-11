@@ -22,7 +22,7 @@
 
 use std::collections::VecDeque;
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
-use std::os::fd::{AsRawFd as _, FromRawFd as _, IntoRawFd as _, RawFd};
+use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, OwnedFd};
 use std::os::unix::fs::{FileTypeExt as _, PermissionsExt as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -64,29 +64,25 @@ fn error(why: &str) -> Value {
 /// request woke the server.
 #[derive(Default)]
 pub struct Inherited {
-    listener: Option<RawFd>,
-    client: Option<(RawFd, String)>,
+    listener: Option<OwnedFd>,
+    client: Option<(OwnedFd, String)>,
 }
 
-/// Takes the inherited descriptors out of the environment. Call it while the process has one
-/// thread.
-pub fn inherited() -> Inherited {
+/// Takes the inherited descriptors (and their variables) out of the environment.
+pub fn inherited(inheritance: &soulshale_base::inherit::Inheritance) -> Inherited {
     let fd = |name: &str| {
-        std::env::var(name)
-            .ok()
-            .and_then(|v| v.parse::<RawFd>().ok())
+        inheritance
+            .take_var(name)
+            .and_then(|v| v.parse().ok())
+            .and_then(|fd| inheritance.take_fd(fd))
     };
-    let inherited = Inherited {
-        listener: fd(LISTENER_FD),
-        client: fd(WAKE_CLIENT).map(|fd| (fd, std::env::var(WAKE_REQUEST).unwrap_or_default())),
-    };
-    // SAFETY: called while the process has one thread.
-    unsafe {
-        std::env::remove_var(LISTENER_FD);
-        std::env::remove_var(WAKE_CLIENT);
-        std::env::remove_var(WAKE_REQUEST);
+    let listener = fd(LISTENER_FD);
+    let client = fd(WAKE_CLIENT);
+    let request = inheritance.take_var(WAKE_REQUEST).unwrap_or_default();
+    Inherited {
+        listener,
+        client: client.map(|fd| (fd, request)),
     }
-    inherited
 }
 
 enum Phase {
@@ -128,9 +124,7 @@ impl Client {
 /// it; `None` without one.
 pub fn start(inherited: Inherited, socket: Option<&Path>) -> Option<Arc<Control>> {
     let listener = match inherited.listener {
-        // SAFETY: the previous program of this process handed this descriptor over across
-        // `exec`; nothing else owns it.
-        Some(fd) => unsafe { UnixListener::from_raw_fd(fd) },
+        Some(fd) => UnixListener::from(fd),
         None => match bind(socket?) {
             Ok(listener) => listener,
             Err(e) => {
@@ -139,7 +133,6 @@ pub fn start(inherited: Inherited, socket: Option<&Path>) -> Option<Arc<Control>
             }
         },
     };
-    let _ = crate::sleep::close_on_exec(listener.as_raw_fd());
     let (tx, rx) = mpsc::channel();
     let control = Arc::new(Control {
         listener,
@@ -155,9 +148,7 @@ pub fn start(inherited: Inherited, socket: Option<&Path>) -> Option<Arc<Control>
     let tap = Arc::clone(&control);
     crate::logger::set_tap(Box::new(move |line| tap.log_line(line)));
     if let Some((fd, request)) = inherited.client {
-        // SAFETY: handed over by the sleeping listener across `exec`; nothing else owns it.
-        let stream = unsafe { UnixStream::from_raw_fd(fd) };
-        let _ = crate::sleep::close_on_exec(stream.as_raw_fd());
+        let stream = UnixStream::from(fd);
         let served = Arc::clone(&control);
         spawn("Control client", move || {
             served.serve(stream, Some(request));
@@ -358,7 +349,7 @@ impl Control {
 
     /// The server falls asleep: the clients get `sleep` and are disconnected. Returns the
     /// listener's descriptor for the sleeping listener.
-    pub fn sleep(&self) -> RawFd {
+    pub fn sleep(&self) -> BorrowedFd<'_> {
         *lock(&self.phase) = Phase::Stopping;
         self.changed.notify_all();
         self.event(json!({"event": "sleep"}));
@@ -366,7 +357,7 @@ impl Control {
         for client in lock(&self.clients).drain(..) {
             let _ = lock(&client.stream).shutdown(std::net::Shutdown::Both);
         }
-        self.listener.as_raw_fd()
+        self.listener.as_fd()
     }
 
     fn event(&self, event: Value) {
@@ -468,15 +459,11 @@ pub enum AsleepWake {
 }
 
 impl Asleep {
-    /// The inherited control socket of a sleeping process; call it while it has one thread.
-    pub fn adopt() -> Option<Asleep> {
-        let fd: RawFd = std::env::var(LISTENER_FD).ok()?.parse().ok()?;
-        // SAFETY: called first thing in `main`, while the process has one thread.
-        unsafe { std::env::remove_var(LISTENER_FD) };
-        // SAFETY: the server handed this descriptor over across `exec`; nothing else owns it.
-        let listener = unsafe { UnixListener::from_raw_fd(fd) };
+    /// The inherited control socket of a sleeping process.
+    pub fn adopt(inheritance: &soulshale_base::inherit::Inheritance) -> Option<Asleep> {
+        let fd = inheritance.take_var(LISTENER_FD)?.parse().ok()?;
+        let listener = UnixListener::from(inheritance.take_fd(fd)?);
         listener.set_nonblocking(true).ok()?;
-        let _ = crate::sleep::close_on_exec(fd);
         Some(Asleep {
             listener,
             clients: Vec::new(),
@@ -484,9 +471,8 @@ impl Asleep {
     }
 
     /// The descriptors to poll: the listener first, then the clients.
-    pub fn poll_fds(&self) -> impl Iterator<Item = RawFd> + '_ {
-        std::iter::once(self.listener.as_raw_fd())
-            .chain(self.clients.iter().map(|c| c.stream.as_raw_fd()))
+    pub fn poll_fds(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
+        std::iter::once(self.listener.as_fd()).chain(self.clients.iter().map(|c| c.stream.as_fd()))
     }
 
     /// Handles the descriptors of [`Self::poll_fds`] that are ready (`ready[i]` for the i-th).
@@ -544,19 +530,19 @@ impl Asleep {
     }
 
     /// Hands the listener (and the client whose request wakes the server) to the woken server
-    /// across `exec`: the variables to set; the descriptors must be made inheritable.
+    /// across `exec`: the descriptors (to make inheritable) and the variables to set.
     pub fn hand_over(
         self,
         client: Option<(UnixStream, String)>,
-    ) -> (Vec<RawFd>, Vec<(&'static str, String)>) {
-        let listener = self.listener.into_raw_fd();
+    ) -> (Vec<OwnedFd>, Vec<(&'static str, String)>) {
+        let listener = OwnedFd::from(self.listener);
+        let mut vars = vec![(LISTENER_FD, listener.as_raw_fd().to_string())];
         let mut fds = vec![listener];
-        let mut vars = vec![(LISTENER_FD, listener.to_string())];
         if let Some((client, request)) = client {
-            let fd = client.into_raw_fd();
-            fds.push(fd);
-            vars.push((WAKE_CLIENT, fd.to_string()));
+            let fd = OwnedFd::from(client);
+            vars.push((WAKE_CLIENT, fd.as_raw_fd().to_string()));
             vars.push((WAKE_REQUEST, request));
+            fds.push(fd);
         }
         (fds, vars)
     }

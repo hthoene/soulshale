@@ -500,7 +500,6 @@ pub const USAGE: &str = "usage:
       (SOULSHALE_NO_AUTO_CLEAN=1 turns that off).";
 
 fn main() -> ExitCode {
-    soulshale_config::adopt_legacy_env();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let against_vanilla = matches!(

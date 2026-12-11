@@ -55,6 +55,9 @@ impl CommandsGlobal for Services {
 
 impl CommandsWrite for PluginWorld<'_> {
     fn run(&mut self, _world: WorldHandle, from: &Sender, line: &str) -> Result<CommandResult> {
+        if (from.size as usize) < size_of::<Sender>() {
+            return Err(Error::invalid("the sender record is too short"));
+        }
         let who = match from.kind {
             sender::CONSOLE => plugin_run::Sender::Console,
             sender::PLAYER => plugin_run::Sender::Player(from.entity.to_u128()),

@@ -47,7 +47,7 @@ generator and structure slots) are in `crates/soulshale-server/src/plugins/`.
 
 **Any other language implements the C ABI directly.** It provides:
 
-- the root table (`SsHostRoot`: `log`, `last_error`, `interface`);
+- the root table (`SoulHostRoot`: `log`, `last_error`, `interface`);
 - one table per interface it offers;
 - the `[host]` functions: registration, scheduling, events, configuration.
 
@@ -62,7 +62,8 @@ everything marked *(crate)* without writing it.
   message.
 - A table starts with its `size`. A minor only appends functions, and a record only appends
   fields after its `size`. Plugins built against a newer minor check the size before they call
-  a newer function.
+  a newer function. In an array, records with a `size` are `size` bytes apart (e.g. the
+  `CommandArg`s of a command): write them with your record size and step by it when you read.
 - **Every slot of a table you hand out must be a valid function pointer.** A function you do not
   implement answers `UNSUPPORTED` (`2`). The same goes for every property or action code of
   `entities.get/set/act`, `blocks.prop/act` and `worlds.prop`.

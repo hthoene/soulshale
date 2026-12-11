@@ -79,15 +79,26 @@ Environment:
                           (e.g. SOULSHALE_SERVER_PORT, SOULSHALE_MOTD)";
 
 fn main() -> ExitCode {
+    // What a previous program of this process handed over across `exec`.
+    #[cfg(unix)]
+    #[allow(unsafe_code, reason = "the process inheritance, made once")]
+    // SAFETY: the first thing `main` does: no other thread runs, and nothing owns an inherited
+    // descriptor yet. `run` drops it before the first thread starts.
+    let Some(inheritance) = (unsafe { soulshale_base::inherit::Inheritance::new() }) else {
+        return ExitCode::FAILURE;
+    };
     // The sleeping listener of `performance.sleep` touches nothing else.
     #[cfg(unix)]
-    if let Some(code) = sleep::sleeping() {
-        return code;
-    }
-    soulshale_config::adopt_legacy_env();
+    let inheritance = match sleep::sleeping(inheritance) {
+        Ok(code) => return code,
+        Err(inheritance) => inheritance,
+    };
     let mut args = std::env::args().skip(1);
     let command = args.next();
     match command.as_deref() {
+        #[cfg(unix)]
+        None | Some("run") => run(args, inheritance),
+        #[cfg(not(unix))]
         None | Some("run") => run(args),
         Some("health") => health::run(args, USAGE),
         Some("convert") => convert(args),
@@ -129,6 +140,44 @@ fn main() -> ExitCode {
     }
 }
 
+/// What the previous program of this process handed over: players, the update note (unless
+/// this process has its own), the sleeping listener's sockets and the control socket. Drops
+/// the inheritance: the first thread starts after this.
+#[cfg(unix)]
+fn take_over(
+    inheritance: soulshale_base::inherit::Inheritance,
+    update_note: Option<String>,
+) -> TakenOver {
+    let taken = TakenOver {
+        handed: soulshale_net::handover::Package::inherited(&inheritance),
+        update_note: update_note.or_else(|| update::take_note(&inheritance)),
+        woken: sleep::woken(&inheritance),
+        control_inherited: control::inherited(&inheritance),
+    };
+    drop(inheritance);
+    taken
+}
+
+/// See [`take_over`].
+#[cfg(unix)]
+struct TakenOver {
+    handed: Option<Result<soulshale_net::handover::Package, String>>,
+    update_note: Option<String>,
+    woken: Option<(soulshale_server::Inherited, &'static str)>,
+    control_inherited: control::Inherited,
+}
+
+/// Warns when the server runs as root.
+#[cfg(unix)]
+fn warn_if_root() {
+    if nix::unistd::geteuid().is_root() {
+        log::warn!(
+            "Running as root: a flaw in the server or a plugin would get full control of the \
+             machine. Start it as an unprivileged user."
+        );
+    }
+}
+
 /// The server folder of `run` (`--dir`); `None` after an invalid option.
 fn run_dir(mut args: impl Iterator<Item = String>) -> Option<PathBuf> {
     let mut dir = PathBuf::from(".");
@@ -143,26 +192,34 @@ fn run_dir(mut args: impl Iterator<Item = String>) -> Option<PathBuf> {
     Some(dir)
 }
 
-fn run(args: impl Iterator<Item = String>) -> ExitCode {
+fn run(
+    args: impl Iterator<Item = String>,
+    #[cfg(unix)] inheritance: soulshale_base::inherit::Inheritance,
+) -> ExitCode {
     let Some(dir) = run_dir(args) else {
         return ExitCode::FAILURE;
     };
     // A waiting update (`<program>.new`) replaces the program before anything else.
-    if let update::Start::Exit(code) = update::on_start() {
-        return code;
-    }
+    let update_note = match update::on_start() {
+        update::Start::Exit(code) => return code,
+        update::Start::Run(note) => note,
+    };
     // The CPU build first, then the plugin runtime: with plugins, the static build gives way to
     // `soulshale-gnu`. In this order the process that logs is the one that decided.
-    let baseline = cpu::dispatch();
-    let runtime = runtime::dispatch(&dir, &version());
-    // SAFETY: the process has one thread yet (the logger starts below).
-    let handed = unsafe { soulshale_net::handover::Package::inherited() };
+    let baseline = cpu::dispatch(update_note.as_deref());
+    let runtime = runtime::dispatch(&dir, &version(), update_note.as_deref());
+    let plugins = runtime.plugins();
     let program = handover::program();
-    let update_note = update::take_note();
     #[cfg(unix)]
-    let woken = sleep::woken();
-    #[cfg(unix)]
-    let control_inherited = control::inherited();
+    let TakenOver {
+        handed,
+        update_note,
+        woken,
+        control_inherited,
+    } = take_over(inheritance, update_note);
+    #[cfg(not(unix))]
+    let (handed, update_note): (Option<Result<soulshale_net::handover::Package, String>>, _) =
+        (None, update_note.or_else(update::take_note));
     logger::init();
     let config = start_logging(&dir);
     #[cfg(not(unix))]
@@ -187,13 +244,7 @@ fn run(args: impl Iterator<Item = String>) -> ExitCode {
         None => log::info!("CPU build: {}", cpu::level()),
     }
     #[cfg(unix)]
-    // SAFETY: geteuid has no preconditions and cannot fail.
-    if unsafe { libc::geteuid() } == 0 {
-        log::warn!(
-            "Running as root: a flaw in the server or a plugin would get full control of the \
-             machine. Start it as an unprivileged user."
-        );
-    }
+    warn_if_root();
 
     let mut handed = match handed {
         Some(Ok(package)) => Some(package),
@@ -219,6 +270,9 @@ fn run(args: impl Iterator<Item = String>) -> ExitCode {
             let server = loop {
                 let mut builder = ServerBuilder::new(dir.clone());
                 builder.version(version());
+                if !plugins {
+                    builder.plugins(false);
+                }
                 #[cfg(unix)]
                 {
                     builder.sleep(true);

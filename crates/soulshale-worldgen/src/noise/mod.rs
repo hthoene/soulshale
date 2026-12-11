@@ -12,7 +12,7 @@
 
 mod blended;
 mod gradient;
-mod lanes;
+pub(crate) mod lanes;
 mod normal;
 mod perlin;
 mod simplex;
