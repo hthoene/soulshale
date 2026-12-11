@@ -82,6 +82,19 @@ impl CarvingMask {
         })
     }
 
+    /// `applyFilter(filter)`: clears the carved blocks `keep` rejects (`x`, `z` chunk-relative,
+    /// `y` absolute).
+    pub fn retain(&mut self, keep: impl Fn(i32, i32, i32) -> bool) {
+        let height = jcast::index(self.height);
+        for index in self.set_bits().collect::<Vec<_>>() {
+            let (x, rest) = (index / (16 * height), index % (16 * height));
+            let (z, y) = (rest / height, rest % height);
+            if !keep(jcast::len(x), jcast::len(y) + self.min_y, jcast::len(z)) {
+                self.words[index / 64] &= !(1 << (index % 64));
+            }
+        }
+    }
+
     /// `isEmpty()`.
     pub fn is_empty(&self) -> bool {
         self.words.iter().all(|&w| w == 0)

@@ -1147,6 +1147,7 @@ fn terrain_matches_vanilla() {
                     chunk: chunk.clone(),
                     neighbours: neighbours.clone(),
                     structures: referenced.clone(),
+                    blender: None,
                 }];
                 let steps = TerrainSteps {
                     carvers,

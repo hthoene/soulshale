@@ -180,6 +180,7 @@ fn chunks_match_vanilla() {
                 chunk: area[4].clone(),
                 neighbours: neighbours.clone(),
                 structures: ReferencedStarts::empty(),
+                blender: None,
             }];
             let steps = TerrainSteps {
                 carvers,
@@ -353,6 +354,7 @@ fn concurrent_terrain_matches_alone() {
             chunk: area[at(0, 0)].clone(),
             neighbours: NeighbourBiomes::collect(|dx, dz| &area[at(dx, dz)]),
             structures: ReferencedStarts::empty(),
+            blender: None,
         }
     };
     // A scattered order: every chunk once, neighbours far apart in it.

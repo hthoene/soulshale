@@ -125,6 +125,7 @@ impl<'g> World<'g> {
                     chunk,
                     neighbours,
                     structures,
+                    blender: None,
                 });
             }
         }
@@ -325,6 +326,7 @@ fn base_height_matches_noise_fill() {
             chunk: biomes[4].clone(),
             neighbours,
             structures: ReferencedStarts::empty(),
+            blender: None,
         };
         let mut heights = Vec::new();
         generator.generate_terrain_observed(&mut job, |step, chunk| {

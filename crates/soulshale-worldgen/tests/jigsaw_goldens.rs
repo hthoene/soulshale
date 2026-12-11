@@ -757,6 +757,7 @@ fn decorate_area(
                 chunk,
                 neighbours,
                 structures,
+                blender: None,
             });
         }
     }

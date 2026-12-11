@@ -751,6 +751,15 @@ impl ProtoChunk {
         }
     }
 
+    /// A chunk past the terrain stage from storage that Vanilla loads at an earlier status (a
+    /// chunk of an older version, `MoveNoiseBiomesFix` retrogen): `heightmapsAfter` of that
+    /// status are the world generation heightmaps, so they are primed from the blocks when it
+    /// loads, before anything is placed in it.
+    pub fn prime_wg_heightmaps(&mut self) {
+        self.lazy_wg = None;
+        self.prime(&[HeightmapKind::WorldSurfaceWg, HeightmapKind::OceanFloorWg]);
+    }
+
     /// Ends the terrain stage: primes the final heightmaps from the blocks
     /// (`Heightmap.primeHeightmaps`) and copies them into the world generation ones; from now on block changes update them instead of the
     /// world generation heightmaps.

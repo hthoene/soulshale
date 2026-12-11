@@ -110,6 +110,8 @@ pub struct SamplerContext {
     scratch: Vec<f32>,
     /// The bound `beardifier` field, if any.
     beardifier: Option<Arc<dyn ContextSampler>>,
+    /// The bound blender (`Blender.CONTEXT_KEY` with its alpha and offset samplers), if any.
+    blender: Option<Arc<dyn BlendSampler>>,
     /// The interpolation corners kept between chunks, if any ([`Self::share_corners`]).
     corners: Option<Arc<CornerCache>>,
 }
@@ -302,15 +304,30 @@ impl SamplerContext {
         self.beardifier = beardifier;
     }
 
+    /// Whether a blender is bound.
+    pub fn has_blender(&self) -> bool {
+        self.blender.is_some()
+    }
+
+    /// Binds the blender of the chunk being generated (`Blender.CONTEXT_KEY`, `ALPHA_KEY` and
+    /// `OFFSET_KEY`); `None` is Vanilla's empty blender: `blend_alpha` and `blend_offset` yield
+    /// their fallbacks and `blend_density` is the identity.
+    pub fn set_blender(&mut self, blender: Option<Arc<dyn BlendSampler>>) {
+        self.blender = blender;
+    }
+
+    /// The bound blender.
+    pub(super) fn blender(&self) -> Option<&dyn BlendSampler> {
+        self.blender.as_deref()
+    }
+
     /// `sampleValue` of a context-bound field (`ContextBoundSampler`).
-    ///
-    /// Only `beardifier` can be bound; `blend_alpha` and `blend_offset` (old-chunk blending)
-    /// yield their fallbacks and `blend_density` is the identity, as in Vanilla with an empty
-    /// `Blender`.
     #[inline]
     fn context_value(&self, field: ContextField, fallback: f32, x: i32, y: i32, z: i32) -> f32 {
-        match (field, &self.beardifier) {
-            (ContextField::Beardifier, Some(beardifier)) => beardifier.sample_value(x, y, z),
+        match (field, &self.beardifier, &self.blender) {
+            (ContextField::Beardifier, Some(beardifier), _) => beardifier.sample_value(x, y, z),
+            (ContextField::BlendAlpha, _, Some(blender)) => blender.alpha(x, z),
+            (ContextField::BlendOffset, _, Some(blender)) => blender.offset(x, z),
             _ => fallback,
         }
     }
@@ -323,11 +340,36 @@ impl SamplerContext {
         out: &mut [f32],
         v: &DensityVolume,
     ) {
-        match (field, &self.beardifier) {
-            (ContextField::Beardifier, Some(beardifier)) => beardifier.sample_volume(out, v),
+        match (field, &self.beardifier, &self.blender) {
+            (ContextField::Beardifier, Some(beardifier), _) => beardifier.sample_volume(out, v),
+            // `sampleVolumeNaive`: the value at each point.
+            (ContextField::BlendAlpha | ContextField::BlendOffset, _, Some(blender)) => {
+                for z in 0..v.size_z {
+                    for x in 0..v.size_x {
+                        let (bx, bz) = (v.block_x(x), v.block_z(z));
+                        let value = match field {
+                            ContextField::BlendAlpha => blender.alpha(bx, bz),
+                            _ => blender.offset(bx, bz),
+                        };
+                        for y in 0..v.size_y {
+                            out[v.index(x, y, z)] = value;
+                        }
+                    }
+                }
+            }
             _ => out.fill(fallback),
         }
     }
+}
+
+/// The blender a context binds (Vanilla's `Blender` with its `OutputBuffer` samplers).
+pub trait BlendSampler: Send + Sync + std::fmt::Debug {
+    /// `blend_alpha` at a block (`OutputBuffer.getAlpha`).
+    fn alpha(&self, x: i32, z: i32) -> f32;
+    /// `blend_offset` at a block (`OutputBuffer.getOffset`).
+    fn offset(&self, x: i32, z: i32) -> f32;
+    /// `blendDensity(blockX, blockY, blockZ, noiseValue)`.
+    fn blend_density(&self, x: i32, y: i32, z: i32, noise: f32) -> f32;
 }
 
 /// A sampler a context binds for a context-bound field (Vanilla's `DensitySampler` stored in
@@ -883,8 +925,11 @@ impl Program {
                 self.value(ctx, selected, x, y, z)
             }
             Op::Cached { cell, input } => self.value_cached(ctx, cell, input, x, y, z),
-            // No blender is bound (see `SamplerContext::context_field`): the identity.
-            Op::BlendDensity { input } => self.value(ctx, input, x, y, z),
+            Op::BlendDensity { input } => {
+                let value = self.value(ctx, input, x, y, z);
+                ctx.blender()
+                    .map_or(value, |b| b.blend_density(x, y, z, value))
+            }
             Op::Interpolated {
                 input,
                 cell_size_xz,
