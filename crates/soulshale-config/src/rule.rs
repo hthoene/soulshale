@@ -246,6 +246,11 @@ macro_rules! integer_rule_value {
             fn to_toml(&self) -> toml::Value {
                 toml::Value::Integer(i64::from(*self))
             }
+            #[allow(
+                clippy::cast_lossless,
+                clippy::cast_precision_loss,
+                reason = "one body for every integer type; the nearest double is the meant value"
+            )]
             fn numeric(&self) -> Option<f64> {
                 Some(*self as f64)
             }
@@ -259,6 +264,10 @@ impl RuleValue for f64 {
     fn from_toml(value: &toml::Value) -> Result<Self, String> {
         match value {
             toml::Value::Float(f) => Ok(*f),
+            #[allow(
+                clippy::cast_precision_loss,
+                reason = "an integer written for a number option means its nearest double"
+            )]
             toml::Value::Integer(i) => Ok(*i as f64),
             _ => Err(format!("expected a number, found {value}")),
         }

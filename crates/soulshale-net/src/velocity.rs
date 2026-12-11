@@ -2,7 +2,7 @@
 //!
 //! The backend sends a login plugin request on [`CHANNEL`] whose payload is the highest
 //! forwarding version it understands (one byte). The proxy answers with an HMAC-SHA256
-//! signature (32 bytes) followed by the signed data: the forwarding version (VarInt), the
+//! signature (32 bytes) followed by the signed data: the forwarding version (`VarInt`), the
 //! player's address (string) and the game profile (UUID, name, properties). Proxy and backend
 //! share the secret; the backend compares signatures in constant time.
 
@@ -302,8 +302,12 @@ mod tests {
 
     #[test]
     fn hmac_matches_rfc_4231_and_round_trips() {
+        use std::fmt::Write as _;
         let mac = hmac_sha256(b"Jefe", b"what do ya want for nothing?");
-        let hex: String = mac.iter().map(|b| format!("{b:02x}")).collect();
+        let hex: String = mac.iter().fold(String::new(), |mut hex, b| {
+            let _ = write!(hex, "{b:02x}");
+            hex
+        });
         assert_eq!(
             hex,
             "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"

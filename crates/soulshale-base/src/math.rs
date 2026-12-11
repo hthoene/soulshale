@@ -7,66 +7,67 @@
 //!   `as` cast. The helpers below name this intent.
 //! - Keep Vanilla's operation order and never use `mul_add`: Java does not fuse.
 
+use crate::jcast;
 use std::sync::OnceLock;
 
-/// Java `(int) d`: truncates towards zero, saturates, NaN becomes 0.
-#[inline]
-pub const fn d2i(d: f64) -> i32 {
-    d as i32
-}
-
-/// Java `(long) d`: truncates towards zero, saturates, NaN becomes 0.
-#[inline]
-pub const fn d2l(d: f64) -> i64 {
-    d as i64
-}
-
-/// Java `(int) f`: truncates towards zero, saturates, NaN becomes 0.
-#[inline]
-pub const fn f2i(f: f32) -> i32 {
-    f as i32
-}
+pub use crate::jcast::{d2i, d2l, f2i};
 
 /// `Mth.floor(double)`.
 #[inline]
 pub const fn floor(d: f64) -> i32 {
-    let i = d as i32;
+    let i = jcast::d2i(d);
     if d < i as f64 { i.wrapping_sub(1) } else { i }
 }
 
 /// `Mth.floor(float)`.
 #[inline]
 pub const fn floor_f(f: f32) -> i32 {
-    let i = f as i32;
-    if f < i as f32 { i.wrapping_sub(1) } else { i }
+    let i = jcast::f2i(f);
+    if f < jcast::i2f(i) {
+        i.wrapping_sub(1)
+    } else {
+        i
+    }
 }
 
 /// `Mth.lfloor(double)`.
 #[inline]
 pub const fn lfloor(d: f64) -> i64 {
-    let l = d as i64;
-    if d < l as f64 { l.wrapping_sub(1) } else { l }
+    let l = jcast::d2l(d);
+    if d < jcast::l2d(l) {
+        l.wrapping_sub(1)
+    } else {
+        l
+    }
 }
 
 /// `Mth.ceil(double)`.
 #[inline]
 pub const fn ceil(d: f64) -> i32 {
-    let i = d as i32;
+    let i = jcast::d2i(d);
     if d > i as f64 { i.wrapping_add(1) } else { i }
 }
 
 /// `Mth.ceil(float)`.
 #[inline]
 pub const fn ceil_f(f: f32) -> i32 {
-    let i = f as i32;
-    if f > i as f32 { i.wrapping_add(1) } else { i }
+    let i = jcast::f2i(f);
+    if f > jcast::i2f(i) {
+        i.wrapping_add(1)
+    } else {
+        i
+    }
 }
 
 /// `Mth.lceil(double)`.
 #[inline]
 pub const fn lceil(d: f64) -> i64 {
-    let l = d as i64;
-    if d > l as f64 { l.wrapping_add(1) } else { l }
+    let l = jcast::d2l(d);
+    if d > jcast::l2d(l) {
+        l.wrapping_add(1)
+    } else {
+        l
+    }
 }
 
 /// Java `Math.round(double)`: rounds half up (towards positive infinity), saturates, NaN
@@ -76,13 +77,13 @@ pub fn java_round(d: f64) -> i64 {
     let floor = d.floor();
     // `d - floor` is exact for every finite double, so 0.49999999999999994 stays below 0.5.
     let rounded = if d - floor >= 0.5 { floor + 1.0 } else { floor };
-    rounded as i64
+    jcast::d2l(rounded)
 }
 
 /// `Mth.packDegrees(float)`: an angle as a protocol byte (256 steps per turn).
 #[inline]
 pub const fn pack_degrees(degrees: f32) -> i8 {
-    floor_f(degrees * 256.0 / 360.0) as i8
+    jcast::i2b(floor_f(degrees * 256.0 / 360.0))
 }
 
 /// `Mth.clamp(double, double, double)`: `value < min ? min : Math.min(value, max)`.
@@ -153,11 +154,7 @@ pub fn java_max(a: f64, b: f64) -> f64 {
     }
 }
 
-/// Java `(float) d` (round to nearest even), named for intent.
-#[inline]
-pub const fn f64_to_f32(d: f64) -> f32 {
-    d as f32
-}
+pub use crate::jcast::d2f as f64_to_f32;
 
 /// `Mth.clampedLerp(start, end, delta)`.
 #[inline]
@@ -254,7 +251,7 @@ pub fn square(d: f64) -> f64 {
 /// `Mth.frac(double)`: `d - lfloor(d)`.
 #[inline]
 pub fn frac(d: f64) -> f64 {
-    d - lfloor(d) as f64
+    d - jcast::l2d(lfloor(d))
 }
 
 /// `Mth.positiveModulo(int, int)` (`Math.floorMod`). Panics if `m` is 0, like Java throws.
@@ -344,10 +341,14 @@ const SIN_SCALE: f64 = 10430.378350470453;
 fn sin_table() -> &'static [f32; 65536] {
     static TABLE: OnceLock<Box<[f32; 65536]>> = OnceLock::new();
     TABLE.get_or_init(|| {
+        #[allow(
+            clippy::large_stack_arrays,
+            reason = "built once at start-up; optimised builds write it straight into the box"
+        )]
         let mut table = Box::new([0.0_f32; 65536]);
-        for (i, v) in table.iter_mut().enumerate() {
+        for (i, v) in (0u32..).zip(table.iter_mut()) {
             // Vanilla: `(float) Math.sin(i / 10430.378350470453)`.
-            *v = f64_to_f32(crate::jmath::sin(i as f64 / SIN_SCALE));
+            *v = f64_to_f32(crate::jmath::sin(f64::from(i) / SIN_SCALE));
         }
         table
     })
@@ -361,15 +362,15 @@ pub fn sin_table_entry(index: usize) -> f32 {
 #[inline]
 fn sin_lookup(index: f64) -> f32 {
     let table = sin_table();
-    table[(d2l(index) & 0xFFFF) as usize]
+    table[jcast::index(jcast::l2i(d2l(index)) & 0xFFFF)]
 }
 
 /// `Mth.fastInvSqrt`.
 #[inline]
 pub fn fast_inv_sqrt(x: f64) -> f64 {
     let half = 0.5 * x;
-    let i = 6_910_469_410_427_058_090_i64.wrapping_sub((x.to_bits() as i64) >> 1);
-    let y = f64::from_bits(i as u64);
+    let i = 6_910_469_410_427_058_090_i64.wrapping_sub(x.to_bits().cast_signed() >> 1);
+    let y = f64::from_bits(i.cast_unsigned());
     y * (1.5 - half * y * y)
 }
 
@@ -398,7 +399,7 @@ pub fn atan2(mut y: f64, mut x: f64) -> f64 {
     x *= inv;
     y *= inv;
     let d2 = frac_bias + y;
-    let i = (d2.to_bits() as i64 as i32) as usize;
+    let i = jcast::index(jcast::l2i(d2.to_bits().cast_signed()));
     let d3 = f64::from_bits(ASIN_TAB[i]);
     let d4 = f64::from_bits(COS_TAB[i]);
     let d5 = d2 - frac_bias;
@@ -443,11 +444,11 @@ pub const fn get_seed(x: i32, y: i32, z: i32) -> i64 {
 /// `Mth.murmurHash3Mixer(long)`.
 #[inline]
 pub const fn murmur_hash3_mixer(mut l: i64) -> i64 {
-    l ^= ((l as u64) >> 33) as i64;
+    l ^= (l.cast_unsigned() >> 33).cast_signed();
     l = l.wrapping_mul(-49064778989728563);
-    l ^= ((l as u64) >> 33) as i64;
+    l ^= (l.cast_unsigned() >> 33).cast_signed();
     l = l.wrapping_mul(-4265267296055464877);
-    l ^= ((l as u64) >> 33) as i64;
+    l ^= (l.cast_unsigned() >> 33).cast_signed();
     l
 }
 
@@ -478,7 +479,7 @@ pub const fn ceillog2(value: i32) -> i32 {
         smallest_encompassing_power_of_two(value)
     };
     // Java: MULTIPLY_DE_BRUIJN_BIT_POSITION[(int)((long)v * 125613361L >> 27) & 31]
-    (v as u32).trailing_zeros() as i32 & 31
+    v.cast_unsigned().trailing_zeros().cast_signed() & 31
 }
 
 /// `Mth.log2(int)`.
@@ -558,7 +559,7 @@ mod tests {
         assert_eq!(sin(0.0), 0.0);
         assert_eq!(cos(0.0), 1.0);
         assert_eq!(sin(std::f64::consts::FRAC_PI_2), 1.0);
-        assert!((sin(1.0) - 1.0_f64.sin() as f32).abs() < 1e-4);
+        assert!((sin(1.0) - jcast::d2f(1.0_f64.sin())).abs() < 1e-4);
     }
 
     #[test]

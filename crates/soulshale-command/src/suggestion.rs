@@ -234,6 +234,7 @@ impl<'a> SuggestionsBuilder<'a> {
     }
 
     /// A builder for the same input from another start (`createOffset`).
+    #[must_use]
     pub fn offset(&self, start: usize) -> SuggestionsBuilder<'a> {
         SuggestionsBuilder::new(self.input, start)
     }
@@ -365,6 +366,6 @@ mod tests {
     fn skips_typed_text() {
         let mut b = SuggestionsBuilder::new("time query", 5);
         b.suggest("query");
-        assert!(b.build().list.is_empty());
+        assert_eq!(b.build().list, []);
     }
 }

@@ -65,6 +65,10 @@ pub enum Filter {
 
 /// A parsed selector.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the independent flags of Vanilla's `EntitySelector`"
+)]
 pub struct EntitySelector {
     /// Maximum number of results.
     pub max_results: i32,
@@ -256,6 +260,10 @@ const SELECTORS: [(&str, &str); 6] = [
 
 /// The parser of one selector (`EntitySelectorParser`).
 #[derive(Debug)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the independent flags of Vanilla's `EntitySelectorParser`"
+)]
 pub struct SelectorParser<'r, 'a> {
     reader: &'r mut StringReader<'a>,
     allow_selectors: bool,

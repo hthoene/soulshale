@@ -56,7 +56,7 @@ pub fn multiversion() {
         }
         let current = cache::current(&root)?;
         let jobs = std::thread::available_parallelism()
-            .map_or(2, |n| n.get())
+            .map_or(2, std::num::NonZero::get)
             .min(4);
         let kept = announce(&root, &pins, Extractor::Multiversion, || {
             cache::kept(&root, jobs)

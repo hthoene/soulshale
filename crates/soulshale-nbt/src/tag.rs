@@ -1,3 +1,5 @@
+use soulshale_base::jcast;
+
 /// Binary type id of a tag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -124,8 +126,8 @@ impl Tag {
             Self::Int(v) => Some(i64::from(v)),
             Self::Long(v) => Some(v),
             // `as` saturates and maps NaN to 0, which is what Java's (long) cast does.
-            Self::Float(v) => Some(v as i64),
-            Self::Double(v) => Some(v as i64),
+            Self::Float(v) => Some(jcast::f2l(v)),
+            Self::Double(v) => Some(jcast::d2l(v)),
             _ => None,
         }
     }

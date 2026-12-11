@@ -971,7 +971,7 @@ impl Server {
                     let mut plugins = self.global.plugins.list();
                     plugins.retain(|_| self.config.server.admin.query_plugins);
                     net.query
-                        .set_plugins(crate::commands::plugins_cmd::query_plugins(
+                        .set_plugins(&crate::commands::plugins_cmd::query_plugins(
                             &self.global.version,
                             &plugins,
                         ));

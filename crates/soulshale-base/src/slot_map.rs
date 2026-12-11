@@ -35,6 +35,10 @@ impl RawKey {
 
     /// Unpacks a key from [`Self::to_bits`]. Returns `None` for bits no slot map ever issues.
     #[inline]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the index is the low half of the bits, cut off on purpose"
+    )]
     pub const fn from_bits(bits: u64) -> Option<Self> {
         let key = Self {
             index: bits as u32,
@@ -241,11 +245,11 @@ impl<K: SlotKey, V> SlotMap<K, V> {
     pub fn iter(&self) -> impl Iterator<Item = (K, &V)> {
         self.slots
             .iter()
-            .enumerate()
-            .filter_map(|(index, slot)| match &slot.content {
+            .zip(0u32..)
+            .filter_map(|(slot, index)| match &slot.content {
                 Content::Occupied(value) => Some((
                     K::from_raw(RawKey {
-                        index: index as u32,
+                        index,
                         generation: slot.generation,
                     }),
                     value,
@@ -258,11 +262,11 @@ impl<K: SlotKey, V> SlotMap<K, V> {
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (K, &mut V)> {
         self.slots
             .iter_mut()
-            .enumerate()
-            .filter_map(|(index, slot)| match &mut slot.content {
+            .zip(0u32..)
+            .filter_map(|(slot, index)| match &mut slot.content {
                 Content::Occupied(value) => Some((
                     K::from_raw(RawKey {
-                        index: index as u32,
+                        index,
                         generation: slot.generation,
                     }),
                     value,
@@ -283,7 +287,7 @@ impl<K: SlotKey, V> fmt::Debug for SlotMap<K, V> {
         f.debug_struct("SlotMap")
             .field("len", &self.len)
             .field("slots", &self.slots.len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

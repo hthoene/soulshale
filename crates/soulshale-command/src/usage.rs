@@ -27,7 +27,7 @@ impl<C: Copy> Dispatcher<C> {
             format!(
                 "-> {}",
                 self.node(target)
-                    .map(|n| n.usage_text())
+                    .map(super::tree::Node::usage_text)
                     .unwrap_or_default()
             )
         }
@@ -98,7 +98,7 @@ impl<C: Copy> Dispatcher<C> {
                     _ => {
                         let texts: Vec<String> = children
                             .iter()
-                            .filter_map(|c| self.node(*c).map(|n| n.usage_text()))
+                            .filter_map(|c| self.node(*c).map(super::tree::Node::usage_text))
                             .collect();
                         return Some(format!("{me} {open}{}{close}", texts.join("|")));
                     }

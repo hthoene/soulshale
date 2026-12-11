@@ -62,6 +62,10 @@ impl LoginCheck {
 /// A player connection handed to the server. Dropping `inbound`'s sender (the connection
 /// ending) shows up as a disconnected channel.
 #[derive(Debug)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the joining connection"
+)]
 pub struct Joined {
     /// Authenticated (or vouched-for) profile.
     pub profile: GameProfile,
@@ -92,7 +96,7 @@ pub struct Joined {
 }
 
 /// Feeds play packets into a connection as if its client sent them (a plugin's
-/// `packet_receive`, ProtocolLib's `receiveClientPacket`). The connection's read loop takes
+/// `packet_receive`, `ProtocolLib`'s `receiveClientPacket`). The connection's read loop takes
 /// them between the client's packets: they pass the packet listeners (unless skipped), the
 /// validating decoder and the rate limits like the client's own, and reach the world through
 /// the one inbound queue, so the world still sees the connection end when the queue closes.

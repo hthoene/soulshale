@@ -1,5 +1,7 @@
 //! Block, section and chunk positions with Vanilla's packed `long` encodings.
 
+use crate::jcast;
+
 /// A block position (`BlockPos`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BlockPos {
@@ -58,6 +60,7 @@ impl BlockPos {
 
     /// This position moved by the given amounts.
     #[inline]
+    #[must_use]
     pub const fn offset(self, dx: i32, dy: i32, dz: i32) -> Self {
         Self::new(
             self.x.wrapping_add(dx),
@@ -68,6 +71,7 @@ impl BlockPos {
 
     /// The neighbour in a direction (`relative`).
     #[inline]
+    #[must_use]
     pub const fn relative(self, direction: Direction) -> Self {
         let [dx, dy, dz] = direction.normal();
         self.offset(dx, dy, dz)
@@ -163,13 +167,13 @@ impl ChunkPos {
     /// `toLong()`: x in the low 32 bits, z in the high 32 bits.
     #[inline]
     pub const fn as_long(self) -> i64 {
-        (self.x as u32 as i64) | ((self.z as u32 as i64) << 32)
+        (self.x.cast_unsigned() as i64) | ((self.z.cast_unsigned() as i64) << 32)
     }
 
     /// The inverse of [`Self::as_long`].
     #[inline]
     pub const fn from_long(packed: i64) -> Self {
-        Self::new(packed as i32, (packed >> 32) as i32)
+        Self::new(jcast::l2i(packed), (packed >> 32) as i32)
     }
 
     /// The lowest X block coordinate (`getMinBlockX`).
@@ -243,6 +247,7 @@ impl Direction {
 
     /// The opposite direction.
     #[inline]
+    #[must_use]
     pub const fn opposite(self) -> Self {
         match self {
             Self::Down => Self::Up,

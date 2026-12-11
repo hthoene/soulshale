@@ -5,6 +5,7 @@ use rsa::PrivateKey;
 use rsa::pkcs8::EncodePublicKey;
 use sha1::{Digest, Sha1};
 use soulshale_protocol::types::{GameProfile, Property, Uuid};
+use std::fmt::Write as _;
 
 /// The RSA key pair of a server run (1024 bits like Vanilla).
 pub struct KeyPair {
@@ -106,7 +107,10 @@ pub fn server_hash(server_id: &str, secret: &[u8], public_der: &[u8]) -> String 
             }
         }
     }
-    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    let hex: String = digest.iter().fold(String::new(), |mut hex, b| {
+        let _ = write!(hex, "{b:02x}");
+        hex
+    });
     let trimmed = hex.trim_start_matches('0');
     let body = if trimmed.is_empty() { "0" } else { trimmed };
     if negative {
@@ -204,9 +208,8 @@ impl Authenticator for SessionServer {
         }
         let result = req.call();
         self.touch();
-        let mut resp = match result {
-            Ok(r) => r,
-            Err(_) => return AuthResult::Unavailable,
+        let Ok(mut resp) = result else {
+            return AuthResult::Unavailable;
         };
         match resp.status().as_u16() {
             200 => {}

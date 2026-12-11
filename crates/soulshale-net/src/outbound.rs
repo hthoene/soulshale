@@ -738,8 +738,8 @@ impl Wire {
                 }
                 None => write_body(encoder, buf, &body, play, degrade),
             },
-            Out::Shared(p) => match adapter.as_mut() {
-                Some(a) => {
+            Out::Shared(p) => {
+                if let Some(a) = adapter.as_mut() {
                     let mut open = match a.translate_shared(&p) {
                         Some(t) => {
                             encoder.body(t, buf).is_ok()
@@ -751,8 +751,7 @@ impl Wire {
                         open &= encoder.body(t, buf).is_ok() || degrade;
                     }
                     open
-                }
-                None => {
+                } else {
                     let threshold = encoder.threshold();
                     // A recompressed copy is small already.
                     let large = p.len() >= compression::MIN_BYTES && !p.is_recompressed();
@@ -795,7 +794,7 @@ impl Wire {
                         _ => write_body(encoder, buf, p.body(), play, degrade),
                     }
                 }
-            },
+            }
             Out::Batch(frames, threshold, _) => match adapter.as_mut() {
                 Some(a) => for_each_body(&frames, threshold, |body| {
                     match a.translate(body) {

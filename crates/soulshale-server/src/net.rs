@@ -257,9 +257,9 @@ pub(crate) fn prepare(
         None => ConfigurationData::new(
             Vec::new(),
             Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            soulshale_protocol::packets::configuration::clientbound::UpdateTags {
+            &[],
+            &[],
+            &soulshale_protocol::packets::configuration::clientbound::UpdateTags {
                 registries: Vec::new(),
             },
         ),
@@ -544,7 +544,7 @@ impl NetState {
                 })
         });
         let (network, arrivals) =
-            Network::start_inherited(net, status.clone(), configuration, None, inherited).map_err(
+            Network::start_inherited(net, &status, configuration, None, inherited).map_err(
                 |e| StartError::Io(format!("cannot listen on {ip}:{}: {e}", p.server_port)),
             )?;
         let bedrock_sockets = handed
