@@ -28,11 +28,22 @@ impl Digging {
         self.ack_up_to = self.ack_up_to.max(sequence);
     }
 
-    /// `ServerPlayerGameMode.tick`.
-    pub fn tick(&mut self, ctx: &mut PlayContext<'_>, sink: &dyn PacketSink) {
+    /// Whether [`Self::tick`] has more to do than [`Self::tick_counters`]: a dig or a delayed
+    /// break runs.
+    pub fn is_digging(&self) -> bool {
+        self.is_destroying || self.has_delayed_destroy
+    }
+
+    /// The counters of [`Self::tick`], all it does while [`Self::is_digging`] is false.
+    pub fn tick_counters(&mut self) {
         self.game_ticks = self.game_ticks.wrapping_add(1);
         // `dropSpamThrottler.tick()`: one less per tick.
         self.drop_spam = self.drop_spam.saturating_sub(1).max(0);
+    }
+
+    /// `ServerPlayerGameMode.tick`.
+    pub fn tick(&mut self, ctx: &mut PlayContext<'_>, sink: &dyn PacketSink) {
+        self.tick_counters();
         if self.has_delayed_destroy {
             let pos = self.delayed_destroy_pos;
             let state = ctx.level.block(pos);
@@ -73,9 +84,13 @@ impl Digging {
                 } else {
                     events::PARTICLES_BLOCK_DESTROY_PROGRESS
                 };
-                self.increment_progress(ctx, state, pos, ticks);
-                ctx.level
-                    .level_event(None, event, pos, i32::from(self.destroy_direction));
+                let progress = self.increment_progress(ctx, state, pos, ticks);
+                // Vanilla sends the dig particles and sound only up to the full progress: a
+                // client that has not finished yet sees and hears nothing more.
+                if (0.0..=1.0).contains(&progress) {
+                    ctx.level
+                        .level_event(None, event, pos, i32::from(self.destroy_direction));
+                }
             }
         }
     }

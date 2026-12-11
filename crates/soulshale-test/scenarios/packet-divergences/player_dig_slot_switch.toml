@@ -1,0 +1,3 @@
+# Ticks whose packet stream differs from Vanilla's (soulshale-test packet_stream.rs).
+cause = "inventory sync (Soulshale broadcasts menu changes in the connection tick, Vanilla in ServerPlayer.tick): the slot of /give goes out before the entity spawn bundle"
+ticks = "2"

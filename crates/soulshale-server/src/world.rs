@@ -672,6 +672,16 @@ impl ServerWorld {
         self.tick_level_state(ctx);
         self.tick_chunk_source(ctx);
         self.tick_entity_phase(ctx);
+        // `ServerPlayer.tick` → `ServerPlayerGameMode.tick` in the entity ticks: the dig
+        // particles and sounds go out before the tracking and the connection tick.
+        self.players.tick_digs(
+            &mut self.level,
+            ctx.global,
+            &mut WorldBlocks {
+                effects: &mut self.effects,
+                tracker: &*self.survival.tracker,
+            },
+        );
         self.level.chunks.end_tick();
         let (light, ready) = self.updates.light_and_ready();
         self.level.chunks.take_light_changes(light);

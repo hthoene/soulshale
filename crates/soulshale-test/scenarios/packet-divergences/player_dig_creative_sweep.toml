@@ -1,0 +1,3 @@
+# Ticks whose packet stream differs from Vanilla's (soulshale-test packet_stream.rs).
+cause = "entity data, attributes and effects (other values or ticks): the player's own attribute update after /gamemode creative goes out in the command's tick, Vanilla sends it with the next tick's tracking"
+ticks = "2-3"

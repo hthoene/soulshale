@@ -33,7 +33,7 @@ use soulshale_world::entity::{EntityFlags, EntityId};
 
 impl WorldPlayers {
     /// `ServerGamePacketListenerImpl.tick` and `ServerPlayer.doTick` for blocks and items: the
-    /// block change acknowledgement, digging progress, item pickup, the inventory menu's
+    /// block change acknowledgement, item pickup, the inventory menu's
     /// `broadcastChanges` and equipment changes for other players.
     pub(super) fn tick_players(
         &mut self,
@@ -108,7 +108,6 @@ impl WorldPlayers {
             }
             // Bukkit's `PrepareItemCraftEvent` of a 2 × 2 grid a plugin changed.
             player.inventory.craft_prepare_event(&hooks, uuid);
-            tick_play(&ctx, level, blocks, player, &me);
             equipment_updates(&ctx, player, &me, network_id, &mut lists);
             if let Some(update) =
                 soulshale_game::effect::living::player_speed_instance(network_id, player)
@@ -160,6 +159,61 @@ impl WorldPlayers {
         }
         level.entities.restore_players(players);
         self.deliver_tick_lists(level, global, dimension_name, blocks, lists);
+    }
+
+    /// `ServerPlayerGameMode.tick` of every player (in `ServerPlayer.tick`): the dig
+    /// progress and delayed breaks, before the connection tick acknowledges the block changes
+    /// ([`WorldPlayers::tick_players`]), so their level events reach the client first.
+    pub(crate) fn tick_digs(
+        &mut self,
+        level: &mut Level,
+        global: &Global,
+        blocks: &mut WorldBlocks<'_>,
+    ) {
+        let protection = self.spawn_protection(global, level);
+        let dimension_name = self.level.dimension.clone();
+        let gear_hooks = level.hooks().cloned();
+        let hide_items = level.entities.item_obfuscation;
+        let mut players = level.entities.lend_players();
+        let spectators: FxHashSet<EntityId> = players
+            .iter()
+            .filter(|(_, p)| p.unseen())
+            .map(|(id, _)| id)
+            .collect();
+        let ctx = TickShared {
+            global,
+            dimension_name: dimension_name.as_str(),
+            spectators: &spectators,
+            gear_hooks: gear_hooks.as_deref(),
+            protection,
+            hide_items,
+        };
+        for (id, player) in players.iter_mut() {
+            if !player.connection.play.is_digging() && player.connection.paper.breaks.is_empty() {
+                player.connection.play.tick_counters();
+                continue;
+            }
+            let Some(entity) = level.entities.store.get(id) else {
+                player.connection.play.tick_counters();
+                continue;
+            };
+            let actor = actor_of(
+                &entity,
+                player.game_mode,
+                &player.survival,
+                &player.inventory,
+                global,
+                &level.chunks,
+            );
+            let me = Ticking {
+                id,
+                aabb: entity.aabb(),
+                uuid: entity.uuid(),
+                actor,
+            };
+            tick_play(&ctx, level, blocks, player, &me);
+        }
+        level.entities.restore_players(players);
     }
 
     /// The end of [`WorldPlayers::tick_players`] once the players are back in the level: the
