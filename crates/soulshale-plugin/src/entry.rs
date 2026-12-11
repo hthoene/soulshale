@@ -385,3 +385,39 @@ unsafe extern "C" fn restore_state<L: Lifecycle>(state: abi::Bytes) -> Status {
             .map_or(status::WRONG_PHASE, |()| status::OK)
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use super::*;
+
+    /// Counts how often it is dropped.
+    struct Counted(Rc<Cell<u32>>);
+
+    impl Drop for Counted {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    /// Registration data is freed exactly once: by the SDK when the host refused it, by the
+    /// host's call of `drop` when it accepted it.
+    #[test]
+    fn handed_over_data_is_freed_exactly_once() {
+        let drops = Rc::new(Cell::new(0));
+        let refused = Handover::new(Counted(Rc::clone(&drops)));
+        let result: Result<()> = Err(crate::Error::from_host(status::INVALID_ARGUMENT));
+        assert!(refused.settle(result).is_err());
+        assert_eq!(drops.get(), 1);
+
+        let accepted = Handover::new(Counted(Rc::clone(&drops)));
+        let user = accepted.user();
+        assert!(accepted.settle(Ok(())).is_ok());
+        assert_eq!(drops.get(), 1);
+        // SAFETY: the host's one call of the registration's `drop` with its `user`.
+        unsafe { drop_box::<Counted>(user) };
+        assert_eq!(drops.get(), 2);
+    }
+}
