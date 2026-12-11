@@ -21,16 +21,16 @@
 # - Bedrock players on UDP 30019: the Bedrock frontend of Soulshale 30001 (`[bedrock]` set by the
 #   drop-in soulshale@30001.service.d/bedrock.conf), and on UDP 30020 the Bedrock frontend of
 #   the proxy (`[bedrock]` in /opt/soulshale-proxy/proxy.toml).
-# - soulshale-autodeploy (timer, every 30 minutes): builds the newest green dev commit in
-#   /opt/soulshale-build and deploys it to 30001, 30002, 30030, 30040, 30100 and the proxy on
-#   30010, with a chat announcement and rollback; log in /var/log/soulshale-autodeploy.log.
+# - soulshale-autodeploy (timer, every 30 minutes): downloads the CI build of the newest green dev
+#   commit (nothing is compiled here) and deploys it to 30001, 30002, 30030, 30040, 30100 and
+#   the proxy on 30010, with a chat announcement and rollback; log in /var/log/soulshale-autodeploy.log.
 #   Skips a round while a benchmark holds the lock of `soulshale-bench lock`. Manual deploys of a
 #   branch go to 30003-30099.
 # - Soulshale 30030: chunk generation test server (own world, flight allowed, all server-side
 #   movement checks off so fast flying is never teleported back; drop-in chunk-test.conf).
 # - Soulshale 30040: plugin test server (#192; own world, profile paper, drop-in plugins.conf) with
-#   the native example plugins and the Bukkit/Paper layer of the private repository
-#   the Open Bukkit Layer (JVM, HelloBukkit, VBench), both rebuilt by soulshale-autodeploy. Plugins are
+#   the native example plugins and the Open Bukkit Layer (the release pinned in
+#   openbukkit.txt), both updated by soulshale-autodeploy. Plugins are
 #   added and removed with `soulshale-plugin 30040 add|remove|list`. No other instance has the layer.
 # - Soulshale 30100: public server (#375; one world, reset every Monday 04:00 Berlin time, survival, difficulty
 #   normal, no whitelist, 50 slots, profile vanilla, spawn protection 128, session recording,
@@ -3231,43 +3231,43 @@ esac
 EOF
 
 echo "== auto-deploy of dev (soulshale-autodeploy: 30001, 30002, 30030, 30040, 30100, 30101, proxy 30010)"
-id soulshale-build > /dev/null 2>&1 \
-    || useradd --system --home-dir /opt/soulshale-build --create-home --shell /usr/sbin/nologin soulshale-build
-install -d -o soulshale-build -g soulshale-build /opt/soulshale-build
-if [ ! -x /opt/soulshale-build/.cargo/bin/rustup ]; then
-    init=$(rustup_init)
-    runuser -u soulshale-build -- env HOME=/opt/soulshale-build \
-        "$init" -y --quiet --no-modify-path --profile minimal --default-toolchain none
-    rm -rf "$(dirname "$init")"
-fi
-# The Open Bukkit Layer repository is private: the build user reads it with a read-only deploy key.
-install -d -m 700 -o soulshale-build -g soulshale-build /opt/soulshale-build/.ssh
-if [ ! -f /opt/soulshale-build/.ssh/soulshale-bukkit ]; then
-    runuser -u soulshale-build -- ssh-keygen -q -t ed25519 -N '' -C soulshale-test-autodeploy \
-        -f /opt/soulshale-build/.ssh/soulshale-bukkit
-    echo "new deploy key: add it once, read-only, with"
-    echo "  gh repo deploy-key add - -R hthoene/open-bukkit-layer -t soulshale-test-autodeploy <<< '$(cat /opt/soulshale-build/.ssh/soulshale-bukkit.pub)'"
-fi
+# This machine compiles nothing (its CPUs belong to the servers): the CI workflow uploads the
+# binaries of every dev push (artifact testserver-bin), soulshale-autodeploy downloads them.
+# GitHub hands out workflow artifacts only with a token, also for a public repository: a
+# read-only one (fine-grained, "Actions: read" on this repository only, or classic without any
+# scope) goes by hand into /etc/soulshale-test/github-token (root, 600), never into a repository.
+# Without it every round is skipped.
+[ -f /etc/soulshale-test/github-token ] && chmod 600 /etc/soulshale-test/github-token
+[ -f /etc/soulshale-test/github-token ] \
+    || echo "  no /etc/soulshale-test/github-token: soulshale-autodeploy skips every round until it is there"
+# The build user, toolchain, sources and target dir of the earlier on-machine builds.
+rm -rf /opt/soulshale-build /etc/systemd/system/soulshale-autodeploy.service.d/memory.conf
+id soulshale-build > /dev/null 2>&1 && userdel soulshale-build
 install -d /var/lib/soulshale-autodeploy
 write_if_changed /usr/local/bin/soulshale-autodeploy 755 <<'EOF'
 #!/usr/bin/env bash
 # Usage: soulshale-autodeploy [run | status [<lines>]]
 # run (soulshale-autodeploy.timer, every 30 minutes): takes the newest dev commit whose CI
 # workflow passed (dev lands often, so the head itself is often still running or cancelled) and
-# the head of the Open Bukkit Layer's main branch. If one of them is newer than the deployed one, builds
-# soulshale, soulshale-proxy and the native example plugins (release-fast) in /opt/soulshale-build
-# and, when it changed, the Open Bukkit Layer (/opt/soulshale-build/bukkit, scripts/build.sh), announces
-# the restart in chat 10 s ahead, deploys 30001, 30002, 30030, 30040 (with its plugins), 30100,
-# 30101 and the proxy on 30010 (only those whose binary or plugins changed; ports listed in
-# /etc/soulshale-test/autodeploy-deferred get it staged instead) and rolls all of them back if one
-# does not come up. An unbuildable or rolled back commit is not tried again; the next one is. An
-# unbuildable layer keeps the previous one.
+# that has the artifact testserver-bin (job "Binary size": soulshale, soulshale-proxy and the
+# native example plugins, release-fast, plus openbukkit.txt). If it is newer than the deployed
+# one, downloads it (SHA-256 checked against the artifact's digest, the commit against the
+# run's) and, when the pinned Open Bukkit Layer release changed, that release's archive (SHA-256
+# checked against openbukkit.txt, as plugins.openbukkit.auto-setup does), announces the restart
+# in chat 10 s ahead, deploys 30001, 30002, 30030, 30040 (with its plugins), 30100, 30101 and
+# the proxy on 30010 (only those whose binary or plugins changed; ports listed in
+# /etc/soulshale-test/autodeploy-deferred get it staged instead) and rolls all of them back if
+# one does not come up. Nothing is compiled here: without the token
+# (/etc/soulshale-test/github-token) or when GitHub cannot be reached, the round is skipped and
+# the next one tries again. A rolled back commit is not tried again; the next one is. A layer
+# release that cannot be fetched keeps the previous layer.
 # Log: /var/log/soulshale-autodeploy.log. Installed by scripts/testserver/provision.sh.
 set -uo pipefail
-repo=https://github.com/hthoene/soulshale.git
 api=https://api.github.com/repos/hthoene/soulshale
-bukkit_repo=git@github.com:hthoene/open-bukkit-layer.git
-bukkit_branch=main
+layer_releases=https://github.com/hthoene/open-bukkit-layer/releases/download
+artifact=testserver-bin
+target=x86_64-unknown-linux-gnu
+tokenfile=/etc/soulshale-test/github-token
 ports=(30001 30002 30030 30040 30100 30101)
 declare -A motd=([30001]="Soulshale test: own worldgen" [30002]="Soulshale test: Paper world import"
     [30030]="Soulshale test: chunk generation, no movement checks"
@@ -3277,8 +3277,8 @@ declare -A motd=([30001]="Soulshale test: own worldgen" [30002]="Soulshale test:
 # The instance with plugins and the example plugins (directories in examples/) it gets.
 plugin_port=30040
 native_examples=(hello packets)
-build=/opt/soulshale-build
 state=/var/lib/soulshale-autodeploy
+incoming=$state/incoming
 plugins_cur=$state/plugins-$plugin_port
 plugins_new=$state/plugins-$plugin_port.new
 logfile=/var/log/soulshale-autodeploy.log
@@ -3293,6 +3293,7 @@ case "${1:-run}" in
     status)
         echo "deployed: $(cat "$state/deployed" 2> /dev/null || echo none)"
         echo "Open Bukkit Layer: $(cat "$state/bukkit-deployed" 2> /dev/null || echo none)"
+        [ -r "$tokenfile" ] || echo "no GitHub token in $tokenfile: every round is skipped"
         soulshale-disk-guard short 2> /dev/null || true
         # Terrain self-check (#367, drop-in verify-terrain.conf): mismatches of the last 24 h.
         checks=
@@ -3314,104 +3315,104 @@ esac
 install -d "$state"
 exec 9> "$state/lock"
 flock -n 9 || exit 0
-# Never builds or restarts during a benchmark (`soulshale-bench lock`): that would disturb its
-# numbers. Skips this round while a run holds the lock and holds it while building and deploying.
+# Never restarts during a benchmark (`soulshale-bench lock`): that would disturb its numbers.
+# Skips this round while a run holds the lock and holds it while deploying.
 exec 8>> /run/soulshale-bench.lock
 flock -n 8 || exit 0
 echo "soulshale-autodeploy since $(date -u '+%Y-%m-%d %H:%M UTC')" > /run/soulshale-bench.owner
+[ -r "$tokenfile" ] || { echo "no GitHub token in $tokenfile: skipped (this machine builds nothing)" >&2; exit 0; }
+trap 'rm -rf "$incoming"' EXIT
 
-as_build() {
-    runuser -u soulshale-build -- env HOME="$build" PATH="$build/.cargo/bin:/usr/bin:/bin" \
-        GIT_SSH_COMMAND="ssh -i $build/.ssh/soulshale-bukkit -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
-        "$@"
+# GitHub's REST API with the token; the header comes from a builtin, so the token is in no
+# command line. Downloads follow redirects; curl does not send the header to another host.
+gh_api() { # <path> [<curl args>...]
+    curl -fsSL --retry 3 --max-time 600 -H 'Accept: application/vnd.github+json' \
+        -H @<(printf 'Authorization: Bearer %s\n' "$(< "$tokenfile")") "$api/$1" "${@:2}"
+}
+# The newest successful CI run of <query> with the artifact: "<commit> <artifact id> <digest>".
+find_build() { # <query>
+    local runs run found
+    runs=$(gh_api "actions/workflows/ci.yml/runs?$1&status=success&per_page=10" \
+        | jq -r '.workflow_runs[].id') || return 1
+    for run in $runs; do
+        found=$(gh_api "actions/runs/$run/artifacts?name=$artifact" | jq -r \
+            '[.artifacts[] | select(.expired | not)][0] // empty
+             | "\(.workflow_run.head_sha) \(.id) \(.digest // "-")"') || return 1
+        [ -n "$found" ] && { echo "$found"; return 0; }
+    done
+    return 1
 }
 
-# The newest dev commit whose whole CI workflow (all jobs) succeeded.
-sha=$(curl -fsS -H 'Accept: application/vnd.github+json' \
-    "$api/actions/workflows/ci.yml/runs?branch=dev&event=push&status=success&per_page=1" \
-    | jq -r '.workflow_runs[0].head_sha // empty')
-[ -n "$sha" ] || { echo "no green dev commit found (GitHub API unavailable?)" >&2; exit 0; }
+build=$(find_build "branch=dev&event=push") \
+    || { echo "no green dev build with the artifact $artifact (GitHub unavailable?)" >&2; exit 0; }
+read -r sha art digest <<< "$build"
 # A branch in /etc/soulshale-autodeploy.ref is deployed instead while the green dev commit does
-# not contain it yet (a change the servers need before it lands); then the file is removed.
+# not contain it yet (a change the servers need before it lands); then the file is removed. Its
+# build comes from a manual run of the CI workflow on it (workflow_dispatch).
 ref=$(cat /etc/soulshale-autodeploy.ref 2> /dev/null)
 if [ -n "$ref" ]; then
-    rsha=$(as_build git ls-remote "$repo" "refs/heads/$ref" 2> /dev/null | cut -f1)
-    contained=$(curl -fsS -H 'Accept: application/vnd.github+json' "$api/compare/$rsha...$sha" \
-        2> /dev/null | jq -r '.status // empty')
+    rsha=$(gh_api "branches/$ref" 2> /dev/null | jq -r '.commit.sha // empty')
+    contained=$([ -n "$rsha" ] && gh_api "compare/$rsha...$sha" 2> /dev/null | jq -r '.status // empty')
     if [ -z "$rsha" ] || [ "$contained" = ahead ] || [ "$contained" = identical ]; then
         rm -f /etc/soulshale-autodeploy.ref
-        ref=
+    elif build=$(find_build "head_sha=$rsha"); then
+        read -r sha art digest <<< "$build"
     else
-        sha=$rsha
+        echo "no CI build of $ref (${rsha:0:12}): run the CI workflow on it" >&2
+        exit 0
     fi
 fi
 deployed=$(cat "$state/deployed" 2> /dev/null)
-new_dev=true
 if [ "$sha" = "$deployed" ] || [ "$sha" = "$(cat "$state/skipped" 2> /dev/null)" ]; then
-    new_dev=false
+    exit 0
 fi
-# The layer: rebuilt when the head of its branch changed.
-bsha=$(as_build git ls-remote "$bukkit_repo" "refs/heads/$bukkit_branch" 2> /dev/null | cut -f1)
-[ -n "$bsha" ] || echo "cannot read $bukkit_repo (deploy key added?)" >&2
-new_bukkit=false
-if [ -n "$bsha" ] && [ "$bsha" != "$(cat "$state/bukkit-deployed" 2> /dev/null)" ] \
-    && [ "$bsha" != "$(cat "$state/bukkit-skipped" 2> /dev/null)" ]; then
-    new_bukkit=true
-fi
-$new_dev || $new_bukkit || exit 0
-as_build bash -ec '
-    cd "$HOME"
-    [ -d src/.git ] || git clone --quiet "$1" src
-    git -C src fetch --quiet origin dev ${2:+"+refs/heads/$2:refs/remotes/origin/$2"}
-' build "$repo" "$ref" || { echo "cannot fetch dev" >&2; exit 0; }
 # A re-run of an older commit's CI does not take the servers back.
-if $new_dev && [ -n "$deployed" ] && as_build git -C "$build/src" merge-base --is-ancestor "$sha" "$deployed"; then
-    new_dev=false
+if [ -n "$deployed" ]; then
+    relation=$(gh_api "compare/$sha...$deployed" | jq -r '.status // empty') || exit 0
+    [ "$relation" = ahead ] && exit 0
 fi
-$new_dev || $new_bukkit || exit 0
-# Only the layer changed: the deployed dev commit is built again (no-op in the target dir).
-$new_dev || sha=${deployed:-$sha}
 
-log "building$($new_dev && echo " dev")$($new_bukkit && echo " Open Bukkit Layer ${bsha:0:12}")"
+log "downloading the build of dev"
 started=$SECONDS
-# The example plugins are built in their own cargo run so they cannot change the server's features.
-if ! as_build bash -ec '
-    cd "$HOME/src"
-    git checkout --quiet --force --detach "$1"
-    rustup toolchain install --profile minimal > /dev/null
-    export CARGO_TARGET_DIR="$HOME/target"
-    cargo build --locked --profile release-fast -p soulshale -p soulshale-proxy
-    shift
-    for ex in "$@"; do
-        cargo build --locked --profile release-fast --manifest-path "examples/$ex/Cargo.toml"
-    done
-' build "$sha" "${native_examples[@]}" > "$state/build.log" 2>&1; then
-    log "FAILED: build failed after $((SECONDS - started)) s, see $state/build.log"
-    tail -n 30 "$state/build.log"
-    $new_dev && echo "$sha" > "$state/skipped"
+rm -rf "$incoming"
+install -d -m 700 "$incoming" "$incoming/bin"
+if ! gh_api "actions/artifacts/$art/zip" -o "$incoming/build.zip"; then
+    log "download failed after $((SECONDS - started)) s, trying again next round"
+    exit 0
+fi
+actual=sha256:$(sha256sum "$incoming/build.zip" | cut -d' ' -f1)
+# zipfile checks every file's CRC while it unpacks.
+if { [ "$digest" != - ] && [ "$digest" != "$actual" ]; } \
+    || ! python3 -I -m zipfile -e "$incoming/build.zip" "$incoming/bin" \
+    || [ "$(cat "$incoming/bin/commit" 2> /dev/null)" != "$sha" ]; then
+    log "FAILED: the download does not match (digest $digest, got $actual, commit $(cat "$incoming/bin/commit" 2> /dev/null)); trying again next round"
     exit 1
 fi
-log "built in $((SECONDS - started)) s"
-server_bin=$build/target/release-fast/soulshale
-proxy_bin=$build/target/release-fast/soulshale-proxy
+server_bin=$incoming/bin/soulshale
+proxy_bin=$incoming/bin/soulshale-proxy
+chmod 755 "$server_bin" "$proxy_bin"
+if ! "$server_bin" --version > /dev/null 2>&1; then
+    log "FAILED: the downloaded server does not run here; not tried again"
+    echo "$sha" > "$state/skipped"
+    exit 1
+fi
+log "downloaded in $((SECONDS - started)) s"
 
-bukkit_built=false
-if $new_bukkit; then
-    started=$SECONDS
-    if as_build bash -ec '
-        cd "$HOME"
-        [ -d bukkit/.git ] || git clone --quiet "$1" bukkit
-        git -C bukkit fetch --quiet origin "$2"
-        git -C bukkit checkout --quiet --force --detach "$3"
-        export RUSTUP_TOOLCHAIN=$(sed -n "s/^channel = \"\(.*\)\"/\1/p" src/rust-toolchain.toml)
-        bukkit/scripts/build.sh
-    ' build "$bukkit_repo" "$bukkit_branch" "$bsha" > "$state/bukkit-build.log" 2>&1; then
-        bukkit_built=true
-        log "built the Open Bukkit Layer ${bsha:0:12} in $((SECONDS - started)) s"
+# The Open Bukkit Layer release this commit pins, when it is not the deployed one.
+pins=$incoming/bin/openbukkit.txt
+bver=$(sed -n 's/^version //p' "$pins")
+layer_new=false
+if [ -n "$bver" ] && [ "$bver" != "$(cat "$state/bukkit-deployed" 2> /dev/null)" ]; then
+    file=openbukkit-$bver-$target.tar.gz
+    bsum=$(awk -v f="$file" '$2 == f { print $1 }' "$pins")
+    if [ -n "$bsum" ] && curl -fsSL --retry 3 --max-time 600 -o "$incoming/$file" "$layer_releases/v$bver/$file" \
+        && [ "$(sha256sum "$incoming/$file" | cut -d' ' -f1)" = "$bsum" ] \
+        && install -d "$incoming/layer" && tar -xzf "$incoming/$file" -C "$incoming/layer" \
+        && [ -f "$incoming/layer/openbukkit/plugin.toml" ]; then
+        layer_new=true
+        log "fetched the Open Bukkit Layer $bver"
     else
-        log "FAILED: Open Bukkit Layer ${bsha:0:12} does not build, keeping the previous one; see $state/bukkit-build.log"
-        tail -n 30 "$state/bukkit-build.log"
-        echo "$bsha" > "$state/bukkit-skipped"
+        log "FAILED: Open Bukkit Layer $bver (download or SHA-256 against openbukkit.txt), keeping the previous one"
     fi
 fi
 
@@ -3420,17 +3421,17 @@ rm -rf "$plugins_new"
 mkdir -p "$plugins_new"
 [ -d "$plugins_cur" ] && cp -a "$plugins_cur/." "$plugins_new/"
 for ex in "${native_examples[@]}"; do
-    manifest=$build/src/examples/$ex/plugin.toml
-    id=$(sed -n 's/^id = "\(.*\)"/\1/p' "$manifest")
-    lib=$(sed -n 's/^library = "\(.*\)"/\1/p' "$manifest")
+    dir=$incoming/bin/examples/$ex
+    id=$(sed -n 's/^id = "\(.*\)"/\1/p' "$dir/plugin.toml")
+    lib=$(sed -n 's/^library = "\(.*\)"/\1/p' "$dir/plugin.toml")
     rm -rf "${plugins_new:?}/$id"
     mkdir -p "$plugins_new/$id"
-    cp "$manifest" "$build/target/release-fast/lib$lib.so" "$plugins_new/$id/"
-    [ -f "$build/src/examples/$ex/config.toml" ] && cp "$build/src/examples/$ex/config.toml" "$plugins_new/$id/"
+    cp "$dir/plugin.toml" "$dir/lib$lib.so" "$plugins_new/$id/"
+    [ -f "$dir/config.toml" ] && cp "$dir/config.toml" "$plugins_new/$id/"
 done
-if $bukkit_built; then
+if $layer_new; then
     rm -rf "$plugins_new/openbukkit"
-    cp -a "$build/bukkit/build/dist/plugins/." "$plugins_new/"
+    cp -a "$incoming/layer/." "$plugins_new/"
 fi
 
 # Copies a staged plugin set into the instance: new files replace the old ones (a new inode, so
@@ -3454,7 +3455,7 @@ deferred=" $(tr '\n' ' ' < /etc/soulshale-test/autodeploy-deferred 2> /dev/null)
 is_deferred() { [[ "$deferred" == *" $1 "* ]]; }
 commit_state() {
     echo "$sha" > "$state/deployed"
-    $bukkit_built && echo "$bsha" > "$state/bukkit-deployed"
+    $layer_new && echo "$bver" > "$state/bukkit-deployed"
     rm -rf "$plugins_cur"
     mv "$plugins_new" "$plugins_cur"
     local port dir
@@ -3489,7 +3490,7 @@ if [ ${#changed[@]} -eq 0 ] && ! $proxy_changed; then
 fi
 
 # Restarting the proxy disconnects the players of every server behind it.
-msg="Restart in 10 seconds: update to dev ${sha:0:7}$($bukkit_built && echo ", Open Bukkit Layer ${bsha:0:7}")"
+msg="Restart in 10 seconds: update to dev ${sha:0:7}$($layer_new && echo ", Open Bukkit Layer $bver")"
 if $proxy_changed; then
     for port in "${ports[@]}"; do
         is_deferred "$port" || soulshale-console "$port" "say $msg" > /dev/null 2>&1
@@ -3546,12 +3547,7 @@ fi
 
 if [ -n "$failed" ]; then
     log "FAILED: $failed; rolling back to ${deployed:0:12}"
-    # A new dev commit takes the blame; with the deployed one, the new layer does.
-    if $new_dev; then
-        echo "$sha" > "$state/skipped"
-    elif $bukkit_built; then
-        echo "$bsha" > "$state/bukkit-skipped"
-    fi
+    echo "$sha" > "$state/skipped"
     for port in "${done_ports[@]}"; do
         if [ -f "$state/prev-$port" ]; then
             [ "$port" = "$plugin_port" ] && [ -d "$plugins_cur" ] && install_plugins "$plugins_cur"
@@ -3567,7 +3563,7 @@ if [ -n "$failed" ]; then
     exit 1
 fi
 commit_state
-log "ok: deployed to ${changed[*]}$($proxy_changed && echo ' proxy')$($bukkit_built && echo " (Open Bukkit Layer ${bsha:0:12})")"
+log "ok: deployed to ${changed[*]}$($proxy_changed && echo ' proxy')$($layer_new && echo " (Open Bukkit Layer $bver)")"
 EOF
 write_if_changed /etc/systemd/system/soulshale-autodeploy.service <<'EOF'
 [Unit]
@@ -3578,13 +3574,14 @@ Wants=network-online.target
 Type=oneshot
 ExecStart=/usr/local/bin/soulshale-autodeploy run
 TimeoutStartSec=1h
-# The build must not slow down the running servers, nor take all their memory; since the
-# density kernels of #291 its peak is above 3.4 GiB.
-Nice=10
-CPUWeight=20
-IOWeight=20
-MemoryHigh=4800M
-MemoryMax=5500M
+# Only downloads, checks and swaps (the binaries are built by CI): lowest CPU and IO priority,
+# the servers and the hosting services keep theirs.
+Nice=19
+CPUWeight=1
+IOSchedulingClass=idle
+IOWeight=1
+MemoryHigh=768M
+MemoryMax=1G
 EOF
 write_if_changed /etc/systemd/system/soulshale-autodeploy.timer <<'EOF'
 [Unit]
