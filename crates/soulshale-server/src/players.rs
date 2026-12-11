@@ -43,6 +43,7 @@ mod connection_tick;
 mod menus;
 mod orbs;
 mod protection;
+mod reload;
 pub(crate) use arrival::SpawnAt;
 pub(crate) use menus::drop_menus_on_leave;
 

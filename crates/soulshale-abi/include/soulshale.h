@@ -9645,7 +9645,7 @@ struct SsCommands {
  */
 #define SS_PLAYERS_NAME "soulshale.players"
 #define SS_PLAYERS_MAJOR 1
-#define SS_PLAYERS_MINOR 11
+#define SS_PLAYERS_MINOR 12
 struct SsPlayers {
     uint32_t size;
     uint16_t major;
@@ -9893,6 +9893,20 @@ struct SsPlayers {
      * session server or the proxy. `status::NOT_FOUND` for a player that is not online.
      */
     SsStatus (*profile_properties)(SsPluginId plugin, SsUuid player, SsStrBuf *out);
+    /**
+     * Since 1.12. Reads the online player's saved data again over it (Paper's
+     * `Player.loadData`, `Entity.load` of its data file, after the server's queued writes
+     * of it): motion, on-ground, rotation, the survival state (health, food, experience,
+     * effects, attributes, abilities, respawn point, ...), inventory, equipment, selected
+     * slot, ender chest, recipe book, tags and persistent data replace the live ones.
+     * Game modes, statistics and advancements stay (they are read at the join only), the
+     * player stays in its world; a saved position other than the live one moves the
+     * player there as the server corrects a client that is elsewhere (a teleport of cause
+     * `UNKNOWN` with its event). Clients learn the changes as the server's ticks send
+     * them. Nothing changes for a player without saved data. Reads the file on the
+     * calling thread. `status::NOT_FOUND` for a player not in this world.
+     */
+    SsStatus (*load_data)(SsContext *ctx, SsUuid player);
 };
 
 /**

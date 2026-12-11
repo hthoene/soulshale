@@ -997,6 +997,21 @@ impl PlayerInventory {
         );
     }
 
+    /// Reads the items of a player data file over this live inventory (`Entity.load` of an
+    /// online player, Paper's `Player.loadData`): inventory, equipment, selected slot and
+    /// ender chest as [`PlayerInventory::load`] reads them; the menus, the crafting grid and
+    /// the carried stack stay.
+    pub fn reload(&mut self, data: &Compound) {
+        let l = PlayerInventory::load(data);
+        self.items = l.items;
+        self.armor = l.armor;
+        self.offhand = l.offhand;
+        self.body = l.body;
+        self.saddle = l.saddle;
+        self.selected = l.selected;
+        self.ender_chest = l.ender_chest;
+    }
+
     /// Reads what [`Self::save`] wrote (or Vanilla's data: stacks without their components).
     pub fn load(data: &Compound) -> PlayerInventory {
         let mut inv = PlayerInventory::default();
