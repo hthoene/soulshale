@@ -384,4 +384,27 @@ mod tests {
             }
         }
     }
+
+    /// Blocks of one Vanilla block class share a behaviour class: a block left out of
+    /// [`CLASSES`] (as new blocks of a version update are) falls back to [`Class::Plain`].
+    #[test]
+    fn blocks_of_one_vanilla_class_share_the_class() {
+        let mut by_kind = std::collections::HashMap::new();
+        for id in 0..BLOCK_COUNT {
+            let block = BlockId(u16::try_from(id).expect("block id"));
+            let class = class_of_block(block);
+            if class != Class::Plain {
+                by_kind.entry(block.info().kind).or_insert(class);
+            }
+        }
+        let missing: Vec<_> = (0..BLOCK_COUNT)
+            .map(|id| BlockId(u16::try_from(id).expect("block id")))
+            .filter(|&b| class_of_block(b) == Class::Plain)
+            .filter_map(|b| Some((b.name(), *by_kind.get(&b.info().kind)?)))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "blocks missing from CLASSES: {missing:?}"
+        );
+    }
 }

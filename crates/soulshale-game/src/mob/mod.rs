@@ -527,6 +527,15 @@ impl MobData {
             _ => {}
         }
         kinds::register_goals(&mut mob);
+        // The `FloatGoal` constructor: `getNavigation().setCanFloat(true)`.
+        if mob
+            .goals
+            .slots
+            .iter()
+            .any(|s| matches!(s.goal, goals::Goal::Float))
+        {
+            mob.nav.can_float = true;
+        }
         fam::undead::cubes::construct_move_yaw(&mut mob, y_rot);
         mob
     }
