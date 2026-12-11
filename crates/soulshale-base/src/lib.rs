@@ -9,6 +9,7 @@ pub mod bitset;
 pub mod date;
 pub mod fpenv;
 pub mod hash;
+pub mod jcast;
 pub mod jmath;
 pub mod math;
 mod mth_tables;

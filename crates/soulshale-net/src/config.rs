@@ -53,6 +53,10 @@ pub struct ResourcePackInfo {
 
 /// Network settings.
 #[derive(Debug, Clone)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent switches of server.properties and soulshale.toml"
+)]
 pub struct NetConfig {
     /// Address to listen on. Default `0.0.0.0:25565`.
     pub bind: SocketAddr,

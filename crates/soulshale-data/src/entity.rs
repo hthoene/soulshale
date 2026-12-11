@@ -8,6 +8,10 @@ pub struct EntityTypeId(pub u16);
 
 /// Static facts of an entity type.
 #[derive(Debug)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the independent flags of Vanilla's `EntityType` builder"
+)]
 pub struct EntityTypeInfo {
     pub name: &'static str,
     /// Mob category (`monster`, `creature`, `misc`, …).

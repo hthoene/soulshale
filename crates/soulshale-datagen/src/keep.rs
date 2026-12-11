@@ -86,7 +86,7 @@ fn registry_data(inner_jar: &Path, dynamic: &Value) -> Result<String> {
         zip::ZipArchive::new(file).map_err(|e| format!("{}: {e}", inner_jar.display()))?;
     let names: Vec<String> = zip
         .file_names()
-        .filter_map(|n| n.ok().map(|n| n.into_owned()))
+        .filter_map(|n| n.ok().map(std::borrow::Cow::into_owned))
         .collect();
     let mut out: BTreeMap<String, BTreeMap<String, Value>> = BTreeMap::new();
     for name in names {

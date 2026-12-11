@@ -31,9 +31,9 @@ impl ConfigurationData {
     pub fn new(
         offered_packs: Vec<KnownPack>,
         features: Vec<Identifier>,
-        registries_known: Vec<RegistryData>,
-        registries_full: Vec<RegistryData>,
-        tags: UpdateTags,
+        registries_known: &[RegistryData],
+        registries_full: &[RegistryData],
+        tags: &UpdateTags,
     ) -> Self {
         let shared = |body: Vec<u8>| Arc::new(SharedPacket::new(body));
         Self {
@@ -50,11 +50,12 @@ impl ConfigurationData {
                 .iter()
                 .map(|r| shared(encode_body(r)))
                 .collect(),
-            tags: shared(encode_body(&tags)),
+            tags: shared(encode_body(tags)),
         }
     }
 
     /// The same data with other tags (`/reload`).
+    #[must_use]
     pub fn with_tags(&self, tags: &UpdateTags) -> Self {
         Self {
             tags: Arc::new(SharedPacket::new(encode_body(tags))),
@@ -85,7 +86,7 @@ impl ConfigurationData {
             let registry = Identifier::vanilla(name.trim_start_matches("minecraft:"));
             let entries = packs
                 .registry(name)
-                .map(|r| r.entries())
+                .map(soulshale_datapack::DynamicRegistry::entries)
                 .unwrap_or_default();
             let mut known_entries = Vec::with_capacity(entries.len());
             let mut full_entries = Vec::with_capacity(entries.len());
@@ -157,9 +158,9 @@ impl ConfigurationData {
         Self::new(
             offered,
             features,
-            known,
-            full,
-            UpdateTags {
+            &known,
+            &full,
+            &UpdateTags {
                 registries: network_tags(packs),
             },
         )

@@ -358,7 +358,7 @@ impl Network {
     /// server in online mode.
     pub fn start(
         config: NetConfig,
-        status: StatusInfo,
+        status: &StatusInfo,
         configuration: ConfigurationData,
         authenticator: Option<Arc<dyn Authenticator>>,
     ) -> std::io::Result<(Self, Arrivals)> {
@@ -369,7 +369,7 @@ impl Network {
     /// server of this process handed over; without one it binds.
     pub fn start_inherited(
         config: NetConfig,
-        status: StatusInfo,
+        status: &StatusInfo,
         configuration: ConfigurationData,
         authenticator: Option<Arc<dyn Authenticator>>,
         inherited: Option<Inherited>,
@@ -401,7 +401,7 @@ impl Network {
         let (joins, joined) = std::sync::mpsc::sync_channel(config.max_pending_joins);
         let (logins, login_checks) = std::sync::mpsc::sync_channel(config.max_pending_joins);
         let shared = Arc::new(Shared {
-            status: StatusCache::new(&status),
+            status: StatusCache::new(status),
             keys,
             authenticator,
             configuration: std::sync::RwLock::new(Arc::new(configuration)),

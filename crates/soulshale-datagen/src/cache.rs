@@ -13,6 +13,7 @@
 //! replaces the cache with a pre-extracted directory in the layout `vanilla/` (current version)
 //! and `multiversion/<id>/` (kept versions), e.g. made by `cargo xtask vanilla export <dir>`.
 
+use std::fmt::Write as _;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
@@ -212,8 +213,10 @@ pub fn entry_dir(root: &Path, pin: &Pin, extractor: Extractor) -> Result<PathBuf
         .finalize()
         .iter()
         .take(8)
-        .map(|b| format!("{b:02x}"))
-        .collect();
+        .fold(String::new(), |mut hex, b| {
+            let _ = write!(hex, "{b:02x}");
+            hex
+        });
     Ok(cache_root(root)
         .join("vanilla-data")
         .join(format!("{}-{kind}-{key}", pin.id)))
@@ -290,7 +293,7 @@ pub fn store(
 /// written while the script runs: without this the next build would rerun it once and rebuild
 /// every crate that depends on the tables.
 fn backdate(dir: &Path) -> Result<()> {
-    let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(946_684_800);
+    let time = std::time::UNIX_EPOCH + std::time::Duration::from_hours(262968);
     for entry in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
         let path = entry.map_err(|e| format!("{}: {e}", dir.display()))?.path();
         if path.is_dir() {

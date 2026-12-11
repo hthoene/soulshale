@@ -1,6 +1,7 @@
 //! The proxy's commands that players (with permission) and the console share: the player list,
 //! moving players, broadcasts and the configuration reload. `/server` itself is the session's.
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use soulshale_protocol::text::{Color, Component, NamedColor};
@@ -143,11 +144,7 @@ pub(crate) fn player_list(shared: &Shared, only: Option<&str>, console: bool) ->
             })
             .collect();
         names.sort_unstable();
-        out.push_str(&format!(
-            "[{server}] ({}): {}\n",
-            names.len(),
-            names.join(", ")
-        ));
+        let _ = writeln!(out, "[{server}] ({}): {}", names.len(), names.join(", "));
     }
     if out.is_empty()
         && let Some(server) = only
@@ -155,7 +152,7 @@ pub(crate) fn player_list(shared: &Shared, only: Option<&str>, console: bool) ->
         return format!("There is no server named {server}.");
     }
     let total = players.values().filter(|p| console || !p.vanished).count();
-    out.push_str(&format!("{total} players are online."));
+    let _ = write!(out, "{total} players are online.");
     out
 }
 

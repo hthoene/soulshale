@@ -11,6 +11,10 @@ struct PacketAttr {
 }
 
 #[derive(Default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "one flag per independent word of a `#[packet(...)]` field attribute"
+)]
 struct FieldAttr {
     varint: bool,
     varlong: bool,
@@ -146,12 +150,11 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         let fa = parse_field_attr(field)?;
         let ty = &field.ty;
         let name = field.ident.clone().unwrap_or_else(|| format_ident!("f{i}"));
-        let access = match &field.ident {
-            Some(id) => quote!(self.#id),
-            None => {
-                let idx = syn::Index::from(i);
-                quote!(self.#idx)
-            }
+        let access = if let Some(id) = &field.ident {
+            quote!(self.#id)
+        } else {
+            let idx = syn::Index::from(i);
+            quote!(self.#idx)
         };
         if needs_limit(ty) && fa.max_len.is_none() {
             return Err(syn::Error::new_spanned(

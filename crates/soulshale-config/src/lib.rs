@@ -234,7 +234,7 @@ impl Config {
         if !toml_path.exists() && legacy_path.exists() {
             if write {
                 fs::rename(&legacy_path, &toml_path)
-                    .map_err(|e| ConfigError::io(&legacy_path, e))?;
+                    .map_err(|e| ConfigError::io(&legacy_path, &e))?;
                 log::info!("Migrated the legacy config file to {SOULSHALE_FILE}");
             } else {
                 read_path = &legacy_path;
@@ -243,30 +243,29 @@ impl Config {
         let existing = match fs::read_to_string(read_path) {
             Ok(text) => Some(text),
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(ConfigError::io(read_path, e)),
+            Err(e) => return Err(ConfigError::io(read_path, &e)),
         };
         let migrating = existing.is_none() && migrate::is_bukkit_folder(dir);
         if migrating && write {
             backup_properties(dir)?;
         }
         let properties = load_properties(&dir.join(PROPERTIES_FILE), write)?;
-        let text = match existing {
-            Some(text) => text,
-            None => {
-                let migration = migrating
-                    .then(|| migrate::migrate(dir, &properties))
-                    .flatten();
-                let text = migration
-                    .as_ref()
-                    .map_or_else(default_soulshale_toml, |m| m.toml.clone());
-                if write {
-                    write_private(&toml_path, &text).map_err(|e| ConfigError::io(&toml_path, e))?;
-                    for line in migration.iter().flat_map(|m| &m.log) {
-                        log::info!("{line}");
-                    }
+        let text = if let Some(text) = existing {
+            text
+        } else {
+            let migration = migrating
+                .then(|| migrate::migrate(dir, &properties))
+                .flatten();
+            let text = migration
+                .as_ref()
+                .map_or_else(default_soulshale_toml, |m| m.toml.clone());
+            if write {
+                write_private(&toml_path, &text).map_err(|e| ConfigError::io(&toml_path, &e))?;
+                for line in migration.iter().flat_map(|m| &m.log) {
+                    log::info!("{line}");
                 }
-                text
             }
+            text
         };
         let mut table: toml::Table = text.parse().map_err(|e: toml::de::Error| ConfigError {
             path: toml_path.clone(),
@@ -696,7 +695,7 @@ fn load_properties(path: &Path, write: bool) -> Result<ServerProperties, ConfigE
     let raw = match fs::read(path) {
         Ok(bytes) => Some(bytes),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(e) => return Err(ConfigError::io(path, e)),
+        Err(e) => return Err(ConfigError::io(path, &e)),
     };
     // Java reads `.properties` as ISO-8859-1 unless escaped; accept UTF-8 as well.
     let text_ok = raw.as_ref().is_none_or(|b| std::str::from_utf8(b).is_ok());
@@ -874,15 +873,15 @@ fn backup_properties(dir: &Path) -> Result<(), ConfigError> {
     if !from.is_file() || to.exists() {
         return Ok(());
     }
-    fs::create_dir_all(&backup).map_err(|e| ConfigError::io(&backup, e))?;
+    fs::create_dir_all(&backup).map_err(|e| ConfigError::io(&backup, &e))?;
     // Readable by the owner only: the file holds the RCON password.
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut source = fs::File::open(&from).map_err(|e| ConfigError::io(&from, e))?;
-    let mut copy = options.open(&to).map_err(|e| ConfigError::io(&to, e))?;
-    io::copy(&mut source, &mut copy).map_err(|e| ConfigError::io(&to, e))?;
+    let mut source = fs::File::open(&from).map_err(|e| ConfigError::io(&from, &e))?;
+    let mut copy = options.open(&to).map_err(|e| ConfigError::io(&to, &e))?;
+    io::copy(&mut source, &mut copy).map_err(|e| ConfigError::io(&to, &e))?;
     log::info!(
         "Kept the original {PROPERTIES_FILE} in {}/",
         migrate::BACKUP_DIR
@@ -978,7 +977,7 @@ pub struct ConfigError {
 }
 
 impl ConfigError {
-    fn io(path: &Path, error: io::Error) -> ConfigError {
+    fn io(path: &Path, error: &io::Error) -> ConfigError {
         ConfigError {
             path: path.to_owned(),
             message: error.to_string(),

@@ -171,7 +171,7 @@ fn worldgen_pack(inner_jar: &Path, out: &Path) -> Result<()> {
         zip::ZipArchive::new(file).map_err(|e| format!("{}: {e}", inner_jar.display()))?;
     let names: Vec<String> = zip
         .file_names()
-        .filter_map(|name| name.ok())
+        .filter_map(std::result::Result::ok)
         .filter(|name| {
             let mut parts = name.split('/');
             parts.next() == Some("data")
@@ -182,7 +182,7 @@ fn worldgen_pack(inner_jar: &Path, out: &Path) -> Result<()> {
                     .is_some_and(|r| WORLDGEN_REGISTRIES.contains(&r))
                 && name.ends_with(".json")
         })
-        .map(|name| name.into_owned())
+        .map(std::borrow::Cow::into_owned)
         .collect();
     for name in names {
         let fail = |e: &dyn std::fmt::Display| format!("{}!{name}: {e}", inner_jar.display());
@@ -498,8 +498,9 @@ impl Snapshot {
             states: json("blocks.json").as_array().map_or(0, |a| {
                 a.iter()
                     .filter_map(|b| b["state_count"].as_u64())
-                    .sum::<u64>()
-            }) as usize,
+                    .filter_map(|n| usize::try_from(n).ok())
+                    .sum::<usize>()
+            }),
             shapes: len("shapes.json"),
             items: by_name("items.json"),
             entities: by_name("entities.json"),

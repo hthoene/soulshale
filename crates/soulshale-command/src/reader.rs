@@ -133,12 +133,11 @@ impl<'a> StringReader<'a> {
         if number.is_empty() {
             return Err(CommandError::new(expected, vec![]).at(self));
         }
-        match number.parse::<T>() {
-            Ok(v) => Ok(v),
-            Err(_) => {
-                self.cursor = start;
-                Err(CommandError::new(invalid, vec![Arg::from(number)]).at(self))
-            }
+        if let Ok(v) = number.parse::<T>() {
+            Ok(v)
+        } else {
+            self.cursor = start;
+            Err(CommandError::new(invalid, vec![Arg::from(number)]).at(self))
         }
     }
 
