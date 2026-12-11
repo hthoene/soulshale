@@ -39,6 +39,7 @@ mod serial_lock;
 mod server;
 mod settings;
 mod timing;
+mod user;
 
 pub use timing::PluginTime;
 
@@ -239,14 +240,28 @@ pub struct PluginEntry {
 const LOADING: u8 = 0;
 const RUNNING: u8 = 1;
 
-/// A pointer that may cross threads (plugin user data; the plugin guarantees its use).
+/// A plugin's value that may cross threads: its user data, or a spec holding its functions and
+/// user data. The plugin declares how they may be used (its threading mode; providers are
+/// thread-safe by contract), and the host calls them only that way.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct SendPtr(pub(crate) *mut std::ffi::c_void);
+pub(crate) struct Shared<T>(pub(crate) T);
 
-// SAFETY: user data belongs to the plugin, which declares how it may be used (threading mode).
-unsafe impl Send for SendPtr {}
+// SAFETY: see the type: the plugin's contract makes its values usable from the threads the host
+// calls them on.
+unsafe impl<T> Send for Shared<T> {}
 // SAFETY: as above.
-unsafe impl Sync for SendPtr {}
+unsafe impl<T> Sync for Shared<T> {}
+
+impl<T> std::ops::Deref for Shared<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+/// Plugin user data that may cross threads.
+pub(crate) type SendPtr = Shared<*mut std::ffi::c_void>;
 
 /// A loaded plugin. Never unloaded: its library stays mapped until the process ends.
 pub(crate) struct Plugin {
@@ -273,12 +288,6 @@ pub(crate) struct Plugin {
     /// A removed child plugin: its id is refused, `/plugins` no longer lists it.
     pub(crate) removed: AtomicBool,
 }
-
-// SAFETY: `info` points to static data and functions of the plugin's library, which is never
-// unloaded.
-unsafe impl Send for Plugin {}
-// SAFETY: as above; mutable state is behind atomics and locks.
-unsafe impl Sync for Plugin {}
 
 impl std::fmt::Debug for Plugin {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -481,25 +490,19 @@ pub(crate) struct Inner {
     failed: RwLock<Vec<PluginEntry>>,
     /// Plugin message channels: (plugin, channel).
     pub(crate) channels: RwLock<Vec<(u32, String)>>,
-    pub(crate) generator: Mutex<Option<(u32, abi::slots::GeneratorSpec)>>,
+    pub(crate) generator: Mutex<Option<(u32, Shared<abi::slots::GeneratorSpec>)>>,
     /// Named generators (`register_generator`): name, plugin, provider.
-    pub(crate) named_generators: Mutex<Vec<(String, u32, abi::slots::GeneratorSpec)>>,
+    pub(crate) named_generators: Mutex<Vec<(String, u32, Shared<abi::slots::GeneratorSpec>)>>,
     /// Generators that failed while their worlds are loaded (#714).
     pub(crate) generator_failures: Mutex<Vec<generator::GeneratorFailure>>,
     /// Chunk populators in registration order.
-    pub(crate) populators: Mutex<Vec<(u32, abi::slots::PopulatorSpec)>>,
+    pub(crate) populators: Mutex<Vec<(u32, Shared<abi::slots::PopulatorSpec>)>>,
     pub(crate) tasks: scheduler::Tasks,
     pub(crate) server: OnceLock<Arc<dyn ServerHost>>,
     pub(crate) tick: AtomicU64,
     /// Number of the next development copy of a library.
     dev_copies: AtomicU32,
 }
-
-// SAFETY: the provider table holds the plugin's function pointers and user data, which the
-// plugin declares thread-safe (providers are called from many threads by contract).
-unsafe impl Send for Inner {}
-// SAFETY: as above.
-unsafe impl Sync for Inner {}
 
 impl std::fmt::Debug for Inner {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1242,7 +1245,7 @@ impl Inner {
 
 /// The warning when a start goes without a crashed plugin.
 const WITHOUT: &str = "WARNING: what it provides is off while players can join: with the \
-                       Bukkit layer every Paper/Spigot plugin, including protection, permission \
+                       Open Bukkit Layer every Paper/Spigot plugin, including protection, permission \
                        and login plugins. Stop the server if it must not run without them";
 
 fn canonical(path: &Path) -> PathBuf {
@@ -1258,7 +1261,7 @@ unsafe extern "C" fn collect_bytes(state: *mut std::ffi::c_void, data: abi::Byte
         };
         if data.len > 0 && !data.ptr.is_null() {
             // SAFETY: the plugin passes bytes valid for the call.
-            out.extend_from_slice(unsafe { std::slice::from_raw_parts(data.ptr, data.len) });
+            out.extend_from_slice(unsafe { data.as_slice() });
         }
     });
 }

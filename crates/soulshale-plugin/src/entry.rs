@@ -142,6 +142,37 @@ pub(crate) unsafe extern "C" fn drop_box<T>(user: *mut c_void) {
     }
 }
 
+/// A value boxed as the `user` data of a registration whose `drop` is [`drop_box::<T>`]. It owns
+/// the box until the host accepted the registration; a refused one frees it here (the host
+/// never frees the data of a registration it refused).
+pub(crate) struct Handover<T>(std::ptr::NonNull<T>);
+
+impl<T> Handover<T> {
+    pub(crate) fn new(value: T) -> Self {
+        Handover(std::ptr::NonNull::from(Box::leak(Box::new(value))))
+    }
+
+    /// The pointer to pass as `user`.
+    pub(crate) fn user(&self) -> *mut c_void {
+        self.0.as_ptr().cast()
+    }
+
+    /// The host's answer to the registration: when it accepted, the host owns the box now.
+    pub(crate) fn settle<R>(self, result: Result<R>) -> Result<R> {
+        if result.is_ok() {
+            std::mem::forget(self);
+        }
+        result
+    }
+}
+
+impl<T> Drop for Handover<T> {
+    fn drop(&mut self) {
+        // SAFETY: made from a box by `new`; not handed over (`settle` forgets accepted ones).
+        drop(unsafe { Box::from_raw(self.0.as_ptr()) });
+    }
+}
+
 /// The lifecycle of a plugin type, whichever its mode.
 #[doc(hidden)]
 pub trait Lifecycle: 'static {
@@ -348,13 +379,45 @@ unsafe extern "C" fn save_state<L: Lifecycle>(sink: *const abi::ByteSink) -> Sta
 
 unsafe extern "C" fn restore_state<L: Lifecycle>(state: abi::Bytes) -> Status {
     guard(|| {
-        let bytes: &[u8] = if state.len == 0 || state.ptr.is_null() {
-            &[]
-        } else {
-            // SAFETY: the host passes bytes valid for the call.
-            unsafe { std::slice::from_raw_parts(state.ptr, state.len) }
-        };
+        // SAFETY: the host passes bytes valid for the call.
+        let bytes = unsafe { state.as_slice() };
         <L::Mode as Mode<L::Plugin>>::with(|this| L::restore(this, bytes))
             .map_or(status::WRONG_PHASE, |()| status::OK)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use super::*;
+
+    /// Counts how often it is dropped.
+    struct Counted(Rc<Cell<u32>>);
+
+    impl Drop for Counted {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    /// Registration data is freed exactly once: by the SDK when the host refused it, by the
+    /// host's call of `drop` when it accepted it.
+    #[test]
+    fn handed_over_data_is_freed_exactly_once() {
+        let drops = Rc::new(Cell::new(0));
+        let refused = Handover::new(Counted(Rc::clone(&drops)));
+        let result: Result<()> = Err(crate::Error::from_host(status::INVALID_ARGUMENT));
+        assert!(refused.settle(result).is_err());
+        assert_eq!(drops.get(), 1);
+
+        let accepted = Handover::new(Counted(Rc::clone(&drops)));
+        let user = accepted.user();
+        assert!(accepted.settle(Ok(())).is_ok());
+        assert_eq!(drops.get(), 1);
+        // SAFETY: the host's one call of the registration's `drop` with its `user`.
+        unsafe { drop_box::<Counted>(user) };
+        assert_eq!(drops.get(), 2);
+    }
 }

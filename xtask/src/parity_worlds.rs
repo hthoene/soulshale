@@ -593,32 +593,7 @@ fn prepare(
     ));
     let marker = prepared.join("prepared.json");
     if let Ok(text) = std::fs::read_to_string(&marker) {
-        let mut v: Value =
-            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", marker.display()))?;
-        let pasted: Option<[BlockPos3; 2]> = serde_json::from_value(v["pasted"].clone()).ok();
-        // Preparations from before the buttons were listed: only the schematic is read again.
-        if let Some([origin, _]) = pasted
-            && v.get("buttons").is_none()
-        {
-            let scratch = prepared.join("buttons.nbt");
-            let text = world_prep(work_dir, classpath, &[&file, &scratch])?;
-            let _ = std::fs::remove_file(&scratch);
-            v["buttons"] = json!(buttons(&text, origin));
-            std::fs::write(&marker, v.to_string())
-                .map_err(|e| format!("{}: {e}", marker.display()))?;
-        }
-        let snapshot = PathBuf::from(v["snapshot"].as_str().unwrap_or_default());
-        let (level, scan) = scan_commands(w, &prepared, &snapshot, &mut v, work_dir, classpath)?;
-        std::fs::write(&marker, v.to_string()).map_err(|e| format!("{}: {e}", marker.display()))?;
-        return Ok(Prepared {
-            snapshot,
-            pasted,
-            levers: serde_json::from_value(v["levers"].clone()).unwrap_or_default(),
-            buttons: serde_json::from_value(v["buttons"].clone()).unwrap_or_default(),
-            focus: serde_json::from_value(v["focus"].clone()).ok(),
-            level,
-            scan,
-        });
+        return from_marker(w, &prepared, &marker, &text, &file, work_dir, classpath);
     }
     // Earlier preparations (other versions or files) go.
     if let Ok(entries) = std::fs::read_dir(dir) {
@@ -654,44 +629,17 @@ fn prepare(
         )?;
         focus = positions(&text, "focus").first().map(|p| p.0);
     } else {
-        let structure = world
-            .join("generated/minecraft/structure")
-            .join(format!("parity_{}.nbt", w.name));
-        let text = world_prep(work_dir, classpath, &[&file, &structure])?;
-        let size: Vec<i32> = text
-            .lines()
-            .find_map(|l| l.strip_prefix("size "))
-            .ok_or("WorldPrep printed no size")?
-            .split(' ')
-            .filter_map(|v| v.parse().ok())
-            .collect();
-        let [sx, sy, sz] = size[..] else {
-            return Err("WorldPrep printed a bad size".to_owned());
-        };
-        if sx < 1 || sy < 1 || sz < 1 || sy > 384 {
-            return Err(format!("the schematic's size {sx}x{sy}x{sz} does not fit"));
-        }
-        let origin = [ORIGIN[0], if sy > 320 { -64 } else { ORIGIN[1] }, ORIGIN[2]];
-        let max = [origin[0] + sx - 1, origin[1] + sy - 1, origin[2] + sz - 1];
-        pasted = Some([origin, max]);
-        levers = positions(&text, "lever")
-            .into_iter()
-            .map(|(p, state)| {
-                (
-                    [p[0] + origin[0], p[1] + origin[1], p[2] + origin[2]],
-                    state.to_owned(),
-                )
-            })
-            .collect();
-        buttons_at = buttons(&text, origin);
-        commands.extend(forceload(
-            [origin[0] >> 4, origin[2] >> 4],
-            [max[0] >> 4, max[2] >> 4],
-        ));
-        commands.push(format!(
-            "place template minecraft:parity_{} {} {} {}",
-            w.name, origin[0], origin[1], origin[2]
-        ));
+        let (bounds, schematic_buttons) = paste_schematic(
+            w,
+            &file,
+            &world,
+            work_dir,
+            classpath,
+            &mut commands,
+            &mut levers,
+        )?;
+        pasted = Some(bounds);
+        buttons_at = schematic_buttons;
     }
     if let Some([min, max]) = w.region {
         commands.extend(forceload(
@@ -753,6 +701,94 @@ fn prepare(
         level,
         scan,
     })
+}
+
+/// A preparation found cached in `marker` (`text`), brought up to date.
+fn from_marker(
+    w: &World,
+    prepared: &Path,
+    marker: &Path,
+    text: &str,
+    file: &Path,
+    work_dir: &Path,
+    classpath: &str,
+) -> Result<Prepared> {
+    let mut v: Value =
+        serde_json::from_str(text).map_err(|e| format!("{}: {e}", marker.display()))?;
+    let pasted: Option<[BlockPos3; 2]> = serde_json::from_value(v["pasted"].clone()).ok();
+    // Preparations from before the buttons were listed: only the schematic is read again.
+    if let Some([origin, _]) = pasted
+        && v.get("buttons").is_none()
+    {
+        let scratch = prepared.join("buttons.nbt");
+        let text = world_prep(work_dir, classpath, &[file, &scratch])?;
+        let _ = std::fs::remove_file(&scratch);
+        v["buttons"] = json!(buttons(&text, origin));
+        std::fs::write(marker, v.to_string()).map_err(|e| format!("{}: {e}", marker.display()))?;
+    }
+    let snapshot = PathBuf::from(v["snapshot"].as_str().unwrap_or_default());
+    let (level, scan) = scan_commands(w, prepared, &snapshot, &mut v, work_dir, classpath)?;
+    std::fs::write(marker, v.to_string()).map_err(|e| format!("{}: {e}", marker.display()))?;
+    Ok(Prepared {
+        snapshot,
+        pasted,
+        levers: serde_json::from_value(v["levers"].clone()).unwrap_or_default(),
+        buttons: serde_json::from_value(v["buttons"].clone()).unwrap_or_default(),
+        focus: serde_json::from_value(v["focus"].clone()).ok(),
+        level,
+        scan,
+    })
+}
+
+/// Reads the schematic `file` and queues the commands that paste it into `world`: the
+/// pasted box and its buttons; its levers go to `levers`.
+fn paste_schematic(
+    w: &World,
+    file: &Path,
+    world: &Path,
+    work_dir: &Path,
+    classpath: &str,
+    commands: &mut Vec<String>,
+    levers: &mut Vec<(BlockPos3, String)>,
+) -> Result<([BlockPos3; 2], Vec<BlockPos3>)> {
+    let structure = world
+        .join("generated/minecraft/structure")
+        .join(format!("parity_{}.nbt", w.name));
+    let text = world_prep(work_dir, classpath, &[file, &structure])?;
+    let size: Vec<i32> = text
+        .lines()
+        .find_map(|l| l.strip_prefix("size "))
+        .ok_or("WorldPrep printed no size")?
+        .split(' ')
+        .filter_map(|v| v.parse().ok())
+        .collect();
+    let [sx, sy, sz] = size[..] else {
+        return Err("WorldPrep printed a bad size".to_owned());
+    };
+    if sx < 1 || sy < 1 || sz < 1 || sy > 384 {
+        return Err(format!("the schematic's size {sx}x{sy}x{sz} does not fit"));
+    }
+    let origin = [ORIGIN[0], if sy > 320 { -64 } else { ORIGIN[1] }, ORIGIN[2]];
+    let max = [origin[0] + sx - 1, origin[1] + sy - 1, origin[2] + sz - 1];
+    *levers = positions(&text, "lever")
+        .into_iter()
+        .map(|(p, state)| {
+            (
+                [p[0] + origin[0], p[1] + origin[1], p[2] + origin[2]],
+                state.to_owned(),
+            )
+        })
+        .collect();
+    let buttons_at = buttons(&text, origin);
+    commands.extend(forceload(
+        [origin[0] >> 4, origin[2] >> 4],
+        [max[0] >> 4, max[2] >> 4],
+    ));
+    commands.push(format!(
+        "place template minecraft:parity_{} {} {} {}",
+        w.name, origin[0], origin[1], origin[2]
+    ));
+    Ok(([origin, max], buttons_at))
 }
 
 /// The `button x y z` lines of `WorldPrep`'s output, absolute for a paste at `origin`.

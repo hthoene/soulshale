@@ -42,7 +42,7 @@ pub fn to_tag(value: &DataValue) -> Result<Tag> {
         return Err(Error::invalid("the value is too long or null"));
     } else {
         // SAFETY: the plugin passes `len` readable bytes, valid for the call.
-        unsafe { std::slice::from_raw_parts(value.bytes.ptr, value.bytes.len) }
+        unsafe { value.bytes.as_slice() }
     };
     tag(value.kind, bytes).ok_or_else(|| Error::invalid("the bytes do not fit the value's type"))
 }

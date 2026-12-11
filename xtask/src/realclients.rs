@@ -402,7 +402,7 @@ impl Server {
         let err = out.try_clone().map_err(|e| e.to_string())?;
         let child = Command::new(binary)
             .current_dir(dir)
-            .env("SOULSHALE_PLUGINS__BUKKIT__AUTO_SETUP", "false")
+            .env("SOULSHALE_PLUGINS__OPENBUKKIT__AUTO_SETUP", "false")
             // Packets the multi-version layer drops are logged at debug level.
             .env("SOULSHALE_LOG", "debug")
             .stdin(Stdio::null())

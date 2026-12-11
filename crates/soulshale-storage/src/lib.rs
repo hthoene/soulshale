@@ -21,6 +21,8 @@
 //! Stored files are untrusted input: decompression and NBT reads run under the file budgets
 //! (SEC-26), and errors are reported per chunk instead of panicking.
 
+#![forbid(unsafe_code)]
+
 pub mod backup;
 pub mod blocking;
 pub mod chunk_nbt;

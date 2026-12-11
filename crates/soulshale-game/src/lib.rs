@@ -10,6 +10,8 @@
 //! - [`survival`]: health, damage, hunger, death, clocks, weather and game rules.
 //! - [`mob`]: mobs and animals: physics, path finding, goals, combat and spawning.
 
+#![forbid(unsafe_code)]
+
 pub mod advancements;
 pub mod block;
 pub mod blocking;

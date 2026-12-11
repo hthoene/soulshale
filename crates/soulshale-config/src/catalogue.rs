@@ -667,18 +667,18 @@ rules! {
                 vanilla = PluginRuntime::Auto;
         }
         /// Paper and Spigot plugins (`plugins/*.jar` with a `plugin.yml` or
-        /// `paper-plugin.yml`). They run on the Bukkit layer (soulshale-bukkit), a native plugin
+        /// `paper-plugin.yml`). They run on the Open Bukkit Layer, a native plugin
         /// that hosts a Java virtual machine; without such jars nothing of it exists.
-        bukkit: BukkitRules = "plugins.bukkit" {
+        openbukkit: OpenBukkitRules = "plugins.openbukkit" {
             /// When `plugins/` holds Paper or Spigot plugins and the layer is not installed,
             /// download the layer release made for this Soulshale version into
-            /// `plugins/bukkit/` and, without a runtime of the Java release the layer needs or
-            /// newer, Eclipse Temurin of the newest Java release into `plugins/bukkit/runtime/`
+            /// `plugins/openbukkit/` and, without a runtime of the Java release the layer needs or
+            /// newer, Eclipse Temurin of the newest Java release into `plugins/openbukkit/runtime/`
             /// (both checked by SHA-256); a
             /// runtime there that is older than that is replaced. Off (offline servers): the log
             /// says what to download and where to put it.
             auto_setup: bool = "auto-setup", Setting, restart = true, vanilla = true;
-            /// When the installed layer (`plugins/bukkit/`) is older than the release made for
+            /// When the installed layer (`plugins/openbukkit/`) is older than the release made for
             /// this Soulshale version, replace it at startup with that release (checked by
             /// SHA-256; the Java runtime and the layer's `config.toml` stay). Off for a layer you
             /// installed or built yourself: it is then never replaced. Downloads also need

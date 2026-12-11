@@ -39,7 +39,7 @@ conflicts:
 | Command | What |
 |---|---|
 | `cargo fmt --all` | Format. |
-| `cargo xtask lints` | Clippy with the clean-code ratchet: CI fails on any warning beyond `lint-baseline.toml` (see CONTRIBUTING.md). |
+| `cargo xtask lints` | Clippy with the clean-code rules: CI fails on any warning or source file over 1500 lines (see CONTRIBUTING.md). |
 | `cargo nextest run` | Tests (`.config/nextest.toml`; no fail-fast). |
 | `cargo nextest run --run-ignored all` | Including the bulk tests that CI runs nightly. The comparisons with Vanilla worlds need the worlds and their environment from `scripts/reference-worlds.sh` (`set -a; . <(scripts/reference-worlds.sh); set +a`). |
 | `cargo test --doc` | Doc tests (nextest does not run them). |
@@ -128,8 +128,9 @@ provisioned by `scripts/testserver/provision.sh`; every Soulshale server is a sy
 `soulshale@<port>` in `/opt/soulshale/<port>`, with Paper's whitelist.
 
 **30001, 30002 and the proxy on 30010 always run the newest green dev.** `soulshale-autodeploy`
-(a systemd timer on the test server, every 30 minutes) builds the newest dev commit whose CI
-workflow passed (`release-fast`, in `/opt/soulshale-build`), announces the
+(a systemd timer on the test server, every 30 minutes) downloads the build of the newest dev
+commit whose CI workflow passed (artifact `testserver-bin` of the job "Binary size", `release-fast`;
+the test server compiles nothing), announces the
 restart in chat 10 seconds ahead, restarts the instances and rolls back to the previous binary
 if one does not start. The MOTD shows the deployed commit; the deploy log is
 `/var/log/soulshale-autodeploy.log` (`soulshale-autodeploy status`). Don't deploy branches to

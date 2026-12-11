@@ -607,6 +607,15 @@ fn perform(level: &mut Level, pos: BlockPos, state: BlockState, player: u128) {
                 place_dripleaf(level, ids::BIG_DRIPLEAF, head.above(), water, facing);
             }
         }
+        _ => perform_more(level, pos, state, player),
+    }
+}
+
+/// `perform` for dripleaves, moss, bushes, dry grass, nylium, fungi, mushrooms and lichen.
+fn perform_more(level: &mut Level, pos: BlockPos, state: BlockState, player: u128) {
+    use BlockKind as K;
+    let block = state.block();
+    match kind(state) {
         K::SmallDripleafBlock => {
             let (lower_pos, lower) = if state.value("half") == Some("upper") {
                 (pos.below(), level.block(pos.below()))

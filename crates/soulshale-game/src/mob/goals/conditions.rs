@@ -11,7 +11,7 @@ use super::{
 };
 use crate::survival::damage::tag;
 use crate::survival::rules::Rule;
-use soulshale_base::BlockPos;
+use soulshale_base::{BlockPos, Vec3};
 use soulshale_world::entity::EntityId;
 
 /// `canUse`.
@@ -62,55 +62,13 @@ fn can_use_goal(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             let f = t.mob_ref().fluids;
             f.water_height > fluid_jump_threshold(t) || f.in_lava()
         }
-        Goal::Panic { pos, .. } => {
-            let panics = t
-                .mob_ref()
-                .last_damage_source(t.game_time())
-                .is_some_and(|k| t.env.types.is(k, tag::PANIC_CAUSES));
-            // `AbstractHorse.MountPanicGoal`: not while a mob steers the horse.
-            let mount_panic = matches!(t.mob_ref().kind, Kind::Horse | Kind::Donkey | Kind::Mule);
-            if !panics
-                || mount_panic && super::super::controlling_mob_passenger(t.ents, t.id).is_some()
-            {
-                return false;
-            }
-            match animal::panic_pos(t) {
-                Some(p) => {
-                    *pos = p;
-                    true
-                }
-                None => false,
-            }
-        }
+        Goal::Panic { pos, .. } => panic_can_use(t, pos),
         Goal::Stroll {
             interval,
             probability,
             wanted,
             ..
-        } => {
-            if super::super::has_controlling_passenger(t.ents, t.id)
-                || t.mob_ref().no_action_time >= 100
-            {
-                return false;
-            }
-            if random_int(t, reduced(*interval)) != 0 {
-                return false;
-            }
-            let pos = if t.mob_ref().fluids.in_water() {
-                land_random_pos(t, 15, 7).or_else(|| default_random_pos(t, 10, 7))
-            } else if random_float(t) >= *probability {
-                land_random_pos(t, 10, 7)
-            } else {
-                default_random_pos(t, 10, 7)
-            };
-            match pos {
-                Some(p) => {
-                    *wanted = p;
-                    true
-                }
-                None => false,
-            }
-        }
+        } => stroll_can_use(t, *interval, *probability, wanted),
         Goal::LookAtPlayer {
             distance,
             probability,
@@ -127,36 +85,7 @@ fn can_use_goal(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             look_at.is_some()
         }
         Goal::RandomLook { .. } => random_float(t) < 0.02,
-        Goal::Melee {
-            kind, last_can_use, ..
-        } => {
-            let time = t.game_time();
-            if time - *last_can_use < 20 {
-                return false;
-            }
-            let last = std::mem::replace(last_can_use, time);
-            let Some(target) = t.target() else {
-                return false;
-            };
-            let Some(pos) = other_pos(t, target) else {
-                return false;
-            };
-            let _ = kind;
-            let block = BlockPos::containing(pos.x, pos.y, pos.z);
-            let Some(path) = nav::request_path_to(t, block, 0) else {
-                // Parallel path finding: the search waits; ask again at the next evaluation.
-                let ok = within_melee_range(t, target);
-                if ok {
-                    t.mob().goal_path = None;
-                } else {
-                    *last_can_use = last;
-                }
-                return ok;
-            };
-            let ok = path.is_some() || within_melee_range(t, target);
-            t.mob().goal_path = path;
-            ok
-        }
+        Goal::Melee { last_can_use, .. } => melee_can_use(t, last_can_use),
         Goal::Swell => {
             let m = t.mob_ref();
             fam::classic::creeper(m).swell_dir > 0
@@ -164,41 +93,8 @@ fn can_use_goal(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
                     other_pos(t, target).is_some_and(|p| distance_sqr(t, p) < 9.0)
                 })
         }
-        Goal::Leap { target, .. } => {
-            if super::super::has_controlling_passenger(t.ents, t.id) {
-                return false;
-            }
-            *target = t.target();
-            let Some(pos) = target.and_then(|id| other_pos(t, id)) else {
-                return false;
-            };
-            let d = distance_sqr(t, pos);
-            if !(4.0..=16.0).contains(&d) || !t.on_ground() {
-                return false;
-            }
-            random_int(t, reduced(5)) == 0
-        }
-        Goal::FleeSun { wanted, .. } => {
-            if t.target().is_some()
-                || !t.cx.env.is_bright_outside()
-                || !t.mob_ref().is_on_fire()
-                || !super::super::can_see_sky(t.level, t.block_pos())
-            {
-                return false;
-            }
-            let base = t.block_pos();
-            for _ in 0..10 {
-                let x = random_int(t, 20) - 10;
-                let y = random_int(t, 6) - 3;
-                let z = random_int(t, 20) - 10;
-                let pos = base.offset(x, y, z);
-                if !super::super::can_see_sky(t.level, pos) && walk_target_value(t, pos) < 0.0 {
-                    *wanted = bottom_center(pos);
-                    return true;
-                }
-            }
-            false
-        }
+        Goal::Leap { target, .. } => leap_can_use(t, target),
+        Goal::FleeSun { wanted, .. } => flee_sun_can_use(t, wanted),
         // `RestrictSunGoal.canUse`: not with a helmet (ground navigation: every user walks).
         Goal::RestrictSun => {
             t.cx.env.is_bright_outside()
@@ -220,40 +116,7 @@ fn can_use_goal(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
                     .block()
                     == soulshale_data::block::ids::GRASS_BLOCK
         }
-        Goal::FollowParent { parent, .. } => {
-            if t.mob_ref().age >= 0 {
-                return false;
-            }
-            let kind = t.mob_ref().kind;
-            let area = t.aabb().inflate(8.0, 4.0, 8.0);
-            let mut ids = std::mem::take(&mut t.cx.ids);
-            ids.clear();
-            t.ents.store.for_each_in(&area, false, |id| ids.push(id));
-            let mut closest: Option<(EntityId, f64)> = None;
-            for &id in &ids {
-                let Some(m) = t.ents.mob(id) else {
-                    continue;
-                };
-                if m.kind != kind || m.age < 0 || id == t.id {
-                    continue;
-                }
-                let Some(e) = t.ents.store.get(id) else {
-                    continue;
-                };
-                let d = distance_sqr(t, e.pos());
-                if closest.is_none_or(|(_, c)| d <= c) {
-                    closest = Some((id, d));
-                }
-            }
-            t.cx.ids = ids;
-            match closest {
-                Some((id, d)) if d >= 9.0 => {
-                    *parent = Some(id);
-                    true
-                }
-                _ => false,
-            }
-        }
+        Goal::FollowParent { parent, .. } => follow_parent_can_use(t, parent),
         Goal::Breed { partner, .. } => {
             if t.mob_ref().in_love <= 0 {
                 return false;
@@ -311,45 +174,8 @@ fn can_use_goal(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             *found = nearest_player(t, true, range, true);
             found.is_some()
         }
-        Goal::HurtBy { timestamp, .. } => {
-            let m = t.mob_ref();
-            let (Some(by), stamp) = (m.last_hurt_by_mob, m.last_hurt_by_mob_time) else {
-                return false;
-            };
-            if stamp == *timestamp {
-                return false;
-            }
-            if t.ents.player(by).is_some() && t.env.rules.bool(Rule::UNIVERSAL_ANGER) {
-                return false;
-            }
-            // `HurtByTargetGoal(this, Guardian.class)` of the dolphin.
-            if m.kind == Kind::Dolphin
-                && t.ents
-                    .mob(by)
-                    .is_some_and(|o| matches!(o.kind, Kind::Guardian | Kind::ElderGuardian))
-            {
-                return false;
-            }
-            // `HURT_BY_TARGETING` ignores line of sight and invisibility.
-            if t.ents.player(by).is_some() {
-                test_player(t, by, true, -1.0, false)
-            } else {
-                can_attack(t, by)
-            }
-        }
-        Goal::EndermanFreeze { target } => {
-            *target = t.target();
-            let Some(id) = *target else {
-                return false;
-            };
-            if t.ents.player(id).is_none() {
-                return false;
-            }
-            let Some(pos) = other_pos(t, id) else {
-                return false;
-            };
-            distance_sqr(t, pos) <= 256.0 && kinds::is_stared_at_by(t, id)
-        }
+        Goal::HurtBy { timestamp, .. } => hurt_by_can_use(t, *timestamp),
+        Goal::EndermanFreeze { target } => enderman_freeze_can_use(t, target),
         Goal::EndermanStare { pending, state, .. } => {
             let range = t.mob_ref().attrs.follow_range;
             // `startAggroTargetConditions`: stared at or angry at the player.
@@ -361,6 +187,202 @@ fn can_use_goal(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
         }
         Goal::Guardian(g) => boss::guardian::goal_can_use(t, g),
     }
+}
+
+/// `Goal::Panic` of [`can_use_goal`].
+fn panic_can_use(t: &mut Tick<'_, '_>, pos: &mut Vec3) -> bool {
+    let panics = t
+        .mob_ref()
+        .last_damage_source(t.game_time())
+        .is_some_and(|k| t.env.types.is(k, tag::PANIC_CAUSES));
+    // `AbstractHorse.MountPanicGoal`: not while a mob steers the horse.
+    let mount_panic = matches!(t.mob_ref().kind, Kind::Horse | Kind::Donkey | Kind::Mule);
+    if !panics || mount_panic && super::super::controlling_mob_passenger(t.ents, t.id).is_some() {
+        return false;
+    }
+    match animal::panic_pos(t) {
+        Some(p) => {
+            *pos = p;
+            true
+        }
+        None => false,
+    }
+}
+
+/// `Goal::Stroll` of [`can_use_goal`].
+fn stroll_can_use(
+    t: &mut Tick<'_, '_>,
+    interval: i32,
+    probability: f32,
+    wanted: &mut Vec3,
+) -> bool {
+    if super::super::has_controlling_passenger(t.ents, t.id) || t.mob_ref().no_action_time >= 100 {
+        return false;
+    }
+    if random_int(t, reduced(interval)) != 0 {
+        return false;
+    }
+    let pos = if t.mob_ref().fluids.in_water() {
+        land_random_pos(t, 15, 7).or_else(|| default_random_pos(t, 10, 7))
+    } else if random_float(t) >= probability {
+        land_random_pos(t, 10, 7)
+    } else {
+        default_random_pos(t, 10, 7)
+    };
+    match pos {
+        Some(p) => {
+            *wanted = p;
+            true
+        }
+        None => false,
+    }
+}
+
+/// `Goal::Melee` of [`can_use_goal`].
+fn melee_can_use(t: &mut Tick<'_, '_>, last_can_use: &mut i64) -> bool {
+    let time = t.game_time();
+    if time - *last_can_use < 20 {
+        return false;
+    }
+    let last = std::mem::replace(last_can_use, time);
+    let Some(target) = t.target() else {
+        return false;
+    };
+    let Some(pos) = other_pos(t, target) else {
+        return false;
+    };
+    let block = BlockPos::containing(pos.x, pos.y, pos.z);
+    let Some(path) = nav::request_path_to(t, block, 0) else {
+        // Parallel path finding: the search waits; ask again at the next evaluation.
+        let ok = within_melee_range(t, target);
+        if ok {
+            t.mob().goal_path = None;
+        } else {
+            *last_can_use = last;
+        }
+        return ok;
+    };
+    let ok = path.is_some() || within_melee_range(t, target);
+    t.mob().goal_path = path;
+    ok
+}
+
+/// `Goal::Leap` of [`can_use_goal`].
+fn leap_can_use(t: &mut Tick<'_, '_>, target: &mut Option<EntityId>) -> bool {
+    if super::super::has_controlling_passenger(t.ents, t.id) {
+        return false;
+    }
+    *target = t.target();
+    let Some(pos) = target.and_then(|id| other_pos(t, id)) else {
+        return false;
+    };
+    let d = distance_sqr(t, pos);
+    if !(4.0..=16.0).contains(&d) || !t.on_ground() {
+        return false;
+    }
+    random_int(t, reduced(5)) == 0
+}
+
+/// `Goal::FleeSun` of [`can_use_goal`].
+fn flee_sun_can_use(t: &mut Tick<'_, '_>, wanted: &mut Vec3) -> bool {
+    if t.target().is_some()
+        || !t.cx.env.is_bright_outside()
+        || !t.mob_ref().is_on_fire()
+        || !super::super::can_see_sky(t.level, t.block_pos())
+    {
+        return false;
+    }
+    let base = t.block_pos();
+    for _ in 0..10 {
+        let x = random_int(t, 20) - 10;
+        let y = random_int(t, 6) - 3;
+        let z = random_int(t, 20) - 10;
+        let pos = base.offset(x, y, z);
+        if !super::super::can_see_sky(t.level, pos) && walk_target_value(t, pos) < 0.0 {
+            *wanted = bottom_center(pos);
+            return true;
+        }
+    }
+    false
+}
+
+/// `Goal::FollowParent` of [`can_use_goal`].
+fn follow_parent_can_use(t: &mut Tick<'_, '_>, parent: &mut Option<EntityId>) -> bool {
+    if t.mob_ref().age >= 0 {
+        return false;
+    }
+    let kind = t.mob_ref().kind;
+    let area = t.aabb().inflate(8.0, 4.0, 8.0);
+    let mut ids = std::mem::take(&mut t.cx.ids);
+    ids.clear();
+    t.ents.store.for_each_in(&area, false, |id| ids.push(id));
+    let mut closest: Option<(EntityId, f64)> = None;
+    for &id in &ids {
+        let Some(m) = t.ents.mob(id) else {
+            continue;
+        };
+        if m.kind != kind || m.age < 0 || id == t.id {
+            continue;
+        }
+        let Some(e) = t.ents.store.get(id) else {
+            continue;
+        };
+        let d = distance_sqr(t, e.pos());
+        if closest.is_none_or(|(_, c)| d <= c) {
+            closest = Some((id, d));
+        }
+    }
+    t.cx.ids = ids;
+    match closest {
+        Some((id, d)) if d >= 9.0 => {
+            *parent = Some(id);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// `Goal::HurtBy` of [`can_use_goal`].
+fn hurt_by_can_use(t: &mut Tick<'_, '_>, timestamp: i32) -> bool {
+    let m = t.mob_ref();
+    let (Some(by), stamp) = (m.last_hurt_by_mob, m.last_hurt_by_mob_time) else {
+        return false;
+    };
+    if stamp == timestamp {
+        return false;
+    }
+    if t.ents.player(by).is_some() && t.env.rules.bool(Rule::UNIVERSAL_ANGER) {
+        return false;
+    }
+    // `HurtByTargetGoal(this, Guardian.class)` of the dolphin.
+    if m.kind == Kind::Dolphin
+        && t.ents
+            .mob(by)
+            .is_some_and(|o| matches!(o.kind, Kind::Guardian | Kind::ElderGuardian))
+    {
+        return false;
+    }
+    // `HURT_BY_TARGETING` ignores line of sight and invisibility.
+    if t.ents.player(by).is_some() {
+        test_player(t, by, true, -1.0, false)
+    } else {
+        can_attack(t, by)
+    }
+}
+
+/// `Goal::EndermanFreeze` of [`can_use_goal`].
+fn enderman_freeze_can_use(t: &mut Tick<'_, '_>, target: &mut Option<EntityId>) -> bool {
+    *target = t.target();
+    let Some(id) = *target else {
+        return false;
+    };
+    if t.ents.player(id).is_none() {
+        return false;
+    }
+    let Some(pos) = other_pos(t, id) else {
+        return false;
+    };
+    distance_sqr(t, pos) <= 256.0 && kinds::is_stared_at_by(t, id)
 }
 
 /// `canContinueToUse`.

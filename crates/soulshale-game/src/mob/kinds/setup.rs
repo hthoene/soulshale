@@ -26,57 +26,7 @@ pub fn register_goals(m: &mut MobData) {
             m.nav.kind = super::super::nav::NavKind::WallClimber;
             fam::undead::arthropods::register_goals(m);
         }
-        Kind::Skeleton => {
-            g.add(2, Goal::RestrictSun);
-            g.add(
-                3,
-                Goal::FleeSun {
-                    speed: 1.0,
-                    wanted: Vec3::ZERO,
-                },
-            );
-            g.add(
-                3,
-                Goal::Common(
-                    super::super::common::CommonGoal::avoid(
-                        |t, id| super::super::common::mob_of(t, id, Kind::Wolf),
-                        6.0,
-                        1.0,
-                        1.2,
-                    )
-                    .of_kinds(&super::super::common::WOLVES),
-                ),
-            );
-            g.add(5, Goal::stroll(1.0));
-            g.add(6, Goal::look_at_player(8.0));
-            g.add(6, Goal::random_look());
-            tg.add(1, Goal::hurt_by(false));
-            tg.add(2, Goal::nearest_player(true));
-            tg.add(
-                3,
-                Goal::Common(
-                    super::super::common::CommonGoal::nearest(
-                        10,
-                        true,
-                        super::super::common::iron_golem,
-                    )
-                    .of_kinds(&super::super::common::IRON_GOLEMS),
-                ),
-            );
-            tg.add(
-                3,
-                Goal::Common(
-                    super::super::common::CommonGoal::nearest(
-                        10,
-                        true,
-                        super::super::common::baby_turtle_on_land,
-                    )
-                    .of_kinds(&super::super::common::TURTLES),
-                ),
-            );
-            // The constructor's `reassessWeaponGoal` (no bow yet): the melee goal.
-            g.add(4, fam::undead::skeletons::melee_goal());
-        }
+        Kind::Skeleton => register_skeleton_goals(m),
         Kind::Creeper => {
             g.add(1, Goal::Float);
             g.add(2, Goal::Swell);
@@ -107,48 +57,7 @@ pub fn register_goals(m: &mut MobData) {
             tg.add(2, Goal::hurt_by(false));
             m.nav.can_float = true;
         }
-        Kind::Enderman => {
-            g.add(0, Goal::Float);
-            g.add(1, Goal::EndermanFreeze { target: None });
-            g.add(2, Goal::melee(MeleeKind::Plain, 1.0, false));
-            g.add(7, Goal::stroll_with(1.0, 0.0));
-            g.add(8, Goal::look_at_player(8.0));
-            g.add(8, Goal::random_look());
-            g.add(10, Goal::EndermanLeaveBlock);
-            g.add(11, Goal::EndermanTakeBlock);
-            tg.add(
-                1,
-                Goal::EndermanStare {
-                    state: super::super::goals::TargetState {
-                        must_see: false,
-                        unseen_ticks: 0,
-                        unseen_memory: 60,
-                        target_mob: None,
-                    },
-                    pending: None,
-                    aggro_time: 0,
-                    teleport_time: 0,
-                },
-            );
-            tg.add(2, Goal::hurt_by(false));
-            tg.add(
-                3,
-                Goal::Common(
-                    super::super::common::CommonGoal::nearest(10, true, |t, id| {
-                        super::super::common::mob_of(t, id, Kind::Endermite)
-                    })
-                    .of_kinds(&super::super::common::ENDERMITES),
-                ),
-            );
-            tg.add(
-                4,
-                Goal::Common(super::super::common::CommonGoal::ResetUniversalAnger {
-                    alert_same_type: false,
-                    last_hurt: 0,
-                }),
-            );
-            m.nav.can_float = true;
-        }
+        Kind::Enderman => register_enderman_goals(m),
         Kind::Cow | Kind::Pig | Kind::Sheep | Kind::Chicken => {
             use super::super::goals::TemptItems;
             let follow = |speed| Goal::FollowParent {
@@ -202,6 +111,103 @@ pub fn register_goals(m: &mut MobData) {
         _ => {}
     }
     // Goals are kept sorted by insertion like Vanilla's linked set; nothing to do here.
+}
+
+/// `Skeleton.registerGoals` (see [`register_goals`]).
+fn register_skeleton_goals(m: &mut MobData) {
+    let g = &mut m.goals;
+    let tg = &mut m.targets;
+    g.add(2, Goal::RestrictSun);
+    g.add(
+        3,
+        Goal::FleeSun {
+            speed: 1.0,
+            wanted: Vec3::ZERO,
+        },
+    );
+    g.add(
+        3,
+        Goal::Common(
+            super::super::common::CommonGoal::avoid(
+                |t, id| super::super::common::mob_of(t, id, Kind::Wolf),
+                6.0,
+                1.0,
+                1.2,
+            )
+            .of_kinds(&super::super::common::WOLVES),
+        ),
+    );
+    g.add(5, Goal::stroll(1.0));
+    g.add(6, Goal::look_at_player(8.0));
+    g.add(6, Goal::random_look());
+    tg.add(1, Goal::hurt_by(false));
+    tg.add(2, Goal::nearest_player(true));
+    tg.add(
+        3,
+        Goal::Common(
+            super::super::common::CommonGoal::nearest(10, true, super::super::common::iron_golem)
+                .of_kinds(&super::super::common::IRON_GOLEMS),
+        ),
+    );
+    tg.add(
+        3,
+        Goal::Common(
+            super::super::common::CommonGoal::nearest(
+                10,
+                true,
+                super::super::common::baby_turtle_on_land,
+            )
+            .of_kinds(&super::super::common::TURTLES),
+        ),
+    );
+    // The constructor's `reassessWeaponGoal` (no bow yet): the melee goal.
+    g.add(4, fam::undead::skeletons::melee_goal());
+}
+
+/// `EnderMan.registerGoals` (see [`register_goals`]).
+fn register_enderman_goals(m: &mut MobData) {
+    let g = &mut m.goals;
+    let tg = &mut m.targets;
+    g.add(0, Goal::Float);
+    g.add(1, Goal::EndermanFreeze { target: None });
+    g.add(2, Goal::melee(MeleeKind::Plain, 1.0, false));
+    g.add(7, Goal::stroll_with(1.0, 0.0));
+    g.add(8, Goal::look_at_player(8.0));
+    g.add(8, Goal::random_look());
+    g.add(10, Goal::EndermanLeaveBlock);
+    g.add(11, Goal::EndermanTakeBlock);
+    tg.add(
+        1,
+        Goal::EndermanStare {
+            state: super::super::goals::TargetState {
+                must_see: false,
+                unseen_ticks: 0,
+                unseen_memory: 60,
+                target_mob: None,
+            },
+            pending: None,
+            aggro_time: 0,
+            teleport_time: 0,
+        },
+    );
+    tg.add(2, Goal::hurt_by(false));
+    tg.add(
+        3,
+        Goal::Common(
+            super::super::common::CommonGoal::nearest(10, true, |t, id| {
+                super::super::common::mob_of(t, id, Kind::Endermite)
+            })
+            .of_kinds(&super::super::common::ENDERMITES),
+        ),
+    );
+    tg.add(
+        4,
+        Goal::Common(super::super::common::CommonGoal::ResetUniversalAnger {
+            alert_same_type: false,
+            last_hurt: 0,
+        }),
+    );
+    m.nav.can_float = true;
 }
 
 /// `finalizeSpawn`: the random spawn bonus, babies, colours and variants. Vanilla draws them

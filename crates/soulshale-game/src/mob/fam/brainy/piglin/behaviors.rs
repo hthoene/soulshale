@@ -375,43 +375,7 @@ pub fn trigger(b: &mut Behavior, t: &mut Tick<'_, '_>, _now: i64) -> bool {
             true
         }
         Behavior::StartCelebratingIfTargetDead { duration } => {
-            let Some(target) = brain_ref(t).entity(M::AttackTarget) else {
-                return false;
-            };
-            let dead = t
-                .ents
-                .mob(target)
-                .map(MobData::is_dead_or_dying)
-                .or_else(|| t.ents.player(target).map(|p| p.survival.is_dead_or_dying()))
-                .unwrap_or(true);
-            if !dead {
-                return false;
-            }
-            let hoglin = t.ents.mob(target).is_some_and(|m| m.kind == Kind::Hoglin);
-            // `wantsToDance`: a thread local random seeded with the game time.
-            let dance = hoglin && {
-                let mut r = soulshale_base::random::LegacyRandom::new(t.game_time());
-                r.next_float() < 0.1
-            };
-            let pos = bh::entity_pos(t, target).map(|p| BlockPos::containing(p.x, p.y, p.z));
-            let is_player = t.ents.player(target).is_some();
-            let forgive = t.env.rules.bool(Rule::FORGIVE_DEAD_PLAYERS);
-            let b = brain::brain(t);
-            if dance {
-                b.set_with_expiry(M::Dancing, MemValue::Bool(true), i64::from(*duration));
-            }
-            if let Some(pos) = pos {
-                b.set_with_expiry(
-                    M::CelebrateLocation,
-                    MemValue::Pos(pos),
-                    i64::from(*duration),
-                );
-            }
-            if !is_player || forgive {
-                b.erase(M::AttackTarget);
-                b.erase(M::AngryAt);
-            }
-            true
+            start_celebrating_if_target_dead(t, *duration)
         }
         Behavior::StartHuntingHoglin => {
             if t.mob_ref().baby {
@@ -513,6 +477,47 @@ pub fn trigger(b: &mut Behavior, t: &mut Tick<'_, '_>, _now: i64) -> bool {
         }
         _ => false,
     }
+}
+
+/// `StartCelebratingIfTargetDead`: dance and celebrate at a dead target, then forget it.
+fn start_celebrating_if_target_dead(t: &mut Tick<'_, '_>, duration: i32) -> bool {
+    let Some(target) = brain_ref(t).entity(M::AttackTarget) else {
+        return false;
+    };
+    let dead = t
+        .ents
+        .mob(target)
+        .map(MobData::is_dead_or_dying)
+        .or_else(|| t.ents.player(target).map(|p| p.survival.is_dead_or_dying()))
+        .unwrap_or(true);
+    if !dead {
+        return false;
+    }
+    let hoglin = t.ents.mob(target).is_some_and(|m| m.kind == Kind::Hoglin);
+    // `wantsToDance`: a thread local random seeded with the game time.
+    let dance = hoglin && {
+        let mut r = soulshale_base::random::LegacyRandom::new(t.game_time());
+        r.next_float() < 0.1
+    };
+    let pos = bh::entity_pos(t, target).map(|p| BlockPos::containing(p.x, p.y, p.z));
+    let is_player = t.ents.player(target).is_some();
+    let forgive = t.env.rules.bool(Rule::FORGIVE_DEAD_PLAYERS);
+    let b = brain::brain(t);
+    if dance {
+        b.set_with_expiry(M::Dancing, MemValue::Bool(true), i64::from(duration));
+    }
+    if let Some(pos) = pos {
+        b.set_with_expiry(
+            M::CelebrateLocation,
+            MemValue::Pos(pos),
+            i64::from(duration),
+        );
+    }
+    if !is_player || forgive {
+        b.erase(M::AttackTarget);
+        b.erase(M::AngryAt);
+    }
+    true
 }
 
 // --- Data ---------------------------------------------------------------------------------

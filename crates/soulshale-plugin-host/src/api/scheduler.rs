@@ -27,7 +27,7 @@ use crate::scheduler::Request;
 
 impl SchedulerHost for HostCall<'_> {
     fn schedule(&self, spec: &TaskSpec) -> Result<u64> {
-        let scheduled = if (spec.size as usize) < size_of::<TaskSpec>() {
+        if (spec.size as usize) < size_of::<TaskSpec>() {
             Err(Error::invalid("the task spec is too small"))
         } else {
             Request::new(self.inner, spec).and_then(|request| {
@@ -36,14 +36,7 @@ impl SchedulerHost for HostCall<'_> {
                     .schedule(self.inner, self.plugin, &request)
                     .map_err(Error::from)
             })
-        };
-        if scheduled.is_err()
-            && let Some(drop) = spec.drop
-        {
-            // SAFETY: the plugin's drop function for its own user data, which no task took.
-            unsafe { drop(spec.user) };
         }
-        scheduled
     }
 
     fn cancel(&self, task: u64) -> Result<()> {

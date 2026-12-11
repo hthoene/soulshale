@@ -144,26 +144,3 @@ pub(crate) fn reborrow<'s>(
         None => None,
     }
 }
-
-/// A borrowed ABI string as `&str`; `None` for invalid UTF-8.
-///
-/// # Safety
-///
-/// `s` must point to `s.len` readable bytes that outlive `'a`.
-pub(crate) unsafe fn str_checked<'a>(s: abi::Str) -> Option<&'a str> {
-    if s.len == 0 || s.ptr.is_null() {
-        return Some("");
-    }
-    // SAFETY: guaranteed by the caller.
-    std::str::from_utf8(unsafe { std::slice::from_raw_parts(s.ptr, s.len) }).ok()
-}
-
-/// A borrowed ABI string as `&str`; invalid UTF-8 becomes empty.
-///
-/// # Safety
-///
-/// As [`str_checked`].
-pub(crate) unsafe fn str<'a>(s: abi::Str) -> &'a str {
-    // SAFETY: guaranteed by the caller.
-    unsafe { str_checked(s) }.unwrap_or_default()
-}

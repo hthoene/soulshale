@@ -256,6 +256,12 @@ pub const UNLOADED: &str = "<unloaded>";
 
 use crate::golden;
 
+mod parsing;
+use parsing::{
+    chunk_op, features, flag, layers, packet_op, rules, snapshot, text_or, use_item_op, use_op,
+    view_distance, views, world_flag,
+};
+
 /// Where a scenario's golden lives and when it runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
@@ -739,86 +745,22 @@ impl Scenario {
             t => return Err(format!("unknown tier `{t}`")),
         };
         let world = v.get("world");
-        let layers = match world.and_then(|w| w.get("layers")) {
-            Some(l) => l
-                .as_array()
-                .ok_or("world.layers must be an array")?
-                .iter()
-                .map(|l| {
-                    let block = l.get(0).and_then(Value::as_str);
-                    let height = l.get(1).and_then(Value::as_u64);
-                    match (block, height) {
-                        (Some(b), Some(h)) => Ok((b.to_owned(), u32::try_from(h).unwrap_or(0))),
-                        _ => Err("a layer is [block, height]".to_owned()),
-                    }
-                })
-                .collect::<Result<_, _>>()?,
-            None => vec![
-                ("minecraft:bedrock".to_owned(), 1),
-                ("minecraft:dirt".to_owned(), 2),
-                ("minecraft:grass_block".to_owned(), 1),
-            ],
-        };
-        let rules: BTreeMap<String, String> = v
-            .get("rules")
-            .and_then(Value::as_object)
-            .map(|r| {
-                r.iter()
-                    .map(|(k, v)| {
-                        let v = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
-                        (k.clone(), v)
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let layers = layers(world)?;
+        let rules = rules(&v);
         let random_ticks = rules
             .get("random_tick_speed")
             .is_some_and(|speed| speed != "0");
         let region = v.get("region").ok_or("region is missing")?;
         let (min, max) = (pos(region.get(0))?, pos(region.get(1))?);
         let forced = forced_around(min, max);
-        let dimensions = v
-            .get("dimensions")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let view_distance = v
-            .get("view_distance")
-            .and_then(Value::as_u64)
-            .map_or(Ok(2), |d| {
-                u32::try_from(d)
-                    .ok()
-                    .filter(|d| (2..=32).contains(d))
-                    .ok_or("view_distance must be 2 to 32")
-            })?;
+        let dimensions = flag(&v, "dimensions", false);
+        let view_distance = view_distance(&v)?;
         let dimension = v
             .get("dimension")
             .and_then(Value::as_str)
             .unwrap_or(OVERWORLD)
             .to_owned();
-        let views = v
-            .get("views")
-            .and_then(Value::as_array)
-            .map(|views| {
-                views
-                    .iter()
-                    .map(|view| {
-                        let region = view.get("region").ok_or("a view needs a region")?;
-                        let (min, max) = (pos(region.get(0))?, pos(region.get(1))?);
-                        Ok(View {
-                            dimension: view
-                                .get("dimension")
-                                .and_then(Value::as_str)
-                                .ok_or("a view needs a dimension")?
-                                .to_owned(),
-                            min,
-                            max,
-                            forced: forced_around(min, max),
-                        })
-                    })
-                    .collect::<Result<Vec<_>, String>>()
-            })
-            .transpose()?
-            .unwrap_or_default();
+        let views = views(&v)?;
         let datapack = v.get("datapack").and_then(Value::as_str).map(str::to_owned);
         let level = world
             .and_then(|w| w.get("level"))
@@ -835,48 +777,18 @@ impl Scenario {
                     .to_owned(),
             );
         }
-        let progress_state = v
-            .get("progress_state")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
+        let progress_state = flag(&v, "progress_state", false);
         if progress_state && !dimensions {
             return Err("\"progress_state\" needs \"dimensions\"".to_owned());
         }
         let view_events = v.get("client_view").and_then(Value::as_str) == Some("events");
-        let client_view = view_events
-            || v.get("client_view")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-        let client_attributes = v
-            .get("client_attributes")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let client_combat = v
-            .get("client_combat")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let client_effects = v
-            .get("client_effects")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let client_particles = v
-            .get("client_particles")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let client_waypoints = v
-            .get("client_waypoints")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let features: Vec<String> = v
-            .get("features")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let client_view = view_events || flag(&v, "client_view", false);
+        let client_attributes = flag(&v, "client_attributes", false);
+        let client_combat = flag(&v, "client_combat", false);
+        let client_effects = flag(&v, "client_effects", false);
+        let client_particles = flag(&v, "client_particles", false);
+        let client_waypoints = flag(&v, "client_waypoints", false);
+        let features = features(&v);
         if !features.is_empty() && dimensions {
             return Err("\"features\" cannot be used with \"dimensions\"".to_owned());
         }
@@ -898,40 +810,19 @@ impl Scenario {
         Ok(Self {
             name: name.to_owned(),
             sha1: golden::text_sha1(text),
-            description: v
-                .get("description")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
+            description: text_or(&v, "description", ""),
             tier,
             world: WorldSpec {
                 seed: world
                     .and_then(|w| w.get("seed"))
                     .and_then(Value::as_i64)
                     .unwrap_or(0),
-                snapshot: world
-                    .and_then(|w| w.get("snapshot"))
-                    .and_then(Value::as_str)
-                    .map(|path| {
-                        // A relative path is in this crate's `scenarios/` (repository scenarios).
-                        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                            .join("scenarios")
-                            .join(path)
-                    }),
-                snapshot_entities: world
-                    .and_then(|w| w.get("entities"))
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-                generated: world
-                    .and_then(|w| w.get("generated"))
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-                unordered_ticks: ["generated", "unordered_ticks"].iter().any(|k| {
-                    world
-                        .and_then(|w| w.get(*k))
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false)
-                }),
+                snapshot: snapshot(world),
+                snapshot_entities: world_flag(world, "entities"),
+                generated: world_flag(world, "generated"),
+                unordered_ticks: ["generated", "unordered_ticks"]
+                    .iter()
+                    .any(|k| world_flag(world, k)),
                 biome: world
                     .and_then(|w| w.get("biome"))
                     .and_then(Value::as_str)
@@ -939,57 +830,27 @@ impl Scenario {
                     .to_owned(),
                 layers,
                 rules,
-                profile: v
-                    .get("profile")
-                    .and_then(Value::as_str)
-                    .unwrap_or("vanilla")
-                    .to_owned(),
-                config: v
-                    .get("config")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
+                profile: text_or(&v, "profile", "vanilla"),
+                config: text_or(&v, "config", ""),
                 time: v.get("time").and_then(Value::as_i64),
                 region: (pos(region.get(0))?, pos(region.get(1))?),
                 forced,
-                light: v.get("entities").is_some()
-                    || random_ticks
-                    || v.get("light").and_then(Value::as_bool).unwrap_or(false),
-                observe_light: v.get("light").and_then(Value::as_bool).unwrap_or(false),
-                difficulty: v
-                    .get("difficulty")
-                    .and_then(Value::as_str)
-                    .unwrap_or("normal")
-                    .to_owned(),
-                weather: v
-                    .get("weather")
-                    .and_then(Value::as_str)
-                    .unwrap_or("clear")
-                    .to_owned(),
-                level_rng: v.get("level_rng").and_then(Value::as_bool).unwrap_or(false),
-                block_entities: v
-                    .get("block_entities")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-                feedback: v.get("feedback").and_then(Value::as_bool).unwrap_or(false),
+                light: v.get("entities").is_some() || random_ticks || flag(&v, "light", false),
+                observe_light: flag(&v, "light", false),
+                difficulty: text_or(&v, "difficulty", "normal"),
+                weather: text_or(&v, "weather", "clear"),
+                level_rng: flag(&v, "level_rng", false),
+                block_entities: flag(&v, "block_entities", false),
+                feedback: flag(&v, "feedback", false),
                 level,
-                scores: v.get("scores").and_then(Value::as_bool).unwrap_or(false),
-                client_tick_end: v
-                    .get("client_tick_end")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(true),
-                player_state: v
-                    .get("player_state")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
+                scores: flag(&v, "scores", false),
+                client_tick_end: flag(&v, "client_tick_end", true),
+                player_state: flag(&v, "player_state", false),
                 dimensions,
                 view_distance,
                 dimension,
                 views,
-                sleep_state: v
-                    .get("sleep_state")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
+                sleep_state: flag(&v, "sleep_state", false),
                 datapack,
                 progress_state,
                 client_view,
@@ -1170,71 +1031,10 @@ fn op(v: &Value, action: bool) -> Result<Op, String> {
         o => return Err(format!("unknown op {o:?}")),
     };
     if kind == OpKind::Packet {
-        let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
-        let tick = v
-            .get("tick")
-            .and_then(Value::as_u64)
-            .and_then(|t| u32::try_from(t).ok())
-            .filter(|&t| t >= 1)
-            .ok_or("an action needs a tick >= 1")?;
-        return Ok(Op {
-            tick,
-            kind,
-            packet: Some(PacketOp {
-                entity: s("entity").ok_or("packet needs an entity")?,
-                packet: s("packet").ok_or("packet needs a packet name")?,
-                data: from_hex(&s("data").unwrap_or_default())?,
-                target: s("target"),
-            }),
-            ..Op::default()
-        });
+        return packet_op(v, kind);
     }
     if matches!(kind, OpKind::Use | OpKind::Attack) {
-        let tick = v
-            .get("tick")
-            .and_then(Value::as_u64)
-            .and_then(|t| u32::try_from(t).ok())
-            .filter(|&t| t >= 1)
-            .ok_or("an action needs a tick >= 1")?;
-        let p = pos(v.get("pos"))?;
-        let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
-        let hit = match v.get("hit").and_then(Value::as_array) {
-            Some(a) if a.len() == 3 => Some([
-                a[0].as_f64().ok_or("bad hit")?,
-                a[1].as_f64().ok_or("bad hit")?,
-                a[2].as_f64().ok_or("bad hit")?,
-            ]),
-            Some(_) => return Err("hit needs three numbers".to_owned()),
-            None => None,
-        };
-        return Ok(Op {
-            tick,
-            kind,
-            from: p,
-            to: p,
-            player_use: Some(PlayerUse {
-                entity: s("entity").ok_or("use needs an entity")?,
-                attack: kind == OpKind::Attack,
-                air: false,
-                pos: p,
-                face: s("face").unwrap_or_else(|| "up".to_owned()),
-                hit,
-                item: s("item"),
-                count: v
-                    .get("count")
-                    .and_then(Value::as_i64)
-                    .and_then(|c| i32::try_from(c).ok())
-                    .unwrap_or(1),
-                components: s("components"),
-                offhand: v.get("hand").and_then(Value::as_str) == Some("off"),
-                sneak: v.get("sneak").and_then(Value::as_bool).unwrap_or(false),
-                food: v
-                    .get("food")
-                    .and_then(Value::as_i64)
-                    .and_then(|f| i32::try_from(f).ok()),
-            }),
-            ..Op::default()
-        });
+        return use_op(v, kind);
     }
     if kind == OpKind::Command {
         let tick = v
@@ -1256,35 +1056,7 @@ fn op(v: &Value, action: bool) -> Result<Op, String> {
         });
     }
     if matches!(kind, OpKind::Force | OpKind::Unforce | OpKind::Restart) {
-        let chunks = match v.get("chunks").and_then(Value::as_array) {
-            Some(_) if kind == OpKind::Restart => return Err("restart takes no chunks".to_owned()),
-            Some(list) => list
-                .iter()
-                .map(|c| {
-                    let c = |i: usize| {
-                        c.get(i)
-                            .and_then(Value::as_i64)
-                            .and_then(|v| i32::try_from(v).ok())
-                            .ok_or_else(|| format!("bad chunk {c:?}"))
-                    };
-                    Ok(ChunkPos::new(c(0)?, c(1)?))
-                })
-                .collect::<Result<_, String>>()?,
-            None if kind == OpKind::Restart => Vec::new(),
-            None => return Err("a chunk op needs chunks".to_owned()),
-        };
-        let tick = v
-            .get("tick")
-            .and_then(Value::as_u64)
-            .and_then(|t| u32::try_from(t).ok())
-            .filter(|&t| t >= 1)
-            .ok_or("an action needs a tick >= 1")?;
-        return Ok(Op {
-            tick,
-            kind,
-            chunks,
-            ..Op::default()
-        });
+        return chunk_op(v, kind);
     }
     let tick = if action {
         v.get("tick")
@@ -1330,69 +1102,7 @@ fn op(v: &Value, action: bool) -> Result<Op, String> {
         });
     }
     if matches!(kind, OpKind::UseItem | OpKind::Interact) {
-        let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
-        return Ok(Op {
-            tick,
-            kind,
-            use_item: Some(UseItemOp {
-                entity: s("entity").ok_or("use_item needs an entity")?,
-                item: s("item"),
-                count: v
-                    .get("count")
-                    .and_then(Value::as_i64)
-                    .and_then(|n| i32::try_from(n).ok())
-                    .unwrap_or(1),
-                components: s("components"),
-                mode: match v.get("op").and_then(Value::as_str) {
-                    Some("release_item") => UseMode::Release,
-                    Some("stab") => UseMode::Stab,
-                    Some("attack_entity") => {
-                        UseMode::Attack(s("target").ok_or("attack_entity needs a target")?)
-                    }
-                    _ => UseMode::Use,
-                },
-                fall_distance: v.get("fall_distance").and_then(Value::as_f64),
-                food: v
-                    .get("food")
-                    .and_then(Value::as_i64)
-                    .and_then(|f| i32::try_from(f).ok()),
-                inventory: v
-                    .get("inventory")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .map(|e| {
-                        Ok(SlotStack {
-                            slot: e
-                                .get("slot")
-                                .and_then(Value::as_u64)
-                                .and_then(|s| usize::try_from(s).ok())
-                                .ok_or("an inventory entry needs a slot")?,
-                            item: e
-                                .get("item")
-                                .and_then(Value::as_str)
-                                .ok_or("an inventory entry needs an item")?
-                                .to_owned(),
-                            count: e
-                                .get("count")
-                                .and_then(Value::as_i64)
-                                .and_then(|n| i32::try_from(n).ok())
-                                .unwrap_or(1),
-                            components: e
-                                .get("components")
-                                .and_then(Value::as_str)
-                                .map(str::to_owned),
-                        })
-                    })
-                    .collect::<Result<_, String>>()?,
-                target: if kind == OpKind::Interact {
-                    Some(s("target").ok_or("interact needs a target")?)
-                } else {
-                    None
-                },
-            }),
-            ..Op::default()
-        });
+        return use_item_op(v, kind, tick);
     }
     if kind == OpKind::Hurt {
         let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);

@@ -843,20 +843,7 @@ pub(super) fn move_cart(c: &mut Cart<'_, '_>, delta: Vec3, path: Option<&mut Vec
     // `getBlockSpeedFactor`: 1 on rails.
     let here_pos = BlockPos::containing(new_pos.x, new_pos.y, new_pos.z);
     let here = c.level.block(here_pos);
-    let factor = if is_rail(here.block()) {
-        1.0
-    } else {
-        let mut f = here.block().info().speed_factor;
-        if f == 1.0 && !here.is(block_ids::WATER) && !here.is(block_ids::BUBBLE_COLUMN) {
-            let below_pos = BlockPos::new(
-                floor(new_pos.x),
-                floor(new_pos.y - f64::from(0.500_001_f32)),
-                floor(new_pos.z),
-            );
-            f = c.level.block(below_pos).block().info().speed_factor;
-        }
-        f
-    };
+    let factor = block_speed_factor(c, new_pos, here);
     if factor != 1.0 {
         let f = f64::from(factor);
         let v = c.velocity();
@@ -895,34 +882,57 @@ fn check_fall(c: &mut Cart<'_, '_>, y: f64, water_visited: bool, effect_state: B
     let fall = m.fall_distance;
     m.fall_distance = 0.0;
     if fall > 0.0 {
-        // `Block.fallOn` (farmland draws its trample chance first), then `HIT_GROUND`.
-        use crate::survival::blocks::Landing;
-        let distance = match c.env.facts.landing(effect_state) {
-            Landing::PowderSnow => None,
-            Landing::Stalagmite => Some(fall + 2.5),
-            Landing::Bed => Some(fall * f64::from(1.0_f32 - 0.5)),
-            Landing::Farmland => {
-                let _ = soulshale_base::random::RandomSource::next_float(c.env.random);
-                Some(fall)
-            }
-            Landing::Honey => {
-                // `HoneyBlock.fallOn`: the slide sound and the entity event 54.
-                crate::block::contact::honey_effect(c.ents, c.env, c.id, pos, true, Some(54));
-                Some(fall)
-            }
-            _ => Some(fall),
-        };
-        if let Some(distance) = distance {
-            super::fall_on(c.ents, c.env, c.cx, c.id, distance);
+        cart_fall_on(c, pos, effect_state, fall);
+    }
+}
+
+/// `Block.fallOn` of the block the minecart lands on (farmland draws its trample chance
+/// first), then `HIT_GROUND` (part of [`check_fall`]).
+#[inline]
+fn cart_fall_on(c: &mut Cart<'_, '_>, new_pos: Vec3, effect_state: BlockState, fall: f64) {
+    // `Block.fallOn` (farmland draws its trample chance first), then `HIT_GROUND`.
+    use crate::survival::blocks::Landing;
+    let distance = match c.env.facts.landing(effect_state) {
+        Landing::PowderSnow => None,
+        Landing::Stalagmite => Some(fall + 2.5),
+        Landing::Bed => Some(fall * f64::from(1.0_f32 - 0.5)),
+        Landing::Farmland => {
+            let _ = soulshale_base::random::RandomSource::next_float(c.env.random);
+            Some(fall)
         }
-        c.env.out.push(crate::survival::Effect::GameEvent {
-            event: crate::level::game_event::events().hit_ground,
-            pos,
-            context: crate::level::game_event::GameEventContext::with_state(
-                Some(c.id),
-                effect_state,
-            ),
-        });
+        Landing::Honey => {
+            // `HoneyBlock.fallOn`: the slide sound and the entity event 54.
+            crate::block::contact::honey_effect(c.ents, c.env, c.id, new_pos, true, Some(54));
+            Some(fall)
+        }
+        _ => Some(fall),
+    };
+    if let Some(distance) = distance {
+        super::fall_on(c.ents, c.env, c.cx, c.id, distance);
+    }
+    c.env.out.push(crate::survival::Effect::GameEvent {
+        event: crate::level::game_event::events().hit_ground,
+        pos: new_pos,
+        context: crate::level::game_event::GameEventContext::with_state(Some(c.id), effect_state),
+    });
+}
+
+/// `getBlockSpeedFactor` of [`move_cart`]: 1 on rails.
+#[inline]
+fn block_speed_factor(c: &Cart<'_, '_>, new_pos: Vec3, here: BlockState) -> f32 {
+    if is_rail(here.block()) {
+        1.0
+    } else {
+        let mut f = here.block().info().speed_factor;
+        if f == 1.0 && !here.is(block_ids::WATER) && !here.is(block_ids::BUBBLE_COLUMN) {
+            let below_pos = BlockPos::new(
+                floor(new_pos.x),
+                floor(new_pos.y - f64::from(0.500_001_f32)),
+                floor(new_pos.z),
+            );
+            f = c.level.block(below_pos).block().info().speed_factor;
+        }
+        f
     }
 }
 

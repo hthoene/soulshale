@@ -32,6 +32,7 @@
 //! sky sources in every row or in none, so these rules give the same levels as plain
 //! propagation, cell by cell (the light sweep's sky platforms check it). Only the sections sent
 //! with data differ: ours are the ones up to the chunk's highest section with blocks.
+#![forbid(unsafe_code)]
 #![allow(
     clippy::cast_possible_truncation,
     reason = "cell and section indices of a light region fit their packed u32 form"

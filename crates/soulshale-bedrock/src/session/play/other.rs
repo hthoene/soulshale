@@ -117,52 +117,61 @@ impl Session {
                     self.java_team(t);
                 }
             }
-            ids::MERCHANT_OFFERS => self.java_merchant_offers(&mut r),
+            _ => self.java_other_more(packet, &mut r),
+        }
+    }
+
+    /// The second half of [`Self::java_other`]: containers, blocks, borders, dialogs, tags,
+    /// recipes, ...
+    fn java_other_more(&mut self, packet: i32, r: &mut JReader<'_>) {
+        use soulshale_protocol::ids::play::clientbound as ids;
+        match packet {
+            ids::MERCHANT_OFFERS => self.java_merchant_offers(r),
             ids::CONTAINER_CLOSE => {
                 if let Ok(container) = r.varint() {
                     self.java_container_closed(container);
                     self.java_menu_closed(container);
                 }
             }
-            ids::CONTAINER_SET_DATA => self.java_container_data(&mut r),
+            ids::CONTAINER_SET_DATA => self.java_container_data(r),
             ids::SET_OBJECTIVE | ids::SET_DISPLAY_OBJECTIVE | ids::SET_SCORE | ids::RESET_SCORE => {
-                self.java_scoreboard(packet, &mut r);
+                self.java_scoreboard(packet, r);
             }
-            ids::TELEPORT_ENTITY => self.java_teleport_entity(&mut r),
-            ids::BLOCK_ENTITY_DATA => self.java_block_entity(&mut r),
+            ids::TELEPORT_ENTITY => self.java_teleport_entity(r),
+            ids::BLOCK_ENTITY_DATA => self.java_block_entity(r),
             ids::OPEN_SIGN_EDITOR => {
-                if let Ok(o) = pcb::OpenSignEditor::decode(&mut r) {
+                if let Ok(o) = pcb::OpenSignEditor::decode(r) {
                     let pos = [o.pos.x, o.pos.y, o.pos.z];
                     self.editing_sign = Some((pos, o.front));
                     self.send(id::OPEN_SIGN, &bp::open_sign(pos, o.front));
                 }
             }
-            ids::UPDATE_ATTRIBUTES => self.java_attributes(&mut r),
-            ids::BLOCK_EVENT => self.java_block_event(&mut r),
+            ids::UPDATE_ATTRIBUTES => self.java_attributes(r),
+            ids::BLOCK_EVENT => self.java_block_event(r),
             ids::UPDATE_RECIPES => {
-                if let Some(list) = crate::recipes::read_stonecutter(&mut r) {
+                if let Some(list) = crate::recipes::read_stonecutter(r) {
                     let items = self.version.palette.items();
                     let body = self.recipes.set_stonecutter(items, list);
                     self.send(id::CRAFTING_DATA, &body);
                 }
             }
             ids::TICKING_STATE => {
-                if let Ok(t) = pcb::TickingState::decode(&mut r) {
+                if let Ok(t) = pcb::TickingState::decode(r) {
                     self.java_ticking_state(t.is_frozen);
                 }
             }
             // `/tick step`: Bedrock cannot step a frozen level on the client; the server moves
             // the entities of the steps.
             ids::TICKING_STEP => {}
-            ids::STOP_SOUND => self.java_stop_sound(&mut r),
-            ids::TRANSFER => self.java_transfer(&mut r),
+            ids::STOP_SOUND => self.java_stop_sound(r),
+            ids::TRANSFER => self.java_transfer(r),
             ids::INITIALIZE_BORDER
             | ids::SET_BORDER_CENTER
             | ids::SET_BORDER_LERP_SIZE
             | ids::SET_BORDER_SIZE
-            | ids::SET_BORDER_WARNING_DISTANCE => self.java_border(packet, &mut r),
+            | ids::SET_BORDER_WARNING_DISTANCE => self.java_border(packet, r),
             ids::SHOW_DIALOG => {
-                if let Ok(d) = pcb::ShowDialog::decode(&mut r) {
+                if let Ok(d) = pcb::ShowDialog::decode(r) {
                     self.java_show_dialog(d.dialog);
                 }
             }
@@ -173,7 +182,7 @@ impl Session {
                 }
             }
             ids::UPDATE_TAGS => {
-                if let Ok(t) = pcb::UpdateTags::decode(&mut r) {
+                if let Ok(t) = pcb::UpdateTags::decode(r) {
                     self.java_tags(&t);
                 }
             }
@@ -181,14 +190,14 @@ impl Session {
             // (`/fillbiome` shows after the chunk is sent again).
             ids::DELETE_CHAT | ids::CHUNKS_BIOMES => {}
             ids::SERVER_LINKS => {
-                if let Ok(l) = pcb::ServerLinks::decode(&mut r) {
+                if let Ok(l) = pcb::ServerLinks::decode(r) {
                     self.java_server_links(&l.links);
                 }
             }
             // Bedrock has no header or footer in its player list.
             ids::TAB_LIST => {}
             ids::RECIPE_BOOK_ADD => {
-                if let Ok(book) = pcb::RecipeBookAdd::decode(&mut r) {
+                if let Ok(book) = pcb::RecipeBookAdd::decode(r) {
                     let items = self.version.palette.items();
                     if let Some(body) = self.recipes.add(items, &book.entries, book.replace) {
                         self.send(id::CRAFTING_DATA, &body);

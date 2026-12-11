@@ -72,7 +72,7 @@ fn template(stack: &ItemStack) -> Result<Value> {
 /// An ingredient: `"item"`, `["item", ...]` or `"#tag"`.
 fn ingredient_json(ingredient: &RecipeIngredient) -> Result<Value> {
     // SAFETY: the plugin's choices and their strings are valid for the call.
-    let choices = unsafe { generate::items_arg(ingredient.choices) };
+    let choices = unsafe { ingredient.choices.as_slice() };
     let mut items = Vec::new();
     for choice in choices {
         // SAFETY: as above.
@@ -123,9 +123,9 @@ fn recipe_json(r: &Recipe, result: &ItemStack) -> Result<Value> {
     let (group, ingredients, pattern, keys, trim) = unsafe {
         (
             generate::str_arg(r.group)?,
-            generate::items_arg(r.ingredients),
-            generate::items_arg(r.pattern),
-            generate::items_arg(r.keys),
+            r.ingredients.as_slice(),
+            r.pattern.as_slice(),
+            r.keys.as_slice(),
             generate::str_arg(r.trim_pattern)?,
         )
     };

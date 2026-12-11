@@ -401,25 +401,9 @@ fn menu_provider_for(
     spectator: bool,
 ) -> Option<MenuRequest> {
     let kind = kind_of(state.block())?;
-    let named = |default: &str| -> Component {
-        match level.block_entity(pos) {
-            Some(BlockEntity::Container(c)) => c.custom_name.clone(),
-            Some(BlockEntity::Hopper(h)) => h.custom_name.clone(),
-            Some(BlockEntity::Furnace(f)) => f.custom_name.clone(),
-            Some(BlockEntity::BrewingStand(b)) => b.custom_name.clone(),
-            Some(BlockEntity::Beacon(b)) => b.custom_name.clone(),
-            Some(BlockEntity::EnchantingTable(name)) => name.as_deref().cloned(),
-            _ => None,
-        }
-        .unwrap_or_else(|| title(default))
-    };
-    let request = |menu: MenuKind, storage: Storage, title: Component| MenuRequest {
-        player: None,
-        menu,
-        storage,
-        title,
-        pos,
-        block: state.block(),
+    let named = |default: &str| custom_title(level, pos, default);
+    let request = |menu: MenuKind, storage: Storage, title: Component| {
+        menu_request(state, pos, menu, storage, title)
     };
     match kind {
         Kind::Chest | Kind::TrappedChest => {
@@ -514,6 +498,24 @@ fn menu_provider_for(
                 title("container.enderchest"),
             ))
         }
+        _ => local_menu_provider(level, state, pos, kind),
+    }
+}
+
+/// `menu_provider_for` for furnaces and the blocks with a menu of their own (crafting table,
+/// enchanting table, brewing stand, stonecutter, anvil, grindstone, smithing table, loom,
+/// beacon, cartography table).
+fn local_menu_provider(
+    level: &Level,
+    state: BlockState,
+    pos: BlockPos,
+    kind: Kind,
+) -> Option<MenuRequest> {
+    let named = |default: &str| custom_title(level, pos, default);
+    let request = |menu: MenuKind, storage: Storage, title: Component| {
+        menu_request(state, pos, menu, storage, title)
+    };
+    match kind {
         Kind::Furnace(cooking) => {
             let key = match cooking {
                 CookingKind::Blasting => "container.blast_furnace",
@@ -576,6 +578,41 @@ fn menu_provider_for(
             Storage::Local,
             title("container.cartography_table"),
         )),
+        // The others are handled by `menu_provider_for`.
+        Kind::Chest | Kind::TrappedChest | Kind::Barrel | Kind::ShulkerBox => None,
+        Kind::Dispenser | Kind::Dropper | Kind::Hopper | Kind::EnderChest => None,
+    }
+}
+
+/// The custom name of the block entity at `pos`, else the title `default`.
+fn custom_title(level: &Level, pos: BlockPos, default: &str) -> Component {
+    match level.block_entity(pos) {
+        Some(BlockEntity::Container(c)) => c.custom_name.clone(),
+        Some(BlockEntity::Hopper(h)) => h.custom_name.clone(),
+        Some(BlockEntity::Furnace(f)) => f.custom_name.clone(),
+        Some(BlockEntity::BrewingStand(b)) => b.custom_name.clone(),
+        Some(BlockEntity::Beacon(b)) => b.custom_name.clone(),
+        Some(BlockEntity::EnchantingTable(name)) => name.as_deref().cloned(),
+        _ => None,
+    }
+    .unwrap_or_else(|| title(default))
+}
+
+/// The menu request of the block `state` at `pos`.
+fn menu_request(
+    state: BlockState,
+    pos: BlockPos,
+    menu: MenuKind,
+    storage: Storage,
+    title: Component,
+) -> MenuRequest {
+    MenuRequest {
+        player: None,
+        menu,
+        storage,
+        title,
+        pos,
+        block: state.block(),
     }
 }
 

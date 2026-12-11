@@ -350,6 +350,14 @@ impl Evaluator<'_> {
                 let (l, r) = (self.get(left, mode), self.get(right, mode));
                 l.zip(&r, |a, b| (a.0.max(b.0), a.1.max(b.1)))
             }
+            _ => self.rule_unary(op, mode),
+        }
+    }
+
+    /// Bounds of `op` by its rule: the unary instructions (`rule` continued).
+    fn rule_unary(&mut self, op: OpIndex, mode: Mode) -> Bounds {
+        let program = self.program;
+        match program.ops[op as usize] {
             Op::ConstAdd { input, value } => self
                 .get(input, mode)
                 .map(|lo, hi| (lo + value, hi + value))
@@ -419,6 +427,15 @@ impl Evaluator<'_> {
             Op::Clamp { input, min, max } => self
                 .get(input, mode)
                 .map(|lo, hi| (clamp_f(lo, min, max), clamp_f(hi, min, max))),
+            _ => self.rule_choice(op, mode),
+        }
+    }
+
+    /// Bounds of `op` by its rule: lerps, range choices and splines (`rule` continued).
+    fn rule_choice(&mut self, op: OpIndex, mode: Mode) -> Bounds {
+        let len = self.len();
+        let program = self.program;
+        match program.ops[op as usize] {
             Op::Lerp {
                 alpha,
                 first,

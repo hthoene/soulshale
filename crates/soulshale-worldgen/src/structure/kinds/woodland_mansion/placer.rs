@@ -174,49 +174,8 @@ impl<R: RandomSource> MansionPiecePlacer<'_, R> {
         } else {
             &mansion.base_grid
         };
-        let south_piece = if floor_num == 0 {
-            "carpet_south_1"
-        } else {
-            "carpet_south_2"
-        };
-        let west_piece = if floor_num == 0 {
-            "carpet_west_1"
-        } else {
-            "carpet_west_2"
-        };
-        let corridor = |x: i32, y: i32| {
-            grid.get(x, y) == cell::CORRIDOR
-                || (rooms.get(x, y) & cell::ROOM_CORRIDOR_FLAG) == cell::ROOM_CORRIDOR_FLAG
-        };
+        self.place_corridors(floor_origin, rotation, grid, rooms, floor_num);
         let r = |direction: Direction| rotation.rotate(direction);
-        for y in 0..grid.height {
-            for x in 0..grid.width {
-                if grid.get(x, y) != cell::CORRIDOR {
-                    continue;
-                }
-                let pos = self.cell_pos(floor_origin, rotation, x, y, 0);
-                self.add("corridor_floor", pos, rotation, Mirror::None);
-                if corridor(x, y - 1) {
-                    let p = above(relative(pos, r(Direction::East), 1), 1);
-                    self.add("carpet_north", p, rotation, Mirror::None);
-                }
-                if corridor(x + 1, y) {
-                    let p = relative(pos, r(Direction::South), 1);
-                    let p = above(relative(p, r(Direction::East), 5), 1);
-                    self.add("carpet_east", p, rotation, Mirror::None);
-                }
-                if corridor(x, y + 1) {
-                    let p = relative(pos, r(Direction::South), 5);
-                    let p = relative(p, r(Direction::West), 1);
-                    self.add(south_piece, p, rotation, Mirror::None);
-                }
-                if corridor(x - 1, y) {
-                    let p = relative(pos, r(Direction::West), 1);
-                    let p = relative(p, r(Direction::North), 1);
-                    self.add(west_piece, p, rotation, Mirror::None);
-                }
-            }
-        }
         let wall_piece = if floor_num == 0 {
             "indoors_wall_1"
         } else {
@@ -332,6 +291,60 @@ impl<R: RandomSource> MansionPiecePlacer<'_, R> {
         }
     }
 
+    /// `createMansion`'s floor loop, first part: the corridor floors and their carpets.
+    fn place_corridors(
+        &mut self,
+        floor_origin: BlockPos,
+        rotation: Rotation,
+        grid: &SimpleGrid,
+        rooms: &SimpleGrid,
+        floor_num: usize,
+    ) {
+        let south_piece = if floor_num == 0 {
+            "carpet_south_1"
+        } else {
+            "carpet_south_2"
+        };
+        let west_piece = if floor_num == 0 {
+            "carpet_west_1"
+        } else {
+            "carpet_west_2"
+        };
+        let corridor = |x: i32, y: i32| {
+            grid.get(x, y) == cell::CORRIDOR
+                || (rooms.get(x, y) & cell::ROOM_CORRIDOR_FLAG) == cell::ROOM_CORRIDOR_FLAG
+        };
+        let r = |direction: Direction| rotation.rotate(direction);
+        for y in 0..grid.height {
+            for x in 0..grid.width {
+                if grid.get(x, y) != cell::CORRIDOR {
+                    continue;
+                }
+                let pos = self.cell_pos(floor_origin, rotation, x, y, 0);
+                self.add("corridor_floor", pos, rotation, Mirror::None);
+                if corridor(x, y - 1) {
+                    let p = above(relative(pos, r(Direction::East), 1), 1);
+                    self.add("carpet_north", p, rotation, Mirror::None);
+                }
+                if corridor(x + 1, y) {
+                    let p = relative(pos, r(Direction::South), 1);
+                    let p = above(relative(p, r(Direction::East), 5), 1);
+                    self.add("carpet_east", p, rotation, Mirror::None);
+                }
+                if corridor(x, y + 1) {
+                    let p = relative(pos, r(Direction::South), 5);
+                    let p = relative(p, r(Direction::West), 1);
+                    self.add(south_piece, p, rotation, Mirror::None);
+                }
+                if corridor(x - 1, y) {
+                    let p = relative(pos, r(Direction::West), 1);
+                    let p = relative(p, r(Direction::North), 1);
+                    self.add(west_piece, p, rotation, Mirror::None);
+                }
+            }
+        }
+    }
+
     /// `traverseOuterWalls(pieces, data, grid, gridDirection, startX, startY, endX, endY)`.
     #[allow(clippy::too_many_arguments, reason = "Vanilla's method parameters")]
     fn traverse_outer_walls(
@@ -427,87 +440,7 @@ impl<R: RandomSource> MansionPiecePlacer<'_, R> {
             }
         }
         if let Some(above_grid) = above_grid {
-            for y in 0..grid.height {
-                for x in 0..grid.width {
-                    let position = self.cell_pos(roof_origin, rotation, x, y, 0);
-                    if !is_house(grid, x, y) || !is_house(above_grid, x, y) {
-                        continue;
-                    }
-                    if !is_house(grid, x + 1, y) {
-                        let p = relative(position, r(Direction::East), 7);
-                        self.add("small_wall", p, rotation, none);
-                    }
-                    if !is_house(grid, x - 1, y) {
-                        let p = relative(position, r(Direction::West), 1);
-                        let p = relative(p, r(Direction::South), 6);
-                        self.add(
-                            "small_wall",
-                            p,
-                            rotation.rotated(Rotation::Clockwise180),
-                            none,
-                        );
-                    }
-                    if !is_house(grid, x, y - 1) {
-                        let p = relative(position, r(Direction::West), 0);
-                        let p = relative(p, r(Direction::North), 1);
-                        self.add(
-                            "small_wall",
-                            p,
-                            rotation.rotated(Rotation::Counterclockwise90),
-                            none,
-                        );
-                    }
-                    if !is_house(grid, x, y + 1) {
-                        let p = relative(position, r(Direction::East), 6);
-                        let p = relative(p, r(Direction::South), 7);
-                        self.add(
-                            "small_wall",
-                            p,
-                            rotation.rotated(Rotation::Clockwise90),
-                            none,
-                        );
-                    }
-                    if !is_house(grid, x + 1, y) {
-                        if !is_house(grid, x, y - 1) {
-                            let p = relative(position, r(Direction::East), 7);
-                            let p = relative(p, r(Direction::North), 2);
-                            self.add("small_wall_corner", p, rotation, none);
-                        }
-                        if !is_house(grid, x, y + 1) {
-                            let p = relative(position, r(Direction::East), 8);
-                            let p = relative(p, r(Direction::South), 7);
-                            self.add(
-                                "small_wall_corner",
-                                p,
-                                rotation.rotated(Rotation::Clockwise90),
-                                none,
-                            );
-                        }
-                    }
-                    if !is_house(grid, x - 1, y) {
-                        if !is_house(grid, x, y - 1) {
-                            let p = relative(position, r(Direction::West), 2);
-                            let p = relative(p, r(Direction::North), 1);
-                            self.add(
-                                "small_wall_corner",
-                                p,
-                                rotation.rotated(Rotation::Counterclockwise90),
-                                none,
-                            );
-                        }
-                        if !is_house(grid, x, y + 1) {
-                            let p = relative(position, r(Direction::West), 1);
-                            let p = relative(p, r(Direction::South), 8);
-                            self.add(
-                                "small_wall_corner",
-                                p,
-                                rotation.rotated(Rotation::Clockwise180),
-                                none,
-                            );
-                        }
-                    }
-                }
-            }
+            self.create_roof_small_walls(roof_origin, rotation, grid, above_grid);
         }
         for y in 0..grid.height {
             for x in 0..grid.width {
@@ -576,6 +509,99 @@ impl<R: RandomSource> MansionPiecePlacer<'_, R> {
                         self.add(
                             "roof_inner_corner",
                             p3,
+                            rotation.rotated(Rotation::Clockwise180),
+                            none,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// `createRoof`, the part with a grid above: the small walls and their corners.
+    fn create_roof_small_walls(
+        &mut self,
+        roof_origin: BlockPos,
+        rotation: Rotation,
+        grid: &SimpleGrid,
+        above_grid: &SimpleGrid,
+    ) {
+        let r = |direction: Direction| rotation.rotate(direction);
+        let none = Mirror::None;
+        for y in 0..grid.height {
+            for x in 0..grid.width {
+                let position = self.cell_pos(roof_origin, rotation, x, y, 0);
+                if !is_house(grid, x, y) || !is_house(above_grid, x, y) {
+                    continue;
+                }
+                if !is_house(grid, x + 1, y) {
+                    let p = relative(position, r(Direction::East), 7);
+                    self.add("small_wall", p, rotation, none);
+                }
+                if !is_house(grid, x - 1, y) {
+                    let p = relative(position, r(Direction::West), 1);
+                    let p = relative(p, r(Direction::South), 6);
+                    self.add(
+                        "small_wall",
+                        p,
+                        rotation.rotated(Rotation::Clockwise180),
+                        none,
+                    );
+                }
+                if !is_house(grid, x, y - 1) {
+                    let p = relative(position, r(Direction::West), 0);
+                    let p = relative(p, r(Direction::North), 1);
+                    self.add(
+                        "small_wall",
+                        p,
+                        rotation.rotated(Rotation::Counterclockwise90),
+                        none,
+                    );
+                }
+                if !is_house(grid, x, y + 1) {
+                    let p = relative(position, r(Direction::East), 6);
+                    let p = relative(p, r(Direction::South), 7);
+                    self.add(
+                        "small_wall",
+                        p,
+                        rotation.rotated(Rotation::Clockwise90),
+                        none,
+                    );
+                }
+                if !is_house(grid, x + 1, y) {
+                    if !is_house(grid, x, y - 1) {
+                        let p = relative(position, r(Direction::East), 7);
+                        let p = relative(p, r(Direction::North), 2);
+                        self.add("small_wall_corner", p, rotation, none);
+                    }
+                    if !is_house(grid, x, y + 1) {
+                        let p = relative(position, r(Direction::East), 8);
+                        let p = relative(p, r(Direction::South), 7);
+                        self.add(
+                            "small_wall_corner",
+                            p,
+                            rotation.rotated(Rotation::Clockwise90),
+                            none,
+                        );
+                    }
+                }
+                if !is_house(grid, x - 1, y) {
+                    if !is_house(grid, x, y - 1) {
+                        let p = relative(position, r(Direction::West), 2);
+                        let p = relative(p, r(Direction::North), 1);
+                        self.add(
+                            "small_wall_corner",
+                            p,
+                            rotation.rotated(Rotation::Counterclockwise90),
+                            none,
+                        );
+                    }
+                    if !is_house(grid, x, y + 1) {
+                        let p = relative(position, r(Direction::West), 1);
+                        let p = relative(p, r(Direction::South), 8);
+                        self.add(
+                            "small_wall_corner",
+                            p,
                             rotation.rotated(Rotation::Clockwise180),
                             none,
                         );

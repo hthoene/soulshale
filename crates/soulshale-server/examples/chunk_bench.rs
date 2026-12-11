@@ -375,8 +375,9 @@ fn report(
     );
 }
 
-fn main() {
-    let a = args();
+/// Loads the vanilla data pack, installs the block facts and makes the overworld's
+/// [`WorldInfo`] in the (emptied) world folder.
+fn packs_and_info(a: &Args) -> (soulshale_datapack::LoadedPacks, WorldInfo) {
     let cache = std::env::var_os("SOULSHALE_CACHE").map_or_else(
         || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/vanilla-cache"),
         PathBuf::from,
@@ -411,6 +412,12 @@ fn main() {
         default_biome,
         air: soulshale_data::block::BlockState::AIR.0,
     };
+    (packs, info)
+}
+
+fn main() {
+    let a = args();
+    let (packs, info) = packs_and_info(&a);
     let biome_source =
         serde_json::json!({"type": "minecraft:multi_noise", "preset": "minecraft:overworld"});
     let spec = DimensionSpec {

@@ -17,7 +17,7 @@ use std::sync::Arc;
 use soulshale_chunk::slots::{
     ChunkGeneratorProvider, ChunkStoreProvider, DimensionId, LightEngineProvider,
 };
-use soulshale_config::Config;
+use soulshale_config::{Config, WorldRules};
 use soulshale_datapack::LoadedPacks;
 use soulshale_game::level::Level;
 use soulshale_storage::saved_data::SavedDataStore;
@@ -371,34 +371,7 @@ impl WorldFactory {
             generator,
             light: self.light.create(&info),
         };
-        let settings = ChunkSettings {
-            view_distance: i32::from(view_distance),
-            unload_delay: u64::from(rules.chunks.unload_delay),
-            // On scarce hardware fewer jobs wait in the queue, so the newest priorities
-            // (the chunks around the players now) come first.
-            max_jobs: if self.scarce {
-                usize::from(rules.chunks.max_jobs).min(SCARCE_MAX_JOBS)
-            } else {
-                usize::from(rules.chunks.max_jobs)
-            },
-            simulation_distance: i32::from(rules.distances.simulation_distance.or(
-                u8::try_from(config.properties.simulation_distance.clamp(2, 32)).unwrap_or(10),
-            )),
-            max_relights: usize::try_from(rules.simulation.max_relights_per_tick)
-                .unwrap_or(usize::MAX),
-            save: SaveSettings {
-                dimension: DimensionId(index),
-                ..self.save
-            },
-            blocking_tickets: self.harness,
-            vanilla_feature_order: rules.chunks.vanilla_feature_order,
-            cold_chunks: match rules.chunks.cold_packing {
-                soulshale_config::ColdChunks::Off => None,
-                soulshale_config::ColdChunks::Lz4 => Some(soulshale_chunk::ColdCodec::Lz4),
-                soulshale_config::ColdChunks::Zstd => Some(soulshale_chunk::ColdCodec::Zstd),
-            },
-            cold_after: u64::from(rules.chunks.cold_after) * 20,
-        };
+        let settings = self.chunk_settings(config, &rules, view_distance, index);
         let level_settings =
             crate::world_setup::level_settings(packs, &info, kind, &rules, &config.properties);
         let climate =
@@ -412,47 +385,8 @@ impl WorldFactory {
             Arc::clone(&global.network_ids),
             seed,
         );
-        level.set_game_time(global.level.game_time());
-        level.generation = self
-            .terrains
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(dimension)
-            .cloned();
-        level.border = crate::border::load(
-            &data,
-            global.level.game_time(),
-            config.properties.max_world_size,
-        );
-        level.set_random_sequences(Arc::clone(&self.random_sequences));
-        let trees = if seed == self.seed {
-            self.trees.clone()
-        } else {
-            crate::world_setup::tree_features(packs, self.biomes.as_deref(), seed)
-        };
-        if let Some(trees) = &trees {
-            level.set_tree_features(Arc::clone(trees));
-        }
-        level.entities.minecart_improvements = global
-            .packs
-            .features
-            .iter()
-            .any(|f| f == "minecraft:minecart_improvements");
-        level.set_maps(Arc::clone(&global.level.maps));
-        level.entities.elsewhere = soulshale_game::presence::Elsewhere(Some(Arc::new(
-            crate::player_list::WorldElsewhere::new(global, id),
-        )));
-        let block_commands = crate::commands::BlockCommands::new(global, id);
-        let lent_levels = block_commands.lent();
-        level.set_command_runner(Arc::new(block_commands));
-        level.set_loot_access(Arc::new(crate::progress::ServerLootAccess::new(global)));
-        if !global.plugins.plugins().is_empty() || global.replay_guard.is_some() {
-            level.set_hooks(Arc::new(crate::plugins::WorldHooks::new(global, id)));
-        }
-        level.set_structure_templates(Arc::clone(&global.templates));
-        if let Some(packs) = &self.packs {
-            level.set_data_packs(Arc::clone(packs));
-        }
+        self.restore_level(&mut level, global, config, &data, dimension, seed);
+        let lent_levels = self.attach_level(&mut level, global, id);
         let survival = crate::survival::WorldSurvival::new(
             dimension,
             global.dimensions.can_have_weather(id),
@@ -503,6 +437,108 @@ impl WorldFactory {
         global.dimensions.set_simulation_distance(id, simulation);
         world.restore_tickets(saved_tickets);
         Ok(world)
+    }
+
+    /// The chunk runtime's tuning of the world `index` with `rules`.
+    fn chunk_settings(
+        &self,
+        config: &Config,
+        rules: &WorldRules,
+        view_distance: u8,
+        index: u16,
+    ) -> ChunkSettings {
+        ChunkSettings {
+            view_distance: i32::from(view_distance),
+            unload_delay: u64::from(rules.chunks.unload_delay),
+            // On scarce hardware fewer jobs wait in the queue, so the newest priorities
+            // (the chunks around the players now) come first.
+            max_jobs: if self.scarce {
+                usize::from(rules.chunks.max_jobs).min(SCARCE_MAX_JOBS)
+            } else {
+                usize::from(rules.chunks.max_jobs)
+            },
+            simulation_distance: i32::from(rules.distances.simulation_distance.or(
+                u8::try_from(config.properties.simulation_distance.clamp(2, 32)).unwrap_or(10),
+            )),
+            max_relights: usize::try_from(rules.simulation.max_relights_per_tick)
+                .unwrap_or(usize::MAX),
+            save: SaveSettings {
+                dimension: DimensionId(index),
+                ..self.save
+            },
+            blocking_tickets: self.harness,
+            vanilla_feature_order: rules.chunks.vanilla_feature_order,
+            cold_chunks: match rules.chunks.cold_packing {
+                soulshale_config::ColdChunks::Off => None,
+                soulshale_config::ColdChunks::Lz4 => Some(soulshale_chunk::ColdCodec::Lz4),
+                soulshale_config::ColdChunks::Zstd => Some(soulshale_chunk::ColdCodec::Zstd),
+            },
+            cold_after: u64::from(rules.chunks.cold_after) * 20,
+        }
+    }
+
+    /// Sets the level's time, generation, border, random sequences and tree features.
+    fn restore_level(
+        &self,
+        level: &mut Level,
+        global: &Arc<Global>,
+        config: &Config,
+        data: &SavedDataStore,
+        dimension: &str,
+        seed: i64,
+    ) {
+        level.set_game_time(global.level.game_time());
+        level.generation = self
+            .terrains
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(dimension)
+            .cloned();
+        level.border = crate::border::load(
+            data,
+            global.level.game_time(),
+            config.properties.max_world_size,
+        );
+        level.set_random_sequences(Arc::clone(&self.random_sequences));
+        let trees = if seed == self.seed {
+            self.trees.clone()
+        } else {
+            crate::world_setup::tree_features(self.packs.as_deref(), self.biomes.as_deref(), seed)
+        };
+        if let Some(trees) = &trees {
+            level.set_tree_features(Arc::clone(trees));
+        }
+    }
+
+    /// Attaches the shared parts (maps, commands, loot, hooks, templates, packs) to the level;
+    /// returns the levels its block commands lend.
+    fn attach_level(
+        &self,
+        level: &mut Level,
+        global: &Arc<Global>,
+        id: WorldId,
+    ) -> Arc<crate::commands::LentLevels> {
+        level.entities.minecart_improvements = global
+            .packs
+            .features
+            .iter()
+            .any(|f| f == "minecraft:minecart_improvements");
+        level.set_maps(Arc::clone(&global.level.maps));
+        level.entities.elsewhere = soulshale_game::presence::Elsewhere(Some(Arc::new(
+            crate::player_list::WorldElsewhere::new(global, id),
+        )));
+        let block_commands = crate::commands::BlockCommands::new(global, id);
+        let lent_levels = block_commands.lent();
+        level.set_command_runner(Arc::new(block_commands));
+        level.set_loot_access(Arc::new(crate::progress::ServerLootAccess::new(global)));
+        if !global.plugins.plugins().is_empty() || global.replay_guard.is_some() {
+            level.set_hooks(Arc::new(crate::plugins::WorldHooks::new(global, id)));
+        }
+        level.set_structure_templates(Arc::clone(&global.templates));
+        if let Some(packs) = &self.packs {
+            level.set_data_packs(Arc::clone(packs));
+        }
+        lent_levels
     }
 }
 

@@ -28,14 +28,6 @@ use soulshale_abi::status;
 use crate::api::{Error, HostCall, Result};
 use crate::{Inner, Plugin};
 
-/// Frees a spec's user data the host did not take.
-fn drop_user(drop: Option<soulshale_abi::DropFn>, user: *mut std::ffi::c_void) {
-    if let Some(drop) = drop {
-        // SAFETY: the plugin's drop function for its own user data, which nobody took.
-        unsafe { drop(user) };
-    }
-}
-
 /// Whether `channel` is a valid plugin channel (`namespace:path`).
 pub(crate) fn valid_channel(channel: &str) -> bool {
     let valid = |s: &str, extra: &[u8]| {
@@ -107,18 +99,14 @@ impl Inner {
 
 impl NetworkHost for HostCall<'_> {
     fn subscribe(&self, spec: &PacketSpec) -> Result<u64> {
-        let added = if (spec.size as usize) < size_of::<PacketSpec>() {
+        if (spec.size as usize) < size_of::<PacketSpec>() {
             Err(Error::invalid("the packet spec is too small"))
         } else {
             self.inner
                 .packets
                 .add(self.plugin, spec)
                 .map_err(Error::from)
-        };
-        if added.is_err() {
-            drop_user(spec.drop, spec.user);
         }
-        added
     }
 
     fn unsubscribe(&self, listener: u64) -> Result<()> {
@@ -152,18 +140,14 @@ impl NetworkHost for HostCall<'_> {
     }
 
     fn subscribe_transactions(&self, spec: &TransactionSpec) -> Result<u64> {
-        let added = if (spec.size as usize) < size_of::<TransactionSpec>() {
+        if (spec.size as usize) < size_of::<TransactionSpec>() {
             Err(Error::invalid("the transaction spec is too small"))
         } else {
             self.inner
                 .packets
                 .add_transactions(self.plugin, spec)
                 .map_err(Error::from)
-        };
-        if added.is_err() {
-            drop_user(spec.drop, spec.user);
         }
-        added
     }
 
     fn unsubscribe_transactions(&self, handler: u64) -> Result<()> {

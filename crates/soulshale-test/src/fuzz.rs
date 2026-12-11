@@ -703,58 +703,59 @@ fn pick_by<'a, T>(rng: &mut Rng, list: &'a [T], weights: Option<&[u32]>) -> &'a 
     }
 }
 
-/// The scenario of `seed`.
-pub fn generate(seed: u64) -> Value {
-    generate_biased(seed, None)
+/// A setup step `op` of `block` at `p` and the cell it makes.
+fn put(
+    setup: &mut Vec<Value>,
+    cells: &mut HashMap<(i32, i32, i32), (Cell, String)>,
+    op: &str,
+    p: [i32; 3],
+    block: &str,
+    cell: Cell,
+) {
+    setup.push(json!({"op": op, "pos": p, "block": block}));
+    cells.insert(
+        (p[0], p[1], p[2]),
+        (cell, block.split('[').next().unwrap_or(block).to_owned()),
+    );
 }
 
-/// The scenario of `seed`, its choices weighted by `bias` if given.
-pub fn generate_biased(seed: u64, bias: Option<&Bias>) -> Value {
-    let mut rng = Rng::new(seed);
-    let mut setup = Vec::new();
-    let mut cells: HashMap<(i32, i32, i32), (Cell, String)> = HashMap::new();
-    let put = |setup: &mut Vec<Value>,
-               cells: &mut HashMap<(i32, i32, i32), (Cell, String)>,
-               op: &str,
-               p: [i32; 3],
-               block: &str,
-               cell: Cell| {
-        setup.push(json!({"op": op, "pos": p, "block": block}));
-        cells.insert(
-            (p[0], p[1], p[2]),
-            (cell, block.split('[').next().unwrap_or(block).to_owned()),
-        );
-    };
-    // Towers to fall from, with something to land on beside them.
+/// Towers to fall from (their tops), with something to land on beside them.
+fn towers(
+    rng: &mut Rng,
+    bias: Option<&Bias>,
+    setup: &mut Vec<Value>,
+    cells: &mut HashMap<(i32, i32, i32), (Cell, String)>,
+) -> Vec<[i32; 3]> {
     let mut tops = Vec::new();
     for _ in 0..rng.range(0, 3) {
         let (x, z) = (rng.range(2, 13), rng.range(2, 13));
         let h = *rng.pick(&[2, 3, 4, 5, 8, 12, 16, 22]);
         let (block, _) = *rng.pick(&BLOCKS[..8]);
         for y in GROUND_TOP + 1..=GROUND_TOP + h {
-            put(
-                &mut setup,
-                &mut cells,
-                "set",
-                [x, y, z],
-                block,
-                Cell::Solid(1.0),
-            );
+            put(setup, cells, "set", [x, y, z], block, Cell::Solid(1.0));
         }
         tops.push([x, GROUND_TOP + h + 1, z]);
         if rng.chance(0.6) {
             let (dx, dz) = *rng.pick(&[(1, 0), (-1, 0), (0, 1), (0, -1)]);
             let pad = [x + dx, GROUND_TOP + 1, z + dz];
             if rng.chance(0.5) {
-                let (b, h) = *pick_by(&mut rng, BLOCKS, bias.map(|b| b.blocks.as_slice()));
-                put(&mut setup, &mut cells, "set", pad, b, Cell::Solid(h));
+                let (b, h) = *pick_by(rng, BLOCKS, bias.map(|b| b.blocks.as_slice()));
+                put(setup, cells, "set", pad, b, Cell::Solid(h));
             } else {
-                let b = *pick_by(&mut rng, SOFT, bias.map(|b| b.soft.as_slice()));
-                put(&mut setup, &mut cells, "set", pad, b, Cell::Open);
+                let b = *pick_by(rng, SOFT, bias.map(|b| b.soft.as_slice()));
+                put(setup, cells, "set", pad, b, Cell::Open);
             }
         }
     }
-    // A pool of water or lava in the ground.
+    tops
+}
+
+/// A pool of water or lava in the ground.
+fn pool(
+    rng: &mut Rng,
+    setup: &mut Vec<Value>,
+    cells: &mut HashMap<(i32, i32, i32), (Cell, String)>,
+) {
     if rng.chance(0.35) {
         let (x0, z0) = (rng.range(1, 11), rng.range(1, 11));
         let (w, d) = (rng.range(1, 3), rng.range(1, 3));
@@ -763,14 +764,7 @@ pub fn generate_biased(seed: u64, bias: Option<&Bias>) -> Value {
         for x in x0..=x0 + w {
             for z in z0..=z0 + d {
                 for y in GROUND_TOP - depth + 1..=GROUND_TOP {
-                    put(
-                        &mut setup,
-                        &mut cells,
-                        "set",
-                        [x, y, z],
-                        "minecraft:air",
-                        Cell::Open,
-                    );
+                    put(setup, cells, "set", [x, y, z], "minecraft:air", Cell::Open);
                 }
             }
         }
@@ -782,12 +776,20 @@ pub fn generate_biased(seed: u64, bias: Option<&Bias>) -> Value {
         for x in x0..=x0 + w {
             for z in z0..=z0 + d {
                 for y in GROUND_TOP - depth + 1..=GROUND_TOP {
-                    put(&mut setup, &mut cells, "place", [x, y, z], fluid, cell);
+                    put(setup, cells, "place", [x, y, z], fluid, cell);
                 }
             }
         }
     }
-    // Loose blocks, some of them floating (falling blocks).
+}
+
+/// Loose blocks, some of them floating (falling blocks).
+fn loose_blocks(
+    rng: &mut Rng,
+    bias: Option<&Bias>,
+    setup: &mut Vec<Value>,
+    cells: &mut HashMap<(i32, i32, i32), (Cell, String)>,
+) {
     for _ in 0..rng.range(0, 8) {
         let p = [
             rng.range(0, 15),
@@ -798,13 +800,70 @@ pub fn generate_biased(seed: u64, bias: Option<&Bias>) -> Value {
             continue;
         }
         if rng.chance(0.7) {
-            let (b, h) = *pick_by(&mut rng, BLOCKS, bias.map(|b| b.blocks.as_slice()));
-            put(&mut setup, &mut cells, "set", p, b, Cell::Solid(h));
+            let (b, h) = *pick_by(rng, BLOCKS, bias.map(|b| b.blocks.as_slice()));
+            put(setup, cells, "set", p, b, Cell::Solid(h));
         } else {
-            let b = *pick_by(&mut rng, SOFT, bias.map(|b| b.soft.as_slice()));
-            put(&mut setup, &mut cells, "set", p, b, Cell::Open);
+            let b = *pick_by(rng, SOFT, bias.map(|b| b.soft.as_slice()));
+            put(setup, cells, "set", p, b, Cell::Open);
         }
     }
+}
+
+/// The mobs near the player at `start` into `entities`, their names and positions into
+/// `mob_names`.
+fn mobs(
+    rng: &mut Rng,
+    bias: Option<&Bias>,
+    start: [f64; 3],
+    cells: &HashMap<(i32, i32, i32), (Cell, String)>,
+    entities: &mut Vec<Value>,
+    mob_names: &mut Vec<(String, [f64; 3])>,
+) {
+    for i in 0..rng.range(0, 3) {
+        let kind = *pick_by(rng, MOBS, bias.map(|b| b.mobs.as_slice()));
+        let name = format!("m{i}");
+        let x = (start[0] + f64::from(rng.range(-4, 4)))
+            .clamp(0.5, 15.5)
+            .floor()
+            + 0.5;
+        let z = (start[2] + f64::from(rng.range(-4, 4)))
+            .clamp(0.5, 15.5)
+            .floor()
+            + 0.5;
+        let mut y = GROUND_TOP + 1;
+        while cells
+            .get(&(jcast::d2i(x.floor()), y, jcast::d2i(z.floor())))
+            .is_some_and(|(c, _)| !matches!(c, Cell::Open))
+        {
+            y += 1;
+        }
+        let mut mob = json!({
+            "name": name, "type": kind, "pos": [x, y, z],
+            "rot": [(rng.below(4) * 90) as f32, 0.0], "seed": rng.range(1, 1_000_000),
+        });
+        // Mostly without `finalizeSpawn`: its known divergences (scenarios/divergences/
+        // fuzz_*) would hide everything after tick 0.
+        if rng.chance(0.8) {
+            mob["finalize"] = json!(false);
+        }
+        entities.push(mob);
+        mob_names.push((name, [x, f64::from(y), z]));
+    }
+}
+
+/// The scenario of `seed`.
+pub fn generate(seed: u64) -> Value {
+    generate_biased(seed, None)
+}
+
+/// The scenario of `seed`, its choices weighted by `bias` if given.
+pub fn generate_biased(seed: u64, bias: Option<&Bias>) -> Value {
+    let mut rng = Rng::new(seed);
+    let mut setup = Vec::new();
+    let mut cells: HashMap<(i32, i32, i32), (Cell, String)> = HashMap::new();
+    let tops = towers(&mut rng, bias, &mut setup, &mut cells);
+    pool(&mut rng, &mut setup, &mut cells);
+    loose_blocks(&mut rng, bias, &mut setup, &mut cells);
 
     // The player: on a tower or on the ground.
     let start = if !tops.is_empty() && rng.chance(0.6) {
@@ -848,36 +907,7 @@ pub fn generate_biased(seed: u64, bias: Option<&Bias>) -> Value {
     }
     let mut entities = vec![player];
     let mut mob_names = Vec::new();
-    for i in 0..rng.range(0, 3) {
-        let kind = *pick_by(&mut rng, MOBS, bias.map(|b| b.mobs.as_slice()));
-        let name = format!("m{i}");
-        let x = (start[0] + f64::from(rng.range(-4, 4)))
-            .clamp(0.5, 15.5)
-            .floor()
-            + 0.5;
-        let z = (start[2] + f64::from(rng.range(-4, 4)))
-            .clamp(0.5, 15.5)
-            .floor()
-            + 0.5;
-        let mut y = GROUND_TOP + 1;
-        while cells
-            .get(&(jcast::d2i(x.floor()), y, jcast::d2i(z.floor())))
-            .is_some_and(|(c, _)| !matches!(c, Cell::Open))
-        {
-            y += 1;
-        }
-        let mut mob = json!({
-            "name": name, "type": kind, "pos": [x, y, z],
-            "rot": [(rng.below(4) * 90) as f32, 0.0], "seed": rng.range(1, 1_000_000),
-        });
-        // Mostly without `finalizeSpawn`: its known divergences (scenarios/divergences/
-        // fuzz_*) would hide everything after tick 0.
-        if rng.chance(0.8) {
-            mob["finalize"] = json!(false);
-        }
-        entities.push(mob);
-        mob_names.push((name, [x, f64::from(y), z]));
-    }
+    mobs(&mut rng, bias, start, &cells, &mut entities, &mut mob_names);
     if rng.chance(0.15) {
         let x = (start[0] + 1.5).min(15.5);
         entities.push(json!({

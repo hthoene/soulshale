@@ -2864,9 +2864,9 @@
       "field_type": "text"
     },
     {
-      "name": "Plugins: Bukkit › Auto Setup",
-      "description": "When `plugins/` holds Paper or Spigot plugins and the layer is not installed, download the layer release made for this Soulshale version into `plugins/bukkit/` and, without a runtime of the Java release the layer needs or newer, Eclipse Temurin of the newest Java release into `plugins/bukkit/runtime/` (both checked by SHA-256); a runtime there that is older than that is replaced. Off (offline servers): the log says what to download and where to put it. default: soulshale.toml decides, else the profile (paper profile: true). soulshale.toml: plugins.bukkit.auto-setup.",
-      "env_variable": "SOULSHALE_PLUGINS__BUKKIT__AUTO_SETUP",
+      "name": "Plugins: Openbukkit › Auto Setup",
+      "description": "When `plugins/` holds Paper or Spigot plugins and the layer is not installed, download the layer release made for this Soulshale version into `plugins/openbukkit/` and, without a runtime of the Java release the layer needs or newer, Eclipse Temurin of the newest Java release into `plugins/openbukkit/runtime/` (both checked by SHA-256); a runtime there that is older than that is replaced. Off (offline servers): the log says what to download and where to put it. default: soulshale.toml decides, else the profile (paper profile: true). soulshale.toml: plugins.openbukkit.auto-setup.",
+      "env_variable": "SOULSHALE_PLUGINS__OPENBUKKIT__AUTO_SETUP",
       "default_value": "default",
       "user_viewable": true,
       "user_editable": true,
@@ -2874,9 +2874,9 @@
       "field_type": "text"
     },
     {
-      "name": "Plugins: Bukkit › Auto Update",
-      "description": "When the installed layer (`plugins/bukkit/`) is older than the release made for this Soulshale version, replace it at startup with that release (checked by SHA-256; the Java runtime and the layer's `config.toml` stay). Off for a layer you installed or built yourself: it is then never replaced. Downloads also need `auto-setup`. default: soulshale.toml decides, else the profile (paper profile: true). soulshale.toml: plugins.bukkit.auto-update.",
-      "env_variable": "SOULSHALE_PLUGINS__BUKKIT__AUTO_UPDATE",
+      "name": "Plugins: Openbukkit › Auto Update",
+      "description": "When the installed layer (`plugins/openbukkit/`) is older than the release made for this Soulshale version, replace it at startup with that release (checked by SHA-256; the Java runtime and the layer's `config.toml` stay). Off for a layer you installed or built yourself: it is then never replaced. Downloads also need `auto-setup`. default: soulshale.toml decides, else the profile (paper profile: true). soulshale.toml: plugins.openbukkit.auto-update.",
+      "env_variable": "SOULSHALE_PLUGINS__OPENBUKKIT__AUTO_UPDATE",
       "default_value": "default",
       "user_viewable": true,
       "user_editable": true,
@@ -2884,9 +2884,9 @@
       "field_type": "text"
     },
     {
-      "name": "Plugins: Bukkit › Pins",
-      "description": "Allowed Paper and Spigot plugin jars by SHA-256, comma-separated (`hex` or `name=hex`). Empty: every Bukkit jar in `plugins/` loads, and the first one makes the server install and start the layer with its Java runtime. Set: the layer only starts when every Bukkit jar in `plugins/` has a listed hash; otherwise the log names each jar with its hash and no Java runtime starts. Empty: soulshale.toml decides, else the profile (paper profile: ). soulshale.toml: plugins.bukkit.pins.",
-      "env_variable": "SOULSHALE_PLUGINS__BUKKIT__PINS",
+      "name": "Plugins: Openbukkit › Pins",
+      "description": "Allowed Paper and Spigot plugin jars by SHA-256, comma-separated (`hex` or `name=hex`). Empty: every Bukkit jar in `plugins/` loads, and the first one makes the server install and start the layer with its Java runtime. Set: the layer only starts when every Bukkit jar in `plugins/` has a listed hash; otherwise the log names each jar with its hash and no Java runtime starts. Empty: soulshale.toml decides, else the profile (paper profile: ). soulshale.toml: plugins.openbukkit.pins.",
+      "env_variable": "SOULSHALE_PLUGINS__OPENBUKKIT__PINS",
       "default_value": "",
       "user_viewable": true,
       "user_editable": true,

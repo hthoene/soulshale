@@ -44,7 +44,7 @@ Things to know:
 - **Any Java works** for the start (Java 8 or newer). Paper and Spigot plugins run on the Bukkit
   layer inside the server, which needs a newer Java: when the Java that starts the jar is new
   enough, the layer uses it and nothing is downloaded (the console says so). Otherwise the server
-  downloads a Java runtime into `plugins/bukkit/runtime/` (`plugins.bukkit.auto-setup`); on a
+  downloads a Java runtime into `plugins/openbukkit/runtime/` (`plugins.openbukkit.auto-setup`); on a
   host that blocks downloads, choose a newer Java in the panel instead. Which Java the layer
   needs comes with the layer release, see [plugins](plugins.md).
 - **The host must allow running programs** in the server folder. If it does not (a folder

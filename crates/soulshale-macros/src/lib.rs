@@ -1,5 +1,7 @@
 //! Proc macros: `#[derive(Packet)]`, the rule catalogue and behaviour tables.
 
+#![forbid(unsafe_code)]
+
 mod packet;
 
 use proc_macro::TokenStream;

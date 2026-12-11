@@ -19,27 +19,7 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
     let effect_pos = on_pos(t, f64::from(0.2_f32));
     let effect_state = t.level.block(effect_pos);
     // `stepOn` of the block below (mobs are never careful).
-    if t.on_ground() {
-        let on = effect_pos;
-        let block = t.level.block(on).block();
-        if block == ids::TURTLE_EGG {
-            trample_turtle_egg(t, 100);
-        } else if crate::block::contact::has_step_on(block) {
-            t.cx.actions
-                .push(super::super::WorldAction::StepOn(on, t.id));
-        } else if block == ids::MAGMA_BLOCK {
-            // `MagmaBlock.stepOn`.
-            let source = DamageSource::of(t.env.types.hot_floor);
-            hurt_self(t, source, 1.0);
-        } else if block == ids::SLIME_BLOCK {
-            // `SlimeBlock.stepOn`.
-            let v = t.velocity();
-            if v.y.abs() < 0.1 {
-                let scale = 0.4 + v.y.abs() * 0.2;
-                t.set_velocity(Vec3::new(v.x * scale, v.y, v.z * scale));
-            }
-        }
-    }
+    step_on_below(t);
     if !t.exists() {
         return;
     }
@@ -142,6 +122,153 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
         return;
     }
     // The `entityInside` effects that act at once.
+    immediate_effects(t, &inside, kind, eyeblossom);
+    if !t.exists() {
+        return;
+    }
+    if let Some(snow) = inside.powder_snow {
+        snowflakes(t, snow);
+    }
+    let fire_immune = t.core().kind().info().fire_immune;
+    let previous_fire = t.mob_ref().fire_ticks;
+    // `wasOnFire = isOnFire()`.
+    let was_on_fire = !fire_immune && previous_fire > 0;
+    // The collected effects, step by step (`StepBasedCollector.applyAndClear`).
+    for step in inside.steps() {
+        if !apply_step(t, step, fire_immune) {
+            return;
+        }
+    }
+    // `makeStuckInBlock` inside the walk ends the fall (`WitherBoss` ignores it).
+    let fall_reset = fall_reset || (stuck.is_some() && kind != super::super::Kind::Wither);
+    let effect = (effect_state, effect_pos);
+    if !fall_after_walk(t, fall_y, fall_reset, inside.water_visited, effect) {
+        return;
+    }
+    // `isInRain`: the feet's block or the column at the top of the box.
+    let p = t.pos();
+    let feet = BlockPos::containing(p.x, p.y, p.z);
+    let in_rain = (t.env.raining_at)(feet)
+        || (t.env.raining_at)(BlockPos::containing(
+            f64::from(feet.x),
+            t.aabb().max_y,
+            f64::from(feet.z),
+        ));
+    let m = t.mob();
+    if in_rain && m.fire_ticks > 0 {
+        // `clearFire`.
+        m.fire_ticks = 0;
+    }
+    // Not burning and not ignited this tick: `-getFireImmuneTicks()`, 0 for mobs.
+    if !(m.fire_ticks > 0 && !fire_immune) && m.fire_ticks <= previous_fire {
+        m.fire_ticks = 0;
+    }
+    // `playEntityOnFireExtinguishedSound`: the fire went out or the freezing ended.
+    if (was_on_fire && m.fire_ticks <= 0) || (was_freezing && m.ticks_frozen <= 0) {
+        let r = &mut m.random;
+        let pitch = 1.6 + (r.next_float() - r.next_float()) * 0.4;
+        kinds::play_sound(t, "minecraft:entity.generic.extinguish_fire", 0.7, pitch);
+    }
+    // Cobwebs, sweet berry bushes and powder snow slow the next move (`makeStuckInBlock`);
+    // `WitherBoss.makeStuckInBlock` does nothing.
+    if let Some(s) = stuck
+        && kind != super::super::Kind::Wither
+    {
+        t.mob().stuck_speed = s;
+    }
+    // `HoneyBlock.entityInside` of each honey block touched.
+    for pos in honey.into_iter().take(honey_count) {
+        honey_slide(t, pos);
+    }
+    for (pos, drag_down) in bubbles.into_iter().take(bubble_count) {
+        bubble_column(t, pos, drag_down);
+    }
+}
+
+/// `PowderSnowBlock.entityInside`: the snowflakes of a moving entity in the snow at `snow`.
+#[inline]
+fn snowflakes(t: &mut Tick<'_, '_>, snow: BlockPos) {
+    let v = t.velocity();
+    if (v.x != 0.0 || v.z != 0.0) && t.env.random.next_boolean() {
+        let r = &mut *t.env.random;
+        let vx = f64::from((r.next_float() * 2.0 - 1.0) * 0.083_333_336);
+        let vz = f64::from((r.next_float() * 2.0 - 1.0) * 0.083_333_336);
+        let p = t.pos();
+        t.cx.send_particles(
+            crate::level::particles::simple("minecraft:snowflake"),
+            Vec3::new(p.x, f64::from(snow.y + 1), p.z),
+            0,
+            Vec3::new(vx, f64::from(0.05_f32), vz),
+            1.0,
+        );
+    }
+}
+
+/// 26.4 `updateFallDistanceAndCheckFallDamage` after the walk: the fall of the moves `fall_y`,
+/// ended by `fall_reset` or by water touched, halved in lava, then the landing on the block
+/// at `getOnPosLegacy`; false when the mob is gone.
+#[inline]
+fn fall_after_walk(
+    t: &mut Tick<'_, '_>,
+    fall_y: f64,
+    fall_reset: bool,
+    water_visited: bool,
+    (effect_state, effect_pos): (BlockState, BlockPos),
+) -> bool {
+    if fall_reset {
+        t.mob().fall_distance = 0.0;
+    }
+    // `EntityFluidInteraction.getFallDistanceMultiplier`: water touched ends the fall, lava
+    // halves it.
+    let fluids = t.mob_ref().fluids;
+    let multiplier = if water_visited || fluids.in_water() {
+        0.0
+    } else if fluids.in_lava() {
+        0.5
+    } else {
+        1.0
+    };
+    let on_ground = t.on_ground();
+    check_fall_damage(t, (fall_y, multiplier), on_ground, effect_state, effect_pos);
+    t.exists() && !t.mob_ref().removed
+}
+
+/// `stepOn` of the block below (mobs are never careful).
+#[inline]
+fn step_on_below(t: &mut Tick<'_, '_>) {
+    use soulshale_data::block::ids;
+    if t.on_ground() {
+        let on = on_pos(t, f64::from(0.2_f32));
+        let block = t.level.block(on).block();
+        if block == ids::TURTLE_EGG {
+            trample_turtle_egg(t, 100);
+        } else if crate::block::contact::has_step_on(block) {
+            t.cx.actions
+                .push(super::super::WorldAction::StepOn(on, t.id));
+        } else if block == ids::MAGMA_BLOCK {
+            // `MagmaBlock.stepOn`.
+            let source = DamageSource::of(t.env.types.hot_floor);
+            hurt_self(t, source, 1.0);
+        } else if block == ids::SLIME_BLOCK {
+            // `SlimeBlock.stepOn`.
+            let v = t.velocity();
+            if v.y.abs() < 0.1 {
+                let scale = 0.4 + v.y.abs() * 0.2;
+                t.set_velocity(Vec3::new(v.x * scale, v.y, v.z * scale));
+            }
+        }
+    }
+}
+
+/// The `entityInside` effects that act at once: cactus, sweet berry bushes, campfires, wither
+/// roses and eyeblossoms.
+#[inline]
+fn immediate_effects(
+    t: &mut Tick<'_, '_>,
+    inside: &crate::survival::blocks::Inside,
+    kind: super::super::Kind,
+    eyeblossom: bool,
+) {
     if inside.cactus {
         let source = DamageSource::of(t.env.types.cactus);
         hurt_self(t, source, 1.0);
@@ -193,155 +320,82 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
             &mut crate::effect::living::MobHost { t },
         );
     }
-    if !t.exists() {
-        return;
-    }
-    if let Some(snow) = inside.powder_snow {
-        // `PowderSnowBlock.entityInside`: the snowflakes of a moving entity.
-        let v = t.velocity();
-        if (v.x != 0.0 || v.z != 0.0) && t.env.random.next_boolean() {
-            let r = &mut *t.env.random;
-            let vx = f64::from((r.next_float() * 2.0 - 1.0) * 0.083_333_336);
-            let vz = f64::from((r.next_float() * 2.0 - 1.0) * 0.083_333_336);
-            let p = t.pos();
-            t.cx.send_particles(
-                crate::level::particles::simple("minecraft:snowflake"),
-                Vec3::new(p.x, f64::from(snow.y + 1), p.z),
-                0,
-                Vec3::new(vx, f64::from(0.05_f32), vz),
-                1.0,
-            );
-        }
-    }
-    let fire_immune = t.core().kind().info().fire_immune;
-    let previous_fire = t.mob_ref().fire_ticks;
-    // `wasOnFire = isOnFire()`.
-    let was_on_fire = !fire_immune && previous_fire > 0;
-    // The collected effects, step by step (`StepBasedCollector.applyAndClear`).
-    for step in inside.steps() {
-        if step.freeze {
-            // `InsideBlockEffectType.FREEZE`.
-            t.mob().in_powder_snow = true;
-            if can_freeze(t.mob_ref()) && !freeze_locked(t) {
-                let m = t.mob();
-                m.ticks_frozen = (m.ticks_frozen + 1).min(TICKS_TO_FREEZE);
-                t.core_mut().mark_data_dirty();
-            }
-        }
-        if step.clear_freeze && t.mob_ref().ticks_frozen != 0 && !freeze_locked(t) {
-            // `InsideBlockEffectType.CLEAR_FREEZE`.
-            t.mob().ticks_frozen = 0;
+}
+
+/// One step of the collected effects (`StepBasedCollector.applyAndClear`); false when the mob is
+/// gone.
+#[inline]
+fn apply_step(
+    t: &mut Tick<'_, '_>,
+    step: &crate::survival::blocks::StepEffects,
+    fire_immune: bool,
+) -> bool {
+    if step.freeze {
+        // `InsideBlockEffectType.FREEZE`.
+        t.mob().in_powder_snow = true;
+        if can_freeze(t.mob_ref()) && !freeze_locked(t) {
+            let m = t.mob();
+            m.ticks_frozen = (m.ticks_frozen + 1).min(TICKS_TO_FREEZE);
             t.core_mut().mark_data_dirty();
         }
-        if let Some(damage) = step.fire
-            && !fire_immune
-        {
-            // `BaseFireBlock.fireIgnite`.
-            let m = t.mob();
-            if m.fire_ticks < 0 {
-                m.fire_ticks += 1;
-            }
-            if m.fire_ticks >= 0 {
-                let by = step.fire_pos.map_or(Combuster::Other, Combuster::Block);
-                ignite_self(t, 160, by);
-            }
-            let source = DamageSource::of(t.env.types.in_fire);
-            hurt_self(t, source, damage);
-        }
-        if !t.exists() {
-            return;
-        }
-        if step.lava_blocks > 0 && !fire_immune {
-            // `lavaIgnite` and `lavaHurt`.
-            let by = step.lava_pos.map_or(Combuster::Other, Combuster::Block);
-            ignite_self(t, 300, by);
-            let source = DamageSource::of(t.env.types.lava);
-            if hurt_self(t, source, 4.0) {
-                kinds::play_sound(t, "minecraft:entity.generic.burn", 0.4, 2.0);
-            }
-        }
-        if !t.exists() {
-            return;
-        }
-        if let Some(snow) = step.melt_snow
-            && t.mob_ref().fire_ticks > 0
-            && t.env.rules.bool(Rule::MOB_GRIEFING)
-        {
-            // `PowderSnowBlock.entityInside`'s `runBefore(EXTINGUISH)`: a burning mob melts it.
-            if t.may_change_block(snow, BlockState::AIR) {
-                t.cx.actions
-                    .push(super::super::WorldAction::DestroyBlock(snow, false));
-            }
-        }
-        if let Some(cauldron) = step.cauldron
-            && t.mob_ref().fire_ticks > 0
-        {
-            t.cx.actions
-                .push(super::super::WorldAction::BurningInCauldron(cauldron));
-        }
+    }
+    if step.clear_freeze && t.mob_ref().ticks_frozen != 0 && !freeze_locked(t) {
+        // `InsideBlockEffectType.CLEAR_FREEZE`.
+        t.mob().ticks_frozen = 0;
+        t.core_mut().mark_data_dirty();
+    }
+    if let Some(damage) = step.fire
+        && !fire_immune
+    {
+        // `BaseFireBlock.fireIgnite`.
         let m = t.mob();
-        if step.extinguish && m.fire_ticks > 0 {
-            // `clearFire`.
-            m.fire_ticks = 0;
+        if m.fire_ticks < 0 {
+            m.fire_ticks += 1;
+        }
+        if m.fire_ticks >= 0 {
+            let by = step.fire_pos.map_or(Combuster::Other, Combuster::Block);
+            ignite_self(t, 160, by);
+        }
+        let source = DamageSource::of(t.env.types.in_fire);
+        hurt_self(t, source, damage);
+    }
+    if !t.exists() {
+        return false;
+    }
+    if step.lava_blocks > 0 && !fire_immune {
+        // `lavaIgnite` and `lavaHurt`.
+        let by = step.lava_pos.map_or(Combuster::Other, Combuster::Block);
+        ignite_self(t, 300, by);
+        let source = DamageSource::of(t.env.types.lava);
+        if hurt_self(t, source, 4.0) {
+            kinds::play_sound(t, "minecraft:entity.generic.burn", 0.4, 2.0);
         }
     }
-    // `makeStuckInBlock` inside the walk ends the fall (`WitherBoss` ignores it).
-    if fall_reset || (stuck.is_some() && kind != super::super::Kind::Wither) {
-        t.mob().fall_distance = 0.0;
+    if !t.exists() {
+        return false;
     }
-    // `EntityFluidInteraction.getFallDistanceMultiplier`: water touched ends the fall, lava
-    // halves it.
-    let fluids = t.mob_ref().fluids;
-    let multiplier = if inside.water_visited || fluids.in_water() {
-        0.0
-    } else if fluids.in_lava() {
-        0.5
-    } else {
-        1.0
-    };
-    let on_ground = t.on_ground();
-    check_fall_damage(t, (fall_y, multiplier), on_ground, effect_state, effect_pos);
-    if !t.exists() || t.mob_ref().removed {
-        return;
+    if let Some(snow) = step.melt_snow
+        && t.mob_ref().fire_ticks > 0
+        && t.env.rules.bool(Rule::MOB_GRIEFING)
+    {
+        // `PowderSnowBlock.entityInside`'s `runBefore(EXTINGUISH)`: a burning mob melts it.
+        if t.may_change_block(snow, BlockState::AIR) {
+            t.cx.actions
+                .push(super::super::WorldAction::DestroyBlock(snow, false));
+        }
     }
-    // `isInRain`: the feet's block or the column at the top of the box.
-    let p = t.pos();
-    let feet = BlockPos::containing(p.x, p.y, p.z);
-    let in_rain = (t.env.raining_at)(feet)
-        || (t.env.raining_at)(BlockPos::containing(
-            f64::from(feet.x),
-            t.aabb().max_y,
-            f64::from(feet.z),
-        ));
+    if let Some(cauldron) = step.cauldron
+        && t.mob_ref().fire_ticks > 0
+    {
+        t.cx.actions
+            .push(super::super::WorldAction::BurningInCauldron(cauldron));
+    }
     let m = t.mob();
-    if in_rain && m.fire_ticks > 0 {
+    if step.extinguish && m.fire_ticks > 0 {
         // `clearFire`.
         m.fire_ticks = 0;
     }
-    // Not burning and not ignited this tick: `-getFireImmuneTicks()`, 0 for mobs.
-    if !(m.fire_ticks > 0 && !fire_immune) && m.fire_ticks <= previous_fire {
-        m.fire_ticks = 0;
-    }
-    // `playEntityOnFireExtinguishedSound`: the fire went out or the freezing ended.
-    if (was_on_fire && m.fire_ticks <= 0) || (was_freezing && m.ticks_frozen <= 0) {
-        let r = &mut m.random;
-        let pitch = 1.6 + (r.next_float() - r.next_float()) * 0.4;
-        kinds::play_sound(t, "minecraft:entity.generic.extinguish_fire", 0.7, pitch);
-    }
-    // Cobwebs, sweet berry bushes and powder snow slow the next move (`makeStuckInBlock`);
-    // `WitherBoss.makeStuckInBlock` does nothing.
-    if let Some(s) = stuck
-        && kind != super::super::Kind::Wither
-    {
-        t.mob().stuck_speed = s;
-    }
-    // `HoneyBlock.entityInside` of each honey block touched.
-    for pos in honey.into_iter().take(honey_count) {
-        honey_slide(t, pos);
-    }
-    for (pos, drag_down) in bubbles.into_iter().take(bubble_count) {
-        bubble_column(t, pos, drag_down);
-    }
+    true
 }
 
 /// `Entity.getTicksRequiredToFreeze`.

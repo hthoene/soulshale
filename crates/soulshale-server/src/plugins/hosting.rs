@@ -1,5 +1,5 @@
 //! `soulshale.hosting` for plugins, the `[global]` part: what plugin hosts such as the
-//! Bukkit layer need from the server.
+//! Open Bukkit Layer need from the server.
 
 use soulshale_plugin_host::api::{Caller, Error, HostingGlobal, Result};
 

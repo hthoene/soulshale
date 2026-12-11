@@ -311,77 +311,7 @@ impl ServerWorld {
             passengers,
             riders,
         } = traveller;
-        let landing = match &route {
-            Route::NetherPortal {
-                approx,
-                to_nether,
-                entry,
-                ..
-            } => {
-                let uuid = soulshale_game::mob::nbt::uuid_of(&nbt).unwrap_or(0);
-                self.nether_landing(
-                    global, *approx, *to_nether, entry, width, height, false, uuid,
-                )
-            }
-            Route::EndPlatform => {
-                let spawn = portal::END_SPAWN_POINT;
-                portal::create_end_platform(&mut self.level, spawn.offset(0, -1, 0));
-                let pos = Vec3::new(
-                    f64::from(spawn.x) + 0.5,
-                    f64::from(spawn.y),
-                    f64::from(spawn.z) + 0.5,
-                );
-                Some(Landing {
-                    pos,
-                    // `Direction.WEST.toYRot()`.
-                    y_rot: 90.0,
-                    x_rot: 0.0,
-                    relatives: relative::DELTA_X
-                        | relative::DELTA_Y
-                        | relative::DELTA_Z
-                        | relative::X_ROT,
-                    sound: true,
-                    ticket: Some(containing(pos)),
-                    missing: false,
-                })
-            }
-            // `adjustSpawnLocation`: on top of the spawn column, turned by the spawn angle.
-            Route::Spawn => {
-                let (spawn, yaw) = self.players.level.spawn;
-                let block = containing(spawn);
-                let y = portal::height_at(
-                    &self.level,
-                    soulshale_chunk::HeightmapKind::MotionBlockingNoLeaves,
-                    block.x,
-                    block.z,
-                );
-                Some(Landing {
-                    pos: Vec3::new(
-                        f64::from(block.x) + 0.5,
-                        f64::from(y),
-                        f64::from(block.z) + 0.5,
-                    ),
-                    y_rot: yaw,
-                    x_rot: respawn_dimension(global).1,
-                    relatives: KEEP_MOTION_AND_ROTATION,
-                    sound: true,
-                    ticket: Some(containing(spawn)),
-                    missing: false,
-                })
-            }
-            // A plugin pointed the portal elsewhere (`portal_event`): there, with the motion and
-            // rotation.
-            &Route::Command { pos, .. } => Some(Landing {
-                pos,
-                y_rot: 0.0,
-                x_rot: 0.0,
-                relatives: KEEP_MOTION_AND_ROTATION,
-                sound: true,
-                ticket: Some(containing(pos)),
-                missing: false,
-            }),
-            _ => None,
-        };
+        let landing = self.entity_landing(global, &route, &nbt, width, height);
         let Some(mut landing) = landing else {
             // No place for the vehicle: its riders go back where they came from.
             for rider in riders {
@@ -390,75 +320,14 @@ impl ServerWorld {
             return;
         };
         self.portal_exit(&nbt, &mut landing);
-        let doubles = |list: Option<&Tag>| match list {
-            Some(Tag::List(List(v))) => v
-                .iter()
-                .map(|t| match t {
-                    Tag::Double(d) => *d,
-                    _ => 0.0,
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
-        let floats = |list: Option<&Tag>| match list {
-            Some(Tag::List(List(v))) => v
-                .iter()
-                .map(|t| match t {
-                    Tag::Float(f) => *f,
-                    _ => 0.0,
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
         // `teleportSetPosition` (`PositionMoveRotation.calculateAbsolute`).
-        let old_pos: Vec<f64> = doubles(nbt.get("Pos"));
-        let motion: Vec<f64> = doubles(nbt.get("Motion"));
-        let rotation: Vec<f32> = floats(nbt.get("Rotation"));
-        let keep = |flag: i32, i: usize| {
-            if landing.relatives & flag != 0 {
-                motion.get(i).copied().unwrap_or(0.0)
-            } else {
-                0.0
-            }
-        };
-        let motion = [
-            keep(relative::DELTA_X, 0),
-            keep(relative::DELTA_Y, 1),
-            keep(relative::DELTA_Z, 2),
-        ];
-        let turn = |flag: i32, i: usize, value: f32| {
-            if landing.relatives & flag != 0 {
-                rotation.get(i).copied().unwrap_or(0.0) + value
-            } else {
-                value
-            }
-        };
-        let (y_rot, x_rot) = (
-            turn(relative::Y_ROT, 0, landing.y_rot),
-            turn(relative::X_ROT, 1, landing.x_rot).clamp(-90.0, 90.0),
-        );
-        nbt.insert(
-            "Pos",
-            Tag::List(List(vec![
-                Tag::Double(landing.pos.x),
-                Tag::Double(landing.pos.y),
-                Tag::Double(landing.pos.z),
-            ])),
-        );
-        nbt.insert(
-            "Motion",
-            Tag::List(List(motion.iter().map(|&m| Tag::Double(m)).collect())),
-        );
-        nbt.insert(
-            "Rotation",
-            Tag::List(List(vec![Tag::Float(y_rot), Tag::Float(x_rot)])),
-        );
+        let old_pos = teleport_set_position(&mut nbt, &landing);
         let vehicle_uuid = soulshale_game::mob::nbt::uuid_of(&nbt);
         // `teleportCrossDimension`: the passengers arrive first (`calculatePassengerTransition`:
         // their offset to the vehicle kept), then the vehicle.
         let mut arrived = Vec::new();
         for mut tag in passengers {
-            let own: Vec<f64> = doubles(tag.get("Pos"));
+            let own: Vec<f64> = nbt_doubles(tag.get("Pos"));
             let offset = |i: usize| {
                 own.get(i).copied().unwrap_or(0.0) - old_pos.get(i).copied().unwrap_or(0.0)
             };
@@ -534,6 +403,88 @@ impl ServerWorld {
                 x_rot: rider.x_rot,
             };
             self.arrive(global, rider);
+        }
+    }
+
+    /// Where an entity lands here (`teleport`'s `TeleportTransition`), by its route.
+    fn entity_landing(
+        &mut self,
+        global: &Global,
+        route: &Route,
+        nbt: &soulshale_nbt::Compound,
+        width: f32,
+        height: f32,
+    ) -> Option<Landing> {
+        match route {
+            Route::NetherPortal {
+                approx,
+                to_nether,
+                entry,
+                ..
+            } => {
+                let uuid = soulshale_game::mob::nbt::uuid_of(nbt).unwrap_or(0);
+                self.nether_landing(
+                    global, *approx, *to_nether, entry, width, height, false, uuid,
+                )
+            }
+            Route::EndPlatform => {
+                let spawn = portal::END_SPAWN_POINT;
+                portal::create_end_platform(&mut self.level, spawn.offset(0, -1, 0));
+                let pos = Vec3::new(
+                    f64::from(spawn.x) + 0.5,
+                    f64::from(spawn.y),
+                    f64::from(spawn.z) + 0.5,
+                );
+                Some(Landing {
+                    pos,
+                    // `Direction.WEST.toYRot()`.
+                    y_rot: 90.0,
+                    x_rot: 0.0,
+                    relatives: relative::DELTA_X
+                        | relative::DELTA_Y
+                        | relative::DELTA_Z
+                        | relative::X_ROT,
+                    sound: true,
+                    ticket: Some(containing(pos)),
+                    missing: false,
+                })
+            }
+            // `adjustSpawnLocation`: on top of the spawn column, turned by the spawn angle.
+            Route::Spawn => {
+                let (spawn, yaw) = self.players.level.spawn;
+                let block = containing(spawn);
+                let y = portal::height_at(
+                    &self.level,
+                    soulshale_chunk::HeightmapKind::MotionBlockingNoLeaves,
+                    block.x,
+                    block.z,
+                );
+                Some(Landing {
+                    pos: Vec3::new(
+                        f64::from(block.x) + 0.5,
+                        f64::from(y),
+                        f64::from(block.z) + 0.5,
+                    ),
+                    y_rot: yaw,
+                    x_rot: respawn_dimension(global).1,
+                    relatives: KEEP_MOTION_AND_ROTATION,
+                    sound: true,
+                    ticket: Some(containing(spawn)),
+                    missing: false,
+                })
+            }
+            // A plugin pointed the portal elsewhere (`portal_event`): there, with the motion and
+            // rotation.
+            &Route::Command { pos, .. } => Some(Landing {
+                pos,
+                y_rot: 0.0,
+                x_rot: 0.0,
+                relatives: KEEP_MOTION_AND_ROTATION,
+                sound: true,
+                ticket: Some(containing(pos)),
+                missing: false,
+            }),
+            _ => None,
         }
     }
 
@@ -920,4 +871,83 @@ impl ServerWorld {
             }
         }
     }
+}
+
+/// The doubles of an NBT list (`0.0` for other tags), empty for anything else.
+fn nbt_doubles(list: Option<&soulshale_nbt::Tag>) -> Vec<f64> {
+    use soulshale_nbt::{List, Tag};
+    match list {
+        Some(Tag::List(List(v))) => v
+            .iter()
+            .map(|t| match t {
+                Tag::Double(d) => *d,
+                _ => 0.0,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The floats of an NBT list (`0.0` for other tags), empty for anything else.
+fn nbt_floats(list: Option<&soulshale_nbt::Tag>) -> Vec<f32> {
+    use soulshale_nbt::{List, Tag};
+    match list {
+        Some(Tag::List(List(v))) => v
+            .iter()
+            .map(|t| match t {
+                Tag::Float(f) => *f,
+                _ => 0.0,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// `teleportSetPosition` (`PositionMoveRotation.calculateAbsolute`) of an entity's stored
+/// data at `landing`; returns the position it had.
+fn teleport_set_position(nbt: &mut soulshale_nbt::Compound, landing: &Landing) -> Vec<f64> {
+    use soulshale_nbt::{List, Tag};
+    let old_pos: Vec<f64> = nbt_doubles(nbt.get("Pos"));
+    let motion: Vec<f64> = nbt_doubles(nbt.get("Motion"));
+    let rotation: Vec<f32> = nbt_floats(nbt.get("Rotation"));
+    let keep = |flag: i32, i: usize| {
+        if landing.relatives & flag != 0 {
+            motion.get(i).copied().unwrap_or(0.0)
+        } else {
+            0.0
+        }
+    };
+    let motion = [
+        keep(relative::DELTA_X, 0),
+        keep(relative::DELTA_Y, 1),
+        keep(relative::DELTA_Z, 2),
+    ];
+    let turn = |flag: i32, i: usize, value: f32| {
+        if landing.relatives & flag != 0 {
+            rotation.get(i).copied().unwrap_or(0.0) + value
+        } else {
+            value
+        }
+    };
+    let (y_rot, x_rot) = (
+        turn(relative::Y_ROT, 0, landing.y_rot),
+        turn(relative::X_ROT, 1, landing.x_rot).clamp(-90.0, 90.0),
+    );
+    nbt.insert(
+        "Pos",
+        Tag::List(List(vec![
+            Tag::Double(landing.pos.x),
+            Tag::Double(landing.pos.y),
+            Tag::Double(landing.pos.z),
+        ])),
+    );
+    nbt.insert(
+        "Motion",
+        Tag::List(List(motion.iter().map(|&m| Tag::Double(m)).collect())),
+    );
+    nbt.insert(
+        "Rotation",
+        Tag::List(List(vec![Tag::Float(y_rot), Tag::Float(x_rot)])),
+    );
+    old_pos
 }

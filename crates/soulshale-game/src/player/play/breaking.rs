@@ -311,59 +311,7 @@ impl Digging {
             block_update(sink, ctx.level, pos);
             return false;
         }
-        // `CreakingHeartBlock.playerWillDestroy`: the creaking dies by the player's attack.
-        if state.block() == soulshale_data::block::ids::CREAKING_HEART
-            && let Some(player) = ctx.actor.entity
-            && let Some(level) = ctx.level.level_mut()
-        {
-            let prevents = ctx.actor.creative();
-            crate::block::creaking_heart::player_will_destroy(level, pos, state, player, prevents);
-        }
-        // `TripWireBlock.playerWillDestroy`: shears in the main hand disarm the string first.
-        if state.block() == soulshale_data::block::ids::TRIPWIRE
-            && let Some(level) = ctx.level.level_mut()
-        {
-            let shears = !tool.is_empty() && tool.item == soulshale_data::item::ids::SHEARS.0;
-            crate::block::tripwire::wire_player_will_destroy(
-                level,
-                pos,
-                state,
-                shears,
-                ctx.actor.entity,
-            );
-        }
-        // `TntBlock` / `PistonHeadBlock.playerWillDestroy`: unstable TNT primes, a creative
-        // player's piston head takes the base along.
-        if let Some(level) = ctx.level.level_mut() {
-            crate::block::break_hooks::player_will_destroy(level, state, pos, ctx.actor.creative());
-        }
-        // `DecoratedPotBlock.playerWillDestroy`: a tool that breaks pots cracks it (unless
-        // enchanted against it); the cracked pot then breaks into its sherds.
-        let state = if state.block() == soulshale_data::block::ids::DECORATED_POT
-            && ctx
-                .data
-                .item_in_tag(tool.item, "minecraft:breaks_decorated_pots")
-            && !crate::block::break_hooks::has_enchantment_tag(
-                &tool,
-                "minecraft:prevents_decorated_pot_shattering",
-            ) {
-            let cracked = soulshale_worldgen::behaviour::StateExt::set_flag(state, "cracked", true);
-            ctx.level.set_block(
-                pos,
-                cracked,
-                update::INVISIBLE | update::SKIP_BLOCK_ENTITY_SIDEEFFECTS,
-            );
-            cracked
-        } else {
-            state
-        };
-        // `Block.playerWillDestroy`: breaking a block guarded by piglins angers them.
-        if crate::block::place::tags::GUARDED_BY_PIGLINS.has(state)
-            && let Some(player) = ctx.actor.entity
-            && let Some(level) = ctx.level.level_mut()
-        {
-            level.output().piglin_anger.push((player, false));
-        }
+        let state = player_will_destroy(ctx, pos, state, &tool);
         // `DoublePlantBlock.playerWillDestroy`: the broken half drops while the other half is
         // still there (the `location_check` of tall grass and large ferns); `playerDestroy`
         // then drops nothing.
@@ -371,53 +319,7 @@ impl Digging {
         if double_plant && !ctx.actor.creative() {
             drop_resources(ctx, state, pos, &tool, None, None);
         }
-        // `playerWillDestroy`: break particles and sound for everyone else, and the other half
-        // of double blocks.
-        ctx.level.level_event(
-            Some(ctx.actor.network_id),
-            events::PARTICLES_DESTROY_BLOCK,
-            pos,
-            i32::from(state.0),
-        );
-        // `DoorBlock.playerWillDestroy`: also without the correct tool for drops the lower
-        // half goes without dropping (`preventDropFromBottomPart`).
-        let door = matches!(
-            state.block().info().kind,
-            BlockKind::DoorBlock | BlockKind::WeatheringCopperDoorBlock
-        );
-        let prevents = ctx.actor.creative()
-            || door
-                && state.has(block_flags::REQUIRES_CORRECT_TOOL)
-                && !ctx.data.tools.is_correct_for_drops(&tool, state);
-        let mut extra = Vec::new();
-        place::destroy_extra(state, pos, &LevelReader(&*ctx.level), prevents, &mut extra);
-        for (p, s) in extra {
-            let old = ctx.level.block(p);
-            if ctx
-                .level
-                .set_block(p, s, update::ALL | update::SUPPRESS_DROPS)
-            {
-                ctx.level.level_event(
-                    Some(ctx.actor.network_id),
-                    events::PARTICLES_DESTROY_BLOCK,
-                    p,
-                    i32::from(old.0),
-                );
-            }
-        }
-        // `ShulkerBoxBlock.playerWillDestroy`: the loot table is rolled for the player (in
-        // creative by `isEmpty`, without the player).
-        if crate::block::container::kind_of(state.block())
-            == Some(crate::block::container::Kind::ShulkerBox)
-            && let Some(level) = ctx.level.level_mut()
-        {
-            let player = if ctx.actor.creative() {
-                None
-            } else {
-                ctx.actor.entity
-            };
-            crate::block::chest_loot::unpack(level, pos, player);
-        }
+        will_destroy_effects(ctx, pos, state, &tool);
         // The block entity as `playerDestroy` sees it (captured before the removal).
         let entity = ctx
             .level
@@ -476,28 +378,7 @@ impl Digging {
             if !double_plant {
                 drop_resources(ctx, state, pos, &tool, entity.as_ref(), kept.as_ref());
             }
-            // `TurtleEggBlock.playerDestroy`: one egg less (`decreaseEggs`).
-            if state.block() == soulshale_data::block::ids::TURTLE_EGG
-                && let Some(level) = ctx.level.level_mut()
-            {
-                crate::block::eggs::decrease_eggs(level, pos, state);
-            }
-            if let Some(level) = ctx.level.level_mut() {
-                crate::block::break_hooks::ice_player_destroy(level, state, pos, &tool);
-            }
-            if crate::block::beehive::is_beehive(state.block())
-                && let Some(player) = ctx.actor.entity
-                && let Some(level) = ctx.level.level_mut()
-            {
-                crate::block::beehive::player_destroy(
-                    level,
-                    pos,
-                    state,
-                    entity.as_ref(),
-                    player,
-                    &tool,
-                );
-            }
+            player_destroy_blocks(ctx, pos, state, &tool, entity.as_ref());
         }
         true
     }
@@ -581,5 +462,151 @@ fn empty_drop_event(ctx: &mut PlayContext<'_>, state: BlockState, pos: BlockPos)
             &mut none,
             0,
         );
+    }
+}
+
+/// The `playerWillDestroy` hooks of the blocks that act before the break: creaking hearts,
+/// tripwires, TNT and piston heads, decorated pots (the state they leave) and piglin guarding.
+fn player_will_destroy(
+    ctx: &mut PlayContext<'_>,
+    pos: BlockPos,
+    state: BlockState,
+    tool: &item::ItemStack,
+) -> BlockState {
+    // `CreakingHeartBlock.playerWillDestroy`: the creaking dies by the player's attack.
+    if state.block() == soulshale_data::block::ids::CREAKING_HEART
+        && let Some(player) = ctx.actor.entity
+        && let Some(level) = ctx.level.level_mut()
+    {
+        let prevents = ctx.actor.creative();
+        crate::block::creaking_heart::player_will_destroy(level, pos, state, player, prevents);
+    }
+    // `TripWireBlock.playerWillDestroy`: shears in the main hand disarm the string first.
+    if state.block() == soulshale_data::block::ids::TRIPWIRE
+        && let Some(level) = ctx.level.level_mut()
+    {
+        let shears = !tool.is_empty() && tool.item == soulshale_data::item::ids::SHEARS.0;
+        crate::block::tripwire::wire_player_will_destroy(
+            level,
+            pos,
+            state,
+            shears,
+            ctx.actor.entity,
+        );
+    }
+    // `TntBlock` / `PistonHeadBlock.playerWillDestroy`: unstable TNT primes, a creative
+    // player's piston head takes the base along.
+    if let Some(level) = ctx.level.level_mut() {
+        crate::block::break_hooks::player_will_destroy(level, state, pos, ctx.actor.creative());
+    }
+    // `DecoratedPotBlock.playerWillDestroy`: a tool that breaks pots cracks it (unless
+    // enchanted against it); the cracked pot then breaks into its sherds.
+    let state = if state.block() == soulshale_data::block::ids::DECORATED_POT
+        && ctx
+            .data
+            .item_in_tag(tool.item, "minecraft:breaks_decorated_pots")
+        && !crate::block::break_hooks::has_enchantment_tag(
+            tool,
+            "minecraft:prevents_decorated_pot_shattering",
+        ) {
+        let cracked = soulshale_worldgen::behaviour::StateExt::set_flag(state, "cracked", true);
+        ctx.level.set_block(
+            pos,
+            cracked,
+            update::INVISIBLE | update::SKIP_BLOCK_ENTITY_SIDEEFFECTS,
+        );
+        cracked
+    } else {
+        state
+    };
+    // `Block.playerWillDestroy`: breaking a block guarded by piglins angers them.
+    if crate::block::place::tags::GUARDED_BY_PIGLINS.has(state)
+        && let Some(player) = ctx.actor.entity
+        && let Some(level) = ctx.level.level_mut()
+    {
+        level.output().piglin_anger.push((player, false));
+    }
+    state
+}
+
+/// `playerWillDestroy`: the break particles, the other half of double blocks and the shulker
+/// box loot.
+fn will_destroy_effects(
+    ctx: &mut PlayContext<'_>,
+    pos: BlockPos,
+    state: BlockState,
+    tool: &item::ItemStack,
+) {
+    // `playerWillDestroy`: break particles and sound for everyone else, and the other half
+    // of double blocks.
+    ctx.level.level_event(
+        Some(ctx.actor.network_id),
+        events::PARTICLES_DESTROY_BLOCK,
+        pos,
+        i32::from(state.0),
+    );
+    // `DoorBlock.playerWillDestroy`: also without the correct tool for drops the lower
+    // half goes without dropping (`preventDropFromBottomPart`).
+    let door = matches!(
+        state.block().info().kind,
+        BlockKind::DoorBlock | BlockKind::WeatheringCopperDoorBlock
+    );
+    let prevents = ctx.actor.creative()
+        || door
+            && state.has(block_flags::REQUIRES_CORRECT_TOOL)
+            && !ctx.data.tools.is_correct_for_drops(tool, state);
+    let mut extra = Vec::new();
+    place::destroy_extra(state, pos, &LevelReader(&*ctx.level), prevents, &mut extra);
+    for (p, s) in extra {
+        let old = ctx.level.block(p);
+        if ctx
+            .level
+            .set_block(p, s, update::ALL | update::SUPPRESS_DROPS)
+        {
+            ctx.level.level_event(
+                Some(ctx.actor.network_id),
+                events::PARTICLES_DESTROY_BLOCK,
+                p,
+                i32::from(old.0),
+            );
+        }
+    }
+    // `ShulkerBoxBlock.playerWillDestroy`: the loot table is rolled for the player (in
+    // creative by `isEmpty`, without the player).
+    if crate::block::container::kind_of(state.block())
+        == Some(crate::block::container::Kind::ShulkerBox)
+        && let Some(level) = ctx.level.level_mut()
+    {
+        let player = if ctx.actor.creative() {
+            None
+        } else {
+            ctx.actor.entity
+        };
+        crate::block::chest_loot::unpack(level, pos, player);
+    }
+}
+
+/// The block specific `playerDestroy` after the drops: turtle eggs, ice and beehives.
+fn player_destroy_blocks(
+    ctx: &mut PlayContext<'_>,
+    pos: BlockPos,
+    state: BlockState,
+    tool: &item::ItemStack,
+    entity: Option<&crate::level::BlockEntity>,
+) {
+    // `TurtleEggBlock.playerDestroy`: one egg less (`decreaseEggs`).
+    if state.block() == soulshale_data::block::ids::TURTLE_EGG
+        && let Some(level) = ctx.level.level_mut()
+    {
+        crate::block::eggs::decrease_eggs(level, pos, state);
+    }
+    if let Some(level) = ctx.level.level_mut() {
+        crate::block::break_hooks::ice_player_destroy(level, state, pos, tool);
+    }
+    if crate::block::beehive::is_beehive(state.block())
+        && let Some(player) = ctx.actor.entity
+        && let Some(level) = ctx.level.level_mut()
+    {
+        crate::block::beehive::player_destroy(level, pos, state, entity, player, tool);
     }
 }

@@ -66,6 +66,183 @@ fn reason(
         .transpose()
 }
 
+/// `BanPlayerCommands.banPlayers`.
+fn ban(
+    parsed: &Parsed<CommandId>,
+    source: &CommandSource,
+    env: &Env<'_>,
+) -> Result<i32, CommandError> {
+    let global = env.global;
+    let access = &global.access;
+    let profiles = super::dispatch::profiles(env, source, parsed)?;
+    let reason = reason(env, source, parsed)?;
+    let mut count = 0i32;
+    for p in &profiles {
+        if access.is_banned(p.uuid) {
+            continue;
+        }
+        let ban = Ban::now(source.text_name(), reason.clone());
+        let message = reason_message(&ban);
+        access.ban(UserBan {
+            uuid: Uuid(p.uuid),
+            name: p.name.clone(),
+            ban,
+        });
+        count = count.saturating_add(1);
+        source.send_success(
+            global,
+            Component::translatable(
+                "commands.ban.success",
+                vec![Component::text(p.name.as_str()), message],
+            ),
+            true,
+        );
+        if let Some((sink, _)) = global.players.connection(Uuid(p.uuid)) {
+            sink.kick(Component::translatable(
+                "multiplayer.disconnect.banned",
+                vec![],
+            ));
+        }
+    }
+    if count == 0 {
+        return Err(CommandError::new("commands.ban.failed", vec![]));
+    }
+    Ok(count)
+}
+
+/// `BanIpCommands.banIpOrName`.
+fn ban_ip(
+    parsed: &Parsed<CommandId>,
+    source: &CommandSource,
+    env: &Env<'_>,
+) -> Result<i32, CommandError> {
+    let global = env.global;
+    let access = &global.access;
+    let target = parsed
+        .args
+        .string("target")
+        .ok_or_else(|| missing("target"))?;
+    let online = global.players.snapshot();
+    let ip = if is_ip(target) {
+        crate::access::canonical_ip(target)
+    } else {
+        crate::access::unique_name(|| online.iter(), target, |p| p.name.as_str(), |p| p.uuid.0)
+            .map(|p| crate::access::canonical_ip(&p.ip))
+            .ok_or_else(|| CommandError::new("commands.banip.invalid", vec![]))?
+    };
+    if access.is_ip_banned(&ip) {
+        return Err(CommandError::new("commands.banip.failed", vec![]));
+    }
+    let players: Vec<_> = online
+        .into_iter()
+        .filter(|p| crate::access::canonical_ip(&p.ip) == ip)
+        .collect();
+    let ban = Ban::now(source.text_name(), reason(env, source, parsed)?);
+    let message = reason_message(&ban);
+    access.ban_ip(IpBan {
+        ip: ip.clone(),
+        ban,
+    });
+    source.send_success(
+        global,
+        Component::translatable_args(
+            "commands.banip.success",
+            vec![Arg::String(ip), Arg::from(message)],
+        ),
+        true,
+    );
+    let n = i32::try_from(players.len()).unwrap_or(i32::MAX);
+    if !players.is_empty() {
+        let names = players
+            .iter()
+            .map(|p| soulshale_game::player::join::display_name(&p.name, p.uuid.0))
+            .collect();
+        source.send_success(
+            global,
+            Component::translatable_args(
+                "commands.banip.info",
+                vec![Arg::Int(n), Arg::from(super::exec::format_list(names))],
+            ),
+            true,
+        );
+    }
+    for p in &players {
+        p.sink.kick(Component::translatable(
+            "multiplayer.disconnect.ip_banned",
+            vec![],
+        ));
+    }
+    Ok(n)
+}
+
+/// `BanListCommands.showList`.
+fn ban_list(kind: BanListKind, source: &CommandSource, env: &Env<'_>) -> i32 {
+    let global = env.global;
+    let access = &global.access;
+    // `getEntries` of the `HashMap`s, keyed by UUID and by address.
+    let users = || {
+        super::teams::java_hash_order(
+            access
+                .bans()
+                .into_iter()
+                .map(|b| (b.uuid.to_string(), b.name, b.ban))
+                .collect(),
+            |(key, _, _)| key.as_str(),
+        )
+        .into_iter()
+        .map(|(_, name, ban)| (name, ban))
+        .collect::<Vec<_>>()
+    };
+    let ips = || {
+        super::teams::java_hash_order(
+            access
+                .ip_bans()
+                .into_iter()
+                .map(|b| (b.ip, b.ban))
+                .collect(),
+            |(ip, _)| ip.as_str(),
+        )
+    };
+    let list = match kind {
+        BanListKind::All => {
+            let mut all = users();
+            all.extend(ips());
+            all
+        }
+        BanListKind::Ips => ips(),
+        BanListKind::Players => users(),
+    };
+    let n = i32::try_from(list.len()).unwrap_or(i32::MAX);
+    if list.is_empty() {
+        source.send_success(
+            global,
+            Component::translatable("commands.banlist.none", vec![]),
+            false,
+        );
+    } else {
+        source.send_success(
+            global,
+            Component::translatable_args("commands.banlist.list", vec![Arg::Int(n)]),
+            false,
+        );
+        for (name, ban) in &list {
+            source.send_success(
+                global,
+                Component::translatable_args(
+                    "commands.banlist.entry",
+                    vec![
+                        Arg::from(Component::text(name.as_str())),
+                        Arg::String(ban.source.clone()),
+                        Arg::from(reason_message(ban)),
+                    ],
+                ),
+                false,
+            );
+        }
+    }
+    n
+}
+
 /// Runs a ban command.
 pub(crate) fn run(
     parsed: &Parsed<CommandId>,
@@ -75,168 +252,9 @@ pub(crate) fn run(
     let global = env.global;
     let access = &global.access;
     match parsed.command {
-        CommandId::Ban => {
-            let profiles = super::dispatch::profiles(env, source, parsed)?;
-            let reason = reason(env, source, parsed)?;
-            let mut count = 0i32;
-            for p in &profiles {
-                if access.is_banned(p.uuid) {
-                    continue;
-                }
-                let ban = Ban::now(source.text_name(), reason.clone());
-                let message = reason_message(&ban);
-                access.ban(UserBan {
-                    uuid: Uuid(p.uuid),
-                    name: p.name.clone(),
-                    ban,
-                });
-                count = count.saturating_add(1);
-                source.send_success(
-                    global,
-                    Component::translatable(
-                        "commands.ban.success",
-                        vec![Component::text(p.name.as_str()), message],
-                    ),
-                    true,
-                );
-                if let Some((sink, _)) = global.players.connection(Uuid(p.uuid)) {
-                    sink.kick(Component::translatable(
-                        "multiplayer.disconnect.banned",
-                        vec![],
-                    ));
-                }
-            }
-            if count == 0 {
-                return Err(CommandError::new("commands.ban.failed", vec![]));
-            }
-            Ok(count)
-        }
-        CommandId::BanIp => {
-            let target = parsed
-                .args
-                .string("target")
-                .ok_or_else(|| missing("target"))?;
-            let online = global.players.snapshot();
-            let ip = if is_ip(target) {
-                crate::access::canonical_ip(target)
-            } else {
-                crate::access::unique_name(
-                    || online.iter(),
-                    target,
-                    |p| p.name.as_str(),
-                    |p| p.uuid.0,
-                )
-                .map(|p| crate::access::canonical_ip(&p.ip))
-                .ok_or_else(|| CommandError::new("commands.banip.invalid", vec![]))?
-            };
-            if access.is_ip_banned(&ip) {
-                return Err(CommandError::new("commands.banip.failed", vec![]));
-            }
-            let players: Vec<_> = online
-                .into_iter()
-                .filter(|p| crate::access::canonical_ip(&p.ip) == ip)
-                .collect();
-            let ban = Ban::now(source.text_name(), reason(env, source, parsed)?);
-            let message = reason_message(&ban);
-            access.ban_ip(IpBan {
-                ip: ip.clone(),
-                ban,
-            });
-            source.send_success(
-                global,
-                Component::translatable_args(
-                    "commands.banip.success",
-                    vec![Arg::String(ip), Arg::from(message)],
-                ),
-                true,
-            );
-            let n = i32::try_from(players.len()).unwrap_or(i32::MAX);
-            if !players.is_empty() {
-                let names = players
-                    .iter()
-                    .map(|p| soulshale_game::player::join::display_name(&p.name, p.uuid.0))
-                    .collect();
-                source.send_success(
-                    global,
-                    Component::translatable_args(
-                        "commands.banip.info",
-                        vec![Arg::Int(n), Arg::from(super::exec::format_list(names))],
-                    ),
-                    true,
-                );
-            }
-            for p in &players {
-                p.sink.kick(Component::translatable(
-                    "multiplayer.disconnect.ip_banned",
-                    vec![],
-                ));
-            }
-            Ok(n)
-        }
-        CommandId::BanList(kind) => {
-            // `getEntries` of the `HashMap`s, keyed by UUID and by address.
-            let users = || {
-                super::teams::java_hash_order(
-                    access
-                        .bans()
-                        .into_iter()
-                        .map(|b| (b.uuid.to_string(), b.name, b.ban))
-                        .collect(),
-                    |(key, _, _)| key.as_str(),
-                )
-                .into_iter()
-                .map(|(_, name, ban)| (name, ban))
-                .collect::<Vec<_>>()
-            };
-            let ips = || {
-                super::teams::java_hash_order(
-                    access
-                        .ip_bans()
-                        .into_iter()
-                        .map(|b| (b.ip, b.ban))
-                        .collect(),
-                    |(ip, _)| ip.as_str(),
-                )
-            };
-            let list = match kind {
-                BanListKind::All => {
-                    let mut all = users();
-                    all.extend(ips());
-                    all
-                }
-                BanListKind::Ips => ips(),
-                BanListKind::Players => users(),
-            };
-            let n = i32::try_from(list.len()).unwrap_or(i32::MAX);
-            if list.is_empty() {
-                source.send_success(
-                    global,
-                    Component::translatable("commands.banlist.none", vec![]),
-                    false,
-                );
-            } else {
-                source.send_success(
-                    global,
-                    Component::translatable_args("commands.banlist.list", vec![Arg::Int(n)]),
-                    false,
-                );
-                for (name, ban) in &list {
-                    source.send_success(
-                        global,
-                        Component::translatable_args(
-                            "commands.banlist.entry",
-                            vec![
-                                Arg::from(Component::text(name.as_str())),
-                                Arg::String(ban.source.clone()),
-                                Arg::from(reason_message(ban)),
-                            ],
-                        ),
-                        false,
-                    );
-                }
-            }
-            Ok(n)
-        }
+        CommandId::Ban => ban(parsed, source, env),
+        CommandId::BanIp => ban_ip(parsed, source, env),
+        CommandId::BanList(kind) => Ok(ban_list(kind, source, env)),
         CommandId::Pardon => {
             let profiles = super::dispatch::profiles(env, source, parsed)?;
             let mut count = 0i32;

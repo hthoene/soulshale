@@ -32,7 +32,6 @@ Environment:
 fn main() -> ExitCode {
     // What a previous proxy process handed this one (`proxy upgrade`).
     #[cfg(unix)]
-    #[allow(unsafe_code, reason = "the process inheritance, made once")]
     // SAFETY: the first thing `main` does: no other thread runs, and nothing owns an inherited
     // descriptor yet. It is dropped before the proxy starts its threads.
     let Some(inheritance) = (unsafe { soulshale_base::inherit::Inheritance::new() }) else {

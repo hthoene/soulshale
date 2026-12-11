@@ -1,6 +1,8 @@
 //! Protected regions: no block breaking or placing and no explosion damage inside boxes from
 //! the config, unless a player has `protect.bypass`.
 
+#![forbid(unsafe_code)]
+
 use soulshale_plugin::prelude::*;
 
 struct Protect {

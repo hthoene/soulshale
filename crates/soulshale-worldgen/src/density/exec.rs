@@ -784,6 +784,14 @@ impl Program {
                     max_f(left, self.value(ctx, right, x, y, z))
                 }
             }
+            _ => self.value_arith(ctx, op, x, y, z),
+        }
+    }
+
+    /// [`Self::value`] of the unary, rounding, power, lerp and clamp instructions.
+    #[inline(always)]
+    fn value_arith(&self, ctx: &mut SamplerContext, op: OpIndex, x: i32, y: i32, z: i32) -> f32 {
+        match self.ops[op as usize] {
             Op::ConstAdd { input, value } => self.value(ctx, input, x, y, z) + value,
             Op::ConstSub { value, input } => value - self.value(ctx, input, x, y, z),
             Op::ConstMul { input, value } => self.value(ctx, input, x, y, z) * value,
@@ -875,6 +883,14 @@ impl Program {
                 }
             }
             Op::Clamp { input, min, max } => clamp_f(self.value(ctx, input, x, y, z), min, max),
+            _ => self.value_select(ctx, op, x, y, z),
+        }
+    }
+
+    /// [`Self::value`] of the choices, caches, interpolation, slices, surface search and splines.
+    #[inline(always)]
+    fn value_select(&self, ctx: &mut SamplerContext, op: OpIndex, x: i32, y: i32, z: i32) -> f32 {
+        match self.ops[op as usize] {
             Op::RangeChoice {
                 input,
                 min_inclusive,
@@ -962,6 +978,22 @@ impl Program {
             Op::Spline { spline } => {
                 self.spline_value(ctx, &self.splines[spline as usize], x, y, z)
             }
+            // Every other instruction is handled by `Self::value` and `Self::value_arith`.
+            Op::Constant { .. } | Op::ContextBound { .. } | Op::Noise { .. } => unreachable!(),
+            Op::ShiftedNoiseXz { .. } | Op::ShiftedNoiseXyz { .. } => unreachable!(),
+            Op::ShiftB { .. } | Op::EndIslands { .. } => unreachable!(),
+            Op::DistanceToPoint { .. } | Op::Gradient { .. } | Op::Add { .. } => unreachable!(),
+            Op::Sub { .. } | Op::Mul { .. } | Op::Div { .. } | Op::Min { .. } => unreachable!(),
+            Op::Max { .. } | Op::ConstAdd { .. } | Op::ConstSub { .. } => unreachable!(),
+            Op::ConstMul { .. } | Op::ConstDiv { .. } | Op::ConstMin { .. } => unreachable!(),
+            Op::ConstMax { .. } | Op::Abs { .. } | Op::Square { .. } => unreachable!(),
+            Op::Cube { .. } | Op::Sqrt { .. } | Op::LeakyRelu { .. } => unreachable!(),
+            Op::Reciprocal { .. } | Op::Negate { .. } | Op::Squeeze { .. } => unreachable!(),
+            Op::Log { .. } | Op::Sign { .. } | Op::RoundToInteger { .. } => unreachable!(),
+            Op::Round { .. } | Op::Pow { .. } | Op::PowConstBase { .. } => unreachable!(),
+            Op::PowConstExponent { .. } | Op::Lerp { .. } => unreachable!(),
+            Op::LerpConstFirst { .. } | Op::LerpConstSecond { .. } => unreachable!(),
+            Op::Clamp { .. } => unreachable!(),
         }
     }
 

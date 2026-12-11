@@ -119,6 +119,65 @@ impl FanOut {
             .map(|(_, player)| &player.connection.sink)
             .collect();
         let viewers_n = sinks.len();
+        self.fill_slots(entities);
+        let (pairs, mark) = self.encode_runs(entities, updates, tap, threshold);
+        if pairs == 0 || viewers_n == 0 {
+            return;
+        }
+        let workers = compute.phase_threads();
+        let jobs = self.fill_batches(updates, compute, workers, viewers_n, pairs);
+
+        // Queue each viewer's batches in job order, in parallel over ranges of viewers.
+        let send_jobs = workers
+            .min(viewers_n.div_ceil(FAN_OUT_VIEWERS_PER_JOB))
+            .max(1);
+        let per_range = viewers_n.div_ceil(send_jobs);
+        let mut parts: Vec<Vec<BatchPart<'_>>> =
+            (0..send_jobs).map(|_| Vec::with_capacity(jobs)).collect();
+        for (batches, sizes) in self
+            .batches
+            .iter_mut()
+            .zip(self.last_sizes.iter_mut())
+            .take(jobs)
+        {
+            let chunks = batches[..viewers_n]
+                .chunks_mut(per_range)
+                .zip(sizes[..viewers_n].chunks_mut(per_range));
+            for (part, chunk) in parts.iter_mut().zip(chunks) {
+                part.push(chunk);
+            }
+        }
+        let send = |first: usize, mut part: Vec<BatchPart<'_>>| {
+            let len = part.first().map_or(0, |(batches, _)| batches.len());
+            for i in 0..len {
+                let Some(sink) = sinks.get(first + i) else {
+                    continue;
+                };
+                for (batches, sizes) in &mut part {
+                    let batch = std::mem::take(&mut batches[i]);
+                    sizes[i] = batch.len();
+                    if !batch.is_empty() {
+                        sink.send_batch(batch, threshold, mark);
+                    }
+                }
+            }
+        };
+        if send_jobs == 1 {
+            for part in parts {
+                send(0, part);
+            }
+            return;
+        }
+        compute.scope(|scope| {
+            let send = &send;
+            for (index, part) in parts.into_iter().enumerate() {
+                scope.spawn(move || send(index * per_range, part));
+            }
+        });
+    }
+
+    /// The viewer slot of each player of this world by entity index ([`FanOut::run`]).
+    fn fill_slots(&mut self, entities: &Entities) {
         self.slot_of.fill((0, u32::MAX));
         for (slot, (id, _)) in entities.all_players().enumerate() {
             let index = id.raw().index() as usize;
@@ -130,14 +189,18 @@ impl FanOut {
                 u32::try_from(slot).unwrap_or(u32::MAX),
             );
         }
-        let slot_of = &self.slot_of;
-        let slot = |viewer: &EntityId| -> usize {
-            match slot_of.get(viewer.raw().index() as usize) {
-                Some(&(generation, s)) if generation == viewer.raw().generation() => s as usize,
-                _ => usize::MAX,
-            }
-        };
+    }
 
+    /// Encodes the tracker's messages once into runs in the arena ([`FanOut::run`]): returns
+    /// the number of (run, viewer) pairs and the batch mark of the packet listeners.
+    fn encode_runs(
+        &mut self,
+        entities: &Entities,
+        updates: &TrackerOutput,
+        tap: &PacketTap,
+        threshold: Option<usize>,
+    ) -> (usize, BatchMark) {
+        let messages = updates.messages();
         // Packet listeners: the broadcast stage runs here, once per encoded packet; the
         // viewers' writers run the stage per receiver on their batches.
         let tapped = tap.active(Direction::Clientbound);
@@ -205,9 +268,28 @@ impl FanOut {
             pairs += viewers.len();
             last = Some(viewers);
         }
-        if pairs == 0 || viewers_n == 0 {
-            return;
-        }
+        (pairs, mark)
+    }
+
+    /// Appends each run to the batches of its viewers, one batch per job and viewer, in jobs
+    /// over ranges of runs with about the same number of pairs ([`FanOut::run`]): returns the
+    /// number of jobs.
+    fn fill_batches(
+        &mut self,
+        updates: &TrackerOutput,
+        compute: &Compute,
+        workers: usize,
+        viewers_n: usize,
+        pairs: usize,
+    ) -> usize {
+        let messages = updates.messages();
+        let slot_of = &self.slot_of;
+        let slot = |viewer: &EntityId| -> usize {
+            match slot_of.get(viewer.raw().index() as usize) {
+                Some(&(generation, s)) if generation == viewer.raw().generation() => s as usize,
+                _ => usize::MAX,
+            }
+        };
         let runs = &self.runs;
         let arena = &self.arena;
         let viewers_of = |run: &(u32, u32, u32)| {
@@ -217,7 +299,6 @@ impl FanOut {
         };
 
         // Jobs over ranges of runs with about the same number of pairs.
-        let workers = compute.phase_threads();
         let jobs = workers.min(pairs.div_ceil(FAN_OUT_PAIRS_PER_JOB)).max(1);
         let per_job = pairs.div_ceil(jobs);
         let mut ranges = Vec::with_capacity(jobs);
@@ -274,54 +355,7 @@ impl FanOut {
                 }
             });
         }
-
-        // Queue each viewer's batches in job order, in parallel over ranges of viewers.
-        let send_jobs = workers
-            .min(viewers_n.div_ceil(FAN_OUT_VIEWERS_PER_JOB))
-            .max(1);
-        let per_range = viewers_n.div_ceil(send_jobs);
-        let mut parts: Vec<Vec<BatchPart<'_>>> =
-            (0..send_jobs).map(|_| Vec::with_capacity(jobs)).collect();
-        for (batches, sizes) in self
-            .batches
-            .iter_mut()
-            .zip(self.last_sizes.iter_mut())
-            .take(jobs)
-        {
-            let chunks = batches[..viewers_n]
-                .chunks_mut(per_range)
-                .zip(sizes[..viewers_n].chunks_mut(per_range));
-            for (part, chunk) in parts.iter_mut().zip(chunks) {
-                part.push(chunk);
-            }
-        }
-        let send = |first: usize, mut part: Vec<BatchPart<'_>>| {
-            let len = part.first().map_or(0, |(batches, _)| batches.len());
-            for i in 0..len {
-                let Some(sink) = sinks.get(first + i) else {
-                    continue;
-                };
-                for (batches, sizes) in &mut part {
-                    let batch = std::mem::take(&mut batches[i]);
-                    sizes[i] = batch.len();
-                    if !batch.is_empty() {
-                        sink.send_batch(batch, threshold, mark);
-                    }
-                }
-            }
-        };
-        if send_jobs == 1 {
-            for part in parts {
-                send(0, part);
-            }
-            return;
-        }
-        compute.scope(|scope| {
-            let send = &send;
-            for (index, part) in parts.into_iter().enumerate() {
-                scope.spawn(move || send(index * per_range, part));
-            }
-        });
+        jobs
     }
 }
 

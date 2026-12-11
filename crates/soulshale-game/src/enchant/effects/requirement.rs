@@ -131,103 +131,110 @@ impl Requirement {
                 raining: o.get("raining").and_then(Value::as_bool),
                 thundering: o.get("thundering").and_then(Value::as_bool),
             },
-            "location_check" => {
-                let p = o.get("predicate").and_then(Value::as_object);
-                let known = p.is_some_and(|p| {
-                    p.keys().all(|k| k == "block" || k == "can_see_sky")
-                        && p.get("block").is_none_or(|b| {
-                            b.as_object()
-                                .is_some_and(|b| b.keys().all(|k| k == "blocks"))
-                        })
-                }) && o.get("offsetX").is_none()
-                    && o.get("offsetY").is_none()
-                    && o.get("offsetZ").is_none();
-                if known {
-                    Requirement::LocationCheck {
-                        blocks: p
-                            .and_then(|p| p.get("block"))
-                            .and_then(|b| b.get("blocks"))
-                            .and_then(Value::as_str)
-                            .map(str::to_owned),
-                        can_see_sky: p
-                            .and_then(|p| p.get("can_see_sky"))
-                            .and_then(Value::as_bool),
-                    }
-                } else {
-                    Requirement::Unsupported
-                }
-            }
+            "location_check" => Self::parse_location_check(o),
             "enchantment_active_check" => o
                 .get("active")
                 .and_then(Value::as_bool)
                 .map_or(Requirement::Unsupported, Requirement::EnchantmentActive),
-            "match_block" => {
-                let known = o
-                    .keys()
-                    .all(|k| matches!(k.as_str(), "type" | "blocks" | "state"));
-                let blocks = match o.get("blocks") {
-                    None => Some(None),
-                    Some(b) => super::super::world::holder_entries(b).map(Some),
-                };
-                let properties = match o.get("state") {
-                    None => Some(Vec::new()),
-                    Some(Value::Object(p)) => p
-                        .iter()
-                        .map(|(k, v)| {
-                            let text = |v: &Value| match v {
-                                Value::String(s) => Some(s.clone()),
-                                Value::Number(n) => Some(n.to_string()),
-                                Value::Bool(b) => Some(b.to_string()),
-                                _ => None,
-                            };
-                            let m = match v {
-                                Value::Object(r) => PropertyMatch::Range(
-                                    r.get("min").and_then(text),
-                                    r.get("max").and_then(text),
-                                ),
-                                other => PropertyMatch::Exact(text(other)?),
-                            };
-                            Some((k.clone(), m))
-                        })
-                        .collect(),
-                    Some(_) => None,
-                };
-                match (known, blocks, properties) {
-                    (true, Some(b), Some(p)) => Requirement::MatchBlock(b, p),
-                    _ => Requirement::Unsupported,
-                }
+            "match_block" => Self::parse_match_block(o),
+            "table_bonus" => Self::parse_table_bonus(o),
+            "match_tool" => Self::parse_match_tool(o),
+            _ => Requirement::Unsupported,
+        }
+    }
+
+    fn parse_location_check(o: &serde_json::Map<String, Value>) -> Requirement {
+        let p = o.get("predicate").and_then(Value::as_object);
+        let known = p.is_some_and(|p| {
+            p.keys().all(|k| k == "block" || k == "can_see_sky")
+                && p.get("block").is_none_or(|b| {
+                    b.as_object()
+                        .is_some_and(|b| b.keys().all(|k| k == "blocks"))
+                })
+        }) && o.get("offsetX").is_none()
+            && o.get("offsetY").is_none()
+            && o.get("offsetZ").is_none();
+        if known {
+            Requirement::LocationCheck {
+                blocks: p
+                    .and_then(|p| p.get("block"))
+                    .and_then(|b| b.get("blocks"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                can_see_sky: p
+                    .and_then(|p| p.get("can_see_sky"))
+                    .and_then(Value::as_bool),
             }
-            "table_bonus" => {
-                let chances: Option<Vec<f32>> =
-                    o.get("chances").and_then(Value::as_array).map(|a| {
-                        a.iter()
-                            .filter_map(Value::as_f64)
-                            .map(|c| c as f32)
-                            .collect()
-                    });
-                match (o.get("enchantment").and_then(Value::as_str), chances) {
-                    (Some(e), Some(c)) if !c.is_empty() => {
-                        Requirement::TableBonus(super::super::world::qualify(e), c)
-                    }
-                    _ => Requirement::Unsupported,
-                }
+        } else {
+            Requirement::Unsupported
+        }
+    }
+
+    fn parse_match_block(o: &serde_json::Map<String, Value>) -> Requirement {
+        let known = o
+            .keys()
+            .all(|k| matches!(k.as_str(), "type" | "blocks" | "state"));
+        let blocks = match o.get("blocks") {
+            None => Some(None),
+            Some(b) => super::super::world::holder_entries(b).map(Some),
+        };
+        let properties = match o.get("state") {
+            None => Some(Vec::new()),
+            Some(Value::Object(p)) => p
+                .iter()
+                .map(|(k, v)| {
+                    let text = |v: &Value| match v {
+                        Value::String(s) => Some(s.clone()),
+                        Value::Number(n) => Some(n.to_string()),
+                        Value::Bool(b) => Some(b.to_string()),
+                        _ => None,
+                    };
+                    let m = match v {
+                        Value::Object(r) => PropertyMatch::Range(
+                            r.get("min").and_then(text),
+                            r.get("max").and_then(text),
+                        ),
+                        other => PropertyMatch::Exact(text(other)?),
+                    };
+                    Some((k.clone(), m))
+                })
+                .collect(),
+            Some(_) => None,
+        };
+        match (known, blocks, properties) {
+            (true, Some(b), Some(p)) => Requirement::MatchBlock(b, p),
+            _ => Requirement::Unsupported,
+        }
+    }
+
+    fn parse_table_bonus(o: &serde_json::Map<String, Value>) -> Requirement {
+        let chances: Option<Vec<f32>> = o.get("chances").and_then(Value::as_array).map(|a| {
+            a.iter()
+                .filter_map(Value::as_f64)
+                .map(|c| c as f32)
+                .collect()
+        });
+        match (o.get("enchantment").and_then(Value::as_str), chances) {
+            (Some(e), Some(c)) if !c.is_empty() => {
+                Requirement::TableBonus(super::super::world::qualify(e), c)
             }
-            "match_tool" => {
-                let predicate = o.get("predicate").and_then(Value::as_object);
-                let items = predicate
-                    .filter(|p| p.len() == 1)
-                    .and_then(|p| p.get("items"));
-                match items {
-                    Some(Value::String(s)) => Requirement::MatchTool(vec![s.clone()]),
-                    Some(Value::Array(a)) => Requirement::MatchTool(
-                        a.iter()
-                            .filter_map(Value::as_str)
-                            .map(str::to_owned)
-                            .collect(),
-                    ),
-                    _ => Requirement::Unsupported,
-                }
-            }
+            _ => Requirement::Unsupported,
+        }
+    }
+
+    fn parse_match_tool(o: &serde_json::Map<String, Value>) -> Requirement {
+        let predicate = o.get("predicate").and_then(Value::as_object);
+        let items = predicate
+            .filter(|p| p.len() == 1)
+            .and_then(|p| p.get("items"));
+        match items {
+            Some(Value::String(s)) => Requirement::MatchTool(vec![s.clone()]),
+            Some(Value::Array(a)) => Requirement::MatchTool(
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect(),
+            ),
             _ => Requirement::Unsupported,
         }
     }

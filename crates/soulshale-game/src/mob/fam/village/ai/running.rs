@@ -426,31 +426,34 @@ pub fn behavior_tick(t: &mut Tick<'_, '_>, b: &mut Behavior, now: i64) {
                 v::entity_event(t, me, 12);
             }
         }
-        Behavior::Celebrate => {
-            if t.mob().random.next_int_bounded(100) == 0 {
-                v::make_sound(t, "minecraft:entity.villager.celebrate");
-            }
-            if t.mob().random.next_int_bounded(200) == 0 && no_blocks_above(t, t.block_pos()) {
-                // A rocket of a random dye colour and flight duration from the eyes.
-                let r = &mut t.mob().random;
-                let color = r.next_int_bounded(16);
-                let flight = r.next_int_bounded(3);
-                let stack = crate::recipe::celebration_rocket(color, flight);
-                let p = t.pos();
-                let at = soulshale_base::Vec3::new(p.x, t.eye_y(), p.z);
-                let me = t.id;
-                crate::firework::spawn_rocket(
-                    t.ents,
-                    t.level.network_ids(),
-                    Some(me),
-                    at,
-                    &stack,
-                    None,
-                    None,
-                );
-            }
-        }
+        Behavior::Celebrate => celebrate_tick(t),
         _ => {}
+    }
+}
+
+/// `CelebrateVillagersSurvivedRaid.tick`: sounds and fireworks.
+fn celebrate_tick(t: &mut Tick<'_, '_>) {
+    if t.mob().random.next_int_bounded(100) == 0 {
+        v::make_sound(t, "minecraft:entity.villager.celebrate");
+    }
+    if t.mob().random.next_int_bounded(200) == 0 && no_blocks_above(t, t.block_pos()) {
+        // A rocket of a random dye colour and flight duration from the eyes.
+        let r = &mut t.mob().random;
+        let color = r.next_int_bounded(16);
+        let flight = r.next_int_bounded(3);
+        let stack = crate::recipe::celebration_rocket(color, flight);
+        let p = t.pos();
+        let at = soulshale_base::Vec3::new(p.x, t.eye_y(), p.z);
+        let me = t.id;
+        crate::firework::spawn_rocket(
+            t.ents,
+            t.level.network_ids(),
+            Some(me),
+            at,
+            &stack,
+            None,
+            None,
+        );
     }
 }
 

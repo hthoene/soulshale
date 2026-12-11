@@ -20,6 +20,7 @@
 //! Goldens are recorded on the pinned Vanilla jar by `cargo xtask golden regen`; intended
 //! differences are accepted with `cargo xtask golden bless <scenario>`.
 
+#![forbid(unsafe_code)]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

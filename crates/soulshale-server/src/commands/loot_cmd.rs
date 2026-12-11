@@ -397,141 +397,154 @@ fn drops(
             };
             Ok((roll_arg(args, env, params)?, None))
         }
-        LootSource::Mine(t) => {
-            let pos = block_pos(args, "pos", source)?;
-            let tool = tool(t, args, source, env)?;
-            let state = env.level.block(pos);
-            let name = state.block().info().name;
-            let (ns, path) = name.split_once(':').unwrap_or(("minecraft", name));
-            let table = format!("{ns}:blocks/{path}");
-            let data = env.global.game();
-            if state.is_air() || !data.loot.contains(&table) {
-                return Err(CommandError::new(
-                    "commands.drop.no_loot_table.block",
-                    vec![ErrArg::Component(Box::new(Component::translatable(
-                        format!("block.{ns}.{path}"),
-                        vec![],
-                    )))],
-                ));
-            }
-            let entity = env.level.block_entity(pos).cloned();
-            let kept = env.level.block_entities.kept_components(pos).cloned();
-            let components = |id: u16| {
-                entity.as_ref().and_then(|e| {
-                    soulshale_game::level::block_entity::collect_component_with(
-                        e,
-                        kept.as_ref(),
-                        id,
-                    )
-                })
-            };
-            let block_entity_nbt = || {
-                entity.as_ref().map(|e| {
-                    soulshale_game::level::block_entity::save_full(e, kept.as_ref(), state, pos)
-                })
-            };
-            let item_in_tag = |item: u16, tag: &str| data.item_in_tag(item, tag);
-            let tool_level = |name: &str| data.enchantment_level(&tool, name);
-            let ctx = BlockLootContext {
-                state,
-                tool: &tool,
-                enchantment_level: &tool_level,
-                item_in_tag: &item_in_tag,
-                explosion_radius: None,
-                this_present: this.is_some(),
-                entity: None,
-                block_entity: Some(&components),
-                this_entity: this,
-                origin: Some(center(pos)),
-                block_entity_nbt: Some(&block_entity_nbt),
-                world: None,
-            };
-            let mut out = Vec::new();
-            let global = env.global;
-            let level = &mut *env.level;
-            let mut random = level.lend_random();
-            {
-                let level = &*level;
-                crate::progress::with_loot_world(level, &level.entities, global, this, |world| {
-                    let ctx = BlockLootContext {
-                        world: Some(world),
-                        ..ctx
-                    };
-                    match data.loot.block_random_sequence(state) {
-                        Some(key) => level.with_random_sequence(key, |r| {
-                            data.loot.block_drops(&ctx, r, &mut out);
-                        }),
-                        None => data.loot.block_drops(&ctx, &mut random, &mut out),
-                    }
-                });
-            }
-            level.restore_random(random);
-            Ok((out, Some(table)))
-        }
-        LootSource::Kill => {
-            let target = select::single(
-                env,
-                source,
-                args.selector("target").ok_or_else(|| missing("target"))?,
-            )?;
-            let name = target.kind.name();
-            let (ns, path) = name.split_once(':').unwrap_or(("minecraft", name));
-            let table = format!("{ns}:entities/{path}");
-            let data = env.global.game();
-            let Some(id) = target.entity.filter(|_| data.loot.contains(&table)) else {
-                return Err(CommandError::new(
-                    "commands.drop.no_loot_table.entity",
-                    vec![ErrArg::Component(Box::new(target.display(env.global)))],
-                ));
-            };
-            let ents = &env.level.entities;
-            let Some(this_facts) = soulshale_game::mob::attack::facts(ents, id) else {
-                return Err(CommandError::new(
-                    "commands.drop.no_loot_table.entity",
-                    vec![ErrArg::Component(Box::new(target.display(env.global)))],
-                ));
-            };
-            let killer = this.and_then(|k| soulshale_game::mob::attack::facts(ents, k));
-            let player = this
-                .filter(|&k| ents.player(k).is_some())
-                .and_then(|k| soulshale_game::mob::attack::facts(ents, k));
-            let types = &env.global.level.damage_types;
-            let no_level = |_: &str| 0;
-            let entity = EntityLootContext {
-                this: this_facts,
-                attacker: killer,
-                direct_attacker: killer,
-                last_damage_player: player,
-                source: Some(soulshale_game::predicate::SourceFacts {
-                    kind: types.magic,
-                    is_direct: true,
-                    direct: None,
-                    cause: None,
-                }),
-                types,
-                tags: &*data,
-                attacker_enchantment_level: &no_level,
-                ids: soulshale_game::loot::LootEntities {
-                    attacker: this,
-                    direct_attacker: this,
-                    attacking_player: this.filter(|&k| ents.player(k).is_some()),
-                },
-            };
-            let sequence = data.loot.random_sequence(&table).map(str::to_owned);
-            let params = Params {
-                origin: Some(source.pos),
-                this_entity: Some(id),
-                entity: Some(&entity),
-                sequence: sequence.as_deref(),
-                ..Params::default()
-            };
-            let mut out = Vec::new();
-            with_context(env, params, |data, ctx, rng| {
-                data.loot.roll_keeping_empty(&table, ctx, rng, &mut out);
-            });
-            Ok((out, Some(table)))
-        }
+        LootSource::Mine(t) => mine_drops(t, args, source, env, this),
+        LootSource::Kill => kill_drops(args, source, env, this),
     }
+}
+
+/// The drops of `loot ... mine`, with the block table id.
+fn mine_drops(
+    t: LootTool,
+    args: &Args,
+    source: &CommandSource,
+    env: &mut Env<'_>,
+    this: Option<EntityId>,
+) -> Result<(Vec<ItemStack>, Option<String>), CommandError> {
+    let pos = block_pos(args, "pos", source)?;
+    let tool = tool(t, args, source, env)?;
+    let state = env.level.block(pos);
+    let name = state.block().info().name;
+    let (ns, path) = name.split_once(':').unwrap_or(("minecraft", name));
+    let table = format!("{ns}:blocks/{path}");
+    let data = env.global.game();
+    if state.is_air() || !data.loot.contains(&table) {
+        return Err(CommandError::new(
+            "commands.drop.no_loot_table.block",
+            vec![ErrArg::Component(Box::new(Component::translatable(
+                format!("block.{ns}.{path}"),
+                vec![],
+            )))],
+        ));
+    }
+    let entity = env.level.block_entity(pos).cloned();
+    let kept = env.level.block_entities.kept_components(pos).cloned();
+    let components = |id: u16| {
+        entity.as_ref().and_then(|e| {
+            soulshale_game::level::block_entity::collect_component_with(e, kept.as_ref(), id)
+        })
+    };
+    let block_entity_nbt = || {
+        entity
+            .as_ref()
+            .map(|e| soulshale_game::level::block_entity::save_full(e, kept.as_ref(), state, pos))
+    };
+    let item_in_tag = |item: u16, tag: &str| data.item_in_tag(item, tag);
+    let tool_level = |name: &str| data.enchantment_level(&tool, name);
+    let ctx = BlockLootContext {
+        state,
+        tool: &tool,
+        enchantment_level: &tool_level,
+        item_in_tag: &item_in_tag,
+        explosion_radius: None,
+        this_present: this.is_some(),
+        entity: None,
+        block_entity: Some(&components),
+        this_entity: this,
+        origin: Some(center(pos)),
+        block_entity_nbt: Some(&block_entity_nbt),
+        world: None,
+    };
+    let mut out = Vec::new();
+    let global = env.global;
+    let level = &mut *env.level;
+    let mut random = level.lend_random();
+    {
+        let level = &*level;
+        crate::progress::with_loot_world(level, &level.entities, global, this, |world| {
+            let ctx = BlockLootContext {
+                world: Some(world),
+                ..ctx
+            };
+            match data.loot.block_random_sequence(state) {
+                Some(key) => level.with_random_sequence(key, |r| {
+                    data.loot.block_drops(&ctx, r, &mut out);
+                }),
+                None => data.loot.block_drops(&ctx, &mut random, &mut out),
+            }
+        });
+    }
+    level.restore_random(random);
+    Ok((out, Some(table)))
+}
+
+/// The drops of `loot ... kill`, with the entity table id.
+fn kill_drops(
+    args: &Args,
+    source: &CommandSource,
+    env: &mut Env<'_>,
+    this: Option<EntityId>,
+) -> Result<(Vec<ItemStack>, Option<String>), CommandError> {
+    let target = select::single(
+        env,
+        source,
+        args.selector("target").ok_or_else(|| missing("target"))?,
+    )?;
+    let name = target.kind.name();
+    let (ns, path) = name.split_once(':').unwrap_or(("minecraft", name));
+    let table = format!("{ns}:entities/{path}");
+    let data = env.global.game();
+    let Some(id) = target.entity.filter(|_| data.loot.contains(&table)) else {
+        return Err(CommandError::new(
+            "commands.drop.no_loot_table.entity",
+            vec![ErrArg::Component(Box::new(target.display(env.global)))],
+        ));
+    };
+    let ents = &env.level.entities;
+    let Some(this_facts) = soulshale_game::mob::attack::facts(ents, id) else {
+        return Err(CommandError::new(
+            "commands.drop.no_loot_table.entity",
+            vec![ErrArg::Component(Box::new(target.display(env.global)))],
+        ));
+    };
+    let killer = this.and_then(|k| soulshale_game::mob::attack::facts(ents, k));
+    let player = this
+        .filter(|&k| ents.player(k).is_some())
+        .and_then(|k| soulshale_game::mob::attack::facts(ents, k));
+    let types = &env.global.level.damage_types;
+    let no_level = |_: &str| 0;
+    let entity = EntityLootContext {
+        this: this_facts,
+        attacker: killer,
+        direct_attacker: killer,
+        last_damage_player: player,
+        source: Some(soulshale_game::predicate::SourceFacts {
+            kind: types.magic,
+            is_direct: true,
+            direct: None,
+            cause: None,
+        }),
+        types,
+        tags: &*data,
+        attacker_enchantment_level: &no_level,
+        ids: soulshale_game::loot::LootEntities {
+            attacker: this,
+            direct_attacker: this,
+            attacking_player: this.filter(|&k| ents.player(k).is_some()),
+        },
+    };
+    let sequence = data.loot.random_sequence(&table).map(str::to_owned);
+    let params = Params {
+        origin: Some(source.pos),
+        this_entity: Some(id),
+        entity: Some(&entity),
+        sequence: sequence.as_deref(),
+        ..Params::default()
+    };
+    let mut out = Vec::new();
+    with_context(env, params, |data, ctx, rng| {
+        data.loot.roll_keeping_empty(&table, ctx, rng, &mut out);
+    });
+    Ok((out, Some(table)))
 }
 
 fn block_pos(args: &Args, name: &str, source: &CommandSource) -> Result<BlockPos, CommandError> {

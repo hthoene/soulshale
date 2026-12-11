@@ -289,6 +289,22 @@ impl FoliagePlacer {
                     double_trunk,
                 );
             }
+            _ => self.create_foliage_rest(w, a, foliage_height, leaf_radius, offset),
+        }
+    }
+
+    /// The rest of [`Self::create_foliage`]'s dispatch (the kinds from `MegaJungle` on).
+    fn create_foliage_rest(
+        &self,
+        w: &mut TreeWriter<'_, '_, '_>,
+        attachment: &FoliageAttachment,
+        foliage_height: i32,
+        leaf_radius: i32,
+        offset: i32,
+    ) {
+        let a = attachment;
+        let double_trunk = a.double_trunk();
+        match &self.kind {
             FoliageKind::MegaJungle { .. } => {
                 let leaf_height = if double_trunk {
                     foliage_height
@@ -393,6 +409,13 @@ impl FoliagePlacer {
                 };
                 poplar.create(w, a, foliage_height, leaf_radius, offset);
             }
+            // Handled in `create_foliage`.
+            FoliageKind::Blob { .. }
+            | FoliageKind::Bush { .. }
+            | FoliageKind::Fancy { .. }
+            | FoliageKind::Spruce { .. }
+            | FoliageKind::Pine { .. }
+            | FoliageKind::Acacia => {}
         }
     }
 

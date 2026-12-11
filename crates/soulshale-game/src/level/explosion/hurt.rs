@@ -5,8 +5,32 @@ use super::{ExplosionHurt, ExplosionStyle, Shapes};
 use soulshale_base::math::{floor, frac, lerp};
 use soulshale_base::{Aabb, BlockPos, Vec3};
 use soulshale_data::block::BlockState;
+use soulshale_data::entity::EntityTypeId;
 use soulshale_data::entity::ids as entity_ids;
 use soulshale_world::entity::{EntityFlags, EntityId};
+
+/// The explosion of `hurtEntities`, as its entities see it.
+#[derive(Clone, Copy)]
+struct Blast {
+    source: Option<EntityId>,
+    indirect: Option<EntityId>,
+    center: Vec3,
+    double_radius: f32,
+    style: ExplosionStyle,
+    destroys: bool,
+    wind: bool,
+    player_wind_charge: bool,
+}
+
+/// An entity in range of an explosion: its kind, position, box and scaled distance.
+#[derive(Clone, Copy)]
+struct Target {
+    id: EntityId,
+    kind: EntityTypeId,
+    pos: Vec3,
+    aabb: Aabb,
+    dist: f64,
+}
 
 impl Level {
     /// `hurtEntities`: queues the damage of the living entities in range and pushes the
@@ -68,246 +92,18 @@ impl Level {
             radius,
             std::mem::take(&mut self.explosion_scratch.states),
         );
+        let blast = Blast {
+            source,
+            indirect,
+            center,
+            double_radius,
+            style,
+            destroys,
+            wind,
+            player_wind_charge,
+        };
         for id in found {
-            let Some(entity) = self.entities.store.get(id) else {
-                continue;
-            };
-            let kind = entity.kind();
-            let (pos, aabb) = (entity.pos(), entity.aabb());
-            // `getEntities(..., NO_SPECTATORS)`.
-            if self
-                .entities
-                .player(id)
-                .is_some_and(|p| p.game_mode == soulshale_config::GameMode::Spectator)
-            {
-                continue;
-            }
-            let dist = pos.distance_to_sqr(center).sqrt() / f64::from(double_radius);
-            if dist > 1.0 {
-                continue;
-            }
-            // `getSeenPercent` once: blocks do not change while the explosion hurts entities.
-            let mut seen = None;
-            // `ExplosionDamageCalculator.getEntityDamageAmount`: living entities and boats
-            // through the mob system, items here (`ItemEntity.hurtServer`: health 5).
-            let is_boat = crate::vehicle::BoatKind::of(kind).is_some()
-                || crate::minecart::MinecartKind::of(kind).is_some();
-            // `VehicleEntity.ignoreExplosion`: without `mob_griefing` a mob's explosion
-            // neither hurts nor pushes boats and minecarts.
-            if is_boat
-                && !self.settings.mob_griefing
-                && indirect.is_some_and(|i| self.entities.mob(i).is_some())
-            {
-                continue;
-            }
-            // `Warden.ignoreExplosion`: not while it digs or emerges.
-            if kind == entity_ids::WARDEN
-                && crate::mob::boss::warden::is_digging_or_emerging(&self.entities, id)
-            {
-                continue;
-            }
-            // `ItemEntity.ignoreExplosion`: an explosion that does not affect block-like
-            // entities (wind charges; with `mob_griefing` off every explosion that keeps the
-            // blocks) neither hurts nor pushes items.
-            let affects_blocklike = if self.settings.mob_griefing {
-                !wind
-            } else {
-                destroys && !wind
-            };
-            if kind == entity_ids::ITEM && !affects_blocklike {
-                continue;
-            }
-            // `ItemEntity.hurtServer`: a mob's explosion spares items without `mob_griefing`,
-            // and `Invulnerable` items take none.
-            let mob_spared = !self.settings.mob_griefing
-                && indirect.is_some_and(|i| self.entities.mob(i).is_some());
-            let invulnerable = crate::mob::entity_nbt::is_invulnerable(&self.entities, id)
-                && !indirect
-                    .and_then(|i| self.entities.player(i))
-                    .is_some_and(|p| p.game_mode == soulshale_config::GameMode::Creative);
-            if kind == entity_ids::ITEM && style.damages_entities && !mob_spared && !invulnerable {
-                let double_radius = f64::from(double_radius);
-                let exposure =
-                    *seen.get_or_insert_with(|| self.exposure(&mut shapes, center, aabb));
-                let pow = (1.0 - dist) * f64::from(exposure);
-                let amount = ((pow * pow + pow) / 2.0 * 7.0 * double_radius + 1.0) as f32;
-                let destroyed = self.entities.item_mut(id).is_some_and(|d| {
-                    // `ItemStack.canBeHurtBy`: the nether star resists explosions
-                    // (`damage_resistant` with `#is_explosion`).
-                    if crate::item::damage_resistant(&d.stack) == Some("minecraft:is_explosion") {
-                        return false;
-                    }
-                    let health = (f32::from(d.health) - amount) as i16;
-                    d.health = health;
-                    health <= 0
-                });
-                if self.entities.item(id).is_some_and(|d| {
-                    crate::item::damage_resistant(&d.stack) != Some("minecraft:is_explosion")
-                }) {
-                    // `gameEvent(ENTITY_DAMAGE, source.getEntity())`.
-                    self.game_event(
-                        crate::level::game_event::events().entity_damage,
-                        pos,
-                        crate::level::game_event::GameEventContext::of(indirect),
-                    );
-                }
-                if destroyed {
-                    // `Item.onDestroyed`: a bundle's or a container item's contents drop.
-                    let contents = self
-                        .entities
-                        .item_mut(id)
-                        .map(|d| crate::item_entity::take_destroyed_contents(&mut d.stack))
-                        .unwrap_or_default();
-                    for stack in contents {
-                        crate::block::drops::spawn_item_moving(self, pos, stack, None, 0, None);
-                    }
-                    self.entities.despawn(id);
-                    continue;
-                }
-            }
-            if kind == entity_ids::EXPERIENCE_ORB && style.damages_entities {
-                // `ExperienceOrb.hurtServer`: the damage wears its health (5) down.
-                let double_radius = f64::from(double_radius);
-                let exposure =
-                    *seen.get_or_insert_with(|| self.exposure(&mut shapes, center, aabb));
-                let pow = (1.0 - dist) * f64::from(exposure);
-                let amount = ((pow * pow + pow) / 2.0 * 7.0 * double_radius + 1.0) as f32;
-                let destroyed = self.entities.experience_orb_mut(id).is_some_and(|d| {
-                    let health = (d.health as f32 - amount) as i32;
-                    d.health = health;
-                    health <= 0
-                });
-                if destroyed {
-                    self.entities.despawn(id);
-                    continue;
-                }
-            }
-            let seen = *seen.get_or_insert_with(|| self.exposure(&mut shapes, center, aabb));
-            let player = self.entities.player(id);
-            let mob = self.entities.mob(id);
-            let eye = match mob {
-                Some(mob) => crate::mob::eye_height(mob),
-                None => f64::from(kind.info().eye_height),
-            };
-            let origin = if kind == entity_ids::TNT {
-                pos
-            } else {
-                Vec3::new(pos.x, pos.y + eye, pos.z)
-            };
-            let direction = (origin - center).normalize();
-            let exposure = f64::from(seen);
-            // `ExplosionDamageCalculator.getEntityDamageAmount` for the living entities.
-            let crystal = kind == entity_ids::END_CRYSTAL;
-            let decor = crate::decoration::ticks(kind);
-            if style.damages_entities
-                && (player.is_some()
-                    || crystal
-                    || mob.is_some_and(crate::mob::MobData::is_alive)
-                    || is_boat
-                    || decor)
-            {
-                let double_radius = f64::from(double_radius);
-                let pow = (1.0 - dist) * exposure;
-                let amount = ((pow * pow + pow) / 2.0 * 7.0 * double_radius + 1.0) as f32;
-                self.output.explosion_hurts.push(ExplosionHurt {
-                    target: id,
-                    amount,
-                    source,
-                    indirect,
-                    center,
-                    blocklike: destroys && !wind,
-                    wind,
-                    bad_respawn_point: style.bad_respawn_point,
-                    damage: style.damage,
-                    part: None,
-                });
-            }
-            if decor || crate::decoration::is_decor_kind(kind) {
-                // Block-attached entities break when pushed; displays and markers do not move.
-                continue;
-            }
-            // `EXPLOSION_KNOCKBACK_RESISTANCE` of any living entity, with its equipment (Blast
-            // Protection).
-            let name = "minecraft:explosion_knockback_resistance";
-            let resistance = match mob {
-                Some(m) => crate::mob::equipment::attribute(
-                    m,
-                    name,
-                    m.attrs.explosion_knockback_resistance,
-                    0.0,
-                    1.0,
-                ),
-                None => {
-                    crate::mob::attack::player_attribute(&self.entities, id, name, 0.0, 0.0, 1.0)
-                }
-            };
-            let knockback =
-                direction * ((1.0 - dist) * exposure * style.knockback * (1.0 - resistance));
-            // `onExplosionHit`: where the explosion hit the player and what caused it; a
-            // player's wind charge spares the fall back to that height
-            // (`setIgnoreFallDamageFromCurrentImpulse`), other explosions end the grace.
-            let at = self.entities.store.get(id).map_or(pos, |e| e.pos());
-            if self.entities.player(id).is_some() {
-                let cause =
-                    source.and_then(|s| crate::advancements::view::snapshot(&self.entities, s));
-                if let Some(p) = self.entities.player_mut(id) {
-                    crate::advancements::tracking::explosion_hit(p, pos, cause);
-                    let s = &mut p.survival;
-                    if player_wind_charge {
-                        s.impulse_grace = s.impulse_grace.max(40);
-                        s.impulse_impact = Some(at);
-                    } else {
-                        s.impulse_grace = 0;
-                    }
-                }
-            }
-            // `isPushedByExplosions`: passengers stay, and so do creative players who fly.
-            if self.entities.vehicle_of(id).is_some()
-                || self.entities.player(id).is_some_and(|p| {
-                    p.game_mode == soulshale_config::GameMode::Creative && p.survival.flying
-                })
-            {
-                continue;
-            }
-            // `getControllingPassengerOrSelf() instanceof ServerPlayer`: that player's client
-            // gets the knockback (`ClientboundAddEntityMotionPacket`) and moves the entity,
-            // unless the server simulates it (`canSimulateMovement`).
-            let controller = if self.entities.player(id).is_some() {
-                Some(id)
-            } else {
-                self.entities
-                    .passengers_of(id)
-                    .first()
-                    .copied()
-                    .filter(|&p| self.entities.player(p).is_some())
-            };
-            if let Some(controller) = controller {
-                hit_players.push((controller, id, knockback));
-                let simulated = controller == id
-                    && self
-                        .entities
-                        .player(id)
-                        .is_some_and(|p| p.survival.simulate_movement);
-                if !simulated {
-                    continue;
-                }
-            }
-            // `pushFromExplosion`; `AbstractArrow.push` does nothing in the ground (arrows and
-            // tridents).
-            let stuck = self.entities.arrow(id).is_some_and(|a| a.in_ground)
-                || self.entities.missile(id).is_some_and(|d| {
-                    d.kind == crate::mob::missile::MissileKind::Trident && d.in_ground
-                });
-            if !stuck
-                && let Some(mut entity) = self.entities.store.get_mut(id)
-                && knockback.x.is_finite()
-                && knockback.y.is_finite()
-                && knockback.z.is_finite()
-            {
-                let velocity = entity.as_ref().velocity() + knockback;
-                entity.set_velocity(velocity);
-                entity.set_flags(EntityFlags::HAS_IMPULSE, true);
-            }
+            self.hurt_entity(&blast, &mut shapes, id, &mut hit_players);
         }
         for (dragon, i, at, bb) in parts {
             let dist = at.distance_to_sqr(center).sqrt() / f64::from(double_radius);
@@ -331,6 +127,353 @@ impl Level {
         }
         self.explosion_scratch.states = shapes.states;
         hit_players
+    }
+
+    /// One entity of `hurtEntities`: its damage and its push.
+    #[inline]
+    fn hurt_entity(
+        &mut self,
+        blast: &Blast,
+        shapes: &mut Shapes,
+        id: EntityId,
+        hit_players: &mut Vec<(EntityId, EntityId, Vec3)>,
+    ) {
+        let Blast {
+            source,
+            indirect,
+            center,
+            double_radius,
+            style,
+            destroys,
+            wind,
+            ..
+        } = *blast;
+        let Some(entity) = self.entities.store.get(id) else {
+            return;
+        };
+        let kind = entity.kind();
+        let (pos, aabb) = (entity.pos(), entity.aabb());
+        // `getEntities(..., NO_SPECTATORS)`.
+        if self
+            .entities
+            .player(id)
+            .is_some_and(|p| p.game_mode == soulshale_config::GameMode::Spectator)
+        {
+            return;
+        }
+        let dist = pos.distance_to_sqr(center).sqrt() / f64::from(double_radius);
+        if dist > 1.0 {
+            return;
+        }
+        let target = Target {
+            id,
+            kind,
+            pos,
+            aabb,
+            dist,
+        };
+        // `getSeenPercent` once: blocks do not change while the explosion hurts entities.
+        let mut seen = None;
+        // `ExplosionDamageCalculator.getEntityDamageAmount`: living entities and boats
+        // through the mob system, items here (`ItemEntity.hurtServer`: health 5).
+        let is_boat = crate::vehicle::BoatKind::of(kind).is_some()
+            || crate::minecart::MinecartKind::of(kind).is_some();
+        if self.ignores_explosion(blast, &target, is_boat) {
+            return;
+        }
+        // `ItemEntity.hurtServer`: a mob's explosion spares items without `mob_griefing`,
+        // and `Invulnerable` items take none.
+        let mob_spared =
+            !self.settings.mob_griefing && indirect.is_some_and(|i| self.entities.mob(i).is_some());
+        let invulnerable = crate::mob::entity_nbt::is_invulnerable(&self.entities, id)
+            && !indirect
+                .and_then(|i| self.entities.player(i))
+                .is_some_and(|p| p.game_mode == soulshale_config::GameMode::Creative);
+        if kind == entity_ids::ITEM
+            && style.damages_entities
+            && !mob_spared
+            && !invulnerable
+            && self.hurt_item(blast, shapes, &target, &mut seen)
+        {
+            return;
+        }
+        if kind == entity_ids::EXPERIENCE_ORB
+            && style.damages_entities
+            && self.hurt_orb(blast, shapes, &target, &mut seen)
+        {
+            return;
+        }
+        let seen = *seen.get_or_insert_with(|| self.exposure(shapes, center, aabb));
+        let player = self.entities.player(id);
+        let mob = self.entities.mob(id);
+        let eye = match mob {
+            Some(mob) => crate::mob::eye_height(mob),
+            None => f64::from(kind.info().eye_height),
+        };
+        let origin = if kind == entity_ids::TNT {
+            pos
+        } else {
+            Vec3::new(pos.x, pos.y + eye, pos.z)
+        };
+        let direction = (origin - center).normalize();
+        let exposure = f64::from(seen);
+        // `ExplosionDamageCalculator.getEntityDamageAmount` for the living entities.
+        let crystal = kind == entity_ids::END_CRYSTAL;
+        let decor = crate::decoration::ticks(kind);
+        if style.damages_entities
+            && (player.is_some()
+                || crystal
+                || mob.is_some_and(crate::mob::MobData::is_alive)
+                || is_boat
+                || decor)
+        {
+            let double_radius = f64::from(double_radius);
+            let pow = (1.0 - dist) * exposure;
+            let amount = ((pow * pow + pow) / 2.0 * 7.0 * double_radius + 1.0) as f32;
+            self.output.explosion_hurts.push(ExplosionHurt {
+                target: id,
+                amount,
+                source,
+                indirect,
+                center,
+                blocklike: destroys && !wind,
+                wind,
+                bad_respawn_point: style.bad_respawn_point,
+                damage: style.damage,
+                part: None,
+            });
+        }
+        if decor || crate::decoration::is_decor_kind(kind) {
+            // Block-attached entities break when pushed; displays and markers do not move.
+            return;
+        }
+        // `EXPLOSION_KNOCKBACK_RESISTANCE` of any living entity, with its equipment (Blast
+        // Protection).
+        let name = "minecraft:explosion_knockback_resistance";
+        let resistance = match mob {
+            Some(m) => crate::mob::equipment::attribute(
+                m,
+                name,
+                m.attrs.explosion_knockback_resistance,
+                0.0,
+                1.0,
+            ),
+            None => crate::mob::attack::player_attribute(&self.entities, id, name, 0.0, 0.0, 1.0),
+        };
+        let knockback =
+            direction * ((1.0 - dist) * exposure * style.knockback * (1.0 - resistance));
+        self.push_from_explosion(blast, id, pos, knockback, hit_players);
+    }
+
+    /// `ignoreExplosion` of boats, minecarts, the Warden and items.
+    #[inline]
+    fn ignores_explosion(&self, blast: &Blast, target: &Target, is_boat: bool) -> bool {
+        let Blast {
+            indirect,
+            destroys,
+            wind,
+            ..
+        } = *blast;
+        let Target { id, kind, .. } = *target;
+        // `VehicleEntity.ignoreExplosion`: without `mob_griefing` a mob's explosion
+        // neither hurts nor pushes boats and minecarts.
+        if is_boat
+            && !self.settings.mob_griefing
+            && indirect.is_some_and(|i| self.entities.mob(i).is_some())
+        {
+            return true;
+        }
+        // `Warden.ignoreExplosion`: not while it digs or emerges.
+        if kind == entity_ids::WARDEN
+            && crate::mob::boss::warden::is_digging_or_emerging(&self.entities, id)
+        {
+            return true;
+        }
+        // `ItemEntity.ignoreExplosion`: an explosion that does not affect block-like
+        // entities (wind charges; with `mob_griefing` off every explosion that keeps the
+        // blocks) neither hurts nor pushes items.
+        let affects_blocklike = if self.settings.mob_griefing {
+            !wind
+        } else {
+            destroys && !wind
+        };
+        kind == entity_ids::ITEM && !affects_blocklike
+    }
+
+    /// `ItemEntity.hurtServer` of an explosion: whether the item was destroyed (and is gone).
+    #[inline]
+    fn hurt_item(
+        &mut self,
+        blast: &Blast,
+        shapes: &mut Shapes,
+        target: &Target,
+        seen: &mut Option<f32>,
+    ) -> bool {
+        let Blast {
+            indirect,
+            center,
+            double_radius,
+            ..
+        } = *blast;
+        let Target {
+            id,
+            pos,
+            aabb,
+            dist,
+            ..
+        } = *target;
+        let double_radius = f64::from(double_radius);
+        let exposure = *seen.get_or_insert_with(|| self.exposure(shapes, center, aabb));
+        let pow = (1.0 - dist) * f64::from(exposure);
+        let amount = ((pow * pow + pow) / 2.0 * 7.0 * double_radius + 1.0) as f32;
+        let destroyed = self.entities.item_mut(id).is_some_and(|d| {
+            // `ItemStack.canBeHurtBy`: the nether star resists explosions
+            // (`damage_resistant` with `#is_explosion`).
+            if crate::item::damage_resistant(&d.stack) == Some("minecraft:is_explosion") {
+                return false;
+            }
+            let health = (f32::from(d.health) - amount) as i16;
+            d.health = health;
+            health <= 0
+        });
+        if self.entities.item(id).is_some_and(|d| {
+            crate::item::damage_resistant(&d.stack) != Some("minecraft:is_explosion")
+        }) {
+            // `gameEvent(ENTITY_DAMAGE, source.getEntity())`.
+            self.game_event(
+                crate::level::game_event::events().entity_damage,
+                pos,
+                crate::level::game_event::GameEventContext::of(indirect),
+            );
+        }
+        if destroyed {
+            // `Item.onDestroyed`: a bundle's or a container item's contents drop.
+            let contents = self
+                .entities
+                .item_mut(id)
+                .map(|d| crate::item_entity::take_destroyed_contents(&mut d.stack))
+                .unwrap_or_default();
+            for stack in contents {
+                crate::block::drops::spawn_item_moving(self, pos, stack, None, 0, None);
+            }
+            self.entities.despawn(id);
+            return true;
+        }
+        false
+    }
+
+    /// `ExperienceOrb.hurtServer` of an explosion: whether the orb was destroyed (and is
+    /// gone).
+    #[inline]
+    fn hurt_orb(
+        &mut self,
+        blast: &Blast,
+        shapes: &mut Shapes,
+        target: &Target,
+        seen: &mut Option<f32>,
+    ) -> bool {
+        let Blast {
+            center,
+            double_radius,
+            ..
+        } = *blast;
+        let Target { id, aabb, dist, .. } = *target;
+        // `ExperienceOrb.hurtServer`: the damage wears its health (5) down.
+        let double_radius = f64::from(double_radius);
+        let exposure = *seen.get_or_insert_with(|| self.exposure(shapes, center, aabb));
+        let pow = (1.0 - dist) * f64::from(exposure);
+        let amount = ((pow * pow + pow) / 2.0 * 7.0 * double_radius + 1.0) as f32;
+        let destroyed = self.entities.experience_orb_mut(id).is_some_and(|d| {
+            let health = (d.health as f32 - amount) as i32;
+            d.health = health;
+            health <= 0
+        });
+        if destroyed {
+            self.entities.despawn(id);
+            return true;
+        }
+        false
+    }
+
+    /// `onExplosionHit`, `hitPlayers` and `pushFromExplosion` of an entity.
+    #[inline]
+    fn push_from_explosion(
+        &mut self,
+        blast: &Blast,
+        id: EntityId,
+        pos: Vec3,
+        knockback: Vec3,
+        hit_players: &mut Vec<(EntityId, EntityId, Vec3)>,
+    ) {
+        let Blast {
+            source,
+            player_wind_charge,
+            ..
+        } = *blast;
+        // `onExplosionHit`: where the explosion hit the player and what caused it; a
+        // player's wind charge spares the fall back to that height
+        // (`setIgnoreFallDamageFromCurrentImpulse`), other explosions end the grace.
+        let at = self.entities.store.get(id).map_or(pos, |e| e.pos());
+        if self.entities.player(id).is_some() {
+            let cause = source.and_then(|s| crate::advancements::view::snapshot(&self.entities, s));
+            if let Some(p) = self.entities.player_mut(id) {
+                crate::advancements::tracking::explosion_hit(p, pos, cause);
+                let s = &mut p.survival;
+                if player_wind_charge {
+                    s.impulse_grace = s.impulse_grace.max(40);
+                    s.impulse_impact = Some(at);
+                } else {
+                    s.impulse_grace = 0;
+                }
+            }
+        }
+        // `isPushedByExplosions`: passengers stay, and so do creative players who fly.
+        if self.entities.vehicle_of(id).is_some()
+            || self.entities.player(id).is_some_and(|p| {
+                p.game_mode == soulshale_config::GameMode::Creative && p.survival.flying
+            })
+        {
+            return;
+        }
+        // `getControllingPassengerOrSelf() instanceof ServerPlayer`: that player's client
+        // gets the knockback (`ClientboundAddEntityMotionPacket`) and moves the entity,
+        // unless the server simulates it (`canSimulateMovement`).
+        let controller = if self.entities.player(id).is_some() {
+            Some(id)
+        } else {
+            self.entities
+                .passengers_of(id)
+                .first()
+                .copied()
+                .filter(|&p| self.entities.player(p).is_some())
+        };
+        if let Some(controller) = controller {
+            hit_players.push((controller, id, knockback));
+            let simulated = controller == id
+                && self
+                    .entities
+                    .player(id)
+                    .is_some_and(|p| p.survival.simulate_movement);
+            if !simulated {
+                return;
+            }
+        }
+        // `pushFromExplosion`; `AbstractArrow.push` does nothing in the ground (arrows and
+        // tridents).
+        let stuck = self.entities.arrow(id).is_some_and(|a| a.in_ground)
+            || self.entities.missile(id).is_some_and(|d| {
+                d.kind == crate::mob::missile::MissileKind::Trident && d.in_ground
+            });
+        if !stuck
+            && let Some(mut entity) = self.entities.store.get_mut(id)
+            && knockback.x.is_finite()
+            && knockback.y.is_finite()
+            && knockback.z.is_finite()
+        {
+            let velocity = entity.as_ref().velocity() + knockback;
+            entity.set_velocity(velocity);
+            entity.set_flags(EntityFlags::HAS_IMPULSE, true);
+        }
     }
 }
 

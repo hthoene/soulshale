@@ -68,7 +68,7 @@ joined unless `voice.host` says otherwise.
 
 ## With the Simple Voice Chat plugin
 
-When the Bukkit layer runs the Simple Voice Chat plugin, the plugin serves the mod and the
+When the Open Bukkit Layer runs the Simple Voice Chat plugin, the plugin serves the mod and the
 built-in voice chat stays off, with a line in the log; both never compete for the port.
 
 ## Plugins
@@ -84,7 +84,7 @@ the player (`VoiceEvent`):
 
 They run on the voice thread, not on a world: handlers touch no world and should return quickly,
 since every frame waits for them. `VOICE_SPEAK` is only built while a handler is subscribed. Plugins
-of the Bukkit layer do not see these events: the Simple Voice Chat plugin's own API exists only
+of the Open Bukkit Layer do not see these events: the Simple Voice Chat plugin's own API exists only
 when that plugin serves the voice chat itself.
 
 ## Security and cost

@@ -81,7 +81,6 @@ Environment:
 fn main() -> ExitCode {
     // What a previous program of this process handed over across `exec`.
     #[cfg(unix)]
-    #[allow(unsafe_code, reason = "the process inheritance, made once")]
     // SAFETY: the first thing `main` does: no other thread runs, and nothing owns an inherited
     // descriptor yet. `run` drops it before the first thread starts.
     let Some(inheritance) = (unsafe { soulshale_base::inherit::Inheritance::new() }) else {

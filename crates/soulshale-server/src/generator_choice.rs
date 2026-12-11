@@ -256,7 +256,7 @@ fn create_strict(
                     registered.join(", ")
                 };
                 let by = if generator == "bukkit" {
-                    "the Bukkit layer (plugins.bukkit)"
+                    "the Open Bukkit Layer (plugins.openbukkit)"
                 } else {
                     "no plugin"
                 };

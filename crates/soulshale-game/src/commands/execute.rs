@@ -67,18 +67,6 @@ fn add_conditionals(
     unless: bool,
 ) -> Builder<CommandId> {
     use ExecuteCondition as C;
-    let compare = |op: &str, cmp: CompareOp| {
-        literal(op).then(
-            argument("source", holder())
-                .suggests(suggest::SCORE_HOLDERS)
-                .then(conditional(
-                    argument("sourceObjective", ArgumentType::Objective),
-                    execute,
-                    C::Score(cmp),
-                    unless,
-                )),
-        )
-    };
     let mut l = literal_node
         .then(
             literal("block").then(argument("pos", ArgumentType::BlockPos).then(conditional(
@@ -113,26 +101,7 @@ fn add_conditionals(
             C::Dimension,
             unless,
         )))
-        .then(
-            literal("score").then(
-                argument("target", holder())
-                    .suggests(suggest::SCORE_HOLDERS)
-                    .then(
-                        argument("targetObjective", ArgumentType::Objective)
-                            .then(compare("=", CompareOp::Eq))
-                            .then(compare("<", CompareOp::Lt))
-                            .then(compare("<=", CompareOp::Le))
-                            .then(compare(">", CompareOp::Gt))
-                            .then(compare(">=", CompareOp::Ge))
-                            .then(literal("matches").then(conditional(
-                                argument("range", ArgumentType::IntRange),
-                                execute,
-                                C::ScoreMatches,
-                                unless,
-                            ))),
-                    ),
-            ),
-        )
+        .then(score_conditional(execute, unless))
         .then(
             literal("blocks").then(
                 argument("start", ArgumentType::BlockPos).then(
@@ -207,34 +176,71 @@ fn add_conditionals(
         data = data.then(b);
     }
     l = l.then(data);
-    let items = |slots_only: bool| {
-        let then = |kind: DataKind| {
-            if slots_only {
-                conditional(
-                    argument("slots", ArgumentType::SlotSource),
+    l.then(items_conditional(execute, unless, false))
+        .then(items_conditional(execute, unless, true))
+}
+
+/// `execute if|unless score`: the comparisons and `matches`.
+fn score_conditional(execute: NodeId, unless: bool) -> Builder<CommandId> {
+    use ExecuteCondition as C;
+    let compare = |op: &str, cmp: CompareOp| {
+        literal(op).then(
+            argument("source", holder())
+                .suggests(suggest::SCORE_HOLDERS)
+                .then(conditional(
+                    argument("sourceObjective", ArgumentType::Objective),
                     execute,
-                    C::Slots(kind),
+                    C::Score(cmp),
                     unless,
-                )
-            } else {
-                argument("slots", ArgumentType::SlotSource).then(conditional(
-                    argument("item_predicate", ArgumentType::ItemPredicate),
-                    execute,
-                    C::Items(kind),
-                    unless,
-                ))
-            }
-        };
-        literal(if slots_only { "slots" } else { "items" })
-            .then(
-                literal("entity").then(argument("source", entities()).then(then(DataKind::Entity))),
-            )
-            .then(
-                literal("block")
-                    .then(argument("source", ArgumentType::BlockPos).then(then(DataKind::Block))),
-            )
+                )),
+        )
     };
-    l.then(items(false)).then(items(true))
+    literal("score").then(
+        argument("target", holder())
+            .suggests(suggest::SCORE_HOLDERS)
+            .then(
+                argument("targetObjective", ArgumentType::Objective)
+                    .then(compare("=", CompareOp::Eq))
+                    .then(compare("<", CompareOp::Lt))
+                    .then(compare("<=", CompareOp::Le))
+                    .then(compare(">", CompareOp::Gt))
+                    .then(compare(">=", CompareOp::Ge))
+                    .then(literal("matches").then(conditional(
+                        argument("range", ArgumentType::IntRange),
+                        execute,
+                        C::ScoreMatches,
+                        unless,
+                    ))),
+            ),
+    )
+}
+
+/// `execute if|unless items` (`slots_only`: `slots`).
+fn items_conditional(execute: NodeId, unless: bool, slots_only: bool) -> Builder<CommandId> {
+    use ExecuteCondition as C;
+    let then = |kind: DataKind| {
+        if slots_only {
+            conditional(
+                argument("slots", ArgumentType::SlotSource),
+                execute,
+                C::Slots(kind),
+                unless,
+            )
+        } else {
+            argument("slots", ArgumentType::SlotSource).then(conditional(
+                argument("item_predicate", ArgumentType::ItemPredicate),
+                execute,
+                C::Items(kind),
+                unless,
+            ))
+        }
+    };
+    literal(if slots_only { "slots" } else { "items" })
+        .then(literal("entity").then(argument("source", entities()).then(then(DataKind::Entity))))
+        .then(
+            literal("block")
+                .then(argument("source", ArgumentType::BlockPos).then(then(DataKind::Block))),
+        )
 }
 
 fn wrap_stores(
@@ -464,7 +470,6 @@ fn sb(op: ScoreboardOp) -> CommandId {
 /// `ScoreboardCommand.register`.
 pub(super) fn register_scoreboard(d: &mut Dispatcher<CommandId>) {
     use ScoreboardOp as S;
-    let int = |min: Option<i32>| ArgumentType::Integer { min, max: None };
     let number_format = |blank: S, fixed: S, styled: S| {
         [
             literal("blank").executes(sb(blank)),
@@ -486,191 +491,186 @@ pub(super) fn register_scoreboard(d: &mut Dispatcher<CommandId>) {
     d.register(
         literal("scoreboard")
             .requires(level::GAMEMASTERS)
-            .then(
-                literal("objectives")
-                    .then(literal("list").executes(sb(S::ObjectivesList)))
+            .then(scoreboard_objectives([ob, of, os]))
+            .then(scoreboard_players([pb, pf, ps])),
+    );
+}
+
+/// `scoreboard objectives`, with the `numberformat` children `[blank, fixed, styled]`.
+fn scoreboard_objectives(format: [Builder<CommandId>; 3]) -> Builder<CommandId> {
+    use ScoreboardOp as S;
+    let [ob, of, os] = format;
+    literal("objectives")
+        .then(literal("list").executes(sb(S::ObjectivesList)))
+        .then(
+            literal("add").then(
+                argument("objective", ArgumentType::String(StringKind::SingleWord)).then(
+                    argument("criteria", ArgumentType::ObjectiveCriteria)
+                        .executes(sb(S::ObjectivesAdd))
+                        .then(
+                            argument("displayName", ArgumentType::Component)
+                                .executes(sb(S::ObjectivesAdd)),
+                        ),
+                ),
+            ),
+        )
+        .then(
+            literal("modify").then(
+                argument("objective", ArgumentType::Objective)
                     .then(
-                        literal("add").then(
-                            argument("objective", ArgumentType::String(StringKind::SingleWord))
-                                .then(
-                                    argument("criteria", ArgumentType::ObjectiveCriteria)
-                                        .executes(sb(S::ObjectivesAdd))
-                                        .then(
-                                            argument("displayName", ArgumentType::Component)
-                                                .executes(sb(S::ObjectivesAdd)),
-                                        ),
-                                ),
+                        literal("displayname").then(
+                            argument("displayName", ArgumentType::Component)
+                                .executes(sb(S::ObjectiveDisplayName)),
                         ),
                     )
                     .then(
-                        literal("modify").then(
-                            argument("objective", ArgumentType::Objective)
-                                .then(
-                                    literal("displayname").then(
-                                        argument("displayName", ArgumentType::Component)
-                                            .executes(sb(S::ObjectiveDisplayName)),
-                                    ),
-                                )
-                                .then(
-                                    literal("rendertype")
-                                        .then(literal("integer").executes(sb(S::RenderInteger)))
-                                        .then(literal("hearts").executes(sb(S::RenderHearts))),
-                                )
-                                .then(
-                                    literal("displayautoupdate").then(
-                                        argument("value", ArgumentType::Bool)
-                                            .executes(sb(S::DisplayAutoUpdate)),
-                                    ),
-                                )
-                                .then(
-                                    literal("numberformat")
-                                        .executes(sb(S::ObjectiveFormatClear))
-                                        .then(ob)
-                                        .then(of)
-                                        .then(os),
-                                ),
-                        ),
+                        literal("rendertype")
+                            .then(literal("integer").executes(sb(S::RenderInteger)))
+                            .then(literal("hearts").executes(sb(S::RenderHearts))),
                     )
+                    .then(literal("displayautoupdate").then(
+                        argument("value", ArgumentType::Bool).executes(sb(S::DisplayAutoUpdate)),
+                    ))
                     .then(
-                        literal("remove").then(
-                            argument("objective", ArgumentType::Objective)
-                                .executes(sb(S::ObjectivesRemove)),
-                        ),
-                    )
-                    .then(
-                        literal("setdisplay").then(
-                            argument("slot", ArgumentType::ScoreboardSlot)
-                                .executes(sb(S::SetDisplayClear))
-                                .then(
-                                    argument("objective", ArgumentType::Objective)
-                                        .executes(sb(S::SetDisplay)),
-                                ),
-                        ),
+                        literal("numberformat")
+                            .executes(sb(S::ObjectiveFormatClear))
+                            .then(ob)
+                            .then(of)
+                            .then(os),
                     ),
-            )
-            .then(
-                literal("players")
+            ),
+        )
+        .then(
+            literal("remove").then(
+                argument("objective", ArgumentType::Objective).executes(sb(S::ObjectivesRemove)),
+            ),
+        )
+        .then(
+            literal("setdisplay").then(
+                argument("slot", ArgumentType::ScoreboardSlot)
+                    .executes(sb(S::SetDisplayClear))
                     .then(
-                        literal("list").executes(sb(S::PlayersList)).then(
-                            argument("target", holder())
-                                .suggests(suggest::SCORE_HOLDERS)
-                                .executes(sb(S::PlayersListTarget)),
-                        ),
-                    )
+                        argument("objective", ArgumentType::Objective).executes(sb(S::SetDisplay)),
+                    ),
+            ),
+        )
+}
+
+/// `scoreboard players`, with the `display numberformat` children `[blank, fixed, styled]`.
+fn scoreboard_players(format: [Builder<CommandId>; 3]) -> Builder<CommandId> {
+    use ScoreboardOp as S;
+    let int = |min: Option<i32>| ArgumentType::Integer { min, max: None };
+    let [pb, pf, ps] = format;
+    literal("players")
+        .then(
+            literal("list").executes(sb(S::PlayersList)).then(
+                argument("target", holder())
+                    .suggests(suggest::SCORE_HOLDERS)
+                    .executes(sb(S::PlayersListTarget)),
+            ),
+        )
+        .then(
+            literal("set").then(
+                argument("targets", holders())
+                    .suggests(suggest::SCORE_HOLDERS)
                     .then(
-                        literal("set").then(
-                            argument("targets", holders())
-                                .suggests(suggest::SCORE_HOLDERS)
-                                .then(
-                                    argument("objective", ArgumentType::Objective)
-                                        .then(argument("score", int(None)).executes(sb(S::Set))),
-                                ),
-                        ),
-                    )
+                        argument("objective", ArgumentType::Objective)
+                            .then(argument("score", int(None)).executes(sb(S::Set))),
+                    ),
+            ),
+        )
+        .then(
+            literal("get").then(
+                argument("target", holder())
+                    .suggests(suggest::SCORE_HOLDERS)
+                    .then(argument("objective", ArgumentType::Objective).executes(sb(S::Get))),
+            ),
+        )
+        .then(
+            literal("add").then(
+                argument("targets", holders())
+                    .suggests(suggest::SCORE_HOLDERS)
                     .then(
-                        literal("get").then(
-                            argument("target", holder())
-                                .suggests(suggest::SCORE_HOLDERS)
-                                .then(
-                                    argument("objective", ArgumentType::Objective)
-                                        .executes(sb(S::Get)),
-                                ),
-                        ),
-                    )
+                        argument("objective", ArgumentType::Objective)
+                            .then(argument("score", int(Some(0))).executes(sb(S::Add))),
+                    ),
+            ),
+        )
+        .then(
+            literal("remove").then(
+                argument("targets", holders())
+                    .suggests(suggest::SCORE_HOLDERS)
                     .then(
-                        literal("add").then(
-                            argument("targets", holders())
-                                .suggests(suggest::SCORE_HOLDERS)
-                                .then(
-                                    argument("objective", ArgumentType::Objective)
-                                        .then(argument("score", int(Some(0))).executes(sb(S::Add))),
-                                ),
-                        ),
-                    )
+                        argument("objective", ArgumentType::Objective)
+                            .then(argument("score", int(Some(0))).executes(sb(S::Remove))),
+                    ),
+            ),
+        )
+        .then(
+            literal("reset").then(
+                argument("targets", holders())
+                    .suggests(suggest::SCORE_HOLDERS)
+                    .executes(sb(S::ResetAll))
+                    .then(argument("objective", ArgumentType::Objective).executes(sb(S::Reset))),
+            ),
+        )
+        .then(
+            literal("enable").then(
+                argument("targets", holders())
+                    .suggests(suggest::SCORE_HOLDERS)
                     .then(
-                        literal("remove").then(
-                            argument("targets", holders())
-                                .suggests(suggest::SCORE_HOLDERS)
-                                .then(
-                                    argument("objective", ArgumentType::Objective).then(
-                                        argument("score", int(Some(0))).executes(sb(S::Remove)),
+                        argument("objective", ArgumentType::Objective)
+                            .suggests(suggest::TRIGGER_OBJECTIVES)
+                            .executes(sb(S::Enable)),
+                    ),
+            ),
+        )
+        .then(
+            literal("display")
+                .then(
+                    literal("name").then(
+                        argument("targets", holders())
+                            .suggests(suggest::SCORE_HOLDERS)
+                            .then(
+                                argument("objective", ArgumentType::Objective)
+                                    .executes(sb(S::DisplayNameClear))
+                                    .then(
+                                        argument("name", ArgumentType::Component)
+                                            .executes(sb(S::DisplayName)),
                                     ),
-                                ),
-                        ),
-                    )
-                    .then(
-                        literal("reset").then(
-                            argument("targets", holders())
-                                .suggests(suggest::SCORE_HOLDERS)
-                                .executes(sb(S::ResetAll))
-                                .then(
-                                    argument("objective", ArgumentType::Objective)
-                                        .executes(sb(S::Reset)),
-                                ),
-                        ),
-                    )
-                    .then(
-                        literal("enable").then(
-                            argument("targets", holders())
-                                .suggests(suggest::SCORE_HOLDERS)
-                                .then(
-                                    argument("objective", ArgumentType::Objective)
-                                        .suggests(suggest::TRIGGER_OBJECTIVES)
-                                        .executes(sb(S::Enable)),
-                                ),
-                        ),
-                    )
-                    .then(
-                        literal("display")
-                            .then(
-                                literal("name").then(
-                                    argument("targets", holders())
-                                        .suggests(suggest::SCORE_HOLDERS)
-                                        .then(
-                                            argument("objective", ArgumentType::Objective)
-                                                .executes(sb(S::DisplayNameClear))
-                                                .then(
-                                                    argument("name", ArgumentType::Component)
-                                                        .executes(sb(S::DisplayName)),
-                                                ),
-                                        ),
-                                ),
-                            )
-                            .then(
-                                literal("numberformat").then(
-                                    argument("targets", holders())
-                                        .suggests(suggest::SCORE_HOLDERS)
-                                        .then(
-                                            argument("objective", ArgumentType::Objective)
-                                                .executes(sb(S::PlayerFormatClear))
-                                                .then(pb)
-                                                .then(pf)
-                                                .then(ps),
-                                        ),
-                                ),
                             ),
-                    )
+                    ),
+                )
+                .then(
+                    literal("numberformat").then(
+                        argument("targets", holders())
+                            .suggests(suggest::SCORE_HOLDERS)
+                            .then(
+                                argument("objective", ArgumentType::Objective)
+                                    .executes(sb(S::PlayerFormatClear))
+                                    .then(pb)
+                                    .then(pf)
+                                    .then(ps),
+                            ),
+                    ),
+                ),
+        )
+        .then(
+            literal("operation").then(
+                argument("targets", holders())
+                    .suggests(suggest::SCORE_HOLDERS)
                     .then(
-                        literal("operation").then(
-                            argument("targets", holders())
-                                .suggests(suggest::SCORE_HOLDERS)
-                                .then(
-                                    argument("targetObjective", ArgumentType::Objective).then(
-                                        argument("operation", ArgumentType::Operation).then(
-                                            argument("source", holders())
-                                                .suggests(suggest::SCORE_HOLDERS)
-                                                .then(
-                                                    argument(
-                                                        "sourceObjective",
-                                                        ArgumentType::Objective,
-                                                    )
-                                                    .executes(sb(S::Operation)),
-                                                ),
-                                        ),
+                        argument("targetObjective", ArgumentType::Objective).then(
+                            argument("operation", ArgumentType::Operation).then(
+                                argument("source", holders())
+                                    .suggests(suggest::SCORE_HOLDERS)
+                                    .then(
+                                        argument("sourceObjective", ArgumentType::Objective)
+                                            .executes(sb(S::Operation)),
                                     ),
-                                ),
+                            ),
                         ),
                     ),
             ),
-    );
+        )
 }

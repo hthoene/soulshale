@@ -41,12 +41,13 @@
 //! cargo xtask bench list | report | publish <time|latest|results.json> | nightly [--no-push]
 //! cargo xtask bench gate <results.json> [--baseline <latest.json>] [--steps <done.txt>] [--present-only | --scenarios <a,b>]
 //! cargo xtask bench commands <scenario>
-//! cargo xtask lints [--update]
+//! cargo xtask lints
 //! cargo xtask size [--update] | size --binary <file> --key <os-arch/file> [--update] [--warn]
 //! cargo xtask callgrind -p <package> (--test <name> | --bench <name> | --lib) [--base <rev>] [--set K=V,...]... [-- <args>]
 //! cargo xtask setup [--global] | regen
 //! cargo xtask clean-stale [--auto] [--dry-run] [--every MIN] [--<kind>-hours N] [--<kind>-gib N] [<dir>...]
 //! ```
+#![forbid(unsafe_code)]
 #![allow(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
@@ -76,6 +77,7 @@ mod realclients;
 mod robustness;
 mod roundtrip;
 mod size;
+mod unsafe_count;
 mod vectors;
 mod version;
 mod weak;
@@ -457,10 +459,9 @@ pub const USAGE: &str = "usage:
       bench/results-<date> (pushed unless --no-push; then hand it to the normal landing).
       Then runs `loadtest --steps 1000,2000,5000` on the same commit (#88 is judged from these
       quiet night runs; results under /opt/soulshale/bench/results on the test server).
-  cargo xtask lints [--update]
-      The clean-code ratchet (#502): runs clippy over the workspace and fails on any warning
-      or oversized source file beyond the committed baseline lint-baseline.toml. --update
-      writes the current state as the baseline; it only lowers the debt of a crate.
+  cargo xtask lints
+      The clean-code check (#502): runs clippy over the workspace and fails on any warning
+      and on any source file longer than 1500 lines.
   cargo xtask size [--update]
       The binary size ratchet (#677): builds soulshale with the release-fast profile and
       fails when its stripped size is more than 5 % above its entry for this target in

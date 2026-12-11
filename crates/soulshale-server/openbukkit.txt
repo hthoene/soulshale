@@ -1,0 +1,14 @@
+# The Open Bukkit Layer release that `plugins.openbukkit.auto-setup` installs for this Soulshale
+# version: a line `version <x.y.z>`, then the lines of the release's SHA256SUMS
+# (`<sha256>  openbukkit-<version>-<target>.tar.gz`). A target without a line gets a log
+# line that says how to build and install the layer by hand. The line `java <release>` is
+# `java` of the layer's plugin.toml, the oldest Java the layer runs on: auto-setup and the
+# server jar read it from here, no other place names it.
+# Written by scripts/release/pin-openbukkit.sh <version> (checks the release's attestation).
+version 0.1.31
+java 25
+036797466339a9c1e76904933172c0af1983353ce93eca4ef646e90da1ce39f2  openbukkit-0.1.31-aarch64-apple-darwin.tar.gz
+a8153867bb01bbe3cd90b900f052c893773355c313ecfdf1e3eb5465413a632e  openbukkit-0.1.31-aarch64-unknown-linux-gnu.tar.gz
+e788047b0f9b4e526b34e0b91ea8afe949ea18220fa25407550b9b3eb66d9813  openbukkit-0.1.31-x86_64-apple-darwin.tar.gz
+4f65a92231f77b818905cdefc9eef0bf9f9382b23b985eb21cda947a8f2d2afc  openbukkit-0.1.31-x86_64-pc-windows-msvc.tar.gz
+40f925cd5d4c0f76f41fb5d84a43b9d774a6cb2024d47f786b1357eb981742d7  openbukkit-0.1.31-x86_64-unknown-linux-gnu.tar.gz

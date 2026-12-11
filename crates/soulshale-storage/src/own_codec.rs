@@ -289,101 +289,16 @@ impl OwnCodec {
             None
         };
 
-        let mut remap: Vec<(u16, u16)> = Vec::new();
-        for _ in 0..r.u16()? {
-            let id = r.u16()?;
-            let len = usize::from(r.u16()?);
-            let name = std::str::from_utf8(r.take(len)?)
-                .map_err(|_| invalid(pos, "biome name is not UTF-8"))?;
-            let current = self.biome_ids.get(name).copied().unwrap_or_else(|| {
-                log::warn!(
-                    "Chunk {}, {}: unknown biome {name}, using the default biome",
-                    pos.x,
-                    pos.z
-                );
-                info.default_biome
-            });
-            remap.push((id, current));
-        }
+        let remap = self.read_biome_remap(&mut r, pos)?;
         let identity = remap.iter().all(|(old, new)| old == new);
-        let mut sections = Vec::with_capacity(count);
-        let mut palette = Vec::with_capacity(256);
-        // Records before version 3 hold 4³ noise biomes per section.
-        let mut old_noise = Vec::new();
-        for _ in 0..count {
-            // Block states in wire form; the summary is counted in the pass that validates them.
-            let bits = r.u8()?;
-            if bits > 16 {
-                return Err(invalid(pos, "invalid block bits"));
-            }
-            palette.clear();
-            let words = if bits == 0 {
-                palette.push(r.varint_u16()?);
-                0
-            } else {
-                if BlockStates::indirect_bits(bits) == Some(bits) {
-                    let len = r.varint()?;
-                    if len == 0 || len > 1 << bits {
-                        return Err(invalid(pos, "invalid block palette"));
-                    }
-                    for _ in 0..len {
-                        palette.push(r.varint_u16()?);
-                    }
-                }
-                bits::words_for(BlockStates::ENTRIES, bits)
-            };
-            let data = r.take(words * 8)?.as_chunks::<8>().0;
-            let biomes = if version >= 3 {
-                read_biomes::<BlockBiomes>(&mut r, &remap, identity, info.default_biome)?
-            } else {
-                old_noise.push(read_biomes::<Biomes>(
-                    &mut r,
-                    &remap,
-                    identity,
-                    info.default_biome,
-                )?);
-                PalettedContainer::new(info.default_biome)
-            };
-            let section = match ids {
-                None => Section::from_parts(bits, &palette, data, biomes),
-                Some(ids) => remap_section(pos, ids, bits, &mut palette, data, biomes)?,
-            }
-            .map_err(|e| invalid(pos, e))?;
-            sections.push(Arc::new(section));
-        }
-        let noise_biomes = if version < 3 {
-            Some(old_noise)
-        } else if r.u8()? == 1 {
-            let mut noise = Vec::with_capacity(count);
-            for _ in 0..count {
-                noise.push(read_biomes::<Biomes>(
-                    &mut r,
-                    &remap,
-                    identity,
-                    info.default_biome,
-                )?);
-            }
-            Some(noise)
-        } else {
-            None
+        let biome_ids = BiomeIds {
+            remap: &remap,
+            identity,
+            default_biome: info.default_biome,
         };
-        let mut light = ChunkLight::new(count);
-        for layer in 0..2 * (count + 2) {
-            let value = match r.u8()? {
-                LIGHT_ABSENT => LightNibbles::Absent,
-                LIGHT_UNIFORM => LightNibbles::Uniform(r.u8()? & 15),
-                LIGHT_DATA => {
-                    let data: [u8; NIBBLE_BYTES] = r.array()?;
-                    LightNibbles::Data(Arc::new(data))
-                }
-                _ => return Err(invalid(pos, "unknown light layer")),
-            };
-            if layer < count + 2 {
-                light.sky_mut()[layer] = value;
-            } else {
-                light.block_mut()[layer - count - 2] = value;
-            }
-        }
+        let (sections, old_noise) = read_sections(&mut r, pos, count, version, &biome_ids, ids)?;
+        let noise_biomes = read_noise_biomes(&mut r, count, version, old_noise, &biome_ids)?;
+        let light = read_light(&mut r, pos, count)?;
         let chunk = Chunk::from_stored(min_section, sections, light, stored);
 
         let entities = r.u32()? as usize;
@@ -402,28 +317,7 @@ impl OwnCodec {
                 nbt: Arc::from(r.take(len)?),
             });
         }
-        let mut ticks = [Vec::new(), Vec::new()];
-        for (fluids, list) in ticks.iter_mut().enumerate() {
-            let n = r.u32()? as usize;
-            list.reserve(n.min(65_536));
-            for _ in 0..n {
-                let tick = SavedTick {
-                    kind: r.u16()?,
-                    pos: r.pos()?,
-                    delay: r.i32()?,
-                    priority: (r.u8()?).cast_signed(),
-                };
-                // Ticks of blocks and fluids that are gone are dropped, as Vanilla does.
-                let kind = match ids {
-                    None => Some(tick.kind),
-                    Some(ids) if fluids == 1 => ids.fluid(tick.kind),
-                    Some(ids) => ids.block(tick.kind),
-                };
-                if let Some(kind) = kind {
-                    list.push(SavedTick { kind, ..tick });
-                }
-            }
-        }
+        let ticks = read_saved_ticks(&mut r, ids)?;
         let [block_ticks, fluid_ticks] = ticks;
         let n = r.u32()? as usize;
         let mut post_processing = Vec::with_capacity(n.min(65_536));
@@ -466,6 +360,173 @@ impl OwnCodec {
         }
         Ok(chunk)
     }
+
+    /// The biome names of a record: its ids and the current ids of their names.
+    #[inline]
+    fn read_biome_remap(&self, r: &mut Reader<'_>, pos: ChunkPos) -> io::Result<Vec<(u16, u16)>> {
+        let info = &self.info;
+        let mut remap: Vec<(u16, u16)> = Vec::new();
+        for _ in 0..r.u16()? {
+            let id = r.u16()?;
+            let len = usize::from(r.u16()?);
+            let name = std::str::from_utf8(r.take(len)?)
+                .map_err(|_| invalid(pos, "biome name is not UTF-8"))?;
+            let current = self.biome_ids.get(name).copied().unwrap_or_else(|| {
+                log::warn!(
+                    "Chunk {}, {}: unknown biome {name}, using the default biome",
+                    pos.x,
+                    pos.z
+                );
+                info.default_biome
+            });
+            remap.push((id, current));
+        }
+        Ok(remap)
+    }
+}
+
+/// The sections of a record and its noise biomes (records before version 3).
+type RecordSections = (Vec<Arc<Section>>, Vec<PalettedContainer<Biomes>>);
+
+/// The sections of a record, mapped to the current ids.
+#[inline]
+fn read_sections(
+    r: &mut Reader<'_>,
+    pos: ChunkPos,
+    count: usize,
+    version: u8,
+    biome_ids: &BiomeIds<'_>,
+    ids: Option<&IdRemap>,
+) -> io::Result<RecordSections> {
+    let mut sections = Vec::with_capacity(count);
+    let mut palette = Vec::with_capacity(256);
+    // Records before version 3 hold 4³ noise biomes per section.
+    let mut old_noise = Vec::new();
+    for _ in 0..count {
+        // Block states in wire form; the summary is counted in the pass that validates them.
+        let bits = r.u8()?;
+        if bits > 16 {
+            return Err(invalid(pos, "invalid block bits"));
+        }
+        palette.clear();
+        let words = if bits == 0 {
+            palette.push(r.varint_u16()?);
+            0
+        } else {
+            if BlockStates::indirect_bits(bits) == Some(bits) {
+                let len = r.varint()?;
+                if len == 0 || len > 1 << bits {
+                    return Err(invalid(pos, "invalid block palette"));
+                }
+                for _ in 0..len {
+                    palette.push(r.varint_u16()?);
+                }
+            }
+            bits::words_for(BlockStates::ENTRIES, bits)
+        };
+        let data = r.take(words * 8)?.as_chunks::<8>().0;
+        let biomes = if version >= 3 {
+            biome_ids.read::<BlockBiomes>(r)?
+        } else {
+            old_noise.push(biome_ids.read::<Biomes>(r)?);
+            PalettedContainer::new(biome_ids.default_biome)
+        };
+        let section = match ids {
+            None => Section::from_parts(bits, &palette, data, biomes),
+            Some(ids) => remap_section(pos, ids, bits, &mut palette, data, biomes)?,
+        }
+        .map_err(|e| invalid(pos, e))?;
+        sections.push(Arc::new(section));
+    }
+    Ok((sections, old_noise))
+}
+
+/// How the biome ids of a record map to the current ones.
+struct BiomeIds<'a> {
+    remap: &'a [(u16, u16)],
+    identity: bool,
+    default_biome: u16,
+}
+
+impl BiomeIds<'_> {
+    #[inline]
+    fn read<S: Strategy>(&self, r: &mut Reader<'_>) -> io::Result<PalettedContainer<S>> {
+        read_biomes::<S>(r, self.remap, self.identity, self.default_biome)
+    }
+}
+
+/// The noise biomes of a record: those of the sections in records before version 3, after the
+/// sections in later ones while the chunk keeps them.
+#[inline]
+fn read_noise_biomes(
+    r: &mut Reader<'_>,
+    count: usize,
+    version: u8,
+    old_noise: Vec<PalettedContainer<Biomes>>,
+    biome_ids: &BiomeIds<'_>,
+) -> io::Result<Option<Vec<PalettedContainer<Biomes>>>> {
+    if version < 3 {
+        return Ok(Some(old_noise));
+    }
+    if r.u8()? != 1 {
+        return Ok(None);
+    }
+    let mut noise = Vec::with_capacity(count);
+    for _ in 0..count {
+        noise.push(biome_ids.read::<Biomes>(r)?);
+    }
+    Ok(Some(noise))
+}
+
+/// The sky and block light layers of a record.
+#[inline]
+fn read_light(r: &mut Reader<'_>, pos: ChunkPos, count: usize) -> io::Result<ChunkLight> {
+    let mut light = ChunkLight::new(count);
+    for layer in 0..2 * (count + 2) {
+        let value = match r.u8()? {
+            LIGHT_ABSENT => LightNibbles::Absent,
+            LIGHT_UNIFORM => LightNibbles::Uniform(r.u8()? & 15),
+            LIGHT_DATA => {
+                let data: [u8; NIBBLE_BYTES] = r.array()?;
+                LightNibbles::Data(Arc::new(data))
+            }
+            _ => return Err(invalid(pos, "unknown light layer")),
+        };
+        if layer < count + 2 {
+            light.sky_mut()[layer] = value;
+        } else {
+            light.block_mut()[layer - count - 2] = value;
+        }
+    }
+    Ok(light)
+}
+
+/// The block and fluid ticks of a record, mapped to the current ids.
+#[inline]
+fn read_saved_ticks(r: &mut Reader<'_>, ids: Option<&IdRemap>) -> io::Result<[Vec<SavedTick>; 2]> {
+    let mut ticks = [Vec::new(), Vec::new()];
+    for (fluids, list) in ticks.iter_mut().enumerate() {
+        let n = r.u32()? as usize;
+        list.reserve(n.min(65_536));
+        for _ in 0..n {
+            let tick = SavedTick {
+                kind: r.u16()?,
+                pos: r.pos()?,
+                delay: r.i32()?,
+                priority: (r.u8()?).cast_signed(),
+            };
+            // Ticks of blocks and fluids that are gone are dropped, as Vanilla does.
+            let kind = match ids {
+                None => Some(tick.kind),
+                Some(ids) if fluids == 1 => ids.fluid(tick.kind),
+                Some(ids) => ids.block(tick.kind),
+            };
+            if let Some(kind) = kind {
+                list.push(SavedTick { kind, ..tick });
+            }
+        }
+    }
+    Ok(ticks)
 }
 
 /// A section whose block states in wire form (`bits`, `palette`, `data`) are ids of an older

@@ -36,6 +36,9 @@ use soulshale_data::version::DATA_VERSION;
 use soulshale_nbt::read::Cursor;
 use soulshale_nbt::{Budget, Compound, List, Tag, TagType};
 
+mod read_parts;
+use read_parts::{SectionTags, extra_bytes, read_heightmaps, unpack_post_processing};
+
 /// Oldest data version read: 1.20. Chunks of older versions than this server's are upgraded by
 /// [`crate::datafix`] when they load; older worlds are opened once in current Vanilla first.
 pub const OLDEST_DATA_VERSION: i32 = crate::datafix::OLDEST_DATA_VERSION;
@@ -81,6 +84,16 @@ const BIOME_PALETTE: u8 = 1;
 
 /// Decoded palette entries of one chunk by kind and payload bytes.
 type PaletteCache<'b> = FxHashMap<(u8, &'b [u8]), u16>;
+
+/// Where [`Codec::read_sections`] puts what it decodes besides light and unknown tags.
+struct SectionsOut<'a> {
+    sections: &'a mut [Arc<Section>],
+    /// The noise biomes of a chunk being generated (`noise_biomes`).
+    noise_biomes: &'a mut [Option<PalettedContainer<Biomes>>],
+    /// Set while the data version is not known yet: the error of the first section that does
+    /// not decode as the current format, which may be of an older version.
+    deferred_error: Option<&'a mut Option<io::Error>>,
+}
 
 /// The parts of one stored section.
 #[derive(Default)]
@@ -290,8 +303,10 @@ impl Codec {
         let mut section_error = None;
         // Entries of the extra compound, and of its section list (unknown section tags).
         let mut extra: Vec<u8> = Vec::new();
-        let mut section_tags: Vec<u8> = Vec::new();
-        let mut section_tag_count = 0i32;
+        let mut section_tags = SectionTags {
+            bytes: Vec::new(),
+            count: 0,
+        };
         let mut cache = FxHashMap::default();
 
         c.named_root()?;
@@ -314,77 +329,19 @@ impl Codec {
                 (b"isLightOn", _) => light_on = c.int(ty)? == Some(1),
                 (b"InhabitedTime", _) => inhabited_time = c.int(ty)?.unwrap_or(0),
                 (b"LastUpdate", _) => last_update = c.int(ty)?.unwrap_or(0),
-                (b"sections", TagType::List) => {
-                    let (element, n) = c.enter_list()?;
-                    for _ in 0..n {
-                        if element != TagType::Compound {
-                            c.skip(element)?;
-                            continue;
-                        }
-                        let section = match self.section(c, &mut cache, pos) {
-                            Err(ReadError::Io(e)) if upgrade => {
-                                section_error.get_or_insert(e);
-                                continue;
-                            }
-                            section => section?,
-                        };
-                        let Some(y) = section.y else { continue };
-                        let Some(light_index) = usize::try_from(y - i64::from(min_section) + 1)
-                            .ok()
-                            .filter(|&i| i <= count + 1)
-                        else {
-                            continue;
-                        };
-                        if let Some(layer) = section.block_light.and_then(|b| light_layer(b, false))
-                        {
-                            light.block_mut()[light_index] = layer;
-                        }
-                        if info.has_sky_light
-                            && let Some(layer) =
-                                section.sky_light.and_then(|b| light_layer(b, true))
-                        {
-                            light.sky_mut()[light_index] = layer;
-                        }
-                        if !section.unknown.is_empty() {
-                            section_tags.push(TagType::Byte.id());
-                            push_name(&mut section_tags, "Y");
-                            section_tags.push(y.to_le_bytes()[0]);
-                            section_tags.extend_from_slice(&section.unknown);
-                            section_tags.push(0);
-                            section_tag_count += 1;
-                        }
-                        let Some(index) = light_index.checked_sub(1).filter(|&i| i < count) else {
-                            continue;
-                        };
-                        if let Some(section) = section.section {
-                            sections[index] = Arc::new(section);
-                        }
-                        noise_biomes[index] = section.noise_biomes;
-                    }
-                    c.leave_list();
-                }
-                (b"Heightmaps", TagType::Compound) => {
-                    c.enter_compound()?;
-                    while let Some((ty, name)) = c.entry()? {
-                        let kind = match name {
-                            b"WORLD_SURFACE_WG" => HeightmapKind::WorldSurfaceWg,
-                            b"WORLD_SURFACE" => HeightmapKind::WorldSurface,
-                            b"OCEAN_FLOOR_WG" => HeightmapKind::OceanFloorWg,
-                            b"OCEAN_FLOOR" => HeightmapKind::OceanFloor,
-                            b"MOTION_BLOCKING" => HeightmapKind::MotionBlocking,
-                            b"MOTION_BLOCKING_NO_LEAVES" => HeightmapKind::MotionBlockingNoLeaves,
-                            _ => {
-                                c.skip(ty)?;
-                                continue;
-                            }
-                        };
-                        if ty == TagType::LongArray {
-                            heightmaps[usize::from(kind.id())] = c.array(ty)?;
-                        } else {
-                            c.skip(ty)?;
-                        }
-                    }
-                }
+                (b"sections", TagType::List) => self.read_sections(
+                    c,
+                    &mut cache,
+                    pos,
+                    &mut SectionsOut {
+                        sections: &mut sections,
+                        noise_biomes: &mut noise_biomes,
+                        deferred_error: upgrade.then_some(&mut section_error),
+                    },
+                    &mut light,
+                    &mut section_tags,
+                )?,
+                (b"Heightmaps", TagType::Compound) => read_heightmaps(c, &mut heightmaps)?,
                 (b"block_entities", TagType::List) => {
                     let (element, n) = c.enter_list()?;
                     for _ in 0..n {
@@ -447,54 +404,17 @@ impl Codec {
         };
         // `ChunkType.PROTOCHUNK`: its block entities are loaded pending.
         let block_entities_pending = status < ChunkStatus::Full;
-        let (status, biome_retrogen, retrogen) = biome_retrogen(status, retrogen, pos)?;
-        if let Some(Tag::Compound(retrogen)) = retrogen {
-            push_entry(&mut extra, "retrogen", &Tag::Compound(retrogen))?;
-        }
-        let noise_biomes = noise_biomes.iter().any(Option::is_some).then(|| {
-            noise_biomes
-                .into_iter()
-                .map(|n| n.unwrap_or_else(|| PalettedContainer::new(info.default_biome)))
-                .collect()
-        });
+        let (status, biome_retrogen) = retrogen_status(status, retrogen, pos, &mut extra)?;
+        let noise_biomes = stored_noise_biomes(noise_biomes, info);
         let stored = heightmaps.map(|raw| {
             raw.and_then(|raw| Heightmap::from_raw(info.height, raw.as_chunks::<8>().0))
         });
         let chunk = Chunk::from_stored(min_section, sections, light, stored);
 
-        let mut post_processing = Vec::new();
-        if let Some(Tag::List(list)) = &post_processing_tag {
-            for (index, section) in list.0.iter().enumerate() {
-                let Tag::List(offsets) = section else {
-                    continue;
-                };
-                let section_y = min_section + jcast::len(index);
-                for packed in offsets.0.iter().filter_map(Tag::as_i64) {
-                    // `ProtoChunk.unpackOffsetCoordinates`.
-                    let packed = jcast::l2i(packed);
-                    post_processing.push(BlockPos::new(
-                        pos.x * 16 + (packed & 15),
-                        section_y * 16 + (packed >> 4 & 15),
-                        pos.z * 16 + (packed >> 8 & 15),
-                    ));
-                }
-            }
-        }
+        let post_processing =
+            unpack_post_processing(post_processing_tag.as_ref(), pos, min_section);
 
-        if section_tag_count > 0 {
-            extra.push(TagType::List.id());
-            push_name(&mut extra, SECTION_TAGS);
-            extra.push(TagType::Compound.id());
-            extra.extend_from_slice(&section_tag_count.to_be_bytes());
-            extra.extend_from_slice(&section_tags);
-        }
-        let extra = (!extra.is_empty()).then(|| {
-            let mut bytes = Vec::with_capacity(extra.len() + 2);
-            bytes.push(TagType::Compound.id());
-            bytes.extend_from_slice(&extra);
-            bytes.push(0);
-            Arc::from(bytes)
-        });
+        let extra = extra_bytes(extra, &section_tags);
         let mut chunk = ProtoChunk {
             pos,
             status,
@@ -515,12 +435,73 @@ impl Codec {
             block_entities_pending,
             blending,
         };
-        if chunk.biome_retrogen {
-            // Until the world zooms them with the noise biomes around, the chunk's own.
-            let seed = soulshale_chunk::biome_zoom::obfuscate_seed(info.seed);
-            soulshale_chunk::biome_zoom::provisional(&mut chunk, seed);
-        }
+        provisional_biomes(&mut chunk, info);
         Ok(chunk)
+    }
+
+    /// The `sections` list of a chunk: its sections, their light and their other tags.
+    #[inline]
+    fn read_sections<'b>(
+        &self,
+        c: &mut Cursor<'_, 'b>,
+        cache: &mut PaletteCache<'b>,
+        pos: ChunkPos,
+        out: &mut SectionsOut<'_>,
+        light: &mut ChunkLight,
+        section_tags: &mut SectionTags,
+    ) -> Result<(), ReadError> {
+        let info = &self.info;
+        let min_section = info.min_y >> 4;
+        let count = (info.height / 16) as usize;
+        let (element, n) = c.enter_list()?;
+        for _ in 0..n {
+            if element != TagType::Compound {
+                c.skip(element)?;
+                continue;
+            }
+            let section = match self.section(c, cache, pos) {
+                Err(ReadError::Io(e)) => match out.deferred_error.as_deref_mut() {
+                    Some(first) => {
+                        first.get_or_insert(e);
+                        continue;
+                    }
+                    None => return Err(ReadError::Io(e)),
+                },
+                section => section?,
+            };
+            let Some(y) = section.y else { continue };
+            let Some(light_index) = usize::try_from(y - i64::from(min_section) + 1)
+                .ok()
+                .filter(|&i| i <= count + 1)
+            else {
+                continue;
+            };
+            if let Some(layer) = section.block_light.and_then(|b| light_layer(b, false)) {
+                light.block_mut()[light_index] = layer;
+            }
+            if info.has_sky_light
+                && let Some(layer) = section.sky_light.and_then(|b| light_layer(b, true))
+            {
+                light.sky_mut()[light_index] = layer;
+            }
+            if !section.unknown.is_empty() {
+                section_tags.bytes.push(TagType::Byte.id());
+                push_name(&mut section_tags.bytes, "Y");
+                section_tags.bytes.push(y.to_le_bytes()[0]);
+                section_tags.bytes.extend_from_slice(&section.unknown);
+                section_tags.bytes.push(0);
+                section_tags.count += 1;
+            }
+            let Some(index) = light_index.checked_sub(1).filter(|&i| i < count) else {
+                continue;
+            };
+            if let Some(section) = section.section {
+                out.sections[index] = Arc::new(section);
+            }
+            out.noise_biomes[index] = section.noise_biomes;
+        }
+        c.leave_list();
+        Ok(())
     }
 
     /// One compound of the `sections` list.
@@ -762,24 +743,7 @@ impl Codec {
         root.insert("xPos", chunk.pos.x);
         root.insert("yPos", min_section);
         root.insert("zPos", chunk.pos.z);
-        // A chunk still waiting for its biomes per block is stored like Vanilla's
-        // `MoveNoiseBiomesFix` leaves it: at `noise_biomes`, with the `biomes` step to run again.
-        if chunk.biome_retrogen && chunk.status > ChunkStatus::Biomes {
-            root.insert("status", ChunkStatus::Biomes.name());
-            let mut retrogen = match root.remove("retrogen") {
-                Some(Tag::Compound(retrogen)) => retrogen,
-                _ => Compound::new().with("target_status", chunk.status.name()),
-            };
-            let mut rerun = match retrogen.remove("statuses_to_rerun") {
-                Some(Tag::List(List(list))) => list,
-                _ => Vec::new(),
-            };
-            rerun.insert(0, Tag::from("minecraft:biomes"));
-            retrogen.insert("statuses_to_rerun", List(rerun));
-            root.insert("retrogen", retrogen);
-        } else {
-            root.insert("status", chunk.status.name());
-        }
+        write_status(&mut root, chunk);
         root.insert("InhabitedTime", chunk.inhabited_time);
         root.insert("LastUpdate", chunk.last_update);
         // Vanilla writes the flag only when set.
@@ -1045,6 +1009,64 @@ fn push_entry(extra: &mut Vec<u8>, name: &str, tag: &Tag) -> Result<(), ReadErro
         soulshale_nbt::write::write_named(name, compound, extra).map_err(nbt_err)?;
     }
     Ok(())
+}
+
+/// The status of a chunk being written. A chunk still waiting for its biomes per block is
+/// stored like Vanilla's `MoveNoiseBiomesFix` leaves it: at `noise_biomes`, with the `biomes`
+/// step to run again.
+fn write_status(root: &mut Compound, chunk: &ProtoChunk) {
+    if chunk.biome_retrogen && chunk.status > ChunkStatus::Biomes {
+        root.insert("status", ChunkStatus::Biomes.name());
+        let mut retrogen = match root.remove("retrogen") {
+            Some(Tag::Compound(retrogen)) => retrogen,
+            _ => Compound::new().with("target_status", chunk.status.name()),
+        };
+        let mut rerun = match retrogen.remove("statuses_to_rerun") {
+            Some(Tag::List(List(list))) => list,
+            _ => Vec::new(),
+        };
+        rerun.insert(0, Tag::from("minecraft:biomes"));
+        retrogen.insert("statuses_to_rerun", List(rerun));
+        root.insert("retrogen", retrogen);
+    } else {
+        root.insert("status", chunk.status.name());
+    }
+}
+
+/// [`biome_retrogen`], with the rest of `retrogen` kept in `extra`.
+fn retrogen_status(
+    status: ChunkStatus,
+    retrogen: Option<Tag>,
+    pos: ChunkPos,
+    extra: &mut Vec<u8>,
+) -> Result<(ChunkStatus, bool), ReadError> {
+    let (status, biome_retrogen, retrogen) = biome_retrogen(status, retrogen, pos)?;
+    if let Some(Tag::Compound(retrogen)) = retrogen {
+        push_entry(extra, "retrogen", &Tag::Compound(retrogen))?;
+    }
+    Ok((status, biome_retrogen))
+}
+
+/// The noise biomes of a chunk being generated, if any section stores them.
+fn stored_noise_biomes(
+    noise_biomes: Vec<Option<PalettedContainer<Biomes>>>,
+    info: &WorldInfo,
+) -> Option<Arc<[PalettedContainer<Biomes>]>> {
+    noise_biomes.iter().any(Option::is_some).then(|| {
+        noise_biomes
+            .into_iter()
+            .map(|n| n.unwrap_or_else(|| PalettedContainer::new(info.default_biome)))
+            .collect()
+    })
+}
+
+/// A chunk with biome retrogen keeps its own biomes until the world zooms them with the noise
+/// biomes around.
+fn provisional_biomes(chunk: &mut ProtoChunk, info: &WorldInfo) {
+    if chunk.biome_retrogen {
+        let seed = soulshale_chunk::biome_zoom::obfuscate_seed(info.seed);
+        soulshale_chunk::biome_zoom::provisional(chunk, seed);
+    }
 }
 
 /// The status of a chunk with Vanilla's `retrogen` (26.4's `MoveNoiseBiomesFix`): a chunk

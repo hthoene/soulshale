@@ -698,6 +698,27 @@ impl Connection {
                 self.chat.inbox().visibility = info.chat_visibility;
                 state.client = Some(info);
             }
+            ServerboundPlay::MoveVehicle(p) => {
+                let target = self.movement.vehicle_target(&p, ctx)?;
+                if self.movement.has_client_loaded() {
+                    self.vehicle.moved = Some((target.0, target.1, target.2, p.on_ground));
+                }
+            }
+            ServerboundPlay::PaddleBoat(p) => self.vehicle.paddles = (p.left, p.right),
+            other => self.handle_chat_entity_packet(other, state, chat, play)?,
+        }
+        Ok(())
+    }
+
+    /// The chat, input and entity interaction packets.
+    fn handle_chat_entity_packet(
+        &mut self,
+        packet: ServerboundPlay,
+        state: &mut PlayerState,
+        chat: ChatContext<'_>,
+        play: &mut PlayContext<'_>,
+    ) -> Result<(), Kick> {
+        match packet {
             ServerboundPlay::Chat(p) => {
                 let last_seen = self.apply_last_seen(p.last_seen, chat)?;
                 if self.accept_chat(&p.message, false)? {
@@ -822,13 +843,20 @@ impl Connection {
                     }
                 }
             }
-            ServerboundPlay::MoveVehicle(p) => {
-                let target = self.movement.vehicle_target(&p, ctx)?;
-                if self.movement.has_client_loaded() {
-                    self.vehicle.moved = Some((target.0, target.1, target.2, p.on_ground));
-                }
-            }
-            ServerboundPlay::PaddleBoat(p) => self.vehicle.paddles = (p.left, p.right),
+            other => self.handle_use_packet(other, state, chat, play)?,
+        }
+        Ok(())
+    }
+
+    /// The player command, block action, item use, punch and held slot packets.
+    fn handle_use_packet(
+        &mut self,
+        packet: ServerboundPlay,
+        state: &mut PlayerState,
+        chat: ChatContext<'_>,
+        play: &mut PlayContext<'_>,
+    ) -> Result<(), Kick> {
+        match packet {
             ServerboundPlay::PlayerCommand(p) => {
                 if self.movement.has_client_loaded() {
                     match p.action {
@@ -871,86 +899,7 @@ impl Connection {
                     self.handle_player_action(&p, play);
                 }
             }
-            ServerboundPlay::UseItemOn(p) => {
-                if self.movement.has_client_loaded() {
-                    let stack = match p.hand {
-                        Hand::MainHand => play.inventory.selected_item(),
-                        Hand::OffHand => play
-                            .inventory
-                            .equipment(crate::item::EquipmentSlot::OffHand),
-                    };
-                    let name = crate::item::item_id(stack).name();
-                    let entity_item = crate::player::item_use::uses_entities_on_block(stack);
-                    let at = BlockPos::new(p.pos.x, p.pos.y, p.pos.z);
-                    let placed = at.relative(crate::player::play::direction_wrapped(p.face));
-                    // Lecterns that held a book before the use: their book is not one the use
-                    // put there, so it is not resolved for this player.
-                    let mut had_book = |pos: BlockPos| {
-                        play.level.level_mut().is_some_and(|level| {
-                            matches!(level.block_entity(pos),
-                                Some(crate::level::BlockEntity::Lectern(l)) if !l.book.is_empty())
-                        })
-                    };
-                    let before = match name {
-                        "minecraft:written_book" | "minecraft:lectern" => {
-                            [had_book(at), had_book(placed)]
-                        }
-                        _ => [false; 2],
-                    };
-                    self.play.use_item_on(play, &p, self.sink.as_ref());
-                    // `LecternBlockEntity.setBook` resolves a written book for the player.
-                    if name == "minecraft:written_book"
-                        && !before[0]
-                        && let Some(level) = play.level.level_mut()
-                        && let Some(crate::level::BlockEntity::Lectern(l)) = level.block_entity(at)
-                        && crate::book::needs_resolving(&l.book)
-                    {
-                        self.chat.requests.push(ChatRequest::ResolveLecternBook(at));
-                    }
-                    if name == "minecraft:lectern"
-                        && let Some(level) = play.level.level_mut()
-                    {
-                        for (pos, had) in [(at, before[0]), (placed, before[1])] {
-                            if !had
-                                && let Some(crate::level::BlockEntity::Lectern(l)) =
-                                    level.block_entity(pos)
-                                && crate::book::needs_resolving(&l.book)
-                            {
-                                self.chat
-                                    .requests
-                                    .push(ChatRequest::ResolvePlacedLecternBook(pos));
-                                break;
-                            }
-                        }
-                    }
-                    if let Some(fence) = self.play.bind_fence.take()
-                        && self.entity_actions.len() < 16
-                    {
-                        self.entity_actions.push(EntityAction::BindToFence(fence));
-                    }
-                    if let Some(hand) = self.play.start_using.take()
-                        && self.entity_actions.len() < 16
-                    {
-                        self.entity_actions
-                            .push(EntityAction::StartUsing(hand, play.inventory.selected));
-                    }
-                    if entity_item && self.play.entity_item_use && self.entity_actions.len() < 16 {
-                        let pos = soulshale_base::BlockPos::new(p.pos.x, p.pos.y, p.pos.z);
-                        self.entity_actions.push(EntityAction::UseItemOn {
-                            hand: p.hand,
-                            pos,
-                            face: crate::player::play::direction_wrapped(p.face),
-                            location: Vec3::new(
-                                f64::from(pos.x) + f64::from(p.cursor_x),
-                                f64::from(pos.y) + f64::from(p.cursor_y),
-                                f64::from(pos.z) + f64::from(p.cursor_z),
-                            ),
-                            op: play.actor.permission_level > 0,
-                            slot: play.inventory.selected,
-                        });
-                    }
-                }
-            }
+            ServerboundPlay::UseItemOn(p) => self.use_item_on_packet(&p, play),
             ServerboundPlay::UseItem(p) => {
                 if self.movement.has_client_loaded() {
                     // `handleUseItem`: a held item turns the player to the packet's rotation
@@ -1001,46 +950,21 @@ impl Connection {
                     self.entity_actions.push(EntityAction::Punch);
                 }
             }
-            ServerboundPlay::SetCarriedItem(p) => match usize::try_from(p.slot) {
-                Ok(slot) if slot < crate::inventory::HOTBAR => {
-                    // Bukkit's `PlayerItemHeldEvent` (as Paper, not for the same slot):
-                    // cancelled, the client goes back.
-                    let old = play.inventory.selected;
-                    let cancelled = slot != old
-                        && super::player_event(
-                            play.hooks,
-                            play.hook_world(),
-                            soulshale_abi::events::event::PLAYER_ITEM_HELD,
-                            play.actor.uuid,
-                            |e| {
-                                e.value = i64::try_from(slot).unwrap_or(0);
-                                e.extra = i64::try_from(old).unwrap_or(0);
-                            },
-                        )
-                        .is_some_and(|e| e.cancelled);
-                    if cancelled {
-                        sink.send(&SetHeldSlot {
-                            slot: i32::try_from(old).unwrap_or(0),
-                        });
-                    } else {
-                        // `handleSetCarriedItem`: another slot stops a main hand use; the stop
-                        // is never dropped (at most one past the bound).
-                        if slot != old
-                            && (self.entity_actions.len() < 16
-                                || !matches!(
-                                    self.entity_actions.last(),
-                                    Some(EntityAction::StopUsing { .. })
-                                ))
-                        {
-                            self.entity_actions.push(EntityAction::StopUsing {
-                                main_hand_only: true,
-                            });
-                        }
-                        play.inventory.selected = slot;
-                    }
-                }
-                _ => log::warn!("{} tried to set an invalid carried item", chat.name),
-            },
+            ServerboundPlay::SetCarriedItem(p) => self.set_carried_item(&p, chat, play),
+            other => self.handle_container_packet(other, state, chat, play)?,
+        }
+        Ok(())
+    }
+
+    /// The inventory, container, recipe book and book packets.
+    fn handle_container_packet(
+        &mut self,
+        packet: ServerboundPlay,
+        state: &mut PlayerState,
+        chat: ChatContext<'_>,
+        play: &mut PlayContext<'_>,
+    ) -> Result<(), Kick> {
+        match packet {
             ServerboundPlay::SetCreativeModeSlot(p) => self.creative_slot(p.slot, p.item, play),
             ServerboundPlay::ContainerClick(p) => self.container_click(&p, play),
             ServerboundPlay::PlaceRecipe(p) => self.place_recipe(&p, play),
@@ -1055,44 +979,7 @@ impl Connection {
                 }
                 Self::recipe_book_settings_event(play, p.book_type, p.open, p.filtering);
             }
-            ServerboundPlay::ContainerClose(_) => {
-                // `doCloseContainer`: whatever menu is open (Vanilla does not check the id).
-                let infinite = play.actor.game_mode == soulshale_config::GameMode::Creative;
-                if play.inventory.container.is_some() {
-                    let who = crate::menu::container::Opener {
-                        spectator: play.actor.game_mode == soulshale_config::GameMode::Spectator,
-                        infinite,
-                        disconnected: false,
-                    };
-                    if let Some(level) = play.level.level_mut() {
-                        crate::menu::container::close(play.inventory, level, who, play.drops, None);
-                    }
-                } else {
-                    // Bukkit's `InventoryCloseEvent` of the player's own inventory.
-                    if let Some(level) = play.level.level_mut()
-                        && let Some(hooks) =
-                            level.hooks_for(soulshale_abi::events::event::INVENTORY_CLOSE)
-                    {
-                        let uuid = play.actor.uuid;
-                        let mut ev = crate::hooks::Event {
-                            entity: uuid,
-                            key: "minecraft:inventory".to_owned(),
-                            flags: soulshale_abi::events::menu_flag::CLIENT,
-                            ..crate::hooks::Event::new(
-                                soulshale_abi::events::event::INVENTORY_CLOSE,
-                            )
-                        };
-                        let world = crate::hooks::HookWorld {
-                            player: Some((uuid, &*play.inventory)),
-                            attributes: None,
-                            ..crate::hooks::HookWorld::of(level)
-                        };
-                        hooks.event(world, &mut ev);
-                    }
-                    play.inventory.close(infinite, play.drops);
-                }
-                play.slot_changes();
-            }
+            ServerboundPlay::ContainerClose(_) => close_container(play),
             ServerboundPlay::PickItemFromBlock(p) => {
                 self.pick_item_from_block(p.pos, p.include_data, play);
             }
@@ -1142,6 +1029,20 @@ impl Connection {
             ServerboundPlay::ContainerSlotStateChanged(p) => {
                 self.container_slot_state(p.slot_id, p.container_id, p.new_state, play);
             }
+            other => self.handle_technical_packet(other, state, play)?,
+        }
+        Ok(())
+    }
+
+    /// The sign, game master block, abilities and admin packets.
+    fn handle_technical_packet(
+        &mut self,
+        packet: ServerboundPlay,
+        state: &mut PlayerState,
+        play: &mut PlayContext<'_>,
+    ) -> Result<(), Kick> {
+        let sink = self.sink.as_ref();
+        match packet {
             ServerboundPlay::SignUpdate(p) => {
                 // `handleSignUpdate`: the editing player sets one side of a loaded sign.
                 let pos = BlockPos::new(p.pos.x, p.pos.y, p.pos.z);
@@ -1225,6 +1126,18 @@ impl Connection {
             ServerboundPlay::TeleportToEntity(p) => {
                 self.admin(AdminRequest::TeleportToEntity(p.uuid.0));
             }
+            other => self.handle_other_packet(other, play)?,
+        }
+        Ok(())
+    }
+
+    /// The debug, configuration, resource pack, payload, cookie and click packets.
+    fn handle_other_packet(
+        &mut self,
+        packet: ServerboundPlay,
+        play: &mut PlayContext<'_>,
+    ) -> Result<(), Kick> {
+        match packet {
             // `handleDebugSubscriptionRequest`: unknown ids are a decode error in Vanilla.
             ServerboundPlay::DebugSubscriptionRequest(p) => {
                 let mut mask = 0u32;
@@ -1283,14 +1196,213 @@ impl Connection {
             }
             // Keep-alives and ping requests are answered by the network task; custom payloads
             // and pongs are no-ops in Vanilla.
-            ServerboundPlay::CustomPayload(_)
-            | ServerboundPlay::KeepAlive(_)
-            | ServerboundPlay::PingRequest(_)
-            | ServerboundPlay::Pong(_)
-            | ServerboundPlay::Unhandled { .. } => {}
+            ServerboundPlay::AcceptTeleportation(_) | ServerboundPlay::Attack(_) => {}
+            ServerboundPlay::Interact(_) | ServerboundPlay::MoveVehicle(_) => {}
+            ServerboundPlay::PaddleBoat(_) | ServerboundPlay::SpectatorAction(_) => {}
+            ServerboundPlay::ContainerClick(_) | ServerboundPlay::ContainerClose(_) => {}
+            ServerboundPlay::ContainerButtonClick(_) => {}
+            ServerboundPlay::ContainerSlotStateChanged(_) | ServerboundPlay::RenameItem(_) => {}
+            ServerboundPlay::SelectTrade(_) | ServerboundPlay::SetBeacon(_) => {}
+            ServerboundPlay::SignUpdate(_) | ServerboundPlay::PlaceRecipe(_) => {}
+            ServerboundPlay::RecipeBookSeenRecipe(_) => {}
+            ServerboundPlay::RecipeBookChangeSettings(_) => {}
+            ServerboundPlay::PickItemFromBlock(_) | ServerboundPlay::PlayerAction(_) => {}
+            ServerboundPlay::Punch(_) | ServerboundPlay::SetCarriedItem(_) => {}
+            ServerboundPlay::SetCreativeModeSlot(_) | ServerboundPlay::UseItem(_) => {}
+            ServerboundPlay::UseItemOn(_) | ServerboundPlay::Chat(_) => {}
+            ServerboundPlay::ChatAck(_) | ServerboundPlay::ChatCommand(_) => {}
+            ServerboundPlay::ChatCommandSigned(_) | ServerboundPlay::ChatSessionUpdate(_) => {}
+            ServerboundPlay::CommandSuggestion(_) | ServerboundPlay::ClientCommand(_) => {}
+            ServerboundPlay::ChunkBatchReceived(_) | ServerboundPlay::ClientInformation(_) => {}
+            ServerboundPlay::ClientTickEnd(_) | ServerboundPlay::CustomPayload(_) => {}
+            ServerboundPlay::KeepAlive(_) | ServerboundPlay::MovePlayerPos(_) => {}
+            ServerboundPlay::MovePlayerPosRot(_) | ServerboundPlay::MovePlayerRot(_) => {}
+            ServerboundPlay::MovePlayerStatusOnly(_) | ServerboundPlay::PlayerCommand(_) => {}
+            ServerboundPlay::PlayerInput(_) | ServerboundPlay::PingRequest(_) => {}
+            ServerboundPlay::PlayerLoaded(_) | ServerboundPlay::Pong(_) => {}
+            ServerboundPlay::SeenAdvancements(_) | ServerboundPlay::SetCommandBlock(_) => {}
+            ServerboundPlay::SetCommandMinecart(_) | ServerboundPlay::SetStructureBlock(_) => {}
+            ServerboundPlay::SetJigsawBlock(_) | ServerboundPlay::JigsawGenerate(_) => {}
+            ServerboundPlay::SetTestBlock(_) | ServerboundPlay::TestInstanceBlockAction(_) => {}
+            ServerboundPlay::EditBook(_) | ServerboundPlay::SelectBundleItem(_) => {}
+            ServerboundPlay::PickItemFromEntity(_) | ServerboundPlay::PlayerAbilities(_) => {}
+            ServerboundPlay::ChangeDifficulty(_) | ServerboundPlay::LockDifficulty(_) => {}
+            ServerboundPlay::ChangeGameMode(_) | ServerboundPlay::SetGameRule(_) => {}
+            ServerboundPlay::BlockEntityTagQuery(_) | ServerboundPlay::EntityTagQuery(_) => {}
+            ServerboundPlay::TeleportToEntity(_) | ServerboundPlay::Unhandled { .. } => {}
         }
         Ok(())
     }
+
+    /// `handleUseItemOn`: the use, then the lecterns' books and the entity actions it leaves.
+    fn use_item_on_packet(
+        &mut self,
+        p: &soulshale_protocol::packets::play::serverbound::UseItemOn,
+        play: &mut PlayContext<'_>,
+    ) {
+        if self.movement.has_client_loaded() {
+            let stack = match p.hand {
+                Hand::MainHand => play.inventory.selected_item(),
+                Hand::OffHand => play
+                    .inventory
+                    .equipment(crate::item::EquipmentSlot::OffHand),
+            };
+            let name = crate::item::item_id(stack).name();
+            let entity_item = crate::player::item_use::uses_entities_on_block(stack);
+            let at = BlockPos::new(p.pos.x, p.pos.y, p.pos.z);
+            let placed = at.relative(crate::player::play::direction_wrapped(p.face));
+            // Lecterns that held a book before the use: their book is not one the use
+            // put there, so it is not resolved for this player.
+            let mut had_book = |pos: BlockPos| {
+                play.level.level_mut().is_some_and(|level| {
+                    matches!(level.block_entity(pos),
+                        Some(crate::level::BlockEntity::Lectern(l)) if !l.book.is_empty())
+                })
+            };
+            let before = match name {
+                "minecraft:written_book" | "minecraft:lectern" => [had_book(at), had_book(placed)],
+                _ => [false; 2],
+            };
+            self.play.use_item_on(play, p, self.sink.as_ref());
+            // `LecternBlockEntity.setBook` resolves a written book for the player.
+            if name == "minecraft:written_book"
+                && !before[0]
+                && let Some(level) = play.level.level_mut()
+                && let Some(crate::level::BlockEntity::Lectern(l)) = level.block_entity(at)
+                && crate::book::needs_resolving(&l.book)
+            {
+                self.chat.requests.push(ChatRequest::ResolveLecternBook(at));
+            }
+            if name == "minecraft:lectern"
+                && let Some(level) = play.level.level_mut()
+            {
+                for (pos, had) in [(at, before[0]), (placed, before[1])] {
+                    if !had
+                        && let Some(crate::level::BlockEntity::Lectern(l)) = level.block_entity(pos)
+                        && crate::book::needs_resolving(&l.book)
+                    {
+                        self.chat
+                            .requests
+                            .push(ChatRequest::ResolvePlacedLecternBook(pos));
+                        break;
+                    }
+                }
+            }
+            if let Some(fence) = self.play.bind_fence.take()
+                && self.entity_actions.len() < 16
+            {
+                self.entity_actions.push(EntityAction::BindToFence(fence));
+            }
+            if let Some(hand) = self.play.start_using.take()
+                && self.entity_actions.len() < 16
+            {
+                self.entity_actions
+                    .push(EntityAction::StartUsing(hand, play.inventory.selected));
+            }
+            if entity_item && self.play.entity_item_use && self.entity_actions.len() < 16 {
+                let pos = soulshale_base::BlockPos::new(p.pos.x, p.pos.y, p.pos.z);
+                self.entity_actions.push(EntityAction::UseItemOn {
+                    hand: p.hand,
+                    pos,
+                    face: crate::player::play::direction_wrapped(p.face),
+                    location: Vec3::new(
+                        f64::from(pos.x) + f64::from(p.cursor_x),
+                        f64::from(pos.y) + f64::from(p.cursor_y),
+                        f64::from(pos.z) + f64::from(p.cursor_z),
+                    ),
+                    op: play.actor.permission_level > 0,
+                    slot: play.inventory.selected,
+                });
+            }
+        }
+    }
+
+    /// `handleSetCarriedItem`.
+    fn set_carried_item(
+        &mut self,
+        p: &soulshale_protocol::packets::play::serverbound::SetCarriedItem,
+        chat: ChatContext<'_>,
+        play: &mut PlayContext<'_>,
+    ) {
+        let sink = self.sink.as_ref();
+        match usize::try_from(p.slot) {
+            Ok(slot) if slot < crate::inventory::HOTBAR => {
+                // Bukkit's `PlayerItemHeldEvent` (as Paper, not for the same slot):
+                // cancelled, the client goes back.
+                let old = play.inventory.selected;
+                let cancelled = slot != old
+                    && super::player_event(
+                        play.hooks,
+                        play.hook_world(),
+                        soulshale_abi::events::event::PLAYER_ITEM_HELD,
+                        play.actor.uuid,
+                        |e| {
+                            e.value = i64::try_from(slot).unwrap_or(0);
+                            e.extra = i64::try_from(old).unwrap_or(0);
+                        },
+                    )
+                    .is_some_and(|e| e.cancelled);
+                if cancelled {
+                    sink.send(&SetHeldSlot {
+                        slot: i32::try_from(old).unwrap_or(0),
+                    });
+                } else {
+                    // `handleSetCarriedItem`: another slot stops a main hand use; the stop
+                    // is never dropped (at most one past the bound).
+                    if slot != old
+                        && (self.entity_actions.len() < 16
+                            || !matches!(
+                                self.entity_actions.last(),
+                                Some(EntityAction::StopUsing { .. })
+                            ))
+                    {
+                        self.entity_actions.push(EntityAction::StopUsing {
+                            main_hand_only: true,
+                        });
+                    }
+                    play.inventory.selected = slot;
+                }
+            }
+            _ => log::warn!("{} tried to set an invalid carried item", chat.name),
+        }
+    }
+}
+
+/// `handleContainerClose`.
+fn close_container(play: &mut PlayContext<'_>) {
+    // `doCloseContainer`: whatever menu is open (Vanilla does not check the id).
+    let infinite = play.actor.game_mode == soulshale_config::GameMode::Creative;
+    if play.inventory.container.is_some() {
+        let who = crate::menu::container::Opener {
+            spectator: play.actor.game_mode == soulshale_config::GameMode::Spectator,
+            infinite,
+            disconnected: false,
+        };
+        if let Some(level) = play.level.level_mut() {
+            crate::menu::container::close(play.inventory, level, who, play.drops, None);
+        }
+    } else {
+        // Bukkit's `InventoryCloseEvent` of the player's own inventory.
+        if let Some(level) = play.level.level_mut()
+            && let Some(hooks) = level.hooks_for(soulshale_abi::events::event::INVENTORY_CLOSE)
+        {
+            let uuid = play.actor.uuid;
+            let mut ev = crate::hooks::Event {
+                entity: uuid,
+                key: "minecraft:inventory".to_owned(),
+                flags: soulshale_abi::events::menu_flag::CLIENT,
+                ..crate::hooks::Event::new(soulshale_abi::events::event::INVENTORY_CLOSE)
+            };
+            let world = crate::hooks::HookWorld {
+                player: Some((uuid, &*play.inventory)),
+                attributes: None,
+                ..crate::hooks::HookWorld::of(level)
+            };
+            hooks.event(world, &mut ev);
+        }
+        play.inventory.close(infinite, play.drops);
+    }
+    play.slot_changes();
 }
 
 /// `multiplayer.disconnect.chat_validation_failed`.

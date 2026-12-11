@@ -237,7 +237,7 @@ pub fn has_packages(dir: &Path) -> bool {
 }
 
 /// The Paper and Spigot plugins in `dir`: `*.jar` files with a `plugin.yml` or
-/// `paper-plugin.yml`, sorted. The Bukkit layer (a package) loads them.
+/// `paper-plugin.yml`, sorted. The Open Bukkit Layer (a package) loads them.
 pub fn bukkit_jars(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
@@ -497,7 +497,7 @@ pub(crate) fn validate(info: &Built, manifest: &Manifest, data_version: i32) -> 
         );
     }
     // SAFETY: the plugin's strings are static.
-    let target = unsafe { crate::context::str(info.target) };
+    let target = unsafe { info.target.to_str() }.unwrap_or_default();
     if target != TARGET {
         return Err(format!("built for {target}, this server runs on {TARGET}"));
     }

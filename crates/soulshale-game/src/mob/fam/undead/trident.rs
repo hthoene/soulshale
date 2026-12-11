@@ -78,6 +78,123 @@ fn sound(t: &mut MissileTick<'_, '_>, pos: Vec3, s: &str, volume: f32, pitch: f3
     );
 }
 
+/// The owner a loyal trident returns to (`getOwner()`): whether it is alive (and no
+/// spectator), its eyes, its width and whether it is a player.
+fn returns_to(
+    t: &MissileTick<'_, '_>,
+    d: &MissileData,
+    owner: Option<EntityId>,
+) -> Option<(bool, Vec3, f64, bool)> {
+    match owner {
+        Some(o) => t.ents.store.get(o).map(|oe| {
+            // `isAcceptibleReturnOwner`: alive, and no spectator.
+            let alive = t.ents.mob(o).is_some_and(crate::mob::MobData::is_alive)
+                || t.ents
+                    .player(o)
+                    .is_some_and(|p| !p.survival.is_dead_or_dying() && !p.unseen());
+            let eye_height = crate::mob::missile::eye_height(t.ents, o);
+            let eye = Vec3::new(oe.pos().x, oe.pos().y + eye_height, oe.pos().z);
+            let player = t.ents.player(o).is_some();
+            (alive, eye, f64::from(oe.dims().width), player)
+        }),
+        None => d
+            .owner_uuid
+            .and_then(|u| t.ents.elsewhere.find(u))
+            .map(|r| (r.alive && !r.spectator, r.eye, 0.0, true)),
+    }
+}
+
+/// `spawnAtLocation(getPickupItem(), 0.1)` of a trident whose owner is gone.
+fn drop_pickup_item(t: &mut MissileTick<'_, '_>, d: &MissileData, pos: Vec3) {
+    let (uuid, y_rot, velocity, item_random) = crate::mob::new_item_entity();
+    t.env.out.push(crate::survival::Effect::DropItem {
+        random: item_random,
+        uuid,
+        pos: Vec3::new(pos.x, pos.y + 0.1, pos.z),
+        velocity,
+        y_rot,
+        pickup_delay: 10,
+        stack: d.item.clone(),
+    });
+}
+
+/// A trident in the ground: falls out when its block changed, else counts the ticks in the
+/// ground and despawns. The new velocity.
+fn tick_in_ground(
+    t: &mut MissileTick<'_, '_>,
+    d: &mut MissileData,
+    own: &mut soulshale_base::random::LegacyRandom,
+    (pos, state): (Vec3, BlockState),
+    loyalty: i32,
+    mut velocity: Vec3,
+) -> Vec3 {
+    let last = u16::try_from(d.ints[1] - 1).ok().map(BlockState);
+    let probe = Aabb::new(pos.x, pos.y, pos.z, pos.x, pos.y, pos.z).inflate(0.06, 0.06, 0.06);
+    if last != Some(state) && physics::no_collision(&t.level.view(), &probe, &mut t.cx.boxes) {
+        d.in_ground = false;
+        let r = own;
+        velocity = velocity.multiply(
+            f64::from(r.next_float() * 0.2),
+            f64::from(r.next_float() * 0.2),
+            f64::from(r.next_float() * 0.2),
+        );
+        d.ints[0] = 0;
+    } else {
+        let ticks = in_ground_time(d) + 1;
+        set_in_ground_time(d, ticks);
+        // `tickDespawn`: tridents that return to their owner stay.
+        if d.pickup != 1 || loyalty <= 0 {
+            d.ints[0] += 1;
+            if d.ints[0] >= 1200 {
+                d.removed = true;
+            }
+        }
+    }
+    velocity
+}
+
+/// A trident flying with `velocity` hits the block at `hit_pos` at `at`
+/// (`AbstractArrow.onHitBlock`) and sticks in it; its new position.
+fn hit_block(
+    t: &mut MissileTick<'_, '_>,
+    d: &mut MissileData,
+    own: &mut soulshale_base::random::LegacyRandom,
+    (hit_pos, at): (BlockPos, Vec3),
+    velocity: Vec3,
+) -> Vec3 {
+    let id = t.id;
+    let sign = |v: f64| {
+        if v > 0.0 {
+            1.0
+        } else if v < 0.0 {
+            -1.0
+        } else {
+            0.0
+        }
+    };
+    let offset =
+        Vec3::new(sign(velocity.x), sign(velocity.y), sign(velocity.z)) * f64::from(0.05_f32);
+    let pos = at - offset;
+    let speed = velocity.length();
+    d.ints[1] = i32::from(t.level.block(hit_pos).0) + 1;
+    crate::mob::missile::hit_block_at_speed(t.level, t.cx, id, hit_pos, at, speed);
+    // `AbstractArrow.onHitBlock`: the enchantment effects, the hit ground sound
+    // (`entity.arrow.hit` from the second landing on), the shake.
+    hit_block_effects(t, d, hit_pos, at);
+    d.in_ground = true;
+    let pitch = 1.2 / (own.next_float() * 0.2 + 0.9);
+    let ground_sound = if d.arrow_hit_sound {
+        "minecraft:entity.arrow.hit"
+    } else {
+        "minecraft:item.trident.hit_ground"
+    };
+    sound(t, pos, ground_sound, 1.0, pitch);
+    d.shake = 7;
+    d.arrow_hit_sound = true;
+    crate::mob::missile::land_event(t.env.out, t.level, id, d.owner, Some(hit_pos), at);
+    pos
+}
+
 /// `ThrownTrident.tick` with `AbstractArrow.tick`. The trident's own random (`random_state`)
 /// draws the factors of a fall out of the ground, the turn after it hit an entity and the
 /// pitch of the hit ground sound; everything else draws from the level random.
@@ -109,40 +226,14 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
     let owner = d.owner.filter(|&o| t.ents.store.contains(o));
     // `getOwner()`: the owner here, else a player owner in another world
     // (`getPlayerInAnyDimension`).
-    let returns_to = match owner {
-        Some(o) => t.ents.store.get(o).map(|oe| {
-            // `isAcceptibleReturnOwner`: alive, and no spectator.
-            let alive = t.ents.mob(o).is_some_and(crate::mob::MobData::is_alive)
-                || t.ents
-                    .player(o)
-                    .is_some_and(|p| !p.survival.is_dead_or_dying() && !p.unseen());
-            let eye_height = crate::mob::missile::eye_height(t.ents, o);
-            let eye = Vec3::new(oe.pos().x, oe.pos().y + eye_height, oe.pos().z);
-            let player = t.ents.player(o).is_some();
-            (alive, eye, f64::from(oe.dims().width), player)
-        }),
-        None => d
-            .owner_uuid
-            .and_then(|u| t.ents.elsewhere.find(u))
-            .map(|r| (r.alive && !r.spectator, r.eye, 0.0, true)),
-    };
+    let returns_to = returns_to(t, &d, owner);
     if loyalty > 0
         && d.ints[2] & (DEALT | RETURNING) != 0
         && let Some((alive, eye, width, player)) = returns_to
     {
         if !alive {
             if d.pickup == 1 {
-                // `spawnAtLocation(getPickupItem(), 0.1)`.
-                let (uuid, y_rot, velocity, item_random) = crate::mob::new_item_entity();
-                t.env.out.push(crate::survival::Effect::DropItem {
-                    random: item_random,
-                    uuid,
-                    pos: Vec3::new(pos.x, pos.y + 0.1, pos.z),
-                    velocity,
-                    y_rot,
-                    pickup_delay: 10,
-                    stack: d.item.clone(),
-                });
+                drop_pickup_item(t, &d, pos);
             }
             d.removed = true;
         } else if !player && pos.distance_to_sqr(eye).sqrt() < width + 1.0 {
@@ -172,28 +263,7 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
     }
     d.shake = d.shake.saturating_sub(1);
     if d.in_ground && !no_physics {
-        let last = u16::try_from(d.ints[1] - 1).ok().map(BlockState);
-        let probe = Aabb::new(pos.x, pos.y, pos.z, pos.x, pos.y, pos.z).inflate(0.06, 0.06, 0.06);
-        if last != Some(state) && physics::no_collision(&t.level.view(), &probe, &mut t.cx.boxes) {
-            d.in_ground = false;
-            let r = &mut own;
-            velocity = velocity.multiply(
-                f64::from(r.next_float() * 0.2),
-                f64::from(r.next_float() * 0.2),
-                f64::from(r.next_float() * 0.2),
-            );
-            d.ints[0] = 0;
-        } else {
-            let ticks = in_ground_time(&d) + 1;
-            set_in_ground_time(&mut d, ticks);
-            // `tickDespawn`: tridents that return to their owner stay.
-            if d.pickup != 1 || loyalty <= 0 {
-                d.ints[0] += 1;
-                if d.ints[0] >= 1200 {
-                    d.removed = true;
-                }
-            }
-        }
+        velocity = tick_in_ground(t, &mut d, &mut own, (pos, state), loyalty, velocity);
     } else {
         set_in_ground_time(&mut d, 0);
         // A returning trident comes back handle first.
@@ -257,36 +327,8 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
                 }
                 crate::mob::missile::land_event(t.env.out, t.level, id, d.owner, None, hit);
             } else if let Some((hit_pos, at)) = block_hit {
-                let sign = |v: f64| {
-                    if v > 0.0 {
-                        1.0
-                    } else if v < 0.0 {
-                        -1.0
-                    } else {
-                        0.0
-                    }
-                };
-                let offset = Vec3::new(sign(velocity.x), sign(velocity.y), sign(velocity.z))
-                    * f64::from(0.05_f32);
-                pos = at - offset;
-                let speed = velocity.length();
+                pos = hit_block(t, &mut d, &mut own, (hit_pos, at), velocity);
                 velocity = Vec3::ZERO;
-                d.ints[1] = i32::from(t.level.block(hit_pos).0) + 1;
-                crate::mob::missile::hit_block_at_speed(t.level, t.cx, id, hit_pos, at, speed);
-                // `AbstractArrow.onHitBlock`: the enchantment effects, the hit ground sound
-                // (`entity.arrow.hit` from the second landing on), the shake.
-                hit_block_effects(t, &d, hit_pos, at);
-                d.in_ground = true;
-                let pitch = 1.2 / (own.next_float() * 0.2 + 0.9);
-                let ground_sound = if d.arrow_hit_sound {
-                    "minecraft:entity.arrow.hit"
-                } else {
-                    "minecraft:item.trident.hit_ground"
-                };
-                sound(t, pos, ground_sound, 1.0, pitch);
-                d.shake = 7;
-                d.arrow_hit_sound = true;
-                crate::mob::missile::land_event(t.env.out, t.level, id, d.owner, Some(hit_pos), at);
             } else {
                 pos = to;
             }

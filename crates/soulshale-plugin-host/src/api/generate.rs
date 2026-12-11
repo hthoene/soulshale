@@ -55,19 +55,7 @@ pub(crate) fn run(f: impl FnOnce() -> Result<()>) -> Status {
 /// `s` points to `len` readable bytes or `len` is 0.
 pub unsafe fn str_arg<'a>(s: abi::Str) -> Result<&'a str> {
     // SAFETY: guaranteed by the caller.
-    unsafe { crate::context::str_checked(s) }.ok_or_else(|| Error::invalid("a string is not UTF-8"))
-}
-
-/// A `Bytes` parameter.
-///
-/// # Safety
-/// `b` points to `len` readable bytes or `len` is 0.
-pub unsafe fn bytes_arg<'a>(b: abi::Bytes) -> &'a [u8] {
-    if b.len == 0 || b.ptr.is_null() {
-        return &[];
-    }
-    // SAFETY: guaranteed by the caller.
-    unsafe { std::slice::from_raw_parts(b.ptr, b.len) }
+    unsafe { s.to_str() }.ok_or_else(|| Error::invalid("a string is not UTF-8"))
 }
 
 /// A `Text` parameter.
@@ -100,30 +88,6 @@ pub(crate) unsafe fn in_arg<'a, T>(p: *const T) -> Result<&'a T> {
 pub(crate) unsafe fn in_out_arg<'a, T>(p: *mut T) -> Result<&'a mut T> {
     // SAFETY: guaranteed by the caller.
     unsafe { p.as_mut() }.ok_or_else(|| Error::invalid("a record pointer is null"))
-}
-
-/// An `Items<T>` parameter.
-///
-/// # Safety
-/// `items` holds `len` valid elements or `len` is 0.
-pub unsafe fn items_arg<'a, T>(items: abi::Items<T>) -> &'a [T] {
-    if items.len == 0 || items.ptr.is_null() {
-        return &[];
-    }
-    // SAFETY: guaranteed by the caller.
-    unsafe { std::slice::from_raw_parts(items.ptr, items.len) }
-}
-
-/// An `ItemsMut<T>` parameter.
-///
-/// # Safety
-/// `items` has room for `len` elements nobody else uses during the call, or `len` is 0.
-pub(crate) unsafe fn items_mut_arg<'a, T>(items: abi::ItemsMut<T>) -> &'a mut [T] {
-    if items.len == 0 || items.ptr.is_null() {
-        return &mut [];
-    }
-    // SAFETY: guaranteed by the caller.
-    unsafe { std::slice::from_raw_parts_mut(items.ptr, items.len) }
 }
 
 /// Hands a result to the caller's `out` parameter of type `P`.
@@ -235,7 +199,7 @@ macro_rules! conv {
     };
     (Bytes, $p:ident) => {{
         // SAFETY: the plugin's arguments are valid for the call (the contract of the ABI).
-        let value = unsafe { $crate::api::generate::bytes_arg($p) };
+        let value = unsafe { $p.as_slice() };
         Ok::<_, $crate::api::Error>(value)
     }};
     (Text, $p:ident) => {
@@ -260,12 +224,12 @@ macro_rules! conv {
     };
     (Items<$t:ident>, $p:ident) => {{
         // SAFETY: the plugin's arguments are valid for the call (the contract of the ABI).
-        let value = unsafe { $crate::api::generate::items_arg($p) };
+        let value = unsafe { $p.as_slice() };
         Ok::<_, $crate::api::Error>(value)
     }};
     (ItemsMut<$t:ident>, $p:ident) => {{
         // SAFETY: the plugin's arguments are valid for the call (the contract of the ABI).
-        let value = unsafe { $crate::api::generate::items_mut_arg($p) };
+        let value = unsafe { $p.as_mut_slice() };
         Ok::<_, $crate::api::Error>(value)
     }};
     ($t:ident, $p:ident) => {

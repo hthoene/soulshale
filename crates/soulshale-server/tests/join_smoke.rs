@@ -277,45 +277,7 @@ fn sees_spawn(viewer: &mut Player, uuid: u128) -> i32 {
 #[test]
 fn two_players_join_see_each_other_and_rejoin() {
     let dir = std::env::temp_dir().join(format!("soulshale-join-smoke-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("server.properties"), "view-distance=2\n").unwrap();
-    // Alice is an operator.
-    std::fs::write(
-        dir.join("ops.json"),
-        format!(
-            r#"[{{"uuid":"{}","name":"Alice","level":4,"bypassesPlayerLimit":false}}]"#,
-            Uuid::offline("Alice")
-        ),
-    )
-    .unwrap();
-    std::fs::write(dir.join("eula.txt"), "eula=true\n").unwrap();
-    std::fs::write(dir.join("soulshale.toml"), "profile = \"vanilla\"\n").unwrap();
-    // A data pack with two advancement tabs: one only commands grant, one for being in the
-    // overworld (the `location` trigger).
-    let pack = dir.join("world/datapacks/test");
-    let advancements = pack.join("data/test/advancement");
-    std::fs::create_dir_all(&advancements).unwrap();
-    std::fs::write(
-        pack.join("pack.mcmeta"),
-        r#"{"pack": {"description": "Test", "min_format": 121, "max_format": 121}}"#,
-    )
-    .unwrap();
-    let display = r#""display":{"icon":{"id":"minecraft:stone"},"title":"T","description":"D","background":"minecraft:b"}"#;
-    std::fs::write(
-        advancements.join("a.json"),
-        format!(r#"{{"criteria":{{"x":{{"trigger":"minecraft:impossible"}}}},{display}}}"#),
-    )
-    .unwrap();
-    std::fs::write(
-        advancements.join("walk.json"),
-        format!(
-            r#"{{"criteria":{{"here":{{"trigger":"minecraft:location","conditions":{{"player":
-            {{"type":"minecraft:entity_properties","entity":"this","predicate":
-            {{"minecraft:location":{{"dimension":"minecraft:overworld"}}}}}}}}}}}},{display}}}"#
-        ),
-    )
-    .unwrap();
+    write_world(&dir).unwrap();
     let start = |dir: &std::path::Path| {
         let mut builder = ServerBuilder::new(dir);
         builder.vanilla_pack(VanillaPack::None).network(false);
@@ -430,6 +392,87 @@ fn two_players_join_see_each_other_and_rejoin() {
         _ => None,
     });
 
+    place_and_break(&mut a, &mut b, target);
+    drop_stats_and_grants(&mut a, &mut b);
+
+    commands_of_bob(&mut a, &mut b);
+
+    // Alice leaves; Bob sees her go.
+    let alice_uuid = a.uuid;
+    drop(a);
+    b.until("Alice removed", |p| match p {
+        ClientboundPlay::RemoveEntities(r) if r.ids.0.contains(&alice_id) => Some(()),
+        _ => None,
+    });
+    b.until("Alice off the tab list", |p| match p {
+        ClientboundPlay::PlayerInfoRemove(r) => {
+            r.ids.iter().any(|u| u.0 == alice_uuid).then_some(())
+        }
+        _ => None,
+    });
+
+    // She rejoins where she left.
+    let mut alice_again = connect(&opener, "Alice");
+    let rejoined = join(&mut alice_again);
+    assert_eq!(rejoined, target);
+    // Her advancements were saved and come back with the first, resetting update.
+    alice_again.until("saved advancements", |p| match p {
+        ClientboundPlay::UpdateAdvancements(u) if u.reset => {
+            assert!(u.added.iter().any(|e| e.id.as_str() == "test:a"));
+            Some(())
+        }
+        _ => None,
+    });
+    sees_spawn(&mut b, alice_again.uuid);
+
+    handle.stop();
+    thread.join().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The server folder of [`two_players_join_see_each_other_and_rejoin`]: Alice an operator and
+/// a data pack with two advancements.
+fn write_world(dir: &std::path::Path) -> io::Result<()> {
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(dir.join("server.properties"), "view-distance=2\n")?;
+    // Alice is an operator.
+    std::fs::write(
+        dir.join("ops.json"),
+        format!(
+            r#"[{{"uuid":"{}","name":"Alice","level":4,"bypassesPlayerLimit":false}}]"#,
+            Uuid::offline("Alice")
+        ),
+    )?;
+    std::fs::write(dir.join("eula.txt"), "eula=true\n")?;
+    std::fs::write(dir.join("soulshale.toml"), "profile = \"vanilla\"\n")?;
+    // A data pack with two advancement tabs: one only commands grant, one for being in the
+    // overworld (the `location` trigger).
+    let pack = dir.join("world/datapacks/test");
+    let advancements = pack.join("data/test/advancement");
+    std::fs::create_dir_all(&advancements)?;
+    std::fs::write(
+        pack.join("pack.mcmeta"),
+        r#"{"pack": {"description": "Test", "min_format": 121, "max_format": 121}}"#,
+    )?;
+    let display = r#""display":{"icon":{"id":"minecraft:stone"},"title":"T","description":"D","background":"minecraft:b"}"#;
+    std::fs::write(
+        advancements.join("a.json"),
+        format!(r#"{{"criteria":{{"x":{{"trigger":"minecraft:impossible"}}}},{display}}}"#),
+    )?;
+    std::fs::write(
+        advancements.join("walk.json"),
+        format!(
+            r#"{{"criteria":{{"here":{{"trigger":"minecraft:location","conditions":{{"player":
+            {{"type":"minecraft:entity_properties","entity":"this","predicate":
+            {{"minecraft:location":{{"dimension":"minecraft:overworld"}}}}}}}}}}}},{display}}}"#
+        ),
+    )?;
+    Ok(())
+}
+
+/// Alice places stone in creative and breaks it again; Bob sees both.
+fn place_and_break(a: &mut Player, b: &mut Player, target: (f64, f64, f64)) {
     // Alice takes stone from the creative inventory and places it; Bob sees the block.
     a.send(&SetCreativeModeSlot {
         slot: 36,
@@ -493,6 +536,11 @@ fn two_players_join_see_each_other_and_rejoin() {
         }
         (particles && air).then_some(())
     });
+}
+
+/// Alice drops an item, her statistics count it, both get the `test:walk` advancement and
+/// Alice grants herself `test:a`.
+fn drop_stats_and_grants(a: &mut Player, b: &mut Player) {
     // She drops one stone (Q); Bob sees the item entity.
     a.send(&PlayerActionPacket {
         action: DigAction::DropItem,
@@ -545,7 +593,10 @@ fn two_players_join_see_each_other_and_rejoin() {
     a.until("grant failure", |p| {
         system_key(p, "commands.advancement.grant.criterion.to.one.failure")
     });
+}
 
+/// Bob's commands: an unknown one, `/list`, Alice's `/say` and the suggestions of `/msg`.
+fn commands_of_bob(a: &mut Player, b: &mut Player) {
     // Bob may not: the command is unknown to him (permission before parse, SEC-11).
     b.send(&ChatCommand {
         command: "gamemode creative".to_owned(),
@@ -583,38 +634,6 @@ fn two_players_join_see_each_other_and_rejoin() {
         }
         _ => None,
     });
-
-    // Alice leaves; Bob sees her go.
-    let alice_uuid = a.uuid;
-    drop(a);
-    b.until("Alice removed", |p| match p {
-        ClientboundPlay::RemoveEntities(r) if r.ids.0.contains(&alice_id) => Some(()),
-        _ => None,
-    });
-    b.until("Alice off the tab list", |p| match p {
-        ClientboundPlay::PlayerInfoRemove(r) => {
-            r.ids.iter().any(|u| u.0 == alice_uuid).then_some(())
-        }
-        _ => None,
-    });
-
-    // She rejoins where she left.
-    let mut alice_again = connect(&opener, "Alice");
-    let rejoined = join(&mut alice_again);
-    assert_eq!(rejoined, target);
-    // Her advancements were saved and come back with the first, resetting update.
-    alice_again.until("saved advancements", |p| match p {
-        ClientboundPlay::UpdateAdvancements(u) if u.reset => {
-            assert!(u.added.iter().any(|e| e.id.as_str() == "test:a"));
-            Some(())
-        }
-        _ => None,
-    });
-    sees_spawn(&mut b, alice_again.uuid);
-
-    handle.stop();
-    thread.join().unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The first of `keys` a system message has.

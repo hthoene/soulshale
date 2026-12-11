@@ -480,51 +480,14 @@ impl ContainerView<'_> {
                         price += 2;
                     }
                 }
-                let mut any_compatible = false;
-                let mut any_incompatible = false;
-                for (id, level) in crafting_enchantments(&addition) {
-                    let current = enchantments
-                        .iter()
-                        .find(|(e, _)| *e == id)
-                        .map_or(0, |(_, l)| *l);
-                    let mut level = if current == level {
-                        level + 1
-                    } else {
-                        level.max(current)
-                    };
-                    let mut compatible = e.can_enchant(id, &input);
-                    if infinite || item::item_id(&input) == items::ENCHANTED_BOOK {
-                        compatible = true;
-                    }
-                    for &(other, _) in &enchantments {
-                        if other != id && !e.compatible(id, other) {
-                            compatible = false;
-                            price += 1;
-                        }
-                    }
-                    if !compatible {
-                        any_incompatible = true;
-                        continue;
-                    }
-                    any_compatible = true;
-                    let info = e.get(id);
-                    let max = info.map_or(1, |i| i.max_level);
-                    if level > max && !self.menu.anvil.bypass_enchantment_level_restriction {
-                        level = max;
-                    }
-                    match enchantments.iter_mut().find(|(e, _)| *e == id) {
-                        Some(entry) => entry.1 = level,
-                        None => enchantments.push((id, level)),
-                    }
-                    let mut fee = info.map_or(1, |i| i.anvil_cost);
-                    if using_book {
-                        fee = (fee / 2).max(1);
-                    }
-                    price += fee * level;
-                    if input.count > 1 {
-                        price = 40;
-                    }
-                }
+                let (any_compatible, any_incompatible) = self.anvil_merge_enchantments(
+                    e,
+                    &input,
+                    &addition,
+                    using_book,
+                    &mut enchantments,
+                    &mut price,
+                );
                 if any_incompatible && !any_compatible {
                     fail(self);
                     return;
@@ -577,6 +540,65 @@ impl ContainerView<'_> {
             set_crafting_enchantments(&mut result, &enchantments);
         }
         self.set_local(2, result);
+    }
+
+    /// The enchantment-merging loop of `AnvilMenu.createResult`; returns
+    /// `(any_compatible, any_incompatible)`.
+    fn anvil_merge_enchantments(
+        &self,
+        e: &Enchanting,
+        input: &ItemStack,
+        addition: &ItemStack,
+        using_book: bool,
+        enchantments: &mut Vec<(u32, i32)>,
+        price: &mut i32,
+    ) -> (bool, bool) {
+        let mut any_compatible = false;
+        let mut any_incompatible = false;
+        for (id, level) in crafting_enchantments(addition) {
+            let current = enchantments
+                .iter()
+                .find(|(e, _)| *e == id)
+                .map_or(0, |(_, l)| *l);
+            let mut level = if current == level {
+                level + 1
+            } else {
+                level.max(current)
+            };
+            let mut compatible = e.can_enchant(id, input);
+            if self.menu.state.creative || item::item_id(input) == items::ENCHANTED_BOOK {
+                compatible = true;
+            }
+            for &(other, _) in &*enchantments {
+                if other != id && !e.compatible(id, other) {
+                    compatible = false;
+                    *price += 1;
+                }
+            }
+            if !compatible {
+                any_incompatible = true;
+                continue;
+            }
+            any_compatible = true;
+            let info = e.get(id);
+            let max = info.map_or(1, |i| i.max_level);
+            if level > max && !self.menu.anvil.bypass_enchantment_level_restriction {
+                level = max;
+            }
+            match enchantments.iter_mut().find(|(e, _)| *e == id) {
+                Some(entry) => entry.1 = level,
+                None => enchantments.push((id, level)),
+            }
+            let mut fee = info.map_or(1, |i| i.anvil_cost);
+            if using_book {
+                fee = (fee / 2).max(1);
+            }
+            *price += fee * level;
+            if input.count > 1 {
+                *price = 40;
+            }
+        }
+        (any_compatible, any_incompatible)
     }
 
     /// `player.getRandom().nextFloat()`.

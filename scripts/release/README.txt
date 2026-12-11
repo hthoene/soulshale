@@ -28,8 +28,8 @@ The server keeps its files (configuration, worlds, cache) in the current folder;
 Stop the server with the console command `stop` or Ctrl+C: both save the worlds.
 
 Paper and Spigot plugins: put the plugin jars into plugins/ and start the server.
-It installs what they need (the Bukkit layer and, if missing, a Java runtime)
-into plugins/bukkit/ and says every step in the log.
+It installs what they need (the Open Bukkit Layer and, if missing, a Java runtime)
+into plugins/openbukkit/ and says every step in the log.
 
 Settings: server.properties as in Vanilla, plus soulshale.toml. Every key can also
 be set as an environment variable SOULSHALE_<KEY>, e.g. SOULSHALE_SERVER_PORT=25566.
@@ -51,6 +51,6 @@ Licensed under the Apache License 2.0 (LICENSE, NOTICE; `@START@ --license`
 prints both). THIRD-PARTY-LICENSES lists the third-party software in the program
 with its licences (`@START@ --license --third-party` prints it). What the server
 downloads for Paper and Spigot plugins comes with its own licence files: the
-Bukkit layer (GNU GPL 3.0) in plugins/bukkit/, the Java runtime (Eclipse Temurin,
+Open Bukkit Layer (GNU GPL 3.0) in plugins/openbukkit/, the Java runtime (Eclipse Temurin,
 GNU GPL 2.0 with the Classpath Exception) in its folder. Not an official Minecraft
 product; not approved by or associated with Mojang or Microsoft.

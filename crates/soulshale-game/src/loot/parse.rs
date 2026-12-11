@@ -470,116 +470,8 @@ impl Parser<'_> {
                 Some(p) => Cond::MatchBlock(Box::new(p)),
                 None => Cond::Const(false),
             },
-            "minecraft:entity_properties" => {
-                let target = match string(field(o, "entity")?)? {
-                    "this" => EntityTarget::This,
-                    "attacker" => EntityTarget::Attacker,
-                    "direct_attacker" => EntityTarget::DirectAttacker,
-                    "attacking_player" => EntityTarget::AttackingPlayer,
-                    "target_entity" => EntityTarget::TargetEntity,
-                    "interacting_entity" => EntityTarget::InteractingEntity,
-                    other => return Err(format!("unknown entity target {other}")),
-                };
-                match o.get("predicate") {
-                    None => Cond::ThisPresent,
-                    Some(p) if target == EntityTarget::This && object(p)?.is_empty() => {
-                        Cond::ThisPresent
-                    }
-                    Some(p) => {
-                        let predicate = crate::predicate::EntityPredicate::parse(p);
-                        let light = matches!(
-                            target,
-                            EntityTarget::This
-                                | EntityTarget::Attacker
-                                | EntityTarget::DirectAttacker
-                                | EntityTarget::AttackingPlayer
-                        );
-                        let full = crate::advancements::predicate::EntityPredicate::parse(p).ok();
-                        if (predicate.unsupported || !light)
-                            && let Some(full) = full
-                        {
-                            return Ok(Cond::EntityFull(target, Box::new(full)));
-                        }
-                        if predicate.unsupported {
-                            let keys: Vec<&str> = object(p)?.keys().map(String::as_str).collect();
-                            self.unsupported(format!(
-                                "entity_properties predicate with {} (false)",
-                                keys.join(", ")
-                            ));
-                        }
-                        Cond::Entity(target, Box::new(predicate), full.map(Box::new))
-                    }
-                }
-            }
-            "minecraft:location_check" => match o.get("predicate") {
-                None => Cond::Const(true),
-                Some(p) => {
-                    let p = object(p)?;
-                    let other: Vec<&str> = p
-                        .keys()
-                        .map(String::as_str)
-                        .filter(|k| !matches!(*k, "block" | "fluid" | "biomes"))
-                        .collect();
-                    let block_entity = p
-                        .get("block")
-                        .and_then(Value::as_object)
-                        .is_some_and(block_entity_parts);
-                    if other.is_empty() && !block_entity {
-                        let offset = |k: &str| {
-                            o.get(k)
-                                .and_then(Value::as_i64)
-                                .and_then(|v| i32::try_from(v).ok())
-                                .unwrap_or(0)
-                        };
-                        let offset = [offset("offsetX"), offset("offsetY"), offset("offsetZ")];
-                        let mut terms = Vec::new();
-                        if let Some(b) = p.get("biomes") {
-                            let mut only = Map::new();
-                            only.insert("biomes".to_owned(), b.clone());
-                            let full = crate::advancements::predicate::LocationPredicate::parse(
-                                &Value::Object(only),
-                            )
-                            .ok()
-                            .map(|full| Box::new((offset, full)));
-                            terms.push(Cond::Biome(holder_entries(b)?, full));
-                        }
-                        // A block predicate this parser does not know holds (the
-                        // neighbourhood is assumed to be as Vanilla left it).
-                        if let Some(b) = p.get("block")
-                            && let Some(block) = self.block_predicate(object(b)?)?
-                        {
-                            terms.push(Cond::LocationBlock(offset, Box::new(block)));
-                        }
-                        match terms.len() {
-                            0 => Cond::Const(true),
-                            1 => terms.pop().unwrap_or(Cond::Const(true)),
-                            _ => Cond::AllOf(terms.into()),
-                        }
-                    } else {
-                        let offset = |k: &str| {
-                            o.get(k)
-                                .and_then(Value::as_i64)
-                                .and_then(|v| i32::try_from(v).ok())
-                                .unwrap_or(0)
-                        };
-                        match crate::advancements::predicate::LocationPredicate::parse(
-                            &Value::Object(p.clone()),
-                        ) {
-                            Ok(full) => Cond::LocationFull(
-                                [offset("offsetX"), offset("offsetY"), offset("offsetZ")],
-                                Box::new(full),
-                            ),
-                            Err(e) => {
-                                self.unsupported(format!(
-                                    "location_check predicate with {} ({e}; false)",
-                                    other.join(", ")
-                                ));
-                                Cond::Const(false)
-                            }
-                        }
-                    }
-                }
-            },
+            "minecraft:entity_properties" => self.cond_entity_properties(o)?,
+            "minecraft:location_check" => self.cond_location_check(o)?,
             "minecraft:killed_by_player" => Cond::KilledByPlayer,
             "minecraft:time_check" => Cond::Time {
                 clock: qualify(string(field(o, "clock")?)?).into(),
@@ -649,6 +541,120 @@ impl Parser<'_> {
             other => {
                 self.unsupported(format!("condition {other} (false)"));
                 Cond::Const(false)
+            }
+        })
+    }
+
+    /// `minecraft:entity_properties` of [`Self::cond_typed`].
+    fn cond_entity_properties(&mut self, o: &Map<String, Value>) -> Res<Cond> {
+        let target = match string(field(o, "entity")?)? {
+            "this" => EntityTarget::This,
+            "attacker" => EntityTarget::Attacker,
+            "direct_attacker" => EntityTarget::DirectAttacker,
+            "attacking_player" => EntityTarget::AttackingPlayer,
+            "target_entity" => EntityTarget::TargetEntity,
+            "interacting_entity" => EntityTarget::InteractingEntity,
+            other => return Err(format!("unknown entity target {other}")),
+        };
+        Ok(match o.get("predicate") {
+            None => Cond::ThisPresent,
+            Some(p) if target == EntityTarget::This && object(p)?.is_empty() => Cond::ThisPresent,
+            Some(p) => {
+                let predicate = crate::predicate::EntityPredicate::parse(p);
+                let light = matches!(
+                    target,
+                    EntityTarget::This
+                        | EntityTarget::Attacker
+                        | EntityTarget::DirectAttacker
+                        | EntityTarget::AttackingPlayer
+                );
+                let full = crate::advancements::predicate::EntityPredicate::parse(p).ok();
+                if (predicate.unsupported || !light)
+                    && let Some(full) = full
+                {
+                    return Ok(Cond::EntityFull(target, Box::new(full)));
+                }
+                if predicate.unsupported {
+                    let keys: Vec<&str> = object(p)?.keys().map(String::as_str).collect();
+                    self.unsupported(format!(
+                        "entity_properties predicate with {} (false)",
+                        keys.join(", ")
+                    ));
+                }
+                Cond::Entity(target, Box::new(predicate), full.map(Box::new))
+            }
+        })
+    }
+
+    /// `minecraft:location_check` of [`Self::cond_typed`].
+    fn cond_location_check(&mut self, o: &Map<String, Value>) -> Res<Cond> {
+        Ok(match o.get("predicate") {
+            None => Cond::Const(true),
+            Some(p) => {
+                let p = object(p)?;
+                let other: Vec<&str> = p
+                    .keys()
+                    .map(String::as_str)
+                    .filter(|k| !matches!(*k, "block" | "fluid" | "biomes"))
+                    .collect();
+                let block_entity = p
+                    .get("block")
+                    .and_then(Value::as_object)
+                    .is_some_and(block_entity_parts);
+                if other.is_empty() && !block_entity {
+                    let offset = |k: &str| {
+                        o.get(k)
+                            .and_then(Value::as_i64)
+                            .and_then(|v| i32::try_from(v).ok())
+                            .unwrap_or(0)
+                    };
+                    let offset = [offset("offsetX"), offset("offsetY"), offset("offsetZ")];
+                    let mut terms = Vec::new();
+                    if let Some(b) = p.get("biomes") {
+                        let mut only = Map::new();
+                        only.insert("biomes".to_owned(), b.clone());
+                        let full = crate::advancements::predicate::LocationPredicate::parse(
+                            &Value::Object(only),
+                        )
+                        .ok()
+                        .map(|full| Box::new((offset, full)));
+                        terms.push(Cond::Biome(holder_entries(b)?, full));
+                    }
+                    // A block predicate this parser does not know holds (the
+                    // neighbourhood is assumed to be as Vanilla left it).
+                    if let Some(b) = p.get("block")
+                        && let Some(block) = self.block_predicate(object(b)?)?
+                    {
+                        terms.push(Cond::LocationBlock(offset, Box::new(block)));
+                    }
+                    match terms.len() {
+                        0 => Cond::Const(true),
+                        1 => terms.pop().unwrap_or(Cond::Const(true)),
+                        _ => Cond::AllOf(terms.into()),
+                    }
+                } else {
+                    let offset = |k: &str| {
+                        o.get(k)
+                            .and_then(Value::as_i64)
+                            .and_then(|v| i32::try_from(v).ok())
+                            .unwrap_or(0)
+                    };
+                    match crate::advancements::predicate::LocationPredicate::parse(&Value::Object(
+                        p.clone(),
+                    )) {
+                        Ok(full) => Cond::LocationFull(
+                            [offset("offsetX"), offset("offsetY"), offset("offsetZ")],
+                            Box::new(full),
+                        ),
+                        Err(e) => {
+                            self.unsupported(format!(
+                                "location_check predicate with {} ({e}; false)",
+                                other.join(", ")
+                            ));
+                            Cond::Const(false)
+                        }
+                    }
+                }
             }
         })
     }

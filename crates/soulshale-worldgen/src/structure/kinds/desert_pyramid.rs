@@ -182,9 +182,9 @@ impl DesertPyramidPiece {
         self.place_block(level, sand, x, y + 1, z + 4, bb);
     }
 
-    /// `addCellarRoom(roomCenter, level, chunkBB)`.
-    fn add_cellar_room(
-        &mut self,
+    /// `addCellarRoom`, part 1: the walls around the room (two rings, at `y + 1` and `y + 2`).
+    fn add_cellar_room_walls(
+        &self,
         room: BlockPos,
         level: &mut WorldGenRegion<'_>,
         bb: &BoundingBox,
@@ -296,6 +296,19 @@ impl DesertPyramidPiece {
             chiseled,
             true,
         );
+    }
+
+    /// `addCellarRoom(roomCenter, level, chunkBB)`.
+    fn add_cellar_room(
+        &mut self,
+        room: BlockPos,
+        level: &mut WorldGenRegion<'_>,
+        bb: &BoundingBox,
+    ) {
+        let (x, y, z) = (room.x, room.y, room.z);
+        let cut = ids::CUT_SANDSTONE.default_state();
+        let chiseled = ids::CHISELED_SANDSTONE.default_state();
+        self.add_cellar_room_walls(room, level, bb);
         self.generate_box(
             level,
             bb,
@@ -434,49 +447,12 @@ impl DesertPyramidPiece {
             base.world_z(roof_x, roof_z),
         );
     }
-}
 
-impl StructurePiece for DesertPyramidPiece {
-    fn base(&self) -> &PieceBase {
-        &self.scattered.base
-    }
-
-    fn base_mut(&mut self) -> &mut PieceBase {
-        &mut self.scattered.base
-    }
-
-    /// `addAdditionalSaveData`.
-    fn additional_save_data(&self) -> Option<Compound> {
-        let mut tag = self.scattered.save_data();
-        for (i, placed) in self.has_placed_chest.iter().enumerate() {
-            tag.insert(format!("hasPlacedChest{i}"), *placed);
-        }
-        Some(tag)
-    }
-
-    fn post_process(
-        &mut self,
-        ctx: &mut PieceContext<'_, '_>,
-        chunk_bb: &mut BoundingBox,
-        _chunk_pos: ChunkPos,
-        _reference: BlockPos,
-    ) {
-        let level = &mut *ctx.level;
-        let random = &mut *ctx.random;
-        let offset = -random.next_int_bounded(3);
-        if !self
-            .scattered
-            .update_height_position_to_lowest_ground_height(level, offset)
-        {
-            return;
-        }
-        let bb: &BoundingBox = chunk_bb;
+    /// `postProcess`, part 1: the stepped body, the corner towers and the entrance.
+    fn build_base_and_towers(&self, level: &mut WorldGenRegion<'_>, bb: &BoundingBox) {
         let (w, d) = (self.scattered.width, self.scattered.depth);
         let sandstone = ids::SANDSTONE.default_state();
         let cut = ids::CUT_SANDSTONE.default_state();
-        let chiseled = ids::CHISELED_SANDSTONE.default_state();
-        let orange = ids::ORANGE_TERRACOTTA.default_state();
-        let blue = ids::BLUE_TERRACOTTA.default_state();
         let air = BlockState::AIR;
         self.generate_box(
             level,
@@ -566,6 +542,21 @@ impl StructurePiece for DesertPyramidPiece {
         self.generate_box(level, bb, 4, 1, 2, 8, 2, 2, air, air, false);
         self.generate_box(level, bb, 12, 1, 1, 16, 3, 3, sandstone, air, false);
         self.generate_box(level, bb, 12, 1, 2, 16, 2, 2, air, air, false);
+    }
+
+    /// `postProcess`, part 2: the hall, the side corridors and the floor pattern.
+    fn build_interior(&self, level: &mut WorldGenRegion<'_>, bb: &BoundingBox) {
+        let (w, d) = (self.scattered.width, self.scattered.depth);
+        let sandstone = ids::SANDSTONE.default_state();
+        let cut = ids::CUT_SANDSTONE.default_state();
+        let chiseled = ids::CHISELED_SANDSTONE.default_state();
+        let orange = ids::ORANGE_TERRACOTTA.default_state();
+        let blue = ids::BLUE_TERRACOTTA.default_state();
+        let air = BlockState::AIR;
+        let stairs = ids::SANDSTONE_STAIRS.default_state();
+        let north = with_facing(stairs, Direction::North);
+        let east = with_facing(stairs, Direction::East);
+        let west = with_facing(stairs, Direction::West);
         self.generate_box(
             level,
             bb,
@@ -686,6 +677,15 @@ impl StructurePiece for DesertPyramidPiece {
             self.place_block(level, orange, x, 0, z, bb);
         }
         self.place_block(level, blue, 10, 0, 10, bb);
+    }
+
+    /// `postProcess`, part 3: the tower and entrance facades.
+    fn build_facades(&self, level: &mut WorldGenRegion<'_>, bb: &BoundingBox) {
+        let w = self.scattered.width;
+        let cut = ids::CUT_SANDSTONE.default_state();
+        let chiseled = ids::CHISELED_SANDSTONE.default_state();
+        let orange = ids::ORANGE_TERRACOTTA.default_state();
+        let air = BlockState::AIR;
         for x in [0, w - 1] {
             self.place_block(level, cut, x, 2, 1, bb);
             self.place_block(level, orange, x, 2, 2, bb);
@@ -738,6 +738,51 @@ impl StructurePiece for DesertPyramidPiece {
         self.place_block(level, orange, 9, 5, 0, bb);
         self.place_block(level, chiseled, 10, 5, 0, bb);
         self.place_block(level, orange, 11, 5, 0, bb);
+    }
+}
+
+impl StructurePiece for DesertPyramidPiece {
+    fn base(&self) -> &PieceBase {
+        &self.scattered.base
+    }
+
+    fn base_mut(&mut self) -> &mut PieceBase {
+        &mut self.scattered.base
+    }
+
+    /// `addAdditionalSaveData`.
+    fn additional_save_data(&self) -> Option<Compound> {
+        let mut tag = self.scattered.save_data();
+        for (i, placed) in self.has_placed_chest.iter().enumerate() {
+            tag.insert(format!("hasPlacedChest{i}"), *placed);
+        }
+        Some(tag)
+    }
+
+    fn post_process(
+        &mut self,
+        ctx: &mut PieceContext<'_, '_>,
+        chunk_bb: &mut BoundingBox,
+        _chunk_pos: ChunkPos,
+        _reference: BlockPos,
+    ) {
+        let level = &mut *ctx.level;
+        let random = &mut *ctx.random;
+        let offset = -random.next_int_bounded(3);
+        if !self
+            .scattered
+            .update_height_position_to_lowest_ground_height(level, offset)
+        {
+            return;
+        }
+        let bb: &BoundingBox = chunk_bb;
+        self.build_base_and_towers(level, bb);
+        self.build_interior(level, bb);
+        self.build_facades(level, bb);
+        let sandstone = ids::SANDSTONE.default_state();
+        let cut = ids::CUT_SANDSTONE.default_state();
+        let chiseled = ids::CHISELED_SANDSTONE.default_state();
+        let air = BlockState::AIR;
         self.generate_box(level, bb, 8, -14, 8, 12, -11, 12, cut, cut, false);
         self.generate_box(level, bb, 8, -10, 8, 12, -10, 12, chiseled, chiseled, false);
         self.generate_box(level, bb, 8, -9, 8, 12, -9, 12, cut, cut, false);

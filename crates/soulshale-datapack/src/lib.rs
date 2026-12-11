@@ -9,6 +9,8 @@
 //! This first version loads what the configuration phase and world generation need: the dynamic
 //! registries (including all worldgen settings) and the tags of every registry.
 
+#![forbid(unsafe_code)]
+
 pub mod download;
 pub mod filter;
 mod loader;

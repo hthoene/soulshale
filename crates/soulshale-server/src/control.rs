@@ -111,7 +111,7 @@ impl ServerHandle {
                 }
                 self.run_global(move |server| server.control_run(line, admin, reply));
             }
-            "state" => self.run_global(move |server| reply(server.control_state())),
+            "state" => self.run_global(move |server| server.control_state(reply)),
             "query" => {
                 let what = text("what").unwrap_or_default();
                 self.run_global(move |server| reply(server.control_query(&what)));
@@ -171,23 +171,42 @@ impl Server {
         self.run_remote_command(line, RconOutput::control(level), answer);
     }
 
-    fn control_state(&self) -> Value {
+    /// The state with the tick figures of the last 100 ticks and what the worlds hold
+    /// (counted in each world's own thread).
+    fn control_state(&mut self, reply: ControlReply) {
         let global = self.global();
-        let p95 = global
+        let window = global
             .tick_times
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .window(100)
-            .map_or(0.0, |w| w.p95);
-        json!({
+            .window(100);
+        let round = |v: f64| (v * 100.0).round() / 100.0;
+        let (tps, mean, p95) = window.map_or((0.0, 0.0, 0.0), |w| (w.tps, w.mean, w.p95));
+        let mut state = json!({
             "ok": true,
             "state": "awake",
             "players": global.players.count(),
             "max_players": self.config().properties.max_players,
             "version": global.version,
             "mc_version": soulshale_data::version::VERSION_ID,
-            "tick_p95_ms": (p95 * 100.0).round() / 100.0,
-        })
+            "tps": round(tps.min(f64::from(global.tick_rate().tick_rate()))),
+            "mspt_ms": round(mean),
+            "tick_p95_ms": round(p95),
+        });
+        self.gather_worlds(
+            |w| {
+                let level = w.level();
+                (level.chunks.loaded(), level.entities.store.len())
+            },
+            move |counts| {
+                let (chunks, entities) = counts
+                    .iter()
+                    .fold((0usize, 0usize), |(c, e), (wc, we)| (c + wc, e + we));
+                state["chunks"] = json!(chunks);
+                state["entities"] = json!(entities);
+                reply(state);
+            },
+        );
     }
 
     fn control_query(&self, what: &str) -> Value {
