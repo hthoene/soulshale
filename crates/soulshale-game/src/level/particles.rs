@@ -16,6 +16,8 @@ use super::Level;
 /// `RandomizationType.ALTERNATIVE_WITH_SPEED`: the deltas spread the speed instead of the
 /// position.
 pub const ALTERNATIVE_WITH_SPEED: i32 = 2;
+/// `RandomizationType.ALTERNATIVE`.
+pub const ALTERNATIVE: i32 = 1;
 
 /// The registry id of a particle type, 0 for an unknown name.
 fn kind(name: &str) -> i32 {
@@ -141,6 +143,27 @@ pub fn packet(particle: Particle, pos: Vec3, count: i32, dist: Vec3, speed: f64)
         z_max_speed: speed,
         count,
         randomization: 0,
+    }
+}
+
+/// `PowderSnowBlock.entityInside`'s snowflake at `pos` with the speeds the level random gave
+/// (`RandomizationType.ALTERNATIVE`: one particle, these speeds).
+pub fn snowflake(pos: Vec3, x_speed: f32, z_speed: f32) -> LevelParticles {
+    LevelParticles {
+        particle: simple("minecraft:snowflake"),
+        override_limiter: false,
+        always_show: false,
+        x: pos.x,
+        y: pos.y,
+        z: pos.z,
+        x_dist: 0.0,
+        y_dist: 0.0,
+        z_dist: 0.0,
+        x_max_speed: x_speed,
+        y_max_speed: 0.05,
+        z_max_speed: z_speed,
+        count: 1,
+        randomization: ALTERNATIVE,
     }
 }
 

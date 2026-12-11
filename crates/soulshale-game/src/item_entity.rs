@@ -479,15 +479,13 @@ pub fn burn_effects(level: &mut crate::level::Level, id: EntityId, burn: Burn) {
         use soulshale_base::random::RandomSource;
         let r = level.random();
         if r.next_boolean() {
-            let vx = f64::from((r.next_float() * 2.0 - 1.0) * 0.083_333_336);
-            let vz = f64::from((r.next_float() * 2.0 - 1.0) * 0.083_333_336);
-            level.send_particles(
-                crate::level::particles::simple("minecraft:snowflake"),
+            let vx = (r.next_float() * 2.0 - 1.0) * 0.083_333_336;
+            let vz = (r.next_float() * 2.0 - 1.0) * 0.083_333_336;
+            level.send_particles_packet(crate::level::particles::snowflake(
                 Vec3::new(pos.x, f64::from(snow.y + 1), pos.z),
-                0,
-                Vec3::new(vx, f64::from(0.05_f32), vz),
-                1.0,
-            );
+                vx,
+                vz,
+            ));
         }
     }
     if let Some(snow) = burn.melt_snow
