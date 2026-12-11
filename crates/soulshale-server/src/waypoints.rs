@@ -437,6 +437,9 @@ struct Fast {
     changed: Vec<u64>,
     /// Fast sources that did not change.
     unchanged: Vec<u64>,
+    /// Sources that only stepped to another block of the same chunk (see [`Fast::new`]): a
+    /// block connection to them gets the source's shared update.
+    movers: Vec<u64>,
     /// The other sources that changed.
     slow_changed: Vec<u64>,
     /// The other sources that did not change.
@@ -457,6 +460,7 @@ impl Fast {
         let mut fast = Fast {
             changed: vec![0; words],
             unchanged: vec![0; words],
+            movers: vec![0; words],
             slow_changed: vec![0; words],
             slow_unchanged: vec![0; words],
             transmitting: vec![0; words],
@@ -467,12 +471,12 @@ impl Fast {
                 continue;
             };
             let (word, bit) = (slot / 32, 1u64 << (slot % 32 * 2 + 1));
-            let same = before
+            let b = before
                 .get(slot)
                 .and_then(Option::as_ref)
-                .is_some_and(|(_, b)| {
+                .map(|(_, b)| b)
+                .filter(|b| {
                     b.uuid == s.uuid
-                        && b.block == s.block
                         && b.chunk == s.chunk
                         && b.spectator == s.spectator
                         && b.transmit_range.to_bits() == s.transmit_range.to_bits()
@@ -481,16 +485,28 @@ impl Fast {
                         && b.team_changes == s.team_changes
                         && !s.retrack
                 });
+            let same = b.is_some_and(|b| b.block == s.block);
             let eligible =
                 same && (!s.transmitting() || (!s.spectator && s.transmit_range >= FAST_RANGE));
-            let mask = match (eligible, changed[slot]) {
-                (true, true) => &mut fast.changed,
-                (true, false) => &mut fast.unchanged,
-                (false, true) => &mut fast.slow_changed,
-                (false, false) => &mut fast.slow_unchanged,
+            // A transmitting player that only stepped to a neighbouring block: within range of
+            // a covered receiver, so a block connection to it is not broken and only sends the
+            // new block, the same frame for every receiver.
+            let mover = !same
+                && changed[slot]
+                && s.transmitting()
+                && !s.spectator
+                && !s.vanish.vanished
+                && s.transmit_range >= FAST_RANGE
+                && b.is_some_and(|b| manhattan(b.block, s.block) == 1);
+            let mask = match (eligible, mover, changed[slot]) {
+                (true, _, true) => &mut fast.changed,
+                (true, _, false) => &mut fast.unchanged,
+                (false, true, _) => &mut fast.movers,
+                (false, false, true) => &mut fast.slow_changed,
+                (false, false, false) => &mut fast.slow_unchanged,
             };
             mask[word] |= bit;
-            if eligible && s.transmitting() {
+            if (eligible || mover) && s.transmitting() {
                 fast.transmitting[word] |= bit;
                 let (lo, hi, range) = fast.bounds.get_or_insert((s.pos, s.pos, s.transmit_range));
                 *lo = Vec3::new(lo.x.min(s.pos.x), lo.y.min(s.pos.y), lo.z.min(s.pos.z));
@@ -849,7 +865,10 @@ impl PairCtx<'_> {
                     fast.slow_unchanged[word],
                 )
             };
+            // Block connections to movers: the source's update ([`Self::step`]).
+            let steps = fast.movers[word] & k & HI & !lo_up;
             let mut todo = fast.slow_changed[word]
+                | fast.movers[word]
                 | checked
                 | (fast_sources & (azimuth | (none & fast.transmitting[word])));
             while todo != 0 {
@@ -857,6 +876,9 @@ impl PairCtx<'_> {
                 todo &= todo - 1;
                 let s = w * 32 + bit / 2;
                 if s == r {
+                    continue;
+                }
+                if steps & (1 << bit) != 0 && self.step(s, row, codec, batch) {
                     continue;
                 }
                 if checked & (1 << bit) != 0
@@ -870,6 +892,31 @@ impl PairCtx<'_> {
                 self.pair(receiver, s, row, codec, batch);
             }
         }
+    }
+
+    /// [`Self::pair`] for a block connection of a covered receiver to a mover ([`Fast::movers`])
+    /// that keeps no icon of its own: not broken (one block away, not ignored), so the update
+    /// to the new block goes into `batch`. `false` (nothing done) for a connection that keeps
+    /// an icon.
+    fn step(&self, s: u32, row: &Row<'_>, codec: &mut Codec, batch: &mut Vec<u8>) -> bool {
+        let Some((_, source)) = &self.now[s as usize] else {
+            return true;
+        };
+        if row.icons.contains_key(&s) {
+            return false;
+        }
+        batch.extend_from_slice(cached(&self.frames[s as usize].update_block, || {
+            self.framing.frame(
+                &packet(
+                    WaypointOperation::Update,
+                    source.uuid,
+                    Some(&source.icon),
+                    Some(Connection::Block(source.block)),
+                ),
+                codec,
+            )
+        }));
+        true
     }
 
     /// The untrack packet of a source into `batch`.
