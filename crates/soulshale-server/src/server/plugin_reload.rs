@@ -81,6 +81,7 @@ impl Server {
         let mut commands = crate::commands::build_dispatcher(
             command_limits(&self.config),
             self.config.server.commands.bukkit_commands,
+            self.config.hosted,
         );
         crate::plugins::command_tree::register(
             &mut commands,

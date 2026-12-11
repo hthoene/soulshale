@@ -40,10 +40,14 @@ const PARTIAL_RETRY: Duration = Duration::from_millis(20);
 /// The largest handshake packet looked at (proxy forwarding makes it long).
 const MAX_HANDSHAKE: usize = 32 * 1024;
 
-/// Replaces this process with the sleeping listener. Returns only if that failed.
-pub fn enter(handover: SleepHandover) -> ExitCode {
+/// Replaces this process with the sleeping listener, which also keeps the control socket
+/// `control` ([`crate::control`]). Returns only if that failed.
+pub fn enter(handover: SleepHandover, control: Option<RawFd>) -> ExitCode {
     let listener = handover.listener.into_raw_fd();
     let mut command = this_program();
+    if let Some(fd) = control {
+        command.env(crate::control::LISTENER_FD, fd.to_string());
+    }
     command.env(SLEEP, listener.to_string()).env(
         SLEEP_PROTOCOLS,
         std::iter::once(handover.protocol)
@@ -60,7 +64,7 @@ pub fn enter(handover: SleepHandover) -> ExitCode {
         Some(at) => command.env(SLEEP_WAKE_AT, at.to_string()),
         None => command.env_remove(SLEEP_WAKE_AT),
     };
-    let err = match inheritable(listener) {
+    let err = match inheritable(listener).and_then(|()| control.map_or(Ok(()), inheritable)) {
         Ok(()) => command.exec(),
         Err(e) => e,
     };
@@ -94,6 +98,7 @@ pub fn sleeping() -> Option<ExitCode> {
     // SAFETY: the server handed this descriptor of its listening socket over across `exec`;
     // nothing else in this process owns it.
     let listener = unsafe { TcpListener::from_raw_fd(fd) };
+    let control = crate::control::Asleep::adopt();
     let mut sleeper = Sleeper {
         listener,
         status,
@@ -102,6 +107,7 @@ pub fn sleeping() -> Option<ExitCode> {
         console: watch_console(),
         scratch: vec![0; MAX_HANDSHAKE],
         wake_at,
+        control,
     };
     if let Err(e) = sleeper.listener.set_nonblocking(true) {
         eprintln!("Sleep mode failed: {e}");
@@ -110,11 +116,21 @@ pub fn sleeping() -> Option<ExitCode> {
     install_signals();
     let wake = sleeper.run();
     let by_schedule = matches!(wake, Wake::Schedule);
+    let mut control_client = None;
     let connection = match wake {
         Wake::Stop => return Some(ExitCode::SUCCESS),
         Wake::Login(connection) => Some(connection),
+        Wake::Control(client, request) => {
+            control_client = Some((client, request));
+            None
+        }
         Wake::Console | Wake::Schedule => None,
     };
+    let (control_fds, control_vars) = sleeper
+        .control
+        .take()
+        .map(|c| c.hand_over(control_client))
+        .unwrap_or_default();
     let listener = sleeper.listener.into_raw_fd();
     let connection = connection.map(IntoRawFd::into_raw_fd);
     let value = match connection {
@@ -122,8 +138,11 @@ pub fn sleeping() -> Option<ExitCode> {
         None if by_schedule => format!("{listener},{BY_SCHEDULE}"),
         None => listener.to_string(),
     };
-    let err = match inheritable(listener).and_then(|()| connection.map_or(Ok(()), inheritable)) {
-        Ok(()) => this_program().env(WAKE, value).exec(),
+    let inherit = inheritable(listener)
+        .and_then(|()| connection.map_or(Ok(()), inheritable))
+        .and_then(|()| control_fds.iter().try_for_each(|&fd| inheritable(fd)));
+    let err = match inherit {
+        Ok(()) => this_program().env(WAKE, value).envs(control_vars).exec(),
         Err(e) => e,
     };
     eprintln!("Cannot wake the server: {err}");
@@ -155,6 +174,8 @@ pub fn woken() -> Option<(Inherited, &'static str)> {
         "a player logs in"
     } else if value.ends_with(BY_SCHEDULE) {
         "a scheduled task"
+    } else if std::env::var_os(crate::control::WAKE_CLIENT).is_some() {
+        "a request of the control socket"
     } else {
         "console input"
     };
@@ -182,7 +203,7 @@ fn inheritable(fd: RawFd) -> io::Result<()> {
     Ok(())
 }
 
-fn close_on_exec(fd: RawFd) -> io::Result<()> {
+pub fn close_on_exec(fd: RawFd) -> io::Result<()> {
     // SAFETY: F_SETFD on a descriptor this process owns.
     if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } == -1 {
         return Err(io::Error::last_os_error());
@@ -236,6 +257,8 @@ enum Wake {
     Console,
     /// A scheduled task with `wake` is due.
     Schedule,
+    /// A request on the control socket needs the server: it answers it on this connection.
+    Control(std::os::unix::net::UnixStream, String),
     /// SIGINT or SIGTERM.
     Stop,
 }
@@ -250,6 +273,8 @@ struct Sleeper {
     scratch: Vec<u8>,
     /// When a scheduled task wakes the server.
     wake_at: Option<std::time::SystemTime>,
+    /// The control socket of a hosting agent.
+    control: Option<crate::control::Asleep>,
 }
 
 struct Connection {
@@ -294,6 +319,10 @@ impl Sleeper {
             if self.console {
                 fds.push(poll_fd(0, libc::POLLIN));
             }
+            let first_control = fds.len();
+            if let Some(control) = &self.control {
+                fds.extend(control.poll_fds().map(|fd| poll_fd(fd, libc::POLLIN)));
+            }
             let first_connection = fds.len();
             // The next time a connection must be looked at without an event.
             let mut next = now + Duration::from_secs(1);
@@ -329,6 +358,19 @@ impl Sleeper {
                 if events & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
                     // stdin ended: nothing will come from it.
                     self.console = false;
+                }
+            }
+            if let Some(control) = &mut self.control {
+                let ready: Vec<bool> = fds[first_control..first_connection]
+                    .iter()
+                    .map(|fd| fd.revents != 0)
+                    .collect();
+                match control.on_ready(&ready) {
+                    Some(crate::control::AsleepWake::Stop) => return Wake::Stop,
+                    Some(crate::control::AsleepWake::Server { client, request }) => {
+                        return Wake::Control(client, request);
+                    }
+                    None => {}
                 }
             }
             // Back to front, so removing a connection keeps the indices of those before it.

@@ -1,6 +1,8 @@
 //! The Soulshale server binary: a thin CLI over `soulshale-server`.
 
 mod alloc;
+#[cfg(unix)]
+mod control;
 mod cpu;
 mod handover;
 mod health;
@@ -55,6 +57,13 @@ Commands:
 
 Options of run, health, convert, export, backup, trim and upgrade-world:
   --dir <path>   Server folder with config files and worlds (default: current folder)
+
+Options of run:
+  --hosted                  Hosted mode for a hosting agent: Vanilla's behaviour locked,
+                            no plugins, commands under the hosted policy, sessions recorded,
+                            no IP addresses in the console (also SOULSHALE_HOSTED=true)
+  --control-socket <path>   Serve the control socket of a hosting agent at <path> (Unix;
+                            also SOULSHALE_CONTROL_SOCKET)
 
 Options of convert:
   --to <format>  soulshale or anvil (default: storage.world-format of soulshale.toml).
@@ -127,17 +136,41 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
+/// The options of `run`: the server folder and the control socket. `--hosted` switches
+/// hosted mode on for this process. Call it while the process has one thread.
+fn run_options(mut args: impl Iterator<Item = String>) -> Option<(PathBuf, Option<PathBuf>)> {
     let mut dir = PathBuf::from(".");
+    let mut socket = std::env::var_os("SOULSHALE_CONTROL_SOCKET")
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
     while let Some(arg) = args.next() {
+        if arg == "--hosted" {
+            // SAFETY: the process has one thread yet.
+            unsafe { std::env::set_var(soulshale_config::hosted::HOSTED_ENV, "true") };
+            continue;
+        }
         match (arg.as_str(), args.next()) {
             ("--dir", Some(path)) => dir = PathBuf::from(path),
+            ("--control-socket", Some(path)) => socket = Some(PathBuf::from(path)),
             _ => {
                 eprintln!("Invalid option {arg:?}\n\n{USAGE}");
-                return ExitCode::FAILURE;
+                return None;
             }
         }
     }
+    if cfg!(not(unix)) && socket.is_some() {
+        eprintln!("The control socket needs a Unix system");
+        return None;
+    }
+    Some((dir, socket))
+}
+
+fn run(args: impl Iterator<Item = String>) -> ExitCode {
+    let Some((dir, socket)) = run_options(args) else {
+        return ExitCode::FAILURE;
+    };
+    #[cfg(not(unix))]
+    let _ = socket;
     // A waiting update (`<program>.new`) replaces the program before anything else.
     if let update::Start::Exit(code) = update::on_start() {
         return code;
@@ -152,6 +185,8 @@ fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
     let update_note = update::take_note();
     #[cfg(unix)]
     let woken = sleep::woken();
+    #[cfg(unix)]
+    let control_inherited = control::inherited();
     logger::init();
     // An invalid configuration is reported by the server start; the file stays on then.
     if soulshale_config::Config::peek(&dir)
@@ -163,6 +198,10 @@ fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
         // before the writer gets its line: the crash handler appends it itself.
         soulshale_plugin_host::crash::log_fatal_to(&dir.join("logs").join("latest.log"));
     }
+    #[cfg(unix)]
+    let control = control::start(control_inherited, socket.as_deref());
+    #[cfg(unix)]
+    let woke = woken.is_some();
     license::write_missing(&dir);
     runtime.log();
     update::log_note(update_note);
@@ -197,6 +236,8 @@ fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
     // as soon as it can save, like Vanilla's shutdown hook.
     let signals = Signals::install();
     let server_signals = Arc::clone(&signals);
+    #[cfg(unix)]
+    let server_control = control.clone();
     // The tick loop runs on a thread named like Vanilla's, so log lines show "Server thread".
     let server_thread = std::thread::Builder::new()
         .name("Server thread".to_owned())
@@ -240,6 +281,10 @@ fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
             };
             let handle = server.handle();
             signals.running(&handle);
+            #[cfg(unix)]
+            if let Some(control) = &server_control {
+                control.running(&handle, woke);
+            }
             terminal::spawn_console(handle, early_console);
             Some(server.run_or_sleep())
         });
@@ -253,8 +298,9 @@ fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
         #[cfg(unix)]
         Ok(Ok(Some(Ended::Sleep(handover)))) if !signals.stop_requested() => {
             terminal::finish();
+            let control = control.as_ref().map(|c| c.sleep());
             log::logger().flush();
-            return sleep::enter(handover);
+            return sleep::enter(handover, control);
         }
         Ok(Ok(Some(Ended::Sleep(_)))) => Some(0),
         Ok(Ok(None)) => None,
@@ -268,6 +314,10 @@ fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
         }
     };
     terminal::finish();
+    #[cfg(unix)]
+    if let Some(control) = &control {
+        control.stopped();
+    }
     log::logger().flush();
     if let Some(code) = exit_code {
         // 0, or `restart.exit-code` after `/soulshale restart`.
