@@ -1,19 +1,19 @@
-//! The control socket of a hosting agent (`--control-socket <path>`): newline-delimited JSON
+//! The control socket for panels and automation (`admin.control-socket`): newline-delimited JSON
 //! over a Unix stream socket the server creates (mode 0660), for several clients at once.
 //!
 //! Requests carry an `op` and an optional `id`, which the answer repeats:
 //! - `state`: `starting`, `awake`, `asleep` or `stopping`, the players, the version and the
 //!   95th percentile of the tick time;
 //! - `run` (`line`, `source`: `ui`, `console` or `admin`): a command, answered with its
-//!   `feedback` lines; in hosted mode under its command policy (`admin` is not bound by it);
+//!   `feedback` lines; `commands.blocked` refuses it unless the source is `admin`;
 //! - `query` (`what`: `ops`, `whitelist`, `bans`, `difficulty`, `gamerules`);
 //! - `save` (answered once everything is written), `backup` (`name`; answered with the
 //!   archive's `path`), `export` (`path`: the world as one zip archive);
 //! - `move_out`: sends every player to the address they joined with, then stops;
 //! - `stop`; `log_tail` (`lines`, default 500).
 //!
-//! Events go to every client: `log` (each console line, without colours; in hosted mode
-//! without IP addresses), `players` (`count`), `sleep`, `wake`, `stopping`.
+//! Events go to every client: `log` (each console line, without colours; with
+//! `log-ips=false` without IP addresses), `players` (`count`), `sleep`, `wake`, `stopping`.
 //!
 //! When the server falls asleep (`performance.sleep`), the clients get `sleep` and are
 //! disconnected; the sleeping listener keeps the socket and answers `state`, `stop`,
@@ -381,8 +381,8 @@ impl Control {
         }
     }
 
-    /// A console line (from the logger: plain, in hosted mode without IP addresses). Must not
-    /// log.
+    /// A console line (from the logger: plain, with `log-ips=false` without IP addresses).
+    /// Must not log.
     fn log_line(&self, line: &str) {
         {
             let mut tail = lock(&self.tail);

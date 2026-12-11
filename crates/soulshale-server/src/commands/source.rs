@@ -50,8 +50,8 @@ pub(crate) struct RconOutput {
     answered: std::sync::atomic::AtomicBool,
     /// The client's `host:port` (`RemoteServerCommandEvent`'s address).
     address: String,
-    /// The control socket of a hosting agent: its messages one per line, at the
-    /// [`level`](Self::level) of the console or of the hosting's admin.
+    /// The control socket (`admin.control-socket`): its messages one per line, at the
+    /// [`level`](Self::level) of the console or of its `admin` source.
     control: Option<u8>,
 }
 
@@ -63,7 +63,7 @@ impl RconOutput {
         }
     }
 
-    /// The output of a command of the control socket ([`crate::hosted`]), run at `level`.
+    /// The output of a command of the control socket ([`crate::control`]), run at `level`.
     pub(crate) fn control(level: u8) -> Self {
         Self {
             address: "control".to_owned(),

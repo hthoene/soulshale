@@ -56,7 +56,7 @@ Every key of both files can also be set with an environment variable for one run
 | `level-name` | `world` | text | World folder name. |
 | `level-seed` | (empty) | text | World seed; empty = random. |
 | `level-type` | `minecraft:normal` | text | World preset of new worlds. |
-| `log-ips` | `true` | `true`, `false` | Log client IP addresses. |
+| `log-ips` | `true` | `true`, `false` | Log client IP addresses. `false`: Vanilla's login lines withhold them, and Soulshale also leaves every other IP address out of the console, `logs/latest.log` and the control socket (`<ip hidden>`), such as the answers of `ban-ip` and `banlist ips`. |
 | `max-chained-neighbor-updates` | `1000000` | integer | Maximum chained neighbour updates before skipping. |
 | `max-players` | `20` | integer | Maximum number of players. |
 | `max-tick-time` | `60000` | integer | Milliseconds a single tick may take before the watchdog stops the server; -1 disables. |
@@ -292,6 +292,7 @@ These apply to the whole server.
 | `query-bind` | security | yes | `"127.0.0.1"` | `"127.0.0.1"` | `"127.0.0.1"` | `"127.0.0.1"` | `"127.0.0.1"` | `"127.0.0.1"` | Address Query listens on. Vanilla listens on `server-ip`; Soulshale listens on the loopback interface unless this is changed (set `0.0.0.0` for public server lists). Empty = `server-ip` like Vanilla. Environment: `SOULSHALE_ADMIN__QUERY_BIND`. |
 | `query-max-packets-per-second` | security | yes | `20` | `20` | `20` | `20` | `20` | `20` | Query packets answered per IP address and second; more are dropped (Vanilla: no limit). Keeps the UDP listener from being used for reflection. Integer from 1 to 10000. Environment: `SOULSHALE_ADMIN__QUERY_MAX_PACKETS_PER_SECOND`. |
 | `query-plugins` | security |  | `false` | `false` | `true` | `false` | `true` | `true` | Query's full stat lists the server's plugins with their versions (Bukkit's `query-plugins`). Off: only the server's name and version. Environment: `SOULSHALE_ADMIN__QUERY_PLUGINS`. |
+| `control-socket` | security | yes | `""` | `""` | `""` | `""` | `""` | `""` | Path of a Unix socket for panels and automation (newline-delimited JSON: commands with their feedback, state, save, backups, world export, the console lines), relative to the server folder. The socket is only open to the server's user and group. Empty: no socket. Unix only. Environment: `SOULSHALE_ADMIN__CONTROL_SOCKET`. |
 
 #### `[commands]`
 
@@ -311,6 +312,7 @@ These apply to the whole server.
 | `book-resolution-for-everyone` | security | yes | `true` | `true` | `false` | `true` | `false` | `false` | Written books fill in the `nbt`, `score` and `selector` parts of their pages for every player who opens them, like Vanilla. Off, only players with permission level 2 or more get them filled in; for others the pages stay as written. Environment: `SOULSHALE_COMMANDS__BOOK_RESOLUTION_FOR_EVERYONE`. |
 | `joined-parse-error` | setting | yes | `false` | `false` | `true` | `false` | `true` | `true` | A command that does not parse gets a single error message: the error and, on a second line, where it is in the command (Paper). Vanilla sends them as two messages. Environment: `SOULSHALE_COMMANDS__JOINED_PARSE_ERROR`. |
 | `max-data-bytes` | limit | yes | `0` | `0` | `8388608` | `8388608` | `8388608` | `8388608` | Bytes the target of `data modify` (an entity, a block or a command storage) may hold after a change that adds large values; a change beyond it is refused, so copying data into itself cannot double it again and again. 0 = no limit (Vanilla). Integer from 0 to 1073741824. Environment: `SOULSHALE_COMMANDS__MAX_DATA_BYTES`. |
+| `blocked` | setting | yes | `[]` | `[]` | `[]` | `[]` | `[]` | `[]` | Commands nobody may run: players, operators, command blocks, functions and the console. They are left out of the command tree players get, so they are not suggested either. An entry is a command (`"stop"`, also `minecraft:stop`) or a command with subcommands (`"soulshale vanish"`, also `/soul vanish`). Only the `admin` source of the control socket (`admin.control-socket`) runs them. Environment: `SOULSHALE_COMMANDS__BLOCKED`. |
 
 #### `[performance.survival]`
 

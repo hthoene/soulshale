@@ -515,7 +515,7 @@ impl ServerBuilder {
         let mut commands = crate::commands::build_dispatcher(
             command_limits(&config),
             config.server.commands.bukkit_commands,
-            config.hosted,
+            &config.server.commands.blocked,
         );
         crate::plugins::command_tree::register(
             &mut commands,
