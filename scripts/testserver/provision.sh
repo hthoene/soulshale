@@ -2478,6 +2478,23 @@ EOF
 done
 systemctl daemon-reload
 
+echo "== 128-MiB test server (Soulshale 30128: a release build under a small machine's limits)"
+# Deployed by hand (soulshale-deploy 30128 < release binary), not by soulshale-autodeploy. A real
+# unit (soulshale@30128 with this drop-in, enabled below when the instance exists), so it comes
+# back after a reboot: 128 MiB without swap, one CPU, low CPU weight; the rule profile comes from
+# its soulshale.toml (the template's SOULSHALE_PROFILE is dropped).
+install -d /etc/systemd/system/soulshale@30128.service.d
+write_if_changed /etc/systemd/system/soulshale@30128.service.d/small.conf <<'EOF'
+[Service]
+Environment=
+Environment=RUST_BACKTRACE=1
+MemoryMax=128M
+MemorySwapMax=0
+CPUQuota=100%
+CPUWeight=20
+Restart=on-failure
+EOF
+
 echo "== replay viewer (Soulshale 30101: watch recorded sessions, #386)"
 # Whitelisted test accounts (OP 4) watch the recorded sessions of 30100 and 30001 as spectators:
 # `/soulshale replay load <n>` copies a recording's world snapshot into the world `replay` and
@@ -3288,6 +3305,28 @@ sha=
 log() {
     printf '%s %s %s\n' "$(date '+%F %T')" "${sha:0:12}" "$*" | tee -a "$logfile"
 }
+# Test servers that would not come back after a reboot: every service listening on a TCP port in
+# 30000-30999 must be an enabled unit file, not a transient (systemd-run) or disabled unit or a
+# process in a login session. 30900/30901 only run during benchmarks; hosted servers are started
+# by soulshale-agent.
+unit_warnings() {
+    local port pid unit state
+    ss -Hltnp 2> /dev/null | awk '{print $4, $NF}' | while read -r addr proc; do
+        port=${addr##*:}
+        [[ "$port" =~ ^30[0-9]{3}$ ]] && [ "$port" != 30900 ] && [ "$port" != 30901 ] || continue
+        pid=$(grep -o 'pid=[0-9]*' <<< "$proc" | head -n 1 | cut -d= -f2)
+        [ -n "$pid" ] || continue
+        unit=$(ps -o unit= -p "$pid" 2> /dev/null | tr -d ' ')
+        echo "$port ${unit:-?}"
+    done | sort -u -k2,2 | while read -r port unit; do
+        case $unit in soulshale-hosted@*) continue ;; esac
+        state=$(systemctl is-enabled "$unit" 2> /dev/null)
+        case $state in
+            enabled | indirect | alias) ;;
+            *) echo "port $port: $unit is ${state:-not a unit file}, it would not start after a reboot" ;;
+        esac
+    done
+}
 
 case "${1:-run}" in
     status)
@@ -3302,10 +3341,11 @@ case "${1:-run}" in
                 grep -c 'Terrain self-check')"
         done
         echo "terrain self-check mismatches (24 h):$checks"
+        unit_warnings | sed 's/^/WARNING: /'
         tail -n "${2:-15}" "$logfile" 2> /dev/null
         exit 0
         ;;
-    run) ;;
+    run) unit_warnings | while read -r w; do log "WARNING: $w"; done ;;
     *)
         echo "usage: soulshale-autodeploy [run | status [<lines>]]" >&2
         exit 2
@@ -4030,6 +4070,7 @@ for dir in /opt/soulshale/30[0-9][0-9][0-9]; do
     esac
 done
 systemctl enable --quiet --now soulshale-autodeploy.timer
+[ -x /opt/soulshale/30128/soulshale ] && systemctl enable --quiet soulshale@30128.service
 # A new auto-deployed instance gets the deployed dev binary of 30001 right away, not only with
 # the next green dev commit.
 for port in 30100 30101; do
