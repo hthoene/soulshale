@@ -828,6 +828,14 @@ impl Conn {
                 {
                     self.install_adapter(adapter);
                 } else if hs.protocol_version != soulshale_protocol::PROTOCOL_VERSION {
+                    log::info!(
+                        "{} refused: client protocol {}, this server speaks {} ({}); older \
+                         clients join only with multiversion.versions",
+                        self.shown(),
+                        hs.protocol_version,
+                        soulshale_protocol::PROTOCOL_VERSION,
+                        soulshale_protocol::VERSION_ID
+                    );
                     let key = if hs.protocol_version < 754 {
                         "multiplayer.disconnect.outdated_client"
                     } else {
