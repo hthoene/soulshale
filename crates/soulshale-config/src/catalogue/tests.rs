@@ -183,3 +183,16 @@ fn removed_keys_still_load() {
             .wrong_movement_check
     );
 }
+
+/// The locator bar updates a moving player's dot every 5 ticks in `paper` and `performance`
+/// (its work grows with players²), every tick in `vanilla` and every 10 in `crowd`.
+#[test]
+fn locator_bar_interval_by_profile() {
+    let interval = |profile| WorldRules::for_profile(profile).crowd.waypoint_interval;
+    assert_eq!(interval(Profile::Vanilla), 1);
+    assert_eq!(interval(Profile::Technical), 1);
+    assert_eq!(interval(Profile::Spigot), 1);
+    assert_eq!(interval(Profile::Paper), 5);
+    assert_eq!(interval(Profile::Performance), 5);
+    assert_eq!(interval(Profile::Crowd), 10);
+}
