@@ -325,7 +325,9 @@ properties! {
     level_seed: String = "level-seed", String::new();
     /// World preset of new worlds.
     level_type: String = "level-type", "minecraft:normal".to_owned();
-    /// Log client IP addresses.
+    /// Log client IP addresses. `false`: Vanilla's login lines withhold them, and Soulshale
+    /// also leaves every other IP address out of the console, `logs/latest.log` and the control
+    /// socket (`<ip hidden>`), such as the answers of `ban-ip` and `banlist ips`.
     log_ips: bool = "log-ips", true;
     /// Maximum chained neighbour updates before skipping.
     max_chained_neighbor_updates: i32 = "max-chained-neighbor-updates", 1_000_000;

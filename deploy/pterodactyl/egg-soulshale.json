@@ -404,7 +404,7 @@
     },
     {
       "name": "Server: Log IPs",
-      "description": "Log client IP addresses. default: the value in server.properties (Minecraft's default: true). server.properties: log-ips.",
+      "description": "Log client IP addresses. `false`: Vanilla's login lines withhold them, and Soulshale also leaves every other IP address out of the console, `logs/latest.log` and the control socket (`<ip hidden>`), such as the answers of `ban-ip` and `banlist ips`. default: the value in server.properties (Minecraft's default: true). server.properties: log-ips.",
       "env_variable": "SOULSHALE_LOG_IPS",
       "default_value": "default",
       "user_viewable": true,
@@ -2293,6 +2293,16 @@
       "field_type": "text"
     },
     {
+      "name": "Admin: Control Socket",
+      "description": "Path of a Unix socket for panels and automation (newline-delimited JSON: commands with their feedback, state, save, backups, world export, the console lines), relative to the server folder. The socket is only open to the server's user and group. Empty: no socket. Unix only. Empty: soulshale.toml decides, else the profile (paper profile: ). soulshale.toml: admin.control-socket.",
+      "env_variable": "SOULSHALE_ADMIN__CONTROL_SOCKET",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string",
+      "field_type": "text"
+    },
+    {
       "name": "Commands: Max Command Length",
       "description": "Longest command line that is parsed (Vanilla: the packet's 32767 characters). Range: 16 to 32767. Empty: soulshale.toml decides, else the profile (paper profile: 32767). soulshale.toml: commands.max-command-length.",
       "env_variable": "SOULSHALE_COMMANDS__MAX_COMMAND_LENGTH",
@@ -2430,6 +2440,16 @@
       "user_viewable": true,
       "user_editable": true,
       "rules": "nullable|integer|between:0,1073741824",
+      "field_type": "text"
+    },
+    {
+      "name": "Commands: Blocked",
+      "description": "Commands nobody may run: players, operators, command blocks, functions and the console. They are left out of the command tree players get, so they are not suggested either. An entry is a command (`\"stop\"`, also `minecraft:stop`) or a command with subcommands (`\"soulshale vanish\"`, also `/soul vanish`). Only the `admin` source of the control socket (`admin.control-socket`) runs them. Empty: soulshale.toml decides, else the profile (paper profile: []). soulshale.toml: commands.blocked.",
+      "env_variable": "SOULSHALE_COMMANDS__BLOCKED",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string",
       "field_type": "text"
     },
     {

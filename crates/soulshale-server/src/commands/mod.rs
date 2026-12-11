@@ -8,6 +8,7 @@ mod admin_cmd;
 mod advancement_cmd;
 mod backup_cmd;
 mod bans;
+mod blocked;
 pub(crate) mod blocklog_cmd;
 mod blocks_cmd;
 mod border_cmd;
@@ -73,6 +74,7 @@ use soulshale_world::entity::EntityId;
 
 pub(crate) use advancement_cmd::perform_on as perform_advancement;
 pub(crate) use bans::ban_reason;
+pub(crate) use blocked::{BLOCKED_LEVEL, blocked_by};
 pub(crate) use blocks_cmd::{fill_biome_box, resend_biomes};
 pub(crate) use data::{apply_entity_nbt, entity_nbt};
 pub(crate) use data_cmd::merge_compound;
@@ -98,19 +100,16 @@ use crate::world::{ServerWorld, WorldId};
 /// The command tree of the server: built once, shared by all worlds.
 pub(crate) type CommandDispatcher = soulshale_command::Dispatcher<CommandId>;
 
-/// Builds the dispatcher with the configured limits; in hosted mode with its command policy
-/// ([`crate::hosted::restrict`]).
+/// Builds the dispatcher with the configured limits and `commands.blocked`.
 pub(crate) fn build_dispatcher(
     limits: soulshale_command::limits::Limits,
     bukkit_commands: bool,
-    hosted: bool,
+    blocked: &[String],
 ) -> CommandDispatcher {
     let mut dispatcher = CommandDispatcher::new();
     dispatcher.set_limits(limits);
     soulshale_game::commands::register_server(&mut dispatcher, bukkit_commands);
-    if hosted {
-        crate::hosted::restrict(&mut dispatcher);
-    }
+    blocked::block(&mut dispatcher, blocked);
     dispatcher
 }
 
