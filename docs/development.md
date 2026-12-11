@@ -41,7 +41,7 @@ conflicts:
 | `cargo fmt --all` | Format. |
 | `cargo xtask lints` | Clippy with the clean-code ratchet: CI fails on any warning beyond `lint-baseline.toml` (see CONTRIBUTING.md). |
 | `cargo nextest run` | Tests (`.config/nextest.toml`; no fail-fast). |
-| `cargo nextest run --run-ignored all` | Including the bulk tests that CI runs nightly. |
+| `cargo nextest run --run-ignored all` | Including the bulk tests that CI runs nightly. The comparisons with Vanilla worlds need the worlds and their environment from `scripts/reference-worlds.sh` (`set -a; . <(scripts/reference-worlds.sh); set +a`). |
 | `cargo test --doc` | Doc tests (nextest does not run them). |
 | `cargo deny check` | Licences, advisories, duplicate and wildcard dependencies (`deny.toml`). |
 | `cargo xtask codegen [--check]` | Write the tables the build generates to `target/generated/` for reading (`--check`: only generate them). |
@@ -90,13 +90,15 @@ report uses `soulshale_data::raw`.
 
 Soulshale targets only the newest Minecraft release, pinned in `data/vanilla/version.toml`. The
 nightly workflow runs `cargo xtask version check` and opens an issue when Mojang releases a newer
-version.
+version. While the switch to that release is under way, `data/vanilla/port.toml`
+(`version = "<id>"`) names it: the check then reports it as a warning instead of failing, and
+still fails as soon as an even newer release appears. The final switch removes the file.
 
 | Command | What |
 |---|---|
-| `cargo xtask version check` | Fails if a newer release than the pinned one exists. |
+| `cargo xtask version check` | Fails if a newer release than the pinned one exists (a warning for the release named in `data/vanilla/port.toml`). |
 | `cargo xtask version update <id>` | Preview (any release, pre-release or snapshot): data (into the cache), pins, goldens and a test run in the worktree `target/version/<id>/tree/`, and the change report `target/version/<id>/change-report.md` (protocol, packet fields, registries, blocks, items, entities, data pack, goldens, failing tests, affected code areas). The pinned version stays. |
-| `cargo xtask version update <id> --final` | The switch itself (releases only): the same in this checkout; commit the pins (`data/**/version.toml`) and goldens. |
+| `cargo xtask version update <id> --final` | The switch itself (releases only): the same in this checkout, and removes `data/vanilla/port.toml` if it names `<id>`; commit the pins (`data/**/version.toml`) and goldens. |
 
 Golden harness sources that do not compile against the new jar are left out (with what needs
 them) and named in the report; porting them is part of the switch.
@@ -419,12 +421,16 @@ To release: set the workspace version (and the `version` of every internal crate
 `[workspace.dependencies]`), land it on dev, promote dev to main and push the tag
 `v<version>+mc<minecraft>` on that commit. The tag starts `.github/workflows/release.yml`:
 
-- It builds the release profile for Linux (static musl, x86_64 and aarch64, cargo-zigbuild,
-  plus `soulshale-x86-64-v3` and `soulshale-gnu` for plugins), Windows (x86_64, static C runtime)
-  and macOS (aarch64 and x86_64), one job per binary, packs each platform's binaries with
-  LICENSE, NOTICE, THIRD-PARTY-LICENSES and a README.txt (`scripts/release/package.sh`, template
-  `scripts/release/README.txt`) and creates the GitHub release with SHA256SUMS and generated
-  notes. Every build job stops after 45 minutes; a stuck job can be re-run alone.
+- It builds the release profile for Linux (static musl, x86_64 and aarch64, cargo-zigbuild on a
+  runner of each architecture, plus `soulshale-x86-64-v3` and `soulshale-gnu` for plugins),
+  Windows (x86_64, static C runtime) and macOS (aarch64 and x86_64), one job per binary, packs
+  each platform's binaries with LICENSE, NOTICE, THIRD-PARTY-LICENSES and a README.txt
+  (`scripts/release/package.sh`, template `scripts/release/README.txt`) and creates the GitHub
+  release with SHA256SUMS and generated notes. Every build job stops after 45 minutes; the jar
+  and the release are only made when every platform was built (the `Server jar` job names what is
+  missing). A job that GitHub cancels because no runner took it (short macOS arm64 pool) is
+  started again by `.github/workflows/release-retry.yml` (up to three more attempts); a job that
+  ran and failed is not.
 - The archives: `.tar.xz` for Linux and macOS (`xz -9e`, files in name order: its 64 MiB
   dictionary reaches back over one binary, so the three Linux x86_64 builds, which share most of
   their bytes, pack to about 24 MB together; 64 MiB is the most BusyBox's tar unpacks),
@@ -577,7 +583,8 @@ size; the changed baseline is part of the reviewed change, never edited by hand.
 first: the release profile stays at opt-level 3 with fat LTO, never opt-level `s`/`z`,
 `panic = "abort"` or packed executables.
 
-`.github/workflows/nightly.yml` records missing bulk goldens and runs the ignored bulk tests (with
-Java 25 and a goldens cache), a
+`.github/workflows/nightly.yml` records missing bulk goldens, makes the Vanilla reference worlds
+(`scripts/reference-worlds.sh`, cached) and runs the ignored bulk tests (with Java 25 and a goldens
+cache), a
 release build and the fuzz targets (`scripts/fuzz.sh`, corpus cached between nights) once a
 night.

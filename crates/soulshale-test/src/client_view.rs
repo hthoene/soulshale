@@ -35,6 +35,11 @@
 //! - With `client_effects`: `sound <name> <x> <y> <z> <source> <volume> <pitch>` (`sound`,
 //!   registered or direct, the position in eighths, without the seed) and `swing <entity>
 //!   <hand>` (`swing_animation`).
+//! - With `client_particles`: `particles <type> <options hex or -> <x> <y> <z> <dx> <dy> <dz>
+//!   <speed x> <speed y> <speed z> <count> <randomization> <override limiter> <always show>`
+//!   (`level_particles`, the position rounded to 1/100 block, deltas and speeds to 4
+//!   decimals) and `block_event <x> <y> <z> <block> <a> <b>` (`block_event`: chest and
+//!   shulker lids, note blocks, bells, pot wobbles, pistons).
 //!
 //! - With `client_waypoints`: `waypoint <op> <source> <style> <color> <target>` (`waypoint`,
 //!   the locator bar): the source is the type of the entity of that UUID the client got
@@ -52,6 +57,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use soulshale_protocol::Packet;
 use soulshale_protocol::codec::Reader;
+use soulshale_protocol::ids::play::clientbound::BLOCK_EVENT;
 use soulshale_protocol::packets::play::clientbound as cb;
 
 /// The optional packet groups a client view shows; a golden holds each group only when its
@@ -70,6 +76,8 @@ struct Shown {
     effects: bool,
     /// Whether the locator bar packets count (`client_waypoints`).
     waypoints: bool,
+    /// Whether the particle and block event packets count (`client_particles`).
+    particles: bool,
 }
 
 /// The client of one scenario player.
@@ -376,6 +384,56 @@ impl ClientView {
                     "sound {name} {x} {y} {z} {source:?} {volume} {pitch}"
                 ));
             }
+            cb::LevelParticles::ID if self.shown.particles => {
+                let p: cb::LevelParticles = decode(r)?;
+                let name = u16::try_from(p.particle.kind)
+                    .ok()
+                    .and_then(|id| soulshale_data::registry::PARTICLE_TYPE.name(id))
+                    .map_or_else(|| format!("#{}", p.particle.kind), str::to_owned);
+                let options = if p.particle.options.is_empty() {
+                    "-".to_owned()
+                } else {
+                    crate::scenario::to_hex(&p.particle.options)
+                };
+                let f =
+                    |v: f32| format!("{:.4}", (f64::from(v) * 10_000.0).round() / 10_000.0 + 0.0);
+                events.push(format!(
+                    "particles {name} {options} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+                    round(p.x),
+                    round(p.y),
+                    round(p.z),
+                    f(p.x_dist),
+                    f(p.y_dist),
+                    f(p.z_dist),
+                    f(p.x_max_speed),
+                    f(p.y_max_speed),
+                    f(p.z_max_speed),
+                    p.count,
+                    p.randomization,
+                    p.override_limiter,
+                    p.always_show
+                ));
+            }
+            BLOCK_EVENT if self.shown.particles => {
+                let e = |e: soulshale_protocol::codec::Error| format!("block_event: {e}");
+                let pos = i64::from_be_bytes(
+                    r.take(8)
+                        .map_err(e)?
+                        .try_into()
+                        .map_err(|_| "block_event: pos")?,
+                );
+                let ab = r.take(2).map_err(e)?;
+                let (a, b) = (ab[0], ab[1]);
+                let block = r.varint().map_err(e)?;
+                r.finish(BLOCK_EVENT).map_err(e)?;
+                // `BlockPos.of`: x 26 bits, z 26 bits, y 12 bits.
+                let (x, y, z) = (pos >> 38, pos << 52 >> 52, pos << 26 >> 38);
+                let block = u16::try_from(block)
+                    .ok()
+                    .and_then(|id| soulshale_data::registry::BLOCK.name(id))
+                    .map_or_else(|| format!("#{block}"), str::to_owned);
+                events.push(format!("block_event {x} {y} {z} {block} {a} {b}"));
+            }
             cb::SwingAnimation::ID if self.shown.effects => {
                 let p: cb::SwingAnimation = decode(r)?;
                 events.push(format!("swing {} {:?}", self.who(p.entity_id), p.hand));
@@ -652,6 +710,14 @@ impl ClientViews {
     #[must_use]
     pub fn with_effects(mut self, effects: bool) -> Self {
         self.1.effects = effects;
+        self
+    }
+
+    /// Views that also show the particles and block events (`client_particles`); a golden
+    /// holds them only when its scenario asked for them.
+    #[must_use]
+    pub fn with_particles(mut self, particles: bool) -> Self {
+        self.1.particles = particles;
         self
     }
 

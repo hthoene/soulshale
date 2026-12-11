@@ -4,6 +4,7 @@
 # Vanilla data extracted from Mojang's server jars is never committed (#213): only the pins.
 /data/vanilla/*
 !/data/vanilla/version.toml
+!/data/vanilla/port.toml
 /data/multiversion/*/*
 !/data/multiversion/*/version.toml
 /crates/soulshale-data/src/generated/

@@ -892,8 +892,28 @@ impl PlayersWrite for PluginWorld<'_> {
         super::player_profile::set_profile(self, player.to_u128(), name, properties)
     }
 
+    fn refresh(&mut self, player: AbiUuid, respawn: bool) -> Result<()> {
+        if self.0.refresh_player(self.1, player.to_u128(), respawn) {
+            Ok(())
+        } else {
+            Err(Error::not_found("no such player in this world"))
+        }
+    }
+
     fn set_entity_hidden(&mut self, player: AbiUuid, entity: AbiUuid, hidden: bool) -> Result<()> {
         set_entity_hidden(self, player.to_u128(), entity.to_u128(), hidden)
+    }
+
+    fn load_data(&mut self, player: AbiUuid) -> Result<()> {
+        let player = player.to_u128();
+        match self.0.reload_player(self.1, player) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(Error::not_found("no such player in this world")),
+            Err(e) => {
+                log::warn!("Cannot read the data of player {player:032x}: {e}");
+                Err(Error::new(status::ERROR, "cannot read the player's data"))
+            }
+        }
     }
 
     fn open_merchant(&mut self, player: AbiUuid, merchant: AbiUuid, force: bool) -> Result<()> {

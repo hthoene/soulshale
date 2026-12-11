@@ -92,8 +92,9 @@ jobs:
           retention-days: 1
 
   # One job per binary, so the fat-LTO builds of a platform run side by side instead of one after
-  # the other; `package` packs them. Linux: static musl binaries (jemalloc on x86_64, mimalloc on aarch64), cross-compiled with
-  # cargo-zigbuild, so they run on any distribution; x86_64 also the x86-64-v3 build (AVX2),
+  # the other; `package` packs them. Linux: static musl binaries (jemalloc on x86_64, mimalloc on aarch64), linked with
+  # cargo-zigbuild, so they run on any distribution, each on a runner of its own architecture (the
+  # aarch64 cross builds on x86_64 took 26 to over 45 minutes); x86_64 also the x86-64-v3 build (AVX2),
   # which the baseline binary starts on CPUs that have it (crates/soulshale/src/cpu.rs); plus
   # soulshale-gnu (glibc 2.28), which loads plugins (crates/soulshale/src/runtime.rs). Every binary
   # of a platform embeds the third-party licences of all of that platform's targets (`licences`).
@@ -111,11 +112,11 @@ jobs:
           - { os: linux, arch: x86_64, file: soulshale, runner: ubuntu-latest, target: x86_64-unknown-linux-musl, zig: true, smoke: true, licences: x86_64-unknown-linux-musl x86_64-unknown-linux-gnu }
           - { os: linux, arch: x86_64, file: soulshale-x86-64-v3, runner: ubuntu-latest, target: x86_64-unknown-linux-musl, zig: true, rustflags: -C target-cpu=x86-64-v3, licences: x86_64-unknown-linux-musl x86_64-unknown-linux-gnu }
           - { os: linux, arch: x86_64, file: soulshale-gnu, runner: ubuntu-latest, target: x86_64-unknown-linux-gnu, glibc: ".2.28", features: release-allocator, zig: true, smoke: true, licences: x86_64-unknown-linux-musl x86_64-unknown-linux-gnu }
-          - { os: linux, arch: aarch64, file: soulshale, runner: ubuntu-latest, target: aarch64-unknown-linux-musl, zig: true, licences: aarch64-unknown-linux-musl aarch64-unknown-linux-gnu }
-          - { os: linux, arch: aarch64, file: soulshale-gnu, runner: ubuntu-latest, target: aarch64-unknown-linux-gnu, glibc: ".2.28", features: release-allocator, zig: true, licences: aarch64-unknown-linux-musl aarch64-unknown-linux-gnu }
+          - { os: linux, arch: aarch64, file: soulshale, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, zig: true, smoke: true, licences: aarch64-unknown-linux-musl aarch64-unknown-linux-gnu }
+          - { os: linux, arch: aarch64, file: soulshale-gnu, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, glibc: ".2.28", features: release-allocator, zig: true, smoke: true, licences: aarch64-unknown-linux-musl aarch64-unknown-linux-gnu }
           # The static proxy binaries, only for the proxy image (artifacts proxy-linux-<arch>).
           - { os: linux, arch: x86_64, file: soulshale-proxy, package: soulshale-proxy, runner: ubuntu-latest, target: x86_64-unknown-linux-musl, zig: true, smoke: true, licences: x86_64-unknown-linux-musl }
-          - { os: linux, arch: aarch64, file: soulshale-proxy, package: soulshale-proxy, runner: ubuntu-latest, target: aarch64-unknown-linux-musl, zig: true, licences: aarch64-unknown-linux-musl }
+          - { os: linux, arch: aarch64, file: soulshale-proxy, package: soulshale-proxy, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, zig: true, smoke: true, licences: aarch64-unknown-linux-musl }
           - { os: windows, arch: x86_64, file: soulshale.exe, runner: windows-latest, target: x86_64-pc-windows-msvc, smoke: true, licences: x86_64-pc-windows-msvc }
           - { os: macos, arch: aarch64, file: soulshale, runner: macos-latest, target: aarch64-apple-darwin, smoke: true, licences: aarch64-apple-darwin }
           - { os: macos, arch: x86_64, file: soulshale, runner: macos-latest, target: x86_64-apple-darwin, licences: x86_64-apple-darwin }
@@ -526,12 +527,13 @@ jobs:
   # docs/server-jar.md): the launcher of tools/jar-launcher with the programs of every platform's
   # archive (Windows signed on a tag), xz-packed, in one jar for all and one per platform, started
   # once as a smoke test. Its artifact soulshale-jar joins the release
-  # files in `publish` (SHA256SUMS, attestation); a dry run keeps it as that artifact.
+  # files in `publish` (SHA256SUMS, attestation); a dry run keeps it as that artifact. It runs
+  # whenever the builds ended (also after a failed or timed-out one, whose job counts as
+  # cancelled) and then fails naming the jobs and platform archives that are missing.
   jar:
     name: Server jar
-    needs: [package, sign]
-    # Also when sign was skipped (no tag); never when it failed.
-    if: ${{ !cancelled() && !failure() }}
+    needs: [build, package, sign]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -541,6 +543,20 @@ jobs:
           pattern: soulshale-*
           path: dist
           merge-multiple: true
+      # sign is skipped in a dry run; on a tag it must have signed (or found no secrets).
+      - name: Every platform is built and packed
+        env:
+          BUILD: ${{ needs.build.result }}
+          PACKAGE: ${{ needs.package.result }}
+          SIGN: ${{ needs.sign.result }}
+        run: |
+          mkdir -p dist
+          ok=true
+          [[ "$BUILD" == success ]] || { echo "::error::Not every platform was built (job build: $BUILD); see the failed or cancelled Build jobs."; ok=false; }
+          [[ "$PACKAGE" == success ]] || { echo "::error::Not every platform was packed (job package: $PACKAGE)."; ok=false; }
+          [[ "$SIGN" == success || "$SIGN" == skipped ]] || { echo "::error::The Windows build was not signed (job sign: $SIGN)."; ok=false; }
+          scripts/release/server-jar.sh --check dist || ok=false
+          "$ok"
       # The runner's JDK 21 (jar --date needs 19 or newer); the launcher is compiled for Java 8.
       - name: Build the jar
         run: JAVA_HOME="$JAVA_HOME_21_X64" scripts/release/server-jar.sh dist
@@ -552,9 +568,10 @@ jobs:
 
   publish:
     name: ${{ needs.meta.outputs.publish == 'true' && 'Publish the release' || 'Dry run (nothing published)' }}
-    needs: [meta, package, sign, jar]
-    # Also when sign was skipped (no tag); never when it failed.
-    if: ${{ !cancelled() && !failure() }}
+    needs: [meta, build, package, sign, jar]
+    # Only with every platform and the jars; also when sign was skipped (no tag), never when it
+    # failed. !failure() alone would let a timed-out (cancelled) build through.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.package.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped') && needs.jar.result == 'success' }}
     runs-on: ubuntu-latest
     # 7-Zip's strongest Deflate takes a few minutes for the all-platforms zip.
     timeout-minutes: 20

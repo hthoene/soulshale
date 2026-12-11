@@ -10,7 +10,12 @@ cd "$(dirname "$0")/.."
 seconds="${1:-300}"
 jobs="${2:-$(nproc)}"
 
-cargo +nightly fuzz build -O
+# The host target, not cargo-fuzz's default (the target cargo-fuzz itself was built for): a
+# prebuilt musl cargo-fuzz would build for musl, which the address sanitizer cannot use.
+triple="$(rustc +nightly -vV | sed -n 's/^host: //p')"
+export triple
+
+cargo +nightly fuzz build -O --target "$triple"
 targets=$(cargo +nightly fuzz list)
 for target in $targets; do
   mkdir -p "fuzz/corpus/$target" "fuzz/seeds/$target"
@@ -18,7 +23,7 @@ done
 
 run() {
   local target="$1" seconds="$2"
-  if cargo +nightly fuzz run -O "$target" "fuzz/corpus/$target" "fuzz/seeds/$target" -- \
+  if cargo +nightly fuzz run -O --target "$triple" "$target" "fuzz/corpus/$target" "fuzz/seeds/$target" -- \
     -max_total_time="$seconds" -print_final_stats=1 >"fuzz/$target.log" 2>&1; then
     echo "ok      $target ($(grep -m1 -o 'stat::number_of_executed_units: [0-9]*' "fuzz/$target.log" | cut -d' ' -f2) runs)"
   else

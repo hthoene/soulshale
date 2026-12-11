@@ -78,17 +78,35 @@ fn short(tag: &Tag) -> String {
     }
 }
 
-/// Our upgrade of a world against Vanilla's `--forceUpgrade` of it: `SOULSHALE_DATAFIX_REFERENCE`
-/// names a folder with the old world in `original/` and Vanilla's upgrade of a copy in
-/// `run/world/` (the current server jar run once with `--forceUpgrade`, without the world's chunk
-/// tickets in `data/chunks.dat`, so no chunk is saved again at runtime). Records Vanilla left at
-/// their old version are skipped. Writes the differences to `diff.txt` there.
+/// Our upgrade of worlds against Vanilla's `--forceUpgrade` of them: `SOULSHALE_DATAFIX_REFERENCE`
+/// names folders (separated like `PATH`), each with an old world in `original/` and Vanilla's
+/// upgrade of a copy in `run/world/` (the current server jar run once with `--forceUpgrade`,
+/// without the world's chunk tickets in `data/chunks.dat`, so no chunk is saved again at
+/// runtime); `scripts/reference-worlds.sh` makes them. Records Vanilla left at their old version
+/// are skipped. Writes the differences to `diff.txt` in each folder.
 #[test]
-#[ignore = "needs SOULSHALE_DATAFIX_REFERENCE"]
+#[ignore = "needs SOULSHALE_DATAFIX_REFERENCE (scripts/reference-worlds.sh)"]
 fn matches_vanilla_force_upgrade() {
-    let reference =
-        std::env::var("SOULSHALE_DATAFIX_REFERENCE").expect("SOULSHALE_DATAFIX_REFERENCE");
-    let reference = Path::new(&reference);
+    let references = std::env::var_os("SOULSHALE_DATAFIX_REFERENCE")
+        .expect("SOULSHALE_DATAFIX_REFERENCE: make the worlds with scripts/reference-worlds.sh");
+    let mut failures = Vec::new();
+    for reference in std::env::split_paths(&references) {
+        let (compared, differences) = compare_force_upgrade(&reference);
+        eprintln!("{}: {compared} records compared", reference.display());
+        assert!(compared > 0, "{}: no record compared", reference.display());
+        if differences > 0 {
+            failures.push(format!(
+                "{differences} differences, see {}",
+                reference.join("diff.txt").display()
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Compares one reference folder of [`matches_vanilla_force_upgrade`]; returns the records
+/// compared and the differences found.
+fn compare_force_upgrade(reference: &Path) -> (usize, usize) {
     let mut lines = Vec::new();
     let mut compared = 0;
     for (old, new, dimension) in [
@@ -131,15 +149,8 @@ fn matches_vanilla_force_upgrade() {
             }
         }
     }
-    eprintln!("{compared} records compared");
-    let path = reference.join("diff.txt");
-    std::fs::write(&path, lines.join("\n")).unwrap();
-    assert!(
-        lines.is_empty(),
-        "{} differences, see {}",
-        lines.len(),
-        path.display()
-    );
+    std::fs::write(reference.join("diff.txt"), lines.join("\n")).unwrap();
+    (compared, lines.len())
 }
 
 fn snbt(s: &str) -> Compound {

@@ -202,7 +202,7 @@ fn extra_worlds_load_move_players_and_unload() {
 
     // A player goes into the lobby and back; a world with players stays loaded.
     let uuid = 0x1234;
-    let _inbound = server.join_unread("Traveller", uuid, None);
+    let _inbound = server.join_unread("Traveller", uuid, None, 2);
     for _ in 0..3 {
         server.step_once();
     }
@@ -455,7 +455,7 @@ fn rcon_sees_commands_in_other_dimensions() {
             text.unwrap_or_else(|| panic!("{name}: `{line}` answered at once"))
         };
         let uuid = 0x4730;
-        let _inbound = server.join_unread("Traveller", uuid, None);
+        let _inbound = server.join_unread("Traveller", uuid, None, 2);
         for _ in 0..3 {
             server.step_once();
         }

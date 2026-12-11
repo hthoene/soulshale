@@ -784,7 +784,6 @@ impl Hooks<'_> {
         if self.guard.is_some_and(|g| g.event(event)) || !self.host.wants(event.kind) {
             return;
         }
-        let state = event.state.map(state_text).unwrap_or_default();
         let mut e = soulshale_plugin_host::GameEvent {
             kind: event.kind,
             cancelled: event.cancelled,
@@ -797,8 +796,10 @@ impl Hooks<'_> {
             player: event.player,
             cause: event.cause,
             key: &event.key,
+            key_state: event.key_state.map(|s| u32::from(s.0)),
             pos: [event.pos.x, event.pos.y, event.pos.z],
-            state: &state,
+            state: "",
+            block_state: event.state.map(|s| u32::from(s.0)),
             from: place(self.world, event.from),
             to: place(self.world, event.to),
             item: &event.item,
