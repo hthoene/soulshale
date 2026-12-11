@@ -648,7 +648,7 @@ impl Session {
             return false;
         }
         log::info!("Bedrock player {} reconnects for the restart", self.name);
-        self.send(id::TRANSFER, &bp::transfer(&host, port));
+        self.send(id::TRANSFER, &bp::transfer(&host, port, self.version));
         self.flush_batch();
         self.java_tx = None;
         self.closing = Some(Instant::now());

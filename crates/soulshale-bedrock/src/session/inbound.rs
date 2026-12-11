@@ -162,7 +162,10 @@ impl Session {
                 self.version = version;
                 log::debug!("Bedrock client {} speaks protocol {protocol}", self.shown());
                 let threshold = self.shared.config.compression_threshold;
-                self.send(id::NETWORK_SETTINGS, &bp::network_settings(threshold));
+                self.send(
+                    id::NETWORK_SETTINGS,
+                    &bp::network_settings(threshold, self.version),
+                );
                 self.flush_batch();
                 self.codec.enable_compression();
                 self.phase = Phase::Login;

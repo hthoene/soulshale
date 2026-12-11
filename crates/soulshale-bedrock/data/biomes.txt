@@ -25,6 +25,7 @@ minecraft:frozen_ocean 46
 minecraft:frozen_peaks 183
 minecraft:frozen_river 11
 minecraft:grove 185
+minecraft:ice_caves 196
 minecraft:ice_spikes 140
 minecraft:jagged_peaks 182
 minecraft:jungle 21
