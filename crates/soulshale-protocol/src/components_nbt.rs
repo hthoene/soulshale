@@ -581,6 +581,7 @@ fn schema(name: &str) -> Option<S> {
         "tooltip_display" => {
             const {
                 S::Record(&[
+                    def("split_lines", S::Bool, D::Bool(true)),
                     def("hide_tooltip", S::Bool, D::Bool(false)),
                     def(
                         "hidden_components",

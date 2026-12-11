@@ -34,7 +34,7 @@ import net.minecraft.world.item.Item;
 public final class ComponentHashesGoldens {
   private ComponentHashesGoldens() {}
 
-  private static final String[][] SAMPLES = {
+  static final String[][] SAMPLES = {
     {"custom_name", "'plain'"},
     {"custom_name", "{text:'plain'}"},
     {"custom_name", "{type:'text',text:'typed'}"},

@@ -176,8 +176,9 @@ pub fn ominous_banner() -> ItemStack {
         reg.id("minecraft:tooltip_display"),
         reg.id("minecraft:banner_patterns"),
     ) {
-        // `TooltipDisplay.DEFAULT.withHidden(BANNER_PATTERNS, true)`.
-        let mut value = vec![0u8];
+        // `TooltipDisplay.DEFAULT.withHidden(BANNER_PATTERNS, true)`: split lines, shown
+        // tooltip, one hidden component.
+        let mut value = vec![1u8, 0];
         soulshale_protocol::codec::write_varint(&mut value, 1);
         soulshale_protocol::codec::write_varint(&mut value, i32::from(hidden));
         s.set_component(display, value.into_boxed_slice());

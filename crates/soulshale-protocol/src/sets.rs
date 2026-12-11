@@ -335,6 +335,30 @@ packet_set! {
     unhandled Unhandled
 }
 
+/// Decodes a clientbound play packet that carries item stacks with the server's own decoders
+/// (component values with their 26.4 stream codecs) and checks that it is consumed completely.
+/// Other packets pass unchecked. A packet that fails would end the client's connection with
+/// "Failed to decode packet": debug builds check every such packet before sending it.
+pub fn check_item_packet(body: &[u8]) -> Result<()> {
+    use play::clientbound as cb;
+    fn check<P: Packet>(r: &mut Reader<'_>) -> Result<()> {
+        P::decode(r)?;
+        r.finish(P::ID)
+    }
+    let mut r = Reader::new(body);
+    let id = r.varint()?;
+    match id {
+        cb::SetEquipment::ID => check::<cb::SetEquipment>(&mut r),
+        cb::ContainerSetContent::ID => check::<cb::ContainerSetContent>(&mut r),
+        cb::ContainerSetSlot::ID => check::<cb::ContainerSetSlot>(&mut r),
+        cb::SetCursorItem::ID => check::<cb::SetCursorItem>(&mut r),
+        cb::SetPlayerInventory::ID => check::<cb::SetPlayerInventory>(&mut r),
+        cb::SetEntityData::ID => check::<cb::SetEntityData>(&mut r),
+        cb::MerchantOffers::ID => check::<cb::MerchantOffers>(&mut r),
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod coverage {
     use super::*;

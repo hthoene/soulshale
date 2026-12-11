@@ -55,6 +55,13 @@ struct StaticMaps {
 struct Changed {
     consumable: u16,
     equippable: u16,
+    tooltip_display: u16,
+}
+
+impl Changed {
+    fn contains(&self, t: u16) -> bool {
+        t == self.consumable || t == self.equippable || t == self.tooltip_display
+    }
 }
 
 fn changed() -> &'static Changed {
@@ -62,6 +69,7 @@ fn changed() -> &'static Changed {
     IDS.get_or_init(|| Changed {
         consumable: new_component("minecraft:consumable"),
         equippable: new_component("minecraft:equippable"),
+        tooltip_display: new_component("minecraft:tooltip_display"),
     })
 }
 
@@ -75,7 +83,7 @@ impl Maps for StaticMaps {
         // changed in 26.4 stay with 26.3 clients (it keeps only the portable ones for older
         // clients).
         let c = changed();
-        if self.deep && (t == c.consumable || t == c.equippable) {
+        if self.deep && c.contains(t) {
             return None;
         }
         g::DATA_COMPONENT_TYPE
@@ -89,6 +97,8 @@ impl Maps for StaticMaps {
             Some(items::remapped_value(t, value, self).and_then(|v| consumable(&v, out)))
         } else if t == c.equippable {
             Some(items::remapped_value(t, value, self).and_then(|v| equippable(&v, out)))
+        } else if t == c.tooltip_display {
+            Some(items::remapped_value(t, value, self).and_then(|v| tooltip_display(&v, out)))
         } else {
             None
         }
@@ -124,6 +134,14 @@ fn equippable(value: &[u8], out: &mut Vec<u8>) -> Result<()> {
     Ok(())
 }
 
+/// `tooltip_display`: 26.4 put the `split_lines` flag in front.
+fn tooltip_display(value: &[u8], out: &mut Vec<u8>) -> Result<()> {
+    let mut r = Reader::new(value);
+    r.u8()?;
+    out.extend_from_slice(r.take_rest());
+    Ok(())
+}
+
 /// An optional sound holder (26.4) as a required one (26.3): none is `intentionally_empty`.
 fn required_sound(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<()> {
     if r.u8()? == 0 {
@@ -154,9 +172,12 @@ fn holder_set(r: &mut Reader<'_>, out: &mut Vec<u8>) -> Result<()> {
     Ok(())
 }
 
-/// A component type of a 26.3 client in 26.4 numbering.
+/// A component type of a 26.3 client in 26.4 numbering; `None` for the types whose codec
+/// changed in 26.4 (their 26.3 values would not decode as 26.4 values).
 fn component_to_new(t: i32) -> Option<i32> {
-    g::DATA_COMPONENT_TYPE.newer(t)
+    g::DATA_COMPONENT_TYPE
+        .newer(t)
+        .filter(|&n| u16::try_from(n).map_or(true, |n| !changed().contains(n)))
 }
 
 /// Index of a data component type of the newer version.

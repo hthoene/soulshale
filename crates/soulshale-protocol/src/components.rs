@@ -958,7 +958,8 @@ impl<'a> Validator<'a, '_> {
                 self.list("colors", MAX_LIST, 4, Self::int)
             }
             "tooltip_display" => {
-                self.bool()?;
+                self.bool()?; // split lines (26.4)
+                self.bool()?; // hide tooltip
                 self.list("hidden components", MAX_LIST, 1, |v| {
                     v.component_type().map(drop)
                 })

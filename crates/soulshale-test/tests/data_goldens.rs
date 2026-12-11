@@ -250,6 +250,147 @@ fn component_hashes() {
     assert_none(&errors);
 }
 
+/// Component values on the wire against Vanilla's stream codecs: every default component of
+/// every item and sample values (from SNBT) encode to Vanilla's bytes, and the server's own
+/// decoder measures and accepts Vanilla's bytes exactly. A difference ends the client's
+/// connection when such a value goes out in an item stack ("Failed to decode packet").
+#[test]
+fn component_wire() {
+    use soulshale_protocol::components::{validate, value_len};
+    use soulshale_protocol::components_nbt::{self as conv, is_transient};
+    use soulshale_protocol::item::InstalledRegistries;
+    install_registries();
+    let golden = golden("component_wire");
+    let mut errors = Vec::new();
+    let decodes = |t: u16, v: &[u8]| -> Result<(), String> {
+        let len = value_len(t, v).map_err(|e| e.to_string())?;
+        if len != v.len() {
+            return Err(format!("measured {len} of {} bytes", v.len()));
+        }
+        validate(t, v, &InstalledRegistries).map_err(|e| e.to_string())
+    };
+
+    let mut lines = std::collections::BTreeMap::<&str, Vec<String>>::new();
+    let mut values = std::collections::BTreeMap::<&str, BTreeSet<String>>::new();
+    for (item, info) in ITEMS.iter().enumerate() {
+        let item = u16::try_from(item).expect("item id");
+        for t in 0..soulshale_protocol::components::TYPE_COUNT {
+            let t = u16::try_from(t).expect("component type");
+            if is_transient(t) {
+                continue;
+            }
+            let Some(value) = soulshale_protocol::item_defaults::default_component(item, t) else {
+                continue;
+            };
+            let name = conv::type_name(t).expect("component type name");
+            lines
+                .entry(name)
+                .or_default()
+                .push(format!("{} {}", info.name, hex(&value)));
+            values.entry(name).or_default().insert(hex(&value));
+        }
+    }
+    let defaults = golden["defaults"].as_object().expect("defaults");
+    same_keys(
+        "default component type",
+        defaults.keys(),
+        lines.keys().copied(),
+        &mut errors,
+    );
+    for (name, ours) in &lines {
+        let Some(g) = defaults.get(*name) else {
+            continue;
+        };
+        let t = conv::type_by_name(name).expect("component type");
+        let expected: Vec<&str> = g["values"]
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        for v in &expected {
+            if let Err(e) = decodes(t, &unhex(v)) {
+                errors.push(format!("{name}: Vanilla's {v} does not decode: {e}"));
+            }
+        }
+        let hash = lines_hash(ours.iter().map(String::as_str));
+        if g["count"] != ours.len() || g["hash"] != hash.as_str() {
+            let unknown: Vec<&String> = values[name]
+                .iter()
+                .filter(|v| !expected.is_empty() && !expected.contains(&v.as_str()))
+                .collect();
+            errors.push(format!(
+                "defaults {name}: {} values hash {hash}, expected {g}; ours not in Vanilla: \
+                 {unknown:?}; first: {:?}",
+                ours.len(),
+                ours.first()
+            ));
+        }
+    }
+
+    for sample in golden["samples"].as_array().expect("samples") {
+        let (Some(name), Some(snbt), Some(expected)) =
+            (sample[0].as_str(), sample[1].as_str(), sample[2].as_str())
+        else {
+            panic!("bad sample {sample}");
+        };
+        let t = conv::type_by_name(name).expect("component type");
+        let tag = soulshale_nbt::snbt::parse(snbt).expect("sample SNBT");
+        match conv::from_nbt(t, &tag, &InstalledRegistries) {
+            Ok(wire) if hex(&wire) == expected => {}
+            // Vanilla rewrites these values (text components to their shortest form, maps and
+            // compounds in hash order; its NBT parser drops `hidden_effect`):
+            // the bytes differ, the client decodes both.
+            Ok(wire) if loose(name, snbt) => {
+                if let Err(e) = decodes(t, &wire) {
+                    errors.push(format!(
+                        "{name} {snbt}: {} does not decode: {e}",
+                        hex(&wire)
+                    ));
+                }
+            }
+            Ok(wire) => errors.push(format!(
+                "{name} {snbt}: {}, expected {expected}",
+                hex(&wire)
+            )),
+            Err(e) => errors.push(format!("{name} {snbt}: {e}, expected {expected}")),
+        }
+        if let Err(e) = decodes(t, &unhex(expected)) {
+            errors.push(format!(
+                "{name} {snbt}: Vanilla's {expected} does not decode: {e}"
+            ));
+        }
+    }
+    assert_none(&errors);
+}
+
+fn hex(v: &[u8]) -> String {
+    use std::fmt::Write as _;
+    v.iter().fold(String::new(), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    })
+}
+
+fn unhex(s: &str) -> Vec<u8> {
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(s.get(i..i + 2).expect("hex"), 16).expect("hex"))
+        .collect()
+}
+
+/// Samples of [`component_wire`] whose bytes Vanilla writes differently but equivalently.
+fn loose(name: &str, snbt: &str) -> bool {
+    matches!(
+        name,
+        "minecraft:custom_name"
+            | "minecraft:item_name"
+            | "minecraft:lore"
+            | "minecraft:block_state"
+            | "minecraft:map_decorations"
+            | "minecraft:container_loot"
+            | "minecraft:enchantments"
+    ) || (name == "minecraft:potion_contents" && snbt.contains("hidden_effect"))
+}
+
 /// Values the client decodes with persistent codecs from NBT (component predicates, `lock`,
 /// `show_item` components): accepted exactly when Vanilla's codec accepts them.
 #[test]
