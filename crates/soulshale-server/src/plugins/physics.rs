@@ -4,7 +4,7 @@
 //! a world's owner and inside hooks that lend the level.
 
 use super::ReadWorld;
-use soulshale_abi::{box_hit, move_flag};
+use soulshale_abi::{worlds::box_hit, worlds::move_flag};
 use soulshale_base::{Aabb, Vec3};
 use soulshale_game::mob::physics::{self, Blocks, Collider};
 

@@ -2,11 +2,14 @@
 # version: a line `version <x.y.z>`, then the lines of the release's SHA256SUMS
 # (`<sha256>  soulshale-bukkit-<version>-<target>.tar.gz`; releases up to 0.1.8 name them
 # `vanillite-bukkit-...`, from before the rename). A target without a line gets a log
-# line that says how to build and install the layer by hand.
+# line that says how to build and install the layer by hand. The line `java <release>` is
+# `java` of the layer's plugin.toml, the oldest Java the layer runs on: auto-setup and the
+# server jar read it from here, no other place names it.
 # Written by scripts/release/pin-bukkit-layer.sh <version> (checks the release's attestation).
-version 0.1.26
-09697faeb15df5b73edfe5962d25d3d0a0818afa1fbd3ffdfa524e5e82997a45  soulshale-bukkit-0.1.26-aarch64-apple-darwin.tar.gz
-fbfcf8fa05e64a2b34c2676af0b562d7be7ce366071aa4a10d8b6a813e40a092  soulshale-bukkit-0.1.26-aarch64-unknown-linux-gnu.tar.gz
-e9a117abf165abecafc844ca32f844fe49f44d49ae1525582fc2a2bb7dc14303  soulshale-bukkit-0.1.26-x86_64-apple-darwin.tar.gz
-a33c3598625de1c375309cc524900e87b80207a0aa03616633df9eeb249f2478  soulshale-bukkit-0.1.26-x86_64-pc-windows-msvc.tar.gz
-436bf106e537be102007af899a6ff32916c6b2d9a69d95c73694c7765c2219fb  soulshale-bukkit-0.1.26-x86_64-unknown-linux-gnu.tar.gz
+version 0.1.30
+java 25
+1c92f40258a173cb1bf75005927c311a2bed945b9d21731b6320fd25d77d1fe3  soulshale-bukkit-0.1.30-aarch64-apple-darwin.tar.gz
+97217cb539afa6afad750ae0629c8303c06403871fac6985619790f9ac0797d4  soulshale-bukkit-0.1.30-aarch64-unknown-linux-gnu.tar.gz
+5935090c0d7c6cbf9af5c51d52ac856e3184417ff00bf65178e990521ad16ff1  soulshale-bukkit-0.1.30-x86_64-apple-darwin.tar.gz
+83b33988a9a574d4ed6539ab4043eca175f75961df65f648e104dff6131f6108  soulshale-bukkit-0.1.30-x86_64-pc-windows-msvc.tar.gz
+1429392e7ca489b48178c1166c9684bc985c2c149853f4a6d0ed79aea278c7d0  soulshale-bukkit-0.1.30-x86_64-unknown-linux-gnu.tar.gz

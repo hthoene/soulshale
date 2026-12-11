@@ -2,8 +2,7 @@
 resolver = "3"
 members = [
     "crates/*",
-    "crates/soulshale-plugin-host/tests/v1/*",
-    "crates/soulshale-plugin-host/tests/v2/*",
+    "crates/soulshale-plugin-host/tests/plugins/*",
     "examples/*",
     "tools/loadbot",
     "tools/microbench",
@@ -15,7 +14,7 @@ exclude = ["examples/c-plugin"]
 default-members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0-beta.17"
+version = "0.1.0-beta.25"
 edition = "2024"
 rust-version = "1.99"
 license = "Apache-2.0"
@@ -26,31 +25,30 @@ homepage = "https://soulshale.org"
 [workspace.dependencies]
 # Internal crates.
 microbench = { path = "tools/microbench" }
-soulshale-abi = { path = "crates/soulshale-abi", version = "0.1.0-beta.17" }
-soulshale-base = { path = "crates/soulshale-base", version = "0.1.0-beta.17" }
-soulshale-bedrock = { path = "crates/soulshale-bedrock", version = "0.1.0-beta.17" }
-soulshale-chunk = { path = "crates/soulshale-chunk", version = "0.1.0-beta.17" }
-soulshale-command = { path = "crates/soulshale-command", version = "0.1.0-beta.17" }
-soulshale-config = { path = "crates/soulshale-config", version = "0.1.0-beta.17" }
-soulshale-data = { path = "crates/soulshale-data", version = "0.1.0-beta.17" }
-soulshale-datagen = { path = "crates/soulshale-datagen", version = "0.1.0-beta.17" }
-soulshale-datapack = { path = "crates/soulshale-datapack", version = "0.1.0-beta.17" }
-soulshale-game = { path = "crates/soulshale-game", version = "0.1.0-beta.17" }
-soulshale-light = { path = "crates/soulshale-light", version = "0.1.0-beta.17" }
-soulshale-macros = { path = "crates/soulshale-macros", version = "0.1.0-beta.17" }
-soulshale-multiversion = { path = "crates/soulshale-multiversion", version = "0.1.0-beta.17" }
-soulshale-nbt = { path = "crates/soulshale-nbt", version = "0.1.0-beta.17" }
-soulshale-net = { path = "crates/soulshale-net", version = "0.1.0-beta.17" }
-soulshale-plugin = { path = "crates/soulshale-plugin", version = "2.0.0" }
-soulshale-plugin-v1 = { path = "crates/soulshale-plugin-v1" }
-soulshale-plugin-host = { path = "crates/soulshale-plugin-host", version = "0.1.0-beta.17" }
-soulshale-protocol = { path = "crates/soulshale-protocol", version = "0.1.0-beta.17" }
-soulshale-proxy = { path = "crates/soulshale-proxy", version = "0.1.0-beta.17" }
-soulshale-server = { path = "crates/soulshale-server", version = "0.1.0-beta.17" }
-soulshale-storage = { path = "crates/soulshale-storage", version = "0.1.0-beta.17" }
-soulshale-test = { path = "crates/soulshale-test", version = "0.1.0-beta.17" }
-soulshale-world = { path = "crates/soulshale-world", version = "0.1.0-beta.17" }
-soulshale-worldgen = { path = "crates/soulshale-worldgen", version = "0.1.0-beta.17" }
+soulshale-abi = { path = "crates/soulshale-abi", version = "0.1.0-beta.25" }
+soulshale-base = { path = "crates/soulshale-base", version = "0.1.0-beta.25" }
+soulshale-bedrock = { path = "crates/soulshale-bedrock", version = "0.1.0-beta.25" }
+soulshale-chunk = { path = "crates/soulshale-chunk", version = "0.1.0-beta.25" }
+soulshale-command = { path = "crates/soulshale-command", version = "0.1.0-beta.25" }
+soulshale-config = { path = "crates/soulshale-config", version = "0.1.0-beta.25" }
+soulshale-data = { path = "crates/soulshale-data", version = "0.1.0-beta.25" }
+soulshale-datagen = { path = "crates/soulshale-datagen", version = "0.1.0-beta.25" }
+soulshale-datapack = { path = "crates/soulshale-datapack", version = "0.1.0-beta.25" }
+soulshale-game = { path = "crates/soulshale-game", version = "0.1.0-beta.25" }
+soulshale-light = { path = "crates/soulshale-light", version = "0.1.0-beta.25" }
+soulshale-macros = { path = "crates/soulshale-macros", version = "0.1.0-beta.25" }
+soulshale-multiversion = { path = "crates/soulshale-multiversion", version = "0.1.0-beta.25" }
+soulshale-nbt = { path = "crates/soulshale-nbt", version = "0.1.0-beta.25" }
+soulshale-net = { path = "crates/soulshale-net", version = "0.1.0-beta.25" }
+soulshale-plugin = { path = "crates/soulshale-plugin", version = "1.0.0" }
+soulshale-plugin-host = { path = "crates/soulshale-plugin-host", version = "0.1.0-beta.25" }
+soulshale-protocol = { path = "crates/soulshale-protocol", version = "0.1.0-beta.25" }
+soulshale-proxy = { path = "crates/soulshale-proxy", version = "0.1.0-beta.25" }
+soulshale-server = { path = "crates/soulshale-server", version = "0.1.0-beta.25" }
+soulshale-storage = { path = "crates/soulshale-storage", version = "0.1.0-beta.25" }
+soulshale-test = { path = "crates/soulshale-test", version = "0.1.0-beta.25" }
+soulshale-world = { path = "crates/soulshale-world", version = "0.1.0-beta.25" }
+soulshale-worldgen = { path = "crates/soulshale-worldgen", version = "0.1.0-beta.25" }
 
 # External crates.
 arc-swap = "1.7"
@@ -64,8 +62,12 @@ libloading = "0.8"
 log = { version = "0.4", features = ["std"] }
 md5 = { package = "md-5", version = "0.11", default-features = false }
 rustc-hash = "2.1"
+# Correctly rounded `Math` functions (`soulshale_base::jmath`): the same bits everywhere (#300).
+pxfm = "0.1.30"
+# fdlibm (`StrictMath`) functions with the same bits everywhere (`soulshale_base::jmath`).
+libm = "0.2.16"
 serde = "1"
-serde_json = "1"
+serde_json = "1.0.157"
 sha1 = { version = "0.11", features = ["oid"] }
 regex = "1"
 sha2 = { version = "0.11", features = ["oid"] }

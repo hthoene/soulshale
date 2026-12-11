@@ -1,46 +1,35 @@
-//! Subscriptions of both ABIs and their dispatch.
+//! Subscriptions and their dispatch.
 //!
-//! A subscription of either ABI lands in the list of its event (built-in events by their ABI 1
-//! kind, plugin events by the index of their name), sorted by priority and load order. The
-//! lists are published as an immutable snapshot ([`ArcSwap`]): a dispatch takes no lock. A
-//! dispatch walks the list in runs of subscribers of one ABI; per run the event builds its
-//! record of that ABI ([`Fire`]), lets the run's handlers change it and takes the changes back,
-//! so handlers of both ABIs see one event in priority order.
+//! A subscription lands in the list of its event (built-in events by their kind, plugin events
+//! by the index of their name), sorted by priority and load order. The lists are published as
+//! an immutable snapshot ([`ArcSwap`]): a dispatch takes no lock. A dispatch lets the event
+//! build its record once ([`Fire`]), runs the handlers on it in priority order and takes the
+//! changes back.
 
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 
 use arc_swap::ArcSwap;
-use soulshale_abi::v2::events as e2;
-use soulshale_abi::{self as abi, Status, status};
+use soulshale_abi::events::{self as ev, event};
+use soulshale_abi::{self as abi, status};
 
+use crate::api::events::convert::Conv;
 use crate::context::CallCtx;
-use crate::v2::events::convert::Conv;
 use crate::{Inner, Plugin, SendPtr};
 
-/// Built-in event kinds of ABI 1 (and plugin events of ABI 1 from 192 on), then the slots of
-/// built-in events of ABI 2 only (`kinds::V2_ONLY`).
-const MASK_BITS: u32 = 512;
+/// The kinds of the built-in events lie below this (`area << 8 | index`); each has a bit in the
+/// subscription mask.
+const MASK_BITS: u32 = 0x1000;
 
-/// The most plugin event names (ABI 2; ABI 1 reaches the first 64).
+/// The most plugin event names.
 const MAX_CUSTOM: usize = 1 << 16;
-
-/// The ABI a subscriber was built for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Abi {
-    /// ABI 1: the records of [`soulshale_abi::v1`].
-    V1,
-    /// ABI 2: the records of [`soulshale_abi::v2::events`].
-    V2,
-}
 
 /// A plugin's data for its handler; dropped through the plugin's `drop` when the last snapshot
 /// holding it is gone (a running dispatch may still use it after an unsubscribe).
 #[derive(Debug)]
 pub(crate) struct UserData {
     ptr: SendPtr,
-    drop: Option<abi::v2::DropFn>,
+    drop: Option<abi::DropFn>,
     plugin: Weak<Plugin>,
 }
 
@@ -63,44 +52,34 @@ impl Drop for UserData {
 pub(crate) struct Subscriber {
     pub(crate) plugin: u32,
     pub(crate) priority: i32,
-    /// [`abi::subscribe_flag`] bits (the same in both ABIs).
+    /// [`ev::subscribe_flag`] bits.
     pub(crate) flags: u32,
-    pub(crate) callback: abi::EventFn,
+    pub(crate) callback: ev::EventFn,
     pub(crate) user: Arc<UserData>,
-    pub(crate) abi: Abi,
-    /// The handler's id for `events.unsubscribe` (ABI 2), 0 for ABI 1.
+    /// The handler's id for `events.unsubscribe`.
     pub(crate) id: u64,
 }
 
 /// Where a subscription is kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Slot {
-    /// A built-in event, by its ABI 1 kind.
+    /// A built-in event, by its kind.
     Kind(usize),
     /// A plugin event, by the index of its name.
     Custom(usize),
 }
 
 impl Slot {
-    /// The slot of an ABI 1 kind.
-    pub(crate) fn of_v1(kind: u32) -> Option<Slot> {
-        let index = kind.checked_sub(abi::limits::FIRST_CUSTOM_EVENT);
-        match index {
-            Some(i) if kind <= abi::limits::LAST_CUSTOM_EVENT => {
-                Some(Slot::Custom(usize::try_from(i).ok()?))
-            }
-            _ => Some(Slot::Kind(usize::try_from(kind).ok()?)),
-        }
+    /// The slot of a built-in event kind; `None` for a kind beyond the mask.
+    pub(crate) fn of(kind: u32) -> Option<Slot> {
+        (kind < MASK_BITS).then_some(Slot::Kind(kind as usize))
     }
 
-    /// The ABI 1 kind whose mask bit tells whether the slot has subscribers.
+    /// The mask bit that tells whether the slot has subscribers (built-in events only).
     fn mask_bit(self) -> Option<u32> {
         match self {
             Slot::Kind(kind) => u32::try_from(kind).ok(),
-            Slot::Custom(i) => u32::try_from(i)
-                .ok()
-                .map(|i| abi::limits::FIRST_CUSTOM_EVENT + i)
-                .filter(|&k| k <= abi::limits::LAST_CUSTOM_EVENT),
+            Slot::Custom(_) => None,
         }
     }
 }
@@ -133,15 +112,23 @@ impl Table {
     }
 }
 
+/// Bit `kind` is set when the built-in event kind has subscribers.
+#[derive(Debug)]
+struct Mask([AtomicU64; (MASK_BITS / 64) as usize]);
+
+impl Default for Mask {
+    fn default() -> Self {
+        Mask(std::array::from_fn(|_| AtomicU64::new(0)))
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Events {
-    /// Bit `kind` is set when the ABI 1 kind (or its ABI 2 twin) has subscribers.
-    mask: [AtomicU64; (MASK_BITS / 64) as usize],
+    mask: Mask,
     /// The subscriptions; writers replace the snapshot under `writer`.
     table: ArcSwap<Table>,
     writer: Mutex<()>,
-    /// Names of the plugin events; index `i` is ABI 1 kind `FIRST_CUSTOM_EVENT + i` (the
-    /// first 64) and ABI 2 kind `FIRST_CUSTOM + i`.
+    /// Names of the plugin events; index `i` is kind `FIRST_CUSTOM + i`.
     custom: RwLock<Vec<String>>,
     /// The last handler id handed out.
     next_id: AtomicU64,
@@ -151,6 +138,7 @@ impl Events {
     #[inline]
     pub(crate) fn wants(&self, kind: u32) -> bool {
         self.mask
+            .0
             .get((kind / 64) as usize)
             .is_some_and(|m| m.load(Ordering::Relaxed) & (1 << (kind % 64)) != 0)
     }
@@ -195,20 +183,10 @@ impl Events {
             .position(|n| n == name)
     }
 
-    /// The ABI 1 kind of a plugin event name, registered on first use; `None` when all 64
-    /// ABI 1 kinds are taken.
+    /// The kind of a plugin event name, registered on first use.
     pub(crate) fn custom_kind(&self, name: &str) -> Option<u32> {
-        let room = (abi::limits::LAST_CUSTOM_EVENT - abi::limits::FIRST_CUSTOM_EVENT + 1) as usize;
-        let i = self.custom_index(name, room)?;
-        u32::try_from(i)
-            .ok()
-            .map(|i| abi::limits::FIRST_CUSTOM_EVENT + i)
-    }
-
-    /// The ABI 2 kind of a plugin event name, registered on first use.
-    pub(crate) fn custom_kind_v2(&self, name: &str) -> Option<u32> {
         let i = self.custom_index(name, MAX_CUSTOM)?;
-        u32::try_from(i).ok().map(|i| e2::event::FIRST_CUSTOM + i)
+        u32::try_from(i).ok().map(|i| event::FIRST_CUSTOM + i)
     }
 
     /// The slot of an already registered plugin event name.
@@ -225,65 +203,26 @@ impl Events {
             .cloned()
     }
 
-    /// Adds an ABI 1 subscription.
+    /// Adds a subscription; its handler id.
     pub(crate) fn add(
         &self,
-        plugin: u32,
-        kind: u32,
-        priority: i32,
-        flags: u32,
-        callback: abi::EventFn,
-        user: *mut c_void,
-    ) -> Status {
-        let Some(slot) = Slot::of_v1(kind) else {
-            return status::UNSUPPORTED;
-        };
-        let known = match slot {
-            Slot::Kind(_) => super::kinds::to_v2(kind).is_some(),
-            Slot::Custom(i) => self.custom_name(i).is_some(),
-        };
-        if !known || !valid_flags(flags) {
-            return status::UNSUPPORTED;
-        }
-        self.insert(
-            slot,
-            Subscriber {
-                plugin,
-                priority,
-                flags,
-                callback,
-                user: Arc::new(UserData {
-                    ptr: SendPtr(user),
-                    drop: None,
-                    plugin: Weak::new(),
-                }),
-                abi: Abi::V1,
-                id: 0,
-            },
-        );
-        status::OK
-    }
-
-    /// Adds an ABI 2 subscription; its handler id.
-    pub(crate) fn add_v2(
-        &self,
         plugin: &Arc<Plugin>,
-        spec: &e2::SubscribeSpec,
-    ) -> crate::v2::Result<u64> {
-        let slot = if spec.kind >= e2::event::FIRST_CUSTOM {
-            let i = usize::try_from(spec.kind - e2::event::FIRST_CUSTOM)
+        spec: &ev::SubscribeSpec,
+    ) -> crate::api::Result<u64> {
+        let slot = if spec.kind >= event::FIRST_CUSTOM {
+            let i = usize::try_from(spec.kind - event::FIRST_CUSTOM)
                 .ok()
                 .filter(|&i| self.custom_name(i).is_some());
             Slot::Custom(i.ok_or_else(|| {
-                crate::v2::Error::not_found("no plugin event of that kind (events.kind_of)")
+                crate::api::Error::not_found("no plugin event of that kind (events.kind_of)")
             })?)
         } else {
-            let kind = super::kinds::to_v1(spec.kind)
-                .ok_or_else(|| crate::v2::Error::not_found("unknown event kind"))?;
-            Slot::Kind(usize::try_from(kind).map_err(|_| crate::v2::Error::unsupported())?)
+            Slot::of(spec.kind)
+                .filter(|_| abi::meta::event_record(spec.kind).is_some())
+                .ok_or_else(|| crate::api::Error::not_found("unknown event kind"))?
         };
         if !valid_flags(spec.flags) {
-            return Err(crate::v2::Error::invalid("unknown subscribe flags"));
+            return Err(crate::api::Error::invalid("unknown subscribe flags"));
         }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
         self.insert(
@@ -298,7 +237,6 @@ impl Events {
                     drop: spec.drop,
                     plugin: Arc::downgrade(plugin),
                 }),
-                abi: Abi::V2,
                 id,
             },
         );
@@ -330,19 +268,11 @@ impl Events {
         self.retain(|_, s| s.plugin != plugin);
     }
 
-    /// Removes a plugin's ABI 1 subscriptions of one kind, or all of its subscriptions (`None`).
-    pub(crate) fn remove(&self, plugin: u32, only: Option<u32>) {
-        let only = only.and_then(Slot::of_v1);
-        self.retain(|slot, s| {
-            s.plugin != plugin || only.is_some_and(|o| o != slot || s.abi != Abi::V1)
-        });
-    }
-
-    /// Removes an ABI 2 handler of a plugin; whether it existed.
+    /// Removes a handler of a plugin; whether it existed.
     pub(crate) fn remove_id(&self, plugin: u32, id: u64) -> bool {
         let mut found = false;
         self.retain(|_, s| {
-            let hit = s.plugin == plugin && s.id == id && s.abi == Abi::V2;
+            let hit = s.plugin == plugin && s.id == id;
             found |= hit;
             !hit
         });
@@ -382,7 +312,7 @@ impl Events {
                 *word |= 1 << (bit % 64);
             }
         }
-        for (m, word) in self.mask.iter().zip(mask) {
+        for (m, word) in self.mask.0.iter().zip(mask) {
             m.store(word, Ordering::Relaxed);
         }
         let old = self.table.swap(Arc::new(table));
@@ -393,7 +323,7 @@ impl Events {
     }
 
     fn set_mask(&self, kind: u32) {
-        if let Some(m) = self.mask.get((kind / 64) as usize) {
+        if let Some(m) = self.mask.0.get((kind / 64) as usize) {
             m.fetch_or(1 << (kind % 64), Ordering::Relaxed);
         }
     }
@@ -410,26 +340,29 @@ impl Table {
 
 fn valid_flags(flags: u32) -> bool {
     flags
-        & !(abi::subscribe_flag::IGNORE_CANCELLED
-            | abi::subscribe_flag::NESTED
-            | soulshale_abi::v2::events::subscribe_flag::CONCURRENT)
+        & !(ev::subscribe_flag::IGNORE_CANCELLED
+            | ev::subscribe_flag::NESTED
+            | ev::subscribe_flag::CONCURRENT)
         == 0
 }
 
 /// The handlers of one run: called with the run's record.
 pub(crate) type Handlers<'a> = &'a mut dyn FnMut(*mut abi::EventHeader);
 
-/// An event as records of both ABIs.
+/// An event: builds its record, runs the handlers on it and takes back what they changed
+/// (`cancelled` too); `conv` converts names, states, worlds and items.
 pub(crate) trait Fire {
-    /// Builds the ABI 1 record (with `cancelled`), runs `handlers` on it and takes back what
-    /// they changed (`cancelled` too).
-    fn v1(&mut self, cancelled: &mut bool, handlers: Handlers<'_>);
-    /// The same with the ABI 2 record; `conv` converts names, states, worlds and items.
-    fn v2(&mut self, cancelled: &mut bool, conv: &mut Conv, handlers: Handlers<'_>);
+    fn fire(&mut self, cancelled: &mut bool, conv: &mut Conv, handlers: Handlers<'_>);
 }
 
-/// Builds a record of either ABI with `header`, runs the handlers on it and takes back
-/// `cancelled`; evaluates to the record.
+impl<F: FnMut(&mut bool, &mut Conv, Handlers<'_>)> Fire for F {
+    fn fire(&mut self, cancelled: &mut bool, conv: &mut Conv, handlers: Handlers<'_>) {
+        self(cancelled, conv, handlers);
+    }
+}
+
+/// Builds a record with `header`, runs the handlers on it and takes back `cancelled`; evaluates
+/// to the record.
 macro_rules! record {
     ($handlers:expr, $cancelled:expr, $kind:expr, $($ty:ident)::+ { $($field:ident $(: $value:expr)?),* $(,)? }) => {{
         let mut record = $($ty)::+ {
@@ -449,32 +382,15 @@ macro_rules! record {
 
 pub(crate) use record;
 
-/// An event built from two closures, one per ABI.
-pub(crate) struct Both<A, B>(pub(crate) A, pub(crate) B);
-
-impl<A, B> Fire for Both<A, B>
-where
-    A: FnMut(&mut bool, Handlers<'_>),
-    B: FnMut(&mut bool, &mut Conv, Handlers<'_>),
-{
-    fn v1(&mut self, cancelled: &mut bool, handlers: Handlers<'_>) {
-        (self.0)(cancelled, handlers);
-    }
-
-    fn v2(&mut self, cancelled: &mut bool, conv: &mut Conv, handlers: Handlers<'_>) {
-        (self.1)(cancelled, conv, handlers);
-    }
-}
-
 impl Inner {
-    /// Delivers an event to the subscribers of its slot (`kind` its ABI 1 kind, for logs and
-    /// crash attribution) except those of plugin `except`, in priority order; returns whether
-    /// it ended cancelled.
+    /// Delivers an event to the subscribers of its slot (`kind` for logs and crash
+    /// attribution) except those of plugin `except`, in priority order; returns whether it
+    /// ended cancelled.
     pub(crate) fn fire(
         &self,
         slot: Slot,
         kind: u32,
-        mut world: Option<&mut dyn crate::v2::World>,
+        mut world: Option<&mut dyn crate::api::World>,
         except: Option<u32>,
         cancelled: bool,
         event: &mut dyn Fire,
@@ -483,29 +399,19 @@ impl Inner {
         let Some(list) = self.events.list(slot) else {
             return cancelled;
         };
+        let Some(first) = list.first() else {
+            return cancelled;
+        };
         let here = world.as_deref_mut().map(|w| w.handle());
-        let mut conv: Option<Conv> = None;
-        let mut start = 0;
-        while let Some(first) = list.get(start) {
-            let abi = first.abi;
-            let len = list[start..].iter().take_while(|s| s.abi == abi).count();
-            let run = &list[start..start + len];
-            start += len;
-            let mut handlers = |header: *mut abi::EventHeader| {
-                for subscriber in run {
-                    if Some(subscriber.plugin) != except {
-                        self.call_handler(kind, subscriber, &mut world, header);
-                    }
-                }
-            };
-            match abi {
-                Abi::V1 => event.v1(&mut cancelled, &mut handlers),
-                Abi::V2 => {
-                    let conv = conv.get_or_insert_with(|| Conv::new(self, first.plugin, here));
-                    event.v2(&mut cancelled, conv, &mut handlers);
+        let mut conv = Conv::new(self, first.plugin, here);
+        let mut handlers = |header: *mut abi::EventHeader| {
+            for subscriber in list.iter() {
+                if Some(subscriber.plugin) != except {
+                    self.call_handler(kind, subscriber, &mut world, header);
                 }
             }
-        }
+        };
+        event.fire(&mut cancelled, &mut conv, &mut handlers);
         cancelled
     }
 
@@ -513,7 +419,7 @@ impl Inner {
         &self,
         kind: u32,
         subscriber: &Subscriber,
-        world: &mut Option<&mut dyn crate::v2::World>,
+        world: &mut Option<&mut dyn crate::api::World>,
         header: *mut abi::EventHeader,
     ) {
         let Some(plugin) = self.plugin(subscriber.plugin) else {
@@ -521,22 +427,21 @@ impl Inner {
         };
         // SAFETY: `header` points to the live record of this dispatch.
         let cancelled = unsafe { (*header).cancelled };
-        if cancelled != 0 && subscriber.flags & abi::subscribe_flag::IGNORE_CANCELLED != 0 {
+        if cancelled != 0 && subscriber.flags & ev::subscribe_flag::IGNORE_CANCELLED != 0 {
             return;
         }
         let mut ctx = CallCtx::new(crate::context::reborrow(world), &plugin);
-        let nested = subscriber.flags & abi::subscribe_flag::NESTED != 0;
+        let nested = subscriber.flags & ev::subscribe_flag::NESTED != 0;
         // Events on no owner may run without a serialized plugin's lock when it asks for it.
         let ownerless = matches!(
             kind,
-            soulshale_abi::host_slot::PLAYER_PRE_LOGIN
-                | soulshale_abi::host_slot::STRUCTURE_GENERATE
-                | super::kinds::VOICE_CONNECTED
-                | super::kinds::VOICE_DISCONNECTED
-                | super::kinds::VOICE_SPEAK
+            event::PLAYER_PRE_LOGIN
+                | event::STRUCTURE_GENERATE
+                | event::VOICE_CONNECTED
+                | event::VOICE_DISCONNECTED
+                | event::VOICE_SPEAK
         );
-        let locked = !ownerless
-            || subscriber.flags & soulshale_abi::v2::events::subscribe_flag::CONCURRENT == 0;
+        let locked = !ownerless || subscriber.flags & ev::subscribe_flag::CONCURRENT == 0;
         plugin.call_event(kind, nested, locked, || {
             // SAFETY: the plugin's handler and user data live as long as its library (the data
             // as long as this snapshot); the record and context are valid for the call.
@@ -546,6 +451,17 @@ impl Inner {
             // Monitors observe the outcome; they cannot change it.
             // SAFETY: as above.
             unsafe { (*header).cancelled = cancelled };
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Every built-in event kind has a bit in the subscription mask.
+    #[test]
+    fn every_kind_is_below_the_mask() {
+        for r in soulshale_abi::meta::EVENT_RECORDS {
+            assert!(r.kind < super::MASK_BITS, "kind {:#x}", r.kind);
         }
     }
 }

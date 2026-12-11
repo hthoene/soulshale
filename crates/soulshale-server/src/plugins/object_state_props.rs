@@ -2,9 +2,9 @@
 //! glint, a lightning bolt's flashes, life and whether it only shows, and the entity a firework
 //! rocket is attached to (attaching and detaching it).
 
+use soulshale_abi::Value;
+use soulshale_abi::entities::prop;
 use soulshale_abi::status;
-use soulshale_abi::v2::Value;
-use soulshale_abi::v2::entities::prop;
 use soulshale_game::entities::Entities;
 use soulshale_game::mob::missile::{MissileData, MissileKind};
 use soulshale_world::entity::EntityId;
@@ -85,7 +85,7 @@ fn write(ents: &mut Entities, entity: u128, p: u32, v: &Value) -> Result<()> {
             }
         }
         prop::FIREWORK_ATTACHED => {
-            if v.tag != soulshale_abi::v2::value_tag::UUID {
+            if v.tag != soulshale_abi::value_tag::UUID {
                 return Err(status::INVALID_ARGUMENT);
             }
             let done = if v.uuid.is_nil() {

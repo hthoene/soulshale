@@ -133,7 +133,7 @@ pub fn add_mob_looking(
     add_mob_with_look(level, mob, pos, y_rot, look, extra, reason.abi())
 }
 
-/// [`add_mob_with`] with the plugins' `soulshale_abi::spawn_reason` (riders: `JOCKEY`).
+/// [`add_mob_with`] with the plugins' `soulshale_abi::events::spawn_reason` (riders: `JOCKEY`).
 pub(super) fn add_mob_with_code(
     level: &mut Level,
     mob: MobData,
@@ -187,7 +187,7 @@ fn add_mob_with_look(
             Relation::Beside | Relation::Existing(_) => {}
         }
         let reason = if rides {
-            soulshale_abi::spawn_reason::JOCKEY
+            soulshale_abi::events::spawn_reason::JOCKEY
         } else {
             reason
         };

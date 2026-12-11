@@ -1,7 +1,8 @@
 //! Plugin NPCs: spawning mobs and player NPCs a plugin controls, their profile,
 //! rotation, pose and AI switch, straight movement and melee attacks ([`soulshale_game::npc`]).
 
-use soulshale_abi::{entity_prop, npc_flag, status};
+use soulshale_abi::entities::prop as p;
+use soulshale_abi::{ai::npc_flag, status};
 use soulshale_data::entity::EntityTypeId;
 use soulshale_game::effect::attribute::Attribute;
 use soulshale_game::entities::Entities;
@@ -311,9 +312,8 @@ pub(super) fn attack(w: &mut PluginWorld<'_>, mob: u128, target: u128) -> Result
     ))
 }
 
-/// The ABI 1.27 properties of `entity_get`; `None` for the others.
+/// The NPC properties of `entity_get`; `None` for the others.
 pub(super) fn get(entities: &Entities, id: EntityId, prop: u32) -> Option<Result<f64>> {
-    use entity_prop as p;
     let e = entities.store.get(id)?;
     let rot = e.rot();
     Some(match prop {
@@ -361,14 +361,13 @@ fn set_fixed_pose(entities: &mut Entities, id: EntityId, pose: Pose) -> Result<(
     Ok(())
 }
 
-/// The ABI 1.27 properties of `entity_set`; `None` for the others.
+/// The NPC properties of `entity_set`; `None` for the others.
 pub(super) fn set(
     w: &mut PluginWorld<'_>,
     id: EntityId,
     prop: u32,
     value: f64,
 ) -> Option<Result<()>> {
-    use entity_prop as p;
     if !matches!(
         prop,
         p::YAW
@@ -387,7 +386,6 @@ pub(super) fn set(
 }
 
 fn set_known(w: &mut PluginWorld<'_>, id: EntityId, prop: u32, value: f64) -> Result<()> {
-    use entity_prop as p;
     let entities = w.0.entities_mut();
     let is_player = entities.player(id).is_some();
     match prop {
@@ -508,6 +506,6 @@ pub(crate) struct NpcSpawn<'a> {
     pub(crate) name: &'a str,
     /// A player NPC's profile properties (a JSON array), empty for none.
     pub(crate) properties: &'a str,
-    /// [`soulshale_abi::npc_flag`] bits.
+    /// [`soulshale_abi::ai::npc_flag`] bits.
     pub(crate) flags: u32,
 }

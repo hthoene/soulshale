@@ -2,7 +2,7 @@
 //! menu ([`crate::menu::container::MenuKind::Lectern`]); a page turn gives a 2 tick pulse,
 //! comparators read the page.
 
-use soulshale_abi::v2::events::event as v2;
+use soulshale_abi::events::event;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_world::entity::EntityId;
@@ -172,14 +172,14 @@ fn use_item_on(
         // Paper's `PlayerInsertLecternBookEvent`: a cancelled book stays in the hand, plugins
         // may change the book placed.
         let mut placed = None;
-        if let Some(hooks) = level.hooks_for(v2::LECTERN_INSERT) {
+        if let Some(hooks) = level.hooks_for(event::LECTERN_INSERT) {
             let player = level.entities.store.get(ctx.player).map_or(0, |e| e.uuid());
             let one = stack.with_count(1);
             let world = HookWorld::of(level);
             match inventory_events::lectern(
                 &*hooks,
                 world,
-                v2::LECTERN_INSERT,
+                event::LECTERN_INSERT,
                 player,
                 pos,
                 &one,

@@ -669,7 +669,7 @@ fn command_failed(
     unknown: impl FnOnce() -> bool,
 ) {
     use crate::plugins::UnknownCommandMessage as Message;
-    let kind = soulshale_abi::v2::events::event::UNKNOWN_COMMAND;
+    let kind = soulshale_abi::events::event::UNKNOWN_COMMAND;
     if !global.plugins.wants(kind) || !unknown() {
         send_error(source, global, error, command);
         return;
@@ -688,7 +688,7 @@ fn server_command_event<'a>(
     kind: &SourceKind,
     command: &'a str,
 ) -> Option<std::borrow::Cow<'a, str>> {
-    use soulshale_abi::v2::events::command_sender;
+    use soulshale_abi::events::command_sender;
     let (sender, address) = match kind {
         SourceKind::Console => (command_sender::CONSOLE, ""),
         SourceKind::Rcon(out) => (command_sender::RCON, out.address()),

@@ -390,7 +390,7 @@ impl Level {
         self.finish_explosion();
         let (mut radius, mut interaction, mut style) = (radius, interaction, style);
         let mut planned = None;
-        if let Some(hooks) = self.hooks_for(soulshale_abi::event::ENTITY_EXPLODE) {
+        if let Some(hooks) = self.hooks_for(soulshale_abi::events::event::ENTITY_EXPLODE) {
             // Bukkit's `EntityExplodeEvent` names the blocks: they are known before the event.
             let mut targets = self.exploded_positions(center, radius, style.resistance);
             let Some((r, i, fire, kept)) = self.explode_event(
@@ -452,7 +452,7 @@ impl Level {
         count
     }
 
-    /// The plugins' explosion event (`soulshale_abi::event::ENTITY_EXPLODE`): `None` when a
+    /// The plugins' explosion event (`soulshale_abi::events::event::ENTITY_EXPLODE`): `None` when a
     /// plugin cancelled it, else the radius, block interaction and fire it may have changed,
     /// and the blocks it left to blow up when it changed the list (`targets` without air).
     #[allow(clippy::too_many_arguments, reason = "Vanilla's method parameters")]
@@ -467,7 +467,7 @@ impl Level {
         block: Option<(BlockPos, BlockState)>,
         targets: &[BlockPos],
     ) -> Option<(f32, BlockInteraction, bool, Option<FxHashSet<BlockPos>>)> {
-        use soulshale_abi::explode_flag;
+        use soulshale_abi::worlds::explode_flag;
         let destroys = matches!(
             interaction,
             BlockInteraction::Destroy | BlockInteraction::DestroyWithDecay
@@ -493,7 +493,7 @@ impl Level {
             text: crate::hooks::positions_text(
                 targets.iter().filter(|p| !self.block(**p).is_air()),
             ),
-            ..crate::hooks::Event::new(soulshale_abi::event::ENTITY_EXPLODE)
+            ..crate::hooks::Event::new(soulshale_abi::events::event::ENTITY_EXPLODE)
         };
         hooks.event(crate::hooks::HookWorld::of(self), &mut ev);
         if ev.cancelled {

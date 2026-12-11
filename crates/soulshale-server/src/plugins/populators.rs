@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use soulshale_abi::gen_stage;
+use soulshale_abi::slots::gen_stage;
 use soulshale_base::ChunkPos;
 use soulshale_chunk::slots::{
     ChunkGenerator, ChunkGeneratorProvider, ChunkStatus, Neighbours, ProtoChunk, WorldInfo,
@@ -86,6 +86,10 @@ impl ChunkGenerator for Populating {
 
     fn trim_idle(&self) {
         self.inner.trim_idle();
+    }
+
+    fn tables_in_memory(&self) -> bool {
+        self.inner.tables_in_memory()
     }
 
     fn spawns_original_mobs(&self) -> bool {

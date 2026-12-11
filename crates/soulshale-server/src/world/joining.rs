@@ -198,7 +198,7 @@ impl ServerWorld {
         let pearls = self.players.take_saved_pearls(uuid, saved_pearls.as_ref());
         self.load_pearls(global, pearls);
         let plugins = global.plugins.clone();
-        if plugins.wants(soulshale_abi::event::PLAYER_JOIN) {
+        if plugins.wants(soulshale_abi::events::event::PLAYER_JOIN) {
             let message = crate::players::joined_message(global, &name, uuid);
             let message = crate::plugins::player_message(global, message, |json| {
                 plugins.player_join(

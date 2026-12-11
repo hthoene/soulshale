@@ -141,7 +141,10 @@ impl PlaceArea {
                 }
             }
             for entity in chunk.entities() {
-                level.load_new_entity(entity.clone(), soulshale_abi::spawn_reason::STRUCTURE);
+                level.load_new_entity(
+                    entity.clone(),
+                    soulshale_abi::events::spawn_reason::STRUCTURE,
+                );
             }
             for tick in chunk.block_ticks().ticks() {
                 level.schedule_block_tick(tick.pos, tick.kind, 0);

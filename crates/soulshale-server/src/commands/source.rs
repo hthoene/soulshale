@@ -164,13 +164,15 @@ impl SourceEntity {
 /// whose messages go to the console.
 fn plugin_sender_kind(kind: &SourceKind, entity: Option<&SourceEntity>) -> (u32, Option<u128>) {
     match (kind, entity) {
-        (SourceKind::CommandBlock(_), _) => (soulshale_abi::sender::COMMAND_BLOCK, None),
-        (SourceKind::Player { uuid, .. }, _) => (soulshale_abi::sender::PLAYER, Some(*uuid)),
+        (SourceKind::CommandBlock(_), _) => (soulshale_abi::commands::sender::COMMAND_BLOCK, None),
+        (SourceKind::Player { uuid, .. }, _) => {
+            (soulshale_abi::commands::sender::PLAYER, Some(*uuid))
+        }
         (SourceKind::Console | SourceKind::Rcon(_) | SourceKind::Server, Some(e)) => {
-            (soulshale_abi::sender::ENTITY, Some(e.uuid))
+            (soulshale_abi::commands::sender::ENTITY, Some(e.uuid))
         }
         (SourceKind::Console | SourceKind::Rcon(_) | SourceKind::Server, None) => {
-            (soulshale_abi::sender::CONSOLE, None)
+            (soulshale_abi::commands::sender::CONSOLE, None)
         }
     }
 }
@@ -777,7 +779,7 @@ impl CommandSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use soulshale_abi::sender;
+    use soulshale_abi::commands::sender;
 
     struct NullSink;
 

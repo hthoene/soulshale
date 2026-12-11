@@ -1,13 +1,13 @@
 //! Measurement plugin for load tests (`cargo xtask loadtest --plugin tools/packet-bench`):
 //! observing packet listeners on the hottest clientbound packets, the entity movement the
-//! tracker sends every tick, per receiver or per broadcast (`mode` in `config.toml`). It stays
-//! on the 1.x API so it loads into servers before and after a change alike. The
+//! tracker sends every tick, per receiver or per broadcast (`mode` in `config.toml`). The
 //! numbers of calls and bytes seen are logged when the server stops.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use soulshale_plugin::packet::PacketFilter;
+use soulshale_plugin::abi::network::packet_state;
+use soulshale_plugin::network;
 use soulshale_plugin::prelude::*;
 
 /// What the entity tracker sends for moving entities.
@@ -28,9 +28,9 @@ struct PacketBench {
 }
 
 impl Plugin for PacketBench {
-    fn load(registrar: &mut Registrar<Self>) -> Result<Self, Error> {
-        registrar.config(include_str!("../config.toml"))?;
-        let mode = registrar.server().config_string("mode").unwrap_or_default();
+    fn load(load: &mut Load<Self>) -> Result<Self> {
+        let config = load.config(include_str!("../config.toml"))?;
+        let mode = config.string_or("mode", "");
         let calls = Arc::new(AtomicU64::new(0));
         let bytes = Arc::new(AtomicU64::new(0));
         let names: &[&str] = match mode.as_str() {
@@ -39,33 +39,36 @@ impl Plugin for PacketBench {
             _ => &[],
         };
         for name in names {
-            let filter = PacketFilter::clientbound(name);
-            let filter = if mode == "broadcast" {
-                filter.per_broadcast()
+            let id = network::packet_id(packet_state::PLAY, true, name)?;
+            let listen = network::listen(true, packet_state::PLAY, id);
+            let listen = if mode == "broadcast" {
+                listen.broadcast()
             } else {
-                filter
+                listen
             };
             let (calls, bytes) = (Arc::clone(&calls), Arc::clone(&bytes));
             let rewrite = mode == "rewrite";
-            registrar.on_packet(filter, move |event| {
+            listen.handle(move |packet| {
                 calls.fetch_add(1, Ordering::Relaxed);
-                bytes.fetch_add(event.body().len() as u64, Ordering::Relaxed);
+                bytes.fetch_add(packet.body().len() as u64, Ordering::Relaxed);
                 if rewrite {
-                    let body = event.body().to_vec();
-                    let _ = event.replace(body);
+                    let body = packet.body().to_vec();
+                    packet.set_body(&body)?;
                 }
-            });
+                Ok(())
+            })?;
         }
         soulshale_plugin::info!("packet bench: mode {mode}");
         Ok(PacketBench { calls, bytes })
     }
 
-    fn disable(&mut self, _ctx: &mut Ctx<'_>) {
+    fn disable(&mut self, _ctx: &Ctx<'_>) -> Result<()> {
         soulshale_plugin::info!(
             "packet bench: {} listener calls, {} bytes seen",
             self.calls.load(Ordering::Relaxed),
             self.bytes.load(Ordering::Relaxed)
         );
+        Ok(())
     }
 }
 

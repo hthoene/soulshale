@@ -515,7 +515,7 @@ fn split(t: &mut Tick<'_, '_>) {
             t.id,
             kind.type_id(),
             0,
-            soulshale_abi::transform_reason::SPLIT,
+            soulshale_abi::events::transform_reason::SPLIT,
         )
     {
         return;
@@ -560,7 +560,7 @@ fn split(t: &mut Tick<'_, '_>) {
             },
             new,
         );
-        t.spawned(id, soulshale_abi::spawn_reason::TRIGGERED, parent);
+        t.spawned(id, soulshale_abi::events::spawn_reason::TRIGGERED, parent);
     }
 }
 
@@ -904,7 +904,7 @@ fn wanders(t: &Tick<'_, '_>) -> bool {
 /// `action` (towards `other`).
 fn cube_allowed(t: &Tick<'_, '_>, action: u32, other: Option<EntityId>) -> bool {
     let ents: &crate::entities::Entities = t.ents;
-    crate::gameplay_actions::allowed(ents, action, t.id, |a| a.other_of(ents, other))
+    crate::gameplay_actions::allowed_split(t.level, ents, action, t.id, |a| a.other_of(ents, other))
 }
 
 pub fn goal_can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
@@ -1055,7 +1055,8 @@ pub fn goal_tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
                 // direction for this tick (the new one applies from the next).
                 let ents: &crate::entities::Entities = t.ents;
                 let degrees = f64::from(*chosen);
-                if let Some(f) = crate::gameplay_actions::fire(
+                if let Some(f) = crate::gameplay_actions::fire_split(
+                    t.level,
                     ents,
                     crate::gameplay_actions::action::SLIME_CHANGE_DIRECTION,
                     t.id,

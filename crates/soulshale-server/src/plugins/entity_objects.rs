@@ -3,9 +3,9 @@
 //! need the game's own code paths: leads (`setLeashHolder`), players' sleep (`sleep`,
 //! `wakeup`), pulling a hooked entity and the parts of an ender dragon.
 
+use soulshale_abi::entities::{ActionSpec, entity_action as action, prop};
 use soulshale_abi::status;
-use soulshale_abi::v2::entities::{ActionSpec, entity_action as action, prop};
-use soulshale_abi::v2::{Str, Uuid, Value, Vec3, key, value_tag};
+use soulshale_abi::{Str, Uuid, Value, Vec3, key, value_tag};
 use soulshale_base::{BlockPos, Vec3 as GameVec3};
 use soulshale_game::entities::Entities;
 use soulshale_game::fishing::{Bobber, HookState};

@@ -3,7 +3,7 @@
 #![allow(clippy::doc_markdown, reason = "the documentation is the definition's")]
 #![allow(clippy::wildcard_imports, reason = "every record of the events")]
 
-use soulshale_abi::v2 as abi;
+use soulshale_abi as abi;
 
 use super::EventKind;
 use super::records::*;
@@ -314,7 +314,7 @@ impl EventKind for PlayerPluginMessage {
     type Event<'a> = PluginMessageEvent<'a>;
 }
 
-///  Since 2.1. A player clicked a dialog button or link with a custom action
+///  Since 1.1. A player clicked a dialog button or link with a custom action
 ///  (`CustomClickEvent`).
 #[derive(Debug)]
 pub enum PlayerCustomClick {}
@@ -324,7 +324,7 @@ impl EventKind for PlayerCustomClick {
     type Event<'a> = CustomClickEvent<'a>;
 }
 
-///  Since 2.7. A criterion of an advancement was revoked from a player
+///  Since 1.7. A criterion of an advancement was revoked from a player
 ///  (`AdvancementCriterionEvent`).
 #[derive(Debug)]
 pub enum PlayerAdvancementCriterionRevoke {}
@@ -334,7 +334,7 @@ impl EventKind for PlayerAdvancementCriterionRevoke {
     type Event<'a> = AdvancementCriterionEvent<'a>;
 }
 
-///  Since 2.7. A done advancement was revoked from a player, after its last
+///  Since 1.7. A done advancement was revoked from a player, after its last
 ///  criterion (`AdvancementEvent`).
 #[derive(Debug)]
 pub enum PlayerAdvancementRevoke {}
@@ -344,7 +344,7 @@ impl EventKind for PlayerAdvancementRevoke {
     type Event<'a> = AdvancementEvent<'a>;
 }
 
-///  Since 2.3. A player's food level is about to change: eating, exhaustion, the
+///  Since 1.3. A player's food level is about to change: eating, exhaustion, the
 ///  Saturation effect, cake (`FoodLevelEvent`); cancellable.
 #[derive(Debug)]
 pub enum PlayerFoodLevelChange {}
@@ -354,7 +354,7 @@ impl EventKind for PlayerFoodLevelChange {
     type Event<'a> = FoodLevelEvent<'a>;
 }
 
-///  Since 2.3. A player is about to empty or fill a bucket
+///  Since 1.3. A player is about to empty or fill a bucket
 ///  (`BucketEvent`); cancellable.
 #[derive(Debug)]
 pub enum PlayerBucket {}
@@ -364,7 +364,7 @@ impl EventKind for PlayerBucket {
     type Event<'a> = BucketEvent<'a>;
 }
 
-///  Since 2.3. A player's client reported another language
+///  Since 1.3. A player's client reported another language
 ///  (`LocaleChangeEvent`).
 #[derive(Debug)]
 pub enum PlayerLocaleChange {}
@@ -374,7 +374,7 @@ impl EventKind for PlayerLocaleChange {
     type Event<'a> = LocaleChangeEvent<'a>;
 }
 
-///  Since 2.3. A player is about to pick up an arrow or trident from the ground
+///  Since 1.3. A player is about to pick up an arrow or trident from the ground
 ///  (`PickupArrowEvent`); cancellable.
 #[derive(Debug)]
 pub enum PlayerPickupArrow {}
@@ -384,7 +384,7 @@ impl EventKind for PlayerPickupArrow {
     type Event<'a> = PickupArrowEvent<'a>;
 }
 
-///  Since 2.3. An egg a player threw hit something and may hatch
+///  Since 1.3. An egg a player threw hit something and may hatch
 ///  (`EggThrowEvent`).
 #[derive(Debug)]
 pub enum PlayerEggThrow {}
@@ -394,7 +394,7 @@ impl EventKind for PlayerEggThrow {
     type Event<'a> = EggThrowEvent<'a>;
 }
 
-///  Since 2.3. A player clicked a recipe in the recipe book
+///  Since 1.3. A player clicked a recipe in the recipe book
 ///  (`RecipeBookClickEvent`); cancellable.
 #[derive(Debug)]
 pub enum PlayerRecipeBookClick {}
@@ -404,7 +404,7 @@ impl EventKind for PlayerRecipeBookClick {
     type Event<'a> = RecipeBookClickEvent<'a>;
 }
 
-///  Since 2.3. A player is about to be granted a criterion of an advancement
+///  Since 1.3. A player is about to be granted a criterion of an advancement
 ///  (`AdvancementCriterionEvent`); cancellable.
 #[derive(Debug)]
 pub enum PlayerAdvancementCriterion {}
@@ -414,7 +414,7 @@ impl EventKind for PlayerAdvancementCriterion {
     type Event<'a> = AdvancementCriterionEvent<'a>;
 }
 
-///  Since 2.3. A player's client sent its options: language, view distance, chat,
+///  Since 1.3. A player's client sent its options: language, view distance, chat,
 ///  skin parts, main hand (`ClientOptionsEvent`).
 #[derive(Debug)]
 pub enum PlayerClientOptions {}
@@ -424,7 +424,7 @@ impl EventKind for PlayerClientOptions {
     type Event<'a> = ClientOptionsEvent<'a>;
 }
 
-///  Since 2.3. A player's client loaded the world after joining or respawning, or the
+///  Since 1.3. A player's client loaded the world after joining or respawning, or the
 ///  server stopped waiting for it (`ClientLoadedEvent`).
 #[derive(Debug)]
 pub enum PlayerClientLoaded {}
@@ -434,7 +434,7 @@ impl EventKind for PlayerClientLoaded {
     type Event<'a> = ClientLoadedEvent<'a>;
 }
 
-///  Since 2.3. A player pressed or released movement keys
+///  Since 1.3. A player pressed or released movement keys
 ///  (`InputEvent`).
 #[derive(Debug)]
 pub enum PlayerInput {}
@@ -444,7 +444,7 @@ impl EventKind for PlayerInput {
     type Event<'a> = InputEvent<'a>;
 }
 
-///  Since 2.3. A player swings its arm (a left click)
+///  Since 1.3. A player swings its arm (a left click)
 ///  (`ArmSwingEvent`); cancellable.
 #[derive(Debug)]
 pub enum PlayerArmSwing {}
@@ -454,7 +454,7 @@ impl EventKind for PlayerArmSwing {
     type Event<'a> = ArmSwingEvent<'a>;
 }
 
-///  Since 2.3. A player attacked or used an entity id the server does not know
+///  Since 1.3. A player attacked or used an entity id the server does not know
 ///  (`UnknownEntityEvent`).
 #[derive(Debug)]
 pub enum PlayerUseUnknownEntity {}
@@ -464,7 +464,7 @@ impl EventKind for PlayerUseUnknownEntity {
     type Event<'a> = UnknownEntityEvent<'a>;
 }
 
-///  Since 2.3. A player opened, closed or filtered a recipe book
+///  Since 1.3. A player opened, closed or filtered a recipe book
 ///  (`RecipeBookSettingsEvent`).
 #[derive(Debug)]
 pub enum PlayerRecipeBookSettings {}
@@ -474,7 +474,7 @@ impl EventKind for PlayerRecipeBookSettings {
     type Event<'a> = RecipeBookSettingsEvent<'a>;
 }
 
-///  Since 2.3. A player's connection closed after it joined
+///  Since 1.3. A player's connection closed after it joined
 ///  (`ConnectionCloseEvent`), after `PLAYER_LEAVE`.
 #[derive(Debug)]
 pub enum PlayerConnectionClose {}
@@ -484,7 +484,7 @@ impl EventKind for PlayerConnectionClose {
     type Event<'a> = ConnectionCloseEvent<'a>;
 }
 
-///  Since 2.3. Where a joining player appears is decided
+///  Since 1.3. Where a joining player appears is decided
 ///  (`SpawnLocationEvent`); runs on the global owner.
 #[derive(Debug)]
 pub enum PlayerSpawnLocation {}
@@ -494,7 +494,7 @@ impl EventKind for PlayerSpawnLocation {
     type Event<'a> = SpawnLocationEvent<'a>;
 }
 
-///  Since 2.3. The console or RCON is about to run a command
+///  Since 1.3. The console or RCON is about to run a command
 ///  (`ServerCommandEvent`); cancellable.
 #[derive(Debug)]
 pub enum ServerCommand {}
@@ -504,7 +504,7 @@ impl EventKind for ServerCommand {
     type Event<'a> = ServerCommandEvent<'a>;
 }
 
-///  Since 2.3. A player or the console ran a command the server does not know
+///  Since 1.3. A player or the console ran a command the server does not know
 ///  (`UnknownCommandEvent`).
 #[derive(Debug)]
 pub enum UnknownCommand {}
@@ -514,7 +514,7 @@ impl EventKind for UnknownCommand {
     type Event<'a> = UnknownCommandEvent<'a>;
 }
 
-///  Since 2.10. A player who authenticated is about to log in, before the server's
+///  Since 1.10. A player who authenticated is about to log in, before the server's
 ///  own checks (Bukkit's `AsyncPlayerPreLoginEvent`;
 ///  `LoginEvent`, `reason` `ALLOWED`). Runs on a login
 ///  thread, not on an owner: handlers may wait (a database, a lookup) and touch no
@@ -527,7 +527,7 @@ impl EventKind for PlayerPreLogin {
     type Event<'a> = LoginEvent<'a>;
 }
 
-///  Since 2.13. A player's voice chat connection is up: the built-in voice chat
+///  Since 1.13. A player's voice chat connection is up: the built-in voice chat
 ///  (`voice.enabled`, Simple Voice Chat clients) authenticated it
 ///  (`VoiceEvent`). Runs on the voice thread, not on an
 ///  owner: touch no world, keep it short.
@@ -539,7 +539,7 @@ impl EventKind for VoiceConnected {
     type Event<'a> = VoiceEvent<'a>;
 }
 
-///  Since 2.13. A player's voice chat connection is gone: timeout, leave or quit
+///  Since 1.13. A player's voice chat connection is gone: timeout, leave or quit
 ///  (`VoiceEvent`). Runs on the voice thread.
 #[derive(Debug)]
 pub enum VoiceDisconnected {}
@@ -549,7 +549,7 @@ impl EventKind for VoiceDisconnected {
     type Event<'a> = VoiceEvent<'a>;
 }
 
-///  Since 2.13. A player speaks into the voice chat, per audio frame (about 50 a
+///  Since 1.13. A player speaks into the voice chat, per audio frame (about 50 a
 ///  second) (`VoiceEvent`); cancellable: the frame
 ///  is dropped (muting). Runs on the voice thread; only fired while a handler is
 ///  subscribed.
@@ -703,7 +703,7 @@ impl EventKind for EntityAttributeChange {
     type Event<'a> = AttributeChangeEvent<'a>;
 }
 
-///  Since 2.7. An entity is inside a portal block (`PortalEvent`: `to` is the
+///  Since 1.7. An entity is inside a portal block (`PortalEvent`: `to` is the
 ///  portal block); cancellable: the portal ignores it.
 #[derive(Debug)]
 pub enum EntityPortalEnter {}
@@ -713,7 +713,7 @@ impl EventKind for EntityPortalEnter {
     type Event<'a> = PortalEvent<'a>;
 }
 
-///  Since 2.7. An entity waited long enough in a nether portal and is about to look for
+///  Since 1.7. An entity waited long enough in a nether portal and is about to look for
 ///  its destination (`PortalEvent`: only `to.world` is set; changeable);
 ///  cancellable: it stays.
 #[derive(Debug)]
@@ -724,7 +724,7 @@ impl EventKind for EntityPortalReady {
     type Event<'a> = PortalEvent<'a>;
 }
 
-///  Since 2.7. An entity besides players is about to come out of a portal at its
+///  Since 1.7. An entity besides players is about to come out of a portal at its
 ///  destination (`PortalEvent`: `to` changeable in the destination world;
 ///  not cancellable).
 #[derive(Debug)]
@@ -735,7 +735,7 @@ impl EventKind for EntityPortalExit {
     type Event<'a> = PortalEvent<'a>;
 }
 
-///  Since 2.8. The equipment of a living entity changed since its last tick
+///  Since 1.8. The equipment of a living entity changed since its last tick
 ///  (`LivingEntity.detectEquipmentUpdates`; Paper's `EntityEquipmentChangedEvent`:
 ///  `EquipmentChangeEvent`); not
 ///  cancellable. Mobs compare with what they had when a plugin last saw them: one
@@ -748,7 +748,7 @@ impl EventKind for EquipmentChange {
     type Event<'a> = EquipmentChangeEvent<'a>;
 }
 
-///  Since 2.3. A living entity is about to regain health
+///  Since 1.3. A living entity is about to regain health
 ///  (`RegainHealthEvent`); cancellable.
 #[derive(Debug)]
 pub enum EntityRegainHealth {}
@@ -758,7 +758,7 @@ impl EventKind for EntityRegainHealth {
     type Event<'a> = RegainHealthEvent<'a>;
 }
 
-///  Since 2.3. An entity is about to be set on fire
+///  Since 1.3. An entity is about to be set on fire
 ///  (`CombustEvent`); cancellable.
 #[derive(Debug)]
 pub enum EntityCombust {}
@@ -768,7 +768,7 @@ impl EventKind for EntityCombust {
     type Event<'a> = CombustEvent<'a>;
 }
 
-///  Since 2.3. An entity is about to shoot a bow or crossbow
+///  Since 1.3. An entity is about to shoot a bow or crossbow
 ///  (`ShootBowEvent`); cancellable.
 #[derive(Debug)]
 pub enum EntityShootBow {}
@@ -778,7 +778,7 @@ impl EventKind for EntityShootBow {
     type Event<'a> = ShootBowEvent<'a>;
 }
 
-///  Since 2.3. An entity is about to change a block (players only where Bukkit fires it
+///  Since 1.3. An entity is about to change a block (players only where Bukkit fires it
 ///  for them: melting powder snow, trampling farmland)
 ///  (`ChangeBlockEvent`); cancellable.
 #[derive(Debug)]
@@ -789,7 +789,7 @@ impl EventKind for EntityChangeBlock {
     type Event<'a> = ChangeBlockEvent<'a>;
 }
 
-///  Since 2.4. A player is about to get exhaustion (`ExhaustionEvent`);
+///  Since 1.4. A player is about to get exhaustion (`ExhaustionEvent`);
 ///  cancellable.
 #[derive(Debug)]
 pub enum EntityExhaustion {}
@@ -799,7 +799,7 @@ impl EventKind for EntityExhaustion {
     type Event<'a> = ExhaustionEvent<'a>;
 }
 
-///  Since 2.4. An item of an entity is about to lose durability
+///  Since 1.4. An item of an entity is about to lose durability
 ///  (`ItemDamageEvent`); cancellable.
 #[derive(Debug)]
 pub enum ItemDamage {}
@@ -809,7 +809,7 @@ impl EventKind for ItemDamage {
     type Event<'a> = ItemDamageEvent<'a>;
 }
 
-///  Since 2.4. An item of an entity broke (`EntityItemEvent`).
+///  Since 1.4. An item of an entity broke (`EntityItemEvent`).
 #[derive(Debug)]
 pub enum ItemBreak {}
 
@@ -818,7 +818,7 @@ impl EventKind for ItemBreak {
     type Event<'a> = EntityItemEvent<'a>;
 }
 
-///  Since 2.4. An experience orb is about to mend an item of a player
+///  Since 1.4. An experience orb is about to mend an item of a player
 ///  (`ItemMendEvent`); cancellable.
 #[derive(Debug)]
 pub enum PlayerItemMend {}
@@ -828,7 +828,7 @@ impl EventKind for PlayerItemMend {
     type Event<'a> = ItemMendEvent<'a>;
 }
 
-///  Since 2.4. A player's experience level changed (`LevelChangeEvent`).
+///  Since 1.4. A player's experience level changed (`LevelChangeEvent`).
 #[derive(Debug)]
 pub enum PlayerLevelChange {}
 
@@ -837,7 +837,7 @@ impl EventKind for PlayerLevelChange {
     type Event<'a> = LevelChangeEvent<'a>;
 }
 
-///  Since 2.4. An entity is about to start or stop gliding, swimming or sitting
+///  Since 1.4. An entity is about to start or stop gliding, swimming or sitting
 ///  (`EntityToggleEvent`); cancellable.
 #[derive(Debug)]
 pub enum EntityToggle {}
@@ -847,7 +847,7 @@ impl EventKind for EntityToggle {
     type Event<'a> = EntityToggleEvent<'a>;
 }
 
-///  Since 2.4. An item entity is about to despawn of age (`EntityEvent`);
+///  Since 1.4. An item entity is about to despawn of age (`EntityEvent`);
 ///  cancellable: its age starts again.
 #[derive(Debug)]
 pub enum ItemDespawn {}
@@ -857,7 +857,7 @@ impl EventKind for ItemDespawn {
     type Event<'a> = EntityEvent<'a>;
 }
 
-///  Since 2.4. An item or experience orb is about to merge into another
+///  Since 1.4. An item or experience orb is about to merge into another
 ///  (`MergeEvent`); cancellable.
 #[derive(Debug)]
 pub enum EntityMerge {}
@@ -867,7 +867,7 @@ impl EventKind for EntityMerge {
     type Event<'a> = MergeEvent<'a>;
 }
 
-///  Since 2.4. A mob is about to be made by natural spawning or a spawner
+///  Since 1.4. A mob is about to be made by natural spawning or a spawner
 ///  (`PreSpawnEvent`); cancellable.
 #[derive(Debug)]
 pub enum PreCreatureSpawn {}
@@ -877,7 +877,7 @@ impl EventKind for PreCreatureSpawn {
     type Event<'a> = PreSpawnEvent<'a>;
 }
 
-///  Since 2.4. A status effect of a living entity is about to be added, changed or
+///  Since 1.4. A status effect of a living entity is about to be added, changed or
 ///  removed (`PotionEffectEvent`); cancellable.
 #[derive(Debug)]
 pub enum EntityPotionEffect {}
@@ -887,7 +887,7 @@ impl EventKind for EntityPotionEffect {
     type Event<'a> = PotionEffectEvent<'a>;
 }
 
-///  Since 2.4. An entity's smaller action (`ActionEvent`):
+///  Since 1.4. An entity's smaller action (`ActionEvent`):
 ///  teleports, explosions, leads, shearing, knockback, air and more; cancellable where
 ///  its `gameplay_action` says so.
 #[derive(Debug)]
@@ -898,7 +898,7 @@ impl EventKind for GameplayAction {
     type Event<'a> = ActionEvent<'a>;
 }
 
-///  Since 2.4. The air of an entity is about to change
+///  Since 1.4. The air of an entity is about to change
 ///  (`ActionEvent` with
 ///  `gameplay_action::AIR_CHANGE`);
 ///  cancellable. Its own kind: it comes every tick while an entity is under water.
@@ -910,7 +910,7 @@ impl EventKind for EntityAirChange {
     type Event<'a> = ActionEvent<'a>;
 }
 
-///  Since 2.4. An entity was added to or removed from a world
+///  Since 1.4. An entity was added to or removed from a world
 ///  (`ActionEvent` with
 ///  `gameplay_action::ADD_TO_WORLD`
 ///  or `gameplay_action::REMOVE_FROM_WORLD`).
@@ -923,7 +923,7 @@ impl EventKind for EntityWorldChange {
     type Event<'a> = ActionEvent<'a>;
 }
 
-///  Since 2.16. A player's client ended a tick (`client_tick_end`)
+///  Since 1.16. A player's client ended a tick (`client_tick_end`)
 ///  (`ActionEvent` with
 ///  `gameplay_action::CLIENT_TICK_END`).
 ///  Its own kind: it comes every tick of every player.
@@ -935,7 +935,7 @@ impl EventKind for ClientTickEnd {
     type Event<'a> = ActionEvent<'a>;
 }
 
-///  Since 2.16. A mob moved or turned in its tick
+///  Since 1.16. A mob moved or turned in its tick
 ///  (`ActionEvent` with
 ///  `gameplay_action::ENTITY_MOVE`);
 ///  cancellable. Its own kind: it comes every tick of every moving mob.
@@ -947,7 +947,7 @@ impl EventKind for EntityMove {
     type Event<'a> = ActionEvent<'a>;
 }
 
-///  Since 2.16. A chunk was sent to a player or forgotten by it
+///  Since 1.16. A chunk was sent to a player or forgotten by it
 ///  (`ActionEvent` with
 ///  `gameplay_action::PLAYER_CHUNK_LOAD`
 ///  or `gameplay_action::PLAYER_CHUNK_UNLOAD`).
@@ -960,7 +960,7 @@ impl EventKind for PlayerChunkSend {
     type Event<'a> = ActionEvent<'a>;
 }
 
-///  Since 2.16. Two entities are about to push each other
+///  Since 1.16. Two entities are about to push each other
 ///  (`ActionEvent` with
 ///  `gameplay_action::ENTITY_COLLIDE`);
 ///  cancellable. Its own kind: it comes every tick for every crowded mob.
@@ -972,7 +972,7 @@ impl EventKind for EntityCollide {
     type Event<'a> = ActionEvent<'a>;
 }
 
-///  Since 2.16. A status effect is about to apply its tick
+///  Since 1.16. A status effect is about to apply its tick
 ///  (`ActionEvent` with
 ///  `gameplay_action::EFFECT_TICK`);
 ///  cancellable. Its own kind: some effects apply every tick.
@@ -984,7 +984,7 @@ impl EventKind for EntityEffectTick {
     type Event<'a> = ActionEvent<'a>;
 }
 
-///  Since 2.16. A mob is about to jump
+///  Since 1.16. A mob is about to jump
 ///  (`ActionEvent` with
 ///  `gameplay_action::ENTITY_JUMP`);
 ///  cancellable. Its own kind: mobs in water jump every few ticks.
@@ -996,7 +996,7 @@ impl EventKind for EntityJump {
     type Event<'a> = ActionEvent<'a>;
 }
 
-///  Since 2.16. A mob is about to search a path
+///  Since 1.16. A mob is about to search a path
 ///  (`ActionEvent` with
 ///  `gameplay_action::ENTITY_PATHFIND`);
 ///  cancellable. Its own kind: mobs search paths all the time.
@@ -1008,7 +1008,7 @@ impl EventKind for EntityPathfind {
     type Event<'a> = ActionEvent<'a>;
 }
 
-///  Since 2.22. An enderman checks whether a player stares at it
+///  Since 1.22. An enderman checks whether a player stares at it
 ///  (`ActionEvent` with
 ///  `gameplay_action::ENDERMAN_ATTACK_PLAYER`);
 ///  cancellable. Its own kind: endermen check the players around them often.
@@ -1020,7 +1020,7 @@ impl EventKind for EndermanAttackPlayer {
     type Event<'a> = ActionEvent<'a>;
 }
 
-///  Since 2.22. A block is about to act on an entity inside it
+///  Since 1.22. A block is about to act on an entity inside it
 ///  (`ActionEvent` with
 ///  `gameplay_action::INSIDE_BLOCK`);
 ///  cancellable. Its own kind: it comes every tick an entity stays inside.
@@ -1032,7 +1032,7 @@ impl EventKind for EntityInsideBlock {
     type Event<'a> = ActionEvent<'a>;
 }
 
-///  Since 2.23. A slime, magma cube or sulfur cube is about to swim, go for its
+///  Since 1.23. A slime, magma cube or sulfur cube is about to swim, go for its
 ///  target, wander or change direction
 ///  (`ActionEvent` with
 ///  `gameplay_action::SLIME_SWIM` to
@@ -1046,7 +1046,7 @@ impl EventKind for SlimePathfind {
     type Event<'a> = ActionEvent<'a>;
 }
 
-///  Since 2.23. Natural spawning is about to pick the chunks around a player
+///  Since 1.23. Natural spawning is about to pick the chunks around a player
 ///  (`ActionEvent` with
 ///  `gameplay_action::PLAYER_NATURAL_SPAWN`);
 ///  cancellable. Its own kind: it comes every tick for every player while mobs spawn.
@@ -1076,7 +1076,7 @@ impl EventKind for ProjectileHit {
     type Event<'a> = ProjectileHitEvent<'a>;
 }
 
-///  Since 2.3. A splash potion is about to apply its effects
+///  Since 1.3. A splash potion is about to apply its effects
 ///  (`PotionSplashEvent`); cancellable.
 #[derive(Debug)]
 pub enum PotionSplash {}

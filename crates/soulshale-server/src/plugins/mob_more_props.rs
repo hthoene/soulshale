@@ -5,9 +5,9 @@
 //! states of guardians, skeletons, sulfur cubes, sniffers and witches. The game keeps them
 //! where Vanilla or Paper does; see [`soulshale_game::paper_more`].
 
+use soulshale_abi::entities::{ActionSpec, entity_action as action, prop};
 use soulshale_abi::status;
-use soulshale_abi::v2::entities::{ActionSpec, entity_action as action, prop};
-use soulshale_abi::v2::{Value, value_tag};
+use soulshale_abi::{Value, value_tag};
 use soulshale_base::BlockPos;
 use soulshale_data::item::ItemId;
 use soulshale_game::entities::Entities;

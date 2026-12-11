@@ -28,6 +28,11 @@ use crate::server::Server;
 use crate::tick_rate::TickWindow;
 use crate::world::WorldId;
 
+mod memory;
+use memory::memory;
+#[cfg(test)]
+use memory::memory_impl;
+
 /// The windows of `tps`, `mspt` and `status`: label and ticks (at 20 ticks per second).
 const WINDOWS: [(&str, usize); 3] = [("5s", 100), ("1m", 1200), ("5m", 6000)];
 /// Default length of `profile`.
@@ -370,6 +375,8 @@ struct ServerFacts {
     plugins: usize,
     /// Whether the Bukkit layer (a JVM inside the process) is enabled.
     jvm: bool,
+    /// Bytes of freed memory the allocator keeps for reuse, if it tells.
+    reserve: Option<u64>,
 }
 
 /// The plugin id of the Bukkit layer.
@@ -406,6 +413,7 @@ fn on_server(
                 .plugins()
                 .iter()
                 .any(|id| id == BUKKIT_LAYER),
+            reserve: server.memory_reserve(),
         };
         let only_name = only.and_then(|w| server.global().dimensions.name(w).map(str::to_owned));
         server.gather_worlds(
@@ -593,110 +601,6 @@ fn generator_failures(global: &Global) -> Vec<Component> {
 /// The memory limit, or `no limit`.
 fn limit_text(limit: Option<u64>) -> String {
     limit.map_or_else(|| "no limit".to_owned(), diagnostics::bytes)
-}
-
-/// `soulshale memory`.
-fn memory(
-    _: &Global,
-    facts: &ServerFacts,
-    worlds: &[WorldSnapshot],
-    _: Detail,
-    _: Option<&str>,
-) -> Vec<Component> {
-    memory_impl(facts, worlds, diagnostics::process())
-}
-
-fn memory_impl(
-    facts: &ServerFacts,
-    worlds: &[WorldSnapshot],
-    process: diagnostics::ProcessStats,
-) -> Vec<Component> {
-    let mut lines = vec![
-        style::header(t("memory", "Soulshale memory", vec![])),
-        lines_hover(
-            style::text(t(
-                "memory.process",
-                "Process: %s of %s",
-                vec![
-                    value(bytes_or_unknown(process.rss)),
-                    value(limit_text(facts.memory_limit)),
-                ],
-            )),
-            &[format!("Peak: {}", bytes_or_unknown(process.peak))],
-        ),
-    ];
-    let per_world = |f: fn(&diagnostics::WorldMemory) -> usize| -> Vec<(String, u64)> {
-        worlds
-            .iter()
-            .map(|w| {
-                (
-                    w.dimension.clone(),
-                    w.memory.as_ref().map_or(0, |m| f(m) as u64),
-                )
-            })
-            .collect()
-    };
-    let parts = [
-        (
-            "memory.chunks",
-            "Chunks",
-            "Blocks, light and heightmaps",
-            per_world(|m| m.chunks),
-        ),
-        ("memory.entities", "Entities", "", per_world(|m| m.entities)),
-        (
-            "memory.block_entities",
-            "Block entities",
-            "",
-            per_world(|m| m.block_entities),
-        ),
-        (
-            "memory.tick_history",
-            "Tick history",
-            "",
-            vec![(String::new(), (crate::tick_rate::HISTORY * 8) as u64)],
-        ),
-    ];
-    let mut known = 0u64;
-    for (key, label, about, per) in parts {
-        let bytes: u64 = per.iter().map(|(_, b)| b).sum();
-        known += bytes;
-        let mut hover: Vec<String> = Vec::new();
-        if !about.is_empty() {
-            hover.push(about.to_owned());
-        }
-        hover.extend(
-            per.iter()
-                .filter(|(w, _)| !w.is_empty())
-                .map(|(w, b)| format!("{}: {}", short(w), diagnostics::bytes(*b))),
-        );
-        let line = style::item(field(key, label, style::value(diagnostics::bytes(bytes))));
-        lines.push(if hover.is_empty() {
-            line
-        } else {
-            lines_hover(line, &hover)
-        });
-    }
-    let mut other = vec![
-        "Code, caches, network buffers, the allocator".to_owned(),
-        format!("and {} plugins", facts.plugins),
-    ];
-    if facts.jvm {
-        // The layer's JVM allocates outside Soulshale's accounting: its heap, code and
-        // threads are part of the process's resident memory, so of "Other".
-        other.push("Includes the Bukkit layer's JVM (heap, code, threads)".to_owned());
-    }
-    lines.push(lines_hover(
-        style::item(field(
-            "memory.other",
-            "Other",
-            style::value(bytes_or_unknown(
-                process.rss.map(|rss| rss.saturating_sub(known)),
-            )),
-        )),
-        &other,
-    ));
-    lines
 }
 
 /// A chunk of a top list as a line: teleports there on click.
@@ -1281,6 +1185,7 @@ mod tests {
                 chunks: 1 << 20,
                 entities: 1024,
                 block_entities: 512,
+                generator: true,
             }),
             top_chunks: vec![diagnostics::ChunkCount {
                 pos: ChunkPos::new(2, -1),
@@ -1298,6 +1203,7 @@ mod tests {
             cores: 2.0,
             plugins: 3,
             jvm: true,
+            reserve: None,
         }
     }
 
@@ -1337,23 +1243,26 @@ mod tests {
         assert_eq!(entity_lines[2], "Chunks with the most zombie:");
         let process = diagnostics::ProcessStats {
             rss: Some(64 << 20),
+            owned: None,
             peak: Some(80 << 20),
             threads: Some(8),
             cpu_seconds: Some(1.0),
         };
-        let memory = texts(memory_impl(&facts(), &worlds, process));
+        let memory = texts(memory_impl(&facts(), &worlds, process, None));
         assert_eq!(memory[0], "--- Soulshale memory ---");
         assert_eq!(memory[1], "Process: 64.0 MiB of 1.0 GiB");
         assert_eq!(memory[2], " • Chunks: 2.0 MiB");
         assert_eq!(memory[3], " • Entities: 2.0 KiB");
         assert_eq!(memory[4], " • Block entities: 1.0 KiB");
         assert!(memory[6].starts_with(" • Other: "), "{memory:?}");
-        let other = memory_impl(&facts(), &worlds, process)
+        let other = memory_impl(&facts(), &worlds, process, None)
             .pop()
             .map(|c| c.to_json_string());
         let other = other.unwrap_or_default();
         assert!(
-            other.contains("3 plugins") && other.contains("JVM"),
+            other.contains("3 plugins")
+                && other.contains("JVM")
+                && other.contains("World generators of overworld, the_nether"),
             "{other}"
         );
         // What the system does not tell is unknown, not 0 B (#565).
@@ -1361,6 +1270,7 @@ mod tests {
             &facts(),
             &worlds,
             diagnostics::ProcessStats::default(),
+            None,
         ));
         assert_eq!(unknown[1], "Process: unknown of 1.0 GiB");
         assert!(unknown[6].ends_with(": unknown"), "{unknown:?}");

@@ -22,6 +22,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.server.level.ChunkLevel;
 import net.minecraft.server.level.ChunkMap;
@@ -30,12 +31,16 @@ import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ThreadedLevelLightEngine;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityProcessor;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.animal.equine.SkeletonHorse;
+import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BoneMealItem;
 import net.minecraft.world.item.ItemStack;
@@ -50,6 +55,9 @@ import net.minecraft.world.level.dimension.end.EnderDragonFight;
 import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.level.entity.PersistentEntitySectionManager;
 import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.level.storage.TagValueOutput;
+import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.ticks.LevelChunkTicks;
 import net.minecraft.world.ticks.LevelTicks;
@@ -160,6 +168,62 @@ public final class ScenarioRecorder {
         scan.setInt(l.getDragonFight(), 0);
       }
     }
+  }
+
+  /**
+   * Gives the generated End's loaded entities (its ten crystals) the ids 1, 2, ... in a fixed
+   * order, like Soulshale's new End, whose chunk loads create them first. In Vanilla each crystal
+   * is created twice before the scenario starts: by {@code EndSpikeFeature} on the worldgen
+   * threads, and again when its chunk's entities load. Both take ids from the shared counter, so
+   * the ids the loaded crystals hold depend on thread timing, and new entities skip ids in use
+   * ({@code ServerLevel.getNextEntityId}): mobs would choose goals on ticks of a run-dependent
+   * parity of {@code tickCount + id}. With the counter at 0 ({@link ScenarioEntities}), the
+   * crystals are saved and discarded, then loaded again in block position order, so they take
+   * ids 1 to 10 and the next entity takes 11.
+   */
+  private static void renumberEndCrystals(ParityServer server) {
+    record Saved(ServerLevel level, BlockPos pos, CompoundTag tag) {}
+    List<Saved> saved = new ArrayList<>();
+    for (ServerLevel l : server.getAllLevels()) {
+      for (Entity e : l.getAllEntities()) {
+        if (!(e instanceof EndCrystal)) {
+          throw new IllegalStateException("unexpected entity before the scenario: " + e);
+        }
+        TagValueOutput out =
+            TagValueOutput.createWithContext(ProblemReporter.DISCARDING, l.registryAccess());
+        if (!e.save(out)) {
+          throw new IllegalStateException("cannot save " + e);
+        }
+        saved.add(new Saved(l, e.blockPosition(), out.buildResult()));
+      }
+    }
+    for (ServerLevel l : server.getAllLevels()) {
+      for (Entity e : collect(l)) {
+        e.discard();
+      }
+    }
+    saved.sort(
+        Comparator.comparingInt((Saved s) -> s.pos().getX())
+            .thenComparingInt(s -> s.pos().getZ())
+            .thenComparingInt(s -> s.pos().getY()));
+    for (Saved s : saved) {
+      ValueInput in =
+          TagValueInput.create(ProblemReporter.DISCARDING, s.level().registryAccess(), s.tag());
+      Entity e =
+          EntityType.loadEntityRecursive(
+              in, s.level(), EntitySpawnReason.LOAD, EntityProcessor.NOP);
+      if (e == null || !s.level().addFreshEntity(e)) {
+        throw new IllegalStateException("cannot load the crystal at " + s.pos() + " again");
+      }
+    }
+  }
+
+  private static List<Entity> collect(ServerLevel level) {
+    List<Entity> all = new ArrayList<>();
+    for (Entity e : level.getAllEntities()) {
+      all.add(e);
+    }
+    return all;
   }
 
   public static void main(String[] args) throws Exception {
@@ -495,6 +559,9 @@ public final class ScenarioRecorder {
           }
         }
         entities.continueIds(highest);
+      }
+      if (dimensions && normalEnd) {
+        renumberEndCrystals(server);
       }
       entities.loadingPlayers = dimensions;
       entities.clientTickEnd =

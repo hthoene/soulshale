@@ -1,21 +1,21 @@
-//! `soulshale.entities` for plugins (ABI 2): where entities are, spawning and removing them,
+//! `soulshale.entities` for plugins: where entities are, spawning and removing them,
 //! typed properties, names, passengers, attributes, effects and persistent data. The world
 //! a call runs on owns the entity (the host checked it); the logic lives in
 //! [`super::world_api`] and [`super::entity_api`].
 
 use std::sync::OnceLock;
 
-use soulshale_abi::v2::entities::{
+use soulshale_abi::entities::{
     ActionSpec, AttributeModifier, AttributeValue, DamageSpec, EffectSpec, EntityInfo, SpawnSpec,
     entity_limits, prop,
 };
-use soulshale_abi::v2::{
+use soulshale_abi::{
     Aabb, DataValue, Key, Location, Str, Uuid, Value, Vec3, WorldHandle, data_limits, key, limits,
     value_tag,
 };
 use soulshale_data::entity::ENTITY_TYPES;
 use soulshale_nbt::{Compound, List, Tag};
-use soulshale_plugin_host::v2::{
+use soulshale_plugin_host::api::{
     EntitiesRead, EntitiesWrite, Error, Owned, Result, keys, persistent,
 };
 use soulshale_plugin_host::{Location as HostLocation, Text};
@@ -44,7 +44,7 @@ pub(super) unsafe fn str_of<'a>(s: Str) -> Result<&'a str> {
         .map_err(|_| Error::invalid("a string is not UTF-8"))
 }
 
-/// An ABI 1 status as an error.
+/// A `status` code as an error.
 fn err(code: i32) -> Error {
     Error::code(code)
 }
@@ -96,28 +96,9 @@ pub(super) fn parse_snbt(text: &str) -> Result<Compound> {
     soulshale_nbt::snbt::parse_compound(text).map_err(|e| Error::invalid(format!("bad SNBT: {e}")))
 }
 
-/// The ABI 1 player property of a `PLAYER_*` property.
-fn player_prop(p: u32) -> Option<u32> {
-    use soulshale_abi::player_prop as v1;
-    Some(match p {
-        prop::PLAYER_FOOD => v1::FOOD,
-        prop::PLAYER_SATURATION => v1::SATURATION,
-        prop::PLAYER_EXHAUSTION => v1::EXHAUSTION,
-        prop::PLAYER_XP_LEVEL => v1::XP_LEVEL,
-        prop::PLAYER_XP_PROGRESS => v1::XP_PROGRESS,
-        prop::PLAYER_XP_TOTAL => v1::XP_TOTAL,
-        prop::PLAYER_GAME_MODE => v1::GAME_MODE,
-        prop::PLAYER_FLYING => v1::FLYING,
-        prop::PLAYER_MAY_FLY => v1::MAY_FLY,
-        prop::PLAYER_FLY_SPEED => v1::FLY_SPEED,
-        prop::PLAYER_WALK_SPEED => v1::WALK_SPEED,
-        prop::PLAYER_SELECTED_SLOT => v1::SELECTED_SLOT,
-        prop::PLAYER_SLEEPING_IGNORED => v1::SLEEPING_IGNORED,
-        prop::PLAYER_TIME => v1::PLAYER_TIME,
-        prop::PLAYER_TIME_FIXED => v1::PLAYER_TIME_FIXED,
-        prop::PLAYER_WEATHER => v1::PLAYER_WEATHER,
-        _ => return None,
-    })
+/// Whether a property is one of the player-only ones `player_props` handles.
+fn player_prop(p: u32) -> bool {
+    (prop::PLAYER_FOOD..=prop::PLAYER_WEATHER).contains(&p)
 }
 
 /// The value type ([`value_tag`]) of a property.
@@ -367,9 +348,10 @@ fn get(w: &impl ReadWorld, entity: Uuid, p: u32) -> Result<Value> {
     if let Some(r) = super::mob_more_props::get(w, entity.to_u128(), p) {
         return r.map_err(err);
     }
-    let v = match player_prop(p) {
-        Some(v1) => player_props::player_get(w, entity.to_u128(), v1),
-        None => entity_props::entity_get(w, entity.to_u128(), p),
+    let v = if player_prop(p) {
+        player_props::player_get(w, entity.to_u128(), p)
+    } else {
+        entity_props::entity_get(w, entity.to_u128(), p)
     }
     .map_err(err)?;
     Ok(tagged(p, v))
@@ -405,7 +387,7 @@ fn set_data(w: &mut impl PersistentData, entity: Uuid, k: &str, value: &DataValu
     let data = w.persistent_mut(entity.to_u128())?;
     if data.get(&k).is_none() && data.len() >= data_limits::MAX_KEYS as usize {
         return Err(Error::new(
-            soulshale_abi::v2::status::LIMIT,
+            soulshale_abi::status::LIMIT,
             "too many persistent data keys",
         ));
     }
@@ -619,9 +601,10 @@ impl EntitiesWrite for PluginWorld<'_> {
             return r.map_err(err);
         }
         let v = number(value)?;
-        match player_prop(p) {
-            Some(v1) => player_props::player_set(self, entity.to_u128(), v1, v),
-            None => entity_props::entity_set(self, entity.to_u128(), p, v),
+        if player_prop(p) {
+            player_props::player_set(self, entity.to_u128(), p, v)
+        } else {
+            entity_props::entity_set(self, entity.to_u128(), p, v)
         }
         .map_err(err)
     }
@@ -655,7 +638,7 @@ impl EntitiesWrite for PluginWorld<'_> {
         attribute: Key,
         modifier: &AttributeModifier,
     ) -> Result<()> {
-        use soulshale_abi::v2::entities::attribute_op;
+        use soulshale_abi::entities::attribute_op;
         if !modifier.amount.is_finite() || modifier.operation > attribute_op::ADD_MULTIPLIED_TOTAL {
             return Err(Error::invalid("the amount or operation is invalid"));
         }
@@ -689,7 +672,7 @@ impl EntitiesWrite for PluginWorld<'_> {
         if let Some(r) = super::projectile_acts::act(self, entity.to_u128(), spec) {
             return r.map_err(err);
         }
-        if spec.action == soulshale_abi::v2::entities::entity_action::COLLIDABLE_EXEMPT {
+        if spec.action == soulshale_abi::entities::entity_action::COLLIDABLE_EXEMPT {
             return super::paper_props::exempt(self, entity.to_u128(), spec).map_err(err);
         }
         entity_actions::act(self, entity.to_u128(), spec).map_err(err)

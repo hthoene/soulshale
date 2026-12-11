@@ -36,7 +36,7 @@ impl Gate {
         id: soulshale_world::entity::EntityId,
         source: Option<soulshale_world::entity::EntityId>,
     ) -> Option<Gate> {
-        let hooks = ents.hooks_for(soulshale_abi::v2::events::event::ENTITY_POTION_EFFECT)?;
+        let hooks = ents.hooks_for(soulshale_abi::events::event::ENTITY_POTION_EFFECT)?;
         let e = ents.store.get(id)?;
         Some(Gate {
             hooks,

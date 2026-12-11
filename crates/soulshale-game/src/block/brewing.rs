@@ -7,7 +7,7 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
-use soulshale_abi::v2::events::event as v2;
+use soulshale_abi::events::event;
 use soulshale_base::BlockPos;
 use soulshale_data::block::BlockState;
 use soulshale_nbt::{Compound, Tag};
@@ -249,7 +249,7 @@ fn brew_event(
         pos,
         state: Some(state),
         item: soulshale_nbt::snbt::to_string(&Tag::List(List(list))),
-        ..crate::hooks::Event::new(soulshale_abi::event::BREW)
+        ..crate::hooks::Event::new(event::BREW)
     };
     hooks.event(crate::hooks::HookWorld::NONE, &mut ev);
     if ev.cancelled {
@@ -278,8 +278,8 @@ pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
         return;
     };
     let recipes = &data.recipes;
-    let hooks = level.hooks_for(soulshale_abi::event::BREW);
-    let start_hooks = level.hooks_for(v2::BREWING_START);
+    let hooks = level.hooks_for(event::BREW);
+    let start_hooks = level.hooks_for(event::BREWING_START);
     let Some(BlockEntity::BrewingStand(stand)) = level.block_entity_mut(pos) else {
         return;
     };
@@ -290,7 +290,7 @@ pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
         // Bukkit's `BrewingStandFuelEvent`: a cancelled one ends the tick (Paper returns from
         // `serverTick`); plugins may change the uses and keep the fuel item (no uses keep it
         // too).
-        let (uses, consume) = match level.hooks_for(v2::BREWING_FUEL) {
+        let (uses, consume) = match level.hooks_for(event::BREWING_FUEL) {
             None => (uses, true),
             Some(hooks) => {
                 match inventory_events::brewing_fuel(
@@ -382,7 +382,7 @@ pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
             time = inventory_events::cook_start(
                 &**hooks,
                 HookWorld::NONE,
-                v2::BREWING_START,
+                event::BREWING_START,
                 pos,
                 state,
                 &reagent,

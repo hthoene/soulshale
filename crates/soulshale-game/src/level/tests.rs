@@ -387,7 +387,7 @@ mod pistons {
         level.set_block_and_update(at(1), ids::STONE.default_state());
         level.set_block_and_update(BlockPos::new(0, Y, 1), ids::REDSTONE_BLOCK.default_state());
         run(&mut level, 4);
-        let seen = hooks.seen(soulshale_abi::event::BLOCK_PISTON);
+        let seen = hooks.seen(soulshale_abi::events::event::BLOCK_PISTON);
         let (state, text) = seen.first().expect("piston event");
         assert!(state.is_some_and(|s| s.is(ids::PISTON)), "{state:?}");
         assert_eq!(text, &format!("1,{Y},0"));
@@ -1018,7 +1018,7 @@ mod hook_reads {
 
     impl GameHooks for Reads {
         fn wants(&self, kind: u32) -> bool {
-            use soulshale_abi::event;
+            use soulshale_abi::events::event;
             matches!(
                 kind,
                 event::ENTITY_EXPLODE | event::BLOCK_FLUID_FLOW | event::BLOCK_PISTON
@@ -1031,7 +1031,7 @@ mod hook_reads {
                 .lock()
                 .unwrap()
                 .push((event.kind, state, event.text.clone()));
-            if event.kind == soulshale_abi::event::ENTITY_EXPLODE && self.keep_blocks {
+            if event.kind == soulshale_abi::events::event::ENTITY_EXPLODE && self.keep_blocks {
                 event.text_out = Some(NewText::Plain(String::new()));
             }
         }
@@ -1054,7 +1054,7 @@ mod hook_reads {
             3.0,
             BlockInteraction::Destroy,
         );
-        let seen = hooks.seen(soulshale_abi::event::ENTITY_EXPLODE);
+        let seen = hooks.seen(soulshale_abi::events::event::ENTITY_EXPLODE);
         let (state, text) = seen.first().expect("explosion event");
         assert!(
             state.is_some_and(|s| s.is(ids::STONE)),
@@ -1081,7 +1081,7 @@ mod hook_reads {
         for _ in 0..10 {
             tick(&mut level);
         }
-        let seen = hooks.seen(soulshale_abi::event::BLOCK_FLUID_FLOW);
+        let seen = hooks.seen(soulshale_abi::events::event::BLOCK_FLUID_FLOW);
         assert!(!seen.is_empty(), "no flow event");
         assert!(
             seen.iter().all(|(state, _)| state.is_some()),
@@ -1096,7 +1096,7 @@ mod hook_reads {
 
     impl GameHooks for Spawns {
         fn wants(&self, kind: u32) -> bool {
-            kind == soulshale_abi::event::ENTITY_SPAWN
+            kind == soulshale_abi::events::event::ENTITY_SPAWN
         }
 
         fn event(&self, world: HookWorld<'_>, event: &mut Event) {

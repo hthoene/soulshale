@@ -4,7 +4,8 @@
 # licences (LICENSE, NOTICE, THIRD-PARTY-LICENSES, THIRD-PARTY-IMAGE.txt).
 #
 #   docker build -t soulshale .                       builds the binary in the image
-#   cargo xtask docker [--push]                       builds the binaries on the host (faster,
+#   docker build --target proxy -t soulshale-proxy .  the proxy image (soulshale-proxy)
+#   cargo xtask docker [--proxy] [--push]             builds the binaries on the host (faster,
 #                                                     sccache) and uses BINARY=prebuilt
 #
 # The build stage runs on the build machine and cross-compiles for each target platform with
@@ -18,7 +19,7 @@
 ARG BINARY=build
 
 # Base images by digest (Dependabot updates them, .github/dependabot.yml).
-FROM --platform=$BUILDPLATFORM rust:1.99.0-slim-bookworm@sha256:2c3a22f0a5533ea2dd5a16627bc841228151faa2d4de2644ac9987e4a2f1f2fa AS build
+FROM --platform=$BUILDPLATFORM rust:1.99.0-slim-bookworm@sha256:2c3a22f0a5533ea2dd5a16627bc841228151faa2d4de2644ac9987e4a2f1f2fa AS tools
 # The downloaded tools are checked against these SHA-256 sums (per build machine architecture);
 # a new version needs its new sums.
 ARG ZIG_VERSION=0.14.1
@@ -30,7 +31,9 @@ ARG ZIGBUILD_SHA256_AARCH64=70bb4c9cc71a6d16211b9079996e3cd588671053312adeff4d04
 ARG CARGO_ABOUT_VERSION=0.9.3
 ARG CARGO_ABOUT_SHA256_X86_64=3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
 ARG CARGO_ABOUT_SHA256_AARCH64=eb4d9ff6ebd2518152a8308729431a04b3836e71d2bd5ead7aea69f91a71162e
-RUN apt-get update && apt-get install -y --no-install-recommends curl xz-utils ca-certificates python3 \
+# make: the build of jemalloc (the allocator of the static x86-64 builds). Downloads are tried
+# again on failure (a short outage or rate limit must not fail the image); the checksums stay.
+RUN apt-get -o Acquire::Retries=5 update && apt-get -o Acquire::Retries=5 install -y --no-install-recommends curl xz-utils ca-certificates python3 make \
     && rm -rf /var/lib/apt/lists/* \
     && arch="$(uname -m)" \
     && case "${arch}" in \
@@ -39,25 +42,29 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl xz-utils c
       *) echo "unsupported build architecture ${arch}" >&2; exit 1 ;; \
     esac \
     && about="cargo-about-${CARGO_ABOUT_VERSION}-${arch}-unknown-linux-musl" \
-    && curl -fsSL -o /tmp/about.tar.gz "https://github.com/EmbarkStudios/cargo-about/releases/download/${CARGO_ABOUT_VERSION}/${about}.tar.gz" \
+    && curl -fsSL --retry 8 --retry-all-errors -o /tmp/about.tar.gz "https://github.com/EmbarkStudios/cargo-about/releases/download/${CARGO_ABOUT_VERSION}/${about}.tar.gz" \
     && echo "${about_sha}  /tmp/about.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/about.tar.gz --strip-components=1 -C /usr/local/cargo/bin "${about}/cargo-about" \
-    && curl -fsSL -o /tmp/zig.tar.xz "https://ziglang.org/download/${ZIG_VERSION}/zig-${arch}-linux-${ZIG_VERSION}.tar.xz" \
+    && curl -fsSL --retry 8 --retry-all-errors -o /tmp/zig.tar.xz "https://ziglang.org/download/${ZIG_VERSION}/zig-${arch}-linux-${ZIG_VERSION}.tar.xz" \
     && echo "${zig_sha}  /tmp/zig.tar.xz" | sha256sum -c - \
     && tar -xJf /tmp/zig.tar.xz -C /opt && ln -s /opt/zig-*/zig /usr/local/bin/zig \
     && zigbuild="cargo-zigbuild-${arch}-unknown-linux-gnu" \
-    && curl -fsSL -o /tmp/zigbuild.tar.xz "https://github.com/rust-cross/cargo-zigbuild/releases/download/v${ZIGBUILD_VERSION}/${zigbuild}.tar.xz" \
+    && curl -fsSL --retry 8 --retry-all-errors -o /tmp/zigbuild.tar.xz "https://github.com/rust-cross/cargo-zigbuild/releases/download/v${ZIGBUILD_VERSION}/${zigbuild}.tar.xz" \
     && echo "${zigbuild_sha}  /tmp/zigbuild.tar.xz" | sha256sum -c - \
     && tar -xJf /tmp/zigbuild.tar.xz --strip-components=1 -C /usr/local/cargo/bin "${zigbuild}/cargo-zigbuild" \
     && rm /tmp/about.tar.gz /tmp/zig.tar.xz /tmp/zigbuild.tar.xz \
     && rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl \
        x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+# More tries for crate downloads (cargo waits longer each time and honours Retry-After).
+ENV CARGO_NET_RETRY=10
 WORKDIR /src
 COPY . .
-ARG TARGETARCH
 # The commit shown by `soulshale --version` (the build context has no .git).
 ARG SOULSHALE_COMMIT=
 ENV SOULSHALE_COMMIT=${SOULSHALE_COMMIT}
+
+FROM tools AS build
+ARG TARGETARCH
 # The build extracts the Vanilla data from Mojang's server jars (and downloads a JDK for that)
 # into ~/.cache/soulshale; the cache mount keeps both between builds.
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
@@ -85,6 +92,23 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
            cargo zigbuild --release --locked -p soulshale --target "${triple}" --target-dir target/v3 \
          && cp "target/v3/${triple}/release/soulshale" /out/soulshale-x86-64-v3; \
        fi
+
+# The proxy: one static binary of its own, with its third-party licences.
+FROM tools AS proxy-build
+ARG TARGETARCH
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/root/.cache/soulshale,id=soulshale-data,sharing=locked \
+    --mount=type=cache,target=/src/target,id=soulshale-target-${TARGETARCH} \
+    case "${TARGETARCH}" in \
+      amd64) triple=x86_64-unknown-linux-musl ;; \
+      arm64) triple=aarch64-unknown-linux-musl ;; \
+      *) echo "unsupported architecture ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+    && mkdir -p /out-proxy/licenses \
+    && python3 scripts/release/third-party-licenses.py --crate soulshale-proxy --target "${triple}" \
+       --output /out-proxy/licenses/THIRD-PARTY-LICENSES \
+    && CFLAGS_x86_64_unknown_linux_musl=-mevex512 cargo zigbuild --release --locked -p soulshale-proxy --target "${triple}" \
+    && cp "target/${triple}/release/soulshale-proxy" /out-proxy/soulshale-proxy
 
 FROM scratch AS binary-build
 COPY --from=build /out/ /
@@ -130,6 +154,39 @@ COPY --from=debian /usr/share/doc/libc6/copyright /licenses/debian/libc6/
 COPY --from=debian /usr/share/doc/libgcc-s1/copyright /licenses/debian/libgcc-s1/
 COPY --from=debian /usr/share/common-licenses/GPL-2 /usr/share/common-licenses/GPL-3 \
      /usr/share/common-licenses/LGPL-2.1 /licenses/debian/common-licenses/
+
+# The proxy image (--target proxy): the static proxy binary, its licences and an empty /data,
+# nothing else (no shell). Prebuilt binaries come from target/docker-proxy/<arch>/.
+FROM scratch AS proxy-binary-build
+COPY --from=proxy-build /out-proxy/ /
+
+FROM scratch AS proxy-binary-prebuilt
+ARG TARGETARCH
+COPY target/docker-proxy/${TARGETARCH}/ /
+
+FROM proxy-binary-${BINARY} AS proxy-binary
+
+FROM --platform=$BUILDPLATFORM busybox:stable-musl@sha256:3c6ae8008e2c2eedd141725c30b20d9c36b026eb796688f88205845ef17aa213 AS proxy-data
+RUN mkdir -p /rootfs/data /rootfs/tmp && chown 10001:10001 /rootfs/data && chmod 1777 /rootfs/tmp
+
+FROM scratch AS proxy
+COPY --from=proxy-data /rootfs/ /
+COPY --from=proxy-binary / /
+COPY LICENSE NOTICE /licenses/
+COPY scripts/docker/THIRD-PARTY-IMAGE-PROXY.txt /licenses/THIRD-PARTY-IMAGE.txt
+USER 10001:10001
+WORKDIR /data
+VOLUME /data
+EXPOSE 25577/tcp
+# /data holds proxy.toml (written with defaults on the first start) and forwarding.secret
+# (created with a random secret if missing). SOULSHALE_PROXY_SECRET sets the forwarding secret
+# instead of the file; SOULSHALE_LOG the log level. Console commands on standard input
+# (docker run -it, docker attach).
+ENV SOULSHALE_LOG=info
+# SIGTERM disconnects the players cleanly and exits.
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/soulshale-proxy"]
+CMD ["--dir", "/data"]
 
 FROM scratch
 COPY --from=data /rootfs/ /

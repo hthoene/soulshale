@@ -2,10 +2,9 @@
 //! documentation, field offsets and function signatures, and the compatibility rules between two
 //! versions of it.
 //!
-//! The ABI is checked in units, each with its own version and snapshot under `snapshots/`:
-//! ABI 1 (`v1.snapshot`, frozen: no change at all), the core of ABI 2 (`v2/core.snapshot`) and
-//! each interface of ABI 2 with its records and constants (`v2/<area>.snapshot`). [`check`]
-//! compares a unit with its snapshot:
+//! The ABI is checked in units, each with its own version and snapshot under `snapshots/`: the
+//! core (`core.snapshot`) and each interface with its records and constants
+//! (`<area>.snapshot`). [`check`] compares a unit with its snapshot:
 //!
 //! - removing or changing a declaration, a field, a function, its type or its offset is a
 //!   **breaking** change and needs a new major version;
@@ -110,7 +109,7 @@ pub struct FunctionLayout {
     pub offset: usize,
 }
 
-/// An interface of ABI 2: a function table with its own version.
+/// An interface: a function table with its own version.
 #[derive(Debug, Clone, Copy)]
 pub struct InterfaceLayout {
     /// Name, e.g. `soulshale.players`.
@@ -144,16 +143,9 @@ pub struct Abi {
     pub consts: &'static [ConstLayout],
     /// Records.
     pub structs: &'static [StructLayout],
-    /// Interfaces (one for an area of ABI 2, none otherwise).
+    /// Interfaces (one for an area, none for the core).
     pub interfaces: &'static [InterfaceLayout],
 }
-
-/// The type aliases of ABI 1.
-pub const TYPES: &[TypeLayout] = crate::v1::LAYOUT.types;
-/// The constants of ABI 1.
-pub const CONSTS: &[ConstLayout] = crate::v1::LAYOUT.consts;
-/// The records of ABI 1.
-pub const STRUCTS: &[StructLayout] = crate::v1::LAYOUT.structs;
 
 /// `N` items: the parts one after another (`N` is the sum of their lengths).
 ///
@@ -401,31 +393,15 @@ mod tests {
         }
     }
 
-    /// ABI 1 is frozen: not even an extension.
+    /// Every unit of the ABI against its snapshot.
     #[test]
     #[cfg_attr(
         not(target_pointer_width = "64"),
         ignore = "snapshots record 64-bit layouts"
     )]
-    fn v1_frozen() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("snapshots/v1.snapshot");
-        let snapshot = std::fs::read_to_string(path).expect("read the ABI 1 snapshot");
-        assert_eq!(
-            compare(&snapshot, &render(&crate::v1::LAYOUT)),
-            Ok(Change::None),
-            "ABI 1 is frozen; add new declarations to ABI 2"
-        );
-    }
-
-    /// Every unit of ABI 2 against its snapshot.
-    #[test]
-    #[cfg_attr(
-        not(target_pointer_width = "64"),
-        ignore = "snapshots record 64-bit layouts"
-    )]
-    fn v2_snapshots() {
-        for (name, abi) in crate::v2::UNITS {
-            check_snapshot(&std::format!("v2/{name}"), abi);
+    fn snapshots() {
+        for (name, abi) in crate::UNITS {
+            check_snapshot(name, abi);
         }
     }
 

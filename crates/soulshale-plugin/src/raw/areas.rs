@@ -1,26 +1,26 @@
 //! The raw functions per interface, generated from the definition.
 
 pub mod lifecycle {
-    //! `soulshale.lifecycle` ([`soulshale_abi::v2::lifecycle`]).
+    //! `soulshale.lifecycle` ([`soulshale_abi::lifecycle`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::lifecycle::*;
+    use soulshale_abi::lifecycle::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -30,26 +30,26 @@ pub mod lifecycle {
 }
 
 pub mod data {
-    //! `soulshale.data` ([`soulshale_abi::v2::data`]).
+    //! `soulshale.data` ([`soulshale_abi::data`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::data::*;
+    use soulshale_abi::data::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -59,26 +59,26 @@ pub mod data {
 }
 
 pub mod events {
-    //! `soulshale.events` ([`soulshale_abi::v2::events`]).
+    //! `soulshale.events` ([`soulshale_abi::events`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::events::*;
+    use soulshale_abi::events::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -88,26 +88,26 @@ pub mod events {
 }
 
 pub mod commands {
-    //! `soulshale.commands` ([`soulshale_abi::v2::commands`]).
+    //! `soulshale.commands` ([`soulshale_abi::commands`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::commands::*;
+    use soulshale_abi::commands::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -117,26 +117,26 @@ pub mod commands {
 }
 
 pub mod players {
-    //! `soulshale.players` ([`soulshale_abi::v2::players`]).
+    //! `soulshale.players` ([`soulshale_abi::players`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::players::*;
+    use soulshale_abi::players::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -146,26 +146,26 @@ pub mod players {
 }
 
 pub mod scoreboard {
-    //! `soulshale.scoreboard` ([`soulshale_abi::v2::scoreboard`]).
+    //! `soulshale.scoreboard` ([`soulshale_abi::scoreboard`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::scoreboard::*;
+    use soulshale_abi::scoreboard::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -175,26 +175,26 @@ pub mod scoreboard {
 }
 
 pub mod bossbars {
-    //! `soulshale.bossbars` ([`soulshale_abi::v2::bossbars`]).
+    //! `soulshale.bossbars` ([`soulshale_abi::bossbars`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::bossbars::*;
+    use soulshale_abi::bossbars::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -204,26 +204,26 @@ pub mod bossbars {
 }
 
 pub mod server {
-    //! `soulshale.server` ([`soulshale_abi::v2::server`]).
+    //! `soulshale.server` ([`soulshale_abi::server`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::server::*;
+    use soulshale_abi::server::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -233,26 +233,26 @@ pub mod server {
 }
 
 pub mod entities {
-    //! `soulshale.entities` ([`soulshale_abi::v2::entities`]).
+    //! `soulshale.entities` ([`soulshale_abi::entities`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::entities::*;
+    use soulshale_abi::entities::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -262,26 +262,26 @@ pub mod entities {
 }
 
 pub mod ai {
-    //! `soulshale.ai` ([`soulshale_abi::v2::ai`]).
+    //! `soulshale.ai` ([`soulshale_abi::ai`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::ai::*;
+    use soulshale_abi::ai::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -295,26 +295,26 @@ pub mod ai {
     reason = "the definition's `weather` names its constants, here also a function"
 )]
 pub mod worlds {
-    //! `soulshale.worlds` ([`soulshale_abi::v2::worlds`]).
+    //! `soulshale.worlds` ([`soulshale_abi::worlds`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::worlds::*;
+    use soulshale_abi::worlds::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -324,26 +324,26 @@ pub mod worlds {
 }
 
 pub mod blocks {
-    //! `soulshale.blocks` ([`soulshale_abi::v2::blocks`]).
+    //! `soulshale.blocks` ([`soulshale_abi::blocks`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::blocks::*;
+    use soulshale_abi::blocks::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -353,26 +353,26 @@ pub mod blocks {
 }
 
 pub mod chunks {
-    //! `soulshale.chunks` ([`soulshale_abi::v2::chunks`]).
+    //! `soulshale.chunks` ([`soulshale_abi::chunks`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::chunks::*;
+    use soulshale_abi::chunks::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -382,26 +382,26 @@ pub mod chunks {
 }
 
 pub mod items {
-    //! `soulshale.items` ([`soulshale_abi::v2::items`]).
+    //! `soulshale.items` ([`soulshale_abi::items`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::items::*;
+    use soulshale_abi::items::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid, Value,
         Vec3, WorldHandle,
@@ -411,26 +411,26 @@ pub mod items {
 }
 
 pub mod inventories {
-    //! `soulshale.inventories` ([`soulshale_abi::v2::inventories`]).
+    //! `soulshale.inventories` ([`soulshale_abi::inventories`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::inventories::*;
+    use soulshale_abi::inventories::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -440,26 +440,26 @@ pub mod inventories {
 }
 
 pub mod recipes {
-    //! `soulshale.recipes` ([`soulshale_abi::v2::recipes`]).
+    //! `soulshale.recipes` ([`soulshale_abi::recipes`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::recipes::*;
+    use soulshale_abi::recipes::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -469,26 +469,26 @@ pub mod recipes {
 }
 
 pub mod advancements {
-    //! `soulshale.advancements` ([`soulshale_abi::v2::advancements`]).
+    //! `soulshale.advancements` ([`soulshale_abi::advancements`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::advancements::*;
+    use soulshale_abi::advancements::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -498,26 +498,26 @@ pub mod advancements {
 }
 
 pub mod scheduler {
-    //! `soulshale.scheduler` ([`soulshale_abi::v2::scheduler`]).
+    //! `soulshale.scheduler` ([`soulshale_abi::scheduler`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::scheduler::*;
+    use soulshale_abi::scheduler::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -527,26 +527,26 @@ pub mod scheduler {
 }
 
 pub mod network {
-    //! `soulshale.network` ([`soulshale_abi::v2::network`]).
+    //! `soulshale.network` ([`soulshale_abi::network`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::network::*;
+    use soulshale_abi::network::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -556,26 +556,26 @@ pub mod network {
 }
 
 pub mod slots {
-    //! `soulshale.slots` ([`soulshale_abi::v2::slots`]).
+    //! `soulshale.slots` ([`soulshale_abi::slots`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::slots::*;
+    use soulshale_abi::slots::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -585,26 +585,26 @@ pub mod slots {
 }
 
 pub mod hosting {
-    //! `soulshale.hosting` ([`soulshale_abi::v2::hosting`]).
+    //! `soulshale.hosting` ([`soulshale_abi::hosting`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::hosting::*;
+    use soulshale_abi::hosting::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -614,26 +614,26 @@ pub mod hosting {
 }
 
 pub mod bedrock {
-    //! `soulshale.bedrock` ([`soulshale_abi::v2::bedrock`]).
+    //! `soulshale.bedrock` ([`soulshale_abi::bedrock`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::bedrock::*;
+    use soulshale_abi::bedrock::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -643,26 +643,26 @@ pub mod bedrock {
 }
 
 pub mod loot {
-    //! `soulshale.loot` ([`soulshale_abi::v2::loot`]).
+    //! `soulshale.loot` ([`soulshale_abi::loot`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::loot::*;
+    use soulshale_abi::loot::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -672,26 +672,26 @@ pub mod loot {
 }
 
 pub mod raids {
-    //! `soulshale.raids` ([`soulshale_abi::v2::raids`]).
+    //! `soulshale.raids` ([`soulshale_abi::raids`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::raids::*;
+    use soulshale_abi::raids::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -701,26 +701,26 @@ pub mod raids {
 }
 
 pub mod maps {
-    //! `soulshale.maps` ([`soulshale_abi::v2::maps`]).
+    //! `soulshale.maps` ([`soulshale_abi::maps`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::maps::*;
+    use soulshale_abi::maps::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,
@@ -730,26 +730,26 @@ pub mod maps {
 }
 
 pub mod worldgen {
-    //! `soulshale.worldgen` ([`soulshale_abi::v2::worldgen`]).
+    //! `soulshale.worldgen` ([`soulshale_abi::worldgen`]).
 
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::worldgen::*;
+    use soulshale_abi::worldgen::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the documentation of the definition links to them"
     )]
-    use soulshale_abi::v2::*;
+    use soulshale_abi::*;
     #[allow(
         unused_imports,
         clippy::wildcard_imports,
         reason = "the definition names some of them"
     )]
-    use soulshale_abi::v2::{
+    use soulshale_abi::{
         Aabb, BlockBox, BlockPos, BlockState, Bool, Bytes, Ctx, DataValue, Each, In, InOut,
         ItemStack, Items, ItemsMut, Key, Location, Opt, Owner, PluginId, Ptr, Str, Text, Uuid,
         Value, Vec3, WorldHandle,

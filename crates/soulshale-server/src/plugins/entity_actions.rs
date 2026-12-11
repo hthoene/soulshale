@@ -1,10 +1,10 @@
-//! `Entities.act` (ABI 2.2) of the world a plugin call runs on: what entities do that no
+//! `Entities.act` (`soulshale.entities` 1.2) of the world a plugin call runs on: what entities do that no
 //! property or data merge gives (a creeper exploding, shearing, a goat's ram, villager
 //! restocks, levels, sleep and conversion), each on the tick of its mob.
 
+use soulshale_abi::entities::{ActionSpec, entity_action as action};
 use soulshale_abi::status;
-use soulshale_abi::v2::entities::{ActionSpec, entity_action as action};
-use soulshale_abi::v2::{Uuid, Value, Vec3, key, value_tag};
+use soulshale_abi::{Uuid, Value, Vec3, key, value_tag};
 use soulshale_base::{BlockPos, Vec3 as GameVec3};
 use soulshale_game::item::ItemStack;
 use soulshale_game::mob::brain::{self, MemValue, MemoryType};
@@ -30,7 +30,7 @@ fn value(tag: u32, i: i64, uuid: Uuid) -> Value {
         },
         uuid,
         key: key::NONE,
-        text: soulshale_abi::v2::Str::new(""),
+        text: soulshale_abi::Str::new(""),
     }
 }
 

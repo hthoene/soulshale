@@ -3,7 +3,7 @@
 //! spawn again with the new skin.
 
 use soulshale_base::math::pack_degrees;
-use soulshale_plugin_host::v2::{Error, Result};
+use soulshale_plugin_host::api::{Error, Result};
 use soulshale_protocol::packets::play::clientbound::PlayerInfoRemove;
 use soulshale_protocol::types::Uuid as WireUuid;
 use soulshale_world::tracking::{EntityUpdate, Message};

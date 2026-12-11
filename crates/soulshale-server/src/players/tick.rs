@@ -205,7 +205,7 @@ impl WorldPlayers {
                 let slot_hooks = gear_hooks
                     .as_deref()
                     .map(|h| h as &dyn GameHooks)
-                    .filter(|h| h.wants(soulshale_abi::v2::events::event::INVENTORY_SLOT_CHANGE));
+                    .filter(|h| h.wants(soulshale_abi::events::event::INVENTORY_SLOT_CHANGE));
                 // `AbstractArrow.playerTouch`: arrows and tridents in the ground.
                 let taken_arrows = &mut taken_projectiles;
                 soulshale_game::mob::arrow_pickup::take(level, &reach, player, id, taken_arrows);
@@ -223,7 +223,7 @@ impl WorldPlayers {
                     let hooks = crate::plugins::Hooks::of(global, dimension_name);
                     if soulshale_game::hooks::GameHooks::wants(
                         &hooks,
-                        soulshale_abi::event::ENTITY_PICKUP_ITEM,
+                        soulshale_abi::events::event::ENTITY_PICKUP_ITEM,
                     ) {
                         let room = if infinite {
                             item.stack.count
@@ -242,7 +242,7 @@ impl WorldPlayers {
                             && soulshale_game::player::player_event(
                                 &hooks,
                                 world,
-                                soulshale_abi::event::ENTITY_PICKUP_ITEM,
+                                soulshale_abi::events::event::ENTITY_PICKUP_ITEM,
                                 uuid,
                                 |e| {
                                     e.other = item_uuid;
@@ -448,7 +448,11 @@ impl WorldPlayers {
             }
         }
         // As Paper: the pickup statistic's event after the item is gone.
-        if !pickers.is_empty() && global.plugins.wants(soulshale_abi::event::PLAYER_STATISTIC) {
+        if !pickers.is_empty()
+            && global
+                .plugins
+                .wants(soulshale_abi::events::event::PLAYER_STATISTIC)
+        {
             let hooks = crate::plugins::Hooks::of(global, dimension_name);
             for picker in pickers {
                 let uuid = entities.store.get(picker).map(|e| e.uuid());

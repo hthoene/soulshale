@@ -3,9 +3,9 @@
 //! exploding with a given power and a fishing hook waiting anew or reeled in. Each runs the
 //! game's own code path.
 
+use soulshale_abi::Value;
+use soulshale_abi::entities::{ActionSpec, entity_action as action};
 use soulshale_abi::status;
-use soulshale_abi::v2::Value;
-use soulshale_abi::v2::entities::{ActionSpec, entity_action as action};
 use soulshale_base::Vec3;
 use soulshale_game::entities::Entities;
 use soulshale_game::level::Level;

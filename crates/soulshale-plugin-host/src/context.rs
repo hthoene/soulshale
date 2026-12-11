@@ -10,7 +10,7 @@ use crate::{GlobalWorlds, Plugin};
 /// What a callback may touch: when the call runs on a world's owner, that world; when it runs
 /// on the global owner, every loaded world.
 pub(crate) struct CallCtx<'w, 'p> {
-    pub(crate) world: Option<&'w mut dyn crate::v2::World>,
+    pub(crate) world: Option<&'w mut dyn crate::api::World>,
     /// Every loaded world, for a callback of the global owner.
     pub(crate) worlds: Option<&'w mut dyn GlobalWorlds>,
     /// The plugin called.
@@ -18,7 +18,7 @@ pub(crate) struct CallCtx<'w, 'p> {
 }
 
 impl<'w, 'p> CallCtx<'w, 'p> {
-    pub(crate) fn new(world: Option<&'w mut dyn crate::v2::World>, plugin: &'p Plugin) -> Self {
+    pub(crate) fn new(world: Option<&'w mut dyn crate::api::World>, plugin: &'p Plugin) -> Self {
         CallCtx {
             world,
             worlds: None,
@@ -36,7 +36,7 @@ impl<'w, 'p> CallCtx<'w, 'p> {
     }
 
     /// The context of a plugin's `enable` or `disable`: the exclusive owner with every world
-    /// for plugins that ask for it (all of ABI 1), the global owner without worlds otherwise.
+    /// for plugins that ask for it, the global owner without worlds otherwise.
     pub(crate) fn lifecycle(worlds: &'w mut dyn GlobalWorlds, plugin: &'p Plugin) -> Self {
         if plugin.info.exclusive_lifecycle() {
             CallCtx::global(worlds, plugin)
@@ -137,8 +137,8 @@ pub(crate) unsafe fn ctx<'a>(raw: *mut abi::Context) -> Option<CtxRef<'a>> {
 
 /// Reborrows an optional world for one call.
 pub(crate) fn reborrow<'s>(
-    world: &'s mut Option<&mut dyn crate::v2::World>,
-) -> Option<&'s mut dyn crate::v2::World> {
+    world: &'s mut Option<&mut dyn crate::api::World>,
+) -> Option<&'s mut dyn crate::api::World> {
     match world {
         Some(w) => Some(&mut **w),
         None => None,

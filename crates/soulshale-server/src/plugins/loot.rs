@@ -1,12 +1,12 @@
-//! `soulshale.loot` for plugins (ABI 2): rolling a loot table of the loaded data packs
+//! `soulshale.loot` for plugins: rolling a loot table of the loaded data packs
 //! (`LootTable.getRandomItems`) in a chest or an entity context, as Paper's `LootTable`.
 
-use soulshale_abi::v2::loot::{LootParams, loot_flag};
-use soulshale_abi::v2::{ItemStack as Handle, Key, WorldHandle};
+use soulshale_abi::loot::{LootParams, loot_flag};
+use soulshale_abi::{ItemStack as Handle, Key, WorldHandle};
 use soulshale_base::Vec3;
 use soulshale_base::random::LegacyRandom;
 use soulshale_game::loot::{EntityLootContext, LootContext, LootEntities};
-use soulshale_plugin_host::v2::{Error, LootRead, Result, keys};
+use soulshale_plugin_host::api::{Error, LootRead, Result, keys};
 
 use super::{LevelView, PluginWorld, ReadWorld};
 
@@ -33,7 +33,7 @@ impl LootRead for PluginWorld<'_> {
         }
         let entities = self.entities()?;
         let level = self.level()?;
-        let entity = |flag: u32, uuid: soulshale_abi::v2::Uuid| {
+        let entity = |flag: u32, uuid: soulshale_abi::Uuid| {
             if params.flags & flag == 0 {
                 return Ok(None);
             }

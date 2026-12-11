@@ -1,17 +1,18 @@
-//! `soulshale.blocks` for plugins (ABI 2): block states by their run-scoped numeric ids, boxes
+//! `soulshale.blocks` for plugins: block states by their run-scoped numeric ids, boxes
 //! of states, block entities, biomes and light.
 
-use soulshale_abi::v2::blocks::{
-    BellState, Light, block_limits, destroy_flag, set_mode, signal_kind, support_type, tick_kind,
+use soulshale_abi::blocks::{
+    BellState, Light, ReadKey, block_limits, destroy_flag, set_mode, signal_kind, support_type,
+    tick_kind,
 };
-use soulshale_abi::v2::{
+use soulshale_abi::{
     Aabb, BlockBox, BlockPos, BlockState, ItemStack as Handle, Key, Uuid, Value, Vec3, WorldHandle,
     block_state, status,
 };
 use soulshale_base::Direction;
 use soulshale_nbt::Tag;
 use soulshale_plugin_host::SetMode;
-use soulshale_plugin_host::v2::{
+use soulshale_plugin_host::api::{
     BlocksGlobal, BlocksRead, BlocksWrite, Caller, Error, Result, keys,
 };
 
@@ -165,12 +166,51 @@ fn get_box(w: &impl ReadWorld, area: BlockBox, out: &mut [BlockState]) -> Result
         .get_mut(..volume)
         .ok_or_else(|| Error::invalid("the output has less room than the box's volume"))?;
     let level = w.level()?;
+    if section_box(level, &area, out) {
+        return Ok(());
+    }
     for ([x, y, z], slot) in area.positions().zip(out) {
         *slot = level
             .loaded_block(soulshale_base::BlockPos::new(x, y, z))
             .map_or(block_state::NONE, |s| u32::from(s.0));
     }
     Ok(())
+}
+
+/// [`get_box`] of a box that is exactly one section inside the build height, with one chunk
+/// lookup: the same states (none outside accessible chunks) and the same reads' effects as
+/// one [`soulshale_game::level::Level::loaded_block`] per position. `false` for any other box.
+fn section_box(
+    level: &soulshale_game::level::Level,
+    area: &soulshale_plugin_host::BlockBox,
+    out: &mut [BlockState],
+) -> bool {
+    let [x, y, z] = area.min;
+    let end = |a: i32| a.checked_add(15);
+    if (x | y | z) & 15 != 0
+        || [end(x), end(y), end(z)] != area.max.map(Some)
+        || !level.in_height(y)
+        || !level.in_height(y + 15)
+        || out.len() != 4096
+    {
+        return false;
+    }
+    let chunk = soulshale_base::ChunkPos::new(x >> 4, z >> 4);
+    let mut states = [0u16; 4096];
+    if level.chunks.accessible_section(chunk, y >> 4, &mut states) {
+        for (slot, state) in out.iter_mut().zip(states) {
+            *slot = u32::from(state);
+        }
+    } else {
+        out.fill(block_state::NONE);
+    }
+    true
+}
+
+/// The world's read key ([`soulshale_world::chunks::ChunkView::read_key`]).
+fn read_key(w: &impl ReadWorld) -> Result<ReadKey> {
+    let (table, epoch) = w.level()?.chunks.view().read_key();
+    Ok(ReadKey { table, epoch })
 }
 
 fn entity_nbt(w: &impl ReadWorld, pos: BlockPos) -> Result<String> {
@@ -204,7 +244,7 @@ impl HeldStacks for LevelView<'_> {
     }
 }
 
-/// A face a plugin passes ([`soulshale_abi::v2::face`]).
+/// A face a plugin passes ([`soulshale_abi::face`]).
 fn face(face: u32) -> Result<Direction> {
     usize::try_from(face)
         .ok()
@@ -377,6 +417,10 @@ macro_rules! blocks_read {
                 get_box(self, area, out)
             }
 
+            fn read_key(&self, _world: WorldHandle) -> Result<ReadKey> {
+                read_key(self)
+            }
+
             fn entity_nbt(&self, _world: WorldHandle, pos: BlockPos) -> Result<String> {
                 entity_nbt(self, pos)
             }
@@ -461,7 +505,7 @@ impl BlocksWrite for PluginWorld<'_> {
         &mut self,
         _world: WorldHandle,
         pos: BlockPos,
-        spec: &soulshale_abi::v2::blocks::BlockActionSpec,
+        spec: &soulshale_abi::blocks::BlockActionSpec,
     ) -> Result<Value> {
         super::block_acts::act(self, pos, spec)
     }
@@ -678,6 +722,59 @@ impl BlocksWrite for LevelView<'_> {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The section fast path of `get_box` gives what one `loaded_block` per position gives:
+    /// paletted and single-value sections, the lowest and highest section of the build
+    /// height and a chunk that is not loaded.
+    #[test]
+    fn section_box_matches_block_reads() {
+        use soulshale_data::block::BlockId;
+        let mut level = crate::plugins::chunk_batch::tests::flat_level();
+        let stone = BlockId::by_name("minecraft:stone")
+            .expect("block")
+            .default_state();
+        level.set_block(
+            soulshale_base::BlockPos::new(3, -60, 5),
+            stone,
+            set_flags(SetMode::NoPhysics),
+        );
+        let (min, max) = (level.min_y(), level.max_y());
+        let corners = [
+            [0, -64, 0],
+            [0, min, 16],
+            [16, max - 15, 0],
+            [0, 0, 0],
+            [16_000, 0, 16_000],
+        ];
+        for [x, y, z] in corners {
+            let area = soulshale_plugin_host::BlockBox {
+                min: [x, y, z],
+                max: [x + 15, y + 15, z + 15],
+            };
+            let mut fast = vec![0; 4096];
+            assert!(section_box(&level, &area, &mut fast), "{area:?}");
+            let slow: Vec<BlockState> = area
+                .positions()
+                .map(|[x, y, z]| {
+                    level
+                        .loaded_block(soulshale_base::BlockPos::new(x, y, z))
+                        .map_or(block_state::NONE, |s| u32::from(s.0))
+                })
+                .collect();
+            assert_eq!(fast, slow, "{area:?}");
+        }
+        let mut out = vec![0; 4096];
+        let unaligned = soulshale_plugin_host::BlockBox {
+            min: [1, 0, 0],
+            max: [16, 15, 15],
+        };
+        assert!(!section_box(&level, &unaligned, &mut out));
+        let above = soulshale_plugin_host::BlockBox {
+            min: [0, max + 1, 0],
+            max: [15, max + 16, 15],
+        };
+        assert!(!section_box(&level, &above, &mut out));
+    }
 
     /// `set` replacing a filled chest: with [`set_mode::SKIP_BLOCK_ENTITY_DROPS`] the contents
     /// are lost as on Bukkit's `Block.setType` (#834), without it they drop as in Vanilla.

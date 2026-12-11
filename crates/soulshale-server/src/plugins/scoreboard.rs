@@ -1,17 +1,17 @@
-//! `soulshale.scoreboard` for plugins (ABI 2): objectives, scores and teams of the main
+//! `soulshale.scoreboard` for plugins: objectives, scores and teams of the main
 //! scoreboard. Each change works like the `/scoreboard` or `/team` command that does the same,
 //! without its feedback, and is sent to the players.
 
-use soulshale_abi::v2::scoreboard::{
+use soulshale_abi::scoreboard::{
     ObjectiveInfo, ScoreInfo, TeamInfo, display_slot, number_format, render_type, team_option,
 };
-use soulshale_abi::v2::{Items, Str};
+use soulshale_abi::{Items, Str};
 use soulshale_game::scoreboard::{
     COLOR_NAMES, CollisionRule, CriteriaKind, NumberFormat, Objective, RenderType, Scoreboard,
     Team, Visibility,
 };
 use soulshale_plugin_host::Text;
-use soulshale_plugin_host::v2::{Caller, Error, Result, ScoreboardGlobal};
+use soulshale_plugin_host::api::{Caller, Error, Result, ScoreboardGlobal};
 use soulshale_protocol::text::Component;
 
 use super::{Services, component};

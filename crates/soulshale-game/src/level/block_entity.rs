@@ -862,7 +862,7 @@ impl Level {
                     if let BlockEntity::Furnace(_) = entity {
                         let at = crate::block::furnace::center(pos);
                         let cause = crate::paper_more::orb_cause(
-                            soulshale_abi::v2::entities::xp_orb_reason::FURNACE,
+                            soulshale_abi::entities::xp_orb_reason::FURNACE,
                             0,
                             0,
                         );
@@ -1184,11 +1184,11 @@ impl Level {
         let mut chunks = std::mem::take(&mut self.chunk_scratch);
         chunks.clear();
         self.chunks.unloading_next_tick(&mut chunks);
-        if let Some(hooks) = self.hooks_for(soulshale_abi::event::CHUNK_UNLOAD) {
+        if let Some(hooks) = self.hooks_for(soulshale_abi::events::event::CHUNK_UNLOAD) {
             for &chunk in &chunks {
                 let mut ev = crate::hooks::Event {
                     pos: BlockPos::new(chunk.x, 0, chunk.z),
-                    ..crate::hooks::Event::new(soulshale_abi::event::CHUNK_UNLOAD)
+                    ..crate::hooks::Event::new(soulshale_abi::events::event::CHUNK_UNLOAD)
                 };
                 hooks.event(crate::hooks::HookWorld::of(self), &mut ev);
             }
@@ -1257,14 +1257,14 @@ impl Level {
 
     /// Fires `CHUNK_LOAD` for chunks that became live (`flags` 1: generated now).
     pub(super) fn chunks_loaded_event(&self, chunks: &[ChunkPos]) {
-        let Some(hooks) = self.hooks_for(soulshale_abi::event::CHUNK_LOAD) else {
+        let Some(hooks) = self.hooks_for(soulshale_abi::events::event::CHUNK_LOAD) else {
             return;
         };
         for &chunk in chunks {
             let mut ev = crate::hooks::Event {
                 pos: BlockPos::new(chunk.x, 0, chunk.z),
                 flags: u32::from(self.chunks.generated_now(chunk)),
-                ..crate::hooks::Event::new(soulshale_abi::event::CHUNK_LOAD)
+                ..crate::hooks::Event::new(soulshale_abi::events::event::CHUNK_LOAD)
             };
             hooks.event(crate::hooks::HookWorld::of(self), &mut ev);
         }

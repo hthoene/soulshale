@@ -19,6 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 use std::time::Instant;
 
+use soulshale_abi::network as net;
 use soulshale_abi::{self as abi, Status, status};
 use soulshale_protocol::Packet as _;
 use soulshale_protocol::packets::play::{clientbound::Ping, serverbound::Pong};
@@ -46,18 +47,18 @@ struct Listener {
     handle: u64,
     plugin: u32,
     tag: &'static crash::Tag,
-    /// The packet id, or [`abi::packet_id::ANY`].
+    /// The packet id, or [`net::packet_id::ANY`].
     id: i32,
     priority: i32,
     flags: u32,
-    run: abi::PacketFn,
+    run: net::PacketFn,
     drop: Option<abi::DropFn>,
     user: SendPtr,
 }
 
 impl Listener {
     fn broadcast(&self) -> bool {
-        self.flags & abi::packet_listen::BROADCAST != 0
+        self.flags & net::packet_listen::BROADCAST != 0
     }
 }
 
@@ -79,7 +80,7 @@ type List = Arc<[Arc<Listener>]>;
 struct TxHandler {
     handle: u64,
     plugin: u32,
-    run: abi::TransactionFn,
+    run: net::TransactionFn,
     drop: Option<abi::DropFn>,
     user: SendPtr,
     tag: &'static crash::Tag,
@@ -104,7 +105,7 @@ struct Pending {
     sent: Instant,
 }
 
-/// The host's transactions: `ping` packets with ids from [`abi::transaction_id::FIRST`] up,
+/// The host's transactions: `ping` packets with ids from [`net::transaction_id::FIRST`] up,
 /// whose `pong` answers go to the handlers of the plugin that sent them. Without a handler
 /// nothing here runs: the packet tap does not even look at `ping` and `pong` packets.
 #[derive(Default)]
@@ -131,7 +132,7 @@ struct PendingTable {
 
 impl PendingTable {
     fn insert(&mut self, player: u128, id: i32, pending: Pending) {
-        if self.total >= abi::query_limits::MAX_PENDING as usize {
+        if self.total >= net::network_limits::MAX_PENDING_TRANSACTIONS as usize {
             // Full over all players: the longest queue gives up its oldest.
             let longest = self
                 .players
@@ -204,7 +205,7 @@ fn transaction_of(body: &[u8]) -> Option<i32> {
     let mut reader = soulshale_protocol::Reader::new(body);
     reader.varint().ok()?;
     let id = i32::from_be_bytes(reader.array::<4>().ok()?);
-    (id >= abi::transaction_id::FIRST).then_some(id)
+    (id >= net::transaction_id::FIRST).then_some(id)
 }
 
 impl Transactions {
@@ -224,9 +225,9 @@ impl Transactions {
         if !self.has_handler(plugin) {
             return None;
         }
-        let span = u32::try_from(i32::MAX - abi::transaction_id::FIRST).unwrap_or(0) + 1;
+        let span = u32::try_from(i32::MAX - net::transaction_id::FIRST).unwrap_or(0) + 1;
         let offset = self.next.fetch_add(1, Ordering::Relaxed) % span;
-        let id = abi::transaction_id::FIRST.saturating_add(i32::try_from(offset).unwrap_or(0));
+        let id = net::transaction_id::FIRST.saturating_add(i32::try_from(offset).unwrap_or(0));
         self.pending
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -325,8 +326,8 @@ fn table(direction: Direction, state: State) -> usize {
 
 fn direction_of(direction: u32) -> Option<Direction> {
     match direction {
-        abi::packet_direction::CLIENTBOUND => Some(Direction::Clientbound),
-        abi::packet_direction::SERVERBOUND => Some(Direction::Serverbound),
+        net::packet_direction::CLIENTBOUND => Some(Direction::Clientbound),
+        net::packet_direction::SERVERBOUND => Some(Direction::Serverbound),
         _ => None,
     }
 }
@@ -379,7 +380,7 @@ pub(crate) fn name_of(direction: u32, state: u32, id: i32) -> Result<&'static st
 
 /// Whether `body` starts with the id of a clientbound play packet and is not too long.
 pub fn sendable(body: &[u8]) -> bool {
-    body.len() <= abi::packet_limits::MAX_BODY as usize
+    body.len() <= net::network_limits::MAX_BODY as usize
         && packet_id(body)
             .and_then(|id| usize::try_from(id).ok())
             .is_some_and(|id| id < names(Direction::Clientbound, State::Play).len())
@@ -388,7 +389,7 @@ pub fn sendable(body: &[u8]) -> bool {
 /// Whether `body` is a serverbound play packet that decodes (the connection decodes it again
 /// after the packet listeners).
 pub fn receivable(body: &[u8]) -> bool {
-    body.len() <= abi::packet_limits::MAX_BODY as usize
+    body.len() <= net::network_limits::MAX_BODY as usize
         && soulshale_protocol::sets::ServerboundPlay::decode(body).is_ok()
 }
 
@@ -407,7 +408,7 @@ impl Packets {
                         Direction::Clientbound if listener.broadcast() => Stage::Broadcast,
                         Direction::Clientbound => Stage::Receiver,
                     };
-                    if listener.id == abi::packet_id::ANY {
+                    if listener.id == net::packet_id::ANY {
                         mask.set_all(stage, state);
                     } else {
                         mask.set(stage, state, listener.id);
@@ -428,7 +429,7 @@ impl Packets {
     pub(crate) fn add_transactions(
         &self,
         plugin: &crate::Plugin,
-        spec: &abi::TransactionSpec,
+        spec: &net::TransactionSpec,
     ) -> Result<u64, Status> {
         let tables = self.tables.write().unwrap_or_else(PoisonError::into_inner);
         let mut handlers = self
@@ -493,25 +494,25 @@ impl Packets {
     pub(crate) fn add(
         &self,
         plugin: &crate::Plugin,
-        spec: &abi::PacketSpec,
+        spec: &net::PacketSpec,
     ) -> Result<u64, Status> {
         let (Some(direction), Some(state)) = (direction_of(spec.direction), state_of(spec.state))
         else {
             return Err(status::INVALID_ARGUMENT);
         };
-        let known = abi::packet_listen::BROADCAST
-            | abi::packet_listen::IGNORE_CANCELLED
-            | abi::packet_listen::CONCURRENT;
+        let known = net::packet_listen::BROADCAST
+            | net::packet_listen::IGNORE_CANCELLED
+            | net::packet_listen::CONCURRENT;
         if spec.flags & !known != 0 {
             return Err(status::UNSUPPORTED);
         }
         // Serverbound packets come from one client: there is no broadcast stage.
-        if spec.flags & abi::packet_listen::BROADCAST != 0 && direction == Direction::Serverbound {
+        if spec.flags & net::packet_listen::BROADCAST != 0 && direction == Direction::Serverbound {
             return Err(status::INVALID_ARGUMENT);
         }
         let count = names(direction, state).len();
         let valid =
-            spec.id == abi::packet_id::ANY || usize::try_from(spec.id).is_ok_and(|id| id < count);
+            spec.id == net::packet_id::ANY || usize::try_from(spec.id).is_ok_and(|id| id < count);
         if !valid {
             return Err(status::INVALID_ARGUMENT);
         }
@@ -623,9 +624,9 @@ fn address_text(address: Option<std::net::SocketAddr>, buf: &mut [u8; ADDRESS_MA
         .unwrap_or("")
 }
 
-/// [`abi::PacketOut::set`].
+/// [`net::PacketOut::set`].
 unsafe extern "C" fn packet_set(_state: *mut c_void, body: abi::Bytes) -> Status {
-    if body.ptr.is_null() || body.len == 0 || body.len > abi::packet_limits::MAX_BODY as usize {
+    if body.ptr.is_null() || body.len == 0 || body.len > net::network_limits::MAX_BODY as usize {
         return status::INVALID_ARGUMENT;
     }
     // SAFETY: the plugin passes bytes valid for the call.
@@ -634,7 +635,7 @@ unsafe extern "C" fn packet_set(_state: *mut c_void, body: abi::Bytes) -> Status
     status::OK
 }
 
-/// What [`abi::PacketOut::insert`] and [`abi::PacketOut::transaction`] work on: the packets
+/// What [`net::PacketOut::insert`] and [`net::PacketOut::transaction`] work on: the packets
 /// around the packet of a receiver-stage call (`None` in other calls) and the listener's
 /// plugin.
 struct OutState<'a> {
@@ -644,13 +645,13 @@ struct OutState<'a> {
     plugin: Cell<u32>,
 }
 
-/// [`abi::PacketOut::insert`].
+/// [`net::PacketOut::insert`].
 unsafe extern "C" fn packet_insert(state: *mut c_void, place: u32, body: abi::Bytes) -> Status {
     // SAFETY: the host's own state of the running call.
     let Some(state) = (unsafe { state.cast::<OutState<'_>>().as_ref() }) else {
         return status::WRONG_PHASE;
     };
-    if body.ptr.is_null() || body.len == 0 || body.len > abi::packet_limits::MAX_BODY as usize {
+    if body.ptr.is_null() || body.len == 0 || body.len > net::network_limits::MAX_BODY as usize {
         return status::INVALID_ARGUMENT;
     }
     // SAFETY: the plugin passes bytes valid for the call.
@@ -667,20 +668,20 @@ fn insert(state: &OutState<'_>, place: u32, body: Vec<u8>) -> Status {
     };
     let mut around = around.borrow_mut();
     match place {
-        abi::packet_place::BEFORE => around.before.push(body),
-        abi::packet_place::AFTER => around.after.push(body),
+        net::packet_place::BEFORE => around.before.push(body),
+        net::packet_place::AFTER => around.after.push(body),
         _ => return status::INVALID_ARGUMENT,
     }
     status::OK
 }
 
-/// [`abi::PacketOut::transaction`].
+/// [`net::PacketOut::transaction`].
 unsafe extern "C" fn packet_transaction(state: *mut c_void, place: u32, out: *mut i32) -> Status {
     // SAFETY: as in `packet_insert`.
     let Some(state) = (unsafe { state.cast::<OutState<'_>>().as_ref() }) else {
         return status::WRONG_PHASE;
     };
-    if out.is_null() || place > abi::packet_place::AFTER {
+    if out.is_null() || place > net::packet_place::AFTER {
         return status::INVALID_ARGUMENT;
     }
     if state.around.is_none() || state.player == 0 {
@@ -730,8 +731,8 @@ impl Inner {
                 .filter(|h| h.plugin == pending.plugin)
                 .cloned()
                 .collect();
-            let event = abi::TransactionEvent {
-                size: abi::size_of::<abi::TransactionEvent>(),
+            let event = net::TransactionEvent {
+                size: abi::size_of::<net::TransactionEvent>(),
                 id,
                 connection: peer.connection,
                 player: abi::Uuid::from_u128(peer.player),
@@ -785,8 +786,8 @@ impl Inner {
             player: peer.player,
             plugin: Cell::new(0),
         };
-        let out = abi::PacketOut {
-            size: abi::size_of::<abi::PacketOut>(),
+        let out = net::PacketOut {
+            size: abi::size_of::<net::PacketOut>(),
             state: std::ptr::from_ref(&out_state).cast_mut().cast(),
             set: packet_set,
             insert: packet_insert,
@@ -795,9 +796,9 @@ impl Inner {
         let mut cancelled = 0u32;
         let mut replaced: Option<Vec<u8>> = None;
         for listener in list.iter() {
-            if (listener.id != abi::packet_id::ANY && listener.id != id)
+            if (listener.id != net::packet_id::ANY && listener.id != id)
                 || (direction == Direction::Clientbound && listener.broadcast() != broadcast)
-                || (cancelled != 0 && listener.flags & abi::packet_listen::IGNORE_CANCELLED != 0)
+                || (cancelled != 0 && listener.flags & net::packet_listen::IGNORE_CANCELLED != 0)
             {
                 continue;
             }
@@ -807,16 +808,16 @@ impl Inner {
             let current = replaced.as_deref().unwrap_or(body);
             let mut flags = 0;
             if broadcast {
-                flags |= abi::packet_event::BROADCAST;
+                flags |= net::packet_event::BROADCAST;
             }
             if replaced.is_some() {
-                flags |= abi::packet_event::REPLACED;
+                flags |= net::packet_event::REPLACED;
             }
-            let mut event = abi::PacketEvent {
-                size: abi::size_of::<abi::PacketEvent>(),
+            let mut event = net::PacketEvent {
+                size: abi::size_of::<net::PacketEvent>(),
                 direction: match direction {
-                    Direction::Clientbound => abi::packet_direction::CLIENTBOUND,
-                    Direction::Serverbound => abi::packet_direction::SERVERBOUND,
+                    Direction::Clientbound => net::packet_direction::CLIENTBOUND,
+                    Direction::Serverbound => net::packet_direction::SERVERBOUND,
                 },
                 state: u32::try_from(state_index(state)).unwrap_or(0),
                 id: packet_id(current).unwrap_or(id),
@@ -840,7 +841,7 @@ impl Inner {
                 // which this dispatch holds; the event and context are valid for the call.
                 unsafe { (listener.run)(listener.user.0, ctx.as_raw(), &mut event) }
             };
-            if listener.flags & abi::packet_listen::CONCURRENT != 0 {
+            if listener.flags & net::packet_listen::CONCURRENT != 0 {
                 plugin.call_unlocked("a packet listener", run);
             } else {
                 plugin.call("a packet listener", run);

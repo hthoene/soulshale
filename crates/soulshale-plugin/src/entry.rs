@@ -9,7 +9,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use soulshale_abi::v2::{self as abi, Status, status};
+use soulshale_abi::{self as abi, Status, status};
 
 use crate::ctx::Ctx;
 use crate::error::Result;

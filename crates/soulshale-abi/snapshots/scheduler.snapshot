@@ -1,0 +1,16 @@
+abi 1.0
+type TaskFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx)->Status
+struct TaskSpec size=96 align=8
+  size: u32 @0
+  owner: Owner @8
+  delay_ticks: u64 @48
+  period_ticks: u64 @56
+  run: TaskFn @64
+  drop: Option<DropFn> @72
+  user: *mutc_void @80
+  retired: Option<TaskFn> @88
+struct Scheduler size=40 align=8
+  schedule(plugin:PluginId,spec:In<TaskSpec>)->u64 [host] @8
+  cancel(plugin:PluginId,task:u64) [host] @16
+  current(ctx:Ctx)->Owner [host] @24
+  of_entity(plugin:PluginId,entity:Uuid)->Owner [global] @32

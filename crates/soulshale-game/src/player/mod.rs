@@ -303,7 +303,7 @@ impl PlayerData {
     ) -> Vec<(u8, crate::item::ItemStack)> {
         use crate::item::EquipmentSlot;
         let mut changed = Vec::new();
-        let listened = soulshale_abi::v2::events::event::EQUIPMENT_CHANGE;
+        let listened = soulshale_abi::events::event::EQUIPMENT_CHANGE;
         let changed_event = events.filter(|(hooks, _)| hooks.wants(listened));
         let mut olds = Vec::new();
         for (last, slot) in self.last_equipment.iter_mut().zip(encode::EQUIPMENT_SLOTS) {
@@ -323,7 +323,7 @@ impl PlayerData {
             if let Some((hooks, uuid)) = events
                 && menu_slot >= 0
             {
-                let kind = soulshale_abi::v2::events::event::ARMOR_CHANGE;
+                let kind = soulshale_abi::events::event::ARMOR_CHANGE;
                 crate::inventory_events::slot_change(hooks, kind, uuid, menu_slot, &old, now);
             }
             if changed_event.is_some() {
@@ -380,7 +380,7 @@ pub fn sync_inventory(
     id: soulshale_world::entity::EntityId,
 ) {
     send_inventory(entities, id);
-    let kinds = [soulshale_abi::v2::events::event::INVENTORY_SLOT_CHANGE];
+    let kinds = [soulshale_abi::events::event::INVENTORY_SLOT_CHANGE];
     with_player_hooks(entities, id, &kinds, |p, events| {
         p.advancements.check_inventory(&p.inventory, events);
     });
@@ -467,7 +467,7 @@ pub fn player_eye_height(
     eye_height(e.pose(), scale)
 }
 
-/// Fires a player event of `kind` (`soulshale_abi::event`; `entity` the player) when a plugin
+/// Fires a player event of `kind` (`soulshale_abi::events::event`; `entity` the player) when a plugin
 /// listens: `fill` sets the kind's other fields; handlers may read `world` (the player's).
 /// Returns the event with the handlers' changes, `None` when nobody listens (nothing is built
 /// then).
@@ -499,7 +499,7 @@ pub fn locale_change(
     before: &ClientInformation,
     state: &PlayerState,
 ) {
-    let kind = soulshale_abi::v2::events::event::PLAYER_LOCALE_CHANGE;
+    let kind = soulshale_abi::events::event::PLAYER_LOCALE_CHANGE;
     if let Some(client) = &state.client
         && client.language != before.language
         && let Some(hooks) = level.hooks_for(kind)

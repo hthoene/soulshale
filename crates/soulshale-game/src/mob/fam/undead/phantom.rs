@@ -409,7 +409,7 @@ pub fn goal_can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
                     return crate::mob::goals::set_target_why(
                         t,
                         Some(id),
-                        soulshale_abi::target_reason::CLOSEST_PLAYER,
+                        soulshale_abi::events::target_reason::CLOSEST_PLAYER,
                     );
                 }
             }

@@ -5,6 +5,7 @@
 //! ([`crate::consumable`], [`crate::blocking`]), and from the item for those with an own use
 //! ([`class_use_duration`]).
 
+use soulshale_abi::events::event;
 use soulshale_base::Vec3;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 use soulshale_config::GameMode;
@@ -735,7 +736,7 @@ fn consume(
                 player: None,
                 attributes: None,
             },
-            soulshale_abi::event::PLAYER_ITEM_CONSUME,
+            event::PLAYER_ITEM_CONSUME,
             uuid,
             |e| {
                 e.item = crate::hooks::item_snbt(stack);
@@ -766,7 +767,7 @@ fn consume(
             1,
         );
         // As Paper: the statistic's event before the food's.
-        if env.hooks.wants(soulshale_abi::event::PLAYER_STATISTIC) {
+        if env.hooks.wants(event::PLAYER_STATISTIC) {
             p.stats.fire_new(env.hooks, me);
         }
         p.advancements.trigger_item(

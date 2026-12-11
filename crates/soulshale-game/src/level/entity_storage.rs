@@ -237,9 +237,11 @@ impl Level {
         f: impl FnOnce(&mut crate::entities::Entities, Option<&Level>, &NetworkIds) -> R,
     ) -> R {
         let ents = &self.entities;
-        if ents.hooks_for(soulshale_abi::event::ENTITY_SPAWN).is_none()
+        if ents
+            .hooks_for(soulshale_abi::events::event::ENTITY_SPAWN)
+            .is_none()
             && ents
-                .hooks_for(soulshale_abi::event::PROJECTILE_LAUNCH)
+                .hooks_for(soulshale_abi::events::event::PROJECTILE_LAUNCH)
                 .is_none()
         {
             return f(&mut self.entities, None, &self.network_ids);
@@ -252,13 +254,13 @@ impl Level {
 
     /// [`Self::load_entity`] of an entity new to the world (placed with a structure): the
     /// plugins' spawn event fires for it and its passengers with `reason`
-    /// (`soulshale_abi::spawn_reason`); the ones a plugin cancels are not added.
+    /// (`soulshale_abi::events::spawn_reason`); the ones a plugin cancels are not added.
     pub fn load_new_entity(&mut self, nbt: Compound, reason: u32) -> bool {
         let mut loaded = Vec::new();
         let ok = self.load_with_passengers(nbt, &mut loaded, false).is_some();
         if self
             .entities
-            .hooks_for(soulshale_abi::event::ENTITY_SPAWN)
+            .hooks_for(soulshale_abi::events::event::ENTITY_SPAWN)
             .is_some()
         {
             for id in loaded {

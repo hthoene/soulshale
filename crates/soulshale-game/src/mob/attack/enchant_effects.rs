@@ -347,7 +347,7 @@ fn apply_impulse(
 /// `Quaternionf().rotationY(-yRot°).rotateX(xRot°)` in floats applied to a double vector.
 fn look_transform(x_rot: f32, y_rot: f32, v: [f64; 3]) -> Vec3 {
     // `org.joml.Math.sin` and `cosFromSin` without fast math.
-    let sin = |a: f32| f64::from(a).sin() as f32;
+    let sin = |a: f32| soulshale_base::jmath::sin(f64::from(a)) as f32;
     let cos_from_sin = |sin: f32, angle: f32| {
         let cos = f64::from(1.0 - sin * sin).sqrt() as f32;
         const PI2: f32 = 6.283_185_5;

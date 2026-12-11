@@ -24,7 +24,10 @@ impl ServerWorld {
         if advance_time && let Some(clock) = clock {
             // `modifyClock` sends the clock whatever the marker did; a skip a plugin
             // cancelled changes nothing.
-            let moved = if global.plugins.wants(soulshale_abi::event::TIME_SKIP) {
+            let moved = if global
+                .plugins
+                .wants(soulshale_abi::events::event::TIME_SKIP)
+            {
                 self.time_skip(global, clock) == soulshale_game::survival::clock::MoveResult::Moved
             } else {
                 global
@@ -76,7 +79,7 @@ impl ServerWorld {
         };
         let mut ev = soulshale_game::hooks::Event {
             value: skip,
-            ..soulshale_game::hooks::Event::new(soulshale_abi::event::TIME_SKIP)
+            ..soulshale_game::hooks::Event::new(soulshale_abi::events::event::TIME_SKIP)
         };
         crate::plugins::Hooks::of(global, &self.dimension).event_in(
             Some(&mut crate::plugins::PluginWorld(self, global)),

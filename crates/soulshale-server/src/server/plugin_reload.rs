@@ -68,6 +68,10 @@ impl Server {
                 }
             }
         }
+        // A removed child plugin's commands leave the tree (`hosting.remove_child`).
+        if self.global.plugins.take_commands_rebuild() {
+            self.rebuild_commands();
+        }
         self.add_late_plugin_commands();
     }
 

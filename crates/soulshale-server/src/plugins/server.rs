@@ -1,10 +1,10 @@
-//! `soulshale.server` for plugins (ABI 2): tick statistics, the server list's message, messages
+//! `soulshale.server` for plugins: tick statistics, the server list's message, messages
 //! to everyone and the access lists, as `/op`, `/whitelist`, `/ban` and `/ban-ip` change them.
 
-use soulshale_abi::v2::server::{AccessEntry, ServerStats, access_list, tick_flag};
-use soulshale_abi::v2::{Uuid as AbiUuid, WorldHandle, status};
+use soulshale_abi::server::{AccessEntry, ServerStats, access_list, tick_flag};
+use soulshale_abi::{Uuid as AbiUuid, WorldHandle, status};
 use soulshale_plugin_host::Text;
-use soulshale_plugin_host::v2::{Caller, Error, Result, ServerGlobal, record_str};
+use soulshale_plugin_host::api::{Caller, Error, Result, ServerGlobal, record_str};
 use soulshale_protocol::text::Component;
 
 use super::{Services, component};

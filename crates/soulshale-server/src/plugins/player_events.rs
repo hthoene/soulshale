@@ -14,8 +14,12 @@ pub(crate) fn player_message(
     message: Component,
     fire: impl FnOnce(&str) -> Option<NewText>,
 ) -> Option<Component> {
-    let wanted = global.plugins.wants(soulshale_abi::event::PLAYER_JOIN)
-        || global.plugins.wants(soulshale_abi::event::PLAYER_LEAVE);
+    let wanted = global
+        .plugins
+        .wants(soulshale_abi::events::event::PLAYER_JOIN)
+        || global
+            .plugins
+            .wants(soulshale_abi::events::event::PLAYER_LEAVE);
     if !wanted {
         return Some(message);
     }
@@ -51,12 +55,12 @@ pub(crate) fn player_kick(
     player: u128,
     reason: Component,
 ) -> Option<Component> {
-    if !host.wants(soulshale_abi::event::PLAYER_KICK) {
+    if !host.wants(soulshale_abi::events::event::PLAYER_KICK) {
         return Some(reason);
     }
     let text = reason.to_json_string();
     let mut event = soulshale_plugin_host::GameEvent {
-        kind: soulshale_abi::event::PLAYER_KICK,
+        kind: soulshale_abi::events::event::PLAYER_KICK,
         world,
         entity: player,
         entity_type: "minecraft:player",
@@ -84,20 +88,16 @@ pub(crate) fn plugin_game_mode(mode: soulshale_config::GameMode) -> u32 {
 /// Asks the plugins whether a player's game mode may change; `true` when nobody objects.
 pub(crate) fn game_mode_change(
     global: &Global,
-    world: u32,
     player: u128,
     from: soulshale_config::GameMode,
     to: soulshale_config::GameMode,
 ) -> bool {
     !global
         .plugins
-        .wants(soulshale_abi::event::PLAYER_GAME_MODE_CHANGE)
-        || global.plugins.game_mode_change(
-            world,
-            player,
-            plugin_game_mode(from),
-            plugin_game_mode(to),
-        )
+        .wants(soulshale_abi::events::event::PLAYER_GAME_MODE_CHANGE)
+        || global
+            .plugins
+            .game_mode_change(player, plugin_game_mode(from), plugin_game_mode(to))
 }
 
 /// The plugins' say on a login the server refused with `refusal` (or let in): the refusal

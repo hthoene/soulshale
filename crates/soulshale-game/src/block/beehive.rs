@@ -748,7 +748,7 @@ fn use_item_on(
         let item = crate::item::item_id(stack);
         if item == items::SHEARS {
             if level
-                .hooks_for(soulshale_abi::host_slot::PLAYER_SHEAR_BLOCK)
+                .hooks_for(soulshale_abi::events::event::PLAYER_SHEAR_BLOCK)
                 .is_some()
             {
                 // `PLAYER_SHEAR_BLOCK` (Paper's `PlayerShearBlockEvent`) with the hive's drops.

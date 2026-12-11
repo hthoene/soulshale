@@ -22,6 +22,7 @@ pub struct ServerBuilder {
     pub(super) wrap_generator: Option<GeneratorWrap>,
     memory_release: Option<fn()>,
     thread_memory_release: Option<fn()>,
+    memory_reserve: Option<fn() -> Option<u64>>,
     /// [`ServerBuilder::sleep`].
     sleep: bool,
     /// [`ServerBuilder::inherit`].
@@ -57,6 +58,7 @@ impl ServerBuilder {
             wrap_generator: None,
             memory_release: None,
             thread_memory_release: None,
+            memory_reserve: None,
             sleep: false,
             inherited: None,
             handed: None,
@@ -80,6 +82,13 @@ impl ServerBuilder {
     /// long-lived thread then runs it at its next idle point after every memory release.
     pub fn thread_memory_release(&mut self, release: fn()) -> &mut Self {
         self.thread_memory_release = Some(release);
+        self
+    }
+
+    /// The allocator's way to tell how much freed memory it keeps for reuse, in bytes
+    /// (`soulshale memory`).
+    pub fn memory_reserve(&mut self, reserve: fn() -> Option<u64>) -> &mut Self {
+        self.memory_reserve = Some(reserve);
         self
     }
 
@@ -217,9 +226,12 @@ impl ServerBuilder {
             budget.set_memory_release(release);
         }
         budget.set_thread_memory_release(self.thread_memory_release.unwrap_or(|| {}));
+        if let Some(reserve) = self.memory_reserve {
+            budget.set_memory_reserve(reserve);
+        }
         log::info!("Hardware budget: {}", budget.describe());
         let workers = match config.server.threads.compute {
-            0 => budget.limits().default_workers(),
+            0 => budget.default_workers(),
             n => usize::from(n),
         };
         let (scheduler, origin) = match self.scheduler.take() {
@@ -397,7 +409,11 @@ impl ServerBuilder {
             commit_interval: u64::from(storage_rules.commit_interval) * 20,
             max_backlog: (storage_rules.max_pending_writes as usize) << 20,
             // Under a memory limit 1/32 of it per dimension (32 MiB at 1 GiB).
-            max_unsaved_unloaded: budget.cache_bytes(1.0 / 32.0, 8 << 20, 64 << 20),
+            max_unsaved_unloaded: budget.cache_bytes(
+                1.0 / 32.0,
+                budget.memory_plan().min_unsaved_unloaded,
+                64 << 20,
+            ),
         };
         slot("chunk-storage", &origin);
         let terrains = crate::world_setup::GeneratorsByDimension::default();
@@ -424,6 +440,14 @@ impl ServerBuilder {
             let extra = Arc::clone(&extra_gens);
             let templates = Arc::clone(&templates);
             let config = Arc::new(config.clone());
+            let dense_chunks = budget.memory_plan().dense_chunks;
+            // Java's own `Math` results for the rare ulp-sensitive decisions (#300): only in the
+            // `vanilla` profile, with a runtime already installed; its JVM starts on first use.
+            let java_math = (config.profile == Profile::Vanilla)
+                .then(|| crate::plugins::java_binary(&dir.join("plugins")))
+                .flatten()
+                .and_then(|java| soulshale_base::jmath::JavaMath::new(&java))
+                .map(|t| Arc::new(t) as Arc<dyn soulshale_base::jmath::MathOracle>);
             move || -> Box<dyn ChunkGeneratorProvider> {
                 Box::new(crate::world_setup::BuiltInGenerators {
                     packs,
@@ -432,6 +456,8 @@ impl ServerBuilder {
                     extra: Arc::clone(&extra),
                     templates: Arc::clone(&templates),
                     config: Arc::clone(&config),
+                    dense_chunks,
+                    java_math: java_math.clone(),
                 })
             }
         };
@@ -616,6 +642,8 @@ impl ServerBuilder {
                 let budget = Arc::clone(&budget);
                 soulshale_net::IdleHook(Arc::new(move || budget.release_thread_memory()))
             }),
+            // One core: the writers frame and compress after the tick, not in the middle of it.
+            budget.scarce().then(Arc::default),
             self.handed,
         )?;
         let _ = global.connections.set(net.network.connections());
@@ -639,13 +667,16 @@ impl ServerBuilder {
         phases.lap("network");
 
         crate::startup::log_preparing(&level_name);
+        let biomes = crate::world_setup::biomes(packs.as_deref());
         let factory = crate::worlds::WorldFactory {
             trees: {
-                let trees = crate::world_setup::tree_features(packs.as_deref(), seed);
+                let trees =
+                    crate::world_setup::tree_features(packs.as_deref(), biomes.as_deref(), seed);
                 phases.lap("tree features");
                 trees
             },
             packs: packs.clone(),
+            biomes,
             tracker: tracker_provider,
             storage: storage_provider,
             built_in_storage,
@@ -658,6 +689,7 @@ impl ServerBuilder {
             save: save_settings,
             scarce: budget.scarce(),
             memory_limit: budget.limits().memory,
+            memory_plan: *budget.memory_plan(),
             harness: self.harness,
             behaviours,
             terrains,

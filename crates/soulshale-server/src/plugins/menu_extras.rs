@@ -1,12 +1,12 @@
-//! `soulshale.inventories` 2.3 for plugins: workstation menus bound to their block, plugin
+//! `soulshale.inventories` 1.3 for plugins: workstation menus bound to their block, plugin
 //! merchants (Bukkit's `Server.createMerchant` and `openMerchant`) and what plugins read of an
 //! open menu (the recipe of its result, the merchant and the picked offer).
 
-use soulshale_abi::v2::inventories::MerchantMenuInfo;
-use soulshale_abi::v2::{BlockPos as AbiPos, Key, Uuid};
+use soulshale_abi::inventories::MerchantMenuInfo;
+use soulshale_abi::{BlockPos as AbiPos, Key, Uuid};
 use soulshale_game::menu::container::{self, MenuKind};
 use soulshale_nbt::Tag;
-use soulshale_plugin_host::v2::{Error, Result, keys};
+use soulshale_plugin_host::api::{Error, Result, keys};
 
 use super::{PluginWorld, ReadWorld};
 

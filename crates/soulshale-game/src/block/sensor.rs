@@ -50,15 +50,17 @@ pub fn target_projectile_hit(
     }
     let mut strength = target_strength(face, hit);
     // `TARGET_HIT` (Paper's `TargetHitEvent`): cancelled, no signal; plugins may change it.
-    if let Some(ev) = super::hook_events::fire(level, soulshale_abi::host_slot::TARGET_HIT, || {
-        crate::hooks::Event {
-            pos,
-            entity: super::hook_events::uuid(level, Some(projectile)),
-            cause: face as u32,
-            value: i64::from(strength),
-            ..crate::hooks::Event::default()
-        }
-    }) {
+    if let Some(ev) =
+        super::hook_events::fire(level, soulshale_abi::events::event::TARGET_HIT, || {
+            crate::hooks::Event {
+                pos,
+                entity: super::hook_events::uuid(level, Some(projectile)),
+                cause: face as u32,
+                value: i64::from(strength),
+                ..crate::hooks::Event::default()
+            }
+        })
+    {
         if ev.cancelled {
             return 0;
         }

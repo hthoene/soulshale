@@ -340,7 +340,7 @@ fn sin_table() -> &'static [f32; 65536] {
         let mut table = Box::new([0.0_f32; 65536]);
         for (i, v) in table.iter_mut().enumerate() {
             // Vanilla: `(float) Math.sin(i / 10430.378350470453)`.
-            *v = f64_to_f32((i as f64 / SIN_SCALE).sin());
+            *v = f64_to_f32(crate::jmath::sin(i as f64 / SIN_SCALE));
         }
         // 26.4 pins the quadrant points exactly.
         table[0] = 0.0;

@@ -424,6 +424,10 @@ pub(crate) struct BuiltInGenerators {
     pub(crate) templates: Arc<soulshale_worldgen::template::StructureTemplateManager>,
     /// The configuration, for each world's `generation.feature-seed`.
     pub(crate) config: Arc<soulshale_config::Config>,
+    /// Most chunks per world with dense blocks ([`crate::budget::MemoryPlan::dense_chunks`]).
+    pub(crate) dense_chunks: usize,
+    /// Java's own `Math` results for the ulp-sensitive decisions (#300): `vanilla` profile only.
+    pub(crate) java_math: Option<Arc<dyn soulshale_base::jmath::MathOracle>>,
 }
 
 /// The generator settings of the extra worlds by dimension key, shared with the server.
@@ -502,6 +506,8 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
             let (seed, dimension) = (world_gen.seed_of(&world.dimension), world.dimension.clone());
             let templates = Arc::clone(&self.templates);
             let feature_seed = self.config.world_rules(&dimension).generation.feature_seed;
+            let dense_chunks = self.dense_chunks;
+            let java_math = self.java_math.clone();
             soulshale_worldgen::SharedTerrain::deferred(move || {
                 let started = std::time::Instant::now();
                 let spec = DimensionSpec {
@@ -511,7 +517,7 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
                     height,
                     has_sky_light,
                 };
-                let terrain = match &flat {
+                let mut terrain = match &flat {
                     Some(flat) => TerrainGenerator::flat_with_templates(
                         &packs,
                         flat,
@@ -537,9 +543,13 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
                     "{dimension}: terrain generator built in {:.0?}",
                     started.elapsed()
                 );
-                if let Ok(terrain) = &terrain {
+                if let Ok(terrain) = &mut terrain {
+                    terrain.limit_dense_chunks(dense_chunks);
                     let seed = &terrain.features().feature_seed;
                     seed.store(feature_seed, std::sync::atomic::Ordering::Relaxed);
+                    if let Some(oracle) = &java_math {
+                        let _ = terrain.features().env.java_math.set(Arc::clone(oracle));
+                    }
                 }
                 terrain
             })
@@ -940,22 +950,31 @@ pub fn apply_simulation_rules(
     settings.structure_searches = crate::server::structure_searches(rules);
 }
 
+/// The biome registry of the data packs, loaded once for the simulation of all worlds. `None`
+/// without data packs.
+pub(crate) fn biomes(
+    packs: Option<&LoadedPacks>,
+) -> Option<Arc<soulshale_worldgen::biome::BiomeRegistry>> {
+    match soulshale_worldgen::biome::BiomeRegistry::load(packs?) {
+        Ok(biomes) => Some(Arc::new(biomes)),
+        Err(e) => {
+            log::warn!("biomes for the simulation: {e}");
+            None
+        }
+    }
+}
+
 /// The biomes of a world for the simulation: the biome registry, the seed's biome manager and
 /// the sea level of the dimension's generator (Vanilla's -63 for flat worlds). `None` without
 /// data packs.
 pub(crate) fn climate(
     packs: Option<&LoadedPacks>,
+    biomes: Option<&Arc<soulshale_worldgen::biome::BiomeRegistry>>,
     world_gen: &WorldGen,
     dimension: &str,
 ) -> Option<soulshale_game::block::weather::Climate> {
     let packs = packs?;
-    let biomes = match soulshale_worldgen::biome::BiomeRegistry::load(packs) {
-        Ok(biomes) => biomes,
-        Err(e) => {
-            log::warn!("{dimension}: biomes for the simulation: {e}");
-            return None;
-        }
-    };
+    let biomes = Arc::clone(biomes?);
     let generator = world_gen.generator(dimension);
     let sea_level = generator
         .and_then(|g| match g.get("settings")? {
@@ -980,11 +999,10 @@ pub(crate) fn climate(
 /// The trees saplings grow into, from the data packs; `None` without them.
 pub(crate) fn tree_features(
     packs: Option<&LoadedPacks>,
+    biomes: Option<&soulshale_worldgen::biome::BiomeRegistry>,
     seed: i64,
 ) -> Option<Arc<soulshale_game::block::tree::TreeFeatures>> {
-    let packs = packs?;
-    let biomes = soulshale_worldgen::biome::BiomeRegistry::load(packs).ok()?;
-    match soulshale_game::block::tree::TreeFeatures::load(packs, &biomes, seed, -64, 384, 63) {
+    match soulshale_game::block::tree::TreeFeatures::load(packs?, biomes?, seed, -64, 384, 63) {
         Ok(trees) => Some(Arc::new(trees)),
         Err(e) => {
             log::warn!("tree features: {e}");

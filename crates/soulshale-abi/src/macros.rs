@@ -1,5 +1,5 @@
 //! The two declaration macros of the ABI: [`decl!`] for type aliases, constant groups and
-//! records, [`interface!`] for the function tables of ABI 2. Both record every declaration with
+//! records, [`interface!`] for the function tables of the interfaces. Both record every declaration with
 //! its documentation as data ([`crate::layout`]), from which the snapshots, the C header, the
 //! reference documentation and the bindings of other languages are generated.
 
@@ -84,14 +84,14 @@ macro_rules! decl {
     };
 }
 
-/// Declares an interface of ABI 2: its `repr(C)` function table, its layout and an exported
+/// Declares an interface: its `repr(C)` function table, its layout and an exported
 /// macro that hands the definition to code generators of other crates (the host's shims and
 /// traits, the SDK's raw layer).
 ///
 /// ```text
 /// interface! {
 ///     /// Docs.
-///     pub interface Players = "soulshale.players" (2, 0), export soulshale_players {
+///     pub interface Players = "soulshale.players" (1, 0), export soulshale_players {
 ///         /// Docs.
 ///         fn send_message(plugin: PluginId, player: Uuid, text: Text) [global];
 ///         /// Docs.
@@ -142,7 +142,7 @@ macro_rules! interface_impl {
                 $(#[doc = $fdoc])*
                 pub $fname: unsafe extern "C" fn(
                     $( $pname: $pty $(< $parg >)?, )*
-                    $( out: $crate::v2::OutParam<$rty $(< $rarg >)?>, )?
+                    $( out: $crate::OutParam<$rty $(< $rarg >)?>, )?
                 ) -> Status,
             )*
         }

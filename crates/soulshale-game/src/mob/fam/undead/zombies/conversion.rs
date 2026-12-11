@@ -58,7 +58,7 @@ fn drown_convert(t: &mut Tick<'_, '_>) {
         to,
         true,
         true,
-        soulshale_abi::transform_reason::DROWNED,
+        soulshale_abi::events::transform_reason::DROWNED,
         |n| {
             let mut own = n.random.clone();
             handle_attributes(n, special, SpawnReason::Conversion, &mut own);
@@ -169,7 +169,7 @@ fn finish_curing(t: &mut Tick<'_, '_>) {
         Kind::Villager,
         false,
         false,
-        soulshale_abi::transform_reason::CURED,
+        soulshale_abi::events::transform_reason::CURED,
         |v| {
             crate::mob::fam::village::villager::cured(
                 v,

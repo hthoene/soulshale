@@ -11,8 +11,9 @@
 )]
 
 use super::ReadWorld;
-use soulshale_abi::v2::entities::prop as v2_prop;
-use soulshale_abi::{attribute_op, entity_prop, hand, item_use_end, player_prop, status};
+use soulshale_abi::entities::prop as p;
+use soulshale_abi::entities::{attribute_op, item_use_end};
+use soulshale_abi::{hand, status};
 use soulshale_data::entity::ATTRIBUTES;
 use soulshale_game::effect::Operation;
 use soulshale_game::effect::attribute::Attribute;
@@ -50,10 +51,10 @@ fn decor_like(entities: &Entities, id: EntityId) -> bool {
 /// without elytra, swimming out of water).
 fn shared_flag(prop: u32) -> Option<EntityFlags> {
     Some(match prop {
-        entity_prop::SNEAKING => EntityFlags::CROUCHING,
-        entity_prop::SPRINTING => EntityFlags::SPRINTING,
-        v2_prop::GLIDING => EntityFlags::FALL_FLYING,
-        v2_prop::SWIMMING => EntityFlags::SWIMMING,
+        p::SNEAKING => EntityFlags::CROUCHING,
+        p::SPRINTING => EntityFlags::SPRINTING,
+        p::GLIDING => EntityFlags::FALL_FLYING,
+        p::SWIMMING => EntityFlags::SWIMMING,
         _ => return None,
     })
 }
@@ -61,12 +62,12 @@ fn shared_flag(prop: u32) -> Option<EntityFlags> {
 /// The entity data key of a flag decorations and armor stands keep.
 fn decor_key(prop: u32) -> Option<&'static str> {
     Some(match prop {
-        entity_prop::NO_GRAVITY => "NoGravity",
-        entity_prop::SILENT => "Silent",
-        entity_prop::GLOWING => "Glowing",
-        entity_prop::INVULNERABLE => "Invulnerable",
-        entity_prop::CUSTOM_NAME_VISIBLE => "CustomNameVisible",
-        entity_prop::INVISIBLE => "Invisible",
+        p::NO_GRAVITY => "NoGravity",
+        p::SILENT => "Silent",
+        p::GLOWING => "Glowing",
+        p::INVULNERABLE => "Invulnerable",
+        p::CUSTOM_NAME_VISIBLE => "CustomNameVisible",
+        p::INVISIBLE => "Invisible",
         _ => return None,
     })
 }
@@ -111,7 +112,6 @@ fn portal_cooldown(entities: &Entities, id: EntityId) -> i32 {
 }
 
 pub(super) fn entity_get(w: &impl ReadWorld, entity: u128, prop: u32) -> Result<f64> {
-    use entity_prop as p;
     let entities = w.entities()?;
     let id = any_entity(entities, entity)?;
     let entity_ref = entities.store.get(id).ok_or(status::NOT_FOUND)?;
@@ -138,8 +138,8 @@ pub(super) fn entity_get(w: &impl ReadWorld, entity: u128, prop: u32) -> Result<
         p::ON_GROUND => return Ok(flag(flags.contains(EntityFlags::ON_GROUND))),
         p::SNEAKING => return Ok(flag(flags.contains(EntityFlags::CROUCHING))),
         p::SPRINTING => return Ok(flag(flags.contains(EntityFlags::SPRINTING))),
-        v2_prop::GLIDING => return Ok(flag(flags.contains(EntityFlags::FALL_FLYING))),
-        v2_prop::SWIMMING => return Ok(flag(flags.contains(EntityFlags::SWIMMING))),
+        p::GLIDING => return Ok(flag(flags.contains(EntityFlags::FALL_FLYING))),
+        p::SWIMMING => return Ok(flag(flags.contains(EntityFlags::SWIMMING))),
         p::PORTAL_COOLDOWN => return Ok(f64::from(portal_cooldown(entities, id))),
         p::FALL_DISTANCE => {
             // The acting player in the events of its own packets (NoCheatPlus compares it
@@ -164,10 +164,9 @@ pub(super) fn entity_get(w: &impl ReadWorld, entity: u128, prop: u32) -> Result<
     if let Some(player) = entities.player(id) {
         let s = &player.survival;
         return Ok(match prop {
-            p::HEALTH => super::player_props::player_get(w, entity, player_prop::HEALTH)?,
-            p::MAX_HEALTH => super::player_props::player_get(w, entity, player_prop::MAX_HEALTH)?,
-            p::AIR => super::player_props::player_get(w, entity, player_prop::AIR)?,
-            p::FIRE_TICKS => super::player_props::player_get(w, entity, player_prop::FIRE_TICKS)?,
+            p::HEALTH | p::MAX_HEALTH | p::AIR | p::FIRE_TICKS => {
+                super::player_props::player_get(w, entity, prop)?
+            }
             p::ABSORPTION => f64::from(s.absorption),
             p::FREEZE_TICKS => f64::from(s.ticks_frozen),
             p::FALL_DISTANCE => s.fall_distance,
@@ -200,7 +199,7 @@ pub(super) fn entity_get(w: &impl ReadWorld, entity: u128, prop: u32) -> Result<
             p::NO_AI => flag(m.no_ai),
             p::PERSISTENT => flag(m.persistent),
             p::AGE if m.kind.ageable() => f64::from(m.age),
-            v2_prop::READY_TO_SHEAR => flag(soulshale_game::mob::fam::shear::ready(m)),
+            p::READY_TO_SHEAR => flag(soulshale_game::mob::fam::shear::ready(m)),
             p::TICKS_LIVED => f64::from(m.tick_count),
             // Mobs use their bow or crossbow in the main hand.
             p::ITEM_USE_HAND if m.using_item >= 0 => f64::from(hand::MAIN),
@@ -231,7 +230,6 @@ pub(super) fn entity_set(
     prop: u32,
     value: f64,
 ) -> Result<()> {
-    use entity_prop as p;
     let id = any_entity(w.0.entities(), entity)?;
     if let Some(r) = super::npcs::set(w, id, prop, value) {
         return r;
@@ -253,7 +251,7 @@ pub(super) fn entity_set(
             | p::WIDTH
             | p::HEIGHT
             | p::ITEM_USE_HAND
-            | v2_prop::READY_TO_SHEAR
+            | p::READY_TO_SHEAR
     ) {
         return Err(status::INVALID_ARGUMENT);
     }
@@ -370,14 +368,7 @@ fn set_player(
     prop: u32,
     value: f64,
 ) -> Result<()> {
-    use entity_prop as p;
-    let same = match prop {
-        p::HEALTH => Some(player_prop::HEALTH),
-        p::AIR => Some(player_prop::AIR),
-        p::FIRE_TICKS => Some(player_prop::FIRE_TICKS),
-        _ => None,
-    };
-    if let Some(prop) = same {
+    if matches!(prop, p::HEALTH | p::AIR | p::FIRE_TICKS) {
         return super::player_props::player_set(w, uuid, prop, value);
     }
     let entities = w.0.entities_mut();
@@ -406,7 +397,6 @@ fn set_player(
 /// `completeUsingItem`, `useItemRemaining`) with its effects as in the tick; a mob's use can
 /// only be stopped.
 fn set_item_use(w: &mut PluginWorld<'_>, id: EntityId, prop: u32, value: f64) -> Result<()> {
-    use entity_prop as p;
     let arg = match prop {
         p::ITEM_USE_START => whole(value, 0..=1)?,
         p::ITEM_USE_END => whole(value, 0..=2)?,
@@ -464,7 +454,6 @@ fn live_max_health(entities: &Entities, id: EntityId) -> Option<f64> {
 }
 
 fn set_mob(w: &mut PluginWorld<'_>, id: EntityId, prop: u32, value: f64, on: bool) -> Result<()> {
-    use entity_prop as p;
     if prop == p::HEALTH && value == 0.0 {
         let dimension = w.0.dimension().to_owned();
         let dragon =

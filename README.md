@@ -23,8 +23,11 @@
   <a href="https://discord.soulshale.org">Discord</a>
 </p>
 
-> **Beta.** Soulshale `0.1.0-beta.17` is a beta. Back up your worlds and report problems in the
+> **Beta.** Soulshale `0.1.0-beta.25` is a beta. Back up your worlds and report problems in the
 > [issues](https://github.com/hthoene/soulshale/issues) or on [Discord](https://discord.soulshale.org).
+
+> **Built with AI.** Soulshale is developed with AI. How we use it and how we keep the quality up:
+> [Transparency regarding the use of AI](https://docs.soulshale.org/use-of-ai).
 
 ## Try it
 
@@ -34,7 +37,7 @@ Join the public test server with Minecraft: Java Edition 26.3 (or any version fr
 soulshale.org
 ```
 
-The test server runs the newest development build, and its world is reset every day.
+The test server runs the newest development build, and its world is reset every Monday.
 
 Or get your own free Soulshale test server at [megapanel.cloud](https://megapanel.cloud).
 
@@ -44,6 +47,8 @@ Or get your own free Soulshale test server at [megapanel.cloud](https://megapane
 - **Older Java clients** from 1.20 to 26.2 can join.
 - **Bedrock players** can join (built in).
 - **Paper and Spigot plugins**: put the jars into `plugins/` (optional, still beta).
+  The [Bukkit layer](https://github.com/hthoene/soulshale-bukkit) can also be used by other
+  servers; its interface is still being reworked for that, so expect changes.
 - **Native plugins** in Rust or C with a stable API.
 - **Vanilla, Paper and Spigot worlds** open as they are.
 - **Profiles**: `paper` (default) or `vanilla` for the most exact Vanilla behaviour.
@@ -58,7 +63,7 @@ Or get your own free Soulshale test server at [megapanel.cloud](https://megapane
 | Start (existing world) | **0.5 s** | 13.6 s |
 
 All numbers, charts and how they were measured:
-[docs.soulshale.org/benchmarks](https://docs.soulshale.org/benchmarks).
+[soulshale.org/benchmarks](https://soulshale.org/benchmarks).
 
 ### Even on a Raspberry Pi Zero 2 W
 
@@ -93,13 +98,17 @@ It installs the newest release into `/opt/soulshale` as a service; run it again 
 docker run -d -p 25565:25565 -v soulshale-data:/data -e SOULSHALE_EULA=true thoenehannes/soulshale
 ```
 
+**Hosts that only start a jar:** upload `soulshale-<version>-mc<minecraft>-<os>-<arch>.jar` for the host's system (or `soulshale-<version>-mc<minecraft>.jar` for every system) from the release as the server jar ([details](docs/server-jar.md)).
+
 Installation, Pterodactyl, configuration and everything else:
 [docs.soulshale.org](https://docs.soulshale.org).
 
 ## Contributing
 
-Issues and pull requests are welcome; base pull requests on `dev`. See
-[CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, see
+The project owner ([@hthoene](https://github.com/hthoene)) decides what goes into Soulshale and
+how it changes. Bug fixes are always welcome as pull requests. For features and other changes,
+open an issue and agree on them first; pull requests without that may be closed. Base pull
+requests on `dev`. See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, see
 [SECURITY.md](SECURITY.md).
 
 ## License

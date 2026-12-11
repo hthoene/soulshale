@@ -28,7 +28,7 @@ The server keeps its files (configuration, worlds, cache) in the current folder;
 Stop the server with the console command `stop` or Ctrl+C: both save the worlds.
 
 Paper and Spigot plugins: put the plugin jars into plugins/ and start the server.
-It installs what they need (the Bukkit layer and, if missing, a Java 25 runtime)
+It installs what they need (the Bukkit layer and, if missing, a Java runtime)
 into plugins/bukkit/ and says every step in the log.
 
 Settings: server.properties as in Vanilla, plus soulshale.toml. Every key can also

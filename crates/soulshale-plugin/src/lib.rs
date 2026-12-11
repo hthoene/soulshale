@@ -1,4 +1,4 @@
-//! Plugin SDK for Soulshale: a safe Rust API over the plugin C ABI 2.
+//! Plugin SDK for Soulshale: a safe Rust API over the plugin C ABI.
 //!
 //! A plugin is a `cdylib` with a `plugin.toml` next to it. Its main type implements [`Plugin`]
 //! (or [`ConcurrentPlugin`]) and is exported with [`export_plugin!`]:
@@ -81,10 +81,10 @@ pub use key::Key;
 pub use load::{Load, On, PermissionDefault, Priority, Subscription};
 pub use owner_local::OwnerLocal;
 pub use player::{Menu, Player, PlayerMut};
+pub use soulshale_abi as abi;
+pub use soulshale_abi::entities::prop;
 pub use soulshale_abi::size_of as record_size;
-pub use soulshale_abi::v2 as abi;
-pub use soulshale_abi::v2::entities::prop;
-pub use soulshale_abi::v2::{Aabb, BlockBox, BlockPos, Location, Uuid, Vec3, WorldHandle};
+pub use soulshale_abi::{Aabb, BlockBox, BlockPos, Location, Uuid, Vec3, WorldHandle};
 /// The protocol library behind typed packets (feature `packets`): packet types, codecs and
 /// text components of the Minecraft version this plugin is built for.
 #[cfg(feature = "packets")]

@@ -1,8 +1,7 @@
 //! Plugin tasks on owners. There is no main thread: a task only touches what its owner owns.
 //!
-//! - global: the server thread between ticks, without worlds (ABI 2 `GLOBAL`);
-//! - exclusive: the same with every world lent, while no world ticks (ABI 2 `EXCLUSIVE`, and
-//!   every global task of ABI 1, whose global owner lends the worlds); logged when it is slow;
+//! - global: the server thread between ticks, without worlds (`GLOBAL`);
+//! - exclusive: the same with every world lent, while no world ticks (`EXCLUSIVE`); logged when it is slow;
 //! - a world: worlds, regions (the world of a block today) and entities (the world the entity
 //!   is in, following players to other worlds);
 //! - background threads.
@@ -16,10 +15,10 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
-use soulshale_abi::{self as abi, Status, status, v2};
+use soulshale_abi::{self as abi, Status, status};
 
+use crate::api::{Error, Subject};
 use crate::context::CallCtx;
-use crate::v2::{Error, Subject};
 use crate::{GlobalWorlds, Inner, Plugin, SendPtr};
 
 /// A stop-the-world task slower than this is logged as a warning.
@@ -61,9 +60,9 @@ struct Task {
     entity: Option<u128>,
     /// Runs on a background thread (waits on the global queue while delayed).
     background: bool,
-    run: abi::TaskFn,
+    run: abi::scheduler::TaskFn,
     /// Runs instead of `run` when the entity of an entity task is gone.
-    retired: Option<abi::TaskFn>,
+    retired: Option<abi::scheduler::TaskFn>,
     drop: Option<abi::DropFn>,
     user: SendPtr,
 }
@@ -92,7 +91,7 @@ pub struct ChunkRequest<'a> {
     pub token: u64,
 }
 
-/// What a schedule call asks for, from a task spec of either ABI.
+/// What a schedule call asks for, from a task spec.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Request {
     queue: Queue,
@@ -100,59 +99,23 @@ pub(crate) struct Request {
     background: bool,
     delay: u64,
     period: u64,
-    run: abi::TaskFn,
-    retired: Option<abi::TaskFn>,
+    run: abi::scheduler::TaskFn,
+    retired: Option<abi::scheduler::TaskFn>,
     drop: Option<abi::DropFn>,
     user: *mut std::ffi::c_void,
 }
 
 impl Request {
-    /// The request of an ABI 1 spec: its global owner is the exclusive one.
-    pub(crate) fn v1(inner: &Inner, plugin: &Plugin, spec: &abi::TaskSpec) -> Result<Self, Status> {
-        let background = spec.owner.kind == abi::owner::BACKGROUND;
-        let queue = match spec.owner.kind {
-            abi::owner::BACKGROUND | abi::owner::GLOBAL => {
-                if background {
-                    Queue::Global
-                } else {
-                    Queue::Exclusive
-                }
-            }
-            abi::owner::WORLD | abi::owner::LOCATION | abi::owner::ENTITY => {
-                world_queue(inner, spec.owner.world)?
-            }
-            _ => return Err(status::UNSUPPORTED),
-        };
-        Ok(Request {
-            queue,
-            entity: (spec.owner.kind == abi::owner::ENTITY).then(|| spec.owner.entity.to_u128()),
-            background,
-            delay: spec.delay,
-            // Background tasks repeat since ABI 1.4; older plugins asked for one run.
-            period: if background && plugin.info.abi_major == 1 && plugin.info.abi_minor < 4 {
-                0
-            } else {
-                spec.period
-            },
-            run: spec.run,
-            retired: spec
-                .retired
-                .filter(|_| spec.owner.kind == abi::owner::ENTITY),
-            drop: spec.drop,
-            user: spec.user,
-        })
-    }
-
-    /// The request of an ABI 2 spec.
-    pub(crate) fn v2(inner: &Inner, spec: &v2::scheduler::TaskSpec) -> crate::v2::Result<Self> {
+    /// The request of a spec.
+    pub(crate) fn new(inner: &Inner, spec: &abi::scheduler::TaskSpec) -> crate::api::Result<Self> {
         let owner = &spec.owner;
-        let entity = (owner.kind == v2::owner::ENTITY).then(|| owner.entity.to_u128());
+        let entity = (owner.kind == abi::owner::ENTITY).then(|| owner.entity.to_u128());
         let queue = match owner.kind {
-            v2::owner::GLOBAL | v2::owner::BACKGROUND => Queue::Global,
-            v2::owner::EXCLUSIVE => Queue::Exclusive,
-            v2::owner::WORLD | v2::owner::REGION => world_queue(inner, owner.world.index)?,
-            v2::owner::ENTITY => {
-                let world = if owner.world.index == v2::WorldHandle::NONE.index {
+            abi::owner::GLOBAL | abi::owner::BACKGROUND => Queue::Global,
+            abi::owner::EXCLUSIVE => Queue::Exclusive,
+            abi::owner::WORLD | abi::owner::REGION => world_queue(inner, owner.world.index)?,
+            abi::owner::ENTITY => {
+                let world = if owner.world.index == abi::WorldHandle::NONE.index {
                     entity
                         .and_then(|e| inner.server()?.player_world(e))
                         .ok_or_else(|| {
@@ -168,7 +131,7 @@ impl Request {
         Ok(Request {
             queue,
             entity,
-            background: owner.kind == v2::owner::BACKGROUND,
+            background: owner.kind == abi::owner::BACKGROUND,
             delay: spec.delay_ticks,
             period: spec.period_ticks,
             run: spec.run,
@@ -508,7 +471,7 @@ impl Tasks {
         });
     }
 
-    pub(crate) fn run_world(&self, inner: &Inner, world: &mut dyn crate::v2::World, tick: u64) {
+    pub(crate) fn run_world(&self, inner: &Inner, world: &mut dyn crate::api::World, tick: u64) {
         let id = world.handle().index;
         for task in self.take_due(Queue::World(id), tick) {
             if let Some(entity) = task.entity
@@ -544,10 +507,10 @@ impl Tasks {
         &self,
         inner: &Inner,
         plugin: &Plugin,
-        world: v2::WorldHandle,
+        world: abi::WorldHandle,
         (x, z): (i32, i32),
         generate: bool,
-        spec: &v2::chunks::ChunkRequestSpec,
+        spec: &abi::chunks::ChunkRequestSpec,
     ) -> Result<u64, Status> {
         let server = inner.server().ok_or(status::WRONG_PHASE)?;
         if server
@@ -595,7 +558,7 @@ impl Tasks {
     pub(crate) fn chunk_requests_done(
         &self,
         inner: &Inner,
-        world: &mut dyn crate::v2::World,
+        world: &mut dyn crate::api::World,
         done: &[ChunkRequestDone],
     ) {
         for d in done {
@@ -655,8 +618,8 @@ impl Tasks {
 fn run_with(
     inner: &Inner,
     task: &Task,
-    f: abi::TaskFn,
-    world: Option<&mut dyn crate::v2::World>,
+    f: abi::scheduler::TaskFn,
+    world: Option<&mut dyn crate::api::World>,
 ) -> Status {
     let Some(plugin) = inner.plugin(task.plugin) else {
         return status::NOT_FOUND;
@@ -666,7 +629,12 @@ fn run_with(
 }
 
 /// Calls one of a task's functions with a context.
-fn call_task(plugin: &Plugin, task: &Task, f: abi::TaskFn, ctx: &mut CallCtx<'_, '_>) -> Status {
+fn call_task(
+    plugin: &Plugin,
+    task: &Task,
+    f: abi::scheduler::TaskFn,
+    ctx: &mut CallCtx<'_, '_>,
+) -> Status {
     plugin.call("a scheduled task", || {
         // SAFETY: the plugin's task and user data live until its drop function runs.
         unsafe { f(task.user.0, ctx.as_raw()) }
@@ -685,29 +653,29 @@ fn run_background(inner: &Inner, task: Task) {
     inner.tasks.finish(inner, task, Queue::Global, tick, ran);
 }
 
-/// The owner of a callback's context ([`v2::scheduler::Scheduler::current`]).
-pub(crate) fn current(ctx: &mut CallCtx<'_, '_>) -> v2::Owner {
-    let none = v2::Owner {
-        kind: v2::owner::GLOBAL,
-        world: v2::WorldHandle::NONE,
+/// The owner of a callback's context ([`abi::scheduler::Scheduler::current`]).
+pub(crate) fn current(ctx: &mut CallCtx<'_, '_>) -> abi::Owner {
+    let none = abi::Owner {
+        kind: abi::owner::GLOBAL,
+        world: abi::WorldHandle::NONE,
         pos: abi::BlockPos { x: 0, y: 0, z: 0 },
         entity: abi::Uuid::from_u128(0),
     };
     if let Some(world) = ctx.world.as_deref_mut() {
-        return v2::Owner {
-            kind: v2::owner::WORLD,
+        return abi::Owner {
+            kind: abi::owner::WORLD,
             world: world.handle(),
             ..none
         };
     }
     let kind = if ctx.worlds.is_some() {
-        v2::owner::EXCLUSIVE
+        abi::owner::EXCLUSIVE
     } else if IN_BACKGROUND.get() {
-        v2::owner::BACKGROUND
+        abi::owner::BACKGROUND
     } else {
-        v2::owner::GLOBAL
+        abi::owner::GLOBAL
     };
-    v2::Owner { kind, ..none }
+    abi::Owner { kind, ..none }
 }
 
 impl Inner {

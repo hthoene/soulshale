@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError, RwLock};
 
-use soulshale_abi::event;
+use soulshale_abi::events::event;
 
 /// What a viewer did that the viewer acts on.
 #[derive(Clone, Debug)]
@@ -131,7 +131,7 @@ impl Guard {
         });
     }
 
-    /// An event of the kinds since ABI 1.6: `true` when it was a viewer's (then it is
+    /// An event of the generic kinds: `true` when it was a viewer's (then it is
     /// cancelled where it can be and the plugins do not see it).
     pub(crate) fn event(&self, e: &mut soulshale_game::hooks::Event) -> bool {
         let player = match e.kind {
@@ -161,16 +161,17 @@ impl Guard {
             }
             event::INVENTORY_OPEN => {
                 // Only the viewer's own menus open.
-                e.cancelled = e.flags & soulshale_abi::menu_flag::PLUGIN == 0;
+                e.cancelled = e.flags & soulshale_abi::events::menu_flag::PLUGIN == 0;
                 return true;
             }
             event::INVENTORY_CLICK => {
-                if e.flags & soulshale_abi::menu_flag::PLUGIN != 0
+                if e.flags & soulshale_abi::events::menu_flag::PLUGIN != 0
                     && let Ok(slot) = usize::try_from(e.value)
                     && let Some(screen) = lock(&self.menus).get(&player).cloned()
                     && matches!(
                         e.cause,
-                        soulshale_abi::click::PICKUP | soulshale_abi::click::QUICK_MOVE
+                        soulshale_abi::events::click::PICKUP
+                            | soulshale_abi::events::click::QUICK_MOVE
                     )
                 {
                     lock(&self.actions).push(Action::Menu {
@@ -195,7 +196,8 @@ impl Guard {
         }
         if matches!(
             action,
-            soulshale_abi::interact::USE_ITEM | soulshale_abi::interact::USE_ON_BLOCK
+            soulshale_abi::events::interact::USE_ITEM
+                | soulshale_abi::events::interact::USE_ON_BLOCK
         ) {
             self.used(player, hand, item);
         }

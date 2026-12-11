@@ -1,5 +1,5 @@
 //! The raw layer: one function per function of every interface of the ABI, generated from its
-//! definition ([`soulshale_abi::v2`]). Each takes Rust types, fills in the calling plugin and
+//! definition ([`soulshale_abi`]). Each takes Rust types, fills in the calling plugin and
 //! turns failures into [`Error`]s with the host's message; the documentation of each is the
 //! definition's.
 //!
@@ -12,7 +12,7 @@ use std::mem::MaybeUninit;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::OnceLock;
 
-use soulshale_abi::v2::{self as abi, ByteSink, Bytes, ListSink, PluginId, Status, StrBuf, status};
+use soulshale_abi::{self as abi, ByteSink, Bytes, ListSink, PluginId, Status, StrBuf, status};
 
 use crate::error::{Error, ErrorCode, Result, check};
 

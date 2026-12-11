@@ -1,7 +1,7 @@
-//! Dialogs for plugins (`soulshale.players` 2.2 `show_dialog` / `clear_dialog`), as
+//! Dialogs for plugins (`soulshale.players` 1.2 `show_dialog` / `clear_dialog`), as
 //! `/dialog show` and `/dialog clear` send them.
 
-use soulshale_plugin_host::v2::{Error, Result};
+use soulshale_plugin_host::api::{Error, Result};
 use soulshale_protocol::packets::play::clientbound::{ClearDialog, DialogRef, ShowDialog};
 use soulshale_protocol::types::Nbt;
 

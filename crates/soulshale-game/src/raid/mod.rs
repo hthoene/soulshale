@@ -14,7 +14,7 @@ mod events;
 pub mod siege;
 mod snapshot;
 
-use soulshale_abi::v2::events::raid_stop_reason;
+use soulshale_abi::events::raid_stop_reason;
 use soulshale_base::random::{LegacyRandom, RandomSource};
 use soulshale_base::{BlockPos, SectionPos, Vec3};
 use soulshale_chunk::HeightmapKind;

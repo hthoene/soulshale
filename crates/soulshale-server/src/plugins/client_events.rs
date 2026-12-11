@@ -1,9 +1,9 @@
-//! The plugins' say on connections and commands (`soulshale.events` 2.3): where a joining
+//! The plugins' say on connections and commands (`soulshale.events` 1.3): where a joining
 //! player appears, closed connections, console and RCON commands, unknown commands.
 
 use std::borrow::Cow;
 
-use soulshale_abi::v2::events::event as v2;
+use soulshale_abi::events::event;
 use soulshale_base::Vec3;
 use soulshale_plugin_host::{GameEvent, Location, NewText};
 use soulshale_protocol::text::Component;
@@ -20,7 +20,7 @@ use crate::world::WorldId;
 /// player, the exact landing place of a new one.
 pub(crate) fn spawn_location(global: &Global, arrival: &mut Arrival) {
     let host = &global.plugins;
-    if !host.wants(v2::PLAYER_SPAWN_LOCATION) {
+    if !host.wants(event::PLAYER_SPAWN_LOCATION) {
         return;
     }
     let (world, pos, yaw, pitch) = if let Some(s) = &arrival.saved {
@@ -38,7 +38,7 @@ pub(crate) fn spawn_location(global: &Global, arrival: &mut Arrival) {
     };
     let name = arrival.profile.name.clone();
     let mut ev = GameEvent {
-        kind: v2::PLAYER_SPAWN_LOCATION,
+        kind: event::PLAYER_SPAWN_LOCATION,
         entity: arrival.uuid,
         entity_type: "minecraft:player",
         key: &name,
@@ -83,11 +83,11 @@ pub(crate) fn spawn_location(global: &Global, arrival: &mut Arrival) {
 /// gone from the player list.
 pub(crate) fn connection_close(global: &Global, entry: &PlayerEntry) {
     let host = &global.plugins;
-    if !host.wants(v2::PLAYER_CONNECTION_CLOSE) {
+    if !host.wants(event::PLAYER_CONNECTION_CLOSE) {
         return;
     }
     let mut ev = GameEvent {
-        kind: v2::PLAYER_CONNECTION_CLOSE,
+        kind: event::PLAYER_CONNECTION_CLOSE,
         entity: entry.uuid.0,
         entity_type: "minecraft:player",
         key: &entry.name,
@@ -106,11 +106,11 @@ pub(crate) fn server_command<'a>(
     command: &'a str,
 ) -> Option<Cow<'a, str>> {
     let host = &global.plugins;
-    if !host.wants(v2::SERVER_COMMAND) {
+    if !host.wants(event::SERVER_COMMAND) {
         return Some(Cow::Borrowed(command));
     }
     let mut ev = GameEvent {
-        kind: v2::SERVER_COMMAND,
+        kind: event::SERVER_COMMAND,
         cause: sender,
         key: address,
         text: command,
@@ -147,12 +147,12 @@ pub(crate) fn unknown_command(
     message: &Component,
 ) -> UnknownCommandMessage {
     let host = &global.plugins;
-    if !host.wants(v2::UNKNOWN_COMMAND) {
+    if !host.wants(event::UNKNOWN_COMMAND) {
         return UnknownCommandMessage::Vanilla;
     }
     let json = message.to_json_string();
     let mut ev = GameEvent {
-        kind: v2::UNKNOWN_COMMAND,
+        kind: event::UNKNOWN_COMMAND,
         entity: player.unwrap_or(0),
         entity_type: "minecraft:player",
         key: command,

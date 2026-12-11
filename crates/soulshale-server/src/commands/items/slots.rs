@@ -20,7 +20,7 @@ use soulshale_world::entity::EntityId;
 
 /// A slot of an entity (`SlotProvider.getSlot`): player inventory indices 0–42, the ender
 /// chest, the cursor, the crafting grid, or the stack of an item entity.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EntitySlot {
     Inventory(usize),
     EnderChest(usize),

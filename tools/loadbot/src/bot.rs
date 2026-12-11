@@ -9,8 +9,9 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use soulshale_data::entity::ENTITY_TYPES;
+use soulshale_protocol::Decode;
 use soulshale_protocol::codec::{Encode, Reader, write_str, write_varint};
-use soulshale_protocol::frame::{FrameDecoder, FrameEncoder};
+use soulshale_protocol::frame::{FrameDecoder, FrameEncoder, RawFrame};
 use soulshale_protocol::ids;
 use soulshale_protocol::packets::common::ClientInfo;
 use soulshale_protocol::packets::configuration::serverbound as csb;
@@ -31,12 +32,14 @@ use soulshale_protocol::packets::play::serverbound::{
 use soulshale_protocol::sets::{ClientboundConfiguration, ClientboundLogin};
 use soulshale_protocol::text::Component;
 use soulshale_protocol::types::{BlockPos, Uuid};
-use soulshale_protocol::{Decode, Packet, State};
-use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 use tokio::sync::{OwnedSemaphorePermit, watch};
 
 use crate::{Cheat, Config, Metrics, Movement};
+
+mod io;
+
+use io::Inflater;
 
 /// Walking speed in blocks per tick (Vanilla's 4.317 blocks per second).
 const WALK_SPEED: f64 = 4.317 / 20.0;
@@ -54,8 +57,6 @@ const PROBE_INTERVAL: Duration = Duration::from_secs(5);
 const NEAR: i32 = 2;
 /// Speed of the flight to the spread point in blocks per second (boat on blue ice).
 const SPREAD_SPEED: f64 = 72.7;
-/// Bytes read per `read` call.
-const READ_CHUNK: usize = 16 * 1024;
 /// Id of the `MOTION_BLOCKING` heightmap in `level_chunk_with_light`.
 const MOTION_BLOCKING: i32 = 4;
 /// Lowest block y of the overworld, the base of the heightmap values (load tests run there).
@@ -697,12 +698,14 @@ impl Bot {
                     let (old_x, old_z) = (*x, *z);
                     *x -= rad.sin() * speed;
                     *z += rad.cos() * speed;
-                    if movement == Movement::Survival
+                    if matches!(movement, Movement::Random | Movement::Survival)
                         && let Some(new) = ground_at(&ground, *x, *z)
                         && (new > *y + MAX_CLIMB || new < *y - MAX_DROP || new > *y + 1e-6)
                     {
                         // Walls and cliffs turn the bot around; a step up is climbed first,
-                        // straight up, then walked onto.
+                        // straight up, then walked onto. A walker that jumped onto tree tops or
+                        // dropped off cliffs in one move would be set back by every server
+                        // ("moved too quickly"), and Vanilla logs each setback on its main thread.
                         *x = old_x;
                         *z = old_z;
                         if new > *y + MAX_CLIMB || new < *y - MAX_DROP {
@@ -1112,100 +1115,11 @@ pub(crate) struct Conn {
     decoder: FrameDecoder,
     encoder: FrameEncoder,
     out: Vec<u8>,
+    inflater: Inflater,
     metrics: Arc<Metrics>,
 }
 
 impl Conn {
-    fn new(stream: TcpStream, metrics: Arc<Metrics>) -> Self {
-        let mut decoder = FrameDecoder::new();
-        decoder.set_limits(State::Play.limits());
-        Self {
-            stream,
-            decoder,
-            encoder: FrameEncoder::new(),
-            out: Vec::new(),
-            metrics,
-        }
-    }
-
-    pub(crate) fn queue<P: Packet>(&mut self, packet: &P) -> BotResult<()> {
-        self.encoder
-            .packet(packet, &mut self.out)
-            .map_err(|e| format!("encode {}: {e}", P::NAME))?;
-        self.metrics.packets_out.fetch_add(1, Ordering::Relaxed);
-        Ok(())
-    }
-
-    pub(crate) fn queue_body(&mut self, body: &[u8]) -> BotResult<()> {
-        self.encoder
-            .body(body, &mut self.out)
-            .map_err(|e| format!("encode: {e}"))?;
-        self.metrics.packets_out.fetch_add(1, Ordering::Relaxed);
-        Ok(())
-    }
-
-    async fn flush(&mut self) -> BotResult<()> {
-        if self.out.is_empty() {
-            return Ok(());
-        }
-        self.stream
-            .write_all(&self.out)
-            .await
-            .map_err(|e| format!("write: {e}"))?;
-        self.metrics
-            .bytes_out
-            .fetch_add(self.out.len() as u64, Ordering::Relaxed);
-        self.out.clear();
-        Ok(())
-    }
-
-    /// Reads what the socket has without waiting.
-    fn fill(&mut self) -> BotResult<()> {
-        loop {
-            let spare = self.decoder.spare(READ_CHUNK);
-            match self.stream.try_read(spare) {
-                Ok(0) => {
-                    self.decoder.commit(READ_CHUNK, 0);
-                    return Err("connection closed".into());
-                }
-                Ok(n) => {
-                    self.decoder.commit(READ_CHUNK, n);
-                    self.metrics.bytes_in.fetch_add(n as u64, Ordering::Relaxed);
-                    if n < READ_CHUNK {
-                        return Ok(());
-                    }
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    self.decoder.commit(READ_CHUNK, 0);
-                    return Ok(());
-                }
-                Err(e) => {
-                    self.decoder.commit(READ_CHUNK, 0);
-                    return Err(format!("read: {e}"));
-                }
-            }
-        }
-    }
-
-    /// The next frame, waiting for the socket if needed (login and configuration only).
-    async fn next_frame(&mut self) -> BotResult<Vec<u8>> {
-        loop {
-            if let Some(frame) = self
-                .decoder
-                .next_frame()
-                .map_err(|e| format!("frame: {e}"))?
-            {
-                self.metrics.packets_in.fetch_add(1, Ordering::Relaxed);
-                return Ok(frame.to_vec());
-            }
-            self.stream
-                .readable()
-                .await
-                .map_err(|e| format!("read: {e}"))?;
-            self.fill()?;
-        }
-    }
-
     /// Handshake, login (offline mode) and configuration; ends in the play state.
     async fn login(&mut self, name: &str, config: &Config) -> BotResult<()> {
         self.queue(&Intention {
@@ -1337,7 +1251,14 @@ impl Conn {
         packets: &mut u64,
     ) -> Result<(), soulshale_protocol::Error> {
         use ids::play::clientbound as id;
-        while let Some(frame) = self.decoder.next_frame()? {
+        loop {
+            let frame = match self.decoder.next_raw()? {
+                None => break,
+                Some(RawFrame::Packet(packet)) => packet,
+                Some(RawFrame::Compressed { zlib, data_len, .. }) => {
+                    self.inflater.packet(zlib, data_len)?
+                }
+            };
             *packets += 1;
             let mut r = Reader::new(frame);
             let action = match r.varint()? {

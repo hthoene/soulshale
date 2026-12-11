@@ -319,7 +319,7 @@ pub fn ready(
     entry: BlockPos,
     at: Vec3,
 ) -> bool {
-    let slot = soulshale_abi::host_slot::ENTITY_PORTAL_READY;
+    let slot = soulshale_abi::events::event::ENTITY_PORTAL_READY;
     kind != PortalKind::Nether || portal_event(hooks, world, slot, entity, kind, entry, at)
 }
 
@@ -334,7 +334,7 @@ pub fn entered(
     portals: &mut crate::survival::blocks::InsidePortals,
 ) {
     crate::gameplay_actions::veto_portals(hooks, world, entity, "minecraft:player", portals);
-    let slot = soulshale_abi::host_slot::ENTITY_PORTAL_ENTER;
+    let slot = soulshale_abi::events::event::ENTITY_PORTAL_ENTER;
     if !hooks.wants(slot) {
         return;
     }
@@ -406,7 +406,7 @@ pub fn enter_portals(level: &Level, ents: &mut Entities, id: EntityId, taken: &m
             && entity_portal_event(
                 level,
                 ents,
-                soulshale_abi::host_slot::ENTITY_PORTAL_ENTER,
+                soulshale_abi::events::event::ENTITY_PORTAL_ENTER,
                 id,
                 kind,
                 pos,
@@ -432,7 +432,7 @@ pub fn enter_portals(level: &Level, ents: &mut Entities, id: EntityId, taken: &m
         || !entity_portal_event(
             level,
             ents,
-            soulshale_abi::host_slot::ENTITY_PORTAL_ENTER,
+            soulshale_abi::events::event::ENTITY_PORTAL_ENTER,
             id,
             PortalKind::Gateway,
             pos,
@@ -519,7 +519,7 @@ pub fn tick_portal(
         && !entity_portal_event(
             level,
             ents,
-            soulshale_abi::host_slot::ENTITY_PORTAL_READY,
+            soulshale_abi::events::event::ENTITY_PORTAL_READY,
             id,
             kind,
             entry,
@@ -1030,11 +1030,11 @@ pub fn create_portal_by(
             )
         }
     };
-    if let Some(hooks) = level.hooks_for(soulshale_abi::event::PORTAL_CREATE) {
+    if let Some(hooks) = level.hooks_for(soulshale_abi::events::event::PORTAL_CREATE) {
         let mut ev = crate::hooks::Event {
             pos: corner,
             entity,
-            ..crate::hooks::Event::new(soulshale_abi::event::PORTAL_CREATE)
+            ..crate::hooks::Event::new(soulshale_abi::events::event::PORTAL_CREATE)
         };
         hooks.event(crate::hooks::HookWorld::of(level), &mut ev);
         if ev.cancelled {

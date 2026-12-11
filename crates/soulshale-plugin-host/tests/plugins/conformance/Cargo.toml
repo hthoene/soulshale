@@ -1,0 +1,22 @@
+[package]
+name = "soulshale-conformance"
+description = "Test plugin: calls every function of every interface of the plugin ABI through the C ABI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+soulshale-abi.workspace = true
+
+[build-dependencies]
+
+[lints]
+workspace = true

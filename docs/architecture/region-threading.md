@@ -90,7 +90,7 @@ These rules hold for this mode now and for any later extension of it:
   vehicles, falling blocks, TNT and the mobs the predicate keeps out) ticks in the serial walk
   afterwards. The result does not depend on the number of threads (test `zone_identity`).
 - **Plugins:** the entity phase runs per tile only while every plugin with an event handler is
-  region-safe (`plugin_flag::REGION_SAFE`, ABI 2.1; the SDK's `Plugin::REGION_SAFE`); otherwise
+  region-safe (`plugin_flag::REGION_SAFE`, ABI 1.1; the SDK's `Plugin::REGION_SAFE`); otherwise
   it runs serially. Plugins are never refused.
 - Tile mode stays opt-in and off in the `vanilla` profile.
 

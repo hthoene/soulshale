@@ -542,7 +542,7 @@ fn fire_charge(ctx: &mut PlayContext<'_>, click: Click) -> Used {
     if !crate::block::hook_events::may_ignite(
         level,
         target,
-        soulshale_abi::ignite_cause::FIREBALL,
+        soulshale_abi::events::ignite_cause::FIREBALL,
         uuid,
         uuid,
     ) {

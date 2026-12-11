@@ -1,9 +1,9 @@
-//! `soulshale.maps` for plugins (ABI 2): the server's map data by id, for Bukkit's `MapView`
+//! `soulshale.maps` for plugins: the server's map data by id, for Bukkit's `MapView`
 //! and its renderers.
 
-use soulshale_abi::v2::maps::{MapInfo, map_flag, map_limits};
-use soulshale_abi::v2::{Key, Uuid};
-use soulshale_plugin_host::v2::{Caller, Error, MapsGlobal, Result, keys};
+use soulshale_abi::maps::{MapInfo, map_flag, map_limits};
+use soulshale_abi::{Key, Uuid};
+use soulshale_plugin_host::api::{Caller, Error, MapsGlobal, Result, keys};
 
 use super::Services;
 
@@ -14,7 +14,7 @@ impl Services {
         Ok(std::sync::Arc::clone(&global.level.maps))
     }
 
-    /// Runs `f` on map `id`; [`soulshale_abi::v2::status::NOT_FOUND`] without map data.
+    /// Runs `f` on map `id`; [`soulshale_abi::status::NOT_FOUND`] without map data.
     fn with_map<R>(
         &self,
         id: i32,

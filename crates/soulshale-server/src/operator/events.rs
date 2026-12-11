@@ -1,7 +1,7 @@
 //! The operator tools' plugin events (events 2.9), fired on the global owner. Without
 //! subscribers each costs one mask test.
 
-use soulshale_abi::host_slot as slot;
+use soulshale_abi::events::event as slot;
 use soulshale_plugin_host::GameEvent;
 
 use crate::global::Global;

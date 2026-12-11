@@ -99,7 +99,7 @@ fn revive_statue(level: &mut Level, state: BlockState, pos: BlockPos) {
         rot,
         golem,
     );
-    level.spawned(id, soulshale_abi::spawn_reason::TRIGGERED, 0);
+    level.spawned(id, soulshale_abi::events::spawn_reason::TRIGGERED, 0);
 }
 
 /// The plant of a flower pot (`FlowerPotBlock.potted`), `None` for the empty pot.
@@ -215,19 +215,19 @@ pub(super) fn shear_block_event(
     stack: &ItemStack,
     drops: Vec<ItemStack>,
 ) -> Option<Vec<ItemStack>> {
-    let Some(ev) =
-        super::hook_events::fire(level, soulshale_abi::host_slot::PLAYER_SHEAR_BLOCK, || {
-            crate::hooks::Event {
-                pos,
-                state: Some(state),
-                player: super::hook_events::uuid(level, Some(ctx.player)),
-                other_item: crate::hooks::item_snbt(stack),
-                item: crate::hooks::items_snbt(&drops),
-                cause: u32::from(!ctx.main_hand),
-                ..crate::hooks::Event::default()
-            }
-        })
-    else {
+    let Some(ev) = super::hook_events::fire(
+        level,
+        soulshale_abi::events::event::PLAYER_SHEAR_BLOCK,
+        || crate::hooks::Event {
+            pos,
+            state: Some(state),
+            player: super::hook_events::uuid(level, Some(ctx.player)),
+            other_item: crate::hooks::item_snbt(stack),
+            item: crate::hooks::items_snbt(&drops),
+            cause: u32::from(!ctx.main_hand),
+            ..crate::hooks::Event::default()
+        },
+    ) else {
         return Some(drops);
     };
     if ev.cancelled {

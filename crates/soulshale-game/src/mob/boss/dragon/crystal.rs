@@ -128,7 +128,12 @@ pub fn spawn_crystal(
         y_head_rot: y_rot,
     };
     let id = ents.spawn_special(new, SpecialData::EndCrystal(Box::new(crystal)));
-    ents.spawned(Some(level), id, soulshale_abi::spawn_reason::DEFAULT, 0);
+    ents.spawned(
+        Some(level),
+        id,
+        soulshale_abi::events::spawn_reason::DEFAULT,
+        0,
+    );
     id
 }
 

@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use super::ReadWorld;
-use soulshale_abi::{self as abi, event, status};
+use soulshale_abi::{self as abi, events::event, status};
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_game::entities::Entities;
 use soulshale_game::hooks::{GoalAction, GoalMob, HookWorld, PluginGoal as GamePluginGoal};
@@ -69,7 +69,7 @@ pub(super) fn set_mob_target(
         &mut level.entities,
         id,
         target,
-        abi::target_reason::PLUGIN,
+        abi::events::target_reason::PLUGIN,
     ) {
         Ok(())
     } else {
@@ -206,7 +206,7 @@ pub(super) fn with_mob<R>(
 #[derive(Debug)]
 struct GoalAdapter {
     goal: PluginGoal,
-    world: soulshale_abi::v2::WorldHandle,
+    world: soulshale_abi::WorldHandle,
     /// The key it is listed with.
     key: &'static str,
     /// The item stacks plugins hold (for the view of a goal with a context).
@@ -214,14 +214,14 @@ struct GoalAdapter {
 }
 
 impl GoalAdapter {
-    fn view(&self, m: &GoalMob) -> soulshale_abi::v2::ai::GoalMob {
+    fn view(&self, m: &GoalMob) -> soulshale_abi::ai::GoalMob {
         let vec = |p: [f64; 3]| abi::Vec3 {
             x: p[0],
             y: p[1],
             z: p[2],
         };
-        soulshale_abi::v2::ai::GoalMob {
-            size: abi::size_of::<soulshale_abi::v2::ai::GoalMob>(),
+        soulshale_abi::ai::GoalMob {
+            size: abi::size_of::<soulshale_abi::ai::GoalMob>(),
             mob: abi::Uuid::from_u128(m.mob),
             world: self.world,
             pos: vec(m.pos),
@@ -240,7 +240,7 @@ impl GoalAdapter {
     fn call<R>(
         &self,
         t: &mut Tick<'_, '_>,
-        f: impl FnOnce(Option<&mut dyn soulshale_plugin_host::v2::World>) -> R,
+        f: impl FnOnce(Option<&mut dyn soulshale_plugin_host::api::World>) -> R,
     ) -> R {
         if !self.goal.has_context() {
             return f(None);
@@ -314,11 +314,11 @@ fn runs_goals(kind: Kind) -> bool {
 /// `GoalSelector.addGoal` of a plugin goal (after the mob's Vanilla goals): `UNSUPPORTED` for
 /// a mob without a goal selector, `ERROR` when its selector is full.
 pub(super) fn add_goal(w: &mut PluginWorld<'_>, mob: u128, goal: PluginGoal) -> Result<u64> {
-    let world = soulshale_plugin_host::v2::Owned::handle(w);
+    let world = soulshale_plugin_host::api::Owned::handle(w);
     let stacks = Arc::clone(&w.1.item_stacks);
     let key = goal
         .key()
-        .and_then(soulshale_plugin_host::v2::keys::name)
+        .and_then(soulshale_plugin_host::api::keys::name)
         .unwrap_or("soulshale:plugin");
     let entities = w.0.entities_mut();
     let id = mob_id(entities, mob)?;
@@ -385,7 +385,7 @@ pub(super) fn goals(w: &impl ReadWorld, mob: u128) -> Result<Vec<plugin::GoalEnt
 
 /// A path's points with their `path_point` marks.
 pub(super) fn points(path: &soulshale_game::mob::path::Path) -> Vec<(BlockPos, u32)> {
-    use soulshale_abi::v2::ai::path_point;
+    use soulshale_abi::ai::path_point;
     let reaches = if path.reached { path_point::REACHES } else { 0 };
     path.nodes
         .iter()
@@ -426,7 +426,7 @@ pub(super) fn find_path(
 
 /// The `nav_flag` bits of a mob's navigation.
 pub(super) fn nav_flags(w: &impl ReadWorld, mob: u128) -> Result<u32> {
-    use soulshale_abi::v2::ai::nav_flag;
+    use soulshale_abi::ai::nav_flag;
     let entities = w.entities()?;
     let id = mob_id(entities, mob)?;
     let nav = &entities.mob(id).ok_or(status::NOT_FOUND)?.nav;
@@ -437,7 +437,7 @@ pub(super) fn nav_flags(w: &impl ReadWorld, mob: u128) -> Result<u32> {
 
 /// Sets the `nav_flag` bits of a mob's navigation.
 pub(super) fn set_nav_flags(w: &mut impl MobAccess, mob: u128, flags: u32) -> Result<()> {
-    use soulshale_abi::v2::ai::nav_flag;
+    use soulshale_abi::ai::nav_flag;
     with_mob(w, mob, |t| {
         let nav = &mut t.mob().nav;
         nav.can_open_doors = flags & nav_flag::OPEN_DOORS != 0;
@@ -498,7 +498,7 @@ pub(super) fn set_target_in_goal(
             t.ents,
             t.id,
             target,
-            abi::target_reason::PLUGIN,
+            abi::events::target_reason::PLUGIN,
         ) {
             Ok(())
         } else {

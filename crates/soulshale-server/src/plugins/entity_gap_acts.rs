@@ -5,9 +5,9 @@
 //! shown anew after a change and whether a living entity can use an equipment slot. Each runs
 //! the game's own code path.
 
+use soulshale_abi::entities::{ActionSpec, entity_action as action};
 use soulshale_abi::status;
-use soulshale_abi::v2::entities::{ActionSpec, entity_action as action};
-use soulshale_abi::v2::{Str, Uuid, Value, Vec3, key, value_tag};
+use soulshale_abi::{Str, Uuid, Value, Vec3, key, value_tag};
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Vec3 as GameVec3};
 use soulshale_game::entities::Entities;
@@ -264,9 +264,14 @@ fn release_shoulder(
                 if let Some(mut e) = ents.store.get_mut(new) {
                     e.set_velocity(loaded.velocity);
                 }
-                ents.spawned(level, new, soulshale_abi::spawn_reason::DEFAULT, owner)
-                    .then(|| ents.store.get(new).map(|e| e.uuid()))
-                    .flatten()
+                ents.spawned(
+                    level,
+                    new,
+                    soulshale_abi::events::spawn_reason::DEFAULT,
+                    owner,
+                )
+                .then(|| ents.store.get(new).map(|e| e.uuid()))
+                .flatten()
             });
     set_side(w.0.entities_mut(), id, left, soulshale_nbt::Compound::new());
     Ok(uuid(new.unwrap_or(0)))

@@ -55,9 +55,7 @@ pub(super) fn item_damage_event(
         || original <= 0
         || stack.is_empty()
         || !item::is_damageable(stack)
-        || !ctx
-            .hooks
-            .wants(soulshale_abi::v2::events::event::ITEM_DAMAGE)
+        || !ctx.hooks.wants(soulshale_abi::events::event::ITEM_DAMAGE)
     {
         return damage;
     }
@@ -72,7 +70,7 @@ pub(super) fn break_event_stack(
     stack: &ItemStack,
 ) -> Option<ItemStack> {
     hooks
-        .wants(soulshale_abi::v2::events::event::ITEM_BREAK)
+        .wants(soulshale_abi::events::event::ITEM_BREAK)
         .then(|| stack.clone())
 }
 

@@ -1,11 +1,11 @@
 //! Worlds 2.10: whether a world is hardcore, its points of interest, its clocks and the
 //! structures at a block.
 
-use soulshale_abi::v2::worlds::{ClockInfo, PoiHit, poi_occupancy, query_limits};
-use soulshale_abi::v2::{BlockPos as AbiPos, Key, Value, status};
+use soulshale_abi::worlds::{ClockInfo, PoiHit, poi_occupancy, query_limits};
+use soulshale_abi::{BlockPos as AbiPos, Key, Value, status};
 use soulshale_game::level::Level;
 use soulshale_game::poi::Occupancy;
-use soulshale_plugin_host::v2::{Error, Result, keys};
+use soulshale_plugin_host::api::{Error, Result, keys};
 
 use super::PluginWorld;
 use super::entity_gaps::{boolean, flag};
@@ -83,7 +83,7 @@ pub(super) fn clock(global: &Global, clock: Key) -> Result<ClockInfo> {
         .get(index)
         .ok_or_else(|| Error::not_found("no such world clock"))?;
     Ok(ClockInfo {
-        size: soulshale_plugin_host::v2::table_size::<ClockInfo>(),
+        size: soulshale_abi::size_of::<ClockInfo>(),
         total_ticks: c.total_ticks,
         rate: c.rate,
         paused: u32::from(c.paused),

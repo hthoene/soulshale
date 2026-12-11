@@ -15,7 +15,7 @@ use crate::feature::{
     BlockPredicate, BlockStateProvider, FeatureContext, FeatureParser, FeatureType, field,
     float_field, int_field,
 };
-use crate::mth::{math_cos, math_sin};
+use soulshale_base::jmath::{cos as math_cos, sin as math_sin};
 
 /// `Direction.Plane.HORIZONTAL`.
 const HORIZONTAL: [Direction; 4] = [

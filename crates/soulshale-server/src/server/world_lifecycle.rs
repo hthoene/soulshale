@@ -24,7 +24,7 @@ impl Server {
         Ok(id)
     }
 
-    /// [`Server::open_world`] without its [`soulshale_abi::event::WORLD_LOAD`] (a loaded world
+    /// [`Server::open_world`] without its [`soulshale_abi::events::event::WORLD_LOAD`] (a loaded world
     /// is returned as it is).
     pub(crate) fn open_world_unannounced(
         &mut self,
@@ -227,7 +227,7 @@ impl Server {
         Ok(id)
     }
 
-    /// Tells plugins that an extra world was loaded ([`soulshale_abi::event::WORLD_LOAD`]).
+    /// Tells plugins that an extra world was loaded ([`soulshale_abi::events::event::WORLD_LOAD`]).
     pub(crate) fn announce_world(&self, id: WorldId) {
         let dims = &self.global.dimensions;
         let (Some(key), Some(name)) = (dims.name(id), dims.folder(id)) else {
@@ -236,7 +236,7 @@ impl Server {
         let mut ev = soulshale_game::hooks::Event {
             key: key.to_owned(),
             text: name.to_owned(),
-            ..soulshale_game::hooks::Event::new(soulshale_abi::event::WORLD_LOAD)
+            ..soulshale_game::hooks::Event::new(soulshale_abi::events::event::WORLD_LOAD)
         };
         crate::plugins::Hooks::of_world(&self.global, id).event(&mut ev);
     }
@@ -396,7 +396,7 @@ impl Server {
             key: key.clone(),
             text: name.clone(),
             flags: u32::from(save),
-            ..soulshale_game::hooks::Event::new(soulshale_abi::event::WORLD_UNLOAD)
+            ..soulshale_game::hooks::Event::new(soulshale_abi::events::event::WORLD_UNLOAD)
         };
         crate::plugins::Hooks::of_world(&self.global, id).event(&mut ev);
         if ev.cancelled {

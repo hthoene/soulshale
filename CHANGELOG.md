@@ -3,6 +3,164 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## 0.1.0-beta.25
+
+### Plugins
+
+- Bukkit layer 0.1.30. Plugins built for older Paper versions keep working where Paper 26.3
+  changed a method's signature: their calls are redirected when they load (for example the slime
+  events, damage type tags and older Adventure chat methods). This ends the error flood with
+  PlotSquared when slimes move.
+- `Vex.getOwner()` and `LightningStrike.spigot()` work.
+- Plugins can read blocks around a mob in the events of its own movement (for example PlotSquared's
+  slime handler) instead of failing with "not allowed from this thread".
+- An error that repeats on every event is logged once in full, then summarised.
+- When the Java runtime of the plugins ends the process, a line in the log says so, and its crash
+  report goes to `logs/`.
+
+### Installation
+
+- The server jar comes per system as well: `soulshale-<version>-mc<mc>-<os>-<arch>.jar` (for
+  example `…-linux-x86_64.jar`, 26 MB) holds only that system's programs. The jar for every
+  system stays and shrinks from 176 MB to 83 MB: the programs are packed with xz. The first start
+  of a release unpacks them in about two seconds; a jar for another system names the one to
+  download.
+
+## 0.1.0-beta.24
+
+### Installation
+
+- New: `soulshale-<version>-mc<mc>.jar` for hosts that only start a server jar. Start it like any
+  server jar (`java -jar soulshale-….jar`); it unpacks the Soulshale program for the machine,
+  checks it and runs it, passing the console through.
+- When the Java that starts the jar is new enough for the Bukkit layer, plugins use it, so no
+  second Java runtime is downloaded.
+
+### Build
+
+- Release and CI builds fetch Vanilla data once per run and retry downloads for several minutes,
+  with a mirror for Maven artifacts, so a short rate limit no longer fails a build.
+
+## 0.1.0-beta.23
+
+### Plugins
+
+- Bukkit layer 0.1.29: plugins that ask whether a block can be used or has collision
+  (`Material.isInteractable`, `hasCollision`), for example PlotSquared, no longer fail to start
+  with "needs a newer server". Error messages of the layer now name the right interface versions.
+
+## 0.1.0-beta.22
+
+### Performance and memory
+
+- Small servers with one fast core (for example a 1-CPU VPS) free their world generators and
+  unused program memory again while idle, so an empty server needs clearly less RAM. Slow cores
+  such as a Raspberry Pi keep them, as before, to avoid slow restarts of generation.
+- On machines with fewer than two cores, network sending now waits until the end of the tick
+  instead of interrupting it, which removes the occasional long ticks. Machines with two or more
+  cores are unchanged.
+
+### Fixes
+
+- The changelog of 0.1.0-beta.21 named the wrong values for `performance.memory.huge-pages`: they
+  are `auto`, `system` and `off`.
+
+## 0.1.0-beta.21
+
+### Performance and memory
+
+- Idle servers on hosts with transparent huge pages set to `always` (the default of several
+  server distributions) no longer grow to well over 100 MiB: Soulshale turns huge pages off for
+  itself on small memory budgets and while idle, without any speed loss. The new setting
+  `performance.memory.huge-pages` (`auto`, `always`, `never`) overrides the choice.
+- `soulshale memory` breaks the remaining memory down into program, allocator reserve, world
+  generators, huge pages and other data.
+
+### Fixes
+
+- A scheduled restart or update now also runs while the empty server is paused.
+
+## 0.1.0-beta.20
+
+### Fixes
+
+- On machines with very little memory the view distance no longer jumps every few seconds
+  (which made the screen flicker): it is lowered once to what fits when memory stays short,
+  and raised again only after several calm minutes.
+- `/soul backup status` and the other backup outputs show times in readable units such as
+  "3 h 20 min", "2 days 4 h" or "3 weeks" instead of minutes only.
+
+## 0.1.0-beta.19
+
+### Server and plugins
+
+- The Bukkit layer 0.1.28, built for the single plugin API version 1.
+
+- The proxy has its own Docker image, `thoenehannes/soulshale-proxy`, with the same tags as the
+  server image; the proxy documentation shows a Compose setup with a proxy and two servers.
+  `soulshale-proxy --version` prints its version.
+
+- The native plugin API has one stable version, 1.x: the former 2.x API is now 1.x, with the
+  same interfaces, records and minor versions, and the old 1.x API is gone. Native plugins set
+  `api = "1.0"` in `plugin.toml` and build against the 1.0 SDK; plugins built for another major
+  version are refused at load.
+
+### Performance and memory
+
+- Small machines need less memory: below 384 MiB the server sizes world generation and its
+  workers from the memory limit, uses a single allocator arena, frees the Nether and End
+  generators after a minute without players, and can lower the view distance down to 2 under
+  memory pressure (and raise it again).
+- World generation uses correctly rounded math everywhere, so worlds are identical on every
+  system and closer to Vanilla; sin, cos and pow use the CPU's FMA instructions where present,
+  so generation is as fast as before.
+
+### Fixes
+
+- Players bounce on beds, slime blocks and shelf mushrooms like in Vanilla, and sprint jumps
+  push in the direction the player looks, so hunger matches Vanilla.
+- The first automatic backup is due one interval after the newest existing backup, so servers
+  that restart often still get their daily backup.
+
+## 0.1.0-beta.18
+
+### Server and plugins
+
+- The Bukkit layer 0.1.27.
+- More plugins run: SetSpawn, connect, BetterStructures, FokusAPI, Brutal Nightmare and Nilla.
+  FartherViewDistance and BetterView can send more chunks than the server's view distance.
+- Items, item meta and players saved by plugins are serialised under Paper's names again, and
+  items saved by older versions stay readable.
+- Plugins that send a player back into the configuration phase get the same events as on Paper.
+- Plugins see the server as "Soulshale - Paper-compatible".
+- Plugins can raise the TNT limit per tick of a world (`spigotConfig.maxTntTicksPerTick`), as
+  benchmark plugins do on Paper.
+- Plugins see all entities of a world, not only those near players, and replacing furnaces or
+  hoppers no longer drops their contents.
+- Plugins load chunks and read many blocks much faster.
+- The Bukkit layer picks Java's garbage collector and heap from the server's own cores and
+  memory limit: a faster collector on strong machines, the frugal one on small ones.
+- World generators and background tasks of plugins (such as Iris) run at normal priority, so
+  they are no longer slowed down by the server's own background work.
+- A console hint at start when a map plugin that reads region files itself (Pl3xMap, BlueMap,
+  squaremap, Dynmap, Chunky trim) runs on a world in Soulshale's own format, with how to switch
+  that world to Anvil.
+- Velocity modern forwarding passes skins through.
+
+### Performance
+
+- Many players spread over the world need less time per tick: random ticks, spawners and
+  natural spawning do less work on the main thread, with the same results.
+
+### Fixes
+
+- Mobs no longer attack players in creative or spectator mode.
+- Chunks next to freshly generated ones are treated as in Vanilla.
+- Bees draw their random numbers as in Vanilla.
+- Effects of tracked entities only go to players who can see them.
+- The setting `performance.chunks.overload-flyer-radius` is gone; fast flyers are handled
+  without it.
+
 ## 0.1.0-beta.17
 
 ### Server and plugins

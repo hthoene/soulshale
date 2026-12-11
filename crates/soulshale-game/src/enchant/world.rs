@@ -960,7 +960,7 @@ fn replace_at(
     // `ENTITY_BLOCK_FORM` (Bukkit's `EntityBlockFormEvent`, e.g. Frost Walker's ice).
     if !crate::block::hook_events::passes(
         level,
-        soulshale_abi::host_slot::ENTITY_BLOCK_FORM,
+        soulshale_abi::events::event::ENTITY_BLOCK_FORM,
         || crate::hooks::Event {
             pos,
             key: crate::block::hook_events::state_text(level.block(pos)),
@@ -1109,7 +1109,7 @@ fn apply_summon(level: &mut Level, a: &EnchantAction, summon: &Summon) -> Option
             level,
             a.pos,
             false,
-            soulshale_abi::v2::events::lightning_cause::TRIDENT,
+            soulshale_abi::events::lightning_cause::TRIDENT,
         ) {
             return None;
         }

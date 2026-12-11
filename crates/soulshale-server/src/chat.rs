@@ -123,7 +123,7 @@ fn chat(
 /// world, lent by the calling plugin's owner.
 pub(crate) fn plugin_chat(
     global: &Global,
-    world: &mut dyn soulshale_plugin_host::v2::World,
+    world: &mut dyn soulshale_plugin_host::api::World,
     name: &str,
     uuid: u128,
     text: &str,
@@ -141,7 +141,7 @@ pub(crate) fn plugin_chat(
 /// player's message; `false` when a plugin cancelled it.
 fn deliver(
     global: &Global,
-    world: Option<&mut dyn soulshale_plugin_host::v2::World>,
+    world: Option<&mut dyn soulshale_plugin_host::api::World>,
     name: &str,
     uuid: u128,
     mut message: ChatMessage,
@@ -150,7 +150,10 @@ fn deliver(
     // shown as its unsigned content (`PlayerChatMessage.withUnsignedContent`), the signature
     // stays. A whole line (a plugin's chat format) goes with the raw chat type, like Paper.
     let (mut chat_type, mut log_key) = (global.chat_types.chat, "chat.type.text");
-    if global.plugins.wants(soulshale_abi::event::PLAYER_CHAT) {
+    if global
+        .plugins
+        .wants(soulshale_abi::events::event::PLAYER_CHAT)
+    {
         let decision =
             global
                 .plugins

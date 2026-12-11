@@ -1,10 +1,10 @@
-//! Hook points of the vehicle, menu, crafting and container events of ABI 2 only
-//! (`soulshale.events` 2.5). The hooks name them by their ABI 2 kind and fill the generic
-//! [`Event`] as the plugin host's `inventory_v2` documents per kind. Each helper asks
+//! Hook points of the vehicle, menu, crafting and container events
+//! (`soulshale.events` 1.5). The hooks name them by their kind and fill the generic
+//! [`Event`] as the plugin host's `containers` documents per kind. Each helper asks
 //! [`GameHooks::wants`] first, so nothing is built while no plugin listens: on hot paths
 //! (vehicle ticks, hoppers) check `wants_*` (or `Level::hooks_for`) before gathering anything.
 
-use soulshale_abi::v2::events::event as v2;
+use soulshale_abi::events::event;
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_data::block::BlockState;
 
@@ -36,7 +36,7 @@ pub fn vehicle_create(
     vehicle_type: &str,
     player: u128,
 ) -> bool {
-    if !hooks.wants(v2::VEHICLE_CREATE) {
+    if !hooks.wants(event::VEHICLE_CREATE) {
         return true;
     }
     hooks.cancellable(
@@ -45,7 +45,7 @@ pub fn vehicle_create(
             entity: vehicle,
             entity_type: vehicle_type.to_owned(),
             player,
-            ..Event::new(v2::VEHICLE_CREATE)
+            ..Event::new(event::VEHICLE_CREATE)
         },
     )
 }
@@ -61,7 +61,7 @@ pub fn vehicle_damage(
     damage_type: &str,
     damage: f32,
 ) -> Option<f32> {
-    if !hooks.wants(v2::VEHICLE_DAMAGE) {
+    if !hooks.wants(event::VEHICLE_DAMAGE) {
         return Some(damage);
     }
     let mut ev = Event {
@@ -70,7 +70,7 @@ pub fn vehicle_damage(
         other: attacker,
         key: damage_type.to_owned(),
         amount: f64::from(damage),
-        ..Event::new(v2::VEHICLE_DAMAGE)
+        ..Event::new(event::VEHICLE_DAMAGE)
     };
     hooks.event(world, &mut ev);
     #[allow(clippy::cast_possible_truncation, reason = "damage is f32 in Vanilla")]
@@ -87,7 +87,7 @@ pub fn vehicle_destroy(
     attacker: u128,
     damage_type: &str,
 ) -> bool {
-    if !hooks.wants(v2::VEHICLE_DESTROY) {
+    if !hooks.wants(event::VEHICLE_DESTROY) {
         return true;
     }
     hooks.cancellable(
@@ -97,7 +97,7 @@ pub fn vehicle_destroy(
             entity_type: vehicle_type.to_owned(),
             other: attacker,
             key: damage_type.to_owned(),
-            ..Event::new(v2::VEHICLE_DESTROY)
+            ..Event::new(event::VEHICLE_DESTROY)
         },
     )
 }
@@ -112,7 +112,7 @@ pub fn vehicle_move(
     from: Place,
     to: Place,
 ) {
-    if !hooks.wants(v2::VEHICLE_MOVE) {
+    if !hooks.wants(event::VEHICLE_MOVE) {
         return;
     }
     let mut ev = Event {
@@ -120,7 +120,7 @@ pub fn vehicle_move(
         entity_type: vehicle_type.to_owned(),
         from,
         to,
-        ..Event::new(v2::VEHICLE_MOVE)
+        ..Event::new(event::VEHICLE_MOVE)
     };
     hooks.event(world, &mut ev);
 }
@@ -132,13 +132,13 @@ pub fn vehicle_update(
     vehicle: u128,
     vehicle_type: &str,
 ) {
-    if !hooks.wants(v2::VEHICLE_UPDATE) {
+    if !hooks.wants(event::VEHICLE_UPDATE) {
         return;
     }
     let mut ev = Event {
         entity: vehicle,
         entity_type: vehicle_type.to_owned(),
-        ..Event::new(v2::VEHICLE_UPDATE)
+        ..Event::new(event::VEHICLE_UPDATE)
     };
     hooks.event(world, &mut ev);
 }
@@ -152,7 +152,7 @@ pub fn vehicle_block_collision(
     pos: BlockPos,
     velocity: Vec3,
 ) {
-    if !hooks.wants(v2::VEHICLE_BLOCK_COLLISION) {
+    if !hooks.wants(event::VEHICLE_BLOCK_COLLISION) {
         return;
     }
     let mut ev = Event {
@@ -160,7 +160,7 @@ pub fn vehicle_block_collision(
         entity_type: vehicle_type.to_owned(),
         pos,
         to: Place::at(velocity),
-        ..Event::new(v2::VEHICLE_BLOCK_COLLISION)
+        ..Event::new(event::VEHICLE_BLOCK_COLLISION)
     };
     hooks.event(world, &mut ev);
 }
@@ -174,14 +174,14 @@ pub fn vehicle_entity_collision(
     vehicle_type: &str,
     entity: u128,
 ) -> Option<u32> {
-    if !hooks.wants(v2::VEHICLE_ENTITY_COLLISION) {
+    if !hooks.wants(event::VEHICLE_ENTITY_COLLISION) {
         return Some(0);
     }
     let mut ev = Event {
         entity: vehicle,
         entity_type: vehicle_type.to_owned(),
         other: entity,
-        ..Event::new(v2::VEHICLE_ENTITY_COLLISION)
+        ..Event::new(event::VEHICLE_ENTITY_COLLISION)
     };
     hooks.event(world, &mut ev);
     (!ev.cancelled).then_some(ev.flags)
@@ -228,7 +228,7 @@ pub fn campfire_cook(
     input: &ItemStack,
     result: ItemStack,
 ) -> Option<ItemStack> {
-    if !hooks.wants(v2::CAMPFIRE_COOK) {
+    if !hooks.wants(event::CAMPFIRE_COOK) {
         return Some(result);
     }
     let mut ev = Event {
@@ -236,7 +236,7 @@ pub fn campfire_cook(
         state: Some(state),
         other_item: item_snbt(input),
         item: item_snbt(&result),
-        ..Event::new(v2::CAMPFIRE_COOK)
+        ..Event::new(event::CAMPFIRE_COOK)
     };
     hooks.event(world, &mut ev);
     if ev.cancelled {
@@ -254,7 +254,7 @@ pub fn brewing_fuel(
     fuel: &ItemStack,
     power: i32,
 ) -> Option<(i32, bool)> {
-    if !hooks.wants(v2::BREWING_FUEL) {
+    if !hooks.wants(event::BREWING_FUEL) {
         return Some((power, true));
     }
     let mut ev = Event {
@@ -262,7 +262,7 @@ pub fn brewing_fuel(
         item: item_snbt(fuel),
         value: i64::from(power),
         flags: 1,
-        ..Event::new(v2::BREWING_FUEL)
+        ..Event::new(event::BREWING_FUEL)
     };
     hooks.event(world, &mut ev);
     (!ev.cancelled).then(|| (clamp_i32(ev.value).max(0), ev.flags & 1 != 0))
@@ -278,7 +278,7 @@ pub fn container_pickup(
     item_entity: u128,
     stack: &ItemStack,
 ) -> bool {
-    if !hooks.wants(v2::INVENTORY_PICKUP_ITEM) {
+    if !hooks.wants(event::INVENTORY_PICKUP_ITEM) {
         return true;
     }
     hooks.cancellable(
@@ -288,7 +288,7 @@ pub fn container_pickup(
             other: item_entity,
             from: Place::at(at),
             item: item_snbt(stack),
-            ..Event::new(v2::INVENTORY_PICKUP_ITEM)
+            ..Event::new(event::INVENTORY_PICKUP_ITEM)
         },
     )
 }
@@ -304,8 +304,8 @@ pub fn hopper_search(
     destination: bool,
     found: bool,
 ) -> (BlockPos, bool) {
-    use soulshale_abi::v2::events::hopper_search as f;
-    if !hooks.wants(v2::HOPPER_SEARCH) {
+    use soulshale_abi::events::hopper_search as f;
+    if !hooks.wants(event::HOPPER_SEARCH) {
         return (search, found);
     }
     let flags = if destination { f::DESTINATION } else { 0 } | if found { f::FOUND } else { 0 };
@@ -317,7 +317,7 @@ pub fn hopper_search(
             f64::from(search.z),
         )),
         flags,
-        ..Event::new(v2::HOPPER_SEARCH)
+        ..Event::new(event::HOPPER_SEARCH)
     };
     hooks.event(world, &mut ev);
     #[allow(clippy::cast_possible_truncation, reason = "block coordinates")]
@@ -338,14 +338,14 @@ pub fn crafter_craft(
     recipe: &str,
     result: ItemStack,
 ) -> Option<ItemStack> {
-    if !hooks.wants(v2::CRAFTER_CRAFT) {
+    if !hooks.wants(event::CRAFTER_CRAFT) {
         return Some(result);
     }
     let mut ev = Event {
         pos,
         key: recipe.to_owned(),
         item: item_snbt(&result),
-        ..Event::new(v2::CRAFTER_CRAFT)
+        ..Event::new(event::CRAFTER_CRAFT)
     };
     hooks.event(world, &mut ev);
     if ev.cancelled {
@@ -395,14 +395,14 @@ pub fn prepare_result(
     menu_type: &str,
     result: &ItemStack,
 ) -> Option<ItemStack> {
-    if !hooks.wants(v2::PREPARE_RESULT) {
+    if !hooks.wants(event::PREPARE_RESULT) {
         return None;
     }
     let mut ev = Event {
         entity: player,
         key: menu_type.to_owned(),
         item: item_snbt(result),
-        ..Event::new(v2::PREPARE_RESULT)
+        ..Event::new(event::PREPARE_RESULT)
     };
     hooks.event(HookWorld::NONE, &mut ev);
     item_out(&ev)
@@ -423,7 +423,7 @@ pub fn enchant_prepare(
     offers: &mut [EnchantOffer; 3],
 ) -> bool {
     use std::fmt::Write as _;
-    if !hooks.wants(v2::ENCHANT_PREPARE) {
+    if !hooks.wants(event::ENCHANT_PREPARE) {
         return true;
     }
     let mut text = String::new();
@@ -439,7 +439,7 @@ pub fn enchant_prepare(
         item: item_snbt(item),
         value: i64::from(bonus),
         text,
-        ..Event::new(v2::ENCHANT_PREPARE)
+        ..Event::new(event::ENCHANT_PREPARE)
     };
     hooks.event(HookWorld::NONE, &mut ev);
     if ev.cancelled {
@@ -469,14 +469,14 @@ pub fn creative_slot(
     slot: i32,
     stack: ItemStack,
 ) -> Option<ItemStack> {
-    if !hooks.wants(v2::INVENTORY_CREATIVE) {
+    if !hooks.wants(event::INVENTORY_CREATIVE) {
         return Some(stack);
     }
     let mut ev = Event {
         entity: player,
         value: i64::from(slot),
         item: item_snbt(&stack),
-        ..Event::new(v2::INVENTORY_CREATIVE)
+        ..Event::new(event::INVENTORY_CREATIVE)
     };
     hooks.event(HookWorld::NONE, &mut ev);
     if ev.cancelled {
@@ -488,7 +488,7 @@ pub fn creative_slot(
 /// `TradeSelectEvent`: `player` selects trade `index` of `merchant` (0 for a plugin's
 /// merchant). `false` cancels it.
 pub fn trade_select(hooks: &dyn GameHooks, player: u128, merchant: u128, index: i32) -> bool {
-    if !hooks.wants(v2::TRADE_SELECT) {
+    if !hooks.wants(event::TRADE_SELECT) {
         return true;
     }
     hooks.cancellable(
@@ -497,7 +497,7 @@ pub fn trade_select(hooks: &dyn GameHooks, player: u128, merchant: u128, index: 
             entity: player,
             other: merchant,
             value: i64::from(index),
-            ..Event::new(v2::TRADE_SELECT)
+            ..Event::new(event::TRADE_SELECT)
         },
     )
 }
@@ -516,7 +516,7 @@ pub fn player_trade(
     reward_exp: bool,
     increase_uses: bool,
 ) -> Option<(bool, bool)> {
-    if !hooks.wants(v2::PLAYER_TRADE) {
+    if !hooks.wants(event::PLAYER_TRADE) {
         return Some((reward_exp, increase_uses));
     }
     let mut ev = Event {
@@ -525,7 +525,7 @@ pub fn player_trade(
         value: i64::from(index),
         text: offer.to_owned(),
         flags: u32::from(reward_exp) | u32::from(increase_uses) << 1,
-        ..Event::new(v2::PLAYER_TRADE)
+        ..Event::new(event::PLAYER_TRADE)
     };
     hooks.event(world, &mut ev);
     (!ev.cancelled).then_some((ev.flags & 1 != 0, ev.flags & 2 != 0))
@@ -597,7 +597,7 @@ pub fn equipment_changed(
     kind: &str,
     changes: &[EquipmentChange],
 ) {
-    if changes.is_empty() || !hooks.wants(v2::EQUIPMENT_CHANGE) {
+    if changes.is_empty() || !hooks.wants(event::EQUIPMENT_CHANGE) {
         return;
     }
     let list = |pick: fn(&EquipmentChange) -> &ItemStack| {
@@ -611,7 +611,7 @@ pub fn equipment_changed(
         text: slots.join(" "),
         other_item: list(|c| &c.1),
         item: list(|c| &c.2),
-        ..Event::new(v2::EQUIPMENT_CHANGE)
+        ..Event::new(event::EQUIPMENT_CHANGE)
     };
     hooks.event(HookWorld::NONE, &mut ev);
 }
@@ -624,14 +624,14 @@ pub fn recipe_discover(
     recipe: &str,
     notify: bool,
 ) -> Option<bool> {
-    if !hooks.wants(v2::RECIPE_DISCOVER) {
+    if !hooks.wants(event::RECIPE_DISCOVER) {
         return Some(notify);
     }
     let mut ev = Event {
         entity: player,
         key: recipe.to_owned(),
         flags: u32::from(notify),
-        ..Event::new(v2::RECIPE_DISCOVER)
+        ..Event::new(event::RECIPE_DISCOVER)
     };
     hooks.event(HookWorld::NONE, &mut ev);
     (!ev.cancelled).then_some(ev.flags & 1 != 0)
@@ -647,7 +647,7 @@ pub fn menu_select(
     index: i32,
     key: &str,
 ) -> Option<Option<String>> {
-    if !hooks.wants(v2::MENU_SELECT) {
+    if !hooks.wants(event::MENU_SELECT) {
         return Some(None);
     }
     let mut ev = Event {
@@ -655,7 +655,7 @@ pub fn menu_select(
         key: menu_type.to_owned(),
         value: i64::from(index),
         text: key.to_owned(),
-        ..Event::new(v2::MENU_SELECT)
+        ..Event::new(event::MENU_SELECT)
     };
     hooks.event(HookWorld::NONE, &mut ev);
     (!ev.cancelled).then(|| ev.text_out.map(|t| t.as_str().to_owned()))
@@ -680,7 +680,7 @@ pub fn beacon_effect(
             true,
         )
     };
-    if !hooks.wants(v2::BEACON_EFFECT) {
+    if !hooks.wants(event::BEACON_EFFECT) {
         return Some(keep());
     }
     let mut ev = Event {
@@ -688,7 +688,7 @@ pub fn beacon_effect(
         pos,
         text: format!("{};{}", primary.unwrap_or(""), secondary.unwrap_or("")),
         flags: 1,
-        ..Event::new(v2::BEACON_EFFECT)
+        ..Event::new(event::BEACON_EFFECT)
     };
     hooks.event(HookWorld::NONE, &mut ev);
     if ev.cancelled {
@@ -714,7 +714,7 @@ pub fn bundle_select(
     previous: i32,
     selected: i32,
 ) -> i32 {
-    if !hooks.wants(v2::BUNDLE_SELECT) {
+    if !hooks.wants(event::BUNDLE_SELECT) {
         return selected;
     }
     let mut ev = Event {
@@ -723,7 +723,7 @@ pub fn bundle_select(
         item: item_snbt(bundle),
         extra: i64::from(previous),
         value: i64::from(selected),
-        ..Event::new(v2::BUNDLE_SELECT)
+        ..Event::new(event::BUNDLE_SELECT)
     };
     hooks.event(HookWorld::NONE, &mut ev);
     clamp_i32(ev.value).max(-1)
@@ -740,7 +740,7 @@ pub fn anvil_damage(
     state: BlockState,
     damage: i32,
 ) -> Option<i32> {
-    if !hooks.wants(v2::ANVIL_DAMAGE) {
+    if !hooks.wants(event::ANVIL_DAMAGE) {
         return Some(damage);
     }
     let mut ev = Event {
@@ -748,7 +748,7 @@ pub fn anvil_damage(
         pos,
         state: Some(state),
         value: i64::from(damage),
-        ..Event::new(v2::ANVIL_DAMAGE)
+        ..Event::new(event::ANVIL_DAMAGE)
     };
     hooks.event(world, &mut ev);
     (!ev.cancelled).then(|| clamp_i32(ev.value).clamp(0, 3))

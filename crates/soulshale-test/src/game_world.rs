@@ -826,7 +826,7 @@ fn open_level(
         ),
     ));
     level.set_climate(Arc::new(Climate {
-        biomes: BIOMES.get().expect("installed").clone(),
+        biomes: Arc::new(BIOMES.get().expect("installed").clone()),
         manager: soulshale_worldgen::biome::BiomeManager::for_world_seed(spec.seed),
         sea_level: sea_level(spec),
     }));

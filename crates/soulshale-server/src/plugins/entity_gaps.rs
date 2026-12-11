@@ -7,9 +7,9 @@
 //! simulation distance, fishing hook). The game keeps them where Vanilla or Paper does; see
 //! [`soulshale_game::paper_extra`].
 
+use soulshale_abi::entities::prop;
 use soulshale_abi::status;
-use soulshale_abi::v2::entities::prop;
-use soulshale_abi::v2::{Str, Uuid, Value, Vec3, key, value_tag};
+use soulshale_abi::{Str, Uuid, Value, Vec3, key, value_tag};
 use soulshale_base::{BlockPos, Vec3 as GameVec3};
 use soulshale_game::entities::Entities;
 use soulshale_game::mob::fam::companion::panda::{self, PandaState};
@@ -534,7 +534,7 @@ fn write_kind(ents: &mut Entities, id: EntityId, p: u32, v: &Value) -> Result<()
             m.boss.dragon_mut().ok_or(status::INVALID_ARGUMENT)?.podium = to;
         }
         prop::LIGHTNING_CAUSE => {
-            // Settable since 2.12: a player of the world or nil.
+            // Settable since 1.12: a player of the world or nil.
             if v.tag != value_tag::UUID {
                 return Err(status::INVALID_ARGUMENT);
             }

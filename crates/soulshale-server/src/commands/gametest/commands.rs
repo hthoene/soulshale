@@ -220,9 +220,8 @@ fn eye_ray(env: &Env<'_>, source: &CommandSource, distance: f64) -> Option<(Vec3
     let (player, _, _) = player_and_surface(env, source);
     let (pos, y_rot, x_rot) = player?;
     let eye = Vec3::new(pos.x, pos.y + 1.62, pos.z);
-    let f = f64::from(x_rot).to_radians();
-    let g = -f64::from(y_rot).to_radians();
-    let look = Vec3::new(g.sin() * f.cos(), -f.sin(), g.cos() * f.cos());
+    // `getLookAngle()`.
+    let look = soulshale_game::mob::view_vector(x_rot, y_rot);
     let end = Vec3::new(
         eye.x + look.x * distance,
         eye.y + look.y * distance,

@@ -408,7 +408,7 @@ impl Level {
         self.hooks = Some(hooks);
     }
 
-    /// The plugin hooks when a plugin listens to `kind` (`soulshale_abi::event`): without
+    /// The plugin hooks when a plugin listens to `kind` (`soulshale_abi::events::event`): without
     /// plugins one branch, with plugins one bit of the subscription mask. Build the
     /// [`crate::hooks::Event`] only when this returns hooks.
     #[inline]

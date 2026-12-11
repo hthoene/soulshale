@@ -419,7 +419,7 @@ fn splash_event(
     owner: Option<EntityId>,
     affected: Vec<(EntityId, f64)>,
 ) -> Option<Vec<(EntityId, f64)>> {
-    let Some(hooks) = ents.hooks_for(soulshale_abi::v2::events::event::POTION_SPLASH) else {
+    let Some(hooks) = ents.hooks_for(soulshale_abi::events::event::POTION_SPLASH) else {
         return Some(affected);
     };
     let uuid = |id: Option<EntityId>| id.and_then(|i| ents.store.get(i)).map_or(0, |e| e.uuid());
@@ -546,7 +546,12 @@ pub fn spawn_cloud(
     if let Some(mut e) = ents.store.get_mut(id) {
         e.set_dims(dims_of(radius));
     }
-    ents.spawned(level, id, soulshale_abi::spawn_reason::DEFAULT, parent);
+    ents.spawned(
+        level,
+        id,
+        soulshale_abi::events::spawn_reason::DEFAULT,
+        parent,
+    );
     id
 }
 

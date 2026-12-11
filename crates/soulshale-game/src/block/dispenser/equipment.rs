@@ -58,7 +58,7 @@ pub(super) fn dispense_equipment(level: &mut Level, source: Source, stack: &mut 
     let dispenser = source.pos;
     if !crate::block::hook_events::passes(
         level,
-        soulshale_abi::host_slot::BLOCK_DISPENSE_ARMOR,
+        soulshale_abi::events::event::BLOCK_DISPENSE_ARMOR,
         || crate::hooks::Event {
             pos: dispenser,
             state: Some(level.block(dispenser)),

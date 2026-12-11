@@ -503,8 +503,25 @@ impl Server {
         }
     }
 
-    /// Vanilla's `tickServer`: pause check, global pre-phase, world phase, global post-phase.
+    /// One tick; on scarce cores the connections' writers start once it is done
+    /// (`NetConfig::tick_gate`).
     fn tick_server(&mut self) {
+        let gate = self
+            .net
+            .as_ref()
+            .and_then(|net| net.network.tick_gate())
+            .cloned();
+        if let Some(gate) = &gate {
+            gate.hold();
+        }
+        self.tick_game();
+        if let Some(gate) = gate {
+            gate.release();
+        }
+    }
+
+    /// Vanilla's `tickServer`: pause check, global pre-phase, world phase, global post-phase.
+    fn tick_game(&mut self) {
         let clock = self.global.clock;
         let started = clock.now();
         self.budget.enter_tick();
@@ -783,14 +800,14 @@ impl Server {
     /// `PlayerList.canPlayerLogin`: why the player may not log in (a [`login_reason`] and the
     /// message), checked in Vanilla's order.
     ///
-    /// [`login_reason`]: soulshale_abi::login_reason
+    /// [`login_reason`]: soulshale_abi::events::login_reason
     fn can_player_login(
         &self,
         uuid: u128,
         ip: &str,
         memory: bool,
     ) -> (u32, Option<soulshale_protocol::text::Component>) {
-        use soulshale_abi::login_reason;
+        use soulshale_abi::events::login_reason;
         use soulshale_protocol::text::Component;
         let players = &self.global.players;
         let access = &self.global.access;
@@ -811,7 +828,7 @@ impl Server {
             .flatten()
         {
             (
-                soulshale_abi::v2::events::login_reason::MAINTENANCE,
+                soulshale_abi::events::login_reason::MAINTENANCE,
                 Some(message),
             )
         } else if let Some(reason) = crate::commands::ban_reason(access, uuid, Some(ip)) {
@@ -1215,6 +1232,11 @@ impl Server {
     /// The CPU and memory limits the server runs under.
     pub(crate) fn limits(&self) -> &crate::budget::Limits {
         self.budget.limits()
+    }
+
+    /// Bytes of freed memory the allocator keeps for reuse, if it tells.
+    pub(crate) fn memory_reserve(&self) -> Option<u64> {
+        self.budget.memory_reserve()
     }
 
     /// Runs `each` on every loaded world between its ticks (on its thread), then `then` with

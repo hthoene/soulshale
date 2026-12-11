@@ -86,6 +86,7 @@ fn tree_like_features_place_on_flat_ground() {
         registry: parser.finish(),
         context: WorldGenerationContext::new(-64, 384, 63),
         biome_feature_sets: Vec::new(),
+        java_math: std::sync::OnceLock::new(),
     };
     let grass = flat_area(&biomes, default_state("minecraft:grass_block"));
     let crimson = flat_area(&biomes, default_state("minecraft:crimson_nylium"));

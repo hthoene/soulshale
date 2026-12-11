@@ -20,7 +20,6 @@ Paper and Spigot plugins run too: see [Paper and Spigot plugins](#paper-and-spig
 | [Packets](plugins-packets.md) | Packet listeners, sending packets, plugin channels, services off the tick (voice, web), transactions, anti-cheat checks. |
 | [Providers and services](plugins-providers.md) | Chunk generators, populators, the permission provider, services between plugins. |
 | [C plugins](plugins-c.md) | Writing a plugin in C (or any language with a C interface). |
-| [Migrating from 1.x](plugins-migrating.md) | What changed for plugins of the 1.x API. |
 | [Coming from Paper](plugins-paper.md) | Paper's API and its counterparts here. |
 
 Examples, each about one topic, are in [`examples/`](../examples): `hello` (the smallest
@@ -42,7 +41,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # The SDK of the server version you build for (a release tag, or a path to a checkout).
-soulshale-plugin = { git = "https://github.com/hthoene/soulshale", tag = "v0.1.0-beta.17+mc26.3" }
+soulshale-plugin = { git = "https://github.com/hthoene/soulshale", tag = "v0.1.0-beta.25+mc26.3" }
 ```
 
 `src/lib.rs`:
@@ -74,7 +73,7 @@ soulshale_plugin::export_plugin!(Greeter);
 id = "greeter"          # [a-z0-9_-], 1 to 64 characters; also the data folder's name
 name = "Greeter"
 version = "0.1.0"
-api = "2.0"             # plugin API version needed, major.minor
+api = "1.0"             # plugin API version needed, major.minor
 library = "my_plugin"   # base name: libmy_plugin.so, my_plugin.dll, libmy_plugin.dylib
 ```
 
@@ -94,7 +93,7 @@ library in `native/<target-triple>/` (one per platform, e.g.
 |---|---|---|
 | `id` | yes | Unique id; the plugin's data folder is `plugins/<id>/`. |
 | `name`, `version` | yes | Display name and the plugin's own version. |
-| `api` | yes | Plugin API version needed, `major.minor` (`2.0`). A plugin runs on servers with the same major version and at least that minor version. Plugins of the 1.x API keep running ([Migrating from 1.x](plugins-migrating.md)). |
+| `api` | yes | Plugin API version needed, `major.minor` (`1.0`). A plugin runs on servers with the same major version and at least that minor version. |
 | `library` | yes | Base name of the library, without prefix and extension. |
 | `depends` | no | Plugin ids that must be loaded first; missing ones stop this plugin. |
 | `soft-depends` | no | Plugin ids loaded first when present. |
@@ -137,14 +136,17 @@ native plugin (`plugins/bukkit/`) that hosts a Java virtual machine. Put the jar
    SHA-256; it is unpacked into `plugins/bukkit/` (the layer's `config.toml` and downloaded
    libraries stay). Layer releases are built for Linux (x86_64, aarch64), Windows (x86_64) and
    macOS (aarch64, x86_64).
-2. If the layer would find no Java 25 or newer runtime (`jvm.java-home` in
+2. If the layer would find no runtime of the Java release it needs or newer (`jvm.java-home` in
    `plugins/bukkit/config.toml`, `plugins/bukkit/runtime/`, `JAVA_HOME`, `java` on the `PATH`),
    Eclipse Temurin (JRE) of the newest Java release (Java 27; Java 26 on macOS x86_64, for which
    there is no newer build) for the machine is downloaded from Adoptium into
    `plugins/bukkit/runtime/` (`.zip` on Windows, `.tar.gz` elsewhere), so plugins built for a
-   newer Java than 25 run. A runtime in `plugins/bukkit/runtime/` that is older than that is
-   replaced the same way at startup (unless `jvm.java-home` is set); a Java of your own
-   (`JAVA_HOME`, `java` on the `PATH`, `jvm.java-home`) of Java 25 or newer is used as it is.
+   newer Java than the layer's run. A runtime in `plugins/bukkit/runtime/` that is older than
+   that is replaced the same way at startup (unless `jvm.java-home` is set); a Java of your own
+   (`JAVA_HOME`, `java` on the `PATH`, `jvm.java-home`) at least as new as the layer's Java
+   release is used as it is. The layer names that release once, as `java` in its `plugin.toml`;
+   the pin of the layer (`crates/soulshale-server/bukkit-layer.txt`, line `java`) carries it, and
+   the server jar reads it from there too.
    The release and its SHA-256 per platform are pinned for this Soulshale version
    (`crates/soulshale-server/java-runtime.txt`, written by `scripts/java-runtime-pin.py`); an
    archive with another hash is not unpacked. The downloads run one after another and the unpacking beside them: the runtime
@@ -212,9 +214,12 @@ keeps the client's real version and turns it away as usual.
 
 ## API versions
 
-Every interface of the API (`soulshale.players`, `soulshale.entities`, ...) has its own
-`major.minor` version. A minor version appends functions and record fields; nothing is removed
-within a major version. A plugin asks for the minor version it was built against and is refused
-with a clear message by an older server. Every table and record starts with its size, so each
+The plugin API is stable at major version 1. The ABI as a whole (`PluginInfo`, `HostRoot`) and
+every interface (`soulshale.players`, `soulshale.entities`, ...) has its own `1.minor` version.
+A minor version only appends: new functions at the end of a table, new fields at the end of a
+record, new constants and event kinds. Nothing within 1.x is removed, reordered or changes its
+meaning, so a plugin built against any 1.x keeps running on every later 1.x server. A plugin asks
+for the minor version it was built against and is refused with a clear message by an older
+server; a plugin built for another major version is refused at load. Every table and record starts with its size, so each
 side reads only what the other knows. Minecraft updates do not change the API: new blocks, items
 and entity types arrive as keys, new mechanics as new events and functions.

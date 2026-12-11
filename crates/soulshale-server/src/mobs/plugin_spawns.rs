@@ -13,15 +13,15 @@ pub(crate) struct PluginSpawns {
     caps: [Option<i32>; 7],
     /// Ticks between spawn rounds by category (`Some(0)`: none; `None`: the configured ones).
     intervals: [Option<u32>; 7],
-    /// Bits of `soulshale_abi::v2::worlds::spawn_flag`.
+    /// Bits of `soulshale_abi::worlds::spawn_flag`.
     flags: u32,
     /// `world_gen_settings.dat`'s `bonus_chest`.
     pub(crate) bonus_chest: bool,
 }
 
 /// Both kinds of mobs spawn.
-const ALL: u32 = soulshale_abi::v2::worlds::spawn_flag::MONSTERS
-    | soulshale_abi::v2::worlds::spawn_flag::ANIMALS;
+const ALL: u32 =
+    soulshale_abi::worlds::spawn_flag::MONSTERS | soulshale_abi::worlds::spawn_flag::ANIMALS;
 
 impl Default for PluginSpawns {
     fn default() -> Self {
@@ -56,9 +56,9 @@ impl PluginSpawns {
                 None => {}
             }
             let flag = if i == spawn::Category::Monster.index() {
-                soulshale_abi::v2::worlds::spawn_flag::MONSTERS
+                soulshale_abi::worlds::spawn_flag::MONSTERS
             } else {
-                soulshale_abi::v2::worlds::spawn_flag::ANIMALS
+                soulshale_abi::worlds::spawn_flag::ANIMALS
             };
             *d &= self.flags & flag != 0;
         }
@@ -133,7 +133,7 @@ mod tests {
         p.intervals[1] = Some(7);
         let due = p.due(vanilla, 7);
         assert!(due[1] && !due[2] && due[0]);
-        p.flags = soulshale_abi::v2::worlds::spawn_flag::ANIMALS;
+        p.flags = soulshale_abi::worlds::spawn_flag::ANIMALS;
         let due = p.due(vanilla, 7);
         assert!(!due[0] && due[1] && due[3]);
         p.flags = 0;

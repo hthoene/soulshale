@@ -348,7 +348,7 @@ pub fn freezing_tick(t: &mut Tick<'_, '_>) {
                     Kind::Stray,
                     true,
                     true,
-                    soulshale_abi::transform_reason::FROZEN,
+                    soulshale_abi::events::transform_reason::FROZEN,
                     |n| {
                         ss_mut(n).reassess = true;
                     },

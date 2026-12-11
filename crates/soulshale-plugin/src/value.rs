@@ -1,6 +1,6 @@
 //! [`Value`]: a property value of an entity or player ([`abi::entities::prop`]).
 
-use soulshale_abi::v2::{self as abi, Uuid, Vec3, value_tag};
+use soulshale_abi::{self as abi, Uuid, Vec3, value_tag};
 
 use crate::key::Key;
 

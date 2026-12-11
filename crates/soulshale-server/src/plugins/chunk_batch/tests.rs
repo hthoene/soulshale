@@ -12,7 +12,7 @@ use soulshale_chunk::slots::{
 use soulshale_data::block::{BlockId, BlockState};
 use soulshale_game::hooks::HookWorld;
 use soulshale_game::level::{Level, LevelSettings};
-use soulshale_plugin_host::v2::chunks::{ChunkRead, SectionRead};
+use soulshale_plugin_host::api::chunks::{ChunkRead, SectionRead};
 use soulshale_world::chunks::{ChunkSettings, ChunkSlots, Chunks, InlineExecutor};
 use soulshale_world::entity::NetworkIds;
 

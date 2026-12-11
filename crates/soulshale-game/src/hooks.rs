@@ -3,7 +3,7 @@
 //! sheep dyeing, entity transformation, item drops of mobs). Each method has a no-op default; the server checks
 //! for listeners before it does any work, so an unused hook costs one virtual call.
 //!
-//! The event kinds since plugin ABI 1.6 go through one generic [`Event`]: a hook site asks
+//! The event kinds without a hook method of their own go through one generic [`Event`]: a hook site asks
 //! [`Level::hooks_for`](crate::level::Level::hooks_for) (no plugins: a `None` check; with
 //! plugins: one bit of the subscription mask), builds the event only then, fires it with
 //! [`GameHooks::event`] and applies what the kind allows.
@@ -269,13 +269,13 @@ impl std::fmt::Debug for HookWorld<'_> {
     }
 }
 
-/// A plugin event of the kinds since ABI 1.6 (`soulshale_abi::event`, record `GameEvent`).
+/// A plugin event of a kind without its own hook method (`soulshale_abi::events::event`, record `GameEvent`).
 /// The hook site fills what the kind documents; after [`GameHooks::event`] the fields hold the
 /// handlers' changes (`cancelled`, `to`, `amount`, `value`, `extra`, `flags`, `item_out`,
 /// `text_out`) and the site applies what the kind allows.
 #[derive(Clone, Debug, Default)]
 pub struct Event {
-    /// The kind (`soulshale_abi::event`).
+    /// The kind (`soulshale_abi::events::event`).
     pub kind: u32,
     /// Cancelled.
     pub cancelled: bool,
@@ -386,15 +386,15 @@ pub fn parse_items(snbt: &str) -> Option<Vec<crate::item::ItemStack>> {
     }
 }
 
-/// The most experience a handler may set (`value` of [`soulshale_abi::event::ENTITY_DROPS`]
-/// and [`soulshale_abi::event::ENTITY_BREED`]): a few hundred orbs at most.
+/// The most experience a handler may set (`value` of [`soulshale_abi::events::event::ENTITY_DROPS`]
+/// and [`soulshale_abi::events::event::ENTITY_BREED`]): a few hundred orbs at most.
 pub const MAX_EXPERIENCE: i64 = 1_000_000;
 
 /// The most stacks a handler may put in place of drops (`item_out`).
 pub const MAX_DROPS: usize = 256;
 
 /// The most an explosion's radius may become by a handler (`amount` of
-/// [`soulshale_abi::event::ENTITY_EXPLODE`]); Vanilla's fireballs reach 127.
+/// [`soulshale_abi::events::event::ENTITY_EXPLODE`]); Vanilla's fireballs reach 127.
 pub const MAX_EXPLOSION_RADIUS: f64 = 128.0;
 
 /// A handler's experience (`value`), clamped to `0..=`[`MAX_EXPERIENCE`].
@@ -453,7 +453,7 @@ pub struct GoalMob {
 /// What a plugin goal's tick makes its mob do (`soulshale_abi::GoalAction`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GoalAction {
-    /// `soulshale_abi::goal_action` bits.
+    /// `soulshale_abi::ai::goal_action` bits.
     pub actions: u32,
     /// Where to walk.
     pub move_to: [f64; 3],
@@ -470,7 +470,7 @@ pub struct GoalAction {
 pub trait PluginGoal: Send + Sync + std::fmt::Debug {
     /// Priority (lower runs first).
     fn priority(&self) -> i32;
-    /// `Goal.Flag` bits it controls (`soulshale_abi::goal_flag`).
+    /// `Goal.Flag` bits it controls (`soulshale_abi::ai::goal_flag`).
     fn flags(&self) -> u32;
     /// It belongs to the target selector.
     fn is_target(&self) -> bool;
@@ -496,7 +496,7 @@ pub trait GameHooks: Sync {
         false
     }
 
-    /// Fires an event of the kinds since ABI 1.6; the handlers' changes are written back.
+    /// Fires an event of the generic kinds; the handlers' changes are written back.
     fn event(&self, _world: HookWorld<'_>, _event: &mut Event) {}
 
     /// [`Self::event`] of the player `player`'s own click: its inventory and open menu are
@@ -584,7 +584,7 @@ pub trait GameHooks: Sync {
                 entity: shooter,
                 entity_type: "minecraft:player".to_owned(),
                 key: projectile_type.to_owned(),
-                ..Event::new(soulshale_abi::event::PLAYER_LAUNCH_PROJECTILE)
+                ..Event::new(soulshale_abi::events::event::PLAYER_LAUNCH_PROJECTILE)
             },
         )
     }
@@ -599,14 +599,14 @@ pub trait GameHooks: Sync {
         entity_type: &str,
         cancelled: bool,
     ) -> bool {
-        if !self.wants(soulshale_abi::event::ENTITY_RESURRECT) {
+        if !self.wants(soulshale_abi::events::event::ENTITY_RESURRECT) {
             return !cancelled;
         }
         let mut event = Event {
             entity,
             entity_type: entity_type.to_owned(),
             cancelled,
-            ..Event::new(soulshale_abi::event::ENTITY_RESURRECT)
+            ..Event::new(soulshale_abi::events::event::ENTITY_RESURRECT)
         };
         self.event(world, &mut event);
         !event.cancelled
@@ -623,7 +623,7 @@ pub trait GameHooks: Sync {
         state: &str,
         catch: &mut FishCatch,
     ) -> bool {
-        use soulshale_abi::fish_state;
+        use soulshale_abi::events::fish_state;
         let cause = match state {
             "caught_entity" => fish_state::CAUGHT_ENTITY,
             "caught_fish" => fish_state::CAUGHT_FISH,
@@ -631,7 +631,7 @@ pub trait GameHooks: Sync {
             "reel_in" => fish_state::REEL_IN,
             _ => fish_state::FISHING,
         };
-        if !self.wants(soulshale_abi::event::PLAYER_FISH) {
+        if !self.wants(soulshale_abi::events::event::PLAYER_FISH) {
             return true;
         }
         let mut ev = Event {
@@ -643,7 +643,7 @@ pub trait GameHooks: Sync {
             flags: catch.hand,
             value: i64::from(catch.experience),
             item: catch.item.as_ref().map(item_snbt).unwrap_or_default(),
-            ..Event::new(soulshale_abi::event::PLAYER_FISH)
+            ..Event::new(soulshale_abi::events::event::PLAYER_FISH)
         };
         self.event(world, &mut ev);
         catch.experience = i32::try_from(ev.value.clamp(0, i64::from(i32::MAX))).unwrap_or(0);
@@ -660,7 +660,7 @@ pub trait GameHooks: Sync {
                 entity_type: "minecraft:sheep".to_owned(),
                 player,
                 key: color.to_owned(),
-                ..Event::new(soulshale_abi::event::SHEEP_DYE_WOOL)
+                ..Event::new(soulshale_abi::events::event::SHEEP_DYE_WOOL)
             },
         )
     }
@@ -676,7 +676,7 @@ pub trait GameHooks: Sync {
         to_type: &str,
         reason: &str,
     ) -> bool {
-        use soulshale_abi::transform_reason;
+        use soulshale_abi::events::transform_reason;
         let cause = match reason {
             "lightning" => transform_reason::LIGHTNING,
             _ => transform_reason::UNKNOWN,
@@ -688,7 +688,7 @@ pub trait GameHooks: Sync {
                 entity_type: from_type.to_owned(),
                 key: to_type.to_owned(),
                 cause,
-                ..Event::new(soulshale_abi::event::ENTITY_TRANSFORM)
+                ..Event::new(soulshale_abi::events::event::ENTITY_TRANSFORM)
             },
         )
     }
@@ -708,7 +708,7 @@ pub trait GameHooks: Sync {
                 entity,
                 entity_type: entity_type.to_owned(),
                 key: item.to_owned(),
-                ..Event::new(soulshale_abi::event::ENTITY_DROP_ITEM)
+                ..Event::new(soulshale_abi::events::event::ENTITY_DROP_ITEM)
             },
         )
     }
@@ -752,7 +752,7 @@ pub trait GameHooks: Sync {
     }
 
     /// A player uses `item` in `hand` (0 main, 1 off) on a block (position, clicked face as
-    /// `Direction` index, state, where the cursor is on it for a use) or in the air; `action` is one of `soulshale_abi::interact`
+    /// `Direction` index, state, where the cursor is on it for a use) or in the air; `action` is one of `soulshale_abi::events::interact`
     /// (left clicks on blocks and in the air, steps on pressure plates, tripwire and farmland
     /// too). `false` cancels it.
     fn player_interact(

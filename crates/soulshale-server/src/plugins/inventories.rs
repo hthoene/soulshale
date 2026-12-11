@@ -1,17 +1,17 @@
-//! `soulshale.inventories` for plugins (ABI 2): slots of entities (as `/item` names them),
+//! `soulshale.inventories` for plugins: slots of entities (as `/item` names them),
 //! `/give`, plugin menus and the containers they share.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use soulshale_abi::v2::inventories::{AnvilState, MenuSpec, MerchantMenuInfo, SlotItem};
-use soulshale_abi::v2::{ItemStack as Handle, Key, Uuid, status};
+use soulshale_abi::inventories::{AnvilState, MenuSpec, MerchantMenuInfo, SlotItem};
+use soulshale_abi::{ItemStack as Handle, Key, Uuid, status};
 use soulshale_game::entities::Entities;
 use soulshale_game::item::ItemStack;
 use soulshale_game::level::Level;
 use soulshale_game::menu::container::{self, SharedContainer};
-use soulshale_plugin_host::v2::{
+use soulshale_plugin_host::api::{
     Caller, Error, InventoriesGlobal, InventoriesRead, InventoriesWrite, Result, generate,
 };
 use soulshale_protocol::packets::play::clientbound::ContainerSetSlot;
@@ -66,7 +66,7 @@ impl Containers {
             .ok_or_else(|| Error::not_found("no such container"))
     }
 
-    fn get(&self, handle: u64) -> Result<Arc<SharedContainer>> {
+    pub(super) fn get(&self, handle: u64) -> Result<Arc<SharedContainer>> {
         self.map()
             .get(&handle)
             .cloned()
@@ -75,7 +75,7 @@ impl Containers {
 }
 
 /// A player or another entity of a world by UUID.
-fn entity(entities: &Entities, uuid: u128) -> Result<EntityId> {
+pub(super) fn entity(entities: &Entities, uuid: u128) -> Result<EntityId> {
     entities
         .store
         .by_uuid(uuid)
@@ -90,7 +90,7 @@ fn player(entities: &Entities, uuid: u128) -> Result<EntityId> {
 }
 
 /// The slot of an entity named as `/item` names it (`SlotArgument`: one slot only).
-fn entity_slot(entities: &Entities, id: EntityId, name: &str) -> Result<EntitySlot> {
+pub(super) fn entity_slot(entities: &Entities, id: EntityId, name: &str) -> Result<EntitySlot> {
     match soulshale_command::slot_range(name).as_deref() {
         Some(&[index]) => items::entity_slot(entities, id, index)
             .ok_or_else(|| Error::invalid(format!("the entity has no slot {name}"))),
@@ -397,7 +397,7 @@ impl InventoriesWrite for PluginWorld<'_> {
             0 => None,
             h => Some(self.1.item_stacks.containers.get(h)?),
         };
-        // Since 2.3: a workstation bound to its block, a plugin merchant.
+        // Since 1.3: a workstation bound to its block, a plugin merchant.
         if size >= size_of::<MenuSpec>() {
             // SAFETY: the plugin's strings are valid for the call.
             let (menu_type, title, offers) = unsafe {
@@ -480,6 +480,33 @@ impl InventoriesWrite for PluginWorld<'_> {
 
     fn broadcast_changes(&mut self, player: Uuid) -> Result<()> {
         broadcast_changes(self, player.to_u128())
+    }
+
+    fn move_slot(&mut self, holder: Uuid, from: &str, to: &str, count: u32) -> Result<u32> {
+        super::slot_moves::move_slot(self, holder.to_u128(), from, to, count)
+    }
+
+    fn swap_slots(&mut self, holder: Uuid, a: &str, b: &str) -> Result<()> {
+        super::slot_moves::swap_slots(self, holder.to_u128(), a, b)
+    }
+
+    fn take_into(
+        &mut self,
+        holder: Uuid,
+        slot: &str,
+        container: u64,
+        container_slot: u32,
+        count: u32,
+    ) -> Result<u32> {
+        let global = self.1;
+        super::slot_moves::take_into(
+            self,
+            &global.item_stacks,
+            holder.to_u128(),
+            slot,
+            (container, container_slot),
+            count,
+        )
     }
 
     fn set_anvil(&mut self, player: Uuid, state: &AnvilState) -> Result<()> {
@@ -649,5 +676,24 @@ impl InventoriesWrite for LevelView<'_> {
             .ok_or_else(|| Error::code(status::WRONG_OWNER))?;
         lent.slots_mut().state().carried = stack;
         Ok(())
+    }
+
+    fn move_slot(&mut self, _holder: Uuid, _from: &str, _to: &str, _count: u32) -> Result<u32> {
+        Err(Error::code(status::WRONG_OWNER))
+    }
+
+    fn swap_slots(&mut self, _holder: Uuid, _a: &str, _b: &str) -> Result<()> {
+        Err(Error::code(status::WRONG_OWNER))
+    }
+
+    fn take_into(
+        &mut self,
+        _holder: Uuid,
+        _slot: &str,
+        _container: u64,
+        _container_slot: u32,
+        _count: u32,
+    ) -> Result<u32> {
+        Err(Error::code(status::WRONG_OWNER))
     }
 }

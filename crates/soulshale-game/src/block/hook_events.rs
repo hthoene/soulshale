@@ -1,4 +1,4 @@
-//! Plugin events of block changes (`soulshale_abi::event::BLOCK_GROW`, `BLOCK_FORM`,
+//! Plugin events of block changes (`soulshale_abi::events::event::BLOCK_GROW`, `BLOCK_FORM`,
 //! `BLOCK_SPREAD`, `BLOCK_FADE` and kin), Bukkit's `CraftEventFactory.handleBlock*Event`: a
 //! hook site asks before it writes the new state, and a cancelled event leaves the block as
 //! it is. Without a listening plugin every helper is one branch.
@@ -62,11 +62,11 @@ pub fn set_block_and_update(level: &mut Level, kind: u32, pos: BlockPos, new: Bl
 }
 
 /// Whether plugins let fire start at `pos` (`BLOCK_IGNITE`, Bukkit's `BlockIgniteEvent`):
-/// `cause` from `soulshale_abi::ignite_cause`, `entity` and `player` the cause when known (0
+/// `cause` from `soulshale_abi::events::ignite_cause`, `entity` and `player` the cause when known (0
 /// otherwise). `true` when no plugin listens.
 #[inline]
 pub fn may_ignite(level: &Level, pos: BlockPos, cause: u32, entity: u128, player: u128) -> bool {
-    match level.hooks_for(soulshale_abi::event::BLOCK_IGNITE) {
+    match level.hooks_for(soulshale_abi::events::event::BLOCK_IGNITE) {
         None => true,
         Some(hooks) => {
             let mut ev = Event {
@@ -75,7 +75,7 @@ pub fn may_ignite(level: &Level, pos: BlockPos, cause: u32, entity: u128, player
                 entity,
                 player,
                 state: Some(level.block(pos)),
-                ..Event::new(soulshale_abi::event::BLOCK_IGNITE)
+                ..Event::new(soulshale_abi::events::event::BLOCK_IGNITE)
             };
             hooks.event(crate::hooks::HookWorld::of(level), &mut ev);
             !ev.cancelled
@@ -84,7 +84,7 @@ pub fn may_ignite(level: &Level, pos: BlockPos, cause: u32, entity: u128, player
 }
 
 /// Fires the event `build` makes when a plugin listens to `kind` (the slots of
-/// `soulshale_abi::host_slot` fill it as the plugin host's `v2::events::systems` reads it):
+/// `soulshale_abi::events::event` fill it as the plugin host's `api::events::systems` reads it):
 /// the event with the handlers' changes, `None` when no plugin listens.
 #[inline]
 pub fn fire(level: &Level, kind: u32, build: impl FnOnce() -> Event) -> Option<Event> {
@@ -105,12 +105,14 @@ pub fn passes(level: &Level, kind: u32, build: impl FnOnce() -> Event) -> bool {
 /// `BlockRedstoneEvent`): `new` unless a plugin changes it.
 #[inline]
 pub fn redstone(level: &Level, pos: BlockPos, state: BlockState, old: i32, new: i32) -> i32 {
-    fire(level, soulshale_abi::host_slot::BLOCK_REDSTONE, || Event {
-        pos,
-        state: Some(state),
-        value: i64::from(old),
-        extra: i64::from(new),
-        ..Event::default()
+    fire(level, soulshale_abi::events::event::BLOCK_REDSTONE, || {
+        Event {
+            pos,
+            state: Some(state),
+            value: i64::from(old),
+            extra: i64::from(new),
+            ..Event::default()
+        }
     })
     .map_or(new, |ev| {
         i32::try_from(ev.extra.clamp(0, 15)).unwrap_or(new)
@@ -134,15 +136,17 @@ pub fn physics(
     state: BlockState,
     source: soulshale_data::block::BlockId,
 ) -> bool {
-    passes(level, soulshale_abi::host_slot::BLOCK_PHYSICS, || Event {
-        pos,
-        state: Some(state),
-        key: state_text(source.default_state()),
-        from: crate::hooks::Place {
-            pos: [f64::from(pos.x), f64::from(pos.y), f64::from(pos.z)],
-            ..crate::hooks::Place::default()
-        },
-        ..Event::default()
+    passes(level, soulshale_abi::events::event::BLOCK_PHYSICS, || {
+        Event {
+            pos,
+            state: Some(state),
+            key: state_text(source.default_state()),
+            from: crate::hooks::Place {
+                pos: [f64::from(pos.x), f64::from(pos.y), f64::from(pos.z)],
+                ..crate::hooks::Place::default()
+            },
+            ..Event::default()
+        }
     })
 }
 
@@ -156,7 +160,7 @@ pub fn dispense_loot(
     table: &str,
     items: &mut Vec<crate::item::ItemStack>,
 ) -> bool {
-    let kind = soulshale_abi::host_slot::BLOCK_DISPENSE_LOOT;
+    let kind = soulshale_abi::events::event::BLOCK_DISPENSE_LOOT;
     let Some(ev) = fire(level, kind, || Event {
         pos,
         player,
@@ -183,7 +187,7 @@ pub fn destroy(
     drop: bool,
     breaker: Option<soulshale_world::entity::EntityId>,
 ) -> bool {
-    let kind = soulshale_abi::host_slot::BLOCK_DESTROY;
+    let kind = soulshale_abi::events::event::BLOCK_DESTROY;
     let ev = fire(level, kind, || Event {
         pos,
         key: state_text(state),

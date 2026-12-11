@@ -331,7 +331,7 @@ fn spawn_owned(
         let parent = owner
             .and_then(|o| t.ents.store.get(o))
             .map_or(0, |e| e.uuid());
-        t.spawned(id, soulshale_abi::spawn_reason::DEFAULT, parent);
+        t.spawned(id, soulshale_abi::events::spawn_reason::DEFAULT, parent);
     } else {
         t.ents.launched(Some(t.level), id, owner);
     }
@@ -571,7 +571,7 @@ pub fn reverse(
     )
 }
 
-/// The plugins' hit event (`soulshale_abi::event::PROJECTILE_HIT`, Bukkit's
+/// The plugins' hit event (`soulshale_abi::events::event::PROJECTILE_HIT`, Bukkit's
 /// `preHitTargetOrDeflectSelf`) of `projectile`, shot by `shooter`: whether the hit happens
 /// (`false`: a plugin cancelled it and the projectile ignores it). Without listeners one
 /// branch.
@@ -582,7 +582,7 @@ pub fn hit_event(
     shooter: Option<EntityId>,
     hit: HitWhat,
 ) -> bool {
-    let Some(hooks) = ents.hooks_for(soulshale_abi::event::PROJECTILE_HIT) else {
+    let Some(hooks) = ents.hooks_for(soulshale_abi::events::event::PROJECTILE_HIT) else {
         return true;
     };
     let Some(e) = ents.store.get(projectile) else {
@@ -594,7 +594,7 @@ pub fn hit_event(
         entity_type: e.kind().name().to_owned(),
         source: shooter.map_or(0, uuid_of),
         to: crate::hooks::Place::at(e.pos()),
-        ..crate::hooks::Event::new(soulshale_abi::event::PROJECTILE_HIT)
+        ..crate::hooks::Event::new(soulshale_abi::events::event::PROJECTILE_HIT)
     };
     match hit {
         HitWhat::Entity(target) => {

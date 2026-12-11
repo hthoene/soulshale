@@ -14,7 +14,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-soulshale-plugin = { package = "soulshale-plugin-v1", path = "../../crates/soulshale-plugin-v1" }
+soulshale-plugin.workspace = true
 
 [lints]
 workspace = true

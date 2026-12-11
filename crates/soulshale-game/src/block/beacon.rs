@@ -239,9 +239,9 @@ pub fn tick(level: &mut Level, pos: BlockPos, _state: BlockState) {
             // `BEACON_ACTIVATE` / `BEACON_DEACTIVATE` (Paper's `BeaconActivatedEvent`,
             // `BeaconDeactivatedEvent`).
             let kind = if active {
-                soulshale_abi::host_slot::BEACON_ACTIVATE
+                soulshale_abi::events::event::BEACON_ACTIVATE
             } else {
-                soulshale_abi::host_slot::BEACON_DEACTIVATE
+                soulshale_abi::events::event::BEACON_DEACTIVATE
             };
             super::hook_events::fire(level, kind, || crate::hooks::Event {
                 pos,
@@ -318,19 +318,19 @@ fn effect_event(
     duration: i32,
     primary: bool,
 ) -> Option<(i32, i32)> {
-    let Some(ev) =
-        super::hook_events::fire(level, soulshale_abi::host_slot::BEACON_APPLY_EFFECT, || {
-            crate::hooks::Event {
-                pos,
-                player: super::hook_events::uuid(level, Some(player)),
-                key: effect.key(),
-                value: i64::from(amplifier),
-                extra: i64::from(duration),
-                flags: u32::from(primary),
-                ..crate::hooks::Event::default()
-            }
-        })
-    else {
+    let Some(ev) = super::hook_events::fire(
+        level,
+        soulshale_abi::events::event::BEACON_APPLY_EFFECT,
+        || crate::hooks::Event {
+            pos,
+            player: super::hook_events::uuid(level, Some(player)),
+            key: effect.key(),
+            value: i64::from(amplifier),
+            extra: i64::from(duration),
+            flags: u32::from(primary),
+            ..crate::hooks::Event::default()
+        },
+    ) else {
         return Some((amplifier, duration));
     };
     if ev.cancelled {
@@ -425,7 +425,7 @@ pub fn update_effects(
     // Paper's `PlayerChangeBeaconEffectEvent`: cancelled, nothing changes and the payment
     // stays; plugins may change the powers and keep the payment.
     let mut consume = true;
-    if let Some(hooks) = level.hooks_for(soulshale_abi::v2::events::event::BEACON_EFFECT) {
+    if let Some(hooks) = level.hooks_for(soulshale_abi::events::event::BEACON_EFFECT) {
         let (p, s) = (primary.map(MobEffect::key), secondary.map(MobEffect::key));
         let Some((p, s, c)) = crate::inventory_events::beacon_effect(
             &*hooks,
@@ -461,13 +461,15 @@ pub fn update_effects(
 /// `BeaconBlockEntity.setRemoved`: the deactivation sound.
 pub fn removed(level: &mut Level, pos: BlockPos) {
     if matches!(level.block_entity(pos), Some(BlockEntity::Beacon(b)) if b.levels > 0) {
-        super::hook_events::fire(level, soulshale_abi::host_slot::BEACON_DEACTIVATE, || {
-            crate::hooks::Event {
+        super::hook_events::fire(
+            level,
+            soulshale_abi::events::event::BEACON_DEACTIVATE,
+            || crate::hooks::Event {
                 pos,
                 state: Some(level.block(pos)),
                 ..crate::hooks::Event::default()
-            }
-        });
+            },
+        );
     }
     play(level, pos, "minecraft:block.beacon.deactivate");
 }
@@ -624,9 +626,8 @@ fn conduit_effects(level: &mut Level, pos: BlockPos, frame: u32) {
         let at = e.pos();
         let block = BlockPos::containing(at.x, at.y, at.z);
         // `closerThan(blockPosition, range)`: block centre distance below the range.
-        let d = |a: i32, b: i32| f64::from(a) - f64::from(b);
-        let dist =
-            d(pos.x, block.x).powi(2) + d(pos.y, block.y).powi(2) + d(pos.z, block.z).powi(2);
+        let d = |a: i32, b: i32| soulshale_base::math::square(f64::from(a) - f64::from(b));
+        let dist = d(pos.x, block.x) + d(pos.y, block.y) + d(pos.z, block.z);
         if dist >= r * r {
             continue;
         }
@@ -670,8 +671,8 @@ fn conduit_attack(level: &mut Level, pos: BlockPos, c: &mut Conduit) {
         };
         let p = e.pos();
         let b = BlockPos::containing(p.x, p.y, p.z);
-        let d = |a: i32, b: i32| f64::from(a) - f64::from(b);
-        d(pos.x, b.x).powi(2) + d(pos.y, b.y).powi(2) + d(pos.z, b.z).powi(2) < 64.0
+        let d = |a: i32, b: i32| soulshale_base::math::square(f64::from(a) - f64::from(b));
+        d(pos.x, b.x) + d(pos.y, b.y) + d(pos.z, b.z) < 64.0
     };
     let alive = |level: &Level, id: EntityId| -> bool {
         level

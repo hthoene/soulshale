@@ -1,6 +1,6 @@
 //! Server-wide calls: broadcasts, statistics, the server list text, access lists.
 
-use soulshale_abi::v2::server::ServerStats;
+use soulshale_abi::server::ServerStats;
 
 use crate::error::Result;
 use crate::raw;

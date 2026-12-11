@@ -7,14 +7,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use soulshale_abi::{limits, status};
+use soulshale_abi::{block_state, status};
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::SectionBlocks;
 use soulshale_data::block::BlockState;
 use soulshale_game::level::{Level, update};
 use soulshale_nbt::Tag;
 use soulshale_plugin_host::WorldTask;
-use soulshale_plugin_host::v2::chunks::{ChunkRead, ChunkWrite};
+use soulshale_plugin_host::api::chunks::{ChunkRead, ChunkWrite};
 
 use super::{PluginWorld, ReadWorld};
 use crate::global::Global;
@@ -251,9 +251,9 @@ pub(super) fn write_chunk(w: &mut PluginWorld<'_>, write: &ChunkWrite<'_>) -> Re
             .filter(|&i| i < count)
             .ok_or(status::INVALID_ARGUMENT)?;
         let block_ok = |&s: &u32| {
-            s == limits::NO_BLOCK || u16::try_from(s).is_ok_and(|s| BlockState(s).is_valid())
+            s == block_state::NONE || u16::try_from(s).is_ok_and(|s| BlockState(s).is_valid())
         };
-        let biome_ok = |&b: &u32| b == limits::NO_BLOCK || (b as usize) < biome_count;
+        let biome_ok = |&b: &u32| b == u32::MAX || (b as usize) < biome_count;
         if !section.palette.iter().all(block_ok)
             || !section.biomes.is_none_or(|b| b.iter().all(biome_ok))
         {
@@ -269,7 +269,7 @@ pub(super) fn write_chunk(w: &mut PluginWorld<'_>, write: &ChunkWrite<'_>) -> Re
         let palette = section.palette;
         let state = |i: usize| {
             let s = palette[usize::from(ids[i])];
-            (s != limits::NO_BLOCK).then_some(s as u16)
+            (s != block_state::NONE).then_some(s as u16)
         };
         if write.update {
             for i in 0..4096 {
@@ -302,7 +302,7 @@ pub(super) fn write_chunk(w: &mut PluginWorld<'_>, write: &ChunkWrite<'_>) -> Re
                     };
                     let cells = proto.chunk.section_mut(index).biomes_mut();
                     for (i, &b) in biomes.iter().enumerate() {
-                        if b == limits::NO_BLOCK {
+                        if b == u32::MAX {
                             continue;
                         }
                         let (x, y, z) = ((i & 3) as u32, (i >> 4) as u32, ((i >> 2) & 3) as u32);

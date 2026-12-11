@@ -3,7 +3,7 @@
 #![allow(clippy::doc_markdown, reason = "the documentation is the definition's")]
 #![allow(clippy::elidable_lifetime_names, reason = "generated uniformly for records with and without borrowed fields")]
 
-use soulshale_abi::v2 as abi;
+use soulshale_abi as abi;
 
 use crate::event::Event;
 
@@ -139,12 +139,12 @@ impl<'a> WeatherChangeEvent<'a> {
         self.raw.from
     }
 
-    ///  Since 2.17. Why, one of `weather_cause`.
+    ///  Since 1.17. Why, one of `weather_cause`.
     pub fn cause(&self) -> u32 {
         self.raw.cause
     }
 
-    ///  Since 2.17. The thunder flag before and now (`weather_thunder`).
+    ///  Since 1.17. The thunder flag before and now (`weather_thunder`).
     pub fn thunder(&self) -> u32 {
         self.raw.thunder
     }
@@ -195,7 +195,7 @@ impl<'a> TimeSkipEvent<'a> {
         self.raw.ticks = value;
     }
 
-    ///  Since 2.7. One of `time_skip_reason`.
+    ///  Since 1.7. One of `time_skip_reason`.
     pub fn reason(&self) -> u32 {
         self.raw.reason
     }
@@ -509,12 +509,12 @@ impl<'a> DifficultyEvent<'a> {
         self.raw.previous
     }
 
-    ///  Since 2.17. Whether a command (`difficulty`) changed it.
+    ///  Since 1.17. Whether a command (`difficulty`) changed it.
     pub fn by_command(&self) -> bool {
         self.raw.by_command != 0
     }
 
-    ///  Since 2.17. The player who ran the command (`Uuid::NIL` for the console and
+    ///  Since 1.17. The player who ran the command (`Uuid::NIL` for the console and
     ///  others).
     pub fn player(&self) -> abi::Uuid {
         self.raw.player
@@ -727,7 +727,7 @@ impl<'a> LightningEvent<'a> {
     }
 }
 
-///  Since 2.9. `WORLD_PREGEN_START` and `WORLD_PREGEN_FINISH`.
+///  Since 1.9. `WORLD_PREGEN_START` and `WORLD_PREGEN_FINISH`.
 ///
 /// The record of [`WorldPregenStart`](super::super::WorldPregenStart), [`WorldPregenFinish`](super::super::WorldPregenFinish).
 #[derive(Debug)]
@@ -788,7 +788,7 @@ impl<'a> PregenEvent<'a> {
     }
 }
 
-///  `CHUNKS_SAVED`. Since 2.12.
+///  `CHUNKS_SAVED`. Since 1.12.
 ///
 /// The record of [`ChunksSaved`](super::super::ChunksSaved).
 #[derive(Debug)]
@@ -832,7 +832,7 @@ impl<'a> ChunksSavedEvent<'a> {
     }
 }
 
-///  `STRUCTURE_GENERATE`. Since 2.24.
+///  `STRUCTURE_GENERATE`. Since 1.24.
 ///
 /// The record of [`StructureGenerate`](super::super::StructureGenerate).
 #[derive(Debug)]
@@ -1007,7 +1007,7 @@ impl<'a> FormResponseEvent<'a> {
     }
 }
 
-///  Since 2.9. `SERVER_MAINTENANCE`.
+///  Since 1.9. `SERVER_MAINTENANCE`.
 ///
 /// The record of [`ServerMaintenance`](super::super::ServerMaintenance).
 #[derive(Debug)]
@@ -1049,7 +1049,7 @@ impl<'a> MaintenanceEvent<'a> {
     }
 }
 
-///  Since 2.9. `SERVER_RESTART_SCHEDULE` and `SERVER_RESTART_CANCEL`.
+///  Since 1.9. `SERVER_RESTART_SCHEDULE` and `SERVER_RESTART_CANCEL`.
 ///
 /// The record of [`ServerRestartSchedule`](super::super::ServerRestartSchedule), [`ServerRestartCancel`](super::super::ServerRestartCancel).
 #[derive(Debug)]
@@ -1091,7 +1091,7 @@ impl<'a> RestartEvent<'a> {
     }
 }
 
-///  Since 2.9. `SERVER_BACKUP_START` and `SERVER_BACKUP_FINISH`.
+///  Since 1.9. `SERVER_BACKUP_START` and `SERVER_BACKUP_FINISH`.
 ///
 /// The record of [`ServerBackupStart`](super::super::ServerBackupStart), [`ServerBackupFinish`](super::super::ServerBackupFinish).
 #[derive(Debug)]
@@ -1133,7 +1133,7 @@ impl<'a> BackupEvent<'a> {
     }
 }
 
-///  Since 2.9. `PLAYER_VANISH`.
+///  Since 1.9. `PLAYER_VANISH`.
 ///
 /// The record of [`PlayerVanish`](super::super::PlayerVanish).
 #[derive(Debug)]

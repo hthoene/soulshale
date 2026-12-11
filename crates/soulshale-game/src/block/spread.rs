@@ -1,7 +1,7 @@
 //! Blocks that spread or decay: grass and mycelium (`SpreadingSnowyBlock`), nylium, leaves,
 //! mushrooms and corals.
 
-use soulshale_abi::event::{BLOCK_FADE, BLOCK_SPREAD, LEAVES_DECAY};
+use soulshale_abi::events::event::{BLOCK_FADE, BLOCK_SPREAD, LEAVES_DECAY};
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockId, BlockKind, BlockState, flags, ids};

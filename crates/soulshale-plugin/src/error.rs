@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use soulshale_abi::v2::{Status, status};
+use soulshale_abi::{Status, status};
 
 /// Why a call failed: what the host answered, with its message when it gave one.
 #[derive(Clone, Debug, PartialEq, Eq)]

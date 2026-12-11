@@ -297,3 +297,88 @@ ExecStart=/opt/proxy/soulshale-proxy
 `proxy reload` applies most settings without any of this (see the comments in `proxy.toml`);
 `proxy upgrade` also applies those that need a restart (`bind`, `io-threads`, the connection
 limits, `[query]`, `[bedrock]`).
+
+## Docker
+
+The image `thoenehannes/soulshale-proxy` (linux/amd64, linux/arm64) holds only the static proxy
+binary. It comes with every release, with the same tags as the server image
+`thoenehannes/soulshale` (`latest`, `beta`, `<version>-mc<minecraft>`, ...); use the same tag for
+both. The proxy runs as user 10001 in `/data` (a volume), which holds `proxy.toml` (written with
+defaults on the first start) and `forwarding.secret`, and listens on port 25577. The environment
+variable `SOULSHALE_PROXY_SECRET` sets the forwarding secret instead of the file and
+`SOULSHALE_LOG` the log level. Console commands go to standard input: `docker attach <container>`
+with `stdin_open` and `tty` set (detach with Ctrl-P Ctrl-Q). With `[bedrock]` enabled, also
+publish its UDP port.
+
+A proxy in front of two Soulshale servers with Docker Compose: the servers are only reachable
+from the proxy (no published ports), and proxy and servers share the forwarding secret, which the
+servers take as `proxy.velocity-secret` (modern forwarding, the default
+`player-info-forwarding`). Put a long random secret into `.env` next to `compose.yaml`, e.g.
+`FORWARDING_SECRET=` followed by the output of `openssl rand -hex 24`.
+
+```yaml
+# compose.yaml
+services:
+  proxy:
+    image: thoenehannes/soulshale-proxy:latest
+    ports:
+      - "25565:25577"
+    environment:
+      SOULSHALE_PROXY_SECRET: ${FORWARDING_SECRET:?set it in .env}
+    volumes:
+      - proxy:/data
+      - ./proxy.toml:/data/proxy.toml:ro
+    stdin_open: true
+    tty: true
+    depends_on: [lobby, survival]
+    restart: unless-stopped
+
+  lobby:
+    image: thoenehannes/soulshale:latest
+    environment:
+      SOULSHALE_EULA: "true"
+      SOULSHALE_PROXY__VELOCITY_SECRET: ${FORWARDING_SECRET}
+      SOULSHALE_MOTD: Lobby
+    volumes:
+      - lobby:/data
+    stdin_open: true
+    tty: true
+    stop_grace_period: 60s
+    restart: unless-stopped
+
+  survival:
+    image: thoenehannes/soulshale:latest
+    environment:
+      SOULSHALE_EULA: "true"
+      SOULSHALE_PROXY__VELOCITY_SECRET: ${FORWARDING_SECRET}
+    volumes:
+      - survival:/data
+    stdin_open: true
+    tty: true
+    stop_grace_period: 60s
+    restart: unless-stopped
+
+volumes:
+  proxy:
+  lobby:
+  survival:
+```
+
+```toml
+# proxy.toml: every key left out keeps its default.
+bind = "0.0.0.0:25577"
+try = ["lobby"]
+
+[servers]
+lobby = "lobby:25565"
+survival = "survival:25565"
+```
+
+Players join on port 25565 of the host, land on the lobby and switch with `/server survival`.
+The servers keep `online-mode = true`: with the secret set, it applies only to direct
+connections, and the proxy checks the players' accounts. `docker compose up -d` starts all three;
+`docker compose down` stops the proxy and saves the servers' worlds.
+
+`proxy upgrade` does not work in a container: the container ends with the process it started, so
+the new process would end with the old one. Update by pulling the new image and recreating the
+container (`docker compose pull && docker compose up -d`); players reconnect.

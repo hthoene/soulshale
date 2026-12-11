@@ -464,14 +464,14 @@ pub(crate) fn drop_for(level: &mut Level, id: EntityId, stack: ItemStack) {
 fn spawn_drop(level: &mut Level, id: EntityId, stack: ItemStack) -> Option<EntityId> {
     let (pos, rot) = level.entities.store.get(id).map(|e| (e.pos(), e.rot()))?;
     let eye = f64::from(entity_ids::PLAYER.info().eye_height);
-    let deg = std::f64::consts::PI / 180.0;
+    let deg = soulshale_game::mob::DEG_TO_RAD;
     let (sin_x, cos_x) = (
-        soulshale_base::math::sin(f64::from(rot.x_rot) * deg),
-        soulshale_base::math::cos(f64::from(rot.x_rot) * deg),
+        soulshale_base::math::sin(f64::from(rot.x_rot * deg)),
+        soulshale_base::math::cos(f64::from(rot.x_rot * deg)),
     );
     let (sin_y, cos_y) = (
-        soulshale_base::math::sin(f64::from(rot.y_rot) * deg),
-        soulshale_base::math::cos(f64::from(rot.y_rot) * deg),
+        soulshale_base::math::sin(f64::from(rot.y_rot * deg)),
+        soulshale_base::math::cos(f64::from(rot.y_rot * deg)),
     );
     // The player's own random (`createItemStackToDrop`).
     let random = level
@@ -482,9 +482,11 @@ fn spawn_drop(level: &mut Level, id: EntityId, stack: ItemStack) -> Option<Entit
     let pow2 = 0.02 * random.next_float();
     let spread = random.next_float() - random.next_float();
     let velocity = Vec3::new(
-        f64::from(-sin_y * cos_x * 0.3) + f64::from(dir).cos() * f64::from(pow2),
+        f64::from(-sin_y * cos_x * 0.3)
+            + soulshale_base::jmath::cos(f64::from(dir)) * f64::from(pow2),
         f64::from(-sin_x * 0.3 + 0.1 + spread * 0.1),
-        f64::from(cos_y * cos_x * 0.3) + f64::from(dir).sin() * f64::from(pow2),
+        f64::from(cos_y * cos_x * 0.3)
+            + soulshale_base::jmath::sin(f64::from(dir)) * f64::from(pow2),
     );
     let at = Vec3::new(pos.x, pos.y + eye - 0.3, pos.z);
     soulshale_game::block::drops::spawn_item(level, at, stack, velocity, 0, None)

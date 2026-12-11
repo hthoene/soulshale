@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use soulshale_abi::v2::events::event;
+use soulshale_abi::events::event;
 use soulshale_config::Config;
 use soulshale_game::player::sink::PacketSink;
 use soulshale_game::presence::Presence;

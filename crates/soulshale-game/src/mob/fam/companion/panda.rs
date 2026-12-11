@@ -382,9 +382,13 @@ fn handle_roll(t: &mut Tick<'_, '_>) {
     }
     let v = t.velocity();
     if c == 1 {
-        let angle = f64::from(t.core().rot().y_rot).to_radians();
-        let mult = if t.mob_ref().baby { 0.1 } else { 0.2 };
-        let delta = Vec3::new(v.x - angle.sin() * mult, 0.0, v.z + angle.cos() * mult);
+        let angle = f64::from(t.core().rot().y_rot * crate::mob::DEG_TO_RAD);
+        let mult: f32 = if t.mob_ref().baby { 0.1 } else { 0.2 };
+        let delta = Vec3::new(
+            v.x + f64::from(-soulshale_base::math::sin(angle) * mult),
+            0.0,
+            v.z + f64::from(soulshale_base::math::cos(angle) * mult),
+        );
         st_mut(t.mob()).roll_delta = (delta.x, delta.z);
         t.set_velocity(Vec3::new(delta.x, 0.27, delta.z));
     } else if c != 7 && c != 15 && c != 23 {
@@ -791,8 +795,9 @@ pub fn can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
             if !((m.baby || kind_gene(m) == gene::PLAYFUL) && t.on_ground()) || !can_perform(t) {
                 return false;
             }
-            let angle = f64::from(t.core().rot().y_rot).to_radians();
-            let (xd, zd) = (-angle.sin(), angle.cos());
+            let angle = f64::from(t.core().rot().y_rot * crate::mob::DEG_TO_RAD);
+            let xd = f64::from(-soulshale_base::math::sin(angle));
+            let zd = f64::from(soulshale_base::math::cos(angle));
             let step = |d: f64| if d.abs() > 0.5 { d.signum() as i32 } else { 0 };
             let p = t.block_pos();
             let below = BlockPos::new(p.x + step(xd), p.y - 1, p.z + step(zd));

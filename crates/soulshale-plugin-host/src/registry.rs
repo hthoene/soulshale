@@ -1,12 +1,12 @@
 //! Plugins' changes of data-driven registry entries while the server loads its data packs
-//! (`soulshale.data` 2.7 `modify_registry`, Paper's `RegistryEntryAddEvent`). They are
+//! (`soulshale.data` 1.7 `modify_registry`, Paper's `RegistryEntryAddEvent`). They are
 //! registered in `load`, run once per start and are freed when their plugin is unloaded.
 
 use std::ffi::c_void;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use soulshale_abi::v2::{self as abi, status};
+use soulshale_abi::{self as abi, status};
 use soulshale_data::dynamic_registries::{DIMENSION, WORLD};
 
 use crate::{Inner, Plugin, PluginHost};
@@ -54,9 +54,9 @@ impl Modifiers {
         &self,
         plugin: &Arc<Plugin>,
         spec: &abi::data::RegistryModifierSpec,
-    ) -> crate::v2::Result<()> {
+    ) -> crate::api::Result<()> {
         if (spec.size as usize) < size_of::<abi::data::RegistryModifierSpec>() {
-            return Err(crate::v2::Error::invalid("the spec is too small"));
+            return Err(crate::api::Error::invalid("the spec is too small"));
         }
         // SAFETY: the plugin's strings are valid for the call.
         let (registry, entry) = unsafe {
@@ -66,10 +66,10 @@ impl Modifiers {
             )
         };
         let (Some(registry), Some(entry)) = (registry, entry) else {
-            return Err(crate::v2::Error::invalid("registry or entry is not UTF-8"));
+            return Err(crate::api::Error::invalid("registry or entry is not UTF-8"));
         };
         if !WORLD.iter().chain(DIMENSION.iter()).any(|r| *r == registry) {
-            return Err(crate::v2::Error::not_found(format!(
+            return Err(crate::api::Error::not_found(format!(
                 "{registry} is not a data-driven registry"
             )));
         }
@@ -202,9 +202,9 @@ impl Inner {
         &self,
         plugin: &Arc<Plugin>,
         spec: &abi::data::RegistryModifierSpec,
-    ) -> crate::v2::Result<()> {
+    ) -> crate::api::Result<()> {
         if !self.may_register(plugin) {
-            return Err(crate::v2::Error::new(
+            return Err(crate::api::Error::new(
                 status::WRONG_PHASE,
                 "registry entries are changed in load",
             ));

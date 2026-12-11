@@ -595,7 +595,7 @@ pub(crate) fn plugin_args(
     args: &soulshale_command::Args,
     input: &str,
 ) -> Result<Vec<soulshale_plugin_host::Arg>, CommandError> {
-    use soulshale_abi::arg;
+    use soulshale_abi::commands::arg;
     use soulshale_command::{ArgValue as V, ArgumentType as T, NodeKind};
     use soulshale_plugin_host::{Arg, ArgValue};
     let mut out = Vec::new();

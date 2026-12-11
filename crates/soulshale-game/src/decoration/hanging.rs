@@ -392,7 +392,7 @@ pub fn use_on(
         item: stack,
     };
     if !level.place_event(crate::gameplay_actions::action::HANGING_PLACE, id, &placing)
-        || !level.spawned(id, soulshale_abi::spawn_reason::DEFAULT, 0)
+        || !level.spawned(id, soulshale_abi::events::spawn_reason::DEFAULT, 0)
     {
         return Placed::Fail;
     }

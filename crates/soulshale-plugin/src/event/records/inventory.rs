@@ -3,7 +3,7 @@
 #![allow(clippy::doc_markdown, reason = "the documentation is the definition's")]
 #![allow(clippy::elidable_lifetime_names, reason = "generated uniformly for records with and without borrowed fields")]
 
-use soulshale_abi::v2 as abi;
+use soulshale_abi as abi;
 
 use crate::event::Event;
 

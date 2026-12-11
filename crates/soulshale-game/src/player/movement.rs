@@ -721,7 +721,7 @@ impl Movement {
             if warn {
                 self.warn_moved_wrongly();
             }
-            let (y, x) = (y_rot, x_rot);
+            let (y, x, jump_y_rot) = (y_rot, x_rot, body.y_rot);
             self.teleport(body, from, y, x, sink);
             self.moves.push(crate::survival::player::MoveRecord {
                 from,
@@ -731,9 +731,11 @@ impl Movement {
                 moved_upwards,
                 accepted: false,
                 sprinting: false,
+                y_rot: jump_y_rot,
             });
             return;
         }
+        let jump_y_rot = body.y_rot;
         body.pos = Vec3::new(
             clamp_horizontal(target.x),
             target.y,
@@ -770,6 +772,7 @@ impl Movement {
             moved_upwards,
             accepted: true,
             sprinting: false,
+            y_rot: jump_y_rot,
         });
     }
 
@@ -1107,8 +1110,8 @@ pub fn checked_place(place: &crate::hooks::Place) -> Option<(Vec3, f32, f32)> {
     ))
 }
 
-/// Bukkit's `PlayerTeleportEvent` (`soulshale_abi::event::PLAYER_TELEPORT`) of the player
-/// `id` going to `to`, `cause` from `soulshale_abi::teleport_cause`: `None` when a plugin
+/// Bukkit's `PlayerTeleportEvent` (`soulshale_abi::events::event::PLAYER_TELEPORT`) of the player
+/// `id` going to `to`, `cause` from `soulshale_abi::events::teleport_cause`: `None` when a plugin
 /// cancelled it, else the destination: a handler's checked and clamped ([`checked_place`];
 /// `world` set for another world, which only callers that can move players between worlds
 /// honour). Without hooks or a listener `to` comes back at once. Handlers read `world` (the
@@ -1120,7 +1123,7 @@ pub fn teleport_event(
     cause: u32,
     to: crate::hooks::Place,
 ) -> Option<crate::hooks::Place> {
-    let kind = soulshale_abi::event::PLAYER_TELEPORT;
+    let kind = soulshale_abi::events::event::PLAYER_TELEPORT;
     let Some(hooks) = hooks.filter(|h| h.wants(kind)) else {
         return Some(to);
     };

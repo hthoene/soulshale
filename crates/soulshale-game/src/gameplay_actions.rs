@@ -1,11 +1,11 @@
-//! Hook points of the status effect event and the smaller actions of entities of ABI 2 only
-//! (`soulshale.events` 2.4): `ENTITY_POTION_EFFECT` and the `ActionEvent` kinds
+//! Hook points of the status effect event and the smaller actions of entities
+//! (`soulshale.events` 1.4): `ENTITY_POTION_EFFECT` and the `ActionEvent` kinds
 //! (`GAMEPLAY_ACTION`, `ENTITY_AIR_CHANGE`, `ENTITY_WORLD_CHANGE`). Every site asks
 //! [`wants`] (or [`crate::entities::Entities::hooks_for`]) first, so nothing is built while no
 //! plugin listens.
 
-use soulshale_abi::v2::events::event as v2;
-pub use soulshale_abi::v2::events::{
+use soulshale_abi::events::event;
+pub use soulshale_abi::events::{
     effect_action, effect_cause, escape_reason, gameplay_action as action, hanging_cause,
     knockback_cause, power_cause, remove_cause, unleash_reason,
 };
@@ -21,9 +21,9 @@ pub fn kind_of(action: u32) -> u32 {
         return kind;
     }
     match action {
-        action::AIR_CHANGE => v2::ENTITY_AIR_CHANGE,
-        action::ADD_TO_WORLD | action::REMOVE_FROM_WORLD => v2::ENTITY_WORLD_CHANGE,
-        _ => v2::GAMEPLAY_ACTION,
+        action::AIR_CHANGE => event::ENTITY_AIR_CHANGE,
+        action::ADD_TO_WORLD | action::REMOVE_FROM_WORLD => event::ENTITY_WORLD_CHANGE,
+        _ => event::GAMEPLAY_ACTION,
     }
 }
 
@@ -348,6 +348,32 @@ pub fn fire(
     Some(a.fire(&*hooks, HookWorld::entities(entities)))
 }
 
+/// [`fire`] with `level` readable by the handlers too (its blocks): a mob's tick, which has
+/// the entities lent out of the level. Plugins read the world around the mob in its events
+/// (a protection plugin traces the block a wandering slime looks at).
+pub fn fire_split(
+    level: &crate::level::Level,
+    entities: &crate::entities::Entities,
+    action: u32,
+    id: soulshale_world::entity::EntityId,
+    build: impl FnOnce(Action) -> Action,
+) -> Option<Fired> {
+    let hooks = entities.hooks_for(kind_of(action))?;
+    let a = build(Action::of(entities, action, id)?);
+    Some(a.fire(&*hooks, HookWorld::split(level, entities)))
+}
+
+/// [`allowed`] with `level` readable by the handlers too ([`fire_split`]).
+pub fn allowed_split(
+    level: &crate::level::Level,
+    entities: &crate::entities::Entities,
+    action: u32,
+    id: soulshale_world::entity::EntityId,
+    build: impl FnOnce(Action) -> Action,
+) -> bool {
+    fire_split(level, entities, action, id, build).is_none_or(|f| !f.cancelled)
+}
+
 /// Bukkit's `HangingPlaceEvent` (`HANGING_PLACE`, face 6: `SELF`) of the leash knot `knot` a
 /// player just tied to the fence at `pos`: whether it stays; a cancelled one goes again.
 pub fn knot_placed(
@@ -413,7 +439,7 @@ pub enum EffectVerdict {
 }
 
 fn effect_bits(e: &EffectInstance) -> u32 {
-    use soulshale_abi::v2::entities::effect_flag;
+    use soulshale_abi::entities::effect_flag;
     let mut f = 0x100;
     if e.ambient {
         f |= effect_flag::AMBIENT;
@@ -450,7 +476,7 @@ pub fn effect_change(
     let Some(effect) = change.effect() else {
         return EffectVerdict::Go { replace: true };
     };
-    if !hooks.wants(v2::ENTITY_POTION_EFFECT) {
+    if !hooks.wants(event::ENTITY_POTION_EFFECT) {
         return EffectVerdict::Go { replace: true };
     }
     let (old_pos, old_flags) = match change.old {
@@ -478,7 +504,7 @@ pub fn effect_change(
         value,
         extra,
         flags: new_flags | (change.action << 12) | (u32::from(initial_override(&change)) << 16),
-        ..Event::new(v2::ENTITY_POTION_EFFECT)
+        ..Event::new(event::ENTITY_POTION_EFFECT)
     };
     hooks.event(world, &mut ev);
     if ev.cancelled {
@@ -718,12 +744,14 @@ pub fn entity_land(
     distance: f64,
 ) -> Option<f64> {
     // The handlers read the block it lands on: the world with its blocks.
-    let fired = entities.hooks_for(v2::GAMEPLAY_ACTION).and_then(|hooks| {
-        let a = Action::of(entities, action::ENTITY_LAND, id)?
-            .pos(on)
-            .amount(distance);
-        Some(a.fire(&*hooks, HookWorld::split(level, entities)))
-    });
+    let fired = entities
+        .hooks_for(event::GAMEPLAY_ACTION)
+        .and_then(|hooks| {
+            let a = Action::of(entities, action::ENTITY_LAND, id)?
+                .pos(on)
+                .amount(distance);
+            Some(a.fire(&*hooks, HookWorld::split(level, entities)))
+        });
     match fired {
         None => Some(distance),
         Some(f) if f.cancelled => None,
@@ -804,20 +832,20 @@ pub fn player_jump(
 /// The event kinds of the actions of 2.16 that come too often to share `GAMEPLAY_ACTION`.
 pub(crate) fn kind_of_2_16(action: u32) -> Option<u32> {
     Some(match action {
-        action::CLIENT_TICK_END => v2::CLIENT_TICK_END,
-        action::ENTITY_MOVE => v2::ENTITY_MOVE,
-        action::PLAYER_CHUNK_LOAD | action::PLAYER_CHUNK_UNLOAD => v2::PLAYER_CHUNK_SEND,
-        action::ENTITY_COLLIDE => v2::ENTITY_COLLIDE,
-        action::EFFECT_TICK => v2::ENTITY_EFFECT_TICK,
-        action::ENTITY_JUMP => v2::ENTITY_JUMP,
-        action::ENTITY_PATHFIND => v2::ENTITY_PATHFIND,
-        action::ENDERMAN_ATTACK_PLAYER => v2::ENDERMAN_ATTACK_PLAYER,
-        action::INSIDE_BLOCK => v2::ENTITY_INSIDE_BLOCK,
+        action::CLIENT_TICK_END => event::CLIENT_TICK_END,
+        action::ENTITY_MOVE => event::ENTITY_MOVE,
+        action::PLAYER_CHUNK_LOAD | action::PLAYER_CHUNK_UNLOAD => event::PLAYER_CHUNK_SEND,
+        action::ENTITY_COLLIDE => event::ENTITY_COLLIDE,
+        action::EFFECT_TICK => event::ENTITY_EFFECT_TICK,
+        action::ENTITY_JUMP => event::ENTITY_JUMP,
+        action::ENTITY_PATHFIND => event::ENTITY_PATHFIND,
+        action::ENDERMAN_ATTACK_PLAYER => event::ENDERMAN_ATTACK_PLAYER,
+        action::INSIDE_BLOCK => event::ENTITY_INSIDE_BLOCK,
         action::SLIME_SWIM
         | action::SLIME_TARGET
         | action::SLIME_WANDER
-        | action::SLIME_CHANGE_DIRECTION => v2::SLIME_PATHFIND,
-        action::PLAYER_NATURAL_SPAWN => v2::PLAYER_NATURAL_SPAWN,
+        | action::SLIME_CHANGE_DIRECTION => event::SLIME_PATHFIND,
+        action::PLAYER_NATURAL_SPAWN => event::PLAYER_NATURAL_SPAWN,
         _ => return None,
     })
 }
@@ -837,7 +865,7 @@ pub fn player_chunks(
     uuid: u128,
     chunks: &[(soulshale_base::ChunkPos, bool)],
 ) {
-    if chunks.is_empty() || !hooks.wants(v2::PLAYER_CHUNK_SEND) {
+    if chunks.is_empty() || !hooks.wants(event::PLAYER_CHUNK_SEND) {
         return;
     }
     for &(pos, loaded) in chunks {
@@ -907,7 +935,7 @@ pub fn entity_pathfind(
     target: BlockPos,
     follows: Option<soulshale_world::entity::EntityId>,
 ) -> bool {
-    let Some(hooks) = entities.hooks_for(v2::ENTITY_PATHFIND) else {
+    let Some(hooks) = entities.hooks_for(event::ENTITY_PATHFIND) else {
         return true;
     };
     let Some(a) = Action::of(entities, action::ENTITY_PATHFIND, id) else {

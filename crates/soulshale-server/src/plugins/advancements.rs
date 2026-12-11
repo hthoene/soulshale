@@ -1,14 +1,14 @@
-//! `soulshale.advancements` for plugins (ABI 2): the advancements of the data packs and the
+//! `soulshale.advancements` for plugins: the advancements of the data packs and the
 //! progress of players.
 
-use soulshale_abi::v2::advancements::{
+use soulshale_abi::advancements::{
     AdvancementDisplay, AdvancementInfo, AdvancementRequirement, CriterionProgress,
     advancement_frame,
 };
-use soulshale_abi::v2::{Items, Str, Uuid as AbiUuid, item_stack};
+use soulshale_abi::{Items, Str, Uuid as AbiUuid, item_stack};
 use soulshale_game::advancements::Frame;
 use soulshale_game::item::ItemStack;
-use soulshale_plugin_host::v2::{AdvancementsGlobal, AdvancementsRead, Caller, Error, Result};
+use soulshale_plugin_host::api::{AdvancementsGlobal, AdvancementsRead, Caller, Error, Result};
 
 use super::player_props::qualified;
 use super::{LevelView, PluginWorld, ReadWorld, Services};

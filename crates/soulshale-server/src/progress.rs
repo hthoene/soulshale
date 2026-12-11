@@ -14,7 +14,7 @@ use soulshale_config::GameMode;
 use soulshale_data::block::BlockState;
 use std::cell::{OnceCell, RefCell};
 
-use soulshale_abi::v2::events::event as v2;
+use soulshale_abi::events::event;
 use soulshale_game::advancements::predicate::{EffectView, EntityView, IdSet, PlayerFacts, World};
 use soulshale_game::advancements::trigger::{Event, Snapshot, TriggerContext, TriggerKind};
 use soulshale_game::advancements::view;
@@ -277,7 +277,7 @@ pub(crate) fn tick(
         with_player_hooks(
             &mut level.entities,
             id,
-            &[v2::RECIPE_DISCOVER],
+            &[event::RECIPE_DISCOVER],
             |player, events| {
                 award.apply(player, events);
             },
@@ -302,7 +302,7 @@ pub(crate) fn tick(
         .collect();
     // With plugins listening, the checks that fire Bukkit events run here, one player after
     // the other; the parallel checks find nothing left to do of them.
-    let kinds = [v2::INVENTORY_SLOT_CHANGE, v2::RECIPE_DISCOVER];
+    let kinds = [event::INVENTORY_SLOT_CHANGE, event::RECIPE_DISCOVER];
     if kinds.iter().any(|&k| level.hooks_for(k).is_some()) {
         let ids: Vec<EntityId> = level.entities.all_players().map(|(id, _)| id).collect();
         for id in ids {
@@ -343,7 +343,7 @@ pub(crate) fn tick(
         };
         order.push(id);
         let mut changes = player.stats.take_score_changes();
-        if !changes.is_empty() && global.plugins.wants(soulshale_abi::event::PLAYER_STATISTIC) {
+        if !changes.is_empty() && global.plugins.wants(event::PLAYER_STATISTIC) {
             let hooks = crate::plugins::Hooks::of(global, dimension);
             player
                 .stats
@@ -679,7 +679,7 @@ fn award_recipes(level: &mut Level, id: EntityId, recipes: &[String]) {
     with_player_hooks(
         &mut level.entities,
         id,
-        &[v2::RECIPE_DISCOVER],
+        &[event::RECIPE_DISCOVER],
         |player, events| {
             player.unlock_recipes(events, &ids);
         },
@@ -726,16 +726,15 @@ pub(crate) fn grant_rewards(env: &mut Env<'_>, id: EntityId) {
         // `PlayerAdvancementDoneEvent` may change or drop.
         let message = announcement(global, a, &name, uuid);
         let json = message.as_ref().map(Component::to_json_string);
-        let message = match global.plugins.advancement_done(
-            u32::from(env.world.0),
-            uuid,
-            &a.id,
-            json.as_deref().unwrap_or(""),
-        ) {
-            None => message,
-            Some(text) if crate::plugins::text_is_empty(&text) => None,
-            Some(text) => Some(crate::plugins::new_component(&text)),
-        };
+        let message =
+            match global
+                .plugins
+                .advancement_done(uuid, &a.id, json.as_deref().unwrap_or(""))
+            {
+                None => message,
+                Some(text) if crate::plugins::text_is_empty(&text) => None,
+                Some(text) => Some(crate::plugins::new_component(&text)),
+            };
         let rewards = &a.rewards;
         crate::commands::add_experience(env.level, id, rewards.experience, false);
         give_loot(env, id, &rewards.loot);

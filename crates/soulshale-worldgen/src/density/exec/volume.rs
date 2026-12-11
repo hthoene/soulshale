@@ -320,7 +320,9 @@ impl Program {
             Op::Negate { input } => self.unary_volume(ctx, input, out, v, mask, ops::negate),
             Op::Squeeze { input } => self.unary_volume(ctx, input, out, v, mask, ops::squeeze),
             Op::Log { input } => {
-                self.unary_volume(ctx, input, out, v, mask, |x| f64_to_f32(f64::from(x).ln()));
+                self.unary_volume(ctx, input, out, v, mask, |x| {
+                    f64_to_f32(soulshale_base::jmath::log(f64::from(x)))
+                });
             }
             Op::Sign { input } => self.unary_volume(ctx, input, out, v, mask, signum_f),
             Op::RoundToInteger { mode, input } => {

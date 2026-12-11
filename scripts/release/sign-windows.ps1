@@ -201,8 +201,19 @@ foreach ($zip in $zips) {
         }
         continue
     }
-    Invoke-Native $signtoolExe @('sign', '/sha1', $certificate.Thumbprint, '/fd', 'sha256',
-        '/tr', $TimestampUrl, '/td', 'sha256', '/d', 'Soulshale', '/du', "https://github.com/$Repository", $exe)
+    # The timestamp server and the cloud key answer over the network: a failed signing (signtool
+    # leaves the file unchanged then) is tried again.
+    for ($try = 1; ; $try++) {
+        try {
+            Invoke-Native $signtoolExe @('sign', '/sha1', $certificate.Thumbprint, '/fd', 'sha256',
+                '/tr', $TimestampUrl, '/td', 'sha256', '/d', 'Soulshale', '/du', "https://github.com/$Repository", $exe)
+            break
+        } catch {
+            if ($try -ge 4) { throw }
+            Write-Host "  $($_.Exception.Message); trying again in $(20 * $try) s"
+            Start-Sleep -Seconds (20 * $try)
+        }
+    }
     Invoke-Native $signtoolExe @('verify', '/pa', '/v', $exe)
 
     # Entries are written one by one with '/' as separator: CreateFromDirectory of Windows

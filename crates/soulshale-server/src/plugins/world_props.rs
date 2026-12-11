@@ -2,13 +2,13 @@
 //! lightning strikes, and the plugin data of a world (`BukkitValues` of `level.dat`) and of
 //! its chunks (`ChunkBukkitValues`).
 
-use soulshale_abi::v2::worlds::{data_scope, world_prop};
-use soulshale_abi::v2::{BlockPos, Value};
+use soulshale_abi::worlds::{data_scope, world_prop};
+use soulshale_abi::{BlockPos, Value};
 use soulshale_base::ChunkPos;
 use soulshale_game::level::Level;
 use soulshale_nbt::read::Budget;
 use soulshale_nbt::{Compound, Tag};
-use soulshale_plugin_host::v2::{Error, Result};
+use soulshale_plugin_host::api::{Error, Result};
 
 use super::entity_gaps::{boolean, flag, float, int};
 use super::{PluginWorld, ReadWorld};
@@ -65,12 +65,12 @@ pub(super) fn get(w: &impl ReadWorld, prop: u32) -> Result<Value> {
 
 fn number(v: &Value) -> Result<f64> {
     let n = match v.tag {
-        soulshale_abi::v2::value_tag::FLOAT => v.f,
+        soulshale_abi::value_tag::FLOAT => v.f,
         #[allow(
             clippy::cast_precision_loss,
             reason = "plugin settings are small numbers"
         )]
-        soulshale_abi::v2::value_tag::INT | soulshale_abi::v2::value_tag::BOOL => v.i as f64,
+        soulshale_abi::value_tag::INT | soulshale_abi::value_tag::BOOL => v.i as f64,
         _ => return Err(Error::invalid("not a number")),
     };
     if n.is_finite() {
@@ -174,12 +174,12 @@ fn set_difficulty(w: &mut PluginWorld<'_>, value: &Value) -> Result<()> {
         .broadcast(&crate::survival::change_difficulty(&global.level), None);
     if global
         .plugins
-        .wants(soulshale_abi::host_slot::DIFFICULTY_CHANGE)
+        .wants(soulshale_abi::events::event::DIFFICULTY_CHANGE)
     {
         let mut ev = soulshale_game::hooks::Event {
             value: i64::from(difficulty.id()),
             extra: i64::from(previous.id()),
-            ..soulshale_game::hooks::Event::new(soulshale_abi::host_slot::DIFFICULTY_CHANGE)
+            ..soulshale_game::hooks::Event::new(soulshale_abi::events::event::DIFFICULTY_CHANGE)
         };
         crate::plugins::fire_detached(global, w.0.id(), &mut ev);
     }
@@ -198,12 +198,12 @@ pub(super) fn lightning_target(w: &mut PluginWorld<'_>, pos: BlockPos, rod_only:
     };
     hit.map_or_else(
         || Value {
-            tag: soulshale_abi::v2::value_tag::NONE,
+            tag: soulshale_abi::value_tag::NONE,
             ..flag(false)
         },
         |p| Value {
-            tag: soulshale_abi::v2::value_tag::VEC3,
-            v: soulshale_abi::v2::Vec3 {
+            tag: soulshale_abi::value_tag::VEC3,
+            v: soulshale_abi::Vec3 {
                 x: f64::from(p.x),
                 y: f64::from(p.y),
                 z: f64::from(p.z),
@@ -216,10 +216,10 @@ pub(super) fn lightning_target(w: &mut PluginWorld<'_>, pos: BlockPos, rod_only:
 /// `findRespawnAndUseSpawnBlock` for the respawn point `at` without using an anchor charge.
 pub(super) fn respawn_position(
     w: &mut PluginWorld<'_>,
-    world: soulshale_abi::v2::WorldHandle,
-    at: &soulshale_abi::v2::Location,
+    world: soulshale_abi::WorldHandle,
+    at: &soulshale_abi::Location,
     forced: bool,
-) -> Result<soulshale_abi::v2::Location> {
+) -> Result<soulshale_abi::Location> {
     let finite = [
         at.pos.x,
         at.pos.y,
@@ -244,9 +244,9 @@ pub(super) fn respawn_position(
     };
     let level = w.0.level_mut();
     soulshale_game::survival::respawn::find_respawn_and_use_spawn_block(level, &config, false)
-        .map(|(p, yaw, pitch)| soulshale_abi::v2::Location {
+        .map(|(p, yaw, pitch)| soulshale_abi::Location {
             world,
-            pos: soulshale_abi::v2::Vec3 {
+            pos: soulshale_abi::Vec3 {
                 x: p.x,
                 y: p.y,
                 z: p.z,

@@ -2,7 +2,7 @@
 //! the climbable limits, the collision move and the motion it leaves; the position stays the
 //! client's.
 
-use soulshale_base::{Aabb, Vec3};
+use soulshale_base::{Aabb, BlockPos, Vec3};
 use soulshale_config::GameMode;
 use soulshale_world::entity::{EntityFlags, EntityId, EntityMut};
 
@@ -27,6 +27,11 @@ pub(super) struct VerticalCollision {
     /// `xCollision` and `zCollision`: the move hit a block on that axis.
     x: bool,
     z: bool,
+    /// The vertical part of the collided movement.
+    dy: f64,
+    /// The collided movement (`setPos` adds it unless it is tiny): the bounce looks at the
+    /// block below where it took the player.
+    movement: Vec3,
 }
 
 /// `handleOnClimbable` before the server's own move of a player its client moves
@@ -128,6 +133,8 @@ pub(super) fn server_step(
         moved: delta.y != 0.0,
         x: differs(delta.x, movement.x),
         z: differs(delta.z, movement.z),
+        dy: movement.y,
+        movement,
     };
     let length = movement.length_sqr();
     let step = if length > 1.0e-7 || delta.length_sqr() - length < 1.0e-7 {
@@ -135,7 +142,13 @@ pub(super) fn server_step(
     } else {
         Vec3::ZERO
     };
-    (step, vertical)
+    (
+        step,
+        VerticalCollision {
+            movement: step,
+            ..vertical
+        },
+    )
 }
 
 /// `LivingEntity.aiStep` → `Player.travel` without input for a player its client moves
@@ -157,9 +170,8 @@ pub(super) fn travel_motion(
     let v = entity.as_ref().velocity();
     // `Entity.restituteMovementAfterCollisions`: a collision on a horizontal axis turns the
     // motion along it around by the player's bounciness (none while sneaking).
-    let restitution = if !(vertical.x || vertical.z)
-        || entity.as_ref().flags().contains(EntityFlags::CROUCHING)
-    {
+    let crouching = entity.as_ref().flags().contains(EntityFlags::CROUCHING);
+    let restitution = if !(vertical.x || vertical.z || vertical.any) || crouching {
         0.0
     } else {
         crate::mob::attack::player_data_attribute(player, "minecraft:bounciness", 0.0, 0.0, 1.0)
@@ -198,10 +210,28 @@ pub(super) fn travel_motion(
         return;
     }
     let on_ground = flags.contains(EntityFlags::ON_GROUND);
-    // A move into a block above or below stops the vertical motion
+    // A move into a block above or below stops the vertical motion, or bounces it
     // (`restituteMovementAfterCollisions`); the ground the client reports does not: over the
     // hole of a block it just broke, the server's motion keeps falling.
-    let fall = if vertical.any { 0.0 } else { v.y };
+    let effect = if vertical.any || restitution > 0.0 {
+        effect_pos(entity, env, vertical)
+    } else {
+        (entity.as_ref().pos(), BlockPos::new(0, 0, 0))
+    };
+    let (fall, bounced_up) = if vertical.any {
+        vertical_restitution(
+            env,
+            vertical,
+            v.y,
+            (restitution, crouching),
+            (gravity, effect.1),
+        )
+    } else {
+        (v.y, false)
+    };
+    if bounced_up || restitution > 0.0 && (vertical.x || vertical.z) {
+        bounced(player, env, effect);
+    }
     let m = if fluids.in_water() {
         let slow_down = if player
             .survival
@@ -249,4 +279,95 @@ pub(super) fn travel_motion(
     // `Player.travel` while flying keeps 60 % of the vertical motion instead.
     let y = if flying { v.y * 0.6 } else { m.y };
     entity.set_velocity(Vec3::new(m.x, y, m.z));
+}
+
+/// The vertical motion `restituteMovementAfterCollisions` leaves after the server's own move
+/// of the player hit a block above or below, and whether it bounced: landing fast enough on a
+/// bed, slime block or shelf mushroom bounces it up (not while sneaking, nor on
+/// `suppresses_bounce` blocks), the player's own bounciness bounces it off any block; otherwise
+/// it stops.
+fn vertical_restitution(
+    env: &Env<'_>,
+    vertical: VerticalCollision,
+    y: f64,
+    (own, crouching): (f64, bool),
+    (gravity, effect): (f64, BlockPos),
+) -> (f64, bool) {
+    let restitution = if vertical.below {
+        match env.blocks.block_state(effect) {
+            Some(state)
+                if -y > gravity
+                    && !crouching
+                    && !crate::block::block_tags().suppresses_bounce.contains(state) =>
+            {
+                own.max(f64::from(crate::survival::blocks::bounce_restitution(
+                    state.block(),
+                )))
+            }
+            _ => 0.0,
+        }
+    } else {
+        own
+    };
+    if restitution <= 0.0 {
+        return (0.0, false);
+    }
+    let portion = vertical.dy / y;
+    let drag = 1.0 + portion * (f64::from(0.98_f32) - 1.0);
+    ((portion * gravity - y) * drag * restitution, true)
+}
+
+/// Where the server's own move took the player, and `getOnPosLegacy` there: a move that
+/// landed it (`checkSupportingBlock`) looks at the column of the block it stands on (the block
+/// itself under fences, walls and fence gates), else at the block 0.2 below its feet.
+fn effect_pos(
+    entity: &EntityMut<'_>,
+    env: &Env<'_>,
+    vertical: VerticalCollision,
+) -> (Vec3, BlockPos) {
+    use soulshale_base::math::floor;
+    let m = vertical.movement;
+    let to = entity.as_ref().pos() + m;
+    let y = floor(to.y - f64::from(0.2_f32));
+    let below = BlockPos::new(floor(to.x), y, floor(to.z));
+    if !vertical.below {
+        return (to, below);
+    }
+    let b = entity.as_ref().aabb().offset(m.x, m.y, m.z);
+    let test = Aabb::new(
+        b.min_x,
+        b.min_y - 1.0e-6,
+        b.min_z,
+        b.max_x,
+        b.min_y,
+        b.max_z,
+    );
+    let blocks = MoveBlocks(env.blocks, env.border);
+    let find = |area: &Aabb| crate::mob::physics::supporting_block(&blocks, area, to, b.min_y);
+    let Some(s) = find(&test).or_else(|| find(&test.offset(-m.x, 0.0, -m.z))) else {
+        return (to, below);
+    };
+    let tags = crate::block::block_tags();
+    let keeps = env.blocks.block_state(s).is_some_and(|state| {
+        tags.fences.contains(state)
+            || tags.walls.contains(state)
+            || soulshale_worldgen::behaviour::class_of_block(state.block())
+                == soulshale_worldgen::behaviour::Class::FenceGate
+    });
+    (to, if keeps { s } else { BlockPos::new(s.x, y, s.z) })
+}
+
+/// `bounceOn` of the block below (the shelf mushroom's sound) and the `bounce` game event.
+fn bounced(player: &mut PlayerData, env: &mut Env<'_>, (to, effect): (Vec3, BlockPos)) {
+    if env
+        .blocks
+        .block_state(effect)
+        .is_some_and(|s| s.block() == soulshale_data::block::ids::SHELF_MUSHROOM)
+    {
+        super::shelf_mushroom_bounce(env.out, to);
+    }
+    player
+        .survival
+        .game_events
+        .push((crate::level::game_event::events().bounce, to, None));
 }

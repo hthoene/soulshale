@@ -25,7 +25,7 @@
 
 use std::marker::PhantomData;
 
-use soulshale_abi::v2::{self as abi, EventHeader};
+use soulshale_abi::{self as abi, EventHeader};
 
 #[rustfmt::skip]
 mod kinds;

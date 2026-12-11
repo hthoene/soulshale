@@ -47,8 +47,8 @@ pub fn hurt(
 
 /// Whether the plugins' damage or death events need the UUIDs of a player's attackers.
 pub fn wants_attackers(hooks: &dyn crate::hooks::GameHooks) -> bool {
-    hooks.wants(soulshale_abi::event::ENTITY_DAMAGE)
-        || hooks.wants(soulshale_abi::event::PLAYER_DEATH)
+    hooks.wants(soulshale_abi::events::event::ENTITY_DAMAGE)
+        || hooks.wants(soulshale_abi::events::event::PLAYER_DEATH)
 }
 
 /// [`hurt`] with the armour effectiveness of the source's weapon (Breach, see
@@ -168,7 +168,7 @@ impl PlayerHurt {
                         return Some(false);
                     };
                     self.stage = HurtStage::Damage(Some(damage));
-                    if env.hooks.wants(soulshale_abi::event::ENTITY_DAMAGE) {
+                    if env.hooks.wants(soulshale_abi::events::event::ENTITY_DAMAGE) {
                         self.protection = protection_preview(entity, player, env, &source);
                         return None;
                     }
@@ -198,8 +198,10 @@ impl PlayerHurt {
                         return Some(hurt_tail(entity, player, env, source, tail));
                     }
                     let (hand, protectable) = totem::protection(player, env, source.kind);
-                    let ask =
-                        protectable && env.hooks.wants(soulshale_abi::event::ENTITY_RESURRECT);
+                    let ask = protectable
+                        && env
+                            .hooks
+                            .wants(soulshale_abi::events::event::ENTITY_RESURRECT);
                     self.stage = HurtStage::Totem {
                         tail,
                         took_full,
@@ -225,7 +227,7 @@ impl PlayerHurt {
                     }
                     let death = Box::new(die_start(entity, player, env));
                     self.stage = HurtStage::Death { tail, death };
-                    if env.hooks.wants(soulshale_abi::event::PLAYER_DEATH) {
+                    if env.hooks.wants(soulshale_abi::events::event::PLAYER_DEATH) {
                         return None;
                     }
                 }
@@ -709,10 +711,10 @@ fn apply_item_blocking(
     let pos = entity.as_ref().pos();
     let angle = match source.position {
         Some(at) => {
-            let head = f64::from(entity.as_ref().rot().y_head_rot) * std::f64::consts::PI / 180.0;
-            let view = Vec3::new(-head.sin(), 0.0, head.cos());
+            // `calculateViewVector(0, yHeadRot)`; `Math.acos` gives NaN past ±1, as in Vanilla.
+            let view = crate::mob::view_vector(0.0, entity.as_ref().rot().y_head_rot);
             let to = Vec3::new(at.x - pos.x, 0.0, at.z - pos.z).normalize();
-            to.dot(view).clamp(-1.0, 1.0).acos()
+            soulshale_base::jmath::acos(to.dot(view))
         }
         None => f64::from(std::f32::consts::PI),
     };

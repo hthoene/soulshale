@@ -4,9 +4,9 @@
 //! speed and motion factors, and whether an entity is saved with its chunk (`SAVED`, 2.9). The
 //! game keeps them in [`soulshale_game::paper_entity`] and gives each its behaviour.
 
+use soulshale_abi::Value;
+use soulshale_abi::entities::{ActionSpec, prop};
 use soulshale_abi::status;
-use soulshale_abi::v2::Value;
-use soulshale_abi::v2::entities::{ActionSpec, prop};
 use soulshale_data::entity::ids;
 use soulshale_game::entities::Entities;
 use soulshale_game::mob::{Family, Kind};

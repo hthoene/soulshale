@@ -82,7 +82,7 @@ impl Server {
         let pre = self
             .global
             .plugins
-            .wants(soulshale_abi::v2::events::event::PLAYER_PRE_LOGIN);
+            .wants(soulshale_abi::events::event::PLAYER_PRE_LOGIN);
         let mut verified = 0;
         while verified < max {
             let passed = self
@@ -129,7 +129,7 @@ impl Server {
         let decided = if self
             .global
             .plugins
-            .wants(soulshale_abi::event::PLAYER_LOGIN)
+            .wants(soulshale_abi::events::event::PLAYER_LOGIN)
         {
             let name = check.profile.name.clone();
             let host = crate::plugins::virtual_host(&check);

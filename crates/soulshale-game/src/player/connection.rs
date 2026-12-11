@@ -760,7 +760,7 @@ impl Connection {
                         && super::player_event(
                             play.hooks,
                             play.hook_world(),
-                            soulshale_abi::event::PLAYER_TOGGLE_SNEAK,
+                            soulshale_abi::events::event::PLAYER_TOGGLE_SNEAK,
                             play.actor.uuid,
                             |e| e.flags = u32::from(p.0.shift),
                         )
@@ -843,7 +843,7 @@ impl Connection {
                                 super::player_event(
                                     play.hooks,
                                     play.hook_world(),
-                                    soulshale_abi::event::PLAYER_TOGGLE_SPRINT,
+                                    soulshale_abi::events::event::PLAYER_TOGGLE_SPRINT,
                                     play.actor.uuid,
                                     |e| e.flags = u32::from(sprinting),
                                 );
@@ -990,11 +990,13 @@ impl Connection {
             ServerboundPlay::Punch(_) => {
                 // Bukkit's `PlayerInteractEvent` `LEFT_CLICK_AIR`: cancelled, nobody sees the
                 // swing.
-                let swing = !play.hooks.wants(soulshale_abi::event::PLAYER_INTERACT)
+                let swing = !play
+                    .hooks
+                    .wants(soulshale_abi::events::event::PLAYER_INTERACT)
                     || play.hooks.player_interact(
                         play.hook_world(),
                         play.actor.uuid,
-                        soulshale_abi::interact::LEFT_CLICK_AIR,
+                        soulshale_abi::events::interact::LEFT_CLICK_AIR,
                         soulshale_abi::hand::MAIN,
                         play.inventory.selected_item(),
                         None,
@@ -1017,7 +1019,7 @@ impl Connection {
                         && super::player_event(
                             play.hooks,
                             play.hook_world(),
-                            soulshale_abi::event::PLAYER_ITEM_HELD,
+                            soulshale_abi::events::event::PLAYER_ITEM_HELD,
                             play.actor.uuid,
                             |e| {
                                 e.value = i64::try_from(slot).unwrap_or(0);
@@ -1078,14 +1080,17 @@ impl Connection {
                 } else {
                     // Bukkit's `InventoryCloseEvent` of the player's own inventory.
                     if let Some(level) = play.level.level_mut()
-                        && let Some(hooks) = level.hooks_for(soulshale_abi::event::INVENTORY_CLOSE)
+                        && let Some(hooks) =
+                            level.hooks_for(soulshale_abi::events::event::INVENTORY_CLOSE)
                     {
                         let uuid = play.actor.uuid;
                         let mut ev = crate::hooks::Event {
                             entity: uuid,
                             key: "minecraft:inventory".to_owned(),
-                            flags: soulshale_abi::v2::events::menu_flag::CLIENT,
-                            ..crate::hooks::Event::new(soulshale_abi::event::INVENTORY_CLOSE)
+                            flags: soulshale_abi::events::menu_flag::CLIENT,
+                            ..crate::hooks::Event::new(
+                                soulshale_abi::events::event::INVENTORY_CLOSE,
+                            )
                         };
                         let world = crate::hooks::HookWorld {
                             player: Some((uuid, &*play.inventory)),
@@ -1188,7 +1193,7 @@ impl Connection {
                     && super::player_event(
                         play.hooks,
                         play.hook_world(),
-                        soulshale_abi::event::PLAYER_TOGGLE_FLIGHT,
+                        soulshale_abi::events::event::PLAYER_TOGGLE_FLIGHT,
                         play.actor.uuid,
                         |e| e.flags = u32::from(flying),
                     )
@@ -1257,7 +1262,7 @@ impl Connection {
                 super::player_event(
                     play.hooks,
                     play.hook_world(),
-                    soulshale_abi::event::PLAYER_RESOURCE_PACK,
+                    soulshale_abi::events::event::PLAYER_RESOURCE_PACK,
                     play.actor.uuid,
                     |e| {
                         e.key = p.id.to_string();
@@ -1299,9 +1304,9 @@ impl Connection {
 }
 
 /// `multiplayer.disconnect.chat_validation_failed`.
-/// A resource pack status as plugins number it (`soulshale_abi::resource_pack_status`).
+/// A resource pack status as plugins number it (`soulshale_abi::events::resource_pack_status`).
 fn resource_pack_status(action: soulshale_protocol::packets::common::ResourcePackAction) -> u32 {
-    use soulshale_abi::resource_pack_status as status;
+    use soulshale_abi::events::resource_pack_status as status;
     use soulshale_protocol::packets::common::ResourcePackAction as A;
     match action {
         A::SuccessfullyLoaded => status::SUCCESSFULLY_LOADED,

@@ -259,7 +259,10 @@ pub(crate) fn set_respawn(global: &Global, dimension: &str, pos: BlockPos, yaw: 
         global.level.set_spawn(spawn);
     }
     // `SPAWN_CHANGE` (Bukkit's `SpawnChangeEvent`): also for the same spawn, as on Paper.
-    if global.plugins.wants(soulshale_abi::host_slot::SPAWN_CHANGE) {
+    if global
+        .plugins
+        .wants(soulshale_abi::events::event::SPAWN_CHANGE)
+    {
         let from = old.map_or(soulshale_game::hooks::Place::default(), |s| {
             soulshale_game::hooks::Place {
                 pos: [
@@ -280,7 +283,7 @@ pub(crate) fn set_respawn(global: &Global, dimension: &str, pos: BlockPos, yaw: 
                 pitch,
                 world: None,
             },
-            ..soulshale_game::hooks::Event::new(soulshale_abi::host_slot::SPAWN_CHANGE)
+            ..soulshale_game::hooks::Event::new(soulshale_abi::events::event::SPAWN_CHANGE)
         };
         crate::plugins::fire_detached(global, crate::plugins::world_of(global, dimension), &mut ev);
     }
@@ -449,7 +452,7 @@ pub(super) fn difficulty_set(
     // command.
     if global
         .plugins
-        .wants(soulshale_abi::host_slot::DIFFICULTY_CHANGE)
+        .wants(soulshale_abi::events::event::DIFFICULTY_CHANGE)
     {
         let player = match &source.kind {
             crate::commands::source::SourceKind::Player { uuid, .. } => *uuid,
@@ -460,7 +463,7 @@ pub(super) fn difficulty_set(
             extra: i64::from(previous.id()),
             flags: 1,
             player,
-            ..soulshale_game::hooks::Event::new(soulshale_abi::host_slot::DIFFICULTY_CHANGE)
+            ..soulshale_game::hooks::Event::new(soulshale_abi::events::event::DIFFICULTY_CHANGE)
         };
         crate::plugins::fire_detached(global, source.world, &mut ev);
     }
@@ -758,7 +761,7 @@ fn move_entity(env: &mut Env<'_>, target: &Target, pos: Vec3) -> Result<(), Comm
             0,
             y_rot,
             x_rot,
-            soulshale_abi::teleport_cause::COMMAND,
+            soulshale_abi::events::teleport_cause::COMMAND,
         );
     }
     let entities = &mut env.level.entities;

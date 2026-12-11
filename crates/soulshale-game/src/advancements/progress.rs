@@ -444,7 +444,7 @@ impl PlayerAdvancements {
                     let slot = crate::inventory::menu_slot_of(index)
                         .and_then(|s| i32::try_from(s).ok())
                         .unwrap_or(-1);
-                    let kind = soulshale_abi::v2::events::event::INVENTORY_SLOT_CHANGE;
+                    let kind = soulshale_abi::events::event::INVENTORY_SLOT_CHANGE;
                     crate::inventory_events::slot_change(hooks, kind, uuid, slot, &old, now)
                 });
                 if listens && advance {
@@ -706,7 +706,7 @@ mod tests {
 
     impl crate::hooks::GameHooks for SlotChanges {
         fn wants(&self, kind: u32) -> bool {
-            kind == soulshale_abi::v2::events::event::INVENTORY_SLOT_CHANGE
+            kind == soulshale_abi::events::event::INVENTORY_SLOT_CHANGE
         }
 
         fn event(&self, _world: crate::hooks::HookWorld<'_>, _event: &mut crate::hooks::Event) {

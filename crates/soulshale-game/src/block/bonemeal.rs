@@ -45,12 +45,12 @@ pub fn fertilize(level: &mut Level, pos: BlockPos, stack: &mut ItemStack, player
     if !is_valid_target(level, pos, state) {
         return false;
     }
-    if let Some(hooks) = level.hooks_for(soulshale_abi::event::BLOCK_FERTILIZE) {
+    if let Some(hooks) = level.hooks_for(soulshale_abi::events::event::BLOCK_FERTILIZE) {
         let mut ev = crate::hooks::Event {
             player,
             pos,
             state: Some(state),
-            ..crate::hooks::Event::new(soulshale_abi::event::BLOCK_FERTILIZE)
+            ..crate::hooks::Event::new(soulshale_abi::events::event::BLOCK_FERTILIZE)
         };
         hooks.event(crate::hooks::HookWorld::of(level), &mut ev);
         if ev.cancelled {

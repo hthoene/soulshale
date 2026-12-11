@@ -2,11 +2,11 @@
 //! services, players moved between worlds, folders locked while loaded, the same index and
 //! seed after loading again, in both tick modes.
 
-use soulshale_abi::v2::worlds::{WorldCreate, WorldInfo, world_create_flag};
-use soulshale_abi::v2::{Location, Str, Uuid, Vec3, WorldHandle};
-use soulshale_abi::{environment, status, world_flag};
+use soulshale_abi::worlds::{WorldCreate, WorldInfo, world_create_flag};
+use soulshale_abi::{Location, Str, Uuid, Vec3, WorldHandle};
+use soulshale_abi::{status, worlds::environment, worlds::world_flag};
 use soulshale_plugin_host::WorldCreator;
-use soulshale_plugin_host::v2::{Caller, PlayersGlobal, WorldHandles, WorldsGlobal, WorldsRead};
+use soulshale_plugin_host::api::{Caller, PlayersGlobal, WorldHandles, WorldsGlobal, WorldsRead};
 
 use super::*;
 use crate::dimensions::Environment;
@@ -122,7 +122,7 @@ fn to(services: &crate::plugins::Services, world: WorldId) -> Location {
 
 fn open(services: &crate::plugins::Services, name: &str, flags: u32) -> Result<WorldHandle, i32> {
     let spec = WorldCreate {
-        size: soulshale_plugin_host::v2::table_size::<WorldCreate>(),
+        size: soulshale_abi::size_of::<WorldCreate>(),
         name: Str::new(name),
         environment: environment::NETHER,
         generator: Str::new("void"),
@@ -149,7 +149,7 @@ fn info(services: &crate::plugins::Services, world: WorldId) -> (u32, u32, i64, 
         handle(services, world),
         &mut |i: &WorldInfo| {
             // SAFETY: the record's strings are valid during the call.
-            let folder = unsafe { soulshale_plugin_host::v2::record_str(i.folder) }
+            let folder = unsafe { soulshale_plugin_host::api::record_str(i.folder) }
                 .unwrap_or_default()
                 .to_owned();
             found = Some((i.environment, i.flags, i.seed, folder));
@@ -240,7 +240,7 @@ fn extra_worlds_load_move_players_and_unload() {
         services
             .unload(&Caller::server(), handle(&services, WorldId(1)), true)
             .map_err(|e| e.code),
-        Err(soulshale_abi::v2::status::DENIED)
+        Err(soulshale_abi::status::DENIED)
     );
     services
         .unload(&Caller::server(), handle(&services, lobby), true)

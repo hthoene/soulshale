@@ -1,4 +1,5 @@
-//! The random tick phase's check of a tile's chunks ([`Chunks::random_ticking_of`]).
+//! Ticking checks of a tile's chunks in one pass ([`Chunks::random_ticking_of`],
+//! [`Chunks::block_ticking_of`]): every holder is looked up once, not once per neighbour.
 
 use std::sync::Arc;
 
@@ -16,6 +17,35 @@ impl Chunks {
         chunks: &[ChunkPos],
         out: &mut Vec<(ChunkPos, Option<&'a Arc<ProtoChunk>>)>,
     ) {
+        self.ticking_of(
+            chunks,
+            |_, h| h.level <= BLOCK_TICKING_LEVEL,
+            |pos, h| out.push((pos, h.chunk.as_ref())),
+        );
+    }
+
+    /// The chunks of `chunks` where scheduled ticks run ([`Self::is_block_ticking`]), in their
+    /// order. For chunks close to each other (one tile), like [`Self::random_ticking_of`].
+    pub fn block_ticking_of(&self, chunks: &[ChunkPos], out: &mut Vec<ChunkPos>) {
+        self.ticking_of(
+            chunks,
+            |pos, h| {
+                h.entities_loaded
+                    && h.level <= BLOCK_TICKING_LEVEL
+                    && self.simulation.level(pos) <= BLOCK_TICKING_LEVEL
+            },
+            |pos, _| out.push(pos),
+        );
+    }
+
+    /// Calls `keep` for the chunks of `chunks`, in their order, that are full, pass `own` and
+    /// whose eight neighbours are full.
+    fn ticking_of<'a>(
+        &'a self,
+        chunks: &[ChunkPos],
+        own: impl Fn(ChunkPos, &Holder) -> bool,
+        mut keep: impl FnMut(ChunkPos, &'a Holder),
+    ) {
         let (Some(min_x), Some(max_x)) = (
             chunks.iter().map(|c| c.x).min(),
             chunks.iter().map(|c| c.x).max(),
@@ -24,47 +54,46 @@ impl Chunks {
         };
         let min_z = chunks.iter().map(|c| c.z).min().unwrap_or(0);
         let max_z = chunks.iter().map(|c| c.z).max().unwrap_or(0);
+        let is_full = |pos: ChunkPos| self.holders.get(&pos).is_some_and(Holder::is_full);
         // The box around the chunks and their neighbours; fullness per cell: 0 not looked up
         // yet, 1 full, 2 not full.
         let width = usize::try_from(i64::from(max_x) - i64::from(min_x) + 3).unwrap_or(usize::MAX);
         let depth = usize::try_from(i64::from(max_z) - i64::from(min_z) + 3).unwrap_or(usize::MAX);
-        if width.saturating_mul(depth) > 1 << 16 {
-            out.extend(
-                chunks
-                    .iter()
-                    .filter(|&&c| self.is_ticking_chunk(c))
-                    .map(|&c| (c, self.chunk(c))),
-            );
-            return;
-        }
-        let mut full = vec![0u8; width * depth];
+        let mut full = if width.saturating_mul(depth) > 1 << 16 {
+            Vec::new()
+        } else {
+            vec![0u8; width * depth]
+        };
         let cell = |pos: ChunkPos| {
             usize::try_from(pos.z - min_z + 1).unwrap_or(0) * width
                 + usize::try_from(pos.x - min_x + 1).unwrap_or(0)
         };
         for &pos in chunks {
-            let holder = self.holders.get(&pos);
-            let is_full = holder.is_some_and(Holder::is_full);
-            full[cell(pos)] = if is_full { 1 } else { 2 };
-            if !holder.is_some_and(|h| h.level <= BLOCK_TICKING_LEVEL && is_full) {
+            let Some(holder) = self.holders.get(&pos) else {
+                continue;
+            };
+            let here = holder.is_full();
+            if let Some(slot) = full.get_mut(cell(pos)) {
+                *slot = if here { 1 } else { 2 };
+            }
+            if !here || !own(pos, holder) {
                 continue;
             }
             let neighbours_full = (-1..=1).all(|dz| {
                 (-1..=1).all(|dx| {
                     let next = ChunkPos::new(pos.x + dx, pos.z + dz);
-                    let at = cell(next);
-                    if full[at] == 0 {
-                        full[at] = if self.holders.get(&next).is_some_and(Holder::is_full) {
-                            1
-                        } else {
-                            2
-                        };
+                    let Some(slot) = full.get_mut(cell(next)) else {
+                        // A box too large for the cells: look every neighbour up.
+                        return is_full(next);
+                    };
+                    if *slot == 0 {
+                        *slot = if is_full(next) { 1 } else { 2 };
                     }
-                    full[at] == 1
+                    *slot == 1
                 })
             });
             if neighbours_full {
-                out.push((pos, holder.and_then(|h| h.chunk.as_ref())));
+                keep(pos, holder);
             }
         }
     }

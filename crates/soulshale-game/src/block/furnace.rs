@@ -258,9 +258,9 @@ pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
         return;
     }
     let recipes = &data.recipes;
-    let burn_hooks = level.hooks_for(soulshale_abi::event::FURNACE_BURN);
-    let smelt_hooks = level.hooks_for(soulshale_abi::event::FURNACE_SMELT);
-    let start_hooks = level.hooks_for(soulshale_abi::v2::events::event::FURNACE_START_SMELT);
+    let burn_hooks = level.hooks_for(soulshale_abi::events::event::FURNACE_BURN);
+    let smelt_hooks = level.hooks_for(soulshale_abi::events::event::FURNACE_SMELT);
+    let start_hooks = level.hooks_for(soulshale_abi::events::event::FURNACE_START_SMELT);
     let Some(BlockEntity::Furnace(furnace)) = level.block_entity_mut(pos) else {
         return;
     };
@@ -336,7 +336,7 @@ pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
                             furnace.cooking_total_time = crate::inventory_events::cook_start(
                                 &**hooks,
                                 crate::hooks::HookWorld::NONE,
-                                soulshale_abi::v2::events::event::FURNACE_START_SMELT,
+                                soulshale_abi::events::event::FURNACE_START_SMELT,
                                 pos,
                                 state,
                                 &furnace.items[0],
@@ -430,7 +430,7 @@ fn burn_event(
         state: Some(state),
         item: crate::hooks::item_snbt(fuel),
         value: i64::from(burn_time),
-        ..crate::hooks::Event::new(soulshale_abi::event::FURNACE_BURN)
+        ..crate::hooks::Event::new(soulshale_abi::events::event::FURNACE_BURN)
     };
     hooks.event(crate::hooks::HookWorld::NONE, &mut ev);
     if ev.cancelled {
@@ -453,7 +453,7 @@ fn smelt_event(
         state: Some(state),
         other_item: crate::hooks::item_snbt(&items[0]),
         item: crate::hooks::item_snbt(result),
-        ..crate::hooks::Event::new(soulshale_abi::event::FURNACE_SMELT)
+        ..crate::hooks::Event::new(soulshale_abi::events::event::FURNACE_SMELT)
     };
     hooks.event(crate::hooks::HookWorld::NONE, &mut ev);
     if ev.cancelled {

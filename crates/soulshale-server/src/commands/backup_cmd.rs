@@ -11,11 +11,12 @@ use soulshale_protocol::text::style;
 use soulshale_protocol::text::{ClickEvent, Component, HoverEvent};
 use soulshale_storage::backup::{self as storage, BackupEntry, Format};
 
-use super::admin_cmd::{PER_PAGE, age_text, file, on_server, page, reply};
+use super::admin_cmd::{
+    PER_PAGE, age_text, file, on_server, page, readable_duration, reply, took_text,
+};
 use super::soulshale_cmd::{arg, name, plain, t, value};
 use super::source::CommandSource;
 use crate::global::Global;
-use crate::operator::restart;
 use crate::server::Server;
 
 const CMD: &str = "/soulshale backup";
@@ -255,9 +256,9 @@ fn backup_status(source: &CommandSource, global: &Global) -> Result<i32, Command
         if let Some(last) = last {
             let text = match &last.archive {
                 Ok(path) => file(path).append(style::text(Component::text(format!(
-                    " ({}, {:.1} s)",
+                    " ({}, {})",
                     age_text(last.at),
-                    last.took.as_secs_f64()
+                    took_text(last.took)
                 )))),
                 Err(e) => style::hover(
                     style::error(Component::text("failed")),
@@ -272,8 +273,9 @@ fn backup_status(source: &CommandSource, global: &Global) -> Result<i32, Command
         }
         let auto = match (rules.interval.get(), server.next_backup_in()) {
             (Some(minutes), Some(next)) => style::value(format!(
-                "every {minutes} min, next in {}",
-                restart::duration_text(next.as_secs())
+                "every {}, next in {}",
+                readable_duration(u64::from(minutes) * 60),
+                readable_duration(next.as_secs())
             )),
             _ => style::hover(
                 style::warning(Component::text("off")),
@@ -373,10 +375,7 @@ fn backup_result(source: &CommandSource, result: &crate::operator::BackupResult)
         Ok(path) => style::success(t(
             "backup.done",
             "Backup written: %s (%s)",
-            vec![
-                arg(file(path)),
-                plain(format!("{:.1} s", result.took.as_secs_f64())),
-            ],
+            vec![arg(file(path)), plain(took_text(result.took))],
         )),
         Err(e) => style::error(t(
             "backup.failed",
@@ -610,7 +609,7 @@ fn export(source: &CommandSource, dir: &Path, level: &str, wanted: &str, compres
             vec![
                 arg(file(&out)),
                 plain(crate::diagnostics::bytes(len)),
-                plain(format!("{:.1} s", started.elapsed().as_secs_f64())),
+                plain(took_text(started.elapsed())),
             ],
         )),
         Err(e) => {

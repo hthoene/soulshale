@@ -169,9 +169,11 @@ pub fn drop_from_player(
         return;
     };
     let velocity = Vec3::new(
-        f64::from(-sin_y * cos_x * 0.3) + f64::from(dir).cos() * f64::from(pow2),
+        f64::from(-sin_y * cos_x * 0.3)
+            + soulshale_base::jmath::cos(f64::from(dir)) * f64::from(pow2),
         f64::from(-sin_x * 0.3 + 0.1 + spread * 0.1),
-        f64::from(cos_y * cos_x * 0.3) + f64::from(dir).sin() * f64::from(pow2),
+        f64::from(cos_y * cos_x * 0.3)
+            + soulshale_base::jmath::sin(f64::from(dir)) * f64::from(pow2),
     );
     if thrown && let Some(p) = ents.player_mut(player) {
         p.stats
@@ -303,7 +305,7 @@ fn use_knowledge_book(
         }
     }
     let i = hand_index(ents, player, hand);
-    let kinds = [soulshale_abi::v2::events::event::RECIPE_DISCOVER];
+    let kinds = [soulshale_abi::events::event::RECIPE_DISCOVER];
     super::with_player_hooks(ents, player, &kinds, |p, events| {
         // `consume(1, player)`.
         if !creative && let Some(s) = p.inventory.get_mut(i) {

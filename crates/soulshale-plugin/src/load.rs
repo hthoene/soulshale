@@ -3,7 +3,7 @@
 use std::ffi::c_void;
 use std::marker::PhantomData;
 
-use soulshale_abi::v2::{self as abi, EventHeader, Status, priority, status};
+use soulshale_abi::{self as abi, EventHeader, Status, priority, status};
 
 use crate::ctx::Ctx;
 use crate::entry::{Mode, Serialized, drop_box, guard, report};

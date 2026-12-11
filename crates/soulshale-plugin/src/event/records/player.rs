@@ -3,7 +3,7 @@
 #![allow(clippy::doc_markdown, reason = "the documentation is the definition's")]
 #![allow(clippy::elidable_lifetime_names, reason = "generated uniformly for records with and without borrowed fields")]
 
-use soulshale_abi::v2 as abi;
+use soulshale_abi as abi;
 
 use crate::event::Event;
 
@@ -128,7 +128,7 @@ impl<'a> LoginEvent<'a> {
         crate::event::set_text(self.raw.message_out, text);
     }
 
-    ///  Since 2.18. The address and port the client connected to, from its handshake
+    ///  Since 1.18. The address and port the client connected to, from its handshake
     ///  (e.g. `mc.example.org:25565`); empty when unknown.
     pub fn hostname(&self) -> &'a str {
         // SAFETY: the host's strings are valid during the handler.
@@ -416,13 +416,13 @@ impl<'a> InteractEvent<'a> {
         self.raw.state
     }
 
-    ///  Since 2.11. `USE_ON_BLOCK`: where on the block the cursor is, relative to its
+    ///  Since 1.11. `USE_ON_BLOCK`: where on the block the cursor is, relative to its
     ///  corner (Bukkit's `getClickedPosition`).
     pub fn cursor(&self) -> abi::Vec3 {
         self.raw.cursor
     }
 
-    ///  Since 2.11. Whether `cursor` is set (only `USE_ON_BLOCK`).
+    ///  Since 1.11. Whether `cursor` is set (only `USE_ON_BLOCK`).
     pub fn has_cursor(&self) -> bool {
         self.raw.has_cursor != 0
     }
@@ -529,7 +529,7 @@ impl<'a> PlayerItemEvent<'a> {
         self.raw.hand
     }
 
-    ///  Since 2.10. `PLAYER_DROP_ITEM`: the item entity, made but not yet in the world
+    ///  Since 1.10. `PLAYER_DROP_ITEM`: the item entity, made but not yet in the world
     ///  (Bukkit's `getItemDrop`); cancelled, it goes again.
     pub fn entity(&self) -> abi::Uuid {
         self.raw.entity
@@ -947,22 +947,22 @@ impl<'a> FishEvent<'a> {
         self.raw.state
     }
 
-    ///  Since 2.4. The bobber (`Uuid::NIL` when the rod is cast: it is not made yet).
+    ///  Since 1.4. The bobber (`Uuid::NIL` when the rod is cast: it is not made yet).
     pub fn hook(&self) -> abi::Uuid {
         self.raw.hook
     }
 
-    ///  Since 2.4. The entity hooked or the item caught (`Uuid::NIL` for none).
+    ///  Since 1.4. The entity hooked or the item caught (`Uuid::NIL` for none).
     pub fn caught(&self) -> abi::Uuid {
         self.raw.caught
     }
 
-    ///  Since 2.4. The hand holding the rod, one of `hand`.
+    ///  Since 1.4. The hand holding the rod, one of `hand`.
     pub fn hand(&self) -> u32 {
         self.raw.hand
     }
 
-    ///  Since 2.4. The experience a fish drops; changeable.
+    ///  Since 1.4. The experience a fish drops; changeable.
     pub fn experience(&self) -> i32 {
         self.raw.experience
     }
@@ -972,7 +972,7 @@ impl<'a> FishEvent<'a> {
         self.raw.experience = value;
     }
 
-    ///  Since 2.4. The item caught (`fish_state::CAUGHT_FISH`; empty otherwise).
+    ///  Since 1.4. The item caught (`fish_state::CAUGHT_FISH`; empty otherwise).
     pub fn item(&self) -> crate::event::ItemRef<'a> {
         crate::event::ItemRef::new(self.raw.item)
     }
@@ -1029,17 +1029,17 @@ impl<'a> PlayerBlockEvent<'a> {
         self.raw.state
     }
 
-    ///  Since 2.10. `BLOCK_PLACE`: the block it is placed against.
+    ///  Since 1.10. `BLOCK_PLACE`: the block it is placed against.
     pub fn against(&self) -> abi::BlockPos {
         self.raw.against
     }
 
-    ///  Since 2.10. `BLOCK_PLACE`: the hand, one of `hand`.
+    ///  Since 1.10. `BLOCK_PLACE`: the hand, one of `hand`.
     pub fn hand(&self) -> u32 {
         self.raw.hand
     }
 
-    ///  Since 2.10. `BLOCK_PLACE`: the item placed (before it is used up).
+    ///  Since 1.10. `BLOCK_PLACE`: the item placed (before it is used up).
     pub fn item(&self) -> crate::event::ItemRef<'a> {
         crate::event::ItemRef::new(self.raw.item)
     }
@@ -1250,14 +1250,14 @@ impl<'a> AdvancementEvent<'a> {
         unsafe { crate::text::str(self.raw.advancement) }
     }
 
-    ///  Since 2.18. `PLAYER_ADVANCEMENT_DONE`: the chat announcement as a JSON text
+    ///  Since 1.18. `PLAYER_ADVANCEMENT_DONE`: the chat announcement as a JSON text
     ///  component; empty when none is shown.
     pub fn message(&self) -> &'a str {
         // SAFETY: the host's strings are valid during the handler.
         unsafe { crate::text::str(self.raw.message) }
     }
 
-    ///  Since 2.18. `PLAYER_ADVANCEMENT_DONE`: replaces the announcement; an empty text
+    ///  Since 1.18. `PLAYER_ADVANCEMENT_DONE`: replaces the announcement; an empty text
     ///  shows none (null for the other kinds).
     pub fn set_message(&mut self, text: &crate::Text) {
         crate::event::set_text(self.raw.message_out, text);

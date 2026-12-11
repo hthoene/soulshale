@@ -1,17 +1,17 @@
-//! `soulshale.recipes` for plugins (ABI 2): the loaded recipes, recipes plugins add (as
+//! `soulshale.recipes` for plugins: the loaded recipes, recipes plugins add (as
 //! recipe files of the plugin's namespace, through the same recipe manager) and the recipes
 //! players have discovered.
 
 use serde_json::{Map, Value};
-use soulshale_abi::v2::recipes::{
+use soulshale_abi::recipes::{
     PatternKey, Recipe, RecipeChoice, RecipeIngredient, choice_kind, recipe_category, recipe_type,
 };
-use soulshale_abi::v2::{ItemStack as Handle, Items, Str, Uuid as AbiUuid, WorldHandle, status};
+use soulshale_abi::{ItemStack as Handle, Items, Str, Uuid as AbiUuid, WorldHandle, status};
 use soulshale_data::registry::ITEM;
 use soulshale_game::item::ItemStack;
 use soulshale_game::recipe::{CookingKind, Crafting, CraftingInput, Ingredient, Recipes, Smithing};
 use soulshale_nbt::Tag;
-use soulshale_plugin_host::v2::{
+use soulshale_plugin_host::api::{
     Caller, Error, RecipesGlobal, RecipesRead, RecipesWrite, Result, generate,
 };
 
@@ -433,7 +433,7 @@ fn info(
         .collect();
     let pattern: Vec<Str> = d.pattern.iter().map(|r| Str::new(r)).collect();
     let result = if d.result.is_empty() {
-        soulshale_abi::v2::item_stack::EMPTY
+        soulshale_abi::item_stack::EMPTY
     } else {
         services.stacks.insert(d.result.clone())?
     };
@@ -649,7 +649,7 @@ impl RecipesWrite for PluginWorld<'_> {
             .player_by_uuid(player.to_u128())
             .ok_or_else(|| Error::not_found("no such player in this world"))?;
         // `awardRecipes` with Bukkit's `PlayerRecipeDiscoverEvent`, as Paper's `discoverRecipe`.
-        let kinds = [soulshale_abi::v2::events::event::RECIPE_DISCOVER];
+        let kinds = [soulshale_abi::events::event::RECIPE_DISCOVER];
         let entities = self.0.entities_mut();
         let changed =
             soulshale_game::player::with_player_hooks(entities, id, &kinds, |p, events| {

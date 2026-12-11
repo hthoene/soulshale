@@ -1,0 +1,203 @@
+//! Builds the 2.0 example plugins (`examples/*`), the C example (when a C compiler is there)
+//! and the conformance plugin as real libraries and loads them all into one host: every
+//! example registers its handlers, commands, permissions, providers and services through the
+//! C ABI, its commands reach the Brigadier tree, and `enable` runs. The conformance plugin
+//! calls every function of every interface with empty arguments; each must answer a known
+//! status without crashing the host, and a handler it adds after `load` gets its event.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a test: a failed step fails it"
+)]
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use soulshale_command::Dispatcher;
+use soulshale_plugin_host::{NoWorlds, PluginHost, Settings, loader};
+
+/// The Rust examples: (folder, package, library).
+const EXAMPLES: [&str; 10] = [
+    "hello",
+    "commands",
+    "protect",
+    "shop-menu",
+    "world-edit",
+    "npc",
+    "generator",
+    "packets",
+    "anticheat",
+    "service",
+];
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn target() -> PathBuf {
+    std::env::var_os("CARGO_TARGET_DIR")
+        .map_or_else(|| root().join("target"), PathBuf::from)
+        .join("plugin-tests")
+}
+
+/// Builds packages in their own target directory (the outer cargo holds the workspace's).
+fn build(packages: &[String]) {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut command = Command::new(cargo);
+    command
+        .current_dir(root())
+        .args(["build", "-q", "--target-dir"]);
+    command.arg(target());
+    for p in packages {
+        command.args(["-p", p]);
+    }
+    assert!(
+        command.status().expect("run cargo").success(),
+        "building the plugins failed"
+    );
+}
+
+/// Copies a built library with its `plugin.toml` (and `config.toml`) into `plugins/<id>/`.
+fn install(plugins: &Path, folder: &Path, library: &Path) -> String {
+    let manifest = std::fs::read_to_string(folder.join("plugin.toml")).unwrap();
+    let id = manifest
+        .lines()
+        .find_map(|l| l.strip_prefix("id = "))
+        .unwrap()
+        .trim_matches('"')
+        .to_owned();
+    let package = plugins.join(&id);
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::write(package.join("plugin.toml"), manifest).unwrap();
+    if let Ok(config) = std::fs::read_to_string(folder.join("config.toml")) {
+        std::fs::write(package.join("config.toml"), config).unwrap();
+    }
+    std::fs::copy(library, package.join(library.file_name().unwrap())).unwrap();
+    id
+}
+
+fn library_name(folder: &Path) -> String {
+    let manifest = std::fs::read_to_string(folder.join("plugin.toml")).unwrap();
+    manifest
+        .lines()
+        .find_map(|l| l.strip_prefix("library = "))
+        .unwrap()
+        .trim_matches('"')
+        .to_owned()
+}
+
+/// Builds the C example with the system's C compiler; `None` without one.
+fn build_c(out: &Path) -> Option<PathBuf> {
+    let folder = root().join("examples/c-plugin");
+    let library = out.join(loader::library_file("hello_c"));
+    let status = Command::new("cc")
+        .args(["-shared", "-fPIC", "-O1", "-I"])
+        .arg(root().join("crates/soulshale-abi/include"))
+        .arg(format!("-DSS_TARGET=\"{}\"", loader::TARGET))
+        .arg("-o")
+        .arg(&library)
+        .arg(folder.join("hello.c"))
+        .status()
+        .ok()?;
+    status.success().then_some(library)
+}
+
+#[test]
+fn examples_and_conformance_load_through_abi_2() {
+    let mut packages: Vec<String> = EXAMPLES
+        .iter()
+        .map(|e| format!("soulshale-example-{e}"))
+        .collect();
+    packages.push("soulshale-conformance".to_owned());
+    build(&packages);
+    let dir = std::env::temp_dir().join(format!("soulshale-v2-examples-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let plugins = dir.join("plugins");
+    let mut ids = Vec::new();
+    for example in EXAMPLES {
+        let folder = root().join("examples").join(example);
+        let library = target()
+            .join("debug")
+            .join(loader::library_file(&library_name(&folder)));
+        ids.push(install(&plugins, &folder, &library));
+    }
+    let conformance = root().join("crates/soulshale-plugin-host/tests/plugins/conformance");
+    let library = target()
+        .join("debug")
+        .join(loader::library_file(&library_name(&conformance)));
+    ids.push(install(&plugins, &conformance, &library));
+    std::fs::create_dir_all(&dir).unwrap();
+    if let Some(library) = build_c(&dir) {
+        ids.push(install(
+            &plugins,
+            &root().join("examples/c-plugin"),
+            &library,
+        ));
+    }
+    let results = dir.join("conformance.txt");
+    // SAFETY: no other thread of this test binary reads or writes the environment.
+    unsafe { std::env::set_var("SOULSHALE_CONFORMANCE_OUT", &results) };
+
+    let host = PluginHost::load(
+        &plugins,
+        Settings {
+            enabled: true,
+            skip_crashed: false,
+            development: false,
+            pins: String::new(),
+            skip: Vec::new(),
+            data_version: 1,
+            server_jar: None,
+        },
+    );
+    let mut loaded = host.plugins();
+    loaded.sort();
+    ids.sort();
+    assert_eq!(loaded, ids, "every plugin loads");
+
+    let mut dispatcher = Dispatcher::<u32>::new();
+    host.register_commands(&mut dispatcher, |n| n);
+    for command in [
+        "hello",
+        "warp",
+        "shop",
+        "fill",
+        "copy",
+        "paste",
+        "guard",
+        "packetstats",
+    ] {
+        assert!(
+            dispatcher.find(&[command]).is_some(),
+            "/{command} is in the tree"
+        );
+    }
+    host.enable_all(&mut NoWorlds);
+
+    // A handler the conformance plugin added in `enable` (events 2.14) gets the event.
+    host.player_chat(None, 1, "Alex", "hi");
+
+    let results = std::fs::read_to_string(&results).expect("the conformance plugin ran");
+    for line in ["late events.subscribe 0", "late events.handler 0"] {
+        assert!(
+            results.lines().any(|l| l == line),
+            "{line}: late subscription"
+        );
+    }
+    let mut calls = 0;
+    for line in results.lines() {
+        let mut parts = line.rsplitn(2, ' ');
+        let status: i32 = parts.next().unwrap().parse().unwrap();
+        assert!(
+            (0..=12).contains(&status),
+            "{line}: not a status of the ABI"
+        );
+        calls += 1;
+    }
+    assert!(
+        calls > 2 * 200,
+        "both phases call every function ({calls} calls)"
+    );
+    host.disable_all();
+}

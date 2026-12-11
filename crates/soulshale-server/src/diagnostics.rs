@@ -63,6 +63,10 @@ impl Diagnostics {
 pub(crate) struct ProcessStats {
     /// Resident memory in bytes (the working set on Windows).
     pub(crate) rss: Option<u64>,
+    /// Resident memory the process holds itself in bytes (Linux: `RssAnon` + `RssShmem`): the
+    /// resident memory without the pages of the program and library files, which the system
+    /// drops and reads again when memory runs short instead of counting them against a limit.
+    pub(crate) owned: Option<u64>,
     /// Peak resident memory in bytes.
     pub(crate) peak: Option<u64>,
     /// Threads of the process.
@@ -75,6 +79,20 @@ pub(crate) struct ProcessStats {
 /// `GetProcessMemoryInfo` and `GetProcessTimes` on Windows; `None` what can't be read.
 pub(crate) fn process() -> ProcessStats {
     platform_process()
+}
+
+/// Resident memory in transparent huge pages in bytes (Linux: `AnonHugePages`); `None` where
+/// the system does not tell. Walks the process's page tables, only on demand.
+pub(crate) fn huge_pages() -> Option<u64> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let rollup = std::fs::read_to_string("/proc/self/smaps_rollup").ok()?;
+    rollup
+        .lines()
+        .find_map(|line| line.strip_prefix("AnonHugePages:"))
+        .and_then(|kib| kib.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
+        .map(|kib| kib << 10)
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
@@ -114,6 +132,7 @@ fn platform_process() -> ProcessStats {
     let seconds = |t: libc::timeval| t.tv_sec as f64 + f64::from(t.tv_usec) / 1e6;
     ProcessStats {
         rss: task.map(|t| t.pti_resident_size).filter(|&r| r > 0),
+        owned: None,
         // `ru_maxrss` is in bytes on macOS.
         peak: usage
             .and_then(|u| u64::try_from(u.ru_maxrss).ok())
@@ -159,6 +178,7 @@ fn platform_process() -> ProcessStats {
     let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
     ProcessStats {
         rss: memory.map(|m| m.WorkingSetSize as u64).filter(|&r| r > 0),
+        owned: None,
         peak: memory
             .map(|m| m.PeakWorkingSetSize as u64)
             .filter(|&p| p > 0),
@@ -196,6 +216,9 @@ fn parse_status(text: &str) -> ProcessStats {
         let number = || value.split_whitespace().next()?.parse::<u64>().ok();
         match key {
             "VmRSS" => stats.rss = number().map(|kib| kib * 1024),
+            "RssAnon" | "RssShmem" => {
+                stats.owned = number().map(|kib| stats.owned.unwrap_or(0) + kib * 1024);
+            }
             "VmHWM" => stats.peak = number().map(|kib| kib * 1024),
             "Threads" => stats.threads = number(),
             _ => {}
@@ -234,6 +257,8 @@ pub(crate) struct WorldMemory {
     pub(crate) chunks: usize,
     pub(crate) entities: usize,
     pub(crate) block_entities: usize,
+    /// The world generator's tables are in memory.
+    pub(crate) generator: bool,
 }
 
 /// One chunk of a top list.
@@ -291,6 +316,7 @@ pub(crate) fn snapshot(world: &ServerWorld, detail: Detail) -> WorldSnapshot {
                 chunks: level.chunks.memory_bytes(),
                 entities: entity_bytes(entities),
                 block_entities: level.block_entities.memory_bytes(),
+                generator: level.chunks.generator_in_memory(),
             });
         }
         Detail::Chunks | Detail::Entities(_) => {
@@ -430,9 +456,11 @@ mod tests {
     #[test]
     #[cfg(not(any(target_os = "macos", windows)))]
     fn reads_proc_status_and_stat() {
-        let status = "Name:\tsoulshale\nVmHWM:\t  2048 kB\nVmRSS:\t  1024 kB\nThreads:\t17\n";
+        let status = "Name:\tsoulshale\nVmHWM:\t  2048 kB\nVmRSS:\t  1024 kB\nRssAnon:\t  600 kB\n\
+                      RssFile:\t  400 kB\nRssShmem:\t  24 kB\nThreads:\t17\n";
         let s = parse_status(status);
         assert_eq!(s.rss, Some(1024 * 1024));
+        assert_eq!(s.owned, Some(624 * 1024));
         assert_eq!(s.peak, Some(2048 * 1024));
         assert_eq!(s.threads, Some(17));
         let stat = "42 (my server) S 1 42 42 0 -1 4194560 100 0 0 0 250 50 0 0 20 0 17 0";

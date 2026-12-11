@@ -85,7 +85,7 @@ fn valid_library(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len())
         && id
             .bytes()
@@ -449,7 +449,7 @@ pub fn order(packages: Vec<Package>) -> Vec<Package> {
     ordered
 }
 
-/// What a plugin library says it was built for (from its plugin info of either ABI).
+/// What a plugin library says it was built for (from its plugin info).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Built {
     /// The ABI version.
@@ -462,30 +462,25 @@ pub(crate) struct Built {
     pub(crate) data_version: i32,
 }
 
-/// The newest minor this host has of an ABI major version.
-fn newest_minor(major: u16) -> Option<u16> {
-    match major {
-        abi::ABI_MAJOR => Some(abi::ABI_MINOR),
-        abi::v2::ABI_MAJOR => Some(abi::v2::ABI_MINOR),
-        _ => None,
+/// Checks the ABI version a library was built for against this host's.
+pub(crate) fn check_abi(major: u16, minor: u16) -> Result<(), String> {
+    if major != abi::ABI_MAJOR || minor > abi::ABI_MINOR {
+        return Err(format!(
+            "built for plugin API {major}.{minor}, this server has {}.{}",
+            abi::ABI_MAJOR,
+            abi::ABI_MINOR
+        ));
     }
+    Ok(())
 }
 
 /// Checks what a library was built for against this host and the manifest (architecture 6.6,
 /// steps 3 and 4).
 pub(crate) fn validate(info: &Built, manifest: &Manifest, data_version: i32) -> Result<(), String> {
     let (major, minor) = info.abi;
-    if newest_minor(major).is_none_or(|newest| minor > newest) {
-        return Err(format!(
-            "built for plugin API {major}.{minor}, this server has {}.{} and {}.{}",
-            abi::ABI_MAJOR,
-            abi::ABI_MINOR,
-            abi::v2::ABI_MAJOR,
-            abi::v2::ABI_MINOR
-        ));
-    }
+    check_abi(major, minor)?;
     let (asked_major, asked_minor) = manifest.api;
-    if asked_major != major || newest_minor(asked_major).is_none_or(|newest| asked_minor > newest) {
+    if asked_major != major || asked_minor > abi::ABI_MINOR {
         return Err(format!(
             "plugin.toml asks for plugin API {asked_major}.{asked_minor}, the library was built \
              for {major}.{minor}"

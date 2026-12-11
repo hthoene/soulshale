@@ -1,18 +1,18 @@
-//! `soulshale.players` 2.4 for plugins: what one player alone sees (fake blocks, signs and
+//! `soulshale.players` 1.4 for plugins: what one player alone sees (fake blocks, signs and
 //! equipment, resource packs, its player list entry, books and sign editors) and its item
 //! cooldowns.
 
 use std::sync::Arc;
 
-use soulshale_abi::v2::players::{
+use soulshale_abi::players::{
     BlockChange, EquipmentItem, ResourcePackSpec, SignSpec, equipment_slot, sign_flag,
 };
-use soulshale_abi::v2::{BlockPos as AbiPos, ItemStack as Handle, Items, Text as AbiText};
+use soulshale_abi::{BlockPos as AbiPos, ItemStack as Handle, Items, Text as AbiText};
 use soulshale_base::SectionPos;
 use soulshale_game::block::sign::{DYE_COLORS, Sign, SignText};
 use soulshale_game::level::BlockEntity;
 use soulshale_plugin_host::Text;
-use soulshale_plugin_host::v2::{Error, Result, generate, record_str, record_text};
+use soulshale_plugin_host::api::{Error, Result, generate, record_str, record_text};
 use soulshale_protocol::packets::play::clientbound::{
     BlockEntityData, BlockUpdate, OpenBook, OpenSignEditor, PlayerInfoRemove, PlayerInfoUpdate,
     ResourcePackPop, ResourcePackPush, SectionBlocksUpdate, SetEquipment, SetPlayerInventory,
@@ -134,7 +134,7 @@ pub(super) fn send_sign(s: &Services, player: u128, pos: AbiPos, spec: &SignSpec
     };
     let kind = soulshale_data::registry::BLOCK_ENTITY_TYPE
         .id(kind)
-        .ok_or_else(|| Error::code(soulshale_abi::v2::status::ERROR))?;
+        .ok_or_else(|| Error::code(soulshale_abi::status::ERROR))?;
     s.sink_of(player)?.send(&BlockEntityData {
         pos: wire(pos),
         kind: i32::from(kind),
@@ -356,8 +356,7 @@ pub(super) fn open_book(w: &mut PluginWorld<'_>, player: u128, book: Handle) -> 
         .ok_or_else(|| Error::not_found("no such player"))?;
     let selected = p.inventory.selected;
     let own = p.inventory.get(selected).clone();
-    let slot =
-        i32::try_from(selected).map_err(|_| Error::code(soulshale_abi::v2::status::ERROR))?;
+    let slot = i32::try_from(selected).map_err(|_| Error::code(soulshale_abi::status::ERROR))?;
     let sink = &p.connection.sink;
     sink.send(&SetPlayerInventory { slot, item: stack });
     sink.send(&OpenBook {

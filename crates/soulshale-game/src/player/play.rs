@@ -383,7 +383,10 @@ impl PlayContext<'_> {
     pub fn award_stat(&mut self, stat: Stat, count: i32) {
         if let Some(stats) = self.stats.as_deref_mut() {
             stats.award(stat, count);
-            if self.hooks.wants(soulshale_abi::event::PLAYER_STATISTIC) {
+            if self
+                .hooks
+                .wants(soulshale_abi::events::event::PLAYER_STATISTIC)
+            {
                 stats.fire_new(self.hooks, self.actor.uuid);
             }
         }
@@ -392,7 +395,7 @@ impl PlayContext<'_> {
     /// Paper's `PlayerInventorySlotChangeEvent` of the inventory's changes at once (the
     /// container listener of a menu closed by the client).
     pub fn slot_changes(&mut self) {
-        let kind = soulshale_abi::v2::events::event::INVENTORY_SLOT_CHANGE;
+        let kind = soulshale_abi::events::event::INVENTORY_SLOT_CHANGE;
         if let Some(advancements) = self.advancements.as_deref_mut()
             && self.hooks.wants(kind)
         {
@@ -699,7 +702,7 @@ pub fn dig_effects(speed: f32, dig_speed: Option<i32>, fatigue: Option<i32>) -> 
             clippy::as_conversions,
             reason = "Java's primitive cast"
         )]
-        let scale = 0.3_f64.powi(amplifier.saturating_add(1)) as f32;
+        let scale = soulshale_base::jmath::pow(0.3, f64::from(amplifier.saturating_add(1))) as f32;
         speed *= scale;
     }
     speed

@@ -54,7 +54,7 @@ pub(super) fn spawn_drops(
             if let Some(mut e) = entities.store.get_mut(id) {
                 e.set_velocity(*velocity);
             }
-            entities.spawned(level, id, soulshale_abi::spawn_reason::TRIGGERED, 0);
+            entities.spawned(level, id, soulshale_abi::events::spawn_reason::TRIGGERED, 0);
         }
         if let Effect::RespawnShoulder { tag, pos, owner } = effect {
             // `EntityType.create(tag, LOAD)`, `setOwner`, `setPos`, `addWithUUID`.
@@ -97,7 +97,7 @@ pub(super) fn spawn_drops(
                     *item_random,
                 ),
             );
-            entities.spawned(level, id, soulshale_abi::spawn_reason::DEFAULT, 0);
+            entities.spawned(level, id, soulshale_abi::events::spawn_reason::DEFAULT, 0);
         }
         if let Effect::DyingPose(id) = *effect {
             soulshale_game::gameplay_actions::pose_changed(

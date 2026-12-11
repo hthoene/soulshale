@@ -1,8 +1,8 @@
-//! `soulshale.commands` for plugins (ABI 2): console commands and command trees of players.
+//! `soulshale.commands` for plugins: console commands and command trees of players.
 
-use soulshale_abi::v2::commands::{CommandResult, Sender, ServerCommand, sender};
-use soulshale_abi::v2::{Str, Uuid, WorldHandle};
-use soulshale_plugin_host::v2::{Caller, CommandsGlobal, CommandsWrite, Error, Result};
+use soulshale_abi::commands::{CommandResult, Sender, ServerCommand, sender};
+use soulshale_abi::{Str, Uuid, WorldHandle};
+use soulshale_plugin_host::api::{Caller, CommandsGlobal, CommandsWrite, Error, Result};
 
 use super::{LevelView, PluginWorld, Services};
 use crate::commands::plugin_run::{self, Refused};
@@ -73,7 +73,7 @@ impl CommandsWrite for PluginWorld<'_> {
             }),
             Err(Refused::NoSender) => Err(Error::not_found("the sender is not in the world")),
             Err(Refused::TooDeep) => Err(Error::new(
-                soulshale_abi::v2::status::ERROR,
+                soulshale_abi::status::ERROR,
                 "commands run from commands nest too deep",
             )),
         }

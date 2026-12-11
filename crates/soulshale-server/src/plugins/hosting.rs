@@ -1,7 +1,7 @@
-//! `soulshale.hosting` for plugins (ABI 2), the `[global]` part: what plugin hosts such as the
+//! `soulshale.hosting` for plugins, the `[global]` part: what plugin hosts such as the
 //! Bukkit layer need from the server.
 
-use soulshale_plugin_host::v2::{Caller, Error, HostingGlobal, Result};
+use soulshale_plugin_host::api::{Caller, Error, HostingGlobal, Result};
 
 use std::sync::Arc;
 

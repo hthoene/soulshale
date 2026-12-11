@@ -278,7 +278,9 @@ pub fn knockback(
     let pos = e.pos();
     // `applyHorizontalHitAngleScale(1.6)`.
     let to = (center - eye).normalize();
-    let diff = (look.x * to.z - look.z * to.x).atan2(look.x * to.x + look.z * to.z) as f32;
+    let diff =
+        soulshale_base::jmath::atan2(look.x * to.z - look.z * to.x, look.x * to.x + look.z * to.z)
+            as f32;
     let (nx, nz) = rotate((xd as f32, zd as f32), f64::from(diff * 1.6));
     // `applyVerticalHitAnglePowerTransfer(0.5)`.
     let half = f64::from(0.5 * height);
@@ -299,7 +301,7 @@ pub fn knockback(
     let (px, py) = (h0 * (1.0 - ratio), v0 * (1.0 + ratio));
     // `applyVerticalPositionAnglePowerRotation(0.8)`.
     let d = pos - src_pos;
-    let angle = (-d.y).atan2((d.x * d.x + d.z * d.z).sqrt()) as f32;
+    let angle = soulshale_base::jmath::atan2(-d.y, (d.x * d.x + d.z * d.z).sqrt()) as f32;
     let (mut hp, mut vp) = rotate((px, py), f64::from(-angle * 0.8));
     let hr = if h0 > 0.0 { hp.abs() / h0 } else { 0.0 };
     let vr = if v0 > 0.0 { vp.abs() / v0 } else { 0.0 };

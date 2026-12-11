@@ -3,7 +3,7 @@
 //! washes dye off leather, banners and shulker boxes. Rain, snow and dripstone filling are in
 //! [`super::weather`] and [`super::dripstone`].
 
-use soulshale_abi::v2::events::cauldron_reason;
+use soulshale_abi::events::cauldron_reason;
 use soulshale_base::BlockPos;
 use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_data::item::ids as items;
@@ -42,7 +42,7 @@ pub fn may_change(
 ) -> bool {
     super::hook_events::passes(
         level,
-        soulshale_abi::host_slot::CAULDRON_LEVEL_CHANGE,
+        soulshale_abi::events::event::CAULDRON_LEVEL_CHANGE,
         || crate::hooks::Event {
             pos,
             key: super::hook_events::state_text(level.block(pos)),

@@ -274,7 +274,7 @@ pub fn physical_cancelled(level: &Level, pos: BlockPos, entity: EntityId) -> boo
             |a| a.pos(pos),
         );
     }
-    let Some(hooks) = level.hooks_for(soulshale_abi::event::PLAYER_INTERACT) else {
+    let Some(hooks) = level.hooks_for(soulshale_abi::events::event::PLAYER_INTERACT) else {
         return false;
     };
     let Some(uuid) = level.entities.store.get(entity).map(|e| e.uuid()) else {
@@ -288,7 +288,7 @@ pub fn physical_cancelled(level: &Level, pos: BlockPos, entity: EntityId) -> boo
     !hooks.player_interact(
         crate::hooks::HookWorld::of(level),
         uuid,
-        soulshale_abi::interact::PHYSICAL,
+        soulshale_abi::events::interact::PHYSICAL,
         soulshale_abi::hand::MAIN,
         &crate::item::ItemStack::EMPTY,
         Some((pos, up, level.block(pos), None)),

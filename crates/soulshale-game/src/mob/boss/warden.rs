@@ -1024,7 +1024,7 @@ fn spawn_emerging(level: &mut Level, pos: BlockPos) -> bool {
         },
         m,
     );
-    if !level.spawned(id, soulshale_abi::spawn_reason::TRIGGERED, 0) {
+    if !level.spawned(id, soulshale_abi::events::spawn_reason::TRIGGERED, 0) {
         return false;
     }
     if let Some(mut e) = level.entities.store.get_mut(id) {

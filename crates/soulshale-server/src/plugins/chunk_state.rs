@@ -6,7 +6,7 @@
 )]
 
 use super::ReadWorld;
-use soulshale_abi::{chunk_state, status};
+use soulshale_abi::{chunks::chunk_state, status};
 use soulshale_base::ChunkPos;
 use soulshale_base::hash::FxHashMap;
 use soulshale_game::level::Level;
@@ -40,7 +40,7 @@ pub(super) fn chunk_capture(
     w: &impl ReadWorld,
     x: i32,
     z: i32,
-) -> Result<Box<dyn soulshale_plugin_host::v2::chunks::ChunkCaptured>> {
+) -> Result<Box<dyn soulshale_plugin_host::api::chunks::ChunkCaptured>> {
     let chunks = &w.level()?.chunks;
     Ok(Box::new(Captured {
         capture: chunks.capture_for_reader(ChunkPos::new(x, z)),
@@ -54,7 +54,7 @@ struct Captured {
     info: soulshale_chunk::slots::WorldInfo,
 }
 
-impl soulshale_plugin_host::v2::chunks::ChunkCaptured for Captured {
+impl soulshale_plugin_host::api::chunks::ChunkCaptured for Captured {
     fn nbt(self: Box<Self>) -> Result<Option<Vec<u8>>> {
         use soulshale_world::chunks::ChunkCapture;
         let chunk = match self.capture {

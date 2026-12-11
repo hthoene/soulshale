@@ -70,7 +70,7 @@ fn vec_of(v: [i32; 3]) -> Vec3 {
 
 /// `(float)(Math.atan2(y, x) * 180.0 / Math.PI)`.
 fn degrees(y: f64, x: f64) -> f32 {
-    (y.atan2(x) * 180.0 / std::f64::consts::PI) as f32
+    (soulshale_base::jmath::atan2(y, x) * 180.0 / std::f64::consts::PI) as f32
 }
 
 /// `NewMinecartBehavior.getMaxSpeed`: the `max_minecart_speed` rule in blocks per second.

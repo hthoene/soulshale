@@ -54,6 +54,11 @@ impl DensePool {
         })
     }
 
+    /// Most chunks that become dense at once.
+    pub fn limit(&self) -> usize {
+        self.limit
+    }
+
     /// Dense chunks (including copies a write made while a snapshot held the original).
     pub fn live(&self) -> usize {
         self.live.load(Ordering::Relaxed)

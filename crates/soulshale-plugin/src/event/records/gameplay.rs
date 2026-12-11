@@ -3,11 +3,11 @@
 #![allow(clippy::doc_markdown, reason = "the documentation is the definition's")]
 #![allow(clippy::elidable_lifetime_names, reason = "generated uniformly for records with and without borrowed fields")]
 
-use soulshale_abi::v2 as abi;
+use soulshale_abi as abi;
 
 use crate::event::Event;
 
-///  Since 2.8. `EQUIPMENT_CHANGE`.
+///  Since 1.8. `EQUIPMENT_CHANGE`.
 ///
 /// The record of [`EquipmentChange`](super::super::EquipmentChange).
 #[derive(Debug)]
@@ -54,7 +54,7 @@ impl<'a> EquipmentChangeEvent<'a> {
     }
 }
 
-///  `ENTITY_EXHAUSTION`. Since 2.4.
+///  `ENTITY_EXHAUSTION`. Since 1.4.
 ///
 /// The record of [`EntityExhaustion`](super::super::EntityExhaustion).
 #[derive(Debug)]
@@ -105,7 +105,7 @@ impl<'a> ExhaustionEvent<'a> {
     }
 }
 
-///  `ITEM_DAMAGE`. Since 2.4.
+///  `ITEM_DAMAGE`. Since 1.4.
 ///
 /// The record of [`ItemDamage`](super::super::ItemDamage).
 #[derive(Debug)]
@@ -166,7 +166,7 @@ impl<'a> ItemDamageEvent<'a> {
     }
 }
 
-///  `ITEM_BREAK`. Since 2.4.
+///  `ITEM_BREAK`. Since 1.4.
 ///
 /// The record of [`ItemBreak`](super::super::ItemBreak).
 #[derive(Debug)]
@@ -212,7 +212,7 @@ impl<'a> EntityItemEvent<'a> {
     }
 }
 
-///  `PLAYER_ITEM_MEND`. Since 2.4.
+///  `PLAYER_ITEM_MEND`. Since 1.4.
 ///
 /// The record of [`PlayerItemMend`](super::super::PlayerItemMend).
 #[derive(Debug)]
@@ -278,7 +278,7 @@ impl<'a> ItemMendEvent<'a> {
     }
 }
 
-///  `PLAYER_LEVEL_CHANGE`. Since 2.4.
+///  `PLAYER_LEVEL_CHANGE`. Since 1.4.
 ///
 /// The record of [`PlayerLevelChange`](super::super::PlayerLevelChange).
 #[derive(Debug)]
@@ -324,7 +324,7 @@ impl<'a> LevelChangeEvent<'a> {
     }
 }
 
-///  `ENTITY_TOGGLE`. Since 2.4.
+///  `ENTITY_TOGGLE`. Since 1.4.
 ///
 /// The record of [`EntityToggle`](super::super::EntityToggle).
 #[derive(Debug)]
@@ -375,7 +375,7 @@ impl<'a> EntityToggleEvent<'a> {
     }
 }
 
-///  `ENTITY_MERGE`. Since 2.4.
+///  `ENTITY_MERGE`. Since 1.4.
 ///
 /// The record of [`EntityMerge`](super::super::EntityMerge).
 #[derive(Debug)]
@@ -421,7 +421,7 @@ impl<'a> MergeEvent<'a> {
     }
 }
 
-///  `PRE_CREATURE_SPAWN`. Since 2.4.
+///  `PRE_CREATURE_SPAWN`. Since 1.4.
 ///
 /// The record of [`PreCreatureSpawn`](super::super::PreCreatureSpawn).
 #[derive(Debug)]
@@ -483,7 +483,7 @@ impl<'a> PreSpawnEvent<'a> {
     }
 }
 
-///  `ENTITY_POTION_EFFECT`. Since 2.4.
+///  `ENTITY_POTION_EFFECT`. Since 1.4.
 ///
 /// The record of [`EntityPotionEffect`](super::super::EntityPotionEffect).
 #[derive(Debug)]
@@ -595,7 +595,7 @@ impl<'a> PotionEffectEvent<'a> {
     }
 }
 
-///  `GAMEPLAY_ACTION`, `ENTITY_AIR_CHANGE`, `ENTITY_WORLD_CHANGE`. Since 2.4. One record for the smaller actions of entities;
+///  `GAMEPLAY_ACTION`, `ENTITY_AIR_CHANGE`, `ENTITY_WORLD_CHANGE`. Since 1.4. One record for the smaller actions of entities;
 ///  `Self::action` says which and which fields it fills (the others are empty).
 ///
 /// The record of [`GameplayAction`](super::super::GameplayAction), [`EntityAirChange`](super::super::EntityAirChange), [`EntityWorldChange`](super::super::EntityWorldChange), [`ClientTickEnd`](super::super::ClientTickEnd), [`EntityMove`](super::super::EntityMove), [`PlayerChunkSend`](super::super::PlayerChunkSend), [`EntityCollide`](super::super::EntityCollide), [`EntityEffectTick`](super::super::EntityEffectTick), [`EntityJump`](super::super::EntityJump), [`EntityPathfind`](super::super::EntityPathfind), [`EndermanAttackPlayer`](super::super::EndermanAttackPlayer), [`EntityInsideBlock`](super::super::EntityInsideBlock), [`SlimePathfind`](super::super::SlimePathfind), [`PlayerNaturalSpawn`](super::super::PlayerNaturalSpawn).

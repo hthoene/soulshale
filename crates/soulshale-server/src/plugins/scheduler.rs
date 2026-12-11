@@ -1,7 +1,7 @@
-//! `soulshale.scheduler` for plugins (ABI 2): the owner of an entity.
+//! `soulshale.scheduler` for plugins: the owner of an entity.
 
-use soulshale_abi::v2::{BlockPos, Owner, Uuid, WorldHandle, owner};
-use soulshale_plugin_host::v2::{Caller, Error, Result, SchedulerGlobal};
+use soulshale_abi::{BlockPos, Owner, Uuid, WorldHandle, owner};
+use soulshale_plugin_host::api::{Caller, Error, Result, SchedulerGlobal};
 
 use super::Services;
 

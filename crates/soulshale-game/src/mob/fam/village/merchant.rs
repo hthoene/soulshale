@@ -277,7 +277,7 @@ fn acquire_trades(
     start: usize,
 ) {
     use crate::inventory_events::villager_trade;
-    let kind = soulshale_abi::v2::events::event::VILLAGER_ACQUIRE_TRADE;
+    let kind = soulshale_abi::events::event::VILLAGER_ACQUIRE_TRADE;
     let Some(hooks) = level.hooks_for(kind) else {
         return;
     };
@@ -314,7 +314,7 @@ fn acquire_trades(
 /// stays used; plugins may replace it.
 fn replenish_offers(level: &Level, ents: &mut Entities, id: EntityId) {
     use crate::inventory_events::villager_trade;
-    let kind = soulshale_abi::v2::events::event::VILLAGER_REPLENISH_TRADE;
+    let kind = soulshale_abi::events::event::VILLAGER_REPLENISH_TRADE;
     let Some(hooks) = level.hooks_for(kind) else {
         if let Some(offers) = ents
             .mob_mut(id)
@@ -790,7 +790,7 @@ fn trade_orb_cause(ents: &Entities, id: EntityId) -> crate::paper_more::OrbCause
         .and_then(|m| state(m).merchant.trading_player)
         .map_or(0, uuid);
     crate::paper_more::orb_cause(
-        soulshale_abi::v2::entities::xp_orb_reason::VILLAGER_TRADE,
+        soulshale_abi::entities::xp_orb_reason::VILLAGER_TRADE,
         uuid(id),
         player,
     )

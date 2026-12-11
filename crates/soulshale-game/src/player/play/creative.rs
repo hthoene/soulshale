@@ -23,7 +23,7 @@ impl Digging {
         // Bukkit's `InventoryCreativeEvent`: for a drop, or a valid slot whose stack differs.
         let fires = ctx
             .hooks
-            .wants(soulshale_abi::v2::events::event::INVENTORY_CREATIVE)
+            .wants(soulshale_abi::events::event::INVENTORY_CREATIVE)
             && (drop || (valid_slot && !item::matches(ctx.inventory.item(menu_slot), &stack)));
         let stack = if fires {
             let event_slot = if drop { -1 } else { i32::from(slot) };

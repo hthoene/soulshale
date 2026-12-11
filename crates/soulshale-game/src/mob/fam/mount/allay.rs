@@ -653,7 +653,7 @@ pub fn duplicate_allay(
     ents.spawned(
         Some(level),
         id,
-        soulshale_abi::spawn_reason::BREEDING,
+        soulshale_abi::events::spawn_reason::BREEDING,
         parent,
     )
     .then_some(id)

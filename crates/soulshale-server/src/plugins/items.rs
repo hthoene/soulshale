@@ -1,4 +1,4 @@
-//! `soulshale.items` for plugins (ABI 2): item stack handles.
+//! `soulshale.items` for plugins: item stack handles.
 //!
 //! The host keeps the stacks plugins hold in [`Stacks`]; a handle names a slot of one of its
 //! shards and the slot's generation, so a released handle is refused even when its slot holds
@@ -10,11 +10,11 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use soulshale_abi::v2::{DataValue, ItemStack as Handle, Key, item_stack, key, status};
+use soulshale_abi::{DataValue, ItemStack as Handle, Key, item_stack, key, status};
 use soulshale_game::item::ItemStack;
 use soulshale_nbt::{Compound, Tag};
-use soulshale_plugin_host::v2::persistent;
-use soulshale_plugin_host::v2::{Caller, Error, ItemsGlobal, Result, keys};
+use soulshale_plugin_host::api::persistent;
+use soulshale_plugin_host::api::{Caller, Error, ItemsGlobal, Result, keys};
 use soulshale_protocol::components_nbt as conv;
 
 use super::Services;
@@ -288,7 +288,7 @@ fn checked_count(count: u32) -> Result<i32> {
 }
 
 fn snbt_compound(snbt: &str) -> Result<Compound> {
-    if snbt.len() > soulshale_abi::v2::limits::MAX_SNBT as usize {
+    if snbt.len() > soulshale_abi::limits::MAX_SNBT as usize {
         return Err(Error::invalid("the SNBT is too long"));
     }
     if snbt.trim().is_empty() {
@@ -384,7 +384,7 @@ impl ItemsGlobal for Services {
         name: &str,
         snbt: &str,
     ) -> Result<()> {
-        if snbt.len() > soulshale_abi::v2::limits::MAX_SNBT as usize {
+        if snbt.len() > soulshale_abi::limits::MAX_SNBT as usize {
             return Err(Error::invalid("the SNBT is too long"));
         }
         let value = if snbt.trim().is_empty() {
@@ -418,7 +418,7 @@ impl ItemsGlobal for Services {
         let (kind, bytes) = persistent::bytes_of(tag);
         out(&DataValue {
             kind,
-            bytes: soulshale_abi::v2::Bytes {
+            bytes: soulshale_abi::Bytes {
                 ptr: bytes.as_ptr(),
                 len: bytes.len(),
             },
@@ -434,7 +434,7 @@ impl ItemsGlobal for Services {
         value: &DataValue,
     ) -> Result<()> {
         let key = key_of(caller.id(), key)?;
-        if value.bytes.len > soulshale_abi::v2::data_limits::MAX_VALUE as usize {
+        if value.bytes.len > soulshale_abi::data_limits::MAX_VALUE as usize {
             return Err(Error::invalid("the value is too long"));
         }
         let bytes = if value.bytes.len == 0 || value.bytes.ptr.is_null() {
@@ -448,7 +448,7 @@ impl ItemsGlobal for Services {
         self.stacks.with(stack, |s| {
             edit_values(s, |values| {
                 if values.get(&key).is_none()
-                    && values.len() >= soulshale_abi::v2::data_limits::MAX_KEYS as usize
+                    && values.len() >= soulshale_abi::data_limits::MAX_KEYS as usize
                 {
                     return Err(Error::new(status::LIMIT, "too many data keys"));
                 }
@@ -475,11 +475,11 @@ impl ItemsGlobal for Services {
         &self,
         _caller: &Caller<'_>,
         stack: Handle,
-        out: &mut dyn FnMut(&soulshale_abi::v2::Str),
+        out: &mut dyn FnMut(&soulshale_abi::Str),
     ) -> Result<()> {
         let item = compound_of(&self.stacks.get(stack)?);
         for (key, _) in item_values(&item).iter().flat_map(|v| v.iter()) {
-            out(&soulshale_abi::v2::Str::new(key));
+            out(&soulshale_abi::Str::new(key));
         }
         Ok(())
     }

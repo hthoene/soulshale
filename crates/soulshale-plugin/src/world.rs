@@ -1,13 +1,13 @@
 //! Worlds: [`World`] for what any thread may do, [`WorldMut`] on the world's owner (blocks,
 //! entities, explosions, ray traces, chunks).
 
-use soulshale_abi::v2::blocks::Light;
-use soulshale_abi::v2::chunks::chunk_state;
-use soulshale_abi::v2::entities::{EntityInfo, SpawnSpec};
-use soulshale_abi::v2::worlds::{
+use soulshale_abi::blocks::Light;
+use soulshale_abi::chunks::chunk_state;
+use soulshale_abi::entities::{EntityInfo, SpawnSpec};
+use soulshale_abi::worlds::{
     BorderInfo, ExplosionSpec, RayHit, RaySpec, WeatherInfo, WorldCreate, WorldInfo,
 };
-use soulshale_abi::v2::{self as abi, Aabb, BlockBox, BlockPos, Location, Uuid, Vec3, WorldHandle};
+use soulshale_abi::{self as abi, Aabb, BlockBox, BlockPos, Location, Uuid, Vec3, WorldHandle};
 
 use crate::ctx::Ctx;
 use crate::error::Result;

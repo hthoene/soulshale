@@ -1,9 +1,9 @@
-//! `soulshale.chunks` for plugins (ABI 2): how far chunks are loaded, loading and keeping
+//! `soulshale.chunks` for plugins: how far chunks are loaded, loading and keeping
 //! them, snapshots for other threads and whole-section batches.
 
-use soulshale_abi::v2::chunks::{ChunkData, StructureRef};
-use soulshale_abi::v2::{BlockPos as AbiPos, WorldHandle, status};
-use soulshale_plugin_host::v2::{
+use soulshale_abi::chunks::{ChunkData, StructureRef};
+use soulshale_abi::{BlockPos as AbiPos, WorldHandle, status};
+use soulshale_plugin_host::api::{
     Caller, ChunksGlobal, ChunksRead, ChunksWrite, Error, Result, chunks as host_chunks,
 };
 
@@ -53,7 +53,7 @@ fn structures(
     for (name, bounds) in found {
         out(&StructureRef {
             size: soulshale_abi::size_of::<StructureRef>(),
-            structure: soulshale_plugin_host::v2::keys::intern(&name)?,
+            structure: soulshale_plugin_host::api::keys::intern(&name)?,
             min: pos(bounds.min),
             max: pos(bounds.max),
         });
@@ -85,7 +85,9 @@ fn light(level: &soulshale_game::level::Level, x: i32, z: i32) -> Result<Vec<u8>
 /// `CHUNKS_SAVED`: the chunks the world handed to storage with changed blocks since its last
 /// tick. Without subscribers it costs one mask test and the world tracks nothing.
 pub(crate) fn report_saved(world: &mut crate::world::ServerWorld, global: &crate::global::Global) {
-    let wants = global.plugins.wants(soulshale_abi::host_slot::CHUNKS_SAVED);
+    let wants = global
+        .plugins
+        .wants(soulshale_abi::events::event::CHUNKS_SAVED);
     let Some(saved) = world.chunks_mut().track_saved(wants) else {
         return;
     };
@@ -216,7 +218,7 @@ impl ChunksWrite for PluginWorld<'_> {
     fn refresh(&mut self, _world: WorldHandle, x: i32, z: i32) -> Result<bool> {
         valid_chunk(x, z)?;
         let pos = soulshale_base::ChunkPos::new(x, z);
-        if chunk_state::chunk_state(self, x, z)? == soulshale_abi::chunk_state::UNLOADED {
+        if chunk_state::chunk_state(self, x, z)? == soulshale_abi::chunks::chunk_state::UNLOADED {
             return Ok(false);
         }
         for (_, player) in self.0.level_mut().entities.all_players_mut() {

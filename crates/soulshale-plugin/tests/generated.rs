@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
+use soulshale_abi::events::LAYOUT;
 use soulshale_abi::layout::{FieldLayout, StructLayout};
-use soulshale_abi::v2::events::LAYOUT;
 
 const COPY: [&str; 16] = [
     "Uuid",
@@ -274,19 +274,20 @@ fn record(out: &mut String, s: &StructLayout, kinds: &[String]) {
     let _ = writeln!(out, "}}\n");
 }
 
-/// The file of the records of an event area (the kind's high byte); the player and inventory
-/// events of ABI 2 only (from `PLAYER_CUSTOM_CLICK` and `PREPARE_RESULT` on), the gameplay
-/// events (from `ENTITY_EXHAUSTION` on) and the vehicle events have their own.
+/// The file of the records of an event area (the kind's high byte). Large areas are split so no
+/// file grows past the line limit: the later player events (from `PLAYER_CUSTOM_CLICK` on), the
+/// block mechanics (from `NOTE_PLAY` on), the containers (from `PREPARE_RESULT` on), the
+/// gameplay events (from `ENTITY_EXHAUSTION` on) and the vehicle events have their own.
 fn area_file(kind: i64) -> &'static str {
     match kind >> 8 {
-        1 if kind >= 0x122 => "player_v2",
+        1 if kind >= 0x122 => "player_actions",
         1 => "player",
         2 if kind >= 0x214 => "gameplay",
         2 | 3 => "entity",
         4 => "vehicle",
-        5 if kind >= 0x512 => "block_v2",
+        5 if kind >= 0x512 => "block_mechanics",
         5 => "block",
-        6 if kind >= 0x60E => "inventory_v2",
+        6 if kind >= 0x60E => "containers",
         6 => "inventory",
         _ => "world",
     }
@@ -313,7 +314,7 @@ fn render() -> Vec<(String, String)> {
     // the vehicle, block, inventory and world areas.
     for (file, low) in [("kinds.rs", true), ("kinds_world.rs", false)] {
         let mut out = String::from(HEADER);
-        out.push_str("#![allow(clippy::doc_markdown, reason = \"the documentation is the definition's\")]\n#![allow(clippy::wildcard_imports, reason = \"every record of the events\")]\n\nuse soulshale_abi::v2 as abi;\n\nuse super::EventKind;\nuse super::records::*;\n\n");
+        out.push_str("#![allow(clippy::doc_markdown, reason = \"the documentation is the definition's\")]\n#![allow(clippy::wildcard_imports, reason = \"every record of the events\")]\n\nuse soulshale_abi as abi;\n\nuse super::EventKind;\nuse super::records::*;\n\n");
         for (name, record, docs) in kinds
             .iter()
             .filter(|(name, _, _)| (value(name) >> 8 <= 3) == low)
@@ -330,14 +331,14 @@ fn render() -> Vec<(String, String)> {
     }
     let mut by_file: Vec<(&str, Vec<String>)> = [
         "player",
-        "player_v2",
+        "player_actions",
         "entity",
         "gameplay",
         "vehicle",
         "block",
-        "block_v2",
+        "block_mechanics",
         "inventory",
-        "inventory_v2",
+        "containers",
         "world",
     ]
     .iter()
@@ -360,7 +361,7 @@ fn render() -> Vec<(String, String)> {
     for (file, records) in &by_file {
         let _ = writeln!(module, "mod {file};");
         let mut out = String::from(HEADER);
-        out.push_str("#![allow(clippy::doc_markdown, reason = \"the documentation is the definition's\")]\n#![allow(clippy::elidable_lifetime_names, reason = \"generated uniformly for records with and without borrowed fields\")]\n\nuse soulshale_abi::v2 as abi;\n\nuse crate::event::Event;\n\n");
+        out.push_str("#![allow(clippy::doc_markdown, reason = \"the documentation is the definition's\")]\n#![allow(clippy::elidable_lifetime_names, reason = \"generated uniformly for records with and without borrowed fields\")]\n\nuse soulshale_abi as abi;\n\nuse crate::event::Event;\n\n");
         for name in records {
             let s = LAYOUT
                 .structs

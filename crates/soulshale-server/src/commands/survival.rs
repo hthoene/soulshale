@@ -80,13 +80,16 @@ pub(crate) fn clock_changed(global: &Global, clock: usize) {
 /// `TIME_SKIP` (Bukkit's `TimeSkipEvent`, reason `COMMAND`) of `ticks`: the ticks to skip
 /// (`None` when a plugin cancelled it).
 fn time_skip_event(source: &CommandSource, global: &Global, ticks: i64) -> Option<i64> {
-    if !global.plugins.wants(soulshale_abi::event::TIME_SKIP) {
+    if !global
+        .plugins
+        .wants(soulshale_abi::events::event::TIME_SKIP)
+    {
         return Some(ticks);
     }
     let mut ev = soulshale_game::hooks::Event {
         value: ticks,
-        cause: soulshale_abi::v2::events::time_skip_reason::COMMAND,
-        ..soulshale_game::hooks::Event::new(soulshale_abi::event::TIME_SKIP)
+        cause: soulshale_abi::events::time_skip_reason::COMMAND,
+        ..soulshale_game::hooks::Event::new(soulshale_abi::events::event::TIME_SKIP)
     };
     crate::plugins::fire_detached(global, source.world, &mut ev);
     (!ev.cancelled).then_some(ev.value)
@@ -399,7 +402,10 @@ fn weather_command_event(
     global: &Global,
     before: &soulshale_game::survival::weather::WeatherData,
 ) {
-    if !global.plugins.wants(soulshale_abi::event::WEATHER_CHANGE) {
+    if !global
+        .plugins
+        .wants(soulshale_abi::events::event::WEATHER_CHANGE)
+    {
         return;
     }
     let (raining, thundering) = {
@@ -415,9 +421,9 @@ fn weather_command_event(
             before.raining,
             before.thundering,
         )),
-        value: i64::from(soulshale_abi::v2::events::weather_cause::COMMAND),
+        value: i64::from(soulshale_abi::events::weather_cause::COMMAND),
         flags: crate::survival::thunder_bits(before.thundering, thundering),
-        ..soulshale_game::hooks::Event::new(soulshale_abi::event::WEATHER_CHANGE)
+        ..soulshale_game::hooks::Event::new(soulshale_abi::events::event::WEATHER_CHANGE)
     };
     crate::plugins::fire_detached(global, source.world, &mut ev);
     if ev.cancelled {
@@ -472,7 +478,7 @@ pub(crate) fn game_rule_set(
     // plugin may set another value.
     if global
         .plugins
-        .wants(soulshale_abi::host_slot::GAME_RULE_CHANGE)
+        .wants(soulshale_abi::events::event::GAME_RULE_CHANGE)
     {
         let player = match &source.kind {
             crate::commands::source::SourceKind::Player { uuid, .. } => *uuid,
@@ -487,7 +493,7 @@ pub(crate) fn game_rule_set(
             player,
             key,
             text: rule.serialize(value),
-            ..soulshale_game::hooks::Event::new(soulshale_abi::host_slot::GAME_RULE_CHANGE)
+            ..soulshale_game::hooks::Event::new(soulshale_abi::events::event::GAME_RULE_CHANGE)
         };
         crate::plugins::fire_detached(global, source.world, &mut ev);
         if ev.cancelled {

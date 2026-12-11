@@ -401,7 +401,7 @@ pub(super) fn die(
         } else {
             0
         };
-    if let Some(hooks) = ents.hooks_for(soulshale_abi::event::ENTITY_DROPS)
+    if let Some(hooks) = ents.hooks_for(soulshale_abi::events::event::ENTITY_DROPS)
         && let Some(e) = ents.store.get(target)
     {
         let mut ev = crate::hooks::Event {
@@ -415,7 +415,7 @@ pub(super) fn die(
             item: crate::hooks::items_snbt(&drops),
             value: i64::from(experience),
             to: crate::hooks::Place::at(pos),
-            ..crate::hooks::Event::new(soulshale_abi::event::ENTITY_DROPS)
+            ..crate::hooks::Event::new(soulshale_abi::events::event::ENTITY_DROPS)
         };
         hooks.event(crate::hooks::HookWorld::split(level, ents), &mut ev);
         if let Some(new) = crate::hooks::drops_out(&ev) {
@@ -440,7 +440,7 @@ pub(super) fn die(
         let uuid =
             |id: Option<EntityId>| id.and_then(|i| ents.store.get(i)).map_or(0, |e| e.uuid());
         let cause = crate::paper_more::orb_cause(
-            soulshale_abi::v2::entities::xp_orb_reason::ENTITY_DEATH,
+            soulshale_abi::entities::xp_orb_reason::ENTITY_DEATH,
             uuid(Some(target)),
             uuid(credit.or(source.cause)),
         );

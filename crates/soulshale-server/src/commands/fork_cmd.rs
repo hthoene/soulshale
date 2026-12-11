@@ -219,7 +219,7 @@ fn teleport(fork: &str, source: &CommandSource, global: &Global) -> Result<i32, 
                 target,
                 pos,
                 Some((yaw, 0.0)),
-                Some(soulshale_abi::teleport_cause::COMMAND),
+                Some(soulshale_abi::events::teleport_cause::COMMAND),
             );
         });
         let mut line = style::success(t(

@@ -554,7 +554,7 @@ fn alert_others(t: &mut Tick<'_, '_>, by: EntityId) {
                 id,
                 None,
                 Some(by),
-                soulshale_abi::target_reason::RETALIATE,
+                soulshale_abi::events::target_reason::RETALIATE,
             )
             && let Some(m) = t.ents.mob_mut(id)
         {

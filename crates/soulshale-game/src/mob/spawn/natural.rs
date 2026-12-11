@@ -11,7 +11,7 @@ use super::{
     surface_y_of, valid_position_for_mob, valid_position_for_type,
 };
 use crate::level::Level;
-use crate::level::tiles::{Phase, Phases, TilePos, TileRun, sort_chunks, tile_seed};
+use crate::level::tiles::{PHASE_PART, Phase, Phases, TilePos, TileRun, sort_chunks, tile_seed};
 use distance::right_distance;
 use soulshale_base::hash::FxHashMap;
 use soulshale_base::random::{LegacyRandom, RandomSource};
@@ -96,7 +96,7 @@ fn tick_world(
         spawner.chunks = chunks;
         return;
     }
-    let mut state = create_state(level, table, spawner, input);
+    let mut state = create_state(level, table, spawner, input, phases);
     let categories = spawn_categories(&state, input);
     collect_spawning_chunks(level, spawner, phases, &input.limits);
     let chunks = std::mem::take(&mut spawner.chunks);
@@ -263,6 +263,7 @@ fn create_state(
     table: &SpawnTable,
     spawner: &mut Spawner,
     input: &SpawnInput<'_>,
+    phases: &Phases<'_>,
 ) -> SpawnState {
     let mut state = SpawnState {
         // `getNaturalSpawnChunkCount` ([`NearbyPlayers::spawn_chunk_count`]).
@@ -273,28 +274,37 @@ fn create_state(
     spawner.potential.charges.clear();
     spawner.mob_chunks.clear();
     // `createState`: the non-persistent mobs per category, globally and per player, and the
-    // charges of the mobs with a spawn cost.
-    for (id, m) in level.entities.all_mobs() {
-        if !counts_for_caps(level, id, m) {
-            continue;
+    // charges of the mobs with a spawn cost. The checks only read and run as a parallel
+    // phase; the counts and charges are added in the mobs' order.
+    let level: &Level = level;
+    let mobs: Vec<(soulshale_world::entity::EntityId, &MobData)> =
+        level.entities.all_mobs().collect();
+    let counted = phases.map(&mobs, PHASE_PART, |part, out| {
+        for &(id, m) in part {
+            if !counts_for_caps(level, id, m) {
+                continue;
+            }
+            let Some(e) = level.entities.store.get(id) else {
+                continue;
+            };
+            let Some(c) = Category::of(e.kind()) else {
+                continue;
+            };
+            let pos = e.pos();
+            let block = BlockPos::containing(pos.x, pos.y, pos.z);
+            if !level.chunks.is_loaded_full(block.chunk()) {
+                continue;
+            }
+            let charge = spawn_cost(level, table, e.kind(), block).map(|(charge, _)| charge);
+            out.push((c, block, charge));
         }
-        let Some(e) = level.entities.store.get(id) else {
-            continue;
-        };
-        let Some(c) = Category::of(e.kind()) else {
-            continue;
-        };
-        let pos = e.pos();
-        let block = BlockPos::containing(pos.x, pos.y, pos.z);
-        let chunk = block.chunk();
-        if !level.chunks.is_loaded_full(chunk) {
-            continue;
-        }
-        if let Some((charge, _)) = spawn_cost(level, table, e.kind(), block) {
+    });
+    for (c, block, charge) in counted {
+        if let Some(charge) = charge {
             spawner.potential.add(block, charge);
         }
         state.counts[c.index()] += 1;
-        spawner.mob_chunks.entry(chunk).or_insert([0; 7])[c.index()] += 1;
+        spawner.mob_chunks.entry(block.chunk()).or_insert([0; 7])[c.index()] += 1;
     }
     // The local counts: the sums do not depend on the order.
     state.local = LocalCaps::count(&spawner.nearby, &spawner.mob_chunks, input.limits.caps);
@@ -354,7 +364,7 @@ pub fn tick_tiled(
     }
     // Without categories only the chunks tick (their thunder).
     let (state, categories) = if input.thunder.spawn_mobs && input.due.contains(&true) {
-        let state = create_state(level, table, spawner, input);
+        let state = create_state(level, table, spawner, input, phases);
         let categories = spawn_categories(&state, input);
         (state, categories)
     } else {
@@ -556,10 +566,9 @@ fn split_headroom(
         for (tile, chunks) in part {
             let mut touched = Vec::new();
             let mut kept = Vec::with_capacity(chunks.len());
-            for &c in chunks {
-                if !level.is_block_ticking(c) {
-                    continue;
-                }
+            let mut ticking = Vec::with_capacity(chunks.len());
+            level.chunks.block_ticking_of(chunks, &mut ticking);
+            for c in ticking {
                 let mut any = false;
                 for &s in nearby.around(c) {
                     if nearby.is_close_for_spawning(s, c) {

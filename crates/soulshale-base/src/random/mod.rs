@@ -105,7 +105,7 @@ impl Gaussian {
             let e = 2.0 * next_double() - 1.0;
             let f = crate::math::square(d) + crate::math::square(e);
             if f < 1.0 && f != 0.0 {
-                let g = (-2.0 * f.ln() / f).sqrt();
+                let g = (-2.0 * crate::jmath::log(f) / f).sqrt();
                 self.next = e * g;
                 self.has_next = true;
                 return d * g;

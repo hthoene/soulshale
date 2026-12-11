@@ -1,0 +1,87 @@
+abi 1.9
+const set_mode::UPDATE: u32 = 0
+const set_mode::NO_PHYSICS: u32 = 1
+const set_mode::SKIP_BLOCK_ENTITY_DROPS: u32 = 256
+const block_limits::MAX_BOX_VOLUME: u32 = 16777216
+const block_prop::TEMPERATURE: u32 = 1
+const block_prop::SIGN_EDITOR: u32 = 2
+const block_prop::LID_OPEN: u32 = 3
+const block_prop::CHEST_BLOCKED: u32 = 4
+const block_prop::FURNACE_COOK_SPEED: u32 = 5
+const block_prop::CAMPFIRE_STOPPED: u32 = 6
+const block_prop::BREWING_RECIPE_TIME: u32 = 7
+const block_prop::SCULK_LISTENER_RANGE: u32 = 8
+const block_prop::CREAKING_HEART_CREAKING: u32 = 9
+const block_prop::ENDER_CHEST_BLOCKED: u32 = 10
+const block_action::JUKEBOX_START: u32 = 1
+const block_action::JUKEBOX_EJECT: u32 = 2
+const block_action::POT_WOBBLE: u32 = 3
+const block_action::CATALYST_BLOOM: u32 = 4
+const block_action::SHRIEKER_SHRIEK: u32 = 5
+const block_action::CREAKING_HEART_SPAWN: u32 = 6
+const block_action::CREAKING_HEART_SPREAD: u32 = 7
+const destroy_flag::DROP_ITEMS: u32 = 1
+const destroy_flag::DROP_XP: u32 = 2
+const destroy_flag::EFFECTS: u32 = 4
+const destroy_flag::CHECK_TOOL: u32 = 8
+const signal_kind::DIRECT_TO: u32 = 0
+const signal_kind::NEIGHBOR: u32 = 1
+const signal_kind::SIGNAL: u32 = 2
+const signal_kind::DIRECT: u32 = 3
+const tick_kind::SCHEDULED: u32 = 0
+const tick_kind::RANDOM: u32 = 1
+const tick_kind::FLUID: u32 = 2
+const support_type::FULL: u32 = 0
+const support_type::CENTER: u32 = 1
+const support_type::RIGID: u32 = 2
+struct Light size=8 align=4
+  sky: u32 @0
+  block: u32 @4
+struct BlockActionSpec size=64 align=8
+  size: u32 @0
+  action: u32 @4
+  arg: i64 @8
+  target: Uuid @16
+  at: BlockPos @32
+  data: Str @48
+struct ReadKey size=16 align=8
+  table: u64 @0
+  epoch: u64 @8
+struct BellState size=16 align=4
+  shaking: u32 @0
+  shaking_ticks: i32 @4
+  resonating: u32 @8
+  resonating_ticks: i32 @12
+struct Blocks size=264 align=8
+  parse_state(plugin:PluginId,text:Str)->BlockState [global] @8
+  state_text(plugin:PluginId,state:BlockState)->Str [global] @16
+  state_type(plugin:PluginId,state:BlockState)->Key [global] @24
+  get(ctx:Ctx,world:WorldHandle,pos:BlockPos)->BlockState [read(world,pos)] @32
+  set(ctx:Ctx,world:WorldHandle,pos:BlockPos,state:BlockState,mode:u32)->Bool [write(world,pos)] @40
+  get_box(ctx:Ctx,world:WorldHandle,area:BlockBox,out:ItemsMut<BlockState>) [read(world)] @48
+  set_box(ctx:Ctx,world:WorldHandle,area:BlockBox,states:Items<BlockState>,mode:u32)->u64 [write(world)] @56
+  entity_nbt(ctx:Ctx,world:WorldHandle,pos:BlockPos)->Str [read(world,pos)] @64
+  merge_entity_nbt(ctx:Ctx,world:WorldHandle,pos:BlockPos,snbt:Str) [write(world,pos)] @72
+  biome(ctx:Ctx,world:WorldHandle,pos:BlockPos)->Key [read(world,pos)] @80
+  set_biome(ctx:Ctx,world:WorldHandle,area:BlockBox,biome:Key) [write(world)] @88
+  light(ctx:Ctx,world:WorldHandle,pos:BlockPos)->Light [read(world,pos)] @96
+  destroy(ctx:Ctx,world:WorldHandle,pos:BlockPos,tool:ItemStack,breaker:Uuid,flags:u32)->Bool [write(world,pos)] @104
+  drops(ctx:Ctx,world:WorldHandle,pos:BlockPos,tool:ItemStack,breaker:Uuid)->Each<ItemStack> [read(world,pos)] @112
+  signal(ctx:Ctx,world:WorldHandle,pos:BlockPos,face:u32,kind:u32)->u32 [read(world,pos)] @120
+  bone_meal(ctx:Ctx,world:WorldHandle,pos:BlockPos,face:u32)->Bool [write(world,pos)] @128
+  tick_block(ctx:Ctx,world:WorldHandle,pos:BlockPos,kind:u32) [write(world,pos)] @136
+  can_survive(ctx:Ctx,world:WorldHandle,pos:BlockPos,state:BlockState)->Bool [read(world,pos)] @144
+  ring_bell(ctx:Ctx,world:WorldHandle,pos:BlockPos,entity:Uuid,face:u32)->Bool [write(world,pos)] @152
+  bell(ctx:Ctx,world:WorldHandle,pos:BlockPos)->BellState [read(world,pos)] @160
+  release_bees(ctx:Ctx,world:WorldHandle,pos:BlockPos)->Each<Uuid> [write(world,pos)] @168
+  add_bee(ctx:Ctx,world:WorldHandle,pos:BlockPos,bee:Uuid)->Bool [write(world,pos)] @176
+  face_sturdy(plugin:PluginId,state:BlockState,face:u32,support:u32)->Bool [global] @184
+  state_shape(plugin:PluginId,state:BlockState,pos:BlockPos)->Each<Aabb> [global] @192
+  dispense(ctx:Ctx,world:WorldHandle,pos:BlockPos)->Bool [write(world,pos)] @200
+  stop_jukebox(ctx:Ctx,world:WorldHandle,pos:BlockPos)->Bool [write(world,pos)] @208
+  destroy_progress(ctx:Ctx,world:WorldHandle,pos:BlockPos,player:Uuid)->f32 [read(world,pos)] @216
+  is_suffocating(ctx:Ctx,world:WorldHandle,pos:BlockPos)->Bool [read(world,pos)] @224
+  prop(ctx:Ctx,world:WorldHandle,pos:BlockPos,prop:u32)->Value [read(world,pos)] @232
+  set_prop(ctx:Ctx,world:WorldHandle,pos:BlockPos,prop:u32,value:In<Value>) [write(world,pos)] @240
+  act(ctx:Ctx,world:WorldHandle,pos:BlockPos,spec:In<BlockActionSpec>)->Value [write(world,pos)] @248
+  read_key(ctx:Ctx,world:WorldHandle)->ReadKey [read(world)] @256

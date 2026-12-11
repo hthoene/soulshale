@@ -3,7 +3,7 @@
 #![allow(clippy::doc_markdown, reason = "the documentation is the definition's")]
 #![allow(clippy::elidable_lifetime_names, reason = "generated uniformly for records with and without borrowed fields")]
 
-use soulshale_abi::v2 as abi;
+use soulshale_abi as abi;
 
 use crate::event::Event;
 
@@ -476,7 +476,7 @@ impl<'a> DispenseEvent<'a> {
     }
 }
 
-///  `BLOCK_RECEIVE_GAME_EVENT`. Since 2.3.
+///  `BLOCK_RECEIVE_GAME_EVENT`. Since 1.3.
 ///
 /// The record of [`BlockReceiveGameEvent`](super::super::BlockReceiveGameEvent).
 #[derive(Debug)]

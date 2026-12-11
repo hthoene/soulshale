@@ -1000,6 +1000,11 @@ impl Chunks {
         self.holders.values().filter(|h| h.is_full()).count()
     }
 
+    /// Whether the world generator's tables are in memory (`/soulshale memory`).
+    pub fn generator_in_memory(&self) -> bool {
+        self.slots.generator.tables_in_memory()
+    }
+
     /// Heap bytes of the loaded chunks' block, light and heightmap data (`/soulshale
     /// memory`); walks every chunk, only on demand.
     pub fn memory_bytes(&self) -> usize {

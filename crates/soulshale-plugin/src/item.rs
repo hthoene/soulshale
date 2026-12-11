@@ -1,6 +1,6 @@
 //! Item stacks: [`ItemStack`] handles owned by the plugin, with their components and data.
 
-use soulshale_abi::v2::{self as abi, DataValue};
+use soulshale_abi::{self as abi, DataValue};
 
 use crate::error::Result;
 use crate::key::Key;

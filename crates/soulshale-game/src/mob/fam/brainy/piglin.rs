@@ -581,7 +581,7 @@ pub fn update_activity(t: &mut Tick<'_, '_>) {
             Kind::ZombifiedPiglin,
             true,
             true,
-            soulshale_abi::transform_reason::PIGLIN_ZOMBIFIED,
+            soulshale_abi::events::transform_reason::PIGLIN_ZOMBIFIED,
         ) && let Some(m) = t.ents.mob_mut(z)
         {
             crate::effect::living::add_to_mob(

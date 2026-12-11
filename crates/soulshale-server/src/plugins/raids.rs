@@ -1,9 +1,9 @@
-//! `soulshale.raids` for plugins (ABI 2): the raids of a world, as Paper's `Raid`.
+//! `soulshale.raids` for plugins: the raids of a world, as Paper's `Raid`.
 
-use soulshale_abi::v2::raids::{RaidInfo, raid_status};
-use soulshale_abi::v2::{BlockPos, Bool, Uuid, WorldHandle};
+use soulshale_abi::raids::{RaidInfo, raid_status};
+use soulshale_abi::{BlockPos, Bool, Uuid, WorldHandle};
 use soulshale_game::raid::{MAX_RAID_OMEN_LEVEL, Raid, RaidStatus};
-use soulshale_plugin_host::v2::{Error, RaidsRead, RaidsWrite, Result};
+use soulshale_plugin_host::api::{Error, RaidsRead, RaidsWrite, Result};
 
 use super::{LevelView, PluginWorld, ReadWorld};
 

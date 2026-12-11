@@ -158,7 +158,7 @@ fn click_event(
     recipe: &impl std::fmt::Display,
     use_max_items: bool,
 ) -> Option<bool> {
-    let kind = soulshale_abi::v2::events::event::PLAYER_RECIPE_BOOK_CLICK;
+    let kind = soulshale_abi::events::event::PLAYER_RECIPE_BOOK_CLICK;
     let hook_world = play.hook_world();
     match crate::player::player_event(play.hooks, hook_world, kind, play.actor.uuid, |e| {
         e.key = recipe.to_string();

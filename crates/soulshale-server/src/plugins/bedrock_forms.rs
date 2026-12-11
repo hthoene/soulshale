@@ -18,7 +18,7 @@ impl soulshale_bedrock::FormHandler for BedrockForms {
         };
         if !global
             .plugins
-            .wants(soulshale_abi::event::BEDROCK_FORM_RESPONSE)
+            .wants(soulshale_abi::events::event::BEDROCK_FORM_RESPONSE)
         {
             return;
         }

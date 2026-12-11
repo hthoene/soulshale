@@ -11,7 +11,8 @@ use super::ReadWorld;
 use std::borrow::Cow;
 use std::ops::RangeInclusive;
 
-use soulshale_abi::{game_mode, player_prop, status};
+use soulshale_abi::entities::prop;
+use soulshale_abi::{game_mode, status};
 use soulshale_base::Vec3;
 use soulshale_config::GameMode;
 use soulshale_game::entities::Entities;
@@ -102,35 +103,35 @@ pub(super) fn server_source(w: &PluginWorld<'_>, pos: Vec3) -> Result<CommandSou
     Ok(source)
 }
 
-pub(super) fn player_get(w: &impl ReadWorld, player: u128, prop: u32) -> Result<f64> {
+pub(super) fn player_get(w: &impl ReadWorld, player: u128, key: u32) -> Result<f64> {
     let entities = w.entities()?;
     let p = entities
         .player(player_id(entities, player)?)
         .ok_or(status::NOT_FOUND)?;
     let s = &p.survival;
     let flag = |b: bool| if b { 1.0 } else { 0.0 };
-    Ok(match prop {
-        player_prop::HEALTH => f64::from(s.health),
-        player_prop::MAX_HEALTH => f64::from(s.max_health()),
-        player_prop::FOOD => f64::from(s.food.food_level),
-        player_prop::SATURATION => f64::from(s.food.saturation),
-        player_prop::EXHAUSTION => f64::from(s.food.exhaustion),
-        player_prop::XP_LEVEL => f64::from(s.xp.level),
-        player_prop::XP_PROGRESS => f64::from(s.xp.progress),
-        player_prop::XP_TOTAL => f64::from(s.xp.total),
-        player_prop::GAME_MODE => f64::from(super::plugin_game_mode(p.game_mode)),
-        player_prop::FLYING => flag(s.flying),
-        player_prop::MAY_FLY => flag(s.abilities.mayfly),
-        player_prop::FLY_SPEED => f64::from(s.abilities.flying_speed),
-        player_prop::WALK_SPEED => f64::from(s.abilities.walking_speed),
-        player_prop::SELECTED_SLOT => f64::from(u32::try_from(p.inventory.selected).unwrap_or(0)),
-        player_prop::AIR => f64::from(s.air),
-        player_prop::FIRE_TICKS => f64::from(s.fire_ticks),
-        player_prop::SLEEPING_IGNORED => flag(s.sleeping_ignored),
-        player_prop::PLAYER_TIME => s.own_time.map_or(0.0, |t| t.offset as f64),
-        player_prop::PLAYER_TIME_FIXED => flag(s.own_time.is_some_and(|t| !t.relative)),
-        player_prop::NO_DAMAGE_TICKS => f64::from(s.damage_cooldown),
-        player_prop::PLAYER_WEATHER => match s.own_weather {
+    Ok(match key {
+        prop::HEALTH => f64::from(s.health),
+        prop::MAX_HEALTH => f64::from(s.max_health()),
+        prop::PLAYER_FOOD => f64::from(s.food.food_level),
+        prop::PLAYER_SATURATION => f64::from(s.food.saturation),
+        prop::PLAYER_EXHAUSTION => f64::from(s.food.exhaustion),
+        prop::PLAYER_XP_LEVEL => f64::from(s.xp.level),
+        prop::PLAYER_XP_PROGRESS => f64::from(s.xp.progress),
+        prop::PLAYER_XP_TOTAL => f64::from(s.xp.total),
+        prop::PLAYER_GAME_MODE => f64::from(super::plugin_game_mode(p.game_mode)),
+        prop::PLAYER_FLYING => flag(s.flying),
+        prop::PLAYER_MAY_FLY => flag(s.abilities.mayfly),
+        prop::PLAYER_FLY_SPEED => f64::from(s.abilities.flying_speed),
+        prop::PLAYER_WALK_SPEED => f64::from(s.abilities.walking_speed),
+        prop::PLAYER_SELECTED_SLOT => f64::from(u32::try_from(p.inventory.selected).unwrap_or(0)),
+        prop::AIR => f64::from(s.air),
+        prop::FIRE_TICKS => f64::from(s.fire_ticks),
+        prop::PLAYER_SLEEPING_IGNORED => flag(s.sleeping_ignored),
+        prop::PLAYER_TIME => s.own_time.map_or(0.0, |t| t.offset as f64),
+        prop::PLAYER_TIME_FIXED => flag(s.own_time.is_some_and(|t| !t.relative)),
+        prop::NO_DAMAGE_TICKS => f64::from(s.damage_cooldown),
+        prop::PLAYER_WEATHER => match s.own_weather {
             None => 0.0,
             Some(false) => 1.0,
             Some(true) => 2.0,
@@ -213,16 +214,16 @@ fn set_player_weather(w: &mut PluginWorld<'_>, id: EntityId, value: f64) -> Resu
 pub(super) fn player_set(
     w: &mut PluginWorld<'_>,
     player: u128,
-    prop: u32,
+    key: u32,
     value: f64,
 ) -> Result<()> {
     let id = player_id(w.0.entities(), player)?;
-    match prop {
-        player_prop::GAME_MODE => return set_game_mode(w, id, value),
-        player_prop::PLAYER_TIME => return set_player_time(w, id, true, value),
-        player_prop::PLAYER_TIME_FIXED => return set_player_time(w, id, false, value),
-        player_prop::PLAYER_WEATHER => return set_player_weather(w, id, value),
-        player_prop::HEALTH if value == 0.0 => {
+    match key {
+        prop::PLAYER_GAME_MODE => return set_game_mode(w, id, value),
+        prop::PLAYER_TIME => return set_player_time(w, id, true, value),
+        prop::PLAYER_TIME_FIXED => return set_player_time(w, id, false, value),
+        prop::PLAYER_WEATHER => return set_player_weather(w, id, value),
+        prop::HEALTH if value == 0.0 => {
             // CraftBukkit: `die(generic)` at once, no damage (Paper's death event without one).
             let dimension = w.0.dimension().to_owned();
             let level = w.0.level_mut();
@@ -243,8 +244,8 @@ pub(super) fn player_set(
             }
             return Ok(());
         }
-        player_prop::MAX_HEALTH => return Err(status::INVALID_ARGUMENT),
-        player_prop::WALK_SPEED => {
+        prop::MAX_HEALTH => return Err(status::INVALID_ARGUMENT),
+        prop::PLAYER_WALK_SPEED => {
             // CraftBukkit's `setWalkSpeed`: the walking speed is the movement speed base too.
             let speed = float(value, -1.0..=1.0)?;
             let entities = w.0.entities_mut();
@@ -267,31 +268,31 @@ pub(super) fn player_set(
     let s = &mut p.survival;
     // Whether the synched entity data (health, air) changed.
     let mut data_changed = false;
-    match prop {
-        player_prop::HEALTH => {
+    match key {
+        prop::HEALTH => {
             s.health = float(value, 0.0..=s.max_health())?;
             data_changed = true;
         }
-        player_prop::FOOD => {
+        prop::PLAYER_FOOD => {
             s.food.food_level = whole(value, 0..=soulshale_game::survival::food::MAX_FOOD)?;
         }
-        player_prop::SATURATION => {
+        prop::PLAYER_SATURATION => {
             // `FoodData.setSaturation`'s cap is the food level.
             let max = s.food.food_level as f32;
             s.food.saturation = float(value, 0.0..=max)?;
         }
-        player_prop::EXHAUSTION => s.food.exhaustion = float(value, 0.0..=MAX_EXHAUSTION)?,
-        player_prop::XP_LEVEL => {
+        prop::PLAYER_EXHAUSTION => s.food.exhaustion = float(value, 0.0..=MAX_EXHAUSTION)?,
+        prop::PLAYER_XP_LEVEL => {
             s.xp.level = whole(value, 0..=i32::MAX)?;
             s.resend_experience();
         }
-        player_prop::XP_PROGRESS => {
+        prop::PLAYER_XP_PROGRESS => {
             s.xp.progress = float(value, 0.0..=1.0)?;
             s.resend_experience();
         }
         // CraftBukkit's `setTotalExperience`: the total alone (the score on the death screen).
-        player_prop::XP_TOTAL => s.xp.total = whole(value, 0..=i32::MAX)?,
-        player_prop::FLYING => {
+        prop::PLAYER_XP_TOTAL => s.xp.total = whole(value, 0..=i32::MAX)?,
+        prop::PLAYER_FLYING => {
             let flying = whole(value, 0..=1)? == 1;
             if flying && !s.abilities.mayfly {
                 return Err(status::INVALID_ARGUMENT);
@@ -299,31 +300,31 @@ pub(super) fn player_set(
             s.flying = flying;
             soulshale_game::player::join::send_abilities(p.connection.sink.as_ref(), s);
         }
-        player_prop::MAY_FLY => {
+        prop::PLAYER_MAY_FLY => {
             // CraftBukkit's `setAllowFlight`: taking flight away lands the player.
             let mayfly = whole(value, 0..=1)? == 1;
             s.abilities.mayfly = mayfly;
             s.flying &= mayfly;
             soulshale_game::player::join::send_abilities(p.connection.sink.as_ref(), s);
         }
-        player_prop::FLY_SPEED => {
+        prop::PLAYER_FLY_SPEED => {
             s.abilities.flying_speed = float(value, -1.0..=1.0)?;
             soulshale_game::player::join::send_abilities(p.connection.sink.as_ref(), s);
         }
-        player_prop::SELECTED_SLOT => {
+        prop::PLAYER_SELECTED_SLOT => {
             let slot = whole(value, 0..=8)?;
             p.inventory.selected = usize::try_from(slot).map_err(|_| status::INVALID_ARGUMENT)?;
             p.connection
                 .sink
                 .send(&soulshale_protocol::packets::play::clientbound::SetHeldSlot { slot });
         }
-        player_prop::AIR => {
+        prop::AIR => {
             s.air = whole(value, i32::MIN..=s.max_air.unwrap_or(MAX_AIR).max(MAX_AIR))?;
             data_changed = true;
         }
-        player_prop::FIRE_TICKS => s.set_fire_ticks(whole(value, i32::MIN..=i32::MAX)?),
-        player_prop::SLEEPING_IGNORED => s.sleeping_ignored = whole(value, 0..=1)? == 1,
-        player_prop::NO_DAMAGE_TICKS => s.damage_cooldown = whole(value, i32::MIN..=i32::MAX)?,
+        prop::FIRE_TICKS => s.set_fire_ticks(whole(value, i32::MIN..=i32::MAX)?),
+        prop::PLAYER_SLEEPING_IGNORED => s.sleeping_ignored = whole(value, 0..=1)? == 1,
+        prop::NO_DAMAGE_TICKS => s.damage_cooldown = whole(value, i32::MIN..=i32::MAX)?,
         _ => return Err(status::INVALID_ARGUMENT),
     }
     if data_changed && let Some(mut entity) = entities.store.get_mut(id) {

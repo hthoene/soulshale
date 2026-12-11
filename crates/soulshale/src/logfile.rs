@@ -6,8 +6,9 @@
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use flate2::Compression;
@@ -18,12 +19,15 @@ pub const WRITER_THREAD: &str = "Log writer";
 /// Size after which `latest.log` is archived and a new one started.
 const MAX_FILE_BYTES: u64 = 128 << 20;
 /// Lines waiting for the writer at most: past them lines are dropped (and counted) instead of
-/// holding up the thread that logs, or growing without bound.
+/// holding up the thread that logs, or growing without bound. The channel grows with what
+/// waits, so an idle log costs no queue memory.
 const QUEUE: usize = 65_536;
 
 /// The sending side of the writer: never blocks.
 pub struct LogFile {
-    tx: SyncSender<Message>,
+    tx: Sender<Message>,
+    /// Lines sent and not yet taken by the writer.
+    queued: Arc<AtomicUsize>,
     dropped: AtomicUsize,
 }
 
@@ -32,18 +36,26 @@ impl LogFile {
     pub fn line(&self, line: String) {
         let dropped = self.dropped.load(Ordering::Relaxed);
         if dropped > 0
-            && self
-                .tx
-                .try_send(Message::Line(format!(
-                    "[log] {dropped} lines were left out of this file (writing fell behind)\n"
-                )))
-                .is_ok()
+            && self.send(format!(
+                "[log] {dropped} lines were left out of this file (writing fell behind)\n"
+            ))
         {
             self.dropped.fetch_sub(dropped, Ordering::Relaxed);
         }
-        if let Err(TrySendError::Full(_)) = self.tx.try_send(Message::Line(line)) {
+        if !self.send(line) {
             self.dropped.fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    /// Sends a line unless [`QUEUE`] lines are waiting already.
+    fn send(&self, line: String) -> bool {
+        if self.queued.fetch_add(1, Ordering::Relaxed) >= QUEUE {
+            self.queued.fetch_sub(1, Ordering::Relaxed);
+            return false;
+        }
+        // A closed channel (the writer gave up) counts as written, like before.
+        let _ = self.tx.send(Message::Line(line));
+        true
     }
 
     /// Waits until everything queued so far is written.
@@ -66,16 +78,19 @@ pub enum Message {
 /// wait in the channel.
 pub fn start(dir: &Path) -> io::Result<LogFile> {
     let logs = dir.join("logs");
-    let (tx, rx) = mpsc::sync_channel(QUEUE);
+    let (tx, rx) = mpsc::channel();
+    let queued = Arc::new(AtomicUsize::new(0));
+    let taken = Arc::clone(&queued);
     std::thread::Builder::new()
         .name(WRITER_THREAD.to_owned())
         .spawn(move || {
-            if let Err(e) = write(&logs, &rx) {
+            if let Err(e) = write(&logs, &rx, &taken) {
                 eprintln!("Cannot write {}: {e}", logs.join("latest.log").display());
             }
         })?;
     Ok(LogFile {
         tx,
+        queued,
         dropped: AtomicUsize::new(0),
     })
 }
@@ -101,7 +116,7 @@ fn today() -> u64 {
         .map_or(0, |d| d.as_secs() / 86_400)
 }
 
-fn write(logs: &Path, rx: &Receiver<Message>) -> io::Result<()> {
+fn write(logs: &Path, rx: &Receiver<Message>, queued: &AtomicUsize) -> io::Result<()> {
     fs::create_dir_all(logs)?;
     let latest = logs.join("latest.log");
     if let Err(e) = rotate(logs, &latest) {
@@ -115,6 +130,7 @@ fn write(logs: &Path, rx: &Receiver<Message>) -> io::Result<()> {
         while let Some(message) = next {
             match message {
                 Message::Line(line) => {
+                    queued.fetch_sub(1, Ordering::Relaxed);
                     let len = u64::try_from(line.len()).unwrap_or(u64::MAX);
                     if size > 0 && (size.saturating_add(len) > MAX_FILE_BYTES || today() != day) {
                         out.flush()?;

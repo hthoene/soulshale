@@ -111,8 +111,8 @@ impl<'g> StructureState<'g> {
         for i in 0..count {
             let dist = f64::from(4 * distance + distance * circle * 6)
                 + (random.next_double() - 0.5) * (f64::from(distance) * 2.5);
-            let initial_x = java_round(crate::mth::math_cos(angle) * dist);
-            let initial_z = java_round(crate::mth::math_sin(angle) * dist);
+            let initial_x = java_round(soulshale_base::jmath::cos(angle) * dist);
+            let initial_z = java_round(soulshale_base::jmath::sin(angle) * dist);
             searches.push((initial_x, initial_z, random.fork()));
             angle += (std::f64::consts::PI * 2.0) / f64::from(spread);
             position_in_circle += 1;

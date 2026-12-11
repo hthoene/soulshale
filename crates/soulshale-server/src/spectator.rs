@@ -161,7 +161,7 @@ pub(crate) fn spectate(
                 Some(hooks),
                 soulshale_game::hooks::HookWorld::entities(entities),
                 player,
-                soulshale_abi::teleport_cause::SPECTATE,
+                soulshale_abi::events::teleport_cause::SPECTATE,
                 to,
             )
             .is_none()

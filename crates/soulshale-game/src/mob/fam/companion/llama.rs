@@ -172,12 +172,13 @@ pub fn spit(t: &mut Tick<'_, '_>, target: EntityId, _power: f32) {
         return;
     };
     let p = t.pos();
-    let width = f64::from(t.core().dims().width);
-    let body = f64::from(t.mob_ref().y_body_rot) * std::f64::consts::PI / 180.0;
+    // `(getBbWidth() + 1.0F) * 0.5`: a float sum.
+    let width = f64::from(t.core().dims().width + 1.0);
+    let body = f64::from(t.mob_ref().y_body_rot * crate::mob::DEG_TO_RAD);
     let start = Vec3::new(
-        p.x - (width + 1.0) * 0.5 * body.sin(),
+        p.x - width * 0.5 * f64::from(soulshale_base::math::sin(body)),
         t.eye_y() - f64::from(0.1_f32),
-        p.z + (width + 1.0) * 0.5 * body.cos(),
+        p.z + width * 0.5 * f64::from(soulshale_base::math::cos(body)),
     );
     let xd = o.pos.x - p.x;
     let yd = o.pos.y + f64::from(o.height) * 0.333_333_333_333_333_3 - start.y;

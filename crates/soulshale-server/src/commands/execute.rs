@@ -179,8 +179,12 @@ fn facing(source: &CommandSource, at: Vec3) -> CommandSource {
     let from = source.anchor_pos();
     let (xd, yd, zd) = (at.x - from.x, at.y - from.y, at.z - from.z);
     let sd = (xd * xd + zd * zd).sqrt();
-    let x_rot = wrap_degrees(-(yd.atan2(sd).to_degrees() as f32));
-    let y_rot = wrap_degrees(zd.atan2(xd).to_degrees() as f32 - 90.0);
+    // `Mth.atan2(..) * 180.0F / (float)Math.PI`: the float constant folded, the product in
+    // double.
+    let to_degrees = f64::from(180.0_f32 / std::f32::consts::PI);
+    let atan2 = soulshale_base::math::atan2;
+    let x_rot = wrap_degrees((-(atan2(yd, sd) * to_degrees)) as f32);
+    let y_rot = wrap_degrees((atan2(zd, xd) * to_degrees) as f32 - 90.0);
     let mut out = source.clone();
     out.rot = (y_rot, x_rot);
     out
@@ -542,11 +546,11 @@ pub(crate) fn summon(
         pos,
         nbt,
         finalize,
-        soulshale_abi::spawn_reason::COMMAND,
+        soulshale_abi::events::spawn_reason::COMMAND,
     )
 }
 
-/// [`summon`] for a plugin's spawn reason (`soulshale_abi::spawn_reason`: `COMMAND`, or
+/// [`summon`] for a plugin's spawn reason (`soulshale_abi::events::spawn_reason`: `COMMAND`, or
 /// `PLUGIN` for `entity_spawn`); a plugin that cancels the spawn makes it fail. `finalize`:
 /// mobs get `finalizeSpawn` (`/summon` without NBT).
 pub(crate) fn summon_for(
@@ -753,7 +757,7 @@ fn summon_one(
             env.level,
             pos,
             false,
-            soulshale_abi::v2::events::lightning_cause::COMMAND,
+            soulshale_abi::events::lightning_cause::COMMAND,
         ) {
             return cancelled(made(env, kind, uuid), reason);
         }
@@ -921,7 +925,7 @@ fn spawned(
 /// still counts it as added, so `/summon` reports the entity it made (no longer in the world);
 /// a plugin's own spawn fails.
 fn cancelled(made: Target, reason: u32) -> Result<Target, CommandError> {
-    if reason != soulshale_abi::spawn_reason::COMMAND {
+    if reason != soulshale_abi::events::spawn_reason::COMMAND {
         return Err(CommandError::new("commands.summon.failed", vec![]));
     }
     Ok(Target {

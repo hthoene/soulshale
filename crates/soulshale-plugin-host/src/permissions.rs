@@ -48,7 +48,7 @@ pub(crate) fn provider_answer_exact(inner: &Inner, player: u128, node: &str) -> 
             provider.user,
         )
     };
-    let mut answer = abi::permission::UNDEFINED;
+    let mut answer = abi::commands::permission::UNDEFINED;
     // A pure query: it may nest into a call of the provider running on this thread (a command
     // its task dispatches for a player). A refused or failed check denies.
     let s = plugin.call_query("permission check", || {
@@ -63,8 +63,8 @@ pub(crate) fn provider_answer_exact(inner: &Inner, player: u128, node: &str) -> 
         }
     });
     match (s, answer) {
-        (status::OK, abi::permission::ALLOW) => Some(true),
-        (status::OK, abi::permission::UNDEFINED) => None,
+        (status::OK, abi::commands::permission::ALLOW) => Some(true),
+        (status::OK, abi::commands::permission::UNDEFINED) => None,
         _ => Some(false),
     }
 }
@@ -86,9 +86,9 @@ pub(crate) fn registered_default(inner: &Inner, node: &str, operator: bool) -> O
         .read()
         .unwrap_or_else(PoisonError::into_inner);
     match defaults.get(node).copied()? {
-        abi::permission_default::TRUE => Some(true),
-        abi::permission_default::FALSE => Some(false),
-        abi::permission_default::NOT_OP => Some(!operator),
+        abi::commands::permission_default::TRUE => Some(true),
+        abi::commands::permission_default::FALSE => Some(false),
+        abi::commands::permission_default::NOT_OP => Some(!operator),
         _ => Some(operator),
     }
 }

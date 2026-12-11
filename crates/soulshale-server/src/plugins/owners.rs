@@ -1,7 +1,7 @@
-//! Which world owns what, for the owner checks of ABI 2.
+//! Which world owns what, for the owner checks of the plugin ABI.
 
-use soulshale_abi::v2::WorldHandle;
-use soulshale_plugin_host::v2::{Owned, Subject};
+use soulshale_abi::WorldHandle;
+use soulshale_plugin_host::api::{Owned, Subject};
 
 use super::{LevelView, PluginWorld, ReadWorld};
 use crate::global::Global;
@@ -62,7 +62,7 @@ impl Owned for LevelView<'_> {
     }
 }
 
-impl soulshale_plugin_host::v2::WorldHandles for super::Services {
+impl soulshale_plugin_host::api::WorldHandles for super::Services {
     fn current_handle(&self, index: u32) -> Option<WorldHandle> {
         handle_of(&*self.global.upgrade()?, index)
     }

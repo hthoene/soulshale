@@ -5,8 +5,8 @@
 
 use std::sync::OnceLock;
 
-use soulshale_abi::event::{BLOCK_BURN, BLOCK_FADE, BLOCK_SPREAD};
-use soulshale_abi::ignite_cause;
+use soulshale_abi::events::event::{BLOCK_BURN, BLOCK_FADE, BLOCK_SPREAD};
+use soulshale_abi::events::ignite_cause;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction, Vec3};
 use soulshale_config::GameMode;
@@ -346,8 +346,8 @@ pub fn can_spread_fire_around(level: &Level, pos: BlockPos) -> bool {
                 .is_some_and(|player| player.game_mode != GameMode::Spectator)
                 && ents.store.get(id).is_some_and(|e| {
                     let p = e.pos();
-                    ((p.x - x).powi(2) + (p.y - y).powi(2) + (p.z - z).powi(2)).sqrt()
-                        < f64::from(radius)
+                    let (dx, dy, dz) = (x - p.x, y - p.y, z - p.z);
+                    (dx * dx + dy * dy + dz * dz).sqrt() < f64::from(radius)
                 });
             found
         });
@@ -504,7 +504,7 @@ fn check_burn_out(level: &mut Level, pos: BlockPos, chance: i32, age: i32) {
         && !super::tnt::may_prime(
             level,
             pos,
-            soulshale_abi::v2::events::tnt_cause::FIRE,
+            soulshale_abi::events::tnt_cause::FIRE,
             None,
             None,
         )
@@ -614,8 +614,8 @@ mod tests {
             player.game_mode != GameMode::Spectator
                 && level.entities.store.get(id).is_some_and(|e| {
                     let p = e.pos();
-                    ((p.x - x).powi(2) + (p.y - y).powi(2) + (p.z - z).powi(2)).sqrt()
-                        < f64::from(radius)
+                    let (dx, dy, dz) = (x - p.x, y - p.y, z - p.z);
+                    (dx * dx + dy * dy + dz * dz).sqrt() < f64::from(radius)
                 })
         })
     }

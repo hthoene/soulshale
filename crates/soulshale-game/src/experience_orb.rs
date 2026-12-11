@@ -264,7 +264,7 @@ pub(crate) fn spawn(
     data.fresh = true;
     let id = entities.spawn_experience_orb(new, data);
     entities.record_orb(id);
-    entities.spawned(level, id, soulshale_abi::spawn_reason::DEFAULT, 0);
+    entities.spawned(level, id, soulshale_abi::events::spawn_reason::DEFAULT, 0);
     id
 }
 
@@ -387,9 +387,8 @@ pub fn find_free_position(
                     preferred.y.clamp(y[0], y[1]),
                     preferred.z.clamp(z[0], z[1]),
                 );
-                let d = (p.x - preferred.x).powi(2)
-                    + (p.y - preferred.y).powi(2)
-                    + (p.z - preferred.z).powi(2);
+                let (dx, dy, dz) = (p.x - preferred.x, p.y - preferred.y, p.z - preferred.z);
+                let d = dx * dx + dy * dy + dz * dz;
                 if best.is_none_or(|(bd, _)| d < bd) {
                     best = Some((d, p));
                 }
@@ -935,7 +934,7 @@ fn follow_nearby_player(
                 id,
                 old,
                 following,
-                soulshale_abi::target_reason::CLOSEST_PLAYER,
+                soulshale_abi::events::target_reason::CLOSEST_PLAYER,
             );
     }
     if let Some(d) = level.entities.experience_orb_mut(id) {

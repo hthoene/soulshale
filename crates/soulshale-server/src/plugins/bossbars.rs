@@ -1,14 +1,14 @@
-//! `soulshale.bossbars` for plugins (ABI 2): custom boss bars, as `/bossbar` changes them,
+//! `soulshale.bossbars` for plugins: custom boss bars, as `/bossbar` changes them,
 //! saved with the world.
 
-use soulshale_abi::v2::bossbars::{
+use soulshale_abi::bossbars::{
     BossBarInfo, BossBarState, EntityBarInfo, EntityBarState, bossbar_color, bossbar_flag,
     bossbar_style,
 };
-use soulshale_abi::v2::{Items, Str, Uuid as AbiUuid, status};
+use soulshale_abi::{Items, Str, Uuid as AbiUuid, status};
 use soulshale_game::boss_bar::BossBar;
 use soulshale_plugin_host::Text;
-use soulshale_plugin_host::v2::{
+use soulshale_plugin_host::api::{
     BossBarsGlobal, BossBarsRead, BossBarsWrite, Caller, Error, Result,
 };
 use soulshale_protocol::packets::play::clientbound::BossBarFlags;

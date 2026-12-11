@@ -115,7 +115,7 @@ fn set_size(
     let (cx, cz) = (env.level.border.center_x(), env.level.border.center_z());
     if let Some(ev) = soulshale_game::block::hook_events::fire(
         env.level,
-        soulshale_abi::host_slot::BORDER_SIZE_CHANGE,
+        soulshale_abi::events::event::BORDER_SIZE_CHANGE,
         || soulshale_game::hooks::Event {
             from: soulshale_game::hooks::Place {
                 pos: [cx, current, cz],
@@ -328,7 +328,7 @@ fn center_event(level: &soulshale_game::level::Level, x: f64, z: f64) -> Option<
         pos: [x, size, z],
         ..soulshale_game::hooks::Place::default()
     };
-    let kind = soulshale_abi::host_slot::BORDER_CENTER_CHANGE;
+    let kind = soulshale_abi::events::event::BORDER_CENTER_CHANGE;
     let Some(ev) =
         soulshale_game::block::hook_events::fire(level, kind, || soulshale_game::hooks::Event {
             from: place(old_x, old_z),

@@ -10,7 +10,9 @@
 //! emptiness check per selector tick. They are dropped (freeing the plugin's data) when the
 //! mob is removed or unloaded ([`crate::entities::Entities::despawn`]).
 
-use soulshale_abi::{event, goal_action, goal_clear, goal_flag, target_reason};
+use soulshale_abi::{
+    ai::goal_action, ai::goal_clear, ai::goal_flag, events::event, events::target_reason,
+};
 use soulshale_base::Vec3;
 use std::sync::Arc;
 

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use soulshale_abi::v2 as abi;
+use soulshale_abi as abi;
 
 use crate::error::{ErrorCode, Result};
 use crate::key::Key;

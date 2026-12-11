@@ -1,6 +1,7 @@
 //! The world lent to the players' ticks: while plugins listen to a player's damage events, its
 //! entity store and data are out during its tick and go back in while such an event fires.
 
+use soulshale_abi::events::event;
 use soulshale_world::entity::{EntityId, EntityMut};
 
 use super::Env;
@@ -56,16 +57,14 @@ impl<'a> PlayerLend<'a> {
         hooks: &dyn crate::hooks::GameHooks,
         spares: &'a mut Option<LendSpares>,
     ) -> Self {
-        use soulshale_abi::event;
-        use soulshale_abi::v2::events::event as v2;
         let lending = [
             event::ENTITY_DAMAGE,
             event::ENTITY_RESURRECT,
             event::PLAYER_DEATH,
             event::ENTITY_DROPS,
-            v2::ENTITY_REGAIN_HEALTH,
-            v2::ENTITY_EXHAUSTION,
-            v2::PLAYER_LEVEL_CHANGE,
+            event::ENTITY_REGAIN_HEALTH,
+            event::ENTITY_EXHAUSTION,
+            event::PLAYER_LEVEL_CHANGE,
         ]
         .into_iter()
         .any(|kind| hooks.wants(kind));
@@ -205,10 +204,7 @@ pub(super) fn exhaust_now(
     if player.survival.abilities.invulnerable {
         return;
     }
-    let amount = if env
-        .hooks
-        .wants(soulshale_abi::v2::events::event::ENTITY_EXHAUSTION)
-    {
+    let amount = if env.hooks.wants(event::ENTITY_EXHAUSTION) {
         let uuid = entity.as_ref().uuid();
         event_world(env, entity, player, |hooks, world| {
             crate::gameplay_events::exhaustion(hooks, world, uuid, reason, amount)
@@ -223,7 +219,7 @@ pub(super) fn exhaust_now(
 
 /// Bukkit's `PlayerStatisticIncrementEvent` of a ticking player's increases so far, at once.
 pub(super) fn fire_stats(entity: &EntityMut<'_>, player: &mut PlayerData, env: &Env<'_>) {
-    if env.hooks.wants(soulshale_abi::event::PLAYER_STATISTIC) {
+    if env.hooks.wants(event::PLAYER_STATISTIC) {
         player.stats.fire_new(env.hooks, entity.as_ref().uuid());
     }
 }

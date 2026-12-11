@@ -7,7 +7,7 @@ for C: every record, constant and interface table with its documentation (types 
 constants `SS_*`). A plugin is a shared library that exports `soulshale_plugin_abi`, returning
 its `SsPluginInfo`:
 
-- `abi_major` 2 and the `abi_minor` it was built against, `panic_strategy` `UNWIND`, the target
+- `abi_major` 1 and the `abi_minor` it was built against, `panic_strategy` `UNWIND`, the target
   triple of the server, and its `load`, `enable` and `disable` functions.
 - `load` receives the `SsHostRoot`: `interface(plugin, name, major, min_minor, &minor)` returns
   each interface table (`SS_PLAYERS_NAME`, `SS_PLAYERS_MAJOR`, `SS_PLAYERS_MINOR`), `log` logs,

@@ -3,7 +3,7 @@
 //! input and result slots belong to the menu ([`ContainerMenu::local`]); every change of an
 //! input slot computes the result again, like their `SimpleContainer.setChanged`.
 
-use soulshale_abi::v2::events::event as v2;
+use soulshale_abi::events::event;
 use soulshale_base::random::RandomSource;
 use soulshale_data::item::ids as items;
 use soulshale_protocol::components::ids as components;
@@ -274,7 +274,7 @@ impl ContainerView<'_> {
         let Some(slot) = result_slot(self.menu.kind) else {
             return;
         };
-        let Some(hooks) = self.level.hooks_for(v2::PREPARE_RESULT) else {
+        let Some(hooks) = self.level.hooks_for(event::PREPARE_RESULT) else {
             return;
         };
         let result = self.local(slot);
@@ -294,7 +294,7 @@ impl ContainerView<'_> {
         if self.menu.plugin {
             return Some(index);
         }
-        let Some(hooks) = self.level.hooks_for(v2::MENU_SELECT) else {
+        let Some(hooks) = self.level.hooks_for(event::MENU_SELECT) else {
             return Some(index);
         };
         let names = self.selectable_names();
@@ -397,7 +397,7 @@ impl ContainerView<'_> {
         if self.menu.plugin {
             return;
         }
-        let Some(hooks) = self.level.hooks_for(soulshale_abi::event::ANVIL_PREPARE) else {
+        let Some(hooks) = self.level.hooks_for(event::ANVIL_PREPARE) else {
             return;
         };
         /// The highest level cost a plugin may set.
@@ -407,7 +407,7 @@ impl ContainerView<'_> {
             item: crate::hooks::item_snbt(&self.local(2)),
             value: i64::from(self.menu.data.first().copied().unwrap_or(0)),
             text: self.menu.item_name.clone().unwrap_or_default(),
-            ..crate::hooks::Event::new(soulshale_abi::event::ANVIL_PREPARE)
+            ..crate::hooks::Event::new(event::ANVIL_PREPARE)
         };
         hooks.event(crate::hooks::HookWorld::of(self.level), &mut ev);
         if let Some(result) = ev.item_out.as_deref().and_then(crate::hooks::parse_item) {
@@ -626,7 +626,7 @@ impl ContainerView<'_> {
                 3
             };
             // Paper's `AnvilDamagedEvent`: cancelled, the anvil stays (without a sound).
-            if let Some(hooks) = self.level.hooks_for(v2::ANVIL_DAMAGE) {
+            if let Some(hooks) = self.level.hooks_for(event::ANVIL_DAMAGE) {
                 let world = crate::hooks::HookWorld::of(self.level);
                 let player = self.menu.player;
                 match inventory_events::anvil_damage(&*hooks, world, player, pos, state, damage) {
@@ -735,7 +735,7 @@ impl ContainerView<'_> {
                 let xp = grindstone_experience(self);
                 let at = crate::block::furnace::center(pos);
                 let cause = crate::paper_more::orb_cause(
-                    soulshale_abi::v2::entities::xp_orb_reason::GRINDSTONE,
+                    soulshale_abi::entities::xp_orb_reason::GRINDSTONE,
                     0,
                     self.menu.player,
                 );
@@ -1201,7 +1201,7 @@ impl ContainerView<'_> {
         if self.menu.plugin {
             return;
         }
-        let Some(hooks) = self.level.hooks_for(v2::ENCHANT_PREPARE) else {
+        let Some(hooks) = self.level.hooks_for(event::ENCHANT_PREPARE) else {
             return;
         };
         let mut offers: [inventory_events::EnchantOffer; 3] = std::array::from_fn(|i| {
@@ -1278,7 +1278,7 @@ impl ContainerView<'_> {
         }
         // Bukkit's `EnchantItemEvent`: a cancelled enchantment takes nothing.
         if !self.menu.plugin
-            && let Some(hooks) = self.level.hooks_for(soulshale_abi::event::ENCHANT_ITEM)
+            && let Some(hooks) = self.level.hooks_for(event::ENCHANT_ITEM)
         {
             let mut chosen = soulshale_nbt::Compound::new();
             for &(id, level) in &list {
@@ -1292,7 +1292,7 @@ impl ContainerView<'_> {
                 item: crate::hooks::item_snbt(&item),
                 value: i64::from(option_cost),
                 text: soulshale_nbt::snbt::to_string(&soulshale_nbt::Tag::Compound(chosen)),
-                ..crate::hooks::Event::new(soulshale_abi::event::ENCHANT_ITEM)
+                ..crate::hooks::Event::new(event::ENCHANT_ITEM)
             };
             hooks.event(crate::hooks::HookWorld::of(self.level), &mut ev);
             if ev.cancelled {

@@ -482,7 +482,11 @@ impl WorldSurvival {
         let advance = level.rules().bool(Rule::ADVANCE_WEATHER);
         self.weather_out.clear();
         if self.can_have_weather {
-            if advance && global.plugins.wants(soulshale_abi::event::WEATHER_CHANGE) {
+            if advance
+                && global
+                    .plugins
+                    .wants(soulshale_abi::events::event::WEATHER_CHANGE)
+            {
                 weather_change_event(global, dimension, random);
                 let mut data = level.weather();
                 self.weather
@@ -944,8 +948,12 @@ impl WorldSurvival {
             ..soulshale_game::survival::combat::SourceNames::default()
         };
         // The causing and direct entities for the plugins' damage and death events.
-        let attackers = if global.plugins.wants(soulshale_abi::event::ENTITY_DAMAGE)
-            || global.plugins.wants(soulshale_abi::event::PLAYER_DEATH)
+        let attackers = if global
+            .plugins
+            .wants(soulshale_abi::events::event::ENTITY_DAMAGE)
+            || global
+                .plugins
+                .wants(soulshale_abi::events::event::PLAYER_DEATH)
         {
             (names.cause_uuid, uuid_of(source.direct))
         } else {
@@ -1251,7 +1259,7 @@ pub(crate) fn own_weather_packets(downfall: bool) -> Vec<GameEvent> {
 
 /// The `weather` code of a world's weather for plugins (thunder needs rain).
 pub(crate) fn weather_code(raining: bool, thundering: bool) -> u32 {
-    use soulshale_abi::weather;
+    use soulshale_abi::worlds::weather;
     match (raining, thundering) {
         (false, _) => weather::CLEAR,
         (true, false) => weather::RAIN,
@@ -1261,7 +1269,7 @@ pub(crate) fn weather_code(raining: bool, thundering: bool) -> u32 {
 
 /// The thunder flag before and now for `WEATHER_CHANGE` (`weather_thunder`).
 pub(crate) fn thunder_bits(before: bool, now: bool) -> u32 {
-    use soulshale_abi::v2::events::weather_thunder;
+    use soulshale_abi::events::weather_thunder;
     (if before { weather_thunder::BEFORE } else { 0 })
         | (if now { weather_thunder::NOW } else { 0 })
 }
@@ -1284,7 +1292,7 @@ fn weather_change_event(global: &Global, dimension: &str, random: &mut LegacyRan
         cause: new_code,
         extra: i64::from(old_code),
         flags: thunder_bits(old.1, new.1),
-        ..soulshale_game::hooks::Event::new(soulshale_abi::event::WEATHER_CHANGE)
+        ..soulshale_game::hooks::Event::new(soulshale_abi::events::event::WEATHER_CHANGE)
     };
     crate::plugins::Hooks::of(global, dimension).event(&mut ev);
     if ev.cancelled {

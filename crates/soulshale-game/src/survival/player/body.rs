@@ -71,7 +71,7 @@ pub(super) fn exhaustion_events(
 ) {
     let listen = env
         .hooks
-        .wants(soulshale_abi::v2::events::event::ENTITY_EXHAUSTION);
+        .wants(soulshale_abi::events::event::ENTITY_EXHAUSTION);
     let pending = player.survival.food.take_pending(listen);
     let uuid = entity.as_ref().uuid();
     for (reason, amount) in pending {

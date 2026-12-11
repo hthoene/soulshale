@@ -1,7 +1,7 @@
-//! `soulshale.network` for plugins (ABI 2): packets and plugin messages of players.
+//! `soulshale.network` for plugins: packets and plugin messages of players.
 
-use soulshale_abi::v2::{Uuid, network::packet_send, status};
-use soulshale_plugin_host::v2::{Caller, Error, NetworkGlobal, Result};
+use soulshale_abi::{Uuid, network::packet_send, status};
+use soulshale_plugin_host::api::{Caller, Error, NetworkGlobal, Result};
 
 use super::Services;
 
@@ -127,7 +127,7 @@ impl NetworkGlobal for Services {
 
     fn send(&self, _caller: &Caller<'_>, player: Uuid, body: &[u8], flags: u32) -> Result<()> {
         let skip = skip_listeners(flags)?;
-        if !soulshale_plugin_host::v2::sendable(body) {
+        if !soulshale_plugin_host::api::sendable(body) {
             return Err(Error::invalid("no clientbound play packet"));
         }
         let (sink, _) = self
@@ -147,7 +147,7 @@ impl NetworkGlobal for Services {
 
     fn receive(&self, _caller: &Caller<'_>, player: Uuid, body: &[u8], flags: u32) -> Result<()> {
         let skip = skip_listeners(flags)?;
-        if !soulshale_plugin_host::v2::receivable(body) {
+        if !soulshale_plugin_host::api::receivable(body) {
             return Err(Error::invalid("no serverbound play packet that decodes"));
         }
         let (sink, _) = self

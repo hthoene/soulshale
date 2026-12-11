@@ -2,7 +2,7 @@
 
 use std::marker::PhantomData;
 
-use soulshale_abi::v2::{self as abi, BlockPos, Uuid, WorldHandle, owner};
+use soulshale_abi::{self as abi, BlockPos, Uuid, WorldHandle, owner};
 
 use crate::error::Result;
 use crate::raw;

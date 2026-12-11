@@ -82,8 +82,8 @@ pub fn direction_within_radians(
     let center = soulshale_base::math::atan2(z_dir, x_dir) - half_pi();
     let y_radians = center + f64::from(2.0 * r.next_float() - 1.0) * max_radians;
     let dist = (min_h + r.next_double().sqrt() * (max_h - min_h)) * sqrt_of_two();
-    let xt = -dist * y_radians.sin();
-    let zt = dist * y_radians.cos();
+    let xt = -dist * soulshale_base::jmath::sin(y_radians);
+    let zt = dist * soulshale_base::jmath::cos(y_radians);
     if xt.abs() > max_h || zt.abs() > max_h {
         return None;
     }

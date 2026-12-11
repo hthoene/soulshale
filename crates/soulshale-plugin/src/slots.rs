@@ -3,10 +3,10 @@
 
 use std::ffi::c_void;
 
-use soulshale_abi::v2::slots::{
+use soulshale_abi::slots::{
     GenChunk, GenStepMask, GenWorld, GeneratorSpec, PopulatorSpec, generator_flag,
 };
-use soulshale_abi::v2::{self as abi, Status, Uuid, status};
+use soulshale_abi::{self as abi, Status, Uuid, status};
 
 use crate::entry::guard;
 use crate::error::Result;

@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use soulshale_abi::v2::{self as abi, text_format};
+use soulshale_abi::{self as abi, text_format};
 
 /// A text for players (chat, titles, names, kick reasons).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]

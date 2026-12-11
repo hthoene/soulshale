@@ -5,9 +5,9 @@
 //! Vanilla or Paper does ([`soulshale_game::mob::projectile::StuckArrows`],
 //! [`soulshale_game::paper_entity::PaperState`]).
 
+use soulshale_abi::Value;
+use soulshale_abi::entities::prop;
 use soulshale_abi::status;
-use soulshale_abi::v2::Value;
-use soulshale_abi::v2::entities::prop;
 use soulshale_game::entities::Entities;
 use soulshale_game::mob::projectile::StuckArrows;
 use soulshale_game::mob::{Family, Kind, MobData};

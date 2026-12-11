@@ -1,15 +1,15 @@
-//! `soulshale.data` for plugins (ABI 2): server rules, registries, tags, data packs and the
+//! `soulshale.data` for plugins: server rules, registries, tags, data packs and the
 //! static facts of block, item and entity types.
 
-use soulshale_abi::v2::data::{
+use soulshale_abi::data::{
     AttributeInfo, BlockStateInfo, BlockTypeInfo, EntityTypeInfo, ItemTypeInfo, block_state_flag,
     block_type_flag, entity_type_flag, item_type_flag, mob_category, push_reaction,
 };
-use soulshale_abi::v2::{BlockState, Key, Str, status};
+use soulshale_abi::{BlockState, Key, Str, status};
 use soulshale_data::block::{BlockId, BlockKind, PushReaction, flags, ids};
 use soulshale_data::item::{ItemId, Rarity};
 use soulshale_plugin_host::PluginHost;
-use soulshale_plugin_host::v2::{Caller, DataGlobal, Error, Result, keys};
+use soulshale_plugin_host::api::{Caller, DataGlobal, Error, Result, keys};
 
 use super::Services;
 
@@ -232,7 +232,7 @@ impl DataGlobal for Services {
         let sound_key = |id: u16| {
             soulshale_data::registry::SOUND_EVENT
                 .name(id)
-                .map_or(Ok(soulshale_abi::v2::key::NONE), keys::intern)
+                .map_or(Ok(soulshale_abi::key::NONE), keys::intern)
         };
         let flags = [
             (flags::RANDOM_TICKS, block_state_flag::RANDOM_TICKS),

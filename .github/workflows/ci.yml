@@ -25,8 +25,53 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   RUST_BACKTRACE: "1"
+  # More tries for crate and toolchain downloads (cargo waits longer each time and honours
+  # Retry-After): a short outage or rate limit must not fail a job.
+  CARGO_NET_RETRY: "10"
+  RUSTUP_MAX_RETRIES: "10"
 
 jobs:
+  # The Vanilla data the build extracts from Mojang's server jars (#213): the current version and
+  # the older ones of soulshale-multiversion. When the cache has no entry for this pipeline, this
+  # job extracts it once and saves it before the other jobs start, so they never fetch the jars,
+  # a JDK and ASM all at the same moment (rate limits); with the entry there it only looks it up.
+  vanilla-data:
+    name: Vanilla data
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - id: lookup
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/soulshale/vanilla-data
+          key: vanilla-data-v2-${{ hashFiles('data/**/version.toml', 'tools/extractor/src/**/*.java', 'crates/soulshale-datagen/src/**') }}
+          lookup-only: true
+      # A missing entry: the older one restored (its versions and pipeline may still match),
+      # the rest extracted, the whole entry saved.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.lookup.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/soulshale/vanilla-data
+          key: vanilla-data-v2-${{ hashFiles('data/**/version.toml', 'tools/extractor/src/**/*.java', 'crates/soulshale-datagen/src/**') }}
+          restore-keys: vanilla-data-v2-
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.lookup.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.rustup/toolchains/1.*
+            ~/.rustup/update-hashes/1.*
+          key: rustup-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
+      - if: steps.lookup.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install --profile minimal
+          cargo xtask vanilla export "$RUNNER_TEMP/vanilla-data"
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.lookup.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/soulshale/vanilla-data
+          key: vanilla-data-v2-${{ hashFiles('data/**/version.toml', 'tools/extractor/src/**/*.java', 'crates/soulshale-datagen/src/**') }}
+
   fmt:
     name: Format
     runs-on: ubuntu-latest
@@ -47,6 +92,7 @@ jobs:
 
   clippy:
     name: Clippy
+    needs: vanilla-data
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -58,10 +104,8 @@ jobs:
             ~/.rustup/update-hashes/1.*
           key: rustup-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
       - run: rustup toolchain install --profile minimal --component clippy
-      # The Vanilla data the build extracts from Mojang's server jars (#213): the current version
-      # and the older ones of soulshale-multiversion, restored instead of extracted again (about
-      # 2.5 min per job). Only the codegen job saves it: it extracts every pinned version, so the
-      # entry is complete (a job that saved first could leave the older versions out).
+      # The Vanilla data the build extracts from Mojang's server jars (#213), saved by the job
+      # vanilla-data before this one starts.
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/soulshale/vanilla-data
@@ -80,6 +124,7 @@ jobs:
   # codegen checks run in a job of their own.
   test:
     name: Tests (all other crates)
+    needs: vanilla-data
     runs-on: ubuntu-latest
     env:
       SCCACHE_GHA_ENABLED: "true"
@@ -94,10 +139,8 @@ jobs:
             ~/.rustup/update-hashes/1.*
           key: rustup-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
       - run: rustup toolchain install --profile minimal
-      # The Vanilla data the build extracts from Mojang's server jars (#213): the current version
-      # and the older ones of soulshale-multiversion, restored instead of extracted again (about
-      # 2.5 min per job). Only the codegen job saves it: it extracts every pinned version, so the
-      # entry is complete (a job that saved first could leave the older versions out).
+      # The Vanilla data the build extracts from Mojang's server jars (#213), saved by the job
+      # vanilla-data before this one starts.
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/soulshale/vanilla-data
@@ -130,6 +173,7 @@ jobs:
 
   test-game:
     name: Tests (game and world ${{ matrix.slice }}/2)
+    needs: vanilla-data
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -148,10 +192,8 @@ jobs:
             ~/.rustup/update-hashes/1.*
           key: rustup-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
       - run: rustup toolchain install --profile minimal
-      # The Vanilla data the build extracts from Mojang's server jars (#213): the current version
-      # and the older ones of soulshale-multiversion, restored instead of extracted again (about
-      # 2.5 min per job). Only the codegen job saves it: it extracts every pinned version, so the
-      # entry is complete (a job that saved first could leave the older versions out).
+      # The Vanilla data the build extracts from Mojang's server jars (#213), saved by the job
+      # vanilla-data before this one starts.
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/soulshale/vanilla-data
@@ -189,6 +231,7 @@ jobs:
   # tests of the harness, parts 2 and 3 only the parity test binary.
   test-parity:
     name: Tests (parity scenarios ${{ matrix.shard }}/3)
+    needs: vanilla-data
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -215,10 +258,8 @@ jobs:
             ~/.rustup/update-hashes/1.*
           key: rustup-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
       - run: rustup toolchain install --profile minimal
-      # The Vanilla data the build extracts from Mojang's server jars (#213): the current version
-      # and the older ones of soulshale-multiversion, restored instead of extracted again (about
-      # 2.5 min per job). Only the codegen job saves it: it extracts every pinned version, so the
-      # entry is complete (a job that saved first could leave the older versions out).
+      # The Vanilla data the build extracts from Mojang's server jars (#213), saved by the job
+      # vanilla-data before this one starts.
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/soulshale/vanilla-data
@@ -256,6 +297,7 @@ jobs:
 
   codegen:
     name: Doc tests and codegen
+    needs: vanilla-data
     runs-on: ubuntu-latest
     env:
       SCCACHE_GHA_ENABLED: "true"
@@ -270,10 +312,9 @@ jobs:
             ~/.rustup/update-hashes/1.*
           key: rustup-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
       - run: rustup toolchain install --profile minimal
-      # The Vanilla data the build extracts from Mojang's server jars (#213). This job saves the
-      # entry the other jobs restore: `cargo xtask codegen --check` extracts the current and every
-      # older pinned version, so the entry is complete.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      # The Vanilla data the build extracts from Mojang's server jars (#213), saved by the job
+      # vanilla-data before this one starts.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/soulshale/vanilla-data
           key: vanilla-data-v2-${{ hashFiles('data/**/version.toml', 'tools/extractor/src/**/*.java', 'crates/soulshale-datagen/src/**') }}
@@ -300,9 +341,16 @@ jobs:
         run: cargo xtask golden check
       - name: Doc tests
         run: cargo test --workspace --all-features --locked --doc
+      # The Rust SDK and the conformance plugin build for the WebAssembly plugin layer's guests
+      # (#505); a few seconds, only the ABI and the SDK are compiled.
+      - name: Plugin SDK for wasm32-wasip2
+        run: |
+          rustup target add wasm32-wasip2
+          cargo check --locked --target wasm32-wasip2 -p soulshale-plugin -p soulshale-conformance
 
   test-worldgen:
     name: Tests (world generation ${{ matrix.part }})
+    needs: vanilla-data
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -328,10 +376,8 @@ jobs:
             ~/.rustup/update-hashes/1.*
           key: rustup-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
       - run: rustup toolchain install --profile minimal
-      # The Vanilla data the build extracts from Mojang's server jars (#213): the current version
-      # and the older ones of soulshale-multiversion, restored instead of extracted again (about
-      # 2.5 min per job). Only the codegen job saves it: it extracts every pinned version, so the
-      # entry is complete (a job that saved first could leave the older versions out).
+      # The Vanilla data the build extracts from Mojang's server jars (#213), saved by the job
+      # vanilla-data before this one starts.
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/soulshale/vanilla-data
@@ -367,6 +413,7 @@ jobs:
   # when it is more than 5 % above its entry in size-baseline.toml.
   size:
     name: Binary size
+    needs: vanilla-data
     runs-on: ubuntu-latest
     env:
       SCCACHE_GHA_ENABLED: "true"
@@ -381,8 +428,8 @@ jobs:
             ~/.rustup/update-hashes/1.*
           key: rustup-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
       - run: rustup toolchain install --profile minimal
-      # The Vanilla data the build extracts from Mojang's server jars (#213), restored as in the
-      # other jobs (the codegen job saves it).
+      # The Vanilla data the build extracts from Mojang's server jars (#213), saved by the job
+      # vanilla-data before this one starts.
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/soulshale/vanilla-data

@@ -14,7 +14,12 @@ publish = false
 bumpalo.workspace = true
 # Thread priority (`thread`).
 libc.workspace = true
+# Java's fdlibm functions (`jmath`): `StrictMath`'s bits on every platform.
+libm.workspace = true
+log.workspace = true
 md5.workspace = true
+# Correctly rounded `Math` functions (`jmath`): deterministic on every platform and libc.
+pxfm.workspace = true
 rustc-hash.workspace = true
 
 [lints]

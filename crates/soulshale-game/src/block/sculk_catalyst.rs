@@ -11,7 +11,7 @@
 //! World generation has its own copy of the spreader (`sculk_patch` in soulshale-worldgen)
 //! with the world generation configuration and no side effects.
 
-use soulshale_abi::event::BLOCK_SPREAD;
+use soulshale_abi::events::event::BLOCK_SPREAD;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction, Vec3};
 use soulshale_data::block::{BlockId, BlockState, ids};
@@ -218,7 +218,7 @@ pub fn on_mob_death(level: &mut Level, position: Vec3, experience: i32) -> bool 
     let mut experience = experience;
     if experience > 0
         && let Some(ev) =
-            super::hook_events::fire(level, soulshale_abi::host_slot::SCULK_BLOOM, || {
+            super::hook_events::fire(level, soulshale_abi::events::event::SCULK_BLOOM, || {
                 crate::hooks::Event {
                     pos,
                     value: i64::from(experience),
@@ -350,7 +350,8 @@ pub fn update_cursors(
         if charge > 0
             && let Some(faces) = faces
         {
-            let particles = ((charge as f64).ln_1p() / f64::from(2.3_f32)) as i32 + 1;
+            let particles =
+                (soulshale_base::jmath::log1p(charge as f64) / f64::from(2.3_f32)) as i32 + 1;
             level.level_event(None, CHARGE_EVENT, pos, (particles << 6) + i32::from(faces));
         }
     }
@@ -565,7 +566,8 @@ fn random_growth_state(level: &mut Level, pos: BlockPos) -> BlockState {
 
 /// `SculkBlock.getDecayPenalty`.
 fn decay_penalty(pos: BlockPos, origin: BlockPos, charge: i32) -> i32 {
-    let outer = (pos.dist_sqr(origin).sqrt() as f32 - NO_GROWTH_RADIUS as f32).powi(2);
+    let outer_distance = pos.dist_sqr(origin).sqrt() as f32 - NO_GROWTH_RADIUS as f32;
+    let outer = outer_distance * outer_distance;
     let max_reach = ((24 - NO_GROWTH_RADIUS) * (24 - NO_GROWTH_RADIUS)) as f32;
     let factor = (outer / max_reach).min(1.0);
     1.max((charge as f32 * factor * 0.5) as i32)

@@ -1,18 +1,17 @@
 //! Plugin generators: the `chunk-generator` slot filled by a plugin and the named generators
 //! worlds choose (`plugin:<name>[:<id>]`), adapters that implement the slot's Rust trait over
-//! the provider's C table.
+//! the plugin's [`slots::GeneratorSpec`].
 //!
-//! The provider fills the terrain step (Vanilla's noise step) of a batch of chunks in one call,
-//! as dense arrays of numeric block state ids; the adapter writes them into the chunks. The
-//! other steps are left to the server (light, finishing). A world for which the slot's
+//! The plugin fills its steps of a batch of chunks in one call, as dense arrays of numeric
+//! block state ids; the adapter writes them into the chunks. The other steps are left to the
+//! server (light, finishing). A world for which the slot's
 //! provider creates no generator keeps the built-in one; a world whose named generator creates
 //! none does not start.
 //!
-//! Since ABI 1.17 an instance reports its steps ([`abi::GenStepMask`]): the built-in parts that
-//! run (Bukkit's `shouldGenerate*`; the adapter then wraps the world's built-in generator) and
-//! its own parts, which `run_step` runs right after the built-in part of the same step (biomes,
-//! noise, surface and bedrock, carvers, and the populators on the 3×3 area of each chunk after
-//! the features). An instance without steps costs what it did before.
+//! An instance reports its steps ([`slots::GenStepMask`]): the built-in parts that run (Bukkit's
+//! `shouldGenerate*`; the adapter then wraps the world's built-in generator) and its own parts,
+//! which `run_step` runs right after the built-in part of the same step (biomes, noise, surface
+//! and bedrock, carvers, and the populators on the 3×3 area of each chunk after the features).
 //!
 //! A generator that fails stops only its world's generation ([`ChunkGenerator::failed`]); the
 //! server keeps running and lists it in [`PluginHost::generator_failures`] (#714).
@@ -20,7 +19,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
 
-use soulshale_abi::{self as abi, gen_step, status};
+use soulshale_abi::slots::{self, GenChunk, GenWorld, GeneratorSpec, PopulatorSpec, gen_step};
+use soulshale_abi::{self as abi, Items, ItemsMut, status};
 use soulshale_base::ChunkPos;
 use soulshale_chunk::chunk::Chunk;
 use soulshale_chunk::slots::{
@@ -31,51 +31,15 @@ use soulshale_data::block::BlockState;
 
 use crate::{Inner, Plugin, PluginHost};
 
-/// Reads a plugin's generator table: a table of this ABI whole, one from before ABI 1.17 up to
-/// its size (the later functions unset). `None` for null or a table too small.
-///
-/// # Safety
-///
-/// `table` is null or points to a table of at least its `size` readable bytes.
-pub(crate) unsafe fn read_table(
-    table: *const abi::ChunkGeneratorProvider,
-) -> Option<abi::ChunkGeneratorProvider> {
-    if table.is_null() {
-        return None;
-    }
-    // SAFETY: non-null; every version of the table starts with `size`.
-    let size = unsafe { table.cast::<u32>().read() } as usize;
-    if size >= size_of::<abi::ChunkGeneratorProvider>() {
-        // SAFETY: a table of at least this ABI's size.
-        return Some(unsafe { *table });
-    }
-    if size < std::mem::offset_of!(abi::ChunkGeneratorProvider, steps) {
-        return None;
-    }
-    // SAFETY: the fields read lie within the table's `size` bytes.
-    Some(unsafe {
-        abi::ChunkGeneratorProvider {
-            size: size as u32,
-            data_version: (&raw const (*table).data_version).read(),
-            user: (&raw const (*table).user).read(),
-            create: (&raw const (*table).create).read(),
-            generate: (&raw const (*table).generate).read(),
-            destroy: (&raw const (*table).destroy).read(),
-            steps: None,
-            run_step: None,
-        }
-    })
-}
-
 /// The provider of a plugin, with the built-in provider for the worlds it leaves alone.
 pub struct PluginGeneratorProvider {
     host: Arc<Inner>,
     plugin: Arc<Plugin>,
-    table: abi::ChunkGeneratorProvider,
+    spec: GeneratorSpec,
     fallback: Box<dyn ChunkGeneratorProvider>,
 }
 
-// SAFETY: the table holds the plugin's functions and user data, which providers declare
+// SAFETY: the spec holds the plugin's functions and user data, which providers declare
 // thread-safe by contract.
 unsafe impl Send for PluginGeneratorProvider {}
 // SAFETY: as above.
@@ -96,7 +60,7 @@ impl PluginHost {
         &self,
         built_in: impl FnOnce() -> Box<dyn ChunkGeneratorProvider>,
     ) -> Option<(String, PluginGeneratorProvider)> {
-        let (local, table) = self
+        let (local, spec) = self
             .inner
             .generator
             .lock()
@@ -108,7 +72,7 @@ impl PluginHost {
             PluginGeneratorProvider {
                 host: Arc::clone(&self.inner),
                 plugin,
-                table,
+                spec,
                 fallback: built_in(),
             },
         ))
@@ -120,7 +84,7 @@ impl PluginHost {
 pub struct NamedGenerator {
     host: Arc<Inner>,
     plugin: Arc<Plugin>,
-    table: abi::ChunkGeneratorProvider,
+    spec: GeneratorSpec,
 }
 
 // SAFETY: as for `PluginGeneratorProvider`.
@@ -144,11 +108,11 @@ impl PluginHost {
             .named_generators
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let (_, local, table) = named.iter().find(|(n, _, _)| n == name)?;
+        let (_, local, spec) = named.iter().find(|(n, _, _)| n == name)?;
         Some(NamedGenerator {
             host: Arc::clone(&self.inner),
             plugin: self.inner.plugin(*local)?,
-            table: *table,
+            spec: *spec,
         })
     }
 
@@ -171,7 +135,7 @@ impl NamedGenerator {
     }
 
     /// The generator of the world `name` with the id `id` (`plugin:<generator>:<id>`);
-    /// `built_in` runs the built-in steps the plugin asks for ([`abi::gen_step`]). An error
+    /// `built_in` runs the built-in steps the plugin asks for ([`gen_step`]). An error
     /// when the plugin fails or has no generator for the world: the world must not start then.
     pub fn create(
         &self,
@@ -180,7 +144,7 @@ impl NamedGenerator {
         id: &str,
         built_in: &dyn ChunkGeneratorProvider,
     ) -> Result<Arc<dyn ChunkGenerator>, String> {
-        let instance = create_instance(&self.plugin, &self.table, world, name, id)?;
+        let instance = create_instance(&self.plugin, &self.spec, world, name, id)?;
         if instance.is_null() {
             return Err(format!(
                 "plugin {} has no generator{} for {}",
@@ -198,35 +162,39 @@ impl NamedGenerator {
             host: Arc::clone(&self.host),
             generator_id: id.to_owned(),
         };
-        PluginGenerator::create(owner, &self.plugin, self.table, instance, world, built_in)
+        PluginGenerator::create(owner, &self.plugin, self.spec, instance, world, built_in)
     }
 }
 
-/// Calls a provider's `create`: the instance, null when the provider has none for the world.
-fn create_instance(
-    plugin: &Plugin,
-    table: &abi::ChunkGeneratorProvider,
-    world: &WorldInfo,
-    name: &str,
-    id: &str,
-) -> Result<*mut std::ffi::c_void, String> {
-    let biomes: Vec<abi::Str> = world.biomes.iter().map(|b| abi::Str::new(b)).collect();
-    let info = abi::WorldInfo {
-        size: abi::size_of::<abi::WorldInfo>(),
+/// The record of a world for a plugin: `biomes` the names it indexes.
+fn gen_world(world: &WorldInfo, name: &str, id: &str, biomes: &[abi::Str]) -> GenWorld {
+    GenWorld {
+        size: abi::size_of::<GenWorld>(),
         dimension: abi::Str::new(&world.dimension),
         min_y: world.min_y,
         height: world.height,
         seed: world.seed,
         name: abi::Str::new(name),
         generator_id: abi::Str::new(id),
-        biomes: biomes.as_ptr(),
-        biome_count: biomes.len(),
-    };
+        biomes: Items::new(biomes),
+    }
+}
+
+/// Calls a generator's `create`: the instance, null when the plugin has none for the world.
+fn create_instance(
+    plugin: &Plugin,
+    spec: &GeneratorSpec,
+    world: &WorldInfo,
+    name: &str,
+    id: &str,
+) -> Result<*mut std::ffi::c_void, String> {
+    let biomes: Vec<abi::Str> = world.biomes.iter().map(|b| abi::Str::new(b)).collect();
+    let info = gen_world(world, name, id, &biomes);
     let mut instance = std::ptr::null_mut();
     let s = plugin.call_provider(|| {
-        // SAFETY: the provider's function and user data live as long as its library; the
+        // SAFETY: the plugin's function and user data live as long as its library; the
         // record and output are valid for the call.
-        unsafe { (table.create)(table.user, &info, &mut instance) }
+        unsafe { (spec.create)(spec.user, &info, &mut instance) }
     });
     if s != status::OK {
         return Err(format!(
@@ -239,7 +207,7 @@ fn create_instance(
 
 impl ChunkGeneratorProvider for PluginGeneratorProvider {
     fn create(&self, world: &WorldInfo) -> Result<Arc<dyn ChunkGenerator>, String> {
-        let instance = create_instance(&self.plugin, &self.table, world, "", "")?;
+        let instance = create_instance(&self.plugin, &self.spec, world, "", "")?;
         if instance.is_null() {
             log::info!(
                 "Plugin {} keeps the built-in generator for {}",
@@ -256,7 +224,7 @@ impl ChunkGeneratorProvider for PluginGeneratorProvider {
         PluginGenerator::create(
             owner,
             &self.plugin,
-            self.table,
+            self.spec,
             instance,
             world,
             &*self.fallback,
@@ -276,7 +244,7 @@ const TERRAIN_PLUGIN: [u32; 4] = [
 /// Chunks per populate call: each brings the arrays of its 3×3 area.
 const POPULATE_BATCH: usize = 4;
 
-/// The steps of an instance ([`abi::GenStepMask`]).
+/// The steps of an instance ([`slots::GenStepMask`]).
 #[derive(Clone, Copy, Debug)]
 struct Steps {
     built_in: u32,
@@ -365,19 +333,17 @@ impl PluginHost {
 struct PluginGenerator {
     owner: Owner,
     plugin: Arc<Plugin>,
-    table: abi::ChunkGeneratorProvider,
+    spec: GeneratorSpec,
     instance: crate::SendPtr,
     world: WorldInfo,
-    /// The steps with the plugin's `run_step`; `None` for an instance that fills the terrain
-    /// with `generate` alone (a provider without `steps`, from before ABI 1.17).
-    steps: Option<(Steps, abi::GeneratorStepFn)>,
+    steps: Steps,
     /// The world's built-in generator, for the built-in parts.
     built_in: Option<Arc<dyn ChunkGenerator>>,
     /// The plugin failed: it is not called again and the world generates nothing more.
     broken: AtomicBool,
 }
 
-// SAFETY: the table holds the plugin's functions and user data and the instance, which
+// SAFETY: the spec holds the plugin's functions and user data and the instance, which
 // providers declare thread-safe by contract.
 unsafe impl Send for PluginGenerator {}
 // SAFETY: as above.
@@ -388,7 +354,7 @@ impl std::fmt::Debug for PluginGenerator {
         f.debug_struct("PluginGenerator")
             .field("plugin", &self.plugin.id())
             .field("world", &self.world.dimension)
-            .field("steps", &self.steps.map(|(s, _)| s))
+            .field("steps", &self.steps)
             .finish_non_exhaustive()
     }
 }
@@ -399,63 +365,59 @@ impl PluginGenerator {
     fn create(
         owner: Owner,
         plugin: &Arc<Plugin>,
-        table: abi::ChunkGeneratorProvider,
+        spec: GeneratorSpec,
         instance: *mut std::ffi::c_void,
         world: &WorldInfo,
         built_in: &dyn ChunkGeneratorProvider,
     ) -> Result<Arc<dyn ChunkGenerator>, String> {
+        let mut mask = slots::GenStepMask {
+            size: abi::size_of::<slots::GenStepMask>(),
+            built_in: 0,
+            plugin: 0,
+        };
+        let s = plugin.call_provider(|| {
+            // SAFETY: the instance comes from `create`; the record is valid for the call.
+            unsafe { (spec.steps)(instance, &mut mask) }
+        });
         let mut generator = PluginGenerator {
             owner,
             plugin: Arc::clone(plugin),
-            table,
+            spec,
             instance: crate::SendPtr(instance),
             world: world.clone(),
-            steps: None,
+            steps: Steps {
+                built_in: mask.built_in,
+                plugin: mask.plugin,
+            },
             built_in: None,
             broken: AtomicBool::new(false),
         };
-        if let (Some(steps), Some(run)) = (table.steps, table.run_step) {
-            let mut mask = abi::GenStepMask {
-                size: abi::size_of::<abi::GenStepMask>(),
-                built_in: 0,
-                plugin: 0,
-            };
-            let s = plugin.call_provider(|| {
-                // SAFETY: the instance comes from `create`; the record is valid for the call.
-                unsafe { steps(instance, &mut mask) }
-            });
-            if s != status::OK {
-                return Err(format!(
-                    "plugin {} could not report its generator's steps (status {s})",
-                    plugin.id()
-                ));
-            }
-            let mask = Steps {
-                built_in: mask.built_in,
-                plugin: mask.plugin,
-            };
-            generator.steps = Some((mask, run));
-            if mask.built_in != 0 {
-                log::info!(
-                    "Plugin {} generates {} with built-in steps {:#x}",
-                    plugin.id(),
-                    world.dimension,
-                    mask.built_in
-                );
-                generator.built_in = Some(built_in.create(world)?);
-            }
+        if s != status::OK {
+            return Err(format!(
+                "plugin {} could not report its generator's steps (status {s})",
+                plugin.id()
+            ));
+        }
+        if mask.built_in != 0 {
+            log::info!(
+                "Plugin {} generates {} with built-in steps {:#x}",
+                plugin.id(),
+                world.dimension,
+                mask.built_in
+            );
+            generator.built_in = Some(built_in.create(world)?);
         }
         Ok(Arc::new(generator))
     }
 
-    /// The built-in parts (none without steps).
+    /// The built-in parts.
     fn built_in_steps(&self) -> u32 {
-        self.steps.map_or(0, |(s, _)| s.built_in)
+        self.steps.built_in
     }
 
-    /// The plugin's parts (none without steps).
+    /// The plugin's parts.
     fn plugin_steps(&self) -> u32 {
-        self.steps.map_or(0, |(s, _)| s.plugin)
+        self.steps.plugin
     }
 
     /// The built-in generator when one of `steps` is a built-in part.
@@ -523,40 +485,22 @@ impl PluginGenerator {
         self.plugin.manifest.name.clone()
     }
 
-    /// Calls the plugin's `generate` (`step` `None`) or `run_step` on `records`; `false` when
-    /// it fails or failed before (the world then generates nothing more).
-    fn run(&self, step: Option<u32>, records: &[abi::GenChunk]) -> bool {
+    /// Calls the plugin's `run_step` on `records`; `false` when it fails or failed before (the
+    /// world then generates nothing more).
+    fn run(&self, step: u32, records: &[GenChunk]) -> bool {
         if self.broken.load(Ordering::Acquire) {
             return false;
         }
-        let stride = size_of::<abi::GenChunk>();
         let s = self.plugin.call_provider(|| {
             // SAFETY: the instance comes from `create`; the records and arrays are valid for
             // the call.
-            unsafe {
-                match (step, self.steps) {
-                    (Some(step), Some((_, run))) => run(
-                        self.instance.0,
-                        step,
-                        records.as_ptr(),
-                        records.len(),
-                        stride,
-                    ),
-                    _ => (self.table.generate)(
-                        self.instance.0,
-                        records.as_ptr(),
-                        records.len(),
-                        stride,
-                    ),
-                }
-            }
+            unsafe { (self.spec.run_step)(self.instance.0, step, Items::new(records)) }
         });
         if s != status::OK {
             let what = match step {
-                None => "terrain",
-                Some(gen_step::BIOMES) => "biomes",
-                Some(gen_step::POPULATE) => "populators",
-                Some(_) => "a terrain step",
+                gen_step::BIOMES => "biomes",
+                gen_step::POPULATE => "populators",
+                _ => "a terrain step",
             };
             self.fail(what, s);
             return false;
@@ -564,8 +508,8 @@ impl PluginGenerator {
         true
     }
 
-    /// The plugin's terrain without built-in terrain parts: `generate` (`steps` empty) or each
-    /// of `steps` in order, on blocks pre-filled with air; blocks and biomes are written back.
+    /// The plugin's terrain without built-in terrain parts: each of `steps` in order, on blocks
+    /// pre-filled with air; blocks and biomes are written back.
     fn terrain(&self, targets: &mut [ProtoChunk], steps: &[u32]) {
         let area = Area::new(0, &self.world);
         let air = u32::from(self.world.air);
@@ -577,20 +521,14 @@ impl PluginGenerator {
             blocks.push(vec![air; area.blocks_len()]);
             biomes.push(q);
         }
-        let records: Vec<abi::GenChunk> = targets
+        let records: Vec<GenChunk> = targets
             .iter()
             .zip(blocks.iter_mut().zip(biomes.iter_mut()))
             .map(|(t, (b, q))| area.record(t.pos, Some(b), q))
             .collect();
-        if steps.is_empty() {
-            if !self.run(None, &records) {
+        for &step in steps {
+            if !self.run(step, &records) {
                 return;
-            }
-        } else {
-            for &step in steps {
-                if !self.run(Some(step), &records) {
-                    return;
-                }
             }
         }
         drop(records);
@@ -617,7 +555,7 @@ impl PluginGenerator {
         chunk.read_biomes(&mut biomes);
         let records = [area.record(chunk.pos(), Some(&mut blocks), &mut biomes)];
         for &step in steps {
-            if !self.run(Some(step), &records) {
+            if !self.run(step, &records) {
                 return;
             }
         }
@@ -635,12 +573,12 @@ impl PluginGenerator {
                 q
             })
             .collect();
-        let records: Vec<abi::GenChunk> = targets
+        let records: Vec<GenChunk> = targets
             .iter()
             .zip(biomes.iter_mut())
             .map(|(t, q)| area.record(t.pos, None, q))
             .collect();
-        if !self.run(Some(gen_step::BIOMES), &records) {
+        if !self.run(gen_step::BIOMES, &records) {
             return;
         }
         drop(records);
@@ -674,12 +612,12 @@ impl PluginGenerator {
                 blocks.push(b);
                 biomes.push(q);
             }
-            let records: Vec<abi::GenChunk> = group
+            let records: Vec<GenChunk> = group
                 .iter()
                 .zip(blocks.iter_mut().zip(biomes.iter_mut()))
                 .map(|(t, (b, q))| area.record(t.pos, Some(b), q))
                 .collect();
-            if !self.run(Some(gen_step::POPULATE), &records) {
+            if !self.run(gen_step::POPULATE, &records) {
                 return;
             }
             drop(records);
@@ -702,10 +640,7 @@ impl PluginGenerator {
     /// The terrain step: the built-in parts with the plugin's after each, or the plugin's
     /// alone.
     fn terrain_step(&self, targets: &mut [ProtoChunk], neighbours: &mut Neighbours<'_>) {
-        let Some((steps, _)) = self.steps else {
-            self.terrain(targets, &[]);
-            return;
-        };
+        let steps = self.steps;
         let plugin: Vec<u32> = TERRAIN_PLUGIN
             .into_iter()
             .filter(|s| steps.plugin & s != 0)
@@ -816,13 +751,8 @@ impl ChunkGenerator for PluginGenerator {
     }
 
     fn spawns_original_mobs(&self) -> bool {
-        match self.steps {
-            // Providers from before ABI 1.17 keep the trait's default.
-            None => true,
-            Some(_) => self
-                .built_in_for(gen_step::MOBS)
-                .is_some_and(|g| g.spawns_original_mobs()),
-        }
+        self.built_in_for(gen_step::MOBS)
+            .is_some_and(|g| g.spawns_original_mobs())
     }
 
     fn runs_plugin_code(&self) -> bool {
@@ -889,16 +819,16 @@ impl Drop for PluginGenerator {
                 .unwrap_or_else(PoisonError::into_inner)
                 .retain(|f| f.world != *world);
         }
-        let table = &self.table;
+        let destroy = self.spec.destroy;
         self.plugin.call_provider(|| {
             // SAFETY: the instance comes from `create` and is destroyed once.
-            unsafe { (table.destroy)(self.instance.0) };
+            unsafe { destroy(self.instance.0) };
             status::OK
         });
     }
 }
 
-/// The geometry of a [`abi::GenChunk`]'s arrays: `w` block columns per side (`2 * radius + 1`
+/// The geometry of a [`GenChunk`]'s arrays: `w` block columns per side (`2 * radius + 1`
 /// chunks), the world's height.
 #[derive(Clone, Copy, Debug)]
 struct Area {
@@ -942,23 +872,20 @@ impl Area {
     }
 
     /// The record of the chunk at `pos` over the arrays.
-    fn record(
-        &self,
-        pos: ChunkPos,
-        blocks: Option<&mut Vec<u32>>,
-        biomes: &mut [u32],
-    ) -> abi::GenChunk {
-        let (blocks, len) = blocks.map_or((std::ptr::null_mut(), 0), |b| (b.as_mut_ptr(), b.len()));
-        abi::GenChunk {
+    fn record(&self, pos: ChunkPos, blocks: Option<&mut Vec<u32>>, biomes: &mut [u32]) -> GenChunk {
+        let (ptr, len) = blocks.map_or((std::ptr::null_mut(), 0), |b| (b.as_mut_ptr(), b.len()));
+        GenChunk {
+            size: abi::size_of::<GenChunk>(),
             x: pos.x,
             z: pos.z,
-            blocks,
-            len,
-            biomes: biomes.as_mut_ptr(),
-            biomes_len: biomes.len(),
             radius: self.radius,
             min_y: self.min_y,
             height: self.height as u32,
+            blocks: ItemsMut { ptr, len },
+            biomes: ItemsMut {
+                ptr: biomes.as_mut_ptr(),
+                len: biomes.len(),
+            },
         }
     }
 
@@ -1113,11 +1040,11 @@ fn valid_biome(biome: u32, count: usize) -> Option<u16> {
         .filter(|&id| usize::from(id) < count)
 }
 
-/// A chunk populator of a plugin ([`abi::ChunkPopulatorProvider`]): runs on generated chunks
+/// A chunk populator of a plugin ([`PopulatorSpec`]): runs on generated chunks
 /// after a stage of the built-in generation. Thread-safe by the provider's contract.
 pub struct PluginPopulator {
     plugin: Arc<Plugin>,
-    table: abi::ChunkPopulatorProvider,
+    spec: PopulatorSpec,
 }
 
 // SAFETY: populators are thread-safe by contract (they run on generation threads).
@@ -1129,7 +1056,7 @@ impl std::fmt::Debug for PluginPopulator {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PluginPopulator")
             .field("plugin", &self.plugin.id())
-            .field("stage", &self.table.stage)
+            .field("stage", &self.spec.stage)
             .finish_non_exhaustive()
     }
 }
@@ -1142,10 +1069,10 @@ impl PluginHost {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
-            .filter_map(|&(local, table)| {
+            .filter_map(|&(local, spec)| {
                 Some(PluginPopulator {
                     plugin: self.inner.plugin(local)?,
-                    table,
+                    spec,
                 })
             })
             .collect()
@@ -1153,9 +1080,9 @@ impl PluginHost {
 }
 
 impl PluginPopulator {
-    /// The stage it runs after ([`abi::gen_stage`]).
+    /// The stage it runs after ([`slots::gen_stage`]).
     pub fn stage(&self) -> u32 {
-        self.table.stage
+        self.spec.stage
     }
 
     /// The plugin's id.
@@ -1170,44 +1097,31 @@ impl PluginPopulator {
         if chunks.is_empty() {
             return true;
         }
-        let info = abi::WorldInfo {
-            size: abi::size_of::<abi::WorldInfo>(),
-            dimension: abi::Str::new(&world.dimension),
-            min_y: world.min_y,
-            height: world.height,
-            seed: world.seed,
-            name: abi::Str::EMPTY,
-            generator_id: abi::Str::EMPTY,
-            biomes: std::ptr::null(),
-            biome_count: 0,
-        };
-        let records: Vec<abi::GenChunk> = chunks
+        let info = gen_world(world, "", "", &[]);
+        let records: Vec<GenChunk> = chunks
             .iter_mut()
-            .map(|(pos, blocks)| abi::GenChunk {
+            .map(|(pos, blocks)| GenChunk {
+                size: abi::size_of::<GenChunk>(),
                 x: pos.x,
                 z: pos.z,
-                blocks: blocks.as_mut_ptr(),
-                len: blocks.len(),
-                biomes: std::ptr::null_mut(),
-                biomes_len: 0,
                 radius: 0,
                 min_y: world.min_y,
                 height: world.height,
+                blocks: ItemsMut {
+                    ptr: blocks.as_mut_ptr(),
+                    len: blocks.len(),
+                },
+                biomes: ItemsMut {
+                    ptr: std::ptr::null_mut(),
+                    len: 0,
+                },
             })
             .collect();
-        let table = &self.table;
+        let spec = &self.spec;
         let s = self.plugin.call("a chunk populator", || {
-            // SAFETY: the provider's function and user data live as long as its library; the
+            // SAFETY: the plugin's function and user data live as long as its library; the
             // records and arrays are valid for the call.
-            unsafe {
-                (table.populate)(
-                    table.user,
-                    &info,
-                    records.as_ptr(),
-                    records.len(),
-                    size_of::<abi::GenChunk>(),
-                )
-            }
+            unsafe { (spec.populate)(spec.user, &info, Items::new(&records)) }
         });
         s == status::OK
     }

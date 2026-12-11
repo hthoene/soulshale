@@ -19,6 +19,9 @@ const EXTRA_RUNS: usize = 2;
 /// Repeated runs whose headlines differ by more than this share of their median (max − min) are
 /// marked unreliable: the benchmark server (a VM on a shared host) did not hold still.
 const MAX_DEVIATION_PERCENT: f64 = 30.0;
+/// Load bots busier than this share (in percent) of each of their CPUs cannot drive more
+/// players: what a step then measures is the load generator.
+const BOTS_SATURATED_PERCENT: f64 = 90.0;
 
 /// One run of a scenario on a server: the result with its limits, the host load during it and
 /// the headline; the instance is stopped afterwards.
@@ -34,6 +37,13 @@ fn measure_once(ctx: &mut Ctx, scenario: &Scenario, server: &str) -> Value {
     };
     if result["status"].is_null() {
         result["status"] = json!("ok");
+    }
+    // Soulshale's rule profile, checked at every start (`start`): the gate compares a profile
+    // variant only with a published result that was checked the same way.
+    if result["status"] == "ok"
+        && let Ok((Target::Soulshale, Some(profile))) = target_of(server)
+    {
+        result["profile"] = json!(profile);
     }
     result["limits"] = ctx.limits.take();
     result["load"] =
@@ -296,6 +306,10 @@ pub(super) fn reset(ctx: &mut Ctx, name: &str, limits: &str) -> Result<()> {
 /// asked for: a run in another profile measures another configuration under this one's name
 /// (#656: `soulshale-paper` rows that ran the `vanilla` profile).
 fn start(host: &str, target: Target, profile: Option<&str>) -> Result<Value> {
+    if target == Target::Soulshale {
+        // A load test's rules drop-in sorts after the bench's profile drop-in and would win.
+        crate::loadtest::clear_rules(host)?;
+    }
     let mut args = vec!["start", target.name()];
     args.extend(profile);
     let started = bench_json(host, &args)?;
@@ -442,10 +456,55 @@ fn players(
             .get(measured.len().saturating_sub(1))
             .copied()
             .unwrap_or(0);
-        result["status"] = json!("failed");
-        result["note"] = json!(format!("failed at {failed_at} players ({reached} online)"));
+        // The most players the step had online, not those left at its end (a server that
+        // crashed or dropped them has none left).
+        let peak = last["peak_players"].as_u64().unwrap_or(reached);
+        // The steps before stand when the load generator was the limit: the server did not fail.
+        if let Some(why) = generator_limit(&last, ctx.hardware["bots"]["cpus"].as_f64()) {
+            result["note"] = json!(format!(
+                "ramp ended at {failed_at} players ({peak} online): {why}, a limit of the \
+                 benchmark machine, not of the server"
+            ));
+        } else {
+            let stopped = if last["server_stopped"] == true {
+                ", then the server stopped"
+            } else {
+                ""
+            };
+            result["status"] = json!("failed");
+            result["note"] = json!(format!(
+                "failed at {failed_at} players ({peak} online{stopped})"
+            ));
+        }
     }
     Ok(result)
+}
+
+/// Why a step that was not reached measured the load generator instead of the server: its load
+/// bot ended, or the bots used (almost) all of their `bot_cpus` CPUs while it ramped or held.
+/// A server that stopped failed whatever the bots did, and so did one that refused or timed out
+/// logins: busy bots there are a symptom of the overloaded server (resent movement, corrections),
+/// not the reason the ramp ended.
+fn generator_limit(step: &Value, bot_cpus: Option<f64>) -> Option<String> {
+    if step["server_stopped"] == true {
+        return None;
+    }
+    if let Some(status) = step["bots_ended"].as_str() {
+        return Some(format!("the load bot ended ({status})"));
+    }
+    if step["bots"]["failed"].as_u64().unwrap_or(0) > 0 {
+        return None;
+    }
+    if let Some(why) = step["bots_saturated"].as_str() {
+        return Some(why.to_owned());
+    }
+    let cpus = bot_cpus.filter(|c| *c > 0.0)?;
+    let busiest = [&step["ramp_bots_cpu_percent"], &step["bots"]["cpu_percent"]]
+        .iter()
+        .filter_map(|c| c.as_f64())
+        .reduce(f64::max)?;
+    (busiest >= BOTS_SATURATED_PERCENT * cpus)
+        .then(|| format!("the load bots used {busiest:.0} % of their {cpus} CPUs"))
 }
 
 /// The step metrics kept in the published results.
@@ -494,5 +553,14 @@ fn compact_step(step: &Value) -> Value {
         },
         "failed": pick(&["bots", "failed"]),
         "disconnected": pick(&["bots", "disconnected"]),
+        "peak_players": step["peak_players"],
+        "server_stopped": step["server_stopped"],
+        // The load bot's own CPU and why bots failed or were dropped: whether a step measured
+        // the server or the load generator.
+        "bots_cpu_percent": pick(&["bots", "cpu_percent"]),
+        "ramp_bots_cpu_percent": step["ramp_bots_cpu_percent"],
+        "bots_ended": step["bots_ended"],
+        "bots_saturated": step["bots_saturated"],
+        "errors": step["errors"],
     })
 }

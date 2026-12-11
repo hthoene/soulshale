@@ -2,9 +2,9 @@
 
 use std::ffi::c_void;
 
-use soulshale_abi::v2::ai::{GoalAction, GoalMob, GoalSpec};
-use soulshale_abi::v2::entities::{AttributeModifier, AttributeValue, EffectSpec};
-use soulshale_abi::v2::{self as abi, Location, Uuid, Vec3};
+use soulshale_abi::ai::{GoalAction, GoalMob, GoalSpec};
+use soulshale_abi::entities::{AttributeModifier, AttributeValue, EffectSpec};
+use soulshale_abi::{self as abi, Location, Uuid, Vec3};
 
 use crate::ctx::Ctx;
 use crate::entry::drop_box;

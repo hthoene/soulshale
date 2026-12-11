@@ -5,8 +5,8 @@
 //! group key must be unique across both sets. Performance knobs live under `performance.*`.
 
 use crate::rule::{
-    AutoOr, BackupFormat, DisabledOr, HardwareClass, PluginRuntime, RedstoneImplementation,
-    StorageLayout, VanillaOr, WorldFormat,
+    AutoOr, BackupFormat, DisabledOr, HardwareClass, HugePages, PluginRuntime,
+    RedstoneImplementation, StorageLayout, VanillaOr, WorldFormat,
 };
 use crate::rules;
 
@@ -62,23 +62,26 @@ rules! {
                 vanilla = 0;
         }
         /// What the hardware allows. With less than two cores, background work (generation,
-        /// light, saving) runs only between ticks and below the CPU quota, so the tick stays
-        /// smooth; caches shrink under a memory limit. Only when work runs changes, never its
-        /// result.
+        /// light, saving) runs only between ticks and below the CPU quota, and the connections
+        /// write what a tick sent once it is done, so the tick stays smooth; caches shrink under
+        /// a memory limit. Only when work runs changes, never its result.
         budget: BudgetRules = "performance.budget" {
             /// CPU cores the server may use. 0 = detect: the cgroup CPU quota (`cpu.max`, Docker
             /// `--cpus`, Pterodactyl's CPU limit) and the CPU affinity.
             cpu: f64 = "cpu", Setting, range = [0.0, 1024.0], restart = true, vanilla = 0.0;
-            /// Memory in MiB the server should stay far below; caches are sized from it. 0 =
-            /// detect: the cgroup memory limit (`memory.max`); without one none, on weak
-            /// hardware the free physical memory (`performance.hardware`).
+            /// Memory in MiB the server should stay far below; caches are sized from it, and
+            /// below 384 MiB (and again below 192 MiB) also the chunks generating at once and
+            /// the compute workers. 0 = detect: the cgroup memory limit (`memory.max`); without
+            /// one none, on weak hardware the free physical memory (`performance.hardware`).
             memory: u32 = "memory", Setting, range = [0, 16_777_216], restart = true, vanilla = 0;
         }
         /// Weak hardware: a startup calibration of one core (cached in `cache/hardware.toml`),
         /// the cores, CPU quota, steal time and memory give the class. On weak hardware unset
         /// defaults change without capping anything: `network.compression-level` 2 and the
-        /// overload regulator on (`tick-millis` 45, `memory-percent` 85, `min-view-distance` 4);
-        /// without a memory limit the free physical memory less an eighth is the limit.
+        /// overload regulator on (`tick-millis` 45, `memory-percent` 85, `min-view-distance` 4,
+        /// 2 below 192 MiB of memory), below 384 MiB of memory also
+        /// `performance.chunks.packet-recompression` 0; without a memory limit the free
+        /// physical memory less an eighth is the limit.
         hardware: HardwareRules = "performance.hardware" {
             /// Adapts the defaults to weak hardware. `false` (the `vanilla` and `technical`
             /// profiles) keeps the profile's values; the log then only names the class.
@@ -109,6 +112,15 @@ rules! {
             /// behaviour does not change; disabled keeps everything in memory.
             release_when_empty: DisabledOr<u32> = "release-when-empty", Setting,
                 range = [1, 86_400], vanilla = DisabledOr::Value(60);
+            /// Transparent huge pages (Linux): where the system backs all memory with them
+            /// (`enabled` = `always`, the default of some distributions), sparsely used
+            /// memory of the allocator is filled up to whole 2 MiB pages over time, and an idle
+            /// server can hold twice the memory it uses. `auto` turns them off for the process
+            /// below a memory budget of 2 GiB and while the server is empty (after
+            /// `release-when-empty`), and leaves them as the system sets them otherwise;
+            /// `system` never changes them; `off` turns them off for the process.
+            huge_pages: HugePages = "huge-pages", Setting, restart = true,
+                vanilla = HugePages::Auto;
         }
         /// Sleep mode (Linux and other Unix systems): a paused empty server saves everything,
         /// stops like `/stop` and leaves only a small listener in its process (a few MiB, same
@@ -205,7 +217,7 @@ rules! {
         /// server runs. Vanilla has none.
         backup: BackupRules = "backup" {
             /// Minutes between backups; disabled makes none. The first one is made one interval
-            /// after the start.
+            /// after the newest backup in the folder, at the latest one interval after the start.
             interval: DisabledOr<u32> = "interval", Setting, range = [1, 525_600],
                 vanilla = DisabledOr::Disabled;
             /// Unnamed backups kept; older ones are deleted after a new one is complete, and
@@ -685,8 +697,9 @@ rules! {
         bukkit: BukkitRules = "plugins.bukkit" {
             /// When `plugins/` holds Paper or Spigot plugins and the layer is not installed,
             /// download the layer release made for this Soulshale version into
-            /// `plugins/bukkit/` and, without a Java 25 or newer runtime, Eclipse Temurin of the
-            /// newest Java release into `plugins/bukkit/runtime/` (both checked by SHA-256); a
+            /// `plugins/bukkit/` and, without a runtime of the Java release the layer needs or
+            /// newer, Eclipse Temurin of the newest Java release into `plugins/bukkit/runtime/`
+            /// (both checked by SHA-256); a
             /// runtime there that is older than that is replaced. Off (offline servers): the log
             /// says what to download and where to put it.
             auto_setup: bool = "auto-setup", Setting, restart = true, vanilla = true;

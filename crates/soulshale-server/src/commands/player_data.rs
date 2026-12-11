@@ -226,7 +226,7 @@ pub(crate) fn recipe(
     };
     let mut tracker = Tracker::<Component>::default();
     // Bukkit's `PlayerRecipeDiscoverEvent` per recipe given.
-    let kinds = [soulshale_abi::v2::events::event::RECIPE_DISCOVER];
+    let kinds = [soulshale_abi::events::event::RECIPE_DISCOVER];
     let apply = move |p: &mut PlayerData, events: Option<PlayerHooks<'_>>, refs: &[&str]| {
         if give {
             p.unlock_recipes(events, refs)

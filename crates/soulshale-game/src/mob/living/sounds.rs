@@ -118,7 +118,8 @@ fn walking_step_sound(t: &mut Tick<'_, '_>, pos: BlockPos, state: BlockState) {
     {
         // `playAmethystStepSound`.
         let m = t.mob();
-        let decay = 0.997_f64.powi(m.tick_count - m.last_crystal_tick) as f32;
+        let decay =
+            soulshale_base::jmath::pow(0.997, f64::from(m.tick_count - m.last_crystal_tick)) as f32;
         m.crystal_intensity = (m.crystal_intensity * decay + 0.07).min(1.0);
         let pitch = 0.5 + m.crystal_intensity * m.random.next_float() * 1.2;
         let volume = 0.1 + m.crystal_intensity * 1.2;

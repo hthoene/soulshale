@@ -231,7 +231,7 @@ pub(crate) fn shear(
         target,
         Kind::Cow.type_id(),
         uuid,
-        soulshale_abi::transform_reason::SHEARED,
+        soulshale_abi::events::transform_reason::SHEARED,
     ) {
         return;
     }
@@ -256,7 +256,7 @@ pub(crate) fn shear(
     if ents.spawned(
         Some(level),
         id,
-        soulshale_abi::spawn_reason::CONVERSION,
+        soulshale_abi::events::spawn_reason::CONVERSION,
         parent,
     ) {
         if let Some(mut e) = ents.store.get_mut(id) {

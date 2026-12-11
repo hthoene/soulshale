@@ -452,7 +452,7 @@ struct DenyLeftClick(Mutex<Vec<String>>);
 
 impl crate::hooks::GameHooks for DenyLeftClick {
     fn wants(&self, kind: u32) -> bool {
-        kind == soulshale_abi::event::PLAYER_INTERACT
+        kind == soulshale_abi::events::event::PLAYER_INTERACT
     }
 
     fn player_interact(
@@ -468,7 +468,7 @@ impl crate::hooks::GameHooks for DenyLeftClick {
             .lock()
             .unwrap()
             .push(crate::item::item_id(item).name().to_owned());
-        action != soulshale_abi::interact::LEFT_CLICK_BLOCK
+        action != soulshale_abi::events::interact::LEFT_CLICK_BLOCK
     }
 }
 

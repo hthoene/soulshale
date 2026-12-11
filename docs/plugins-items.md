@@ -40,7 +40,7 @@ Clicks arrive as `event::InventoryClick` (cancel to keep the menu as it is), clo
 `event::InventoryClose`. `menu_slot`, `set_menu_slot` and `close_menu` change an open menu.
 The example `shop-menu` shows a complete shop.
 
-Since `soulshale.inventories` 2.1:
+Since `soulshale.inventories` 1.1:
 
 - `create_container(size)` makes a container of up to 54 slots that lives outside any world
   until `release_container`. A menu opened over it (`MenuSpec::container`) shows its slots;
@@ -51,7 +51,7 @@ Since `soulshale.inventories` 2.1:
 - `set_menu_title` changes the title of an open menu (`InventoryView.setTitle`).
 - `menu_cursor` and `set_menu_cursor` read and set the stack on the player's cursor.
 
-Since `soulshale.inventories` 2.2:
+Since `soulshale.inventories` 1.2:
 
 - `open_menu` also opens the workstations `anvil`, `crafting`, `grindstone`, `stonecutter`,
   `smithing`, `loom` and `cartography_table` without their block: they work as at the block
@@ -65,7 +65,7 @@ Since `soulshale.inventories` 2.2:
 
 ## What one player sees
 
-Since `soulshale.players` 2.4 a plugin can show a single player something else than the world
+Since `soulshale.players` 1.4 a plugin can show a single player something else than the world
 holds, as Paper's `Player.send…Change` methods do. Nothing of it changes the world: the next
 real change, or the chunk sent again, shows the world's state again.
 
@@ -87,7 +87,7 @@ real change, or the chunk sent again, shows the world's state again.
 
 ## When players played
 
-Since `soulshale.players` 2.5, `play_times` tells when a player, online or offline, first
+Since `soulshale.players` 1.5, `play_times` tells when a player, online or offline, first
 joined, was last saved, last joined and was last seen (Bukkit's `hasPlayedBefore`,
 `getFirstPlayed`, `getLastPlayed`, `getLastLogin`, `getLastSeen`). The server keeps them in the
 player's data file under the keys Bukkit servers use (`bukkit.firstPlayed`, `lastPlayed`,

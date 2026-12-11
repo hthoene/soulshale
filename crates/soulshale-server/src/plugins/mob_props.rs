@@ -2,8 +2,8 @@
 //! `SHIVERING`, `CHARGING` and `ANGER_END` (Bukkit's `Tameable`, `Axolotl`, `Spellcaster`,
 //! `Strider`, `Vex`/`Ghast` and the anger of `Wolf`, `Bee`, `PigZombie`, ...).
 
+use soulshale_abi::entities::prop;
 use soulshale_abi::status;
-use soulshale_abi::v2::entities::prop;
 use soulshale_game::entities::Entities;
 use soulshale_game::mob::fam::plugin_state::{self, Flag};
 use soulshale_world::entity::EntityId;

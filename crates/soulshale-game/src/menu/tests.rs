@@ -1120,7 +1120,7 @@ struct SetCurrentItem;
 
 impl crate::hooks::GameHooks for SetCurrentItem {
     fn wants(&self, kind: u32) -> bool {
-        kind == soulshale_abi::event::INVENTORY_CLICK
+        kind == soulshale_abi::events::event::INVENTORY_CLICK
     }
 
     fn event_lent(
@@ -1169,7 +1169,7 @@ struct ReadsBlock(
 
 impl crate::hooks::GameHooks for ReadsBlock {
     fn wants(&self, kind: u32) -> bool {
-        kind == soulshale_abi::event::INVENTORY_CLICK
+        kind == soulshale_abi::events::event::INVENTORY_CLICK
     }
 
     fn event_lent(

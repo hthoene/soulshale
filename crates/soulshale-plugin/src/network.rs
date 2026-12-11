@@ -7,10 +7,10 @@
 
 use std::ffi::c_void;
 
-use soulshale_abi::v2::network::{
+use soulshale_abi::network::{
     PacketEvent, PacketSpec, TransactionEvent, TransactionSpec, packet_direction, packet_place,
 };
-use soulshale_abi::v2::{self as abi, Status, Uuid, status};
+use soulshale_abi::{self as abi, Status, Uuid, status};
 
 use crate::ctx::Ctx;
 use crate::entry::{drop_box, guard, report};

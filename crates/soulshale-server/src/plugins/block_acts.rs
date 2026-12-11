@@ -2,11 +2,11 @@
 //! block in the world, through the game's own code (jukeboxes, decorated pots, sculk
 //! catalysts and shriekers, creaking hearts).
 
-use soulshale_abi::v2::blocks::{BlockActionSpec, block_action};
-use soulshale_abi::v2::{BlockPos, Value, status};
+use soulshale_abi::blocks::{BlockActionSpec, block_action};
+use soulshale_abi::{BlockPos, Value, status};
 use soulshale_game::block::{creaking_heart, jukebox, pot, sculk_catalyst, sculk_shrieker};
 use soulshale_game::level::BlockEntity;
-use soulshale_plugin_host::v2::{Error, Result};
+use soulshale_plugin_host::api::{Error, Result};
 
 use super::PluginWorld;
 use super::entity_gaps::{block, flag, uuid, value};
@@ -75,12 +75,12 @@ pub(super) fn act(w: &mut PluginWorld<'_>, pos: BlockPos, spec: &BlockActionSpec
             let id = creaking_heart::spawn_creaking(level, pos).ok_or_else(wrong_block)?;
             Ok(match id.and_then(|id| level.entities.store.get(id)) {
                 Some(e) => uuid(e.uuid()),
-                None => value(soulshale_abi::v2::value_tag::NONE),
+                None => value(soulshale_abi::value_tag::NONE),
             })
         }
         block_action::CREAKING_HEART_SPREAD => {
             let placed = creaking_heart::plugin_spread_resin(level, pos).ok_or_else(wrong_block)?;
-            Ok(placed.map_or_else(|| value(soulshale_abi::v2::value_tag::NONE), block))
+            Ok(placed.map_or_else(|| value(soulshale_abi::value_tag::NONE), block))
         }
         _ => Err(Error::invalid("unknown block action")),
     }

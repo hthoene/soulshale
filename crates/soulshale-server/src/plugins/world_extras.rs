@@ -1,13 +1,13 @@
-//! `soulshale.worlds` 2.5 for plugins: a world's natural spawning as plugins change it
+//! `soulshale.worlds` 1.5 for plugins: a world's natural spawning as plugins change it
 //! (Bukkit's spawn limits, ticks per spawn and spawn flags), its bonus chest setting, game
 //! events, structure searches and the dragon fight (`DragonBattle`); 2.6 its biome search.
 
-use soulshale_abi::v2::worlds::{
+use soulshale_abi::worlds::{
     BiomeHit, BiomeSearch, DragonFightInfo, StructureHit, dragon_fight_action, spawn_flag,
 };
-use soulshale_abi::v2::{BlockPos as AbiPos, Uuid, Vec3};
+use soulshale_abi::{BlockPos as AbiPos, Uuid, Vec3};
 use soulshale_game::mob::boss::dragon::fight::PluginAct;
-use soulshale_plugin_host::v2::{Error, Result, keys};
+use soulshale_plugin_host::api::{Error, Result, keys};
 
 use super::PluginWorld;
 

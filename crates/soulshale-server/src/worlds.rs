@@ -95,9 +95,9 @@ impl WorldSpec {
         world: &soulshale_plugin_host::WorldCreator<'_>,
     ) -> Result<Self, soulshale_abi::Status> {
         let environment = match world.environment {
-            soulshale_abi::environment::NORMAL => Environment::Normal,
-            soulshale_abi::environment::NETHER => Environment::Nether,
-            soulshale_abi::environment::THE_END => Environment::TheEnd,
+            soulshale_abi::worlds::environment::NORMAL => Environment::Normal,
+            soulshale_abi::worlds::environment::NETHER => Environment::Nether,
+            soulshale_abi::worlds::environment::THE_END => Environment::TheEnd,
             _ => return Err(soulshale_abi::status::INVALID_ARGUMENT),
         };
         let generator = if world.generator.is_empty() {
@@ -236,6 +236,8 @@ pub(crate) struct WorldPlace<'a> {
 /// The slots and shared parts every world is built from, kept for worlds that load later.
 pub(crate) struct WorldFactory {
     pub(crate) packs: Option<Arc<LoadedPacks>>,
+    /// The data packs' biomes, shared by the simulation of all worlds.
+    pub(crate) biomes: Option<Arc<soulshale_worldgen::biome::BiomeRegistry>>,
     pub(crate) tracker: Box<dyn EntityTrackerProvider>,
     pub(crate) storage: Box<dyn ChunkStoreProvider>,
     /// The built-in storage's IO threads and settings when no plugin or embedder filled the
@@ -253,6 +255,8 @@ pub(crate) struct WorldFactory {
     pub(crate) scarce: bool,
     /// The memory limit in bytes ([`crate::budget::Limits::memory`]).
     pub(crate) memory_limit: Option<u64>,
+    /// What the memory limit allows ([`crate::budget::MemoryPlan`]).
+    pub(crate) memory_plan: crate::budget::MemoryPlan,
     pub(crate) harness: bool,
     pub(crate) behaviours: Arc<soulshale_game::block::Behaviours>,
     pub(crate) terrains: crate::world_setup::GeneratorsByDimension,
@@ -372,7 +376,8 @@ impl WorldFactory {
         };
         let level_settings =
             crate::world_setup::level_settings(packs, &info, kind, &rules, &config.properties);
-        let climate = crate::world_setup::climate(packs, place.world_gen, dimension);
+        let climate =
+            crate::world_setup::climate(packs, self.biomes.as_ref(), place.world_gen, dimension);
         let bounds = (info.min_y, info.height);
         let data = SavedDataStore::new(info.dir.clone(), self.writer.clone());
         let mut level = Level::new(
@@ -398,7 +403,7 @@ impl WorldFactory {
         let trees = if seed == self.seed {
             self.trees.clone()
         } else {
-            crate::world_setup::tree_features(packs, seed)
+            crate::world_setup::tree_features(packs, self.biomes.as_deref(), seed)
         };
         if let Some(trees) = &trees {
             level.set_tree_features(Arc::clone(trees));
@@ -467,7 +472,7 @@ impl WorldFactory {
             world.players.own_spawn = crate::plugins::block_spawn::own_spawn(&world.data);
         }
         world.set_lent_levels(lent_levels);
-        world.set_memory_limit(self.memory_limit);
+        world.set_memory_limit(self.memory_limit, &self.memory_plan);
         let (view, simulation) = world.rule_distances();
         global.dimensions.set_view_distance(id, view);
         global.dimensions.set_simulation_distance(id, simulation);

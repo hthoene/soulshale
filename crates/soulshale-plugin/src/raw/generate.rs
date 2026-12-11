@@ -30,16 +30,16 @@ macro_rules! sdk_ty {
 /// The C value of a Rust parameter.
 macro_rules! sdk_conv {
     (Str, $p:ident) => {
-        soulshale_abi::v2::Str::new($p)
+        soulshale_abi::Str::new($p)
     };
     (Bytes, $p:ident) => {
-        soulshale_abi::v2::Bytes::new($p)
+        soulshale_abi::Bytes::new($p)
     };
     (Text, $p:ident) => {
         $p.raw()
     };
     (Bool, $p:ident) => {
-        soulshale_abi::v2::Bool::from($p)
+        soulshale_abi::Bool::from($p)
     };
     (Ctx, $p:ident) => {
         $p.raw()
@@ -57,10 +57,10 @@ macro_rules! sdk_conv {
         core::ptr::from_mut($p)
     };
     (Items<$t:ident>, $p:ident) => {
-        soulshale_abi::v2::Items::new($p)
+        soulshale_abi::Items::new($p)
     };
     (ItemsMut<$t:ident>, $p:ident) => {
-        soulshale_abi::v2::ItemsMut {
+        soulshale_abi::ItemsMut {
             ptr: $p.as_mut_ptr(),
             len: $p.len(),
         }

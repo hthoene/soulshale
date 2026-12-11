@@ -424,7 +424,7 @@ pub fn detect_updates(t: &mut Tick<'_, '_>) {
 /// whose stack changed since the last tick a plugin listened, with the stacks before and now.
 /// Nothing is compared or kept while no plugin listens.
 pub fn changed_event(t: &mut Tick<'_, '_>) {
-    let kind = soulshale_abi::v2::events::event::EQUIPMENT_CHANGE;
+    let kind = soulshale_abi::events::event::EQUIPMENT_CHANGE;
     let Some(hooks) = t.ents.hooks_for(kind) else {
         return;
     };
@@ -524,7 +524,10 @@ pub fn pick_up_items(
             continue;
         }
         // Bukkit's `EntityPickupItemEvent`: cancelled, the mob leaves the item.
-        if let Some(hooks) = t.level.hooks_for(soulshale_abi::event::ENTITY_PICKUP_ITEM) {
+        if let Some(hooks) = t
+            .level
+            .hooks_for(soulshale_abi::events::event::ENTITY_PICKUP_ITEM)
+        {
             let (Some(me), Some(it)) = (t.ents.store.get(t.id), t.ents.store.get(id)) else {
                 continue;
             };
@@ -535,7 +538,7 @@ pub fn pick_up_items(
                 other_type: it.kind().name().to_owned(),
                 item: crate::hooks::item_snbt(&data.stack),
                 value: i64::from(data.stack.count),
-                ..crate::hooks::Event::new(soulshale_abi::event::ENTITY_PICKUP_ITEM)
+                ..crate::hooks::Event::new(soulshale_abi::events::event::ENTITY_PICKUP_ITEM)
             };
             hooks.event(crate::hooks::HookWorld::split(t.level, t.ents), &mut ev);
             if ev.cancelled {

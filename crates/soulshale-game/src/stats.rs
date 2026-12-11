@@ -316,7 +316,7 @@ impl StatsCounter {
         hooks: &dyn crate::hooks::GameHooks,
         player: u128,
     ) {
-        use soulshale_abi::event;
+        use soulshale_abi::events::event;
         if changes.is_empty() || !hooks.wants(event::PLAYER_STATISTIC) {
             return;
         }

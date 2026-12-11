@@ -13,7 +13,7 @@
 use std::ffi::c_void;
 use std::sync::{Mutex, PoisonError};
 
-use soulshale_abi::v2::{self as abi, Status, status};
+use soulshale_abi::{self as abi, Status, status};
 
 use crate::ctx::{Ctx, Owner};
 use crate::entry::{drop_box, guard, report};

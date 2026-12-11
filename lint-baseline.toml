@@ -1193,7 +1193,6 @@
 "clippy::many_single_char_names" = 2
 
 [lints."crates/soulshale-game/src/mob/fam/companion/llama.rs"]
-"clippy::manual_midpoint" = 2
 "clippy::many_single_char_names" = 1
 "clippy::nonminimal_bool" = 1
 
@@ -1881,11 +1880,11 @@
 "clippy::borrow_as_ptr" = 4
 
 [lints."crates/soulshale-plugin-host/src/entry.rs"]
-"clippy::borrow_as_ptr" = 2
+"clippy::borrow_as_ptr" = 1
 
 [lints."crates/soulshale-plugin-host/src/generator.rs"]
 "clippy::borrow_as_ptr" = 4
-"clippy::cast_possible_truncation" = 19
+"clippy::cast_possible_truncation" = 18
 "clippy::cast_possible_wrap" = 3
 "clippy::many_single_char_names" = 1
 
@@ -1902,24 +1901,6 @@
 
 [lints."crates/soulshale-plugin-host/src/permissions.rs"]
 "clippy::borrow_as_ptr" = 1
-
-[lints."crates/soulshale-plugin-host/src/v1/batch.rs"]
-"clippy::cast_ptr_alignment" = 1
-
-[lints."crates/soulshale-plugin-host/src/v1/lifecycle.rs"]
-"clippy::cast_possible_truncation" = 1
-"clippy::cast_ptr_alignment" = 1
-
-[lints."crates/soulshale-plugin-host/tests/anticheat_plugin.rs"]
-"clippy::similar_names" = 1
-
-[lints."crates/soulshale-plugin-host/tests/example_plugin.rs"]
-"clippy::items_after_statements" = 1
-"clippy::manual_assert_eq" = 1
-"clippy::too_many_lines" = 1
-
-[lints."crates/soulshale-plugin-host/tests/packet_plugin.rs"]
-"clippy::too_many_lines" = 1
 
 [lints."crates/soulshale-protocol/src/client.rs"]
 "clippy::default_trait_access" = 1
@@ -2788,7 +2769,7 @@
 
 [lints."crates/soulshale-worldgen/src/density/exec.rs"]
 "clippy::cast_possible_truncation" = 4
-"clippy::cast_precision_loss" = 17
+"clippy::cast_precision_loss" = 23
 "clippy::float_cmp" = 5
 "clippy::inline_always" = 1
 "clippy::needless_bitwise_bool" = 1
@@ -3024,7 +3005,6 @@
 
 [lints."crates/soulshale-worldgen/src/mth.rs"]
 "clippy::cast_possible_truncation" = 3
-"clippy::doc_markdown" = 2
 
 [lints."crates/soulshale-worldgen/src/noise/blended.rs"]
 "clippy::cast_possible_truncation" = 2
@@ -3527,7 +3507,6 @@
 "clippy::map_unwrap_or" = 2
 "clippy::similar_names" = 1
 "clippy::single_match_else" = 1
-"clippy::too_many_lines" = 1
 
 [lints."xtask/src/worldgen.rs"]
 "clippy::cast_possible_wrap" = 1

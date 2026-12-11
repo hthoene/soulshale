@@ -176,7 +176,7 @@ pub(crate) fn handle(
         }
         AdminRequest::CustomClick { id, payload } => custom_click(global, uuid, &id, &payload),
         AdminRequest::PluginMessage { channel, data } => {
-            plugin_message(global, world, uuid, &channel, &data);
+            plugin_message(global, uuid, &channel, &data);
         }
         AdminRequest::TeleportToEntity(to) => {
             if game_mode != GameMode::Spectator {
@@ -191,14 +191,12 @@ pub(crate) fn handle(
 
 /// A plugin message of the player `uuid`: the voice chat's, the proxy's vanish channel, else for the
 /// plugins.
-fn plugin_message(global: &Global, world: WorldId, uuid: u128, channel: &str, data: &[u8]) {
+fn plugin_message(global: &Global, uuid: u128, channel: &str, data: &[u8]) {
     if crate::voice::plugin_message(global, uuid, channel, data) {
         return;
     }
     if channel != soulshale_net::PROXY_VANISH_CHANNEL {
-        global
-            .plugins
-            .plugin_message(u32::from(world.0), uuid, channel, data);
+        global.plugins.plugin_message(uuid, channel, data);
     } else if let ([state], Some(handle)) = (data, global.handle.get()) {
         let vanished = *state != 0;
         handle.run_global(move |server| {
@@ -226,7 +224,7 @@ fn teleport_to_entity(level: &mut Level, global: &Global, id: EntityId, world: W
             0,
             rot.y_rot,
             rot.x_rot,
-            soulshale_abi::teleport_cause::SPECTATE,
+            soulshale_abi::events::teleport_cause::SPECTATE,
         );
         return;
     }
@@ -252,7 +250,7 @@ fn teleport_to_entity(level: &mut Level, global: &Global, id: EntityId, world: W
                 other,
                 pos,
                 Some((rot.y_rot, rot.x_rot)),
-                Some(soulshale_abi::teleport_cause::SPECTATE),
+                Some(soulshale_abi::events::teleport_cause::SPECTATE),
             );
         });
     }

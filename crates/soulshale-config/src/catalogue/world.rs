@@ -690,10 +690,18 @@ rules! {
                 range = [2, 32], vanilla = DisabledOr::Value(5), paper = DisabledOr::Disabled,
                 performance = DisabledOr::Value(5);
             /// Share of the memory limit (`performance.budget.memory`, or the container's) in
-            /// percent above which the server's resident memory lowers the view distance one
-            /// chunk every `step-seconds`, down to `min-view-distance`; below this share minus
-            /// 10 it gives the chunks back one every two `step-seconds`. Checked once a second,
-            /// only with a memory limit. "disabled": the view distance never changes.
+            /// percent above which the memory the server holds (its resident memory without
+            /// the pages of program files) lowers the view distance by one chunk once it stays
+            /// above for 3 seconds, at most one chunk a minute (every `step-seconds` while the
+            /// memory is above the middle between this share and the limit), down to
+            /// `min-view-distance`. A chunk comes back only after the memory stayed below this
+            /// share minus 10 for 5 minutes without interruption (1 minute before the first
+            /// lowering); a chunk that brings the pressure back is tried again only after twice
+            /// that calm, up to an hour. Each change makes the clients redraw their view edge,
+            /// so it changes rarely. Checked once a second, only with a memory limit. Below 192 MiB of memory it starts at
+            /// `min-view-distance` and gives chunks back only while players are in the world, as
+            /// a join fills a whole view faster than the steps follow. "disabled": the view
+            /// distance never changes.
             memory_percent: DisabledOr<u8> = "memory-percent", Performance, range = [20, 100],
                 vanilla = DisabledOr::Disabled, paper = DisabledOr::Value(85),
                 performance = DisabledOr::Value(85);

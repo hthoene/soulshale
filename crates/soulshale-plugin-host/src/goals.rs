@@ -5,9 +5,9 @@
 use std::sync::Arc;
 
 use soulshale_abi::status;
-use soulshale_abi::v2::{Uuid, ai as abi};
+use soulshale_abi::{Uuid, ai as abi};
 
-use crate::v2;
+use crate::api;
 
 use crate::Plugin;
 
@@ -26,7 +26,7 @@ pub struct PluginGoal {
     flags: u32,
     target: bool,
     user: *mut std::ffi::c_void,
-    drop: Option<soulshale_abi::v2::DropFn>,
+    drop: Option<soulshale_abi::DropFn>,
 }
 
 // SAFETY: the plugin's goal functions and user data are called on the mob's owner only, one
@@ -52,14 +52,14 @@ const FLAGS: u32 =
 impl PluginGoal {
     /// A goal of the plugin whose owner-bound call runs now. Refuses a spec that is too small
     /// or names unknown flags; its `drop` runs then.
-    pub fn of_caller(spec: &abi::GoalSpec) -> v2::Result<PluginGoal> {
+    pub fn of_caller(spec: &abi::GoalSpec) -> api::Result<PluginGoal> {
         let ok = (spec.size as usize) >= size_of::<abi::GoalSpec>();
         Self::new(Fns::Plain(*spec), ok, spec.drop, spec.user)
     }
 
     /// A goal with a context ([`abi::ContextGoalSpec`]) of the plugin whose owner-bound call
     /// runs now; refused as [`PluginGoal::of_caller`] refuses.
-    pub fn of_caller_with_context(spec: &abi::ContextGoalSpec) -> v2::Result<PluginGoal> {
+    pub fn of_caller_with_context(spec: &abi::ContextGoalSpec) -> api::Result<PluginGoal> {
         let ok = (spec.size as usize) >= size_of::<abi::ContextGoalSpec>();
         Self::new(Fns::Context(*spec), ok, spec.drop, spec.user)
     }
@@ -67,9 +67,9 @@ impl PluginGoal {
     fn new(
         fns: Fns,
         size_ok: bool,
-        drop: Option<soulshale_abi::v2::DropFn>,
+        drop: Option<soulshale_abi::DropFn>,
         user: *mut std::ffi::c_void,
-    ) -> v2::Result<PluginGoal> {
+    ) -> api::Result<PluginGoal> {
         let drop_user = || {
             if let Some(drop) = drop {
                 // SAFETY: the plugin's drop function for its own user data.
@@ -82,14 +82,14 @@ impl PluginGoal {
         };
         if !size_ok || flags & !FLAGS != 0 {
             drop_user();
-            return Err(v2::Error::invalid(
+            return Err(api::Error::invalid(
                 "the goal spec is too small or has unknown flags",
             ));
         }
         let Some((_, plugin)) = crate::context::calling_plugin().and_then(crate::Inner::resolve)
         else {
             drop_user();
-            return Err(v2::Error::wrong_phase());
+            return Err(api::Error::wrong_phase());
         };
         // From here the goal owns the user data: dropping it frees them.
         Ok(PluginGoal {
@@ -124,7 +124,7 @@ impl PluginGoal {
     }
 
     /// The key a goal with a context named; `None` for none.
-    pub fn key(&self) -> Option<soulshale_abi::v2::Key> {
+    pub fn key(&self) -> Option<soulshale_abi::Key> {
         match self.fns {
             Fns::Context(s) if s.key != 0 => Some(s.key),
             _ => None,
@@ -132,11 +132,7 @@ impl PluginGoal {
     }
 
     /// Calls one of its functions; `world` is the context's world for a goal with a context.
-    fn call(
-        &self,
-        world: Option<&mut dyn v2::World>,
-        f: impl FnOnce(soulshale_abi::v2::Ctx),
-    ) -> bool {
+    fn call(&self, world: Option<&mut dyn api::World>, f: impl FnOnce(soulshale_abi::Ctx)) -> bool {
         let mut ctx = crate::context::CallCtx::new(world, &self.plugin);
         let s = self.plugin.call("a goal", || {
             f(ctx.as_raw());
@@ -145,7 +141,7 @@ impl PluginGoal {
         s == status::OK
     }
 
-    fn check(&self, world: Option<&mut dyn v2::World>, mob: &abi::GoalMob, go_on: bool) -> bool {
+    fn check(&self, world: Option<&mut dyn api::World>, mob: &abi::GoalMob, go_on: bool) -> bool {
         let mut yes = 0;
         let ok = self.call(world, |ctx| match self.fns {
             Fns::Plain(s) => {
@@ -172,16 +168,16 @@ impl PluginGoal {
     }
 
     /// Whether it should start (`false` while the plugin is disabled).
-    pub fn can_use(&self, world: Option<&mut dyn v2::World>, mob: &abi::GoalMob) -> bool {
+    pub fn can_use(&self, world: Option<&mut dyn api::World>, mob: &abi::GoalMob) -> bool {
         self.check(world, mob, false)
     }
 
     /// Whether it should go on.
-    pub fn can_continue(&self, world: Option<&mut dyn v2::World>, mob: &abi::GoalMob) -> bool {
+    pub fn can_continue(&self, world: Option<&mut dyn api::World>, mob: &abi::GoalMob) -> bool {
         self.check(world, mob, true)
     }
 
-    fn notify(&self, world: Option<&mut dyn v2::World>, mob: &abi::GoalMob, starts: bool) {
+    fn notify(&self, world: Option<&mut dyn api::World>, mob: &abi::GoalMob, starts: bool) {
         self.call(world, |ctx| match self.fns {
             Fns::Plain(s) => {
                 if let Some(f) = if starts { s.start } else { s.stop } {
@@ -199,19 +195,19 @@ impl PluginGoal {
     }
 
     /// It starts.
-    pub fn start(&self, world: Option<&mut dyn v2::World>, mob: &abi::GoalMob) {
+    pub fn start(&self, world: Option<&mut dyn api::World>, mob: &abi::GoalMob) {
         self.notify(world, mob, true);
     }
 
     /// It stops.
-    pub fn stop(&self, world: Option<&mut dyn v2::World>, mob: &abi::GoalMob) {
+    pub fn stop(&self, world: Option<&mut dyn api::World>, mob: &abi::GoalMob) {
         self.notify(world, mob, false);
     }
 
     /// One tick: what the mob does (`actions` 0 when the call failed).
-    pub fn tick(&self, world: Option<&mut dyn v2::World>, mob: &abi::GoalMob) -> abi::GoalAction {
+    pub fn tick(&self, world: Option<&mut dyn api::World>, mob: &abi::GoalMob) -> abi::GoalAction {
         let mut action = abi::GoalAction {
-            size: v2::table_size::<abi::GoalAction>(),
+            size: soulshale_abi::size_of::<abi::GoalAction>(),
             actions: 0,
             move_to: mob.pos,
             speed: 1.0,

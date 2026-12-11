@@ -24,7 +24,7 @@ pub fn on_move(
         } else {
             exhaustion::JUMP
         };
-        jump_from_ground(entity, player, env, mv.from, sprinting);
+        jump_from_ground(entity, player, env, mv.from, sprinting.then_some(mv.y_rot));
         crate::gameplay_actions::player_jump(
             env.hooks,
             env.hook_world,
@@ -71,7 +71,7 @@ fn jump_from_ground(
     player: &PlayerData,
     env: &Env<'_>,
     from: Vec3,
-    sprinting: bool,
+    sprint_y_rot: Option<f32>,
 ) {
     let factor = |pos: BlockPos| {
         env.blocks
@@ -102,8 +102,8 @@ fn jump_from_ground(
     }
     let v = entity.as_ref().velocity();
     let mut v = Vec3::new(v.x, f64::from(power).max(v.y), v.z);
-    if sprinting {
-        let angle = f64::from(entity.as_ref().rot().y_rot * crate::mob::DEG_TO_RAD);
+    if let Some(y_rot) = sprint_y_rot {
+        let angle = f64::from(y_rot * crate::mob::DEG_TO_RAD);
         v.x += f64::from(-soulshale_base::math::sin(angle)) * 0.2;
         v.z += f64::from(soulshale_base::math::cos(angle)) * 0.2;
     }
@@ -323,7 +323,8 @@ fn player_walking_step_sound(
     if s.tick_count >= s.last_crystal_tick.saturating_add(20)
         && in_block_tag(on_state, "minecraft:crystal_sound_blocks")
     {
-        let decay = 0.997_f64.powi(s.tick_count - s.last_crystal_tick) as f32;
+        let decay =
+            soulshale_base::jmath::pow(0.997, f64::from(s.tick_count - s.last_crystal_tick)) as f32;
         s.crystal_intensity = (s.crystal_intensity * decay + 0.07).min(1.0);
         let pitch = 0.5 + s.crystal_intensity * s.random.next_float() * 1.2;
         let volume = 0.1 + s.crystal_intensity * 1.2;

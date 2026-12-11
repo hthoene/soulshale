@@ -28,8 +28,8 @@
 
 use std::ffi::c_void;
 
-use soulshale_abi::v2::commands::{self as cmd, arg, node};
-use soulshale_abi::v2::{self as abi, BlockPos, ListSink, Status, Uuid, Vec3, WorldHandle, status};
+use soulshale_abi::commands::{self as cmd, arg, node};
+use soulshale_abi::{self as abi, BlockPos, ListSink, Status, Uuid, Vec3, WorldHandle, status};
 
 use crate::ctx::Ctx;
 use crate::entry::{Mode, Serialized, guard};

@@ -32,17 +32,18 @@
 #   the native example plugins and the Bukkit/Paper layer of the private repository
 #   soulshale-bukkit (JVM, HelloBukkit, VBench), both rebuilt by soulshale-autodeploy. Plugins are
 #   added and removed with `soulshale-plugin 30040 add|remove|list`. No other instance has the layer.
-# - Soulshale 30100: public test server for friends (#375; own world, survival, difficulty normal,
-#   no whitelist, profile vanilla, session recording; drop-in public.conf with tighter memory and
-#   CPU limits, no forced creative mode; daily world reset at 05:00 Europe/Berlin).
+# - Soulshale 30100: public server (#375; one world, reset every Monday 04:00 Berlin time, survival, difficulty
+#   normal, no whitelist, 50 slots, profile vanilla, spawn protection 128, session recording,
+#   daily backups kept 3 days; drop-in public.conf with tighter memory and CPU limits, no forced
+#   creative mode).
 # - Soulshale 30101: replay viewer (#386; whitelisted test accounts only, OP 4): loads the recorded
 #   sessions of 30100 and 30001 from the library /var/lib/soulshale-replays (soulshale-replays-sync,
 #   every 15 min) into a world of its own and plays them (`/soulshale replay`).
 # - Join info on 30001, 30002, 30030, 30040, 30100 and 30101 (soulshale-join-notice@<port>): links,
-#   version and dev commit, profile, hardware share, distances, daily reset, recording notice and
+#   version and dev commit, profile, hardware share, distances, recording notice and
 #   how to report bugs, in chat for every player who joins.
 # - Tab-list footer on the same instances (soulshale-footer@<port>.timer, every minute): RAM, CPU
-#   over the last minute and the running session recording.
+#   over the last minute and the running session recording (not on 30100).
 # - Session recording on Soulshale 30001 and 30100 (drop-ins session-recording.conf and
 #   public.conf, #152): every player session goes to /opt/soulshale/<port>/recordings/<start>/ for
 #   `cargo xtask parity replay <port>:latest`; soulshale-disk-guard keeps them 7 days (near-empty
@@ -1444,6 +1445,21 @@ print(json.dumps({"chunks": n}))
 ' "$(dir_of "$target")"
         ;;
     lock)
+        # While a run of the benchmark series is under way (soulshale-bench-auto), only its own
+        # steps get the lock: everybody else waits until the run is done, so a run is never cut
+        # up across nights or measured partly under other conditions.
+        case ${target:-} in
+            *" from /opt/soulshale-bench-auto/"*) ;;
+            *)
+                said=false
+                while pid=$(cat /run/soulshale-bench.series 2> /dev/null) && [ -n "$pid" ] \
+                    && kill -0 "$pid" 2> /dev/null; do
+                    $said || echo "busy the benchmark series (soulshale-bench-auto status) until its run is done"
+                    said=true
+                    sleep 20
+                done
+                ;;
+        esac
         exec 9>> /run/soulshale-bench.lock
         if ! flock -n 9; then
             echo "busy $(cat /run/soulshale-bench.owner 2> /dev/null)"
@@ -1767,19 +1783,25 @@ EOF
 write_if_changed /usr/local/bin/soulshale-bench-auto 755 <<'EOF'
 #!/usr/bin/env bash
 # Usage: soulshale-bench-auto [status | run [--force] | tick]
-# The benchmark series of the newest green dev (#232), without agents:
+# The benchmark series of the newest green dev (#232), without agents, one part per night (#896):
 # - tick (soulshale-bench-auto.timer, every 10 minutes): resumes the unfinished run, or starts a
-#   new one when the newest dev commit whose CI passed has code that has not been benchmarked yet
-#   or the last finished run is older than 24 h. A run builds that commit (release-fast, nice,
-#   idle IO) in /opt/soulshale-bench-auto/src and then works through its steps: every scenario
-#   of `cargo xtask bench list` on every server one by one, then startup, dense, flight, farm
-#   and redstone again under the 1c1g profile (#222), then `cargo xtask loadtest --steps
-#   1000,2000,5000`. Scenarios that scatter on this VM (spread, weak) run 3 times each, the
+#   new one with the newest dev commit whose CI passed when no run has finished yet this night
+#   (18:00-18:00 Europe/Berlin). A run measures only the next $sections_per_night sections of the
+#   series (`sections` below, set in /etc/soulshale-bench-auto.conf), the next run the ones after
+#   them, then from the start again; the next section is kept in
+#   /var/lib/soulshale-bench-auto/next-section and moves on only when a run has finished, so a
+#   night without a run (or with a commit that does not build) loses no section. A run builds
+#   that commit (release-fast, nice, idle IO) in /opt/soulshale-bench-auto/src and then works
+#   through its steps: the scenarios of its sections (`cargo xtask bench list`) on every server
+#   one by one, the 1c1g section's scenarios under the 1c1g profile (#222), the load test
+#   (`cargo xtask loadtest --steps 1000,2000,5000`). Scenarios that scatter on this VM (spread, weak) run 3 times each, the
 #   median counts (`bench --repeat`, #436). Everything holds the shared benchmark lock (`soulshale-bench lock`): a
-#   build or step starts only when the lock is free and nobody waits for it, a build stops as
-#   soon as someone waits, and after a step the run yields to a waiting run and resumes later.
+#   build or step starts only when the lock is free. While a tick works on a run it reserves
+#   the bench (/run/soulshale-bench.series): `soulshale-bench lock` lets only the series' own
+#   steps through, everybody else waits until the run is done (a run that started earlier gets
+#   the lock first, then the series waits for it). So a run is never split over two nights.
 # - run [--force]: starts a tick now (--force: a new run even when this code was benchmarked).
-# - status: the green dev commit, the last finished run, the current one and the lock.
+# - status: the green dev commit, the last finished run, the current one, the sections and the lock.
 # Results: /opt/soulshale/bench/auto/runs/<time>-<code commit>/ (results.json: the whole run as
 # `cargo xtask bench` writes it; README.md, latest.json, history.json: rendered by `cargo xtask
 # bench publish` with the history of the runs here, kept in /opt/soulshale/bench/auto/benchmarks;
@@ -1794,7 +1816,6 @@ src=$home/src
 state=/var/lib/soulshale-bench-auto
 out=/opt/soulshale/bench/auto
 lockfile=/run/soulshale-bench.lock
-max_age=$((24 * 3600))
 keep_raw=30
 keep_days=365
 suite_days=30
@@ -1808,6 +1829,24 @@ weak_scenarios=" startup dense flight farm redstone "
 # spread over 30 % marks the result unreliable (`cargo xtask bench --repeat`).
 repeat_scenarios=" spread weak "
 repeat_runs=3
+# The sections of the series (#896), in the order the nights measure them: a name, then the
+# scenarios of `cargo xtask bench list` it measures on all their servers; `1c1g` stands for the
+# 1c1g steps ($weak_scenarios), `loadtest` for the load test and `*` for every scenario no other
+# section names. Grouped by duration so that nights are about even (mini-PC, 12/2026: entities
+# 1.5 h, dense 1.6 h, blocks 1.3 h, players 2 h, world 1.3 h, 1c1g 1.4 h, plus the build).
+sections=(
+    "entities mobs monsters villagers mobs-far items"
+    "dense dense"
+    "blocks redstone farm hoppers tnt fluids light"
+    "players flight spread join-storm proxy loadtest"
+    "world startup save pregen weak *"
+    "1c1g 1c1g"
+)
+# Sections per night; set in /etc/soulshale-bench-auto.conf (read at the start of every run).
+sections_per_night=2
+conf=/etc/soulshale-bench-auto.conf
+# shellcheck disable=SC1090
+[ -r "$conf" ] && . "$conf"
 
 export HOME=$home/home RUSTUP_HOME=$home/rustup CARGO_HOME=$home/cargo
 export PATH=$home/shim:$home/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -1823,6 +1862,17 @@ waiting() {
     grep -- '-> FLOCK' /proc/locks | grep -q ":$ino "
 }
 xtask() { (cd "$src" && cargo run --locked -q -p xtask -- "$@"); }
+# The night a time (epoch seconds) belongs to: 18:00 to 18:00 Europe/Berlin, named by its evening.
+night_of() { TZ=Europe/Berlin date -d "@$(($1 - 18 * 3600))" +%F; }
+# The sections of the next run, one per line: $sections_per_night of them from next-section on.
+next_sections() {
+    local n=${#sections[@]} k=$sections_per_night start=0 i next
+    next=$(cat "$state/next-section" 2> /dev/null)
+    for i in "${!sections[@]}"; do [ "${sections[i]%% *}" = "$next" ] && start=$i; done
+    [[ $k =~ ^[1-9][0-9]*$ ]] || k=2
+    [ "$k" -le "$n" ] || k=$n
+    for ((i = 0; i < k; i++)); do echo "${sections[(start + i) % n]%% *}"; done
+}
 green() {
     curl -fsS -H 'Accept: application/vnd.github+json' \
         "$api/actions/workflows/ci.yml/runs?branch=dev&event=push&status=success&per_page=1" \
@@ -1845,6 +1895,10 @@ case "${1:-status}" in
         else
             echo "current run: none"
         fi
+        if [ -s "$state/current" ] && [ -s "$(cat "$state/current")/sections.txt" ]; then
+            echo "sections:    $(paste -sd ' ' "$(cat "$state/current")/sections.txt") (this run)"
+        fi
+        echo "next run:    $(next_sections | paste -sd ' ') ($sections_per_night per night, $conf); last night with a run: $(cat "$state/last-night" 2> /dev/null || echo none)"
         [ -s "$state/failed-code" ] && echo "unbuildable: $(cut -c1-12 "$state/failed-code") (skipped until dev moves on)"
         if bench_free; then echo "bench lock:  free"; else echo "bench lock:  held by $(owner)"; fi
         echo "service:     $(systemctl is-active soulshale-bench-auto.service), next tick $(systemctl show -P NextElapseUSecRealtime soulshale-bench-auto.timer)"
@@ -1867,6 +1921,19 @@ esac
 install -d "$state" "$out/runs"
 exec 9> "$state/lock"
 flock -n 9 || exit 0
+# The reservation of the bench for this tick (see `soulshale-bench lock`); it ends with the tick.
+series=/run/soulshale-bench.series
+echo $$ > "$series"
+trap '[ "$(cat "$series" 2> /dev/null)" = $$ ] && rm -f "$series"' EXIT
+# Waits until runs that took the lock before the reservation are done.
+wait_free() {
+    local said=false
+    until bench_free && ! waiting; do
+        $said || echo "waiting for the bench: $(owner)"
+        said=true
+        sleep 30
+    done
+}
 
 if [ ! -d "$src/.git" ]; then
     git clone --quiet "$repo" "$src" || { echo "cannot clone $repo"; exit 0; }
@@ -1883,22 +1950,18 @@ if [ ! -s "$state/current" ]; then
     [ -e "$state/force" ] && force=true
     if ! $force; then
         [ "$code" = "$(cat "$state/failed-code" 2> /dev/null)" ] && exit 0
-        if [ "$code" = "$(cat "$state/last-code" 2> /dev/null)" ] \
-            && [ $(($(date +%s) - $(cat "$state/last-finished" 2> /dev/null || echo 0))) -lt "$max_age" ]; then
-            exit 0
-        fi
+        # One run per night (#896), with the code of the day whether it changed or not.
+        [ "$(night_of "$(date +%s)")" = "$(cat "$state/last-night" 2> /dev/null)" ] && exit 0
     fi
-    if ! bench_free || waiting; then
-        echo "new run for ${code:0:12} waits: the bench is busy ($(owner))"
-        exit 0
-    fi
+    wait_free
     dir=$out/runs/$(date -u +%Y%m%dT%H%M%SZ)-${code:0:12}
     install -d "$dir/steps" "$dir/logs"
     echo "$sha" > "$dir/sha"
     echo "$code" > "$dir/code"
+    next_sections > "$dir/sections.txt"
     echo "$dir" > "$state/current"
     rm -f "$state/force"
-    echo "new run ${dir##*/} for dev ${sha:0:12}"
+    echo "new run ${dir##*/} for dev ${sha:0:12}, sections $(paste -sd ' ' "$dir/sections.txt")"
 fi
 dir=$(cat "$state/current")
 sha=$(cat "$dir/sha")
@@ -1941,11 +2004,15 @@ build() {
     exec 8>&-
     return "$rc"
 }
-started=$SECONDS
-build
-case $? in
+while :; do
+    wait_free
+    started=$SECONDS
+    build
+    rc=$?
+    [ "$rc" = 2 ] || break
+done
+case $rc in
     0) [ $((SECONDS - started)) -gt 30 ] && echo "built ${code:0:12} in $((SECONDS - started)) s" ;;
-    2) echo "yielding: the bench is wanted ($(owner)); resuming later"; exit 0 ;;
     *)
         echo "FAILED: ${code:0:12} does not build, see $dir/logs/build.log; skipped until dev moves on"
         tail -n 30 "$dir/logs/build.log"
@@ -1955,19 +2022,31 @@ case $? in
         ;;
 esac
 
-# The steps of the run, fixed when it starts.
+# The steps of the run, fixed when it starts: those of its sections (a run without
+# sections.txt, from before #896, measures all of them).
 if [ ! -s "$dir/steps.txt" ]; then
+    want=" * 1c1g loadtest "
+    named=" "
+    if [ -s "$dir/sections.txt" ]; then
+        want=" "
+        for s in "${sections[@]}"; do
+            named+="${s#* } "
+            grep -qx -- "${s%% *}" "$dir/sections.txt" && want+="${s#* } "
+        done
+    fi
     xtask bench list | while read -r name rest; do
         servers=$(sed -n 's/.*(\(.*\))$/\1/p' <<< "$rest" | tr -d ' ' | tr , ' ')
-        for server in $servers; do echo "bench $name $server"; done
-        if [[ $weak_scenarios == *" $name "* ]]; then
+        if [[ $want == *" $name "* ]] || { [[ $want == *" * "* ]] && [[ $named != *" $name "* ]]; }; then
+            for server in $servers; do echo "bench $name $server"; done
+        fi
+        if [[ $want == *" 1c1g "* ]] && [[ $weak_scenarios == *" $name "* ]]; then
             for server in $servers; do echo "weak $name $server"; done
         fi
     done > "$dir/steps.tmp.all"
     # The 1c1g steps after the 4c8g ones.
     { grep '^bench ' "$dir/steps.tmp.all"; grep '^weak ' "$dir/steps.tmp.all"; } > "$dir/steps.tmp"
     rm -f "$dir/steps.tmp.all"
-    echo loadtest >> "$dir/steps.tmp"
+    [[ $want == *" loadtest "* ]] && echo loadtest >> "$dir/steps.tmp"
     mv "$dir/steps.tmp" "$dir/steps.txt"
     touch "$dir/done.txt"
 fi
@@ -1976,10 +2055,7 @@ while :; do
     done_n=$(wc -l < "$dir/done.txt")
     [ "$done_n" -lt "$total" ] || break
     step=$(sed -n "$((done_n + 1))p" "$dir/steps.txt")
-    if ! bench_free || waiting; then
-        echo "yielding after $done_n of $total steps: the bench is wanted ($(owner)); resuming later"
-        exit 0
-    fi
+    wait_free
     started=$SECONDS
     read -r kind name server <<< "$step"
     if [ "$kind" = bench ] || [ "$kind" = weak ]; then
@@ -2028,8 +2104,10 @@ render() { # <steps dir> <results file> <history dir> <copy suffix>
     git -C "$src" checkout --quiet -- benchmarks
     git -C "$src" clean -fdq -- benchmarks
 }
-if compgen -G "$dir/steps/*.json" > /dev/null; then
-    render "$dir/steps" "$dir/results.json" "$out/benchmarks" ""
+if compgen -G "$dir/steps/*.json" > /dev/null || compgen -G "$dir/steps-$weak_limits/*.json" > /dev/null; then
+    if compgen -G "$dir/steps/*.json" > /dev/null; then
+        render "$dir/steps" "$dir/results.json" "$out/benchmarks" ""
+    fi
     if compgen -G "$dir/steps-$weak_limits/*.json" > /dev/null; then
         render "$dir/steps-$weak_limits" "$dir/results-$weak_limits.json" \
             "$out/benchmarks-$weak_limits" "-$weak_limits"
@@ -2042,6 +2120,16 @@ else
 fi
 echo "$code" > "$state/last-code"
 date +%s > "$state/last-finished"
+night_of "$(date -u -d "${stamp:0:4}-${stamp:4:2}-${stamp:6:2} ${stamp:9:2}:${stamp:11:2}:${stamp:13:2}" +%s)" > "$state/last-night"
+# The rotation goes on after the run's last section.
+if [ -s "$dir/sections.txt" ]; then
+    last=$(tail -n 1 "$dir/sections.txt")
+    for i in "${!sections[@]}"; do
+        if [ "${sections[i]%% *}" = "$last" ]; then
+            echo "${sections[(i + 1) % ${#sections[@]}]%% *}" > "$state/next-section"
+        fi
+    done
+fi
 rm -f "$state/current"
 
 # Bounded disk use: raw data of older runs, very old runs, raw per-server files of xtask bench.
@@ -2051,6 +2139,19 @@ find "$out/runs" -mindepth 1 -maxdepth 1 -type d -mtime +"$keep_days" -exec rm -
 find /opt/soulshale/bench/suite -mindepth 1 -maxdepth 1 -type d -mtime +"$suite_days" -exec rm -rf {} +
 exit 0
 EOF
+# The one setting of the rotation (#896); provision writes it only when it is missing, so a value
+# changed on the machine stays.
+if [ ! -e /etc/soulshale-bench-auto.conf ]; then
+    cat > /etc/soulshale-bench-auto.conf <<'EOF'
+# soulshale-bench-auto (#896): how many sections of the benchmark series one night measures.
+# The sections and their order: `sections` in /usr/local/bin/soulshale-bench-auto
+# (scripts/testserver/provision.sh), now: entities dense blocks players world 1c1g. Each run takes
+# the next ones, then the series starts again from the first; 6 measures the whole series
+# (~10 h). Takes effect with the next run (`soulshale-bench-auto status` shows which ones).
+sections_per_night=2
+EOF
+    echo "created /etc/soulshale-bench-auto.conf"
+fi
 write_if_changed /etc/systemd/system/soulshale-bench-auto.service <<'EOF'
 [Unit]
 Description=Benchmark series of the newest green dev when the bench is free (soulshale-bench-auto)
@@ -2074,7 +2175,9 @@ WantedBy=timers.target
 EOF
 install -d /etc/systemd/system/soulshale-bench-auto.timer.d
 write_if_changed /etc/systemd/system/soulshale-bench-auto.timer.d/night-only.conf <<'EOF'
-# User 28.11: full benchmark suite only at night (22:00-06:59 Europe/Berlin); daytime is for short developer runs.
+# User 28.11: the benchmark series only at night (22:00-06:59 Europe/Berlin); daytime is for short developer runs.
+# Since #896 one run of a few sections per night: once it is done, the night's ticks end at once and
+# the bench is free (the reservation /run/soulshale-bench.series lasts only while a tick works).
 [Timer]
 OnBootSec=
 OnCalendar=
@@ -2321,6 +2424,9 @@ write_if_changed /etc/systemd/system/soulshale@30100.service.d/public.conf <<'EO
 Environment=SOULSHALE_DEBUG__SESSION_RECORDING=true
 # Session recordings need the world in Vanilla's region files.
 Environment=SOULSHALE_STORAGE__WORLD_FORMAT=anvil
+# A backup every day (Soulshale's backup.*), the newest 3 kept.
+Environment=SOULSHALE_BACKUP__INTERVAL=1440
+Environment=SOULSHALE_BACKUP__KEEP=3
 # Replaces the unit's ExecStartPre (testserver-creative): nobody is forced into creative here.
 ExecStartPre=
 MemoryMax=1536M
@@ -2333,14 +2439,14 @@ install -d -o soulshale -g soulshale /opt/soulshale/30100
 props30100=/opt/soulshale/30100/server.properties
 [ -f "$props30100" ] || install -o soulshale -g soulshale -m 644 /dev/null "$props30100"
 for kv in white-list=false enforce-whitelist=false gamemode=survival force-gamemode=false \
-    difficulty=normal view-distance=10 simulation-distance=10; do
+    difficulty=normal view-distance=10 simulation-distance=10 spawn-protection=128 max-players=50; do
     grep -q "^${kv%%=*}=" "$props30100" && sed -i "s|^${kv%%=*}=.*|$kv|" "$props30100" \
         || echo "$kv" >> "$props30100"
 done
 # Two lines with legacy colour codes, escaped for server.properties (\u00A7 = section sign):
-# "✦ Soulshale ✦ Vanilla Minecraft, written in Rust" (gold, the name bold yellow) and
-# "Public test · sessions recorded anonymously" (grey and aqua). Both fit the server list.
-motd30100='\u00A76\u2726 \u00A7e\u00A7lSoulshale\u00A76 \u2726 Vanilla Minecraft, written in Rust\n\u00A77Public test \u00A78\u00B7 \u00A7bsessions recorded anonymously'
+# "✦ Soulshale ✦ Minecraft 26.3" (gold, the name bold yellow, the version grey) and
+# "Survival world · resets every Monday" (green, the reset grey). Both fit the server list.
+motd30100='\u00A76\u2726 \u00A7e\u00A7lSoulshale\u00A76 \u2726 \u00A77Minecraft 26.3\n\u00A7aSurvival world \u00A77\u00B7 resets every Monday'
 if ! grep -qxF "motd=$motd30100" "$props30100"; then
     sed -i '/^motd=/d' "$props30100"
     printf 'motd=%s\n' "$motd30100" >> "$props30100"
@@ -2619,91 +2725,13 @@ EOF
 systemctl daemon-reload
 systemctl enable --quiet --now soulshale-replays-sync.timer
 
-echo "== daily world reset of the public server (Soulshale 30100, 05:00 Europe/Berlin)"
-# Warns in chat 10 min, 1 min and 10 s ahead, stops the server, archives the world as tar.zst in
-# /var/lib/soulshale-world-archive/<port>/ (newest 7 kept, resets.log: time, old and new seed)
-# and starts it with a new random seed. Everything outside the world folder stays: recordings/
-# (and with it the nightly replay's copy source), ops, whitelist, icon, configuration.
-write_if_changed /usr/local/bin/soulshale-world-reset 755 <<'EOF'
-#!/usr/bin/env bash
-# Usage: soulshale-world-reset <port> [--now]
-# Resets the world of Soulshale instance <port>: chat warnings 10 min, 1 min and 10 s ahead
-# (left out with --now), clean stop, the world folders archived to
-# /var/lib/soulshale-world-archive/<port>/<time>.tar.zst (newest 7 kept), start with a new random
-# seed (level-seed empty), a line in resets.log there. Waits for a running soulshale-autodeploy.
-# Installed by scripts/testserver/provision.sh.
-set -uo pipefail
-port=${1:?usage: soulshale-world-reset <port> [--now]}
-dir=/opt/soulshale/$port
-archive=/var/lib/soulshale-world-archive/$port
-install -d -m 750 "$archive"
-say() { soulshale-console "$port" "say $*" > /dev/null 2>&1 || true; }
-if [ "${2:-}" != --now ]; then
-    say "Daily world reset in 10 minutes: the world starts fresh with a new seed."
-    sleep 540
-    say "Daily world reset in 1 minute."
-    sleep 50
-    say "Daily world reset in 10 seconds."
-    sleep 10
-fi
-# Never while soulshale-autodeploy builds or restarts the instances (its lock).
-exec 9> /var/lib/soulshale-autodeploy/lock
-flock -w 1800 9 || { echo "soulshale-autodeploy holds its lock for 30 minutes, no reset" >&2; exit 1; }
-level=$(sed -n 's/^level-name=//p' "$dir/server.properties")
-level=${level:-world}
-old_seed=$(cat "$archive/seed" 2> /dev/null || echo unknown)
-systemctl stop "soulshale@$port"
-stamp=$(date -u '+%F_%H-%M')
-worlds=()
-for w in "$level" "${level}_nether" "${level}_the_end"; do
-    [ -d "$dir/$w" ] && worlds+=("$w")
-done
-if [ ${#worlds[@]} -gt 0 ]; then
-    if ! tar -C "$dir" -I 'zstd -T2 -10' -cf "$archive/$stamp.tar.zst.part" "${worlds[@]}"; then
-        rm -f "$archive/$stamp.tar.zst.part"
-        systemctl start "soulshale@$port"
-        echo "$(date -u '+%F %T UTC') FAILED: cannot archive the world, nothing reset" >> "$archive/resets.log"
-        exit 1
-    fi
-    mv "$archive/$stamp.tar.zst.part" "$archive/$stamp.tar.zst"
-    for w in "${worlds[@]}"; do rm -rf "${dir:?}/$w"; done
-fi
-sed -i 's/^level-seed=.*/level-seed=/' "$dir/server.properties"
-since=$(date '+%F %T')
-systemctl start "soulshale@$port"
-new_seed=unknown
-for _ in $(seq 120); do
-    seed=$(journalctl -q -u "soulshale@$port" --since "$since" -o cat \
-        | sed -n 's/.*New world: .*seed \(-\{0,1\}[0-9]*\).*/\1/p' | tail -n 1)
-    [ -n "$seed" ] && { new_seed=$seed; break; }
-    sleep 1
-done
-echo "$new_seed" > "$archive/seed"
-echo "$(date -u '+%F %T UTC') old-seed=$old_seed new-seed=$new_seed archive=$stamp.tar.zst" >> "$archive/resets.log"
-ls -1t "$archive"/*.tar.zst 2> /dev/null | tail -n +8 | xargs -r rm -f
-EOF
-write_if_changed /etc/systemd/system/soulshale-world-reset@.service <<'EOF'
-[Unit]
-Description=Daily world reset of Soulshale instance %i
-[Service]
-Type=oneshot
-ExecStart=/usr/local/bin/soulshale-world-reset %i
-TimeoutStartSec=1h
-Nice=10
-IOWeight=20
-EOF
-write_if_changed /etc/systemd/system/soulshale-world-reset@.timer <<'EOF'
-[Unit]
-Description=Daily world reset of Soulshale instance %i at 05:00 Europe/Berlin
-[Timer]
-# The reset itself is 10 minutes later, after the chat warnings.
-OnCalendar=*-*-* 04:50:00 Europe/Berlin
-AccuracySec=1s
-[Install]
-WantedBy=timers.target
-EOF
+echo "== no daily world resets (30100: weekly reset of the private deployment, daily backups)"
+# The daily reset of 30100 is gone: its timer, units and script are removed. Earlier resets stay
+# archived in /var/lib/soulshale-world-archive/30100/.
+systemctl disable --quiet --now soulshale-world-reset@30100.timer 2> /dev/null || true
+rm -rf /usr/local/bin/soulshale-world-reset /etc/systemd/system/soulshale-world-reset@.service \
+    /etc/systemd/system/soulshale-world-reset@.timer /etc/systemd/system/soulshale-world-reset@30100.service.d
 systemctl daemon-reload
-systemctl enable --quiet --now soulshale-world-reset@30100.timer
 
 echo "== join info (soulshale-join-notice@<port>: info in chat for every player who joins)"
 # Soulshale has no join message setting yet: a watcher follows the instance's journal and sends
@@ -2830,11 +2858,6 @@ def message():
         lines.append(gap(indent) + [t(label, "gold")] + gap(label_w - px(label)) + [t(value, "white")])
     lines.append([t("")])
     notices = []
-    if subprocess.run(["systemctl", "is-enabled", "--quiet", f"soulshale-world-reset@{port}.timer"]).returncode == 0:
-        # 30100 is the lobby of the public proxy: only the lobby resets, players' own worlds stay.
-        reset = "Lobby resets daily at 05:00 (Berlin), your /world stays" if public \
-            else "World resets daily at 05:00 (Berlin)"
-        notices.append([t("⟳ ", "gold"), t(reset, "gray")])
     if "SOULSHALE_DEBUG__SESSION_RECORDING=true" in env:
         hover = t("Your gameplay is recorded to replay it against Vanilla\nand find differences. "
                   "No chat, names, UUIDs or\naddresses are stored.", "gray")
@@ -2988,7 +3011,8 @@ def main():
     if last_usage is not None and usage >= last_usage and 0 < now - last_time < 300:
         load = (usage - last_usage) / 1e6 / (now - last_time)
         parts += [t(" · ", "dark_gray"), t("CPU ", "gold"), t(f"{load:.1f} / {cores} cores", "white")]
-    if "SOULSHALE_DEBUG__SESSION_RECORDING=true" in show("Environment"):
+    # The public server (30100) shows only RAM and CPU.
+    if port != "30100" and "SOULSHALE_DEBUG__SESSION_RECORDING=true" in show("Environment"):
         base = f"/opt/soulshale/{port}/recordings"
         try:
             sessions = sorted(d for d in os.listdir(base) if os.path.isdir(f"{base}/{d}"))

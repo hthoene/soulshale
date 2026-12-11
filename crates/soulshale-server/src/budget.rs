@@ -14,6 +14,8 @@
 //!   the tick wins a core whenever both want it, and generation still gets every core the tick
 //!   leaves.
 //! - Caches size themselves from [`Budget::cache_bytes`].
+//! - Below a few hundred MiB the memory tiers ([`MemoryPlan`]) size generation and the
+//!   workers smaller and start the view distance low; above them nothing changes.
 //! - [`Budget::release_memory`] hands freed memory back to the system (allocator specific,
 //!   registered by the binary).
 //!
@@ -33,6 +35,107 @@ const QUOTA_SHARE: f64 = 0.9;
 const MAX_HOLD: Duration = Duration::from_millis(50);
 
 const AVAILABLE_CORES: &str = "available cores";
+
+/// The memory limit below which the tiny tier applies (the first of [`MEMORY_TIERS`]); the
+/// release builds' allocator also keeps less below it (`soulshale`'s `alloc.rs`).
+pub const TINY_MEMORY: u64 = 192 << 20;
+
+/// Memory limits below which the server sizes itself smaller (#852), each with what it changes,
+/// smallest first: the first tier whose limit lies above the server's applies. Without a limit
+/// and from the last one up, [`MemoryPlan::NORMAL`] keeps every value. Only how much memory
+/// work holds at once changes, never its result.
+const MEMORY_TIERS: [(u64, MemoryPlan); 2] = [
+    (
+        TINY_MEMORY,
+        MemoryPlan {
+            tier: "tiny",
+            dense_chunks: 32,
+            max_workers: Some(2),
+            min_unsaved_unloaded: 2 << 20,
+            packet_recompression: false,
+            relief_starts_low: true,
+            min_view_distance: 2,
+            release_empty_worlds: true,
+        },
+    ),
+    (
+        384 << 20,
+        MemoryPlan {
+            tier: "small",
+            dense_chunks: 96,
+            max_workers: Some(4),
+            min_unsaved_unloaded: 4 << 20,
+            packet_recompression: false,
+            relief_starts_low: false,
+            min_view_distance: 4,
+            release_empty_worlds: true,
+        },
+    ),
+];
+
+/// What the memory limit allows the parts that hold the most memory per unit of work
+/// ([`MEMORY_TIERS`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MemoryPlan {
+    /// The tier's name for the log.
+    pub tier: &'static str,
+    /// Most chunks per world whose blocks stay dense (an array per section, about 190 KiB a
+    /// chunk) between the terrain step and full; further chunks generate on paletted blocks,
+    /// a little slower, with the same result.
+    pub dense_chunks: usize,
+    /// Most compute workers for `performance.threads.compute = 0`: every worker generating
+    /// keeps its own scratch (density, carvers, aquifers: about 10 MiB).
+    pub max_workers: Option<usize>,
+    /// Bytes of unloaded chunks waiting to be encoded per dimension from which their encode
+    /// jobs run before generation, at least (1/32 of the limit above it).
+    pub min_unsaved_unloaded: usize,
+    /// Chunk packets are compressed again for later players
+    /// (`performance.chunks.packet-recompression`): off, each job's compressor at the slow
+    /// levels holds a few MiB.
+    pub packet_recompression: bool,
+    /// The view distance under memory pressure (`performance.overload.memory-percent`)
+    /// starts at `min-view-distance` and comes back only while players are in the world: their
+    /// first chunks would otherwise take more memory within seconds than the limit leaves.
+    pub relief_starts_low: bool,
+    /// The lowest view distance memory pressure takes a world to on weak hardware
+    /// (`performance.overload.min-view-distance`).
+    pub min_view_distance: u8,
+    /// A world other than the spawn world frees its generator and what else it can build
+    /// again (up to about 20 MiB) after a minute without players, also while players are
+    /// elsewhere; a player who enters it has the generator built again ahead.
+    pub release_empty_worlds: bool,
+}
+
+impl MemoryPlan {
+    /// Every value as without a memory limit.
+    pub const NORMAL: MemoryPlan = MemoryPlan {
+        tier: "normal",
+        dense_chunks: soulshale_worldgen::DENSE_CHUNKS,
+        max_workers: None,
+        min_unsaved_unloaded: 8 << 20,
+        packet_recompression: true,
+        relief_starts_low: false,
+        min_view_distance: 4,
+        release_empty_worlds: false,
+    };
+
+    /// The plan of a memory limit in bytes.
+    pub fn of(memory: Option<u64>) -> MemoryPlan {
+        memory
+            .and_then(|limit| {
+                MEMORY_TIERS
+                    .iter()
+                    .find(|(below, _)| limit < *below)
+                    .map(|(_, plan)| *plan)
+            })
+            .unwrap_or(MemoryPlan::NORMAL)
+    }
+
+    /// Whether this is [`MemoryPlan::NORMAL`].
+    pub fn is_normal(&self) -> bool {
+        *self == MemoryPlan::NORMAL
+    }
+}
 
 /// The limits the server runs under.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -101,6 +204,7 @@ impl Limits {
 /// The budget service; shared by the server, its worlds and the compute pool.
 pub struct Budget {
     limits: Limits,
+    memory: MemoryPlan,
     scarce: bool,
     /// The CPU limit is a quota (not whole cores): background work is paced per period.
     paced: bool,
@@ -126,6 +230,8 @@ pub struct Budget {
     /// Returns what the calling thread's allocator heap keeps (mimalloc: its free pages), for
     /// allocators that cannot do that for all threads at once.
     thread_release: OnceLock<fn()>,
+    /// Bytes of freed memory the allocator keeps for reuse (registered by the binary).
+    reserve: OnceLock<fn() -> Option<u64>>,
     /// Bumped by [`Budget::release_memory`]: threads that saw an older round run
     /// `thread_release` at their next idle point ([`Budget::release_thread_memory`]).
     release_round: AtomicU64,
@@ -133,6 +239,8 @@ pub struct Budget {
     idle_wakers: Mutex<Vec<Box<dyn Fn() + Send + Sync>>>,
     /// Idle releases keep what is slow to build or read again ([`Budget::keep_rebuildable`]).
     keep_rebuildable: AtomicBool,
+    /// `performance.memory.huge-pages`.
+    huge_pages: huge_pages::HugePageState,
 }
 
 thread_local! {
@@ -154,6 +262,7 @@ impl Budget {
     /// the idle scheduling class with `worker_idle` unless the cores are scarce.
     pub fn new(limits: Limits, worker_nice: u8, worker_idle: bool) -> Self {
         Budget {
+            memory: MemoryPlan::of(limits.memory),
             worker_nice: i32::from(worker_nice),
             worker_idle: worker_idle && limits.cpu >= SCARCE_CORES,
             scarce: limits.cpu < SCARCE_CORES,
@@ -168,16 +277,23 @@ impl Budget {
             wake: OnceLock::new(),
             release: OnceLock::new(),
             thread_release: OnceLock::new(),
+            reserve: OnceLock::new(),
             release_round: AtomicU64::new(0),
             idle_wakers: Mutex::new(Vec::new()),
             keep_rebuildable: AtomicBool::new(false),
+            huge_pages: huge_pages::HugePageState::default(),
         }
     }
 
-    /// Weak hardware: the releases of an empty server keep what is slow to build or read again
-    /// there: the world generators (seconds of a slow core at the next join) and the program's
-    /// pages (read back at random from slow storage such as SD cards; the system still
-    /// reclaims them when it needs the memory).
+    /// Transparent huge pages of the process (`performance.memory.huge-pages`).
+    pub(crate) fn huge_pages(&self) -> &huge_pages::HugePageState {
+        &self.huge_pages
+    }
+
+    /// Weak hardware with a slow core: the releases of an empty server keep what is slow to
+    /// build or read again there: the world generators (seconds of a slow core at the next
+    /// join) and the program's pages (read back at random from slow storage such as SD cards;
+    /// the system still reclaims them when it needs the memory).
     pub fn keep_rebuildable(&self) {
         self.keep_rebuildable.store(true, Ordering::Relaxed);
     }
@@ -190,6 +306,20 @@ impl Budget {
     /// The limits.
     pub fn limits(&self) -> &Limits {
         &self.limits
+    }
+
+    /// What the memory limit allows ([`MemoryPlan`]).
+    pub fn memory_plan(&self) -> &MemoryPlan {
+        &self.memory
+    }
+
+    /// Compute workers for `performance.threads.compute = 0`: one per core
+    /// ([`Limits::default_workers`]), at most [`MemoryPlan::max_workers`].
+    pub fn default_workers(&self) -> usize {
+        let workers = self.limits.default_workers();
+        self.memory
+            .max_workers
+            .map_or(workers, |max| workers.min(max))
     }
 
     /// Whether the hardware is scarce (less than two cores): background work then runs only
@@ -221,6 +351,16 @@ impl Budget {
     /// [`Budget::release_memory`] has each thread run it once at its next idle point.
     pub fn set_thread_memory_release(&self, release: fn()) {
         let _ = self.thread_release.set(release);
+    }
+
+    /// Registers the allocator's way to tell how much freed memory it keeps for reuse.
+    pub fn set_memory_reserve(&self, reserve: fn() -> Option<u64>) {
+        let _ = self.reserve.set(reserve);
+    }
+
+    /// Bytes of freed memory the allocator keeps for reuse; `None` if it does not tell.
+    pub fn memory_reserve(&self) -> Option<u64> {
+        self.reserve.get().and_then(|reserve| reserve())
     }
 
     /// The per-thread release ([`Budget::set_thread_memory_release`]).
@@ -398,8 +538,13 @@ impl Budget {
             Some(bytes) => format!("{} MiB ({})", bytes >> 20, self.limits.memory_source),
             None => "no memory limit".to_owned(),
         };
+        let tier = if self.memory.is_normal() {
+            String::new()
+        } else {
+            format!(" ({} memory tier)", self.memory.tier)
+        };
         format!(
-            "{:.2} CPU cores ({}), {memory}{}",
+            "{:.2} CPU cores ({}), {memory}{tier}{}",
             self.limits.cpu,
             self.limits.cpu_source,
             if self.scarce {
@@ -523,6 +668,9 @@ fn lower_thread_priority(nice: i32) {
 }
 
 /// Reading the limits of the process's cgroup (v2, and v1 as found in older containers).
+mod huge_pages;
+pub use huge_pages::{HUGE_PAGES_MIN_MEMORY, huge_pages_off_at_start};
+
 mod cgroup {
     use std::path::{Path, PathBuf};
 
@@ -622,4 +770,73 @@ pub(crate) fn hook_storage_threads(
             release();
         });
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn limits(cpu: f64, memory: Option<u64>) -> Limits {
+        Limits {
+            cpu,
+            cpu_source: "test",
+            memory,
+            memory_source: "test",
+        }
+    }
+
+    #[test]
+    fn memory_tiers() {
+        // Without a limit and from the largest tier up every value stays as it was.
+        for memory in [
+            None,
+            Some(384 << 20),
+            Some(512 << 20),
+            Some(1 << 30),
+            Some(64 << 30),
+        ] {
+            assert_eq!(MemoryPlan::of(memory), MemoryPlan::NORMAL);
+        }
+        assert_eq!(
+            MemoryPlan::NORMAL.dense_chunks,
+            soulshale_worldgen::DENSE_CHUNKS
+        );
+        assert_eq!(MemoryPlan::NORMAL.min_unsaved_unloaded, 8 << 20);
+        assert_eq!(MemoryPlan::of(Some(383 << 20)).tier, "small");
+        assert_eq!(MemoryPlan::of(Some(256 << 20)).tier, "small");
+        assert_eq!(MemoryPlan::of(Some(191 << 20)).tier, "tiny");
+        assert_eq!(MemoryPlan::of(Some(128 << 20)).tier, "tiny");
+        assert!(MemoryPlan::of(Some(128 << 20)).relief_starts_low);
+        assert_eq!(MemoryPlan::of(Some(128 << 20)).min_view_distance, 2);
+        assert!(MemoryPlan::of(Some(256 << 20)).release_empty_worlds);
+        assert!(!MemoryPlan::of(None).release_empty_worlds);
+        assert_eq!(MEMORY_TIERS[0].0, TINY_MEMORY);
+        // Smaller limits never allow more.
+        let mut plans: Vec<MemoryPlan> = MEMORY_TIERS.iter().map(|(_, plan)| *plan).collect();
+        plans.push(MemoryPlan::NORMAL);
+        for pair in plans.windows(2) {
+            let (small, large) = (pair[0], pair[1]);
+            assert!(small.dense_chunks <= large.dense_chunks);
+            assert!(small.min_unsaved_unloaded <= large.min_unsaved_unloaded);
+            let most = |v: Option<usize>| v.unwrap_or(usize::MAX);
+            assert!(most(small.max_workers) <= most(large.max_workers));
+        }
+        assert!(MEMORY_TIERS.windows(2).all(|t| t[0].0 < t[1].0));
+    }
+
+    #[test]
+    fn workers_follow_the_memory_tier() {
+        for memory in [None, Some(1 << 30)] {
+            assert_eq!(
+                Budget::new(limits(8.0, memory), 0, false).default_workers(),
+                8
+            );
+        }
+        let budget = Budget::new(limits(8.0, Some(128 << 20)), 0, false);
+        assert_eq!(budget.default_workers(), 2);
+        assert_eq!(
+            Budget::new(limits(1.0, Some(128 << 20)), 0, false).default_workers(),
+            1
+        );
+    }
 }

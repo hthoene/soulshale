@@ -659,6 +659,9 @@ pub struct MoveRecord {
     pub accepted: bool,
     /// `isSprinting` when the packet came (not after a later `STOP_SPRINTING` of the batch).
     pub sprinting: bool,
+    /// The yaw before the packet turned the player: `jumpFromGround` comes before the move
+    /// takes the packet's rotation, so a sprint jump pushes along the earlier look.
+    pub y_rot: f32,
 }
 
 pub(crate) fn block_pos(v: Vec3) -> BlockPos {

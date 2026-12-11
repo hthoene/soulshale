@@ -1,0 +1,557 @@
+//! Event records of players.
+
+use crate::prelude::*;
+
+decl! {
+    types {}
+    consts {
+        /// What a player does with a bucket ([`BucketEvent::action`]). Since 1.3.
+        pub mod bucket_action: u32 {
+            /// Empties it: places its fluid or releases its mob.
+            EMPTY = 0,
+            /// Fills it from a fluid or powder snow.
+            FILL = 1,
+        }
+        /// Why a login was refused ([`LoginEvent::reason`]).
+        pub mod login_reason: u32 {
+            /// Not refused.
+            ALLOWED = 0,
+            /// The player or its address is banned.
+            BANNED = 1,
+            /// The whitelist is on and the player is not on it.
+            NOT_WHITELISTED = 2,
+            /// The server is full.
+            FULL = 3,
+            /// Refused by a plugin.
+            PLUGIN = 4,
+            /// Since 1.9. Maintenance mode is on and the player may not bypass it.
+            MAINTENANCE = 5,
+        }
+        /// What a player does ([`InteractEvent::action`]).
+        pub mod interact: u32 {
+            /// Uses the item on a block (right click on a block).
+            USE_ON_BLOCK = 0,
+            /// Uses the item in the air (right click).
+            USE_ITEM = 1,
+            /// Hits a block (left click, start of breaking it).
+            LEFT_CLICK_BLOCK = 2,
+            /// Swings in the air (left click).
+            LEFT_CLICK_AIR = 3,
+            /// Steps on a pressure plate, tripwire or farmland (the item is empty).
+            PHYSICAL = 4,
+        }
+        /// Why a player is teleported ([`PlayerTeleportEvent::cause`]).
+        pub mod teleport_cause: u32 {
+            /// Anything else.
+            UNKNOWN = 0,
+            /// `/tp`, `/teleport`, `/spreadplayers` and similar commands.
+            COMMAND = 1,
+            /// A plugin.
+            PLUGIN = 2,
+            /// An ender pearl.
+            ENDER_PEARL = 3,
+            /// A chorus fruit or another consumable that teleports.
+            CONSUMABLE = 4,
+            /// A spectator teleports to an entity.
+            SPECTATE = 5,
+            /// An end gateway.
+            END_GATEWAY = 6,
+            /// Dismounting a vehicle.
+            DISMOUNT = 7,
+        }
+        /// Resource pack statuses ([`ResourcePackEvent::status`]), Vanilla's action ids.
+        pub mod resource_pack_status: u32 {
+            /// Loaded.
+            SUCCESSFULLY_LOADED = 0,
+            /// The player declined it.
+            DECLINED = 1,
+            /// The download failed.
+            FAILED_DOWNLOAD = 2,
+            /// The player accepted it.
+            ACCEPTED = 3,
+            /// Downloaded.
+            DOWNLOADED = 4,
+            /// The URL is invalid.
+            INVALID_URL = 5,
+            /// Reloading failed.
+            FAILED_RELOAD = 6,
+            /// The client discarded it.
+            DISCARDED = 7,
+        }
+        /// What a player does with a fishing rod ([`FishEvent::state`]).
+        pub mod fish_state: u32 {
+            /// The rod is cast.
+            FISHING = 0,
+            /// The bobber pulls a hooked entity.
+            CAUGHT_ENTITY = 1,
+            /// A fish (or other fishing loot) is caught.
+            CAUGHT_FISH = 2,
+            /// The bobber is reeled in from the ground.
+            IN_GROUND = 3,
+            /// The bobber is reeled in with nothing.
+            REEL_IN = 4,
+        }
+        /// Since 1.2. Formats of [`PlayerTextEvent::text_out`] beyond [`text_format`], for
+        /// `PLAYER_CHAT` only; hosts before 2.2 ignore them.
+        pub mod chat_format: u32 {
+            /// The whole chat line as a JSON text component (a plugin's chat format): sent as
+            /// the message's unsigned content with a chat type that shows only the content, the
+            /// sender stays the player and the signature stays.
+            CHAT_LINE = 2,
+        }
+    }
+    structs {
+        /// `PLAYER_JOIN` and `PLAYER_LEAVE`.
+        pub struct PlayerJoinEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// Its name.
+            pub name: Str,
+            /// Its world.
+            pub world: WorldHandle,
+            /// The join or leave message as a JSON text component (empty for none).
+            pub message: Str,
+            /// Replaces the message; an empty text shows none.
+            pub message_out: *const TextOut,
+        }
+        /// `PLAYER_LOGIN`.
+        pub struct LoginEvent {
+            /// Header; `cancelled` is non-zero while the login is refused.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// Its name.
+            pub name: Str,
+            /// Its IP address.
+            pub address: Str,
+            /// Why the server refused it, one of [`login_reason`] (`ALLOWED` when not).
+            pub reason: u32,
+            /// The refusal message as a JSON text component; empty when not refused.
+            pub message: Str,
+            /// Replaces the refusal message.
+            pub message_out: *const TextOut,
+            /// Since 1.18. The address and port the client connected to, from its handshake
+            /// (e.g. `mc.example.org:25565`); empty when unknown.
+            pub hostname: Str,
+        }
+        /// `PLAYER_CHAT` and `PLAYER_COMMAND`.
+        pub struct PlayerTextEvent {
+            /// Header; cancellable.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// Its name.
+            pub name: Str,
+            /// The message, or the command line without `/`.
+            pub text: Str,
+            /// Replaces the text: for chat what the players see (the message stays signed, the
+            /// new text is sent as its unsigned content; [`chat_format::CHAT_LINE`] replaces the
+            /// whole line), for commands the command line that runs (plain).
+            pub text_out: *const TextOut,
+        }
+        /// One move of [`PlayersMovedEvent`].
+        pub struct PlayerMove {
+            /// The player.
+            pub player: Uuid,
+            /// Position at the start of the tick.
+            pub from: Vec3,
+            /// Position after its movement packets.
+            pub to: Vec3,
+        }
+        /// `PLAYERS_MOVED`: all moves of one world in one tick.
+        pub struct PlayersMovedEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The moves.
+            pub moves: Items<PlayerMove>,
+        }
+        /// `PLAYER_MOVE`.
+        pub struct PlayerMoveEvent {
+            /// Header; cancellable: the player is set back to `from`.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// Where it was.
+            pub from: Location,
+            /// Where it moves; changeable: the player is teleported there.
+            pub to: Location,
+            /// What the client's packet claims ([`worlds::move_flag`]: `ON_GROUND`,
+            /// `HORIZONTAL_COLLISION`).
+            pub flags: u32,
+        }
+        /// `PLAYER_TELEPORT`.
+        pub struct PlayerTeleportEvent {
+            /// Header; cancellable.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// One of [`teleport_cause`].
+            pub cause: u32,
+            /// Where it is.
+            pub from: Location,
+            /// Where it goes; changeable, also its world.
+            pub to: Location,
+        }
+        /// `PLAYER_INTERACT`.
+        pub struct InteractEvent {
+            /// Header; cancellable: nothing happens and the client is corrected.
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The player.
+            pub player: Uuid,
+            /// One of [`interact`].
+            pub action: u32,
+            /// One of [`hand`].
+            pub hand: u32,
+            /// The item in that hand.
+            pub item: ItemStack,
+            /// The block (`USE_ON_BLOCK`, `LEFT_CLICK_BLOCK`, `PHYSICAL`).
+            pub pos: BlockPos,
+            /// The face clicked, one of [`face`].
+            pub face: u32,
+            /// The block's state ([`block_state::NONE`] without a block).
+            pub state: BlockState,
+            /// Since 1.11. `USE_ON_BLOCK`: where on the block the cursor is, relative to its
+            /// corner (Bukkit's `getClickedPosition`).
+            pub cursor: Vec3,
+            /// Since 1.11. Whether `cursor` is set (only `USE_ON_BLOCK`).
+            pub has_cursor: Bool,
+        }
+        /// `PLAYER_INTERACT_ENTITY` and `PLAYER_ATTACK_ENTITY`.
+        pub struct InteractEntityEvent {
+            /// Header; cancellable.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The entity.
+            pub entity: Uuid,
+            /// One of [`hand`] (the main hand for attacks).
+            pub hand: u32,
+            /// The item in that hand.
+            pub item: ItemStack,
+            /// The point clicked on the entity (interactions).
+            pub point: Vec3,
+        }
+        /// `PLAYER_DROP_ITEM` and `PLAYER_ITEM_CONSUME`.
+        pub struct PlayerItemEvent {
+            /// Header; cancellable.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The stack.
+            pub item: ItemStack,
+            /// One of [`hand`] (consuming).
+            pub hand: u32,
+            /// Since 1.10. `PLAYER_DROP_ITEM`: the item entity, made but not yet in the world
+            /// (Bukkit's `getItemDrop`); cancelled, it goes again.
+            pub entity: Uuid,
+        }
+        /// `PLAYER_TOGGLE_SNEAK`, `PLAYER_TOGGLE_SPRINT` and `PLAYER_TOGGLE_FLIGHT`.
+        pub struct PlayerToggleEvent {
+            /// Header; cancellable for flight: the client is corrected.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// Whether it starts.
+            pub on: Bool,
+        }
+        /// `PLAYER_ITEM_HELD`.
+        pub struct ItemHeldEvent {
+            /// Header; cancellable: the client is set back.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The new hotbar slot.
+            pub slot: u32,
+            /// The previous one.
+            pub previous: u32,
+        }
+        /// `PLAYER_KICK`.
+        pub struct KickEvent {
+            /// Header; cancellable.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The reason as a JSON text component.
+            pub reason: Str,
+            /// Replaces the reason.
+            pub reason_out: *const TextOut,
+        }
+        /// `PLAYER_STATISTIC`.
+        pub struct StatisticEvent {
+            /// Header; cancellable.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The statistic as scoreboard criteria name it, e.g.
+            /// `minecraft.custom:minecraft.jump`.
+            pub statistic: Str,
+            /// The new value.
+            pub value: i32,
+            /// The old value.
+            pub previous: i32,
+        }
+        /// `PLAYER_RESOURCE_PACK`.
+        pub struct ResourcePackEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The pack.
+            pub pack: Uuid,
+            /// One of [`resource_pack_status`].
+            pub status: u32,
+        }
+        /// `PLAYER_SWAP_HANDS`.
+        pub struct SwapHandsEvent {
+            /// Header; cancellable.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The main hand's stack.
+            pub main_hand: ItemStack,
+            /// The off hand's stack.
+            pub off_hand: ItemStack,
+        }
+        /// `PLAYER_EXP_CHANGE`.
+        pub struct ExpChangeEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The orb.
+            pub orb: Uuid,
+            /// The points; changeable.
+            pub amount: i32,
+        }
+        /// `PLAYER_LAUNCH_PROJECTILE`.
+        pub struct LaunchProjectileEvent {
+            /// Header; cancellable: the item stays.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The projectile's entity type, e.g. the key of `minecraft:snowball`.
+            pub projectile: Key,
+        }
+        /// `PLAYER_FISH`.
+        pub struct FishEvent {
+            /// Header; cancellable: no cast, or the bobber stays without pulling or loot.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// One of [`fish_state`].
+            pub state: u32,
+            /// Since 1.4. The bobber ([`Uuid::NIL`] when the rod is cast: it is not made yet).
+            pub hook: Uuid,
+            /// Since 1.4. The entity hooked or the item caught ([`Uuid::NIL`] for none).
+            pub caught: Uuid,
+            /// Since 1.4. The hand holding the rod, one of [`hand`].
+            pub hand: u32,
+            /// Since 1.4. The experience a fish drops; changeable.
+            pub experience: i32,
+            /// Since 1.4. The item caught ([`fish_state::CAUGHT_FISH`]; empty otherwise).
+            pub item: ItemStack,
+        }
+        /// `PLAYER_BED_ENTER`, `PLAYER_BED_LEAVE`, `PLAYER_SPAWN_CHANGE`, `BLOCK_BREAK`,
+        /// `BLOCK_PLACE` and `BLOCK_FERTILIZE`.
+        pub struct PlayerBlockEvent {
+            /// Header; cancellable where the kind says so.
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The player.
+            pub player: Uuid,
+            /// The block.
+            pub pos: BlockPos,
+            /// The state broken, the one to be placed, the bed's.
+            pub state: BlockState,
+            /// Since 1.10. `BLOCK_PLACE`: the block it is placed against.
+            pub against: BlockPos,
+            /// Since 1.10. `BLOCK_PLACE`: the hand, one of [`hand`].
+            pub hand: u32,
+            /// Since 1.10. `BLOCK_PLACE`: the item placed (before it is used up).
+            pub item: ItemStack,
+        }
+        /// `PLAYER_DEATH`.
+        pub struct PlayerDeathEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The player.
+            pub player: Uuid,
+            /// The damage type that killed it.
+            pub damage_type: Key,
+            /// The entity responsible ([`Uuid::NIL`] for none).
+            pub killer: Uuid,
+            /// The death message as a JSON text component; empty when none is shown.
+            pub message: Str,
+            /// Replaces the death message; an empty text shows none.
+            pub message_out: *const TextOut,
+            /// Whether the player keeps its inventory and experience; changeable.
+            pub keep_inventory: Bool,
+        }
+        /// `PLAYER_RESPAWN` and `PLAYER_CHANGE_WORLD`.
+        pub struct PlayerWorldEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The world it came from.
+            pub from: WorldHandle,
+            /// Where it is now.
+            pub to: Location,
+        }
+        /// `PLAYER_GAME_MODE_CHANGE`.
+        pub struct GameModeEvent {
+            /// Header; cancellable.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// Its game mode, one of [`game_mode`].
+            pub from: u32,
+            /// The new game mode.
+            pub to: u32,
+        }
+        /// `PLAYER_ADVANCEMENT_DONE`.
+        pub struct AdvancementEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The advancement, e.g. `minecraft:story/mine_stone`.
+            pub advancement: Str,
+            /// Since 1.18. `PLAYER_ADVANCEMENT_DONE`: the chat announcement as a JSON text
+            /// component; empty when none is shown.
+            pub message: Str,
+            /// Since 1.18. `PLAYER_ADVANCEMENT_DONE`: replaces the announcement; an empty text
+            /// shows none (null for the other kinds).
+            pub message_out: *const TextOut,
+        }
+        /// `PLAYER_PLUGIN_MESSAGE`.
+        pub struct PluginMessageEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The channel, e.g. `myplugin:sync`.
+            pub channel: Str,
+            /// The payload.
+            pub data: Bytes,
+        }
+        /// `PLAYER_CUSTOM_CLICK`. Since 1.1.
+        pub struct CustomClickEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The action's id, e.g. `myplugin:confirm`.
+            pub id: Str,
+            /// The action's payload as SNBT (a dialog's inputs as a compound); empty without one.
+            pub payload: Str,
+        }
+        /// `PLAYER_FOOD_LEVEL_CHANGE`. Since 1.3.
+        pub struct FoodLevelEvent {
+            /// Header; cancellable: the food level stays.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The new food level (may be above 20 when eating; the server clamps it);
+            /// changeable.
+            pub food_level: i32,
+            /// The food item eaten; empty for exhaustion, the Saturation effect and cake.
+            pub item: ItemStack,
+        }
+        /// `PLAYER_BUCKET`. Since 1.3.
+        pub struct BucketEvent {
+            /// Header; cancellable: nothing changes and the client is corrected.
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The player.
+            pub player: Uuid,
+            /// One of [`bucket_action`].
+            pub action: u32,
+            /// One of [`hand`].
+            pub hand: u32,
+            /// The block the fluid goes into (`EMPTY`) or comes from (`FILL`).
+            pub pos: BlockPos,
+            /// The block clicked.
+            pub clicked: BlockPos,
+            /// The face clicked, one of [`face`].
+            pub face: u32,
+            /// The bucket in the hand.
+            pub bucket: ItemStack,
+            /// What the hand holds afterwards; changeable (write another stack, which the
+            /// host copies, or change this one).
+            pub result: ItemStack,
+        }
+        /// `PLAYER_LOCALE_CHANGE`. Since 1.3.
+        pub struct LocaleChangeEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The new language, e.g. `en_us`.
+            pub locale: Str,
+        }
+        /// `PLAYER_PICKUP_ARROW`. Since 1.3.
+        pub struct PickupArrowEvent {
+            /// Header; cancellable: the arrow stays.
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The player.
+            pub player: Uuid,
+            /// The arrow or trident.
+            pub arrow: Uuid,
+            /// The stack the player gets.
+            pub item: ItemStack,
+        }
+        /// `PLAYER_EGG_THROW`. Since 1.3.
+        pub struct EggThrowEvent {
+            /// Header (not cancellable).
+            pub header: EventHeader,
+            /// The world.
+            pub world: WorldHandle,
+            /// The player who threw it.
+            pub player: Uuid,
+            /// The egg.
+            pub egg: Uuid,
+            /// Whether mobs hatch; changeable.
+            pub hatching: Bool,
+            /// How many hatch; changeable.
+            pub hatches: u32,
+            /// The entity type that hatches, e.g. the key of `minecraft:chicken`; changeable
+            /// (another mob hatches as an adult).
+            pub hatch_type: Key,
+        }
+        /// `PLAYER_RECIPE_BOOK_CLICK`. Since 1.3.
+        pub struct RecipeBookClickEvent {
+            /// Header; cancellable: nothing is placed.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The recipe, e.g. `minecraft:oak_planks`.
+            pub recipe: Str,
+            /// Whether as many as possible are placed (shift click); changeable.
+            pub make_all: Bool,
+        }
+        /// `PLAYER_ADVANCEMENT_CRITERION`. Since 1.3.
+        pub struct AdvancementCriterionEvent {
+            /// Header; cancellable: the criterion stays open.
+            pub header: EventHeader,
+            /// The player.
+            pub player: Uuid,
+            /// The advancement, e.g. `minecraft:story/mine_stone`.
+            pub advancement: Str,
+            /// The criterion's name.
+            pub criterion: Str,
+        }
+    }
+}

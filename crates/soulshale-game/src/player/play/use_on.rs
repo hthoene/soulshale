@@ -72,7 +72,7 @@ impl Digging {
             } else if !ctx.hooks.player_interact(
                 ctx.hook_world(),
                 ctx.actor.uuid,
-                soulshale_abi::interact::USE_ON_BLOCK,
+                soulshale_abi::events::interact::USE_ON_BLOCK,
                 hand_index(p.hand),
                 held(ctx, p.hand),
                 Some((
@@ -726,14 +726,14 @@ impl Digging {
             }
         }
         // Bukkit's `BlockIgniteEvent` (`FLINT_AND_STEEL`): a cancelled use does nothing.
-        if ctx.hooks.wants(soulshale_abi::event::BLOCK_IGNITE) {
+        if ctx.hooks.wants(soulshale_abi::events::event::BLOCK_IGNITE) {
             let mut ev = crate::hooks::Event {
                 pos: target,
-                cause: soulshale_abi::ignite_cause::FLINT_AND_STEEL,
+                cause: soulshale_abi::events::ignite_cause::FLINT_AND_STEEL,
                 entity: ctx.actor.uuid,
                 player: ctx.actor.uuid,
                 state: Some(ctx.level.block(target)),
-                ..crate::hooks::Event::new(soulshale_abi::event::BLOCK_IGNITE)
+                ..crate::hooks::Event::new(soulshale_abi::events::event::BLOCK_IGNITE)
             };
             ctx.hooks.event(ctx.hook_world(), &mut ev);
             if ev.cancelled {

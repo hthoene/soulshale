@@ -1,9 +1,9 @@
-//! `soulshale.bedrock` for plugins (ABI 2): players who joined through the Bedrock frontend,
+//! `soulshale.bedrock` for plugins: players who joined through the Bedrock frontend,
 //! and their forms.
 
-use soulshale_abi::v2::bedrock::{BedrockPlayer, form_limits};
-use soulshale_abi::v2::{Str, Uuid as AbiUuid, status};
-use soulshale_plugin_host::v2::{BedrockGlobal, Caller, Error, Result};
+use soulshale_abi::bedrock::{BedrockPlayer, form_limits};
+use soulshale_abi::{Str, Uuid as AbiUuid, status};
+use soulshale_plugin_host::api::{BedrockGlobal, Caller, Error, Result};
 
 use super::Services;
 

@@ -70,7 +70,7 @@ pub fn start_fall_flying(
 ) {
     // Bukkit's `EntityToggleGlideEvent` before the glide starts or a glide stops.
     if ents
-        .hooks_for(soulshale_abi::v2::events::event::ENTITY_TOGGLE)
+        .hooks_for(soulshale_abi::events::event::ENTITY_TOGGLE)
         .is_some()
         && let Some(entity) = ents.store.get(player)
         && let Some(data) = ents.player(player)
@@ -227,7 +227,7 @@ pub fn fall_flying_movement(movement: Vec3, x_rot: f32, y_rot: f32, gravity: f64
     let lean = x_rot * crate::mob::DEG_TO_RAD;
     let look_h = (look.x * look.x + look.z * look.z).sqrt();
     let move_h = (movement.x * movement.x + movement.z * movement.z).sqrt();
-    let lift = f64::from(lean).cos().powi(2);
+    let lift = soulshale_base::math::square(soulshale_base::jmath::cos(f64::from(lean)));
     let mut m = movement + Vec3::new(0.0, gravity * (-1.0 + lift * 0.75), 0.0);
     if m.y < 0.0 && look_h > 0.0 {
         let convert = m.y * -0.1 * lift;

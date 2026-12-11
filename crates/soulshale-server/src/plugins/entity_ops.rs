@@ -9,7 +9,7 @@
 
 use super::ReadWorld;
 
-use soulshale_abi::{effect_flag, status};
+use soulshale_abi::{entities::effect_flag, status};
 use soulshale_data::entity::EntityTypeId;
 use soulshale_game::effect::{EffectInstance, MobEffect};
 use soulshale_nbt::Compound;
@@ -66,7 +66,7 @@ pub(super) fn teleport(w: &mut PluginWorld<'_>, entity: u128, to: Location) -> R
             0,
             to.yaw,
             to.pitch,
-            soulshale_abi::teleport_cause::PLUGIN,
+            soulshale_abi::events::teleport_cause::PLUGIN,
         )
         .map_err(|_| status::INVALID_ARGUMENT);
     }
@@ -80,7 +80,7 @@ pub(super) fn teleport(w: &mut PluginWorld<'_>, entity: u128, to: Location) -> R
         destination,
         pos,
         Some((to.yaw, to.pitch)),
-        Some(soulshale_abi::teleport_cause::PLUGIN),
+        Some(soulshale_abi::events::teleport_cause::PLUGIN),
     );
     Ok(())
 }
@@ -112,7 +112,7 @@ pub(super) fn spawn_entity(
         pos,
         nbt,
         true,
-        soulshale_abi::spawn_reason::PLUGIN,
+        soulshale_abi::events::spawn_reason::PLUGIN,
     )
     .map(|target| target.uuid)
     .map_err(|_| status::INVALID_ARGUMENT)

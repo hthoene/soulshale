@@ -1,15 +1,15 @@
-//! `soulshale.players` for plugins (ABI 2): online players by UUID (identity, messages,
+//! `soulshale.players` for plugins: online players by UUID (identity, messages,
 //! titles, the tab list, sounds, particles, kicks, transfers, moves, the client, saved data)
 //! and, on the player's owner, its movement state, statistics and advancements.
 
 use std::sync::Arc;
 
-use soulshale_abi::v2::players::{
+use soulshale_abi::players::{
     BlockChange, ClientInfo, EquipmentItem, ParticleSpec, PlayTimes, PlayerInfo, PlayerPosition,
     PlayerState, ResourcePackSpec, SignSpec, SoundSpec, TitleSpec, client_edition, client_flag,
     input_key, player_flag, position_flag, sound_source,
 };
-use soulshale_abi::v2::{
+use soulshale_abi::{
     Aabb, BlockPos as AbiPos, ItemStack as Handle, Location, Str, Uuid as AbiUuid, Vec3 as AbiVec3,
     WorldHandle, status,
 };
@@ -17,7 +17,7 @@ use soulshale_base::Vec3;
 use soulshale_game::advancements::Grant;
 use soulshale_game::player::PacketSink;
 use soulshale_plugin_host::Text;
-use soulshale_plugin_host::v2::{
+use soulshale_plugin_host::api::{
     Caller, Error, PlayersGlobal, PlayersRead, PlayersWrite, Result, record_str, record_text,
 };
 use soulshale_protocol::packets::play::clientbound::{
@@ -254,7 +254,7 @@ impl PlayersGlobal for Services {
         if (title.size as usize) < size_of::<TitleSpec>() {
             return Err(Error::invalid("the title record is too small"));
         }
-        let part = |t: soulshale_abi::v2::Text| -> Result<Option<Text<'_>>> {
+        let part = |t: soulshale_abi::Text| -> Result<Option<Text<'_>>> {
             if t.text.len == 0 {
                 return Ok(None);
             }
@@ -431,7 +431,7 @@ impl PlayersGlobal for Services {
             return Err(Error::invalid("the position is outside the world"));
         }
         let player = player.to_u128();
-        let cause = soulshale_abi::teleport_cause::PLUGIN;
+        let cause = soulshale_abi::events::teleport_cause::PLUGIN;
         let (g, rotation) = (Arc::clone(&global), (to.yaw, to.pitch));
         global.run_in_world(from, move |w| {
             if dest != w.id() {
@@ -741,7 +741,7 @@ fn open_merchant(w: &mut PluginWorld<'_>, player: u128, merchant: u128, force: b
         .ok_or_else(|| Error::not_found("no such entity in this world"))?;
     open_for_plugin(w.0.level_mut(), merchant, player, force).map_err(|e| match e {
         OpenTradeError::NotMerchant => Error::invalid("not a villager or wandering trader"),
-        OpenTradeError::Trading => Error::code(soulshale_abi::v2::status::DENIED),
+        OpenTradeError::Trading => Error::code(soulshale_abi::status::DENIED),
     })
 }
 

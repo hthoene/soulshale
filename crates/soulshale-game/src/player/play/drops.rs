@@ -90,7 +90,7 @@ pub(super) fn drop_resources(
             }
         }
     }
-    if ctx.hooks.wants(soulshale_abi::event::BLOCK_DROP) {
+    if ctx.hooks.wants(soulshale_abi::events::event::BLOCK_DROP) {
         let xp = ctx.level.level_mut().map_or(0, |level| {
             crate::block::break_hooks::break_experience(level, state, tool)
         });
@@ -128,7 +128,7 @@ pub(super) fn drop_resources(
 /// The cause of the orbs of a block the player `player` broke.
 fn break_cause(player: u128) -> crate::paper_more::OrbCause {
     crate::paper_more::orb_cause(
-        soulshale_abi::v2::entities::xp_orb_reason::BLOCK_BREAK,
+        soulshale_abi::entities::xp_orb_reason::BLOCK_BREAK,
         0,
         player,
     )
@@ -222,7 +222,7 @@ pub fn throw_item_event(
         other: uuid,
         other_type: "minecraft:item".to_owned(),
         item: crate::hooks::item_snbt(&stack),
-        ..crate::hooks::Event::new(soulshale_abi::event::PLAYER_DROP_ITEM)
+        ..crate::hooks::Event::new(soulshale_abi::events::event::PLAYER_DROP_ITEM)
     };
     hooks.event(
         crate::hooks::HookWorld::of(level).with_player(actor.uuid, inventory),
@@ -232,7 +232,7 @@ pub fn throw_item_event(
         level.entities.despawn_unspawned(id);
         return Err(stack);
     }
-    level.spawned(id, soulshale_abi::spawn_reason::DEFAULT, 0);
+    level.spawned(id, soulshale_abi::events::spawn_reason::DEFAULT, 0);
     Ok(())
 }
 
@@ -246,11 +246,11 @@ pub fn throw_motion(
     own_random: &mut i64,
 ) -> (Vec3, Vec3) {
     let y = pos.y + eye_height - f64::from(0.3_f32);
-    let deg = std::f64::consts::PI / 180.0;
-    let sin_x = sin(f64::from(x_rot) * deg);
-    let cos_x = cos(f64::from(x_rot) * deg);
-    let sin_y = sin(f64::from(y_rot) * deg);
-    let cos_y = cos(f64::from(y_rot) * deg);
+    let deg = crate::mob::DEG_TO_RAD;
+    let sin_x = sin(f64::from(x_rot * deg));
+    let cos_x = cos(f64::from(x_rot * deg));
+    let sin_y = sin(f64::from(y_rot * deg));
+    let cos_y = cos(f64::from(y_rot * deg));
     // The player's own random, not the level's.
     let mut r = soulshale_base::random::LegacyRandom::from_state(*own_random);
     let (dir, pow2, spread) = {
@@ -262,9 +262,11 @@ pub fn throw_motion(
     };
     *own_random = r.state();
     let velocity = Vec3::new(
-        f64::from(-sin_y * cos_x * 0.3) + f64::from(dir).cos() * f64::from(pow2),
+        f64::from(-sin_y * cos_x * 0.3)
+            + soulshale_base::jmath::cos(f64::from(dir)) * f64::from(pow2),
         f64::from(-sin_x * 0.3 + 0.1 + spread * 0.1),
-        f64::from(cos_y * cos_x * 0.3) + f64::from(dir).sin() * f64::from(pow2),
+        f64::from(cos_y * cos_x * 0.3)
+            + soulshale_base::jmath::sin(f64::from(dir)) * f64::from(pow2),
     );
     (Vec3::new(pos.x, y, pos.z), velocity)
 }

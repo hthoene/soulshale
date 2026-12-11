@@ -6,8 +6,9 @@
 )]
 
 use super::ReadWorld;
-use soulshale_abi::v2::worlds::raytrace_flag;
-use soulshale_abi::{self as abi, explode_flag, ray_hit, status};
+use soulshale_abi::worlds::raytrace_flag;
+use soulshale_abi::worlds::{BorderInfo, RayHit, explode_flag, ray_hit};
+use soulshale_abi::{self as abi, status};
 use soulshale_base::{Aabb, BlockPos, Vec3};
 use soulshale_config::GameMode;
 use soulshale_game::level::Level;
@@ -23,10 +24,10 @@ use super::PluginWorld;
 
 type Result<T> = std::result::Result<T, i32>;
 
-pub(super) fn border(w: &impl ReadWorld) -> Result<abi::BorderInfo> {
+pub(super) fn border(w: &impl ReadWorld) -> Result<BorderInfo> {
     let border = &w.level()?.border;
-    Ok(abi::BorderInfo {
-        size: abi::size_of::<abi::BorderInfo>(),
+    Ok(BorderInfo {
+        size: abi::size_of::<BorderInfo>(),
         center_x: border.center_x(),
         center_z: border.center_z(),
         diameter: border.size(),
@@ -42,7 +43,7 @@ pub(super) fn border(w: &impl ReadWorld) -> Result<abi::BorderInfo> {
 /// `/worldborder center`, `set`, `damage`, `warning` at once: what changed is applied and the
 /// world's players are told as the border's listeners tell them. Values outside the command's
 /// ranges are [`status::INVALID_ARGUMENT`].
-pub(super) fn set_border(w: &mut PluginWorld<'_>, b: &abi::BorderInfo) -> Result<()> {
+pub(super) fn set_border(w: &mut PluginWorld<'_>, b: &BorderInfo) -> Result<()> {
     let size_ok = |v: f64| (1.0..=MAX_SIZE).contains(&v);
     let center_ok = |v: f64| v.abs() <= MAX_CENTER_COORDINATE;
     let non_negative = |v: f64| v.is_finite() && v >= 0.0;
@@ -425,7 +426,7 @@ pub(super) fn raytrace(
     [tx, ty, tz]: [f64; 3],
     flags: u32,
     ignore: Option<u128>,
-) -> Result<abi::RayHit> {
+) -> Result<RayHit> {
     let level = w.level()?;
     let (from, to) = (Vec3::new(fx, fy, fz), Vec3::new(tx, ty, tz));
     let blocks = flags & raytrace_flag::BLOCKS != 0;
@@ -435,8 +436,8 @@ pub(super) fn raytrace(
         y: v.y,
         z: v.z,
     };
-    let mut hit = abi::RayHit {
-        size: abi::size_of::<abi::RayHit>(),
+    let mut hit = RayHit {
+        size: abi::size_of::<RayHit>(),
         kind: ray_hit::MISS,
         pos: vec(to),
         block: abi::BlockPos { x: 0, y: 0, z: 0 },

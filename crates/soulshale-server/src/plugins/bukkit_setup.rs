@@ -28,8 +28,34 @@ pub(crate) const LAYER_ID: &str = "bukkit";
 const PREVIOUS_LAYER: &str = ".cache/bukkit-previous";
 /// Where the layer releases are published.
 const RELEASES: &str = "https://github.com/hthoene/soulshale-bukkit/releases";
-/// Oldest Java release the layer runs on (an operator's Java of at least this is used as it is).
-const JAVA: u32 = 25;
+/// Oldest Java release the pinned layer runs on (an operator's Java of at least this is used as
+/// it is): the pin's `java` line, which carries `java` of the layer's plugin.toml.
+const JAVA: u32 = pinned_java(PINS.as_bytes());
+const _: () = assert!(JAVA > 0, "bukkit-layer.txt has no line `java <release>`");
+
+/// The release of the first line `java <release>` in `pins`; 0 without one.
+const fn pinned_java(pins: &[u8]) -> u32 {
+    let mut rest = pins;
+    let mut line_start = true;
+    while let [first, tail @ ..] = rest {
+        if line_start && let [b'j', b'a', b'v', b'a', b' ', digits @ ..] = rest {
+            return leading_number(digits);
+        }
+        line_start = *first == b'\n';
+        rest = tail;
+    }
+    0
+}
+
+/// The decimal number at the start of `digits` (0 without one).
+const fn leading_number(mut digits: &[u8]) -> u32 {
+    let mut n = 0u32;
+    while let [digit @ b'0'..=b'9', tail @ ..] = digits {
+        n = n.saturating_mul(10).saturating_add((*digit - b'0') as u32);
+        digits = tail;
+    }
+    n
+}
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -594,6 +620,26 @@ fn version_numbers(version: &str) -> Vec<u64> {
 
 /// Whether the layer's `config.toml` sets `jvm.java-home`.
 fn configured_java_home(layer: &Path) -> bool {
+    configured_java_home_path(layer).is_some()
+}
+
+/// The `java` binary of the runtime installed for the layer in `plugins/bukkit/` (its
+/// `jvm.java-home` or `runtime/`), else of `$JAVA_HOME` or the `PATH`; `None` without one.
+/// Never downloads one.
+pub(crate) fn java_binary(plugins: &Path) -> Option<PathBuf> {
+    let layer = plugins.join("bukkit");
+    configured_java_home_path(&layer)
+        .or_else(|| runtime_home(&layer.join("runtime")))
+        .map(|home| {
+            home.join("bin")
+                .join(format!("java{}", std::env::consts::EXE_SUFFIX))
+        })
+        .filter(|java| java.is_file())
+        .or_else(soulshale_base::jmath::JavaMath::find_java)
+}
+
+/// The `jvm.java-home` the layer's `config.toml` sets, if any.
+fn configured_java_home_path(layer: &Path) -> Option<PathBuf> {
     fs::read_to_string(layer.join("config.toml"))
         .ok()
         .and_then(|text| text.parse::<soulshale_config::toml::Table>().ok())
@@ -602,9 +648,9 @@ fn configured_java_home(layer: &Path) -> bool {
                 .get("jvm")?
                 .get("java-home")?
                 .as_str()
-                .map(str::to_owned)
+                .map(PathBuf::from)
         })
-        .is_some_and(|home| !home.is_empty())
+        .filter(|home| !home.as_os_str().is_empty())
 }
 
 /// Whether `home` is a Java home with `libjvm` (`bin/server/jvm.dll` on Windows) of at least
@@ -769,6 +815,25 @@ fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_layer_pin_names_its_java_release() {
+        assert_eq!(pinned_java(b"# java 99\nversion 1.2.3\njava 27\n"), 27);
+        assert_eq!(pinned_java(b"version 1.2.3\n"), 0);
+    }
+
+    /// Every pinned runtime is new enough for the pinned layer.
+    #[test]
+    fn every_runtime_pin_runs_the_layer() {
+        for line in RUNTIME_PINS.lines().filter(|l| l.starts_with("version ")) {
+            let version = line.trim_start_matches("version ");
+            let feature = version_numbers(version).first().copied().unwrap_or(0);
+            assert!(
+                feature >= u64::from(JAVA),
+                "Java {version} is older than Java {JAVA}"
+            );
+        }
+    }
 
     #[test]
     fn pins_parse() {

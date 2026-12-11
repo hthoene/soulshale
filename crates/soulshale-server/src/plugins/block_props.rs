@@ -3,12 +3,12 @@
 //! blocked, and the Paper state of furnaces, campfires, brewing stands, sculk sensors and
 //! creaking hearts.
 
-use soulshale_abi::v2::blocks::block_prop;
-use soulshale_abi::v2::{BlockPos, Uuid, Value, value_tag};
+use soulshale_abi::blocks::block_prop;
+use soulshale_abi::{BlockPos, Uuid, Value, value_tag};
 use soulshale_game::block::{brewing, campfire, creaking_heart, furnace};
 use soulshale_game::level::{BlockEntity, Level};
 use soulshale_nbt::Tag;
-use soulshale_plugin_host::v2::{Error, Result};
+use soulshale_plugin_host::api::{Error, Result};
 
 use super::entity_gaps::{boolean, flag, float, int, uuid, whole};
 use super::{PluginWorld, ReadWorld};

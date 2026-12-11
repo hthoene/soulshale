@@ -80,7 +80,7 @@ impl EffectHost for PlayerHost<'_, '_, '_> {
     fn wants_effect_changes(&self) -> bool {
         self.env
             .hooks
-            .wants(soulshale_abi::v2::events::event::ENTITY_POTION_EFFECT)
+            .wants(soulshale_abi::events::event::ENTITY_POTION_EFFECT)
     }
     fn effect_tick(&mut self, effect: MobEffect, amplifier: i32) -> bool {
         let uuid = self.entity.as_ref().uuid();
@@ -283,13 +283,12 @@ impl EffectHost for MobHost<'_, '_, '_> {
     fn wants_effect_changes(&self) -> bool {
         self.t
             .ents
-            .hooks_for(soulshale_abi::v2::events::event::ENTITY_POTION_EFFECT)
+            .hooks_for(soulshale_abi::events::event::ENTITY_POTION_EFFECT)
             .is_some()
     }
     fn effect_tick(&mut self, effect: MobEffect, amplifier: i32) -> bool {
         let ents = &*self.t.ents;
-        let Some(hooks) = ents.hooks_for(soulshale_abi::v2::events::event::ENTITY_EFFECT_TICK)
-        else {
+        let Some(hooks) = ents.hooks_for(soulshale_abi::events::event::ENTITY_EFFECT_TICK) else {
             return true;
         };
         let Some(e) = ents.store.get(self.t.id) else {
@@ -310,8 +309,7 @@ impl EffectHost for MobHost<'_, '_, '_> {
         source: Option<EntityId>,
     ) -> active::EffectVerdict {
         let ents = &*self.t.ents;
-        let Some(hooks) = ents.hooks_for(soulshale_abi::v2::events::event::ENTITY_POTION_EFFECT)
-        else {
+        let Some(hooks) = ents.hooks_for(soulshale_abi::events::event::ENTITY_POTION_EFFECT) else {
             return active::EffectVerdict::Go { replace: true };
         };
         let Some(e) = ents.store.get(self.t.id) else {
@@ -1125,7 +1123,7 @@ pub fn on_mob_killed(t: &mut Tick<'_, '_>) {
                         },
                         slime,
                     );
-                    t.spawned(id, soulshale_abi::spawn_reason::TRIGGERED, 0);
+                    t.spawned(id, soulshale_abi::events::spawn_reason::TRIGGERED, 0);
                 }
             }
             MobEffect::WEAVING if t.env.rules.bool(crate::survival::rules::Rule::MOB_GRIEFING) => {
@@ -1208,7 +1206,7 @@ pub fn player_death_effects(level: &mut Level, id: EntityId, cramming: i32) {
                         },
                         slime,
                     );
-                    level.spawned(slime_id, soulshale_abi::spawn_reason::TRIGGERED, 0);
+                    level.spawned(slime_id, soulshale_abi::events::spawn_reason::TRIGGERED, 0);
                 }
             }
             MobEffect::WEAVING => {
@@ -1348,7 +1346,8 @@ pub fn on_hurt(
             (look.y as f32) * 0.3 * 1.5,
             (look.z as f32) * 0.3,
         );
-        let (sin, cos) = angle.sin_cos();
+        let sin = soulshale_base::jmath::sin(f64::from(angle)) as f32;
+        let cos = crate::crossbow::cos_from_sin(sin, angle);
         // JOML `rotateY`: x' = cos*x + sin*z, z' = -sin*x + cos*z.
         let velocity = Vec3::new(
             f64::from(cos * x + sin * z),

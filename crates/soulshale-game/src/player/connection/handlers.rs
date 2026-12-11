@@ -63,7 +63,7 @@ impl Connection {
                     && !super::super::player_event(
                         play.hooks,
                         play.hook_world(),
-                        soulshale_abi::event::PLAYER_SWAP_HANDS,
+                        soulshale_abi::events::event::PLAYER_SWAP_HANDS,
                         play.actor.uuid,
                         |e| {
                             e.item = crate::hooks::item_snbt(play.inventory.selected_item());

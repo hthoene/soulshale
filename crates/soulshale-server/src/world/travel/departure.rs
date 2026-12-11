@@ -43,7 +43,7 @@ impl ServerWorld {
         }
     }
 
-    /// The plugins' portal event (`soulshale_abi::event::ENTITY_PORTAL`) of `id` about to go
+    /// The plugins' portal event (`soulshale_abi::events::event::ENTITY_PORTAL`) of `id` about to go
     /// through `kind` into `target` by `route`: `None` when a plugin cancelled it, else the
     /// world and route, which a handler may point elsewhere, also into another world (the exit
     /// portal search starts there, or the entity lands there). Without listeners one branch.
@@ -55,7 +55,10 @@ impl ServerWorld {
         target: WorldId,
         route: Route,
     ) -> Option<(WorldId, Route)> {
-        let Some(hooks) = self.level.hooks_for(soulshale_abi::event::ENTITY_PORTAL) else {
+        let Some(hooks) = self
+            .level
+            .hooks_for(soulshale_abi::events::event::ENTITY_PORTAL)
+        else {
             return Some((target, route));
         };
         let entity = self.level.entities.store.get(id)?;
@@ -73,9 +76,9 @@ impl ServerWorld {
             _ => return Some((target, route)),
         };
         let code = match kind {
-            PortalKind::Nether => soulshale_abi::portal_kind::NETHER,
-            PortalKind::End => soulshale_abi::portal_kind::END,
-            PortalKind::Gateway => soulshale_abi::portal_kind::END_GATEWAY,
+            PortalKind::Nether => soulshale_abi::events::portal_kind::NETHER,
+            PortalKind::End => soulshale_abi::events::portal_kind::END,
+            PortalKind::Gateway => soulshale_abi::events::portal_kind::END_GATEWAY,
         };
         let mut ev = soulshale_game::hooks::Event {
             entity: entity.uuid(),
@@ -86,7 +89,7 @@ impl ServerWorld {
                 world: (target != self.id).then_some(u32::from(target.0)),
                 ..soulshale_game::hooks::Place::at(to)
             },
-            ..soulshale_game::hooks::Event::new(soulshale_abi::event::ENTITY_PORTAL)
+            ..soulshale_game::hooks::Event::new(soulshale_abi::events::event::ENTITY_PORTAL)
         };
         hooks.event(soulshale_game::hooks::HookWorld::of(&self.level), &mut ev);
         if ev.cancelled {
@@ -472,14 +475,14 @@ impl ServerWorld {
             };
             if self
                 .level
-                .spawned(p, soulshale_abi::spawn_reason::DIMENSION_TRAVEL, 0)
+                .spawned(p, soulshale_abi::events::spawn_reason::DIMENSION_TRAVEL, 0)
             {
                 arrived.push(p);
             }
         }
         let placed = self.level.load_travelled_entity(nbt).filter(|&id| {
             self.level
-                .spawned(id, soulshale_abi::spawn_reason::DIMENSION_TRAVEL, 0)
+                .spawned(id, soulshale_abi::events::spawn_reason::DIMENSION_TRAVEL, 0)
         });
         let Some(id) = placed else {
             for rider in riders {
@@ -625,7 +628,9 @@ impl ServerWorld {
         if entity.kind() == soulshale_data::entity::ids::PLAYER {
             let (mut target, mut pos, mut y_rot, mut x_rot) = (target, pos, y_rot, x_rot);
             if let Some(cause) = cause
-                && let Some(hooks) = self.level.hooks_for(soulshale_abi::event::PLAYER_TELEPORT)
+                && let Some(hooks) = self
+                    .level
+                    .hooks_for(soulshale_abi::events::event::PLAYER_TELEPORT)
             {
                 let to = soulshale_game::hooks::Place {
                     world: (target != self.id).then_some(u32::from(target.0)),
@@ -715,7 +720,7 @@ impl ServerWorld {
         if level.load_entity(nbt) {
             // The entity just loaded is the last one.
             if let Some(id) = level.entities.store.last_row() {
-                level.spawned(id, soulshale_abi::spawn_reason::DIMENSION_TRAVEL, 0);
+                level.spawned(id, soulshale_abi::events::spawn_reason::DIMENSION_TRAVEL, 0);
             }
         }
     }

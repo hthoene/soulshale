@@ -27,7 +27,8 @@ fn conductor(level: &Level, pos: BlockPos) -> bool {
 /// stays as it is).
 fn set_resting(t: &mut Tick<'_, '_>, on: bool) -> bool {
     if st(t.mob_ref()).resting != on {
-        if !crate::gameplay_actions::allowed(
+        if !crate::gameplay_actions::allowed_split(
+            t.level,
             t.ents,
             crate::gameplay_actions::action::BAT_TOGGLE_SLEEP,
             t.id,

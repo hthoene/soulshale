@@ -2,7 +2,7 @@
 //! growing plant heads (kelp, vines), cocoa, nether wart, sweet berries, saplings, farmland
 //! and budding amethyst (`CropBlock`, `StemBlock`, `SugarCaneBlock`, …).
 
-use soulshale_abi::event::{BLOCK_FADE, BLOCK_GROW, BLOCK_SPREAD};
+use soulshale_abi::events::event::{BLOCK_FADE, BLOCK_GROW, BLOCK_SPREAD};
 use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction};
 use soulshale_data::block::{BlockId, BlockState, ids};
@@ -424,7 +424,7 @@ pub(super) fn farmland_random_tick(level: &mut Level, state: BlockState, pos: Bl
         if moisture > 0 {
             super::hook_events::set_block(
                 level,
-                soulshale_abi::host_slot::MOISTURE_CHANGE,
+                soulshale_abi::events::event::MOISTURE_CHANGE,
                 pos,
                 state.set_int("moisture", moisture - 1),
                 update::CLIENTS,
@@ -438,7 +438,7 @@ pub(super) fn farmland_random_tick(level: &mut Level, state: BlockState, pos: Bl
     } else if moisture < 7 {
         super::hook_events::set_block(
             level,
-            soulshale_abi::host_slot::MOISTURE_CHANGE,
+            soulshale_abi::events::event::MOISTURE_CHANGE,
             pos,
             state.set_int("moisture", 7),
             update::CLIENTS,

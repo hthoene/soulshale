@@ -152,8 +152,9 @@ pub struct TerrainJob {
 }
 
 /// Most chunks of a world whose blocks are dense at once (between the terrain stage and full,
-/// up to 8 KiB per section that is not only air); further chunks keep paletted blocks.
-const DENSE_CHUNKS: usize = 256;
+/// up to 8 KiB per section that is not only air); further chunks keep paletted blocks. A small
+/// memory limit lowers it ([`TerrainGenerator::limit_dense_chunks`]).
+pub const DENSE_CHUNKS: usize = 256;
 
 /// Vanilla's `NoiseBasedChunkGenerator` with its `RandomState` for one dimension and seed.
 #[derive(Debug)]
@@ -517,6 +518,14 @@ impl TerrainGenerator {
     /// The structure template cache of this generator.
     pub fn templates(&self) -> &Arc<StructureTemplateManager> {
         &self.templates
+    }
+
+    /// Lets at most `limit` chunks be dense at once ([`DENSE_CHUNKS`]; a lower
+    /// `SOULSHALE_DENSE_CHUNKS` stays). Before the first chunk generates.
+    pub fn limit_dense_chunks(&mut self, limit: usize) {
+        if limit < self.dense_pool.limit() {
+            self.dense_pool = DensePool::new(limit);
+        }
     }
 
     /// The parsed features and their global order.

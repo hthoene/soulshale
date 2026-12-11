@@ -310,8 +310,8 @@ impl Entities {
         }
     }
 
-    /// `addFreshEntity`'s spawn event (`soulshale_abi::event::ENTITY_SPAWN`) of an entity just
-    /// added with a reason of `soulshale_abi::spawn_reason`; `parent` is the parent or spawner
+    /// `addFreshEntity`'s spawn event (`soulshale_abi::events::event::ENTITY_SPAWN`) of an entity just
+    /// added with a reason of `soulshale_abi::events::spawn_reason`; `parent` is the parent or spawner
     /// entity (0 for none). `level` is the level these entities were taken out of (plugins
     /// read its blocks and chunks); use [`crate::level::Level::spawned`] while they are in it.
     /// A cancelled spawn removes the entity again (it was never sent to a client). Returns
@@ -352,7 +352,7 @@ impl Entities {
         reason: u32,
         parent: u128,
     ) -> bool {
-        let Some(hooks) = self.hooks_for(soulshale_abi::event::ENTITY_SPAWN) else {
+        let Some(hooks) = self.hooks_for(soulshale_abi::events::event::ENTITY_SPAWN) else {
             return true;
         };
         let Some(e) = self.store.get(id) else {
@@ -368,15 +368,15 @@ impl Entities {
             cause: reason,
             other: parent,
             to: crate::hooks::Place::looking(e.pos(), r.y_rot, r.x_rot),
-            ..crate::hooks::Event::new(soulshale_abi::event::ENTITY_SPAWN)
+            ..crate::hooks::Event::new(soulshale_abi::events::event::ENTITY_SPAWN)
         };
         hooks.event(world, &mut ev);
         !ev.cancelled
     }
 
     /// A projectile just added by `shooter` (`Projectile.spawnProjectile`): the spawn event
-    /// (`soulshale_abi::spawn_reason::DEFAULT`), then the launch event
-    /// (`soulshale_abi::event::PROJECTILE_LAUNCH`); `level` as in [`Self::spawned`]. Either
+    /// (`soulshale_abi::events::spawn_reason::DEFAULT`), then the launch event
+    /// (`soulshale_abi::events::event::PROJECTILE_LAUNCH`); `level` as in [`Self::spawned`]. Either
     /// cancelled removes the projectile again. Returns whether it stays. Without listeners two
     /// branches.
     pub fn launched(
@@ -388,10 +388,15 @@ impl Entities {
         let shooter = shooter
             .and_then(|s| self.store.get(s))
             .map_or(0, |e| e.uuid());
-        if !self.spawned(level, id, soulshale_abi::spawn_reason::DEFAULT, shooter) {
+        if !self.spawned(
+            level,
+            id,
+            soulshale_abi::events::spawn_reason::DEFAULT,
+            shooter,
+        ) {
             return false;
         }
-        let Some(hooks) = self.hooks_for(soulshale_abi::event::PROJECTILE_LAUNCH) else {
+        let Some(hooks) = self.hooks_for(soulshale_abi::events::event::PROJECTILE_LAUNCH) else {
             return true;
         };
         let Some(e) = self.store.get(id) else {
@@ -402,7 +407,7 @@ impl Entities {
             entity_type: e.kind().name().to_owned(),
             other: shooter,
             to: crate::hooks::Place::at(e.pos()),
-            ..crate::hooks::Event::new(soulshale_abi::event::PROJECTILE_LAUNCH)
+            ..crate::hooks::Event::new(soulshale_abi::events::event::PROJECTILE_LAUNCH)
         };
         let world = crate::hooks::HookWorld {
             level,
@@ -418,9 +423,9 @@ impl Entities {
         true
     }
 
-    /// The transform event (`soulshale_abi::event::ENTITY_TRANSFORM`, `convertTo`) of `id`
+    /// The transform event (`soulshale_abi::events::event::ENTITY_TRANSFORM`, `convertTo`) of `id`
     /// about to become an entity of `into` with the UUID `new_uuid`, for a reason of
-    /// `soulshale_abi::transform_reason`. Returns whether it may (`false`: it stays as it is).
+    /// `soulshale_abi::events::transform_reason`. Returns whether it may (`false`: it stays as it is).
     /// Without listeners one branch.
     pub fn transforming(
         &self,
@@ -429,7 +434,7 @@ impl Entities {
         new_uuid: u128,
         reason: u32,
     ) -> bool {
-        let Some(hooks) = self.hooks_for(soulshale_abi::event::ENTITY_TRANSFORM) else {
+        let Some(hooks) = self.hooks_for(soulshale_abi::events::event::ENTITY_TRANSFORM) else {
             return true;
         };
         let Some(e) = self.store.get(id) else {
@@ -441,7 +446,7 @@ impl Entities {
             key: into.name().to_owned(),
             other: new_uuid,
             cause: reason,
-            ..crate::hooks::Event::new(soulshale_abi::event::ENTITY_TRANSFORM)
+            ..crate::hooks::Event::new(soulshale_abi::events::event::ENTITY_TRANSFORM)
         };
         hooks.event(crate::hooks::HookWorld::entities(self), &mut ev);
         !ev.cancelled

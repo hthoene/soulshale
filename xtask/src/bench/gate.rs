@@ -68,19 +68,26 @@ impl Limits {
 }
 
 /// `cargo xtask bench gate <results.json> [--baseline <latest.json>] [--steps <done.txt>]
-/// [--present-only]`: checks a finished run against the last published one and prints the
-/// verdict; fails when the run is not normal.
+/// [--present-only | --scenarios <a,b,..>]`: checks a finished run against the last published
+/// one and prints the verdict; fails when the run is not normal. `--scenarios`: the run measured
+/// only these (one night's sections of the series, #896); each of them must be in it and is
+/// judged against its own last published values, the others are not judged.
 pub(super) fn gate(root: &Path, args: &[&str]) -> Result<()> {
     let mut run_path = None;
     let mut baseline_path = root.join(RESULTS).join("latest.json");
     let mut steps_path = None;
     let mut present_only = false;
+    let mut only: Option<Vec<&str>> = None;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match *arg {
             "--baseline" => baseline_path = it.next().ok_or("--baseline needs a file")?.into(),
             "--steps" => steps_path = Some(*it.next().ok_or("--steps needs a file")?),
             "--present-only" => present_only = true,
+            "--scenarios" => {
+                let list = it.next().ok_or("--scenarios needs a list")?;
+                only = Some(list.split(',').filter(|s| !s.is_empty()).collect());
+            }
             file if run_path.is_none() && !file.starts_with("--") => run_path = Some(file),
             _ => return Err(crate::USAGE.to_owned()),
         }
@@ -91,7 +98,21 @@ pub(super) fn gate(root: &Path, args: &[&str]) -> Result<()> {
         Some(p) => std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?,
         None => String::new(),
     };
-    let findings = check(&limits(root)?, &run, &baseline, &steps, present_only);
+    if let Some(only) = &only
+        && let Some(unknown) = only
+            .iter()
+            .find(|n| !SCENARIOS.iter().any(|s| s.name == **n))
+    {
+        return Err(format!("--scenarios: unknown scenario `{unknown}`"));
+    }
+    let findings = check(
+        &limits(root)?,
+        &run,
+        &baseline,
+        &steps,
+        present_only,
+        only.as_deref(),
+    );
     if findings.is_empty() {
         println!(
             "gate: normal (run {} against the published run {})",
@@ -120,6 +141,7 @@ fn check(
     baseline: &Value,
     steps: &str,
     present_only: bool,
+    only: Option<&[&str]>,
 ) -> Vec<String> {
     let mut findings = Vec::new();
     if run["dirty"] == true {
@@ -145,6 +167,9 @@ fn check(
     }
     for scenario in SCENARIOS {
         let name = scenario.name;
+        if only.is_some_and(|o| !o.contains(&name)) {
+            continue;
+        }
         let Some(results) = run["scenarios"][name]["results"].as_object() else {
             if !present_only {
                 findings.push(format!("{name}: not in the run"));
@@ -160,6 +185,19 @@ fn check(
         }
     }
     findings
+}
+
+/// A published result of a Soulshale profile variant other than vanilla whose rule profile was
+/// not checked at its start: such runs may have measured the vanilla profile under the variant's
+/// name (a leftover `SOULSHALE_PROFILE` of a load test overrode the profile), so their values
+/// are no base for the band.
+fn unchecked_profile(server: &str, old: &Value) -> bool {
+    match super::servers::target_of(server) {
+        Ok((crate::loadtest::Target::Soulshale, Some(profile))) if profile != "vanilla" => {
+            old["profile"].as_str() != Some(profile)
+        }
+        _ => false,
+    }
 }
 
 /// The findings of one server's result in one scenario.
@@ -214,7 +252,10 @@ fn result(
         findings.push(format!("{at}: {} bot logins failed", failed_bots(r)));
     }
     let new = r["headline"].as_f64();
-    match (new, old["headline"].as_f64()) {
+    let base = old["headline"]
+        .as_f64()
+        .filter(|_| !unchecked_profile(server, old));
+    match (new, base) {
         (Some(new), Some(old)) if old != 0.0 => {
             let change = (new - old) / old.abs() * 100.0;
             let band = limits.band(name);

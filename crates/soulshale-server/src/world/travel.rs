@@ -254,10 +254,13 @@ impl ServerWorld {
         true
     }
 
-    /// The plugins' portal event (`soulshale_abi::event::ENTITY_PORTAL`) of an entity about to
+    /// The plugins' portal event (`soulshale_abi::events::event::ENTITY_PORTAL`) of an entity about to
     /// go through an End gateway to `exit`.
     fn gateway_event(&self, id: EntityId, exit: BlockPos) -> GatewayExit {
-        let Some(hooks) = self.level.hooks_for(soulshale_abi::event::ENTITY_PORTAL) else {
+        let Some(hooks) = self
+            .level
+            .hooks_for(soulshale_abi::events::event::ENTITY_PORTAL)
+        else {
             return GatewayExit::Exit;
         };
         let Some(entity) = self.level.entities.store.get(id) else {
@@ -272,10 +275,10 @@ impl ServerWorld {
         let mut ev = soulshale_game::hooks::Event {
             entity: entity.uuid(),
             entity_type: entity.kind().name().to_owned(),
-            cause: soulshale_abi::portal_kind::END_GATEWAY,
+            cause: soulshale_abi::events::portal_kind::END_GATEWAY,
             from: soulshale_game::hooks::Place::looking(entity.pos(), rot.y_rot, rot.x_rot),
             to: soulshale_game::hooks::Place::at(to),
-            ..soulshale_game::hooks::Event::new(soulshale_abi::event::ENTITY_PORTAL)
+            ..soulshale_game::hooks::Event::new(soulshale_abi::events::event::ENTITY_PORTAL)
         };
         hooks.event(soulshale_game::hooks::HookWorld::of(&self.level), &mut ev);
         let new = ev.to.vec();
@@ -295,7 +298,9 @@ impl ServerWorld {
     /// plugin sent it, `elsewhere`), players keeping velocity and rotation, then
     /// `PLACE_PORTAL_TICKET`.
     fn teleport_through_gateway(&mut self, id: EntityId, exit: BlockPos, elsewhere: Option<Vec3>) {
-        let hooks = self.level.hooks_for(soulshale_abi::event::PLAYER_TELEPORT);
+        let hooks = self
+            .level
+            .hooks_for(soulshale_abi::events::event::PLAYER_TELEPORT);
         let pos = if self.level.entities.player(id).is_some() {
             let mut pos = elsewhere.unwrap_or(Vec3::new(
                 f64::from(exit.x) + 0.5,
@@ -314,7 +319,7 @@ impl ServerWorld {
                     Some(hooks),
                     soulshale_game::hooks::HookWorld::of(&self.level),
                     id,
-                    soulshale_abi::teleport_cause::END_GATEWAY,
+                    soulshale_abi::events::teleport_cause::END_GATEWAY,
                     to,
                 ) else {
                     return;
@@ -376,7 +381,9 @@ impl ServerWorld {
         // Bukkit's `PlayerTeleportEvent` (`ENDER_PEARL`): cancelled, the owner stays; a
         // handler may move the landing within the pearl's world.
         let mut arrival = arrival;
-        if let Some(hooks) = self.level.hooks_for(soulshale_abi::event::PLAYER_TELEPORT)
+        if let Some(hooks) = self
+            .level
+            .hooks_for(soulshale_abi::events::event::PLAYER_TELEPORT)
             && let Some(rot) = self.level.entities.store.get(id).map(|e| e.rot())
         {
             let to = soulshale_game::hooks::Place {
@@ -388,7 +395,7 @@ impl ServerWorld {
                 Some(hooks),
                 soulshale_game::hooks::HookWorld::of(&self.level),
                 id,
-                soulshale_abi::teleport_cause::ENDER_PEARL,
+                soulshale_abi::events::teleport_cause::ENDER_PEARL,
                 to,
             ) else {
                 return;

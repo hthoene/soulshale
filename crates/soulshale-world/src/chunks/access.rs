@@ -123,6 +123,38 @@ impl Chunks {
             .block((pos.x & 15) as u32, pos.y, (pos.z & 15) as u32)
     }
 
+    /// [`Chunks::accessible_block`] of all 4096 blocks of a section, in section index order
+    /// `(y * 16 + z) * 16 + x`, with one map lookup: `false` (nothing written) if the chunk is
+    /// not accessible or the section is outside the chunk's height.
+    pub fn accessible_section(
+        &self,
+        chunk_pos: ChunkPos,
+        section_y: i32,
+        out: &mut [u16; 4096],
+    ) -> bool {
+        let Some(holder) = self.holders.get(&chunk_pos) else {
+            return false;
+        };
+        if !holder.accessible {
+            return false;
+        }
+        let Some(chunk) = holder.chunk.as_ref().filter(|_| holder.is_full()) else {
+            return false;
+        };
+        let index = usize::try_from(section_y - (chunk.chunk.min_y() >> 4))
+            .ok()
+            .filter(|&i| i < chunk.chunk.section_count());
+        let Some(index) = index else {
+            return false;
+        };
+        if holder.level <= FULL_LEVEL {
+            self.holders.stamp(holder);
+            self.note_read(chunk_pos);
+        }
+        chunk.chunk.section_blocks(index).copy_to(out);
+        true
+    }
+
     /// A number that changes whenever a chunk, a block or a chunk's level may have changed:
     /// reads of the full chunks give the same answers while it stays the same. Work done
     /// ahead against the blocks stays valid as long as it is unchanged.

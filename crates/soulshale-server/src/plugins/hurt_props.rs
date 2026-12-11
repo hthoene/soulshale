@@ -5,8 +5,8 @@
 //! `getUnsaturatedRegenRate`, `getStarvationRate`) and `VISIBLE_BY_DEFAULT`
 //! (`Entity.isVisibleByDefault`).
 
+use soulshale_abi::entities::prop;
 use soulshale_abi::status;
-use soulshale_abi::v2::entities::prop;
 use soulshale_game::entities::Entities;
 use soulshale_world::entity::{EntityFlags, EntityId};
 
@@ -176,10 +176,10 @@ pub(super) fn damage(
     w: &mut PluginWorld<'_>,
     entity: u128,
     amount: f32,
-    spec: &soulshale_abi::v2::entities::DamageSpec,
-) -> soulshale_plugin_host::v2::Result<bool> {
-    use soulshale_plugin_host::v2::{Error, keys};
-    if (spec.size as usize) < size_of::<soulshale_abi::v2::entities::DamageSpec>() {
+    spec: &soulshale_abi::entities::DamageSpec,
+) -> soulshale_plugin_host::api::Result<bool> {
+    use soulshale_plugin_host::api::{Error, keys};
+    if (spec.size as usize) < size_of::<soulshale_abi::entities::DamageSpec>() {
         return Err(Error::invalid("the damage record is too small"));
     }
     let position =
@@ -198,19 +198,16 @@ pub(super) fn damage(
             .ok_or_else(|| Error::not_found(format!("no damage type {name}")))?,
     };
     let entities = w.0.entities();
-    let find =
-        |uuid: soulshale_abi::v2::Uuid| -> soulshale_plugin_host::v2::Result<Option<EntityId>> {
-            if uuid.is_nil() {
-                return Ok(None);
-            }
-            entities
-                .store
-                .by_uuid(uuid.to_u128())
-                .map(Some)
-                .ok_or_else(|| {
-                    Error::not_found("the causing or direct entity is not in this world")
-                })
-        };
+    let find = |uuid: soulshale_abi::Uuid| -> soulshale_plugin_host::api::Result<Option<EntityId>> {
+        if uuid.is_nil() {
+            return Ok(None);
+        }
+        entities
+            .store
+            .by_uuid(uuid.to_u128())
+            .map(Some)
+            .ok_or_else(|| Error::not_found("the causing or direct entity is not in this world"))
+    };
     let target = entities
         .store
         .by_uuid(entity)

@@ -90,8 +90,29 @@ const GROUPS: &[Group] = &[
     },
 ];
 
+/// The groups of `--small`: a few players on a small survival server.
+const SMALL_GROUPS: &[Group] = &[
+    Group {
+        name: "explorers",
+        prefix: "ex",
+        bots: 1,
+        movement: "straight:sprint:90",
+        view_distance: 10,
+    },
+    Group {
+        name: "survival",
+        prefix: "sv",
+        bots: 2,
+        movement: "survival",
+        view_distance: 8,
+    },
+];
+
 struct Options {
     minutes: f64,
+    /// A small survival server (`--small`): one explorer and two survival players, no farm
+    /// and no redstone (#852: 128-256 MiB machines).
+    small: bool,
     binary: Option<PathBuf>,
     /// A directory with `soulshale` and `loadbot`: nothing is built, results go below it.
     prebuilt: Option<PathBuf>,
@@ -105,6 +126,7 @@ struct Options {
 fn parse(args: &[&str]) -> Result<Options> {
     let mut o = Options {
         minutes: 20.0,
+        small: false,
         binary: None,
         prebuilt: None,
         profile: "release-fast",
@@ -122,6 +144,7 @@ fn parse(args: &[&str]) -> Result<Options> {
             "--binary" => o.binary = Some(PathBuf::from(value()?)),
             "--prebuilt" => o.prebuilt = Some(PathBuf::from(value()?)),
             "--release" => o.profile = "release",
+            "--small" => o.small = true,
             "--cpu" => o.cpu = Some(value()?.parse().map_err(|e| bad(&e))?),
             "--memory-mib" => o.memory_mib = value()?.parse().map_err(|e| bad(&e))?,
             "--port" => o.port = value()?.parse().map_err(|e| bad(&e))?,
@@ -240,7 +263,9 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         std::thread::spawn(move || read_server(stream, &log, start, &data));
     }
     let console = server.stdin.take().ok_or("no server input")?;
+    let groups = if o.small { SMALL_GROUPS } else { GROUPS };
     let mut run = Run {
+        groups,
         server,
         console,
         pid: None,
@@ -263,7 +288,8 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         "profile": o.profile,
         "binary": o.binary.as_ref().map(|b| b.display().to_string()),
         "rules": o.rules.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>(),
-        "groups": GROUPS.iter().map(|g| json!({
+        "small": o.small,
+        "groups": groups.iter().map(|g| json!({
             "name": g.name, "bots": g.bots, "movement": g.movement,
             "view_distance": g.view_distance,
         })).collect::<Vec<_>>(),
@@ -418,6 +444,7 @@ struct Bots {
 }
 
 struct Run {
+    groups: &'static [Group],
     server: Child,
     console: ChildStdin,
     /// The server process itself (the child may be a wrapper).
@@ -484,7 +511,7 @@ impl Run {
         std::thread::sleep(Duration::from_secs(10));
         let idle = self.window(self.now() - 8.0, self.now());
 
-        for (i, g) in GROUPS.iter().enumerate() {
+        for (i, g) in self.groups.iter().enumerate() {
             let mut child = Command::new("taskset")
                 .args(["-c", bot_cpus])
                 .arg(loadbot)
@@ -512,39 +539,13 @@ impl Run {
             self.bots.push(Bots { child, input });
         }
         let joined = self.now();
-        while (0..GROUPS.len()).any(|i| self.online(i) < GROUPS[i].bots) {
+        while (0..self.groups.len()).any(|i| self.online(i) < self.groups[i].bots) {
             if self.now() - joined > 120.0 {
                 return Err("not all bots joined within 120 s".into());
             }
             std::thread::sleep(Duration::from_secs(1));
         }
-        let (fx, fy, fz) = FARM;
-        let (rx, ry, rz) = REDSTONE;
-        let watchers = [GROUPS.len() - 2, GROUPS.len() - 1];
-        let before = watchers.map(|g| self.counter(g, "chunks"));
-        let teleported = self.now();
-        self.console(&[
-            "give @a minecraft:dirt 64".to_owned(),
-            format!("tp fa00000 {} {} {}", fx + 32, fy + 12, fz + 32),
-            format!("tp rs00000 {} {} {}", rx + 32, ry + 12, rz + 32),
-        ])?;
-        // The terrain under the builds is generated for the watchers first (their view, about
-        // 300 chunks each): building next to chunks that are not there yet would load them
-        // synchronously, as in Vanilla.
-        while watchers
-            .iter()
-            .zip(before)
-            .any(|(&g, b)| self.counter(g, "chunks").saturating_sub(b) < WATCHER_CHUNKS)
-        {
-            if self.now() - teleported > 300.0 {
-                return Err("the watchers' chunks did not arrive within 300 s".into());
-            }
-            std::thread::sleep(Duration::from_secs(1));
-        }
-        let setup_s = self.now() - teleported;
-        let mut build = crate::bench::mobs(fx, fy, fz);
-        build.extend(crate::bench::redstone(rx, ry, rz));
-        self.console(&build)?;
+        let setup_s = self.set_up()?;
         std::thread::sleep(Duration::from_secs(10));
 
         let from = self.now();
@@ -628,13 +629,50 @@ impl Run {
             show(&result["bots"]["chunk_ms_p50"]),
             show(&result["bots"]["chunk_ms_p95"]),
         );
-        let online: u64 = (0..GROUPS.len()).map(|i| self.online(i)).sum();
-        let wanted: u64 = GROUPS.iter().map(|g| g.bots).sum();
+        let online: u64 = (0..self.groups.len()).map(|i| self.online(i)).sum();
+        let wanted: u64 = self.groups.iter().map(|g| g.bots).sum();
         if online < wanted {
             result["status"] = json!("failed");
             result["note"] = json!(format!("only {online} of {wanted} bots online at the end"));
         }
         Ok(result)
+    }
+
+    /// Supplies the players with blocks; the full run also builds the animal farm and the
+    /// redstone contraption once the watchers' terrain is there. Returns how long the watchers
+    /// waited for their terrain (0 for `--small`).
+    fn set_up(&mut self) -> Result<f64> {
+        if self.groups.len() < GROUPS.len() {
+            self.console(&["give @a minecraft:dirt 64".to_owned()])?;
+            return Ok(0.0);
+        }
+        let (fx, fy, fz) = FARM;
+        let (rx, ry, rz) = REDSTONE;
+        let watchers = [self.groups.len() - 2, self.groups.len() - 1];
+        let before = watchers.map(|g| self.counter(g, "chunks"));
+        let teleported = self.now();
+        self.console(&[
+            "give @a minecraft:dirt 64".to_owned(),
+            format!("tp fa00000 {} {} {}", fx + 32, fy + 12, fz + 32),
+            format!("tp rs00000 {} {} {}", rx + 32, ry + 12, rz + 32),
+        ])?;
+        // The terrain under the builds is generated for the watchers first (their view, about
+        // 300 chunks each): building next to chunks that are not there yet would load them
+        // synchronously, as in Vanilla.
+        while watchers
+            .iter()
+            .zip(before)
+            .any(|(&g, b)| self.counter(g, "chunks").saturating_sub(b) < WATCHER_CHUNKS)
+        {
+            if self.now() - teleported > 300.0 {
+                return Err("the watchers' chunks did not arrive within 300 s".into());
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        let mut build = crate::bench::mobs(fx, fy, fz);
+        build.extend(crate::bench::redstone(rx, ry, rz));
+        self.console(&build)?;
+        Ok(self.now() - teleported)
     }
 
     /// Server and bot metrics of the window `from`..`to` (seconds since the start).
@@ -690,7 +728,7 @@ impl Run {
         };
         // Per group the first and last report of the window: counter deltas.
         let delta = |key: &str| -> u64 {
-            (0..GROUPS.len())
+            (0..self.groups.len())
                 .map(|g| {
                     let mut it = d.bots.iter().filter(|(t, i, _)| *i == g && inside(*t));
                     let first = it.next().map_or(0, |r| r.2[key].as_u64().unwrap_or(0));
@@ -701,7 +739,7 @@ impl Run {
                 })
                 .sum()
         };
-        let online: u64 = (0..GROUPS.len())
+        let online: u64 = (0..self.groups.len())
             .map(|g| {
                 d.bots
                     .iter()

@@ -3,9 +3,9 @@
 //! a player's attack, attack strength, floating ticks, riptide spin and post effects, a mob's
 //! experience reward and daylight. Each reads or runs the game's own state and code.
 
+use soulshale_abi::entities::{ActionSpec, entity_action as action, prop};
 use soulshale_abi::status;
-use soulshale_abi::v2::entities::{ActionSpec, entity_action as action, prop};
-use soulshale_abi::v2::{Str, Value};
+use soulshale_abi::{Str, Value};
 use soulshale_base::Vec3 as GameVec3;
 use soulshale_game::entities::Entities;
 use soulshale_game::survival::combat::{CombatEntry, CombatTracker, FallLocation};

@@ -418,6 +418,7 @@ impl NetState {
         tap: Arc<soulshale_protocol::tap::PacketTap>,
         io_threads: usize,
         on_idle: Option<soulshale_net::IdleHook>,
+        tick_gate: Option<Arc<soulshale_net::TickGate>>,
         handed: Option<soulshale_net::handover::Package>,
     ) -> Result<NetState, StartError> {
         let p = &config.properties;
@@ -511,6 +512,7 @@ impl NetState {
             },
             tap,
             on_idle,
+            tick_gate,
             ..NetConfig::default()
         };
         warn_unprotected_bungee(&net);

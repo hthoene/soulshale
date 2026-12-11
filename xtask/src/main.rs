@@ -31,14 +31,14 @@
 //! cargo xtask testserver [--host <host>] nightly [status | fetch [<run>]]
 //! cargo xtask testserver replays [list [<count>] | divergences | cost | status]
 //! cargo xtask testserver incidents [list [<count>] | show <id> | fetch [<id>...]]
-//! cargo xtask docker [--push] [--in-docker] [--tag <tag>]...
+//! cargo xtask docker [--proxy] [--push] [--in-docker] [--tag <tag>]...
 //! cargo xtask egg [--check] | egg smoke [--image <ref>]
 //! cargo xtask config-docs [--check]
 //! cargo xtask loadtest [--server soulshale|paper|folia|both] [--steps <n,...>] [--hold <s>] ...
-//! cargo xtask loadtest weak [--minutes <n>] [--binary <file>] [--rule <key>=<value>]...
+//! cargo xtask loadtest weak [--minutes <n>] [--binary <file>] [--rule <key>=<value>]... [--small]
 //! cargo xtask bench all|<scenario>... [--servers <a,b>] [--publish] [--no-deploy] [--repeat <n>]
 //! cargo xtask bench list | report | publish <time|latest|results.json> | nightly [--no-push]
-//! cargo xtask bench gate <results.json> [--baseline <latest.json>] [--steps <done.txt>] [--present-only]
+//! cargo xtask bench gate <results.json> [--baseline <latest.json>] [--steps <done.txt>] [--present-only | --scenarios <a,b>]
 //! cargo xtask bench commands <scenario>
 //! cargo xtask lints [--update]
 //! cargo xtask size [--update] | size --binary <file> --key <os-arch/file> [--update] [--warn]
@@ -307,10 +307,11 @@ pub const USAGE: &str = "usage:
       Crashes and suspicious disconnects that soulshale-incidents saved on the test server:
       list the newest (default 20), show one (summary and backtrace), or download bundles into
       target/incidents/<id>/ (without ids: all not downloaded yet).
-  cargo xtask docker [--push] [--in-docker] [--tag <tag>]...
+  cargo xtask docker [--proxy] [--push] [--in-docker] [--tag <tag>]...
       Build the server image (Dockerfile) for linux/amd64 and linux/arm64, tagged dev and the
       short commit hash, as $SOULSHALE_IMAGE (default soulshale; --push needs it set to
-      <registry>/<name>).
+      <registry>/<name>). --proxy builds the proxy image instead (target proxy), named
+      $SOULSHALE_IMAGE-proxy.
       The static binaries are cross-compiled here with cargo-zigbuild (--in-docker builds them
       in the image instead). Builds on $DOCKER_HOST, the local engine, or else the test server
       over SSH. --push logs in as $SOULSHALE_REGISTRY_USER (default deploy) with the password
@@ -377,7 +378,7 @@ pub const USAGE: &str = "usage:
       Writes report.md and chart.svg for earlier runs next to the first file.
   cargo xtask loadtest weak [--minutes <n>] [--binary <file>] [--release] [--cpu <n>]
                             [--memory-mib <n>] [--port <n>] [--rule <key>=<value>]...
-                            [--prebuilt <dir>]
+                            [--prebuilt <dir>] [--small]
       Weak hardware under a realistic mixed load, on this machine (#270): the server from
       this checkout (or --binary) with a fresh world on one CPU (--cpu, default the first one
       allowed) and 1 GiB (systemd-run scope as root or via the soulshale-limited helper of
@@ -385,7 +386,8 @@ pub const USAGE: &str = "usage:
       normal. tools/loadbot on the other CPUs: 3 explorers fly at sprint speed through new
       terrain (view distance 10), 3 survival players walk, build, break and fight mobs near
       the spawn (view distance 8), one player each stands at an animal farm (500 cows) and a
-      redstone contraption (93 observer clocks). Measures --minutes (default 20): MSPT
+      redstone contraption (93 observer clocks); --small: a small survival server instead (one
+      explorer, two survival players, no farm, no redstone). Measures --minutes (default 20): MSPT
       p50/p95/p99/max, TPS, RSS (per minute too), CPU, chunks/s and chunk wait of the bots.
       Writes target/loadtest-weak/<time>/result.json and server.log (with the phase profile
       of two minutes in the middle under server/profiles/). --prebuilt <dir> builds nothing:
@@ -426,14 +428,15 @@ pub const USAGE: &str = "usage:
       Prints the console commands of a command-built scenario (the observer's teleport first),
       to build it on a local server for profiling.
   cargo xtask bench gate <results.json> [--baseline <latest.json>] [--steps <done.txt>]
-                        [--present-only]
+                        [--present-only | --scenarios <a,b>]
       Whether a finished run is normal enough to be published without review (#762): every
       scenario on every server measured, no crash or timeout (also no failed step in the
       series' done.txt), no new failure, no new failed bot logins, no overloaded host, repeated
       runs within max_spread_percent and every headline within band_percent of the published
       run (default baseline benchmarks/results/latest.json; thresholds in
       benchmarks/gate.toml). --present-only checks only the scenarios in the run (the 1c1g
-      runs). Prints the verdict and fails when the run is not normal.
+      runs); --scenarios only these, each of which must be in the run (a night measures a few
+      sections of the series, #896). Prints the verdict and fails when the run is not normal.
       scripts/bench/publish-nightly.sh runs it before publishing a nightly run.
   cargo xtask bench nightly [--no-push]
       When origin/dev has code newer than the published results: runs `bench all --publish` in

@@ -55,7 +55,7 @@ pub(crate) fn perform_on(
     criterion: Option<u16>,
     show: bool,
 ) -> i32 {
-    use soulshale_abi::host_slot as slot;
+    use soulshale_abi::events::event as slot;
     // Grants ask the plugins in `award` (the progress's grant gate).
     let watch = matches!(action, Grant::Revoke)
         && [
@@ -109,7 +109,7 @@ fn revoke_with_events(
     criterion: Option<u16>,
     show: bool,
 ) -> i32 {
-    use soulshale_abi::host_slot as slot;
+    use soulshale_abi::events::event as slot;
     use soulshale_game::hooks::Event;
     let Some(player) = level.entities.player(id) else {
         return 0;

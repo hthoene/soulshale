@@ -75,7 +75,7 @@ built-in voice chat stays off, with a line in the log; both never compete for th
 
 ## Plugins
 
-Native plugins see the built-in voice chat through three events (`soulshale.events` 2.13), each with
+Native plugins see the built-in voice chat through three events (`soulshale.events` 1.13), each with
 the player (`VoiceEvent`):
 
 - `VOICE_CONNECTED` (`event::VoiceConnected`): the player's voice connection is up.

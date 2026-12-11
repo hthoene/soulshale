@@ -1,5 +1,4 @@
-//! The event bus ([`bus`]) and the typed hook points the server calls. Every hook fires its
-//! event to the plugins of both ABIs, each with the record of its ABI.
+//! The event bus ([`bus`]) and the typed hook points the server calls.
 //!
 //! With no subscriber a hook costs one load and branch on the subscription mask.
 
@@ -8,16 +7,15 @@ use std::ffi::c_void;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::PoisonError;
 
-use soulshale_abi::v2::events as e2;
+use soulshale_abi::events::{self as ev, event};
 use soulshale_abi::{self as abi, Status, status};
 
 use crate::{Inner, PluginHost};
 
 pub(crate) mod bus;
 mod game;
-pub(crate) mod kinds;
 
-use bus::{Both, record};
+use bus::record;
 pub(crate) use bus::{Events, Slot};
 pub use game::GameEvent;
 
@@ -34,15 +32,15 @@ fn id(uuid: u128) -> abi::Uuid {
 }
 
 impl Inner {
-    /// Fires a built-in event of ABI 1 kind `kind` to both ABIs; whether it ended cancelled.
+    /// Fires a built-in event of kind `kind`; whether it ended cancelled.
     pub(crate) fn fire_kind(
         &self,
         kind: u32,
-        world: Option<&mut dyn crate::v2::World>,
+        world: Option<&mut dyn crate::api::World>,
         cancelled: bool,
         event: &mut dyn bus::Fire,
     ) -> bool {
-        match Slot::of_v1(kind) {
+        match Slot::of(kind) {
             Some(slot) => self.fire(slot, kind, world, None, cancelled, event),
             None => cancelled,
         }
@@ -54,12 +52,12 @@ impl PluginHost {
     /// message as JSON. Returns the message a plugin put in its place.
     pub fn player_join(
         &self,
-        world: &mut dyn crate::v2::World,
+        world: &mut dyn crate::api::World,
         player: u128,
         name: &str,
         message: &str,
     ) -> Option<NewText> {
-        self.player_presence(abi::event::PLAYER_JOIN, world, player, name, message)
+        self.player_presence(event::PLAYER_JOIN, world, player, name, message)
     }
 
     /// A player left; `world` is its world before the player is saved and removed (as Paper
@@ -67,18 +65,18 @@ impl PluginHost {
     /// plugin put in its place.
     pub fn player_leave(
         &self,
-        world: &mut dyn crate::v2::World,
+        world: &mut dyn crate::api::World,
         player: u128,
         name: &str,
         message: &str,
     ) -> Option<NewText> {
-        self.player_presence(abi::event::PLAYER_LEAVE, world, player, name, message)
+        self.player_presence(event::PLAYER_LEAVE, world, player, name, message)
     }
 
     fn player_presence(
         &self,
         kind: u32,
-        world: &mut dyn crate::v2::World,
+        world: &mut dyn crate::api::World,
         player: u128,
         name: &str,
         message: &str,
@@ -88,48 +86,31 @@ impl PluginHost {
         }
         let index = world.handle().index;
         let slot = TextSlot::new();
-        let kind2 = kinds::to_v2(kind).unwrap_or_default();
         self.inner.fire_kind(
             kind,
             Some(world),
             false,
-            &mut Both(
-                |c: &mut bool, h: bus::Handlers<'_>| {
-                    record!(
-                        h,
-                        c,
-                        kind,
-                        abi::PlayerEvent {
-                            player: id(player),
-                            name: abi::Str::new(name),
-                            world: index,
-                            message: abi::Str::new(message),
-                            message_out: slot.v1(),
-                        }
-                    );
-                },
-                |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
-                    record!(
-                        h,
-                        c,
-                        kind2,
-                        e2::PlayerJoinEvent {
-                            player: id(player),
-                            name: abi::Str::new(name),
-                            world: conv.world(index),
-                            message: abi::Str::new(message),
-                            message_out: slot.v2(),
-                        }
-                    );
-                },
-            ),
+            &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
+                record!(
+                    h,
+                    c,
+                    kind,
+                    ev::PlayerJoinEvent {
+                        player: id(player),
+                        name: abi::Str::new(name),
+                        world: conv.world(index),
+                        message: abi::Str::new(message),
+                        message_out: slot.out(),
+                    }
+                );
+            },
         );
         slot.take()
     }
 
     /// Whether a plugin registered a plugin message channel (check before copying a payload).
     pub fn wants_channel(&self, channel: &str) -> bool {
-        self.wants(abi::event::PLAYER_PLUGIN_MESSAGE)
+        self.wants(event::PLAYER_PLUGIN_MESSAGE)
             && self
                 .inner
                 .channels
@@ -140,49 +121,34 @@ impl PluginHost {
     }
 
     /// A player sent a plugin message on a registered channel.
-    pub fn plugin_message(&self, world: u32, player: u128, channel: &str, data: &[u8]) {
+    pub fn plugin_message(&self, player: u128, channel: &str, data: &[u8]) {
         if !self.wants_channel(channel) {
             return;
         }
-        let kind = abi::event::PLAYER_PLUGIN_MESSAGE;
+        let kind = event::PLAYER_PLUGIN_MESSAGE;
         self.inner.fire_kind(
             kind,
             None,
             false,
-            &mut Both(
-                |c: &mut bool, h: bus::Handlers<'_>| {
-                    record!(
-                        h,
-                        c,
-                        kind,
-                        abi::PluginMessageEvent {
-                            world,
-                            player: id(player),
-                            channel: abi::Str::new(channel),
-                            data: abi::Bytes::new(data),
-                        }
-                    );
-                },
-                |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
-                    record!(
-                        h,
-                        c,
-                        e2::event::PLAYER_PLUGIN_MESSAGE,
-                        e2::PluginMessageEvent {
-                            player: id(player),
-                            channel: abi::Str::new(channel),
-                            data: abi::Bytes::new(data),
-                        }
-                    );
-                },
-            ),
+            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                record!(
+                    h,
+                    c,
+                    event::PLAYER_PLUGIN_MESSAGE,
+                    ev::PluginMessageEvent {
+                        player: id(player),
+                        channel: abi::Str::new(channel),
+                        data: abi::Bytes::new(data),
+                    }
+                );
+            },
         );
     }
 
     /// A Bedrock player answered (`data` the answer as JSON) or closed (`None`) a form a
     /// plugin sent. Runs on the global owner.
     pub fn bedrock_form_response(&self, player: u128, form: u32, data: Option<&str>) {
-        let kind = abi::event::BEDROCK_FORM_RESPONSE;
+        let kind = event::BEDROCK_FORM_RESPONSE;
         if !self.wants(kind) {
             return;
         }
@@ -192,34 +158,19 @@ impl PluginHost {
             kind,
             None,
             false,
-            &mut Both(
-                |c: &mut bool, h: bus::Handlers<'_>| {
-                    record!(
-                        h,
-                        c,
-                        kind,
-                        abi::BedrockFormEvent {
-                            player: id(player),
-                            form,
-                            closed,
-                            data,
-                        }
-                    );
-                },
-                |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
-                    record!(
-                        h,
-                        c,
-                        e2::event::BEDROCK_FORM_RESPONSE,
-                        e2::FormResponseEvent {
-                            player: id(player),
-                            form,
-                            closed,
-                            data,
-                        }
-                    );
-                },
-            ),
+            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                record!(
+                    h,
+                    c,
+                    event::BEDROCK_FORM_RESPONSE,
+                    ev::FormResponseEvent {
+                        player: id(player),
+                        form,
+                        closed,
+                        data,
+                    }
+                );
+            },
         );
     }
 
@@ -227,12 +178,11 @@ impl PluginHost {
     /// component (empty for none). The announcement a plugin set instead.
     pub fn advancement_done(
         &self,
-        world: u32,
         player: u128,
         advancement: &str,
         message: &str,
     ) -> Option<NewText> {
-        let kind = abi::event::PLAYER_ADVANCEMENT_DONE;
+        let kind = event::PLAYER_ADVANCEMENT_DONE;
         if !self.wants(kind) {
             return None;
         }
@@ -242,33 +192,19 @@ impl PluginHost {
             kind,
             None,
             false,
-            &mut Both(
-                |c: &mut bool, h: bus::Handlers<'_>| {
-                    record!(
-                        h,
-                        c,
-                        kind,
-                        abi::AdvancementEvent {
-                            world,
-                            player: id(player),
-                            advancement,
-                        }
-                    );
-                },
-                |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
-                    record!(
-                        h,
-                        c,
-                        e2::event::PLAYER_ADVANCEMENT_DONE,
-                        e2::AdvancementEvent {
-                            player: id(player),
-                            advancement,
-                            message: abi::Str::new(message),
-                            message_out: slot.v2(),
-                        }
-                    );
-                },
-            ),
+            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                record!(
+                    h,
+                    c,
+                    event::PLAYER_ADVANCEMENT_DONE,
+                    ev::AdvancementEvent {
+                        player: id(player),
+                        advancement,
+                        message: abi::Str::new(message),
+                        message_out: slot.out(),
+                    }
+                );
+            },
         );
         slot.take()
     }
@@ -278,30 +214,30 @@ impl PluginHost {
     /// its owner (handlers read it like Paper's).
     pub fn player_chat(
         &self,
-        world: Option<&mut dyn crate::v2::World>,
+        world: Option<&mut dyn crate::api::World>,
         player: u128,
         name: &str,
         message: &str,
     ) -> TextDecision {
-        self.player_text(abi::event::PLAYER_CHAT, world, player, name, message)
+        self.player_text(event::PLAYER_CHAT, world, player, name, message)
     }
 
     /// A player runs a command (without `/`): whether a plugin cancelled it, and the command
     /// line to run instead (plain). `world` is the player's world, lent by its owner.
     pub fn player_command(
         &self,
-        world: Option<&mut dyn crate::v2::World>,
+        world: Option<&mut dyn crate::api::World>,
         player: u128,
         name: &str,
         command: &str,
     ) -> TextDecision {
-        self.player_text(abi::event::PLAYER_COMMAND, world, player, name, command)
+        self.player_text(event::PLAYER_COMMAND, world, player, name, command)
     }
 
     fn player_text(
         &self,
         kind: u32,
-        world: Option<&mut dyn crate::v2::World>,
+        world: Option<&mut dyn crate::api::World>,
         player: u128,
         name: &str,
         text: &str,
@@ -310,40 +246,24 @@ impl PluginHost {
             return TextDecision::default();
         }
         let slot = TextSlot::new();
-        let kind2 = kinds::to_v2(kind).unwrap_or_default();
         let (name, text) = (abi::Str::new(name), abi::Str::new(text));
         let cancelled = self.inner.fire_kind(
             kind,
             world,
             false,
-            &mut Both(
-                |c: &mut bool, h: bus::Handlers<'_>| {
-                    record!(
-                        h,
-                        c,
-                        kind,
-                        abi::PlayerTextEvent {
-                            player: id(player),
-                            name,
-                            text,
-                            text_out: slot.v1(),
-                        }
-                    );
-                },
-                |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
-                    record!(
-                        h,
-                        c,
-                        kind2,
-                        e2::PlayerTextEvent {
-                            player: id(player),
-                            name,
-                            text,
-                            text_out: slot.v2(),
-                        }
-                    );
-                },
-            ),
+            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                record!(
+                    h,
+                    c,
+                    kind,
+                    ev::PlayerTextEvent {
+                        player: id(player),
+                        name,
+                        text,
+                        text_out: slot.out(),
+                    }
+                );
+            },
         );
         let (text, line) = slot.take_line();
         TextDecision {
@@ -356,17 +276,17 @@ impl PluginHost {
     /// The players of a world that moved this tick: `(player, from, to)`.
     pub fn players_moved(
         &self,
-        world: &mut dyn crate::v2::World,
+        world: &mut dyn crate::api::World,
         moves: &[(u128, [f64; 3], [f64; 3])],
     ) {
-        let kind = abi::event::PLAYERS_MOVED;
+        let kind = event::PLAYERS_MOVED;
         if moves.is_empty() || !self.wants(kind) {
             return;
         }
         let v = |[x, y, z]: [f64; 3]| abi::Vec3 { x, y, z };
-        let records: Vec<abi::PlayerMove> = moves
+        let records: Vec<ev::PlayerMove> = moves
             .iter()
-            .map(|&(player, from, to)| abi::PlayerMove {
+            .map(|&(player, from, to)| ev::PlayerMove {
                 player: id(player),
                 from: v(from),
                 to: v(to),
@@ -377,47 +297,24 @@ impl PluginHost {
             kind,
             Some(world),
             false,
-            &mut Both(
-                |c: &mut bool, h: bus::Handlers<'_>| {
-                    record!(
-                        h,
-                        c,
-                        kind,
-                        abi::PlayersMovedEvent {
-                            world: index,
-                            moves: records.as_ptr(),
-                            count: records.len(),
-                            stride: size_of::<abi::PlayerMove>(),
-                        }
-                    );
-                },
-                |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
-                    let moves: Vec<e2::PlayerMove> = records
-                        .iter()
-                        .map(|m| e2::PlayerMove {
-                            player: m.player,
-                            from: m.from,
-                            to: m.to,
-                        })
-                        .collect();
-                    record!(
-                        h,
-                        c,
-                        e2::event::PLAYERS_MOVED,
-                        e2::PlayersMovedEvent {
-                            world: conv.world(index),
-                            moves: abi::v2::Items::new(&moves),
-                        }
-                    );
-                },
-            ),
+            &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
+                record!(
+                    h,
+                    c,
+                    kind,
+                    ev::PlayersMovedEvent {
+                        world: conv.world(index),
+                        moves: abi::Items::new(&records),
+                    }
+                );
+            },
         );
     }
 
     /// Chunks of a world were handed to storage with changed blocks this tick
-    /// (`CHUNKS_SAVED`, ABI 2 only), each packed as `ChunkPos.toLong`.
-    pub fn chunks_saved(&self, world: &mut dyn crate::v2::World, chunks: &[i64]) {
-        let kind = abi::host_slot::CHUNKS_SAVED;
+    /// (`CHUNKS_SAVED`), each packed as `ChunkPos.toLong`.
+    pub fn chunks_saved(&self, world: &mut dyn crate::api::World, chunks: &[i64]) {
+        let kind = event::CHUNKS_SAVED;
         if chunks.is_empty() || !self.wants(kind) {
             return;
         }
@@ -426,20 +323,17 @@ impl PluginHost {
             kind,
             Some(world),
             false,
-            &mut Both(
-                |_: &mut bool, _: bus::Handlers<'_>| {},
-                |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
-                    record!(
-                        h,
-                        c,
-                        e2::event::CHUNKS_SAVED,
-                        e2::ChunksSavedEvent {
-                            world: conv.world(index),
-                            chunks: abi::v2::Items::new(chunks),
-                        }
-                    );
-                },
-            ),
+            &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
+                record!(
+                    h,
+                    c,
+                    event::CHUNKS_SAVED,
+                    ev::ChunksSavedEvent {
+                        world: conv.world(index),
+                        chunks: abi::Items::new(chunks),
+                    }
+                );
+            },
         );
     }
 
@@ -448,7 +342,7 @@ impl PluginHost {
     #[allow(clippy::too_many_arguments, reason = "one parameter per field")]
     pub fn entity_damage(
         &self,
-        access: Option<&mut dyn crate::v2::World>,
+        access: Option<&mut dyn crate::api::World>,
         world: u32,
         entity: u128,
         entity_type: &str,
@@ -458,7 +352,7 @@ impl PluginHost {
         attacker: Option<u128>,
         direct: Option<u128>,
     ) -> Option<f32> {
-        let kind = abi::event::ENTITY_DAMAGE;
+        let kind = event::ENTITY_DAMAGE;
         if !self.wants(kind) {
             return Some(amount);
         }
@@ -467,43 +361,24 @@ impl PluginHost {
             kind,
             access,
             false,
-            &mut Both(
-                |c: &mut bool, h: bus::Handlers<'_>| {
-                    let r = record!(
-                        h,
-                        c,
-                        kind,
-                        abi::EntityDamageEvent {
-                            world,
-                            entity: id(entity),
-                            entity_type: abi::Str::new(entity_type),
-                            damage_type: abi::Str::new(damage_type),
-                            amount: amount.get(),
-                            attacker: uuid(attacker),
-                            direct: uuid(direct),
-                        }
-                    );
-                    amount.set(r.amount);
-                },
-                |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
-                    let r = record!(
-                        h,
-                        c,
-                        e2::event::ENTITY_DAMAGE,
-                        e2::EntityDamageEvent {
-                            world: conv.world(world),
-                            entity: id(entity),
-                            kind: Conv::key(entity_type),
-                            damage_type: Conv::key(damage_type),
-                            amount: amount.get(),
-                            attacker: uuid(attacker),
-                            direct: uuid(direct),
-                            protection,
-                        }
-                    );
-                    amount.set(r.amount);
-                },
-            ),
+            &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
+                let r = record!(
+                    h,
+                    c,
+                    event::ENTITY_DAMAGE,
+                    ev::EntityDamageEvent {
+                        world: conv.world(world),
+                        entity: id(entity),
+                        kind: Conv::key(entity_type),
+                        damage_type: Conv::key(damage_type),
+                        amount: amount.get(),
+                        attacker: uuid(attacker),
+                        direct: uuid(direct),
+                        protection,
+                    }
+                );
+                amount.set(r.amount);
+            },
         );
         (!cancelled).then(|| amount.get())
     }
@@ -525,7 +400,7 @@ impl PluginHost {
     /// plugin cancelled it.
     pub fn block_change(
         &self,
-        access: Option<&mut dyn crate::v2::World>,
+        access: Option<&mut dyn crate::api::World>,
         placed: Option<&PlaceFacts<'_>>,
         world: u32,
         player: u128,
@@ -533,9 +408,9 @@ impl PluginHost {
         state: &str,
     ) -> bool {
         let kind = if placed.is_some() {
-            abi::event::BLOCK_PLACE
+            event::BLOCK_PLACE
         } else {
-            abi::event::BLOCK_BREAK
+            event::BLOCK_BREAK
         };
         !self.block_event(kind, access, world, player, pos, state, placed)
     }
@@ -545,7 +420,7 @@ impl PluginHost {
     fn block_event(
         &self,
         kind: u32,
-        access: Option<&mut dyn crate::v2::World>,
+        access: Option<&mut dyn crate::api::World>,
         world: u32,
         player: u128,
         pos: [i32; 3],
@@ -555,47 +430,31 @@ impl PluginHost {
         if !self.wants(kind) {
             return false;
         }
-        let kind2 = kinds::to_v2(kind).unwrap_or_default();
         self.inner.fire_kind(
             kind,
             access,
             false,
-            &mut Both(
-                |c: &mut bool, h: bus::Handlers<'_>| {
-                    record!(
-                        h,
-                        c,
-                        kind,
-                        abi::BlockEvent {
-                            world,
-                            player: id(player),
-                            pos: block_pos(pos),
-                            state: abi::Str::new(state),
-                        }
-                    );
-                },
-                |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
-                    record!(
-                        h,
-                        c,
-                        kind2,
-                        e2::PlayerBlockEvent {
-                            world: conv.world(world),
-                            player: id(player),
-                            pos: block_pos(pos),
-                            state: conv.state(state),
-                            against: block_pos(placed.map_or(pos, |p| p.against)),
-                            hand: placed.map_or(0, |p| p.hand),
-                            item: conv.item(placed.map_or("", |p| p.item)),
-                        }
-                    );
-                },
-            ),
+            &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
+                record!(
+                    h,
+                    c,
+                    kind,
+                    ev::PlayerBlockEvent {
+                        world: conv.world(world),
+                        player: id(player),
+                        pos: block_pos(pos),
+                        state: conv.state(state),
+                        against: block_pos(placed.map_or(pos, |p| p.against)),
+                        hand: placed.map_or(0, |p| p.hand),
+                        item: conv.item(placed.map_or("", |p| p.item)),
+                    }
+                );
+            },
         )
     }
 }
 
-use crate::v2::events::convert::Conv;
+use crate::api::events::convert::Conv;
 
 /// How a player places a block (`BLOCK_PLACE`).
 #[derive(Clone, Copy, Debug)]
@@ -618,17 +477,16 @@ pub enum NewText {
 }
 
 /// The last text set through a [`TextSlot`], and whether it is a whole chat line
-/// ([`e2::chat_format::CHAT_LINE`]).
+/// ([`ev::chat_format::CHAT_LINE`]).
 #[derive(Default)]
 struct SlotText {
     text: Option<NewText>,
     line: bool,
 }
 
-/// Collects the last text set through a text out record of either ABI.
+/// Collects the last text set through a text out record.
 pub(crate) struct TextSlot {
     record: abi::TextOut,
-    record2: abi::v2::TextOut,
     text: Box<SlotText>,
 }
 
@@ -642,23 +500,13 @@ impl TextSlot {
                 state,
                 set: set_text,
             },
-            record2: abi::v2::TextOut {
-                size: abi::size_of::<abi::v2::TextOut>(),
-                state,
-                set: set_text,
-            },
             text,
         }
     }
 
-    /// The record for ABI 1 plugins.
-    pub(crate) fn v1(&self) -> *const abi::TextOut {
+    /// The record handlers set the text through.
+    pub(crate) fn out(&self) -> *const abi::TextOut {
         &raw const self.record
-    }
-
-    /// The record for ABI 2 plugins.
-    pub(crate) fn v2(&self) -> *const abi::v2::TextOut {
-        &raw const self.record2
     }
 
     pub(crate) fn take(self) -> Option<NewText> {
@@ -669,12 +517,6 @@ impl TextSlot {
     fn take_line(self) -> (Option<NewText>, bool) {
         let TextSlot { text, .. } = self;
         (text.text, text.line)
-    }
-
-    /// The text set so far, leaving none.
-    pub(crate) fn take_now(&mut self) -> Option<NewText> {
-        self.text.line = false;
-        self.text.text.take()
     }
 
     /// Sets the text as a handler would.
@@ -699,12 +541,12 @@ unsafe extern "C" fn set_text(state: *mut c_void, text: abi::Str, format: u32) {
         };
         let text = match format {
             abi::text_format::PLAIN => NewText::Plain(text.to_owned()),
-            abi::text_format::JSON | e2::chat_format::CHAT_LINE => NewText::Json(text.to_owned()),
+            abi::text_format::JSON | ev::chat_format::CHAT_LINE => NewText::Json(text.to_owned()),
             _ => return,
         };
         *slot = SlotText {
             text: Some(text),
-            line: format == e2::chat_format::CHAT_LINE,
+            line: format == ev::chat_format::CHAT_LINE,
         };
     }));
 }
@@ -717,7 +559,7 @@ pub struct TextDecision {
     /// The text a plugin put in its place; `None` keeps it.
     pub text: Option<NewText>,
     /// Chat only: `text` is the whole chat line
-    /// ([`chat_format::CHAT_LINE`](e2::chat_format::CHAT_LINE)).
+    /// ([`chat_format::CHAT_LINE`](ev::chat_format::CHAT_LINE)).
     pub line: bool,
 }
 
@@ -755,29 +597,14 @@ pub struct InteractTarget<'a> {
 mod player;
 
 impl Inner {
-    /// Fires a plugin event by its ABI 1 kind ([`Inner::fire_custom`]).
-    pub(crate) fn fire_custom_kind(
-        &self,
-        kind: u32,
-        source: (u32, &str),
-        data: &[u8],
-        world: Option<&mut dyn crate::v2::World>,
-        cancelled: bool,
-    ) -> Result<bool, Status> {
-        match Slot::of_v1(kind) {
-            Some(Slot::Custom(index)) => self.fire_custom(index, source, data, world, cancelled),
-            _ => Err(status::INVALID_ARGUMENT),
-        }
-    }
-
-    /// Fires a plugin event (`index` of its name) to both ABIs except the firing plugin
+    /// Fires a plugin event (`index` of its name) to every plugin except the firing plugin
     /// (`source.0`, `u32::MAX` for none); returns whether it ended cancelled.
     pub(crate) fn fire_custom(
         &self,
         index: usize,
         source: (u32, &str),
         data: &[u8],
-        world: Option<&mut dyn crate::v2::World>,
+        world: Option<&mut dyn crate::api::World>,
         cancelled: bool,
     ) -> Result<bool, Status> {
         let name = self
@@ -785,18 +612,7 @@ impl Inner {
             .custom_name(index)
             .ok_or(status::INVALID_ARGUMENT)?;
         let index32 = u32::try_from(index).map_err(|_| status::INVALID_ARGUMENT)?;
-        let kind = abi::limits::FIRST_CUSTOM_EVENT.saturating_add(index32);
-        let kind2 = e2::event::FIRST_CUSTOM.saturating_add(index32);
-        let custom = |kind: u32| abi::CustomEvent {
-            header: abi::EventHeader {
-                size: abi::size_of::<abi::CustomEvent>(),
-                kind,
-                cancelled: 0,
-            },
-            name: abi::Str::new(&name),
-            source: abi::Str::new(source.1),
-            data: abi::Bytes::new(data),
-        };
+        let kind = event::FIRST_CUSTOM.saturating_add(index32);
         let except = (source.0 != u32::MAX).then_some(source.0);
         Ok(self.fire(
             Slot::Custom(index),
@@ -804,28 +620,18 @@ impl Inner {
             world,
             except,
             cancelled,
-            &mut Both(
-                |c: &mut bool, h: bus::Handlers<'_>| {
-                    let mut r = custom(kind);
-                    r.header.cancelled = u32::from(*c);
-                    h(std::ptr::from_mut(&mut r).cast());
-                    *c = r.header.cancelled != 0;
-                },
-                |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
-                    let mut r = e2::CustomEvent {
-                        header: abi::EventHeader {
-                            size: abi::size_of::<e2::CustomEvent>(),
-                            kind: kind2,
-                            cancelled: u32::from(*c),
-                        },
+            &mut |c: &mut bool, _: &mut Conv, h: bus::Handlers<'_>| {
+                record!(
+                    h,
+                    c,
+                    kind,
+                    ev::CustomEvent {
                         name: abi::Str::new(&name),
                         source: abi::Str::new(source.1),
                         data: abi::Bytes::new(data),
-                    };
-                    h(std::ptr::from_mut(&mut r).cast());
-                    *c = r.header.cancelled != 0;
-                },
-            ),
+                    }
+                );
+            },
         ))
     }
 }

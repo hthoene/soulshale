@@ -408,7 +408,7 @@ impl Digging {
         if !ctx.hooks.player_interact(
             ctx.hook_world(),
             ctx.actor.uuid,
-            soulshale_abi::interact::USE_ITEM,
+            soulshale_abi::events::interact::USE_ITEM,
             hand_index(hand),
             held(ctx, hand),
             None,

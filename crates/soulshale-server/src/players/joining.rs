@@ -267,7 +267,12 @@ impl WorldPlayers {
                 },
             );
         }
-        if !quiet && resumed.is_none() && !global.plugins.wants(soulshale_abi::event::PLAYER_JOIN) {
+        if !quiet
+            && resumed.is_none()
+            && !global
+                .plugins
+                .wants(soulshale_abi::events::event::PLAYER_JOIN)
+        {
             global.players.broadcast_system(
                 join::joined_message(crate::scoreboard::display_name(global, &name, arrival.uuid)),
                 false,
@@ -460,7 +465,7 @@ impl WorldPlayers {
                 // `ServerPlayer.tick` before the player's packets and `doTick`: the inventory
                 // listener notices what a plugin changed since the last tick (Paper's
                 // `PlayerInventorySlotChangeEvent`) before `detectEquipmentUpdates`.
-                let slot_change = soulshale_abi::v2::events::event::INVENTORY_SLOT_CHANGE;
+                let slot_change = soulshale_abi::events::event::INVENTORY_SLOT_CHANGE;
                 if soulshale_game::hooks::GameHooks::wants(&hooks, slot_change) {
                     player
                         .advancements
@@ -526,7 +531,7 @@ impl WorldPlayers {
                         && !drop.stack.is_empty()
                         && soulshale_game::hooks::GameHooks::wants(
                             &hooks,
-                            soulshale_abi::event::PLAYER_DROP_ITEM,
+                            soulshale_abi::events::event::PLAYER_DROP_ITEM,
                         )
                     {
                         let (item, count) = (drop.stack.item, drop.stack.count);
@@ -544,7 +549,7 @@ impl WorldPlayers {
                                 // As Paper: the statistic events right after the drop's.
                                 if soulshale_game::hooks::GameHooks::wants(
                                     &hooks,
-                                    soulshale_abi::event::PLAYER_STATISTIC,
+                                    soulshale_abi::events::event::PLAYER_STATISTIC,
                                 ) {
                                     player.stats.fire_new(&hooks, player_uuid);
                                 }

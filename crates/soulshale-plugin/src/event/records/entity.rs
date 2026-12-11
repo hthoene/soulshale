@@ -3,7 +3,7 @@
 #![allow(clippy::doc_markdown, reason = "the documentation is the definition's")]
 #![allow(clippy::elidable_lifetime_names, reason = "generated uniformly for records with and without borrowed fields")]
 
-use soulshale_abi::v2 as abi;
+use soulshale_abi as abi;
 
 use crate::event::Event;
 
@@ -77,7 +77,7 @@ impl<'a> EntityDamageEvent<'a> {
         self.raw.direct
     }
 
-    ///  Since 2.21. The damage protection of the entity's enchanted equipment against
+    ///  Since 1.21. The damage protection of the entity's enchanted equipment against
     ///  this damage (`EnchantmentHelper.getDamageProtection`, before the cap of 20); 0
     ///  for none or damage that bypasses enchantments. Chance conditions of an
     ///  enchantment's effect count as met.
@@ -877,7 +877,7 @@ impl<'a> AttributeChangeEvent<'a> {
     }
 }
 
-///  `ENTITY_REGAIN_HEALTH`. Since 2.3.
+///  `ENTITY_REGAIN_HEALTH`. Since 1.3.
 ///
 /// The record of [`EntityRegainHealth`](super::super::EntityRegainHealth).
 #[derive(Debug)]
@@ -932,13 +932,13 @@ impl<'a> RegainHealthEvent<'a> {
         self.raw.reason
     }
 
-    ///  Since 2.18. `SATIATED`: the fast regeneration of a full food bar with saturation.
+    ///  Since 1.18. `SATIATED`: the fast regeneration of a full food bar with saturation.
     pub fn fast(&self) -> bool {
         self.raw.fast != 0
     }
 }
 
-///  `ENTITY_COMBUST`. Since 2.3.
+///  `ENTITY_COMBUST`. Since 1.3.
 ///
 /// The record of [`EntityCombust`](super::super::EntityCombust).
 #[derive(Debug)]
@@ -1004,7 +1004,7 @@ impl<'a> CombustEvent<'a> {
     }
 }
 
-///  `ENTITY_SHOOT_BOW`. Since 2.3.
+///  `ENTITY_SHOOT_BOW`. Since 1.3.
 ///
 /// The record of [`EntityShootBow`](super::super::EntityShootBow).
 #[derive(Debug)]
@@ -1075,7 +1075,7 @@ impl<'a> ShootBowEvent<'a> {
     }
 }
 
-///  `ENTITY_CHANGE_BLOCK`. Since 2.3.
+///  `ENTITY_CHANGE_BLOCK`. Since 1.3.
 ///
 /// The record of [`EntityChangeBlock`](super::super::EntityChangeBlock).
 #[derive(Debug)]
@@ -1238,7 +1238,7 @@ impl<'a> ProjectileHitEvent<'a> {
     }
 }
 
-///  `POTION_SPLASH`. Since 2.3.
+///  `POTION_SPLASH`. Since 1.3.
 ///
 /// The record of [`PotionSplash`](super::super::PotionSplash).
 #[derive(Debug)]

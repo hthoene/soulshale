@@ -1,23 +1,23 @@
-//! `soulshale.worlds` for plugins (ABI 2): the worlds (listing, creating, loading, unloading),
+//! `soulshale.worlds` for plugins: the worlds (listing, creating, loading, unloading),
 //! their time, weather and game rules (as `/time`, `/weather` and `/gamerule` change them),
 //! spawn, border, explosions, ray traces and the physics queries of the movement checks.
 
 use std::path::Path;
 use std::sync::Arc;
 
-use soulshale_abi::v2::worlds::{
+use soulshale_abi::worlds::{
     BiomeHit, BiomeSearch, BorderInfo, ClockInfo, DragonFightInfo, ExplosionSpec, FeatureBlock,
     FeatureSpec, MoveQuery, MoveResult, PoiHit, RayHit, RaySpec, StructureHit, WeatherInfo,
     WorldCreate, WorldInfo, collide_flag, distance_limits, environment, explode_flag, feature_flag,
     lightning_flag, move_flag, query_limits, raytrace_flag, weather, world_create_flag, world_flag,
     world_prop,
 };
-use soulshale_abi::v2::{
+use soulshale_abi::{
     Aabb, BlockPos as AbiPos, Key, Location, Str, Uuid, Value, Vec3, WorldHandle, status,
 };
 use soulshale_game::survival::rules::{Rule, RuleType};
 use soulshale_plugin_host::WorldCreator;
-use soulshale_plugin_host::v2::{
+use soulshale_plugin_host::api::{
     Caller, Error, Owned, Result, WorldsGlobal, WorldsRead, WorldsWrite, keys,
 };
 
@@ -55,7 +55,7 @@ fn creator(spec: &WorldCreate) -> Result<(WorldCreator<'_>, bool)> {
         return Err(Error::invalid("invalid world record"));
     }
     // SAFETY: the plugin's strings are valid for the call; the dimension type only when the
-    // record (since 2.7) has it.
+    // record (since 1.7) has it.
     let (name, generator, dimension_type) = unsafe {
         (
             str_of(spec.name),
@@ -78,7 +78,7 @@ fn creator(spec: &WorldCreate) -> Result<(WorldCreator<'_>, bool)> {
         seed: (spec.flags & world_create_flag::SEED != 0).then_some(spec.seed),
         structures: spec.flags & world_create_flag::NO_STRUCTURES == 0,
         dimension_type,
-        // since 2.9
+        // since 1.9
         spawn: (spec.size as usize >= size_of::<WorldCreate>()
             && spec.flags & world_create_flag::SPAWN != 0)
             .then_some(([spec.spawn.x, spec.spawn.y, spec.spawn.z], spec.spawn_yaw)),
@@ -170,7 +170,7 @@ impl WorldsGlobal for Services {
             .and_then(|key| crate::worlds::plugin_key_dir(Path::new(&self.level_name), key))
             .map(|dir| dir.to_string_lossy().into_owned());
         out(&WorldInfo {
-            size: soulshale_plugin_host::v2::table_size::<WorldInfo>(),
+            size: soulshale_abi::size_of::<WorldInfo>(),
             world,
             environment,
             flags,
@@ -255,7 +255,7 @@ impl WorldsGlobal for Services {
             _ => weather::CLEAR,
         };
         Ok(WeatherInfo {
-            size: soulshale_plugin_host::v2::table_size::<WeatherInfo>(),
+            size: soulshale_abi::size_of::<WeatherInfo>(),
             weather: kind,
             rain_time: data.rain_time,
             thunder_time: data.thunder_time,
@@ -394,19 +394,7 @@ fn border_flag(flags: u32) -> Result<bool> {
 }
 
 fn border(w: &impl ReadWorld) -> Result<BorderInfo> {
-    let b = world_effects::border(w)?;
-    Ok(BorderInfo {
-        size: soulshale_plugin_host::v2::table_size::<BorderInfo>(),
-        center_x: b.center_x,
-        center_z: b.center_z,
-        diameter: b.diameter,
-        target: b.target,
-        lerp_ticks: b.lerp_ticks,
-        damage_per_block: b.damage_per_block,
-        safe_zone: b.safe_zone,
-        warning_blocks: b.warning_blocks,
-        warning_time: b.warning_time,
-    })
+    Ok(world_effects::border(w)?)
 }
 
 fn raytrace(w: &impl ReadWorld, ray: &RaySpec) -> Result<RayHit> {
@@ -428,21 +416,13 @@ fn raytrace(w: &impl ReadWorld, ray: &RaySpec) -> Result<RayHit> {
         return Err(Error::invalid("invalid ray"));
     }
     let ignore = (!ray.ignore.is_nil()).then(|| ray.ignore.to_u128());
-    let hit = world_effects::raytrace(
+    Ok(world_effects::raytrace(
         w,
         [from.x, from.y, from.z],
         [to.x, to.y, to.z],
         ray.flags,
         ignore,
-    )?;
-    Ok(RayHit {
-        size: soulshale_plugin_host::v2::table_size::<RayHit>(),
-        kind: hit.kind,
-        pos: hit.pos,
-        block: hit.block,
-        face: hit.face,
-        entity: hit.entity,
-    })
+    )?)
 }
 
 fn collision_boxes(
@@ -478,7 +458,7 @@ fn collide_move(w: &impl ReadWorld, q: &MoveQuery) -> Result<MoveResult> {
     let on_ground = q.flags & move_flag::ON_GROUND != 0;
     let (moved, flags) = physics::collide_move(w, bounds, movement, q.step_height, on_ground)?;
     Ok(MoveResult {
-        size: soulshale_plugin_host::v2::table_size::<MoveResult>(),
+        size: soulshale_abi::size_of::<MoveResult>(),
         flags,
         movement: Vec3 {
             x: moved[0],
@@ -755,19 +735,7 @@ impl WorldsWrite for PluginWorld<'_> {
         if (b.size as usize) < size_of::<BorderInfo>() || !finite || b.lerp_ticks < 0 {
             return Err(Error::invalid("invalid border record"));
         }
-        let v1 = soulshale_abi::BorderInfo {
-            size: soulshale_abi::size_of::<soulshale_abi::BorderInfo>(),
-            center_x: b.center_x,
-            center_z: b.center_z,
-            diameter: b.diameter,
-            target: b.target,
-            lerp_ticks: b.lerp_ticks,
-            damage_per_block: b.damage_per_block,
-            safe_zone: b.safe_zone,
-            warning_blocks: b.warning_blocks,
-            warning_time: b.warning_time,
-        };
-        Ok(world_effects::set_border(self, &v1)?)
+        Ok(world_effects::set_border(self, b)?)
     }
 
     fn explode(&mut self, _world: WorldHandle, spec: &ExplosionSpec) -> Result<()> {
@@ -801,7 +769,7 @@ impl WorldsWrite for PluginWorld<'_> {
             level,
             at,
             visual,
-            soulshale_abi::v2::events::lightning_cause::CUSTOM,
+            soulshale_abi::events::lightning_cause::CUSTOM,
         ) {
             return Err(Error::new(status::ERROR, "a plugin cancelled the strike"));
         }
@@ -844,7 +812,7 @@ impl WorldsWrite for PluginWorld<'_> {
         for (pos, state) in placed {
             out(&FeatureBlock {
                 size: soulshale_abi::size_of::<FeatureBlock>(),
-                pos: soulshale_abi::v2::BlockPos {
+                pos: soulshale_abi::BlockPos {
                     x: pos.x,
                     y: pos.y,
                     z: pos.z,

@@ -51,6 +51,10 @@ pub(crate) mod overload;
 /// How long before the next tick's deadline chunks stop going live between ticks
 /// ([`ServerWorld::pump_chunks`]).
 const BETWEEN_TICKS_MARGIN: Duration = Duration::from_millis(2);
+/// Ticks a world other than the spawn world stays without players before it frees what it
+/// can build again ([`crate::budget::MemoryPlan::release_empty_worlds`]), and again every
+/// such interval while it stays empty.
+const EMPTY_WORLD_RELEASE_TICKS: u64 = 60 * 20;
 
 mod entity_phase;
 mod initial_spawn;
@@ -138,6 +142,9 @@ pub struct ServerWorld {
     memory_relief: overload::MemoryRelief,
     /// The memory limit of the server in bytes (`performance.budget.memory`).
     memory_limit: Option<u64>,
+    /// Ticks without players in this world with
+    /// [`crate::budget::MemoryPlan::release_empty_worlds`], `None` without.
+    empty_ticks: Option<u64>,
     /// The view distance of the world's settings, before memory pressure lowers it.
     rule_view_distance: u8,
     /// The simulation distance of the world's rules, before the regulator's relief.
@@ -331,6 +338,7 @@ impl ServerWorld {
             regulator: overload::Regulator::default(),
             memory_relief: overload::MemoryRelief::default(),
             memory_limit: None,
+            empty_ticks: None,
             rule_view_distance,
             rule_simulation_distance,
             viewers: Vec::new(),
@@ -668,7 +676,7 @@ impl ServerWorld {
         }
         let plugins = ctx.global.plugins.clone();
         let positions = plugins
-            .wants(soulshale_abi::event::PLAYERS_MOVED)
+            .wants(soulshale_abi::events::event::PLAYERS_MOVED)
             .then(|| self.player_positions());
         self.profiling = ctx.global.diagnostics.profiler.is_active();
         self.mobs.profiling = self.profiling;
@@ -1015,15 +1023,7 @@ impl ServerWorld {
         ) {
             self.apply_relief(&change, ctx.global);
         }
-        if let Some(distance) = self.memory_relief.update(
-            ctx.tick,
-            &self.rules.overload,
-            self.memory_limit,
-            self.rule_view_distance,
-            || crate::diagnostics::process().rss,
-        ) {
-            self.apply_memory_relief(distance);
-        }
+        self.update_memory(ctx.tick);
         self.report_rules();
         // Save rounds take only the time left in the tick (#47).
         let left = ctx.deadline.saturating_sub(ctx.global.clock.now());
@@ -1129,9 +1129,54 @@ impl ServerWorld {
         self.reported = now;
     }
 
-    /// The memory limit the view distance follows (`performance.overload.memory-percent`).
-    pub(crate) fn set_memory_limit(&mut self, limit: Option<u64>) {
+    /// The memory steps of a tick: the view distance under memory pressure
+    /// (`performance.overload.memory-percent`) and the release of an empty world
+    /// ([`crate::budget::MemoryPlan::release_empty_worlds`]).
+    fn update_memory(&mut self, tick: u64) {
+        let occupied = self.level.entities.player_count() > 0;
+        if let Some(empty) = self.empty_ticks.filter(|_| self.id != WorldId(0)) {
+            let empty = if occupied { 0 } else { empty + 1 };
+            self.empty_ticks = Some(empty);
+            if empty > 0 && empty.is_multiple_of(EMPTY_WORLD_RELEASE_TICKS) {
+                log::debug!("{}: empty, releasing memory", self.dimension);
+                self.release_memory(false);
+            }
+        }
+        let starting = self.memory_relief.starting();
+        if let Some(distance) = self.memory_relief.update(
+            tick,
+            &self.rules.overload,
+            self.memory_limit,
+            self.rule_view_distance,
+            occupied,
+            || {
+                let process = crate::diagnostics::process();
+                process.owned.or(process.rss)
+            },
+        ) {
+            if starting {
+                log::info!(
+                    "{}: little memory, view distance {distance} to start with and more while \
+                     memory allows (performance.overload.memory-percent)",
+                    self.dimension
+                );
+                self.set_view_distance(distance);
+            } else {
+                self.apply_memory_relief(distance);
+            }
+        }
+    }
+
+    /// The memory limit the view distance follows (`performance.overload.memory-percent`) and
+    /// what the tier changes for a world ([`crate::budget::MemoryPlan`]).
+    pub(crate) fn set_memory_limit(
+        &mut self,
+        limit: Option<u64>,
+        plan: &crate::budget::MemoryPlan,
+    ) {
         self.memory_limit = limit;
+        self.memory_relief.start_low(plan.relief_starts_low);
+        self.empty_ticks = plan.release_empty_worlds.then_some(0);
     }
 
     /// Applies a view distance memory pressure chose: logs it and sets it.
@@ -1238,10 +1283,15 @@ impl ServerWorld {
         log::debug!("Saving {} (flush: {flush})", self.dimension);
         self.players.save_all(&self.level);
         if !skip_chunks {
-            if let Some(hooks) = self.level.hooks_for(soulshale_abi::event::WORLD_SAVE) {
+            if let Some(hooks) = self
+                .level
+                .hooks_for(soulshale_abi::events::event::WORLD_SAVE)
+            {
                 hooks.event(
                     soulshale_game::hooks::HookWorld::NONE,
-                    &mut soulshale_game::hooks::Event::new(soulshale_abi::event::WORLD_SAVE),
+                    &mut soulshale_game::hooks::Event::new(
+                        soulshale_abi::events::event::WORLD_SAVE,
+                    ),
                 );
             }
             if let Some(border) = self.level.border.take_dirty() {

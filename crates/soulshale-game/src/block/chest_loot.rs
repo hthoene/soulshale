@@ -177,7 +177,7 @@ fn loot_event(
     items: &mut [ItemStack],
 ) {
     if level
-        .hooks_for(soulshale_abi::host_slot::LOOT_GENERATE)
+        .hooks_for(soulshale_abi::events::event::LOOT_GENERATE)
         .is_none()
     {
         return;
@@ -185,7 +185,7 @@ fn loot_event(
     let filled: Vec<usize> = (0..items.len())
         .filter(|&i| before.get(i) != items.get(i))
         .collect();
-    let ev = super::hook_events::fire(level, soulshale_abi::host_slot::LOOT_GENERATE, || {
+    let ev = super::hook_events::fire(level, soulshale_abi::events::event::LOOT_GENERATE, || {
         crate::hooks::Event {
             pos,
             entity,

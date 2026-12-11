@@ -1,8 +1,8 @@
-//! The plugins' vehicle events of boats and minecarts (`soulshale.events` 2.5): what the
+//! The plugins' vehicle events of boats and minecarts (`soulshale.events` 1.5): what the
 //! vehicles' code hands to [`crate::inventory_events`]. Each asks the subscription mask first,
 //! so vehicles without listeners pay one branch.
 
-use soulshale_abi::v2::events::{event as v2, vehicle_collision};
+use soulshale_abi::events::{event, vehicle_collision};
 use soulshale_base::{BlockPos, Vec3};
 use soulshale_world::entity::EntityId;
 
@@ -44,7 +44,7 @@ pub(crate) fn created(
         ents.despawn_unspawned(id);
         return false;
     }
-    let Some(hooks) = ents.hooks_for(v2::VEHICLE_CREATE) else {
+    let Some(hooks) = ents.hooks_for(event::VEHICLE_CREATE) else {
         return true;
     };
     let Some((uuid, kind)) = ident(ents, id) else {
@@ -78,7 +78,7 @@ fn placed(ents: &Entities, id: EntityId, player: Option<EntityId>) -> bool {
 
 /// [`created`] of a vehicle a block put into the whole `level` (a dispenser).
 pub(crate) fn created_in(level: &mut Level, id: EntityId) -> bool {
-    let Some(hooks) = level.hooks_for(v2::VEHICLE_CREATE) else {
+    let Some(hooks) = level.hooks_for(event::VEHICLE_CREATE) else {
         return true;
     };
     let Some((uuid, kind)) = ident(&level.entities, id) else {
@@ -110,7 +110,7 @@ pub(crate) fn damage(
     source: &DamageSource,
     amount: f32,
 ) -> Option<f32> {
-    if !env.hooks.wants(v2::VEHICLE_DAMAGE) {
+    if !env.hooks.wants(event::VEHICLE_DAMAGE) {
         return Some(amount);
     }
     let Some((uuid, kind)) = ident(ents, id) else {
@@ -130,7 +130,7 @@ pub(crate) fn damage(
 /// `VehicleDestroyEvent` right before a hurt vehicle breaks (or a creative player's hit
 /// removes it). `false`: cancelled, it stays (the caller sets its damage to 40).
 pub(crate) fn destroy(ents: &Entities, env: &Env<'_>, id: EntityId, source: &DamageSource) -> bool {
-    if !env.hooks.wants(v2::VEHICLE_DESTROY) {
+    if !env.hooks.wants(event::VEHICLE_DESTROY) {
         return true;
     }
     let Some((uuid, kind)) = ident(ents, id) else {
@@ -149,7 +149,7 @@ pub(crate) fn destroy(ents: &Entities, env: &Env<'_>, id: EntityId, source: &Dam
 /// The place of vehicle `id` at the start of its tick when a plugin listens to
 /// `VEHICLE_MOVE` (the `from` of [`update_and_move`]).
 pub(crate) fn tick_start(ents: &Entities, env: &Env<'_>, id: EntityId) -> Option<Place> {
-    if !env.hooks.wants(v2::VEHICLE_MOVE) {
+    if !env.hooks.wants(event::VEHICLE_MOVE) {
         return None;
     }
     place_of(ents, id)
@@ -157,7 +157,7 @@ pub(crate) fn tick_start(ents: &Entities, env: &Env<'_>, id: EntityId) -> Option
 
 /// Whether a plugin listens to the events of [`update_and_move`].
 pub(crate) fn wants_tick(env: &Env<'_>) -> bool {
-    env.hooks.wants(v2::VEHICLE_UPDATE) || env.hooks.wants(v2::VEHICLE_MOVE)
+    env.hooks.wants(event::VEHICLE_UPDATE) || env.hooks.wants(event::VEHICLE_MOVE)
 }
 
 /// `VehicleUpdateEvent` of vehicle `id`'s tick, then `VehicleMoveEvent` when it is no longer
@@ -171,8 +171,8 @@ pub(crate) fn update_and_move(
     from: Option<Place>,
 ) -> Option<Place> {
     let (update, moves) = (
-        env.hooks.wants(v2::VEHICLE_UPDATE),
-        env.hooks.wants(v2::VEHICLE_MOVE),
+        env.hooks.wants(event::VEHICLE_UPDATE),
+        env.hooks.wants(event::VEHICLE_MOVE),
     );
     if !update && !moves {
         return None;
@@ -202,7 +202,7 @@ pub(crate) fn block_collision(
     delta: Vec3,
     movement: Vec3,
 ) {
-    if !hooks.wants(v2::VEHICLE_BLOCK_COLLISION) {
+    if !hooks.wants(event::VEHICLE_BLOCK_COLLISION) {
         return;
     }
     let Some((uuid, kind)) = ident(ents, id) else {
@@ -240,7 +240,7 @@ fn collision(
     other: EntityId,
     suppressed: u32,
 ) -> bool {
-    let Some(hooks) = ents.hooks_for(v2::VEHICLE_ENTITY_COLLISION) else {
+    let Some(hooks) = ents.hooks_for(event::VEHICLE_ENTITY_COLLISION) else {
         return true;
     };
     if crate::mob::root_vehicle(ents, vehicle) == crate::mob::root_vehicle(ents, other) {

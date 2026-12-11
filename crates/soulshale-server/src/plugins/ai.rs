@@ -1,10 +1,10 @@
-//! `soulshale.ai` for plugins (ABI 2): mobs' targets, navigation, attacks and plugin goals,
+//! `soulshale.ai` for plugins: mobs' targets, navigation, attacks and plugin goals,
 //! and NPCs. The logic lives in [`super::entity_api`] and [`super::npc_api`].
 
-use soulshale_abi::v2::ai::{ContextGoalSpec, GoalInfo, GoalSpec, NpcSpec, PathPoint, goal_clear};
-use soulshale_abi::v2::{BlockPos, Key, Uuid, Vec3, WorldHandle};
+use soulshale_abi::ai::{ContextGoalSpec, GoalInfo, GoalSpec, NpcSpec, PathPoint, goal_clear};
+use soulshale_abi::{BlockPos, Key, Uuid, Vec3, WorldHandle};
 use soulshale_plugin_host::PluginGoal;
-use soulshale_plugin_host::v2::{AiRead, AiWrite, Error, Result, keys};
+use soulshale_plugin_host::api::{AiRead, AiWrite, Error, Result, keys};
 
 use super::npcs::NpcSpawn;
 
@@ -73,7 +73,7 @@ ai_read!(PluginWorld<'_>, LevelView<'_>);
 fn goals(w: &impl super::ReadWorld, mob: Uuid, out: &mut dyn FnMut(&GoalInfo)) -> Result<()> {
     for g in goals::goals(w, mob.to_u128()).map_err(err)? {
         out(&GoalInfo {
-            size: soulshale_plugin_host::v2::table_size::<GoalInfo>(),
+            size: soulshale_abi::size_of::<GoalInfo>(),
             key: keys::intern(&g.key)?,
             id: g.id,
             priority: g.priority,
@@ -88,7 +88,7 @@ fn goals(w: &impl super::ReadWorld, mob: Uuid, out: &mut dyn FnMut(&GoalInfo)) -
 fn push_points(points: Vec<(soulshale_base::BlockPos, u32)>, out: &mut dyn FnMut(&PathPoint)) {
     for (p, flags) in points {
         out(&PathPoint {
-            size: soulshale_plugin_host::v2::table_size::<PathPoint>(),
+            size: soulshale_abi::size_of::<PathPoint>(),
             flags,
             pos: BlockPos {
                 x: p.x,
@@ -108,7 +108,7 @@ fn check_look(at: Vec3, yaw_speed: f32, pitch_max: f32) -> Result<[f64; 3]> {
 }
 
 fn check_nav_flags(flags: u32) -> Result<()> {
-    use soulshale_abi::v2::ai::nav_flag;
+    use soulshale_abi::ai::nav_flag;
     if flags & !(nav_flag::OPEN_DOORS | nav_flag::PASS_DOORS | nav_flag::FLOAT) != 0 {
         return Err(Error::invalid("unknown nav_flag bits"));
     }
@@ -241,7 +241,7 @@ impl AiWrite for PluginWorld<'_> {
 }
 
 /// A read-only view changes no AI, except a goal's context: the AI of the goal's own mob
-/// ([`soulshale_abi::v2::ai::ContextGoalSpec`]).
+/// ([`soulshale_abi::ai::ContextGoalSpec`]).
 impl AiWrite for LevelView<'_> {
     fn set_target(&mut self, mob: Uuid, target: Uuid) -> Result<()> {
         let target = (target.to_u128() != 0).then(|| target.to_u128());

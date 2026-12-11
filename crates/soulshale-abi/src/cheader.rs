@@ -1,4 +1,4 @@
-//! The C header of ABI 2 (`include/soulshale.h`), generated from [`crate::layout`]: every
+//! The C header of the ABI (`include/soulshale.h`), generated from [`crate::layout`]: every
 //! record, constant, function type and interface table with its documentation. Names get the
 //! prefix `Ss` (types) or `SS_` (constants: `SS_<GROUP>_<NAME>`); generic records are spelled
 //! per element type (`SsItems_Uuid`, `SsListSink_Str`).
@@ -14,21 +14,7 @@ use core::fmt::Write as _;
 
 use crate::layout::{Abi, FieldLayout, StructLayout};
 
-/// The records of ABI 1 that ABI 2 shares, in an order that declares each before its use.
-const SHARED: [&str; 10] = [
-    "Str",
-    "Bytes",
-    "StrBuf",
-    "Uuid",
-    "BlockPos",
-    "Vec3",
-    "BlockBox",
-    "Aabb",
-    "EventHeader",
-    "ByteSink",
-];
-
-/// The generic records of ABI 2.
+/// The generic records.
 const GENERICS: [&str; 3] = ["Items", "ItemsMut", "ListSink"];
 
 /// A parsed Rust type of the definition.
@@ -155,7 +141,7 @@ fn parse(s: &str) -> Ty {
     .ty()
 }
 
-/// The ABI 2 aliases that are spelled out in C.
+/// The aliases that are spelled out in C.
 fn resolve(ty: Ty) -> Ty {
     let Ty::Named(name, arg) = ty else {
         return match ty {
@@ -339,8 +325,8 @@ fn generic(out: &mut String, name: &str, elem: &str, c: &str) {
     }
 }
 
-/// The header for the units of ABI 2 (`units`), sharing the basic records of ABI 1 (`v1`).
-pub fn render(v1: &Abi, units: &[(&str, &Abi)]) -> String {
+/// The header for the units of the ABI.
+pub fn render(units: &[(&str, &Abi)]) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -348,41 +334,17 @@ pub fn render(v1: &Abi, units: &[(&str, &Abi)]) -> String {
          /* SPDX-License-Identifier: Apache-2.0 */\n\
          #ifndef SOULSHALE_H\n#define SOULSHALE_H\n\n#include <stddef.h>\n#include <stdint.h>\n\n\
          #ifdef __cplusplus\nextern \"C\" {{\n#endif\n",
-        crate::v2::ABI_MAJOR,
-        crate::v2::ABI_MINOR
+        crate::ABI_MAJOR,
+        crate::ABI_MINOR
     );
-    let all_structs = units.iter().flat_map(|(_, u)| u.structs.iter());
     let _ = writeln!(out, "typedef struct SsContext SsContext;");
-    for name in SHARED
-        .iter()
-        .copied()
-        .chain(all_structs.clone().map(|s| s.name))
-    {
-        let _ = writeln!(out, "typedef struct Ss{name} Ss{name};");
+    for s in units.iter().flat_map(|(_, u)| u.structs) {
+        let _ = writeln!(out, "typedef struct Ss{0} Ss{0};", s.name);
     }
     for i in units.iter().flat_map(|(_, u)| u.interfaces) {
         let _ = writeln!(out, "typedef struct Ss{0} Ss{0};", i.table);
     }
-    let _ = writeln!(
-        out,
-        "\ntypedef int32_t SsStatus;\ntypedef uint32_t SsPluginId;\n"
-    );
-    for name in SHARED.iter().filter(|&&n| n != "ByteSink") {
-        if let Some(s) = v1.structs.iter().find(|s| s.name == *name) {
-            record(&mut out, s);
-        }
-    }
-    if let Some(t) = v1.types.iter().find(|t| t.name == "ByteSinkFn") {
-        doc(&mut out, t.docs, "");
-        let _ = writeln!(
-            out,
-            "typedef {};\n",
-            declare(&resolve(parse(t.definition)), "SsByteSinkFn")
-        );
-    }
-    if let Some(s) = v1.structs.iter().find(|s| s.name == "ByteSink") {
-        record(&mut out, s);
-    }
+    out.push('\n');
     let mut found = BTreeSet::new();
     for (_, u) in units {
         for t in u.types {
@@ -511,7 +473,7 @@ mod tests {
     #[test]
     fn header_is_current() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("include/soulshale.h");
-        let header = render(&crate::v1::LAYOUT, crate::v2::UNITS);
+        let header = render(crate::UNITS);
         if std::env::var_os("SOULSHALE_BLESS").is_some() {
             std::fs::create_dir_all(path.parent().expect("the include folder"))
                 .expect("create include/");

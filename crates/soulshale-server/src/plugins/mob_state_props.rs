@@ -6,9 +6,9 @@
 //! states go to the viewers again. The states of tridents, bolts and rockets are in
 //! [`super::object_state_props`].
 
+use soulshale_abi::entities::{ActionSpec, entity_action as action, prop};
 use soulshale_abi::status;
-use soulshale_abi::v2::entities::{ActionSpec, entity_action as action, prop};
-use soulshale_abi::v2::{Value, value_tag};
+use soulshale_abi::{Value, value_tag};
 use soulshale_game::entities::Entities;
 use soulshale_game::mob::boss::guardian;
 use soulshale_game::mob::fam::mount::copper_golem::{self, GolemState};

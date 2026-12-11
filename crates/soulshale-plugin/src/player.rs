@@ -1,9 +1,9 @@
 //! Players: [`Player`] for what any thread may do, [`PlayerMut`] on the player's owner.
 
-use soulshale_abi::v2::players::{
+use soulshale_abi::players::{
     ClientInfo, ParticleSpec, PlayerInfo, PlayerPosition, PlayerState, SoundSpec, TitleSpec,
 };
-use soulshale_abi::v2::{self as abi, Location, Uuid, Vec3};
+use soulshale_abi::{self as abi, Location, Uuid, Vec3};
 
 use crate::ctx::Ctx;
 use crate::entity::EntityMut;
