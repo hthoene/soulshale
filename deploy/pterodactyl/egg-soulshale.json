@@ -655,7 +655,7 @@
     },
     {
       "name": "Performance: Threads › Compute Idle",
-      "description": "Runs the compute workers at the idle CPU priority (Linux `SCHED_IDLE`) when the server may use two cores or more: a tick thread, tick helper or network thread that wakes takes a core from a worker at once instead of waiting for the end of the worker's time slice. Workers still get every core nobody else wants, so generation runs as fast as before on a machine with spare cores. `false`: only `compute-nice`. With less than two cores `compute-nice` applies anyway. default: soulshale.toml decides, else the profile (paper profile: true). soulshale.toml: performance.threads.compute-idle.",
+      "description": "Runs the compute workers at the idle CPU priority (Linux `SCHED_IDLE`) when the server may use two cores or more: a tick thread, tick helper or network thread that wakes takes a core from a worker at once instead of waiting for the end of the worker's time slice. Workers still get every core nobody else wants, so generation runs as fast as before on a machine with spare cores. `false`: only `compute-nice`. With less than two cores `compute-nice` applies anyway, and so it does when the CPU budget is below the CPUs the server may run on (a CPU quota or `performance.budget.cpu` on a larger machine): those cores are shared with other processes, and idle-priority workers would lose them to every one of them. default: soulshale.toml decides, else the profile (paper profile: true). soulshale.toml: performance.threads.compute-idle.",
       "env_variable": "SOULSHALE_PERFORMANCE__THREADS__COMPUTE_IDLE",
       "default_value": "default",
       "user_viewable": true,
