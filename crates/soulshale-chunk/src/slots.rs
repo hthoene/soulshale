@@ -607,10 +607,10 @@ pub trait ChunkGenerator: Send + Sync {
     /// starts; generators without structures (and wrappers that pass it on) keep the default.
     fn set_structure_hook(&self, _hook: Arc<dyn StructureHook>) {}
 
-    /// Makes the built-in structures check biomes with `biomes` instead of the generator's own
-    /// biome source (Bukkit's custom biome source of a plugin generator), once before the
-    /// first chunk; generators without structures keep the default.
-    fn set_structure_biomes(&self, _biomes: Arc<dyn StructureBiomes>) {}
+    /// Makes `biomes` the generator's biome source where it asks one beyond a chunk's own
+    /// biomes (structure biome checks, carvers, `/locate biome`): Bukkit's custom biome source
+    /// of a plugin generator. Once before the first chunk; other generators keep the default.
+    fn set_custom_biomes(&self, _biomes: Arc<dyn CustomBiomes>) {}
 
     /// The features step with only the parts of `steps`. The default runs the whole step when
     /// any part is asked for.
@@ -626,9 +626,9 @@ pub trait ChunkGenerator: Send + Sync {
     }
 }
 
-/// A biome source for the structures' biome checks ([`ChunkGenerator::set_structure_biomes`]):
-/// a plugin's biomes at single 4×4×4 cells, on any generator thread.
-pub trait StructureBiomes: Send + Sync + std::fmt::Debug {
+/// A plugin's biome source ([`ChunkGenerator::set_custom_biomes`]): its biomes at single
+/// 4×4×4 cells, on any thread.
+pub trait CustomBiomes: Send + Sync + std::fmt::Debug {
     /// Writes the biome of each cell `quarts` names (quart X, Y, Z: block coordinates / 4) to
     /// `out`, which has one entry per cell.
     fn biomes(&self, quarts: &[[i32; 3]], out: &mut [BiomeId]);

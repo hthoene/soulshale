@@ -354,7 +354,7 @@ impl<'a> GenerationContext<'a> {
 
     /// `biomeResolver().getNoiseBiome(quartX, quartY, quartZ)`.
     pub fn noise_biome(&mut self, quart_x: i32, quart_y: i32, quart_z: i32) -> BiomeId {
-        if let Some(biomes) = self.generator.structure_biomes() {
+        if let Some(biomes) = self.generator.custom_biomes() {
             let mut out = [BiomeId::default()];
             biomes.biomes(&[[quart_x, quart_y, quart_z]], &mut out);
             return out[0];
@@ -369,7 +369,7 @@ impl<'a> GenerationContext<'a> {
         quarts: impl Iterator<Item = [i32; 3]>,
         test: impl Fn(BiomeId) -> bool,
     ) -> bool {
-        if let Some(biomes) = self.generator.structure_biomes() {
+        if let Some(biomes) = self.generator.custom_biomes() {
             let quarts: Vec<[i32; 3]> = quarts.collect();
             let mut out = vec![BiomeId::default(); quarts.len()];
             biomes.biomes(&quarts, &mut out);
@@ -398,7 +398,7 @@ impl<'a> GenerationContext<'a> {
         let (quart_x, quart_z) = (block_x >> 2, block_z >> 2);
         let (min_quart_y, max_quart_y) = (min_block_y >> 2, max_block_y >> 2);
         let generator = self.generator;
-        if let Some(biomes) = generator.structure_biomes() {
+        if let Some(biomes) = generator.custom_biomes() {
             let quarts: Vec<[i32; 3]> = (min_quart_y..=max_quart_y)
                 .map(|quart_y| [quart_x, quart_y, quart_z])
                 .collect();

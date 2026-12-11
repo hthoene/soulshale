@@ -184,7 +184,8 @@ impl WorldSpec {
             },
             g => g,
         };
-        let generator = match base {
+        let plugin = base != self.generator.as_str();
+        let mut generator = match base {
             "normal" | "" => preset("minecraft:normal"),
             "amplified" => preset("minecraft:amplified"),
             "large_biomes" => preset("minecraft:large_biomes"),
@@ -216,6 +217,16 @@ impl WorldSpec {
             ),
             other => return Err(format!("unknown generator {other:?}")),
         };
+        // Paper's custom generator takes the structure sets of a normal world, whatever the
+        // flat preset overrides.
+        if plugin
+            && let Some(settings) = generator
+                .as_mut()
+                .and_then(|g| g.get_mut("settings"))
+                .and_then(serde_json::Value::as_object_mut)
+        {
+            settings.remove("structure_overrides");
+        }
         if packs.is_some() && generator.is_none() {
             return Err(format!(
                 "generator {} has no {} dimension",

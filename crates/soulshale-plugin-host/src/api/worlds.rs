@@ -73,3 +73,19 @@ impl WorldsHost for HostCall<'_> {
         )
     }
 }
+
+impl crate::WorldCreator<'_> {
+    /// The [`WorldCreator::base`] of a record's flags.
+    pub fn base_of(flags: u32) -> &'static str {
+        use soulshale_abi::worlds::world_create_flag as f;
+        if flags & f::FLAT_BASE != 0 {
+            "flat"
+        } else if flags & f::AMPLIFIED_BASE != 0 {
+            "amplified"
+        } else if flags & f::LARGE_BIOMES_BASE != 0 {
+            "large_biomes"
+        } else {
+            ""
+        }
+    }
+}

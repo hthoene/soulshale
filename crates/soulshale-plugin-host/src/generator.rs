@@ -431,7 +431,7 @@ impl PluginGenerator {
             return;
         }
         if let Some(built_in) = self.built_in_for(gen_step::STRUCTURES) {
-            built_in.set_structure_biomes(Arc::new(PluginBiomes(Arc::downgrade(self))));
+            built_in.set_custom_biomes(Arc::new(PluginBiomes(Arc::downgrade(self))));
         }
     }
 
@@ -841,7 +841,7 @@ impl std::fmt::Debug for PluginBiomes {
     }
 }
 
-impl soulshale_chunk::slots::StructureBiomes for PluginBiomes {
+impl soulshale_chunk::slots::CustomBiomes for PluginBiomes {
     fn biomes(&self, quarts: &[[i32; 3]], out: &mut [u16]) {
         match self.0.upgrade() {
             Some(generator) => generator.cell_biomes(quarts, out),

@@ -184,7 +184,7 @@ impl<'g> StructureState<'g> {
         // one caching resolver.
         let side = 2 * radius + 1;
         let square = (-radius..=radius).flat_map(|z| (-radius..=radius).map(move |x| (x, z)));
-        let biomes = match generator.structure_biomes() {
+        let biomes = match generator.custom_biomes() {
             Some(plugin) => {
                 let quarts: Vec<[i32; 3]> = square
                     .clone()

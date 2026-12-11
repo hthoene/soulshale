@@ -217,13 +217,12 @@ impl StructureIndex {
         }
         let parsed = parse_chunk(chunk);
         if self.chunks.len() >= self.sweep_at.max(MIN_SWEEP) {
-            self.chunks
-                .retain(|&p, (k, _)| {
-                    level
-                        .chunks
-                        .structure_chunk(p)
-                        .is_some_and(|c| key_of(c) == *k)
-                });
+            self.chunks.retain(|&p, (k, _)| {
+                level
+                    .chunks
+                    .structure_chunk(p)
+                    .is_some_and(|c| key_of(c) == *k)
+            });
             self.sweep_at = self.chunks.len() * 2;
         }
         let parsed = Arc::new(parsed);
