@@ -724,7 +724,7 @@ impl MaterialSystem {
         let carved = terrain
             .mask
             .and_then(|mask| Some((mask, mask.carved_range(lx, lz, min_y, top)?)));
-        let Some((mask, (lowest, highest))) = carved else {
+        let Some((mask, (_, highest))) = carved else {
             // The marked fluids top down, straight from the set bits of the column.
             if top >= min_y {
                 let base = fluid_mark_bit(lx, min_y, lz, min_y, height);
@@ -735,80 +735,90 @@ impl MaterialSystem {
             }
             return;
         };
-        let (mut solid_above, mut fluid_height) = (0, i32::MIN);
-        let mut carved_top = false;
         // The column as it is before the walk: the walk only changes the block it is at, and
-        // reads that one and those below it.
+        // reads that one and those around it.
         let mut column = std::mem::take(&mut terrain.column);
         column.clear();
         chunk.column_states(block_x, block_z, min_y, top, &mut column);
         let state_at = |y: i32| column[jcast::index(y - min_y)];
-        // Above the highest carved block nothing changes: only the runs and the fluid marks.
-        for y in (highest + 1..=top).rev() {
-            let state = state_at(y);
-            if state.is_air() {
-                (solid_above, fluid_height) = (0, i32::MIN);
-            } else if !state.fluid_state().is_empty() {
-                if fluid_height == i32::MIN {
-                    fluid_height = y + 1;
-                }
-                if terrain.fluid_marked(lx, y, lz, min_y, height) {
-                    chunk.mark_post_processing(block_x, y, block_z);
-                }
-            } else {
-                solid_above += 1;
-            }
-        }
+        let is_fluid = |state: BlockState| !state.is_air() && !state.fluid_state().is_empty();
         let carved_at = mask.column(lx, lz);
-        // Where the walk ends: below the lowest carved block once no carved top is pending.
-        let mut rest = None;
-        for y in (min_y..=highest).rev() {
-            if y < lowest && !carved_top {
-                rest = Some(y);
-                break;
+        // The marked noise fluids from `to_y` down to `from_y`, as the walk meets them.
+        let fluid_marks = terrain.fluid_marks;
+        let mark_fluids = |chunk: &mut ProtoChunk, from_y: i32, to_y: i32| {
+            if from_y <= to_y {
+                let base = fluid_mark_bit(lx, min_y, lz, min_y, height);
+                let (first, last) = (
+                    fluid_mark_bit(lx, from_y, lz, min_y, height),
+                    fluid_mark_bit(lx, to_y, lz, min_y, height),
+                );
+                for_each_set_bit_rev(fluid_marks, first, last, |bit| {
+                    let y = min_y + jcast::len(bit - base);
+                    if is_fluid(state_at(y)) {
+                        chunk.mark_post_processing(block_x, y, block_z);
+                    }
+                });
+            }
+        };
+        // `fillColumn`'s walk, top down. Its runs (solid blocks and the highest fluid since the
+        // last air) are read back from the unchanged column where they are needed, so the walk
+        // skips from carved block to carved block while no carved top is pending.
+        let (mut y, mut carved_top) = (highest, false);
+        mark_fluids(chunk, highest + 1, top);
+        while y >= min_y {
+            if !carved_top && !carved_at(y) {
+                let next = mask.carved_range(lx, lz, min_y, y).map(|(_, high)| high);
+                mark_fluids(chunk, next.map_or(min_y, |next| next + 1), y);
+                let Some(next) = next else {
+                    break;
+                };
+                y = next;
             }
             let state = state_at(y);
             let carved = carved_at(y);
-            if state.is_air() {
-                (solid_above, fluid_height) = (0, i32::MIN);
-                carved_top &= carved;
-                continue;
-            }
-            if !state.fluid_state().is_empty() {
-                if fluid_height == i32::MIN {
-                    fluid_height = y + 1;
-                }
-                if terrain.fluid_marked(lx, y, lz, min_y, height) {
+            if state.is_air() || is_fluid(state) {
+                if !state.is_air() && terrain.fluid_marked(lx, y, lz, min_y, height) {
                     chunk.mark_post_processing(block_x, y, block_z);
                 }
                 carved_top &= carved;
+                y -= 1;
                 continue;
             }
-            solid_above += 1;
             if carved && !terrain.uncarvable.contains(state) {
                 let (program, samplers) = context.program_and_samplers();
                 let substance = terrain
                     .aquifer
                     .compute_substance(program, samplers, block_x, y, block_z, 0.0);
                 if let Some(substance) = substance {
-                    carved_top |= solid_above == 1;
+                    // The first solid block below air (fluids between do not count).
+                    let first_solid = (y + 1..=top)
+                        .map(state_at)
+                        .find(|&above| !is_fluid(above))
+                        .is_none_or(BlockState::is_air);
+                    carved_top |= first_solid;
                     chunk.set_block(block_x, y, block_z, substance);
                     if !substance.fluid_state().is_empty()
                         && terrain.aquifer.should_schedule_fluid_update()
                     {
                         chunk.mark_post_processing(block_x, y, block_z);
                     }
+                    y -= 1;
                     continue;
                 }
             }
             if carved_top {
                 if state.block() == terrain.dirt {
-                    // `getCeilingBelowIndex` from here: the blocks below are still unchanged,
-                    // so it is what a lookahead at any solid block above in this run found.
+                    // `getCeilingBelowIndex` and the top of the highest fluid below the last
+                    // air, from the blocks around, which the walk has not changed.
                     let next_ceiling = (min_y..y)
                         .rev()
                         .find(|&below| kind_of(state_at(below)) != STONE)
                         .map_or(WAY_BELOW_MIN_Y, |below| below + 1);
+                    let fluid_height = (y + 1..=top)
+                        .take_while(|&above| !state_at(above).is_air())
+                        .filter(|&above| is_fluid(state_at(above)))
+                        .last()
+                        .map_or(i32::MIN, |above| above + 1);
                     context.update_y(1, y - next_ceiling + 1, fluid_height, y);
                     if let Some(state) = context.try_apply(block_x, y, block_z) {
                         set_column_block(chunk, block_x, y, block_z, state);
@@ -816,17 +826,7 @@ impl MaterialSystem {
                 }
                 carved_top = false;
             }
-        }
-        // Below it only the marked fluids remain, top down.
-        if let Some(rest) = rest {
-            let base = fluid_mark_bit(lx, min_y, lz, min_y, height);
-            let last = fluid_mark_bit(lx, rest, lz, min_y, height);
-            for_each_set_bit_rev(terrain.fluid_marks, base, last, |bit| {
-                let y = min_y + jcast::len(bit - base);
-                if !state_at(y).fluid_state().is_empty() {
-                    chunk.mark_post_processing(block_x, y, block_z);
-                }
-            });
+            y -= 1;
         }
         terrain.column = column;
     }
