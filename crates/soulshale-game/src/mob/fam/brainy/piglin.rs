@@ -164,7 +164,6 @@ pub fn init(m: &mut MobData) {
     m.brain = Some(Box::new(Brain::new(spec, &mut m.random)));
     m.can_pick_up_loot = true;
     m.nav.can_open_doors = true;
-    m.nav.can_float = true;
     if m.kind == Kind::Piglin {
         state_mut(m).inventory = vec![ItemStack::default(); 8];
     }

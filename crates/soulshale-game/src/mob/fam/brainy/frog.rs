@@ -411,9 +411,8 @@ pub fn spawn_child_from_breeding(t: &mut Tick<'_, '_>, partner: EntityId) {
     brain::brain(t).set(M::IsPregnant, MemValue::Unit);
 }
 
-/// The tadpole's ageing (`aiStep`) and fish flopping on land.
-pub fn tadpole_ai_step(t: &mut Tick<'_, '_>) {
-    // `AbstractFish.aiStep`: flopping out of water.
+/// `AbstractFish.aiStep` before `super.aiStep()`: flopping out of water.
+pub fn tadpole_flop(t: &mut Tick<'_, '_>) {
     if !t.mob_ref().fluids.in_water() && t.on_ground() && t.mob_ref().vertical_collision {
         let r = &mut t.mob().random;
         let dx = f64::from((r.next_float() * 2.0 - 1.0) * 0.05);
@@ -424,6 +423,10 @@ pub fn tadpole_ai_step(t: &mut Tick<'_, '_>) {
         t.core_mut().set_flags(EntityFlags::HAS_IMPULSE, true);
         super::make_sound(t, "minecraft:entity.tadpole.flop");
     }
+}
+
+/// The tadpole's air supply and ageing (`aiStep`).
+pub fn tadpole_ai_step(t: &mut Tick<'_, '_>) {
     // `WaterAnimal.handleAirSupply`.
     if t.mob_ref().is_alive() && !t.mob_ref().fluids.in_water() {
         t.mob().air -= 1;

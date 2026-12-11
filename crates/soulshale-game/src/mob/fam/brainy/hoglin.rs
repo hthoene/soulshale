@@ -161,7 +161,6 @@ pub fn init(m: &mut MobData) {
         zoglin_brain()
     };
     m.brain = Some(Box::new(Brain::new(spec, &mut m.random)));
-    m.nav.can_float = true;
 }
 
 /// `finalizeSpawn`: 20 % babies; a hoglin then goes through `AgeableMob.finalizeSpawn`

@@ -414,6 +414,14 @@ pub fn horizontal_direction_of(y_rot: f32) -> Direction {
     util::from_y_rot(f64::from(y_rot))
 }
 
+/// Whether placing the item's block draws a growing plant head's age from the level random
+/// (`nextInt(25)`), also when the placement then fails; a placed head takes that age.
+pub fn draws_growing_plant_age(ctx: &PlaceContext, level: &dyn BlockReader) -> bool {
+    ctx.item
+        .block()
+        .is_some_and(|b| attached::draws_growing_plant_age(b, ctx, level))
+}
+
 /// `BaseFireBlock.getState(level, pos)`: soul fire on soul fire bases, else fire facing its
 /// flammable neighbours.
 pub fn fire_state(level: &dyn BlockReader, pos: BlockPos) -> BlockState {

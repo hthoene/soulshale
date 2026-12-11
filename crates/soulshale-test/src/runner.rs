@@ -330,6 +330,22 @@ fn read_trace(path: &std::path::Path) -> Result<Trace, String> {
     Trace::parse(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Writes both traces of a verify-mode difference to the system's temporary directory (rare
+/// differences, often only under load, can then be read in full); names where.
+fn keep_verify_traces(name: &str, serial: &Trace, parallel: &Trace) -> String {
+    let dir = std::env::temp_dir().join("soulshale-parity-verify");
+    let write = |side: &str, trace: &Trace| {
+        std::fs::write(dir.join(format!("{name}.{side}.json")), trace.to_json())
+    };
+    if std::fs::create_dir_all(&dir).is_err()
+        || write("serial", serial).is_err()
+        || write("parallel", parallel).is_err()
+    {
+        return String::new();
+    }
+    format!(" (both traces in {})", dir.display())
+}
+
 /// Runs a scenario in verify mode and compares it with its golden (or blesses it).
 pub fn check(scenario: &Scenario, factory: WorldFactory) -> Result<(), String> {
     let serial = record(scenario, factory, Execution::Serial)?;
@@ -337,7 +353,8 @@ pub fn check(scenario: &Scenario, factory: WorldFactory) -> Result<(), String> {
     let diff = serial.diff(&parallel, DIFF_LIMIT);
     if !diff.is_empty() {
         return Err(format!(
-            "verify mode: the parallel run differs from the serial run:\n  {}",
+            "verify mode: the parallel run differs from the serial run{}:\n  {}",
+            keep_verify_traces(&scenario.name, &serial, &parallel),
             diff.join("\n  ")
         ));
     }
