@@ -33,15 +33,14 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// process started): the write end reports an error once every reader has closed it.
 #[cfg(unix)]
 fn has_reader(stdin: &ChildStdin) -> bool {
-    use std::os::fd::AsRawFd;
-    let mut poll = libc::pollfd {
-        fd: stdin.as_raw_fd(),
-        events: libc::POLLOUT,
-        revents: 0,
-    };
-    // SAFETY: one valid `pollfd` for a descriptor `stdin` owns; a timeout of zero never waits.
-    let ready = unsafe { libc::poll(&raw mut poll, 1, 0) };
-    !(ready == 1 && poll.revents & (libc::POLLERR | libc::POLLHUP) != 0)
+    use nix::poll::{PollFd, PollFlags};
+    use std::os::fd::AsFd as _;
+    let mut fds = [PollFd::new(stdin.as_fd(), PollFlags::POLLOUT)];
+    let ready = nix::poll::poll(&mut fds, 0_u16);
+    !(ready == Ok(1)
+        && fds[0]
+            .revents()
+            .is_some_and(|r| r.intersects(PollFlags::POLLERR | PollFlags::POLLHUP)))
 }
 
 impl Ops for System {
@@ -142,14 +141,19 @@ impl Ops for System {
         };
         #[cfg(unix)]
         {
+            use nix::sys::signal::{Signal, kill};
             let Ok(pid) = libc::pid_t::try_from(pid) else {
                 return;
             };
-            let signal = if force { libc::SIGKILL } else { libc::SIGTERM };
-            // SAFETY: plain system call; the process is still in `children`, so its waiting
-            // thread has not reaped it and its id cannot belong to another process.
-            if unsafe { libc::kill(pid, signal) } != 0 {
-                log::debug!("Cannot signal {name}: {}", std::io::Error::last_os_error());
+            let signal = if force {
+                Signal::SIGKILL
+            } else {
+                Signal::SIGTERM
+            };
+            // The process is still in `children`, so its waiting thread has not reaped it and
+            // its id cannot belong to another process.
+            if let Err(e) = kill(nix::unistd::Pid::from_raw(pid), signal) {
+                log::debug!("Cannot signal {name}: {e}");
             }
         }
         #[cfg(not(unix))]

@@ -27,6 +27,10 @@ ureq.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+# System calls without `unsafe`: poll, signals.
+nix = { workspace = true, features = ["poll", "signal"] }
+# The process inheritance of `proxy upgrade`.
+soulshale-base.workspace = true
 
 # The allocator of the static (musl) builds, as in the server (crates/soulshale/src/alloc.rs):
 # musl's own is slow with many threads. jemalloc on x86-64, mimalloc on other architectures.

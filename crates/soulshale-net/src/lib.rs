@@ -675,21 +675,8 @@ impl Network {
 /// chunks) instead of seconds of data queued in the kernel in the order they were sent.
 #[cfg(target_os = "linux")]
 fn limit_unsent(socket: &tokio::net::TcpStream) {
-    use std::os::fd::AsRawFd;
-    let value: libc::c_int = 128 * 1024;
-    // SAFETY: the descriptor belongs to `socket`, which outlives the call; the option value
-    // is a `c_int` that lives across the call, and its size is passed along.
-    let result = unsafe {
-        libc::setsockopt(
-            socket.as_raw_fd(),
-            libc::IPPROTO_TCP,
-            libc::TCP_NOTSENT_LOWAT,
-            std::ptr::from_ref(&value).cast(),
-            libc::socklen_t::try_from(std::mem::size_of::<libc::c_int>()).unwrap_or(4),
-        )
-    };
-    if result != 0 {
-        log::debug!("TCP_NOTSENT_LOWAT: {}", std::io::Error::last_os_error());
+    if let Err(e) = socket2::SockRef::from(socket).set_tcp_notsent_lowat(128 * 1024) {
+        log::debug!("TCP_NOTSENT_LOWAT: {e}");
     }
 }
 

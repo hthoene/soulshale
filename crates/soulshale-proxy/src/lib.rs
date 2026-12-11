@@ -42,6 +42,7 @@ use tokio::sync::Semaphore;
 
 use config::PingPassthrough;
 pub use config::ProxyConfig;
+pub use handover::Inherited;
 pub use haproxy::Cidr;
 
 /// How long a backend's server list answer is reused (ping pass-through).
@@ -417,6 +418,11 @@ impl std::fmt::Debug for Proxy {
 impl Proxy {
     /// Binds the listener and starts accepting.
     pub fn start(config: ProxyConfig) -> std::io::Result<Self> {
+        Self::start_inherited(config, Inherited::default())
+    }
+
+    /// [`Proxy::start`] with what a predecessor handed this process ([`Inherited::take`]).
+    pub fn start_inherited(config: ProxyConfig, mut inherited: Inherited) -> std::io::Result<Self> {
         let threads = match config.io_threads {
             0 => std::thread::available_parallelism().map_or(2, usize::from),
             n => n,
@@ -442,7 +448,6 @@ impl Proxy {
         for warning in config.permission_warnings() {
             log::warn!("{warning}");
         }
-        let mut inherited = handover::Inherited::take();
         let system = ondemand::System::default();
         for (name, input) in std::mem::take(&mut inherited.inputs) {
             system.adopt(name, input);
