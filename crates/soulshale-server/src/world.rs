@@ -64,6 +64,7 @@ mod portal_command;
 mod profile;
 mod raids;
 mod recording;
+mod refresh;
 mod tickets;
 mod tracker_overload;
 mod travel;
