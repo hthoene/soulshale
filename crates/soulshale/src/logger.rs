@@ -32,8 +32,9 @@ static PRINTER: Mutex<Option<Printer>> = Mutex::new(None);
 /// The writer thread of `logs/latest.log`, once started.
 static FILE: OnceLock<LogFile> = OnceLock::new();
 
-/// Gets every line, plain and without its line end ([`set_tap`]).
-type Tap = Box<dyn Fn(&str) + Send + Sync>;
+/// Gets every line without its line end ([`set_tap`]): plain, and with its colours as `§` codes
+/// when it has any.
+type Tap = Box<dyn Fn(&str, Option<&str>) + Send + Sync>;
 
 /// The control socket's copy of the console ([`crate::control`]).
 static TAP: OnceLock<Tap> = OnceLock::new();
@@ -154,7 +155,8 @@ impl ConsoleLogger {
         if let Some(tap) = tap {
             let mut line = String::with_capacity(128);
             let _ = write_line(&mut line, false, secs, record);
-            tap(line.trim_end_matches('\n'));
+            let coded = coded_line(secs, record, &line);
+            tap(line.trim_end_matches('\n'), coded.as_deref());
         }
         let file = FILE.get().map(|file| {
             let mut line = String::with_capacity(128);
@@ -196,7 +198,8 @@ impl ConsoleLogger {
         let _ = write_line(&mut plain, false, secs, record);
         let plain = hide(plain);
         if let Some(tap) = tap {
-            tap(plain.trim_end_matches('\n'));
+            let coded = coded_line(secs, record, &plain).map(hide);
+            tap(plain.trim_end_matches('\n'), coded.as_deref());
         }
         let console = if self.color {
             let mut line = String::with_capacity(128);
@@ -218,6 +221,25 @@ impl ConsoleLogger {
     }
 }
 
+/// The line of `record` with its colours as `§` codes (the ANSI colours of plugin output
+/// included), without its line end; `None` when it has none and is the same as `plain`.
+fn coded_line(secs: u64, record: &Record<'_>, plain: &str) -> Option<String> {
+    let mut line = String::with_capacity(plain.len() + 16);
+    let _ = write_styled(&mut line, Style::Codes, secs, record);
+    (line != plain).then(|| line.trim_end_matches('\n').to_owned())
+}
+
+/// How a log line shows its colours.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Style {
+    /// None: `§` codes are stripped.
+    Plain,
+    /// As terminal colours.
+    Terminal,
+    /// As `§` codes (for the control socket).
+    Codes,
+}
+
 /// Writes one log line; `color` turns `§` codes into terminal colours (else they are stripped).
 fn write_line(
     out: &mut impl fmt::Write,
@@ -225,6 +247,17 @@ fn write_line(
     secs: u64,
     record: &Record<'_>,
 ) -> fmt::Result {
+    let style = if color { Style::Terminal } else { Style::Plain };
+    write_styled(out, style, secs, record)
+}
+
+fn write_styled(
+    out: &mut impl fmt::Write,
+    style: Style,
+    secs: u64,
+    record: &Record<'_>,
+) -> fmt::Result {
+    let color = style == Style::Terminal;
     let (h, m, s) = ((secs / 3600) % 24, (secs / 60) % 60, secs % 60);
     let thread = std::thread::current();
     let name = thread.name().unwrap_or("unnamed");
@@ -247,6 +280,7 @@ fn write_line(
     let mut codes = Codes {
         out: &mut *out,
         color,
+        keep: style == Style::Codes,
         base,
         state: State::Text,
         styled: !base.is_empty(),
@@ -478,6 +512,8 @@ enum State {
 struct Codes<'a, W> {
     out: &'a mut W,
     color: bool,
+    /// Writes the codes as they are.
+    keep: bool,
     /// The line's own colour, back after `§r`.
     base: &'static str,
     state: State,
@@ -597,6 +633,9 @@ impl<W: fmt::Write> Codes<'_, W> {
 
 impl<W: fmt::Write> fmt::Write for Codes<'_, W> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
+        if self.keep {
+            return self.out.write_str(s);
+        }
         let mut rest = s;
         loop {
             if let State::Text = self.state {
@@ -742,6 +781,7 @@ mod tests {
         let mut codes = Codes {
             out: &mut whole,
             color,
+            keep: false,
             base: "",
             state: State::Text,
             styled: false,
@@ -751,6 +791,7 @@ mod tests {
         let mut codes = Codes {
             out: &mut split,
             color,
+            keep: false,
             base: "",
             state: State::Text,
             styled: false,
@@ -824,6 +865,23 @@ mod tests {
         assert_eq!(
             line(Level::Info, "\x1b[32mok\x1b[0m", true),
             "\x1b[90m[01:02:03] [T/\x1b[0mINFO\x1b[90m]:\x1b[0m \x1b[0;32mok\x1b[0m\x1b[0m\n"
+        );
+    }
+
+    #[test]
+    fn the_control_socket_gets_colours_as_codes_only_when_there_are_any() {
+        let coded = |message: &str| {
+            let args = format_args!("{message}");
+            let record = Record::builder().level(Level::Info).args(args).build();
+            let mut plain = String::new();
+            let _ = write_line(&mut plain, false, 3723, &record);
+            coded_line(3723, &record, &plain)
+                .map(|l| l.replace(std::thread::current().name().unwrap_or("unnamed"), "T"))
+        };
+        assert_eq!(coded("plain"), None);
+        assert_eq!(
+            coded("§aDone\x1b[31m red\x1b[0m"),
+            Some("[01:02:03] [T/INFO]: §aDone§4 red§r".to_owned())
         );
     }
 
