@@ -23,3 +23,10 @@ fail-fast = false
 retries = 0
 slow-timeout = { period = "300s", terminate-after = 6 }
 failure-output = "immediate-final"
+
+# The session test drives a debug server through a client with a 30 s deadline per packet. Next
+# to the bulk tier, whose scenarios fan out to a process per core, the server on a 4-core runner
+# missed that deadline every night (alone it passes in seconds): here it runs with no other test.
+[[profile.nightly.overrides]]
+filter = 'test(=own_format_session_is_recorded_as_anvil_and_replays)'
+threads-required = "num-cpus"
