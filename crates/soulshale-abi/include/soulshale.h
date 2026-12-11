@@ -9645,7 +9645,7 @@ struct SsCommands {
  */
 #define SS_PLAYERS_NAME "soulshale.players"
 #define SS_PLAYERS_MAJOR 1
-#define SS_PLAYERS_MINOR 12
+#define SS_PLAYERS_MINOR 13
 struct SsPlayers {
     uint32_t size;
     uint16_t major;
@@ -9907,6 +9907,17 @@ struct SsPlayers {
      * calling thread. `status::NOT_FOUND` for a player not in this world.
      */
     SsStatus (*load_data)(SsContext *ctx, SsUuid player);
+    /**
+     * Since 1.13. The player's own client sees the player anew (Paper's
+     * `CraftPlayer.refreshPlayer`): with `respawn` it first respawns into the same world
+     * keeping all data (a new client player, which shows the current profile's skin) and
+     * gets its place again (a teleport without event, the player does not move); then,
+     * with or without `respawn`, its world's spawn point, difficulty, border, time and
+     * weather, its abilities, health, food and experience, inventory
+     * and selected slot, effects, operator level and commands, and its vehicle. Without
+     * `respawn` it repairs the client after a plugin sent its own respawn packet.
+     */
+    SsStatus (*refresh)(SsContext *ctx, SsUuid player, SsBool respawn);
 };
 
 /**

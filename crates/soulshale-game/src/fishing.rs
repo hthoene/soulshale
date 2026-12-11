@@ -438,7 +438,7 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
         HookState::Bobbing => {
             let mut force = pos.y + v.y - f64::from(block.y) - f64::from(liquid);
             if force.abs() < 0.01 {
-                force += force.signum() * 0.1;
+                force += soulshale_base::math::signum(force) * 0.1;
             }
             v = Vec3::new(
                 v.x * 0.9,

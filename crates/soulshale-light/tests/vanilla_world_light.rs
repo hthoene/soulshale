@@ -16,11 +16,11 @@ use std::path::PathBuf;
 use soulshale_base::ChunkPos;
 
 #[test]
-#[ignore = "needs a Vanilla world (SOULSHALE_LIGHT_WORLD)"]
+#[ignore = "needs a Vanilla world (SOULSHALE_LIGHT_WORLD, scripts/reference-worlds.sh)"]
 fn compare_with_vanilla_world() {
-    let Some(dir) = std::env::var_os("SOULSHALE_LIGHT_WORLD").map(PathBuf::from) else {
-        return;
-    };
+    let dir = std::env::var_os("SOULSHALE_LIGHT_WORLD")
+        .map(PathBuf::from)
+        .expect("SOULSHALE_LIGHT_WORLD: make a world with scripts/reference-worlds.sh");
     let area: Vec<i32> = std::env::var("SOULSHALE_LIGHT_AREA")
         .unwrap_or_else(|_| "-8,-8,7,7".to_owned())
         .split(',')

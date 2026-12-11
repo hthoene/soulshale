@@ -64,6 +64,7 @@ mod portal_command;
 mod profile;
 mod raids;
 mod recording;
+mod refresh;
 mod tickets;
 mod tracker_overload;
 mod travel;
@@ -286,6 +287,11 @@ impl ServerWorld {
             };
             self.level.game_event(event, pos, context);
         }
+        self.post_survival_game_events();
+    }
+
+    /// The game events of the delivered survival effects (`ServerLevel.gameEvent`).
+    fn post_survival_game_events(&mut self) {
         for (event, pos, context) in std::mem::take(&mut self.survival.game_events) {
             self.level.game_event(event, pos, context);
         }
@@ -739,6 +745,9 @@ impl ServerWorld {
             ctx.global,
             &self.dimension,
         );
+        // `handleAttack`, `handleInteract`: their game events reach the listeners at once, so
+        // a sculk sensor picks the vibration in this tick's block entity tick.
+        self.post_survival_game_events();
         for id in self.players.take_respawns() {
             self.respawn(ctx, id);
         }
