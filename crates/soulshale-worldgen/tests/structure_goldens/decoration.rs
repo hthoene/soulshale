@@ -345,6 +345,7 @@ fn decoration_matches_vanilla() {
                     chunk,
                     neighbours,
                     structures,
+                    blender: None,
                 });
             }
         }

@@ -315,13 +315,14 @@ impl BiomeSource {
     }
 
     /// `ChunkGenerator.doCreateBiomes`: fills every noise biome of `chunk` from this source
-    /// (with a caching sampler context; the blender and below-zero retrogen decorations are the
-    /// identity for newly generated chunks).
+    /// (with a caching sampler context), through `blender` if old chunks are around (the
+    /// below-zero retrogen decoration is the identity for newly generated chunks).
     pub fn create_biomes(
         &self,
         chunk: &mut ProtoChunk,
         program: &Program,
         sampler: &ClimateSampler,
+        blender: Option<&crate::blending::Blender>,
     ) {
         let pos = chunk.pos();
         let min_quart = (pos.x << 2, chunk.min_y() >> 2, pos.z << 2);
@@ -333,7 +334,15 @@ impl BiomeSource {
             min_quart,
             quart_size,
         );
-        fill_biomes_from_noise(chunk, &mut resolver);
+        match blender {
+            // `blender.getBiomeResolver(resolver)`.
+            Some(blender) => fill_biomes_from_noise(chunk, &mut |x, y, z| {
+                blender
+                    .blend_biome(x, y, z)
+                    .unwrap_or_else(|| resolver.noise_biome(x, y, z))
+            }),
+            None => fill_biomes_from_noise(chunk, &mut resolver),
+        }
     }
 
     /// `getNoiseBiome(quartX, quartY, quartZ)` through `sampler` with the caller's search cache.

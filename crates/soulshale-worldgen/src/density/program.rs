@@ -212,7 +212,8 @@ pub enum Op {
     IntervalSelect { input: OpIndex, table: u32 },
     /// `CachingDensitySampler`: cache cell `cell` of the sampling context.
     Cached { cell: u32, input: OpIndex },
-    /// `BlendDensityFunction.Sampler`: the identity without a bound blender.
+    /// `BlendDensityFunction.Sampler`: `blendDensity` of the bound blender, the identity
+    /// without one.
     BlendDensity { input: OpIndex },
     /// `InterpolatedFunction.Sampler`.
     Interpolated {
@@ -621,7 +622,8 @@ impl Program {
 
     /// Whether the value of `f` at a block depends on the block alone: it is point exact
     /// ([`Self::is_point_exact`]) and reads nothing a context binds per chunk (the
-    /// `beardifier`; the blend fields are never bound). Such values may be kept across chunks.
+    /// `beardifier`; the blend fields are bound only for chunks next to old ones, which keep
+    /// nothing across chunks). Such values may be kept across chunks.
     pub fn is_position_only(&self, f: super::FnId) -> bool {
         let mut seen = vec![false; self.ops.len()];
         let mut stack = vec![f.0];

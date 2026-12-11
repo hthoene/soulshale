@@ -114,6 +114,7 @@ fn terrain(generator: &TerrainGenerator, center: ChunkPos, radius: i32) -> Vec<P
                 chunk: biomes[at(dx, dz)].clone(),
                 neighbours,
                 structures: ReferencedStarts::empty(),
+                blender: None,
             });
         }
     }

@@ -40,7 +40,10 @@ impl Program {
         v: &DensityVolume,
         mask: Mask<'_>,
     ) {
-        if let Some(fused) = self.fused.get(op as usize).and_then(Option::as_ref) {
+        // A fused kernel takes `blend_density` for the identity: not with a blender bound.
+        if let Some(fused) = self.fused.get(op as usize).and_then(Option::as_ref)
+            && !ctx.has_blender()
+        {
             return self.fused_volume(ctx, fused, out, v, mask);
         }
         match self.ops[op as usize] {
@@ -520,8 +523,7 @@ impl Program {
                 }
                 _ => self.volume_cached(ctx, cell, input, out, v),
             },
-            // No blender is bound (see `SamplerContext::context_field`): the identity.
-            Op::BlendDensity { input } => self.volume_masked(ctx, input, out, v, mask),
+            Op::BlendDensity { input } => self.volume_blend_density(ctx, input, out, v, mask),
             Op::Interpolated {
                 input,
                 cell_size_xz,
@@ -657,6 +659,31 @@ impl Program {
             }
             Op::Spline { spline } => {
                 self.spline_volume(ctx, &self.splines[spline as usize], out, v, mask);
+            }
+        }
+    }
+
+    /// `BlendDensityFunction.Sampler.sampleVolume`: the input, then `blendDensity` of the
+    /// bound blender at each point.
+    fn volume_blend_density(
+        &self,
+        ctx: &mut SamplerContext,
+        input: OpIndex,
+        out: &mut [f32],
+        v: &DensityVolume,
+        mask: Mask<'_>,
+    ) {
+        self.volume_masked(ctx, input, out, v, mask);
+        let Some(blender) = ctx.blender() else {
+            return;
+        };
+        for z in 0..v.size_z {
+            for x in 0..v.size_x {
+                let (bx, bz) = (v.block_x(x), v.block_z(z));
+                for y in 0..v.size_y {
+                    let i = v.index(x, y, z);
+                    out[i] = blender.blend_density(bx, v.block_y(y), bz, out[i]);
+                }
             }
         }
     }
@@ -1000,9 +1027,11 @@ impl Program {
             (!needed.iter().all(|&n| n)).then_some(needed)
         });
         let mut corners = ctx.acquire(cells.len());
+        // A chunk with a blender bound samples values other chunks would not: it shares none.
         let shared = ctx
             .corners
             .as_ref()
+            .filter(|_| ctx.blender.is_none())
             .and_then(|cache| cache.slot(self, cell, &cells));
         match &needed {
             None if shared.is_some() => {

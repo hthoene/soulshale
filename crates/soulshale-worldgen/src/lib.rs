@@ -11,6 +11,7 @@ pub mod anchor;
 pub mod aquifer;
 pub mod behaviour;
 pub mod biome;
+pub mod blending;
 pub mod blocks;
 pub mod carver;
 pub mod density;

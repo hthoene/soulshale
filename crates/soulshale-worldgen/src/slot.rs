@@ -29,6 +29,7 @@ use soulshale_chunk::{Biomes, Chunk, Heightmap, HeightmapKind, PalettedContainer
 use soulshale_data::block::{BlockId, BlockState};
 use soulshale_data::registry::BLOCK_ENTITY_TYPE;
 
+use crate::blending::Area;
 use crate::feature::region::FarBlocks;
 use crate::generator::TerrainMemo;
 use crate::proto::ProtoTick;
@@ -397,7 +398,11 @@ fn take(chunk: &slots::ProtoChunk) -> ProtoChunk {
             sections,
             chunk.status >= ChunkStatus::Terrain,
         );
-        proto.defer_wg_heightmaps();
+        if chunk.biome_retrogen {
+            proto.prime_wg_heightmaps();
+        } else {
+            proto.defer_wg_heightmaps();
+        }
         proto.set_noise_biome_sections(noise_biomes(chunk));
         for tick in &chunk.block_ticks {
             proto
@@ -758,9 +763,14 @@ impl ChunkGenerator for VanillaChunkGenerator {
     ) {
         match status {
             ChunkStatus::Biomes => {
-                let mut batch: Vec<ProtoChunk> = targets.iter().map(take).collect();
-                self.terrain.get().generate_biomes(&mut batch);
-                for (target, mut chunk) in targets.iter_mut().zip(batch) {
+                let terrain = self.terrain.get();
+                for target in targets.iter_mut() {
+                    let mut chunk = take(target);
+                    let blender = terrain.blender(&Area {
+                        center: target,
+                        neighbours,
+                    });
+                    terrain.generate_biomes_blended(&mut chunk, blender.as_deref());
                     target.noise_biomes = Some(Arc::from(chunk.take_noise_biomes()));
                     let sections = chunk.take_sections().into_iter().map(Arc::new).collect();
                     target.chunk = Chunk::from_sections(
@@ -912,6 +922,7 @@ impl VanillaChunkGenerator {
         neighbours: &mut Neighbours<'_>,
         hook: Option<(TerrainSteps, TerrainHook<'_>)>,
     ) {
+        let terrain = self.terrain.get();
         let mut batch: Vec<TerrainJob> = targets
             .iter()
             .map(|target| {
@@ -923,6 +934,10 @@ impl VanillaChunkGenerator {
                     chunk,
                     neighbours: neighbour_biomes(target, neighbours),
                     structures,
+                    blender: terrain.blender(&Area {
+                        center: target,
+                        neighbours,
+                    }),
                 }
             })
             .collect();
@@ -1000,6 +1015,15 @@ impl VanillaChunkGenerator {
                 finished,
             ),
         );
+        if target.blending.is_some() {
+            let area_of = Area {
+                center: target,
+                neighbours,
+            };
+            self.terrain
+                .get()
+                .generate_border_ticks(&area_of, &mut area[4]);
+        }
         for (i, proto) in area.into_iter().enumerate() {
             if i == 4 {
                 self.put(target, proto);

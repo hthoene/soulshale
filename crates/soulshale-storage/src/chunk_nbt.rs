@@ -25,7 +25,7 @@ use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::bits::{self, Word};
 use soulshale_chunk::container::{ContainerData, Strategy};
 use soulshale_chunk::light::{ChunkLight, LightNibbles, NIBBLE_BYTES};
-use soulshale_chunk::slots::{BlockEntityData, ChunkStatus, SavedTick, WorldInfo};
+use soulshale_chunk::slots::{BlockEntityData, ChunkStatus, OldGeneration, SavedTick, WorldInfo};
 use soulshale_chunk::{
     Biomes, BlockBiomes, BlockStates, Chunk, Heightmap, HeightmapKind, PalettedContainer,
     ProtoChunk, Section, facts,
@@ -283,6 +283,7 @@ impl Codec {
         let (mut block_ticks, mut fluid_ticks) = (Vec::new(), Vec::new());
         let mut post_processing_tag = None;
         let mut retrogen = None;
+        let mut blending = None;
         let mut noise_biomes: Vec<Option<PalettedContainer<Biomes>>> = vec![None; count];
         // A section that does not decode as the current format may be of an older version,
         // which is only known once `DataVersion` is read.
@@ -305,6 +306,11 @@ impl Codec {
                 (b"zPos", _) => z = c.int(ty)?,
                 (b"status" | b"Status", _) => status = c.str(ty)?,
                 (b"retrogen", TagType::Compound) => retrogen = Some(c.read(ty)?),
+                (b"blending_data", TagType::Compound) => {
+                    blending = old_generation(&c.read(ty)?).map(Arc::new);
+                    // Written back as stored.
+                    extra.extend_from_slice(&at[..at.len() - c.rest().len()]);
+                }
                 (b"isLightOn", _) => light_on = c.int(ty)? == Some(1),
                 (b"InhabitedTime", _) => inhabited_time = c.int(ty)?.unwrap_or(0),
                 (b"LastUpdate", _) => last_update = c.int(ty)?.unwrap_or(0),
@@ -507,6 +513,7 @@ impl Codec {
             noise_biomes,
             biome_retrogen,
             block_entities_pending,
+            blending,
         };
         if chunk.biome_retrogen {
             // Until the world zooms them with the noise biomes around, the chunk's own.
@@ -983,6 +990,53 @@ fn block_state_tag(id: u16) -> Tag {
             .with("id", block.name())
             .with("properties", properties),
     )
+}
+
+/// `BlendingData.Packed.CODEC`: `None` if the tag does not decode (Vanilla then loads the
+/// chunk without blending data).
+pub(crate) fn old_generation(tag: &Tag) -> Option<OldGeneration> {
+    let tag = tag.as_compound()?;
+    let int = |name: &str| tag.get(name).and_then(Tag::as_i64).map(|v| v as i32);
+    let (min_section, max_section) = (int("min_section")?, int("max_section")?);
+    // `lenientOptionalFieldOf`: heights that do not decode are left out.
+    let heights = match tag.get("heights") {
+        Some(Tag::List(List(list))) => list.iter().map(number_f32).collect::<Option<Vec<_>>>(),
+        _ => None,
+    };
+    let heights = match heights {
+        // `validateArraySize`.
+        Some(h) => Some(<[f32; 16]>::try_from(h).ok()?),
+        None => None,
+    };
+    Some(OldGeneration {
+        min_section,
+        max_section,
+        heights,
+    })
+}
+
+/// A numeric tag as a `float` (`NumericTag.floatValue()`).
+fn number_f32(tag: &Tag) -> Option<f32> {
+    Some(match *tag {
+        Tag::Float(v) => v,
+        Tag::Double(v) => soulshale_base::jcast::d2f(v),
+        Tag::Byte(v) => f32::from(v),
+        Tag::Short(v) => f32::from(v),
+        Tag::Int(v) => soulshale_base::jcast::i2f(v),
+        Tag::Long(v) => soulshale_base::jcast::l2f(v),
+        _ => return None,
+    })
+}
+
+/// The stored `blending_data` in the stored tags `extra` of a chunk ([`old_generation`]).
+pub(crate) fn old_generation_in_extra(extra: &[u8]) -> Option<OldGeneration> {
+    // A root entry: compound type, name length 13, name.
+    const ENTRY: &[u8] = b"\x0a\x00\x0dblending_data";
+    if !extra.windows(ENTRY.len()).any(|w| w == ENTRY) {
+        return None;
+    }
+    let tag = soulshale_nbt::read::read_network(&mut &extra[..], &mut Budget::file()).ok()??;
+    old_generation(tag.as_compound()?.get("blending_data")?)
 }
 
 /// Appends a compound as an entry of the `extra` compound's entry bytes.

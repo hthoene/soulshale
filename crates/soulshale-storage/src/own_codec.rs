@@ -435,6 +435,10 @@ impl OwnCodec {
         }
         let biome_retrogen =
             status > ChunkStatus::Biomes && (version < 3 || flags & FLAG_BIOME_RETROGEN != 0);
+        let blending = extra
+            .as_deref()
+            .and_then(crate::chunk_nbt::old_generation_in_extra)
+            .map(Arc::new);
         let mut chunk = ProtoChunk {
             pos,
             status,
@@ -453,6 +457,7 @@ impl OwnCodec {
             noise_biomes: noise_biomes.map(Arc::from),
             biome_retrogen,
             block_entities_pending: status < ChunkStatus::Full || biome_retrogen,
+            blending,
         };
         if version < 3 && status > ChunkStatus::Biomes {
             // Until the world zooms them with the noise biomes around, the chunk's own.

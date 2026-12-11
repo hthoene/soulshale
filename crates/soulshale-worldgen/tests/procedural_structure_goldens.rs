@@ -466,6 +466,7 @@ fn decorate(generator: &TerrainGenerator, center: ChunkPos) -> Vec<ProtoChunk> {
                 chunk,
                 neighbours,
                 structures,
+                blender: None,
             });
         }
     }
