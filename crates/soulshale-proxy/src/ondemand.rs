@@ -568,28 +568,18 @@ pub(crate) fn watch_idle(shared: &Arc<Shared>) {
                 // The new proxy process looks after the servers now.
                 continue;
             }
-            // Everybody keeps a server running; vanished admins do not make a world used.
             let mut counts: HashMap<Arc<str>, usize> = HashMap::new();
-            let mut visible: HashMap<Arc<str>, usize> = HashMap::new();
             if let Ok(players) = shared.players.lock() {
-                for p in players.values() {
-                    let Some(server) = p.server.as_ref() else {
-                        continue;
-                    };
+                for server in players.values().filter_map(|p| p.server.as_ref()) {
                     let n = counts.entry(Arc::clone(server)).or_insert(0);
                     *n = n.saturating_add(1);
-                    if !p.vanished {
-                        let n = visible.entry(Arc::clone(server)).or_insert(0);
-                        *n = n.saturating_add(1);
-                    }
                 }
             }
             // Players still on the previous proxy process (`proxy upgrade`).
             shared.handover.add_remote(&mut counts);
-            shared.handover.add_remote(&mut visible);
             let now = Instant::now();
             if let Some(worlds) = &shared.worlds {
-                worlds.tick(&shared.on_demand, &visible, now);
+                worlds.tick(&shared.on_demand, &counts, now);
                 worlds.enforce(&shared);
             }
             shared.on_demand.tick(

@@ -239,7 +239,7 @@ impl ServerWorld {
                     json,
                 )
             });
-            if let Some(message) = message.filter(|_| !back && !global.players.is_vanished(uuid)) {
+            if let Some(message) = message.filter(|_| !back) {
                 global.players.broadcast_system(message, false, None);
             }
         }

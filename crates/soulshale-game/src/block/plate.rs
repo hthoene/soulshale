@@ -393,13 +393,9 @@ pub fn check_inside_blocks(level: &mut Level, entity: EntityId, ahead: Option<&P
     else {
         return;
     };
-    // `stepOn` of the block below; a vanished player's steps trigger nothing.
+    // `stepOn` of the block below.
     use soulshale_world::entity::EntityFlags;
-    let vanished = level
-        .entities
-        .player(entity)
-        .is_some_and(crate::player::PlayerData::vanished);
-    if flags.contains(EntityFlags::ON_GROUND) && !vanished {
+    if flags.contains(EntityFlags::ON_GROUND) {
         let on = BlockPos::containing(pos.x, pos.y - f64::from(0.2_f32), pos.z);
         // `TurtleEggBlock.stepOn`: careful (sneaking) entities spare the eggs.
         if !flags.contains(EntityFlags::CROUCHING) {

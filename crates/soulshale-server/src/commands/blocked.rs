@@ -25,7 +25,7 @@ fn same_command(name: &str, wanted: &str) -> bool {
     name == wanted || (SOULSHALE.contains(&name) && SOULSHALE.contains(&wanted))
 }
 
-/// Blocks the commands of `entries` (`"stop"`, `"soulshale vanish"`) in the tree.
+/// Blocks the commands of `entries` (`"stop"`, `"soulshale fork"`) in the tree.
 pub(crate) fn block(d: &mut CommandDispatcher, entries: &[String]) {
     let blocked = Requirement {
         level: BLOCKED_LEVEL,
@@ -86,13 +86,22 @@ mod tests {
     }
 
     fn entries() -> Vec<String> {
-        ["stop", "save-off", "soulshale vanish", "soul pregen"]
+        ["stop", "save-off", "soulshale fork", "soul pregen"]
             .map(str::to_owned)
             .to_vec()
     }
 
     fn dispatcher(blocked: &[String]) -> CommandDispatcher {
-        super::super::build_dispatcher(soulshale_command::limits::Limits::default(), false, blocked)
+        let mut config = soulshale_config::Config::from_parts(
+            soulshale_config::ServerProperties::default(),
+            soulshale_config::toml::Table::new(),
+            &soulshale_config::EnvOverrides::default(),
+        )
+        .expect("default configuration");
+        config.server.commands.bukkit_commands = false;
+        config.server.commands.blocked = blocked.to_vec();
+        config.server.debug.session_recording = true;
+        super::super::build_dispatcher(soulshale_command::limits::Limits::default(), &config)
     }
 
     #[test]
@@ -103,13 +112,13 @@ mod tests {
             "stop",
             "minecraft:stop",
             "save-off",
-            "soulshale vanish",
-            "soul vanish",
+            "soulshale fork",
+            "soul fork",
             "soulshale pregen status",
         ] {
             assert!(d.parse_command(line, &console).is_err(), "{line} runs");
         }
-        for line in ["stop", "save-off", "soulshale vanish"] {
+        for line in ["stop", "save-off", "soulshale fork"] {
             assert!(
                 d.parse_command(line, &admin).is_ok(),
                 "{line} fails for the admin"
@@ -118,14 +127,14 @@ mod tests {
         for line in [
             "save-on",
             "time set day",
-            "soulshale tps",
+            "soulshale status",
             "soul session mark odd",
         ] {
             assert!(d.parse_command(line, &console).is_ok(), "{line} blocked");
         }
         let open = dispatcher(&[]);
         assert!(open.parse_command("stop", &console).is_ok());
-        assert!(open.parse_command("soulshale vanish", &console).is_ok());
+        assert!(open.parse_command("soulshale fork", &console).is_ok());
     }
 
     #[test]
@@ -133,14 +142,14 @@ mod tests {
         let entries = entries();
         assert_eq!(blocked_by("/minecraft:stop", &entries), Some("stop"));
         assert_eq!(
-            blocked_by("soul vanish Alex", &entries),
-            Some("soulshale vanish")
+            blocked_by("soul fork list", &entries),
+            Some("soulshale fork")
         );
         assert_eq!(
             blocked_by("soulshale pregen start", &entries),
             Some("soul pregen")
         );
-        assert_eq!(blocked_by("soulshale tps", &entries), None);
+        assert_eq!(blocked_by("soulshale status", &entries), None);
         assert_eq!(blocked_by("stopwatch create a", &entries), None);
         assert_eq!(blocked_by("", &entries), None);
     }

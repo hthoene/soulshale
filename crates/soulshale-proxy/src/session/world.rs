@@ -1,4 +1,4 @@
-//! `/world` and `/lobby` of a session, an admin's `/world follow` and its network-wide vanish.
+//! `/world` and `/lobby` of a session and an admin's `/world follow`.
 
 use std::sync::Arc;
 
@@ -77,27 +77,5 @@ impl Session {
             }
         }
         Ok(())
-    }
-
-    /// The server says the admin's vanish changed there: it holds on every server now.
-    pub(super) fn vanished_here(&mut self, on: bool) -> Result<(), End> {
-        let profile = &self.player.profile;
-        if self.shared.is_admin(profile.id, &profile.name)
-            && self
-                .shared
-                .set_vanished(Some(profile.id), &profile.name, on, false)
-        {
-            return self.vanish_note(on);
-        }
-        Ok(())
-    }
-
-    pub(super) fn vanish_note(&mut self, on: bool) -> Result<(), End> {
-        let text = if on {
-            "You are vanished on every server of the network."
-        } else {
-            "You are visible again on every server of the network."
-        };
-        self.message(text.to_owned(), NamedColor::Gray)
     }
 }

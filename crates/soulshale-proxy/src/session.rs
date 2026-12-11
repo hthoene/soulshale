@@ -558,10 +558,7 @@ impl Session {
                 }
             }
             // Answers on these channels come from the proxy only (backends trust them).
-            Ok(c)
-                if c.as_str() == bungee::CHANNEL
-                    || c.as_str() == soulshale_net::PROXY_VANISH_CHANNEL =>
-            {
+            Ok(c) if c.as_str() == bungee::CHANNEL => {
                 return Ok(());
             }
             Ok(c) if c.as_str() == "minecraft:register" => {
@@ -700,11 +697,6 @@ impl Session {
                     Ok(c) if c.as_str() == soulshale_net::PROXY_COMMAND_CHANNEL => {
                         let line = String::from_utf8_lossy(pr.take_rest()).into_owned();
                         self.server_command(&line)?;
-                    }
-                    Ok(c) if c.as_str() == soulshale_net::PROXY_VANISH_CHANNEL => {
-                        if let [state] = pr.take_rest() {
-                            self.vanished_here(*state != 0)?;
-                        }
                     }
                     _ => self.client_tx.body(&self.scratch)?,
                 }
@@ -977,17 +969,6 @@ impl Session {
                 })?;
                 Err(End::Transferred)
             }
-            Control::Vanish(on) => {
-                if self.phase == Phase::Play
-                    && let Some(b) = self.backend.as_mut()
-                {
-                    b.tx.send(&play::serverbound::CustomPayload {
-                        channel: Identifier::new(soulshale_net::PROXY_VANISH_CHANNEL)?,
-                        data: RawBytes(vec![u8::from(on)]),
-                    })?;
-                }
-                self.vanish_note(on)
-            }
             Control::Payload(data) => {
                 if self.phase == Phase::Play
                     && let Some(b) = self.backend.as_mut()
@@ -1028,7 +1009,7 @@ impl Session {
         let current = self.backend.as_ref().map(|b| Arc::clone(&b.name));
         let mut counts = vec![0usize; config.servers.len()];
         if let Ok(players) = self.shared.players.lock() {
-            for p in players.values().filter(|p| !p.vanished) {
+            for p in players.values() {
                 let Some(server) = p.server.as_deref() else {
                     continue;
                 };
@@ -1219,12 +1200,7 @@ impl Session {
         let mut world = None;
         let (address, on_demand) = match config.servers.get(&*name) {
             Some(address) => (address.clone(), config.on_demand.get(&*name).cloned()),
-            None => match self
-                .shared
-                .worlds
-                .as_ref()
-                .and_then(|w| w.target(&name, !standing.vanished))
-            {
+            None => match self.shared.worlds.as_ref().and_then(|w| w.target(&name)) {
                 Some(Ok(target)) => {
                     world = self.shared.worlds.clone().map(|w| (w, target.owner));
                     (target.address, Some(target.settings))

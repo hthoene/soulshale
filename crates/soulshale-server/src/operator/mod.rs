@@ -1,6 +1,6 @@
-//! The operator tools of `/soulshale`: maintenance mode, vanish, restarts with a countdown,
-//! backups on request, chunk pregeneration and bug report dumps. Maintenance mode and the
-//! vanished players survive restarts in [`STATE_FILE`] in the server folder. While nobody uses
+//! The operator tools of `/soulshale`: maintenance mode, restarts with a countdown, backups on
+//! request, chunk pregeneration and bug report dumps. Maintenance mode survives restarts in
+//! [`STATE_FILE`] in the server folder. While nobody uses
 //! them they cost one flag test per tick (a pending restart) and per login (maintenance).
 
 pub(crate) mod dump;
@@ -12,7 +12,6 @@ pub(crate) mod pregen;
 pub(crate) mod restart;
 pub(crate) mod schedule;
 pub(crate) mod trim;
-pub(crate) mod vanish;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,16 +34,12 @@ pub(crate) struct OperatorState {
     maintenance: Mutex<Option<String>>,
     /// Maintenance mode is on: the login check reads only this.
     maintenance_on: AtomicBool,
-    /// The players vanished when the server started, for the player list.
-    restored_vanished: Mutex<Vec<u128>>,
     /// The restart countdown.
     pub(crate) restart: restart::Restarts,
     /// The backups made on request and their results.
     pub(crate) backups: Backups,
     /// The running chunk pregenerations.
     pub(crate) pregen: pregen::Jobs,
-    /// The block log, once it was turned on (#668).
-    pub(crate) blocklog: crate::blocklog::Slot,
     /// The forks of worlds (#717).
     pub(crate) forks: fork::Forks,
     /// The scheduled tasks (`[schedule]`, #716).
@@ -62,11 +57,9 @@ impl OperatorState {
             dir: dir.to_owned(),
             maintenance: Mutex::new(None),
             maintenance_on: AtomicBool::new(false),
-            restored_vanished: Mutex::new(Vec::new()),
             restart: restart::Restarts::default(),
             backups: Backups::default(),
             pregen: pregen::Jobs::default(),
-            blocklog: crate::blocklog::Slot::new(),
             forks: fork::Forks::load(dir),
             schedule: schedule::Scheduler::default(),
             generator_notices: generator_notices::Notices::default(),
@@ -96,19 +89,7 @@ impl OperatorState {
             *lock(&state.maintenance) = Some(reason.to_owned());
             state.maintenance_on.store(true, Ordering::Relaxed);
         }
-        if let Some(list) = value.get("vanished").and_then(|v| v.as_array()) {
-            *lock(&state.restored_vanished) = list
-                .iter()
-                .filter_map(serde_json::Value::as_str)
-                .filter_map(|s| u128::from_str_radix(&s.replace('-', ""), 16).ok())
-                .collect();
-        }
         state
-    }
-
-    /// The vanished players read at the start (once).
-    pub(crate) fn take_restored_vanished(&self) -> Vec<u128> {
-        std::mem::take(&mut *lock(&self.restored_vanished))
     }
 
     /// The server folder.
@@ -132,12 +113,12 @@ impl OperatorState {
         *lock(&self.maintenance) = reason;
     }
 
-    /// Writes the state file (temporary file and rename); without maintenance mode and vanished
-    /// players the file goes.
-    pub(crate) fn save(&self, vanished: &[u128]) {
+    /// Writes the state file (temporary file and rename); without maintenance mode the file
+    /// goes.
+    pub(crate) fn save(&self) {
         let path = self.dir.join(STATE_FILE);
         let maintenance = self.maintenance();
-        if maintenance.is_none() && vanished.is_empty() {
+        if maintenance.is_none() {
             if let Err(e) = std::fs::remove_file(&path)
                 && e.kind() != std::io::ErrorKind::NotFound
             {
@@ -145,14 +126,8 @@ impl OperatorState {
             }
             return;
         }
-        let mut sorted = vanished.to_vec();
-        sorted.sort_unstable();
         let value = serde_json::json!({
             "maintenance": maintenance.map(|reason| serde_json::json!({ "reason": reason })),
-            "vanished": sorted
-                .iter()
-                .map(|u| crate::player_list::Uuid(*u).to_string())
-                .collect::<Vec<_>>(),
         });
         let text = serde_json::to_string_pretty(&value).unwrap_or_default();
         let tmp = self.dir.join(format!("{STATE_FILE}.tmp"));
@@ -306,7 +281,6 @@ pub(crate) fn tick(server: &mut crate::server::Server, tick: u64) {
     generator_notices::tick(server.global(), tick);
     pregen::report(server.global(), tick);
     trim::tick(server, tick);
-    crate::blocklog::server_tick(server, tick);
     if tick.is_multiple_of(6000) {
         let operator = &server.global().operator;
         if !operator.pregen.list().is_empty() {

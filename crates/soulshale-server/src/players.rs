@@ -710,7 +710,6 @@ pub fn player_actor(
         own_mining: soulshale_game::player::play::own_mining(&effects.modifiers),
         luck: effects.attribute(soulshale_game::effect::attribute::Attribute::LUCK, 0.0) as f32,
         dead: survival.is_dead_or_dying(),
-        vanished: false,
     }
 }
 

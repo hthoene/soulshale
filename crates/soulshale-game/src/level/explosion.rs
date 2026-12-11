@@ -526,7 +526,6 @@ impl Level {
         let Some(mut blast) = self.pending_blast.take() else {
             return;
         };
-        let scope = self.explosion_log_scope(blast.source);
         if blast.interaction != BlockInteraction::Keep {
             self.interact_with_blocks(
                 &mut blast.targets,
@@ -540,7 +539,6 @@ impl Level {
         if blast.fire {
             self.create_fire(&blast.targets);
         }
-        self.log_cause_end(scope);
     }
 
     /// `calculateExplodedPositions`: the blocks the rays reach, in the iteration order of

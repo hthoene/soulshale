@@ -341,15 +341,12 @@ impl ServerGlobal for Services {
         Ok(global.operator.pregen.cancel(Some(world)) > 0)
     }
 
-    fn vanished(&self, _caller: &Caller<'_>, player: AbiUuid) -> Result<bool> {
-        Ok(self.live()?.players.is_vanished(player.to_u128()))
+    fn vanished(&self, _caller: &Caller<'_>, _player: AbiUuid) -> Result<bool> {
+        Ok(false)
     }
 
-    fn set_vanished(&self, _caller: &Caller<'_>, player: AbiUuid, vanished: bool) -> Result<()> {
-        let uuid = player.to_u128();
-        on_server(&*self.live()?, move |server| {
-            crate::operator::vanish::set(server.global(), uuid, vanished);
-        })
+    fn set_vanished(&self, _caller: &Caller<'_>, _player: AbiUuid, _vanished: bool) -> Result<()> {
+        Err(Error::unsupported())
     }
 
     fn tick_times(&self, _caller: &Caller<'_>, out: &mut dyn FnMut(&i64)) -> Result<()> {

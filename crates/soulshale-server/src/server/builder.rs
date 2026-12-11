@@ -512,11 +512,7 @@ impl ServerBuilder {
 
         let clock = Clock::new();
         let max_players = usize::try_from(config.properties.max_players).unwrap_or(0);
-        let mut commands = crate::commands::build_dispatcher(
-            command_limits(&config),
-            config.server.commands.bukkit_commands,
-            &config.server.commands.blocked,
-        );
+        let mut commands = crate::commands::build_dispatcher(command_limits(&config), &config);
         crate::plugins::command_tree::register(
             &mut commands,
             &plugins.command_trees(),
@@ -608,7 +604,6 @@ impl ServerBuilder {
             operator,
             this: this.clone(),
         });
-        crate::operator::vanish::restore(&global);
         phases.lap("global");
         let services =
             crate::plugins::Services::new(&global, &compute, &config, &dir, &player_store);

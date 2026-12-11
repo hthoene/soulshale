@@ -128,8 +128,6 @@ pub mod suggest {
     pub const SOULSHALE_SCHEDULE_WHEN_QUOTED: &str = "soulshale.schedule.when.quoted";
     /// The actions of `/soulshale replay`.
     pub const SOULSHALE_REPLAY: &str = "soulshale.replay";
-    /// The filters of the block log (`/soulshale blocklog lookup`, `rollback`, `restore`).
-    pub const SOULSHALE_BLOCKLOG_FILTER: &str = "soulshale.blocklog.filter";
     /// Keys of `soulshale.toml` (`/soulshale config get|reset`).
     pub const SOULSHALE_CONFIG_KEY: &str = "soulshale.config.key";
     /// A key of `soulshale.toml` and its value (`/soulshale config set`).
@@ -1020,12 +1018,24 @@ pub fn register(d: &mut Dispatcher<CommandId>) {
     register_vanilla(d, "version");
 }
 
+/// What of the server's own commands exists.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ServerCommands {
+    /// Bukkit's commands (rule `commands.bukkit-commands`).
+    pub bukkit: bool,
+    /// `soulshale session` (setting `debug.session-recording`).
+    pub session: bool,
+    /// `soulshale replay` (setting `debug.replay-library`).
+    pub replay: bool,
+}
+
 /// Registers the commands of a server: Vanilla's, Paper's `plugins` (`pl`) and Soulshale's
-/// `soulshale` (`soul`, also as `soulshale:soulshale`,
-/// `soulshale:soul`, `soulshale:tps` and `soulshale:mspt`). With `bukkit` (rule `commands.bukkit-commands`) `version`, `ver` and
-/// `about` are Bukkit's and Vanilla's `version` is `minecraft:version`, as on Paper, and `tps`
-/// and `mspt` are there without a namespace.
-pub fn register_server(d: &mut Dispatcher<CommandId>, bukkit: bool) {
+/// `soulshale` (`soul`, also as `soulshale:soulshale`, `soulshale:soul`, `soulshale:tps` and
+/// `soulshale:mspt`). With `options.bukkit` `version`, `ver` and `about` are Bukkit's and
+/// Vanilla's `version` is `minecraft:version`, as on Paper, and `tps` and `mspt` are there
+/// without a namespace.
+pub fn register_server(d: &mut Dispatcher<CommandId>, options: ServerCommands) {
+    let bukkit = options.bukkit;
     register_vanilla(
         d,
         if bukkit {
@@ -1056,7 +1066,7 @@ pub fn register_server(d: &mut Dispatcher<CommandId>, bukkit: bool) {
             d.alias(name, alias);
         }
     }
-    system::register_soulshale(d, bukkit);
+    system::register_soulshale(d, options);
 }
 
 fn register_vanilla(d: &mut Dispatcher<CommandId>, version: &str) {

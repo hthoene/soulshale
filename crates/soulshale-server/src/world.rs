@@ -263,7 +263,7 @@ impl ServerWorld {
                     .drain(..)
                     .map(|(event, pos, affected)| (id, event, pos, affected)),
             );
-            actions.extend(p.take_world_actions().map(|a| (id, a)));
+            actions.extend(p.survival.world_actions.drain(..).map(|a| (id, a)));
         }
         // The players' contact with blocks: trampled farmland, redstone ore stepped on.
         for (id, action) in actions {
@@ -1012,7 +1012,6 @@ impl ServerWorld {
         // Joins whose spawn chunks became full this tick are placed now (Vanilla: between ticks).
         self.expire_prepared_spawns(ctx.tick);
         self.place_ready_spawns(ctx.global);
-        crate::blocklog::tick_world(self, ctx.global);
         // One write per connection and tick.
         for (_, player) in self.level.entities.all_players() {
             player.connection.sink.flush();

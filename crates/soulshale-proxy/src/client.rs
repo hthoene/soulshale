@@ -314,7 +314,6 @@ async fn pre_play(
                 address: addr,
                 control,
                 transfer_to,
-                vanished: shared.standing(profile.id, &profile.name).vanished,
             },
         );
         shared.update_status(&players);

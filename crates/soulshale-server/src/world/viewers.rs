@@ -26,15 +26,10 @@ impl ServerWorld {
                     EntityFlags::CAMERA_ELSEWHERE,
                     spectator && player.connection.camera.is_some(),
                 );
-                let chunks = &player.connection.chunks;
                 e.set_flags(
                     EntityFlags::VIEW_FILTERED,
-                    !chunks.entity_overrides.is_empty() || chunks.vanish.sees,
+                    !player.connection.chunks.entity_overrides.is_empty(),
                 );
-                // A vanished player is hidden by default; seers see it through `shown`.
-                if chunks.vanish.vanished {
-                    e.set_flags(EntityFlags::HIDDEN_BY_DEFAULT, true);
-                }
             }
             let view_center = player.chunk_view.center;
             self.viewers.push(Viewer {
@@ -57,20 +52,12 @@ impl ServerWorld {
         uuid: u128,
     ) -> Option<bool> {
         let player = entities.player(viewer)?;
-        let chunks = &player.connection.chunks;
-        if let Some(&shown) = chunks.entity_overrides.get(&uuid) {
-            return Some(shown);
-        }
-        // `soulshale.command.vanish.see`: vanished players stay visible.
-        if chunks.vanish.sees
-            && entities
-                .player_by_uuid(uuid)
-                .and_then(|id| entities.player(id))
-                .is_some_and(|p| p.connection.chunks.vanish.vanished)
-        {
-            return Some(true);
-        }
-        None
+        player
+            .connection
+            .chunks
+            .entity_overrides
+            .get(&uuid)
+            .copied()
     }
 }
 

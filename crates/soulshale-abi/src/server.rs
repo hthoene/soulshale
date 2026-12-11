@@ -127,12 +127,10 @@ interface! {
         fn start_pregen(plugin: PluginId, world: WorldHandle, center_x: i32, center_z: i32, radius: i32) [global];
         /// Since 1.2. Cancels the chunk pregeneration of a world; whether one ran.
         fn cancel_pregen(plugin: PluginId, world: WorldHandle) -> Bool [global];
-        /// Since 1.2. Whether a player is vanished (`/soulshale vanish`), online or not.
+        /// Since 1.2. Reserved: the server has no vanish of its own (plugins hide players
+        /// with `players.set_entity_hidden`); always false.
         fn vanished(plugin: PluginId, player: Uuid) -> Bool [global];
-        /// Since 1.2. Vanishes a player or shows it again, as `/soulshale vanish`: hidden
-        /// from players without `soulshale.command.vanish.see` (world, tab list, server list,
-        /// join and quit messages); kept across restarts. Applies with the next tick (after
-        /// `PLAYER_VANISH`).
+        /// Since 1.2. Reserved: the server has no vanish of its own; [`status::UNSUPPORTED`].
         fn set_vanished(plugin: PluginId, player: Uuid, vanished: Bool) [global];
         /// Since 1.3. The durations of the last 100 ticks in nanoseconds
         /// (`MinecraftServer.tickTimesNanos`, Paper's `getTickTimes`): entry `tick % 100` is

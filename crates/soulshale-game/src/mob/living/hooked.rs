@@ -86,14 +86,7 @@ impl Tick<'_, '_> {
     /// Bukkit's `EntityChangeBlockEvent` of the ticking entity about to set `pos` to
     /// `state`: whether it may.
     pub fn may_change_block(&mut self, pos: BlockPos, state: BlockState) -> bool {
-        let may = crate::hook_events::change_block_of(self.level, self.ents, self.id, pos, state);
-        if may
-            && self.level.block_log_on()
-            && let Some(kind) = self.ents.store.get(self.id).map(|e| e.kind())
-        {
-            self.cx.block_causes.push((pos, kind));
-        }
-        may
+        crate::hook_events::change_block_of(self.level, self.ents, self.id, pos, state)
     }
 
     /// The default state of the block `name` when the ticking entity may set `pos` to it

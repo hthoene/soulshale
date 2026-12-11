@@ -215,7 +215,6 @@ pub fn player_ai_step_end(
     let Some(p) = ents.player(player) else {
         return;
     };
-    // A vanished player pushes and touches nothing either (no pickups).
     let spectator = p.unseen();
     let step = p.survival.server_step;
     let Some(home) = ents.store.get(player).map(|e| e.pos()) else {

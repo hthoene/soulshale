@@ -1,6 +1,6 @@
 //! Soulshale's own commands (#250): `soulshale <sub>` (`soul`, also `soulshale:`): `version`,
-//! `status`, `tps`, `mspt`, `profile`, `lag`, `chunks`, `entities`, `memory`, `reload config` and
-//! `debug`, `session [mark [<note>]]`, `tablist`. They cost nothing while nobody runs them: everything is read when asked, and what
+//! `status`, `profile`, `lag`, `chunks`, `entities`, `memory`, `reload config`, `debug`,
+//! `session [mark [<note>]]`, `tablist`, and Paper's `tps` and `mspt`. They cost nothing while nobody runs them: everything is read when asked, and what
 //! needs every world runs on the worlds between their ticks and answers a moment later.
 //!
 //! Texts are translatable (`soulshale.command.*`) with their English text as the fallback.
@@ -33,7 +33,7 @@ use memory::memory;
 #[cfg(test)]
 use memory::memory_impl;
 
-/// The windows of `tps`, `mspt` and `status`: label and ticks (at 20 ticks per second).
+/// The windows of `tps`, `mspt` and `soulshale status`: label and ticks (at 20 ticks per second).
 const WINDOWS: [(&str, usize); 3] = [("5s", 100), ("1m", 1200), ("5m", 6000)];
 /// Default length of `profile`.
 const PROFILE_SECONDS: i32 = 10;
@@ -164,13 +164,6 @@ pub(crate) fn run(
         | SoulshaleOp::PluginsEnable
         | SoulshaleOp::PluginsDisable
         | SoulshaleOp::PluginsLoad => super::plugin_manager::run(op, parsed, source, global),
-        SoulshaleOp::Inspect
-        | SoulshaleOp::BlockLogLookup
-        | SoulshaleOp::BlockLogPage
-        | SoulshaleOp::BlockLogConfirm
-        | SoulshaleOp::BlockLogCancel
-        | SoulshaleOp::Rollback
-        | SoulshaleOp::Restore => super::blocklog_cmd::run(op, parsed, source, env),
         SoulshaleOp::Tunnel
         | SoulshaleOp::TunnelOn
         | SoulshaleOp::TunnelOff

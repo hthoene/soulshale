@@ -65,7 +65,6 @@ impl SleepStatus {
         self.active = 0;
         self.sleeping = 0;
         let mut ignored = 0;
-        // Vanished players neither count nor are needed, like spectators.
         for (_, p) in level.entities.all_players() {
             if !p.unseen() {
                 self.active += 1;

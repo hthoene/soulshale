@@ -1133,7 +1133,7 @@ impl<'a> BackupEvent<'a> {
     }
 }
 
-///  Since 1.9. `PLAYER_VANISH`.
+///  Since 1.9. `PLAYER_VANISH` (reserved, never sent).
 ///
 /// The record of [`PlayerVanish`](super::super::PlayerVanish).
 #[derive(Debug)]

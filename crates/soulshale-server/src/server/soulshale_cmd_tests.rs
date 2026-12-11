@@ -51,11 +51,11 @@ fn soulshale_commands_answer() {
         step(&mut server);
     }
     let help = run(&mut server, "soulshale", "Page");
-    assert!(help.contains("--- Soulshale commands (1/5) ---"), "{help}");
+    assert!(help.contains("--- Soulshale commands (1/4) ---"), "{help}");
     assert!(help.contains("/soulshale profile [<seconds>] - "), "{help}");
-    let page = run(&mut server, "soul help 4", "Page");
+    let page = run(&mut server, "soul help 3", "Page");
     assert!(
-        page.contains("(4/5)") && page.contains("/soulshale dump"),
+        page.contains("(3/4)") && page.contains("/soulshale dump"),
         "{page}"
     );
     let usage = run(&mut server, "soul debug", "Usage");
@@ -73,7 +73,7 @@ fn soulshale_commands_answer() {
 
     let tps = run(&mut server, "soulshale:tps", "TPS");
     assert!(tps.starts_with("TPS from last 5s, 1m, 5m: "), "{tps}");
-    let mspt = run(&mut server, "soul mspt", "◴");
+    let mspt = run(&mut server, "soulshale:mspt", "◴");
     assert!(mspt.contains("Server tick times (avg/min/max)"), "{mspt}");
     // Plain `/tps` only with the Paper commands.
     let plain = run(&mut server, "tps", "");

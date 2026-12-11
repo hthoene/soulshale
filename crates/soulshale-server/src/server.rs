@@ -932,7 +932,7 @@ impl Server {
 
     /// G2: player list and autosave.
     fn global_post_phase(&mut self) {
-        let online = self.global.players.listed_count();
+        let online = self.global.players.count();
         let properties = &self.config.properties;
         if let Some(net) = self.net.as_mut() {
             net.set_online(online);
@@ -958,7 +958,7 @@ impl Server {
                 self.tick_count.is_multiple_of(20),
             );
             if sample_due || (query_due && properties.enable_query) {
-                let players = self.global.players.listed();
+                let players = self.global.players.snapshot();
                 if sample_due {
                     let listed: Vec<(String, u128, bool)> = players
                         .iter()

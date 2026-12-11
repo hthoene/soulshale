@@ -230,8 +230,6 @@ pub struct Actor {
     pub luck: f32,
     /// `isDeadOrDying`: health 0 (on the death screen).
     pub dead: bool,
-    /// The player is vanished (`/soulshale vanish`): it opens containers silently.
-    pub vanished: bool,
 }
 
 /// The mining attributes [`destroy_progress`] reads, in the order of [`OwnMining`].
@@ -851,7 +849,6 @@ fn open_menu(
         spectator: ctx.actor.game_mode == GameMode::Spectator,
         infinite: ctx.actor.creative(),
         disconnected: false,
-        vanished: ctx.actor.vanished,
     };
     // Spectators open menus without using the block, so without its statistic.
     let stat = open_stat(request.block).filter(|_| !who.spectator);

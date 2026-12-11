@@ -9,7 +9,6 @@ mod advancement_cmd;
 mod backup_cmd;
 mod bans;
 mod blocked;
-pub(crate) mod blocklog_cmd;
 mod blocks_cmd;
 mod border_cmd;
 mod bossbar_cmd;
@@ -100,16 +99,21 @@ use crate::world::{ServerWorld, WorldId};
 /// The command tree of the server: built once, shared by all worlds.
 pub(crate) type CommandDispatcher = soulshale_command::Dispatcher<CommandId>;
 
-/// Builds the dispatcher with the configured limits and `commands.blocked`.
+/// Builds the dispatcher with the configured limits, commands and `commands.blocked`.
 pub(crate) fn build_dispatcher(
     limits: soulshale_command::limits::Limits,
-    bukkit_commands: bool,
-    blocked: &[String],
+    config: &soulshale_config::Config,
 ) -> CommandDispatcher {
     let mut dispatcher = CommandDispatcher::new();
     dispatcher.set_limits(limits);
-    soulshale_game::commands::register_server(&mut dispatcher, bukkit_commands);
-    blocked::block(&mut dispatcher, blocked);
+    let server = &config.server;
+    let options = soulshale_game::commands::ServerCommands {
+        bukkit: server.commands.bukkit_commands,
+        session: server.debug.session_recording,
+        replay: !server.debug.replay_library.is_empty(),
+    };
+    soulshale_game::commands::register_server(&mut dispatcher, options);
+    blocked::block(&mut dispatcher, &server.commands.blocked);
     dispatcher
 }
 
