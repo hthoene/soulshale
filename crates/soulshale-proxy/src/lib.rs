@@ -431,7 +431,12 @@ impl Proxy {
             0 => std::thread::available_parallelism().map_or(2, usize::from),
             n => n,
         };
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "its threads get the server's stack below"
+        )]
         let runtime = tokio::runtime::Builder::new_multi_thread()
+            .thread_stack_size(soulshale_base::thread::STACK)
             .worker_threads(threads)
             .max_blocking_threads(
                 config
@@ -704,25 +709,23 @@ fn start_bedrock(
     // The previous process lets the port go once this one took over.
     let weak = Arc::downgrade(shared);
     let runtime = runtime.clone();
-    std::thread::Builder::new()
-        .name("bedrock-start".to_owned())
-        .spawn(move || {
-            for _ in 0..120 {
-                let Some(shared) = weak.upgrade() else { return };
-                match bedrock_frontend(&shared, runtime.clone()) {
-                    Ok(frontend) => {
-                        if let Ok(mut b) = shared.bedrock.lock() {
-                            *b = Some(frontend);
-                        }
-                        return;
+    soulshale_base::thread::named("bedrock-start".to_owned()).spawn(move || {
+        for _ in 0..120 {
+            let Some(shared) = weak.upgrade() else { return };
+            match bedrock_frontend(&shared, runtime.clone()) {
+                Ok(frontend) => {
+                    if let Ok(mut b) = shared.bedrock.lock() {
+                        *b = Some(frontend);
                     }
-                    Err(e) => log::debug!("Bedrock listener not free yet: {e}"),
+                    return;
                 }
-                drop(shared);
-                std::thread::sleep(UDP_RETRY);
+                Err(e) => log::debug!("Bedrock listener not free yet: {e}"),
             }
-            log::error!("The Bedrock listener could not be started");
-        })?;
+            drop(shared);
+            std::thread::sleep(UDP_RETRY);
+        }
+        log::error!("The Bedrock listener could not be started");
+    })?;
     Ok(())
 }
 

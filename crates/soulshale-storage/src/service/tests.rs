@@ -1,9 +1,10 @@
 #![allow(
+    clippy::disallowed_methods,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::cast_possible_wrap,
     clippy::cast_precision_loss,
-    reason = "test data: small values built for the test"
+    reason = "test data: small values built for the test; tests start plain threads"
 )]
 
 use super::*;

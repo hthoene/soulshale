@@ -34,9 +34,8 @@ pub fn read_early() -> EarlyConsole {
         return EarlyConsole(None);
     }
     let (tx, rx) = mpsc::channel();
-    let spawned = std::thread::Builder::new()
-        .name("Server console handler".to_owned())
-        .spawn(move || {
+    let spawned =
+        soulshale_base::thread::named("Server console handler".to_owned()).spawn(move || {
             for line in std::io::stdin().lock().lines() {
                 let Ok(line) = line else {
                     return;
@@ -64,9 +63,8 @@ pub fn spawn_console(handle: ServerHandle, early: EarlyConsole) {
         while let Ok(line) = lines.try_recv() {
             handle.console(line);
         }
-        let spawned = std::thread::Builder::new()
-            .name("Server console forwarder".to_owned())
-            .spawn(move || {
+        let spawned =
+            soulshale_base::thread::named("Server console forwarder".to_owned()).spawn(move || {
                 for line in lines {
                     handle.console(line);
                 }
@@ -78,9 +76,8 @@ pub fn spawn_console(handle: ServerHandle, early: EarlyConsole) {
     }
     let (ready, editor) = mpsc::channel();
     let interactive = interactive();
-    let spawned = std::thread::Builder::new()
-        .name("Server console handler".to_owned())
-        .spawn(move || {
+    let spawned =
+        soulshale_base::thread::named("Server console handler".to_owned()).spawn(move || {
             if interactive {
                 // The editor is not `Send`: it lives on this thread, its printer goes back.
                 let saved = Mode::save();

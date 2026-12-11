@@ -367,8 +367,13 @@ impl Network {
         authenticator: Option<Arc<dyn Authenticator>>,
         inherited: Option<Inherited>,
     ) -> std::io::Result<(Self, Arrivals)> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "its threads get the server's stack below"
+        )]
         let mut builder = tokio::runtime::Builder::new_multi_thread();
         builder
+            .thread_stack_size(soulshale_base::thread::STACK)
             .worker_threads(config.io_threads.max(1))
             .max_blocking_threads(
                 config

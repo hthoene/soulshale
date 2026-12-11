@@ -19,6 +19,24 @@ fn main() {
     println!("cargo:rustc-env=SOULSHALE_COMMIT={commit}");
     third_party();
     allocator();
+    windows_stack();
+}
+
+/// On Windows the executable's header sets the stack of the main thread and of every thread
+/// started without a size of its own (a JVM's threads without `-Xss`, the system's pools): the
+/// same reservation as the server's own threads (`soulshale_base::thread::STACK`) instead of
+/// the linker's 1 MiB. Only touched pages take memory.
+fn windows_stack() {
+    const STACK: u32 = 16 << 20;
+    let var = |name: &str| std::env::var(name).unwrap_or_default();
+    if var("CARGO_CFG_TARGET_OS") != "windows" || var("CARGO_CFG_TARGET_POINTER_WIDTH") != "64" {
+        return;
+    }
+    if var("CARGO_CFG_TARGET_ENV") == "msvc" {
+        println!("cargo:rustc-link-arg-bins=/STACK:{STACK}");
+    } else {
+        println!("cargo:rustc-link-arg-bins=-Wl,--stack,{STACK}");
+    }
 }
 
 /// Sets `alloc` to the allocator `src/alloc.rs` links: in the static (musl) builds and with the

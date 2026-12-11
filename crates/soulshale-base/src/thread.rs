@@ -1,4 +1,4 @@
-//! Scheduling priority of the calling thread.
+//! Threads of the server: their stack and their scheduling priority.
 
 /// Sets the calling thread's nice value (Linux; elsewhere nothing happens). Raising it needs no
 /// rights; lowering it below the current value usually does and fails then.
@@ -62,4 +62,26 @@ pub fn nice() -> i32 {
         }
     }
     0
+}
+
+/// Stack size of every thread the server starts. Plugin code runs on many of them (handlers,
+/// tasks, generators), a JVM's too: HotSpot takes the stack bounds of a thread when it first
+/// calls into Java and, on Windows, writes a fixed zone below the stack pointer at each entry,
+/// so a thread needs room for that on top of its own work. Deep recursions (functions,
+/// redstone, generation) run on them as well. Only touched pages take memory: the reservation
+/// costs address space alone, which 32-bit systems have little of.
+pub const STACK: usize = if cfg!(target_pointer_width = "64") {
+    16 << 20
+} else {
+    4 << 20
+};
+
+/// A builder for a thread named `name` with the stack of [`STACK`], on every system the same:
+/// the server starts its threads only through it (clippy.toml disallows the others).
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the one place that builds threads"
+)]
+pub fn named(name: String) -> std::thread::Builder {
+    std::thread::Builder::new().name(name).stack_size(STACK)
 }

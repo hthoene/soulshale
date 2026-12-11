@@ -272,7 +272,12 @@ impl Frontend {
     ) -> std::io::Result<Self> {
         login::check_name_prefix(&config.name_prefix)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "its threads get the server's stack below"
+        )]
         let runtime = tokio::runtime::Builder::new_multi_thread()
+            .thread_stack_size(soulshale_base::thread::STACK)
             .worker_threads(threads.max(1))
             .thread_name("soulshale-bedrock")
             .enable_io()

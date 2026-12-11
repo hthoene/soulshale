@@ -29,6 +29,12 @@ const CRASH_LINTS: [&str; 5] = [
     "clippy::unimplemented",
 ];
 const EXEMPT_TARGETS: [&str; 4] = ["test", "bench", "example", "custom-build"];
+/// The thread rules of clippy.toml (every server thread through `soulshale_base::thread::named`,
+/// with its fixed stack) hold for the code of the server; tests (also test plugins under
+/// `tests/`), the tasks and tools of the developers (`xtask`, `tools/`) and the test harness
+/// start plain threads.
+const THREAD_RULES: [&str; 2] = ["std::thread::", "tokio::runtime::Builder"];
+const THREAD_EXEMPT_FILES: [&str; 3] = ["xtask/", "tools/", "crates/soulshale-test/"];
 
 /// Warnings per file and lint, with the rendered messages to show.
 #[derive(Default)]
@@ -133,6 +139,14 @@ fn clippy(root: &Path) -> Result<Found> {
             .to_owned();
         let kind = message["target"]["kind"][0].as_str().unwrap_or_default();
         if CRASH_LINTS.contains(&lint.as_str()) && EXEMPT_TARGETS.contains(&kind) {
+            continue;
+        }
+        if lint == "clippy::disallowed_methods"
+            && THREAD_RULES.iter().any(|r| rendered.contains(r))
+            && (EXEMPT_TARGETS.contains(&kind)
+                || file.contains("/tests/")
+                || THREAD_EXEMPT_FILES.iter().any(|f| file.starts_with(f)))
+        {
             continue;
         }
         if !seen.insert((file.clone(), line_no, column, lint.clone())) {

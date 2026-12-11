@@ -565,10 +565,7 @@ impl api::ScoreboardGlobal for GlobalSnapshot {}
 
 impl ServerHost for GlobalSnapshot {
     fn spawn_background(&self, job: Box<dyn FnOnce() + Send>) {
-        if let Err(e) = std::thread::Builder::new()
-            .name("plugin-background".to_owned())
-            .spawn(job)
-        {
+        if let Err(e) = crate::thread("plugin-background".to_owned()).spawn(job) {
             log::error!("A plugin's background job could not start a thread: {e}");
         }
     }

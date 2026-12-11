@@ -157,8 +157,7 @@ impl IoPool {
         });
         for index in 0..threads.max(1) {
             let worker = Arc::clone(&inner);
-            let handle = std::thread::Builder::new()
-                .name(format!("Storage IO #{index}"))
+            let handle = soulshale_base::thread::named(format!("Storage IO #{index}"))
                 .spawn(move || worker_loop(&worker))?;
             lock(&inner.threads).push(handle);
         }

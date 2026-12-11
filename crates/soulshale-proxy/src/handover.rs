@@ -352,28 +352,26 @@ pub(crate) fn ready(shared: &Arc<crate::Shared>, inherited: &mut Inherited) {
         }
         notify(&format!("MAINPID={}\nREADY=1", std::process::id()));
         let weak = Arc::downgrade(shared);
-        let spawned = std::thread::Builder::new()
-            .name("handover".to_owned())
-            .spawn(move || {
-                let reader = std::io::BufReader::new(channel);
-                for line in reader.lines() {
-                    let Ok(line) = line else { break };
-                    let Some(shared) = weak.upgrade() else { return };
-                    shared.handover.line(&line);
-                    if line.starts_with("counts")
-                        && let Ok(players) = shared.players.lock()
-                    {
-                        shared.update_status(&players);
-                    }
+        let spawned = soulshale_base::thread::named("handover".to_owned()).spawn(move || {
+            let reader = std::io::BufReader::new(channel);
+            for line in reader.lines() {
+                let Ok(line) = line else { break };
+                let Some(shared) = weak.upgrade() else { return };
+                shared.handover.line(&line);
+                if line.starts_with("counts")
+                    && let Ok(players) = shared.players.lock()
+                {
+                    shared.update_status(&players);
                 }
-                if let Some(shared) = weak.upgrade() {
-                    *lock(&shared.handover.remote) = Remote::default();
-                    if let Ok(players) = shared.players.lock() {
-                        shared.update_status(&players);
-                    }
+            }
+            if let Some(shared) = weak.upgrade() {
+                *lock(&shared.handover.remote) = Remote::default();
+                if let Ok(players) = shared.players.lock() {
+                    shared.update_status(&players);
                 }
-                log::info!("The previous proxy process ended");
-            });
+            }
+            log::info!("The previous proxy process ended");
+        });
         if let Err(e) = spawned {
             log::warn!("Cannot follow the previous proxy process: {e}");
         }
@@ -474,8 +472,7 @@ fn start_successor(
     drop((listener, theirs, inputs));
     log::info!("Upgrade: started process {}", child.id());
     let weak = Arc::downgrade(shared);
-    std::thread::Builder::new()
-        .name("handover".to_owned())
+    soulshale_base::thread::named("handover".to_owned())
         .spawn(move || {
             let ready = wait_ready(&ours);
             let Some(shared) = weak.upgrade() else { return };

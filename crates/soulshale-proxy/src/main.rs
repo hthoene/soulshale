@@ -95,7 +95,7 @@ fn main() -> ExitCode {
     // Console lines go to the main thread, which owns the proxy; after `proxy upgrade` they
     // belong to the new process.
     let released = proxy.console_released();
-    std::thread::spawn(move || {
+    let _ = soulshale_base::thread::named("Console".to_owned()).spawn(move || {
         let stdin = std::io::stdin();
         let mut line = String::new();
         while stdin_ready(&released) {

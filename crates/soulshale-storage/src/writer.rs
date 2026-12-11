@@ -21,23 +21,20 @@ impl FileWriter {
     /// Starts the writer thread.
     pub fn start() -> io::Result<FileWriter> {
         let (jobs, rx) = mpsc::channel::<Job>();
-        std::thread::Builder::new()
-            .name("Storage writer".to_owned())
-            .spawn(move || {
-                for job in rx {
-                    match job {
-                        Job::Run(job) => {
-                            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err()
-                            {
-                                log::error!("A storage write panicked");
-                            }
-                        }
-                        Job::Barrier(done) => {
-                            let _ = done.send(());
+        soulshale_base::thread::named("Storage writer".to_owned()).spawn(move || {
+            for job in rx {
+                match job {
+                    Job::Run(job) => {
+                        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err() {
+                            log::error!("A storage write panicked");
                         }
                     }
+                    Job::Barrier(done) => {
+                        let _ = done.send(());
+                    }
                 }
-            })?;
+            }
+        })?;
         Ok(FileWriter { jobs })
     }
 

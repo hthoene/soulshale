@@ -15,7 +15,7 @@ use std::marker::PhantomData;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 use std::time::Duration;
 use std::{cmp, fmt, io};
 
@@ -23,10 +23,6 @@ use crate::budget::Budget;
 
 /// A unit of work.
 pub type Job = Box<dyn FnOnce() + Send + 'static>;
-
-/// Stack size of the long-running tick threads (worlds in parallel mode): deep recursions such
-/// as nested functions or long redstone chains run there, and only touched pages take memory.
-pub const TICK_THREAD_STACK: usize = 16 << 20;
 
 /// The `scheduler` slot: runs jobs and owns the threads of the server.
 pub trait Scheduler: Send + Sync + 'static {
@@ -356,10 +352,7 @@ impl Scheduler for InlineScheduler {
         false
     }
     fn spawn_thread(&self, name: String, body: Job) -> io::Result<JoinHandle<()>> {
-        thread::Builder::new()
-            .name(name)
-            .stack_size(TICK_THREAD_STACK)
-            .spawn(body)
+        soulshale_base::thread::named(name).spawn(body)
     }
     fn shutdown(&self) {}
 }
@@ -608,14 +601,7 @@ fn spawn_thread(
         Role::Helper => format!("Tick helper #{index}"),
         Role::Plugin => format!("Plugin compute #{index}"),
     };
-    let mut builder = thread::Builder::new().name(name);
-    if role == Role::Plugin {
-        // Plugin generators run their (Java) code on top of the chunk work here: the stack of
-        // the tick threads, so that a Windows thread (larger frames than on Linux) does not
-        // overflow, which ends the process without a report.
-        builder = builder.stack_size(TICK_THREAD_STACK);
-    }
-    builder.spawn(move || match role {
+    soulshale_base::thread::named(name).spawn(move || match role {
         Role::Worker => {
             if let Some(budget) = &shared.budget {
                 budget.worker_started();
@@ -822,10 +808,7 @@ impl Scheduler for ComputePool {
     }
 
     fn spawn_thread(&self, name: String, body: Job) -> io::Result<JoinHandle<()>> {
-        thread::Builder::new()
-            .name(name)
-            .stack_size(TICK_THREAD_STACK)
-            .spawn(body)
+        soulshale_base::thread::named(name).spawn(body)
     }
 
     fn release_memory(&self) {
