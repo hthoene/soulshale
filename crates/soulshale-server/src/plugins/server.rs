@@ -341,14 +341,6 @@ impl ServerGlobal for Services {
         Ok(global.operator.pregen.cancel(Some(world)) > 0)
     }
 
-    fn vanished(&self, _caller: &Caller<'_>, _player: AbiUuid) -> Result<bool> {
-        Ok(false)
-    }
-
-    fn set_vanished(&self, _caller: &Caller<'_>, _player: AbiUuid, _vanished: bool) -> Result<()> {
-        Err(Error::unsupported())
-    }
-
     fn tick_times(&self, _caller: &Caller<'_>, out: &mut dyn FnMut(&i64)) -> Result<()> {
         let samples = *self
             .live()?

@@ -61,8 +61,6 @@ const EXTENSION_FUNCTIONS: &[(&str, &[&str])] = &[
             "start_backup",
             "start_pregen",
             "cancel_pregen",
-            "vanished",
-            "set_vanished",
         ],
     ),
     ("soulshale.data", &["server_rule"]),

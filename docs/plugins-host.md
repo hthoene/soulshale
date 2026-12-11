@@ -79,7 +79,7 @@ Every function has a tier, listed in
 |---|---|---|
 | core | lifecycle, data, events, commands, scheduler, server, worlds, players | What plugins need to start. Serve these first. |
 | common | entities, blocks, chunks, items, inventories, scoreboard, bossbars, recipes, advancements, ai, network, slots, maps, raids, loot, worldgen | The rest of the Vanilla game. |
-| extension | hosting, bedrock, plus single functions of the other tiers | Features only some servers have: operator tools (maintenance, restarts, backups, pre-generation, vanish), `server_rule`, chunk captures and queued chunk I/O, multi-version client info. |
+| extension | hosting, bedrock, plus single functions of the other tiers | Features only some servers have: operator tools (maintenance, restarts, backups, pre-generation), `server_rule`, chunk captures and queued chunk I/O, multi-version client info. |
 
 The Bukkit layer needs, **to start**:
 

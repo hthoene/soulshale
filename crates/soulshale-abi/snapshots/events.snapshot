@@ -1,4 +1,4 @@
-abi 1.25
+abi 1.26
 type EventFn = unsafeextern"C"fn(user:*mutc_void,ctx:Ctx,event:*mutEventHeader)->Status
 const event::PLAYER_JOIN: u32 = 257
 const event::PLAYER_LEAVE: u32 = 258
@@ -235,7 +235,6 @@ const event::SERVER_RESTART_SCHEDULE: u32 = 2562
 const event::SERVER_RESTART_CANCEL: u32 = 2563
 const event::SERVER_BACKUP_START: u32 = 2564
 const event::SERVER_BACKUP_FINISH: u32 = 2565
-const event::PLAYER_VANISH: u32 = 2566
 const event::FIRST_CUSTOM: u32 = 65536
 const subscribe_flag::IGNORE_CANCELLED: u32 = 1
 const subscribe_flag::NESTED: u32 = 2
@@ -1676,10 +1675,6 @@ struct PregenEvent size=48 align=8
   radius: i32 @28
   chunks: u64 @32
   finished: Bool @40
-struct VanishEvent size=40 align=8
-  header: EventHeader @0
-  player: Uuid @16
-  vanished: Bool @32
 struct Events size=48 align=8
   subscribe(plugin:PluginId,spec:In<SubscribeSpec>)->u64 [host] @8
   unsubscribe(plugin:PluginId,handler:u64) [host] @16
