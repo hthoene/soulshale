@@ -30,6 +30,11 @@ pub(crate) fn stored(
     })
 }
 
+/// Whether `record` names a plugin generator (Bukkit's `CustomChunkGenerator`).
+pub(crate) fn is_plugin(record: &GeneratorRecord) -> bool {
+    matches!(plugin_generator(&record.generator), Some(Ok(_)))
+}
+
 /// What the configuration asks for: an extra world's `generator` when it names a plugin
 /// generator, else `generation.generator`, else the plugin generator a Bukkit server gave the
 /// world in its `bukkit.yml` (`bukkit`, see [`bukkit_yml`]), with `generation.engine`.
