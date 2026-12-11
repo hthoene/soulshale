@@ -668,6 +668,7 @@ public final class ScenarioRecorder {
                 level = server.level();
                 timeAndDifficulty(server, level, scenario);
                 level.getRandom().setSeed(seed);
+                untilTicking(server, level, area);
               } else if (op.equals("bonemeal")) {
                 // Bone meal used on the block (`BoneMealItem.growCrop`).
                 BoneMealItem.growCrop(new ItemStack(Items.BONE_MEAL), level, pos(action.get("pos")));
@@ -1010,6 +1011,40 @@ public final class ScenarioRecorder {
     } finally {
       ParityHooks.deferEntityLoads(false);
       ParityHooks.flushEntityLoads();
+    }
+  }
+
+  /**
+   * Runs the main thread's queued tasks until every chunk of {@code area} with a block ticking
+   * ticket level ticks. {@code prepareLevels} only waits until the saved tickets' chunks are
+   * full: their promotion to ticking, which unpacks their saved scheduled ticks at the game time
+   * ({@code ServerLevel.startTickingChunk}), can still wait in the queue when it ends and then
+   * runs in the first tick, after the game time advanced (every saved delay one tick longer).
+   * Only tasks run, not the entity manager: the chunks' entities still load in the first tick.
+   */
+  private static void untilTicking(ParityServer server, ServerLevel level, Area area)
+      throws Exception {
+    ServerChunkCache source = level.getChunkSource();
+    int ticking = ChunkLevel.byStatus(FullChunkStatus.BLOCK_TICKING);
+    long deadline = System.nanoTime() + 20_000_000_000L;
+    while (true) {
+      server.drainTasks();
+      boolean all = true;
+      for (int x = area.minX; x <= area.maxX && all; x++) {
+        for (int z = area.minZ; z <= area.maxZ && all; z++) {
+          long pos = ChunkPos.pack(x, z);
+          all =
+              source.chunkMap.getDistanceManager().getChunkLevel(pos, false) > ticking
+                  || level.shouldTickBlocksAt(pos);
+        }
+      }
+      if (all) {
+        return;
+      }
+      if (System.nanoTime() > deadline) {
+        throw new IllegalStateException("the restarted level's forced chunks do not tick");
+      }
+      Thread.sleep(1);
     }
   }
 
