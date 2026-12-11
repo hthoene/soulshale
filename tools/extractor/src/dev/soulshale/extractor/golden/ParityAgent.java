@@ -57,6 +57,12 @@ import java.security.ProtectionDomain;
  *       so {@code getRecords} (and {@code PoiManager.find}) visited the types in an order that
  *       depends on the JVM's identity hashes; the hook's map visits them in registry order, as
  *       Soulshale does.
+ *   <li>{@code ServerChunkCache.chunkHoldersToBroadcast} becomes {@link
+ *       ParityHooks#broadcastSet}: a {@code ReferenceOpenHashSet} of chunk holders, hashed by
+ *       identity, so the chunks' light and block change packets went out in an order that
+ *       changed from JVM run to JVM run (the client view compares them without order, but the
+ *       recorded goldens changed with every recording); the hook's set visits the chunks by x,
+ *       then z.
  *   <li>the map {@code LivingEntity.activeEffects} (a {@code HashMap} keyed by {@code
  *       Holder<MobEffect>}, hashed by identity) is wrapped by {@link ParityHooks#effectMap}: the
  *       effects tick, send their packets and are saved in the order they were added, as in
@@ -99,6 +105,7 @@ public final class ParityAgent {
                     "net/minecraft/world/entity/ai/sensing/NearestBedSensor" ->
                     orderedSet(bytes);
                 case "net/minecraft/world/entity/ai/village/poi/PoiSection" -> poiTypeMap(bytes);
+                case "net/minecraft/server/level/ServerChunkCache" -> broadcastSet(bytes);
                 case "net/minecraft/world/entity/LivingEntity" -> effectMap(bytes);
                 default -> null;
               };
@@ -180,6 +187,27 @@ public final class ParityAgent {
               } else {
                 b.with(e);
               }
+            });
+    return cf.transformClass(model, t);
+  }
+
+  /**
+   * {@code this.chunkHoldersToBroadcast = set} → {@code this.chunkHoldersToBroadcast =
+   * ParityHooks.broadcastSet(set)}.
+   */
+  private static byte[] broadcastSet(byte[] bytes) {
+    ClassFile cf = ClassFile.of();
+    ClassModel model = cf.parse(bytes);
+    ClassDesc set = ClassDesc.of("java.util.Set");
+    ClassTransform t =
+        ClassTransform.transformingMethodBodies(
+            (b, e) -> {
+              if (e instanceof java.lang.classfile.instruction.FieldInstruction f
+                  && f.opcode() == Opcode.PUTFIELD
+                  && f.name().equalsString("chunkHoldersToBroadcast")) {
+                b.invokestatic(HOOKS, "broadcastSet", MethodTypeDesc.of(set, set));
+              }
+              b.with(e);
             });
     return cf.transformClass(model, t);
   }

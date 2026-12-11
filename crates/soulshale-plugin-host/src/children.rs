@@ -119,6 +119,7 @@ impl Inner {
             group: (!group.is_empty()).then_some(group),
             child_loading: AtomicBool::new(true),
             removed: AtomicBool::new(false),
+            writes: std::sync::atomic::AtomicU64::new(0),
             manifest,
         }));
         Ok((u32::from(self.index) << 16) | local)

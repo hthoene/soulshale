@@ -25,8 +25,10 @@ pub(super) fn armor_stand(
     mut stack: ItemStack,
 ) -> ItemStack {
     // `EntityType.create` snaps the stand to a random yaw from the level random before
-    // the dispenser's configuration turns it (Vanilla's head keeps the constructor's
-    // `Math.random` yaw, which cannot be reproduced; it follows the yaw here).
+    // the dispenser's configuration turns it. Vanilla's head keeps the `LivingEntity`
+    // constructor's yaw from the stand's unseeded own random; it follows the yaw here, as an
+    // armour stand's head never shows its yaw (`ArmorStandArmorModel` poses the head from
+    // `headPose` alone).
     let _ = level.random().next_float();
     // `EntityType.spawn(level, config, pos, DISPENSER, false, false)` facing the
     // dispenser's direction (`toYRot`).

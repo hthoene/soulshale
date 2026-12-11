@@ -680,6 +680,12 @@ impl FamilyHooks for Hooks {
         }
     }
 
+    fn ai_step_start(t: &mut Tick<'_, '_>) {
+        if t.mob_ref().kind == Kind::Tadpole {
+            frog::tadpole_flop(t);
+        }
+    }
+
     fn ai_step(t: &mut Tick<'_, '_>) {
         match t.mob_ref().kind {
             Kind::Hoglin | Kind::Zoglin => hoglin::ai_step(t),

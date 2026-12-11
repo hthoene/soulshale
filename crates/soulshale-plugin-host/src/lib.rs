@@ -289,6 +289,8 @@ pub(crate) struct Plugin {
     pub(crate) child_loading: AtomicBool,
     /// A removed child plugin: its id is refused, `/plugins` no longer lists it.
     pub(crate) removed: AtomicBool,
+    /// Its `[write]` calls ([`PluginHost::interventions`]).
+    pub(crate) writes: AtomicU64,
 }
 
 impl std::fmt::Debug for Plugin {
@@ -502,6 +504,8 @@ pub(crate) struct Inner {
     pub(crate) tasks: scheduler::Tasks,
     pub(crate) server: OnceLock<Arc<dyn ServerHost>>,
     pub(crate) tick: AtomicU64,
+    /// Events and packets plugins changed ([`PluginHost::interventions`]).
+    pub(crate) event_changes: AtomicU64,
     /// Number of the next development copy of a library.
     dev_copies: AtomicU32,
 }
@@ -643,6 +647,7 @@ impl PluginHost {
             tasks: scheduler::Tasks::default(),
             server: OnceLock::new(),
             tick: AtomicU64::new(0),
+            event_changes: AtomicU64::new(0),
             dev_copies: AtomicU32::new(0),
         });
         if index == hosts.len() {
@@ -823,6 +828,7 @@ impl PluginHost {
                 group: None,
                 child_loading: AtomicBool::new(false),
                 removed: AtomicBool::new(false),
+                writes: AtomicU64::new(0),
             }));
             local
         };
@@ -1075,6 +1081,7 @@ impl PluginHost {
             group: None,
             child_loading: AtomicBool::new(false),
             removed: AtomicBool::new(false),
+            writes: AtomicU64::new(0),
         });
         if let Some(slot) = self
             .inner

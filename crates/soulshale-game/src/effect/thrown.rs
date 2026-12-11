@@ -125,7 +125,8 @@ pub fn throw(
         )
     };
     let pitch = 0.4 / (env.random.next_float() * 0.4 + 0.8);
-    let seed = env.random.next_long();
+    // `Level.playSound` seeds from `threadSafeRandom`, not the level random.
+    let seed = crate::survival::sound_seed();
     play_sound(env.out, None, pos, sound, source, 0.5, pitch, seed);
     // `shootFromRotation(source, xRot, yRot, -20, 0.5, 1)`.
     let rad = std::f32::consts::PI / 180.0;
@@ -137,10 +138,11 @@ pub fn throw(
         f64::from(-sin((x_rot - 20.0) * rad)),
         f64::from(cos(y_rot * rad) * cos(x_rot * rad)),
     );
-    let (velocity, rot, uuid) = crate::experience_orb::with_entity_random(|r| {
-        let (v, rot) = crate::mob::projectile::shoot(r, dir, 0.5, 1.0);
-        (v, rot, crate::mob::random_uuid(r))
-    });
+    // The potion's own random (its constructor takes the next entity seed), then `shoot`
+    // draws the spread from it.
+    let mut own = soulshale_base::random::LegacyRandom::new(crate::mob::new_entity_seed());
+    let (velocity, rot) = crate::mob::projectile::shoot(&mut own, dir, 0.5, 1.0);
+    let uuid = crate::mob::new_uuid();
     let on_ground = flags.contains(EntityFlags::ON_GROUND);
     let velocity = velocity
         + Vec3::new(
@@ -431,7 +433,8 @@ fn douse_fire(t: &mut SpecialTick<'_, '_>, pos: BlockPos, owner: Option<EntityId
             t.cx.actions
                 .push(WorldAction::SetBlock(pos, off, crate::level::update::ALL));
         }
-        let seed = t.env.random.next_long();
+        // `Level.playSound` seeds from `threadSafeRandom`, not the level random.
+        let seed = crate::survival::sound_seed();
         play_sound(
             t.env.out,
             None,

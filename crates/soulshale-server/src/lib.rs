@@ -83,6 +83,7 @@ pub use server::{
 pub use session_recording::bedrock_players;
 pub use slot::{Origin, Slot, SlotError};
 pub use soulshale_net::{Inherited, SleepHandover, VirtualConnection, VirtualOpener};
+pub use systems::{CommandStorage, swap_command_storage};
 pub use tick_rate::TickRateManager;
 pub use trim_tool::{TrimAction, trim_world};
 pub use watchdog::{Heartbeat, WatchState, Watchdog};

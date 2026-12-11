@@ -14,7 +14,12 @@
 //!             [--replay <scenario.json>...] [--session <recording dir>... [--ticks N]]
 //!             [--coverage <coverage.json>] [--fluids <sites.json>|synthetic]
 //!             [--profiles vanilla,paper,performance] [--vanilla-cache <dir>]
+//!             [--generate <family>... [--shard k/n]]
 //! ```
+//!
+//! `--generate` writes the scenarios of a generated family ([`soulshale_test::generate`]:
+//! `blocks`, `items`, `mobs`; `--shard k/n` a part of each) to `<out>/generated/` and
+//! compares them like `--replay` ones; `--replay` also takes a folder (its `*.json`).
 //!
 //! `--jobs` is the number of recorder JVMs and of the scenarios Soulshale runs at once; `--heap`
 //! is each recorder's `-Xmx` (default 1536m). The recorders stay up while Soulshale runs, so
@@ -115,6 +120,9 @@ struct Args {
     fluids: Option<Vec<fluid_fuzz::Site>>,
     /// The profiles Soulshale runs every scenario in.
     profiles: Vec<String>,
+    /// Generated families (`--generate`).
+    generate: Vec<String>,
+    shard: soulshale_test::generate::Shard,
     /// Vanilla traces by content (`--vanilla-cache <dir>`).
     vanilla_cache: Option<VanillaCache>,
     /// Where the time went (`<out>/timings.json`).
@@ -174,6 +182,8 @@ fn args() -> Result<Args, String> {
         bias: None,
         fluids: None,
         profiles: Vec::new(),
+        generate: Vec::new(),
+        shard: soulshale_test::generate::Shard::ALL,
         vanilla_cache: None,
         stats: Stats::default(),
     };
@@ -202,6 +212,8 @@ fn args() -> Result<Args, String> {
                 a.shrink_rounds = v()?.parse().map_err(|e| format!("--shrink-rounds: {e}"))?;
             }
             "--replay" => a.replay.push(PathBuf::from(v()?)),
+            "--generate" => a.generate.push(v()?),
+            "--shard" => a.shard = soulshale_test::generate::Shard::parse(&v()?)?,
             "--session" => a.sessions.push(PathBuf::from(v()?)),
             "--ticks" => a.ticks = Some(v()?.parse().map_err(|e| format!("--ticks: {e}"))?),
             "--coverage" => {
@@ -232,6 +244,9 @@ fn args() -> Result<Args, String> {
             other => return Err(format!("unknown argument {other}")),
         }
     }
+    a.replay = expand_replays(std::mem::take(&mut a.replay))?;
+    a.replay
+        .extend(write_generated(&a.out, &a.generate, a.shard)?);
     if a.count.is_none() && a.minutes.is_none() && a.replay.is_empty() && a.sessions.is_empty() {
         a.count = Some(20);
     }
@@ -248,6 +263,49 @@ fn args() -> Result<Args, String> {
         a.vanilla_cache = Some(VanillaCache::open(&dir, &a.java, &a.agent, &a.classpath)?);
     }
     Ok(a)
+}
+
+/// The replays with every folder replaced by its `*.json`, in name order.
+fn expand_replays(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, String> {
+    let mut out = Vec::new();
+    for path in paths {
+        if path.is_dir() {
+            let mut files: Vec<PathBuf> = std::fs::read_dir(&path)
+                .map_err(|e| format!("{}: {e}", path.display()))?
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|x| x == "json"))
+                .collect();
+            files.sort();
+            out.extend(files);
+        } else {
+            out.push(path);
+        }
+    }
+    Ok(out)
+}
+
+/// Writes the scenarios of the generated `families` to `<out>/generated/`; their paths.
+fn write_generated(
+    out: &Path,
+    families: &[String],
+    shard: soulshale_test::generate::Shard,
+) -> Result<Vec<PathBuf>, String> {
+    let dir = out.join("generated");
+    let mut paths = Vec::new();
+    for family in families {
+        if paths.is_empty() {
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        for (name, json) in soulshale_test::generate::family(family, shard)? {
+            let path = dir.join(format!("{name}.json"));
+            let text = serde_json::to_string_pretty(&json).map_err(|e| e.to_string())?;
+            std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+            paths.push(path);
+        }
+    }
+    Ok(paths)
 }
 
 /// What a scenario did on both sides.
@@ -386,6 +444,9 @@ fn record_vanilla(
     names: &[String],
     cached: bool,
 ) -> Vec<Result<(), String>> {
+    // The recorder JVMs run in the Vanilla work directory: hand them absolute paths.
+    let absolute = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let dir = absolute.as_path();
     let cache = args.vanilla_cache.as_ref().filter(|_| cached);
     let keys: Vec<Option<String>> = names
         .iter()
@@ -999,10 +1060,12 @@ fn queue_session(
         .collect::<Vec<_>>()
         .join("; ");
     // The segments: from the start and from each checkpoint to the next.
+    // Without `--segments` still from the checkpoints after untracked changes, where the
+    // replay before them ends.
     let checkpoints = if args.segments {
         soulshale_test::session::checkpoints(dir)
     } else {
-        Vec::new()
+        soulshale_test::session::resume_checkpoints(dir)
     };
     let mut bounds = vec![0];
     bounds.extend(&checkpoints);

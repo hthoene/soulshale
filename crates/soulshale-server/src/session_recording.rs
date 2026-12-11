@@ -29,12 +29,17 @@
 //!   `marks` (`[{"tick":t,"note":"..."}]`, `/soulshale session mark [<note>]`; the note is
 //!   not in the packets), `activity` (counts of what the Java players did, and its `score`, to pick
 //!   busy sessions first; idle ticks and Bedrock players add nothing) and
-//!   `bedrock_players` (their anonymous ids);
+//!   `bedrock_players` (their anonymous ids), `server` (the settings of `server.properties`
+//!   and `soulshale.toml` that change the simulation: `profile`, `spawn_protection`,
+//!   `allow_flight`, ...) and `settings` (at the start: `view_distance`, `simulation_distance`,
+//!   `spawn`, `border`, the game `rules` that are not at their default, `packs`, `features`,
+//!   whether the server has `operators`; a checkpoint's `state.json` has its own);
 //! - `packets.jsonl`, one entry per line, `tick` counting from 0 at the snapshot:
 //!   - `{"tick":0,"join":"p0","pos":[x,y,z],"rot":[yaw,pitch],"game_mode":"survival",
 //!     "food":20,"inventory":[[slot,"minecraft:stone",64],...],"edition":"java"}` (Vanilla
 //!     `Inventory` slots; item components are not kept; `edition` is `bedrock` for a player of
-//!     the Bedrock frontend or with a Floodgate UUID);
+//!     the Bedrock frontend or with a Floodgate UUID; `op`: an operator, exempt from spawn
+//!     protection);
 //!   - `{"tick":3,"player":"p0","packet":"use_item_on","data":"<hex body>"}`, with
 //!     `"target"` for packets that name an entity (`attack`, `interact`, `player_command`,
 //!     `pick_item_from_entity`, `spectator_action`): the anonymous id of a recorded player,
@@ -45,7 +50,19 @@
 //!     runs them as the player's bot at that level, in the replay world), with the names of online players replaced by their anonymous ids
 //!     (`none` for players that are not recorded);
 //!   - `{"tick":9,"leave":"p0"}` (left the server or the overworld);
-//! - `checkpoints/<tick>/` (`debug.session-checkpoint-minutes`): every few minutes the
+//!   - `{"tick":7,"untracked":"command spawn","player":"p0"}`: something that may have
+//!     changed the world or a player outside what the session keeps happened in or right
+//!     before that tick, so a replay cannot follow it from there: a command that is not kept
+//!     ([`untracked_effect`]: own commands like `soulshale inspect`, plugin commands, kept
+//!     commands of a player below the game master level are not, they fail) with its root,
+//!     `console <root>`, `rcon <root>` or `server <root>` (the server's own, e.g. the replay
+//!     viewer's) for commands of the server and `plugin` for plugin calls that may change a
+//!     world (`[write]` functions) or events whose handlers changed whether they are
+//!     cancelled, a field of their record, the items or the command text they return
+//!     (`PluginHost::interventions`). Packets plugin listeners cancel or replace need no
+//!     entry: the session records serverbound packets as the server got them;
+//! - `checkpoints/<tick>/` (`debug.session-checkpoint-minutes`): every few minutes, and as soon
+//!   as possible after an `untracked` entry (at most one per [`RESUME_GAP`] ticks), the
 //!   state before that tick's packets, from which the replay starts a segment of its own:
 //!   `world/` (`region/`, `entities/`, `poi/` in Anvil) with the full chunks within the view
 //!   distance of the recorded players, their block entities, entities and POI, and
@@ -66,17 +83,18 @@
 //! batch acknowledgements, teleport confirmations, `player_loaded`). `client_tick_end` stays: two
 //! moves in one server tick are valid only with the client's tick end between them.
 
+mod copy;
+
+use copy::{copy_dir, copy_packs, is_own_format, to_anvil};
 use std::fmt::Write as _;
 use std::io::{BufWriter, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use soulshale_chunk::slots::WorldInfo;
 use soulshale_game::entities::Entities;
 use soulshale_game::player::PlayerData;
 use soulshale_protocol::sets::ServerboundPlay;
 use soulshale_storage::Compression;
-use soulshale_storage::format::ConvertSettings;
 use soulshale_storage::upgrade::Upgrades;
 use soulshale_world::entity::EntityId;
 
@@ -87,6 +105,8 @@ pub(crate) struct SessionStart {
     pub(crate) game_time: i64,
     pub(crate) weather: &'static str,
     pub(crate) difficulty: &'static str,
+    /// What else changes the simulation now ([`settings`]), a JSON object.
+    pub(crate) settings: String,
     /// The enabled data packs in load order: id and, for one of the world's folder, its
     /// folder or zip file.
     pub(crate) packs: Vec<(String, Option<PathBuf>)>,
@@ -104,6 +124,8 @@ pub(crate) struct SessionRecording {
     converting: Option<std::thread::JoinHandle<()>>,
     /// Ticks between two checkpoints; 0 writes none.
     checkpoint_ticks: u64,
+    /// The server's settings that change the simulation ([`server_settings`]), a JSON object.
+    server: String,
     /// The thread writing the last checkpoint.
     checkpointing: Option<std::thread::JoinHandle<()>>,
 }
@@ -157,6 +179,19 @@ struct Session {
     positions: Vec<(String, [f64; 3])>,
     /// The last tick in which a player moved.
     moved_tick: Option<u64>,
+    /// The plugins' intervention count at the end of the last tick.
+    interventions: Option<u64>,
+    /// The last `untracked` entry written (no repeats within a tick).
+    untracked: Option<String>,
+    /// The first tick after an untracked change that has no checkpoint yet: a checkpoint
+    /// is written there (at most one per [`RESUME_GAP`] ticks) so the replay compares again.
+    resume: Option<u64>,
+    /// The tick of the last checkpoint.
+    checkpointed: Option<u64>,
+    /// The tick of the last `untracked` entry.
+    last_untracked: Option<u64>,
+    /// The anonymous ids of the recorded players that were operators when they joined.
+    operators: Vec<String>,
     /// The reloads applied when it started: another count ends it.
     packs_applied: u64,
 }
@@ -257,6 +292,8 @@ const LEFT_OUT: &[&str] = &[
 /// player. `execute` is kept when everything it runs is one of them.
 /// Marks one session keeps.
 const MAX_MARKS: usize = 100;
+/// The fewest ticks between two checkpoints written after untracked changes.
+const RESUME_GAP: u64 = 20;
 /// Characters of a mark's note.
 const MAX_MARK_NOTE: usize = 256;
 
@@ -282,6 +319,118 @@ pub(crate) fn kept_command(command: &str) -> bool {
             .enumerate()
             .all(|(i, word)| *word != "run" || words[0] != "execute" || kept(words.get(i + 1)))
 }
+
+/// Whether `command` (of a player, the console or RCON) may change the world or a player in a
+/// way the replay compares: every command except those of [`WITHOUT_EFFECT`] and the
+/// `soulshale` subcommands of [`SOULSHALE_WITHOUT_EFFECT`] (messages, lists, measurements,
+/// administration whose effects are recorded as leaves or only come at the next start).
+pub(crate) fn untracked_effect(command: &str) -> bool {
+    let mut words = command
+        .trim()
+        .trim_start_matches('/')
+        .split_whitespace()
+        .map(str::to_ascii_lowercase);
+    let Some(root) = words.next() else {
+        return false;
+    };
+    let root = root.rsplit(':').next().unwrap_or(&root);
+    if WITHOUT_EFFECT.contains(&root) {
+        return false;
+    }
+    if !matches!(root, "soulshale" | "soul") {
+        return true;
+    }
+    let sub = words.next();
+    let then = words.next();
+    let Some(sub) = sub else {
+        return false;
+    };
+    match SOULSHALE_WITHOUT_EFFECT.iter().find(|(s, _)| *s == sub) {
+        Some((_, None)) => false,
+        Some((_, Some(only))) => then.is_some_and(|t| !only.contains(&t.as_str())),
+        None => true,
+    }
+}
+
+/// Commands that change nothing a replay compares: chat, lists, saving, administration whose
+/// effect is a leave (`kick`, `ban`), measurements and the plugin layer's information.
+const WITHOUT_EFFECT: &[&str] = &[
+    "?",
+    "about",
+    "ban",
+    "ban-ip",
+    "banlist",
+    "debug",
+    "deop",
+    "help",
+    "icanhasbukkit",
+    "jfr",
+    "kick",
+    "list",
+    "locate",
+    "me",
+    "msg",
+    "mspt",
+    "op",
+    "pardon",
+    "pardon-ip",
+    "perf",
+    "pl",
+    "plugins",
+    "save-all",
+    "save-off",
+    "save-on",
+    "say",
+    "seed",
+    "stop",
+    "teammsg",
+    "tell",
+    "tellraw",
+    "title",
+    "tm",
+    "tps",
+    "ver",
+    "version",
+    "w",
+    "whitelist",
+];
+
+/// `soulshale` subcommands that change nothing a replay compares, with the words that may follow
+/// (`None`: any). `inspect`, `vanish`, the block log, `reload`, `plugins` that load or stop
+/// plugins, `config set`/`reset`, `fork` copies and teleports, `pregen` and `trim` change what
+/// the replay sees. `schedule` only plans commands, which count when they run (console).
+#[allow(clippy::type_complexity, reason = "a table")]
+const SOULSHALE_WITHOUT_EFFECT: &[(&str, Option<&[&str]>)] = &[
+    ("backup", None),
+    ("chunks", None),
+    ("config", Some(&["list", "get", "search"])),
+    ("debug", None),
+    ("dump", None),
+    ("entities", None),
+    ("fork", Some(&["list"])),
+    ("help", None),
+    ("lag", None),
+    ("maintenance", None),
+    ("memory", None),
+    ("mspt", None),
+    ("ping", None),
+    ("players", None),
+    ("plugins", Some(&["list"])),
+    ("pregen", Some(&["status"])),
+    ("profile", None),
+    ("restart", None),
+    ("save", None),
+    ("schedule", None),
+    ("session", None),
+    ("status", None),
+    ("tablist", None),
+    ("tps", None),
+    ("trim", Some(&["status"])),
+    ("tunnel", None),
+    ("version", None),
+    ("voice", None),
+    ("worlds", None),
+];
 
 const COMMANDS: &[&str] = &[
     "advancement",
@@ -401,25 +550,35 @@ pub fn bedrock_players(packets: &str) -> Vec<String> {
 impl SessionRecording {
     /// Records sessions into `dir`, or nothing; a checkpoint every `checkpoint_minutes` (0:
     /// none).
-    pub(crate) fn new(dir: Option<PathBuf>, checkpoint_minutes: u32) -> SessionRecording {
+    pub(crate) fn new(
+        dir: Option<PathBuf>,
+        checkpoint_minutes: u32,
+        config: &soulshale_config::Config,
+    ) -> SessionRecording {
         SessionRecording {
             dir,
             session: None,
             converting: None,
             checkpoint_ticks: u64::from(checkpoint_minutes) * 1200,
+            server: server_settings(config),
             checkpointing: None,
         }
     }
 
     /// Whether a checkpoint is due before this tick's packets: the recorded players, or `None`.
     /// One whose predecessor is still being written is left out.
+    /// After an untracked change one is due as soon as possible (`resume`), whatever the
+    /// regular interval: the replay compares again from there.
     pub(crate) fn checkpoint_due(&mut self) -> Option<Vec<EntityId>> {
-        let session = self.session.as_ref()?;
-        if self.checkpoint_ticks == 0
-            || session.tick == 0
-            || !session.tick.is_multiple_of(self.checkpoint_ticks)
-            || session.players.is_empty()
-        {
+        let session = self.session.as_mut()?;
+        let regular = self.checkpoint_ticks != 0
+            && session.tick != 0
+            && session.tick.is_multiple_of(self.checkpoint_ticks);
+        let resume = session.resume.is_some_and(|t| session.tick >= t)
+            && session
+                .checkpointed
+                .is_none_or(|last| session.tick >= last + RESUME_GAP);
+        if !(regular || resume) || session.players.is_empty() {
             return None;
         }
         if self
@@ -427,15 +586,23 @@ impl SessionRecording {
             .as_ref()
             .is_some_and(|t| !t.is_finished())
         {
-            log::warn!(
-                "Session checkpoint at tick {} left out: the last one is still being written",
-                session.tick
-            );
+            if regular {
+                log::warn!(
+                    "Session checkpoint at tick {} left out: the last one is still being written",
+                    session.tick
+                );
+            }
             return None;
         }
         if let Some(done) = self.checkpointing.take() {
             let _ = done.join();
         }
+        // A change noted for this tick (a command before it) may come after the checkpoint.
+        session.resume = session
+            .last_untracked
+            .filter(|&t| t >= session.tick)
+            .map(|t| t + 1);
+        session.checkpointed = Some(session.tick);
         Some(session.players.iter().map(|p| p.0).collect())
     }
 
@@ -462,9 +629,10 @@ impl SessionRecording {
             ) else {
                 continue;
             };
+            let op = session.operators.contains(anonymous);
             let _ = write!(
                 players,
-                "{}{{\"name\":\"{anonymous}\",{}}}",
+                "{}{{\"name\":\"{anonymous}\",\"op\":{op},{}}}",
                 if players.is_empty() { "" } else { "," },
                 player_fields(
                     entity.pos(),
@@ -476,8 +644,8 @@ impl SessionRecording {
         }
         let head = format!(
             "{{\"tick\":{tick},\"day_time\":{},\"game_time\":{},\"weather\":\"{}\",\
-             \"difficulty\":\"{}\",\"players\":[{players}]",
-            start.day_time, start.game_time, start.weather, start.difficulty
+             \"difficulty\":\"{}\",\"settings\":{},\"players\":[{players}]",
+            start.day_time, start.game_time, start.weather, start.difficulty, start.settings
         );
         let root = session.dir.join("checkpoints");
         let codec = soulshale_storage::AnvilCodec::new(info, Compression::Deflate);
@@ -551,7 +719,7 @@ impl SessionRecording {
             return;
         };
         let started = std::time::Instant::now();
-        match Session::create(&root, info, start) {
+        match Session::create(&root, info, start, &self.server) {
             Ok((session, converting)) => {
                 if converting.is_some() {
                     self.converting = converting;
@@ -571,7 +739,7 @@ impl SessionRecording {
     }
 
     /// Before the packets of a tick: the players that joined or left since the last tick.
-    pub(crate) fn begin_tick(&mut self, entities: &mut Entities) {
+    pub(crate) fn begin_tick(&mut self, entities: &mut Entities, global: &crate::global::Global) {
         let Some(session) = &mut self.session else {
             return;
         };
@@ -587,14 +755,19 @@ impl SessionRecording {
             let anonymous = format!("p{}", session.joins);
             session.joins += 1;
             let bedrock = is_bedrock(entity.uuid(), player);
+            // Operators are exempt from spawn protection (`isUnderSpawnProtection`).
+            let op = global.access.op_level(entity.uuid()).is_some();
             let line = format!(
-                "{{\"tick\":{},\"join\":\"{anonymous}\",{}}}",
+                "{{\"tick\":{},\"join\":\"{anonymous}\",{},\"op\":{op}}}",
                 session.tick,
                 player_fields(entity.pos(), entity.rot(), player, bedrock)
             );
             session.write(&line);
             if bedrock {
                 session.bedrock.push(anonymous.clone());
+            }
+            if op {
+                session.operators.push(anonymous.clone());
             }
             session.players.push((id, entity.network_id().0, anonymous));
             player.connection.recorded = Some(Vec::new());
@@ -637,7 +810,12 @@ impl SessionRecording {
                     .store
                     .get(id)
                     .map_or(0, |e| crate::commands::permission_level(global, e.uuid()));
-                if level < soulshale_game::commands::level::GAMEMASTERS {
+                let permitted = level >= soulshale_game::commands::level::GAMEMASTERS;
+                if !(permitted && kept_command(command)) {
+                    // A kept command below the game master level fails.
+                    if !kept_command(command) && untracked_effect(command) {
+                        session.untracked(&format!("command {}", root(command)), Some(&anonymous));
+                    }
                     continue;
                 }
                 if let Some(command) = session.anonymous_command(command, entities) {
@@ -704,6 +882,16 @@ impl SessionRecording {
             }
             line.push('}');
             session.write(&line);
+        }
+    }
+
+    /// A command of the server (`kind`: `console`, `rcon`, `server`) that runs before the next
+    /// tick: an `untracked` entry when it may change what a replay compares.
+    pub(crate) fn server_command(&mut self, kind: &str, command: &str) {
+        if let Some(session) = &mut self.session
+            && untracked_effect(command)
+        {
+            session.untracked(&format!("{kind} {}", root(command)), None);
         }
     }
 
@@ -779,10 +967,22 @@ impl SessionRecording {
     }
 
     /// After the tick's packets: the players that left; the session ends without players.
-    pub(crate) fn end_tick(&mut self, entities: &Entities) {
+    pub(crate) fn end_tick(
+        &mut self,
+        entities: &Entities,
+        plugins: &soulshale_plugin_host::PluginHost,
+    ) {
         let Some(session) = &mut self.session else {
             return;
         };
+        let interventions = plugins.interventions();
+        if session
+            .interventions
+            .replace(interventions)
+            .is_some_and(|last| last != interventions)
+        {
+            session.untracked("plugin", None);
+        }
         session.leaves(entities);
         if session.moved_tick == Some(session.tick) {
             session.activity.moving_ticks += 1;
@@ -806,6 +1006,7 @@ impl Session {
         root: &Path,
         info: &WorldInfo,
         start: &SessionStart,
+        server: &str,
     ) -> Result<(Session, Option<std::thread::JoinHandle<()>>), String> {
         let world_dir = &info.dir;
         let dir = root.join(utc_name(std::time::SystemTime::now()));
@@ -837,14 +1038,15 @@ impl Session {
         let meta_head = format!(
             "{{\"format\":1,\"minecraft\":\"{}\",\"soulshale\":\"{}\",\"seed\":{},\
              \"day_time\":{},\"game_time\":{},\"weather\":\"{}\",\"difficulty\":\"{}\",\
-             \"datapacks\":{packs}",
+             \"server\":{server},\"settings\":{},\"datapacks\":{packs}",
             soulshale_data::version::VERSION_ID,
             env!("CARGO_PKG_VERSION"),
             start.seed,
             start.day_time,
             start.game_time,
             start.weather,
-            start.difficulty
+            start.difficulty,
+            start.settings
         );
         std::fs::write(dir.join("meta.json"), format!("{meta_head}}}\n"))
             .map_err(|e| e.to_string())?;
@@ -861,6 +1063,12 @@ impl Session {
             activity: Activity::default(),
             positions: Vec::new(),
             moved_tick: None,
+            interventions: None,
+            untracked: None,
+            resume: None,
+            checkpointed: None,
+            last_untracked: None,
+            operators: Vec::new(),
             packs_applied: start.packs_applied,
         };
         Ok((session, converting))
@@ -928,6 +1136,25 @@ impl Session {
                 }
             }
             None => self.positions.push((player.to_owned(), pos)),
+        }
+    }
+
+    /// Writes an `untracked` entry for this tick, unless the last one was the same.
+    fn untracked(&mut self, what: &str, player: Option<&str>) {
+        let mut line = format!(
+            "{{\"tick\":{},\"untracked\":{}",
+            self.tick,
+            serde_json::Value::String(what.to_owned())
+        );
+        if let Some(p) = player {
+            let _ = write!(line, ",\"player\":\"{p}\"");
+        }
+        line.push('}');
+        self.resume.get_or_insert(self.tick + 1);
+        self.last_untracked = Some(self.tick);
+        if self.untracked.as_deref() != Some(line.as_str()) {
+            self.write(&line);
+            self.untracked = Some(line);
         }
     }
 
@@ -1114,6 +1341,46 @@ fn write_checkpoint(
     Ok((count, bytes))
 }
 
+/// The settings of `server.properties` and `soulshale.toml` that change the simulation, as
+/// `meta.json` keeps them in `server`: the profile (a replay compares Soulshale's `vanilla`
+/// profile with Vanilla on the same inputs; the others deviate by design) and the properties
+/// Vanilla also has.
+fn server_settings(config: &soulshale_config::Config) -> String {
+    let p = &config.properties;
+    serde_json::json!({
+        "profile": config.profile.name(),
+        "spawn_protection": p.spawn_protection,
+        "op_permission_level": p.op_permission_level,
+        "allow_flight": p.allow_flight,
+        "force_gamemode": p.force_gamemode,
+        "hardcore": p.hardcore,
+        "max_chained_neighbor_updates": p.max_chained_neighbor_updates,
+        "entity_broadcast_range_percentage": p.entity_broadcast_range_percentage,
+        "max_world_size": p.max_world_size,
+        "player_idle_timeout": p.player_idle_timeout,
+        "rate_limit": p.rate_limit,
+    })
+    .to_string()
+}
+
+/// The root of a command line in lower case, without a namespace (at most 32 characters).
+fn root(command: &str) -> String {
+    let word = command
+        .trim()
+        .trim_start_matches('/')
+        .split_whitespace()
+        .next()
+        .unwrap_or("");
+    word.rsplit(':')
+        .next()
+        .unwrap_or(word)
+        .chars()
+        .filter(|c| c.is_ascii_graphic() && *c != '"' && *c != '\\')
+        .take(32)
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
 fn uuid_reference(uuid: u128) -> String {
     format!("uuid:{uuid:032x}")
 }
@@ -1125,138 +1392,6 @@ fn json_f64(v: f64) -> String {
     } else {
         "0.0".to_owned()
     }
-}
-
-/// Whether the chunk files in `world_dir` are in the own format (a new world has none before
-/// its first chunks are saved, and is copied as it is).
-fn is_own_format(world_dir: &Path) -> bool {
-    ["region", "entities", "poi"].iter().any(|folder| {
-        std::fs::read_dir(world_dir.join(folder))
-            .into_iter()
-            .flatten()
-            .filter_map(Result::ok)
-            .any(|e| e.path().extension().is_some_and(|x| x == "vwr"))
-    })
-}
-
-/// Converts the own-format snapshot in `own` to Anvil and renames it to `target`; on a failure
-/// the snapshot is removed (the recording cannot be replayed then).
-fn to_anvil(info: &WorldInfo, own: &Path, target: &Path, upgrades: &Arc<Upgrades>) {
-    let started = std::time::Instant::now();
-    let settings = ConvertSettings {
-        // Next to the running server: half of the cores at most.
-        threads: std::thread::available_parallelism().map_or(1, |n| n.get() / 2),
-        anvil_compression: Compression::Deflate,
-        level: 3,
-        backup: None,
-    };
-    match soulshale_storage::format::copy_to_anvil(info, own, upgrades, &settings)
-        .and_then(|stats| std::fs::rename(own, target).map(|()| stats))
-    {
-        Ok(stats) => log::info!(
-            "Session snapshot converted to Anvil: {} chunks and {} entity and POI records in \
-             {:.1} s",
-            stats.chunks,
-            stats.records,
-            started.elapsed().as_secs_f64()
-        ),
-        Err(e) => {
-            log::error!(
-                "Session snapshot {} could not be converted to Anvil, the session cannot be \
-                 replayed: {e}",
-                own.display()
-            );
-            let _ = std::fs::remove_dir_all(own);
-        }
-    }
-}
-
-fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(to)?;
-    let entries = match std::fs::read_dir(from) {
-        Ok(e) => e,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
-    };
-    for entry in entries {
-        let entry = entry?;
-        if entry.file_type()?.is_file() {
-            std::fs::copy(entry.path(), to.join(entry.file_name()))?;
-        }
-    }
-    Ok(())
-}
-
-/// Copies the packs of the world's folder among `packs` into `to` (`<nnn>-<file name>`, in
-/// load order) and returns the `datapacks` entry of `meta.json` (a pack that cannot be copied
-/// has its `error` there).
-fn copy_packs(packs: &[(String, Option<PathBuf>)], to: &Path) -> serde_json::Value {
-    use sha2::Digest as _;
-    let mut out = Vec::new();
-    for (n, (id, file)) in packs.iter().enumerate() {
-        let Some(file) = file else {
-            out.push(serde_json::json!({"id": id}));
-            continue;
-        };
-        let name = file
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let copy = format!("{n:03}-{name}");
-        let mut hash = sha2::Sha256::new();
-        let copied = std::fs::create_dir_all(to)
-            .and_then(|()| copy_tree(file, &to.join(&copy), Path::new(""), &mut hash));
-        out.push(match copied {
-            Ok(()) => serde_json::json!({
-                "id": id,
-                "copy": copy,
-                "sha256": hash.finalize().iter().fold(String::new(), |mut out, b| {
-                    let _ = write!(out, "{b:02x}");
-                    out
-                }),
-            }),
-            // Removed or changed on disk since it was loaded: the replay cannot have it.
-            Err(e) => {
-                log::warn!("Session data pack {id}: {e}");
-                serde_json::json!({"id": id, "error": e.to_string()})
-            }
-        });
-    }
-    serde_json::Value::Array(out)
-}
-
-/// Copies the file or folder `from` to `to` (links are left out), hashing the relative path
-/// and content of each file in name order.
-fn copy_tree(from: &Path, to: &Path, rel: &Path, hash: &mut sha2::Sha256) -> std::io::Result<()> {
-    use sha2::Digest as _;
-    let kind = std::fs::symlink_metadata(from)?.file_type();
-    if kind.is_file() {
-        hash.update(rel.to_string_lossy().as_bytes());
-        hash.update([0]);
-        let mut src = std::fs::File::open(from)?;
-        let mut dst = std::fs::File::create(to)?;
-        let mut buf = vec![0u8; 64 * 1024];
-        loop {
-            let n = std::io::Read::read(&mut src, &mut buf)?;
-            let Some(chunk) = buf.get(..n).filter(|c| !c.is_empty()) else {
-                break;
-            };
-            hash.update(chunk);
-            dst.write_all(chunk)?;
-        }
-        return Ok(());
-    }
-    if !kind.is_dir() {
-        return Ok(());
-    }
-    std::fs::create_dir_all(to)?;
-    let mut entries: Vec<_> = std::fs::read_dir(from)?.collect::<Result<_, _>>()?;
-    entries.sort_by_key(std::fs::DirEntry::file_name);
-    for entry in entries {
-        let name = entry.file_name();
-        copy_tree(&entry.path(), &to.join(&name), &rel.join(&name), hash)?;
-    }
-    Ok(())
 }
 
 /// `YYYY-MM-DD_HH-MM-SS` in UTC.

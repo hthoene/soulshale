@@ -972,3 +972,10 @@ pub(super) fn load(m: &mut MobData, tag: &Compound) {
     s.hive_pos = super::block_pos(tag, "hive_pos");
     s.flower_pos = super::block_pos(tag, "flower_pos");
 }
+
+/// `Bee.jumpInLiquid`: a small push up, whether or not it can float.
+pub(super) fn jump_in_liquid(t: &mut Tick<'_, '_>) -> bool {
+    let v = t.velocity();
+    t.set_velocity(Vec3::new(v.x, v.y + 0.01, v.z));
+    true
+}

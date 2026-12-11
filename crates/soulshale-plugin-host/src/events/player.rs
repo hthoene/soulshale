@@ -82,7 +82,7 @@ impl PluginHost {
         if !self.wants(kind) {
             return None;
         }
-        let slot = TextSlot::new();
+        let slot = TextSlot::display();
         let (name, address, message) = (
             abi::Str::new(name),
             abi::Str::new(address),
@@ -132,7 +132,7 @@ impl PluginHost {
         if !self.wants(kind) {
             return None;
         }
-        let slot = TextSlot::new();
+        let slot = TextSlot::display();
         let keep = Cell::new(keep_inventory);
         let message = abi::Str::new(message);
         self.inner.fire_kind(

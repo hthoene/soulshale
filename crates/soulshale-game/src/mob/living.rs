@@ -1185,6 +1185,7 @@ fn despawn(
     // players farther than both on an axis need not be found.
     let reach = hard.max(soft).max(128.0);
     let mut nearest = f64::MAX;
+    let mut found = false;
     ents.store.players_around(pos, reach, |player| {
         if let Some(e) = ents.store.get(player) {
             let dist = e.pos().distance_to_sqr(pos);
@@ -1196,10 +1197,20 @@ fn despawn(
                 && ents.affects_spawning(player)
             {
                 nearest = dist;
+                found = true;
             }
         }
         false
     });
+    // `getNearestPlayer` found nobody (only spectators, or players in other worlds): Vanilla
+    // neither despawns nor resets the idle time. One beyond the ranges still counts.
+    if !found
+        && !ents.all_players().any(|(pid, player)| {
+            player.game_mode != soulshale_config::GameMode::Spectator && ents.affects_spawning(pid)
+        })
+    {
+        return;
+    }
     let far_away_ok = super::fam::remove_when_far_away_mob(m, nearest);
     if !persistent && nearest > hard * hard && far_away_ok {
         remove_despawned(ents, id);

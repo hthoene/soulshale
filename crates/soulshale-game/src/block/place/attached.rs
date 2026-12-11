@@ -706,6 +706,35 @@ fn vine_updated_state(mut state: BlockState, level: &dyn BlockReader, pos: Block
     state
 }
 
+/// Whether `GrowingPlantBlock.getStateForPlacement` draws a new head's age for placing `block`
+/// (kelp only in a water source): before the placement checks whether it survives, so the
+/// draw also happens when the placement fails.
+pub(super) fn draws_growing_plant_age(
+    block: BlockId,
+    ctx: &PlaceContext,
+    level: &dyn BlockReader,
+) -> bool {
+    if ![
+        ids::KELP,
+        ids::CAVE_VINES,
+        ids::WEEPING_VINES,
+        ids::TWISTING_VINES,
+    ]
+    .contains(&block)
+        || !ctx.can_place(level)
+    {
+        return false;
+    }
+    if block == ids::KELP {
+        let fluid = level.state(ctx.pos);
+        if !(util::fluid_is_water(fluid) && util::fluid_amount(fluid) == 8) {
+            return false;
+        }
+    }
+    let next = level.state(ctx.pos.relative(growing_plant_direction(block)));
+    !next.is(block) && !next.is(growing_plant_body(block))
+}
+
 /// The head block of a growing plant (`getHeadBlock`).
 fn growing_plant_head(block: BlockId) -> BlockId {
     match block {

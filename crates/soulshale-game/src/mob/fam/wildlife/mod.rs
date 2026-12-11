@@ -880,6 +880,10 @@ impl FamilyHooks for Hooks {
         }
     }
 
+    fn jump_in_liquid(t: &mut Tick<'_, '_>) -> bool {
+        t.mob_ref().kind == Kind::Bee && bee::jump_in_liquid(t)
+    }
+
     fn ai_step_start(t: &mut Tick<'_, '_>) {
         if is_fish(t.mob_ref().kind) {
             fish::flop(t);

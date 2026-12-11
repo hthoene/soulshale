@@ -134,6 +134,8 @@ pub fn random_uuid(random: &mut impl RandomSource) -> u128 {
 #[derive(Debug)]
 pub struct ZoneSeeds {
     entity: (Option<LegacyRandom>, LegacyRandom),
+    /// The last stream seed not yet taken for a UUID ([`parity_uuid`]).
+    last: Option<i64>,
     shuffle: Option<i64>,
     orb: LegacyRandom,
 }
@@ -153,6 +155,7 @@ pub fn zone_seeds(count: usize) -> Vec<ZoneSeeds> {
                     stream.then(|| LegacyRandom::new(seed)),
                     LegacyRandom::new(seed ^ 0x5DEE_CE66),
                 ),
+                last: None,
                 shuffle,
                 orb: LegacyRandom::new(seed ^ 0x2545_F491),
             }
@@ -164,10 +167,12 @@ pub fn zone_seeds(count: usize) -> Vec<ZoneSeeds> {
 /// the zone's job).
 pub fn swap_zone_seeds(seeds: ZoneSeeds) -> ZoneSeeds {
     let entity = ENTITY_SEEDS.replace(seeds.entity);
+    let last = STREAM_SEED.replace(seeds.last);
     let shuffle = SHUFFLE_SEED.replace(seeds.shuffle);
     let orb = crate::experience_orb::swap_entity_random(seeds.orb);
     ZoneSeeds {
         entity,
+        last,
         shuffle,
         orb,
     }

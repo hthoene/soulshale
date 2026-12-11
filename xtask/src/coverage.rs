@@ -3,7 +3,9 @@
 //! The scenario recorder plays every Vanilla-recorded scenario of
 //! `crates/soulshale-test/scenarios/` (fast and bulk tier) on the pinned jar with the JaCoCo
 //! agent (a tool only, downloaded from Maven Central into `target/vanilla/jacoco/`);
-//! `--fuzz-minutes N` adds a `parity fuzz` run under the same agent. JaCoCo's report (HTML per
+//! `--fuzz-minutes N` adds a `parity fuzz` run under the same agent, `--generate <family>` (more
+//! than once) the generated scenarios of that family (`parity fuzz --generate`, compared too,
+//! without shrinking). JaCoCo's report (HTML per
 //! package, class and method, and XML) is summarised per gameplay system into `summary.md` and
 //! `coverage.json` in `target/parity-coverage/` (never committed, #213). `cargo xtask parity
 //! fuzz` reads that `coverage.json` and weights its generated scenarios towards what is
@@ -40,6 +42,34 @@ const STALL: Duration = Duration::from_mins(15);
 /// Areas listed in the summary.
 const TOP: usize = 30;
 
+/// Runs `parity fuzz` for `minutes` under the JaCoCo option `opt`; the minutes for the run's
+/// figures.
+fn record_fuzz(root: &Path, minutes: &str, opt: String) -> Value {
+    println!("coverage: parity fuzz for {minutes} minutes");
+    if let Err(e) = crate::parity::driver(
+        root,
+        &["--minutes", minutes],
+        Some(("JAVA_TOOL_OPTIONS", opt)),
+    ) {
+        println!("coverage: the fuzz run failed ({e}); its coverage is kept");
+    }
+    json!(minutes.parse::<u64>().unwrap_or(0))
+}
+
+/// Runs `parity fuzz` on the generated families of `generate` (`--generate <family>` pairs)
+/// under the JaCoCo option `opt`, without shrinking; the families for the run's figures.
+fn record_generated(root: &Path, generate: &[&str], jobs: usize, out: &Path, opt: String) -> Value {
+    println!("coverage: generated scenarios ({})", generate.join(" "));
+    let jobs = jobs.to_string();
+    let gen_out = out.join("generated").to_string_lossy().into_owned();
+    let mut pass = generate.to_vec();
+    pass.extend(["--shrink-rounds", "0", "--jobs", &jobs, "--out", &gen_out]);
+    if let Err(e) = crate::parity::driver(root, &pass, Some(("JAVA_TOOL_OPTIONS", opt))) {
+        println!("coverage: the generated run failed ({e}); its coverage is kept");
+    }
+    json!(generate.iter().skip(1).step_by(2).collect::<Vec<_>>())
+}
+
 /// The output directory; `coverage.json` there steers `parity fuzz`.
 pub fn out_dir(root: &Path) -> PathBuf {
     root.join("target/parity-coverage")
@@ -50,7 +80,8 @@ fn default_history(root: &Path) -> PathBuf {
     out_dir(root).join("history.jsonl")
 }
 
-/// `cargo xtask parity coverage [--jobs N] [--heap SIZE] [--fuzz-minutes N] [--report-only]
+/// `cargo xtask parity coverage [--jobs N] [--heap SIZE] [--fuzz-minutes N] [--generate FAMILY]
+/// [--report-only]
 /// [--history FILE] [<scenario>...]` or `cargo xtask parity coverage --trend [FILE]`.
 pub fn run_coverage(root: &Path, args: &[&str]) -> Result<()> {
     if let Some(i) = args.iter().position(|a| *a == "--trend") {
@@ -63,6 +94,7 @@ pub fn run_coverage(root: &Path, args: &[&str]) -> Result<()> {
     let mut jobs = std::thread::available_parallelism().map_or(1, |n| (n.get() / 4).max(1));
     let mut heap = "4g";
     let mut fuzz_minutes = None;
+    let mut generate: Vec<&str> = Vec::new();
     let mut report_only = false;
     let mut history = None;
     let mut names = Vec::new();
@@ -75,6 +107,7 @@ pub fn run_coverage(root: &Path, args: &[&str]) -> Result<()> {
                 fuzz_minutes = Some(*value()?);
             }
             "--heap" => heap = *value()?,
+            "--generate" => generate.extend(["--generate", *value()?]),
             "--history" => history = Some(PathBuf::from(value()?)),
             "--report-only" => report_only = true,
             other if other.starts_with("--") => return Err(format!("unknown argument {other}")),
@@ -146,16 +179,12 @@ pub fn run_coverage(root: &Path, args: &[&str]) -> Result<()> {
         );
         stats = json!({ "scenarios": scenarios.len(), "failed": failed });
         if let Some(minutes) = fuzz_minutes {
-            println!("coverage: parity fuzz for {minutes} minutes");
             let opt = jacoco_option(&agent, &exec_dir.join("fuzz.exec")) + ",append=true";
-            if let Err(e) = crate::parity::driver(
-                root,
-                &["--minutes", minutes],
-                Some(("JAVA_TOOL_OPTIONS", opt)),
-            ) {
-                println!("coverage: the fuzz run failed ({e}); its coverage is kept");
-            }
-            stats["fuzz_minutes"] = json!(minutes.parse::<u64>().unwrap_or(0));
+            stats["fuzz_minutes"] = record_fuzz(root, minutes, opt);
+        }
+        if !generate.is_empty() {
+            let opt = jacoco_option(&agent, &exec_dir.join("generated.exec")) + ",append=true";
+            stats["generated"] = record_generated(root, &generate, jobs, &out, opt);
         }
         remove_dir(&out.join("traces"))?;
     }

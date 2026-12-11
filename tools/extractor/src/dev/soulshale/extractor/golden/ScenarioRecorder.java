@@ -483,8 +483,19 @@ public final class ScenarioRecorder {
         features.add(f.getAsString());
       }
     }
+    // `"hardcore": true`: a hardcore world (hard difficulty, a death respawns as a spectator).
+    boolean hardcore = scenario.has("hardcore") && scenario.get("hardcore").getAsBoolean();
+    if (hardcore && !dimensions) {
+      throw new IllegalArgumentException("\"hardcore\" needs \"dimensions\"");
+    }
+    // `"server"` (session replays): the recorded server's settings (`ParityServer`).
+    ParityServer.NEXT_SETTINGS.set(
+        scenario.has("server") && scenario.get("server").isJsonObject()
+            ? scenario.getAsJsonObject("server")
+            : null);
     ParityServer server =
-        ParityServer.start(dir, seed, layers, biome, true, datapack, normalEnd, features);
+        ParityServer.start(
+            dir, seed, layers, biome, true, datapack, normalEnd, features, hardcore);
     ScenarioEntities entities = null;
     // The checkpoint (#392), written once the server has stopped and saved its world.
     Path checkpointTo = null;
@@ -641,6 +652,13 @@ public final class ScenarioRecorder {
       }
       Trace trace = new Trace(min, max, entities, light, levelRng, dimension, views, stream);
       trace.clientView = clientView;
+      // Ticks the Rust side compares as sets: in a fixed order, not in the run-dependent order
+      // they were scheduled in (decoration of neighbouring chunks).
+      JsonObject worldSpec = scenario.has("world") ? scenario.getAsJsonObject("world") : null;
+      trace.unorderedTicks =
+          worldSpec != null
+              && java.util.stream.Stream.of("generated", "unordered_ticks")
+                  .anyMatch(k -> worldSpec.has(k) && worldSpec.get(k).getAsBoolean());
       trace.blockEntities =
           scenario.has("block_entities") && scenario.get("block_entities").getAsBoolean();
       trace.scores = scenario.has("scores") && scenario.get("scores").getAsBoolean();
@@ -1365,6 +1383,7 @@ public final class ScenarioRecorder {
     private final List<View> views;
     /** Frames hold the raw packets of the players' clients ({@code "client_view"}). */
     boolean clientView;
+    boolean unorderedTicks;
     /** Frames hold the block entities of the region ({@code "block_entities"}, #244). */
     boolean blockEntities;
     /** Frames hold the scoreboard and the command storage ({@code "scores"}, #352). */
@@ -1930,7 +1949,15 @@ public final class ScenarioRecorder {
           }
         }
       }
-      all.sort(ScheduledTick.DRAIN_ORDER);
+      if (unorderedTicks) {
+        all.sort(
+            Comparator.<ScheduledTick<T>>comparingLong(ScheduledTick::triggerTick)
+                .thenComparing(ScheduledTick::priority)
+                .thenComparingLong(t -> t.pos().asLong())
+                .thenComparing(t -> name.apply(t.type())));
+      } else {
+        all.sort(ScheduledTick.DRAIN_ORDER);
+      }
       long now = level.getGameTime();
       sb.append('[');
       for (int i = 0; i < all.size(); i++) {

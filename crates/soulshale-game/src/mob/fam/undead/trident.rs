@@ -195,6 +195,29 @@ fn hit_block(
     pos
 }
 
+/// `isInWater`.
+fn in_water(t: &MissileTick<'_, '_>, aabb: Aabb, pos: Vec3) -> bool {
+    crate::survival::blocks::fluid_contact(
+        &t.level.view(),
+        crate::survival::blocks::fluid_facts(),
+        aabb,
+        pos,
+    )
+    .in_water()
+}
+
+/// The pitch and yaw a flying trident turns to along `movement`; a returning trident comes
+/// back handle first.
+fn flight_rotation(movement: Vec3, returning: bool) -> (f32, f32) {
+    let y_rot = if returning {
+        atan2_deg(-movement.x, -movement.z)
+    } else {
+        atan2_deg(movement.x, movement.z)
+    } as f32;
+    let hd = (movement.x * movement.x + movement.z * movement.z).sqrt();
+    (atan2_deg(movement.y, hd) as f32, y_rot)
+}
+
 /// `ThrownTrident.tick` with `AbstractArrow.tick`. The trident's own random (`random_state`)
 /// draws the factors of a fall out of the ground, the turn after it hit an entity and the
 /// pitch of the hit ground sound; everything else draws from the level random.
@@ -266,14 +289,15 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
         velocity = tick_in_ground(t, &mut d, &mut own, (pos, state), loyalty, velocity);
     } else {
         set_in_ground_time(&mut d, 0);
-        // A returning trident comes back handle first.
-        let y_rot = if no_physics {
-            atan2_deg(-velocity.x, -velocity.z)
-        } else {
-            atan2_deg(velocity.x, velocity.z)
-        } as f32;
-        let hd = (velocity.x * velocity.x + velocity.z * velocity.z).sqrt();
-        let x_rot = atan2_deg(velocity.y, hd) as f32;
+        // The step and the rotation use the motion from the start of the tick; in water
+        // (`isInWater` of the last `baseTick`: never in the first tick) the inertia comes
+        // before the step, else after it.
+        let movement = velocity;
+        let in_water = d.life > 1 && in_water(t, aabb, pos);
+        if in_water {
+            velocity = velocity * f64::from(0.99_f32);
+        }
+        let (x_rot, y_rot) = flight_rotation(movement, no_physics);
         rot.x_rot = lerp_rotation(rot.x_rot, x_rot);
         rot.y_rot = lerp_rotation(rot.y_rot, y_rot);
         if !d.left_owner {
@@ -282,7 +306,7 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
                 .inflate(1.0, 1.0, 1.0);
             d.left_owner = crate::mob::projectile::outside_owner_range(t.ents, owner, &grown);
         }
-        let to = pos + velocity;
+        let to = pos + movement;
         if no_physics {
             pos = to;
         } else {
@@ -333,8 +357,10 @@ pub fn tick(t: &mut MissileTick<'_, '_>) {
                 pos = to;
             }
         }
-        // `applyInertia`: tridents keep their speed in water (0.99) like in the air.
-        velocity = velocity * f64::from(0.99_f32);
+        // `applyInertia` in the air: tridents keep their speed in water (0.99) like in the air.
+        if !in_water {
+            velocity = velocity * f64::from(0.99_f32);
+        }
         if !no_physics && !d.in_ground && !no_gravity {
             // `applyGravity`: `movement.add(0, -gravity, 0)` (turns -0.0 into 0.0); nothing
             // without gravity (`NoGravity`).

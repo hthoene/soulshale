@@ -115,6 +115,17 @@ public final class ParityHooks {
    * {@code Holder<PoiType>} keys in registry order instead of their identity hash order.
    */
   @SuppressWarnings("unchecked")
+  /**
+   * The chunk holders whose changes the chunk cache broadcasts, visited by x, then z (Vanilla's
+   * set of {@code ServerChunkCache} visits them in identity hash order).
+   */
+  public static <T> java.util.Set<T> broadcastSet(java.util.Set<T> vanilla) {
+    return new java.util.TreeSet<>(
+        Comparator.comparingInt(
+                (T h) -> ((net.minecraft.server.level.ChunkHolder) h).getPos().x())
+            .thenComparingInt(h -> ((net.minecraft.server.level.ChunkHolder) h).getPos().z()));
+  }
+
   public static <K, V> java.util.Map<K, V> poiTypeMap() {
     return new java.util.TreeMap<>(
         Comparator.comparingInt(

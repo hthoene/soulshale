@@ -2,6 +2,7 @@
 
 #[allow(clippy::wildcard_imports, reason = "moved out of the parent module")]
 use super::*;
+use soulshale_world::entity::Rotation;
 
 /// One attack, interaction, entity item use, spectate or pick of a player
 /// (`handleAttack`, `handleInteract`, `handleUseItem`, ...), as [`WorldMobs::player_actions`]
@@ -76,16 +77,23 @@ fn entity_action(
         EntityAction::UseItem {
             hand,
             known_movement,
+            pos,
+            rot,
             ..
         } => {
             if usable {
-                // The item sees the known movement of its packet's time (thrown projectiles).
+                // The item sees the known movement, position and rotation of its packet's time
+                // (thrown projectiles start there).
                 let known = ents.player_mut(player).map(|p| {
                     std::mem::replace(&mut p.connection.movement.known_movement, known_movement)
                 });
+                let later = at_packet_time(ents, player, pos, rot);
                 item_use::use_item(level, ents, env, cx, network_ids, player, hand);
                 if let (Some(k), Some(p)) = (known, ents.player_mut(player)) {
                     p.connection.movement.known_movement = k;
+                }
+                if let Some(later) = later {
+                    back_to_later(ents, player, (pos, rot), later);
                 }
             }
         }
@@ -475,4 +483,44 @@ fn pick_item_from_entity(ents: &mut Entities, player: EntityId, network_id: i32)
     let sink = Arc::clone(&p.connection.sink);
     sink.send(&soulshale_protocol::packets::play::clientbound::SetHeldSlot { slot });
     p.inventory.broadcast_changes(sink.as_ref());
+}
+
+/// The player's position and rotation now, and moves it to those of a packet's time.
+fn at_packet_time(
+    ents: &mut Entities,
+    player: EntityId,
+    pos: Vec3,
+    (y_rot, x_rot): (f32, f32),
+) -> Option<(Vec3, Rotation)> {
+    let mut e = ents.store.get_mut(player)?;
+    let later = (e.as_ref().pos(), e.as_ref().rot());
+    if later.0 != pos {
+        e.set_pos(pos);
+    }
+    e.set_rot(Rotation {
+        y_rot,
+        x_rot,
+        ..later.1
+    });
+    Some(later)
+}
+
+/// Puts the player back to the later position and rotation of the tick, unless using the
+/// item moved or turned it.
+fn back_to_later(
+    ents: &mut Entities,
+    player: EntityId,
+    (pos, (y_rot, x_rot)): (Vec3, (f32, f32)),
+    (later_pos, later_rot): (Vec3, Rotation),
+) {
+    let Some(mut e) = ents.store.get_mut(player) else {
+        return;
+    };
+    let (now_pos, now_rot) = (e.as_ref().pos(), e.as_ref().rot());
+    if now_pos == pos && now_pos != later_pos {
+        e.set_pos(later_pos);
+    }
+    if now_rot.y_rot == y_rot && now_rot.x_rot == x_rot {
+        e.set_rot(later_rot);
+    }
 }

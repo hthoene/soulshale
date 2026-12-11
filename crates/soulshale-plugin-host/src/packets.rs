@@ -776,13 +776,21 @@ fn address_text(address: Option<std::net::SocketAddr>, buf: &mut [u8; ADDRESS_MA
 
 /// [`net::PacketOut::set`].
 unsafe extern "C" fn packet_set(_state: *mut c_void, body: abi::Bytes) -> Status {
-    if body.ptr.is_null() || body.len == 0 || body.len > net::network_limits::MAX_BODY as usize {
+    let Some(body) = packet_body(&body) else {
         return status::INVALID_ARGUMENT;
-    }
-    // SAFETY: the plugin passes bytes valid for the call.
-    let body = unsafe { body.as_slice() }.to_vec();
+    };
+    let body = body.to_vec();
     REPLACEMENT.with(|slot| *slot.borrow_mut() = Some(body));
     status::OK
+}
+
+/// The bytes of a packet body a plugin passed, `None` if empty or too long.
+fn packet_body(body: &abi::Bytes) -> Option<&[u8]> {
+    if body.ptr.is_null() || body.len == 0 || body.len > net::network_limits::MAX_BODY as usize {
+        return None;
+    }
+    // SAFETY: the plugin passes bytes valid for the call.
+    Some(unsafe { body.as_slice() })
 }
 
 /// What [`net::PacketOut::insert`] and [`net::PacketOut::transaction`] work on: the packets
@@ -801,11 +809,9 @@ unsafe extern "C" fn packet_insert(state: *mut c_void, place: u32, body: abi::By
     let Some(state) = (unsafe { state.cast::<OutState<'_>>().as_ref() }) else {
         return status::WRONG_PHASE;
     };
-    if body.ptr.is_null() || body.len == 0 || body.len > net::network_limits::MAX_BODY as usize {
+    let Some(body) = packet_body(&body) else {
         return status::INVALID_ARGUMENT;
-    }
-    // SAFETY: the plugin passes bytes valid for the call.
-    let body = unsafe { body.as_slice() };
+    };
     if !state.packets.sendable(body) {
         return status::INVALID_ARGUMENT;
     }

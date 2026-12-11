@@ -343,6 +343,8 @@ pub fn use_spawn_egg_on(
         super::super::fam::SpawnReason::SpawnItemUse,
     );
     kinds::finalize_spawn(&mut m, &mut ctx, env.random);
+    // `Shulker.finalizeSpawn` turns it back to yaw 0.
+    let yaw = if kind == Kind::Shulker { 0.0 } else { yaw };
     if let Some(name) = stack.component(soulshale_protocol::components::ids::CUSTOM_NAME) {
         // `applyImplicitComponent(CUSTOM_NAME)` only names it (no `setPersistenceRequired`).
         m.custom_name = Some(name.into());
@@ -408,6 +410,8 @@ pub fn spawn_from_item(
     let mut ctx = super::super::fam::SpawnContext::at(level, pos, reason);
     kinds::finalize_spawn(&mut m, &mut ctx, &mut random);
     *level.random() = random;
+    // `Shulker.finalizeSpawn` turns it back to yaw 0.
+    let yaw = if kind == Kind::Shulker { 0.0 } else { yaw };
     // `createDefaultStackConfig`: the custom name (the other components after the spawn).
     if let Some(name) = stack.component(soulshale_protocol::components::ids::CUSTOM_NAME) {
         // `applyImplicitComponent(CUSTOM_NAME)` only names it (no `setPersistenceRequired`).

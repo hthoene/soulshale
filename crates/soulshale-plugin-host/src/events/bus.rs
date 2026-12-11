@@ -6,6 +6,7 @@
 //! build its record once ([`Fire`]), runs the handlers on it in priority order and takes the
 //! changes back.
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
@@ -342,9 +343,12 @@ impl<F: FnMut(&mut bool, &mut Conv, Handlers<'_>)> Fire for F {
 
 /// Builds a record with `header`, runs the handlers on it and takes back `cancelled`; evaluates
 /// to the record.
+///
+/// The record is laid out field by field in zeroed memory: its padding stays zero, so a change
+/// of its bytes by the handlers counts as a change ([`note_out_write`], [`Inner::fire`]).
 macro_rules! record {
     ($handlers:expr, $cancelled:expr, $kind:expr, $($ty:ident)::+ { $($field:ident $(: $value:expr)?),* $(,)? }) => {{
-        let mut record = $($ty)::+ {
+        let init = $($ty)::+ {
             header: soulshale_abi::EventHeader {
                 #[allow(clippy::cast_possible_truncation, reason = "event records are small")]
                 size: size_of::<$($ty)::+>() as u32,
@@ -353,7 +357,24 @@ macro_rules! record {
             },
             $($field $(: $value)?),*
         };
-        ($handlers)(std::ptr::from_mut(&mut record).cast());
+        let mut slot = std::mem::MaybeUninit::<$($ty)::+>::zeroed();
+        let ptr = slot.as_mut_ptr();
+        // SAFETY: `ptr` points to the zeroed slot; every field is written before the bytes are
+        // read or the handlers run, so all of them (padding too) are initialised, and the
+        // record is plain data. The byte copies do not outlive a handler call.
+        let record = unsafe {
+            (&raw mut (*ptr).header).write(init.header);
+            $((&raw mut (*ptr).$field).write(init.$field);)*
+            let bytes = || {
+                std::slice::from_raw_parts(ptr.cast::<u8>(), size_of::<$($ty)::+>()).to_vec()
+            };
+            let before = bytes();
+            ($handlers)(ptr.cast());
+            if bytes() != before {
+                $crate::events::bus::note_out_write();
+            }
+            slot.assume_init()
+        };
         *$cancelled = record.header.cancelled != 0;
         record
     }};
@@ -390,7 +411,12 @@ impl Inner {
                 }
             }
         };
+        let before = cancelled;
+        let out_writes = OUT_WRITES.with(Cell::get);
         event.fire(&mut cancelled, &mut conv, &mut handlers);
+        if OUT_WRITES.with(Cell::get) != out_writes || cancelled != before {
+            self.event_changes.fetch_add(1, Ordering::Relaxed);
+        }
         cancelled
     }
 
@@ -431,6 +457,41 @@ impl Inner {
             // SAFETY: as above.
             unsafe { (*header).cancelled = cancelled };
         }
+    }
+}
+
+thread_local! {
+    /// Changes of handlers to event records and writes into out records that change the
+    /// simulation (items, command text) on this thread, to find events whose handlers changed
+    /// something.
+    static OUT_WRITES: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Notes a handler's change of an event record or write into an out record that changes the
+/// simulation.
+pub(crate) fn note_out_write() {
+    OUT_WRITES.with(|w| w.set(w.get().wrapping_add(1)));
+}
+
+impl crate::PluginHost {
+    /// A count that grows with every plugin call that may have changed a world or a player
+    /// (`[write]` functions), every event whose handlers changed whether it is cancelled, a
+    /// field of its record or an out record that changes the simulation (packet listeners
+    /// need none: sessions record serverbound packets as the server got them, after them);
+    /// it may also shrink (a reloaded plugin starts again from 0). For session recordings.
+    pub fn interventions(&self) -> u64 {
+        let plugins = self
+            .inner
+            .plugins
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        plugins
+            .iter()
+            .map(|p| p.writes.load(Ordering::Relaxed))
+            .fold(
+                self.inner.event_changes.load(Ordering::Relaxed),
+                u64::wrapping_add,
+            )
     }
 }
 

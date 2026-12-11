@@ -19,6 +19,12 @@
 //! so Vanilla cannot judge them. The scenario lists them in `bedrock_players`; one without
 //! Java players is no scenario ([`ONLY_BEDROCK`]).
 //!
+//! A replay ends before the first `untracked` entry (a command of the server, an own or plugin
+//! command, a plugin call that may have changed the world or a player outside the recording):
+//! Vanilla cannot follow it from there ([`ends_untracked`]). The server writes a checkpoint
+//! right after such a change, and the comparison goes on from it as a segment of its own
+//! ([`resume_checkpoints`], also without `--segments`).
+//!
 //! Segments (#392): a recording with checkpoints (`checkpoints/<tick>/`, written by the server
 //! every few minutes) splits into segments, each from one checkpoint to the next, that replay
 //! independently ([`Start`], [`segment`]): the segment's world is the session's snapshot with
@@ -75,6 +81,17 @@ pub fn players(dir: &Path) -> Vec<String> {
 pub fn bedrock_players(dir: &Path) -> Vec<String> {
     let text = std::fs::read_to_string(dir.join("packets.jsonl")).unwrap_or_default();
     soulshale_server::bedrock_players(&text)
+}
+
+/// What the description of a scenario that ends at an untracked change says.
+const ENDS_UNTRACKED: &str = "Ends before tick";
+
+/// Whether the scenario of a session ends before an untracked change of the world or a player
+/// (`untracked` in the recording).
+pub fn ends_untracked(scenario: &Value) -> bool {
+    scenario["description"]
+        .as_str()
+        .is_some_and(|d| d.contains(ENDS_UNTRACKED))
 }
 
 /// Whether the scenario of a session was cut ([`LARGE_REGION`]).
@@ -148,6 +165,21 @@ pub fn checkpoints(dir: &Path) -> Vec<u64> {
         .filter_map(|e| e.file_name().to_str()?.parse().ok())
         .collect();
     out.sort_unstable();
+    out
+}
+
+/// The checkpoints the replay goes on from after untracked changes: for each `untracked`
+/// entry the first checkpoint after it, in order.
+pub fn resume_checkpoints(dir: &Path) -> Vec<u64> {
+    let all = checkpoints(dir);
+    let text = std::fs::read_to_string(dir.join("packets.jsonl")).unwrap_or_default();
+    let mut out: Vec<u64> = text
+        .lines()
+        .filter(|l| l.contains("\"untracked\""))
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok()?["tick"].as_u64())
+        .filter_map(|u| all.iter().copied().find(|&c| c > u))
+        .collect();
+    out.dedup();
     out
 }
 
@@ -243,6 +275,31 @@ pub fn scenario(dir: &Path, max_ticks: Option<u32>, only: Option<&str>) -> Resul
     scenario_from(dir, &Start::session(dir), None, max_ticks, only)
 }
 
+/// Ends the replay before an untracked change or the cut: drops the actions from there on.
+fn end_early(
+    dir: &Path,
+    untracked: Option<&(u32, String)>,
+    cut: Option<u32>,
+    actions: &mut Vec<Value>,
+    ticks: &mut u32,
+) -> Result<(), String> {
+    if let Some((t, what)) = untracked {
+        if *t <= 1 {
+            return Err(format!(
+                "{}: changed outside the recording at its start ({what}): not compared",
+                dir.display()
+            ));
+        }
+        actions.retain(|a| a["tick"].as_u64().is_some_and(|a| a < u64::from(*t)));
+        *ticks = (*ticks).min(t - 1);
+    }
+    if let Some(cut) = cut {
+        actions.retain(|a| a["tick"].as_u64().is_some_and(|t| t < u64::from(cut)));
+        *ticks = (*ticks).min(cut.saturating_sub(1)).max(1);
+    }
+    Ok(())
+}
+
 /// The scenario of the recording in `dir` from `start` up to the recording tick `end`
 /// (exclusive; it then runs to that tick even without packets), else like [`scenario`].
 /// Scenario tick `t` plays the packets of recording tick `start.tick + t - 1`.
@@ -267,7 +324,11 @@ pub fn scenario_from(
     let world = std::fs::canonicalize(&start.world)
         .map_err(|e| format!("{}: {e}", start.world.display()))?;
     let mut entities = Vec::new();
-    let mut actions = Vec::new();
+    let level = dir.join("level");
+    let packs_copied =
+        std::fs::read_dir(level.join("datapacks")).is_ok_and(|mut d| d.next().is_some());
+    let settings = Settings::of(&meta, state, packs_copied);
+    let mut actions = settings.actions.clone();
     let mut last = 0u32;
     let (mut min, mut max) = ([i32::MAX; 3], [i32::MIN; 3]);
     // Takes `p` into the region; false (and the region unchanged) when it would get too large.
@@ -289,6 +350,8 @@ pub fn scenario_from(
     };
     // The tick before which the session is cut.
     let mut cut = None;
+    // The tick before which it ends at an untracked change, and what it was.
+    let mut untracked: Option<(u32, String)> = None;
     // The players of a checkpoint are there from the start.
     checkpoint_players(state, &left_out, &mut include, &mut entities)?;
     for (n, line) in packets.lines().enumerate() {
@@ -306,6 +369,13 @@ pub fn scenario_from(
         }
         let tick = u32::try_from(recorded - start.tick + 1).map_err(|_| bad())?;
         if max_ticks.is_some_and(|m| tick > m) {
+            break;
+        }
+        if let Some(what) = entry["untracked"].as_str() {
+            let who = entry["player"]
+                .as_str()
+                .map_or_else(String::new, |p| format!(" of {p}"));
+            untracked = Some((tick, format!("{what}{who}")));
             break;
         }
         if let Some(name) = entry["join"].as_str() {
@@ -361,12 +431,10 @@ pub fn scenario_from(
     }
     .min(max_ticks.unwrap_or(u32::MAX))
     .max(1);
-    if let Some(cut) = cut {
-        actions.retain(|a| a["tick"].as_u64().is_some_and(|t| t < u64::from(cut)));
-        ticks = ticks.min(cut.saturating_sub(1)).max(1);
-    }
+    end_early(dir, untracked.as_ref(), cut, &mut actions, &mut ticks)?;
     let region = region(min, max);
-    let description = description(dir, only, start, state, cut, &bedrock);
+    let mut description = description(dir, only, start, state, cut, &bedrock);
+    describe_end(&mut description, untracked.as_ref(), &settings.notes);
     let mut scenario = json!({
         "description": description,
         "world": {
@@ -386,17 +454,33 @@ pub fn scenario_from(
         "region": region,
         "ticks": ticks,
         "client_tick_end": false,
+        "rules": settings.rules,
+        "features": settings.features,
+        "server": settings.server,
         "entities": entities,
         "actions": actions,
         "bedrock_players": bedrock,
     });
     // The data packs the session ran with (`level/datapacks/`) are enabled on both servers.
-    let level = dir.join("level");
-    if std::fs::read_dir(level.join("datapacks")).is_ok_and(|mut d| d.next().is_some()) {
+    if packs_copied {
         scenario["dimensions"] = json!(true);
         scenario["world"]["level"] = json!(level.to_string_lossy());
     }
     Ok(scenario)
+}
+
+/// Adds to a scenario's `description` where it ends at an untracked change and the notes on
+/// what of the recorded settings it does not reproduce.
+fn describe_end(description: &mut String, untracked: Option<&(u32, String)>, notes: &[String]) {
+    if let Some((t, what)) = untracked {
+        let _ = write!(
+            description,
+            " {ENDS_UNTRACKED} {t}: changed outside the recording ({what})."
+        );
+    }
+    for note in notes {
+        let _ = write!(description, " {note}");
+    }
 }
 
 /// The players of the checkpoint `state` (not left out) into `entities` and the region.
@@ -463,6 +547,7 @@ fn client_player(name: &str, v: &Value) -> Value {
         "game_mode": v["game_mode"],
         "food": v["food"],
         "inventory": v["inventory"],
+        "op": v["op"].as_bool().unwrap_or(false),
     })
 }
 
@@ -558,6 +643,154 @@ fn description(
         );
     }
     description
+}
+
+/// Game rules the scenario worlds reproduce (the game world's); a recording's others are named
+/// in the description.
+const REPLAYED_RULES: &[&str] = &[
+    "random_tick_speed",
+    "water_source_conversion",
+    "lava_source_conversion",
+    "block_drops",
+    "entity_drops",
+    "max_snow_accumulation_height",
+    "fire_spread_radius_around_player",
+    "spread_vines",
+    "spawn_mobs",
+    "spawn_monsters",
+    "ender_pearls_vanish_on_death",
+    "advance_time",
+    "advance_weather",
+    "mob_griefing",
+    "mob_drops",
+    "tnt_explodes",
+    "tnt_explosion_drop_decay",
+    "players_sleeping_percentage",
+    "natural_health_regeneration",
+    "max_minecart_speed",
+];
+
+/// The default world border (`WorldBorder.Settings.DEFAULT`): size and centre.
+const BORDER_SIZE: f64 = 59_999_968.0;
+
+/// What a recording keeps of the server's settings (`server` and `settings` of `meta.json`, a
+/// checkpoint's `settings`), as the scenario reproduces it on both servers.
+#[derive(Default)]
+struct Settings {
+    /// `"server"` of the scenario: spawn protection, flight, neighbour updates, tracking range.
+    server: Value,
+    /// `"rules"`: the recorded game rules the scenario worlds reproduce.
+    rules: serde_json::Map<String, Value>,
+    /// `"features"`: the experimental feature flags.
+    features: Vec<Value>,
+    /// Commands before tick 1: the world spawn and the world border.
+    actions: Vec<Value>,
+    /// What the description says about the rest.
+    notes: Vec<String>,
+}
+
+impl Settings {
+    fn of(meta: &Value, state: &Value, packs_copied: bool) -> Settings {
+        let server = &meta["server"];
+        let now = if state["settings"].is_object() {
+            &state["settings"]
+        } else {
+            &meta["settings"]
+        };
+        let mut out = Settings::default();
+        if !server.is_object() || !now.is_object() {
+            out.notes.push(
+                "Recorded without the server's settings: the scenario's defaults.".to_owned(),
+            );
+            return out;
+        }
+        let command = |c: String| json!({"tick": 1, "op": "command", "command": c});
+        let spawn = &now["spawn"];
+        let spawn_pos = spawn["pos"]
+            .as_array()
+            .filter(|_| spawn["dimension"].as_str() == Some("minecraft:overworld"))
+            .and_then(|p| {
+                Some([
+                    p.first()?.as_i64()?,
+                    p.get(1)?.as_i64()?,
+                    p.get(2)?.as_i64()?,
+                ])
+            });
+        if let Some([x, y, z]) = spawn_pos {
+            let yaw = spawn["yaw"].as_f64().unwrap_or(0.0);
+            let pitch = spawn["pitch"].as_f64().unwrap_or(0.0);
+            out.actions
+                .push(command(format!("setworldspawn {x} {y} {z} {yaw} {pitch}")));
+        }
+        let border = &now["border"];
+        if let (Some(cx), Some(cz), Some(size)) = (
+            border["center"][0].as_f64(),
+            border["center"][1].as_f64(),
+            border["size"].as_f64(),
+        ) {
+            if cx != 0.0 || cz != 0.0 {
+                out.actions
+                    .push(command(format!("worldborder center {cx} {cz}")));
+            }
+            if (size - BORDER_SIZE).abs() > 1.0e-6 {
+                out.actions.push(command(format!("worldborder set {size}")));
+            }
+        }
+        out.server = json!({
+            "spawn_protection": server["spawn_protection"],
+            "operators": now["operators"],
+            "spawn": spawn_pos,
+            "allow_flight": server["allow_flight"],
+            "max_chained_neighbor_updates": server["max_chained_neighbor_updates"],
+            "entity_broadcast_range_percentage": server["entity_broadcast_range_percentage"],
+        });
+        let mut skipped = Vec::new();
+        for (rule, value) in now["rules"].as_object().into_iter().flatten() {
+            if REPLAYED_RULES.contains(&rule.as_str()) {
+                out.rules.insert(rule.clone(), value.clone());
+            } else {
+                skipped.push(format!("{rule}={}", value.as_str().unwrap_or("?")));
+            }
+        }
+        out.features = now["features"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|f| f.as_str() != Some("minecraft:vanilla"))
+            .cloned()
+            .collect();
+        let profile = server["profile"].as_str().unwrap_or("vanilla");
+        if profile != "vanilla" {
+            out.notes.push(format!(
+                "Recorded in the `{profile}` profile; Soulshale replays in `vanilla`, which is \
+                 compared with Vanilla on the same inputs."
+            ));
+        }
+        if !skipped.is_empty() {
+            out.notes.push(format!(
+                "Game rules not reproduced: {}.",
+                skipped.join(", ")
+            ));
+        }
+        let packs: Vec<&str> = now["packs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|p| *p != "vanilla" && !p.starts_with("minecraft:"))
+            // Feature packs come with their flags.
+            .filter(|p| {
+                !out.features
+                    .iter()
+                    .any(|f| f.as_str() == Some(&format!("minecraft:{p}")))
+            })
+            .collect();
+        if !packs.is_empty() && !packs_copied {
+            out.notes
+                .push(format!("Data packs not reproduced: {}.", packs.join(", ")));
+        }
+        out
+    }
 }
 
 /// The number of blocks of the region around the players' ways `min`..`max`.

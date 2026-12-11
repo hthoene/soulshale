@@ -314,10 +314,8 @@ pub fn after_tick(t: &mut Tick<'_, '_>) {
         if c.dash_cooldown == 0 {
             let s = sound(t.mob_ref(), "dash_ready");
             let pos = t.pos();
-            let seed = {
-                use soulshale_base::random::RandomSource;
-                t.env.random.next_long()
-            };
+            // `Level.playSound` seeds from `threadSafeRandom`, not the level random.
+            let seed = crate::survival::sound_seed();
             crate::survival::play_sound(
                 t.env.out,
                 None,

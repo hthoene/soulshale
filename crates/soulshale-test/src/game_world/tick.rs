@@ -537,10 +537,36 @@ impl GameWorld {
                         ents.store.for_each_non_player_in(reach, |e| near.push(e));
                         let mut players = ents.lend_players();
                         let row = ents.player_slot(id);
+                        let uuid = ents.store.get(id).map(|e| e.uuid());
+                        let mut thrown = Vec::new();
                         for p in near {
-                            if let Some(data) = row.and_then(|r| players.get_mut(r))
-                                && soulshale_game::mob::projectile::try_pickup(ents, p, data, id)
-                            {
+                            let Some(data) = row.and_then(|r| players.get_mut(r)) else {
+                                continue;
+                            };
+                            // `ItemEntity.playerTouch`, as for the client players.
+                            if let Some(item) = ents.item_mut(p) {
+                                let target_ok = item.target.is_none_or(|t| Some(t) == uuid);
+                                if item.pickup_delay != 0 || !target_ok || item.stack.is_empty() {
+                                    continue;
+                                }
+                                let infinite =
+                                    data.game_mode == soulshale_config::GameMode::Creative;
+                                let before = item.thrower.map(|t| (t, item.stack.clone()));
+                                if data.inventory.add(None, &mut item.stack, infinite) {
+                                    let rest = item.stack.clone();
+                                    if let Some((thrower, stack)) = before {
+                                        thrown.push((
+                                            thrower,
+                                            if rest.is_empty() { stack } else { rest.clone() },
+                                        ));
+                                    }
+                                    if rest.is_empty() {
+                                        ents.despawn(p);
+                                    }
+                                }
+                                continue;
+                            }
+                            if soulshale_game::mob::projectile::try_pickup(ents, p, data, id) {
                                 ents.despawn(p);
                             }
                         }
@@ -550,6 +576,9 @@ impl GameWorld {
                             touch_orb(ents, data, reach);
                         }
                         ents.restore_players(players);
+                        for (thrower, stack) in thrown {
+                            mob::animal::item_picked_up(ents, id, thrower, &stack);
+                        }
                     },
                 );
                 let Some((mut entity, data)) = ents.player_entity_mut(id) else {

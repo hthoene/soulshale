@@ -6,6 +6,7 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
+use soulshale_base::random::RandomSource;
 use soulshale_base::{Aabb, BlockPos, Direction, Vec3};
 use soulshale_data::entity::ids;
 use soulshale_nbt::{Compound, Tag};
@@ -298,6 +299,9 @@ pub fn use_on(
     if other {
         return Placed::Fail;
     }
+    // `EntityType.create(..., SPAWN_ITEM_USE, true, true)` snaps the new cushion to the level
+    // random's yaw, which `snapTo` replaces below with the placement's.
+    let _ = level.random().next_float();
     let mut decor = Decor::new(DecorData::Cushion(Cushion {
         attached: Attached {
             pos: BlockPos::containing(entity_pos.x, entity_pos.y, entity_pos.z),

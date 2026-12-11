@@ -134,6 +134,14 @@ step weak-hardware 35 cargo xtask loadtest weak --minutes 20
 weak=$(ls -d target/loadtest-weak/2* 2> /dev/null | tail -n 1)
 [ -n "$weak" ] && cp "$weak/result.json" "$out/weak-hardware.json"
 
+# Generated parity scenarios: every block, item and mob in a few situations
+# (soulshale_test::generate), a fourteenth of them each night, compared without shrinking.
+shard=$(($(date -u +%s) / 86400 % 14))
+step parity-generated 30 cargo xtask parity fuzz --generate blocks --generate items \
+    --generate mobs --shard "$shard/14" --shrink-rounds 0 --jobs 2 --out target/parity-generated
+mkdir -p "$out/parity-generated"
+cp target/parity-generated/summary.md "$out/parity-generated/" 2> /dev/null
+
 # Soak parity runs (#166): game days against Vanilla, per-tick checksums; Vanilla's run is
 # recorded once per golden key, so only a new jar, harness or scenario costs its recording.
 soak=$(($(minutes_left) / 2))
@@ -190,6 +198,9 @@ if [ -f "$out/roundtrip.md" ]; then
 fi
 if [ -f "$out/parity-coverage.md" ]; then
     { echo; echo "## parity coverage"; sed -n '/^## Per system/,/^## The/p' "$out/parity-coverage.md" | sed '1d;$d'; } >> "$out/summary.md"
+fi
+if [ -f "$out/parity-generated/summary.md" ]; then
+    { echo; echo "## parity generated (shard $shard/14)"; sed '1d' "$out/parity-generated/summary.md"; } >> "$out/summary.md"
 fi
 if [ -f "$out/parity-soak/summary.md" ]; then
     { echo; echo "## parity soak"; cat "$out/parity-soak/summary.md"; } >> "$out/summary.md"

@@ -76,6 +76,12 @@
 //!   during the tick, normalized (`view`, see [`crate::client_view`]): entities added and
 //!   removed, boss bars, login and respawn (dimension changes), block changes in view, game
 //!   events, abilities and inventory slots. Default `false`.
+//! - `server` (session replays): the recorded server's `spawn_protection` around `spawn`
+//!   (`[x, y, z]`, only while it had `operators`), `allow_flight`,
+//!   `max_chained_neighbor_updates` and `entity_broadcast_range_percentage`, set alike on both
+//!   servers.
+//! - `hardcore`: with `dimensions`, the world is a hardcore world (`hardcore=true`: hard
+//!   difficulty, a death respawns as a spectator).
 //! - `end`: with `dimensions`, `"normal"` generates the End like a new Vanilla world (the
 //!   main island with its spikes and crystals) instead of flat; the dragon fight starts once a
 //!   player is there. Default `"flat"`.
@@ -253,6 +259,9 @@ use std::path::Path;
 use serde_json::Value;
 use soulshale_base::{BlockPos, ChunkPos};
 
+mod server;
+pub use server::ServerSpec;
+
 /// The traced state of a position in a chunk that is not accessible.
 pub const UNLOADED: &str = "<unloaded>";
 
@@ -359,6 +368,10 @@ pub struct WorldSpec {
     pub view_events: bool,
     /// Whether the End generates like a new Vanilla world (`"end": "normal"`).
     pub normal_end: bool,
+    /// Whether the world is a hardcore world (`"hardcore": true`).
+    pub hardcore: bool,
+    /// Server settings of a recorded session (`"server"`).
+    pub server: ServerSpec,
     /// Experimental feature flags of the world (`"features"`).
     pub features: Vec<String>,
     /// Whether frames hold the region's block entities (`"block_entities": true`, #244).
@@ -771,16 +784,11 @@ impl Scenario {
             .and_then(|w| w.get("level"))
             .and_then(Value::as_str)
             .map(std::path::PathBuf::from);
-        if !dimensions
-            && (dimension != OVERWORLD
-                || !views.is_empty()
-                || datapack.is_some()
-                || level.is_some())
-        {
-            return Err(
-                "a region in another dimension, views, a data pack and world.level need \"dimensions\""
-                    .to_owned(),
-            );
+        if !dimensions && (dimension != OVERWORLD || !views.is_empty()) {
+            return Err(NEEDS_DIMENSIONS.to_owned());
+        }
+        if !dimensions && (datapack.is_some() || level.is_some()) {
+            return Err(NEEDS_DIMENSIONS.to_owned());
         }
         let progress_state = flag(&v, "progress_state", false);
         if progress_state && !dimensions {
@@ -806,8 +814,9 @@ impl Scenario {
             Some("normal") => true,
             Some(other) => return Err(format!("unknown \"end\" {other}: flat or normal")),
         };
-        if (client_view || normal_end) && !dimensions {
-            return Err("\"client_view\" and \"end\" need \"dimensions\"".to_owned());
+        let hardcore = v.get("hardcore").and_then(Value::as_bool).unwrap_or(false);
+        if (client_view || normal_end || hardcore) && !dimensions {
+            return Err("\"client_view\", \"end\" and \"hardcore\" need \"dimensions\"".to_owned());
         }
         let ops = |key: &str, actions: bool| -> Result<Vec<Op>, String> {
             v.get(key)
@@ -871,6 +880,8 @@ impl Scenario {
                 client_packets,
                 view_events,
                 normal_end,
+                hardcore,
+                server: ServerSpec::parse(v.get("server"))?,
                 features,
             },
             min,
@@ -895,6 +906,10 @@ impl Scenario {
         })
     }
 }
+
+/// The error of a scenario that uses what only the dimensions setup has.
+const NEEDS_DIMENSIONS: &str =
+    "a region in another dimension, views, a data pack and world.level need \"dimensions\"";
 
 /// The chunks of a region and one chunk around them.
 fn forced_around(min: BlockPos, max: BlockPos) -> Vec<ChunkPos> {
