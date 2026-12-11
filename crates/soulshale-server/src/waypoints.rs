@@ -490,7 +490,6 @@ impl Fast {
                 && changed[slot]
                 && s.transmitting()
                 && !s.spectator
-                && !s.vanish.vanished
                 && s.transmit_range >= FAST_RANGE
                 && b.is_some_and(|b| manhattan(b.block, s.block) == 1);
             let mask = match (eligible, mover, changed[slot]) {
