@@ -2443,9 +2443,6 @@
 "clippy::semicolon_if_nothing_returned" = 1
 "clippy::single_match_else" = 1
 
-[lints."crates/soulshale/src/terminal.rs"]
-"clippy::borrow_as_ptr" = 1
-
 [lints."tools/loadbot/src/bot.rs"]
 "clippy::too_many_lines" = 1
 

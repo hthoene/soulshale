@@ -29,8 +29,16 @@ ring.workspace = true
 ureq.workspace = true
 webpki-roots.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+# The process inheritance a player handover arrives through.
+soulshale-base.workspace = true
+
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
+# The memory file of a player handover.
+nix = { workspace = true, features = ["fs"] }
+# `TCP_NOTSENT_LOWAT` of connections.
+socket2.workspace = true
 
 [dev-dependencies]
 env_logger.workspace = true
