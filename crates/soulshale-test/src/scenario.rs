@@ -911,11 +911,7 @@ impl Scenario {
             },
             min,
             max,
-            ticks: v
-                .get("ticks")
-                .and_then(Value::as_u64)
-                .and_then(|t| u32::try_from(t).ok())
-                .ok_or("ticks is missing")?,
+            ticks: ticks(&v)?,
             setup: ops("setup", false)?,
             actions,
             entities: v
@@ -930,6 +926,14 @@ impl Scenario {
                 .unwrap_or(0),
         })
     }
+}
+
+/// The scenario's `"ticks"`.
+fn ticks(v: &Value) -> Result<u32, String> {
+    v.get("ticks")
+        .and_then(Value::as_u64)
+        .and_then(|t| u32::try_from(t).ok())
+        .ok_or_else(|| "ticks is missing".to_owned())
 }
 
 /// The packet classes of `"client_classes"` for the scenario's `actions`.
