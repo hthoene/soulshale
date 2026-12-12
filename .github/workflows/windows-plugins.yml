@@ -1,0 +1,175 @@
+name: Windows plugins
+
+# Plugin worlds on a Windows server: PlotSquared creates plot worlds whose chunks its Java
+# generator fills, with the plugins of a typical server next to it, in several server runs in a
+# row (scripts/windows-plugins/plot-worlds.py). A JVM call on a Windows thread that ends the
+# process (a stack the JVM cannot grow, a fault in its handler) fails the run, which keeps the
+# console, the logs and the analysed crash dump. Runs when a push to dev changes the JVM's
+# host, the server's threads or the pinned Open Bukkit Layer, every night and on demand (also
+# against a published release).
+on:
+  push:
+    branches: [dev]
+    paths:
+      - crates/soulshale-plugin-host/src/**
+      - crates/soulshale-base/src/thread.rs
+      - crates/soulshale/build.rs
+      - crates/soulshale-server/openbukkit.txt
+      - scripts/windows-plugins/**
+      - .github/workflows/windows-plugins.yml
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Server runs, each with four new plot worlds
+        default: "3"
+      release:
+        description: Release tag to check instead of building the ref (e.g. v0.1.0-beta.27+mc26.4)
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-plugins-${{ github.ref }}-${{ inputs.release }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  PLOTSQUARED: "7.6.1"
+
+jobs:
+  plotsquared:
+    name: PlotSquared jar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # The night's run checks dev (a schedule runs on the default branch).
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.ref }}
+      - id: cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: PlotSquared.jar
+          key: plotsquared-${{ env.PLOTSQUARED }}-${{ hashFiles('scripts/windows-plugins/strip-publish.py') }}
+      # Built from the pinned source tag: the project publishes no jar for direct download.
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o ps.tgz "https://codeload.github.com/IntellectualSites/PlotSquared/tar.gz/refs/tags/$PLOTSQUARED"
+          echo "557e8d48cde68b3bacf16c35e67a530d4cebe3bd6c1d0484bf9eedb06832657d  ps.tgz" | sha256sum -c -
+          mkdir ps && tar xzf ps.tgz -C ps --strip-components=1
+          python3 -I scripts/windows-plugins/strip-publish.py ps/build.gradle.kts
+          cd ps && git init -q && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -qm source
+          JAVA_HOME=$JAVA_HOME_25_X64 ./gradlew --no-daemon -q -Pskip.signing -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64 :plotsquared-bukkit:shadowJar
+          cp "Bukkit/build/libs/plotsquared-bukkit-$PLOTSQUARED.jar" ../PlotSquared.jar
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: plotsquared
+          path: PlotSquared.jar
+
+  windows:
+    name: Plot worlds on Windows
+    needs: plotsquared
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      RUNS: ${{ inputs.runs || '3' }}
+      RELEASE: ${{ inputs.release }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # The night's run checks dev (a schedule runs on the default branch).
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.ref }}
+      - uses: samypr100/setup-dev-drive@cf663fdf88945e3faaa980ec525b5bc2350fbf9d # v3.4.3
+        if: env.RELEASE == ''
+        with:
+          drive-size: 40GB
+      - name: Build folder on the Dev Drive
+        if: env.RELEASE == ''
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:DEV_DRIVE\target" | Out-Null
+          New-Item -ItemType Junction -Path target -Target "$env:DEV_DRIVE\target" | Out-Null
+      - if: env.RELEASE == ''
+        run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: env.RELEASE == ''
+        with:
+          key: windows-plugins
+          save-if: ${{ github.ref == 'refs/heads/dev' }}
+      - name: Server binary
+        env:
+          CARGO_PROFILE_RELEASE_FAST_DEBUG: line-tables-only
+        run: |
+          New-Item -ItemType Directory D:\srv | Out-Null
+          if ($env:RELEASE) {
+            gh release download $env:RELEASE -R ${{ github.repository }} -p "*windows-x86_64.zip" -D D:\dl
+            Expand-Archive D:\dl\*.zip D:\dl\x
+            Copy-Item (Get-ChildItem -Recurse D:\dl\x -Filter soulshale.exe).FullName D:\srv\soulshale.exe
+          } else {
+            cargo build --locked --profile release-fast -p soulshale
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            Copy-Item target\release-fast\soulshale.exe, target\release-fast\soulshale.pdb D:\srv\
+          }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: plotsquared
+          path: D:\srv\plugins
+      - name: Server folder and crash dumps
+        run: |
+          python -I scripts/windows-plugins/plugins.py D:\srv\plugins
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Content D:\srv\eula.txt "eula=true"
+          Set-Content D:\srv\server.properties "online-mode=false"
+          # As on a 16-core machine: many compute threads call into the JVM.
+          Set-Content D:\srv\soulshale.toml "[performance.threads]`ncompute = 16"
+          New-Item -ItemType Directory D:\dumps | Out-Null
+          $k = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\soulshale.exe"
+          New-Item -Force $k | Out-Null
+          New-ItemProperty -Force $k -Name DumpFolder -PropertyType ExpandString -Value D:\dumps | Out-Null
+          New-ItemProperty -Force $k -Name DumpType -PropertyType DWord -Value 2 | Out-Null
+      - name: Plot worlds
+        run: |
+          python -I scripts/windows-plugins/plot-worlds.py D:\srv\soulshale.exe D:\srv --warm
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # The class cache is written only while nobody is online: the test bot joins after it.
+          Add-Content D:\srv\soulshale.toml "`n[debug]`ntest-bots = 1"
+          $failed = 0
+          foreach ($run in 1..[int]$env:RUNS) {
+            python -I scripts/windows-plugins/plot-worlds.py D:\srv\soulshale.exe D:\srv "$run"
+            if ($LASTEXITCODE) { $failed++ }
+          }
+          if ($failed) {
+            Write-Output "::error::$failed of $env:RUNS server runs with plot worlds failed on Windows"
+            exit 1
+          }
+      - name: Crash analysis
+        if: failure()
+        run: |
+          Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddHours(-3)} -ErrorAction SilentlyContinue |
+            Where-Object { $_.ProviderName -in 'Application Error','Windows Error Reporting' } |
+            Format-List TimeCreated, ProviderName, Id, Message
+          $cdb = "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
+          foreach ($d in Get-ChildItem D:\dumps -Filter *.dmp -ErrorAction SilentlyContinue) {
+            & $cdb -z $d.FullName -y "D:\srv;srv*D:\sym*https://msdl.microsoft.com/download/symbols" -lines -c ".ecxr; kn 60; !analyze -v; q" |
+              Out-File -Append D:\dumps\analysis.txt
+          }
+          Get-Content D:\dumps\analysis.txt -TotalCount 300 -ErrorAction SilentlyContinue
+      - name: Collect
+        if: failure()
+        run: |
+          New-Item -ItemType Directory -Force D:\out | Out-Null
+          Copy-Item -Recurse -ErrorAction SilentlyContinue D:\srv\*.txt, D:\srv\logs, D:\srv\plugins\.crashed, D:\dumps\analysis.txt D:\out\
+          Get-ChildItem -Recurse D:\srv -Filter "hs_err*" | Copy-Item -Destination D:\out\
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: windows-plugins
+          path: D:\out
