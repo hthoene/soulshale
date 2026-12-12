@@ -586,6 +586,17 @@ impl WorldPlayers {
             };
             data.other
                 .insert("abilities", Tag::Compound(abilities.save(flying, saved)));
+            // `LivingEntity` writes the brain (a player's has no memories) and `Entity` its
+            // permanent invulnerability: a new player's file has them from its first save, a
+            // loaded file keeps its own.
+            if data.other.get("Brain").is_none() {
+                let mut brain = soulshale_nbt::Compound::new();
+                brain.insert("memories", soulshale_nbt::Compound::new());
+                data.other.insert("Brain", Tag::Compound(brain));
+            }
+            if data.other.get("Invulnerable").is_none() {
+                data.other.insert("Invulnerable", Tag::Byte(0));
+            }
             // The pearls live in their worlds while the player is online.
             data.other.remove(PEARLS_TAG);
             for (key, tag) in live.iter() {
