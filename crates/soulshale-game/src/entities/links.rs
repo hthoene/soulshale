@@ -36,6 +36,7 @@ impl Entities {
     /// - what a mob remembers ([`crate::mob::brain`]): positions (a villager's home, job site and
     ///   meeting point, an allay's note block) and entities or UUIDs (an allay's liked player,
     ///   the entity it is angry at); a bee's hive and flower;
+    /// - the lodestones a mob's compasses track (its equipment tick reads their blocks);
     /// - a player's open container: its block or container entity;
     /// - the vehicle an entity rides and the holder of its leash.
     ///
@@ -71,6 +72,8 @@ impl Entities {
             let wildlife = crate::mob::fam::wildlife::st(m);
             out.extend(wildlife.hive_pos.map(LaneLink::Block));
             out.extend(wildlife.flower_pos.map(LaneLink::Block));
+            // `CompassItem.inventoryTick` of the equipment reads the tracked lodestone's block.
+            out.extend(crate::carried::mob_compass_targets(m, dimension).map(LaneLink::Block));
             if let Some(brain) = &m.brain {
                 for value in brain.slots.iter().filter_map(|s| s.value.as_ref()) {
                     memory_links(value, dimension, out);

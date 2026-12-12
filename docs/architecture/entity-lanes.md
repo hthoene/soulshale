@@ -32,9 +32,10 @@ entity-lanes = true   # every profile
   primed TNT and clouds, the love cause of breeding animals, the player that hurt a mob within
   its memory, anger targets, shulker bullet targets, hooked entities, the entity a rocket is
   attached to, a merchant's trading player, what a mob remembers (a villager's home, job site
-  and meeting point, an allay's liked player, a bee's hive and flower) and a player's open
-  container. A link to something of another world joins the main lane. An entity with a POI
-  reach is merged with the cells holding POI within it.
+  and meeting point, an allay's liked player, a bee's hive and flower), the lodestone a mob's
+  compass tracks (its equipment tick reads that block) and a player's open container. A link
+  to something of another world joins the main lane. An entity with a POI reach is merged
+  with the cells holding POI within it.
 - The **despawn boundary** (`mobs/lanes/boundary.rs`): a runner sees a player another runner
   holds where it was at the start of the round. `Mob.checkDespawn` only compares the distance
   to the nearest player with the despawn ranges (`despawn_ranges`), so a mob for which some
@@ -110,8 +111,8 @@ and of chunks (`EntityStore::loc`, `contains`, `for_each_in`, `Holders::missed`)
 `lane_transfers` (soulshale-test) forces each such pair into two runners
 (`soulshale_server::force_lanes`, test-support only) and checks the escape and that no item,
 mob or player state changed: a mob picking up an item, items merging, a pearl teleporting its
-owner, a leash to a knot, a mob attacking its target, a vehicle seating its passengers and a
-merchant asking about its trading player.
+owner, a leash to a knot, a mob attacking its target, a vehicle seating its passengers, a
+merchant asking about its trading player and a mob's compass reading its lodestone.
 
 ## The players' ticks
 

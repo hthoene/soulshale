@@ -9,8 +9,8 @@
 //!
 //! The cases are the links and transfers the walk follows to players and across entities: a
 //! mob picking up an item, items merging, a pearl teleporting its owner, a leash to a knot, a
-//! mob attacking its target, a vehicle placing its passengers and a merchant asking about its
-//! trading player.
+//! mob attacking its target, a vehicle placing its passengers, a merchant asking about its
+//! trading player and a mob's lodestone compass reading its lodestone.
 
 use serde_json::{Value, json};
 use soulshale_game::level::Level;
@@ -48,7 +48,7 @@ pub struct Case {
 }
 
 /// Every case.
-pub const CASES: [Case; 7] = [
+pub const CASES: [Case; 8] = [
     Case {
         name: "a mob picks up an item",
         player: [100.5, -60.0, 40.5],
@@ -123,6 +123,21 @@ pub const CASES: [Case; 7] = [
         then: &[],
         items: &["minecraft:emerald"],
         kinds: &["minecraft:villager"],
+    },
+    Case {
+        name: "a mob's compass reads its lodestone",
+        player: [100.5, -60.0, 40.5],
+        setup: &[
+            "setblock 66 -60 8 minecraft:lodestone",
+            "summon minecraft:zombie 62.5 -60 8.5 {NoAI:1b,PersistenceRequired:1b,\
+                  equipment:{mainhand:{id:\"minecraft:compass\",count:1,components:{\
+                  \"minecraft:lodestone_tracker\":{target:{dimension:\"minecraft:overworld\",\
+                  pos:[I;66,-60,8]},tracked:1b}}}}}",
+        ],
+        actions: &[],
+        then: &[],
+        items: &["minecraft:compass"],
+        kinds: &["minecraft:zombie"],
     },
 ];
 
