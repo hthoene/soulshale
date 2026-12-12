@@ -173,12 +173,16 @@ fn judge_one(
     let chunk = target
         .codec
         .decode(pos, meta, bytes)
-        .map_err(|_| Keep::Unreadable)?;
+        .map_err(|_| Keep::Unreadable)?
+        .value;
     let entities = match &records[1] {
-        StoreResult::Record(meta, bytes) => target
-            .codec
-            .decode_entities(pos, meta, bytes)
-            .map_err(|_| Keep::Unreadable)?,
+        StoreResult::Record(meta, bytes) => {
+            target
+                .codec
+                .decode_entities(pos, meta, bytes)
+                .map_err(|_| Keep::Unreadable)?
+                .value
+        }
         StoreResult::Missing => Vec::new(),
         _ => return Err(Keep::Unreadable),
     };
@@ -220,7 +224,11 @@ pub fn protect_poi(
             let StoreResult::Record(meta, bytes) = result else {
                 continue;
             };
-            match target.codec.decode_poi(pos, &meta, &bytes) {
+            match target
+                .codec
+                .decode_poi(pos, &meta, &bytes)
+                .map(|poi| poi.value)
+            {
                 Ok(Some(poi)) => {
                     for place in rules::player_places(&poi) {
                         protected.add_block(place, radius, Keep::Protected);

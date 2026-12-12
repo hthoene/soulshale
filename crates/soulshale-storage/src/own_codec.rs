@@ -29,7 +29,7 @@ use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::bits::{self, Word};
 use soulshale_chunk::light::{ChunkLight, LightNibbles, NIBBLE_BYTES};
 use soulshale_chunk::slots::{BlockEntityData, ChunkStatus, SavedTick, WorldInfo};
-use soulshale_chunk::store::{ChunkCodec, RecordMeta};
+use soulshale_chunk::store::{ChunkCodec, Decoded, RecordMeta};
 use soulshale_chunk::{
     Biomes, BlockBiomes, BlockStates, Chunk, ContainerData, Heightmap, HeightmapKind,
     PalettedContainer, ProtoChunk, Section, Strategy,
@@ -253,6 +253,12 @@ impl OwnCodec {
 
     /// Decodes an uncompressed record.
     pub fn decode_raw(&self, pos: ChunkPos, raw: &[u8]) -> io::Result<ProtoChunk> {
+        self.decode_record(pos, raw).map(|decoded| decoded.value)
+    }
+
+    /// Decodes an uncompressed record; one of an older record version or data version is
+    /// marked [`Decoded::upgraded`].
+    fn decode_record(&self, pos: ChunkPos, raw: &[u8]) -> io::Result<Decoded<ProtoChunk>> {
         let mut r = Reader { bytes: raw, pos };
         let info = &self.info;
         let version = r.u8()?;
@@ -377,7 +383,10 @@ impl OwnCodec {
             let seed = soulshale_chunk::biome_zoom::obfuscate_seed(info.seed);
             soulshale_chunk::biome_zoom::provisional(&mut chunk, seed);
         }
-        Ok(chunk)
+        Ok(Decoded {
+            value: chunk,
+            upgraded: version < RECORD_VERSION || ids.is_some(),
+        })
     }
 
     /// The biome names of a record: its ids and the current ids of their names.
@@ -765,9 +774,14 @@ impl<'a> Reader<'a> {
 }
 
 impl ChunkCodec for OwnCodec {
-    fn decode(&self, pos: ChunkPos, _: &RecordMeta, record: &[u8]) -> io::Result<ProtoChunk> {
+    fn decode(
+        &self,
+        pos: ChunkPos,
+        _: &RecordMeta,
+        record: &[u8],
+    ) -> io::Result<Decoded<ProtoChunk>> {
         let raw = zstd_decompress(record).map_err(|e| invalid(pos, e))?;
-        self.decode_raw(pos, &raw)
+        self.decode_record(pos, &raw)
     }
 
     fn encode(&self, chunk: &ProtoChunk) -> io::Result<(RecordMeta, Arc<[u8]>)> {
@@ -782,7 +796,7 @@ impl ChunkCodec for OwnCodec {
         pos: ChunkPos,
         _: &RecordMeta,
         record: &[u8],
-    ) -> io::Result<Vec<Arc<[u8]>>> {
+    ) -> io::Result<Decoded<Vec<Arc<[u8]>>>> {
         let nbt = zstd_decompress(record).map_err(|e| invalid(pos, e))?;
         crate::chunk_nbt::read_entities(pos, &crate::read_root(pos, &nbt)?)
     }
@@ -808,9 +822,9 @@ impl ChunkCodec for OwnCodec {
         pos: ChunkPos,
         _: &RecordMeta,
         record: &[u8],
-    ) -> io::Result<Option<Arc<[u8]>>> {
+    ) -> io::Result<Decoded<Option<Arc<[u8]>>>> {
         let nbt = zstd_decompress(record).map_err(|e| invalid(pos, e))?;
-        crate::chunk_nbt::read_poi(pos, crate::read_root(pos, &nbt)?).map(Some)
+        crate::chunk_nbt::read_poi(pos, crate::read_root(pos, &nbt)?).map(|poi| poi.map(Some))
     }
 
     fn encode_poi(&self, chunk: &ProtoChunk) -> io::Result<(RecordMeta, Arc<[u8]>)> {
@@ -857,10 +871,10 @@ pub(crate) mod tests {
         let anvil = codec(&chunks);
         let own = OwnCodec::new(anvil.info(), DEFAULT_LEVEL);
         for (pos, bytes, root) in &chunks {
-            let chunk = anvil.read_bytes(*pos, bytes).unwrap();
+            let chunk = anvil.read_bytes(*pos, bytes).unwrap().value;
             let (meta, record) = own.encode(&chunk).unwrap();
             assert_eq!(meta.status, chunk.status as u8);
-            let back = own.decode(*pos, &meta, &record).unwrap();
+            let back = own.decode(*pos, &meta, &record).unwrap().value;
             assert_eq!(own.encode_raw(&back).1, own.encode_raw(&chunk).1, "{pos:?}");
             let ignored: &[&str] = if chunk.status == ChunkStatus::Full {
                 &["DataVersion"]
@@ -886,14 +900,14 @@ pub(crate) mod tests {
         let anvil = codec(&chunks);
         let own = OwnCodec::new(anvil.info(), DEFAULT_LEVEL);
         let (pos, bytes, _) = &chunks[0];
-        let chunk = anvil.read_bytes(*pos, bytes).unwrap();
+        let chunk = anvil.read_bytes(*pos, bytes).unwrap().value;
         let (meta, record) = own.encode(&chunk).unwrap();
         let mut info = anvil.info().clone();
         let mut biomes: Vec<String> = info.biomes.iter().cloned().collect();
         biomes.reverse();
         info.biomes = biomes.into();
         let shifted = OwnCodec::new(&info, DEFAULT_LEVEL);
-        let back = shifted.decode(*pos, &meta, &record).unwrap();
+        let back = shifted.decode(*pos, &meta, &record).unwrap().value;
         let name = |info: &WorldInfo, c: &ProtoChunk, y: i32| {
             info.biomes[usize::from(c.chunk.sections()[jcast::index(y)].biome(1, 2, 3))].clone()
         };
@@ -909,7 +923,7 @@ pub(crate) mod tests {
         let anvil = codec(&chunks);
         let own = OwnCodec::new(anvil.info(), DEFAULT_LEVEL);
         let (pos, bytes, _) = &chunks[0];
-        let mut chunk = anvil.read_bytes(*pos, bytes).unwrap();
+        let mut chunk = anvil.read_bytes(*pos, bytes).unwrap().value;
         chunk.entities = (0..5)
             .map(|i| {
                 let mut entity = soulshale_nbt::Compound::new();
@@ -922,7 +936,7 @@ pub(crate) mod tests {
             .collect();
         let (meta, record) = own.encode_entities(&chunk).unwrap();
         assert_eq!(
-            own.decode_entities(*pos, &meta, &record).unwrap(),
+            own.decode_entities(*pos, &meta, &record).unwrap().value,
             chunk.entities
         );
     }
@@ -937,7 +951,7 @@ pub(crate) mod tests {
         let chunks = golden();
         let anvil = codec(&chunks);
         let (pos, bytes, _) = &chunks[0];
-        let mut chunk = anvil.read_bytes(*pos, bytes).unwrap();
+        let mut chunk = anvil.read_bytes(*pos, bytes).unwrap().value;
         let bottom = chunk.chunk.min_section() * 16;
         for i in 0..300u32 {
             let state = 1 + i as u16 * 7;
@@ -1027,10 +1041,10 @@ pub(crate) mod tests {
         let own = OwnCodec::new(anvil.info(), DEFAULT_LEVEL);
         let biomes = anvil.info().biomes.len();
         for (salt, (pos, bytes, _)) in chunks.iter().enumerate() {
-            let mut chunk = anvil.read_bytes(*pos, bytes).unwrap();
+            let mut chunk = anvil.read_bytes(*pos, bytes).unwrap().value;
             with_unused_biomes(&mut chunk, biomes, salt);
             let (meta, record) = own.encode(&chunk).unwrap();
-            let back = own.decode(*pos, &meta, &record).unwrap();
+            let back = own.decode(*pos, &meta, &record).unwrap().value;
             assert_eq!(own.encode_raw(&back).1, own.encode_raw(&chunk).1, "{pos:?}");
         }
     }
@@ -1044,7 +1058,7 @@ pub(crate) mod tests {
         let info = anvil.info();
         let own = OwnCodec::new(info, DEFAULT_LEVEL);
         let (pos, bytes, _) = &chunks[0];
-        let mut chunk = anvil.read_bytes(*pos, bytes).unwrap();
+        let mut chunk = anvil.read_bytes(*pos, bytes).unwrap().value;
         // Every section uses biome 0 and, in its last entry, 1: the table holds 0 and 1. The
         // writer leaves out unused entries, so the old record clears that last entry by hand
         // (`unused`): its palette keeps 1 unused.
@@ -1107,7 +1121,7 @@ pub(crate) mod tests {
         let anvil = codec(&chunks);
         let own = OwnCodec::new(anvil.info(), DEFAULT_LEVEL);
         let (pos, bytes, _) = &chunks[0];
-        let (_, raw) = own.encode_raw(&anvil.read_bytes(*pos, bytes).unwrap());
+        let (_, raw) = own.encode_raw(&anvil.read_bytes(*pos, bytes).unwrap().value);
         for cut in (0..raw.len()).step_by(97) {
             assert!(own.decode_raw(*pos, &raw[..cut]).is_err());
         }

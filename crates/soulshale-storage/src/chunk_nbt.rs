@@ -25,7 +25,9 @@ use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::bits::{self, Word};
 use soulshale_chunk::container::{ContainerData, Strategy};
 use soulshale_chunk::light::{ChunkLight, LightNibbles, NIBBLE_BYTES};
-use soulshale_chunk::slots::{BlockEntityData, ChunkStatus, OldGeneration, SavedTick, WorldInfo};
+use soulshale_chunk::slots::{
+    BlockEntityData, ChunkStatus, Decoded, OldGeneration, SavedTick, WorldInfo,
+};
 use soulshale_chunk::{
     Biomes, BlockBiomes, BlockStates, Chunk, Heightmap, HeightmapKind, PalettedContainer,
     ProtoChunk, Section, facts,
@@ -243,7 +245,7 @@ impl Codec {
     pub fn read(&self, pos: ChunkPos, root: &Compound) -> io::Result<ProtoChunk> {
         let mut bytes = Vec::new();
         soulshale_nbt::write::write_named("", root, &mut bytes).map_err(nbt_err)?;
-        self.read_bytes(pos, &bytes)
+        self.read_bytes(pos, &bytes).map(|decoded| decoded.value)
     }
 
     /// Decodes a chunk from its uncompressed file NBT ("Fast Anvil"): one streaming pass that
@@ -252,12 +254,13 @@ impl Codec {
     /// into `extra` as they are.
     ///
     /// A chunk of an older data version is read as a tree once, upgraded by the data fixers
-    /// and decoded again; it is saved in the current version.
-    pub fn read_bytes(&self, pos: ChunkPos, nbt: &[u8]) -> io::Result<ProtoChunk> {
+    /// and decoded again; it is marked [`Decoded::upgraded`], so it is saved in the current
+    /// version.
+    pub fn read_bytes(&self, pos: ChunkPos, nbt: &[u8]) -> io::Result<Decoded<ProtoChunk>> {
         let mut budget = Budget::record(nbt.len());
         let mut cursor = Cursor::new(nbt, &mut budget);
         let error = match self.stream(pos, &mut cursor, true) {
-            Ok(chunk) => return Ok(chunk),
+            Ok(chunk) => return Ok(Decoded::current(chunk)),
             Err(ReadError::Old) => {
                 let mut root =
                     soulshale_nbt::read::read_named(&mut &nbt[..], &mut Budget::record(nbt.len()))
@@ -268,7 +271,12 @@ impl Codec {
                 let mut budget = Budget::record(upgraded.len());
                 let mut cursor = Cursor::new(&upgraded, &mut budget);
                 match self.stream(pos, &mut cursor, false) {
-                    Ok(chunk) => return Ok(chunk),
+                    Ok(chunk) => {
+                        return Ok(Decoded {
+                            value: chunk,
+                            upgraded: true,
+                        });
+                    }
                     Err(e) => e,
                 }
             }
@@ -1296,8 +1304,9 @@ fn to_anvil<S: Strategy>(
 
 /// Decodes an entities record (`entities/`: `DataVersion`, `Position`, `Entities`) into one
 /// binary network-NBT compound per entity, in stored order.
-/// Records of older data versions are upgraded by the data fixers first.
-pub fn read_entities(pos: ChunkPos, root: &Compound) -> io::Result<Vec<Arc<[u8]>>> {
+/// Records of older data versions are upgraded by the data fixers first and marked
+/// [`Decoded::upgraded`].
+pub fn read_entities(pos: ChunkPos, root: &Compound) -> io::Result<Decoded<Vec<Arc<[u8]>>>> {
     let version = root.get("DataVersion").and_then(Tag::as_i64).unwrap_or(0);
     if version > i64::from(DATA_VERSION) {
         return Err(invalid(format!(
@@ -1305,12 +1314,13 @@ pub fn read_entities(pos: ChunkPos, root: &Compound) -> io::Result<Vec<Arc<[u8]>
              ({DATA_VERSION})"
         )));
     }
-    let upgraded;
-    let root = if crate::datafix::is_old(version) {
+    let old = crate::datafix::is_old(version);
+    let fixed;
+    let root = if old {
         let mut copy = root.clone();
         crate::datafix::upgrade_entity_chunk(&mut copy);
-        upgraded = copy;
-        &upgraded
+        fixed = copy;
+        &fixed
     } else {
         root
     };
@@ -1329,7 +1339,10 @@ pub fn read_entities(pos: ChunkPos, root: &Compound) -> io::Result<Vec<Arc<[u8]>
             out.push(nbt.into());
         }
     }
-    Ok(out)
+    Ok(Decoded {
+        value: out,
+        upgraded: old,
+    })
 }
 
 /// Encodes the entities of a chunk as an entities record (`EntityStorage.storeEntities`).
@@ -1351,8 +1364,9 @@ pub fn write_entities(pos: ChunkPos, entities: &[Arc<[u8]>]) -> io::Result<Compo
 }
 
 /// Decodes a POI record (`SectionStorage` data of `PoiManager`): the root without
-/// `DataVersion` as binary network NBT, unknown tags kept.
-pub fn read_poi(pos: ChunkPos, mut root: Compound) -> io::Result<Arc<[u8]>> {
+/// `DataVersion` as binary network NBT, unknown tags kept. A record of an older data version
+/// is marked [`Decoded::upgraded`] (Vanilla's `SectionStorage` marks it changed).
+pub fn read_poi(pos: ChunkPos, mut root: Compound) -> io::Result<Decoded<Arc<[u8]>>> {
     let version = root.get("DataVersion").and_then(Tag::as_i64).unwrap_or(0);
     if version > i64::from(DATA_VERSION) {
         return Err(invalid(format!(
@@ -1363,7 +1377,10 @@ pub fn read_poi(pos: ChunkPos, mut root: Compound) -> io::Result<Arc<[u8]>> {
     root.remove("DataVersion");
     let mut nbt = Vec::new();
     soulshale_nbt::write::write_network_compound(&root, &mut nbt).map_err(nbt_err)?;
-    Ok(nbt.into())
+    Ok(Decoded {
+        value: nbt.into(),
+        upgraded: crate::datafix::is_old(version),
+    })
 }
 
 /// Encodes the POI of a chunk (the root of [`read_poi`]) as a POI record with the current

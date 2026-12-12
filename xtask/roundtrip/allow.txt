@@ -125,12 +125,6 @@ s0x-s0xs value players/data/<uuid>.dat/Pos[]
 * value players/data/<uuid>.dat/OnGround
 
 # --- Old worlds upgraded (old) -----------------------------------------------------------------
-# Soulshale upgrades chunk, entity and POI records of older versions on every read and saves
-# them when they change; Vanilla saves every upgraded chunk it loaded at once, so the stored
-# records differ in format. Which records exist stays compared (#1049).
-o1204v-o1204x,o1214v-o1214x,o12111v-o12111x * dimensions/*/region/r.mca@/*
-o1204v-o1204x,o1214v-o1214x,o12111v-o12111x * dimensions/*/entities/r.mca@/*
-o1204v-o1204x,o1214v-o1214x,o12111v-o12111x * dimensions/*/poi/r.mca@/*
 # Saved data is written in the version that saves it: Vanilla keeps the upgraded file of 4772
 # until it changes, Soulshale writes weather and clocks on each save and the upgraded files at
 # once. Vanilla 26.4 leaves out fields at their default value (boss bar flags, objective

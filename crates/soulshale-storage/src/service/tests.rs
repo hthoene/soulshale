@@ -341,7 +341,7 @@ fn own_format_chunks_reload_from_many_threads() {
     let biomes = anvil.info().biomes.len();
     let base: Vec<_> = chunks
         .iter()
-        .map(|(pos, bytes, _)| anvil.read_bytes(*pos, bytes).unwrap())
+        .map(|(pos, bytes, _)| anvil.read_bytes(*pos, bytes).unwrap().value)
         .collect();
     let (regions, per_region, threads) = (12, 6, 8);
     let pos = |n: i32| ChunkPos::new((n % regions - 6) * 32 + n / regions * 5, n % 3 * 32 - 40);

@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use soulshale_base::ChunkPos;
 use soulshale_chunk::ProtoChunk;
-use soulshale_chunk::store::{ChunkCodec, RecordMeta};
+use soulshale_chunk::store::{ChunkCodec, Decoded, RecordMeta};
 
 use crate::files;
 
@@ -90,7 +90,12 @@ impl<C: ChunkCodec> KeepUnreadable<C> {
 }
 
 impl<C: ChunkCodec> ChunkCodec for KeepUnreadable<C> {
-    fn decode(&self, pos: ChunkPos, meta: &RecordMeta, bytes: &[u8]) -> io::Result<ProtoChunk> {
+    fn decode(
+        &self,
+        pos: ChunkPos,
+        meta: &RecordMeta,
+        bytes: &[u8],
+    ) -> io::Result<Decoded<ProtoChunk>> {
         self.keep("chunk", pos, bytes, || self.inner.decode(pos, meta, bytes))
     }
 
@@ -103,7 +108,7 @@ impl<C: ChunkCodec> ChunkCodec for KeepUnreadable<C> {
         pos: ChunkPos,
         meta: &RecordMeta,
         bytes: &[u8],
-    ) -> io::Result<Vec<Arc<[u8]>>> {
+    ) -> io::Result<Decoded<Vec<Arc<[u8]>>>> {
         self.keep("entities", pos, bytes, || {
             self.inner.decode_entities(pos, meta, bytes)
         })
@@ -118,7 +123,7 @@ impl<C: ChunkCodec> ChunkCodec for KeepUnreadable<C> {
         pos: ChunkPos,
         meta: &RecordMeta,
         bytes: &[u8],
-    ) -> io::Result<Option<Arc<[u8]>>> {
+    ) -> io::Result<Decoded<Option<Arc<[u8]>>>> {
         self.keep("poi", pos, bytes, || {
             self.inner.decode_poi(pos, meta, bytes)
         })

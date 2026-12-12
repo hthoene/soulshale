@@ -503,7 +503,7 @@ fn generated_world_converts_both_ways() {
         read_all(&file, pos.region(), |read| {
             if pos_of(pos.region(), read.slot) == pos {
                 let record = read.record?.unwrap();
-                back = Some(own.decode(pos, &read.meta, &record)?);
+                back = Some(own.decode(pos, &read.meta, &record)?.value);
             }
             Ok(())
         })
@@ -748,7 +748,7 @@ fn older_worlds_are_exported_and_upgraded() {
                 if let Some(record) = read.record? {
                     assert_eq!(read.meta.data_version, version);
                     let pos = pos_of(region, read.slot);
-                    let chunk = codec.decode(pos, &read.meta, &record)?;
+                    let chunk = codec.decode(pos, &read.meta, &record)?.value;
                     out.push((pos, codec.encode_raw(&chunk).1));
                 }
                 Ok(())

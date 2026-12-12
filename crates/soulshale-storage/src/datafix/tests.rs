@@ -589,7 +589,7 @@ fn escape_room_entities_upgrade() {
     let mut boats = 0;
     for (pos, mut root) in records {
         assert_eq!(data_version(&root), 3955);
-        let entities = crate::chunk_nbt::read_entities(pos, &root).unwrap();
+        let entities = crate::chunk_nbt::read_entities(pos, &root).unwrap().value;
         upgrade_entity_chunk(&mut root);
         assert_eq!(entities.len(), list(&root, "Entities").len());
         for entity in list(&root, "Entities").iter().filter_map(Tag::as_compound) {

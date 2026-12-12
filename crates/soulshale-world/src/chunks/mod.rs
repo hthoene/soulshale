@@ -86,8 +86,9 @@ use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::light::ChunkLight;
 use soulshale_chunk::slots::{
-    ChunkCodec, ChunkGenerator, ChunkStore, Completion, CompletionTarget, DimensionId, LightEngine,
-    Neighbours, Priority, RecordKey, RecordMeta, StoreOp, StoreResult, Token, WorldInfo,
+    ChunkCodec, ChunkGenerator, ChunkStore, Completion, CompletionTarget, Decoded, DimensionId,
+    LightEngine, Neighbours, Priority, RecordKey, RecordMeta, StoreOp, StoreResult, Token,
+    WorldInfo,
 };
 use soulshale_chunk::{
     BlockStateId, ChunkStatus, ColdCodec, ColdPacking, ProtoChunk, SectionSummary,
@@ -532,18 +533,22 @@ struct PendingLoad {
 
 /// The stored entities and POI of a loaded chunk.
 type LoadedRecords = (
-    io::Result<Option<Vec<Arc<[u8]>>>>,
-    io::Result<Option<Arc<[u8]>>>,
+    io::Result<Option<Decoded<Vec<Arc<[u8]>>>>>,
+    io::Result<Option<Decoded<Option<Arc<[u8]>>>>>,
 );
 
 /// A chunk read between ticks with its stored entities, waiting for the next tick.
-type LoadedChunk = (ChunkPos, Box<ProtoChunk>, LoadedRecords);
+type LoadedChunk = (ChunkPos, Decoded<Box<ProtoChunk>>, LoadedRecords);
 
 /// A finished background job.
 enum Done {
     /// A chunk was read (`None`: never saved) with its stored entities and POI (`None`: no
-    /// record).
-    Loaded(ChunkPos, io::Result<Option<Box<ProtoChunk>>>, LoadedRecords),
+    /// record); records the codec upgraded are saved again ([`Decoded::upgraded`]).
+    Loaded(
+        ChunkPos,
+        io::Result<Option<Decoded<Box<ProtoChunk>>>>,
+        LoadedRecords,
+    ),
     Stepped {
         status: ChunkStatus,
         targets: Vec<ProtoChunk>,

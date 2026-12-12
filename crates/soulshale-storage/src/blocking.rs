@@ -93,7 +93,9 @@ pub fn load(
         .into_iter()
         .zip(positions)
         .map(|(result, &pos)| match result {
-            StoreResult::Record(meta, bytes) => codec.decode(pos, &meta, &bytes).map(Some),
+            StoreResult::Record(meta, bytes) => codec
+                .decode(pos, &meta, &bytes)
+                .map(|chunk| Some(chunk.value)),
             StoreResult::Missing => Ok(None),
             StoreResult::Failed(e) => Err(e),
             other => Err(io::Error::other(format!("unexpected {other:?}"))),

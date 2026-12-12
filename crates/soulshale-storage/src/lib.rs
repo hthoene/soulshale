@@ -52,7 +52,7 @@ use std::sync::Arc;
 
 use soulshale_base::ChunkPos;
 use soulshale_chunk::ProtoChunk;
-use soulshale_chunk::slots::{ChunkCodec, RecordMeta, WorldInfo};
+use soulshale_chunk::slots::{ChunkCodec, Decoded, RecordMeta, WorldInfo};
 use soulshale_data::version::DATA_VERSION;
 use soulshale_nbt::Budget;
 
@@ -187,7 +187,12 @@ impl AnvilCodec {
 }
 
 impl ChunkCodec for AnvilCodec {
-    fn decode(&self, pos: ChunkPos, _: &RecordMeta, record: &[u8]) -> io::Result<ProtoChunk> {
+    fn decode(
+        &self,
+        pos: ChunkPos,
+        _: &RecordMeta,
+        record: &[u8],
+    ) -> io::Result<Decoded<ProtoChunk>> {
         self.codec.read_bytes(pos, &Self::read_nbt(pos, record)?)
     }
 
@@ -201,7 +206,7 @@ impl ChunkCodec for AnvilCodec {
         pos: ChunkPos,
         _: &RecordMeta,
         record: &[u8],
-    ) -> io::Result<Vec<Arc<[u8]>>> {
+    ) -> io::Result<Decoded<Vec<Arc<[u8]>>>> {
         let root = Self::read_root(pos, record)?;
         chunk_nbt::read_entities(pos, &root)
     }
@@ -216,9 +221,9 @@ impl ChunkCodec for AnvilCodec {
         pos: ChunkPos,
         _: &RecordMeta,
         record: &[u8],
-    ) -> io::Result<Option<Arc<[u8]>>> {
+    ) -> io::Result<Decoded<Option<Arc<[u8]>>>> {
         let root = Self::read_root(pos, record)?;
-        chunk_nbt::read_poi(pos, root).map(Some)
+        chunk_nbt::read_poi(pos, root).map(|poi| poi.map(Some))
     }
 
     fn encode_poi(&self, chunk: &ProtoChunk) -> io::Result<(RecordMeta, Arc<[u8]>)> {

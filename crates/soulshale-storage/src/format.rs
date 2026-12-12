@@ -1133,6 +1133,7 @@ fn decode_chunk(
         WorldFormat::Anvil => codecs.anvil.decode(pos, meta, record),
         WorldFormat::Soulshale => codecs.own.decode(pos, meta, record),
     }
+    .map(|chunk| chunk.value)
 }
 
 /// The NBT of an entity or POI record of `format`.
