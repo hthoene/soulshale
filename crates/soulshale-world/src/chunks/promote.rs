@@ -92,4 +92,12 @@ impl Chunks {
     pub fn take_promoted(&mut self, out: &mut Vec<ChunkPos>) {
         out.append(&mut self.promoted);
     }
+
+    /// The chunks that may have become ready to be sent ([`Chunks::is_ready_to_send`], or
+    /// full with `fast-view-fill`) since the last call: every chunk that was not ready at the
+    /// last call and is now is among them (or `all` is set). The players' chunk sending
+    /// checks only these and the chunks that entered a view.
+    pub fn take_ready_changes(&mut self, out: &mut super::ReadyChanges) {
+        self.ready.take(out);
+    }
 }

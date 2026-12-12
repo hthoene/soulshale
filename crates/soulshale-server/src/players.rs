@@ -556,10 +556,12 @@ impl WorldPlayers {
         crate::spectator::tick(entities);
     }
 
-    /// `ChunkMap.tick`: one chunk batch per player ([`ChunkPackets::send`]).
+    /// `ChunkMap.tick`: one chunk batch per player ([`ChunkPackets::send`]), after each heard
+    /// which chunks may have become ready (`ready`).
     pub(crate) fn send_chunks(
         entities: &mut Entities,
         packets: &mut ChunkPackets,
+        ready: &soulshale_world::chunks::ReadyChanges,
         (chunks, block_entities): (&Chunks, &soulshale_game::level::BlockEntities),
         compute: &Compute,
     ) {
@@ -570,7 +572,7 @@ impl WorldPlayers {
                 (&mut connection.chunks, connection.sink.as_ref())
             })
             .collect();
-        packets.send(&mut players, chunks, block_entities, compute);
+        packets.send(&mut players, ready, chunks, block_entities, compute);
     }
 
     /// Writes what was queued for a player just placed (it may be placed between ticks). With

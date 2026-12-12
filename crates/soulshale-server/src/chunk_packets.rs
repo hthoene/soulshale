@@ -19,7 +19,7 @@ use soulshale_game::player::PacketSink;
 use soulshale_game::player::chunks::PlayerChunks;
 use soulshale_protocol::packets::play::clientbound::LevelChunkWithLight;
 use soulshale_protocol::{Packet, SharedPacket};
-use soulshale_world::chunks::Chunks;
+use soulshale_world::chunks::{Chunks, ReadyChanges};
 
 use crate::compute::Compute;
 
@@ -267,7 +267,8 @@ impl ChunkPackets {
     }
 
     /// `ChunkMap.tick`'s chunk sending: one chunk batch per player
-    /// ([`PlayerChunks::send_next_chunks`]).
+    /// ([`PlayerChunks::send_next_chunks`]); every player first hears which chunks may have
+    /// become ready since the last sending (`ready`, [`PlayerChunks::note_ready`]).
     /// With several phase threads and enough players the players choose their batches in
     /// parallel, the chunk packets none of them has yet are encoded once each in parallel, and
     /// each connection gets its batch in parallel. Every connection gets the same packets in
@@ -276,6 +277,7 @@ impl ChunkPackets {
     pub(crate) fn send(
         &mut self,
         players: &mut [(&mut PlayerChunks, &dyn PacketSink)],
+        ready: &ReadyChanges,
         chunks: &Chunks,
         block_entities: &soulshale_game::level::BlockEntities,
         compute: &Compute,
@@ -283,6 +285,7 @@ impl ChunkPackets {
         if compute.phase_threads() == 1 || players.len() < PARALLEL_PLAYERS {
             let source = self.source(chunks, block_entities);
             for (player, sink) in players.iter_mut() {
+                player.note_ready(ready);
                 player.send_next_chunks(&source, *sink);
             }
             return;
@@ -303,6 +306,7 @@ impl ChunkPackets {
             };
             compute.parts(players, PLAYERS_PER_PART, |_, part| {
                 for (player, sink) in part.iter_mut() {
+                    player.note_ready(ready);
                     player.choose_next_chunks(&frozen, *sink);
                 }
             });
@@ -601,6 +605,7 @@ mod tests {
     use soulshale_game::player::PacketSink;
     use soulshale_game::player::chunks::PlayerChunks;
     use soulshale_protocol::SharedPacket;
+    use soulshale_world::chunks::ReadyChanges;
 
     use super::ChunkPackets;
     use crate::compute::{Compute, ComputePool};
@@ -656,7 +661,13 @@ mod tests {
                 .zip(&sinks)
                 .map(|(player, sink)| (player, sink as &dyn PacketSink))
                 .collect();
-            packets.send(&mut rows, &chunks, &block_entities, compute);
+            packets.send(
+                &mut rows,
+                &ReadyChanges::default(),
+                &chunks,
+                &block_entities,
+                compute,
+            );
             for player in &mut players {
                 player.batch_received(5.0);
             }
@@ -694,7 +705,13 @@ mod tests {
             .zip(&sinks)
             .map(|(player, sink)| (player, sink as &dyn PacketSink))
             .collect();
-        packets.send(&mut rows, &chunks, &block_entities, &compute);
+        packets.send(
+            &mut rows,
+            &ReadyChanges::default(),
+            &chunks,
+            &block_entities,
+            &compute,
+        );
         assert!(
             !packets.reused.borrow().is_empty(),
             "the second player reused packets"

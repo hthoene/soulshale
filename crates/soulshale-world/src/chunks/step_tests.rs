@@ -1,4 +1,5 @@
-//! Tests of the job steps a chunk skips (#798).
+//! Tests of the chunk scheduler: the job steps a chunk skips (#798) and the log of chunks
+//! that may have become ready to be sent.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -122,4 +123,58 @@ fn steps_beyond_the_new_requirement_are_skipped() {
         .get(&pos)
         .and_then(crate::chunks::Holder::status);
     assert!(status < Some(step), "{status:?} {step:?}");
+}
+
+/// Every chunk that becomes ready to be sent (its 3 x 3 area full) or full is in the next
+/// [`Chunks::take_ready_changes`], while tickets come and go, chunks unload and load again and
+/// jobs finish between ticks and in ticks: a chunk the log missed would never be sent to a
+/// player waiting for it.
+#[test]
+fn every_chunk_that_becomes_ready_is_logged() {
+    let (mut chunks, pool) = world();
+    let area: Vec<ChunkPos> = (-12..=40)
+        .flat_map(|x| (-12..=12).map(move |z| ChunkPos::new(x, z)))
+        .collect();
+    let readiness = |chunks: &Chunks| -> Vec<(bool, bool)> {
+        area.iter()
+            .map(|&p| (chunks.is_ready_to_send(p), chunks.is_loaded_full(p)))
+            .collect()
+    };
+    let mut before = readiness(&chunks);
+    let mut changes = crate::chunks::ReadyChanges::default();
+    let mut ticket = chunks.add_ticket(ChunkPos::new(0, 0), 30);
+    let mut became = 0;
+    for step in 0_i32..6000 {
+        if step % 1000 == 999 {
+            // The player moves on: the old area unloads after the delay, later the first ones
+            // load again.
+            chunks.remove_ticket(ticket);
+            ticket = chunks.add_ticket(ChunkPos::new((step / 1000 % 4) * 9, 0), 30);
+        }
+        pool.run(usize::try_from(step % 7 * 8).unwrap_or(1));
+        if step % 3 == 0 {
+            chunks.pump();
+        } else {
+            chunks.tick();
+        }
+        chunks.take_ready_changes(&mut changes);
+        let now = readiness(&chunks);
+        for ((pos, was), is) in area.iter().zip(&before).zip(&now) {
+            for (was, is) in [(was.0, is.0), (was.1, is.1)] {
+                if is && !was {
+                    became += 1;
+                    assert!(
+                        changes.all()
+                            || changes
+                                .chunks()
+                                .binary_search_by_key(&(pos.x, pos.z), |p| (p.x, p.z))
+                                .is_ok(),
+                        "{pos:?} became ready at step {step} unlogged"
+                    );
+                }
+            }
+        }
+        before = now;
+    }
+    assert!(became > 300, "the scenario made chunks ready: {became}");
 }

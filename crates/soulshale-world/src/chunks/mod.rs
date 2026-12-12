@@ -50,6 +50,7 @@ mod light_change;
 mod order;
 mod promote;
 mod random_ticking;
+mod ready;
 mod save;
 mod scheduled;
 pub mod simulation;
@@ -75,6 +76,7 @@ use holders::Holders;
 pub use light_change::LightChange;
 use light_change::note_light;
 use order::{NOT_URGENT, job_priority, urgency};
+pub use ready::ReadyChanges;
 use std::fmt;
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -382,11 +384,15 @@ impl Holder {
     }
 
     /// Follows a change of the chunk or its status in [`Holder::full`] and
-    /// [`Holder::cached_status`].
+    /// [`Holder::cached_status`]; a chunk at `pos` that became full goes into `ready`.
     #[inline]
-    fn sync_full(&mut self) {
+    fn sync_full(&mut self, pos: ChunkPos, ready: &mut ready::ReadyLog) {
+        let was_full = self.full;
         self.cached_status = self.chunk.status();
         self.full = self.cached_status == Some(ChunkStatus::Full);
+        if self.full && !was_full {
+            ready.became_full(pos);
+        }
     }
 
     /// Whether the chunk is full, from the mirror.
@@ -725,6 +731,8 @@ pub struct Chunks {
     generated: Vec<ChunkPos>,
     /// Chunks that became live since the last [`Chunks::take_promoted`].
     promoted: Vec<ChunkPos>,
+    /// Chunks that may have become ready to send since [`Chunks::take_ready_changes`].
+    ready: ready::ReadyLog,
     /// Chunks whose generation finished since the start of the last [`Chunks::tick`]
     /// ([`Chunks::generated_now`]).
     generated_full: Vec<ChunkPos>,
@@ -920,6 +928,7 @@ impl Chunks {
             ticking_changed: false,
             generated: Vec::new(),
             promoted: Vec::new(),
+            ready: ready::ReadyLog::default(),
             generated_full: Vec::new(),
             no_save: false,
             visibility: FxHashMap::default(),
@@ -1428,7 +1437,7 @@ impl Chunks {
         if let Some(encoding) = self.encoding.get(&pos) {
             // A save being encoded answers the load.
             holder.chunk = Slot::Live(Arc::clone(&encoding.0));
-            holder.sync_full();
+            holder.sync_full(pos, &mut self.ready);
             holder.entities_stored = true;
             holder.touch(pos, &mut self.changed);
             holder.touch_entities(pos, &mut self.changed);
