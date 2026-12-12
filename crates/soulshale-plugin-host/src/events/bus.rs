@@ -364,16 +364,18 @@ macro_rules! record {
         let ptr = slot.as_mut_ptr();
         // SAFETY: `ptr` points to the zeroed slot; every field is written before the bytes are
         // read or the handlers run, so all of them (padding too) are initialised, and the
-        // record is plain data. The byte copies do not outlive a handler call.
+        // record is plain data: its bitwise copy `before` is initialised as well. The byte
+        // views do not outlive the comparison.
         let record = unsafe {
             (&raw mut (*ptr).header).write(init.header);
             $((&raw mut (*ptr).$field).write(init.$field);)*
-            let bytes = || {
-                std::slice::from_raw_parts(ptr.cast::<u8>(), size_of::<$($ty)::+>()).to_vec()
-            };
-            let before = bytes();
+            let mut before = std::mem::MaybeUninit::<$($ty)::+>::uninit();
+            std::ptr::copy_nonoverlapping(ptr.cast_const(), before.as_mut_ptr(), 1);
             ($handlers)(ptr.cast());
-            if bytes() != before {
+            let size = size_of::<$($ty)::+>();
+            if std::slice::from_raw_parts(ptr.cast::<u8>(), size)
+                != std::slice::from_raw_parts(before.as_ptr().cast::<u8>(), size)
+            {
                 $crate::events::bus::note_out_write();
             }
             slot.assume_init()
