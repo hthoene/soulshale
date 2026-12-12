@@ -1325,6 +1325,20 @@ impl BlockLevel for Level {
         Level::block(self, pos)
     }
 
+    /// While reads are pure, a read only stamps its chunk ([`Chunks::note_reads`]); lanes keep
+    /// their reads (a read of another lane's chunk escapes).
+    fn skip_neighbour_reads(&self, pos: BlockPos) -> bool {
+        if self.round.is_some() || !self.chunks.reads_are_pure() {
+            return false;
+        }
+        let neighbours = soulshale_base::Direction::ALL.map(|direction| pos.relative(direction));
+        self.chunks.note_reads(
+            neighbours.into_iter().filter(|p| self.in_height(p.y)),
+            false,
+        );
+        true
+    }
+
     fn moving_piston_boxes(&self, pos: BlockPos, out: &mut Vec<[f64; 6]>) {
         block::piston::collision_boxes_at(&self.block_entities, pos, || self.block(pos), out);
     }
