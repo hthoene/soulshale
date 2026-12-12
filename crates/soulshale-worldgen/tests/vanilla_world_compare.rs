@@ -578,7 +578,8 @@ fn load((dir, codec): &(PathBuf, AnvilCodec), pos: ChunkPos) -> Option<slots::Pr
     Some(
         codec
             .decode(pos, &RecordMeta::default(), &record)
-            .expect("decode"),
+            .expect("decode")
+            .value,
     )
 }
 

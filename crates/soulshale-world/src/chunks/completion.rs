@@ -16,9 +16,9 @@ impl Chunks {
             match done {
                 Done::Loaded(pos, Ok(Some(chunk)), entities)
                     if self.between_ticks
-                        && chunk.status == ChunkStatus::Full
-                        && chunk.light_on
-                        && !chunk.biome_retrogen =>
+                        && chunk.value.status == ChunkStatus::Full
+                        && chunk.value.light_on
+                        && !chunk.value.biome_retrogen =>
                 {
                     // The job is done; the chunk stays busy until it goes live.
                     self.in_flight -= 1;
@@ -112,7 +112,9 @@ impl Chunks {
                             guard::decode(pos, || {
                                 record
                                     .map(|(meta, bytes)| {
-                                        codec.decode(pos, &meta, &bytes).map(Box::new)
+                                        codec
+                                            .decode(pos, &meta, &bytes)
+                                            .map(|chunk| chunk.map(Box::new))
                                     })
                                     .transpose()
                             })
@@ -126,10 +128,9 @@ impl Chunks {
                         });
                         let poi = load_result(poi).and_then(|record| {
                             guard::decode(pos, || {
-                                Ok(record
+                                record
                                     .map(|(meta, bytes)| codec.decode_poi(pos, &meta, &bytes))
-                                    .transpose()?
-                                    .flatten())
+                                    .transpose()
                             })
                         });
                         tx.send(Done::Loaded(pos, chunk, (entities, poi)));
@@ -158,14 +159,20 @@ impl Chunks {
     }
 
     /// A finished load: the chunk (or a new one) goes into its holder with its stored entities.
+    /// What the codec upgraded from an older version is marked unsaved, so the next save
+    /// writes it once in the current version (Vanilla saves every upgraded record).
     pub(super) fn apply_loaded(
         &mut self,
         pos: ChunkPos,
-        result: io::Result<Option<Box<ProtoChunk>>>,
+        result: io::Result<Option<Decoded<Box<ProtoChunk>>>>,
         (entities, poi): LoadedRecords,
     ) {
+        let mut upgraded = false;
         let mut chunk = match result {
-            Ok(Some(chunk)) => *chunk,
+            Ok(Some(chunk)) => {
+                upgraded = chunk.upgraded;
+                *chunk.value
+            }
             Ok(None) => self.slots.generator.new_chunk(pos),
             Err(e) => {
                 log::error!(
@@ -177,9 +184,11 @@ impl Chunks {
                 self.slots.generator.new_chunk(pos)
             }
         };
+        let mut entities_upgraded = false;
         let entities_stored = match entities {
             Ok(Some(entities)) => {
-                chunk.entities = entities;
+                entities_upgraded = entities.upgraded;
+                chunk.entities = entities.value;
                 true
             }
             Ok(None) => false,
@@ -193,8 +202,13 @@ impl Chunks {
                 false
             }
         };
+        let mut poi_upgraded = false;
         match poi {
-            Ok(poi) => chunk.poi = poi,
+            Ok(poi) => {
+                let poi = poi.unwrap_or_default();
+                poi_upgraded = poi.upgraded;
+                chunk.poi = poi.value;
+            }
             Err(e) => log::error!(
                 "Couldn't load the POI of chunk {}, {} in {}: {e}",
                 pos.x,
@@ -202,7 +216,7 @@ impl Chunks {
                 self.info.dimension
             ),
         }
-        let mut dirty = chunk.status == ChunkStatus::Empty;
+        let mut dirty = upgraded || chunk.status == ChunkStatus::Empty;
         // Stored light that is not trusted is computed again (Vanilla: `isLightOn`): the
         // chunk runs the light steps again, the holder keeps its stored status.
         let mut relit_from = None;
@@ -227,6 +241,12 @@ impl Chunks {
             holder.retrogen = retrogen;
             if dirty {
                 holder.touch(pos, &mut self.changed);
+            }
+            if entities_upgraded {
+                holder.touch_entities(pos, &mut self.changed);
+            }
+            if poi_upgraded {
+                holder.touch_poi(pos, &mut self.changed);
             }
             if lit {
                 self.restore_kept_light(pos);

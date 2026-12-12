@@ -37,8 +37,8 @@ use std::time::{Duration, Instant};
 use soulshale_base::{BlockPos, ChunkPos};
 use soulshale_chunk::light::ChunkLight;
 use soulshale_chunk::slots::{
-    ChunkCodec, ChunkGenerator, ChunkStatus, LightEngine, Neighbours, ProtoChunk, RecordMeta,
-    WorldInfo,
+    ChunkCodec, ChunkGenerator, ChunkStatus, Decoded, LightEngine, Neighbours, ProtoChunk,
+    RecordMeta, WorldInfo,
 };
 use soulshale_server::{Compute, ComputePool};
 use soulshale_world::chunks::{ChunkSettings, ChunkSlots, Chunks, Executor, FULL_LEVEL};
@@ -156,7 +156,7 @@ impl ChunkCodec for TimedCodec {
         pos: ChunkPos,
         meta: &RecordMeta,
         bytes: &[u8],
-    ) -> std::io::Result<ProtoChunk> {
+    ) -> std::io::Result<Decoded<ProtoChunk>> {
         let start = thread_cpu_ns();
         let chunk = self.0.decode(pos, meta, bytes);
         self.1.record(LOAD, start);

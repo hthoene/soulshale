@@ -313,11 +313,44 @@ pub trait ChunkStoreProvider: Send + Sync {
     fn create(&self, world: &WorldInfo, dimension: DimensionId) -> io::Result<Arc<dyn ChunkStore>>;
 }
 
+/// What a [`ChunkCodec`] decoded from a record.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Decoded<T> {
+    /// The decoded data, in the current version.
+    pub value: T,
+    /// The record was stored in an older version and upgraded while it was decoded: its owner
+    /// saves it again in the current version, once (Vanilla writes every record it upgraded).
+    pub upgraded: bool,
+}
+
+impl<T> Decoded<T> {
+    /// Data decoded from a record of the current version.
+    pub const fn current(value: T) -> Self {
+        Decoded {
+            value,
+            upgraded: false,
+        }
+    }
+
+    /// The same record with its data mapped.
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Decoded<U> {
+        Decoded {
+            value: f(self.value),
+            upgraded: self.upgraded,
+        }
+    }
+}
+
 /// Turns chunk records into chunks and back (one per world format). Runs on the compute pool;
-/// version upgrades live here.
+/// version upgrades live here: a decoded record says whether it was upgraded ([`Decoded`]).
 pub trait ChunkCodec: Send + Sync {
     /// Decodes a chunk record.
-    fn decode(&self, pos: ChunkPos, meta: &RecordMeta, bytes: &[u8]) -> io::Result<ProtoChunk>;
+    fn decode(
+        &self,
+        pos: ChunkPos,
+        meta: &RecordMeta,
+        bytes: &[u8],
+    ) -> io::Result<Decoded<ProtoChunk>>;
 
     /// Encodes a chunk into a record.
     fn encode(&self, chunk: &ProtoChunk) -> io::Result<(RecordMeta, Arc<[u8]>)>;
@@ -329,8 +362,8 @@ pub trait ChunkCodec: Send + Sync {
         _pos: ChunkPos,
         _meta: &RecordMeta,
         _bytes: &[u8],
-    ) -> io::Result<Vec<Arc<[u8]>>> {
-        Ok(Vec::new())
+    ) -> io::Result<Decoded<Vec<Arc<[u8]>>>> {
+        Ok(Decoded::current(Vec::new()))
     }
 
     /// Encodes the entities of a chunk ([`ProtoChunk::entities`]) into a record. Default: the
@@ -349,8 +382,8 @@ pub trait ChunkCodec: Send + Sync {
         _pos: ChunkPos,
         _meta: &RecordMeta,
         _bytes: &[u8],
-    ) -> io::Result<Option<Arc<[u8]>>> {
-        Ok(None)
+    ) -> io::Result<Decoded<Option<Arc<[u8]>>>> {
+        Ok(Decoded::current(None))
     }
 
     /// Encodes the POI of a chunk ([`ProtoChunk::poi`], which is `Some`) into a record.
@@ -434,7 +467,7 @@ impl ChunkStore for MemoryStore {
 pub struct NullCodec;
 
 impl ChunkCodec for NullCodec {
-    fn decode(&self, pos: ChunkPos, _: &RecordMeta, _: &[u8]) -> io::Result<ProtoChunk> {
+    fn decode(&self, pos: ChunkPos, _: &RecordMeta, _: &[u8]) -> io::Result<Decoded<ProtoChunk>> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             format!("chunk {pos:?}: no codec"),

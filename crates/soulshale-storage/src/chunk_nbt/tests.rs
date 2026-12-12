@@ -159,7 +159,7 @@ fn vanilla_chunks_encode_back_the_same() {
     let chunks = golden();
     let codec = codec(&chunks);
     for (pos, bytes, root) in &chunks {
-        let chunk = codec.read_bytes(*pos, bytes).unwrap();
+        let chunk = codec.read_bytes(*pos, bytes).unwrap().value;
         let full = chunk.status == ChunkStatus::Full;
         if full {
             // Heightmaps are taken from the file: priming with the test's empty block facts
@@ -183,7 +183,7 @@ fn vanilla_chunks_encode_back_the_same() {
         );
         assert!(diffs.is_empty(), "{pos:?}: {diffs:#?}");
     }
-    let zero_light = codec.read_bytes(chunks[1].0, &chunks[1].1).unwrap();
+    let zero_light = codec.read_bytes(chunks[1].0, &chunks[1].1).unwrap().value;
     assert!(
         zero_light
             .chunk
@@ -202,7 +202,7 @@ fn chunks_of_26_3_keep_noise_biomes_until_zoomed() {
     let chunks = golden_26_3();
     let codec = codec(&chunks);
     for (pos, bytes, root) in &chunks {
-        let chunk = codec.read_bytes(*pos, bytes).unwrap();
+        let chunk = codec.read_bytes(*pos, bytes).unwrap().value;
         assert!(chunk.biome_retrogen, "{pos:?}");
         let written = codec.write(&chunk).unwrap();
         assert_eq!(
@@ -235,8 +235,8 @@ fn biome_retrogen_reads_noise_biomes_of_zoomed_neighbours() {
     let chunks = golden_26_3();
     let codec = codec(&chunks);
     let (pos, bytes, _) = &chunks[0];
-    let center = codec.read_bytes(*pos, bytes).unwrap();
-    let mut waiting = codec.read_bytes(chunks[1].0, &chunks[1].1).unwrap();
+    let center = codec.read_bytes(*pos, bytes).unwrap().value;
+    let mut waiting = codec.read_bytes(chunks[1].0, &chunks[1].1).unwrap().value;
     waiting.pos = ChunkPos::new(pos.x, pos.z + 1);
     let seed = obfuscate_seed(372);
     let zoom = |neighbour: &ProtoChunk| {
@@ -389,7 +389,7 @@ fn real_world_poi_round_trip() {
                 let compression = crate::Compression::from_id(record[0]).unwrap();
                 let nbt = compression.decompress(&record[1..]).unwrap();
                 let mut original = crate::read_root(pos, &nbt).unwrap();
-                let bytes = read_poi(pos, original.clone()).unwrap();
+                let bytes = read_poi(pos, original.clone()).unwrap().value;
                 let mut again = write_poi(pos, &bytes).unwrap();
                 original.remove("DataVersion");
                 again.remove("DataVersion");

@@ -18,7 +18,7 @@ use crate::facts::{BiomeId, BlockStateId};
 use crate::light::ChunkLight;
 
 pub use crate::store::{
-    ChunkCodec, ChunkStore, ChunkStoreProvider, Completion, CompletionTarget, DimensionId,
+    ChunkCodec, ChunkStore, ChunkStoreProvider, Completion, CompletionTarget, Decoded, DimensionId,
     InboxWaker, MemoryStore, NullCodec, NullStore, Priority, RecordKey, RecordMeta, RoundView,
     StoreOp, StoreResult, Stream, Token,
 };
