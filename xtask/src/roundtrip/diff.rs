@@ -662,6 +662,9 @@ pub(super) fn diff_worlds(a: &Path, b: &Path) -> Result<Groups> {
             d.tag(Some(&load_dat(pa)?), Some(&load_dat(pb)?), rel, &norm);
         } else if has_extension(rel, "json") {
             d.tag(Some(&load_json(pa)?), Some(&load_json(pb)?), rel, &norm);
+        } else if std::fs::read(pa).ok() != std::fs::read(pb).ok() {
+            // Files of other kinds (of mods, other servers) must stay as they are.
+            d.add(rel, &norm, "bytes", String::new());
         }
     }
     Ok(d.groups)

@@ -130,6 +130,24 @@ impl Tag {
             _ => None,
         }
     }
+
+    /// Any numeric value as `f64` (Java's `Number.doubleValue`).
+    #[allow(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        reason = "numeric tags widen like Java's `doubleValue`, as documented"
+    )]
+    pub fn as_f64(&self) -> Option<f64> {
+        match *self {
+            Self::Byte(v) => Some(f64::from(v)),
+            Self::Short(v) => Some(f64::from(v)),
+            Self::Int(v) => Some(f64::from(v)),
+            Self::Long(v) => Some(v as f64),
+            Self::Float(v) => Some(f64::from(v)),
+            Self::Double(v) => Some(v),
+            _ => None,
+        }
+    }
 }
 
 macro_rules! from_impl {
@@ -270,6 +288,16 @@ impl Compound {
     /// Entries in insertion order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &Tag)> {
         self.0.iter().map(|(n, v)| (n.as_str(), v))
+    }
+
+    /// Entries in insertion order, the values mutable.
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (&str, &mut Tag)> {
+        self.0.iter_mut().map(|(n, v)| (n.as_str(), v))
+    }
+
+    /// Entries in insertion order, by value.
+    pub fn into_entries(self) -> impl Iterator<Item = (String, Tag)> {
+        self.0.into_iter()
     }
 
     /// The wrapped value if this compound is the `{"": value}` wrapper of a heterogeneous list

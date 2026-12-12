@@ -18,9 +18,10 @@
 //! Structure templates of data packs are upgraded from 1.16.1 on ([`upgrade_structure_template`];
 //! the fixes before 1.20 that only templates need are in `legacy`).
 //!
-//! Not covered here: `level.dat`, saved data (raids, scoreboard, tickets, map data), options,
-//! advancements, stats and the file layout fixes of 26.1 (moved by [`crate::import`]). Fixes
-//! that only change types and no data (new entities like 26.4's frostbite) have no step here.
+//! `level.dat` ([`upgrade_level`]) and saved data ([`upgrade_saved_data`]) have their own fixes;
+//! the file layout fixes of 26.1 that move them are in [`crate::world_fix`]. Not covered:
+//! options, advancements and stats. Fixes that only change types and no data (new entities like
+//! 26.4's frostbite) have no step here.
 
 #![allow(
     clippy::inconsistent_digit_grouping,
@@ -31,7 +32,9 @@ mod block_entity;
 mod entity;
 mod item;
 mod legacy;
+mod level;
 mod noise_biomes;
+mod saved_data;
 mod tables;
 mod text;
 
@@ -41,6 +44,8 @@ use soulshale_data::version::DATA_VERSION;
 use soulshale_nbt::{Compound, List, Tag};
 
 pub use entity::upgrade_player;
+pub use level::upgrade_level;
+pub use saved_data::upgrade_saved_data;
 
 /// Oldest data version upgraded: 1.20 (3463). Chunks of older versions are refused.
 pub const OLDEST_DATA_VERSION: i32 = 3463;

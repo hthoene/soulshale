@@ -15,7 +15,8 @@
 //! - [`writer`] writes small files in the background, [`files`] makes every write atomic.
 //! - [`backup`] archives a running world; [`trim`] removes barely visited chunks with an undo
 //!   store.
-//! - [`import`] moves older Vanilla and Spigot/Paper layouts into the 26.x layout.
+//! - [`world_fix`] upgrades the files of worlds saved before 26.1 (and the nether and end
+//!   folders of Spigot and Paper before 26.1) like Vanilla's file fixer.
 //! - [`layout`] places dimensions in Vanilla's or Spigot's folder layout.
 //!
 //! Stored files are untrusted input: decompression and NBT reads run under the file budgets
@@ -31,7 +32,6 @@ pub mod datafix;
 pub mod entities;
 pub mod files;
 pub mod format;
-pub mod import;
 pub mod layout;
 pub mod level_dat;
 pub mod own_codec;
@@ -43,6 +43,7 @@ pub mod trim;
 pub mod unreadable;
 pub mod upgrade;
 pub mod vwr;
+pub mod world_fix;
 pub mod writer;
 
 use std::io;

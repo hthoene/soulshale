@@ -2814,6 +2814,7 @@ dependencies = [
  "sha2",
  "soulshale-config",
  "soulshale-datagen",
+ "soulshale-nbt",
  "toml",
  "ureq",
  "zip",

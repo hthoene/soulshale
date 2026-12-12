@@ -83,7 +83,13 @@ const BLOCK_PALETTE: u8 = 0;
 const BIOME_PALETTE: u8 = 1;
 
 /// Decoded palette entries of one chunk by kind and payload bytes.
-type PaletteCache<'b> = FxHashMap<(u8, &'b [u8]), u16>;
+/// Palette entries already decoded in this chunk, and the unknown block names met (logged once
+/// the chunk is known to be read in its stored version, not before an upgrade).
+#[derive(Default)]
+struct PaletteCache<'b> {
+    ids: FxHashMap<(u8, &'b [u8]), u16>,
+    unknown_blocks: Vec<String>,
+}
 
 /// Where [`Codec::read_sections`] puts what it decodes besides light and unknown tags.
 struct SectionsOut<'a> {
@@ -307,7 +313,7 @@ impl Codec {
             bytes: Vec::new(),
             count: 0,
         };
-        let mut cache = FxHashMap::default();
+        let mut cache = PaletteCache::default();
 
         c.named_root()?;
         loop {
@@ -385,6 +391,9 @@ impl Codec {
         }
         if upgrade && crate::datafix::is_old(version) {
             return Err(ReadError::Old);
+        }
+        for name in &cache.unknown_blocks {
+            log::warn!("Unknown block {name:?} replaced by air");
         }
         if let Some(e) = section_error {
             return Err(e.into());
@@ -597,15 +606,18 @@ impl Codec {
                     let mut ids = Vec::with_capacity(n.min(4096));
                     for _ in 0..n {
                         let raw = c.skip(element)?;
-                        let id = if let Some(&id) = cache.get(&(kind, raw)) {
+                        let id = if let Some(&id) = cache.ids.get(&(kind, raw)) {
                             id
                         } else {
                             let id = if kind == BLOCK_PALETTE {
-                                self.block_state(element, raw)?
+                                Self::block_state(element, raw)?.unwrap_or_else(|name| {
+                                    cache.unknown_blocks.push(name);
+                                    self.info.air
+                                })
                             } else {
                                 self.biome(element, raw)?
                             };
-                            cache.insert((kind, raw), id);
+                            cache.ids.insert((kind, raw), id);
                             id
                         };
                         ids.push(id);
@@ -627,8 +639,9 @@ impl Codec {
     }
 
     /// A block palette entry from its payload: a block name (its default state, also wrapped
-    /// as `{"": name}`) or `{id|Name, properties|Properties}`.
-    fn block_state(&self, element: TagType, raw: &[u8]) -> soulshale_nbt::Result<u16> {
+    /// as `{"": name}`) or `{id|Name, properties|Properties}`; `Err` with the name of an
+    /// unknown block.
+    fn block_state(element: TagType, raw: &[u8]) -> soulshale_nbt::Result<Result<u16, String>> {
         let mut budget = Budget::file();
         let mut c = Cursor::new(raw, &mut budget);
         let mut name = None;
@@ -671,8 +684,7 @@ impl Codec {
         }
         let name = name.or(old_name).unwrap_or_default();
         let Some(block) = BlockId::by_name(&name) else {
-            log::warn!("Unknown block {name:?} replaced by air");
-            return Ok(self.info.air);
+            return Ok(Err(name.into_owned()));
         };
         let mut state = block.default_state();
         for (key, value) in &properties {
@@ -680,7 +692,7 @@ impl Codec {
                 state = with;
             }
         }
-        Ok(state.0)
+        Ok(Ok(state.0))
     }
 
     /// A biome palette entry from its payload; unknown biomes become the default biome.

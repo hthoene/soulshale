@@ -1,6 +1,9 @@
 # The commands that fill the round-trip test world (cargo xtask roundtrip, #476), sent over RCON
 # one by one. ${PDC} and ${BPDC} become Bukkit PDC tags on Paper and Spigot (nothing else),
 # ${PLAYER} the joining test player. The commands after [player] run once the player is online.
+# Saved data: game rules, weather, clocks, world border, spawn, chunk tickets, scoreboard and
+# teams, command storage, boss bars, stopwatches, random sequences, a map (the shipwreck map's
+# exploration map), the dragon fight and the wandering trader.
 tick freeze
 forceload add 0 0 47 47
 fill 0 199 0 47 199 47 stone
@@ -210,6 +213,9 @@ bossbar set test:b color red
 bossbar set test:b max 50
 bossbar set test:b value 20
 stopwatch create test:w
+random value 1..6 test:seq
+setblock 30 200 14 barrel
+loot insert 30 200 14 loot minecraft:chests/shipwreck_map
 execute in minecraft:the_end run summon minecraft:zombie 3 70 3 {NoAI:1b,PersistenceRequired:1b,Silent:1b,CustomName:"EndZed"}
 [player]
 tp ${PLAYER} 2.5 200 2.5 45 10
