@@ -459,13 +459,14 @@ impl Encoder<'_> {
                 continue;
             }
             let mut nbt = Vec::new();
+            // An empty update tag goes out as no tag at all (`BlockEntityInfo.create`).
             match soulshale_game::level::block_entity::update_tag(entity, state) {
-                Some(tag) => {
+                Some(tag) if !tag.is_empty() => {
                     if soulshale_nbt::write::write_network_compound(&tag, &mut nbt).is_err() {
                         nbt = vec![0];
                     }
                 }
-                None => nbt.push(0),
+                _ => nbt.push(0),
             }
             tags.push((bpos, u32::from(kind), nbt));
         }
