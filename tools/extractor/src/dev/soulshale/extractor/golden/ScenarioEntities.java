@@ -60,6 +60,8 @@ final class ScenarioEntities {
   boolean loadingPlayers;
   /** Frames hold the players' food and hands ({@code "player_state": true}). */
   boolean playerState;
+  /** Frames hold the client players' own random ({@code "player_rng": true}). */
+  boolean playerRng;
   /**
    * The harness sends {@code client_tick_end} after each tick ({@code "client_tick_end"}, default
    * true; session replays have the recorded ones among their packets).
@@ -1212,6 +1214,9 @@ final class ScenarioEntities {
           .append(',')
           .append(Float.floatToRawIntBits(client.getFoodData().getSaturationLevel()))
           .append(']');
+      if (playerRng) {
+        sb.append(",\"prng\":").append(state(client.getRandom()));
+      }
     }
     if (playerState && e instanceof Player player) {
       sb.append(",\"food\":[")

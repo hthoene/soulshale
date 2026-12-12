@@ -103,15 +103,42 @@ pub(super) fn player_gravity(entity: &EntityMut<'_>, player: &PlayerData) -> f64
     player.survival.effects.effective_gravity(gravity, falling)
 }
 
+/// `getOnPos(offset)` of the player at `pos`, from its supporting block.
+pub(super) fn on_pos(env: &Env<'_>, player: &PlayerData, pos: Vec3, offset: f32) -> BlockPos {
+    let blocks = MoveBlocks(env.blocks, env.border);
+    player.survival.supporting.on_pos(&blocks, pos, offset)
+}
+
 /// `getBlockPosBelowThatAffectsMyMovement`.
-pub(super) fn pos_below_affecting_movement(pos: Vec3) -> BlockPos {
-    block_pos(Vec3::new(pos.x, pos.y - f64::from(0.500_001_f32), pos.z))
+pub(super) fn pos_below_affecting_movement(
+    env: &Env<'_>,
+    player: &PlayerData,
+    pos: Vec3,
+) -> BlockPos {
+    on_pos(env, player, pos, 0.500_001)
+}
+
+/// `checkSupportingBlock(onGround, movement)` of the player with its feet at `at`.
+pub(super) fn check_supporting(
+    entity: &EntityMut<'_>,
+    player: &mut PlayerData,
+    env: &Env<'_>,
+    on_ground: bool,
+    at: Vec3,
+    movement: Option<Vec3>,
+) {
+    let aabb = entity.as_ref().dims().bounding_box(at);
+    let blocks = MoveBlocks(env.blocks, env.border);
+    player
+        .survival
+        .supporting
+        .check(&blocks, on_ground, &aabb, at, movement);
 }
 
 fn travel_in_air(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mut Env<'_>) {
     let pos = entity.as_ref().pos();
     let on_ground = entity.as_ref().flags().contains(EntityFlags::ON_GROUND);
-    let below = pos_below_affecting_movement(pos);
+    let below = pos_below_affecting_movement(env, player, pos);
     let below_state = env.blocks.block_state(below);
     let block_friction = match below_state {
         Some(state) if on_ground => state.block().info().friction,
@@ -292,6 +319,8 @@ fn simulate_move(
         vertical = delta.y != movement.y;
         on_ground = vertical && delta.y < 0.0;
         entity.set_flags(EntityFlags::ON_GROUND, on_ground);
+        let at = entity.as_ref().pos();
+        check_supporting(entity, player, env, on_ground, at, Some(movement));
     }
     // `isLocalInstanceAuthoritative` is false for players on the server: their fall damage
     // comes with their movement packets only.
@@ -310,11 +339,7 @@ fn simulate_move(
         if vertical {
             let gravity = player_gravity(entity, player);
             let below = entity.as_ref().pos();
-            let effect_state = env.blocks.block_state(BlockPos::new(
-                soulshale_base::math::floor(below.x),
-                soulshale_base::math::floor(below.y - 0.2),
-                soulshale_base::math::floor(below.z),
-            ));
+            let effect_state = env.blocks.block_state(on_pos(env, player, below, 0.2));
             let restitution = match effect_state {
                 Some(state)
                     if delta.y < 0.0
@@ -360,9 +385,11 @@ fn simulate_move(
             accepted: true,
             sprinting: false,
             y_rot: entity.as_ref().rot().y_rot,
+            vertical: None,
         };
         let flying = player.survival.flying;
-        movement_emission(entity, player, env, mv, !flying);
+        let support = player.survival.supporting;
+        movement_emission(entity, player, env, mv, support, !flying);
     }
     // `getBlockSpeedFactor`.
     let here = env
@@ -371,7 +398,7 @@ fn simulate_move(
         .map_or(1.0, |s| s.block().info().speed_factor);
     let factor = if here == 1.0 {
         env.blocks
-            .block_state(pos_below_affecting_movement(to))
+            .block_state(pos_below_affecting_movement(env, player, to))
             .map_or(1.0, |s| s.block().info().speed_factor)
     } else {
         here

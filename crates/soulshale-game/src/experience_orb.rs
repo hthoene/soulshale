@@ -62,6 +62,9 @@ pub struct ExperienceOrbData {
     pub fresh: bool,
     /// `stuckSpeedMultiplier`: cobweb or powder snow slow the next move.
     pub stuck: Vec3,
+    /// `mainSupportingBlockPos` (not saved): friction, speed factor and `stepOn` look at its
+    /// column.
+    pub supporting: crate::mob::supporting::SupportingBlock,
 }
 
 impl ExperienceOrbData {
@@ -80,6 +83,7 @@ impl ExperienceOrbData {
             fluid_tracked: false,
             fresh: false,
             stuck: Vec3::ZERO,
+            supporting: crate::mob::supporting::SupportingBlock::default(),
         }
     }
 }
@@ -434,7 +438,14 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     } else {
         v
     };
-    let (new_pos, below) = move_and_collide(level, id, pos, aabb, delta, &mut v);
+    let mut support = data.supporting;
+    let (new_pos, below) = move_and_collide(
+        level,
+        id,
+        (pos, aabb, delta),
+        (&mut support, fall_speed != 0.0),
+        &mut v,
+    );
     let mut fall_distance = data.fall_distance;
     let on_ground = if fall_speed == 0.0 {
         level
@@ -446,11 +457,7 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
         below
     };
     // `applyEffectsFromBlocks`: `stepOn` of the block below (`getOnPosLegacy`).
-    let on = BlockPos::new(
-        floor(new_pos.x),
-        floor(new_pos.y - f64::from(0.2_f32)),
-        floor(new_pos.z),
-    );
+    let on = support.on_pos(&level.view(), new_pos, 0.2);
     let on_block = level.block(on).block();
     if on_ground && on_block == soulshale_data::block::ids::SLIME_BLOCK {
         v = crate::block::contact::slime_step_on(v);
@@ -497,10 +504,12 @@ pub fn tick_entity(level: &mut Level, id: EntityId) {
     if !burn_effects(level, id, new_pos, fire, lava, extinguish) {
         return;
     }
-    v = air_drag_and_friction(level, new_pos, below, fall_speed, v);
+    let under = support.on_pos(&level.view(), new_pos, 0.999_999);
+    v = air_drag_and_friction(level, under, below, fall_speed, v);
     let Some(d) = level.entities.experience_orb_mut(id) else {
         return;
     };
+    d.supporting = support;
     d.age = d.age.saturating_add(1);
     d.fall_distance = fall_distance;
     if let Some(m) = stuck {
@@ -654,12 +663,13 @@ fn move_out_of_blocks(
 /// `Entity.move` of `delta`: the collided move, the velocity after the collisions and the
 /// block speed factor; `(new_pos, below)`.
 #[inline]
+/// `support`: `setOnGroundWithMovement` checks the supporting block (the orb's moves keep the
+/// ground state without a vertical motion).
 fn move_and_collide(
     level: &Level,
     id: EntityId,
-    pos: Vec3,
-    aabb: Aabb,
-    delta: Vec3,
+    (pos, aabb, delta): (Vec3, Aabb, Vec3),
+    (support, check): (&mut crate::mob::supporting::SupportingBlock, bool),
     v: &mut Vec3,
 ) -> (Vec3, bool) {
     let solid = crate::block::falling::solid_boxes(level, id, aabb, delta);
@@ -675,6 +685,10 @@ fn move_and_collide(
     let hit_z = (delta.z - movement.z).abs() >= 1.0e-5;
     let hit_y = delta.y != movement.y;
     let below = hit_y && delta.y < 0.0;
+    if check {
+        let moved_box = aabb.offset(new_pos.x - pos.x, new_pos.y - pos.y, new_pos.z - pos.z);
+        support.check(&level.view(), below, &moved_box, new_pos, Some(movement));
+    }
     // `restituteMovementAfterCollisions` without bounciness: `-v * 0.0` keeps the sign bit.
     if hit_x {
         v.x = -v.x * 0.0;
@@ -692,7 +706,7 @@ fn move_and_collide(
     let factor = f64::from(crate::item_entity::block_speed_factor(
         &level.view(),
         new_pos,
-        None,
+        support.pos,
         0.999_999,
     ));
     *v = Vec3::new(v.x * factor, v.y, v.z * factor);
@@ -801,7 +815,7 @@ fn walk_inside(level: &Level, id: EntityId, pos: Vec3, new_pos: Vec3) -> InsideW
 #[inline]
 fn air_drag_and_friction(
     level: &Level,
-    new_pos: Vec3,
+    under: BlockPos,
     below: bool,
     fall_speed: f64,
     v: Vec3,
@@ -809,11 +823,6 @@ fn air_drag_and_friction(
     // `getAirDrag()` (0.98F) times the block friction, in float.
     let mut friction: f32 = 0.98;
     if below {
-        let under = BlockPos::new(
-            floor(new_pos.x),
-            floor(new_pos.y - 0.999_999),
-            floor(new_pos.z),
-        );
         friction *= level.block(under).block().info().friction;
     }
     let friction = f64::from(friction);

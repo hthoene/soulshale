@@ -100,7 +100,8 @@ pub use moves::{apply_moves, fall_damage, fall_damage_with, on_move, shelf_mushr
 mod travel;
 pub use travel::lift_player;
 use travel::{
-    MoveBlocks, knockback_resistance, player_gravity, pos_below_affecting_movement, simulate_travel,
+    MoveBlocks, check_supporting, knockback_resistance, player_gravity,
+    pos_below_affecting_movement, simulate_travel,
 };
 
 pub mod entity_event {
@@ -508,6 +509,10 @@ pub struct Survival {
     /// ([`do_tick_ai`]): Vanilla pushes and touches the entities from there, then
     /// `tickPlayer` puts the player back where its client has it.
     pub server_step: Vec3,
+    /// `mainSupportingBlockPos` and `onGroundNoBlocks`: checked by every move that sets the
+    /// ground state (the client's moves, the server's own vertical moves), read by
+    /// `getOnPos` (step sounds, sprint particles, fall damage, friction).
+    pub supporting: crate::mob::supporting::SupportingBlock,
     /// A plugin decided at the last death whether the inventory stays (else the game rule at
     /// the respawn decides, as in Vanilla).
     pub keep_inventory_override: Option<bool>,
@@ -703,6 +708,21 @@ pub struct MoveRecord {
     /// The yaw before the packet turned the player: `jumpFromGround` comes before the move
     /// takes the packet's rotation, so a sprint jump pushes along the earlier look.
     pub y_rot: f32,
+    /// The server's collision move of a packet that moved vertically, which sets the ground
+    /// state before the client's (`Entity.move` → `setOnGroundWithMovement`).
+    pub vertical: Option<VerticalMove>,
+}
+
+/// `Entity.move(MoverType.PLAYER, delta)` of a move packet with a vertical part: where the
+/// collision took the player, the collided movement and `verticalCollisionBelow`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VerticalMove {
+    /// The position after the collision move.
+    pub to: Vec3,
+    /// The collided movement.
+    pub movement: Vec3,
+    /// `verticalCollisionBelow`: the move landed on something.
+    pub below: bool,
 }
 
 pub(crate) fn block_pos(v: Vec3) -> BlockPos {

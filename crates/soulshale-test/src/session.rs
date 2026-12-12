@@ -464,6 +464,8 @@ pub fn scenario_from(
         "region": region,
         "ticks": ticks,
         "client_tick_end": false,
+        // The players' own random: every sprint particle, sound and throw must draw alike.
+        "player_rng": true,
         "rules": settings.rules,
         "features": settings.features,
         "server": settings.server,
