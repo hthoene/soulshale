@@ -470,19 +470,12 @@ impl Movement {
         sink: &dyn PacketSink,
     ) {
         use soulshale_protocol::packets::play::clientbound::relative;
+        // An absolute value is added to an offset of 0 as well, which turns -0.0 into 0.0.
         let rel = |flag: i32, current: f64, value: f64| {
-            if relatives & flag != 0 {
-                current + value
-            } else {
-                value
-            }
+            (if relatives & flag != 0 { current } else { 0.0 }) + value
         };
         let rel_f = |flag: i32, current: f32, value: f32| {
-            if relatives & flag != 0 {
-                current + value
-            } else {
-                value
-            }
+            (if relatives & flag != 0 { current } else { 0.0 }) + value
         };
         // `teleportSetPosition`: `clearMovementThisTick`.
         self.path.clear();

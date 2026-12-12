@@ -498,6 +498,18 @@ impl GameWorld {
                 // `LivingEntity.tick`: `updatingUsingItem` after the base tick, before
                 // `aiStep`.
                 soulshale_game::player::using::tick(ents, env, id);
+                // `detectEquipmentUpdates` before `aiStep`: the attribute modifiers of the
+                // equipment change only here, as on the server.
+                if let Some((entity, data)) = ents.player_entity_mut(id) {
+                    let network_id = entity.as_ref().network_id().0;
+                    let changed = data.equipment_changes(None);
+                    if !changed.is_empty() || data.survival.equipment_dirty {
+                        let slots: Vec<u8> = changed.iter().map(|(slot, _)| *slot).collect();
+                        let _ = soulshale_game::effect::living::player_equipment_update(
+                            network_id, data, false, &slots,
+                        );
+                    }
+                }
                 survival_player::client_travel::server_step_solids(ents, id, &mut solids);
                 let result = {
                     let Some((mut entity, data)) = ents.player_entity_mut(id) else {

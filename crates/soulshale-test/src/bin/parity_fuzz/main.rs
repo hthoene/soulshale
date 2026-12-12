@@ -61,8 +61,8 @@
 //! replayed at all (`bedrock-only`), the text of the others names them.
 //!
 //! The exit status gates the run (#1036): 0 when every scenario was compared and none diverged,
-//! 1 for divergences or Soulshale failures (0 with `--report-divergences`, for runs that only report
-//! them), 3 when a side did not run: a recorder JVM that does not start or dies (its last
+//! 1 for divergences or Soulshale failures (with `--report-divergences`, for runs that only report
+//! them, only for those not registered in `scenarios/divergences/`, see [`verdict`]), 3 when a side did not run: a recorder JVM that does not start or dies (its last
 //! standard error lines are in the message), an input that cannot be queued, a generated
 //! scenario Vanilla rejects, a scenario that does not finish in Soulshale within
 //! [`stall::SCENARIO_LIMIT`] (the run ends there), a replay whose players do not follow their
@@ -1181,14 +1181,7 @@ fn write_found(
     summary: &mut String,
 ) {
     for (sig, (name, mut json, outcome, seed)) in found {
-        let prefix = if name.starts_with("session_") {
-            "session"
-        } else if name.starts_with("fluid_") {
-            "fluid_fuzz"
-        } else {
-            "fuzz"
-        };
-        let file_name = format!("{prefix}_{}", slug(&sig));
+        let file_name = found_name(&name, &sig);
         if name.starts_with("fluid_") {
             let before = json["description"].as_str().unwrap_or_default().to_owned();
             json["description"] = Value::String(format!("{before} Shrunk: {sig}."));
@@ -1205,8 +1198,26 @@ fn write_found(
         let text = serde_json::to_string_pretty(&json).unwrap_or_default() + "\n";
         let path = found_dir.join(format!("{file_name}.json"));
         let _ = std::fs::write(&path, text);
-        let _ = writeln_summary(summary, &file_name, &name, &sig, &outcome);
+        let heading = if verdict::registered(&file_name) {
+            file_name
+        } else {
+            format!("{file_name} {}", verdict::UNREGISTERED)
+        };
+        let _ = writeln_summary(summary, &heading, &name, &sig, &outcome);
     }
+}
+
+/// The file name of a found divergence (`<out>/found/<name>.json`), also the name it is
+/// registered under in `scenarios/divergences/`.
+fn found_name(name: &str, sig: &str) -> String {
+    let prefix = if name.starts_with("session_") {
+        "session"
+    } else if name.starts_with("fluid_") {
+        "fluid_fuzz"
+    } else {
+        "fuzz"
+    };
+    format!("{prefix}_{}", slug(sig))
 }
 
 fn main() -> std::process::ExitCode {
@@ -1346,6 +1357,10 @@ fn main() -> std::process::ExitCode {
         args.stats.json(started.elapsed()).to_string() + "\n",
     );
     // The shrunk scenarios and the summary.
+    tally.unregistered = found
+        .iter()
+        .filter(|(sig, (name, ..))| !verdict::registered(&found_name(name, sig)))
+        .count() as u64;
     let (status, verdict) = verdict(
         &tally,
         args.stats.recorder_failures.load(Ordering::Relaxed),
@@ -1376,7 +1391,8 @@ fn summary_head(
     format!(
         "# Parity fuzz{}\n\n{ran} scenarios (seeds from {}, profiles {}), {} equal, {} \
          invalid (Vanilla rejected them), {} not recorded (recorder failed), {} not compared \
-         (the replay strays), {distinct} distinct divergences, {:.0} s.\n\n**{verdict}**\n\n",
+         (the replay strays), {distinct} distinct divergences, {:.0} s.\n\n{} {}\n\n\
+         **{verdict}**\n\n",
         if args.fluids.is_some() {
             " (fluids, #372)"
         } else {
@@ -1388,7 +1404,9 @@ fn summary_head(
         tally.invalid,
         tally.recorder_errors,
         tally.strays,
-        elapsed.as_secs_f64()
+        elapsed.as_secs_f64(),
+        verdict::UNREGISTERED_LINE,
+        tally.unregistered
     )
 }
 

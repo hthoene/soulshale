@@ -934,12 +934,13 @@ fn teleport_set_position(nbt: &mut soulshale_nbt::Compound, landing: &Landing) -
     let motion: Vec<f64> = nbt_doubles(nbt.get("Motion"));
     let rotation: Vec<f32> = nbt_floats(nbt.get("Rotation"));
     let old = |i: usize| rotation.get(i).copied().unwrap_or(0.0);
+    // An absolute value is added to an offset of 0 as well, which turns -0.0 into 0.0.
     let turn = |flag: i32, i: usize, value: f32| {
-        if landing.relatives & flag != 0 {
-            old(i) + value
+        (if landing.relatives & flag != 0 {
+            old(i)
         } else {
-            value
-        }
+            0.0
+        }) + value
     };
     let (y_rot, x_rot) = (
         turn(relative::Y_ROT, 0, landing.y_rot),
