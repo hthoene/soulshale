@@ -213,6 +213,30 @@ pub fn testserver(root: &Path, args: &[&str]) -> Result<()> {
     }
 }
 
+/// The pinned Minecraft version's server jar (data/vanilla/version.toml) as the provision
+/// scripts' `SOULSHALE_VANILLA_VERSION` and `SOULSHALE_VANILLA_SHA1`: the Vanilla servers there
+/// always speak the protocol of this checkout.
+fn vanilla_pin(root: &Path) -> Result<[String; 2]> {
+    let path = root.join("data/vanilla/version.toml");
+    let table: toml::Table = crate::read(&path)?
+        .parse()
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let field = |key: &str| {
+        table
+            .get(key)
+            .and_then(toml::Value::as_str)
+            .filter(|v| {
+                v.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))
+            })
+            .ok_or_else(|| format!("{}: no plain `{key}`", path.display()))
+    };
+    Ok([
+        format!("SOULSHALE_VANILLA_VERSION={}", field("id")?),
+        format!("SOULSHALE_VANILLA_SHA1={}", field("server_jar_sha1")?),
+    ])
+}
+
 /// `cargo xtask testserver [--host <host>] provision`: the host's provision script (with the
 /// disk guard and the name migration) over SSH.
 fn provision(root: &Path, host: &str) -> Result<()> {
@@ -266,6 +290,7 @@ fn provision(root: &Path, host: &str) -> Result<()> {
     let mut cmd = Command::new("ssh");
     cmd.arg(host)
         .arg(format!("SOULSHALE_TESTSERVER_ROLE={role}"))
+        .args(vanilla_pin(root)?)
         .args(recordings)
         .args(bench.then(|| {
             let on = if host == NIGHTLY_BENCH_HOST {

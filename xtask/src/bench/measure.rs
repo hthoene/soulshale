@@ -375,6 +375,53 @@ pub(super) fn fresh_start(
     Ok(started)
 }
 
+/// Before the first scenario: the jars of the Java reference servers among `servers` (Vanilla,
+/// Paper) must speak the bots' protocol, read from the jars without starting them. Fails the
+/// whole run when one does not: measured against an older Minecraft version, every scenario of
+/// that server would only end as unsupported. Keeps each jar's name, version and release
+/// channel for the published environment.
+pub(super) fn check_references(ctx: &mut Ctx, servers: &[&str]) -> Result<()> {
+    let expected = protocol(ctx.root)?;
+    let mut wrong = Vec::new();
+    for server in servers {
+        let (target, _) = target_of(server)?;
+        if !matches!(target, Target::Paper | Target::Vanilla) {
+            continue;
+        }
+        let jar = bench_json(&ctx.host, &["jar", target.name()]).map_err(|e| {
+            format!(
+                "{server}: cannot read its jar ({e}); provision the benchmark host: \
+                 `cargo xtask testserver --host <host> provision`"
+            )
+        })?;
+        let name = jar["jar"].as_str().unwrap_or("?").to_owned();
+        println!(
+            "{server}: {name}, Minecraft {}, protocol {}",
+            jar["version"].as_str().unwrap_or("?"),
+            jar["protocol"]
+        );
+        if jar["protocol"].as_i64() != Some(expected) {
+            wrong.push(format!(
+                "{server}: {name} speaks protocol {} (Minecraft {}), the bots speak {expected}",
+                jar["protocol"],
+                jar["version"].as_str().unwrap_or("?"),
+            ));
+        }
+        ctx.jars.insert((*server).to_owned(), jar);
+    }
+    if wrong.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "the comparison servers on {} do not match the pinned Minecraft version \
+         (data/vanilla/version.toml):\n- {}\nPin Paper with `cargo xtask bench pins` (Vanilla \
+         follows data/vanilla/version.toml), then provision the benchmark host \
+         (`cargo xtask testserver --host <host> provision`).",
+        ctx.host,
+        wrong.join("\n- ")
+    ))
+}
+
 fn startup(ctx: &mut Ctx, server: &str, target: Target, profile: Option<&str>) -> Result<Value> {
     let cold = fresh_start(ctx, server, target, profile)?;
     std::thread::sleep(Duration::from_secs(20));

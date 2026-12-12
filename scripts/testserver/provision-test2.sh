@@ -34,12 +34,15 @@
 #   deployed with `cargo xtask deploy --host soulshale-test2 --port <port>`.
 set -euo pipefail
 
-PAPER_VERSION=26.3
-PAPER_BUILD=262
-PAPER_SHA256=b2d24a0abe99f481b35504b119e35ac721013f59d9c670aa9a4d05814a81617b
+# Pinned by `cargo xtask bench pins` (the newest build of the pinned Minecraft version).
+PAPER_VERSION=26.4
+PAPER_BUILD=64
+PAPER_SHA256=0836f9303b8a4e5b251c6029965f81447105d6123247a9e53ed9c212a47a6bea
 PAPER_URL="https://fill-data.papermc.io/v1/objects/${PAPER_SHA256}/paper-${PAPER_VERSION}-${PAPER_BUILD}.jar"
-VANILLA_VERSION=26.4
-VANILLA_SHA1=33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c
+# The pinned Minecraft version (data/vanilla/version.toml), passed in by `cargo xtask testserver
+# provision`: the Vanilla server never lags behind the version the bots speak.
+VANILLA_VERSION=${SOULSHALE_VANILLA_VERSION:?run through cargo xtask testserver provision}
+VANILLA_SHA1=${SOULSHALE_VANILLA_SHA1:?run through cargo xtask testserver provision}
 
 # Writes stdin to $1 only when the content changed; prints the path when it did.
 write_if_changed() {
@@ -93,7 +96,8 @@ docker_apt_key() {
 # Downloads $2 to $1 unless present and checks it with `<tool>sum -c` ($3: tool, $4: hash).
 fetch() {
     local target=$1 url=$2 tool=$3 hash=$4
-    [ -f "$target" ] && return 0
+    # A present file counts only with the pinned hash (a pin that changed under the same name).
+    [ -f "$target" ] && echo "$hash  $target" | "${tool}sum" -c --quiet - > /dev/null 2>&1 && return 0
     curl -fsSL -o "$target.part" "$url"
     echo "$hash  $target.part" | "${tool}sum" -c -
     mv "$target.part" "$target"
