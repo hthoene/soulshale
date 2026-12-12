@@ -139,15 +139,11 @@ fn field(out: &mut String, f: &FieldLayout) {
         let (what, body) = match ty.as_str() {
             "*constTextOut" => (
                 "text: &crate::Text",
-                format!(
-                    "// SAFETY: a view of a record the host lent (`Lent`): its out record is valid.\n        unsafe {{ crate::event::set_text(self.raw.{name}, text) }};"
-                ),
+                format!("self.lent.set_text(self.raw.{name}, text);"),
             ),
             "*constItemsOut" => (
                 "items: &[abi::ItemStack]",
-                format!(
-                    "// SAFETY: a view of a record the host lent (`Lent`): its out record is valid.\n        unsafe {{ crate::event::set_items(self.raw.{name}, items) }};"
-                ),
+                format!("self.lent.set_items(self.raw.{name}, items);"),
             ),
             _ => return,
         };
@@ -192,13 +188,13 @@ fn field(out: &mut String, f: &FieldLayout) {
         "Str" => {
             let _ = writeln!(
                 out,
-                "    pub fn {name}(&self) -> &'a str {{\n        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.\n        unsafe {{ crate::text::str(self.raw.{name}) }}\n    }}\n"
+                "    pub fn {name}(&self) -> &'a str {{\n        self.lent.str(self.raw.{name})\n    }}\n"
             );
         }
         "Bytes" => {
             let _ = writeln!(
                 out,
-                "    pub fn {name}(&self) -> &'a [u8] {{\n        // SAFETY: a view of a record the host lent (`Lent`): its bytes are valid for `'a`.\n        unsafe {{ self.raw.{name}.as_slice() }}\n    }}\n"
+                "    pub fn {name}(&self) -> &'a [u8] {{\n        self.lent.bytes(self.raw.{name})\n    }}\n"
             );
         }
         "ItemStack" => {
@@ -210,40 +206,57 @@ fn field(out: &mut String, f: &FieldLayout) {
         "Items<ItemStack>" => {
             let _ = writeln!(
                 out,
-                "    pub fn {name}(&self) -> Vec<crate::event::ItemRef<'a>> {{\n        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a`.\n        unsafe {{ self.raw.{name}.as_slice() }}.iter().map(|&h| crate::event::ItemRef::new(h)).collect()\n    }}\n"
+                "    pub fn {name}(&self) -> Vec<crate::event::ItemRef<'a>> {{\n        self.lent.items(self.raw.{name}).iter().map(|&h| crate::event::ItemRef::new(h)).collect()\n    }}\n"
             );
         }
         "Items<Str>" => {
             let _ = writeln!(
                 out,
-                "    pub fn {name}(&self) -> Vec<&'a str> {{\n        // SAFETY: a view of a record the host lent (`Lent`): its list and strings are valid for `'a`.\n        unsafe {{ crate::event::strs(self.raw.{name}) }}\n    }}\n"
+                "    pub fn {name}(&self) -> Vec<&'a str> {{\n        self.lent.strs(self.raw.{name})\n    }}\n"
             );
         }
         t if t.starts_with("Items<") => {
             let inner = element_ty(&t["Items<".len()..t.len() - 1]);
             let _ = writeln!(
                 out,
-                "    pub fn {name}(&self) -> &'a [{inner}] {{\n        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a`.\n        unsafe {{ self.raw.{name}.as_slice() }}\n    }}\n"
+                "    pub fn {name}(&self) -> &'a [{inner}] {{\n        self.lent.items(self.raw.{name})\n    }}\n"
             );
         }
         t if t.starts_with("ItemsMut<") => {
             let inner = element_ty(&t["ItemsMut<".len()..t.len() - 1]);
             let _ = writeln!(
                 out,
-                "    pub fn {name}(&mut self) -> &mut [{inner}] {{\n        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a` and only\n        // this view uses it.\n        unsafe {{ self.raw.{name}.as_mut_slice() }}\n    }}\n"
+                "    pub fn {name}(&mut self) -> &mut [{inner}] {{\n        self.lent.items_mut(self.raw.{name})\n    }}\n"
             );
         }
         other => panic!("no view for field {} of type {other}", f.name),
     }
 }
 
+/// Whether a field reads or writes through the record's pointers: its view keeps the
+/// record's `Lent` proof for it.
+fn borrows(f: &FieldLayout) -> bool {
+    let ty = f.ty.replace(' ', "");
+    matches!(
+        ty.as_str(),
+        "Str" | "Bytes" | "*constTextOut" | "*constItemsOut"
+    ) || ty.starts_with("Items<")
+        || ty.starts_with("ItemsMut<")
+}
+
 fn record(out: &mut String, s: &StructLayout, kinds: &[String]) {
+    let lent = s.fields.iter().any(borrows);
     doc(out, "", s.docs);
     let _ = writeln!(out, "///\n/// The record of {}.", kinds.join(", "));
     let _ = writeln!(
         out,
-        "#[derive(Debug)]\npub struct {0}<'a> {{\n    raw: &'a mut abi::events::{0},\n}}\n",
-        s.name
+        "#[derive(Debug)]\npub struct {0}<'a> {{\n    raw: &'a mut abi::events::{0},\n{1}}}\n",
+        s.name,
+        if lent {
+            "    lent: crate::event::Lent,\n"
+        } else {
+            ""
+        }
     );
     let _ = writeln!(
         out,
@@ -252,8 +265,10 @@ fn record(out: &mut String, s: &StructLayout, kinds: &[String]) {
     );
     let _ = writeln!(
         out,
-        "    fn wrap(raw: &'a mut abi::events::{}, _lent: crate::event::Lent) -> Self {{\n        Self {{ raw }}\n    }}\n",
-        s.name
+        "    fn wrap(raw: &'a mut abi::events::{}, {}: crate::event::Lent) -> Self {{\n        Self {{ {} }}\n    }}\n",
+        s.name,
+        if lent { "lent" } else { "_lent" },
+        if lent { "raw, lent" } else { "raw" }
     );
     let _ = writeln!(
         out,

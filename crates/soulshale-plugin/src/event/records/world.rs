@@ -253,13 +253,14 @@ impl<'a> PortalCreateEvent<'a> {
 #[derive(Debug)]
 pub struct WorldLoadEvent<'a> {
     raw: &'a mut abi::events::WorldLoadEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for WorldLoadEvent<'a> {
     type Raw = abi::events::WorldLoadEvent;
 
-    fn wrap(raw: &'a mut abi::events::WorldLoadEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::WorldLoadEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -284,14 +285,12 @@ impl<'a> WorldLoadEvent<'a> {
 
     ///  Its dimension key.
     pub fn dimension(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.dimension) }
+        self.lent.str(self.raw.dimension)
     }
 
     ///  Its folder.
     pub fn folder(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.folder) }
+        self.lent.str(self.raw.folder)
     }
 
     ///  Whether its chunks are saved (unloading).
@@ -306,13 +305,14 @@ impl<'a> WorldLoadEvent<'a> {
 #[derive(Debug)]
 pub struct OverloadEvent<'a> {
     raw: &'a mut abi::events::OverloadEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for OverloadEvent<'a> {
     type Raw = abi::events::OverloadEvent;
 
-    fn wrap(raw: &'a mut abi::events::OverloadEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::OverloadEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -352,8 +352,7 @@ impl<'a> OverloadEvent<'a> {
 
     ///  What the level sheds.
     pub fn sheds(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.sheds) }
+        self.lent.str(self.raw.sheds)
     }
 }
 
@@ -527,13 +526,14 @@ impl<'a> DifficultyEvent<'a> {
 #[derive(Debug)]
 pub struct GameRuleEvent<'a> {
     raw: &'a mut abi::events::GameRuleEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for GameRuleEvent<'a> {
     type Raw = abi::events::GameRuleEvent;
 
-    fn wrap(raw: &'a mut abi::events::GameRuleEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::GameRuleEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -563,20 +563,17 @@ impl<'a> GameRuleEvent<'a> {
 
     ///  The rule, e.g. `minecraft:keep_inventory`.
     pub fn rule(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.rule) }
+        self.lent.str(self.raw.rule)
     }
 
     ///  The new value as text.
     pub fn value(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.value) }
+        self.lent.str(self.raw.value)
     }
 
     ///  Replaces the value (plain text).
     pub fn set_value(&mut self, text: &crate::Text) {
-        // SAFETY: a view of a record the host lent (`Lent`): its out record is valid.
-        unsafe { crate::event::set_text(self.raw.value_out, text) };
+        self.lent.set_text(self.raw.value_out, text);
     }
 }
 
@@ -795,13 +792,14 @@ impl<'a> PregenEvent<'a> {
 #[derive(Debug)]
 pub struct ChunksSavedEvent<'a> {
     raw: &'a mut abi::events::ChunksSavedEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for ChunksSavedEvent<'a> {
     type Raw = abi::events::ChunksSavedEvent;
 
-    fn wrap(raw: &'a mut abi::events::ChunksSavedEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::ChunksSavedEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -828,8 +826,7 @@ impl<'a> ChunksSavedEvent<'a> {
     ///  `ChunkPos.toLong`). A capture (`chunks.capture`) taken in the handler reads
     ///  them at least as new as they were saved.
     pub fn chunks(&self) -> &'a [i64] {
-        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a`.
-        unsafe { self.raw.chunks.as_slice() }
+        self.lent.items(self.raw.chunks)
     }
 }
 
@@ -889,19 +886,126 @@ impl<'a> StructureGenerateEvent<'a> {
     }
 }
 
+///  `STRUCTURES_LOCATE`. Since 1.27.
+///
+/// The record of [`StructuresLocate`](super::super::StructuresLocate).
+#[derive(Debug)]
+pub struct StructuresLocateEvent<'a> {
+    raw: &'a mut abi::events::StructuresLocateEvent,
+    lent: crate::event::Lent,
+}
+
+impl<'a> Event<'a> for StructuresLocateEvent<'a> {
+    type Raw = abi::events::StructuresLocateEvent;
+
+    fn wrap(raw: &'a mut abi::events::StructuresLocateEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
+    }
+
+    fn header(&self) -> &abi::EventHeader {
+        &self.raw.header
+    }
+
+    fn header_mut(&mut self) -> &mut abi::EventHeader {
+        &mut self.raw.header
+    }
+}
+
+impl<'a> StructuresLocateEvent<'a> {
+    /// The record as the ABI passes it.
+    pub fn raw(&self) -> &abi::events::StructuresLocateEvent {
+        self.raw
+    }
+
+    ///  The world.
+    pub fn world(&self) -> abi::WorldHandle {
+        self.raw.world
+    }
+
+    ///  Where the search starts.
+    pub fn origin(&self) -> abi::BlockPos {
+        self.raw.origin
+    }
+
+    ///  The structures searched, e.g. `minecraft:stronghold`.
+    pub fn structures(&self) -> &'a [abi::Key] {
+        self.lent.items(self.raw.structures)
+    }
+
+    ///  Replaces the structures searched: their names separated by spaces (plain text;
+    ///  names of no structure of the world are left out).
+    pub fn set_structures(&mut self, text: &crate::Text) {
+        self.lent.set_text(self.raw.structures_out, text);
+    }
+
+    ///  How far to search, in chunks (in placement spacings for spread structures);
+    ///  changeable.
+    pub fn radius(&self) -> i32 {
+        self.raw.radius
+    }
+
+    /// Changes `radius`.
+    pub fn set_radius(&mut self, value: i32) {
+        self.raw.radius = value;
+    }
+
+    ///  Whether only structures no exploration map leads to yet are found (the one
+    ///  found is then marked as found); changeable.
+    pub fn find_unexplored(&self) -> bool {
+        self.raw.find_unexplored != 0
+    }
+
+    /// Changes `find_unexplored`.
+    pub fn set_find_unexplored(&mut self, value: bool) {
+        self.raw.find_unexplored = abi::Bool::from(value);
+    }
+
+    ///  Whether `result` and `result_structure` are the result: a handler that sets it
+    ///  ends the search with them, unless the event ends cancelled; changeable.
+    pub fn found(&self) -> bool {
+        self.raw.found != 0
+    }
+
+    /// Changes `found`.
+    pub fn set_found(&mut self, value: bool) {
+        self.raw.found = abi::Bool::from(value);
+    }
+
+    ///  The result's position; changeable.
+    pub fn result(&self) -> abi::BlockPos {
+        self.raw.result
+    }
+
+    /// Changes `result`.
+    pub fn set_result(&mut self, value: abi::BlockPos) {
+        self.raw.result = value;
+    }
+
+    ///  The result's structure; changeable. A result without a known key is left out.
+    pub fn result_structure(&self) -> abi::Key {
+        self.raw.result_structure
+    }
+
+    /// Changes `result_structure`.
+    pub fn set_result_structure(&mut self, value: abi::Key) {
+        self.raw.result_structure = value;
+    }
+}
+
 ///  `RAID_TRIGGER`, `RAID_SPAWN_WAVE`, `RAID_FINISH` and `RAID_STOP`.
 ///
 /// The record of [`RaidTrigger`](super::super::RaidTrigger), [`RaidSpawnWave`](super::super::RaidSpawnWave), [`RaidFinish`](super::super::RaidFinish), [`RaidStop`](super::super::RaidStop).
 #[derive(Debug)]
 pub struct RaidEvent<'a> {
     raw: &'a mut abi::events::RaidEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for RaidEvent<'a> {
     type Raw = abi::events::RaidEvent;
 
-    fn wrap(raw: &'a mut abi::events::RaidEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::RaidEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -946,8 +1050,7 @@ impl<'a> RaidEvent<'a> {
 
     ///  The wave's raiders (`RAID_SPAWN_WAVE`) or the heroes (`RAID_FINISH`).
     pub fn entities(&self) -> &'a [abi::Uuid] {
-        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a`.
-        unsafe { self.raw.entities.as_slice() }
+        self.lent.items(self.raw.entities)
     }
 
     ///  One of `raid_stop_reason` (`RAID_STOP`).
@@ -962,13 +1065,14 @@ impl<'a> RaidEvent<'a> {
 #[derive(Debug)]
 pub struct FormResponseEvent<'a> {
     raw: &'a mut abi::events::FormResponseEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for FormResponseEvent<'a> {
     type Raw = abi::events::FormResponseEvent;
 
-    fn wrap(raw: &'a mut abi::events::FormResponseEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::FormResponseEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -1003,8 +1107,7 @@ impl<'a> FormResponseEvent<'a> {
 
     ///  The client's answer as JSON text, as the Bedrock form protocol defines it.
     pub fn data(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.data) }
+        self.lent.str(self.raw.data)
     }
 }
 
@@ -1014,13 +1117,14 @@ impl<'a> FormResponseEvent<'a> {
 #[derive(Debug)]
 pub struct MaintenanceEvent<'a> {
     raw: &'a mut abi::events::MaintenanceEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for MaintenanceEvent<'a> {
     type Raw = abi::events::MaintenanceEvent;
 
-    fn wrap(raw: &'a mut abi::events::MaintenanceEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::MaintenanceEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -1045,8 +1149,7 @@ impl<'a> MaintenanceEvent<'a> {
 
     ///  The reason (plain text; empty for none).
     pub fn reason(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.reason) }
+        self.lent.str(self.raw.reason)
     }
 }
 
@@ -1056,13 +1159,14 @@ impl<'a> MaintenanceEvent<'a> {
 #[derive(Debug)]
 pub struct RestartEvent<'a> {
     raw: &'a mut abi::events::RestartEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for RestartEvent<'a> {
     type Raw = abi::events::RestartEvent;
 
-    fn wrap(raw: &'a mut abi::events::RestartEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::RestartEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -1087,8 +1191,7 @@ impl<'a> RestartEvent<'a> {
 
     ///  The reason (plain text; empty for none).
     pub fn reason(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.reason) }
+        self.lent.str(self.raw.reason)
     }
 }
 
@@ -1098,13 +1201,14 @@ impl<'a> RestartEvent<'a> {
 #[derive(Debug)]
 pub struct BackupEvent<'a> {
     raw: &'a mut abi::events::BackupEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for BackupEvent<'a> {
     type Raw = abi::events::BackupEvent;
 
-    fn wrap(raw: &'a mut abi::events::BackupEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::BackupEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -1124,8 +1228,7 @@ impl<'a> BackupEvent<'a> {
 
     ///  The archive (`SERVER_BACKUP_FINISH`); empty until then and when it failed.
     pub fn path(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.path) }
+        self.lent.str(self.raw.path)
     }
 
     ///  Whether the archive was written (`SERVER_BACKUP_FINISH`).
@@ -1140,13 +1243,14 @@ impl<'a> BackupEvent<'a> {
 #[derive(Debug)]
 pub struct CustomEvent<'a> {
     raw: &'a mut abi::events::CustomEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for CustomEvent<'a> {
     type Raw = abi::events::CustomEvent;
 
-    fn wrap(raw: &'a mut abi::events::CustomEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::CustomEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -1166,19 +1270,16 @@ impl<'a> CustomEvent<'a> {
 
     ///  The name the kind was registered with.
     pub fn name(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.name) }
+        self.lent.str(self.raw.name)
     }
 
     ///  The id of the plugin that fired it.
     pub fn source(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.source) }
+        self.lent.str(self.raw.source)
     }
 
     ///  The payload, in a format the plugins agree on.
     pub fn data(&self) -> &'a [u8] {
-        // SAFETY: a view of a record the host lent (`Lent`): its bytes are valid for `'a`.
-        unsafe { self.raw.data.as_slice() }
+        self.lent.bytes(self.raw.data)
     }
 }

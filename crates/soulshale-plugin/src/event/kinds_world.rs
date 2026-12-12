@@ -1164,6 +1164,20 @@ impl EventKind for StructureGenerate {
     type Event<'a> = StructureGenerateEvent<'a>;
 }
 
+///  Since 1.27. A structure search is about to run
+///  (`StructuresLocateEvent`; Paper's
+///  `StructuresLocateEvent`): `/locate structure`, exploration maps of loot and
+///  cartographers, eyes of ender, dolphins and `worlds.locate_structure`; cancellable:
+///  nothing is found. A handler may change what is searched or give the result. Runs
+///  on the world's owner, read-only.
+#[derive(Debug)]
+pub enum StructuresLocate {}
+
+impl EventKind for StructuresLocate {
+    const KIND: u32 = abi::events::event::STRUCTURES_LOCATE;
+    type Event<'a> = StructuresLocateEvent<'a>;
+}
+
 ///  Since 1.7. A raid is about to start (`RaidEvent`); cancellable.
 #[derive(Debug)]
 pub enum RaidTrigger {}

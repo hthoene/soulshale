@@ -13,13 +13,14 @@ use crate::event::Event;
 #[derive(Debug)]
 pub struct BlockDropEvent<'a> {
     raw: &'a mut abi::events::BlockDropEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for BlockDropEvent<'a> {
     type Raw = abi::events::BlockDropEvent;
 
-    fn wrap(raw: &'a mut abi::events::BlockDropEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::BlockDropEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -59,14 +60,12 @@ impl<'a> BlockDropEvent<'a> {
 
     ///  The drops.
     pub fn drops(&self) -> Vec<crate::event::ItemRef<'a>> {
-        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a`.
-        unsafe { self.raw.drops.as_slice() }.iter().map(|&h| crate::event::ItemRef::new(h)).collect()
+        self.lent.items(self.raw.drops).iter().map(|&h| crate::event::ItemRef::new(h)).collect()
     }
 
     ///  Replaces the drops.
     pub fn set_drops(&mut self, items: &[abi::ItemStack]) {
-        // SAFETY: a view of a record the host lent (`Lent`): its out record is valid.
-        unsafe { crate::event::set_items(self.raw.drops_out, items) };
+        self.lent.set_items(self.raw.drops_out, items);
     }
 
     ///  The experience; changeable.
@@ -302,13 +301,14 @@ impl<'a> StructureGrowEvent<'a> {
 #[derive(Debug)]
 pub struct PistonEvent<'a> {
     raw: &'a mut abi::events::PistonEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for PistonEvent<'a> {
     type Raw = abi::events::PistonEvent;
 
-    fn wrap(raw: &'a mut abi::events::PistonEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::PistonEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -353,14 +353,12 @@ impl<'a> PistonEvent<'a> {
 
     ///  The blocks it moves.
     pub fn moved(&self) -> &'a [abi::BlockPos] {
-        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a`.
-        unsafe { self.raw.moved.as_slice() }
+        self.lent.items(self.raw.moved)
     }
 
     ///  The blocks it breaks.
     pub fn broken(&self) -> &'a [abi::BlockPos] {
-        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a`.
-        unsafe { self.raw.broken.as_slice() }
+        self.lent.items(self.raw.broken)
     }
 }
 
@@ -370,13 +368,14 @@ impl<'a> PistonEvent<'a> {
 #[derive(Debug)]
 pub struct SignChangeEvent<'a> {
     raw: &'a mut abi::events::SignChangeEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for SignChangeEvent<'a> {
     type Raw = abi::events::SignChangeEvent;
 
-    fn wrap(raw: &'a mut abi::events::SignChangeEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::SignChangeEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -416,14 +415,12 @@ impl<'a> SignChangeEvent<'a> {
 
     ///  The four lines as plain text.
     pub fn lines(&self) -> Vec<&'a str> {
-        // SAFETY: a view of a record the host lent (`Lent`): its list and strings are valid for `'a`.
-        unsafe { crate::event::strs(self.raw.lines) }
+        self.lent.strs(self.raw.lines)
     }
 
     ///  Replaces the lines: a JSON array of four texts (strings or components).
     pub fn set_lines(&mut self, text: &crate::Text) {
-        // SAFETY: a view of a record the host lent (`Lent`): its out record is valid.
-        unsafe { crate::event::set_text(self.raw.lines_out, text) };
+        self.lent.set_text(self.raw.lines_out, text);
     }
 }
 

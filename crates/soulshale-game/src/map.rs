@@ -934,23 +934,16 @@ pub fn render_biome_preview(
     }
 }
 
-/// What exploration maps need of the server: the structure search and the biome tags.
+/// What exploration maps need of the server: the structures of a destination and the biome
+/// tags.
 pub trait Explorer: Send + Sync {
-    /// `ChunkGenerator.findNearestMapStructure(level, structures, origin, radius, skipKnown)`
-    /// (`destination`: structure ids and `#tag`s); with
-    /// `known` (`skipKnownStructures`) it first claims the start the origin is in
-    /// (`claimStructureAt`) and finds and references only unreferenced starts.
-    #[allow(clippy::too_many_arguments, reason = "Vanilla's method parameters")]
-    fn nearest_structure(
+    /// The structures of a destination (structure ids and `#tag`s), as
+    /// `findNearestMapStructure` searches them.
+    fn structures(
         &self,
         terrain: &soulshale_worldgen::generator::TerrainGenerator,
         destination: &[String],
-        origin: BlockPos,
-        radius: i32,
-        min_y: i32,
-        height: i32,
-        known: Option<&crate::level::structure_refs::StructureReferences>,
-    ) -> Option<BlockPos>;
+    ) -> Vec<soulshale_worldgen::structure::StructureId>;
     /// A test whether the biome at a position is in `#water_on_map_outlines`.
     fn water_on_map_outlines<'a>(
         &'a self,
@@ -968,7 +961,9 @@ pub fn install_explorer(explorer: Box<dyn Explorer>) {
 /// `ExplorationMapFunction.run` with level access: a map around the nearest structure of the
 /// destination tag with its biome preview and target decoration, if one is found. `skip_known`
 /// is the request's `skip_existing_chunks` after the server's switches
-/// ([`crate::level::StructureSearchSettings::skip_known`]).
+/// ([`crate::level::StructureSearchSettings::skip_known`]); `hooks` are the world's for the
+/// search's plugin event ([`crate::level::locate::search_with_event`]), whose handlers read
+/// nothing of the world.
 #[allow(clippy::too_many_arguments, reason = "Vanilla's method parameters")]
 pub fn exploration_map(
     generation: &crate::level::Generation,
@@ -980,6 +975,7 @@ pub fn exploration_map(
     origin: soulshale_base::Vec3,
     refs: &crate::level::structure_refs::StructureReferences,
     skip_known: bool,
+    hooks: Option<std::sync::Arc<dyn crate::hooks::GameHooks + Send>>,
 ) -> Option<ItemStack> {
     let explorer = EXPLORER.get()?;
     if !generation.structures {
@@ -991,14 +987,27 @@ pub fn exploration_map(
         soulshale_base::math::floor(origin.z),
     );
     let terrain = generation.terrain();
-    let found = explorer.nearest_structure(
+    let wanted = explorer.structures(&terrain, &request.destination);
+    if wanted.is_empty() {
+        return None;
+    }
+    let level = soulshale_worldgen::structure::LevelHeight { min_y, height };
+    if skip_known {
+        crate::level::locate::claim_structure_at(&terrain, &wanted, at, level, refs);
+    }
+    let search = crate::level::locate::Search {
+        wanted,
+        origin: at,
+        radius: request.search_radius,
+        find_unexplored: skip_known,
+    };
+    let (found, _) = crate::level::locate::search_with_event(
+        hooks,
+        crate::hooks::HookWorld::NONE,
         &terrain,
-        &request.destination,
-        at,
-        request.search_radius,
-        min_y,
-        height,
-        skip_known.then_some(refs),
+        search,
+        level,
+        refs,
     )?;
     let mut map = create(
         maps,

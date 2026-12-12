@@ -596,7 +596,13 @@ pub(super) fn start(t: &mut Tick<'_, '_>, g: &mut Goal) {
                 .structure_searches
                 .dolphin_treasure
                 .then(|| {
-                    crate::level::locate::nearest_named(t.level, DOLPHIN_LOCATED, t.block_pos(), 50)
+                    crate::level::locate::nearest_named(
+                        t.level,
+                        crate::hooks::HookWorld::split(t.level, t.ents),
+                        DOLPHIN_LOCATED,
+                        t.block_pos(),
+                        50,
+                    )
                 })
                 .flatten();
             if let Some(pos) = found {
