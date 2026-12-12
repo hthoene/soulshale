@@ -228,7 +228,8 @@ fn eye_and_look(ents: &crate::entities::Entities, id: EntityId) -> Option<(Vec3,
     };
     let p = e.pos();
     let rot = e.rot();
-    let look = crate::effect::living::view_vector(rot.x_rot, rot.y_rot).normalize();
+    let look = crate::effect::living::view_vector(rot.x_rot, crate::mob::view_y_rot(ents, id, rot))
+        .normalize();
     Some((p, Vec3::new(p.x, p.y + eye, p.z), look))
 }
 

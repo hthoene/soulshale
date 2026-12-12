@@ -1366,11 +1366,23 @@ pub fn death_loot(m: &mut MobData, killed_by_player: bool) -> Vec<crate::item::I
     out
 }
 
+/// The malus table while the mob looks for a path (between `onPathfindingStart` and
+/// `onPathfindingDone`).
+pub fn pathfinding_malus(m: &MobData) -> &'static MalusTable {
+    if m.kind == Kind::Sniffer && (m.is_on_fire() || m.fluids.in_water()) {
+        fam::brainy::sniffer::MALUS_IN_WATER
+    } else {
+        mob_malus(m)
+    }
+}
+
 /// The path costs of a mob: its kind's, or those a creaking gets from its heart
 /// (`Creaking.setTransient`).
 pub fn mob_malus(m: &MobData) -> &'static MalusTable {
     if fam::mount::creaking::heart_bound(m) {
         fam::mount::creaking::HEART_BOUND_MALUS
+    } else if m.kind == Kind::Frog && m.water_malus_cleared {
+        fam::brainy::frog::MALUS_WATER_CLEARED
     } else if m.follow_water_free {
         fam::companion::following_owner_malus(m.kind)
     } else {

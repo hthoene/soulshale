@@ -93,10 +93,10 @@ pub fn ambient_sound(m: &MobData) -> &'static str {
     }
 }
 
-/// `Allay.travel`: `travelFlying(input, getSpeed())`.
+/// `Allay.travel`: `travelFlying(input, getSpeed())` (0.02 in fluids).
 pub fn travel(t: &mut Tick<'_, '_>, input: Vec3) -> bool {
     let speed = t.mob_ref().speed;
-    super::ghast::fly(t, input, speed);
+    crate::mob::living::travel_flying(t, input, 0.02, speed);
     true
 }
 

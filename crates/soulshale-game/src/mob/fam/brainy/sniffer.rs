@@ -25,6 +25,13 @@ pub const MALUS: &MalusTable = &[
     (PathType::DamageCautious, -1.0),
 ];
 
+/// `onPathfindingStart`: a sniffer in water or on fire may path through water.
+pub const MALUS_IN_WATER: &MalusTable = &[
+    (PathType::Water, 0.0),
+    (PathType::OnTopOfPowderSnow, -1.0),
+    (PathType::DamageCautious, -1.0),
+];
+
 /// `Sniffer.State` ids.
 pub const IDLING: u8 = 0;
 pub const FEELING_HAPPY: u8 = 1;

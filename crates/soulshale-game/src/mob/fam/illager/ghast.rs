@@ -2,7 +2,7 @@
 
 use soulshale_base::jcast;
 use soulshale_base::random::{LegacyRandom, RandomSource};
-use soulshale_base::{Aabb, BlockPos, Vec3};
+use soulshale_base::{BlockPos, Vec3};
 use soulshale_chunk::HeightmapKind;
 use soulshale_world::entity::Rotation;
 
@@ -12,7 +12,6 @@ use super::super::super::kinds::Kind;
 use super::super::super::living::has_line_of_sight;
 use super::super::super::missile::{self, MissileData, MissileKind};
 use super::super::super::nav::Operation;
-use super::super::super::physics;
 use super::super::super::{MobData, Tick, WorldAction, spawn};
 use super::super::{Hurt, SpawnReason};
 use super::{Goal, attr_default, dirty, fam, st, st_mut};
@@ -102,66 +101,13 @@ pub fn move_control(t: &mut Tick<'_, '_>) {
     let extra = t.mob().random.next_int_bounded(5) + 2;
     st_mut(t.mob()).float_duration += extra;
     let travel = t.mob_ref().move_ctl.wanted - t.pos();
-    if can_reach(t, travel) {
+    if crate::mob::fam::mount::ghast::can_reach(t, travel, false) {
         let speed = attr_default(t.mob_ref().kind, "minecraft:flying_speed");
         let v = t.velocity() + travel.normalize() * (speed * 5.0 / 3.0);
         t.set_velocity(v);
     } else {
         t.mob().move_ctl.operation = Operation::Wait;
     }
-}
-
-/// `canReach`: no block collides with the box moving along `travel` (blocks the box already
-/// touches do not count).
-fn can_reach(t: &mut Tick<'_, '_>, travel: Vec3) -> bool {
-    let aabb = t.aabb();
-    let end = Aabb::new(
-        aabb.min_x + travel.x,
-        aabb.min_y + travel.y,
-        aabb.min_z + travel.z,
-        aabb.max_x + travel.x,
-        aabb.max_y + travel.y,
-        aabb.max_z + travel.z,
-    );
-    let swept = Aabb::new(
-        aabb.min_x.min(end.min_x),
-        aabb.min_y.min(end.min_y),
-        aabb.min_z.min(end.min_z),
-        aabb.max_x.max(end.max_x),
-        aabb.max_y.max(end.max_y),
-        aabb.max_z.max(end.max_z),
-    );
-    let mut boxes = std::mem::take(&mut t.cx.boxes);
-    boxes.clear();
-    physics::block_boxes(&t.level.view(), &swept, &mut boxes);
-    let half = Vec3::new(
-        (aabb.max_x - aabb.min_x) / 2.0,
-        (aabb.max_y - aabb.min_y) / 2.0,
-        (aabb.max_z - aabb.min_z) / 2.0,
-    );
-    let from = Vec3::new(
-        aabb.min_x + half.x,
-        aabb.min_y + half.y,
-        aabb.min_z + half.z,
-    );
-    let to = from + travel;
-    let blocked = boxes.iter().any(|b| {
-        // A block the ghast already overlaps does not stop it.
-        if b.intersects(&aabb) {
-            return false;
-        }
-        let grown = Aabb::new(
-            b.min_x - half.x,
-            b.min_y - half.y,
-            b.min_z - half.z,
-            b.max_x + half.x,
-            b.max_y + half.y,
-            b.max_z + half.z,
-        );
-        super::super::super::projectile::segment_box(from, to, &grown).is_some()
-    });
-    t.cx.boxes = boxes;
-    !blocked
 }
 
 /// `RandomFloatAroundGoal.canUse`.
@@ -218,7 +164,8 @@ pub fn shoot_tick(t: &mut Tick<'_, '_>, charge_time: &mut i32) {
             t.cx.actions.push(WorldAction::LevelEvent(1015, here, 0));
         }
         if *charge_time == 20 {
-            let view = view_vector(t.core().rot());
+            let rot = t.core().rot();
+            let view = crate::mob::view_vector(rot.x_rot, rot.y_head_rot);
             let half_h = f64::from(t.core().dims().height) * 0.5;
             let xd = o.pos.x - (p.x + view.x * 4.0);
             let yd = (o.aabb.min_y + (o.aabb.max_y - o.aabb.min_y) * 0.5) - (0.5 + p.y + half_h);
@@ -233,7 +180,6 @@ pub fn shoot_tick(t: &mut Tick<'_, '_>, charge_time: &mut i32) {
             let dir = Vec3::new(xd, yd, zd).normalize().normalize();
             let velocity = dir * d.acceleration;
             let start = Vec3::new(p.x + view.x * 4.0, p.y + half_h + 0.5, p.z + view.z * 4.0);
-            let rot = t.core().rot();
             missile::spawn_from(
                 t,
                 start,
@@ -251,21 +197,6 @@ pub fn shoot_tick(t: &mut Tick<'_, '_>, charge_time: &mut i32) {
     }
     let charging = *charge_time > 10;
     set_charging(t, charging);
-}
-
-/// `getViewVector(1.0F)`.
-pub fn view_vector(rot: Rotation) -> Vec3 {
-    let pitch = f64::from(rot.x_rot) * std::f64::consts::PI / 180.0;
-    let yaw = f64::from(-rot.y_rot) * std::f64::consts::PI / 180.0;
-    let (yc, ys) = (
-        f64::from(soulshale_base::math::cos(yaw)),
-        f64::from(soulshale_base::math::sin(yaw)),
-    );
-    let (xc, xs) = (
-        f64::from(soulshale_base::math::cos(pitch)),
-        f64::from(soulshale_base::math::sin(pitch)),
-    );
-    Vec3::new(ys * xc, -xs, yc * xc)
 }
 
 /// `Ghast.hurtServer`: a reflected fireball from a player kills it, other damage as usual.

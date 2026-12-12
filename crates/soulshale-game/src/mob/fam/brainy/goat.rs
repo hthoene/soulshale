@@ -14,7 +14,7 @@ use soulshale_nbt::Compound;
 use soulshale_protocol::packets::play::clientbound::SoundSource;
 use soulshale_world::entity::{EntityFlags, EntityId, Pose};
 
-use super::{SpawnContext, entity_event, nbt_bool, spec, state, state_mut, voice_pitch};
+use super::{SpawnContext, entity_event, nbt_bool, spec, state, state_mut};
 use crate::mob::animal::Interaction;
 use crate::mob::brain::behavior::{Shape, Spec};
 use crate::mob::brain::memory::MemoryStatus as S;
@@ -733,7 +733,7 @@ fn prepare_ram_tick(
             } else {
                 "minecraft:entity.goat.prepare_ram"
             };
-            let pitch = voice_pitch(t.mob());
+            let pitch = crate::mob::combat::voice_pitch(t.mob());
             super::entity_sound_at(t, sound, SoundSource::Neutral, 1.0, pitch);
             *candidate = None;
         }

@@ -558,6 +558,17 @@ pub fn move_other(
         )
     })?;
     let step = ents.mob(id).map_or(0.0, |m| m.attrs.step_height as f32);
+    // `Entity.move`: a stuck entity makes the slowed move (a piston's in full) and stands
+    // still.
+    let mut wanted = wanted;
+    if let Some(stuck) = take_stuck(ents, id) {
+        if piston.is_none() {
+            wanted = wanted.multiply(stuck.x, stuck.y, stuck.z);
+        }
+        if let Some(mut entity) = ents.store.get_mut(id) {
+            entity.set_velocity(Vec3::ZERO);
+        }
+    }
     let solid = entity_collisions(level, ents, id, aabb, wanted);
     NOCLIP.set(piston);
     let moved = if solid.is_empty() {
@@ -618,11 +629,35 @@ fn effects_along(
     to: Vec3,
 ) {
     let way = [crate::survival::inside::Movement::plain(from, to)];
-    let mut cells = Vec::new();
-    crate::block::plate::for_each_inside(level, dims, &way, |p| cells.push(p));
-    for p in cells {
-        if level.entities.store.contains(id) {
+    // The blocks with an `entityInside` in walk order, and the multiplier of those that make
+    // an entity that is no mob stuck (`WebBlock`, `PowderSnowBlock`).
+    let mut cells: Vec<(BlockPos, bool, Option<Vec3>)> = Vec::new();
+    let view = level.view();
+    let walker = crate::survival::inside::Walker {
+        blocks: &view,
+        facts: None,
+        dims,
+        fast_fall: false,
+    };
+    walker.walk(&way, |cell| {
+        if cell.in_block {
+            let hook = level.has_entity_inside(cell.state);
+            let stuck = crate::block::falling::stuck_multiplier(cell.state.block());
+            if hook || stuck.is_some() {
+                cells.push((cell.pos, hook, stuck));
+            }
+        }
+        true
+    });
+    for (p, hook, stuck) in cells {
+        if !level.entities.store.contains(id) {
+            break;
+        }
+        if hook {
             level.entity_inside(p, id);
+        }
+        if let Some(m) = stuck {
+            make_stuck(&mut level.entities, id, m);
         }
     }
     // Nether and end portals (`NetherPortalBlock.entityInside`): the entity goes through
@@ -644,6 +679,39 @@ fn effects_along(
         );
         crate::portal::enter_pushed(level, id, swept);
     }
+}
+
+/// The `stuckSpeedMultiplier` of an entity that is no mob, reset (`Entity.move`); `None`
+/// when it is not stuck.
+fn take_stuck(ents: &mut crate::entities::Entities, id: EntityId) -> Option<Vec3> {
+    let stuck = if let Some(d) = ents.item_mut(id) {
+        &mut d.stuck
+    } else if let Some(d) = ents.falling_block_mut(id) {
+        &mut d.stuck
+    } else if let Some(d) = ents.primed_tnt_mut(id) {
+        &mut d.stuck
+    } else {
+        &mut ents.experience_orb_mut(id)?.stuck
+    };
+    (stuck.length_sqr() > 1.0e-7).then(|| std::mem::replace(stuck, Vec3::ZERO))
+}
+
+/// `makeStuckInBlock(state, multiplier)` of an entity that is no mob: no fall distance, the
+/// next move slowed.
+fn make_stuck(ents: &mut crate::entities::Entities, id: EntityId, multiplier: Vec3) {
+    let (stuck, fall) = if let Some(d) = ents.item_mut(id) {
+        (&mut d.stuck, &mut d.fall_distance)
+    } else if let Some(d) = ents.falling_block_mut(id) {
+        (&mut d.stuck, &mut d.fall_distance)
+    } else if let Some(d) = ents.primed_tnt_mut(id) {
+        (&mut d.stuck, &mut d.fall_distance)
+    } else if let Some(d) = ents.experience_orb_mut(id) {
+        (&mut d.stuck, &mut d.fall_distance)
+    } else {
+        return;
+    };
+    *stuck = multiplier;
+    *fall = 0.0;
 }
 
 /// `getEntityCollisions(entity, box.expandTowards(movement))` of an entity that is not a mob:

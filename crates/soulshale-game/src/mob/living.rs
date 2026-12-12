@@ -482,9 +482,9 @@ fn speed_instance(t: &mut Tick<'_, '_>) {
 /// `LivingEntity.aiStep` with `Mob.aiStep`'s additions.
 fn ai_step(t: &mut Tick<'_, '_>) {
     // `EnderDragon.aiStep` replaces `LivingEntity.aiStep` entirely: no tiny-velocity cut-off,
-    // no input decay, no equipment tick.
-    if t.mob_ref().kind == super::Kind::EnderDragon {
-        super::boss::ai_step_override(t);
+    // no input decay, no equipment tick. `WitherBoss.aiStep` scales the velocity before
+    // `super.aiStep()` cuts tiny values off.
+    if super::boss::ai_step_override(t) {
         return;
     }
     if !t.core().flags().contains(EntityFlags::SPEED_INSTANCE) {
@@ -536,9 +536,6 @@ fn ai_step(t: &mut Tick<'_, '_>) {
         let m = t.mob();
         m.xxa *= 0.98;
         m.zza *= 0.98;
-    }
-    if super::boss::ai_step_override(t) {
-        return;
     }
     let decor = t.mob_ref().kind.family() == super::Family::Decor;
     // `isEffectiveAi`: armor stands move with physics, mannequins unless immovable; neither

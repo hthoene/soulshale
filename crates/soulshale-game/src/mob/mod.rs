@@ -367,6 +367,9 @@ pub struct MobData {
     pub boarding_cooldown: i32,
     /// `FollowOwnerGoal` runs: its `start` set the water path cost to 0 (`stop` restores it).
     pub follow_water_free: bool,
+    /// An amphibious path search ran: `AmphibiousNodeEvaluator.prepare` set the water path
+    /// cost to 0 and `done` does not restore it. Not saved.
+    pub water_malus_cleared: bool,
 }
 
 /// What holds a leash in entity NBT (`leash`).
@@ -505,6 +508,7 @@ impl MobData {
             active_until: 0,
             boarding_cooldown: 0,
             follow_water_free: false,
+            water_malus_cleared: false,
         };
         // `Mob.ambientSoundTime` starts at 0; only playing a sound resets it to `-interval`.
         // `LivingEntity`'s constructor turns the entity to a random yaw (`setYRot(random.nextFloat()
@@ -565,6 +569,18 @@ impl MobData {
         }
         let r = f64::from(self.restrict_radius);
         self.restrict_center.dist_sqr(pos) < r * r
+    }
+
+    /// `isWithinHome(Vec3)`: measured from the center of the home block.
+    pub fn is_within_restriction_at(&self, p: Vec3) -> bool {
+        if self.restrict_radius == -1 {
+            return true;
+        }
+        let c = self.restrict_center;
+        let dx = f64::from(c.x) + 0.5 - p.x;
+        let dy = f64::from(c.y) + 0.5 - p.y;
+        let dz = f64::from(c.z) + 0.5 - p.z;
+        dx * dx + dy * dy + dz * dz < f64::from(self.restrict_radius * self.restrict_radius)
     }
 
     /// `getSoundSource`: the kind's, but `HOSTILE` for the killer bunny (`Rabbit`).
@@ -941,6 +957,16 @@ pub fn view_vector(x_rot: f32, y_rot: f32) -> Vec3 {
     let (f2, f3) = (cos(f64::from(f1)), sin(f64::from(f1)));
     let (f4, f5) = (cos(f64::from(f)), sin(f64::from(f)));
     Vec3::new(f64::from(f3 * f4), f64::from(-f5), f64::from(f2 * f4))
+}
+
+/// `getViewYRot(1.0F)`: a mob looks along its head (`LivingEntity.yHeadRot`); a player
+/// along its body, which `Player.aiStep` copies into its head, and any other entity too.
+pub fn view_y_rot(ents: &Entities, id: EntityId, rot: Rotation) -> f32 {
+    if ents.mob(id).is_some() {
+        rot.y_head_rot
+    } else {
+        rot.y_rot
+    }
 }
 
 /// `-((float) Mth.atan2(x, z)) * Mth.RAD_TO_DEG`: the yaw of a direction as the flying mobs

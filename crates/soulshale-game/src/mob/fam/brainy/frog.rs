@@ -30,6 +30,10 @@ use crate::player::encode::DataWriter;
 /// `Frog`: water costs 4, trapdoors are off limits.
 pub const MALUS: &MalusTable = &[(PathType::Water, 4.0), (PathType::DropDown, -1.0)];
 
+/// [`MALUS`] once a path search cleared the water cost
+/// ([`crate::mob::MobData::water_malus_cleared`]).
+pub const MALUS_WATER_CLEARED: &MalusTable = &[(PathType::Water, 0.0), (PathType::DropDown, -1.0)];
+
 /// `FrogAttackablesSensor.requires`.
 pub const SENSOR_MEMORIES: &[M] = &[
     M::NearestAttackable,
@@ -302,6 +306,7 @@ pub fn init(m: &mut MobData) {
         state_mut(m).from_bucket = true;
     } else {
         m.nav.kind = NavKind::Amphibious;
+        m.nav.variant = crate::mob::nav::NavVariant::Frog;
         state_mut(m).variant = 1;
     }
 }

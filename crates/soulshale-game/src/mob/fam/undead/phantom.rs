@@ -261,21 +261,7 @@ fn degrees_difference_abs(a: f32, b: f32) -> f32 {
 
 /// `travelFlying(input, 0.2)`.
 pub fn travel(t: &mut Tick<'_, '_>, input: Vec3) -> bool {
-    let fluids = t.mob_ref().fluids;
-    let (speed, drag) = if fluids.in_water() {
-        (0.02, f64::from(0.8_f32))
-    } else if fluids.in_lava() {
-        (0.02, 0.5)
-    } else {
-        (0.2, f64::from(0.91_f32))
-    };
-    crate::mob::living::move_relative(t, speed, input);
-    let v = t.velocity();
-    crate::mob::living::move_self(t, v);
-    if t.exists() {
-        let v = t.velocity();
-        t.set_velocity(v * drag);
-    }
+    crate::mob::living::travel_flying(t, input, 0.02, 0.2);
     true
 }
 

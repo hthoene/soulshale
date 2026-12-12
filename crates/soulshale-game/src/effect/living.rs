@@ -1447,14 +1447,13 @@ pub fn apply_mob_effect(
 }
 
 /// `addEffect` on a mob when only its data is at hand (another mob's attack, its own
-/// conversion), with `canBeAffected`; like [`add_detached`], the packets, attributes and the
-/// sound follow with the mob's next tick. Returns whether the effect changed.
+/// conversion, a witch's drink), with `canBeAffected`; like [`add_detached`], the packets,
+/// attributes and the sound follow with the mob's next tick. Instantaneous effects are kept
+/// and apply with the mob's next effect tick (`InstantenousMobEffect.shouldApplyEffectTickThisTick`),
+/// as `addEffect` does. Returns whether the effect changed.
 pub fn add_to_mob(m: &mut crate::mob::MobData, new: EffectInstance) -> bool {
     let kind = m.kind.type_id();
-    if new.effect.is_instantaneous()
-        || !super::can_be_affected(kind, new.effect)
-        || super::refuses_all_effects(kind)
-    {
+    if !super::can_be_affected(kind, new.effect) || super::refuses_all_effects(kind) {
         return false;
     }
     active::add(

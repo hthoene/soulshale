@@ -123,7 +123,7 @@ pub struct Current {
 }
 
 /// `FluidState.getHeight`: full under the same fluid, else its own height.
-fn fluid_height(
+pub(crate) fn fluid_height(
     level: &crate::level::Level,
     facts: &crate::survival::blocks::BlockFacts,
     pos: BlockPos,
@@ -407,20 +407,16 @@ pub fn apply_fluid_impulse(old: Vec3, mut impulse: Vec3) -> Vec3 {
     old + impulse
 }
 
-/// `LivingEntity.travelFlying(input, waterSpeed, lavaSpeed, airSpeed)`: flying mobs without
-/// gravity (ghasts, phantoms, allays, happy ghasts).
-pub fn travel_flying(
-    t: &mut Tick<'_, '_>,
-    input: Vec3,
-    water_speed: f32,
-    lava_speed: f32,
-    air_speed: f32,
-) {
+/// `LivingEntity.travelFlying(input, fluidSpeed, airSpeed)`: flying mobs without gravity
+/// (ghasts, phantoms, allays, happy ghasts). In a fluid (`fluidInteraction.getDrag()`: the
+/// least drag of the fluids it touches, lava 0.5 before water 0.8) it moves with
+/// `fluid_speed`, in the air with `air_speed` and 91 % drag.
+pub fn travel_flying(t: &mut Tick<'_, '_>, input: Vec3, fluid_speed: f32, air_speed: f32) {
     let fluids = t.mob_ref().fluids;
-    let (speed, drag) = if fluids.in_water() {
-        (water_speed, f64::from(0.8_f32))
-    } else if fluids.in_lava() {
-        (lava_speed, 0.5)
+    let (speed, drag) = if fluids.in_lava() {
+        (fluid_speed, 0.5)
+    } else if fluids.in_water() {
+        (fluid_speed, f64::from(0.8_f32))
     } else {
         (air_speed, f64::from(0.91_f32))
     };

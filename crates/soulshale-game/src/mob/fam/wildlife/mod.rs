@@ -15,7 +15,7 @@ pub(crate) mod mooshroom;
 pub mod snowball;
 mod squid;
 mod strider;
-mod turtle;
+pub(crate) mod turtle;
 
 #[cfg(test)]
 mod tests;
@@ -796,6 +796,7 @@ impl FamilyHooks for Hooks {
             }
             Kind::Turtle => {
                 m.nav.kind = NavKind::Amphibious;
+                m.nav.variant = crate::mob::nav::NavVariant::Turtle;
                 m.move_ctl.kind = MoveKind::Custom;
             }
             Kind::Bee => {
@@ -1385,7 +1386,7 @@ impl FamilyHooks for Hooks {
 
     fn goal_stop(t: &mut Tick<'_, '_>, g: &mut Goal) {
         match g {
-            Goal::FollowFlockLeader { .. } | Goal::Puff => fish::stop(t, g),
+            Goal::Swim { .. } | Goal::FollowFlockLeader { .. } | Goal::Puff => fish::stop(t, g),
             Goal::DolphinSwimToTreasure { .. }
             | Goal::DolphinSwimWithPlayer { .. }
             | Goal::DolphinJump { .. }
@@ -1396,9 +1397,10 @@ impl FamilyHooks for Hooks {
             Goal::GolemStroll { .. } | Goal::OfferFlower { .. } | Goal::DefendVillage { .. } => {
                 golem::stop(t, g);
             }
-            Goal::TurtleGoHome { .. } | Goal::TurtleTravel { .. } | Goal::TurtleBreed { .. } => {
-                turtle::stop(t, g);
-            }
+            Goal::TurtleGoHome { .. }
+            | Goal::TurtleTravel { .. }
+            | Goal::TurtleBreed { .. }
+            | Goal::TurtleStroll { .. } => turtle::stop(t, g),
             Goal::BeePollinate { .. }
             | Goal::BeeGoToKnownFlower { .. }
             | Goal::BeeGoToHive { .. } => bee::stop(t, g),

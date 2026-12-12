@@ -5,13 +5,14 @@ use soulshale_base::Vec3;
 
 use crate::mob::Tick;
 
-/// `Entity.move(MoverType.SELF, delta)`. With a plugin's `noPhysics` the mob only moves:
-/// no collisions, the collision flags cleared.
+/// `Entity.move(MoverType.SELF, delta)`. With `noPhysics` (a plugin's, or a vex's, which
+/// `Vex.tick` sets around its tick) the mob only moves: no collisions, the collision flags
+/// cleared.
 pub fn move_self(t: &mut Tick<'_, '_>, delta: Vec3) {
     if !t.ents.moves(t.id) {
         return;
     }
-    if t.ents.no_physics(t.id) {
+    if t.mob_ref().kind == crate::mob::Kind::Vex || t.ents.no_physics(t.id) {
         let p = t.pos();
         t.core_mut().set_pos(p + delta);
         let m = t.mob();

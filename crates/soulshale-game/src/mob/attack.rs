@@ -313,10 +313,9 @@ pub(crate) fn aim_deflect(
     by: Option<EntityId>,
     owner: Option<EntityId>,
 ) -> bool {
-    let look = by.and_then(|b| ents.store.get(b)).map(|e| {
-        let r = e.rot();
-        super::view_vector(r.x_rot, r.y_rot)
-    });
+    let look = by
+        .and_then(|b| Some((b, ents.store.get(b)?.rot())))
+        .map(|(b, r)| super::view_vector(r.x_rot, super::view_y_rot(ents, b, r)));
     redirect(ents, target, look, owner)
 }
 

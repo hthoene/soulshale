@@ -245,17 +245,7 @@ impl Walker<'_> {
 
     /// `collidedWithShapeMovingFrom(from, to, [part])`.
     fn collided(&self, from: Vec3, to: Vec3, part: Aabb) -> bool {
-        let b = self.dims.bounding_box(from);
-        let center = b.center();
-        let end = center + (to - from);
-        let inflated = part.inflate(
-            (b.max_x - b.min_x) * 0.5 - 1.0e-7,
-            (b.max_y - b.min_y) * 0.5 - 1.0e-7,
-            (b.max_z - b.min_z) * 0.5 - 1.0e-7,
-        );
-        inflated.contains(end.x, end.y, end.z)
-            || inflated.contains(center.x, center.y, center.z)
-            || crate::mob::projectile::aabb_clip(&inflated, center, end).is_some()
+        collided_along_vector(self.dims.bounding_box(from), to - from, part)
     }
 
     /// Inside `getEntityInsideCollisionShape` of the block: the whole block for all but
@@ -374,6 +364,47 @@ fn axis_step_order(movement: Vec3) -> [usize; 3] {
     } else {
         [1, 0, 2]
     }
+}
+
+/// `AABB.collidedAlongVector(travel, [part])` of `b`: whether the box moving along `travel`
+/// hits `part` (`Entity.collidedWithShapeMovingFrom` with the box at the start).
+pub(crate) fn collided_along_vector(b: Aabb, travel: Vec3, part: Aabb) -> bool {
+    let center = b.center();
+    let end = center + travel;
+    let inflated = part.inflate(
+        (b.max_x - b.min_x) * 0.5 - 1.0e-7,
+        (b.max_y - b.min_y) * 0.5 - 1.0e-7,
+        (b.max_z - b.min_z) * 0.5 - 1.0e-7,
+    );
+    inflated.contains(end.x, end.y, end.z)
+        || inflated.contains(center.x, center.y, center.z)
+        || crate::mob::projectile::aabb_clip(&inflated, center, end).is_some()
+}
+
+/// `BlockGetter.forEachBlockIntersectedBetween(from, to, aabbAtTarget, visitor)` outside an
+/// entity's walk (a ghast's way check): `visit` for each block the box passes on its way to
+/// `target`, with its step; false once `visit` refused a block.
+pub(crate) fn for_each_block_intersected_between(
+    from: Vec3,
+    to: Vec3,
+    target: Aabb,
+    mut visit: impl FnMut(BlockPos, i32) -> bool,
+) -> bool {
+    let start = target.offset(from.x - to.x, from.y - to.y, from.z - to.z);
+    let bounds = (
+        [
+            floor(start.min_x.min(target.min_x)).saturating_sub(1),
+            floor(start.min_y.min(target.min_y)).saturating_sub(1),
+            floor(start.min_z.min(target.min_z)).saturating_sub(1),
+        ],
+        [
+            floor(start.max_x.max(target.max_x)).saturating_add(1),
+            floor(start.max_y.max(target.max_y)).saturating_add(1),
+            floor(start.max_z.max(target.max_z)).saturating_add(1),
+        ],
+    );
+    let mut local = Seen::new(bounds);
+    for_each_between(from, to, target, &mut local, &mut visit)
 }
 
 /// `BlockGetter.forEachBlockIntersectedBetween(from, to, aabbAtTarget, visitor)`.
