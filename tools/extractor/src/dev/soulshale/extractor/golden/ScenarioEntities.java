@@ -546,9 +546,12 @@ final class ScenarioEntities {
         targetId = target.getId();
         targetUuid = target.getUUID();
       }
-      if (name.equals("spectator_action")) {
+      if (name.equals("teleport_to_entity")) {
         buf.writeLong(targetUuid.getMostSignificantBits());
         buf.writeLong(targetUuid.getLeastSignificantBits());
+      } else if (name.equals("spectator_action")) {
+        // `ByteBufCodecs.OPTIONAL_VAR_INT`: 0 for none, else the id + 1.
+        net.minecraft.network.VarInt.write(buf, targetId + 1);
       } else {
         int skip = 0;
         while ((body[skip] & 0x80) != 0) {
@@ -567,7 +570,14 @@ final class ScenarioEntities {
                 p.connection);
     net.minecraft.network.protocol.Packet<
             ? super net.minecraft.network.protocol.game.ServerGamePacketListener>
-        packet = info.codec().decode(buf);
+        packet;
+    try {
+      packet = info.codec().decode(buf);
+    } catch (net.minecraft.network.SkipPacketDecoderException e) {
+      // The connection's decoder drops such a packet without an answer (a creative slot of a
+      // player not in creative mode).
+      return;
+    }
     if (buf.isReadable()) {
       throw new IllegalArgumentException(name + " has bytes left: " + hex);
     }

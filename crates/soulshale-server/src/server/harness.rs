@@ -156,6 +156,14 @@ impl Server {
         }
     }
 
+    /// Sets the game mode the player list holds for the player `uuid`, whose mode the harness
+    /// set on its entity directly (`setGameMode` updates both): commands and respawns read it.
+    pub fn set_listed_game_mode(&self, uuid: u128, mode: soulshale_config::GameMode) {
+        self.global
+            .players
+            .update_info(crate::player_list::Uuid(uuid), |e| e.game_mode = mode);
+    }
+
     /// Sets the server's tick count (`MinecraftServer.tickCount`), which times the game time
     /// sync among others.
     pub fn set_tick_count(&mut self, ticks: u64) {

@@ -716,6 +716,7 @@ impl ServerWorld {
         if let Some(player) = overworld.entities.player_mut(id) {
             player.connection.chunks.send_in_batches();
         }
+        self.server.set_listed_game_mode(uuid, spec.game_mode()?);
         // `PlayerList.op` right after the recorder's join.
         if spec.op {
             self.server.op_player(uuid, &spec.name);

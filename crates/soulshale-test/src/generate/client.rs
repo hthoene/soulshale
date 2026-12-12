@@ -91,9 +91,15 @@ impl Script {
         id
     }
 
+    /// The sequence number of the next block action (`use_item_on`, `use_item`, digging).
+    pub(super) fn next_sequence(&mut self) -> i32 {
+        self.sequence += 1;
+        self.sequence
+    }
+
     /// `use_item_on` the top face of the block at `pos`, at its centre.
     pub(super) fn use_on(&mut self, pos: [i32; 3]) {
-        self.sequence += 1;
+        let sequence = self.next_sequence();
         let [x, y, z] = pos;
         self.packet(
             &UseItemOn {
@@ -105,7 +111,7 @@ impl Script {
                 cursor_z: 0.5,
                 inside: false,
                 world_border_hit: false,
-                sequence: self.sequence,
+                sequence,
             },
             None,
         );
