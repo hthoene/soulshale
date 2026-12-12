@@ -535,8 +535,12 @@ impl ServerWorld {
             soulshale_game::effect::living::player_death_effects(&mut self.level, id, cramming);
         }
         // `Player.remove(KILLED)`: the open menu closes; the carried stack and the crafting grid
-        // of the dead player drop (also with keepInventory).
+        // of the dead player drop (also with keepInventory), after `setRemoved` took it out of
+        // the tracking: the drops pair with the others only.
         if !keep_all {
+            if let Some(player) = self.level.entities.player_mut(id) {
+                player.survival.removed = true;
+            }
             crate::players::drop_menus_on_leave(&mut self.level, id);
         }
         // `removePlayerImmediately` → `ChunkMap.removeEntity`: the client keeps its entities

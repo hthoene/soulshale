@@ -292,7 +292,10 @@ impl ServerWorld {
                 // Command block minecarts.
                 let global = ctx.global;
                 let lent = Arc::clone(&self.lent);
+                // The walk pairs what it adds at its end, the same with lanes or without.
+                self.level.entities.pause_pairing(true);
                 lent.with(ctx.other_levels(), || self.tick_entities(global));
+                self.level.entities.pause_pairing(false);
             }
             self.entity_travel(ctx);
             lap!(self, Entities);

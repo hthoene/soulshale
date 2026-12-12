@@ -653,12 +653,25 @@ pub(crate) fn handle_game_event(
 
 /// After the warden's tick: its listener follows it into the section of its eyes.
 pub fn after_tick(t: &mut Tick<'_, '_>) {
-    let p = t.pos();
-    let section = BlockPos::containing(p.x, p.y + eye_height(), p.z).section();
-    let id = t.id;
-    let Some(s) = t.mob().boss.warden_mut() else {
-        return;
-    };
+    let (id, pos) = (t.id, t.pos());
+    if let Some((remove, add)) = move_listener(t.mob(), id, pos) {
+        t.cx.actions.push(WorldAction::Level(LevelAction::Listener {
+            remove,
+            add: Some(add),
+        }));
+    }
+}
+
+/// `updateDynamicGameEventListener` (on a section change, and `onTrackingStart` when the
+/// warden `id` enters the level at `pos`): the listener goes to the section of its eyes.
+/// Returns the registration to drop and the one to add when it moves.
+pub(crate) fn move_listener(
+    m: &mut MobData,
+    id: EntityId,
+    pos: Vec3,
+) -> Option<(Option<Listener>, Listener)> {
+    let section = BlockPos::containing(pos.x, pos.y + eye_height(), pos.z).section();
+    let s = m.boss.warden_mut()?;
     let wanted = Listener::Entity {
         id,
         section,
@@ -666,13 +679,9 @@ pub fn after_tick(t: &mut Tick<'_, '_>) {
         kind: EntityListener::Vibration,
     };
     if s.listener == Some(wanted) {
-        return;
+        return None;
     }
-    let remove = s.listener.replace(wanted);
-    t.cx.actions.push(WorldAction::Level(LevelAction::Listener {
-        remove,
-        add: Some(wanted),
-    }));
+    Some((s.listener.replace(wanted), wanted))
 }
 
 /// The warden's additions to `aiStep`: none.

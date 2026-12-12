@@ -799,6 +799,20 @@ const LIVE_KEYS: [&str; 17] = [
     "last_hurt_by_player_memory_time",
 ];
 
+/// The players tracking `id` (`ServerEntity.seenBy`) for a packet to them: the tracker's,
+/// or for an entity paired at entry that the tracker has not taken over those players, after
+/// they got its spawn ([`Entities::pair_now`]).
+pub(crate) fn trackers_of<'a>(
+    tracker: &'a dyn EntityTracker,
+    entities: &'a Entities,
+    id: EntityId,
+) -> &'a [EntityId] {
+    if tracker.tracks(id) {
+        return tracker.seen_by(id);
+    }
+    entities.pair_now(id).unwrap_or_default()
+}
+
 /// What the block and item handling of a tick needs from the world.
 pub(crate) struct WorldBlocks<'a> {
     pub(crate) effects: &'a mut LevelEffects,

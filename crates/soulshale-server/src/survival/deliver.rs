@@ -82,7 +82,10 @@ impl WorldSurvival {
                 Effect::Tracking { entity, .. } | Effect::TrackingAt { entity, .. } => *entity,
                 _ => return true,
             };
-            let waits = !tracker.tracks(entity) && entities.store.get(entity).is_some();
+            // One paired at entry goes to the players it was paired with (`pair_now`).
+            let waits = !tracker.tracks(entity)
+                && entities.store.get(entity).is_some()
+                && !entities.paired_at_entry(entity);
             if waits {
                 later.push(effect.clone());
             }
@@ -368,10 +371,15 @@ impl WorldSurvival {
     /// tracking range whose view holds its chunk.
     fn tracking_rows(&self, entities: &Entities, entity: EntityId, pos: Vec3, out: &mut Vec<u32>) {
         out.clear();
-        if self.tracker.tracks(entity) {
-            let seen_by = self.tracker.seen_by(entity).iter();
+        let paired = if self.tracker.tracks(entity) {
+            Some(self.tracker.seen_by(entity))
+        } else {
+            entities.pair_now(entity)
+        };
+        if let Some(seen_by) = paired {
             out.extend(
                 seen_by
+                    .iter()
                     .filter(|&&viewer| viewer != entity)
                     .filter_map(|&viewer| entities.player_index(viewer)),
             );

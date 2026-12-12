@@ -55,6 +55,7 @@ const BETWEEN_TICKS_MARGIN: Duration = Duration::from_millis(2);
 const EMPTY_WORLD_RELEASE_TICKS: u64 = 60 * 20;
 
 mod entity_phase;
+mod entry;
 mod initial_spawn;
 mod joining;
 mod night_skip;
@@ -127,8 +128,6 @@ pub struct ServerWorld {
     lent: Arc<crate::commands::LentLevels>,
     /// The tracker's result of the last tick.
     entity_updates: TrackerOutput,
-    /// Entities in the store when the tracker last ran: more means some were added since.
-    tracked_len: usize,
     /// The gathered entity rows the tracker reads while the world has several partitions.
     flat_rows: soulshale_world::entity::FlatScratch,
     /// Buffers of the batched sending of `entity_updates`.
@@ -324,6 +323,9 @@ impl ServerWorld {
         if let Some(climate) = survival.climate() {
             level.set_climate(Arc::clone(climate));
         }
+        level
+            .entities
+            .set_entity_callbacks(entry::PairAtOnce::of(&*survival.tracker));
         let load_rates = tickets::LoadRates::new(&rules);
         let mut packets = ChunkPackets::default();
         packets.set_anti_xray(&rules.anti_xray, &dimension);
@@ -339,7 +341,6 @@ impl ServerWorld {
             level,
             lent: Arc::default(),
             entity_updates: TrackerOutput::default(),
-            tracked_len: 0,
             flat_rows: soulshale_world::entity::FlatScratch::default(),
             fan_out: FanOut::default(),
             overload: Overload::default(),
@@ -525,12 +526,13 @@ impl ServerWorld {
         );
     }
 
-    /// The players `entity` was shown to at the last tracker update (`ServerEntity.seenBy`).
+    /// The players tracking `entity` (`ServerEntity.seenBy`, see
+    /// [`crate::players::trackers_of`]).
     pub(crate) fn seen_by(
         &self,
         entity: soulshale_world::entity::EntityId,
     ) -> &[soulshale_world::entity::EntityId] {
-        self.survival.tracker.seen_by(entity)
+        crate::players::trackers_of(&*self.survival.tracker, &self.level.entities, entity)
     }
 
     /// The entities of this world.
@@ -762,6 +764,7 @@ impl ServerWorld {
         self.effects.flush(&self.level.entities);
         crate::scoreboard::flush(ctx.global);
         self.pair_entities(ctx.compute, ctx.global);
+        self.check_tracked();
         // Joins whose spawn chunks became full this tick are placed now (Vanilla: between ticks).
         self.expire_prepared_spawns(ctx.tick);
         self.place_ready_spawns(ctx.global);

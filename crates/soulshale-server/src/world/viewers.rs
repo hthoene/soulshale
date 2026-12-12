@@ -111,6 +111,7 @@ impl ServerWorld {
     /// `ChunkMap.tick`: the entity tracker pairs the entities with the players that see them
     /// now, before the entities tick, and sends the spawns and removals.
     pub(super) fn track_entities(&mut self, compute: &Compute, global: &Global) {
+        let adopted = self.take_over_entries(global);
         self.entity_updates.clear();
         self.collect_viewers();
         let entities = &self.level.entities;
@@ -125,10 +126,10 @@ impl ServerWorld {
             fork: &|n, job| compute.for_each(n, job),
         };
         if let Some(tracker) = self.survival.tracker_mut() {
+            adopt(tracker, &input, &adopted, &mut self.entity_updates);
             tracker.update(&input, &mut self.entity_updates);
         }
-        self.level.entities.store.clear_removed();
-        self.tracked_len = self.level.entities.store.len();
+        self.level.entities.store.clear_changes();
         self.send_tracked(compute, global);
         self.survival.deliver_later(&mut self.level, global);
     }
@@ -186,10 +187,13 @@ impl ServerWorld {
         }
     }
 
-    /// Pairs the entities added since the tracker last ran and removes those that left.
+    /// Pairs the entities added since the tracker last ran and removes those that left (the
+    /// store's change log). A tracker that does not pair at once keeps the log for its next
+    /// update.
     fn pair_changes(&mut self, compute: &Compute, global: &Global) {
-        let store = &self.level.entities.store;
-        if !store.removed().is_empty() || store.len() != self.tracked_len {
+        let adopted = self.take_over_entries(global);
+        if !self.level.entities.store.changes().is_empty() && self.survival.tracker.pairs_at_once()
+        {
             self.entity_updates.clear();
             let entities = &self.level.entities;
             // The players `tickDeath` removed since the viewers were collected.
@@ -211,10 +215,10 @@ impl ServerWorld {
                 fork: &|n, job| compute.for_each(n, job),
             };
             if let Some(tracker) = self.survival.tracker_mut() {
+                adopt(tracker, &input, &adopted, &mut self.entity_updates);
                 tracker.pair_changes(&input, &mut self.entity_updates);
             }
-            self.level.entities.store.clear_removed();
-            self.tracked_len = self.level.entities.store.len();
+            self.level.entities.store.clear_changes();
             self.send_tracked(compute, global);
         }
     }
@@ -228,5 +232,17 @@ impl ServerWorld {
             &mut self.fan_out,
             &global.packet_tap,
         );
+    }
+}
+
+/// Lets `tracker` take over the entities whose spawn went out when they entered.
+fn adopt(
+    tracker: &mut dyn soulshale_world::tracking::EntityTracker,
+    input: &TrackerInput<'_>,
+    adopted: &[(EntityId, soulshale_game::entities::Pairing)],
+    out: &mut soulshale_world::tracking::TrackerOutput,
+) {
+    for (id, pairing) in adopted {
+        tracker.adopt(input, (*id, &pairing.viewers, &pairing.spawn), out);
     }
 }

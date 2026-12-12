@@ -81,7 +81,7 @@ pub(crate) struct KindRound {
     /// The runner's walk log ([`super::walk_log`]) and its units.
     log: Arc<WalkLog>,
     log_runs: Runs,
-    /// How many entries of the store's removal log the walk log has.
+    /// How many entries of the store's change log the walk log has seen.
     removed_logged: usize,
     lane: bool,
 }
@@ -245,6 +245,7 @@ impl Entities {
             plugin_goals: _,
             kind_orders: _,
             rehome_scratch: _,
+            membership: _,
             round: _,
         } = self;
         Entities {
@@ -363,14 +364,16 @@ impl Entities {
         self.store.drain_moved_players(|player, from, to| {
             let _ = log.push(Logged::Moved { player, from, to });
         });
-        let removed = self.store.removed();
-        for r in removed.get(round.removed_logged..).unwrap_or_default() {
-            let _ = log.push(Logged::Removed {
-                entity: r.id,
-                pos: r.pos,
-            });
+        let changes = self.store.changes();
+        for change in changes.get(round.removed_logged..).unwrap_or_default() {
+            if let soulshale_world::entity::LevelChange::Left(r) = change {
+                let _ = log.push(Logged::Removed {
+                    entity: r.id,
+                    pos: r.pos,
+                });
+            }
         }
-        round.removed_logged = removed.len();
+        round.removed_logged = changes.len();
     }
 
     /// Ends the round: the lanes' partitions come back, then the logs of all runners are
@@ -474,8 +477,10 @@ impl Entities {
             plugin_goals,
             kind_orders: _,
             rehome_scratch: _,
+            membership,
             round,
         } = lane;
+        self.membership.take_back(membership);
         let round = round.map(|r| *r).unwrap_or_default();
         // The cell partitions first (`world_parts` drives the zip, so the partition after them
         // stays in `parts`), then the players'.

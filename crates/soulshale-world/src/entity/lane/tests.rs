@@ -122,7 +122,14 @@ fn state(store: &mut EntityStore) -> State {
         tick_order,
         rows: store.ids().collect(),
         uuids,
-        removed: store.removed().iter().map(|r| r.id).collect(),
+        removed: store
+            .changes()
+            .iter()
+            .filter_map(|c| match c {
+                crate::entity::LevelChange::Left(r) => Some(r.id),
+                crate::entity::LevelChange::Entered(_) => None,
+            })
+            .collect(),
         sections,
     }
 }

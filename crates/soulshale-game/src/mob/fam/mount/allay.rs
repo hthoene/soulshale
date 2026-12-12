@@ -132,31 +132,46 @@ pub fn after_tick(t: &mut Tick<'_, '_>) {
         set_dancing(t.mob(), false);
         t.core_mut().mark_data_dirty();
     }
-    let p = t.pos();
-    let eye = crate::mob::eye_height(t.mob_ref());
-    let section = BlockPos::containing(p.x, p.y + eye, p.z).section();
-    let id = t.id;
-    let a = allay_mut(t.mob());
-    if a.listener_section == Some(section) {
-        return;
-    }
-    let old = a.listener_section.replace(section);
-    for (kind, radius) in [
-        (EntityListener::Vibration, VIBRATION_RANGE),
-        (EntityListener::Jukebox, jcast::d2i(JUKEBOX_RADIUS)),
-    ] {
-        let listener = |section| Listener::Entity {
-            id,
-            section,
-            radius,
-            kind,
-        };
+    let (id, pos) = (t.id, t.pos());
+    for (remove, add) in move_listeners(t.mob(), id, pos).into_iter().flatten() {
         t.cx.actions
             .push(crate::mob::WorldAction::Level(LevelAction::Listener {
-                remove: old.map(listener),
-                add: Some(listener(section)),
+                remove,
+                add: Some(add),
             }));
     }
+}
+
+/// `updateDynamicGameEventListener` (on a section change, and `onTrackingStart` when the
+/// allay `id` enters the level at `pos`): its vibration and jukebox listeners go to the
+/// section of its eyes. Returns the registrations to drop and to add when they move.
+pub(crate) fn move_listeners(
+    m: &mut MobData,
+    id: EntityId,
+    pos: Vec3,
+) -> Option<[(Option<Listener>, Listener); 2]> {
+    let eye = crate::mob::eye_height(m);
+    let section = BlockPos::containing(pos.x, pos.y + eye, pos.z).section();
+    let a = allay_mut(m);
+    if a.listener_section == Some(section) {
+        return None;
+    }
+    let old = a.listener_section.replace(section);
+    Some(
+        [
+            (EntityListener::Vibration, VIBRATION_RANGE),
+            (EntityListener::Jukebox, jcast::d2i(JUKEBOX_RADIUS)),
+        ]
+        .map(|(kind, radius)| {
+            let listener = |section| Listener::Entity {
+                id,
+                section,
+                radius,
+                kind,
+            };
+            (old.map(listener), listener(section))
+        }),
+    )
 }
 
 /// `VibrationSystem.Ticker.tick` of the allay: a heard note block becomes its liked one.

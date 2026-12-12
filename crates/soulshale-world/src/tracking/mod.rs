@@ -41,6 +41,34 @@ pub trait EntityTracker: Send + Sync {
         let _ = (input, out);
     }
 
+    /// Whether [`EntityTracker::pair_changes`] pairs the store's change log
+    /// ([`crate::entity::EntityStore::changes`]) and [`EntityTracker::adopt`] takes over
+    /// entities paired at once. A tracker without it gets the changes with its next update,
+    /// and the world pairs nothing at once.
+    fn pairs_at_once(&self) -> bool {
+        false
+    }
+
+    /// Takes over `id` (in the store, added since the last update) as paired with `seen_by`
+    /// (players the tracker does not know as viewers get `Remove`): the world sent them its
+    /// spawn [`EntityUpdate::Spawn`] `spawn` already
+    /// (`ChunkMap.addEntity` pairs at once). Later updates start from what was sent. Only
+    /// called when [`EntityTracker::pairs_at_once`].
+    fn adopt(
+        &mut self,
+        input: &TrackerInput<'_>,
+        (id, seen_by, spawn): (EntityId, &[EntityId], &EntityUpdate),
+        out: &mut TrackerOutput,
+    ) {
+        let _ = (input, id, seen_by, spawn, out);
+    }
+
+    /// The number of entities the tracker tracks, for the check that it tracks exactly the
+    /// store's entities after it paired; `None` if it does not count them.
+    fn tracked_count(&self) -> Option<usize> {
+        None
+    }
+
     /// The players that saw `entity` at the last update (Vanilla's `ServerEntity.seenBy`), for
     /// packets about it (`sendToTrackingPlayers`): swings, item pickups, equipment.
     fn seen_by(&self, entity: EntityId) -> &[EntityId] {
@@ -188,6 +216,27 @@ impl TrackerSettings {
     /// The largest range of any entity type in blocks.
     pub fn max_range(&self) -> i32 {
         self.max_range
+    }
+}
+
+/// The [`EntityUpdate::Spawn`] of `entity` as the tracker sends it to a new viewer of an
+/// entity it has not sent anything of yet: Vanilla's `ServerEntity` starts from the position
+/// the entity was added at (its tick's start position) and its velocity and rotation.
+pub fn spawn_of(entity: &crate::entity::EntityRef<'_>) -> EntityUpdate {
+    let rot = entity.rot();
+    let head = if entity.kind().is_living() {
+        rot.y_head_rot
+    } else {
+        0.0
+    };
+    EntityUpdate::Spawn {
+        kind: entity.kind(),
+        uuid: entity.uuid(),
+        pos: entity.old_pos(),
+        velocity: entity.velocity(),
+        y_rot: soulshale_base::math::pack_degrees(rot.y_rot),
+        x_rot: soulshale_base::math::pack_degrees(rot.x_rot),
+        y_head_rot: soulshale_base::math::pack_degrees(head),
     }
 }
 

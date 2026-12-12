@@ -8,6 +8,7 @@
 //! in its square and those it sees. No step iterates all pairs. The per-tick cost is one pass over the entities (Vanilla's
 //! `sendChanges`) plus work proportional to the section changes.
 
+mod adopt;
 mod crowd;
 mod send;
 mod square;
@@ -25,7 +26,7 @@ use super::{
     EntityTracker, EntityTrackerProvider, EntityUpdate, TrackerInput, TrackerOutput,
     TrackerSettings, Viewer, ViewerSpan,
 };
-use crate::entity::{CoreColumns, EntityFlags, EntityId, EntityStore, NetworkId};
+use crate::entity::{CoreColumns, EntityFlags, EntityId, EntityStore, LevelChange, NetworkId};
 use crowd::Crowd;
 use square::{cell_of, for_square, in_square, move_square, remove_from, remove_unordered};
 
@@ -238,6 +239,9 @@ pub struct ChunkTracker {
     /// What the re-checks read of each tracked entity, by entity index: one compact record
     /// instead of the entity's [`Tracked`] and its store columns.
     lite: Vec<Lite>,
+    /// Entity indices taken over since the last [`EntityTracker::pair_changes`]
+    /// ([`EntityTracker::adopt`]), which re-checks their viewers.
+    adopted: Vec<u32>,
 }
 
 /// What a viewer's re-check reads of one tracked entity this update ([`ChunkTracker::lite`]).
@@ -276,6 +280,7 @@ impl ChunkTracker {
             changes: Vec::new(),
             rechecks: Vec::new(),
             lite: Vec::new(),
+            adopted: Vec::new(),
         }
     }
 
@@ -325,7 +330,11 @@ impl ChunkTracker {
 
     /// Sends `Remove` for despawned entities and forgets them.
     fn forget_removed(&mut self, store: &EntityStore, out: &mut TrackerOutput) {
-        for removed in store.removed() {
+        for change in store.changes() {
+            // An entity that entered and left since the last call was never tracked: nothing.
+            let LevelChange::Left(removed) = change else {
+                continue;
+            };
             let i = index(removed.id);
             let Some(tracked) = self
                 .tracked
@@ -590,6 +599,7 @@ impl EntityTracker for ChunkTracker {
         self.changed = Vec::new();
         self.changes = Vec::new();
         self.lite = Vec::new();
+        self.adopted = Vec::new();
     }
 
     fn seen_by(&self, entity: EntityId) -> &[EntityId] {
@@ -598,6 +608,23 @@ impl EntityTracker for ChunkTracker {
             .and_then(Option::as_ref)
             .filter(|t| t.id == entity)
             .map_or(&[], |t| &t.seen_by)
+    }
+
+    fn pairs_at_once(&self) -> bool {
+        true
+    }
+
+    fn adopt(
+        &mut self,
+        input: &TrackerInput<'_>,
+        pairing: (EntityId, &[EntityId], &EntityUpdate),
+        out: &mut TrackerOutput,
+    ) {
+        self.adopt_entity(input, pairing, out);
+    }
+
+    fn tracked_count(&self) -> Option<usize> {
+        Some(self.entity_map.len())
     }
 
     fn tracks(&self, entity: EntityId) -> bool {
@@ -700,6 +727,7 @@ impl EntityTracker for ChunkTracker {
             added,
             gone,
             entity_map,
+            adopted,
             ..
         } = self;
         let mut pairing = Pairing {
@@ -710,44 +738,58 @@ impl EntityTracker for ChunkTracker {
             added,
             gone,
         };
-        for row in 0..core.id.len() {
-            let id = core.id[row];
+        // The entities added since the last call, in the order they entered; one that left
+        // again has no row.
+        for change in input.entities.store().changes() {
+            let &LevelChange::Entered(id) = change else {
+                continue;
+            };
+            let Some(row) = input.entities.row(id) else {
+                continue;
+            };
             let i = index(id);
             if tracked.len() <= i as usize {
                 tracked.resize_with(i as usize + 1, || None);
             }
             let slot = &mut tracked[i as usize];
+            let chunk = core.section[row].chunk();
             if slot.as_ref().is_some_and(|t| t.id == id) {
+                // Paired at once by the world ([`EntityTracker::adopt`]): its viewers are
+                // checked like a new entity's.
+                if !adopted.contains(&i) {
+                    continue;
+                }
+            } else {
+                if let Some(stale) = slot.take() {
+                    let crowd = pairing.crowd.as_deref_mut();
+                    forget(
+                        &stale,
+                        entity_map,
+                        by_chunk,
+                        viewer_slot,
+                        pairing.viewers,
+                        crowd,
+                        out,
+                    );
+                }
+                by_chunk.entry(chunk.as_long()).or_default().push(i);
+                entity_map.insert(core.network_id[row].0, i);
+                *slot = Some(Tracked {
+                    id,
+                    row: u32::try_from(row).unwrap_or(u32::MAX),
+                    stamp: *stamp,
+                    network_id: core.network_id[row],
+                    kind: core.kind[row],
+                    section: Some(core.section[row]),
+                    chunk: Some(chunk),
+                    seen_by: Vec::new(),
+                    seen_slots: SlotSet::default(),
+                    sync: SyncState::new(core, row),
+                });
+            }
+            let Some(entry) = slot.as_mut() else {
                 continue;
-            }
-            if let Some(stale) = slot.take() {
-                let crowd = pairing.crowd.as_deref_mut();
-                forget(
-                    &stale,
-                    entity_map,
-                    by_chunk,
-                    viewer_slot,
-                    pairing.viewers,
-                    crowd,
-                    out,
-                );
-            }
-            let section = core.section[row];
-            let chunk = section.chunk();
-            by_chunk.entry(chunk.as_long()).or_default().push(i);
-            entity_map.insert(core.network_id[row].0, i);
-            let entry = slot.insert(Tracked {
-                id,
-                row: u32::try_from(row).unwrap_or(u32::MAX),
-                stamp: *stamp,
-                network_id: core.network_id[row],
-                kind: core.kind[row],
-                section: Some(section),
-                chunk: Some(chunk),
-                seen_by: Vec::new(),
-                seen_slots: SlotSet::default(),
-                sync: SyncState::new(core, row),
-            });
+            };
             candidates.clear();
             if let Some(list) = nearby.get(&cell_of(chunk)) {
                 let viewers = &*pairing.viewers;
@@ -762,6 +804,7 @@ impl EntityTracker for ChunkTracker {
                 pairing.update(entry, row, candidates, out);
             }
         }
+        adopted.clear();
     }
 
     fn update(&mut self, input: &TrackerInput<'_>, out: &mut TrackerOutput) {

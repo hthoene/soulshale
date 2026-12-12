@@ -1,3 +1,0 @@
-tick = 8
-cause = "a warden registers its vibration listener after its first tick, Vanilla when it is added to the level (onTrackingStart), so it misses the ENTITY_PLACE of its own spawn egg (heard at once there, distance below 2) and its look down at the spawn position"
-owner = "gameplay-developer"

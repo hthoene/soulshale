@@ -14,8 +14,8 @@ use super::locator::Locator;
 use super::sections::Subset;
 use super::tick_order::{self, TickCursor, TickOrder};
 use super::{
-    CoreColumns, Dimensions, EntityFlags, EntityId, EntityMut, EntityRef, NO_SEQ, NewEntity, Pose,
-    Removed, RowOrder, SectionIndex, class_of, section_of,
+    CoreColumns, Dimensions, EntityFlags, EntityId, EntityMut, EntityRef, LevelChange, NO_SEQ,
+    NewEntity, Pose, Removed, RowOrder, SectionIndex, class_of, section_of,
 };
 use crate::entity::KindSet;
 use soulshale_data::entity::EntityTypeId;
@@ -95,7 +95,8 @@ pub struct EntityStore {
     /// Never empty: partition 0 always exists.
     pub(super) parts: Vec<CorePart>,
     pub(super) sections: SectionIndex,
-    pub(super) removed: Vec<Removed>,
+    /// Entities added and removed since the last [`EntityStore::clear_changes`].
+    pub(super) changes: Vec<LevelChange>,
     /// Chunks whose entities tick (Vanilla's `Visibility.TICKING`), set by the world: only
     /// entities in these chunks are in the tick order.
     pub(super) ticking_chunks: FxHashSet<(i32, i32)>,
@@ -126,7 +127,7 @@ impl Default for EntityStore {
             rows: Locator::default(),
             parts: vec![CorePart::default()],
             sections: SectionIndex::default(),
-            removed: Vec::new(),
+            changes: Vec::new(),
             ticking_chunks: FxHashSet::default(),
             by_uuid: FxHashMap::default(),
             duplicate_uuids: 0,
@@ -153,7 +154,7 @@ impl EntityStore {
         self.sections.shrink_to_fit();
         self.tick_order.shrink_to_fit();
         self.rows.shrink_to_fit();
-        self.removed.shrink_to_fit();
+        self.changes.shrink_to_fit();
         self.ticking_chunks.shrink_to_fit();
         self.by_uuid.shrink_to_fit();
     }
@@ -423,6 +424,7 @@ impl EntityStore {
         self.sections
             .insert(section, class_of(new.kind), new.kind, id, aabb);
         self.index_uuid(id, new.uuid);
+        self.changes.push(LevelChange::Entered(id));
         id
     }
 
@@ -487,7 +489,7 @@ impl EntityStore {
 
     /// Removes an entity. The caller removes the returned kind row from its kind store and
     /// reports the entity that moved into that row with [`Self::set_kind_row`]. The removal is
-    /// also logged for the tracker until [`Self::clear_removed`].
+    /// also logged for the tracker until [`Self::clear_changes`].
     pub fn despawn(&mut self, id: EntityId) -> Option<Removed> {
         let loc = self.loc(id)?;
         if self.player_change_escapes(loc.kind) {
@@ -520,7 +522,7 @@ impl EntityStore {
             self.rows.update(moved, |l| l.row = loc.row);
         }
         self.order_remove(slot);
-        self.removed.push(removed);
+        self.changes.push(LevelChange::Left(removed));
         Some(removed)
     }
 
@@ -562,15 +564,16 @@ impl EntityStore {
         }
     }
 
-    /// Entities removed since the last [`Self::clear_removed`], in removal order.
+    /// Entities added and removed since the last [`Self::clear_changes`], in the order it
+    /// happened.
     #[inline]
-    pub fn removed(&self) -> &[Removed] {
-        &self.removed
+    pub fn changes(&self) -> &[LevelChange] {
+        &self.changes
     }
 
-    /// Clears the removal log; called after the tracker ran.
-    pub fn clear_removed(&mut self) {
-        self.removed.clear();
+    /// Clears the change log; called after the tracker took the changes.
+    pub fn clear_changes(&mut self) {
+        self.changes.clear();
     }
 
     /// Clears the per-tick sync flags (`hasImpulse`, `hurtMarked`, dirty data, position sync) of

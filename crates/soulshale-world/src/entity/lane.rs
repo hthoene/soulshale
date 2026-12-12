@@ -35,7 +35,7 @@ use super::locator::{Locator, SlotAlloc, SlotCopy};
 use super::store::Loc;
 use super::store::{CELL_SHIFT, CorePart, EntityStore};
 use super::tick_order::{self, TickOrder};
-use super::{EntityId, Removed};
+use super::{EntityId, LevelChange};
 
 /// A change of the UUID index in a round: `Some` indexes the entity, `None` unindexes it.
 type UuidOp = (u128, EntityId, bool);
@@ -54,7 +54,7 @@ pub(super) struct StoreRound {
     uuid_runs: Runs,
     row_ops: Vec<RowOp>,
     row_runs: Runs,
-    removed_runs: Runs,
+    change_runs: Runs,
     /// Entities that started ticking in the round, at tick-order slots from `slot_base` on.
     appended: TickOrder,
     appended_runs: Runs,
@@ -66,8 +66,8 @@ pub(super) struct StoreRound {
     lane: Option<Box<LaneLink>>,
     /// Cells lent to lanes (the main lane's; empty for a lane, whose cells are its own).
     lent: FxHashSet<(i32, i32)>,
-    /// The main lane's removal log at the start (the round's removals follow it).
-    removed_before: Vec<Removed>,
+    /// The main lane's change log at the start (the round's changes follow it).
+    changes_before: Vec<LevelChange>,
     /// The players lent to lanes (the main lane's: their rows in partition 0 are read-only
     /// in the round; empty for a lane).
     lent_players: FxHashSet<EntityId>,
@@ -106,14 +106,14 @@ impl StoreRound {
             uuid_runs: Runs::default(),
             row_ops: Vec::new(),
             row_runs: Runs::default(),
-            removed_runs: Runs::default(),
+            change_runs: Runs::default(),
             appended: TickOrder::default(),
             appended_runs: Runs::default(),
             slot_base,
             untick: Vec::new(),
             lane: None,
             lent: FxHashSet::default(),
-            removed_before: Vec::new(),
+            changes_before: Vec::new(),
             lent_players: FxHashSet::default(),
             moved_players: Vec::new(),
             escapes: AtomicU32::new(0),
@@ -171,7 +171,7 @@ impl EntityStore {
         }
         let mut round = StoreRound::new(uuids, slot_base);
         round.lent = lent;
-        round.removed_before = std::mem::take(&mut self.removed);
+        round.changes_before = std::mem::take(&mut self.changes);
         round.lent_players = owners
             .iter()
             .filter(|&&(_, _, lane)| lane.is_some())
@@ -329,7 +329,7 @@ impl EntityStore {
         if let Some(round) = &mut self.round {
             round.uuid_runs.mark(position, round.uuid_ops.len());
             round.row_runs.mark(position, round.row_ops.len());
-            round.removed_runs.mark(position, self.removed.len());
+            round.change_runs.mark(position, self.changes.len());
             round.appended_runs.mark(position, round.appended.len());
         }
     }
@@ -400,14 +400,14 @@ impl EntityStore {
             uuid_runs,
             row_ops,
             row_runs,
-            removed_runs,
+            change_runs,
             appended,
             appended_runs,
             slot_base,
             untick: _,
             lane: _,
             lent: _,
-            removed_before,
+            changes_before,
             lent_players: _,
             moved_players: _,
             escapes,
@@ -416,14 +416,14 @@ impl EntityStore {
         self.next_seq = self.rows.end_round();
         let mut uuid_lists = vec![(uuid_ops, uuid_runs)];
         let mut row_lists = vec![(row_ops, row_runs)];
-        let mut removed_lists = vec![(std::mem::take(&mut self.removed), removed_runs)];
+        let mut change_lists = vec![(std::mem::take(&mut self.changes), change_runs)];
         let mut appended_lists = vec![(appended.into_slots(), appended_runs)];
         for lane in lanes {
             let back = self.take_back(lane);
             escapes += back.escapes;
             uuid_lists.push(back.uuids);
             row_lists.push(back.rows);
-            removed_lists.push(back.removed);
+            change_lists.push(back.changes);
             appended_lists.push(back.appended);
         }
         self.by_uuid = Arc::try_unwrap(uuids).unwrap_or_else(|shared| (*shared).clone());
@@ -447,8 +447,8 @@ impl EntityStore {
                 }
             }
         }
-        self.removed = removed_before;
-        merge(&mut self.removed, removed_lists);
+        self.changes = changes_before;
+        merge(&mut self.changes, change_lists);
         let mut merged = Vec::new();
         merge(&mut merged, appended_lists);
         self.append_ticking(merged.into_iter().flatten(), slot_base);
@@ -462,7 +462,7 @@ impl EntityStore {
             rows,
             parts,
             sections,
-            removed,
+            changes,
             ticking_chunks: _,
             by_uuid: _,
             duplicate_uuids: _,
@@ -482,14 +482,14 @@ impl EntityStore {
             uuid_runs,
             row_ops,
             row_runs,
-            removed_runs,
+            change_runs,
             appended,
             appended_runs,
             slot_base: _,
             untick,
             lane: link,
             lent: _,
-            removed_before: _,
+            changes_before: _,
             lent_players: _,
             moved_players: _,
             escapes,
@@ -518,7 +518,7 @@ impl EntityStore {
             escapes,
             uuids: (uuid_ops, uuid_runs),
             rows: (row_ops, row_runs),
-            removed: (removed, removed_runs),
+            changes: (changes, change_runs),
             appended: (appended.into_slots(), appended_runs),
         }
     }
@@ -781,7 +781,7 @@ struct LaneLogs {
     escapes: u32,
     uuids: (Vec<UuidOp>, Runs),
     rows: (Vec<RowOp>, Runs),
-    removed: (Vec<Removed>, Runs),
+    changes: (Vec<LevelChange>, Runs),
     appended: (Vec<Option<EntityId>>, Runs),
 }
 
