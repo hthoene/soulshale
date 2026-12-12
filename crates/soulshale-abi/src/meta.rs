@@ -338,6 +338,7 @@ pub const EVENT_RECORDS: &[EventRecord] = &[
     walk(event::TARGET_HIT, "TargetHitEvent"),
     walk(event::BLOCK_DESTROY, "BlockDestroyEvent"),
     walk(event::COMPOST_ITEM, "CompostEvent"),
+    walk(event::BLOCK_PHYSICS_BATCH, "PhysicsBatchEvent"),
     outside(event::INVENTORY_OPEN, "MenuEvent"),
     outside(event::INVENTORY_CLICK, "ClickEvent"),
     outside(event::INVENTORY_DRAG, "DragEvent"),

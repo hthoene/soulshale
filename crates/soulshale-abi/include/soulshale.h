@@ -126,6 +126,8 @@ typedef struct SoulTntPrimeEvent SoulTntPrimeEvent;
 typedef struct SoulSpongeAbsorbEvent SoulSpongeAbsorbEvent;
 typedef struct SoulCauldronEvent SoulCauldronEvent;
 typedef struct SoulPhysicsEvent SoulPhysicsEvent;
+typedef struct SoulPhysicsBatchEvent SoulPhysicsBatchEvent;
+typedef struct SoulPhysicsEntry SoulPhysicsEntry;
 typedef struct SoulBlockDamageEvent SoulBlockDamageEvent;
 typedef struct SoulCanBuildEvent SoulCanBuildEvent;
 typedef struct SoulDispenseEntityEvent SoulDispenseEntityEvent;
@@ -451,6 +453,9 @@ typedef struct SoulItemsMut_ChunkSection { SoulChunkSection *ptr; size_t len; } 
 
 /** A caller-owned array the callee fills. */
 typedef struct SoulItemsMut_EnchantOffer { SoulEnchantOffer *ptr; size_t len; } SoulItemsMut_EnchantOffer;
+
+/** A caller-owned array the callee fills. */
+typedef struct SoulItemsMut_PhysicsEntry { SoulPhysicsEntry *ptr; size_t len; } SoulItemsMut_PhysicsEntry;
 
 /** A caller-owned array the callee fills. */
 typedef struct SoulItemsMut_f64 { double *ptr; size_t len; } SoulItemsMut_f64;
@@ -3968,6 +3973,53 @@ struct SoulPhysicsEvent {
      * That block's state.
      */
     SoulBlockState source_state;
+};
+
+/**
+ * `BLOCK_PHYSICS_BATCH`. Since 1.29. The `BLOCK_PHYSICS` events of one block change's
+ * neighbours, in the order the single events would fire, for a handler with
+ * `subscribe_flag::BATCH`. Each entry is one
+ * event; the world does not change between them.
+ */
+struct SoulPhysicsBatchEvent {
+    /**
+     * Header; `cancelled` is unused and stays 0: each entry has its own.
+     */
+    SoulEventHeader header;
+    /**
+     * The world.
+     */
+    SoulWorldHandle world;
+    /**
+     * The state of the block that changed (the `source_state` of every entry).
+     */
+    SoulBlockState source_state;
+    /**
+     * The events (at least 2); valid only during the call.
+     */
+    SoulItemsMut_PhysicsEntry entries;
+};
+
+/**
+ * One event of a `PhysicsBatchEvent`. Since 1.29.
+ */
+struct SoulPhysicsEntry {
+    /**
+     * The block that reacts.
+     */
+    SoulBlockPos pos;
+    /**
+     * Its state.
+     */
+    SoulBlockState state;
+    /**
+     * The block that changed next to it.
+     */
+    SoulBlockPos source;
+    /**
+     * Cancelled (in: 0; out: the handlers' decision): it keeps its state.
+     */
+    uint32_t cancelled;
 };
 
 /**
@@ -9695,7 +9747,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 28
+#define SOUL_EVENTS_MINOR 29
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -12443,6 +12495,7 @@ struct SoulWorldgen {
 #define SOUL_EVENT_TARGET_HIT 1327u
 #define SOUL_EVENT_BLOCK_DESTROY 1328u
 #define SOUL_EVENT_COMPOST_ITEM 1329u
+#define SOUL_EVENT_BLOCK_PHYSICS_BATCH 1330u
 #define SOUL_EVENT_INVENTORY_OPEN 1537u
 #define SOUL_EVENT_INVENTORY_CLICK 1538u
 #define SOUL_EVENT_INVENTORY_DRAG 1539u
@@ -12522,6 +12575,7 @@ struct SoulWorldgen {
 #define SOUL_SUBSCRIBE_FLAG_IGNORE_CANCELLED 1u
 #define SOUL_SUBSCRIBE_FLAG_NESTED 2u
 #define SOUL_SUBSCRIBE_FLAG_CONCURRENT 4u
+#define SOUL_SUBSCRIBE_FLAG_BATCH 8u
 
 /**
  * What a player does with a bucket (`BucketEvent::action`). Since 1.3.

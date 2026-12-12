@@ -50,6 +50,8 @@ mod block_changes;
 pub type SharedRandomSequences = Arc<std::sync::Mutex<RandomSequences>>;
 
 #[cfg(test)]
+mod physics_batch_tests;
+#[cfg(test)]
 pub(crate) mod tests;
 
 use std::sync::Arc;
