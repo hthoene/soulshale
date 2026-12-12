@@ -56,7 +56,8 @@ for d in dirs:
         if l["result"] in ("diverges", "soulshale-error") and l["resyncs"] == 0:
             if first is None or (l["divergence_tick"] or 0) < (first["divergence_tick"] or 0):
                 first = l
-    errors = [l for l in own if l["result"] == "vanilla-error"]
+    # A recorder that did not run the segment (#1036) is no equal replay either.
+    errors = [l for l in own if l["result"] in ("vanilla-error", "recorder-error")]
     # Bedrock players alone (#434): their inputs are not a Java client's, nothing to compare.
     bedrock_only = [l for l in own if l["result"] == "bedrock-only"]
     if first:

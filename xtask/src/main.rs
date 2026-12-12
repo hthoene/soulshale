@@ -154,6 +154,7 @@ pub const USAGE: &str = "usage:
       also the bulk scenario goldens into $SOULSHALE_GOLDENS (default target/goldens); names
       (part like ChunkGoldens or chunk, or scenario) record just those.
   cargo xtask parity fuzz [--seed N] [--count N] [--minutes N] [--jobs N] [--heap SIZE] [--adopt] [--no-coverage]
+                          [--report-divergences]
       Random parity scenarios (#132): generate scenarios with a packet-level player from
       consecutive seeds (default: 20 from seed 1), record them in Vanilla and run them in
       Soulshale, shrink every divergence to a small scenario. Writes target/parity-fuzz/found/
@@ -163,7 +164,10 @@ pub const USAGE: &str = "usage:
       target/parity-coverage/coverage.json (parity coverage) the generator picks behaviours,
       mobs, items and blocks whose Vanilla code is least exercised more often (--no-coverage:
       not). --jobs recorder JVMs (and as many Soulshale runs at once), --heap their -Xmx
-      (default 1536m).
+      (default 1536m). Fails on divergences (--report-divergences: only reports them) and
+      always when a side does not run: a recorder JVM that does not start or dies, an input
+      that cannot be queued, or no scenario compared (#1036). parity replay and parity
+      fluids take --report-divergences too.
   cargo xtask parity replay <recording dir | port:name | port:latest>... [--ticks N] [--jobs N]
       Replay recorded server sessions (debug.session-recording, #152) in Vanilla and
       Soulshale on its world snapshot and compare them tick by tick; a divergence is shrunk
@@ -213,6 +217,7 @@ pub const USAGE: &str = "usage:
       drop. Writes target/parity-farms/summary.md and <world>.md. Runs nightly.
   cargo xtask parity fluids [--synthetic] [--worlds N] [--seed N] [--count N] [--minutes N]
                             [--jobs N] [--ticks N] [--profiles a,b] [--adopt N]
+                            [--report-divergences]
       The fluid fuzzer (#372): random air becomes water or lava (sources, flowing and falling
       levels), waterloggable blocks become waterlogged, at once and over the first ticks, in
       real terrain (village, ocean edge, slopes, river, caves of --worlds world seeds, default

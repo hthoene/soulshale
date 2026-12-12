@@ -15,6 +15,12 @@
 //! CPUs, CPU quota and memory limit), and every result records the test server's hardware
 //! (`hardware`) and the host load during the run (`load`), so numbers stay comparable when the
 //! machine changes and runs on an overloaded host are marked unreliable.
+//!
+//! A run fails loudly when it measured nothing comparable (#1036): bots that do not join the
+//! first step (a protocol mismatch with the server, refused logins, a crashed load bot), and,
+//! with the gate on, a gate that cannot compare (no earlier reliable run with these settings,
+//! an overloaded host, the history unreadable) or a step the earlier runs reached and this one
+//! did not. `--no-gate` is the explicit way to run without the comparison.
 
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Write as _};
@@ -329,6 +335,11 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
                 continue;
             }
         };
+        let joined = first_step_joined(&steps, o.steps.first().copied().unwrap_or(0));
+        if let Err(e) = &joined {
+            println!("   {e}");
+            failures.push(format!("{}: {e}", target.name()));
+        }
         let load = load_window(&before, &load_sample(&host), &hw);
         let mut run = json!({
             "server": target.name(),
@@ -359,15 +370,24 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         let text = serde_json::to_string_pretty(&run).map_err(|e| e.to_string())?;
         crate::write(&file, &text)?;
         println!("wrote {}", file.display());
-        if o.gate && !with_rules {
-            match gate(&host, &run) {
+        if o.gate && !with_rules && joined.is_ok() {
+            match gate(&host, &run, &planned(&o)) {
                 Ok(problems) => failures.extend(problems),
-                Err(e) => eprintln!("warning: regression gate skipped: {e}"),
+                Err(e) => failures.push(format!(
+                    "{}: regression gate: {e} (--no-gate runs without it)",
+                    target.name()
+                )),
             }
         }
         // Runs with rules, plugins or another binary stay out of the history the gate
-        // compares with.
-        if !dirty && !with_rules && !with_plugins && o.binary.is_none() && target != Target::Folia {
+        // compares with, and so do runs whose bots did not join.
+        if !dirty
+            && !with_rules
+            && !with_plugins
+            && o.binary.is_none()
+            && target != Target::Folia
+            && joined.is_ok()
+        {
             store(
                 &host,
                 &run,
@@ -1099,9 +1119,80 @@ pub(crate) fn max_players_under(steps: &[Value], ms: f64) -> u64 {
         .unwrap_or(0)
 }
 
+/// Whether the bots joined: the first step (`first` players) must be reached, else the run
+/// measured nothing comparable (protocol mismatch, refused logins, a crashed load bot).
+fn first_step_joined(steps: &[Value], first: u64) -> Result<()> {
+    let Some(step) = steps.first() else {
+        return Err("no step ran".to_owned());
+    };
+    let peak = step["peak_players"]
+        .as_u64()
+        .or_else(|| step["players"].as_u64())
+        .unwrap_or(0);
+    if peak * 100 >= first * 95 {
+        return Ok(());
+    }
+    let why = if peak == 0 {
+        "no bot joined (protocol version of the bots and the server, refused logins?)"
+    } else {
+        "the first step was not reached"
+    };
+    let ended = step["bots_ended"]
+        .as_str()
+        .map(|s| format!(", the load bot ended ({s})"))
+        .unwrap_or_default();
+    Err(format!(
+        "{why}: {peak} of {first} bots online{ended}; nothing comparable was measured"
+    ))
+}
+
+/// The planned steps of the run: players and movement.
+fn planned(o: &Options) -> Vec<(u64, String)> {
+    o.steps
+        .iter()
+        .copied()
+        .zip(o.movements.iter().cloned())
+        .collect()
+}
+
+/// Whether a step reached its target (95 % of the players online).
+fn reached(step: &Value) -> bool {
+    let target = step["target"].as_u64().unwrap_or(u64::MAX);
+    step["players"].as_u64().unwrap_or(0).saturating_mul(100) >= target.saturating_mul(95)
+}
+
+/// The planned steps (`planned`) every earlier run of `history` reached but `run` did not:
+/// a ramp that ends earlier than before regressed even though its last step is not compared.
+fn steps_lost(run: &Value, history: &[Value], planned: &[(u64, String)]) -> Vec<String> {
+    let empty = Vec::new();
+    let steps = |r: &Value| r["steps"].as_array().cloned().unwrap_or_default();
+    let mut lost = Vec::new();
+    for (target, spec) in planned {
+        let matches = |s: &Value| s["target"].as_u64() == Some(*target) && movement(s) == spec;
+        let reached_now = run["steps"]
+            .as_array()
+            .unwrap_or(&empty)
+            .iter()
+            .any(|s| matches(s) && reached(s));
+        let reached_before = history
+            .iter()
+            .all(|h| steps(h).iter().any(|s| matches(s) && reached(s)));
+        if !reached_now && reached_before {
+            lost.push(format!(
+                "{} at {target} players ({spec}): step not reached, the last {} runs reached it",
+                run["server"].as_str().unwrap_or_default(),
+                history.len()
+            ));
+        }
+    }
+    lost
+}
+
 /// Compares p95 MSPT and RSS per player of every step with the median of the last runs of
-/// the same server and settings; returns the regressions.
-fn gate(host: &str, run: &Value) -> Result<Vec<String>> {
+/// the same server and settings, and the steps reached (`planned`: the run's steps); returns
+/// the regressions. `Err` when it cannot compare: no earlier reliable run with these settings,
+/// an overloaded host or an unreadable history.
+fn gate(host: &str, run: &Value, planned: &[(u64, String)]) -> Result<Vec<String>> {
     let server = run["server"].as_str().unwrap_or_default();
     let listing = command_output(Command::new("ssh").args([
         host,
@@ -1123,14 +1214,15 @@ fn gate(host: &str, run: &Value) -> Result<Vec<String>> {
         .collect();
     let history = &history[history.len().saturating_sub(GATE_HISTORY)..];
     if run["load"]["unreliable"] == true {
-        println!("   regression gate: skipped, the host was overloaded during the run");
-        return Ok(Vec::new());
+        return Err("the host was overloaded during the run, its numbers are not compared".into());
     }
     if history.is_empty() {
-        println!("   regression gate: no earlier {server} runs with these settings");
-        return Ok(Vec::new());
+        return Err(format!(
+            "no earlier reliable {server} run with these settings, hardware and limits to \
+             compare with (a clean run is kept as the baseline for the next one)"
+        ));
     }
-    let mut problems = Vec::new();
+    let mut problems = steps_lost(run, history, planned);
     let empty = Vec::new();
     for step in run["steps"].as_array().unwrap_or(&empty) {
         for (what, path) in [
@@ -1297,5 +1389,37 @@ pub(crate) fn command_output(cmd: &mut Command) -> Result<String> {
             "{cmd:?} failed: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn step(target: u64, players: u64) -> Value {
+        json!({"target": target, "players": players, "peak_players": players, "movement": "random"})
+    }
+
+    #[test]
+    fn bots_that_do_not_join_fail_the_run() {
+        assert!(first_step_joined(&[], 50).is_err());
+        let none = first_step_joined(&[step(50, 0)], 50).unwrap_err();
+        assert!(none.contains("no bot joined"), "{none}");
+        assert!(first_step_joined(&[step(50, 20)], 50).is_err());
+        assert!(first_step_joined(&[step(50, 50), step(100, 10)], 50).is_ok());
+    }
+
+    #[test]
+    fn a_step_the_history_reached_is_a_regression() {
+        let planned = vec![(50, "random".to_owned()), (100, "random".to_owned())];
+        let before = json!({"steps": [step(50, 50), step(100, 100)]});
+        let now = json!({"server": "soulshale", "steps": [step(50, 50), step(100, 40)]});
+        let lost = steps_lost(&now, &[before.clone(), before.clone()], &planned);
+        assert_eq!(lost.len(), 1, "{lost:?}");
+        let partial = json!({"steps": [step(50, 50), step(100, 60)]});
+        assert_eq!(
+            steps_lost(&now, &[before, partial], &planned),
+            Vec::<String>::new()
+        );
     }
 }

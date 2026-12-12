@@ -219,6 +219,13 @@ pub(crate) fn prepare_all(
         .iter()
         .filter(|w| only.is_empty() || only.contains(&w.name))
         .collect();
+    // An empty selection would pass without comparing anything (#1036).
+    if todo.is_empty() {
+        return Err(format!(
+            "no world to run: {} lists none",
+            manifest.display()
+        ));
+    }
 
     let (classpath, agent, work_dir) = crate::parity::recorder(root)?;
     let key = golden::Key::current(root)?;

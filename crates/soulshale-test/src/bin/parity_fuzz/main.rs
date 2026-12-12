@@ -56,6 +56,12 @@
 //! Bedrock players are not replayed (#434): a session of Bedrock players alone is not
 //! replayed at all (`bedrock-only`), the text of the others names them.
 //!
+//! The exit status gates the run (#1036): 0 when every scenario was compared and none diverged,
+//! 1 for divergences or Soulshale failures (0 with `--report-divergences`, for runs that only report
+//! them), 3 when a side did not run: a recorder JVM that does not start or dies (its last
+//! standard error lines are in the message), an input that cannot be queued, or no scenario
+//! compared at all. `--report-divergences` never hides 3.
+//!
 //! `--vanilla-cache <dir>` keeps every Vanilla trace by content
 //! ([`soulshale_test::vanilla_cache`]): a scenario recorded before with the same recorder is
 //! not recorded again, so replaying stored sessions with a new Soulshale build costs only
@@ -79,7 +85,6 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -91,6 +96,12 @@ use soulshale_test::trace::Trace;
 use soulshale_test::vanilla_cache::VanillaCache;
 use soulshale_test::world::Execution;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+mod recorder;
+mod verdict;
+
+use recorder::{Recorders, record_vanilla, vanilla_trace};
+use verdict::{Tally, verdict};
 
 /// Differences kept per result.
 const DIFF_LIMIT: usize = 12;
@@ -125,6 +136,9 @@ struct Args {
     shard: soulshale_test::generate::Shard,
     /// Vanilla traces by content (`--vanilla-cache <dir>`).
     vanilla_cache: Option<VanillaCache>,
+    /// Divergences and Soulshale failures do not fail the run (`--report-divergences`); a side that
+    /// does not run still does.
+    report_divergences: bool,
     /// Where the time went (`<out>/timings.json`).
     stats: Stats,
 }
@@ -140,6 +154,10 @@ struct Stats {
     soulshale_ms: AtomicU64,
     vanilla_recorded: AtomicU64,
     vanilla_cached: AtomicU64,
+    /// Scenarios the recorder JVM could not record: it did not start or died (#1036).
+    recorder_failures: AtomicU64,
+    /// Inputs that could not be queued: unreadable replays, unprepared session segments.
+    skipped_inputs: AtomicU64,
 }
 
 impl Stats {
@@ -157,41 +175,54 @@ impl Stats {
             "soulshale_ms": get(&self.soulshale_ms),
             "vanilla_recorded": get(&self.vanilla_recorded),
             "vanilla_cached": get(&self.vanilla_cached),
+            "recorder_failures": get(&self.recorder_failures),
+            "skipped_inputs": get(&self.skipped_inputs),
         })
     }
 }
 
+impl Default for Args {
+    fn default() -> Self {
+        Self {
+            java: "java".to_owned(),
+            agent: String::new(),
+            classpath: String::new(),
+            work_dir: PathBuf::from("."),
+            out: PathBuf::from("target/parity-fuzz"),
+            seed: 1,
+            count: None,
+            minutes: None,
+            jobs: std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(1, 8)),
+            heap: "1536m".to_owned(),
+            shrink_rounds: 40,
+            replay: Vec::new(),
+            sessions: Vec::new(),
+            ticks: None,
+            segments: false,
+            resyncs: 0,
+            bias: None,
+            fluids: None,
+            profiles: Vec::new(),
+            generate: Vec::new(),
+            shard: soulshale_test::generate::Shard::ALL,
+            vanilla_cache: None,
+            report_divergences: false,
+            stats: Stats::default(),
+        }
+    }
+}
+
 fn args() -> Result<Args, String> {
-    let mut a = Args {
-        java: "java".to_owned(),
-        agent: String::new(),
-        classpath: String::new(),
-        work_dir: PathBuf::from("."),
-        out: PathBuf::from("target/parity-fuzz"),
-        seed: 1,
-        count: None,
-        minutes: None,
-        jobs: std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(1, 8)),
-        heap: "1536m".to_owned(),
-        shrink_rounds: 40,
-        replay: Vec::new(),
-        sessions: Vec::new(),
-        ticks: None,
-        segments: false,
-        resyncs: 0,
-        bias: None,
-        fluids: None,
-        profiles: Vec::new(),
-        generate: Vec::new(),
-        shard: soulshale_test::generate::Shard::ALL,
-        vanilla_cache: None,
-        stats: Stats::default(),
-    };
+    let mut a = Args::default();
     let mut cache_dir = None;
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
         if k == "--segments" {
             a.segments = true;
+            continue;
+        }
+        if k == "--report-divergences" {
+            a.report_divergences = true;
             continue;
         }
         let mut v = || it.next().ok_or_else(|| format!("{k} needs a value"));
@@ -316,6 +347,8 @@ enum Outcome {
     Diverges(u32, String, Vec<String>),
     /// Vanilla rejected the scenario (an invalid input, not a Soulshale bug).
     VanillaError(String),
+    /// The recorder JVM did not start or died: Vanilla's side did not run (#1036).
+    RecorderError(String),
     /// Soulshale failed where Vanilla ran.
     SoulshaleError(String),
 }
@@ -336,220 +369,6 @@ fn first_words(s: &str) -> String {
         .take(6)
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-/// A recorder JVM that stays up (`ScenarioRecorder --serve`): one Vanilla bootstrap for all
-/// scenarios it records.
-struct Recorder {
-    child: std::process::Child,
-    input: Option<std::process::ChildStdin>,
-    output: std::io::BufReader<std::process::ChildStdout>,
-}
-
-impl Recorder {
-    fn start(args: &Args) -> Result<Self, String> {
-        let mut child = Command::new(&args.java)
-            .current_dir(&args.work_dir)
-            .arg(format!("-javaagent:{}", args.agent))
-            .arg(format!("-Xmx{}", args.heap))
-            .arg("-cp")
-            .arg(&args.classpath)
-            .arg("dev.soulshale.extractor.golden.ScenarioRecorder")
-            .arg("--serve")
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map_err(|e| format!("java: {e}"))?;
-        let input = child.stdin.take().ok_or("no recorder stdin")?;
-        let output = std::io::BufReader::new(child.stdout.take().ok_or("no recorder stdout")?);
-        Ok(Self {
-            child,
-            input: Some(input),
-            output,
-        })
-    }
-
-    /// Records one scenario; `Err` if the JVM is gone. Its timing goes to `stats`.
-    fn record(&mut self, scenario: &Path, trace: &Path, stats: &Stats) -> Result<(), String> {
-        use std::io::{BufRead, Write};
-        let input = self.input.as_mut().ok_or("recorder: no stdin")?;
-        writeln!(input, "{}\t{}", scenario.display(), trace.display())
-            .and_then(|()| input.flush())
-            .map_err(|e| format!("recorder: {e}"))?;
-        let mut line = String::new();
-        loop {
-            line.clear();
-            let n = self
-                .output
-                .read_line(&mut line)
-                .map_err(|e| format!("recorder: {e}"))?;
-            if n == 0 {
-                return Err("the recorder JVM ended".to_owned());
-            }
-            if let Some(times) = line.trim_end().strip_prefix("@@time ") {
-                let ms: Vec<u64> = times.split(' ').filter_map(|t| t.parse().ok()).collect();
-                if let [total, setup, observe] = ms[..] {
-                    Stats::add(&stats.vanilla_ms, total);
-                    Stats::add(&stats.vanilla_setup_ms, setup);
-                    Stats::add(&stats.vanilla_observe_ms, observe);
-                }
-            }
-            if line.starts_with("@@done ") {
-                return Ok(());
-            }
-        }
-    }
-}
-
-impl Drop for Recorder {
-    fn drop(&mut self) {
-        // The end of its input ends the recorder normally, so a Java agent's shutdown hook
-        // (the coverage of `cargo xtask parity coverage`) still writes its data.
-        drop(self.input.take());
-        let end = Instant::now() + Duration::from_secs(20);
-        while Instant::now() < end {
-            if matches!(self.child.try_wait(), Ok(Some(_))) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-/// The recorder JVMs, one per job; a JVM that died is started again.
-struct Recorders(Vec<std::sync::Mutex<Option<Recorder>>>);
-
-impl Recorders {
-    fn new(jobs: usize) -> Self {
-        Self(
-            (0..jobs.max(1))
-                .map(|_| std::sync::Mutex::new(None))
-                .collect(),
-        )
-    }
-}
-
-/// Records the scenarios in Vanilla on the recorder JVMs into `<dir>/<name>.trace.json`;
-/// returns per scenario whether it did ([`vanilla_trace`] reads one: the traces of a batch of
-/// long session segments do not fit into memory at once, #675). With `cached` (and
-/// `--vanilla-cache`) a trace recorded before for the same content is taken instead, and new
-/// ones are kept.
-fn record_vanilla(
-    args: &Args,
-    recorders: &Recorders,
-    dir: &Path,
-    names: &[String],
-    cached: bool,
-) -> Vec<Result<(), String>> {
-    // The recorder JVMs run in the Vanilla work directory: hand them absolute paths.
-    let absolute = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
-    let dir = absolute.as_path();
-    let cache = args.vanilla_cache.as_ref().filter(|_| cached);
-    let keys: Vec<Option<String>> = names
-        .iter()
-        .map(|n| {
-            let text = std::fs::read_to_string(dir.join(format!("{n}.json"))).ok()?;
-            cache?.key(&text)
-        })
-        .collect();
-    let todo: Vec<&String> = names
-        .iter()
-        .zip(&keys)
-        .filter(|(n, key)| {
-            let hit = key.as_ref().is_some_and(|k| {
-                cache.is_some_and(|c| c.fetch(k, &dir.join(format!("{n}.trace.json"))))
-            });
-            if hit {
-                Stats::add(&args.stats.vanilla_cached, 1);
-            }
-            !hit
-        })
-        .map(|(n, _)| n)
-        .collect();
-    record_all(args, recorders, dir, &todo);
-    if let Some(cache) = cache {
-        for (n, key) in names.iter().zip(&keys) {
-            let trace = dir.join(format!("{n}.trace.json"));
-            if let Some(key) = key
-                && todo.contains(&n)
-                && trace.is_file()
-                && let Err(e) = cache.store(key, &trace)
-            {
-                eprintln!("parity-fuzz: vanilla cache: {e}");
-            }
-        }
-    }
-    names
-        .iter()
-        .map(|n| {
-            let trace = dir.join(format!("{n}.trace.json"));
-            let error = dir.join(format!("{n}.trace.json.error"));
-            if let Ok(e) = std::fs::read_to_string(&error) {
-                Err(e)
-            } else if trace.is_file() {
-                Ok(())
-            } else {
-                Err("no Vanilla trace".to_owned())
-            }
-        })
-        .collect()
-}
-
-/// Records the scenarios `names` on the recorder JVMs (see [`record_vanilla`]).
-fn record_all(args: &Args, recorders: &Recorders, dir: &Path, names: &[&String]) {
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    std::thread::scope(|s| {
-        for slot in &recorders.0 {
-            let next = &next;
-            s.spawn(move || {
-                let mut guard = slot
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                loop {
-                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(n) = names.get(i) else {
-                        return;
-                    };
-                    let scenario = dir.join(format!("{n}.json"));
-                    let trace = dir.join(format!("{n}.trace.json"));
-                    for _attempt in 0..2 {
-                        if guard.is_none() {
-                            match Recorder::start(args) {
-                                Ok(r) => *guard = Some(r),
-                                Err(e) => {
-                                    let _ = std::fs::write(
-                                        dir.join(format!("{n}.trace.json.error")),
-                                        e,
-                                    );
-                                    break;
-                                }
-                            }
-                        }
-                        let Some(r) = guard.as_mut() else {
-                            break;
-                        };
-                        match r.record(&scenario, &trace, &args.stats) {
-                            Ok(()) => {
-                                Stats::add(&args.stats.vanilla_recorded, 1);
-                                break;
-                            }
-                            Err(_) => *guard = None,
-                        }
-                    }
-                }
-            });
-        }
-    });
-}
-
-/// The Vanilla trace [`record_vanilla`] recorded for `name` in `dir`.
-fn vanilla_trace(dir: &Path, name: &str) -> Result<Trace, String> {
-    let text = std::fs::read_to_string(dir.join(format!("{name}.trace.json")))
-        .map_err(|e| format!("no Vanilla trace: {e}"))?;
-    Trace::parse(&text).map_err(|e| format!("bad trace: {e}"))
 }
 
 /// Runs a scenario in Soulshale in `profile`.
@@ -622,7 +441,7 @@ fn evaluate(
                         };
                         let expected = vanilla[i].clone().and_then(|()| vanilla_trace(dir, name));
                         let outcome = match expected {
-                            Err(e) => Outcome::VanillaError(e),
+                            Err(e) => e.outcome(),
                             Ok(mut expected) => {
                                 let world = Scenario::parse(name, &texts[i])
                                     .map(|s| (s.world.generated, s.world.unordered_ticks));
@@ -891,7 +710,7 @@ fn resyncs(
     let mut out = Vec::new();
     for ((name, _, segment, tick), recorded) in diverged.into_iter().zip(recorded) {
         let dir = args.out.join("worlds").join(format!("{name}_vanilla"));
-        let start = match recorded.and_then(|()| {
+        let start = match recorded.map_err(|e| e.to_string()).and_then(|()| {
             soulshale_test::session::Start::checkpoint(segment.start.tick + u64::from(tick), &dir)
         }) {
             Ok(s) => s,
@@ -1078,6 +897,7 @@ fn queue_session(
                 Ok(s) => s,
                 Err(e) => {
                     eprintln!("parity-fuzz: {e}");
+                    Stats::add(&args.stats.skipped_inputs, 1);
                     sessions.push((format!("{base}_s{index}"), format!("not replayed: {e}")));
                     continue;
                 }
@@ -1116,6 +936,12 @@ fn session_text(outcome: &Outcome, segment: &Segment, marks: Option<&String>) ->
         Outcome::VanillaError(e) => {
             format!("Vanilla rejects it: {}", e.lines().next().unwrap_or(""))
         }
+        Outcome::RecorderError(e) => {
+            format!(
+                "not compared, the Vanilla recorder failed: {}",
+                e.lines().next().unwrap_or("")
+            )
+        }
         Outcome::Diverges(t, sig, _) => {
             format!("diverges at tick {}: {sig}", offset + u64::from(*t))
         }
@@ -1150,6 +976,7 @@ fn session_line(name: &str, segment: &Segment, outcome: &Outcome, result: &str) 
     let (kind, tick, signature, diff) = match &outcome {
         Outcome::Same => ("equal", None, None, &[][..]),
         Outcome::VanillaError(_) => ("vanilla-error", None, None, &[][..]),
+        Outcome::RecorderError(_) => ("recorder-error", None, None, &[][..]),
         Outcome::Diverges(t, sig, diff) => (
             "diverges",
             Some(offset + u64::from(*t)),
@@ -1176,27 +1003,33 @@ fn session_line(name: &str, segment: &Segment, outcome: &Outcome, result: &str) 
 }
 
 /// Counts and prints the outcome of the scenario `name`.
-fn count_outcome(
-    name: &str,
-    outcome: &Outcome,
-    same: &mut u64,
-    invalid: &mut u64,
-    equal: &mut Vec<String>,
-) {
+fn count_outcome(name: &str, outcome: &Outcome, tally: &mut Tally, equal: &mut Vec<String>) {
+    tally.ran += 1;
     match outcome {
         Outcome::Same => {
-            *same += 1;
+            tally.same += 1;
             equal.push(name.to_owned());
         }
         Outcome::VanillaError(e) => {
-            *invalid += 1;
+            tally.invalid += 1;
             println!(
                 "{name}: invalid (Vanilla: {})",
                 e.lines().next().unwrap_or("")
             );
         }
-        Outcome::Diverges(t, sig, _) => println!("{name}: diverges at tick {t}: {sig}"),
+        Outcome::RecorderError(e) => {
+            tally.recorder_errors += 1;
+            println!(
+                "{name}: not compared, the Vanilla recorder failed: {}",
+                e.lines().next().unwrap_or("")
+            );
+        }
+        Outcome::Diverges(t, sig, _) => {
+            tally.diverged += 1;
+            println!("{name}: diverges at tick {t}: {sig}");
+        }
         Outcome::SoulshaleError(e) => {
+            tally.soulshale_errors += 1;
             println!(
                 "{name}: Soulshale fails: {}",
                 e.lines().next().unwrap_or("")
@@ -1205,15 +1038,18 @@ fn count_outcome(
     }
 }
 
-/// The scenarios to replay (`--replay`) into `batch`.
+/// The scenarios to replay (`--replay`) into `batch`; one that cannot be read counts in
+/// [`Stats::skipped_inputs`].
 fn push_replays(args: &Args, batch: &mut Vec<(String, Value, u64)>) {
     for p in &args.replay {
         let Ok(text) = std::fs::read_to_string(p) else {
             eprintln!("parity-fuzz: cannot read {}", p.display());
+            Stats::add(&args.stats.skipped_inputs, 1);
             continue;
         };
         let Ok(json) = serde_json::from_str::<Value>(&text) else {
             eprintln!("parity-fuzz: {} is no JSON", p.display());
+            Stats::add(&args.stats.skipped_inputs, 1);
             continue;
         };
         let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("replay");
@@ -1286,8 +1122,7 @@ fn main() -> std::process::ExitCode {
     let _ = std::fs::create_dir_all(&found_dir);
     let mut seed = args.seed;
     let mut ran = 0u64;
-    let mut same = 0u64;
-    let mut invalid = 0u64;
+    let mut tally = Tally::default();
     // Smallest scenario per signature.
     let mut found: BTreeMap<String, (String, Value, Outcome, u64)> = BTreeMap::new();
     let batch_size = (args.jobs * 3).max(4) as u64;
@@ -1381,7 +1216,7 @@ fn main() -> std::process::ExitCode {
                     resync.push((name.clone(), json.clone(), segment.clone(), *t));
                 }
             }
-            count_outcome(&name, &outcome, &mut same, &mut invalid, &mut equal);
+            count_outcome(&name, &outcome, &mut tally, &mut equal);
             let Some(sig) = outcome.signature() else {
                 continue;
             };
@@ -1409,9 +1244,37 @@ fn main() -> std::process::ExitCode {
         args.stats.json(started.elapsed()).to_string() + "\n",
     );
     // The shrunk scenarios and the summary.
-    let mut summary = format!(
-        "# Parity fuzz{}\n\n{ran} scenarios (seeds from {}, profiles {}), {same} equal, {invalid} \
-         invalid (Vanilla rejected them), {} distinct divergences, {:.0} s.\n\n",
+    let (status, verdict) = verdict(
+        &tally,
+        args.stats.recorder_failures.load(Ordering::Relaxed),
+        args.stats.skipped_inputs.load(Ordering::Relaxed),
+        args.report_divergences,
+    );
+    let mut summary = summary_head(&args, ran, &tally, found.len(), started.elapsed(), &verdict);
+    session_table(&mut summary, &sessions);
+    write_found(found, &found_dir, &mut summary);
+    let _ = std::fs::write(args.out.join("summary.md"), &summary);
+    let _ = std::fs::write(args.out.join("equal.txt"), equal.join("\n") + "\n");
+    println!("\n{summary}");
+    if status != 0 {
+        eprintln!("parity-fuzz: {verdict}");
+    }
+    std::process::ExitCode::from(status)
+}
+
+/// The head of the summary: what ran, what it gave and the verdict.
+fn summary_head(
+    args: &Args,
+    ran: u64,
+    tally: &Tally,
+    distinct: usize,
+    elapsed: Duration,
+    verdict: &str,
+) -> String {
+    format!(
+        "# Parity fuzz{}\n\n{ran} scenarios (seeds from {}, profiles {}), {} equal, {} \
+         invalid (Vanilla rejected them), {} not recorded (recorder failed), {distinct} \
+         distinct divergences, {:.0} s.\n\n**{verdict}**\n\n",
         if args.fluids.is_some() {
             " (fluids, #372)"
         } else {
@@ -1419,15 +1282,11 @@ fn main() -> std::process::ExitCode {
         },
         args.seed,
         args.profiles.join(", "),
-        found.len(),
-        started.elapsed().as_secs_f64()
-    );
-    session_table(&mut summary, &sessions);
-    write_found(found, &found_dir, &mut summary);
-    let _ = std::fs::write(args.out.join("summary.md"), &summary);
-    let _ = std::fs::write(args.out.join("equal.txt"), equal.join("\n") + "\n");
-    println!("\n{summary}");
-    std::process::ExitCode::SUCCESS
+        tally.same,
+        tally.invalid,
+        tally.recorder_errors,
+        elapsed.as_secs_f64()
+    )
 }
 
 /// The table of the replayed sessions (if any) in the summary.
