@@ -34,6 +34,14 @@ pub const MALUS: &MalusTable = &[(PathType::Water, 4.0), (PathType::DropDown, -1
 /// ([`super::State::water_malus_cleared`]).
 pub const MALUS_WATER_CLEARED: &MalusTable = &[(PathType::Water, 0.0), (PathType::DropDown, -1.0)];
 
+/// A path search starts: a frog's amphibious one clears the water cost for good
+/// (`AmphibiousNodeEvaluator.prepare`; `done` does not restore it).
+pub fn path_search_started(m: &mut MobData, evaluator: &crate::mob::path::Evaluator) {
+    if m.kind == Kind::Frog && matches!(evaluator, crate::mob::path::Evaluator::Amphibious { .. }) {
+        super::state_mut(m).water_malus_cleared = true;
+    }
+}
+
 /// `FrogAttackablesSensor.requires`.
 pub const SENSOR_MEMORIES: &[M] = &[
     M::NearestAttackable,
