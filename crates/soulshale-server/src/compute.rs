@@ -55,6 +55,12 @@ pub trait Scheduler: Send + Sync + 'static {
     /// Threads that wait for a fork-join scope call this instead of idling.
     fn help(&self) -> bool;
 
+    /// Background jobs (plugin jobs included) queued and not started yet: work that only uses
+    /// spare capacity starts and goes on only while there are none.
+    fn background_queued(&self) -> usize {
+        0
+    }
+
     /// Reserves up to `want` threads that are idle now for a *gang*: jobs that must all run
     /// at the same time because they wait for each other ([`Scheduler::spawn_gang`]). Returns
     /// how many it reserved (0 = none free, or no gangs in this scheduler).
@@ -199,6 +205,11 @@ impl Compute {
     /// See [`Scheduler::release_memory`].
     pub fn release_memory(&self) {
         self.scheduler.release_memory();
+    }
+
+    /// See [`Scheduler::background_queued`].
+    pub fn background_queued(&self) -> usize {
+        self.scheduler.background_queued()
     }
 
     /// Queues a background job; see [`Scheduler::spawn_background`].
@@ -921,6 +932,11 @@ impl Scheduler for ComputePool {
             }
             None => false,
         }
+    }
+
+    fn background_queued(&self) -> usize {
+        let queues = self.shared.lock();
+        queues.background.len() + queues.plugin.len()
     }
 
     fn spawn_thread(&self, name: String, body: Job) -> io::Result<JoinHandle<()>> {

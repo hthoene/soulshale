@@ -80,7 +80,9 @@ impl ChunkPackets {
     /// Once per tick: takes the result of the finished recompression job (the copies of
     /// packets that are still cached replace them) and starts the next job for up to
     /// [`RECOMPRESS_BATCH`] packets asked for again, one job per world at a time, at the
-    /// lowest background priority.
+    /// lowest background priority. It only uses spare capacity: it starts while no background
+    /// job (chunk generation, light, saving) waits in the pool, and stops after the packet at
+    /// hand once one does ([`recompress_batch`]).
     pub(crate) fn recompress(&mut self, compute: &Compute) {
         let cache = self.cache.get_mut();
         if let Some(rx) = &self.recompressing {
@@ -100,7 +102,7 @@ impl ChunkPackets {
             }
         }
         let reused = self.reused.get_mut();
-        if self.recompress_level == 0 || reused.is_empty() {
+        if self.recompress_level == 0 || reused.is_empty() || compute.background_queued() > 0 {
             return;
         }
         let mut batch = Vec::new();
@@ -127,15 +129,9 @@ impl ChunkPackets {
         let level = i32::from(self.recompress_level);
         let (tx, rx) = std::sync::mpsc::channel();
         self.recompressing = Some(rx);
+        let pool = compute.clone();
         compute.spawn_background(u32::MAX, move || {
-            let mut codec = soulshale_protocol::compress::Codec::owned(level);
-            let done = batch
-                .into_iter()
-                .filter_map(|(pos, old)| {
-                    let new = old.recompressed(&mut codec)?;
-                    Some((pos, old, new))
-                })
-                .collect();
+            let done = recompress_batch(batch, level, || pool.background_queued() > 0);
             let _ = tx.send(done);
         });
     }
@@ -371,6 +367,27 @@ const RECOMPRESS_BATCH: usize = 64;
 
 /// A recompression job's copies: the position, the packet compressed again, its copy.
 type Recompressed = Vec<(ChunkPos, Arc<SharedPacket>, SharedPacket)>;
+
+/// Compresses the packets of `batch` again at `level`, until `yield_now` says that other work
+/// waits; the packets left are compressed again when players ask for them again.
+fn recompress_batch(
+    batch: Vec<(ChunkPos, Arc<SharedPacket>)>,
+    level: i32,
+    yield_now: impl Fn() -> bool,
+) -> Recompressed {
+    let mut codec = None;
+    let mut done = Vec::new();
+    for (pos, old) in batch {
+        if yield_now() {
+            break;
+        }
+        let codec = codec.get_or_insert_with(|| soulshale_protocol::compress::Codec::owned(level));
+        if let Some(new) = old.recompressed(codec) {
+            done.push((pos, old, new));
+        }
+    }
+    done
+}
 
 /// A request for a cached packet: once a writer built its compressed frame the entry keeps
 /// only that, and a packet asked for again is compressed again later ([`ChunkPackets::reused`]).
@@ -633,6 +650,82 @@ mod tests {
             .into_iter()
             .map(|sink| sink.0.into_inner().expect("recorder"))
             .collect()
+    }
+
+    /// The recompression only uses spare capacity: it does not start while a background job
+    /// (chunk generation, light) waits in the pool, and a running one stops once one does.
+    #[test]
+    fn recompression_never_competes_with_queued_jobs() {
+        let compute =
+            Compute::new(Arc::new(ComputePool::new(1).expect("pool"))).with_phase_threads(1);
+        let chunks = crate::anti_xray::tests::flat_chunks();
+        let block_entities = soulshale_game::level::BlockEntities::default();
+        let mut packets = ChunkPackets::default();
+        let mut rules =
+            soulshale_config::WorldRules::for_profile(soulshale_config::Profile::Paper).chunks;
+        rules.packet_recompression = 4;
+        packets.set_rules(&rules);
+        let sinks: Vec<Recorder> = (0..2).map(|_| Recorder::default()).collect();
+        let mut players: Vec<PlayerChunks> = sinks
+            .iter()
+            .map(|sink| {
+                let mut player = PlayerChunks::new(false);
+                player.update_view(ChunkPos::new(0, 0), 2, sink);
+                player
+            })
+            .collect();
+        let mut rows: Vec<(&mut PlayerChunks, &dyn PacketSink)> = players
+            .iter_mut()
+            .zip(&sinks)
+            .map(|(player, sink)| (player, sink as &dyn PacketSink))
+            .collect();
+        packets.send(&mut rows, &chunks, &block_entities, &compute);
+        assert!(
+            !packets.reused.borrow().is_empty(),
+            "the second player reused packets"
+        );
+
+        // The only worker runs a job and another one waits behind it.
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        compute.spawn_background(0, move || {
+            let _ = started_tx.send(());
+            let _ = release_rx.recv();
+        });
+        started_rx.recv().expect("worker started");
+        compute.spawn_background(0, || {});
+        assert_eq!(compute.background_queued(), 1);
+        packets.recompress(&compute);
+        assert!(
+            packets.recompressing.is_none(),
+            "started beside a queued job"
+        );
+        assert!(!packets.reused.borrow().is_empty(), "kept for later");
+
+        release_tx.send(()).expect("release");
+        let start = std::time::Instant::now();
+        while compute.background_queued() > 0 {
+            assert!(start.elapsed().as_secs() < 10, "queued job never ran");
+            std::thread::yield_now();
+        }
+        packets.recompress(&compute);
+        assert!(packets.recompressing.is_some(), "started on an idle pool");
+
+        // A job that sees queued work stops before the next packet.
+        let batch: Vec<_> = packets
+            .cache
+            .borrow()
+            .iter()
+            .map(|(pos, packet)| (*pos, Arc::clone(packet)))
+            .collect();
+        assert!(!batch.is_empty());
+        let asked = std::cell::Cell::new(0);
+        let done = super::recompress_batch(batch, 4, || {
+            asked.set(asked.get() + 1);
+            true
+        });
+        assert!(done.is_empty());
+        assert_eq!(asked.get(), 1);
     }
 
     #[test]
