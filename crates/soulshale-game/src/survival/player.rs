@@ -64,8 +64,11 @@ use client_travel::{handle_on_climbable, server_step, travel_motion};
 pub(crate) use freeze::freeze_for_ticks;
 use freeze::{player_can_freeze, tick_freezing};
 mod lend;
-pub use lend::{LendSpares, PlayerLend, forget_last_hurt_by_mob, regain, with_player};
-use lend::{event_world, exhaust_now, fire_stats, lend_world};
+pub use lend::{
+    LendSpares, PlayerLend, event_world, forget_last_hurt_by_mob, lend_player, lends, regain,
+    with_player,
+};
+use lend::{apply_item_damage, exhaust_now, fire_stats, item_damage, lend_world};
 mod body;
 use body::exhaustion_events;
 use body::hurt_armor;
@@ -320,9 +323,6 @@ impl Default for Sent {
 /// The survival state of a player.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Survival {
-    /// The player's own random (`Entity.random`) as the state of its legacy LCG
-    /// (`LegacyRandom::from_state`); thrown items draw from it.
-    pub own_random: i64,
     /// `DATA_HEALTH_ID`.
     pub health: f32,
     /// `DATA_PLAYER_ABSORPTION_ID`.
@@ -641,6 +641,35 @@ pub struct Env<'a> {
     /// The players' walks through the blocks of this tick (`applyEffectsFromBlocks`) worked
     /// out ahead, by partition and player row ([`blocks::inside_blocks_ahead`]); empty: none.
     pub inside_ahead: &'a [Vec<blocks::InsideAhead>],
+}
+
+impl Env<'_> {
+    /// This environment for a while with `lend` as its lent world ([`lend_player`]).
+    pub fn with_lend<'b>(&'b mut self, lend: &'b mut PlayerLend<'b>) -> Env<'b> {
+        Env {
+            types: self.types,
+            facts: self.facts,
+            blocks: self.blocks,
+            rules: self.rules,
+            difficulty: self.difficulty,
+            game_time: self.game_time,
+            min_y: self.min_y,
+            void_damage: self.void_damage,
+            logical_height: self.logical_height,
+            dimension: self.dimension,
+            raining_at: self.raining_at,
+            border: self.border,
+            enter_gateway: &mut *self.enter_gateway,
+            random: &mut *self.random,
+            out: &mut *self.out,
+            hooks: self.hooks,
+            hook_world: self.hook_world,
+            lend: Some(lend),
+            display_name: self.display_name,
+            entity_team: self.entity_team,
+            inside_ahead: self.inside_ahead,
+        }
+    }
 }
 
 impl std::fmt::Debug for Env<'_> {

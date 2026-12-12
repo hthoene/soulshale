@@ -63,6 +63,8 @@ impl MobContext {
         let limited = self.round.as_ref().is_some_and(|r| r.limited);
         // Every field, so that a new one needs a decision here.
         let MobContext {
+            // Spare buffers, made on first use in the lane.
+            lend_spares: _,
             team_push,
             finder: _,
             paths,
@@ -183,6 +185,8 @@ struct Back {
 fn take_back(lane: MobContext) -> Back {
     // Every field, so that a new one needs a decision here.
     let MobContext {
+        // Spare buffers only: a lane's are dropped.
+        lend_spares: _,
         team_push: _,
         finder: _,
         paths,

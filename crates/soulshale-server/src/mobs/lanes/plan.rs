@@ -1,17 +1,24 @@
 //! The planner of a lane round: which units of the walk may tick apart from the rest.
 //!
 //! Every entity's tick reaches the cells (4 × 4 chunks) its reach box ([`super::reach`])
-//! touches; union-find merges those cells into components. A component joins the main lane
-//! (node [`MAIN`]) when it holds a player, an entity of a main-only type or one linked beyond
-//! itself (riders, leashes, NPCs, plugin goals, tamed mobs), a section with a block whose
+//! touches; union-find merges those cells into components. The cells at both ends of every
+//! link of a tick ([`LaneLink`]: owners, targets, trading partners, open containers) and of a
+//! mob and every player that might cross one of its despawn ranges ([`super::boundary`]) are
+//! merged too. A component joins the main lane (node [`MAIN`]) when it holds a player, an
+//! entity of a main-only type, one linked through state only the main lane holds (riders,
+//! leashes, NPCs, plugin goals) or to a player of another world, a section with a block whose
 //! reaction reaches beyond it (redstone, portals, TNT) or a POI. Every other component may
 //! become a lane's territory: its cells' entities and chunks.
 
 use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_base::{ChunkPos, Vec3};
+use soulshale_data::entity::ids;
+use soulshale_game::entities::{Entities, LaneLink};
 use soulshale_game::level::{LanePlan, Level};
+use soulshale_game::mob::MobSettings;
 use soulshale_world::entity::{CELL_SHIFT, EntityId};
 
+use super::boundary::Boundary;
 use super::reach::REACH;
 
 /// The node of the main lane.
@@ -100,16 +107,16 @@ impl Cells {
 }
 
 /// The cell of a block position.
-fn cell_at(x: f64, z: f64) -> (i32, i32) {
+pub(super) fn cell_at(x: f64, z: f64) -> (i32, i32) {
     (
         (x.floor() as i32 >> 4) >> CELL_SHIFT,
         (z.floor() as i32 >> 4) >> CELL_SHIFT,
     )
 }
 
-/// Plans a round over the level's entity walk; `None` when fewer than `min_units` units could
-/// tick apart from the main lane or an entity reaches too far.
-pub(super) fn plan(level: &mut Level, min_units: usize) -> Option<Plan> {
+/// Plans a round over the level's entity walk with the mob `settings`; `None` when fewer than
+/// `min_units` units could tick apart from the main lane or an entity reaches too far.
+pub(super) fn plan(level: &mut Level, settings: MobSettings, min_units: usize) -> Option<Plan> {
     let mut cursor = level.entities.store.tick_cursor();
     let ents = &level.entities;
     let mut cells = Cells::new();
@@ -122,7 +129,10 @@ pub(super) fn plan(level: &mut Level, min_units: usize) -> Option<Plan> {
     }
     let mut linked = FxHashSet::default();
     ents.linked_entities(&mut linked);
+    let mut links = Vec::new();
     let mut units = Vec::new();
+    let mut mobs = Vec::new();
+    let mut pearls = Vec::new();
     while let Some((slot, id)) = ents.store.next_to_tick_slot(&mut cursor) {
         let Some(e) = ents.store.get(id) else {
             continue;
@@ -145,8 +155,20 @@ pub(super) fn plan(level: &mut Level, min_units: usize) -> Option<Plan> {
                 cells.union(node, other);
             }
         }
-        if REACH.is_main(kind) || linked.contains(&id) || mob.is_some_and(|m| m.owner.is_some()) {
+        if REACH.is_main(kind) || linked.contains(&id) {
             cells.union(node, MAIN);
+        }
+        links.clear();
+        ents.lane_links(id, &mut links);
+        for &link in &links {
+            if let Some(other) = link_node(ents, &mut cells, link) {
+                cells.union(node, other);
+            }
+        }
+        if mob.is_some() {
+            mobs.push((node, kind, pos, home));
+        } else if kind == ids::ENDER_PEARL {
+            pearls.push(id);
         }
         units.push((
             Unit {
@@ -156,12 +178,35 @@ pub(super) fn plan(level: &mut Level, min_units: usize) -> Option<Plan> {
             node,
         ));
     }
+    let boundary = Boundary::new(ents, settings, &pearls);
+    for (node, kind, pos, home) in mobs {
+        boundary.crossing(kind, pos, home, |cell| {
+            let other = cells.node(cell);
+            cells.union(node, other);
+        });
+    }
     main_cells(level, &mut cells);
     components(units, &mut cells, min_units)
 }
 
+/// The node of the other end of a link; `None` when it is nowhere (gone, never loaded). A
+/// player of another world is the main lane's.
+fn link_node(ents: &Entities, cells: &mut Cells, link: LaneLink) -> Option<u32> {
+    let id = match link {
+        LaneLink::Entity(id) => id,
+        LaneLink::Uuid(uuid) => match ents.store.by_uuid(uuid) {
+            Some(id) => id,
+            None => return ents.elsewhere.find(uuid).map(|_| MAIN),
+        },
+        LaneLink::Block(pos) => {
+            return Some(cells.node(cell_at(f64::from(pos.x), f64::from(pos.z))));
+        }
+    };
+    ents.store.cell_of(id).map(|cell| cells.node(cell))
+}
+
 /// The most an entity moves in one tick.
-fn speed(velocity: Vec3) -> f64 {
+pub(super) fn speed(velocity: Vec3) -> f64 {
     velocity.x.abs() + velocity.y.abs() + velocity.z.abs()
 }
 
@@ -290,3 +335,6 @@ impl Plan {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

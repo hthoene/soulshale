@@ -272,6 +272,103 @@ s.sendall(pkt(2, 2, " ".join(args)))
 print(recv(s)[1])
 EOF
 
+echo "== shown versions (soulshale-motd: MOTDs rendered from the running build's Minecraft version)"
+write_if_changed /usr/local/bin/soulshale-motd 755 <<'EOF'
+#!/usr/bin/env bash
+# Keeps every Minecraft version that players or visitors see equal to the version of the build
+# that runs. A server whose MOTD names its version has <dir>/motd.template: the MOTD as written
+# in server.properties, with {mc} where the version goes. Nobody writes a version by hand.
+#   soulshale-motd version <dir> [<program>]  the Minecraft version of a Soulshale binary or of
+#                                            Paper (paper.jar), default the server in <dir>
+#   soulshale-motd render <dir> [<program>]   writes motd= from the template (no template: nothing)
+#   soulshale-motd fix                        renders every template from the running programs
+#   soulshale-motd check                      lists every shown version that differs from the
+#                                            build it belongs to; exit 1 if there is one
+# soulshale-deploy renders when it installs a binary, the public server's updater before it
+# hands over, soulshale-autodeploy runs fix and check every round (ALERT in its log and the
+# journal). Installed by scripts/testserver/provision.sh.
+set -uo pipefail
+# Directories of servers with a server.properties that players see.
+dirs() {
+    ls -d /opt/soulshale/[0-9]*/ /opt/soulbot-watch/server/ /opt/paper/ /opt/paper-proxy/ \
+        2> /dev/null | sed 's|/$||'
+}
+# Further texts players or visitors see (chat, tab list, dashboard, proxy MOTD); a version in
+# them must be the public server's.
+texts=(/usr/local/bin/soulshale-public-welcome /usr/local/bin/soulshale-footer
+    /usr/local/bin/soulshale-join-notice /opt/soulshale-dashboard/index.html
+    /opt/soulshale-proxy/proxy.toml)
+# A version as written after "Minecraft", "MC" or "Paper".
+shown='(Minecraft|MC|Paper)[ :]+[0-9]+\.[0-9]+(\.[0-9]+)?(-(pre|rc)-?[0-9]+)?'
+
+version() { # <dir> [<program>]
+    local prog=${2:-}
+    if [ -z "$prog" ]; then
+        if [ -f "$1/soulshale" ]; then prog=$1/soulshale; else prog=$1/paper.jar; fi
+    fi
+    case $prog in
+        *.jar) readlink -f "$prog" | sed -nE 's,.*/paper-([0-9][^-]*(-(pre|rc)-?[0-9]+)?)-[0-9]+\.jar$,\1,p' ;;
+        *) timeout 20 "$prog" --version 2> /dev/null | sed -nE '1s/.*\(Minecraft ([^,)]+).*/\1/p' ;;
+    esac
+}
+render() { # <dir> [<program>]
+    local dir=$1 tpl mc line props=$1/server.properties
+    [ -f "$dir/motd.template" ] && [ -f "$props" ] || return 0
+    # Not installed yet: the deploy renders it.
+    [ -e "${2:-$dir/soulshale}" ] || [ -e "$dir/paper.jar" ] || return 0
+    mc=$(version "$dir" "${2:-}")
+    [ -n "$mc" ] || { echo "soulshale-motd: no Minecraft version for $dir" >&2; return 1; }
+    tpl=$(head -n 1 "$dir/motd.template")
+    line="motd=${tpl//\{mc\}/$mc}"
+    grep -qxF -- "$line" "$props" && return 0
+    # Rewritten in place, so the file keeps its owner and mode.
+    { grep -v '^motd=' "$props"; printf '%s\n' "$line"; } > "$props.motd.tmp" \
+        && cat "$props.motd.tmp" > "$props"
+    rm -f "$props.motd.tmp"
+    echo "soulshale-motd: $dir shows Minecraft $mc"
+}
+check() {
+    local dir mc v f ref bad=0
+    for dir in $(dirs); do
+        mc=$(version "$dir")
+        [ -n "$mc" ] || continue
+        if [ -f "$dir/motd.template" ] && ! grep -q '{mc}' "$dir/motd.template"; then
+            echo "$dir/motd.template has no {mc}"
+            bad=1
+        fi
+        for v in $(grep -E '^motd=' "$dir/server.properties" 2> /dev/null | grep -oE "$shown" |
+            grep -oE '[0-9][^ ]*$'); do
+            [ "$v" = "$mc" ] || { echo "$dir: MOTD shows $v, the server runs Minecraft $mc"; bad=1; }
+        done
+    done
+    ref=$(version /opt/soulshale/30100)
+    if [ -n "$ref" ]; then
+        for f in "${texts[@]}"; do
+            [ -f "$f" ] || continue
+            for v in $(grep -oE "$shown" "$f" | grep -oE '[0-9][^ ]*$' | sort -u); do
+                [ "$v" = "$ref" ] || { echo "$f: shows $v, the public server runs Minecraft $ref"; bad=1; }
+            done
+        done
+    fi
+    return $bad
+}
+
+case ${1:-} in
+    version) version "${2:?usage: soulshale-motd version <dir> [<program>]}" "${3:-}" ;;
+    render) render "${2:?usage: soulshale-motd render <dir> [<program>]}" "${3:-}" ;;
+    fix)
+        rc=0
+        for dir in $(dirs); do render "$dir" || rc=1; done
+        exit $rc
+        ;;
+    check) check ;;
+    *)
+        echo "usage: soulshale-motd version|render <dir> [<program>] | fix | check" >&2
+        exit 2
+        ;;
+esac
+EOF
+
 echo "== paper (reference server, port 30000)"
 install -d -o minecraft -g minecraft /opt/paper
 jar="/opt/paper/paper-${PAPER_VERSION}-${PAPER_BUILD}.jar"
@@ -294,6 +391,11 @@ if [ ! -f /opt/paper/server.properties ]; then
         > /opt/paper/ops.json
     chown minecraft:minecraft /opt/paper/eula.txt /opt/paper/server.properties /opt/paper/*.json
 fi
+# The MOTD names the Paper build's Minecraft version (soulshale-motd), shown after its next restart.
+write_if_changed /opt/paper/motd.template <<'EOF'
+Soulshale test\: Paper {mc}
+EOF
+soulshale-motd render /opt/paper
 write_if_changed /etc/systemd/system/paper.service <<'EOF'
 [Unit]
 Description=Paper Minecraft server (test)
@@ -592,6 +694,8 @@ fi
 if [ -n "${SOULSHALE_DEPLOY_MOTD:-}" ]; then
     set_prop motd "$SOULSHALE_DEPLOY_MOTD"
 fi
+# A server whose MOTD names its version (motd.template) shows this binary's.
+soulshale-motd render "$dir" || true
 # The Minecraft EULA is accepted for this test server.
 echo "eula=true" > "$dir/eula.txt"
 # The public server (30100) keeps its own operator list (only its admins).
@@ -2509,13 +2613,13 @@ for kv in white-list=false enforce-whitelist=false gamemode=survival force-gamem
         || echo "$kv" >> "$props30100"
 done
 # Two lines with legacy colour codes, escaped for server.properties (\u00A7 = section sign):
-# "✦ Soulshale ✦ Minecraft 26.4" (gold, the name bold yellow, the version grey) and
+# "✦ Soulshale ✦ Minecraft <version>" (gold, the name bold yellow, the version grey) and
 # "Survival world · resets every Monday" (green, the reset grey). Both fit the server list.
-motd30100='\u00A76\u2726 \u00A7e\u00A7lSoulshale\u00A76 \u2726 \u00A77Minecraft 26.4\n\u00A7aSurvival world \u00A77\u00B7 resets every Monday'
-if ! grep -qxF "motd=$motd30100" "$props30100"; then
-    sed -i '/^motd=/d' "$props30100"
-    printf 'motd=%s\n' "$motd30100" >> "$props30100"
-fi
+# The version is the running build's: soulshale-motd renders {mc} on every update.
+write_if_changed /opt/soulshale/30100/motd.template <<'EOF'
+\u00A76\u2726 \u00A7e\u00A7lSoulshale\u00A76 \u2726 \u00A77Minecraft {mc}\n\u00A7aSurvival world \u00A77\u00B7 resets every Monday
+EOF
+soulshale-motd render /opt/soulshale/30100
 # Configuration and data cache like 30001, without its test bot.
 if [ ! -f /opt/soulshale/30100/soulshale.toml ] && [ -f /opt/soulshale/30001/soulshale.toml ]; then
     grep -v '^test-bots' /opt/soulshale/30001/soulshale.toml > /opt/soulshale/30100/soulshale.toml
@@ -3405,10 +3509,21 @@ case "${1:-run}" in
         done
         echo "terrain self-check mismatches (24 h):$checks"
         unit_warnings | sed 's/^/WARNING: /'
+        soulshale-motd check | sed 's/^/ALERT: shown version: /'
         tail -n "${2:-15}" "$logfile" 2> /dev/null
         exit 0
         ;;
-    run) unit_warnings | while read -r w; do log "WARNING: $w"; done ;;
+    run)
+        unit_warnings | while read -r w; do log "WARNING: $w"; done
+        # Every shown Minecraft version is the running build's (soulshale-motd): templates are
+        # rendered again (also after a rollback or a hand edit), whatever still differs is an
+        # alert in the log and the journal (priority err).
+        soulshale-motd fix | while read -r w; do log "$w"; done
+        soulshale-motd check | while read -r w; do
+            log "ALERT: shown version: $w"
+            logger -p user.err -t soulshale-autodeploy "ALERT: shown version: $w"
+        done
+        ;;
     *)
         echo "usage: soulshale-autodeploy [run | status [<lines>]]" >&2
         exit 2

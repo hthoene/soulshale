@@ -125,6 +125,14 @@ fn name_of(id: i32) -> &'static str {
         .map_or("?", |n| n.trim_start_matches("minecraft:"))
 }
 
+/// `<packet>:<id + body hex>`: the line of a packet as it is.
+pub(crate) fn line(packet: &[u8]) -> String {
+    match id_of(packet) {
+        Some((id, _)) => format!("{}:{}", name_of(id), hex(packet)),
+        None => format!("?:{}", hex(packet)),
+    }
+}
+
 impl Wire {
     /// The packet with what differs between runs by itself set to fixed values (see the
     /// module documentation).

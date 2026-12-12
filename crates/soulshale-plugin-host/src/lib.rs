@@ -398,6 +398,12 @@ impl Plugin {
         self.enter(what, None, true, f)
     }
 
+    /// [`Plugin::call_always`] of the plugin's `drop` for its user data, also nested into a call
+    /// of the plugin on this thread that removed what held the data (a refused drop would leak).
+    pub(crate) fn call_drop(&self, what: &str, f: impl FnOnce() -> Status) -> Status {
+        self.enter(what, Some((u32::MAX, true)), true, f)
+    }
+
     fn enter(
         &self,
         what: &str,

@@ -11,8 +11,14 @@
 //! far that the region would exceed [`LARGE_REGION`] blocks is cut before that tick (a replay
 //! that observes more is too slow and too big for the recorder).
 //!
+//! A session replays with `dimensions` (the whole server, so the players' clients get their
+//! packets like real ones) and compares the packets of [`REPLAY_CLASSES`] the players got
+//! besides the world (`client_classes`, see [`crate::packet_class`]): the whole stream would
+//! show the known stream differences in every session. A session with experimental features
+//! (not with `dimensions`) replays on the level alone and compares no packets.
+//!
 //! A session with data packs (`level/datapacks/`, the enabled packs of the recorded world)
-//! replays with `dimensions` and them as `world.level`, so both servers load the same packs.
+//! has them as `world.level`, so both servers load the same packs.
 //!
 //! Bedrock players (#434, [`bedrock_players`]) are left out like the other players of a
 //! scenario with `only`: their inputs come from the Bedrock frontend, not from a Java client,
@@ -37,6 +43,10 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
+
+/// The packet classes a replay compares ([`crate::packet_class`]); a class joins once the
+/// known differences of its packets are fixed.
+pub const REPLAY_CLASSES: &[&str] = &["dig"];
 
 /// Ticks a replay runs on after the last packet.
 pub const TAIL: u32 = 20;
@@ -461,12 +471,22 @@ pub fn scenario_from(
         "actions": actions,
         "bedrock_players": bedrock,
     });
+    on_server(&mut scenario, &settings, packs_copied.then_some(&level));
+    Ok(scenario)
+}
+
+/// Runs the scenario on the server with all dimensions, comparing the [`REPLAY_CLASSES`]
+/// (not with experimental features), and with the data packs of the session in `packs`.
+fn on_server(scenario: &mut Value, settings: &Settings, packs: Option<&PathBuf>) {
+    if settings.features.is_empty() {
+        scenario["dimensions"] = json!(true);
+        scenario["client_classes"] = json!(REPLAY_CLASSES);
+    }
     // The data packs the session ran with (`level/datapacks/`) are enabled on both servers.
-    if packs_copied {
+    if let Some(level) = packs {
         scenario["dimensions"] = json!(true);
         scenario["world"]["level"] = json!(level.to_string_lossy());
     }
-    Ok(scenario)
 }
 
 /// Adds to a scenario's `description` where it ends at an untracked change and the notes on
@@ -759,6 +779,13 @@ impl Settings {
             .filter(|f| f.as_str() != Some("minecraft:vanilla"))
             .cloned()
             .collect();
+        if !out.features.is_empty() {
+            out.notes.push(
+                "Recorded with experimental features: replayed on the level alone, without the \
+                 players' packets."
+                    .to_owned(),
+            );
+        }
         let profile = server["profile"].as_str().unwrap_or("vanilla");
         if profile != "vanilla" {
             out.notes.push(format!(

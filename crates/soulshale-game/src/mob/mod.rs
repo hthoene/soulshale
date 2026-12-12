@@ -832,6 +832,9 @@ impl Default for MobSettings {
 /// this tick's environment.
 #[derive(Debug, Default)]
 pub struct MobContext {
+    /// The places of a hurt player's entity store and data while its hurt lends the world
+    /// to the plugins' events ([`crate::survival::player::lend_player`]), kept between hurts.
+    pub lend_spares: Option<crate::survival::player::LendSpares>,
     /// This tick's team collision rules (`pushEntities`); `None` while no team has one.
     pub team_push: Option<crate::scoreboard::TeamPush>,
     pub finder: path::PathFinder,

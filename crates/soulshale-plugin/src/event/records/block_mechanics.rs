@@ -13,13 +13,14 @@ use crate::event::Event;
 #[derive(Debug)]
 pub struct NotePlayEvent<'a> {
     raw: &'a mut abi::events::NotePlayEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for NotePlayEvent<'a> {
     type Raw = abi::events::NotePlayEvent;
 
-    fn wrap(raw: &'a mut abi::events::NotePlayEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::NotePlayEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -49,8 +50,7 @@ impl<'a> NotePlayEvent<'a> {
 
     ///  Its instrument as the block state names it, e.g. `harp`.
     pub fn instrument(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.instrument) }
+        self.lent.str(self.raw.instrument)
     }
 
     ///  The note (0 to 24); changeable.
@@ -121,13 +121,14 @@ impl<'a> BellRingEvent<'a> {
 #[derive(Debug)]
 pub struct BellResonateEvent<'a> {
     raw: &'a mut abi::events::BellResonateEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for BellResonateEvent<'a> {
     type Raw = abi::events::BellResonateEvent;
 
-    fn wrap(raw: &'a mut abi::events::BellResonateEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::BellResonateEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -157,15 +158,12 @@ impl<'a> BellResonateEvent<'a> {
 
     ///  The raiders it reveals.
     pub fn raiders(&self) -> &'a [abi::Uuid] {
-        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a`.
-        unsafe { self.raw.raiders.as_slice() }
+        self.lent.items(self.raw.raiders)
     }
 
     ///  Per raider: 1 reveals it; a handler sets 0 to keep it hidden.
     pub fn reveal(&mut self) -> &mut [abi::Bool] {
-        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a` and only
-        // this view uses it.
-        unsafe { self.raw.reveal.as_mut_slice() }
+        self.lent.items_mut(self.raw.reveal)
     }
 }
 
@@ -236,13 +234,14 @@ impl<'a> TntPrimeEvent<'a> {
 #[derive(Debug)]
 pub struct SpongeAbsorbEvent<'a> {
     raw: &'a mut abi::events::SpongeAbsorbEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for SpongeAbsorbEvent<'a> {
     type Raw = abi::events::SpongeAbsorbEvent;
 
-    fn wrap(raw: &'a mut abi::events::SpongeAbsorbEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::SpongeAbsorbEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -272,15 +271,12 @@ impl<'a> SpongeAbsorbEvent<'a> {
 
     ///  The water blocks it takes.
     pub fn blocks(&self) -> &'a [abi::BlockPos] {
-        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a`.
-        unsafe { self.raw.blocks.as_slice() }
+        self.lent.items(self.raw.blocks)
     }
 
     ///  Per block: 1 takes it; a handler sets 0 to leave it.
     pub fn keep(&mut self) -> &mut [abi::Bool] {
-        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a` and only
-        // this view uses it.
-        unsafe { self.raw.keep.as_mut_slice() }
+        self.lent.items_mut(self.raw.keep)
     }
 }
 
@@ -549,13 +545,14 @@ impl<'a> CanBuildEvent<'a> {
 #[derive(Debug)]
 pub struct DispenseEntityEvent<'a> {
     raw: &'a mut abi::events::DispenseEntityEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for DispenseEntityEvent<'a> {
     type Raw = abi::events::DispenseEntityEvent;
 
-    fn wrap(raw: &'a mut abi::events::DispenseEntityEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::DispenseEntityEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -600,14 +597,12 @@ impl<'a> DispenseEntityEvent<'a> {
 
     ///  What shearing drops.
     pub fn drops(&self) -> Vec<crate::event::ItemRef<'a>> {
-        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a`.
-        unsafe { self.raw.drops.as_slice() }.iter().map(|&h| crate::event::ItemRef::new(h)).collect()
+        self.lent.items(self.raw.drops).iter().map(|&h| crate::event::ItemRef::new(h)).collect()
     }
 
     ///  Replaces the drops.
     pub fn set_drops(&mut self, items: &[abi::ItemStack]) {
-        // SAFETY: a view of a record the host lent (`Lent`): its out record is valid.
-        unsafe { crate::event::set_items(self.raw.drops_out, items) };
+        self.lent.set_items(self.raw.drops_out, items);
     }
 }
 
@@ -617,13 +612,14 @@ impl<'a> DispenseEntityEvent<'a> {
 #[derive(Debug)]
 pub struct LootEvent<'a> {
     raw: &'a mut abi::events::LootEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for LootEvent<'a> {
     type Raw = abi::events::LootEvent;
 
-    fn wrap(raw: &'a mut abi::events::LootEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::LootEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -663,20 +659,17 @@ impl<'a> LootEvent<'a> {
 
     ///  The loot table, e.g. `minecraft:chests/simple_dungeon`.
     pub fn loot_table(&self) -> &'a str {
-        // SAFETY: a view of a record the host lent (`Lent`): its strings are valid for `'a`.
-        unsafe { crate::text::str(self.raw.loot_table) }
+        self.lent.str(self.raw.loot_table)
     }
 
     ///  The loot.
     pub fn drops(&self) -> Vec<crate::event::ItemRef<'a>> {
-        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a`.
-        unsafe { self.raw.drops.as_slice() }.iter().map(|&h| crate::event::ItemRef::new(h)).collect()
+        self.lent.items(self.raw.drops).iter().map(|&h| crate::event::ItemRef::new(h)).collect()
     }
 
     ///  Replaces the loot.
     pub fn set_drops(&mut self, items: &[abi::ItemStack]) {
-        // SAFETY: a view of a record the host lent (`Lent`): its out record is valid.
-        unsafe { crate::event::set_items(self.raw.drops_out, items) };
+        self.lent.set_items(self.raw.drops_out, items);
     }
 }
 
@@ -1037,13 +1030,14 @@ impl<'a> BeaconApplyEvent<'a> {
 #[derive(Debug)]
 pub struct BlockBreakBlockEvent<'a> {
     raw: &'a mut abi::events::BlockBreakBlockEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for BlockBreakBlockEvent<'a> {
     type Raw = abi::events::BlockBreakBlockEvent;
 
-    fn wrap(raw: &'a mut abi::events::BlockBreakBlockEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::BlockBreakBlockEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -1083,14 +1077,12 @@ impl<'a> BlockBreakBlockEvent<'a> {
 
     ///  The drops.
     pub fn drops(&self) -> Vec<crate::event::ItemRef<'a>> {
-        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a`.
-        unsafe { self.raw.drops.as_slice() }.iter().map(|&h| crate::event::ItemRef::new(h)).collect()
+        self.lent.items(self.raw.drops).iter().map(|&h| crate::event::ItemRef::new(h)).collect()
     }
 
     ///  Replaces the drops.
     pub fn set_drops(&mut self, items: &[abi::ItemStack]) {
-        // SAFETY: a view of a record the host lent (`Lent`): its out record is valid.
-        unsafe { crate::event::set_items(self.raw.drops_out, items) };
+        self.lent.set_items(self.raw.drops_out, items);
     }
 }
 
@@ -1207,13 +1199,14 @@ impl<'a> PreDispenseEvent<'a> {
 #[derive(Debug)]
 pub struct ShearBlockEvent<'a> {
     raw: &'a mut abi::events::ShearBlockEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for ShearBlockEvent<'a> {
     type Raw = abi::events::ShearBlockEvent;
 
-    fn wrap(raw: &'a mut abi::events::ShearBlockEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::ShearBlockEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -1263,14 +1256,12 @@ impl<'a> ShearBlockEvent<'a> {
 
     ///  The drops.
     pub fn drops(&self) -> Vec<crate::event::ItemRef<'a>> {
-        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a`.
-        unsafe { self.raw.drops.as_slice() }.iter().map(|&h| crate::event::ItemRef::new(h)).collect()
+        self.lent.items(self.raw.drops).iter().map(|&h| crate::event::ItemRef::new(h)).collect()
     }
 
     ///  Replaces the drops.
     pub fn set_drops(&mut self, items: &[abi::ItemStack]) {
-        // SAFETY: a view of a record the host lent (`Lent`): its out record is valid.
-        unsafe { crate::event::set_items(self.raw.drops_out, items) };
+        self.lent.set_items(self.raw.drops_out, items);
     }
 }
 

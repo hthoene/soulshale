@@ -16,7 +16,6 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::json;
 use soulshale_base::random::LegacyRandom;
@@ -44,7 +43,7 @@ use crate::world::{Execution, ScenarioWorld, SectionRead};
 mod folder;
 mod lanes;
 
-use folder::{install_datapack, install_level};
+use folder::{install_datapack, install_level, server_dir};
 
 const NETHER: &str = "minecraft:the_nether";
 const END: &str = "minecraft:the_end";
@@ -216,6 +215,9 @@ pub struct ServerWorld {
     /// The scenario players' packet streams (`"client_packets"`) and the lines of the last
     /// frame.
     wires: (crate::packet_stream::Wires, Vec<String>),
+    /// The scenario players' class packets (`"client_classes"`) and the lines of the last
+    /// frame.
+    classes: (crate::packet_class::Streams, Vec<String>),
     /// Whether the server's tick count is still to be set to 0 at frame 0
     /// (`"client_packets"`, like the recorder): the game time sync every 20 ticks then comes
     /// in the same ticks on both sides.
@@ -290,9 +292,7 @@ impl ServerWorld {
         if spec.observe_light {
             return Err("scenarios across dimensions observe no light".to_owned());
         }
-        if spec.weather != "clear" {
-            return Err("scenarios across dimensions have clear weather".to_owned());
-        }
+        let (rain, thunder) = weather(&spec.weather)?;
         let dir = server_dir(spec)?;
         let pack_dimensions = match &spec.datapack {
             Some(name) => install_datapack(&dir.join("world"), name)?,
@@ -375,6 +375,7 @@ impl ServerWorld {
                 .with_particles(spec.client_particles)
                 .with_waypoints(spec.client_waypoints),
             wires: Default::default(),
+            classes: Default::default(),
             pin_tick_count: spec.client_packets,
             use_echoes: Vec::new(),
             client_players: Vec::new(),
@@ -431,6 +432,8 @@ impl ServerWorld {
         world.server.world(overworld).fresh_custom_spawners();
         // The scenario starts at game time 0 like the recorder's.
         world.server.set_game_time(0);
+        // The recorder's weather (`ScenarioRecorder.timeAndDifficulty`), after the warm-up.
+        world.server.set_weather(rain, thunder);
         world.seed_levels(false);
         if let Some(time) = spec.time {
             world.server.command(&format!("time set {time}"));
@@ -593,7 +596,7 @@ impl ServerWorld {
 
     fn add_player(&mut self, spec: &EntitySpec, index: usize) -> Result<(), String> {
         let uuid = spec.uuid(index);
-        let tx = if self.spec.client_view {
+        let tx = if self.spec.client_view || !self.spec.client_classes.is_empty() {
             let capture = Arc::new(Capture::default());
             self.captures
                 .push((spec.name.clone(), Arc::clone(&capture)));
@@ -660,10 +663,12 @@ impl ServerWorld {
             // A client player moves by its packets.
             p.survival.simulate_movement = !spec.client;
             // The recorder's player joins in the world's game mode (creative) and is then set
-            // to the scenario's (`previousPlayerGameType`).
-            if p.game_mode != soulshale_config::GameMode::Creative {
-                p.previous_game_mode = Some(soulshale_config::GameMode::Creative);
-            }
+            // to the scenario's (`setGameMode`, `previousPlayerGameType`): a creative one
+            // keeps no previous mode.
+            let mode = spec.game_mode()?;
+            soulshale_game::player::join::set_game_mode(p, mode, false, || {});
+            p.previous_game_mode = (mode != soulshale_config::GameMode::Creative)
+                .then_some(soulshale_config::GameMode::Creative);
             for (slot, item, count) in &spec.inventory {
                 let item = soulshale_data::item::ItemId::by_name(item)
                     .ok_or_else(|| format!("unknown item {item}"))?;
@@ -685,8 +690,6 @@ impl ServerWorld {
             // `Entity` constructor; the `LivingEntity` constructor then draws the yaw.
             p.survival.random = soulshale_base::random::LegacyRandom::new(spec.seed);
             soulshale_base::random::RandomSource::next_float(&mut p.survival.random);
-            // The same random for the throws (`own_random`), as `GameWorld` seeds it.
-            p.survival.own_random = p.survival.random.state();
         }
         // `getChunkSource().move(player)` after the recorder's `snapTo`: the view and the
         // tickets follow the player before the settle of the first tick.
@@ -697,6 +700,10 @@ impl ServerWorld {
         let overworld = self.server.world(WorldId(0)).level_mut();
         if let Some(player) = overworld.entities.player_mut(id) {
             player.connection.chunks.send_in_batches();
+        }
+        // `PlayerList.op` right after the recorder's join.
+        if spec.op {
+            self.server.op_player(uuid, &spec.name);
         }
         Ok(())
     }
@@ -1146,6 +1153,21 @@ impl ScenarioWorld for ServerWorld {
                 )
             }));
         }
+        let classes = &self.spec.client_classes;
+        if !classes.is_empty() {
+            self.classes.1 = self.classes.0.frame(packets.iter().map(|(n, p)| {
+                (
+                    n.as_str(),
+                    p.iter()
+                        .filter(|b| classes.records(b))
+                        .map(Vec::as_slice)
+                        .collect(),
+                )
+            }));
+        }
+        if !self.spec.client_view {
+            return Ok(Vec::new());
+        }
         Ok(self.clients.frame(
             packets
                 .iter()
@@ -1155,6 +1177,10 @@ impl ScenarioWorld for ServerWorld {
 
     fn client_wire(&mut self) -> Vec<String> {
         std::mem::take(&mut self.wires.1)
+    }
+
+    fn client_classes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.classes.1)
     }
 
     /// As the server at the origin of the overworld, before the tick.
@@ -1420,6 +1446,16 @@ fn scenario_stack(
     Ok(soulshale_game::item_nbt::stack_from_nbt(&c))
 }
 
+/// Rain and thunder of the scenario's `weather`.
+fn weather(weather: &str) -> Result<(bool, bool), String> {
+    match weather {
+        "clear" => Ok((false, false)),
+        "rain" => Ok((true, false)),
+        "thunder" => Ok((true, true)),
+        w => Err(format!("unknown weather `{w}`")),
+    }
+}
+
 /// The scenario world of a scenario: across dimensions on the server, else the headless
 /// level.
 pub fn factory(spec: &WorldSpec, execution: Execution) -> Box<dyn ScenarioWorld> {
@@ -1428,68 +1464,4 @@ pub fn factory(spec: &WorldSpec, execution: Execution) -> Box<dyn ScenarioWorld>
     } else {
         crate::game_world::GameWorld::factory(spec, execution)
     }
-}
-
-/// A fresh server directory for `spec`: EULA, `soulshale.toml`, `server.properties` and the
-/// Vanilla cache.
-fn server_dir(spec: &WorldSpec) -> Result<PathBuf, String> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "soulshale-dimensions-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let io = |e: std::io::Error| e.to_string();
-    std::fs::write(dir.join("eula.txt"), "eula=true\n").map_err(io)?;
-    // Scenarios run the `vanilla` profile, not the default, unless they name another (the
-    // fluid fuzzer's profile runs, #372); the harness steps the dimensions one after
-    // another in every profile. A snapshot's chunks are Anvil records.
-    let mut toml = format!("profile = \"{}\"\n", spec.profile);
-    if spec.snapshot.is_some() {
-        toml.push_str("\n[storage]\nworld-format = \"anvil\"\n");
-    }
-    if spec.profile != "vanilla" {
-        toml.push_str("\n[performance.tick]\nparallel-dimensions = false\n");
-    }
-    toml.push_str(&spec.config);
-    if spec.client_packets {
-        // The clients compare their packets with Vanilla's: the server's own commands that
-        // every player may run (Paper's `plugins` and `pl`, `soulshale` and `soul`) stay out
-        // of their command tree.
-        toml.push_str("\n[commands]\nblocked = [\"plugins\", \"pl\", \"soulshale\"]\n");
-    }
-    std::fs::write(dir.join("soulshale.toml"), toml).map_err(io)?;
-    std::fs::write(
-        dir.join("server.properties"),
-        format!(
-            "level-seed={}\nview-distance={}\nsimulation-distance={VIEW_DISTANCE}\n\
-             online-mode=false\nmax-tick-time=-1\npause-when-empty-seconds=0\n\
-             spawn-protection={}\ngamemode=survival\ngenerate-structures={}\nhardcore={}\n\
-             {}max-chained-neighbor-updates={}\n\
-             entity-broadcast-range-percentage={}\n",
-            spec.seed,
-            spec.view_distance,
-            spec.server.spawn_protection,
-            spec.snapshot.is_none(),
-            spec.hardcore,
-            spec.server
-                .allow_flight
-                .map_or_else(String::new, |a| format!("allow-flight={a}\n")),
-            spec.server
-                .max_chained_neighbor_updates
-                .unwrap_or(1_000_000),
-            spec.server.entity_broadcast_range_percentage.unwrap_or(100),
-        ),
-    )
-    .map_err(io)?;
-    let cache = std::env::var_os("SOULSHALE_CACHE").map_or_else(
-        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/vanilla-cache"),
-        PathBuf::from,
-    );
-    let cache = std::fs::canonicalize(&cache).unwrap_or(cache);
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&cache, dir.join("cache")).map_err(io)?;
-    Ok(dir)
 }

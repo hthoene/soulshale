@@ -232,7 +232,7 @@ fn drop_task(inner: &Inner, task: &Task) {
     let (Some(drop), Some(plugin)) = (task.drop, inner.plugin(task.plugin)) else {
         return;
     };
-    plugin.call_always("dropping a task", || {
+    plugin.call_drop("dropping a task", || {
         // SAFETY: the plugin's drop function for its own user data, called once.
         unsafe { drop(task.user.0) };
         status::OK

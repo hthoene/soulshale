@@ -19,10 +19,12 @@ use crate::player::PlayerData;
 mod access;
 mod cells;
 mod lane;
+mod links;
 mod part;
 
 pub use access::{LentPlayers, PlayerSlot, Riding, SplitWorld};
 pub use lane::PlayerFact;
+pub use links::LaneLink;
 pub use part::KindPart;
 
 /// A leash knot (`LeashFenceKnotEntity`).

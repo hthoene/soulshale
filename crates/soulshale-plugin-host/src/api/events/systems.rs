@@ -100,7 +100,8 @@ pub(crate) fn fire(
         | s::RAID_FINISH
         | s::RAID_STOP
         | s::GENERIC_GAME_EVENT
-        | s::LOOT_GENERATE => world(e, kind, text, c, conv, h),
+        | s::LOOT_GENERATE
+        | s::STRUCTURES_LOCATE => world(e, kind, text, c, conv, h),
         s::WORLD_PREGEN_START
         | s::WORLD_PREGEN_FINISH
         | s::SERVER_MAINTENANCE
@@ -277,6 +278,35 @@ fn world(
             );
             e.to.pos = [r.new_x, r.new_size, r.new_z];
             e.value = r.duration;
+        }
+        // `pos`: origin, `text`: the structure ids separated by spaces, `value`: radius,
+        // flag 1: find unexplored. Back: also flag 2: `to` (block) and the key in `extra` are
+        // the result, `text_out` the new structures.
+        s::STRUCTURES_LOCATE => {
+            let structures: Vec<soulshale_abi::Key> =
+                e.text.split_ascii_whitespace().map(Conv::key).collect();
+            let r = record!(
+                h,
+                c,
+                kind,
+                ev::StructuresLocateEvent {
+                    world,
+                    origin: pos(e.pos),
+                    structures: Items::new(&structures),
+                    structures_out: text.out(),
+                    radius: int(e.value),
+                    find_unexplored: flag(e.flags, 1),
+                    found: 0,
+                    result: pos(e.pos),
+                    result_structure: soulshale_abi::key::NONE
+                }
+            );
+            e.value = i64::from(r.radius);
+            set_flag(&mut e.flags, 1, r.find_unexplored);
+            set_flag(&mut e.flags, 2, r.found);
+            let BlockPos { x, y, z } = r.result;
+            e.to.pos = [f64::from(x), f64::from(y), f64::from(z)];
+            e.extra = i64::from(r.result_structure);
         }
         s::LIGHTNING_STRIKE => {
             record!(

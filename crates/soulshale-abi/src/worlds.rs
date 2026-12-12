@@ -523,7 +523,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 14), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 15), export soulshale_worlds {
         /// The worlds, loaded or not, in index order.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
         /// What a world is (one element).
@@ -645,7 +645,8 @@ interface! {
         /// `radius` chunks of `from`, as `/locate structure` finds it; `skip_known` skips
         /// structures found before and marks the one found (an explorer map's search).
         /// [`status::NOT_FOUND`] when there is none, the world generates no structures or the
-        /// structure is unknown.
+        /// structure is unknown. Since 1.15 `structure` may name several, separated by spaces:
+        /// one search for all of them (one `STRUCTURES_LOCATE` event).
         fn locate_structure(ctx: Ctx, world: WorldHandle, from: BlockPos, structure: Str, radius: i32, skip_known: Bool) -> StructureHit [write(world)];
         /// Since 1.5. The state of the world's dragon fight; [`status::NOT_FOUND`] in a world
         /// without one.

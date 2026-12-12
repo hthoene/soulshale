@@ -530,6 +530,29 @@ fn random_step_cleaning_copper(level: &mut Level, pos: BlockPos) -> Option<Block
     None
 }
 
+/// [`thunder_hit`] of a player: its hurt and burning lend the world to the plugins' events.
+fn thunder_hit_player(
+    level: &Level,
+    ents: &mut Entities,
+    env: &mut Env<'_>,
+    cx: &mut MobContext,
+    target: EntityId,
+    bolt: EntityId,
+) {
+    let bolt = ents.store.get(bolt).map_or(0, |e| e.uuid());
+    let spares = &mut cx.lend_spares;
+    player::lend_player(
+        Some(level),
+        ents,
+        env,
+        spares,
+        target,
+        |entity, data, env| {
+            player::thunder_hit(entity, data, env, bolt);
+        },
+    );
+}
+
 /// `Entity.thunderHit` and its overrides: one more fire tick (eight seconds of fire when that
 /// reached zero) and 5 lightning damage; creepers become charged.
 ///
@@ -545,11 +568,7 @@ pub fn thunder_hit(
     bolt: EntityId,
 ) {
     if ents.player(target).is_some() {
-        let bolt = ents.store.get(bolt).map_or(0, |e| e.uuid());
-        if let Some((mut entity, data)) = ents.player_entity_mut(target) {
-            player::thunder_hit(&mut entity, data, env, bolt);
-        }
-        return;
+        return thunder_hit_player(level, ents, env, cx, target, bolt);
     }
     let source = DamageSource::of(env.types.lightning_bolt);
     let invulnerable = crate::mob::entity_nbt::is_invulnerable(ents, target);

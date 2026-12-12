@@ -71,6 +71,9 @@
 //!   players got (`waypoint`).
 //! - `client_packets`: with `client_view`, the view also holds every packet the players got,
 //!   in order and byte for byte (see [`crate::packet_stream`]).
+//! - `client_classes`: with `dimensions`, frames also hold the packets of these classes
+//!   (`["dig"]`) the players got, in order and byte for byte, without the rest of their
+//!   stream (see [`crate::packet_class`]).
 //! - `client_view`: with `dimensions`, frames also hold what the players' clients received
 //!   (`"events"` instead of `true`: also their level and entity events)
 //!   during the tick, normalized (`view`, see [`crate::client_view`]): entities added and
@@ -366,6 +369,8 @@ pub struct WorldSpec {
     pub client_packets: bool,
     /// Whether the client view also holds level and entity events (`"client_view": "events"`).
     pub view_events: bool,
+    /// The packet classes frames hold (`"client_classes"`).
+    pub client_classes: crate::packet_class::Classes,
     /// Whether the End generates like a new Vanilla world (`"end": "normal"`).
     pub normal_end: bool,
     /// Whether the world is a hardcore world (`"hardcore": true`).
@@ -628,6 +633,18 @@ impl EntitySpec {
         self.kind == "minecraft:player"
     }
 
+    /// The player's game mode (`"game_mode"`, default survival).
+    pub fn game_mode(&self) -> Result<soulshale_config::GameMode, String> {
+        use soulshale_config::GameMode;
+        match self.game_mode.as_deref() {
+            None | Some("survival") => Ok(GameMode::Survival),
+            Some("creative") => Ok(GameMode::Creative),
+            Some("adventure") => Ok(GameMode::Adventure),
+            Some("spectator") => Ok(GameMode::Spectator),
+            Some(m) => Err(format!("unknown game mode `{m}`")),
+        }
+    }
+
     /// The fixed UUID of the scenario entity with index `index` (`ScenarioEntities.uuid`).
     pub fn uuid(&self, index: usize) -> u128 {
         let most = 0x5641_4E49_0000_0000_u64 | (index as u64 + 1);
@@ -825,6 +842,7 @@ impl Scenario {
                     a.iter().map(|o| op(o, actions)).collect()
                 })
         };
+        let actions = ops("actions", true)?;
         Ok(Self {
             name: name.to_owned(),
             sha1: golden::text_sha1(text),
@@ -879,6 +897,7 @@ impl Scenario {
                 client_waypoints,
                 client_packets,
                 view_events,
+                client_classes: client_classes(&v, &actions, dimensions)?,
                 normal_end,
                 hardcore,
                 server: ServerSpec::parse(v.get("server"))?,
@@ -892,7 +911,7 @@ impl Scenario {
                 .and_then(|t| u32::try_from(t).ok())
                 .ok_or("ticks is missing")?,
             setup: ops("setup", false)?,
-            actions: ops("actions", true)?,
+            actions,
             entities: v
                 .get("entities")
                 .and_then(Value::as_array)
@@ -905,6 +924,30 @@ impl Scenario {
                 .unwrap_or(0),
         })
     }
+}
+
+/// The packet classes of `"client_classes"` for the scenario's `actions`.
+fn client_classes(
+    v: &Value,
+    actions: &[Op],
+    dimensions: bool,
+) -> Result<crate::packet_class::Classes, String> {
+    let names: Vec<String> = v
+        .get("client_classes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|c| {
+            c.as_str()
+                .map(str::to_owned)
+                .ok_or("client classes are names")
+        })
+        .collect::<Result<_, _>>()?;
+    let classes = crate::packet_class::Classes::of(&names, actions)?;
+    if !classes.is_empty() && !dimensions {
+        return Err("\"client_classes\" need \"dimensions\"".to_owned());
+    }
+    Ok(classes)
 }
 
 /// The error of a scenario that uses what only the dimensions setup has.

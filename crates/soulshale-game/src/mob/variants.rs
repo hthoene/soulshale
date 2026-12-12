@@ -249,6 +249,7 @@ fn holds(c: &Condition, ctx: &SpawnContext<'_>) -> bool {
             index.structures_at_of(
                 level,
                 ctx.pos,
+                None,
                 |name| ids.iter().any(|i| **i == *name),
                 |_, in_piece, _| found |= in_piece,
             );

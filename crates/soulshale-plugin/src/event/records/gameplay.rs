@@ -13,13 +13,14 @@ use crate::event::Event;
 #[derive(Debug)]
 pub struct EquipmentChangeEvent<'a> {
     raw: &'a mut abi::events::EquipmentChangeEvent,
+    lent: crate::event::Lent,
 }
 
 impl<'a> Event<'a> for EquipmentChangeEvent<'a> {
     type Raw = abi::events::EquipmentChangeEvent;
 
-    fn wrap(raw: &'a mut abi::events::EquipmentChangeEvent, _lent: crate::event::Lent) -> Self {
-        Self { raw }
+    fn wrap(raw: &'a mut abi::events::EquipmentChangeEvent, lent: crate::event::Lent) -> Self {
+        Self { raw, lent }
     }
 
     fn header(&self) -> &abi::EventHeader {
@@ -49,8 +50,7 @@ impl<'a> EquipmentChangeEvent<'a> {
 
     ///  The slots that changed, in `EquipmentSlot` order.
     pub fn changes(&self) -> &'a [abi::events::EquipmentChange] {
-        // SAFETY: a view of a record the host lent (`Lent`): its list is valid for `'a`.
-        unsafe { self.raw.changes.as_slice() }
+        self.lent.items(self.raw.changes)
     }
 }
 

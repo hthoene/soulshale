@@ -14,7 +14,7 @@ use crate::{Plugin, SendPtr, Shared, crash};
 /// How the plugin's `drop` is called.
 #[derive(Debug)]
 enum Release {
-    /// As a call of the plugin ([`Plugin::call_always`]); nothing when the plugin is gone.
+    /// As a call of the plugin ([`Plugin::call_drop`]); nothing when the plugin is gone.
     Call {
         plugin: Weak<Plugin>,
         what: &'static str,
@@ -83,7 +83,7 @@ impl Drop for UserData {
         match &self.release {
             Release::Call { plugin, what } => {
                 if let Some(plugin) = plugin.upgrade() {
-                    plugin.call_always(what, || {
+                    plugin.call_drop(what, || {
                         release();
                         status::OK
                     });

@@ -389,6 +389,7 @@ pub const EVENT_RECORDS: &[EventRecord] = &[
     record(event::WORLD_PREGEN_FINISH, "PregenEvent"),
     record(event::CHUNKS_SAVED, "ChunksSavedEvent"),
     record(event::STRUCTURE_GENERATE, "StructureGenerateEvent"),
+    record(event::STRUCTURES_LOCATE, "StructuresLocateEvent"),
     record(event::RAID_TRIGGER, "RaidEvent"),
     record(event::RAID_SPAWN_WAVE, "RaidEvent"),
     record(event::RAID_FINISH, "RaidEvent"),

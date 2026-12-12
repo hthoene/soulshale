@@ -139,6 +139,7 @@ pub(super) fn structure_at(w: &PluginWorld<'_>, pos: AbiPos, structure: &str) ->
     soulshale_game::mob::structures::StructureIndex::default().structures_at_of(
         level,
         pos,
+        None,
         |n| n == name,
         |_, in_piece, _| found |= in_piece,
     );

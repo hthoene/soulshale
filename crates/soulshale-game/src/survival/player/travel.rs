@@ -37,12 +37,12 @@ pub fn lift_player(
     player: EntityId,
     dy: f64,
 ) {
-    let Some((mut entity, data)) = ents.player_entity_mut(player) else {
-        return;
-    };
-    let v = entity.as_ref().velocity();
-    simulate_move(&mut entity, data, env, Vec3::new(0.0, dy, 0.0));
-    entity.set_velocity(v);
+    // The move may hurt (fall damage): its events see the player in the world.
+    super::lend_player(None, ents, env, &mut None, player, |entity, data, env| {
+        let v = entity.as_ref().velocity();
+        simulate_move(entity, data, env, Vec3::new(0.0, dy, 0.0));
+        entity.set_velocity(v);
+    });
 }
 
 /// `travelFallFlying`: the glide (`updateFallFlyingMovement`), the move, and the damage of
@@ -362,7 +362,7 @@ fn simulate_move(
             y_rot: entity.as_ref().rot().y_rot,
         };
         let flying = player.survival.flying;
-        movement_emission(entity, player, env, mv, crouching, !flying);
+        movement_emission(entity, player, env, mv, !flying);
     }
     // `getBlockSpeedFactor`.
     let here = env

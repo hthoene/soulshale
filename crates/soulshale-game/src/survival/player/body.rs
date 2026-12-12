@@ -6,7 +6,7 @@ use super::*;
 /// `hurtArmor` → `doHurtEquipment`: each armour piece takes `hurtAndBreak(max(1, damage / 4))`
 /// (Unbreaking through the `item_damage` effects, the break event of its slot).
 pub(super) fn hurt_armor(
-    entity: &EntityMut<'_>,
+    entity: &mut EntityMut<'_>,
     player: &mut PlayerData,
     env: &mut Env<'_>,
     source: &DamageSource,
@@ -17,13 +17,9 @@ pub(super) fn hurt_armor(
         return;
     }
     let amount = (damage / 4.0).max(1.0) as i32;
-    let owner = crate::gameplay_events::wants_item(env.hooks).then(|| {
-        crate::gameplay_events::ItemOwner::player(env.hooks, env.hook_world, entity.as_ref().uuid())
-    });
+    let listen = env.hooks.wants(soulshale_abi::events::event::ITEM_DAMAGE);
     for index in slots {
-        let Some(stack) = player.inventory.get_mut(index) else {
-            continue;
-        };
+        let stack = player.inventory.get(index);
         // `doHurtEquipment`: only `equippable` items with `damage_on_hurt` (not elytra) that
         // `canBeHurtBy` the source (`damage_resistant`, e.g. netherite against fire).
         if stack.is_empty()
@@ -33,17 +29,15 @@ pub(super) fn hurt_armor(
         {
             continue;
         }
-        let n = crate::durability::change_by(stack, amount, false, env.random, owner);
+        let n = if listen {
+            let stack = stack.clone();
+            item_damage(entity, player, env, &stack, amount, false)
+        } else {
+            crate::durability::change(stack, amount, false, env.random)
+        };
         if n != 0 {
-            let d = crate::item::damage(stack) + n;
-            let broke = crate::gameplay_events::apply_damage(owner, stack, |s| {
-                crate::advancements::view::apply_damage(
-                    Some(&mut player.advancements),
-                    Some(&mut player.stats),
-                    s,
-                    d,
-                )
-            });
+            let d = crate::item::damage(player.inventory.get(index)) + n;
+            let broke = apply_item_damage(entity, player, env, index, d);
             let slot = match index {
                 36 => EquipmentSlot::Feet,
                 37 => EquipmentSlot::Legs,

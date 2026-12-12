@@ -22,10 +22,11 @@ pub(crate) struct Modifier {
     user: UserData,
 }
 
-/// The registered changes, in plugin load order.
+/// The registered changes, in plugin load order. Shared: a change runs outside the lock
+/// (its plugin may register further changes from it).
 #[derive(Default)]
 pub(crate) struct Modifiers {
-    list: Mutex<Vec<Modifier>>,
+    list: Mutex<Vec<Arc<Modifier>>>,
 }
 
 impl Modifiers {
@@ -67,13 +68,13 @@ impl Modifiers {
             .iter()
             .position(|m| m.local > modifier.local)
             .unwrap_or(list.len());
-        list.insert(at, modifier);
+        list.insert(at, Arc::new(modifier));
         Ok(())
     }
 
     /// Removes (and frees) a plugin's changes.
     pub(crate) fn remove_plugin(&self, local: u32) {
-        let removed: Vec<Modifier> = {
+        let removed: Vec<Arc<Modifier>> = {
             let mut list = self.list.lock().unwrap_or_else(PoisonError::into_inner);
             let (gone, kept) = std::mem::take(&mut *list)
                 .into_iter()
@@ -101,12 +102,17 @@ impl Modifiers {
     }
 
     fn modify(&self, registry: &str, id: &str, json: &str) -> Option<String> {
-        let list = self.list.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut current: Option<String> = None;
-        for m in list
+        // Taken out of the lock before the plugins run: a change may register another one.
+        let matching: Vec<Arc<Modifier>> = self
+            .list
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
             .iter()
             .filter(|m| m.registry == registry && (m.entry.is_empty() || m.entry == id))
-        {
+            .cloned()
+            .collect();
+        let mut current: Option<String> = None;
+        for m in &matching {
             let Some(plugin) = m.plugin.upgrade() else {
                 continue;
             };

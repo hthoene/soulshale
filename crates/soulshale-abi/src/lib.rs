@@ -82,6 +82,7 @@ mod macros;
 mod view;
 
 pub mod cheader;
+pub mod conformance;
 pub mod layout;
 
 pub mod advancements;

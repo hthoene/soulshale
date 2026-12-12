@@ -119,6 +119,21 @@ final class ScenarioEntities {
    */
   boolean clientPackets;
 
+  /** Frames hold the client view's packets ({@code "client_view"}). */
+  boolean clientView;
+
+  /** The packets of the scenario's classes ({@code "client_classes"}). */
+  java.util.Set<String> classPackets = java.util.Set.of();
+
+  /**
+   * The packets each class picks from ({@code Class::packets} in {@code packet_class.rs} of
+   * {@code soulshale-test}, which picks the class's packets among them).
+   */
+  static final Map<String, java.util.Set<String>> CLASS_PACKETS =
+      Map.of(
+          "dig",
+          java.util.Set.of("block_changed_ack", "block_destruction", "block_update", "level_event"));
+
   /** The packets whose bodies the wire holds as length and hash only (chunk data, light). */
   private static final java.util.Set<String> DIGESTED_PACKETS =
       java.util.Set.of("level_chunk_with_light", "light_update", "chunks_biomes");
@@ -607,8 +622,9 @@ final class ScenarioEntities {
   /**
    * {@code ,"packets":{"<player>":["<id + body hex>", ...]}}: the clientbound play packets every
    * scenario player's connection sent since the last call (bundles as their packets), those
-   * of {@link #VIEW_PACKETS} only, encoded by Vanilla's codec. Each player's client then
-   * acknowledges the chunk batches it got.
+   * of {@link #VIEW_PACKETS} only, encoded by Vanilla's codec (with {@link #clientView}); then
+   * {@code ,"classes":{"<player>":[...]}}, the packets of {@link #classPackets}. Each player's
+   * client then acknowledges the chunk batches it got.
    */
   String packets() {
     List<ServerPlayer> acknowledging = new ArrayList<>();
@@ -619,6 +635,7 @@ final class ScenarioEntities {
     }
     StringBuilder sb = new StringBuilder(",\"packets\":{");
     StringBuilder wire = new StringBuilder(",\"wire\":{");
+    StringBuilder classes = new StringBuilder(",\"classes\":{");
     boolean firstPlayer = true;
     for (Map.Entry<String, EmbeddedChannel> entry : channels.entrySet()) {
       EmbeddedChannel channel = entry.getValue();
@@ -643,14 +660,26 @@ final class ScenarioEntities {
         wire(wire, entry.getKey(), wired, firstPlayer);
       }
       sb.append(firstPlayer ? "" : ",").append('"').append(entry.getKey()).append("\":[");
+      classes.append(firstPlayer ? "" : ",").append('"').append(entry.getKey()).append("\":[");
       firstPlayer = false;
       boolean first = true;
+      boolean firstOfClass = true;
       for (net.minecraft.network.protocol.Packet<?> packet : sent) {
         if (packet
             instanceof net.minecraft.network.protocol.game.ClientboundChunkBatchFinishedPacket) {
           acknowledging.add((ServerPlayer) byName.get(entry.getKey()));
         }
         String path = packet.type().id().getPath();
+        if (classPackets.contains(path)) {
+          classes
+              .append(firstOfClass ? "\"" : ",\"")
+              .append(java.util.HexFormat.of().formatHex(encode(packet)))
+              .append('"');
+          firstOfClass = false;
+        }
+        if (!clientView) {
+          continue;
+        }
         if (!VIEW_PACKETS.contains(path)
             && !(clientAttributes && path.equals("update_attributes"))
             && !(clientCombat && COMBAT_PACKETS.contains(path))
@@ -659,28 +688,24 @@ final class ScenarioEntities {
             && !(clientWaypoints && path.equals("waypoint"))) {
           continue;
         }
-        io.netty.buffer.ByteBuf buf = io.netty.buffer.Unpooled.buffer();
-        @SuppressWarnings("unchecked")
-        net.minecraft.network.protocol.Packet<
-                ? super net.minecraft.network.protocol.game.ClientGamePacketListener>
-            typed =
-                (net.minecraft.network.protocol.Packet<
-                        ? super net.minecraft.network.protocol.game.ClientGamePacketListener>)
-                    packet;
-        clientbound.codec().encode(buf, typed);
-        byte[] bytes = new byte[buf.readableBytes()];
-        buf.readBytes(bytes);
         sb.append(first ? "" : ",")
             .append('"')
-            .append(java.util.HexFormat.of().formatHex(bytes))
+            .append(java.util.HexFormat.of().formatHex(encode(packet)))
             .append('"');
         first = false;
       }
       sb.append(']');
+      classes.append(']');
     }
     sb.append('}');
+    if (!clientView) {
+      sb.setLength(0);
+    }
     if (clientPackets) {
       sb.append(wire).append('}');
+    }
+    if (!classPackets.isEmpty()) {
+      sb.append(classes).append('}');
     }
     // The client acknowledges every chunk batch it got, so chunks keep coming.
     for (ServerPlayer p : acknowledging) {
@@ -690,6 +715,22 @@ final class ScenarioEntities {
               CHUNKS_PER_TICK));
     }
     return sb.toString();
+  }
+
+  /** A clientbound play packet's id and body, encoded by Vanilla's codec. */
+  private byte[] encode(net.minecraft.network.protocol.Packet<?> packet) {
+    io.netty.buffer.ByteBuf buf = io.netty.buffer.Unpooled.buffer();
+    @SuppressWarnings("unchecked")
+    net.minecraft.network.protocol.Packet<
+            ? super net.minecraft.network.protocol.game.ClientGamePacketListener>
+        typed =
+            (net.minecraft.network.protocol.Packet<
+                    ? super net.minecraft.network.protocol.game.ClientGamePacketListener>)
+                packet;
+    clientbound.codec().encode(buf, typed);
+    byte[] bytes = new byte[buf.readableBytes()];
+    buf.readBytes(bytes);
+    return bytes;
   }
 
   /** The hex of the bundle delimiter's id (its body is empty). */

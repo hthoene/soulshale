@@ -5,8 +5,8 @@
 //! - `mob_margin`: added to a mob's follow range (its targets, paths and goal searches);
 //! - `kinds`: types that reach further than their follow range or the default (teleports,
 //!   explosions, clouds);
-//! - `main`: types that tick in the main lane only (players, bosses, raids, the POI, owners
-//!   that are players, the End fight).
+//! - `main`: types that tick in the main lane only (players, bosses, raids, the POI, the End
+//!   fight). Owners and other ends of a tick are links ([`super::plan`]).
 //!
 //! An entity's reach also grows by its speed: the most it moves in one tick.
 

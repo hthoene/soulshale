@@ -627,13 +627,7 @@ impl GameWorld {
                 name: spec.name.clone(),
                 properties: Vec::new(),
             },
-            game_mode: match spec.game_mode.as_deref() {
-                None | Some("survival") => soulshale_config::GameMode::Survival,
-                Some("creative") => soulshale_config::GameMode::Creative,
-                Some("adventure") => soulshale_config::GameMode::Adventure,
-                Some("spectator") => soulshale_config::GameMode::Spectator,
-                Some(m) => return Err(format!("unknown game mode `{m}`")),
-            },
+            game_mode: spec.game_mode()?,
             previous_game_mode: None,
             client: ClientInformation::default(),
             chunk_view: ChunkView {
@@ -681,11 +675,6 @@ impl GameWorld {
         // Nobody moves the mock player: the server does, like Vanilla's. A client player
         // moves by its packets.
         data.survival.simulate_movement = !spec.client;
-        // The recorder seeds the player's own random with the spec's seed
-        // (`ParityHooks.seedNext`), then the `LivingEntity` constructor draws the yaw from it.
-        let mut own = LegacyRandom::new(spec.seed);
-        let _ = own.next_float();
-        data.survival.own_random = own.state();
         data.survival.y_body_rot = spec.rot[0];
         // The recorder seeds the player's own random with its `seed` at the end of the
         // `Entity` constructor; the `LivingEntity` constructor then draws the yaw.

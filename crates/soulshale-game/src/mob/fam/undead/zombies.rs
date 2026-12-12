@@ -131,7 +131,7 @@ pub fn is_zombie(kind: Kind) -> bool {
 pub fn zs_mut(m: &mut MobData) -> &mut ZombieState {
     let s = state_mut(m);
     if !matches!(s, State::Zombie(_)) {
-        *s = State::Zombie(ZombieState::default());
+        *s = State::Zombie(Box::default());
     }
     match s {
         State::Zombie(z) => z,

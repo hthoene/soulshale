@@ -629,6 +629,19 @@ pub(crate) fn world_folder(
     }
 }
 
+/// Logs the file fixes [`soulshale_storage::world_fix`] made to `world`, saved before 26.1;
+/// a world it cannot upgrade stops the start.
+pub(crate) fn log_world_fix(
+    world: &str,
+    fixed: std::io::Result<Vec<String>>,
+) -> Result<(), StartError> {
+    let fixed = fixed.map_err(|e| StartError::Io(format!("world \"{world}\": {e}")))?;
+    for line in fixed {
+        log::info!("World upgrade: {line}");
+    }
+    Ok(())
+}
+
 /// The extra world with the key `key` stored in `folder`, if it was created before: its own
 /// dimension, else the Vanilla dimension of its `environment`, else the first of Vanilla's
 /// dimensions saved there (a world a Bukkit server created keeps Vanilla's keys, Paper saves
@@ -638,6 +651,9 @@ pub(crate) fn saved_world(
     key: &str,
     environment: Environment,
 ) -> Result<Option<SavedWorld>, StartError> {
+    // An extra world saved before 26.1 gets Vanilla's file fixes first.
+    let fixed = soulshale_storage::world_fix::fix_world_dir(folder);
+    log_world_fix(&folder.display().to_string(), fixed)?;
     let Some(saved) = WorldGen::load(folder)? else {
         return Ok(None);
     };

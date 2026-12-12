@@ -259,27 +259,32 @@ pub fn hurt(
         (None, None)
     };
     let names = source_names(ents, env, &source);
-    let Some(uuid) = ents.store.get(target).map(|e| e.uuid()) else {
-        return false;
-    };
-    // The plugins' damage, resurrect and death events between the steps see the whole world,
-    // the entities released.
-    let mut steps = player::PlayerHurt::new(uuid, source, amount, attackers, names);
-    let mut was_alive = None;
-    let (hurt, died, blocked_by_item) = loop {
-        let Some((mut entity, data)) = ents.player_entity_mut(target) else {
-            return false;
-        };
-        let alive = *was_alive.get_or_insert(!data.survival.is_dead_or_dying());
-        if let Some(hurt) = steps.step(&mut entity, data, env, armor.as_deref()) {
+    // The plugins' events of the hurt (damage, knockback, armour, death) see the whole world
+    // with the player in it, as in its own tick.
+    let hurt = player::lend_player(
+        Some(level),
+        ents,
+        env,
+        &mut cx.lend_spares,
+        target,
+        |entity, data, env| {
+            let alive = !data.survival.is_dead_or_dying();
+            let hurt = player::hurt_with(
+                entity,
+                data,
+                env,
+                source,
+                amount,
+                armor.as_deref(),
+                attackers,
+                names,
+            );
             let died = alive && data.survival.is_dead_or_dying();
-            break (hurt, died, data.survival.blocked_by_item.take());
-        }
-        steps.ask(
-            env.hooks,
-            env.types,
-            crate::hooks::HookWorld::split(level, ents),
-        );
+            (hurt, died, data.survival.blocked_by_item.take())
+        },
+    );
+    let Some((hurt, died, blocked_by_item)) = hurt else {
+        return false;
     };
     // The killer's type while it is still there (`ENTITY_KILLED_BY`).
     if died {

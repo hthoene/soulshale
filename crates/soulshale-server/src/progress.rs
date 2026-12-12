@@ -82,6 +82,7 @@ impl World for LevelWorld<'_> {
         self.structures.borrow_mut().structures_at_of(
             self.level,
             pos,
+            None,
             |name| structures.contains("minecraft:worldgen/structure", name, self),
             |_, in_piece, _| found |= in_piece,
         );
@@ -361,9 +362,9 @@ pub(crate) fn tick(
         world,
         others: Vec::new(),
     };
-    // `PlayerAdvancements.award`: the rewards and the announcement of what completed, then
-    // `flushDirty` at the end of `ServerPlayer.tick` (the progress and its toasts).
-    for &id in &order {
+    // `PlayerAdvancements.award`: the rewards and the announcement of what completed
+    // ([`flush`] sends the progress at the end of `ServerPlayer.tick`).
+    for id in order {
         let completed = env
             .level
             .entities
@@ -374,13 +375,39 @@ pub(crate) fn tick(
         }
     }
     settle(&mut env, dimension);
-    for id in order {
-        if let Some(player) = env.level.entities.player_mut(id)
+}
+
+/// `advancements.flushDirty` at the end of `ServerPlayer.tick`: the progress and its toasts.
+pub(crate) fn flush(level: &mut Level) {
+    let Level { entities, .. } = level;
+    let ids: Vec<EntityId> = entities
+        .all_players()
+        .map(|(id, _)| id)
+        .filter(|&id| entities.store.get(id).is_some())
+        .collect();
+    for id in ids {
+        if let Some(player) = entities.player_mut(id)
             && let Some(packet) = player.advancements.flush(true)
         {
             player.connection.sink.send(&packet);
         }
     }
+}
+
+/// The container listener of `containerMenu.broadcastChanges` for the players in `ids`, as
+/// `ServerPlayer.take` runs it at once: every changed inventory slot fires Paper's
+/// `PlayerInventorySlotChangeEvent` and `inventory_changed`, and what they complete is
+/// rewarded (unlocked recipes go out) before the caller sends the slot packets.
+pub(crate) fn inventory_listeners(env: &mut Env<'_>, dimension: &str, ids: &[EntityId]) {
+    let kinds = [event::INVENTORY_SLOT_CHANGE];
+    for &id in ids {
+        if env.level.entities.store.get(id).is_some() {
+            with_player_hooks(&mut env.level.entities, id, &kinds, |p, events| {
+                p.advancements.check_inventory(&p.inventory, events);
+            });
+        }
+    }
+    settle(env, dimension);
 }
 
 /// The triggers of the connection tick: those its packets fired (Vanilla runs them as the

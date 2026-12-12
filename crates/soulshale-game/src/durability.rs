@@ -40,11 +40,16 @@ pub fn change_by(
     owner: Option<crate::gameplay_events::ItemOwner<'_>>,
 ) -> i32 {
     let n = change(stack, amount, infinite, random);
-    if owner.is_none() || amount <= 0 || infinite || stack.is_empty() || !item::is_damageable(stack)
-    {
+    if owner.is_none() || !fires_damage_event(stack, amount, infinite) {
         return n;
     }
     crate::gameplay_events::item_damage(owner, stack, n, amount)
+}
+
+/// Whether a durability change of `amount` of `stack` ([`change`]) goes to the plugins' item
+/// damage event.
+pub fn fires_damage_event(stack: &ItemStack, amount: i32, infinite: bool) -> bool {
+    amount > 0 && !infinite && !stack.is_empty() && item::is_damageable(stack)
 }
 
 /// `ItemStack.applyDamage` without the owner's part: sets the damage and shrinks a stack that

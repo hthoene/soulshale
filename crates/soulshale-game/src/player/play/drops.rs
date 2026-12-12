@@ -167,8 +167,13 @@ pub fn pop_resource(level: &mut dyn PlayLevel, pos: BlockPos, stack: ItemStack) 
 /// `LivingEntity.createItemStackToDrop(stack, false, thrown)`: a stack thrown from the eye
 /// position in look direction.
 ///
-/// `own_random` is the player's own random (`Survival::own_random`).
-pub fn throw_item(level: &mut dyn PlayLevel, actor: &Actor, drop: Drop, own_random: &mut i64) {
+/// `random` is the player's own random (`Survival::random`).
+pub fn throw_item(
+    level: &mut dyn PlayLevel,
+    actor: &Actor,
+    drop: Drop,
+    random: &mut soulshale_base::random::LegacyRandom,
+) {
     if drop.stack.is_empty() {
         return;
     }
@@ -177,7 +182,7 @@ pub fn throw_item(level: &mut dyn PlayLevel, actor: &Actor, drop: Drop, own_rand
         actor.eye_height,
         actor.y_rot,
         actor.x_rot,
-        own_random,
+        random,
     );
     let thrower = drop.thrown.then_some(actor.uuid);
     level.spawn_item(from, drop.stack, velocity, 40, thrower);
@@ -192,14 +197,14 @@ pub fn throw_item_event(
     inventory: &crate::inventory::PlayerInventory,
     actor: &Actor,
     stack: ItemStack,
-    own_random: &mut i64,
+    random: &mut soulshale_base::random::LegacyRandom,
 ) -> Result<(), ItemStack> {
     let (from, velocity) = throw_motion(
         actor.pos,
         actor.eye_height,
         actor.y_rot,
         actor.x_rot,
-        own_random,
+        random,
     );
     let (uuid, y_rot, _, item_random) = crate::mob::new_item_entity();
     let network_id = level.network_ids().next();
@@ -232,13 +237,14 @@ pub fn throw_item_event(
 }
 
 /// `createItemStackToDrop(stack, false, _)`'s start position and motion for a player at `pos`
-/// with eye height `eye_height` looking at `y_rot`/`x_rot`; draws from `own_random`.
+/// with eye height `eye_height` looking at `y_rot`/`x_rot`; draws from the player's own random
+/// (`Entity.random`, not the level's).
 pub fn throw_motion(
     pos: Vec3,
     eye_height: f64,
     y_rot: f32,
     x_rot: f32,
-    own_random: &mut i64,
+    r: &mut soulshale_base::random::LegacyRandom,
 ) -> (Vec3, Vec3) {
     let y = pos.y + eye_height - f64::from(0.3_f32);
     let deg = crate::mob::DEG_TO_RAD;
@@ -246,8 +252,6 @@ pub fn throw_motion(
     let cos_x = cos(f64::from(x_rot * deg));
     let sin_y = sin(f64::from(y_rot * deg));
     let cos_y = cos(f64::from(y_rot * deg));
-    // The player's own random, not the level's.
-    let mut r = soulshale_base::random::LegacyRandom::from_state(*own_random);
     let (dir, pow2, spread) = {
         use soulshale_base::RandomSource;
         let dir = r.next_float() * std::f32::consts::TAU;
@@ -255,7 +259,6 @@ pub fn throw_motion(
         let spread = r.next_float() - r.next_float();
         (dir, pow2, spread)
     };
-    *own_random = r.state();
     let velocity = Vec3::new(
         f64::from(-sin_y * cos_x * 0.3)
             + soulshale_base::jmath::cos(f64::from(dir)) * f64::from(pow2),

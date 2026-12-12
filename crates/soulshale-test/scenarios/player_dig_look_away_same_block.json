@@ -6,8 +6,7 @@
   "client_view": "events",
   "client_packets": true,
   "rules": {
-    "spawn_monsters": "false",
-    "block_drops": "false"
+    "spawn_monsters": "false"
   },
   "region": [
     [

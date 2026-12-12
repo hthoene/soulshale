@@ -307,7 +307,7 @@ fn wither_rose(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mut En
         entity,
         player,
         env,
-        players: None,
+        players: &[],
         names: &[],
     };
     if crate::effect::EffectHost::wants_effect_changes(&host) {
@@ -557,18 +557,24 @@ pub(super) fn apply_block_effects(
     }
 }
 
-/// `igniteForTicks` behind Bukkit's `EntityCombustEvent` (`by`; the plugins see the world
-/// without the ticking player).
+/// `igniteForTicks` behind Bukkit's `EntityCombustEvent` (`by`; the world lent with the
+/// player, [`event_world`]).
 fn combust(
-    entity: &EntityMut<'_>,
+    entity: &mut EntityMut<'_>,
     player: &mut PlayerData,
-    env: &Env<'_>,
+    env: &mut Env<'_>,
     ticks: i32,
     by: Combuster,
 ) {
-    let me = (entity.as_ref().uuid(), "minecraft:player");
-    if let Some(ticks) = crate::hook_events::combust_ticks(env.hooks, env.hook_world, me, ticks, by)
-    {
+    let ticks = if crate::hook_events::wants_combust(env.hooks) {
+        let me = (entity.as_ref().uuid(), "minecraft:player");
+        event_world(env, entity, player, |hooks, world| {
+            crate::hook_events::combust_ticks(hooks, world, me, ticks, by)
+        })
+    } else {
+        Some(ticks)
+    };
+    if let Some(ticks) = ticks {
         ignite_for_ticks(player, ticks);
     }
 }

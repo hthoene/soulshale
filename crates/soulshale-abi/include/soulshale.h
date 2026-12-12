@@ -181,6 +181,7 @@ typedef struct SoulVehicleBlockEvent SoulVehicleBlockEvent;
 typedef struct SoulVehicleCollisionEvent SoulVehicleCollisionEvent;
 typedef struct SoulChunkEvent SoulChunkEvent;
 typedef struct SoulStructureGenerateEvent SoulStructureGenerateEvent;
+typedef struct SoulStructuresLocateEvent SoulStructuresLocateEvent;
 typedef struct SoulChunksSavedEvent SoulChunksSavedEvent;
 typedef struct SoulWorldEvent SoulWorldEvent;
 typedef struct SoulWeatherChangeEvent SoulWeatherChangeEvent;
@@ -401,6 +402,9 @@ typedef struct SoulItems_HostedPlugin { const SoulHostedPlugin *ptr; size_t len;
 
 /** An array the caller passes. */
 typedef struct SoulItems_ItemStack { const SoulItemStack *ptr; size_t len; } SoulItems_ItemStack;
+
+/** An array the caller passes. */
+typedef struct SoulItems_Key { const SoulKey *ptr; size_t len; } SoulItems_Key;
 
 /** An array the caller passes. */
 typedef struct SoulItems_PatternKey { const SoulPatternKey *ptr; size_t len; } SoulItems_PatternKey;
@@ -5573,6 +5577,56 @@ struct SoulStructureGenerateEvent {
 };
 
 /**
+ * `STRUCTURES_LOCATE`. Since 1.27.
+ */
+struct SoulStructuresLocateEvent {
+    /**
+     * Header; cancellable: the search finds nothing.
+     */
+    SoulEventHeader header;
+    /**
+     * The world.
+     */
+    SoulWorldHandle world;
+    /**
+     * Where the search starts.
+     */
+    SoulBlockPos origin;
+    /**
+     * The structures searched, e.g. `minecraft:stronghold`.
+     */
+    SoulItems_Key structures;
+    /**
+     * Replaces the structures searched: their names separated by spaces (plain text;
+     * names of no structure of the world are left out).
+     */
+    const SoulTextOut *structures_out;
+    /**
+     * How far to search, in chunks (in placement spacings for spread structures);
+     * changeable.
+     */
+    int32_t radius;
+    /**
+     * Whether only structures no exploration map leads to yet are found (the one
+     * found is then marked as found); changeable.
+     */
+    SoulBool find_unexplored;
+    /**
+     * Whether `result` and `result_structure` are the result: a handler that sets it
+     * ends the search with them, unless the event ends cancelled; changeable.
+     */
+    SoulBool found;
+    /**
+     * The result's position; changeable.
+     */
+    SoulBlockPos result;
+    /**
+     * The result's structure; changeable. A result without a known key is left out.
+     */
+    SoulKey result_structure;
+};
+
+/**
  * `CHUNKS_SAVED`. Since 1.12.
  */
 struct SoulChunksSavedEvent {
@@ -9605,7 +9659,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 26
+#define SOUL_EVENTS_MINOR 27
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -10606,7 +10660,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 14
+#define SOUL_WORLDS_MINOR 15
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;
@@ -10807,7 +10861,8 @@ struct SoulWorlds {
      * `radius` chunks of `from`, as `/locate structure` finds it; `skip_known` skips
      * structures found before and marks the one found (an explorer map's search).
      * `status::NOT_FOUND` when there is none, the world generates no structures or the
-     * structure is unknown.
+     * structure is unknown. Since 1.15 `structure` may name several, separated by spaces:
+     * one search for all of them (one `STRUCTURES_LOCATE` event).
      */
     SoulStatus (*locate_structure)(SoulContext *ctx, SoulWorldHandle world, SoulBlockPos from, SoulStr structure, int32_t radius, SoulBool skip_known, SoulStructureHit *out);
     /**
@@ -12383,6 +12438,7 @@ struct SoulWorldgen {
 #define SOUL_EVENT_WORLD_PREGEN_FINISH 1812u
 #define SOUL_EVENT_CHUNKS_SAVED 1813u
 #define SOUL_EVENT_STRUCTURE_GENERATE 1814u
+#define SOUL_EVENT_STRUCTURES_LOCATE 1815u
 #define SOUL_EVENT_RAID_TRIGGER 2049u
 #define SOUL_EVENT_RAID_SPAWN_WAVE 2050u
 #define SOUL_EVENT_RAID_FINISH 2051u

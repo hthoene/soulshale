@@ -416,17 +416,26 @@ pub fn do_tick_end(
     player.survival.last_box = Some(entity.as_ref().aabb());
     // `FoodData.tick`, with Bukkit's `FoodLevelChangeEvent` for a point lost to exhaustion.
     exhaustion_events(entity, player, env);
-    let s = &mut player.survival;
-    let (hooks, world, uuid) = (env.hooks, env.hook_world, entity.as_ref().uuid());
+    let s = &player.survival;
     // `FoodData.tick`'s fast regeneration (Paper's `isFastRegen`).
     let fast = s.food.saturation > 0.0 && s.food.food_level >= 20;
-    let action = s.food.tick_with(
-        env.difficulty,
-        env.rules.bool(Rule::NATURAL_HEALTH_REGENERATION),
-        s.is_hurt(),
-        s.health,
-        &mut |level| crate::hook_events::food_level(hooks, world, uuid, level, None),
-    );
+    let regen = env.rules.bool(Rule::NATURAL_HEALTH_REGENERATION);
+    let (difficulty, is_hurt, health) = (env.difficulty, s.is_hurt(), s.health);
+    let action = if crate::hook_events::wants_food(env.hooks) {
+        // A copy ticks while the player's own data goes back for the event (its food as before).
+        let mut food = player.survival.food.clone();
+        let uuid = entity.as_ref().uuid();
+        let action = food.tick_with(difficulty, regen, is_hurt, health, &mut |level| {
+            event_world(env, entity, player, |hooks, world| {
+                crate::hook_events::food_level(hooks, world, uuid, level, None)
+            })
+        });
+        player.survival.food = food;
+        action
+    } else {
+        let food = &mut player.survival.food;
+        food.tick_with(difficulty, regen, is_hurt, health, &mut Some)
+    };
     match action {
         FoodAction::None => {}
         FoodAction::Heal(amount) => {
@@ -481,7 +490,7 @@ pub fn do_tick_end(
                 entity,
                 player,
                 env,
-                players: None,
+                players: &[],
                 names: &[],
             };
             if crate::effect::EffectHost::wants_effect_changes(&host) {
@@ -522,8 +531,10 @@ fn sprint_particle(
 ) {
     let flags = entity.as_ref().flags();
     let fluids = player.survival.fluids;
+    // `isCrouching` is the pose: a sneak key pressed this tick changes it only at the end of
+    // the tick (`updatePlayerPose`), after the particle.
     if !flags.contains(EntityFlags::SPRINTING)
-        || flags.contains(EntityFlags::CROUCHING)
+        || entity.as_ref().pose() == Pose::Crouching
         || fluids.in_water()
         || fluids.in_lava()
         || spectator
