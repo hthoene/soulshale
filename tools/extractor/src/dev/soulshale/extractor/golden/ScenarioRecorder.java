@@ -1237,11 +1237,8 @@ public final class ScenarioRecorder {
         boolean entities = level.areEntitiesLoaded(key);
         Object h = holder.invoke(source.chunkMap, key);
         boolean dropped = ticketLevel <= ChunkLevel.MAX_LEVEL || h == null;
-        // Promoted (ticking, entity ticking) or demoted as the ticket level says.
         boolean promoted =
-            h == null
-                || ((net.minecraft.server.level.ChunkHolder) h).getFullStatus()
-                    == ChunkLevel.fullStatus(ticketLevel);
+            h == null || promoted(level, (net.minecraft.server.level.ChunkHolder) h, ticketLevel);
         if (accessible != full || entities != full || !dropped || !promoted) {
           return String.format(
               "chunk %d, %d: level %d, accessible %b, entities %b, dropped %b, promoted %b",
@@ -1250,6 +1247,32 @@ public final class ScenarioRecorder {
       }
     }
     return null;
+  }
+
+  /**
+   * Whether the chunk is promoted (ticking, entity ticking) or demoted as its ticket level says.
+   * {@code ChunkHolder.getFullStatus} only reads the ticket level: the promotions themselves
+   * complete on worker threads and then run on the main thread, so on a busy host a chunk could
+   * start the first tick without being ticking, and the shuffle of the spawn candidates
+   * ({@code ServerChunkCache.tickChunks}, from the level random) drew fewer values. Demotions
+   * take effect at once.
+   */
+  private static boolean promoted(
+      ServerLevel level, net.minecraft.server.level.ChunkHolder holder, int ticketLevel) {
+    FullChunkStatus status = ChunkLevel.fullStatus(ticketLevel);
+    boolean ticking = holder.getTickingChunk() != null;
+    boolean entityTicking =
+        holder.getEntityTickingChunkFuture().getNow(null) instanceof
+                net.minecraft.server.level.ChunkResult<?> r
+            && r.isSuccess();
+    // The status change (`ChunkMap.onFullChunkStatusChange`) runs on the main thread after the
+    // future: only then do the chunk's entities tick.
+    boolean entitiesTick =
+        level.isPositionEntityTicking(holder.getPos().getWorldPosition());
+    boolean wantEntities = status.isOrAfter(FullChunkStatus.ENTITY_TICKING);
+    return ticking == status.isOrAfter(FullChunkStatus.BLOCK_TICKING)
+        && entityTicking == wantEntities
+        && entitiesTick == wantEntities;
   }
 
   /**
