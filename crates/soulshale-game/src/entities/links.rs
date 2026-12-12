@@ -8,6 +8,7 @@ use soulshale_world::entity::EntityId;
 
 use super::Entities;
 use crate::menu::container::Storage;
+use crate::mob::brain::{GlobalPos, MemValue};
 
 /// The other end of a link ([`Entities::lane_links`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,8 +17,10 @@ pub enum LaneLink {
     Entity(EntityId),
     /// An entity by UUID: one of the world, a player of another world or nobody.
     Uuid(u128),
-    /// A block (a player's open container).
+    /// A block of the world (a player's open container, a remembered POI).
     Block(BlockPos),
+    /// Something of another world (a POI a mob remembers there): the main lane's.
+    Elsewhere,
 }
 
 impl Entities {
@@ -29,11 +32,16 @@ impl Entities {
     ///   memory (`lastHurtByPlayer`), a neutral mob's anger target, a shulker bullet's target,
     ///   a hooked entity, the entity a firework rocket is attached to;
     /// - a merchant's trading player;
+    /// - what a mob remembers ([`crate::mob::brain`]): positions (a villager's home, job site and
+    ///   meeting point, an allay's note block) and entities or UUIDs (an allay's liked player,
+    ///   the entity it is angry at); a bee's hive and flower;
     /// - a player's open container: its block or container entity.
+    ///
+    /// `dimension` is the world's: a remembered position elsewhere is [`LaneLink::Elsewhere`].
     ///
     /// Riders, leashes, NPCs and plugin goals link through state only the main lane holds
     /// ([`Entities::linked_entities`]).
-    pub fn lane_links(&self, id: EntityId, out: &mut Vec<LaneLink>) {
+    pub fn lane_links(&self, id: EntityId, dimension: &str, out: &mut Vec<LaneLink>) {
         if let Some(m) = self.mob(id) {
             out.extend(m.owner.map(LaneLink::Uuid));
             out.extend(m.love_cause.map(LaneLink::Uuid));
@@ -43,6 +51,14 @@ impl Entities {
             }
             let village = crate::mob::fam::village::state(m);
             out.extend(village.merchant.trading_player.map(LaneLink::Entity));
+            let wildlife = crate::mob::fam::wildlife::st(m);
+            out.extend(wildlife.hive_pos.map(LaneLink::Block));
+            out.extend(wildlife.flower_pos.map(LaneLink::Block));
+            if let Some(brain) = &m.brain {
+                for value in brain.slots.iter().filter_map(|s| s.value.as_ref()) {
+                    memory_links(value, dimension, out);
+                }
+            }
         } else if let Some(d) = self.missile(id) {
             push_owner(out, d.owner, d.owner_uuid);
             push_owner(out, d.target, d.target_uuid);
@@ -64,6 +80,27 @@ impl Entities {
         {
             container_links(menu.pos, &menu.storage, out);
         }
+    }
+}
+
+/// The links of a remembered value: positions, entities and UUIDs. Lists of what a sensor
+/// saw are no links: sensors only see within the mob's reach.
+fn memory_links(value: &MemValue, dimension: &str, out: &mut Vec<LaneLink>) {
+    let global = |g: &GlobalPos| {
+        if &*g.dimension == dimension {
+            LaneLink::Block(g.pos)
+        } else {
+            LaneLink::Elsewhere
+        }
+    };
+    match value {
+        MemValue::Entity(e) => out.push(LaneLink::Entity(*e)),
+        MemValue::Uuid(u) => out.push(LaneLink::Uuid(*u)),
+        MemValue::Uuids(us) => out.extend(us.iter().map(|&u| LaneLink::Uuid(u))),
+        MemValue::Pos(p) => out.push(LaneLink::Block(*p)),
+        MemValue::GlobalPos(g) => out.push(global(g)),
+        MemValue::GlobalPositions(gs) => out.extend(gs.iter().map(global)),
+        _ => {}
     }
 }
 

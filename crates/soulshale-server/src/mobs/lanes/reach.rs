@@ -5,8 +5,10 @@
 //! - `mob_margin`: added to a mob's follow range (its targets, paths and goal searches);
 //! - `kinds`: types that reach further than their follow range or the default (teleports,
 //!   explosions, clouds);
-//! - `main`: types that tick in the main lane only (players, bosses, raids, the POI, the End
-//!   fight). Owners and other ends of a tick are links ([`super::plan`]).
+//! - `poi`: types whose tick reads the POI (village distance, job sites, beds, hives), with how
+//!   far from them in blocks: the chunks with POI within it join their component;
+//! - `main`: types that tick in the main lane only (players, bosses, raids, the End fight).
+//!   Owners and other ends of a tick are links ([`super::plan`]).
 //!
 //! An entity's reach also grows by its speed: the most it moves in one tick.
 
@@ -20,6 +22,8 @@ use soulshale_data::entity::{ENTITY_TYPES, EntityTypeId};
 pub(super) struct Reach {
     /// Per type: its own reach in blocks (`None`: the default or its follow range).
     kinds: Vec<Option<f64>>,
+    /// Per type: how far its tick reads the POI (`None`: not at all).
+    poi: Vec<Option<f64>>,
     /// Per type: whether it ticks in the main lane only.
     main: Vec<bool>,
     default: f64,
@@ -42,6 +46,7 @@ impl Reach {
         let number = |key: &str| file[key].as_f64().expect("reach.json has the number");
         let mut reach = Reach {
             kinds: vec![None; ENTITY_TYPES.len()],
+            poi: vec![None; ENTITY_TYPES.len()],
             main: vec![false; ENTITY_TYPES.len()],
             default: number("default"),
             mob_margin: number("mob_margin"),
@@ -51,6 +56,13 @@ impl Reach {
         for (name, blocks) in kinds {
             match (EntityTypeId::by_name(name), blocks.as_f64()) {
                 (Some(kind), Some(blocks)) => reach.kinds[usize::from(kind.0)] = Some(blocks),
+                _ => reach.unknown.push(name.clone()),
+            }
+        }
+        let poi = file["poi"].as_object().expect("reach.json has poi");
+        for (name, blocks) in poi {
+            match (EntityTypeId::by_name(name), blocks.as_f64()) {
+                (Some(kind), Some(blocks)) => reach.poi[usize::from(kind.0)] = Some(blocks),
                 _ => reach.unknown.push(name.clone()),
             }
         }
@@ -68,6 +80,12 @@ impl Reach {
     #[inline]
     pub(super) fn is_main(&self, kind: EntityTypeId) -> bool {
         self.main.get(usize::from(kind.0)).copied().unwrap_or(true)
+    }
+
+    /// How far in blocks the tick of an entity of `kind` reads the POI; `None`: not at all.
+    #[inline]
+    pub(super) fn poi(&self, kind: EntityTypeId) -> Option<f64> {
+        self.poi.get(usize::from(kind.0)).copied().flatten()
     }
 
     /// The reach in blocks of an entity of `kind`; `follow_range` for mobs.

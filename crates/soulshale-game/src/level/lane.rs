@@ -14,11 +14,14 @@
 //! - *ordered*: the level random and the sound seeds go from unit to unit in walk order through
 //!   the round (`Stream::Level`, `Stream::SoundSeeds`); the random sequences take the turn;
 //! - *recorded per unit and merged in walk order*: the level output, the queued block events,
-//!   tracking effects and player awards;
+//!   tracking effects, player awards and the queued POI changes of block changes (a runner
+//!   applies its queue when a block change finds its entities in the level; the serial walk
+//!   would also apply the other runners' entries then, so a round with both applied and queued
+//!   POI changes escapes);
 //! - *scratch* (fresh in a lane): neighbour updater, piston and explosion buffers, redstone
 //!   memo, scratch lists;
-//! - *the main lane's only*: what players, chunk loading, entity storage, the POI and the
-//!   explosion in progress use. A lane starts them empty or as copies; finding them changed
+//! - *the main lane's only*: what players, chunk loading, entity storage and the explosion in
+//!   progress use. A lane starts them empty or as copies; finding them changed
 //!   at the end is an escape (a planner bug).
 
 use std::sync::Arc;
@@ -100,8 +103,33 @@ pub(crate) struct LevelRound {
     block_event_runs: Runs,
     tracking_runs: Runs,
     award_runs: Runs,
+    /// The main lane's queued POI changes from before the round.
+    poi_changes_before: Vec<PoiChange>,
+    poi_change_runs: Runs,
+    /// Whether this runner applied POI changes, and whether it queued some (or held some
+    /// from before the round).
+    poi_applied: bool,
+    poi_queued: bool,
     /// A lane's copies of what only the main lane may change.
     copies: Option<Copies>,
+}
+
+/// A queued POI change of a block change: the position, the old and the new type.
+type PoiChange = (
+    soulshale_base::BlockPos,
+    Option<crate::poi::PoiType>,
+    Option<crate::poi::PoiType>,
+);
+
+impl LevelRound {
+    /// A runner applied (`true`) or queued POI changes.
+    pub(super) fn note_poi(&mut self, applied: bool) {
+        if applied {
+            self.poi_applied = true;
+        } else {
+            self.poi_queued = true;
+        }
+    }
 }
 
 /// A lane's copies of state only the main lane may change: a lane that changed them escaped.
@@ -140,9 +168,12 @@ impl Level {
         let mut before = std::mem::take(&mut self.output);
         // The changed sections stay: the lanes' changes join them per section.
         self.output.changed = std::mem::take(&mut before.changed);
+        let poi_changes_before = std::mem::take(&mut self.poi_changes);
         self.round = Some(Box::new(LevelRound {
             before,
             block_events_before: std::mem::take(&mut self.block_events),
+            poi_queued: !poi_changes_before.is_empty(),
+            poi_changes_before,
             ..LevelRound::default()
         }));
         Some(
@@ -327,6 +358,7 @@ impl Level {
                 .tracking_runs
                 .mark(position, self.tracking_effects.len());
             round.award_runs.mark(position, self.player_awards.len());
+            round.poi_change_runs.mark(position, self.poi_changes.len());
         }
     }
 
@@ -344,6 +376,10 @@ impl Level {
             block_event_runs,
             tracking_runs,
             award_runs,
+            poi_changes_before,
+            poi_change_runs,
+            mut poi_applied,
+            mut poi_queued,
             copies: _,
         } = *round;
         let mut chunks = Vec::with_capacity(lanes.len());
@@ -353,6 +389,7 @@ impl Level {
         let mut block_events = vec![(std::mem::take(&mut self.block_events), block_event_runs)];
         let mut tracking = vec![(std::mem::take(&mut self.tracking_effects), tracking_runs)];
         let mut awards = vec![(std::mem::take(&mut self.player_awards), award_runs)];
+        let mut pois = vec![(std::mem::take(&mut self.poi_changes), poi_change_runs)];
         let mut escapes = 0;
         for lane in lanes {
             let back = self.take_back(lane);
@@ -365,6 +402,9 @@ impl Level {
             block_events.push((back.block_events, round.block_event_runs));
             tracking.push((back.tracking_effects, round.tracking_runs));
             awards.push((back.player_awards, round.award_runs));
+            poi_applied |= round.poi_applied;
+            poi_queued |= round.poi_queued;
+            pois.push((back.poi_changes, round.poi_change_runs));
         }
         escapes += self
             .chunks
@@ -389,6 +429,17 @@ impl Level {
                 .map(|(l, r)| (std::mem::take(l), &*r))
                 .collect(),
         );
+        self.poi_changes = poi_changes_before;
+        merge_runs(
+            &mut self.poi_changes,
+            pois.iter_mut()
+                .map(|(l, r)| (std::mem::take(l), &*r))
+                .collect(),
+        );
+        escapes += soulshale_base::order::escapes(&[(
+            "POI changes queued and applied in one round",
+            poi_applied && poi_queued,
+        )]);
         escapes
     }
 
@@ -561,7 +612,6 @@ impl Level {
             ("player gives", !player_gives.is_empty()),
             ("player effects", !player_effects.is_empty()),
             ("test instances", !test_instance_actions.is_empty()),
-            ("POI changes", !poi_changes.is_empty()),
         ]);
         // Entities a lane loaded keep their stored data with them.
         self.entity_nbt.extend(entity_nbt);
@@ -573,6 +623,7 @@ impl Level {
             block_events,
             tracking_effects,
             player_awards,
+            poi_changes,
             round,
             escapes,
         }
@@ -591,6 +642,7 @@ struct LaneBack {
         soulshale_world::entity::EntityId,
         crate::advancements::award::Award,
     )>,
+    poi_changes: Vec<PoiChange>,
     round: LevelRound,
     escapes: u32,
 }

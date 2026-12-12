@@ -23,14 +23,17 @@ entity-lanes = true   # every profile
   write. Mobs reach their follow range plus a margin, types that teleport, explode or spread
   (endermen, creepers, clouds) have their own entry, and every entity reaches as far again as
   it moves in one tick. Types whose tick touches world-wide state (players, bosses, the End
-  fight, raids, villagers and the POI) are *main* types.
+  fight, raiders) are *main* types. Types whose tick reads the POI (villagers, golems, zombies
+  and foxes for the village distance, bees for hives) have a *POI reach* in the same file.
 - The **planner** (`mobs/lanes/plan.rs`) merges the entity cells (4 × 4 chunks) that each
   entity's reach box touches (union-find). It also merges the cells at both ends of every
   **link** of a tick (`Entities::lane_links`): the owners of pets, projectiles, pearls, hooks,
   primed TNT and clouds, the love cause of breeding animals, the player that hurt a mob within
   its memory, anger targets, shulker bullet targets, hooked entities, the entity a rocket is
-  attached to, a merchant's trading player and a player's open container. A link to a player
-  of another world joins the main lane.
+  attached to, a merchant's trading player, what a mob remembers (a villager's home, job site
+  and meeting point, an allay's liked player, a bee's hive and flower) and a player's open
+  container. A link to something of another world joins the main lane. An entity with a POI
+  reach is merged with the cells holding POI within it.
 - The **despawn boundary** (`mobs/lanes/boundary.rs`): a runner sees a player another runner
   holds where it was at the start of the round. `Mob.checkDespawn` only compares the distance
   to the nearest player with the despawn ranges (`despawn_ranges`), so a mob for which some
@@ -39,7 +42,8 @@ entity-lanes = true   # every profile
 - A component joins the **main lane** when it holds a player, a main type, an entity linked
   through state only the main lane holds (riders, leashes, NPCs, plugin goals), a section with
   a block whose reaction reaches beyond it (the chunk section flag `INTERACTIVE`: redstone
-  sources and outputs, powered, triggered or attached blocks, portals, TNT) or a POI. The other
+  sources and outputs, powered, triggered or attached blocks, portals, TNT) or lies within
+  96 blocks of a raid (`getRaidAt`; raids are the main lane's). The other
   components can tick apart.
 - The components are spread over the runners by their number of units (the main lane counts
   its own), the largest first. A component left with the main lane simply stays in it.
@@ -50,9 +54,10 @@ entity-lanes = true   # every profile
   reserved so that all runners run at the same time. It never waits for a thread: it takes
   what is free and plans that many lanes.
 - **Territories.** Each lane gets a `Level` of its own (`Level::begin_lanes`): its cells'
-  entity partitions, its chunks, scheduled ticks and block entities, copies of the settings,
-  and empty outputs. The world's level is the main lane with everything else. The mob state
-  (`WorldMobs::lend`), the mob context (`MobContext::lend`) and the survival state
+  entity partitions, its chunks, scheduled ticks and block entities, the POI of its chunks
+  (`PoiManager::begin_lanes`: sections, village centers, loaded chunks), copies of the
+  settings, and empty outputs. The world's level is the main lane with everything else. The
+  mob state (`WorldMobs::lend`), the mob context (`MobContext::lend`) and the survival state
   (`WorldSurvival::lend`) are split the same way. Every field of these states is listed in an
   exhaustive destructuring in its `lend`/`take_back`, so a new field does not compile until it
   has a rule.
@@ -73,8 +78,11 @@ entity-lanes = true   # every profile
 
 ## Escapes
 
-What a lane reaches beyond its territory (an entity or chunk it does not hold, a player's data,
-state only the main lane keeps) is an *escape*: the reach data missed a case. Escapes are
+What a lane reaches beyond its territory (an entity, chunk or chunk with POI it does not hold,
+a player's data, a raid, state only the main lane keeps) is an *escape*: the reach data missed
+a case. POI changes of block changes are recorded per unit and merged in walk order; a round in
+which one runner applied such changes while another had some queued escapes, since the serial
+walk would have applied the queued ones earlier. Escapes are
 counted by every part of the round; the server logs them and ticks the world's entities
 serially for a minute. In tests an escape fails (`ServerWorld::with_lanes`).
 
