@@ -350,6 +350,13 @@ impl ScenarioWorld for GameWorld {
         Ok(())
     }
 
+    fn handle_pending_packets(&mut self) -> Result<(), String> {
+        if self.queued {
+            self.handle_clients()?;
+        }
+        Ok(())
+    }
+
     fn command(&mut self, line: &str) -> Result<Vec<String>, String> {
         // Command blocks run on the same server's dispatcher.
         if self.level.command_runner().is_none() {

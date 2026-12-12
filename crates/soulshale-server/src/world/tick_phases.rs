@@ -47,6 +47,30 @@ impl ServerWorld {
         if self.level.settings.spawn_protection != protection {
             self.level.settings.spawn_protection = protection;
         }
+        self.handle_player_packets(ctx);
+        if let Some(before) = positions {
+            let moves: Vec<(u128, [f64; 3], [f64; 3])> = self
+                .player_positions()
+                .into_iter()
+                .filter_map(|(uuid, to)| {
+                    let (_, from) = before.iter().find(|(u, _)| *u == uuid)?;
+                    (*from != to).then_some((uuid, *from, to))
+                })
+                .collect();
+            lap!(self, NetworkIn);
+            plugins.players_moved(&mut crate::plugins::PluginWorld(self, ctx.global), &moves);
+            lap!(self, Plugins);
+        }
+        lap!(self, NetworkIn);
+        crate::plugins::chunks::report_saved(self, ctx.global);
+        plugins.run_world_tasks(&mut crate::plugins::PluginWorld(self, ctx.global), ctx.tick);
+        lap!(self, Plugins);
+        started
+    }
+
+    /// The players' queued packets through their handlers, with what the handlers change of
+    /// the world at once (part of [`ServerWorld::tick_network_in`]).
+    fn handle_player_packets(&mut self, ctx: &mut TickContext<'_>) {
         self.players.handle_packets(
             &mut self.level,
             &self.rules,
@@ -69,24 +93,36 @@ impl ServerWorld {
             world: self.id,
             others: Vec::new(),
         });
-        if let Some(before) = positions {
-            let moves: Vec<(u128, [f64; 3], [f64; 3])> = self
-                .player_positions()
-                .into_iter()
-                .filter_map(|(uuid, to)| {
-                    let (_, from) = before.iter().find(|(u, _)| *u == uuid)?;
-                    (*from != to).then_some((uuid, *from, to))
-                })
-                .collect();
-            lap!(self, NetworkIn);
-            plugins.players_moved(&mut crate::plugins::PluginWorld(self, ctx.global), &moves);
-            lap!(self, Plugins);
+    }
+
+    /// What the handled packets left for the world: the moves, the entity actions and the
+    /// respawns (part of [`ServerWorld::tick_level_state`]).
+    fn apply_player_actions(&mut self, ctx: &mut TickContext<'_>) {
+        self.survival
+            .moves(&mut self.level, ctx.global, &self.dimension);
+        self.post_player_game_events();
+        self.mobs.player_actions(
+            &mut self.level,
+            &mut self.survival,
+            ctx.global,
+            &self.dimension,
+        );
+        // `handleAttack`, `handleInteract`: their game events reach the listeners at once, so
+        // a sculk sensor picks the vibration in this tick's block entity tick.
+        self.post_survival_game_events();
+        self.pair_added(ctx.global);
+        for id in self.players.take_respawns() {
+            self.respawn(ctx, id);
         }
-        lap!(self, NetworkIn);
-        crate::plugins::chunks::report_saved(self, ctx.global);
-        plugins.run_world_tasks(&mut crate::plugins::PluginWorld(self, ctx.global), ctx.tick);
-        lap!(self, Plugins);
-        started
+    }
+
+    /// The players' queued packets handled now, between ticks, as Vanilla handles each packet
+    /// when it arrives (parity harness): the handlers, then what they left for the world. The
+    /// next tick finds their queues empty.
+    #[cfg(feature = "test-support")]
+    pub(crate) fn handle_packets_between_ticks(&mut self, ctx: &mut TickContext<'_>) {
+        self.handle_player_packets(ctx);
+        self.apply_player_actions(ctx);
     }
 
     /// `MinecraftServer.forceGameTimeSynchronization` (every 20 ticks): Vanilla handles the
@@ -112,22 +148,7 @@ impl ServerWorld {
     /// weather, game time, scheduled ticks and raids.
     #[inline]
     pub(super) fn tick_level_state(&mut self, ctx: &mut TickContext<'_>) {
-        self.survival
-            .moves(&mut self.level, ctx.global, &self.dimension);
-        self.post_player_game_events();
-        self.mobs.player_actions(
-            &mut self.level,
-            &mut self.survival,
-            ctx.global,
-            &self.dimension,
-        );
-        // `handleAttack`, `handleInteract`: their game events reach the listeners at once, so
-        // a sculk sensor picks the vibration in this tick's block entity tick.
-        self.post_survival_game_events();
-        self.pair_added(ctx.global);
-        for id in self.players.take_respawns() {
-            self.respawn(ctx, id);
-        }
+        self.apply_player_actions(ctx);
         self.tick_travel(ctx.global);
         lap!(self, Players);
         if self.id.0 == 0 && ctx.runs_normally {
