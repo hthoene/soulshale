@@ -7,7 +7,6 @@ use crate::item::{self, EquipmentSlot, ItemStack};
 use crate::level::Level;
 use crate::level::game_event::{GameEventContext, events};
 use soulshale_base::Aabb;
-use soulshale_base::random::RandomSource;
 use soulshale_world::entity::EntityId;
 
 /// The equipment slot a player wears the item in, if players can wear it
@@ -77,13 +76,12 @@ pub(super) fn dispense_equipment(level: &mut Level, source: Source, stack: &mut 
     }
     if level.entities.mob(id).is_some() {
         let slot = player_slot(stack).unwrap_or(slot);
-        // An armor stand: `setItemSlot`, the equip sound and the equipment packet.
+        // An armor stand: `setItemSlot` with `onEquipItem`, and the equipment packet.
         let equip = stack.split(1);
-        let sound = equip_sound(&equip).map_or(soulshale_data::block::NO_SOUND, |s| sound_id(&s));
-        let silent = level.entities.mob(id).is_some_and(|m| m.silent);
-        if let Some(m) = level.entities.mob_mut(id) {
-            m.equipment.set(slot, equip);
-        }
+        let Some(m) = level.entities.mob_mut(id) else {
+            return true;
+        };
+        let equipped = crate::equip::mob_set_slot(m, slot, equip);
         let Some(e) = level.entities.store.get(id) else {
             return true;
         };
@@ -102,19 +100,7 @@ pub(super) fn dispense_equipment(level: &mut Level, source: Source, stack: &mut 
             },
         );
         level.output().push_nearby((at, 160.0, packet));
-        if !silent {
-            level.play_sound(
-                None,
-                at.x,
-                at.y,
-                at.z,
-                sound,
-                crate::level::SOUND_NEUTRAL,
-                1.0,
-                1.0,
-            );
-        }
-        level.game_event(events().equip, at, GameEventContext::of(Some(id)));
+        equipped.emit(level, id);
         return true;
     }
     let equip = stack.split(1);
@@ -182,63 +168,24 @@ fn mob_can_equip(m: &crate::mob::MobData, stack: &ItemStack, slot: EquipmentSlot
     }
 }
 
-/// `setItemSlot` with `onEquipItem` (the equip sound from the mob's random, `EQUIP`), then
-/// `setGuaranteedDrop` and `setPersistenceRequired`.
+/// `setItemSlot` with `onEquipItem` ([`crate::equip::mob_on_equip`]), then `setGuaranteedDrop` and
+/// `setPersistenceRequired`.
 fn equip_mob(level: &mut Level, id: EntityId, slot: EquipmentSlot, equip: ItemStack) {
-    use crate::mob::Kind as K;
-    let Some(pos) = level.entities.store.get(id).map(|e| e.pos()) else {
-        return;
-    };
     let Some(m) = level.entities.mob_mut(id) else {
         return;
     };
-    let saddle = slot == EquipmentSlot::Saddle;
-    let sound = match m.kind {
-        K::Pig if saddle => "minecraft:entity.pig.saddle",
-        K::Strider if saddle => "minecraft:entity.strider.saddle",
-        K::Camel if saddle => "minecraft:entity.camel.saddle",
-        K::CamelHusk if saddle => "minecraft:entity.camel_husk.saddle",
-        K::Nautilus | K::ZombieNautilus if saddle && m.fluids.eye_in_water => {
-            "minecraft:item.nautilus_saddle_underwater_equip"
-        }
-        K::Nautilus | K::ZombieNautilus if saddle => "minecraft:item.nautilus_saddle_equip",
-        _ => "",
-    };
-    let sound = if sound.is_empty() {
-        equip_sound(&equip)
-    } else {
-        Some(std::borrow::Cow::Borrowed(sound))
-    };
-    if m.kind == K::Pig && saddle {
+    let equipped = if m.kind == crate::mob::Kind::Pig && slot == EquipmentSlot::Saddle {
         // The pig keeps its saddle as a flag.
         m.saddled = true;
+        crate::equip::mob_on_equip(m, slot, &ItemStack::EMPTY, &equip)
     } else {
-        m.equipment.set(slot, equip);
+        let equipped = crate::equip::mob_set_slot(m, slot, equip);
         m.equipment.set_guaranteed_drop(slot);
-    }
+        equipped
+    };
     m.persistent = true;
-    let source = m.kind.sound_source();
-    // `getEquipSound(...).ifPresent`: no sound, no random draw.
-    let seed = sound
-        .as_ref()
-        .filter(|_| !m.silent)
-        .map(|_| m.random.next_long());
-    if let (Some(seed), Some(sound)) = (seed, sound) {
-        let sound = sound_id(sound.strip_prefix("minecraft:").unwrap_or(&sound));
-        level.play_seeded_sound(
-            None,
-            pos.x,
-            pos.y,
-            pos.z,
-            sound,
-            source as u8,
-            1.0,
-            1.0,
-            seed,
-        );
-    }
-    level.game_event(events().equip, pos, GameEventContext::of(Some(id)));
     level.entities.equipment_updates.push(id);
+    equipped.emit(level, id);
 }
 
 /// `equippable.equipSound()` without the `minecraft:` namespace; `None` when the item's

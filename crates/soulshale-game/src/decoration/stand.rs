@@ -646,7 +646,7 @@ fn swap(
     true
 }
 
-/// `setItemSlot` with the equip sound and the equipment packet.
+/// `setItemSlot` with `onEquipItem` ([`crate::equip::mob_on_equip`]) and the equipment packet.
 pub fn set_slot(
     ents: &mut Entities,
     env: &mut Env<'_>,
@@ -657,30 +657,10 @@ pub fn set_slot(
     let Some(m) = ents.mob_mut(id) else {
         return;
     };
-    let equip = !stack.is_empty() && !is_hand(slot);
-    let sound = equip
-        .then(|| crate::block::dispenser::equip_sound(&stack))
-        .flatten();
-    m.equipment.set(slot, stack);
-    let silent = m.silent;
-    let Some(e) = ents.store.get(id) else {
+    crate::equip::mob_set_slot(m, slot, stack).emit_to(ents, env.out, id);
+    let Some(network_id) = ents.store.get(id).map(|e| e.network_id().0) else {
         return;
     };
-    let (network_id, pos) = (e.network_id().0, e.pos());
-    if let Some(sound) = sound
-        && !silent
-    {
-        crate::survival::play_sound(
-            env.out,
-            None,
-            pos,
-            &format!("minecraft:{sound}"),
-            SoundSource::Neutral,
-            1.0,
-            1.0,
-            crate::survival::sound_seed(),
-        );
-    }
     let slots = crate::mob::equipment::SLOTS
         .iter()
         .map(|&s| {

@@ -376,8 +376,10 @@ pub fn equip_item_if_possible(
     } else {
         stack.clone()
     };
+    // `setItemSlotAndDropWhenKilled`: `setItemSlot` with `onEquipItem`, then
+    // `setGuaranteedDrop` and `setPersistenceRequired`.
+    crate::equip::tick_set_item_slot(t, slot, equipped.clone());
     let m = t.mob();
-    m.equipment.set(slot, equipped.clone());
     m.equipment.set_guaranteed_drop(slot);
     m.persistent = true;
     broadcast(t);

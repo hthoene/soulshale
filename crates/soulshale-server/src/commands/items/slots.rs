@@ -13,8 +13,10 @@ use soulshale_data::entity::ids as entity_ids;
 use soulshale_game::block::container::ContainerRef;
 use soulshale_game::commands::ItemOp;
 use soulshale_game::entities::Entities;
+use soulshale_game::equip::MobEquipped;
 use soulshale_game::inventory::{BODY, OFFHAND, PlayerInventory, SADDLE};
 use soulshale_game::item::{self, EquipmentSlot, ItemStack};
+use soulshale_game::level::Level;
 use soulshale_protocol::text::{Arg, Component};
 use soulshale_world::entity::EntityId;
 
@@ -110,7 +112,7 @@ pub(crate) fn slot_get(entities: &Entities, id: EntityId, slot: EntitySlot) -> I
 /// `SlotAccess.set`: armour slots below the head take only their own armour; a player's
 /// equipment slot set through `setItemSlot` runs `onEquipItem` ([`soulshale_game::equip`]).
 pub(crate) fn slot_set(
-    level: &mut soulshale_game::level::Level,
+    level: &mut Level,
     id: EntityId,
     slot: EntitySlot,
     stack: ItemStack,
@@ -118,7 +120,7 @@ pub(crate) fn slot_set(
     let equipment = equipment_slot(slot).filter(|_| level.entities.player(id).is_some());
     let old = equipment.map(|_| slot_get(&level.entities, id, slot));
     let new = equipment.map(|_| stack.clone());
-    if !slot_put(&mut level.entities, id, slot, stack, true) {
+    if !slot_put(level, id, slot, stack, true) {
         return false;
     }
     if let (Some(e), Some(old), Some(new)) = (equipment, old, new) {
@@ -141,31 +143,51 @@ fn equipment_slot(slot: EntitySlot) -> Option<EquipmentSlot> {
 }
 
 /// Puts a stack into a slot; `armour_only`: armour slots below the head take only their own
-/// armour (`/item`), else any stack (plugins, as `setItemSlot` takes any).
+/// armour (`/item`), else any stack (plugins, as `setItemSlot` takes any). A mob's equipment
+/// slot is set with `setItemSlot` ([`soulshale_game::equip::mob_set_item_slot`]).
 pub(crate) fn slot_put(
-    entities: &mut Entities,
+    level: &mut Level,
     id: EntityId,
     slot: EntitySlot,
     stack: ItemStack,
     armour_only: bool,
 ) -> bool {
+    slot_write(level, id, slot, stack, armour_only)
+        .map(|e| e.emit(level, id))
+        .is_some()
+}
+
+/// [`slot_put`] that leaves the equip sound and game event of a mob's equipment slot to the
+/// caller, to emit once it holds no lock; `None` when the slot refuses the stack.
+pub(crate) fn slot_write(
+    level: &mut Level,
+    id: EntityId,
+    slot: EntitySlot,
+    stack: ItemStack,
+    armour_only: bool,
+) -> Option<MobEquipped> {
+    let entities = &mut level.entities;
     if let EntitySlot::ItemEntity = slot {
-        return entities.item_mut(id).is_some_and(|i| {
+        return written(entities.item_mut(id).is_some_and(|i| {
             i.stack = stack;
             true
-        });
+        }));
     }
     if let EntitySlot::Frame = slot {
-        return soulshale_game::decoration::hanging::set_frame_item(entities, id, &stack);
+        return written(soulshale_game::decoration::hanging::set_frame_item(
+            entities, id, &stack,
+        ));
     }
     if let EntitySlot::MobInventory(i) = slot {
-        return entities
-            .mob_mut(id)
-            .and_then(|m| soulshale_game::mob::inventory_mut(m)?.get_mut(i))
-            .is_some_and(|s| {
-                *s = stack;
-                true
-            });
+        return written(
+            entities
+                .mob_mut(id)
+                .and_then(|m| soulshale_game::mob::inventory_mut(m)?.get_mut(i))
+                .is_some_and(|s| {
+                    *s = stack;
+                    true
+                }),
+        );
     }
     if let EntitySlot::Equipment(e) = slot {
         // `createEquipmentSlotAccess`: below the head only items for that slot.
@@ -175,16 +197,20 @@ pub(crate) fn slot_put(
         );
         let fits = || item::equippable_slot(&stack) == Some(e);
         if armour_only && !any && !stack.is_empty() && !fits() {
-            return false;
+            return None;
         }
-        return entities.mob_mut(id).is_some_and(|m| {
-            m.equipment.set(e, stack);
-            true
-        });
+        return soulshale_game::equip::mob_set_item_slot(level, id, e, stack);
     }
-    entities
-        .player_mut(id)
-        .is_some_and(|p| player_slot_set(&mut p.inventory, slot, stack, armour_only))
+    written(
+        entities
+            .player_mut(id)
+            .is_some_and(|p| player_slot_set(&mut p.inventory, slot, stack, armour_only)),
+    )
+}
+
+/// A write without equip effects: nothing to emit when it took the stack.
+fn written(ok: bool) -> Option<MobEquipped> {
+    ok.then(MobEquipped::default)
 }
 
 /// The stack in a slot of a player's inventory ([`player_slot`]).
