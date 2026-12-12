@@ -955,7 +955,7 @@
     },
     {
       "name": "Performance: Crowd › Waypoint Interval",
-      "description": "Ticks between two position updates of a player on the locator bar (changes of visibility, team colour and view still apply at once). Deviation: with more than 1, the locator bar follows moving players with a delay of up to this many ticks. Applies to every world. Range: 1 to 100. Empty: soulshale.toml decides, else the profile (paper profile: 1). soulshale.toml: performance.crowd.waypoint-interval.",
+      "description": "Ticks between two position updates of a player on the locator bar (changes of visibility, team colour and view still apply at once). Deviation: with more than 1, the locator bar follows moving players with a delay of up to this many ticks. The locator bar of every player follows every other player of the world, so its work grows with players²; the paper and performance profiles update a player's dot every 5 ticks (a quarter of a second). Applies to every world. Range: 1 to 100. Empty: soulshale.toml decides, else the profile (paper profile: 5). soulshale.toml: performance.crowd.waypoint-interval.",
       "env_variable": "SOULSHALE_PERFORMANCE__CROWD__WAYPOINT_INTERVAL",
       "default_value": "",
       "user_viewable": true,

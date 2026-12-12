@@ -113,8 +113,9 @@ rules! {
         /// Crowd mode: thousands of players in one place. Players far from a viewer are
         /// updated less often, each player sees only the nearest players and the locator bar
         /// updates less often, so the work and traffic of a crowd grow with players × the
-        /// visible ones instead of players². Off in every profile but `crowd`; while off it
-        /// costs nothing.
+        /// visible ones instead of players². Off in every profile but `crowd` (the paper and
+        /// performance profiles only space the locator bar updates); while off it costs
+        /// nothing.
         crowd: CrowdRules = "performance.crowd" {
             /// Players farther than this many blocks (horizontally) from a viewer are in its
             /// far tier: their movement, rotation and head reach that viewer every
@@ -139,8 +140,11 @@ rules! {
             /// Ticks between two position updates of a player on the locator bar (changes of
             /// visibility, team colour and view still apply at once). Deviation: with more than
             /// 1, the locator bar follows moving players with a delay of up to this many ticks.
+            /// The locator bar of every player follows every other player of the world, so its
+            /// work grows with players²; the paper and performance profiles update a player's
+            /// dot every 5 ticks (a quarter of a second).
             waypoint_interval: u8 = "waypoint-interval", Performance, range = [1, 100],
-                vanilla = 1, crowd = 10;
+                vanilla = 1, paper = 5, crowd = 10;
         }
         /// Server-side checks of player movement (Vanilla's `ServerGamePacketListenerImpl`).
         movement: MovementRules = "movement" {
