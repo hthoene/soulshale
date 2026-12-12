@@ -367,38 +367,55 @@ impl ScoreboardGlobal for Services {
 
     fn teams(&self, _caller: &Caller<'_>, out: &mut dyn FnMut(&Str)) -> Result<()> {
         let global = self.live()?;
-        let board = global.systems.scoreboard();
-        for team in board.teams() {
-            out(&Str::new(&team.name));
+        // Copied before the plugin's sink runs: it may call back into the scoreboard.
+        let names: Vec<String> = global
+            .systems
+            .scoreboard()
+            .teams()
+            .map(|t| t.name.clone())
+            .collect();
+        for team in &names {
+            out(&Str::new(team));
         }
         Ok(())
     }
 
     fn team(&self, _caller: &Caller<'_>, team: &str, out: &mut dyn FnMut(&TeamInfo)) -> Result<()> {
         let global = self.live()?;
-        let board = global.systems.scoreboard();
-        let team = board
-            .team(name(team)?)
-            .ok_or_else(|| Error::not_found("no such team"))?;
-        let texts =
-            [&team.display_name, &team.prefix, &team.suffix].map(|t| t.to_json().to_string());
-        let color = team
-            .color
-            .and_then(|c| COLOR_NAMES.get(usize::from(c)).copied())
-            .unwrap_or("reset");
-        let members: Vec<Str> = team.players.iter().map(|p| Str::new(p)).collect();
+        // Copied before the plugin's sink runs: it may call back into the scoreboard.
+        let (team_name, texts, color, flags, rules, players) = {
+            let board = global.systems.scoreboard();
+            let team = board
+                .team(name(team)?)
+                .ok_or_else(|| Error::not_found("no such team"))?;
+            let texts =
+                [&team.display_name, &team.prefix, &team.suffix].map(|t| t.to_json().to_string());
+            let color = team
+                .color
+                .and_then(|c| COLOR_NAMES.get(usize::from(c)).copied())
+                .unwrap_or("reset");
+            let flags = [team.allow_friendly_fire, team.see_friendly_invisibles].map(u32::from);
+            let rules = [
+                team.nametag_visibility.name().to_string(),
+                team.death_message_visibility.name().to_string(),
+                team.collision_rule.name().to_string(),
+            ];
+            let players: Vec<String> = team.players.iter().map(ToString::to_string).collect();
+            (team.name.clone(), texts, color, flags, rules, players)
+        };
+        let members: Vec<Str> = players.iter().map(|p| Str::new(p)).collect();
         out(&TeamInfo {
             size: soulshale_abi::size_of::<TeamInfo>(),
-            name: Str::new(&team.name),
+            name: Str::new(&team_name),
             display_name: Str::new(&texts[0]),
             prefix: Str::new(&texts[1]),
             suffix: Str::new(&texts[2]),
             color: Str::new(color),
-            friendly_fire: u32::from(team.allow_friendly_fire),
-            see_friendly_invisibles: u32::from(team.see_friendly_invisibles),
-            nametag_visibility: Str::new(team.nametag_visibility.name()),
-            death_message_visibility: Str::new(team.death_message_visibility.name()),
-            collision_rule: Str::new(team.collision_rule.name()),
+            friendly_fire: flags[0],
+            see_friendly_invisibles: flags[1],
+            nametag_visibility: Str::new(&rules[0]),
+            death_message_visibility: Str::new(&rules[1]),
+            collision_rule: Str::new(&rules[2]),
             members: Items::new(&members),
         });
         Ok(())
@@ -406,24 +423,39 @@ impl ScoreboardGlobal for Services {
 
     fn objectives(&self, _caller: &Caller<'_>, out: &mut dyn FnMut(&ObjectiveInfo)) -> Result<()> {
         let global = self.live()?;
-        let board = global.systems.scoreboard();
-        for o in board.objectives() {
-            let display = o.display_name.to_json_string();
-            let criterion = o.criteria.name();
-            let (format, value) = format_parts(o.number_format.as_ref());
-            let slots: Vec<u32> = board.slots_of(&o.name).into_iter().map(u32::from).collect();
+        // Copied before the plugin's sink runs: it may call back into the scoreboard.
+        let objectives: Vec<_> = {
+            let board = global.systems.scoreboard();
+            board
+                .objectives()
+                .map(|o| {
+                    let (format, value) = format_parts(o.number_format.as_ref());
+                    let render = match o.render_type {
+                        RenderType::Integer => render_type::INTEGER,
+                        RenderType::Hearts => render_type::HEARTS,
+                    };
+                    let slots: Vec<u32> =
+                        board.slots_of(&o.name).into_iter().map(u32::from).collect();
+                    let texts = [
+                        o.name.clone(),
+                        o.criteria.name(),
+                        o.display_name.to_json_string(),
+                        value,
+                    ];
+                    (texts, render, format, slots)
+                })
+                .collect()
+        };
+        for (texts, render, format, slots) in &objectives {
             out(&ObjectiveInfo {
                 size: soulshale_abi::size_of::<ObjectiveInfo>(),
-                name: Str::new(&o.name),
-                criterion: Str::new(&criterion),
-                display: Str::new(&display),
-                render_type: match o.render_type {
-                    RenderType::Integer => render_type::INTEGER,
-                    RenderType::Hearts => render_type::HEARTS,
-                },
-                number_format: format,
-                format_value: Str::new(&value),
-                slots: Items::new(&slots),
+                name: Str::new(&texts[0]),
+                criterion: Str::new(&texts[1]),
+                display: Str::new(&texts[2]),
+                render_type: *render,
+                number_format: *format,
+                format_value: Str::new(&texts[3]),
+                slots: Items::new(slots),
             });
         }
         Ok(())
@@ -474,23 +506,34 @@ impl ScoreboardGlobal for Services {
         out: &mut dyn FnMut(&ScoreInfo),
     ) -> Result<()> {
         let global = self.live()?;
-        let board = global.systems.scoreboard();
-        let objective = existing(&board, objective)?;
-        for (holder, score) in board.scores_in(&objective) {
-            let display = score
-                .display
-                .as_ref()
-                .map(Component::to_json_string)
-                .unwrap_or_default();
-            let (format, value) = format_parts(score.number_format.as_ref());
+        // Copied before the plugin's sink runs: it may call back into the scoreboard.
+        let scores: Vec<_> = {
+            let board = global.systems.scoreboard();
+            let objective = existing(&board, objective)?;
+            board
+                .scores_in(&objective)
+                .into_iter()
+                .map(|(holder, score)| {
+                    let display = score
+                        .display
+                        .as_ref()
+                        .map(Component::to_json_string)
+                        .unwrap_or_default();
+                    let (format, value) = format_parts(score.number_format.as_ref());
+                    let texts = [holder.to_string(), display, value];
+                    (texts, score.value, u32::from(score.locked), format)
+                })
+                .collect()
+        };
+        for (texts, value, locked, format) in &scores {
             out(&ScoreInfo {
                 size: soulshale_abi::size_of::<ScoreInfo>(),
-                holder: Str::new(holder),
-                value: score.value,
-                locked: u32::from(score.locked),
-                display: Str::new(&display),
-                number_format: format,
-                format_value: Str::new(&value),
+                holder: Str::new(&texts[0]),
+                value: *value,
+                locked: *locked,
+                display: Str::new(&texts[1]),
+                number_format: *format,
+                format_value: Str::new(&texts[2]),
             });
         }
         Ok(())
@@ -498,8 +541,14 @@ impl ScoreboardGlobal for Services {
 
     fn holders(&self, _caller: &Caller<'_>, out: &mut dyn FnMut(&Str)) -> Result<()> {
         let global = self.live()?;
-        let board = global.systems.scoreboard();
-        for holder in board.holders() {
+        // Copied before the plugin's sink runs: it may call back into the scoreboard.
+        let holders: Vec<String> = global
+            .systems
+            .scoreboard()
+            .holders()
+            .map(ToString::to_string)
+            .collect();
+        for holder in &holders {
             out(&Str::new(holder));
         }
         Ok(())
