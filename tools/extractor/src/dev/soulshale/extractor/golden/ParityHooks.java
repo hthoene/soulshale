@@ -66,6 +66,16 @@ public final class ParityHooks {
     return unique * 0x9E3779B97F4A7C15L;
   }
 
+  /** The unique seeds taken so far. */
+  static synchronized long uniqueCount() {
+    return unique;
+  }
+
+  /** Sets the unique seeds taken so far (work outside the scenario took some). */
+  static synchronized void uniqueCount(long count) {
+    unique = count;
+  }
+
   /**
    * Replaces {@code RandomSource.create()} in the {@code ShufflingList} and {@code
    * WanderingTraderSpawner} constructors: while a scenario runs, every such random starts from

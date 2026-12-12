@@ -258,6 +258,7 @@ public final class ScenarioRecorder {
       System.err.println("usage: ScenarioRecorder (<scenario.json> <trace.json>)... | --serve");
       System.exit(2);
     }
+    StaticGuard.start();
     SharedConstants.tryDetectVersion();
     Bootstrap.bootStrap();
     for (int i = 0; i < args.length; i += 2) {
@@ -270,6 +271,11 @@ public final class ScenarioRecorder {
               scenario.toAbsolutePath().getParent());
       Files.createDirectories(out.toAbsolutePath().getParent());
       Files.writeString(out, trace, StandardCharsets.UTF_8);
+      String changed = StaticGuard.check();
+      if (changed != null) {
+        System.err.println(scenario + ": " + changed);
+        System.exit(1);
+      }
       System.out.printf(
           "scenario: %s -> %s (%d ms)%n", scenario, out, (System.nanoTime() - start) / 1_000_000);
     }
@@ -280,13 +286,14 @@ public final class ScenarioRecorder {
   /**
    * {@code --serve} (random scenarios, {@code cargo xtask parity fuzz}): one JVM records many
    * scenarios. Each input line is {@code <scenario.json>\t<trace.json>}; a failure goes to
-   * {@code <trace.json>.error}; every scenario is answered with {@code @@time <total> <setup>
-   * <observe>} (milliseconds: all, up to frame 0, recording the frames) and {@code @@done
-   * <trace.json>}.
+   * {@code <trace.json>.error}, as does a change of the state {@link StaticGuard} guards; every
+   * scenario is answered with {@code @@time <total> <setup> <observe>} (milliseconds: all, up
+   * to frame 0, recording the frames) and {@code @@done <trace.json>}.
    */
   private static void serve() throws Exception {
     // The bootstrap sends System.out to the log; the replies go to the real output.
     java.io.PrintStream reply = System.out;
+    StaticGuard.start();
     SharedConstants.tryDetectVersion();
     Bootstrap.bootStrap();
     java.io.BufferedReader in =
@@ -307,6 +314,10 @@ public final class ScenarioRecorder {
         Files.writeString(out, trace, StandardCharsets.UTF_8);
       } catch (Exception | AssertionError e) {
         Files.writeString(Path.of(out + ".error"), String.valueOf(e), StandardCharsets.UTF_8);
+      }
+      String changed = StaticGuard.check();
+      if (changed != null) {
+        Files.writeString(Path.of(out + ".error"), changed, StandardCharsets.UTF_8);
       }
       reply.println(
           "@@time "
