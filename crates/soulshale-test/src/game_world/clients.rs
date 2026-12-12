@@ -10,7 +10,7 @@ use soulshale_game::player::chat::ChatSettings;
 use soulshale_game::player::connection::PlayerState;
 use soulshale_game::player::movement::Body;
 use soulshale_game::survival::player::{self as survival_player};
-use soulshale_world::entity::{EntityFlags, EntityId, EntityMut, EntityRef, Pose, Rotation};
+use soulshale_world::entity::{EntityFlags, EntityId, EntityMut, EntityRef, Rotation};
 use std::sync::Arc;
 
 /// The packet-level players: their packets go through the real handlers
@@ -219,7 +219,7 @@ impl GameWorld {
                         &mut world,
                         &player.connection.drop_actor(&actor, i),
                         drop,
-                        &mut player.survival.own_random,
+                        &mut player.survival.random,
                     );
                 }
                 handled
@@ -334,9 +334,11 @@ impl GameWorld {
         }
     }
 
-    /// The connection tick of the client players (`WorldPlayers::tick_connections`): the
-    /// digging progress, item pickup, then the movement checks start from where the player is.
-    pub(super) fn tick_client_connections(&mut self) {
+    /// `ServerPlayerGameMode.tick` of the client players (`WorldPlayers::tick_digs`): the dig
+    /// progress and delayed breaks, right after the entity phase like `ServerPlayer.tick`, so
+    /// they see the player as its packets left it, before its own tick moves it
+    /// (`ServerPlayer.doTick` in the connection tick).
+    pub(super) fn tick_client_digs(&mut self) {
         if self.clients.is_empty() {
             return;
         }
@@ -346,8 +348,6 @@ impl GameWorld {
         let ids: Vec<EntityId> = self.clients.iter().map(|c| c.id).collect();
         let mut players = self.level.entities.lend_players();
         let spectators = soulshale_base::hash::FxHashSet::default();
-        let mut taken = Vec::new();
-        let mut thrown = Vec::new();
         for &id in &ids {
             let Some(entity) = self.level.entities.store.get(id) else {
                 continue;
@@ -360,7 +360,6 @@ impl GameWorld {
             else {
                 continue;
             };
-            player.connection.movement.tick_client_load_timeout();
             let actor = soulshale_server::player_actor(
                 &entity,
                 player.game_mode,
@@ -369,7 +368,7 @@ impl GameWorld {
                 0,
                 &self.level.chunks,
             );
-            let (aabb, uuid) = (entity.aabb(), entity.uuid());
+            let aabb = entity.aabb();
             {
                 let mut effects = soulshale_server::LevelEffects::default();
                 let mut world = soulshale_server::WorldLevel {
@@ -403,6 +402,33 @@ impl GameWorld {
                 };
                 player.connection.play.tick(&mut play, &NoSink);
             }
+        }
+        self.level.entities.restore_players(players);
+    }
+
+    /// The connection tick of the client players (`WorldPlayers::tick_connections`): item
+    /// pickup, then the movement checks start from where the player is.
+    pub(super) fn tick_client_connections(&mut self) {
+        if self.clients.is_empty() {
+            return;
+        }
+        let ids: Vec<EntityId> = self.clients.iter().map(|c| c.id).collect();
+        let mut players = self.level.entities.lend_players();
+        let mut taken = Vec::new();
+        let mut thrown = Vec::new();
+        for &id in &ids {
+            let Some(entity) = self.level.entities.store.get(id) else {
+                continue;
+            };
+            let Some(player) = self
+                .level
+                .entities
+                .player_slot(id)
+                .and_then(|slot| players.get_mut(slot))
+            else {
+                continue;
+            };
+            let (aabb, uuid) = (entity.aabb(), entity.uuid());
             // `Player.aiStep` → `touch`: item entities in the box grown by (1, 0.5, 1), where
             // the player's server-side travel took it (like `WorldPlayers::tick_connections`).
             if player.game_mode != soulshale_config::GameMode::Spectator {
@@ -560,17 +586,8 @@ fn apply_client_state(
     entity.set_flags(EntityFlags::ON_GROUND, body.on_ground);
     entity.set_flags(EntityFlags::SPRINTING, state.sprinting);
     player.survival.flying = state.flying;
-    if state.shift_key_down != before.shift_key_down || state.flying != before.flying {
+    if state.shift_key_down != before.shift_key_down {
+        // `setShiftKeyDown`; the pose follows in the player's tick (`updatePlayerPose`).
         entity.set_flags(EntityFlags::CROUCHING, state.shift_key_down);
-        let pose = if state.shift_key_down && !state.flying {
-            Pose::Crouching
-        } else {
-            Pose::Standing
-        };
-        entity.set_pose(pose);
-        entity.set_dims(soulshale_game::player::scaled_dimensions(
-            pose,
-            soulshale_game::effect::attribute_map::scale_of(&player.survival.effects.modifiers),
-        ));
     }
 }

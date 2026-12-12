@@ -11,7 +11,6 @@ use super::{
 impl Default for Survival {
     fn default() -> Self {
         Survival {
-            own_random: LegacyRandom::new(crate::mob::new_unique_seed()).state(),
             health: MAX_HEALTH,
             absorption: 0.0,
             food: FoodData::default(),

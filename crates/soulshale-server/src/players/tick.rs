@@ -905,7 +905,7 @@ fn tick_inventory(
                 dimension: dimension_name,
             };
             for drop in drops {
-                throw_item(&mut world, &actor, drop, &mut player.survival.own_random);
+                throw_item(&mut world, &actor, drop, &mut player.survival.random);
             }
         }
     }

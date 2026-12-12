@@ -56,7 +56,7 @@ pub fn on_move(
     }
     if player.game_mode != GameMode::Spectator && !(moving.on_ground && crouching) {
         let flying = player.survival.flying;
-        movement_emission(entity, player, env, moving, crouching, !flying);
+        movement_emission(entity, player, env, moving, !flying);
     }
     update_climbable(entity, player, env);
     movement_statistics(player, entity, env, mv);
@@ -152,7 +152,6 @@ pub(super) fn movement_emission(
     player: &mut PlayerData,
     env: &mut Env<'_>,
     mv: MoveRecord,
-    crouching: bool,
     sounds: bool,
 ) {
     let delta = mv.to - mv.from;
@@ -178,6 +177,8 @@ pub(super) fn movement_emission(
     };
     let climbing = env.facts.is_climbable(supporting.block());
     let swimming = entity.as_ref().flags().contains(EntityFlags::SWIMMING);
+    // `isCrouching`: the pose, which follows the sneak key only at the end of the tick.
+    let crouching = entity.as_ref().pose() == Pose::Crouching;
     let s = &mut player.survival;
     s.move_dist += if climbing { moved } else { horizontal };
     if s.move_dist <= s.next_step || supporting.is_air() {

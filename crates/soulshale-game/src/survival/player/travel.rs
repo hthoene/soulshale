@@ -362,7 +362,7 @@ fn simulate_move(
             y_rot: entity.as_ref().rot().y_rot,
         };
         let flying = player.survival.flying;
-        movement_emission(entity, player, env, mv, crouching, !flying);
+        movement_emission(entity, player, env, mv, !flying);
     }
     // `getBlockSpeedFactor`.
     let here = env
