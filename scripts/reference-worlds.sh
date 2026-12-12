@@ -9,7 +9,8 @@
 #   seed, with the compared area and one ring around it fully generated and never ticked. Vanilla
 #   decorates and lights neighbouring chunks in a run-dependent order, so the tests compare only
 #   what all four agree on.
-# Usage: scripts/reference-worlds.sh [out dir, default target/reference-worlds]. An existing
+# Usage: scripts/reference-worlds.sh [out dir, default target/reference-worlds] [generated] (with
+# `generated`: only the worlds of the pinned server, not the old releases). An existing
 # world is kept (delete the folder to make it again). Needs curl, python3 and Java 25
 # (SOULSHALE_JAVA_HOME, JAVA_HOME or java on PATH).
 set -euo pipefail
@@ -20,6 +21,7 @@ out=$(cd "${1:-target/reference-worlds}" && pwd -P)
 # Old releases from the oldest the data fixers read (1.20, OLDEST_DATA_VERSION) on: before the
 # item components (1.20.5), before text components in NBT (1.21.5), and the last 1.21.
 OLD_RELEASES=(1.20.4 1.21.4 1.21.10)
+[ "${2:-}" = generated ] && OLD_RELEASES=()
 SEED=20261211
 # Chunks compared by the worldgen and light tests; away from the spawn, which ticks before the
 # game can be frozen.
@@ -157,7 +159,7 @@ done
 
 area=$(IFS=,; echo "${AREA[*]}")
 overworld=world/dimensions/minecraft/overworld
-echo "SOULSHALE_DATAFIX_REFERENCE=$(IFS=:; echo "${datafix[*]}")"
+[ ${#datafix[@]} -eq 0 ] || echo "SOULSHALE_DATAFIX_REFERENCE=$(IFS=:; echo "${datafix[*]}")"
 echo "SOULSHALE_COMPARE_WORLD=$out/generated/a/$overworld"
 agree=$(for name in "${GENERATED[@]:1}"; do printf '%s' "${sep:-}$out/generated/$name/$overworld"; sep=:; done)
 echo "SOULSHALE_COMPARE_AGREE=$agree"
