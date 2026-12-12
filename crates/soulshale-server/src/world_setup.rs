@@ -442,6 +442,9 @@ pub(crate) struct BuiltInGenerators {
     pub(crate) config: Arc<soulshale_config::Config>,
     /// Most chunks per world with dense blocks ([`crate::budget::MemoryPlan::dense_chunks`]).
     pub(crate) dense_chunks: usize,
+    /// How much smaller the generators' shared caches are
+    /// ([`crate::budget::MemoryPlan::worldgen_cache_shift`]).
+    pub(crate) worldgen_cache_shift: u32,
     /// Java's own `Math` results for the ulp-sensitive decisions (#300): `vanilla` profile only.
     pub(crate) java_math: Option<Arc<dyn soulshale_base::jmath::MathOracle>>,
 }
@@ -523,6 +526,7 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
             let templates = Arc::clone(&self.templates);
             let feature_seed = self.config.world_rules(&dimension).generation.feature_seed;
             let dense_chunks = self.dense_chunks;
+            let cache_shift = self.worldgen_cache_shift;
             let java_math = self.java_math.clone();
             soulshale_worldgen::SharedTerrain::deferred(move || {
                 let started = std::time::Instant::now();
@@ -561,6 +565,7 @@ impl ChunkGeneratorProvider for BuiltInGenerators {
                 );
                 if let Ok(terrain) = &mut terrain {
                     terrain.limit_dense_chunks(dense_chunks);
+                    terrain.shrink_caches(cache_shift);
                     let seed = &terrain.features().feature_seed;
                     seed.store(feature_seed, std::sync::atomic::Ordering::Relaxed);
                     if let Some(oracle) = &java_math {
