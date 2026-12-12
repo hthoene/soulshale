@@ -1,7 +1,7 @@
 """Starts soulshale.exe in a server folder, creates plot worlds with `/plotsquared setup` on its
-console, generates chunks in them and stops the server. Fails (exit code 1) when the server
-ends on its own, a world does not load, a JVM crash report appears or the stop does not end
-the process cleanly.
+console, generates chunks in them, creates a world of the reentrancy test plugin when its jar
+is in plugins/ and stops the server. Fails (exit code 1) when the server ends on its own, a
+world does not load, a JVM crash report appears or the stop does not end the process cleanly.
 
 Usage: plot-worlds.py <exe> <server folder> <run name>
        plot-worlds.py <exe> <server folder> --warm   (first start: runtime and class cache)"""
@@ -68,6 +68,19 @@ else:
             break
         # Chunks of the plugin generator, generated on the world's threads.
         send(f"execute in minecraft:{world.lower()} run forceload add -160 -160 160 160", 30)
+    if not problems and (srv / "plugins" / "Reentrancy.jar").exists():
+        # Its generator calls back into the server from the compute threads while the world
+        # is created: a deadlock or a crash fails the run.
+        world = f"Reentrant{name}"
+        send(f"reentrancy create {world}", 0)
+        if not wait(f"reentrancy create {world}: loaded", 180):
+            problems.append(f"world {world} of the reentrancy test did not load")
+        else:
+            send(f"reentrancy check {world}", 0)
+            expected = [f"reentrancy check {world}: blocks: GRASS_BLOCK DIRT STONE BEDROCK cave AIR",
+                        f"reentrancy check {world}: set up once: 1"]
+            if not all(wait(line, 120) for line in expected):
+                problems.append(f"world {world} of the reentrancy test is not as its generator made it")
     time.sleep(10)
 
 if server.poll() is None:
