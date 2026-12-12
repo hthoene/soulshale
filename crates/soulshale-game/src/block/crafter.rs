@@ -255,8 +255,9 @@ pub fn set_placed_by(level: &mut Level, state: BlockState, pos: BlockPos) {
 }
 
 /// The block entity ticker (`serverTick`): the crafting state ends after 6 ticks.
+/// The countdown is no slot: it leaves the crafter unchanged for hoppers.
 pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
-    let Some(BlockEntity::Crafter(c)) = level.block_entity_mut(pos) else {
+    let Some(BlockEntity::Crafter(c)) = level.block_entities.get_mut_unchanged(pos) else {
         return;
     };
     let remaining = c.crafting_ticks - 1;

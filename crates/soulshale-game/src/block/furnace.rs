@@ -261,7 +261,9 @@ pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
     let burn_hooks = level.hooks_for(soulshale_abi::events::event::FURNACE_BURN);
     let smelt_hooks = level.hooks_for(soulshale_abi::events::event::FURNACE_SMELT);
     let start_hooks = level.hooks_for(soulshale_abi::events::event::FURNACE_START_SMELT);
-    let Some(BlockEntity::Furnace(furnace)) = level.block_entity_mut(pos) else {
+    // The timers are no slots: only a tick that changes the stacks (`changed`) counts as a
+    // change for the hoppers at the furnace.
+    let Some(BlockEntity::Furnace(furnace)) = level.block_entities.get_mut_unchanged(pos) else {
         return;
     };
     let mut changed = false;
@@ -386,6 +388,7 @@ pub fn server_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
         level.set_block_and_update(pos, state);
     }
     if changed {
+        level.block_entities.mark_changed(pos);
         super::container::set_changed(level, pos);
     }
 }

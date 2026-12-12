@@ -294,3 +294,43 @@ fn cooldowns_run_on() {
     assert_eq!(count(&twin.0[0], BELOW), 3);
     assert!(twin.asleep());
 }
+
+/// Neighbours that tick without changing a slot (a burning furnace above, a shulker box lid
+/// below) let the hopper sleep; the furnace's next result wakes it.
+#[test]
+fn busy_neighbours_let_it_sleep() {
+    crate::menu::tests::install_data();
+    let mut twin = Twin::new();
+    twin.apply(|l| {
+        place(l, BELOW, ids::SHULKER_BOX);
+        place(l, ABOVE, ids::FURNACE);
+        put(l, ABOVE, 0, items::COBBLESTONE, 2);
+        put(l, ABOVE, 1, items::COAL, 1);
+    });
+    // Set without its cook time, the first item is done at once and goes through.
+    twin.ticks(20);
+    let moved = |twin: &Twin| count(&twin.0[0], BELOW) + twin.hopper_items();
+    assert_eq!(moved(&twin), 1);
+    assert!(twin.asleep(), "the furnace burns, nothing to pull yet");
+    twin.ticks(100);
+    assert!(twin.asleep(), "the furnace still burns");
+    twin.ticks(100);
+    assert_eq!(moved(&twin), 2, "the next result went through");
+    twin.ticks(20);
+    assert!(twin.asleep());
+}
+
+/// A mob standing on the hopper (neither a container nor an item) lets it sleep.
+#[test]
+fn mobs_let_it_sleep() {
+    let mut twin = Twin::new();
+    twin.apply(|l| {
+        place(l, BELOW, ids::CHEST);
+        load(
+            l,
+            "{id:\"minecraft:cow\",UUID:[I;1,2,3,5],Pos:[4.5d,-58.0d,4.5d]}",
+        );
+    });
+    twin.ticks(5);
+    assert!(twin.asleep());
+}

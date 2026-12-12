@@ -16,8 +16,12 @@ use super::{Tick, can_see_sky, is_water};
 
 mod look;
 mod move_control;
+mod recompute;
+
 pub use look::*;
 pub use move_control::*;
+pub use recompute::block_shape_changed;
+use recompute::recompute_path;
 
 /// `Mth.degreesDifference`.
 pub fn degrees_difference(from: f32, to: f32) -> f32 {
@@ -1013,7 +1017,9 @@ fn set_moved_path(t: &mut Tick<'_, '_>, path: Option<Path>, speed: f64) -> bool 
         let same = nav.path.as_ref().is_some_and(|p| new.same_nodes(p));
         if !same {
             nav.path = Some(new);
+            t.ents.note_pathing(t.id);
         }
+        let nav = &mut t.mob().nav;
         if nav.is_done() {
             return false;
         }
@@ -1120,108 +1126,6 @@ fn is_cauldron(state: BlockState) -> bool {
             | "minecraft:lava_cauldron"
             | "minecraft:powder_snow_cauldron"
     )
-}
-
-/// `recomputePath`.
-fn recompute_path(t: &mut Tick<'_, '_>) {
-    let time = t.game_time();
-    if time - t.mob_ref().nav.time_last_recompute <= 20 || !can_update_path(t) {
-        t.mob().nav.has_delayed_recomputation = true;
-        return;
-    }
-    let Some(target) = t.mob_ref().nav.target_pos else {
-        return;
-    };
-    let reach = t.mob_ref().nav.reach_range;
-    t.mob().nav.path = None;
-    let path = create_path_to_here(t, target, reach, Want::Inline).path();
-    let nav = &mut t.mob().nav;
-    nav.path = path;
-    nav.time_last_recompute = time;
-    nav.has_delayed_recomputation = false;
-}
-
-/// `ServerLevel.sendBlockUpdated` for the navigating mobs after the collision shape at `pos`
-/// changed: every mob whose remaining path passes near it (`shouldRecomputePath`) recomputes
-/// its path (`recomputePath`): at once if its last computation is more than 20 ticks ago,
-/// else on its next navigation tick. Each mob only changes its own path, so the order does
-/// not matter, and a mob only reacts within its path, which lies within its reach: a lane
-/// visits the mobs it holds.
-pub fn block_shape_changed(level: &mut crate::level::Level, pos: BlockPos) {
-    let mut due: Vec<soulshale_world::entity::EntityId> = Vec::new();
-    {
-        let ents = &level.entities;
-        for (id, m) in ents.held_mobs() {
-            let nav = &m.nav;
-            if nav.has_delayed_recomputation {
-                continue;
-            }
-            let Some(path) = &nav.path else {
-                continue;
-            };
-            let Some(end) = path.nodes.last() else {
-                continue;
-            };
-            if path.is_done() {
-                continue;
-            }
-            let Some(p) = ents.store.get(id).map(|e| e.pos()) else {
-                continue;
-            };
-            let middle = Vec3::new(
-                (f64::from(end.x) + p.x) / 2.0,
-                (f64::from(end.y) + p.y) / 2.0,
-                (f64::from(end.z) + p.z) / 2.0,
-            );
-            let distance = (path.nodes.len() - path.next) as f64;
-            let dx = f64::from(pos.x) + 0.5 - middle.x;
-            let dy = f64::from(pos.y) + 0.5 - middle.y;
-            let dz = f64::from(pos.z) + 0.5 - middle.z;
-            if dx * dx + dy * dy + dz * dz < distance * distance {
-                due.push(id);
-            }
-        }
-    }
-    if due.is_empty() {
-        return;
-    }
-    let time = level.game_time();
-    // `recomputePath` within 20 ticks of the last one only marks it delayed.
-    due.retain(|&id| {
-        let Some(m) = level.entities.mob_mut(id) else {
-            return false;
-        };
-        if time - m.nav.time_last_recompute > 20 {
-            return m.nav.target_pos.is_some();
-        }
-        m.nav.has_delayed_recomputation = true;
-        false
-    });
-    if due.is_empty() {
-        return;
-    }
-    crate::level::mob_env::with_mob_env(level, |level, ents, env, cx| {
-        cx.path_budget.set(u64::MAX);
-        for id in due {
-            let mut t = Tick {
-                level,
-                ents: &mut *ents,
-                env: &mut *env,
-                cx: &mut *cx,
-                id,
-            };
-            let Some(target) = t.mob_ref().nav.target_pos else {
-                continue;
-            };
-            let reach = t.mob_ref().nav.reach_range;
-            t.mob().nav.path = None;
-            let path = create_path_to_here(&mut t, target, reach, Want::Inline).path();
-            let nav = &mut t.mob().nav;
-            nav.path = path;
-            nav.time_last_recompute = time;
-            nav.has_delayed_recomputation = false;
-        }
-    });
 }
 
 /// `PathNavigation.tick` of the mob's navigation kind.

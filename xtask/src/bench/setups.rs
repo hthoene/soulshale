@@ -259,6 +259,36 @@ pub(super) fn hoppers(x0: i32, y: i32, z0: i32) -> Vec<String> {
     c
 }
 
+pub(super) fn smelters(x0: i32, y: i32, z0: i32) -> Vec<String> {
+    let mut c = vec![platform(x0, y, z0)];
+    let stacks = |n: u8, item: &str| {
+        (0..n)
+            .map(|slot| format!("{{Slot:{slot}b,id:\"minecraft:{item}\",count:64}}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    for i in 0..16 {
+        for j in 0..16 {
+            let (x, z) = (x0 + 1 + 3 * i, z0 + 1 + 3 * j);
+            c.push(format!("setblock {x} {y} {z} minecraft:shulker_box"));
+            c.push(format!(
+                "setblock {x} {} {z} minecraft:hopper[facing=down]",
+                y + 1
+            ));
+            c.push(format!(
+                "setblock {x} {} {z} minecraft:furnace{{Items:[{{Slot:0b,id:\"minecraft:cobblestone\",count:64}},{{Slot:1b,id:\"minecraft:coal\",count:64}}]}}",
+                y + 2
+            ));
+            c.push(format!(
+                "setblock {x} {} {z} minecraft:hopper[facing=down]{{Items:[{}]}}",
+                y + 3,
+                stacks(5, "cobblestone")
+            ));
+        }
+    }
+    c
+}
+
 pub(super) fn tnt(x: i32, y: i32, z: i32, _: usize) -> Vec<String> {
     vec![
         format!(

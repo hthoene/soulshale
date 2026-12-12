@@ -421,8 +421,10 @@ impl EntityStore {
         core.section.push(section);
         core.tick_seq.push(seq);
         part.order_slot.push(slot);
-        self.sections
+        let section_slot = self
+            .sections
             .insert(section, class_of(new.kind), new.kind, id, aabb);
+        part.core.section_slot.push(section_slot);
         self.index_uuid(id, new.uuid);
         self.changes.push(LevelChange::Entered(id));
         id

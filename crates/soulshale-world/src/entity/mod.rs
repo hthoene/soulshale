@@ -313,6 +313,9 @@ pub struct CoreColumns {
     pub pose: Vec<Pose>,
     /// Current section.
     pub section: Vec<SectionPos>,
+    /// Where the entity was last seen in its section's list: a hint that spares moves within
+    /// the section a search of the list (checked before use, refreshed when it is stale).
+    pub section_slot: Vec<u32>,
     /// The place in the world's tick order ([`NO_SEQ`] while not ticking): entities tick in
     /// ascending `tick_seq`, the order Vanilla's `EntityTickList` adds them in.
     pub tick_seq: Vec<u64>,
@@ -348,6 +351,7 @@ impl CoreColumns {
         self.flags.swap_remove(row);
         self.pose.swap_remove(row);
         self.section.swap_remove(row);
+        self.section_slot.swap_remove(row);
         self.tick_seq.swap_remove(row);
     }
 
@@ -366,6 +370,7 @@ impl CoreColumns {
         self.flags.shrink_to_fit();
         self.pose.shrink_to_fit();
         self.section.shrink_to_fit();
+        self.section_slot.shrink_to_fit();
         self.tick_seq.shrink_to_fit();
     }
 
@@ -390,6 +395,7 @@ impl CoreColumns {
         self.flags.clear();
         self.pose.clear();
         self.section.clear();
+        self.section_slot.clear();
         self.tick_seq.clear();
     }
 
@@ -412,6 +418,7 @@ impl CoreColumns {
         self.flags.push(other.flags[row]);
         self.pose.push(other.pose[row]);
         self.section.push(other.section[row]);
+        self.section_slot.push(other.section_slot[row]);
         self.tick_seq.push(other.tick_seq[row]);
     }
 
@@ -437,6 +444,7 @@ impl CoreColumns {
             flags,
             pose,
             section,
+            section_slot,
             tick_seq,
         } = self;
         id[row] = other.id[from];
@@ -452,6 +460,7 @@ impl CoreColumns {
         flags[row] = other.flags[from];
         pose[row] = other.pose[from];
         section[row] = other.section[from];
+        section_slot[row] = other.section_slot[from];
         tick_seq[row] = other.tick_seq[from];
     }
 
@@ -677,14 +686,16 @@ impl EntityMut<'_> {
         let old = core.section[row];
         let id = core.id[row];
         if section == old {
-            self.store.sections.set_box(section, id, aabb);
+            let slot = &mut core.section_slot[row];
+            self.store.sections.set_box(section, id, aabb, slot);
         } else {
             core.section[row] = section;
             let kind = core.kind[row];
             self.store.check_move(cells::cell_of(section));
             let class = class_of(kind);
             self.store.sections.remove(old, class, id);
-            self.store.sections.insert(section, class, kind, id, aabb);
+            let slot = self.store.sections.insert(section, class, kind, id, aabb);
+            self.store.parts[self.part].core.section_slot[row] = slot;
             // `onMove`: ticking follows the status of the new section.
             let ticking = &self.store.ticking_chunks;
             let was = ticking.contains(&(old.x, old.z));
@@ -727,7 +738,8 @@ impl EntityMut<'_> {
         let aabb = dims.bounding_box(core.pos[row]);
         core.aabb[row] = aabb;
         let (section, id) = (core.section[row], core.id[row]);
-        self.store.sections.set_box(section, id, aabb);
+        let slot = &mut core.section_slot[row];
+        self.store.sections.set_box(section, id, aabb, slot);
     }
 
     /// Sets a bounding box that is not centred on the position (`setBoundingBox` of
@@ -739,7 +751,8 @@ impl EntityMut<'_> {
         let core = &mut self.store.parts[self.part].core;
         core.aabb[row] = aabb;
         let (section, id) = (core.section[row], core.id[row]);
-        self.store.sections.set_box(section, id, aabb);
+        let slot = &mut core.section_slot[row];
+        self.store.sections.set_box(section, id, aabb, slot);
     }
 
     /// Sets or clears flags. Changing a shared flag marks the synched data dirty.
