@@ -82,16 +82,17 @@ impl NeighbourBiomes {
         out
     }
 
-    /// The zoom of chunk `center` over these noise biomes (`CachedChunkBiomeResolver`).
-    pub(super) fn zoom(&self, biome_zoom_seed: i64, center: ChunkPos) -> ChunkBiomeZoom {
+    /// The zoom of chunk `center` over these noise biomes (`CachedChunkBiomeResolver`), built
+    /// into `zoom` (its buffers are reused).
+    pub(super) fn zoom(&self, biome_zoom_seed: i64, center: ChunkPos, zoom: &mut ChunkBiomeZoom) {
         let sections = self.chunks[4].len();
-        ChunkBiomeZoom::new(
+        zoom.refill(
             (center.x, center.z),
             self.min_section,
             sections,
             biome_zoom_seed,
             |qx, qy, qz| self.noise_biome(center, qx, qy, qz),
-        )
+        );
     }
 
     /// `biomeManager.getBiome(x, y, z)` of a block of chunk `center` over these biomes; `only`

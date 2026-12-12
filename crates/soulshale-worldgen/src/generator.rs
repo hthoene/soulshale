@@ -184,6 +184,8 @@ pub struct TerrainGenerator {
     carver_plans: CarverPlans,
     /// The buffers of the terrain jobs, reused from job to job ([`Self::release_scratch`]).
     terrain_scratch: ScratchPool<TerrainScratch>,
+    /// The biome zooms of [`Self::upscale_biomes`], reused from chunk to chunk.
+    zoom_scratch: ScratchPool<soulshale_chunk::biome_zoom::ChunkBiomeZoom>,
     /// The dense block arrays of the chunks between the terrain stage and full
     /// ([`ProtoChunk::end_terrain`]).
     dense_pool: Arc<DensePool>,
@@ -444,6 +446,7 @@ impl TerrainGenerator {
             carvers,
             carver_plans: CarverPlans::default(),
             terrain_scratch: ScratchPool::default(),
+            zoom_scratch: ScratchPool::default(),
             // `SOULSHALE_DENSE_CHUNKS=<n>` changes the cap (0: no chunk stays dense; A/B).
             dense_pool: DensePool::new(
                 std::env::var("SOULSHALE_DENSE_CHUNKS")
@@ -908,8 +911,12 @@ impl TerrainGenerator {
     /// chunk's sections, zoomed from the noise biomes of the chunk and the quarts around it.
     pub fn upscale_biomes(&self, chunk: &mut ProtoChunk, neighbours: &NeighbourBiomes) {
         let pos = chunk.pos();
-        let zoom = neighbours.zoom(self.biome_manager.biome_zoom_seed(), pos);
+        let mut zoom = self
+            .zoom_scratch
+            .take_or(soulshale_chunk::biome_zoom::ChunkBiomeZoom::default);
+        neighbours.zoom(self.biome_manager.biome_zoom_seed(), pos, &mut zoom);
         chunk.fill_block_biomes(&zoom);
+        self.zoom_scratch.give(zoom);
     }
 
     /// [`Stage::Biomes`] for a batch (`ChunkGenerator.createBiomes`).
@@ -1064,6 +1071,7 @@ impl TerrainGenerator {
     /// Drops the reused job buffers (they are made again by the next job): for idle times.
     pub fn release_scratch(&self) {
         self.terrain_scratch.release();
+        self.zoom_scratch.release();
         self.dense_pool.release_memory();
         self.corners.clear();
         self.material.release_scratch();

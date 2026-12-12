@@ -25,7 +25,7 @@ const SIZE: i32 = 4 + 2 * MARGIN;
 
 /// The noise biomes of a chunk's area (6 × (4 per section + 2) × 6 quarts) with the zoom's
 /// jitter per quart (`CachedChunkBiomeResolver`).
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct ChunkBiomeZoom {
     noise: Vec<BiomeId>,
     fiddle: Vec<[f64; 3]>,
@@ -38,12 +38,27 @@ impl ChunkBiomeZoom {
     /// from `min_section` through `noise(quart_x, quart_y, quart_z)`, in Vanilla's order (X,
     /// then Z, then Y), and prepares the jitter of the zoom seed `biome_zoom_seed`.
     pub fn new(
+        chunk: (i32, i32),
+        min_section: i32,
+        sections: usize,
+        biome_zoom_seed: i64,
+        noise: impl FnMut(i32, i32, i32) -> BiomeId,
+    ) -> Self {
+        let mut zoom = Self::default();
+        zoom.refill(chunk, min_section, sections, biome_zoom_seed, noise);
+        zoom
+    }
+
+    /// [`Self::new`] into this zoom, keeping its buffers: a generator thread reuses one zoom
+    /// for every chunk instead of allocating fresh memory per chunk.
+    pub fn refill(
+        &mut self,
         (chunk_x, chunk_z): (i32, i32),
         min_section: i32,
         sections: usize,
         biome_zoom_seed: i64,
         mut noise: impl FnMut(i32, i32, i32) -> BiomeId,
-    ) -> Self {
+    ) {
         let min_quart = [
             chunk_x * 4 - MARGIN,
             min_section * 4 - MARGIN,
@@ -51,28 +66,26 @@ impl ChunkBiomeZoom {
         ];
         let y_size = sections as i32 * 4 + 2 * MARGIN;
         let count = (SIZE * y_size * SIZE) as usize;
-        let mut zoom = Self {
-            noise: vec![0; count],
-            fiddle: vec![[0.0; 3]; count],
-            y_size,
-            min_quart,
-        };
+        self.y_size = y_size;
+        self.min_quart = min_quart;
+        // Every entry is written below.
+        self.noise.resize(count, 0);
+        self.fiddle.resize(count, [0.0; 3]);
         for x in 0..SIZE {
             for z in 0..SIZE {
                 for y in 0..y_size {
-                    let index = zoom.index(x, y, z);
+                    let index = self.index(x, y, z);
                     let (qx, qy, qz) = (min_quart[0] + x, min_quart[1] + y, min_quart[2] + z);
-                    zoom.noise[index] = noise(qx, qy, qz);
+                    self.noise[index] = noise(qx, qy, qz);
                     let mut seed = prepare_fiddle_seed(biome_zoom_seed, qx, qy, qz);
                     let fx = fiddle(seed);
                     seed = lcg_next(seed, biome_zoom_seed);
                     let fy = fiddle(seed);
                     seed = lcg_next(seed, biome_zoom_seed);
-                    zoom.fiddle[index] = [fx, fy, fiddle(seed)];
+                    self.fiddle[index] = [fx, fy, fiddle(seed)];
                 }
             }
         }
-        zoom
     }
 
     #[inline]

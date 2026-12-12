@@ -841,15 +841,14 @@ impl Program {
             }
             return;
         }
-        let (chosen, count, needed) = refine(mask, values, test);
-        if count == 0 {
-            return;
+        let mut chosen = ctx.acquire_mask();
+        let (count, needed) = refine(&mut chosen, mask, values, test);
+        match count {
+            0 => {}
+            _ if count == needed => self.volume_masked(ctx, op, out, v, mask),
+            _ => self.volume_masked(ctx, op, out, v, Some(&chosen)),
         }
-        if count == needed {
-            self.volume_masked(ctx, op, out, v, mask);
-        } else {
-            self.volume_masked(ctx, op, out, v, Some(&chosen));
-        }
+        ctx.release_mask(chosen);
     }
 
     /// Samples `left` into `out` and `right` into a scratch buffer, then combines them.
