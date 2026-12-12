@@ -729,10 +729,14 @@ pub(crate) fn run_function(function: &Function, sender: &CommandSource, env: &mu
     engine.run(env);
 }
 
-/// An execution with the limits of the game rules (`Commands.executeCommandInContext`).
+/// An execution with the limits of the game rules (`Commands.executeCommandInContext`): at
+/// least one command runs even with `max_command_sequence_length` 0.
 pub(crate) fn new_engine(global: &Global) -> Engine {
     use soulshale_game::survival::rules::Rule;
     let rules = global.level.rules();
     let get = |name: &str| Rule::by_name(name).map_or(65536, |r| rules.get(r));
-    Engine::new(get("max_command_sequence_length"), get("max_command_forks"))
+    Engine::new(
+        get("max_command_sequence_length").max(1),
+        get("max_command_forks"),
+    )
 }

@@ -62,7 +62,9 @@
 //! 1 for divergences or Soulshale failures (0 with `--report-divergences`, for runs that only report
 //! them), 3 when a side did not run: a recorder JVM that does not start or dies (its last
 //! standard error lines are in the message), an input that cannot be queued, a generated
-//! scenario Vanilla rejects, or no scenario compared at all. `--report-divergences` never hides 3.
+//! scenario Vanilla rejects, a scenario that does not finish in Soulshale within
+//! [`stall::SCENARIO_LIMIT`] (the run ends there), or no scenario compared at all.
+//! `--report-divergences` never hides 3.
 //!
 //! `--vanilla-cache <dir>` keeps every Vanilla trace by content
 //! ([`soulshale_test::vanilla_cache`]): a scenario recorded before with the same recorder is
@@ -100,6 +102,7 @@ use soulshale_test::world::Execution;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod recorder;
+mod stall;
 mod verdict;
 
 use recorder::{Recorders, record_vanilla, vanilla_trace};
@@ -457,7 +460,9 @@ fn evaluate(
                                 }
                                 let mut runs = Runs::new(&args.profiles, unordered);
                                 let expected = vec![expected];
+                                let watch = stall::watch(name, stall::SCENARIO_LIMIT);
                                 let outcome = compare(&mut runs, &expected, name, &texts[i]);
+                                drop(watch);
                                 Stats::add(&args.stats.soulshale_ms, runs.spent.as_millis() as u64);
                                 if generated && matches!(outcome, Outcome::Diverges(..)) {
                                     retry

@@ -301,11 +301,19 @@ fn team_scenario(option: &str, values: &[&str]) -> Value {
     with_scores(&description, &s, 3)
 }
 
+/// Game rules that set work per tick, with the largest value set instead of `2147483647`:
+/// at the integer maximum every tick runs billions of steps on both servers.
+const WORK_RULES: &[(&str, &str)] = &[("random_tick_speed", "4096")];
+
 fn gamerule_scenario(rule: &str) -> Value {
     let mut s = Script::new();
     let name = rule.trim_start_matches("minecraft:");
+    let max = WORK_RULES
+        .iter()
+        .find(|(r, _)| *r == name)
+        .map_or("2147483647", |(_, max)| *max);
     s.command(format!("gamerule {name}"));
-    for value in ["false", "true", "0", "1", "2147483647", "-1", "2147483648"] {
+    for value in ["false", "true", "0", "1", max, "-1", "2147483648"] {
         s.command(format!("gamerule {name} {value}"));
         s.command(format!("gamerule {name}"));
         s.wait(1);
