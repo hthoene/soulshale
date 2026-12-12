@@ -56,12 +56,24 @@ const SPECIAL: &[&str] = &[
 
 /// Team options and their values (`team modify`).
 const TEAM_OPTIONS: &[(&str, &[&str])] = &[
-    ("displayName", &["\"Team\"", "{\"text\":\"T\",\"color\":\"red\"}"]),
+    (
+        "displayName",
+        &["\"Team\"", "{\"text\":\"T\",\"color\":\"red\"}"],
+    ),
     ("friendlyFire", &["false", "true"]),
     ("seeFriendlyInvisibles", &["false", "true"]),
-    ("nametagVisibility", &["never", "hideForOtherTeams", "hideForOwnTeam", "always"]),
-    ("deathMessageVisibility", &["never", "hideForOtherTeams", "hideForOwnTeam", "always"]),
-    ("collisionRule", &["never", "pushOtherTeams", "pushOwnTeam", "always"]),
+    (
+        "nametagVisibility",
+        &["never", "hideForOtherTeams", "hideForOwnTeam", "always"],
+    ),
+    (
+        "deathMessageVisibility",
+        &["never", "hideForOtherTeams", "hideForOwnTeam", "always"],
+    ),
+    (
+        "collisionRule",
+        &["never", "pushOtherTeams", "pushOwnTeam", "always"],
+    ),
     ("prefix", &["\"[P] \"", "{\"text\":\"<\",\"bold\":true}"]),
     ("suffix", &["\" [S]\"", "{\"text\":\">\",\"italic\":true}"]),
 ];
@@ -99,7 +111,11 @@ pub(super) fn scoreboard() -> Result<Vec<(String, Value)>, String> {
         "gen_scoreboard_criteria_special".to_owned(),
         criteria_scenario("special", &special),
     ));
-    let mut slots = vec!["list".to_owned(), "sidebar".to_owned(), "below_name".to_owned()];
+    let mut slots = vec![
+        "list".to_owned(),
+        "sidebar".to_owned(),
+        "below_name".to_owned(),
+    ];
     slots.extend(COLORS.iter().map(|c| format!("sidebar.team.{c}")));
     for slot in &slots {
         out.push((
@@ -109,7 +125,10 @@ pub(super) fn scoreboard() -> Result<Vec<(String, Value)>, String> {
     }
     let mut colors = COLORS.to_vec();
     colors.push("reset");
-    out.push(("gen_scoreboard_team_color".to_owned(), team_scenario("color", &colors)));
+    out.push((
+        "gen_scoreboard_team_color".to_owned(),
+        team_scenario("color", &colors),
+    ));
     for (option, values) in TEAM_OPTIONS {
         out.push((
             format!("gen_scoreboard_team_{option}"),
@@ -118,7 +137,10 @@ pub(super) fn scoreboard() -> Result<Vec<(String, Value)>, String> {
     }
     for rule in soulshale_data::registry::GAME_RULE.entries {
         out.push((
-            format!("gen_scoreboard_gamerule_{}", rule.trim_start_matches("minecraft:")),
+            format!(
+                "gen_scoreboard_gamerule_{}",
+                rule.trim_start_matches("minecraft:")
+            ),
             gamerule_scenario(rule),
         ));
     }
@@ -230,7 +252,9 @@ fn display_scenario(slot: &str) -> Value {
         s.wait(1);
     }
     for format in ["blank", "fixed \"X\"", "styled {\"color\":\"gold\"}"] {
-        s.command(format!("scoreboard objectives modify a numberformat {format}"));
+        s.command(format!(
+            "scoreboard objectives modify a numberformat {format}"
+        ));
         s.command(format!(
             "scoreboard players display numberformat {PLAYER} a {format}"
         ));

@@ -271,7 +271,8 @@ fn walk(base: &Path, dir: &Path, out: &mut BTreeMap<String, Value>) -> Result<()
                 .with_extension("");
             let text =
                 std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let json = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+            let json =
+                serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
             let id = rel
                 .components()
                 .map(|c| c.as_os_str().to_string_lossy())

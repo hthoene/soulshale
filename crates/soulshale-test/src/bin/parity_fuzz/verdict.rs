@@ -110,7 +110,11 @@ mod tests {
             generated_invalid: 1,
             ..tally(5, 0, 1, 0)
         };
-        assert_eq!(verdict(&generated, 0, 0, true).0, 3, "a generated one rejected");
+        assert_eq!(
+            verdict(&generated, 0, 0, true).0,
+            3,
+            "a generated one rejected"
+        );
         assert_eq!(
             verdict(&tally(0, 0, 0, 7), 0, 0, true).0,
             3,

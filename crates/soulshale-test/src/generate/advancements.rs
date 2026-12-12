@@ -109,7 +109,9 @@ pub(super) fn advancements() -> Result<Vec<(String, Value)>, String> {
                 continue;
             }
             if !DRIVEN.contains(&trigger) {
-                return Err(format!("advancement {id}: criterion {name}: unknown trigger {trigger}"));
+                return Err(format!(
+                    "advancement {id}: criterion {name}: unknown trigger {trigger}"
+                ));
             }
             if drive(&pack, &mut s, trigger, &criterion["conditions"], i) {
                 driven += 1;
@@ -119,7 +121,10 @@ pub(super) fn advancements() -> Result<Vec<(String, Value)>, String> {
             let description = format!("Generated: the criteria of advancement {id} done.");
             let mut json = scenario(&description, &s, 10);
             json["entities"][0]["food"] = json!(4);
-            out.push((format!("gen_advancements_criteria_{}", name_part(&id)), json));
+            out.push((
+                format!("gen_advancements_criteria_{}", name_part(&id)),
+                json,
+            ));
         }
     }
     Ok(out)
@@ -142,9 +147,13 @@ fn grant<'a>(id: &str, criteria: impl Iterator<Item = &'a String>) -> Value {
 /// The first value under a key `key` anywhere in `v`.
 fn find<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
     match v {
-        Value::Object(map) => map
-            .iter()
-            .find_map(|(k, inner)| if k == key { Some(inner) } else { find(inner, key) }),
+        Value::Object(map) => map.iter().find_map(|(k, inner)| {
+            if k == key {
+                Some(inner)
+            } else {
+                find(inner, key)
+            }
+        }),
         Value::Array(list) => list.iter().find_map(|e| find(e, key)),
         _ => None,
     }
@@ -201,7 +210,11 @@ fn drive(pack: &Pack, s: &mut Script, trigger: &str, conditions: &Value, i: usiz
         "minecraft:player_killed_entity" | "minecraft:player_hurt_entity" => {
             let Some(entity) = mob() else { return false };
             summon(s, &entity);
-            let amount = if trigger == "minecraft:player_hurt_entity" { 1 } else { 1000 };
+            let amount = if trigger == "minecraft:player_hurt_entity" {
+                1
+            } else {
+                1000
+            };
             s.command(format!(
                 "damage @e[tag={tag},limit=1] {amount} minecraft:player_attack by {PLAYER}"
             ));
@@ -210,7 +223,11 @@ fn drive(pack: &Pack, s: &mut Script, trigger: &str, conditions: &Value, i: usiz
         "minecraft:entity_hurt_player" | "minecraft:entity_killed_player" => {
             let Some(entity) = mob() else { return false };
             summon(s, &entity);
-            let amount = if trigger == "minecraft:entity_hurt_player" { 1 } else { 1000 };
+            let amount = if trigger == "minecraft:entity_hurt_player" {
+                1
+            } else {
+                1000
+            };
             s.command(format!(
                 "damage {PLAYER} {amount} minecraft:mob_attack by @e[tag={tag},limit=1]"
             ));

@@ -89,16 +89,64 @@ const MENUS: &[Menu] = &[
     // The inventory menu's own slots: result, crafting grid and armor; the off hand (45)
     // comes after the player's inventory.
     menu("inventory", Open::Inventory, 9, 0, Extra::None),
-    menu("generic_9x3", Open::Block("minecraft:barrel"), 27, 27, Extra::None),
+    menu(
+        "generic_9x3",
+        Open::Block("minecraft:barrel"),
+        27,
+        27,
+        Extra::None,
+    ),
     menu("generic_9x6", Open::DoubleChest, 54, 0, Extra::None),
-    menu("generic_3x3", Open::Block("minecraft:dropper"), 9, 9, Extra::None),
-    menu("crafter_3x3", Open::Block("minecraft:crafter"), 10, 9, Extra::CrafterSlots),
-    menu("jukebox", Open::Block("minecraft:jukebox"), 27, 27, Extra::None),
+    menu(
+        "generic_3x3",
+        Open::Block("minecraft:dropper"),
+        9,
+        9,
+        Extra::None,
+    ),
+    menu(
+        "crafter_3x3",
+        Open::Block("minecraft:crafter"),
+        10,
+        9,
+        Extra::CrafterSlots,
+    ),
+    menu(
+        "jukebox",
+        Open::Block("minecraft:jukebox"),
+        27,
+        27,
+        Extra::None,
+    ),
     menu("anvil", Open::Block("minecraft:anvil"), 3, 0, Extra::Rename),
-    menu("beacon", Open::Block("minecraft:beacon"), 1, 0, Extra::Beacon),
-    menu("blast_furnace", Open::Block("minecraft:blast_furnace"), 3, 3, Extra::None),
-    menu("brewing_stand", Open::Block("minecraft:brewing_stand"), 5, 5, Extra::None),
-    menu("crafting", Open::Block("minecraft:crafting_table"), 10, 0, Extra::None),
+    menu(
+        "beacon",
+        Open::Block("minecraft:beacon"),
+        1,
+        0,
+        Extra::Beacon,
+    ),
+    menu(
+        "blast_furnace",
+        Open::Block("minecraft:blast_furnace"),
+        3,
+        3,
+        Extra::None,
+    ),
+    menu(
+        "brewing_stand",
+        Open::Block("minecraft:brewing_stand"),
+        5,
+        5,
+        Extra::None,
+    ),
+    menu(
+        "crafting",
+        Open::Block("minecraft:crafting_table"),
+        10,
+        0,
+        Extra::None,
+    ),
     menu(
         "enchantment",
         Open::Block("minecraft:enchanting_table"),
@@ -106,8 +154,20 @@ const MENUS: &[Menu] = &[
         0,
         Extra::Buttons(&[0, 1, 2]),
     ),
-    menu("furnace", Open::Block("minecraft:furnace"), 3, 3, Extra::None),
-    menu("grindstone", Open::Block("minecraft:grindstone[face=floor]"), 3, 0, Extra::None),
+    menu(
+        "furnace",
+        Open::Block("minecraft:furnace"),
+        3,
+        3,
+        Extra::None,
+    ),
+    menu(
+        "grindstone",
+        Open::Block("minecraft:grindstone[face=floor]"),
+        3,
+        0,
+        Extra::None,
+    ),
     menu("hopper", Open::Block("minecraft:hopper"), 5, 5, Extra::None),
     menu(
         "lectern",
@@ -119,12 +179,36 @@ const MENUS: &[Menu] = &[
         0,
         Extra::Buttons(&[2, 1, 2, 2, 100, 102, 3]),
     ),
-    menu("loom", Open::Block("minecraft:loom"), 4, 0, Extra::Buttons(&[0, 1, 5, 40, 1])),
+    menu(
+        "loom",
+        Open::Block("minecraft:loom"),
+        4,
+        0,
+        Extra::Buttons(&[0, 1, 5, 40, 1]),
+    ),
     menu("merchant", Open::Villager, 3, 0, Extra::Trades),
-    menu("shulker_box", Open::Block("minecraft:shulker_box"), 27, 27, Extra::None),
-    menu("smithing", Open::Block("minecraft:smithing_table"), 4, 0, Extra::None),
+    menu(
+        "shulker_box",
+        Open::Block("minecraft:shulker_box"),
+        27,
+        27,
+        Extra::None,
+    ),
+    menu(
+        "smithing",
+        Open::Block("minecraft:smithing_table"),
+        4,
+        0,
+        Extra::None,
+    ),
     menu("smoker", Open::Block("minecraft:smoker"), 3, 3, Extra::None),
-    menu("cartography_table", Open::Block("minecraft:cartography_table"), 3, 0, Extra::None),
+    menu(
+        "cartography_table",
+        Open::Block("minecraft:cartography_table"),
+        3,
+        0,
+        Extra::None,
+    ),
     menu(
         "stonecutter",
         Open::Block("minecraft:stonecutter"),
@@ -133,6 +217,11 @@ const MENUS: &[Menu] = &[
         Extra::Buttons(&[0, 1, 2, 3, 30]),
     ),
 ];
+
+/// Menus whose slots take no clicks in Soulshale on purpose (an always-on fix of the security
+/// rules: the lectern's book slot would hand a modified client the book): only the classes
+/// without slot clicks of their own (`quick_move` does nothing there, `buttons`).
+const CLICKLESS: &[&str] = &["lectern"];
 
 /// Menus of the registry no block or entity of the game opens.
 const NOT_OPENED: &[&str] = &["generic_9x1", "generic_9x2", "generic_9x4", "generic_9x5"];
@@ -148,22 +237,32 @@ const fn menu(id: &'static str, open: Open, own: i16, fill: usize, extra: Extra)
 }
 
 /// The player's inventory: slot, stack, count (main 9..=35, hotbar 0..=8, off hand 40).
+/// Enchanted stacks carry one enchantment each: Vanilla writes several in hash order, which
+/// the item's show-item hover makes visible.
 const INVENTORY: &[(usize, &str, u32)] = &[
     (0, "minecraft:cobblestone", 64),
     (1, "minecraft:coal", 16),
     (2, "minecraft:raw_iron", 8),
-    (3, "minecraft:diamond_sword[enchantments={sharpness:3,unbreaking:1}]", 1),
+    (3, "minecraft:diamond_sword[enchantments={sharpness:3}]", 1),
     (4, "minecraft:iron_sword[damage=100]", 1),
     (5, "minecraft:lapis_lazuli", 32),
     (6, "minecraft:white_banner", 2),
     (7, "minecraft:red_dye", 8),
     (8, "minecraft:emerald", 20),
-    (9, "minecraft:enchanted_book[stored_enchantments={mending:1}]", 1),
+    (
+        9,
+        "minecraft:enchanted_book[stored_enchantments={mending:1}]",
+        1,
+    ),
     (10, "minecraft:book", 3),
     (11, "minecraft:paper", 9),
     (12, "minecraft:map", 2),
     (13, "minecraft:glass_bottle", 3),
-    (14, "minecraft:potion[potion_contents={potion:\"minecraft:water\"}]", 3),
+    (
+        14,
+        "minecraft:potion[potion_contents={potion:\"minecraft:water\"}]",
+        3,
+    ),
     (15, "minecraft:nether_wart", 4),
     (16, "minecraft:blaze_powder", 4),
     (17, "minecraft:netherite_upgrade_smithing_template", 1),
@@ -202,12 +301,17 @@ pub(super) fn menus() -> Result<Vec<(String, Value)>, String> {
     for id in soulshale_data::registry::MENU.entries {
         let path = id.trim_start_matches("minecraft:");
         if !MENUS.iter().any(|m| m.id == path) && !NOT_OPENED.contains(&path) {
-            return Err(format!("menu {id}: the generator does not know how to open it"));
+            return Err(format!(
+                "menu {id}: the generator does not know how to open it"
+            ));
         }
     }
     let mut out = Vec::new();
     for menu in MENUS {
         for class in CLASSES {
+            if CLICKLESS.contains(&menu.id) && !matches!(*class, "quick_move" | "buttons") {
+                continue;
+            }
             out.push((
                 format!("gen_menus_{class}_{}", menu.id),
                 menu_scenario(menu, class),
@@ -318,7 +422,9 @@ fn clicks(s: &mut Script, menu: &Menu, container: i32, class: &str) {
             });
             s.click(container, -999, 0, ContainerInput::Pickup);
         }
-        "quick_move" => each(s, &|s, i| s.click(container, i, 0, ContainerInput::QuickMove)),
+        "quick_move" => each(s, &|s, i| {
+            s.click(container, i, 0, ContainerInput::QuickMove);
+        }),
         "swap" => each(s, &|s, i| {
             s.click(container, i, 0, ContainerInput::Swap);
             s.click(container, i, 40, ContainerInput::Swap);

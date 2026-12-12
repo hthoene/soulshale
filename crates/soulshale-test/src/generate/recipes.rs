@@ -226,7 +226,11 @@ fn cooking(pack: &Pack, id: &str, recipe: &Value, kind: &str) -> Result<(String,
     };
     let input = ingredient(pack, id, &recipe["ingredient"])?;
     // `AbstractCookingRecipe`: 200 ticks by default, halved by blast furnaces and smokers.
-    let default = if kind == "minecraft:smelting" { 200 } else { 100 };
+    let default = if kind == "minecraft:smelting" {
+        200
+    } else {
+        100
+    };
     let time = recipe["cookingtime"]
         .as_u64()
         .and_then(|t| u32::try_from(t).ok())
@@ -281,7 +285,11 @@ const BREW_TIME: u32 = 400;
 
 /// A stack of a brewing recipe's `input` or `output`: an item (or tag) with its potion.
 fn potion_stack(pack: &Pack, id: &str, part: &Value) -> Result<String, String> {
-    let item = ingredient(pack, id, part.get("item").or_else(|| part.get("id")).unwrap_or(part))?;
+    let item = ingredient(
+        pack,
+        id,
+        part.get("item").or_else(|| part.get("id")).unwrap_or(part),
+    )?;
     let potion = part["potion_contents"]["potions"]
         .as_str()
         .or_else(|| part["components"]["minecraft:potion_contents"]["potion"].as_str());

@@ -52,7 +52,10 @@ pub(super) fn loot() -> Result<Vec<(String, Value)>, String> {
         if !TYPES.contains(&kind) {
             return Err(format!("loot table {id}: unknown type {kind}"));
         }
-        out.push((format!("gen_loot_{}", name_part(&id)), table_scenario(&id, kind)));
+        out.push((
+            format!("gen_loot_{}", name_part(&id)),
+            table_scenario(&id, kind),
+        ));
     }
     Ok(out)
 }
@@ -93,11 +96,8 @@ fn table_scenario(id: &str, kind: &str) -> Value {
         script: Script::new(),
         x: 0,
     };
-    r.script.give(
-        0,
-        "minecraft:netherite_sword[enchantments={looting:3}]",
-        1,
-    );
+    r.script
+        .give(0, "minecraft:netherite_sword[enchantments={looting:3}]", 1);
     r.script.wait(1);
     r.roll(&format!("loot {id}"));
     r.roll_as_player(&format!("loot {id}"));
@@ -148,7 +148,8 @@ fn table_scenario(id: &str, kind: &str) -> Value {
         }
         _ => {}
     }
-    let description = format!("Generated: loot table {id} ({kind}) rolled the ways the game rolls it.");
+    let description =
+        format!("Generated: loot table {id} ({kind}) rolled the ways the game rolls it.");
     let mut json = scenario(&description, &r.script, 5);
     json["region"] = json!([[-16, -61, -16], [31, -55, 31]]);
     json
