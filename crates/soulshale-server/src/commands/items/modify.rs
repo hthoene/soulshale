@@ -61,10 +61,9 @@ pub(crate) fn item(
             continue;
         };
         provider.index = 0;
-        let entities = &mut level.entities;
         let here: Vec<EntitySlot> = slots
             .iter()
-            .filter_map(|&i| entity_slot(entities, id, i))
+            .filter_map(|&i| entity_slot(&level.entities, id, i))
             .collect();
         let mut changed = 0i32;
         for slot in here {
@@ -72,12 +71,12 @@ pub(crate) fn item(
                 break;
             }
             selected = selected.saturating_add(1);
-            if slot_set(entities, id, slot, provider.next()) {
+            if slot_set(level, id, slot, provider.next()) {
                 changed = changed.saturating_add(1);
             }
         }
         if changed > 0 {
-            sync_inventory(entities, id);
+            sync_inventory(&mut level.entities, id);
         }
         tracker.track(&display, changed);
     }
@@ -170,7 +169,7 @@ fn modify_items(
             }
             selected = selected.saturating_add(1);
             let result = loot_cmd::apply_modifier(env, source, &modifier, &stack)?;
-            if slot_set(&mut env.level.entities, id, slot, result) {
+            if slot_set(env.level, id, slot, result) {
                 changed = changed.saturating_add(1);
             }
         }

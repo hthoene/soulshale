@@ -271,7 +271,9 @@ impl Server {
                 0
             }
         }
-        let (tx, inbound) = soulshale_protocol::inbound_queue(64);
+        // As many packets as the server handles in one tick: a scenario that queues more in a
+        // tick fails at `try_send` instead of having the rest handled a tick late.
+        let (tx, inbound) = soulshale_protocol::inbound_queue(crate::players::PACKETS_PER_TICK);
         let arrival = crate::players::Arrival {
             uuid,
             profile: soulshale_game::player::GameProfile {

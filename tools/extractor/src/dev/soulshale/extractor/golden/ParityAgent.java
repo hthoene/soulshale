@@ -65,8 +65,8 @@ import java.security.ProtectionDomain;
  *       then z.
  *   <li>the map {@code LivingEntity.activeEffects} (a {@code HashMap} keyed by {@code
  *       Holder<MobEffect>}, hashed by identity) is wrapped by {@link ParityHooks#effectMap}: the
- *       effects tick, send their packets and are saved in the order they were added, as in
- *       Soulshale, not in an order that changes from JVM run to JVM run.
+ *       effects tick, send their packets and are saved in registry order, as in Soulshale, not
+ *       in an order that changes from JVM run to JVM run.
  * </ul>
  *
  * <p>Only Vanilla's randomness changes; no game logic does.

@@ -204,6 +204,19 @@ impl WorldMobs {
             self.tick_gravity_entity(level, ents, survival, global, dimension, id);
             return;
         }
+        if kind == ids::PLAYER {
+            // `ServerPlayer.tick`'s `containerMenu.broadcastChanges()` (its other parts run
+            // around the walk).
+            if ents
+                .player(id)
+                .is_some_and(|p| p.inventory.container.is_some())
+            {
+                std::mem::swap(&mut level.entities, ents);
+                soulshale_game::menu::container::broadcast_container_slots(level, id);
+                std::mem::swap(&mut level.entities, ents);
+            }
+            return;
+        }
         let is_mob = is_mob_kind(kind);
         let is_special = is_special_kind(kind);
         let is_boat = BoatKind::of(kind).is_some();

@@ -30,6 +30,7 @@ pub mod enchant;
 pub mod entities;
 pub mod entity_tags;
 pub mod environment;
+pub mod equip;
 pub mod experience_orb;
 pub mod firework;
 pub mod fishing;

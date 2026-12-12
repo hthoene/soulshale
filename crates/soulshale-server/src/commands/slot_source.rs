@@ -313,10 +313,7 @@ fn leaf_get(env: &Env<'_>, leaf: Leaf) -> ItemStack {
 
 fn leaf_set(env: &mut Env<'_>, ctx: &mut Ctx, leaf: Leaf, stack: ItemStack) -> bool {
     let (holder, ok) = match leaf {
-        Leaf::Entity(id, s) => (
-            Holder::Entity(id),
-            slot_set(&mut env.level.entities, id, s, stack),
-        ),
+        Leaf::Entity(id, s) => (Holder::Entity(id), slot_set(env.level, id, s, stack)),
         Leaf::Block(c, i) => {
             // `BaseContainerBlockEntity.setItem`: `limitSize(getMaxStackSize(stack))`.
             let mut stack = stack;

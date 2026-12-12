@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use soulshale_base::hash::FxHashMap;
 use soulshale_base::{BlockPos, ChunkPos, SectionPos};
+use soulshale_data::block::BlockState;
 use soulshale_game::entities::Entities;
 use soulshale_game::level::live::{
     EVENT_RANGE, block_pos_long, level_event_packet, particles_reach, sound_packet, sound_range,
@@ -32,6 +33,10 @@ pub(crate) struct WorldUpdates {
     /// The block changes up to this tick's [`Self::chunk_source_tick`], sent by
     /// [`Self::broadcast`]; later ones wait in the level's output for the next tick.
     ready: Changes,
+    /// The states of the [`Self::ready`] positions at [`Self::chunk_source_tick`]: Vanilla's
+    /// chunk holders read them there, so a block an entity or block entity changes again
+    /// later in the tick goes out with its new state only the next tick.
+    ready_states: FxHashMap<BlockPos, BlockState>,
 }
 
 /// Changed positions per section, each once, in change order.
@@ -63,6 +68,11 @@ impl WorldUpdates {
         out.before_chunks = out.order.len();
         let changed = std::mem::take(&mut out.changed);
         merge_changes(&mut self.ready, changed);
+        for changes in self.ready.values() {
+            for &pos in changes.positions() {
+                self.ready_states.insert(pos, level.block(pos));
+            }
+        }
     }
 
     /// Sends the light changes collected with [`Self::light_and_ready`] and the level's output,
@@ -225,6 +235,15 @@ impl WorldUpdates {
                 Some((Arc::new(SharedPacket::new(body)), change.stamp));
         }
         let mut sections: Vec<_> = output.changed.drain().collect();
+        let states = std::mem::take(&mut self.ready_states);
+        // Positions added after the chunk source tick (masked blocks revealed) send their
+        // current state.
+        let state = |pos: BlockPos| {
+            states
+                .get(&pos)
+                .copied()
+                .unwrap_or_else(|| level.block(pos))
+        };
         // The block entities sent with their blocks.
         let mut inline = Vec::new();
         // By section: a chunk's sections from the bottom up.
@@ -237,12 +256,12 @@ impl WorldUpdates {
             let order = vanilla_order(section, positions.positions());
             let blocks = &mut self.per_chunk.entry(chunk).or_default().blocks;
             blocks.push(if let [pos] = order[..] {
-                block_update(pos, level.block(pos).0)
+                block_update(pos, state(pos).0)
             } else {
-                section_blocks_update(section, &order, |pos| level.block(pos).0)
+                section_blocks_update(section, &order, |pos| state(pos).0)
             });
             for &pos in &order {
-                if level.block(pos).block().info().block_entity != u16::MAX
+                if state(pos).block().info().block_entity != u16::MAX
                     && let Some(packet) = block_entity_data(level, pos)
                 {
                     blocks.push(packet);

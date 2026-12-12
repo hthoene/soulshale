@@ -281,6 +281,12 @@ impl PlayerData {
         n
     }
 
+    /// Whether an equipment slot's stack changed since the last [`Self::equipment_changes`].
+    pub fn equipment_changed(&self) -> bool {
+        (self.last_equipment.iter().zip(encode::EQUIPMENT_SLOTS))
+            .any(|(last, slot)| !crate::item::matches(last, self.inventory.equipment(slot)))
+    }
+
     /// `LivingEntity.detectEquipmentUpdates`: the equipment slots (ordinals) whose stack
     /// changed since the last call, with the new stack. With `events`, Paper's
     /// `PlayerArmorChangeEvent` for each changed armour slot and then its

@@ -1092,10 +1092,20 @@ impl Survival {
         self.sent.exp = Sent::default().exp;
     }
 
+    /// `Entity.firstTick`: the player has not ticked yet.
+    pub fn first_tick(&self) -> bool {
+        self.first_tick
+    }
+
     /// `doTick`'s `updateScoreForCriteria`: the built-in criteria whose values changed since
     /// the last call, with the new values (`Mth.ceil` of health with absorption, food, air,
-    /// armour, total experience and level).
-    pub fn changed_criteria(&mut self) -> Vec<(CriteriaKind, i32)> {
+    /// armour, total experience and level). `equipment`: the modifiers of equipment that
+    /// changed since [`Self::equipment_modifiers`] took it in (`detectEquipmentUpdates` runs
+    /// before in `LivingEntity.tick`).
+    pub fn changed_criteria(
+        &mut self,
+        equipment: Option<&crate::effect::attribute::Modifiers>,
+    ) -> Vec<(CriteriaKind, i32)> {
         let mut out = Vec::new();
         let r = &mut self.recorded;
         let health = self.health + self.absorption;
@@ -1111,7 +1121,7 @@ impl Survival {
             .effects
             .modifiers
             .value_with(
-                &self.equipment_modifiers,
+                equipment.unwrap_or(&self.equipment_modifiers),
                 crate::effect::attribute::Attribute::ARMOR,
                 base,
             )
