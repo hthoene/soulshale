@@ -2,7 +2,8 @@
 //! replay viewer (`debug.replay-library`).
 //!
 //! A session runs from the first player that joins the overworld until the last one has left
-//! (test bots do not start or keep a session, but are recorded while one runs). At its start
+//! (test bots do not start or keep a session, but are recorded while one runs) or it reaches
+//! `debug.session-max-minutes`; then the next one starts at once. At its start
 //! the world is saved and the overworld's chunk, entity and POI files are copied; then every
 //! tick the serverbound play packets each player's connection handled are written, in the
 //! format of the parity scenarios' `packet` action. `cargo xtask parity replay` turns a session
@@ -124,6 +125,8 @@ pub(crate) struct SessionRecording {
     converting: Option<std::thread::JoinHandle<()>>,
     /// Ticks between two checkpoints; 0 writes none.
     checkpoint_ticks: u64,
+    /// Ticks after which a session ends and the next one starts; 0: no limit.
+    max_ticks: u64,
     /// The server's settings that change the simulation ([`server_settings`]), a JSON object.
     server: String,
     /// The thread writing the last checkpoint.
@@ -549,10 +552,11 @@ pub fn bedrock_players(packets: &str) -> Vec<String> {
 
 impl SessionRecording {
     /// Records sessions into `dir`, or nothing; a checkpoint every `checkpoint_minutes` (0:
-    /// none).
+    /// none), sessions of at most `max_minutes` (0: no limit).
     pub(crate) fn new(
         dir: Option<PathBuf>,
         checkpoint_minutes: u32,
+        max_minutes: u32,
         config: &soulshale_config::Config,
     ) -> SessionRecording {
         SessionRecording {
@@ -560,6 +564,7 @@ impl SessionRecording {
             session: None,
             converting: None,
             checkpoint_ticks: u64::from(checkpoint_minutes) * 1200,
+            max_ticks: u64::from(max_minutes) * 1200,
             server: server_settings(config),
             checkpointing: None,
         }
@@ -988,6 +993,9 @@ impl SessionRecording {
         let running = entities.all_players().any(|(_, p)| counts(p));
         if !running {
             self.end("no players");
+        } else if self.max_ticks != 0 && session.tick >= self.max_ticks {
+            // The next tick starts a new session with the players still online.
+            self.end("the length limit was reached");
         } else if session.tick.is_multiple_of(200) {
             let _ = session.out.flush();
             if session.tick.is_multiple_of(1200) {

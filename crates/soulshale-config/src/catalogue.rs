@@ -576,6 +576,12 @@ rules! {
             /// start a segment from each checkpoint. 0 turns them off.
             session_checkpoint_minutes: u32 = "session-checkpoint-minutes", Setting, range = [0, 1440],
                 restart = true, vanilla = 10;
+            /// Longest session recording in minutes: a session that reaches it ends, and a
+            /// new one starts at once with a fresh copy of the overworld, so a server whose
+            /// players stay online for days still writes bounded recordings that can be
+            /// replayed and uploaded one by one. 0: a session runs until the last player left.
+            session_max_minutes: u32 = "session-max-minutes", Setting, range = [0, 10080],
+                restart = true, vanilla = 0;
             /// The replay viewer (`/soulshale replay`): folder of the recording library,
             /// relative to the server folder (one session recording per folder, as
             /// `session-recording` writes them). A recording loads into the world `replay` and
