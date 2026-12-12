@@ -54,7 +54,7 @@ pub(super) fn use_totem(
             entity: &mut *entity,
             player: &mut *player,
             env: &mut *env,
-            players: None,
+            players: &[],
             names: &[],
         };
         let mut rolls = rolls.into_iter();

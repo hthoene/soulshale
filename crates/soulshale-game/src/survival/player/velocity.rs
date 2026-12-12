@@ -3,6 +3,8 @@
 
 use soulshale_world::entity::{EntityFlags, EntityMut};
 
+use crate::gameplay_actions::{action, player_velocity, wants};
+
 use super::Env;
 
 /// `ServerEntity.sendChanges` of a hurt player (`hurtMarked`): the velocity its client is about
@@ -12,7 +14,7 @@ use super::Env;
 /// ([`Effect::DyingVelocity`](crate::survival::Effect::DyingVelocity)), as on Paper.
 pub(super) fn hurt_marked(
     entity: &mut EntityMut<'_>,
-    survival: &super::Survival,
+    player: &mut crate::player::PlayerData,
     env: &mut Env<'_>,
     reported: Option<soulshale_base::Vec3>,
 ) {
@@ -21,13 +23,19 @@ pub(super) fn hurt_marked(
     }
     let uuid = entity.as_ref().uuid();
     let velocity = reported.unwrap_or_else(|| entity.as_ref().velocity());
-    if survival.is_dead_or_dying() {
+    if player.survival.is_dead_or_dying() {
         let player = entity.as_ref().id();
         env.out
             .push(crate::survival::Effect::DyingVelocity { player, velocity });
         return;
     }
-    match crate::gameplay_actions::player_velocity(env.hooks, env.hook_world, uuid, velocity) {
+    if !wants(env.hooks, action::PLAYER_VELOCITY) {
+        return;
+    }
+    let answer = super::event_world(env, entity, player, |hooks, world| {
+        player_velocity(hooks, world, uuid, velocity)
+    });
+    match answer {
         None => entity.set_flags(EntityFlags::HURT_MARKED, false),
         Some(v) if v != velocity => entity.set_velocity(v),
         Some(_) => {}
@@ -41,15 +49,16 @@ pub fn dying_velocity(
     player: soulshale_world::entity::EntityId,
     velocity: soulshale_base::Vec3,
 ) {
-    let kind = crate::gameplay_actions::kind_of(crate::gameplay_actions::action::PLAYER_VELOCITY);
+    let kind = crate::gameplay_actions::kind_of(action::PLAYER_VELOCITY);
     let (Some(hooks), Some(uuid)) = (
         entities.hooks_for(kind),
         entities.store.get(player).map(|e| e.uuid()),
     ) else {
         return;
     };
-    let world = crate::hooks::HookWorld::NONE;
-    let answer = crate::gameplay_actions::player_velocity(&*hooks, world, uuid, velocity);
+    // The dead player is back in the entities: plugins read it and its world.
+    let world = crate::hooks::HookWorld::entities(entities);
+    let answer = player_velocity(&*hooks, world, uuid, velocity);
     if let Some(mut e) = entities.store.get_mut(player) {
         match answer {
             None => e.set_flags(EntityFlags::HURT_MARKED, false),

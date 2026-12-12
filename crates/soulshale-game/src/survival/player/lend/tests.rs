@@ -1,0 +1,195 @@
+//! The plugins' events of a hurt player read it in the world: every event of the damage path
+//! (a mob's hit with knockback, velocity and armour durability, an effect, a lightning strike
+//! with burning, the death and its drops), with a plugin listening to that kind alone, finds
+//! the player with its position, health and inventory where its world is lent
+//! ([`super::lend_player`]); none answers `WRONG_OWNER`.
+
+use std::sync::{Arc, Mutex};
+
+use soulshale_abi::events::event;
+use soulshale_base::Vec3;
+use soulshale_config::GameMode;
+
+use crate::hooks::{Death, Event, GameHooks, HookWorld};
+use crate::item::ItemStack;
+use crate::mob::fam::SpawnReason;
+use crate::mob::{Kind, MobData};
+use crate::survival::damage::{
+    DamageSource, DamageType, DamageTypes, DeathMessageType, Effects, Scaling, tag,
+};
+
+const NAME: &str = "Victim";
+const AT: Vec3 = Vec3::new(0.5, -60.0, 0.5);
+
+/// Listens to one event kind (`None`: every kind) and records, per event of the hurt player, whether a plugin
+/// could read its position, health and inventory.
+struct Witness {
+    kind: Option<u32>,
+    player: u128,
+    seen: Mutex<Vec<(u32, bool)>>,
+}
+
+impl Witness {
+    fn read(&self, world: HookWorld<'_>, kind: u32, entity: u128) {
+        if entity != self.player {
+            return;
+        }
+        let entities = world.entities.or(world.level.map(|l| &l.entities));
+        let readable = entities.is_some_and(|e| {
+            let Some(id) = e.store.by_uuid(self.player) else {
+                return false;
+            };
+            let at = e.store.get(id).map(|p| p.pos());
+            e.player(id).is_some_and(|p| {
+                p.profile.name == NAME
+                    && p.survival.health.is_finite()
+                    && p.inventory.selected_item().is_empty()
+            }) && at.is_some_and(|at| (at.x - AT.x).abs() < 8.0)
+        });
+        self.seen.lock().unwrap().push((kind, readable));
+    }
+}
+
+impl GameHooks for Witness {
+    fn wants(&self, kind: u32) -> bool {
+        self.kind.is_none_or(|k| k == kind)
+    }
+
+    fn event(&self, world: HookWorld<'_>, event: &mut Event) {
+        self.read(world, event.kind, event.entity);
+    }
+
+    fn entity_damage(
+        &self,
+        world: HookWorld<'_>,
+        entity: u128,
+        _entity_type: &str,
+        _damage_type: &str,
+        amount: f32,
+        _protection: f32,
+        _attacker: Option<u128>,
+        _direct: Option<u128>,
+    ) -> Option<f32> {
+        self.read(world, event::ENTITY_DAMAGE, entity);
+        Some(amount)
+    }
+
+    fn player_death(
+        &self,
+        world: HookWorld<'_>,
+        player: u128,
+        _damage_type: &str,
+        _killer: Option<u128>,
+        _death: &mut Death,
+    ) {
+        self.read(world, event::PLAYER_DEATH, player);
+    }
+}
+
+/// The damage types of the path (the built-in ones of tests lack them).
+fn types() -> &'static DamageTypes {
+    static TYPES: std::sync::OnceLock<DamageTypes> = std::sync::OnceLock::new();
+    TYPES.get_or_init(|| {
+        let t = |id: &str, tags: u64| DamageType {
+            id: id.to_owned(),
+            msg_id: id.to_owned(),
+            scaling: Scaling::Never,
+            exhaustion: 0.1,
+            effects: Effects::Hurt,
+            death_message_type: DeathMessageType::Default,
+            tags,
+        };
+        DamageTypes::new(vec![
+            t("minecraft:generic", tag::BYPASSES_ARMOR),
+            t("minecraft:mob_attack", 0),
+            t("minecraft:lightning_bolt", 0),
+            t("minecraft:magic", tag::BYPASSES_ARMOR),
+        ])
+    })
+}
+
+/// The damage path of an armoured player with a plugin listening to `kind` (`None`: every
+/// kind): the events seen, with whether the player was readable.
+fn damage_path(kind: Option<u32>) -> Vec<(u32, bool)> {
+    let mut level = crate::level::tests::flat_level();
+    let id = crate::block::spawner_tests::add_player(&mut level, AT, GameMode::Survival);
+    let zombie_at = AT + Vec3::new(1.0, 0.0, 0.0);
+    let zombie = crate::mob::spawn::add_mob(
+        &mut level,
+        MobData::new(Kind::Zombie, 1),
+        zombie_at,
+        0.0,
+        SpawnReason::Natural,
+    );
+    let uuid = level.entities.store.get(id).map(|e| e.uuid()).unwrap();
+    if let Some(p) = level.entities.player_mut(id) {
+        p.profile.name = NAME.to_owned();
+        p.connection.movement.mark_client_loaded();
+        let chestplate = soulshale_data::registry::ITEM.id("minecraft:iron_chestplate");
+        if let (Some(chestplate), Some(slot)) = (chestplate, p.inventory.get_mut(38)) {
+            *slot = ItemStack::new(chestplate, 1);
+        }
+        p.survival.fire_ticks = -1;
+    }
+    let hooks = Arc::new(Witness {
+        kind,
+        player: uuid,
+        seen: Mutex::new(Vec::new()),
+    });
+    level.set_hooks(hooks.clone());
+    crate::level::mob_env::with_mob_env(&mut level, |level, ents, env, cx| {
+        env.types = types();
+        let hit = DamageSource {
+            cause: Some(zombie),
+            direct: Some(zombie),
+            position: Some(zombie_at),
+            cause_is_mob: true,
+            ..DamageSource::of(env.types.mob_attack)
+        };
+        crate::mob::combat::hurt(level, ents, env, cx, id, hit, 3.0);
+        let poison = crate::effect::EffectInstance::new(crate::effect::MobEffect::POISON, 100, 0);
+        crate::effect::living::add_to_entity(level, ents, env, cx, id, poison);
+        crate::lightning::thunder_hit(level, ents, env, cx, id, zombie);
+        crate::mob::combat::hurt(level, ents, env, cx, id, hit, 1000.0);
+    });
+    std::mem::take(&mut *hooks.seen.lock().unwrap())
+}
+
+/// Every kind the damage path fires, then each of them with a plugin listening to it alone
+/// (the world is lent per kind, [`super::lends`]): no event misses the hurt player.
+#[test]
+fn every_damage_path_event_reads_the_hurt_player() {
+    use crate::gameplay_actions::{action, kind_of};
+    let mut fired: Vec<u32> = damage_path(None).iter().map(|(k, _)| *k).collect();
+    fired.sort_unstable();
+    fired.dedup();
+    for kind in [
+        event::ENTITY_DAMAGE,
+        event::ENTITY_EXHAUSTION,
+        event::ITEM_DAMAGE,
+        event::ENTITY_POTION_EFFECT,
+        event::ENTITY_COMBUST,
+        event::PLAYER_DEATH,
+        event::ENTITY_DROPS,
+        kind_of(action::KNOCKBACK),
+        kind_of(action::PLAYER_VELOCITY),
+    ] {
+        assert!(
+            fired.contains(&kind),
+            "no event of kind {kind:#x}: {fired:#x?}"
+        );
+    }
+    for &kind in &fired {
+        // Statistic events read no world anywhere yet (not a lend of the hurt).
+        if kind == event::PLAYER_STATISTIC {
+            continue;
+        }
+        let seen = damage_path(Some(kind));
+        assert!(!seen.is_empty(), "kind {kind:#x} alone fired nothing");
+        let blind: Vec<_> = seen.iter().filter(|(_, readable)| !readable).collect();
+        assert!(
+            blind.is_empty(),
+            "events of kind {kind:#x} without the hurt player: {blind:?}"
+        );
+    }
+}

@@ -361,15 +361,16 @@ fn deal_default_knockback(
         &mut player.survival.random,
     )
     .and_then(|v| {
-        crate::gameplay_actions::player_knockback(
-            env.hooks,
-            env.hook_world,
-            entity.as_ref().uuid(),
-            (source.cause, cause_uuid),
-            f64::from(0.4_f32) * (1.0 - resistance),
-            velocity,
-            v,
-        )
+        use crate::gameplay_actions::{action, player_knockback, wants};
+        if !wants(env.hooks, action::KNOCKBACK) {
+            return Some(v);
+        }
+        let uuid = entity.as_ref().uuid();
+        let power = f64::from(0.4_f32) * (1.0 - resistance);
+        event_world(env, entity, player, |hooks, world| {
+            let by = (source.cause, cause_uuid);
+            player_knockback(hooks, world, uuid, by, power, velocity, v)
+        })
     });
     if let Some(v) = v {
         // `needsSync`: the viewers get the motion.
@@ -521,7 +522,7 @@ fn hurt_apply(
         if !types.is(kind, tag::NO_KNOCKBACK) && !fully_blocked {
             deal_default_knockback(entity, player, env, source, cause_uuid, (id, pos, blocked));
         }
-        velocity::hurt_marked(entity, &player.survival, env, before);
+        velocity::hurt_marked(entity, player, env, before);
     }
     Some((
         HurtTail {
@@ -744,26 +745,10 @@ fn apply_item_blocking(
     let points = blocks.item_damage(blocked);
     if points > 0 {
         let creative = player.game_mode == GameMode::Creative;
-        let owner = crate::gameplay_events::wants_item(env.hooks).then(|| {
-            crate::gameplay_events::ItemOwner::player(
-                env.hooks,
-                env.hook_world,
-                entity.as_ref().uuid(),
-            )
-        });
-        let points = crate::durability::change_by(&stack, points, creative, env.random, owner);
-        if points != 0
-            && let Some(s) = player.inventory.get_mut(index)
-        {
-            let d = crate::item::damage(s) + points;
-            let broke = crate::gameplay_events::apply_damage(owner, s, |s| {
-                crate::advancements::view::apply_damage(
-                    Some(&mut player.advancements),
-                    Some(&mut player.stats),
-                    s,
-                    d,
-                )
-            });
+        let points = item_damage(entity, player, env, &stack, points, creative);
+        if points != 0 {
+            let d = crate::item::damage(player.inventory.get(index)) + points;
+            let broke = apply_item_damage(entity, player, env, index, d);
             if broke {
                 // `onEquippedItemBroken`: the shield's break event (sound and particles).
                 let slot = if index == crate::inventory::OFFHAND {
