@@ -9,7 +9,6 @@
 //! nether list is five literal entries, ported as code.
 
 use soulshale_base::jcast;
-use std::sync::OnceLock;
 
 use serde_json::Value;
 
@@ -46,19 +45,19 @@ impl Preset {
         }
     }
 
-    /// The entries in Vanilla's order with biome ids (`provider.apply(key -> key)`).
-    pub fn entries(self) -> &'static [(ParameterPoint, String)] {
-        static NETHER: OnceLock<Vec<(ParameterPoint, String)>> = OnceLock::new();
-        static OVERWORLD: OnceLock<Vec<(ParameterPoint, String)>> = OnceLock::new();
+    /// The entries in Vanilla's order with biome ids (`provider.apply(key -> key)`). Built on
+    /// each call and not kept: a generator keeps its own list ([`super::source::BiomeSource`]),
+    /// and the overworld's entries with their names hold about 1 MiB.
+    pub fn entries(self) -> Vec<(ParameterPoint, String)> {
         match self {
-            Self::Nether => NETHER.get_or_init(nether),
+            Self::Nether => nether(),
             #[allow(
                 clippy::expect_used,
                 reason = "the embedded Vanilla report, parsed by the unit tests"
             )]
-            Self::Overworld => OVERWORLD.get_or_init(|| {
+            Self::Overworld => {
                 parse_report(OVERWORLD_JSON).expect("embedded overworld biome parameters")
-            }),
+            }
         }
     }
 }

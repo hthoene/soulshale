@@ -171,8 +171,8 @@ impl BiomeSource {
     pub fn from_preset(preset: Preset, biomes: &BiomeRegistry) -> Result<Self, Error> {
         let values = preset
             .entries()
-            .iter()
-            .map(|(point, name)| Ok((*point, biomes.require(name)?)))
+            .into_iter()
+            .map(|(point, name)| Ok((point, biomes.require(&name)?)))
             .collect::<Result<Vec<_>, Error>>()?;
         Ok(Self::MultiNoise(ParameterList::new(values)?))
     }

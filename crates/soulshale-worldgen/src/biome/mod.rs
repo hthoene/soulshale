@@ -50,9 +50,6 @@ pub struct BiomeData {
     pub frozen_temperature_modifier: bool,
     /// Carver ids (`worldgen/carver`) in order.
     pub carvers: Vec<String>,
-    /// `features`: the placed features of each decoration step (lists of ids, a tag or
-    /// inline features).
-    pub features: Vec<Value>,
 }
 
 impl BiomeData {
@@ -61,7 +58,7 @@ impl BiomeData {
     fn from_json(
         name: &str,
         id: BiomeId,
-        mut json: Value,
+        json: &Value,
         packs: &LoadedPacks,
     ) -> Result<Self, Error> {
         let err = |what: &str| Error::new(format!("biome {name}: {what}"));
@@ -89,12 +86,6 @@ impl BiomeData {
             packs,
         )
         .map_err(|e| err(&e.to_string()))?;
-        // Only the feature lists are kept of the entry: the rest (spawners, effects) is not
-        // needed here and would cost about 60 KiB per biome and registry.
-        let features = match json.get_mut("features").map(Value::take) {
-            Some(Value::Array(steps)) => steps,
-            _ => Vec::new(),
-        };
         Ok(Self {
             name: name.to_owned(),
             id,
@@ -103,7 +94,23 @@ impl BiomeData {
             has_precipitation,
             frozen_temperature_modifier,
             carvers,
-            features,
+        })
+    }
+
+    /// `features`: the placed features of each decoration step (lists of ids, a tag or inline
+    /// features), read from the biome's entry in `packs`. Only the feature set is built from
+    /// them, once per generator: kept with the biomes they would hold about 0.4 MiB per
+    /// registry.
+    pub fn features(&self, packs: &LoadedPacks) -> Result<Vec<Value>, Error> {
+        let entry = packs
+            .registry(BIOME_REGISTRY)
+            .and_then(|registry| registry.get(&self.name))
+            .ok_or_else(|| Error::new(format!("biome {}: no registry entry", self.name)))?;
+        let mut json: Value = serde_json::from_str(entry.json.get())
+            .map_err(|e| Error::new(format!("biome {}: {e}", self.name)))?;
+        Ok(match json.get_mut("features").map(Value::take) {
+            Some(Value::Array(steps)) => steps,
+            _ => Vec::new(),
         })
     }
 }
@@ -152,7 +159,7 @@ impl BiomeRegistry {
                     .map_err(|_| Error::new("too many biomes for a biome id"))?;
                 let json: Value = serde_json::from_str(entry.json.get())
                     .map_err(|e| Error::new(format!("biome {}: {e}", entry.id)))?;
-                BiomeData::from_json(&entry.id, id, json, packs)
+                BiomeData::from_json(&entry.id, id, &json, packs)
             })
             .collect::<Result<_, _>>()?;
         Ok(Self { biomes })

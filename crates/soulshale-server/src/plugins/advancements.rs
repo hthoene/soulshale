@@ -57,7 +57,7 @@ impl AdvancementsGlobal for Services {
                 criteria: Items::new(l),
             })
             .collect();
-        let name = a.name.to_json_string();
+        let name = a.name().to_json_string();
         let entry = a.entry();
         let (title, description) = a
             .display
