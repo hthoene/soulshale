@@ -97,6 +97,7 @@ impl Default for Survival {
             impulse_grace: 0,
             spin_attack: None,
             server_step: Vec3::ZERO,
+            supporting: crate::mob::supporting::SupportingBlock::default(),
             keep_inventory_override: None,
             last_known_pos: None,
             known_speed: Vec3::ZERO,

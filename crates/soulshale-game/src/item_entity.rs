@@ -14,6 +14,7 @@ use soulshale_data::block::{BlockState, flags as block_flags};
 use soulshale_world::entity::EntityId;
 
 use crate::item::{self, ItemStack};
+use crate::mob::supporting::on_pos;
 use crate::survival::damage::{DamageKind, DamageTypes};
 
 /// `INFINITE_PICKUP_DELAY`.
@@ -853,31 +854,6 @@ pub(crate) fn block_speed_factor(
     block.state(below).block().info().speed_factor
 }
 
-/// `Entity.getOnPos(offset)`: with a supporting block its column at `offset` below the feet
-/// (the supporting block itself under fences, walls and fence gates), else the block at
-/// `offset` below the position.
-fn on_pos(
-    block: &dyn crate::mob::physics::Blocks,
-    pos: Vec3,
-    supporting: Option<BlockPos>,
-    offset: f32,
-) -> BlockPos {
-    let y = floor(pos.y - f64::from(offset));
-    let Some(s) = supporting else {
-        return BlockPos::new(floor(pos.x), y, floor(pos.z));
-    };
-    if offset <= 1.0e-5 {
-        return s;
-    }
-    let state = block.state(s);
-    let tags = crate::block::block_tags();
-    let keeps = (f64::from(offset) <= 0.5 && tags.fences.contains(state))
-        || tags.walls.contains(state)
-        || soulshale_worldgen::behaviour::class_of_block(state.block())
-            == soulshale_worldgen::behaviour::Class::FenceGate;
-    if keeps { s } else { BlockPos::new(s.x, y, s.z) }
-}
-
 /// `checkSupportingBlock(onGround, movement)` after a move of the item to `pos`.
 fn check_supporting_block(
     data: &mut ItemData,
@@ -886,29 +862,13 @@ fn check_supporting_block(
     pos: Vec3,
     movement: Vec3,
 ) {
-    if !on_ground {
-        data.ground_no_blocks = false;
-        data.supporting = None;
-        return;
-    }
-    let b = body_at(pos);
-    let test = Aabb::new(
-        b.min_x,
-        b.min_y - 1.0e-6,
-        b.min_z,
-        b.max_x,
-        b.min_y,
-        b.max_z,
-    );
-    let mut found = crate::mob::physics::supporting_block(block, &test, pos, b.min_y);
-    if found.is_some() || data.ground_no_blocks {
-        data.supporting = found;
-    } else {
-        let moved = test.offset(-movement.x, 0.0, -movement.z);
-        found = crate::mob::physics::supporting_block(block, &moved, pos, b.min_y);
-        data.supporting = found;
-    }
-    data.ground_no_blocks = found.is_none();
+    let mut s = crate::mob::supporting::SupportingBlock {
+        pos: data.supporting,
+        no_blocks: data.ground_no_blocks,
+    };
+    s.check(block, on_ground, &body_at(pos), pos, Some(movement));
+    data.supporting = s.pos;
+    data.ground_no_blocks = s.no_blocks;
 }
 
 /// The boxes of the entities the item entity `id` may collide with in its next move, into

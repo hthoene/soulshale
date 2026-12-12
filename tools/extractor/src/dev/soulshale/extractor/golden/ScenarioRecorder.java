@@ -615,6 +615,8 @@ public final class ScenarioRecorder {
           scenario.has("player_state") && scenario.get("player_state").getAsBoolean();
       entities.sleepState =
           scenario.has("sleep_state") && scenario.get("sleep_state").getAsBoolean();
+      entities.playerRng =
+          scenario.has("player_rng") && scenario.get("player_rng").getAsBoolean();
       entities.progressState =
           scenario.has("progress_state") && scenario.get("progress_state").getAsBoolean();
       JsonArray specs = scenario.has("entities") ? scenario.getAsJsonArray("entities") : new JsonArray();

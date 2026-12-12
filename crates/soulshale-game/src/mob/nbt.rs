@@ -689,6 +689,7 @@ pub fn load_orb(tag: &Compound) -> Option<(Vec3, Vec3, u128, ExperienceOrbData)>
             fluid_tracked: false,
             fresh: false,
             stuck: Vec3::ZERO,
+            supporting: crate::mob::supporting::SupportingBlock::default(),
         },
     ))
 }

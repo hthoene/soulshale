@@ -742,6 +742,7 @@ impl GameWorld {
             &|id| self.clients.iter().any(|c| c.id == id),
             self.spec.player_state,
             self.spec.sleep_state,
+            self.spec.player_rng,
         )
     }
 }

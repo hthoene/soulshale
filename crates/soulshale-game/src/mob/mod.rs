@@ -36,6 +36,7 @@ pub mod projectile;
 pub mod randompos;
 pub mod spawn;
 pub mod structures;
+pub mod supporting;
 pub mod tame;
 pub mod teleport;
 pub mod variants;
