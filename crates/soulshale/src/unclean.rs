@@ -128,7 +128,8 @@ mod windows {
             ),
             None => log::info!(
                 "Windows has no crash record of the previous run (process {pid}): it was \
-                 probably ended from outside"
+                 ended from outside, or its fault handling failed too (a stack overflow in a \
+                 fault handler leaves no record)"
             ),
         }
     }
