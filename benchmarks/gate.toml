@@ -7,6 +7,13 @@
 # the band applies to the MSPT p95 of every step both runs measured.
 band_percent = 25
 
+# Largest worsening of a Soulshale server's headline and MSPT (mean, p95) against the median of its
+# last 3 published runs on the same hardware, in percent, beyond the unit's noise floor (0.5 ms).
+# One-sided and against more than one run: it catches a slowdown of Soulshale that stays inside
+# the band, which is wide for the reference servers' scatter. Unchanged code moved its stable
+# scenarios by at most 7 % between nights.
+regression_percent = 8
+
 # Largest spread of repeated runs (deviation from their median), in percent.
 max_spread_percent = 20
 
@@ -19,3 +26,10 @@ known_errors = ["farm/paper@1c1g", "redstone/paper@1c1g"]
 [band_percent_by_scenario]
 tnt = 60
 save = 60
+
+# Scenarios whose own values scatter more between unchanged nights: the join storm's MSPT by
+# 20-65 %, the save's flush time and flying MSPT by 15-40 %, the tnt MSPT p95 by up to 28 %.
+[regression_percent_by_scenario]
+join-storm = 100
+save = 100
+tnt = 35

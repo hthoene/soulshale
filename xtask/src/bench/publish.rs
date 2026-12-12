@@ -129,16 +129,23 @@ pub(super) fn scenario_entry(
 }
 
 /// A number besides the headline that the history keeps and the regression check compares.
-struct Metric {
-    key: &'static str,
-    label: &'static str,
-    unit: &'static str,
-    better: Better,
+pub(super) struct Metric {
+    pub(super) key: &'static str,
+    pub(super) label: &'static str,
+    pub(super) unit: &'static str,
+    pub(super) better: Better,
     get: fn(&Value) -> Value,
 }
 
+impl Metric {
+    /// The metric's value in a scenario result.
+    pub(super) fn value(&self, r: &Value) -> Value {
+        (self.get)(r)
+    }
+}
+
 /// The extra metrics of a scenario (the headline is always compared too).
-fn metrics_of(name: &str) -> Vec<Metric> {
+pub(super) fn metrics_of(name: &str) -> Vec<Metric> {
     let m = |key, label, unit, better, get| Metric {
         key,
         label,
@@ -402,6 +409,17 @@ pub(super) fn comparison_base(past: &[f64]) -> Option<f64> {
     }
 }
 
+/// The smallest change of a value in `unit` that counts as more than noise.
+pub(super) fn noise_floor(unit: &str) -> f64 {
+    match unit {
+        "ms" => 0.5,
+        "s" => 0.3,
+        "MiB" => 16.0,
+        "%" => 2.0,
+        _ => 0.0,
+    }
+}
+
 /// Changes of the newest history entry against the runs before, beyond the noise: against
 /// the median of the last [`BASE_RUNS`] reliable runs, at least 10 % (and a small absolute step
 /// per unit), or 3 robust deviations of the last 10 runs where the metric is noisier than that.
@@ -471,13 +489,7 @@ pub(super) fn changes(latest: &Value, history: &[Value]) -> Vec<Change> {
                 if prev == 0.0 {
                     continue;
                 }
-                let floor = match unit {
-                    "ms" => 0.5,
-                    "s" => 0.3,
-                    "MiB" => 16.0,
-                    "%" => 2.0,
-                    _ => 0.0,
-                };
+                let floor = noise_floor(unit);
                 let mut threshold = 0.10;
                 if past.len() >= 3 {
                     let med = median(past.clone()).unwrap_or(prev);

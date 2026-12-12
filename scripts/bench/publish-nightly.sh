@@ -108,7 +108,8 @@ ok=true
     if [ -s "$work/run/results-1c1g.json" ]; then
         echo "1c1g:"
         xtask bench gate "$work/run/results-1c1g.json" --present-only "${steps[@]}" \
-            --baseline "$tree/benchmarks/1c1g/results-1c1g.json" 2>&1 || ok=false
+            --baseline "$tree/benchmarks/1c1g/results-1c1g.json" \
+            --history "$tree/benchmarks/1c1g/history-1c1g.json" 2>&1 || ok=false
     fi
 } > "$verdict"
 
