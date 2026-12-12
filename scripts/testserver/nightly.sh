@@ -134,6 +134,22 @@ step weak-hardware 35 cargo xtask loadtest weak --minutes 20
 weak=$(ls -d target/loadtest-weak/2* 2> /dev/null | tail -n 1)
 [ -n "$weak" ] && cp "$weak/result.json" "$out/weak-hardware.json"
 
+# Paper and Spigot plugins under load: WorldEdit, LuckPerms, EssentialsX and PlotSquared (jars
+# pinned by the layer) with 100 walking, chatting load bots, first on Paper and then on this build
+# with the Open Bukkit Layer of its main branch (the layer's scripts/load-bench.sh, cloned and
+# built in ~/.cache/soulshale/openbukkit-load, downloads cached in ~/.cache/openbukkit): tick
+# times, CPU, RSS and single API calls of both. A side that does not start, a plugin that is not
+# enabled or bots that do not join fail the step.
+layer=$HOME/.cache/soulshale/openbukkit-load
+rm -f "$layer/build/load-bench/report.md"
+step plugin-load 40 bash -c "{ git -C '$layer' fetch -q --depth 1 origin main &&
+    git -C '$layer' reset -q --hard FETCH_HEAD; } 2> /dev/null ||
+    { rm -rf '$layer' && git clone -q --depth 1 https://github.com/hthoene/open-bukkit-layer.git '$layer'; } &&
+    cargo build --locked -q --profile release-fast -p soulshale -p loadbot --bin soulshale --bin loadbot &&
+    EULA=true SOULSHALE_BIN='$PWD/target/release-fast/soulshale' LOADBOT_BIN='$PWD/target/release-fast/loadbot' \
+        '$layer/scripts/load-bench.sh' --port 30950"
+[ -f "$layer/build/load-bench/report.md" ] && cp "$layer/build/load-bench/report.md" "$out/plugin-load.md"
+
 # Generated parity scenarios: every block, item and mob in a few situations
 # (soulshale_test::generate), a fourteenth of them each night, compared without shrinking.
 # The parity fuzz steps report divergences in the summary (--report-divergences); a recorder
@@ -201,6 +217,9 @@ if [ -f "$out/roundtrip.md" ]; then
 fi
 if [ -f "$out/parity-coverage.md" ]; then
     { echo; echo "## parity coverage"; sed -n '/^## Per system/,/^## The/p' "$out/parity-coverage.md" | sed '1d;$d'; } >> "$out/summary.md"
+fi
+if [ -f "$out/plugin-load.md" ]; then
+    { echo; cat "$out/plugin-load.md"; } >> "$out/summary.md"
 fi
 if [ -f "$out/parity-generated/summary.md" ]; then
     { echo; echo "## parity generated (shard $shard/14)"; sed '1d' "$out/parity-generated/summary.md"; } >> "$out/summary.md"

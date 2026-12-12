@@ -1031,7 +1031,7 @@ output_by_pointer!(AttributeValue);
 
 interface! {
     /// Entities on their owner.
-    pub interface Entities = "soulshale.entities" (1, 15), export soulshale_entities {
+    pub interface Entities = "soulshale.entities" (1, 16), export soulshale_entities {
         /// Where the entity is.
         fn location(ctx: Ctx, entity: Uuid) -> Location [read(entity)];
         /// Its type.
@@ -1120,6 +1120,9 @@ interface! {
         /// from then on the entity's saved data lists it (`attributes`). No events, nothing
         /// sent. [`status::NOT_FOUND`] for an attribute the type does not have.
         fn touch_attribute(ctx: Ctx, entity: Uuid, attribute: Key) [write(entity)];
+        /// Since 1.16. The entity's motion in blocks per tick (`getDeltaMovement`, saved as
+        /// `Motion`), without reading its whole data.
+        fn velocity(ctx: Ctx, entity: Uuid) -> Vec3 [read(entity)];
     }
 }
 

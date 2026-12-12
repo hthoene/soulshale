@@ -1,4 +1,4 @@
-abi 1.15
+abi 1.16
 const prop::HEALTH: u32 = 1
 const prop::MAX_HEALTH: u32 = 2
 const prop::ABSORPTION: u32 = 3
@@ -355,7 +355,7 @@ struct ActionSpec size=64 align=8
   target: Uuid @16
   pos: BlockPos @32
   data: Str @48
-struct Entities size=288 align=8
+struct Entities size=296 align=8
   location(ctx:Ctx,entity:Uuid)->Location [read(entity)] @8
   kind(ctx:Ctx,entity:Uuid)->Key [read(entity)] @16
   teleport(ctx:Ctx,entity:Uuid,to:In<Location>) [write(entity)] @24
@@ -391,3 +391,4 @@ struct Entities size=288 align=8
   damage(ctx:Ctx,entity:Uuid,amount:f32,source:In<DamageSpec>)->Bool [write(entity)] @264
   act_text(ctx:Ctx,entity:Uuid,spec:In<ActionSpec>)->Str [write(entity)] @272
   touch_attribute(ctx:Ctx,entity:Uuid,attribute:Key) [write(entity)] @280
+  velocity(ctx:Ctx,entity:Uuid)->Vec3 [read(entity)] @288
