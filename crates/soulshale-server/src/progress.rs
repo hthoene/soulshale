@@ -343,16 +343,7 @@ pub(crate) fn tick(
             continue;
         };
         order.push(id);
-        let mut changes = player.stats.take_score_changes();
-        if !changes.is_empty() && global.plugins.wants(event::PLAYER_STATISTIC) {
-            let hooks = crate::plugins::Hooks::of(global, dimension);
-            player
-                .stats
-                .fire_increases(&mut changes, &hooks, entity.uuid());
-        }
-        if !changes.is_empty() {
-            scores.push((player.profile.name.clone(), entity.uuid(), changes));
-        }
+        take_scores(global, dimension, entity.uuid(), player, &mut scores);
     }
     level.entities.restore_players(players);
     apply_scores(global, scores);
@@ -413,7 +404,8 @@ pub(crate) fn inventory_listeners(env: &mut Env<'_>, dimension: &str, ids: &[Ent
 /// The triggers of the connection tick: those its packets fired (Vanilla runs them as the
 /// packet arrives) and `CriteriaTriggers.LOCATION` in the players' `doTick` (every 20 ticks of
 /// a player), after it moved them. What they complete is rewarded at once, their progress
-/// goes out with the next `flushDirty` of [`tick`].
+/// goes out with the next `flushDirty` of [`tick`]. The statistics the players' ticks awarded
+/// reach their scores first.
 pub(crate) fn tick_location(
     level: &mut Level,
     global: &Global,
@@ -422,6 +414,7 @@ pub(crate) fn tick_location(
     compute: &crate::compute::Compute,
     caches: &StructureCaches,
 ) {
+    apply_tick_scores(level, global, dimension);
     // The damage and effects of the connection tick whose triggers need the entities.
     let ids: Vec<EntityId> = level.entities.all_players().map(|(id, _)| id).collect();
     for id in ids {
@@ -702,6 +695,43 @@ fn process_events(
 
 /// A player's name, UUID and statistic changes.
 pub(crate) type PlayerScores = (String, u128, Vec<(Stat, ScoreChange)>);
+
+/// The statistic changes of `player` since the last call (Bukkit's
+/// `PlayerStatisticIncrementEvent` fired for them) into `scores`.
+fn take_scores(
+    global: &Global,
+    dimension: &str,
+    uuid: u128,
+    player: &mut PlayerData,
+    scores: &mut Vec<PlayerScores>,
+) {
+    let mut changes = player.stats.take_score_changes();
+    if changes.is_empty() {
+        return;
+    }
+    if global.plugins.wants(event::PLAYER_STATISTIC) {
+        let hooks = crate::plugins::Hooks::of(global, dimension);
+        player.stats.fire_increases(&mut changes, &hooks, uuid);
+    }
+    if !changes.is_empty() {
+        scores.push((player.profile.name.clone(), uuid, changes));
+    }
+}
+
+/// `updateScoreForCriteria` of the statistics the players' `doTick` awarded (the time
+/// statistics of every tick): Vanilla changes the scores at once, so they are in place before
+/// the next tick's commands and functions read them.
+fn apply_tick_scores(level: &mut Level, global: &Global, dimension: &str) {
+    let mut players = level.entities.lend_players();
+    let mut scores = Vec::new();
+    for (id, player) in players.iter_mut() {
+        if let Some(entity) = level.entities.store.get(id) {
+            take_scores(global, dimension, entity.uuid(), player, &mut scores);
+        }
+    }
+    level.entities.restore_players(players);
+    apply_scores(global, scores);
+}
 
 /// `forAllObjectives(stat, player, ...)` for the statistic changes of the tick.
 pub(crate) fn apply_scores(global: &Global, scores: Vec<PlayerScores>) {

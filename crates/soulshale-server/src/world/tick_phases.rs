@@ -300,11 +300,12 @@ impl ServerWorld {
                 ctx.global,
                 &self.dimension,
             );
+        } else {
+            // `isEntityFrozen` never freezes players: their `ServerPlayer.tick` runs.
+            crate::survival::WorldSurvival::tick_warden_spawn_trackers(&mut self.level.entities);
         }
         self.players.tick_entities(&mut self.level.entities);
-        if ctx.runs_normally {
-            self.survival.tick_entities(&mut self.level.entities);
-        }
+        self.survival.tick_entities(&mut self.level.entities);
         // `entityManager.tick()`: entities of chunks that became visible this tick load now.
         self.level.tick_entity_manager();
         lap!(self, Entities);
