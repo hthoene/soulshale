@@ -17,11 +17,9 @@ use soulshale_chunk::HeightmapKind;
 use soulshale_data::block::BlockState;
 use soulshale_game::block::weather::Climate;
 use soulshale_game::entities::Entities;
-use soulshale_game::level::block_entity::BlockEntity;
-use soulshale_game::portal::PortalKind;
 use soulshale_game::survival::Effect;
 use soulshale_game::survival::blocks::BlockAccess;
-use soulshale_game::survival::player::{self, Env, TickResult};
+use soulshale_game::survival::player::{self, Env};
 use soulshale_game::survival::rules::{Difficulty, GameRules, Rule};
 use soulshale_game::survival::weather::{LevelWeather, WeatherPacket};
 use soulshale_protocol::SharedPacket;
@@ -29,11 +27,10 @@ use soulshale_protocol::compress::Codec;
 use soulshale_protocol::frame::encode_frame;
 
 use soulshale_protocol::packets::play::clientbound::{
-    ChangeDifficulty, ClockUpdate, GameEvent, RemoveEntities, SetTime,
+    ChangeDifficulty, ClockUpdate, GameEvent, SetTime,
 };
 use soulshale_protocol::tap::BatchMark;
 use soulshale_protocol::text::Component;
-use soulshale_protocol::types::VarIntList;
 use soulshale_world::chunks::Chunks;
 use soulshale_world::entity::EntityId;
 
@@ -43,11 +40,14 @@ use crate::level::LevelState;
 
 mod deliver;
 mod lane;
+mod player_ticks;
 #[allow(
     unused_imports,
     reason = "re-exports the split-off items to the sibling modules"
 )]
 pub use deliver::*;
+pub(crate) use lane::RoundEffects;
+pub(crate) use player_ticks::{PlayerTicks, PlayerTicksOut, PortalRequests};
 
 /// Block access of a world's loaded chunks.
 pub(crate) struct WorldBlocks<'a>(pub(crate) &'a Chunks);
@@ -66,66 +66,6 @@ impl BlockAccess for WorldBlocks<'_> {
     fn block_states_in(&self, min: BlockPos, max: BlockPos, f: &mut dyn FnMut(Option<BlockState>)) {
         self.0.blocks_in(min, max, |state| f(state.map(BlockState)));
     }
-}
-
-/// The players' walks through the blocks of their tick (`applyEffectsFromBlocks`) worked out
-/// ahead into `out` (by partition and player row), in parallel against the blocks as they are now; each
-/// player's tick takes its walk only for the same way while the blocks are unchanged.
-fn inside_ahead(
-    compute: &Compute,
-    entities: &soulshale_game::entities::Entities,
-    blocks: &WorldBlocks<'_>,
-    facts: &soulshale_game::survival::blocks::BlockFacts,
-    out: &mut Vec<Vec<soulshale_game::survival::blocks::InsideAhead>>,
-) {
-    let store = &entities.store;
-    out.resize_with(entities.parts().len(), Vec::new);
-    for (p, out) in entities.parts().iter().zip(out.iter_mut()) {
-        let (ids, rows) = p.players.rows();
-        out.resize_with(rows.len(), Default::default);
-        inside_ahead_part(compute, store, blocks, facts, ids, rows, out);
-    }
-}
-
-/// [`inside_ahead`] of the players of one partition.
-fn inside_ahead_part(
-    compute: &Compute,
-    store: &soulshale_world::entity::EntityStore,
-    blocks: &WorldBlocks<'_>,
-    facts: &soulshale_game::survival::blocks::BlockFacts,
-    ids: &[EntityId],
-    rows: &[soulshale_game::entities::PlayerRow],
-    out: &mut [soulshale_game::survival::blocks::InsideAhead],
-) {
-    compute.parts(out, crate::players::AHEAD_PART, |offset, part| {
-        for (out, (id, player)) in part
-            .iter_mut()
-            .zip(ids[offset..].iter().zip(&rows[offset..]))
-        {
-            out.clear();
-            let (Some(e), Some(player)) = (store.get(*id), player.as_deref()) else {
-                continue;
-            };
-            soulshale_game::survival::blocks::inside_blocks_ahead(
-                blocks,
-                facts,
-                e.dims(),
-                player.survival.fall_distance > 2.5,
-                &player.connection.movement.path,
-                e.pos(),
-                out,
-            );
-        }
-    });
-}
-
-/// What the players' tick asks of the world's portals.
-#[derive(Debug, Default)]
-pub(crate) struct PortalRequests {
-    /// Players that go through a portal now: the portal and the block it entered.
-    pub(crate) travels: Vec<(EntityId, PortalKind, BlockPos)>,
-    /// Gateways that took a player this tick and start their cooldown.
-    pub(crate) gateways: Vec<BlockPos>,
 }
 
 /// The survival state of one world.
@@ -403,15 +343,6 @@ pub(crate) fn game_time_sync(game_time: i64) -> SetTime {
     }
 }
 
-/// The entities between the steps of a player's tick (`env.lend` is set while players tick).
-#[allow(clippy::expect_used, reason = "`env.lend` is set while players tick")]
-fn lent<R>(env: &mut Env<'_>, f: impl FnOnce(&mut Entities, &mut Env<'_>) -> R) -> R {
-    let lend = env.lend.take().expect("the players' world is lent");
-    let r = f(lend.entities(), env);
-    env.lend = Some(lend);
-    r
-}
-
 impl WorldSurvival {
     /// The levels at full rain and thunder of the shared weather (`setRainLevel`,
     /// `setThunderLevel`), as the parity harness starts a scenario.
@@ -683,228 +614,6 @@ impl WorldSurvival {
         for (_, data) in entities.all_players_mut() {
             player::tick_entity(data);
         }
-    }
-
-    /// `ServerPlayer.doTick` of every player, in the connection tick. Players whose death
-    /// animation ended or whose end credits started disappear for the others; players going
-    /// through portals and the gateways they entered go to `portals`.
-    pub(crate) fn do_tick(
-        &mut self,
-        level: &mut soulshale_game::level::Level,
-        cx: &mut soulshale_game::mob::MobContext,
-        global: &Global,
-        dimension: &str,
-        portals: &mut PortalRequests,
-    ) {
-        if level.entities.no_players() {
-            self.tick_without_players(level, global);
-        } else {
-            self.tick_players(level, cx, global, dimension, portals, None);
-        }
-    }
-
-    /// The rest of the tick of the player `id`, which a portal just brought to this world
-    /// (`player::tick_after_portal`).
-    pub(crate) fn finish_portal_tick(
-        &mut self,
-        level: &mut soulshale_game::level::Level,
-        cx: &mut soulshale_game::mob::MobContext,
-        global: &Global,
-        dimension: &str,
-        id: EntityId,
-    ) {
-        self.tick_players(
-            level,
-            cx,
-            global,
-            dimension,
-            &mut PortalRequests::default(),
-            Some(id),
-        );
-    }
-
-    /// [`Self::tick_players`] of a world without players: no player ticks, and nothing to
-    /// work ahead for.
-    fn tick_without_players(&mut self, world: &mut soulshale_game::level::Level, global: &Global) {
-        self.ticking.clear();
-        if !self.inside_ahead.is_empty() {
-            self.inside_ahead = Vec::new();
-        }
-        crate::scoreboard::update_criteria(global, &mut world.entities);
-        self.deliver(world, global);
-    }
-
-    /// [`Self::do_tick`], or with `arrived` only the rest of that player's tick.
-    fn tick_players(
-        &mut self,
-        world_mut: &mut soulshale_game::level::Level,
-        cx: &mut soulshale_game::mob::MobContext,
-        global: &Global,
-        dimension: &str,
-        portals: &mut PortalRequests,
-        arrived: Option<EntityId>,
-    ) {
-        let level = &global.level;
-        let rules = level.rules().clone();
-        // The players' `pushEntities` and `touch` see the level without its entities, as the
-        // mob ticks do.
-        let mut ents = std::mem::take(&mut world_mut.entities);
-        let mut random = world_mut.lend_random();
-        let entities = &mut ents;
-        let world: &soulshale_game::level::Level = world_mut;
-        let (chunks, block_entities) = (&world.chunks, &world.block_entities);
-        let blocks = WorldBlocks(chunks);
-        let (weather, climate) = (self.weather, self.climate.clone());
-        let raining = |pos| raining_at(chunks, climate.as_deref(), &weather, pos);
-        let mut removed = std::mem::take(&mut self.scratch);
-        let mut ids = std::mem::take(&mut self.ticking);
-        let mut ahead = std::mem::take(&mut self.inside_ahead);
-        if arrived.is_none()
-            && let Some(compute) = self
-                .compute
-                .as_ref()
-                .filter(|c| crate::players::works_ahead(c, entities.player_count()))
-        {
-            inside_ahead(compute, entities, &blocks, &level.block_facts, &mut ahead);
-        } else if !ahead.is_empty() {
-            ahead = Vec::new();
-        }
-        {
-            let hooks = crate::plugins::Hooks::of(global, dimension);
-            let names = |name: &str, uuid| crate::scoreboard::display_name(global, name, uuid);
-            let teams = |holder: &str| crate::scoreboard::entity_team(global, holder);
-            // `EndGatewayBlock.entityInside`: a gateway takes a player unless it cools down,
-            // then starts its cooldown (applied after the tick, seen at once by the others).
-            let gateways = &mut portals.gateways;
-            let mut enter_gateway = |pos: BlockPos| {
-                let ready = matches!(
-                    block_entities.get(pos),
-                    Some(BlockEntity::EndGateway(gateway)) if !gateway.is_cooling_down()
-                ) && !gateways.contains(&pos);
-                if ready {
-                    gateways.push(pos);
-                }
-                ready
-            };
-            ids.clear();
-            ids.extend(
-                entities
-                    .all_players()
-                    .map(|(id, _)| id)
-                    .filter(|&id| arrived.is_none_or(|a| a == id)),
-            );
-            // The plugins' damage and death events of a ticking player see the world.
-            let mut spares = self.lend_spares.take();
-            let mut lend = player::PlayerLend::new(Some(world), entities, &hooks, &mut spares);
-            {
-                let mut env = self.env(
-                    &mut random,
-                    level,
-                    &rules,
-                    &blocks,
-                    &raining,
-                    dimension,
-                    &mut enter_gateway,
-                    &hooks,
-                    &names,
-                    &teams,
-                );
-                env.border = Some(&world.border);
-                env.inside_ahead = &ahead;
-                env.lend = Some(&mut lend);
-                let mut solids = Vec::new();
-                for &id in &ids {
-                    if let Some(lend) = env.lend.as_deref_mut() {
-                        player::forget_last_hurt_by_mob(lend.entities(), id, arrived.is_none());
-                    }
-                    // The base tick with the effects.
-                    let base = player::with_player(&mut env, id, |entity, data, env| {
-                        if arrived.is_some() {
-                            std::ops::ControlFlow::Continue(player::base_tick_after_portal(
-                                entity, data, env,
-                            ))
-                        } else {
-                            player::do_tick_base(entity, data, env)
-                        }
-                    });
-                    let Some(base) = base else {
-                        continue;
-                    };
-                    let result = match base {
-                        std::ops::ControlFlow::Break(result) => result,
-                        std::ops::ControlFlow::Continue(result) => {
-                            // `updatingUsingItem`, then `aiStep` and the rest of the tick.
-                            lent(&mut env, |entities, env| {
-                                soulshale_game::player::using::tick(entities, env, id);
-                                player::client_travel::server_step_solids(
-                                    entities,
-                                    id,
-                                    &mut solids,
-                                );
-                            });
-                            let Some(result) =
-                                player::with_player(&mut env, id, |entity, data, env| {
-                                    player::do_tick_ai(entity, data, env, result, &solids)
-                                })
-                            else {
-                                continue;
-                            };
-                            // `pushEntities` and `touch` at the end of the player's `aiStep`;
-                            // the world picks up items, arrows and orbs in the connection
-                            // tick.
-                            lent(&mut env, |entities, env| {
-                                soulshale_game::mob::living::player_ai_step_end(
-                                    world,
-                                    entities,
-                                    env,
-                                    cx,
-                                    id,
-                                    |_, _| {},
-                                );
-                            });
-                            let Some(result) =
-                                player::with_player(&mut env, id, |entity, data, env| {
-                                    tick_end(entity, data, env, result)
-                                })
-                            else {
-                                continue;
-                            };
-                            result
-                        }
-                    };
-                    // A death protection used in the tick teleports (`teleport_randomly`).
-                    lent(&mut env, |entities, env| {
-                        soulshale_game::player::chorus::apply_pending_teleports(entities, env, id);
-                    });
-                    match result {
-                        TickResult::Remove | TickResult::Credits => removed.push(id),
-                        TickResult::Portal(kind, entry) => portals.travels.push((id, kind, entry)),
-                        TickResult::Alive => {}
-                    }
-                }
-            }
-            self.lend_spares = spares;
-        }
-        self.ticking = ids;
-        self.inside_ahead = ahead;
-        for id in removed.drain(..) {
-            // `remove(KILLED)`: the entity leaves the others' view; the player itself stays
-            // until it respawns.
-            if let Some(entity) = entities.store.get(id) {
-                self.effects.push(Effect::Tracking {
-                    entity: id,
-                    with_self: false,
-                    packet: SharedPacket::of(&RemoveEntities {
-                        ids: VarIntList(vec![entity.network_id().0]),
-                    }),
-                });
-            }
-        }
-        self.scratch = removed;
-        world_mut.entities = ents;
-        world_mut.restore_random(random);
-        crate::scoreboard::update_criteria(global, &mut world_mut.entities);
-        self.deliver(world_mut, global);
     }
 
     /// Kills a player (`/kill`) and delivers the effects at once; `random` is the level
@@ -1212,26 +921,6 @@ pub(crate) type PendingGameEvent = (
 );
 
 /// The [`Effect::GameEvent`]s of `effects`, for the world to post.
-/// `player::do_tick_end` with Bukkit's `EntityPoseChangeEvent` when the player's pose changed.
-fn tick_end(
-    entity: &mut soulshale_world::entity::EntityMut<'_>,
-    data: &mut soulshale_game::player::PlayerData,
-    env: &mut Env<'_>,
-    result: TickResult,
-) -> TickResult {
-    let before = entity.as_ref().pose();
-    let result = player::do_tick_end(entity, data, env, result);
-    let pose = entity.as_ref().pose();
-    let action = soulshale_game::gameplay_actions::action::POSE_CHANGE;
-    if pose != before && soulshale_game::gameplay_actions::wants(env.hooks, action) {
-        let uuid = entity.as_ref().uuid();
-        player::event_world(env, entity, data, |hooks, world| {
-            soulshale_game::gameplay_actions::player_pose_changed(hooks, world, uuid, pose);
-        });
-    }
-    result
-}
-
 fn collect_game_events(effects: &[Effect], out: &mut Vec<PendingGameEvent>) {
     for effect in effects {
         if let Effect::GameEvent {

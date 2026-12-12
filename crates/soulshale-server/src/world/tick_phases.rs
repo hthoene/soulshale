@@ -328,9 +328,9 @@ impl ServerWorld {
         // `applyEffectsFromBlocks` in the players' `aiStep`: Vanilla ticks the players in the
         // connection tick after the level tick, on the new game time.
         self.players_inside_blocks(ctx.compute);
-        self.survival.do_tick(
+        self.mobs.player_ticks(
             &mut self.level,
-            self.mobs.cx_mut(),
+            &mut self.survival,
             ctx.global,
             &self.dimension,
             &mut portals,

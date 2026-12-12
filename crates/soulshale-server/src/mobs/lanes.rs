@@ -1,4 +1,5 @@
-//! The walk of the entity phase, serial or in lanes (`docs/architecture/entity-lanes.md`).
+//! The walk of the entity phase and the players' ticks, serial or in lanes
+//! (`docs/architecture/entity-lanes.md`).
 //!
 //! [`WorldMobs::walk`] is the one walk: every unit (a root of the tick order with its
 //! passengers) ticks through [`WorldMobs::tick_one`], and after every unit its drops enter the
@@ -10,6 +11,10 @@
 //! output is merged in walk order at the end, so the result is the serial walk's to the bit.
 //! What a lane reaches beyond its territory is an *escape* (the reach data missed a case): it
 //! is counted, logged, and stops rounds of the world for a while.
+//!
+//! The players' ticks ([`WorldMobs::player_ticks`]) run in rounds of the same machine
+//! ([`WorldMobs::round`], a [`RoundPhase`] each): the planner's territories with the players
+//! as the units, in player order.
 
 mod boundary;
 mod plan;
@@ -28,12 +33,13 @@ use soulshale_game::riding::Walk;
 use soulshale_plugin_host::{OnEscape, RoundThread};
 use soulshale_world::entity::EntityId;
 
-use self::plan::Unit;
+use self::plan::{Plan, Unit};
 use super::WorldMobs;
-use super::entity_phase::PhaseRun;
+use super::entity_phase::{PhaseRun, Shared, TntLeft};
 use super::vehicle_input::stop_riding_in_walk;
 use crate::compute::Compute;
-use crate::survival::WorldSurvival;
+use crate::global::Global;
+use crate::survival::{PlayerTicks, PlayerTicksOut, PortalRequests, RoundEffects, WorldSurvival};
 
 /// Units that must be able to tick apart from the main lane for a round to pay off (an
 /// estimate: about 0.5 ms of entity ticks).
@@ -74,28 +80,58 @@ fn plugin_escapes() -> (Arc<AtomicU32>, OnEscape) {
 /// Ticks without rounds after a round escaped.
 const ESCAPE_BACKOFF: u32 = 1200;
 
-/// Ticks without planning after the planner found too little to tick apart.
+/// Ticks without planning a phase after the planner found too little to tick apart in it.
 const PLAN_BACKOFF: u32 = 40;
 
 /// Ticks without a round after which the entities leave their cell partitions again.
 const UNPARTITION_AFTER: u32 = 1200;
 
-/// The lane rounds of a world's entity walk (`performance.region-threading.entity-lanes`).
+/// Players that must be able to tick apart from the main lane for a round of the players'
+/// ticks to pay off (an estimate: about 0.2 ms of player ticks).
+const MIN_LANE_PLAYERS: usize = 16;
+
+/// The phases that tick in lane rounds.
+#[derive(Clone, Copy, Debug)]
+enum PhaseKind {
+    /// The entity walk ([`WorldMobs::walk`]).
+    Walk = 0,
+    /// The players' ticks ([`WorldSurvival::tick_player_units`]).
+    Players = 1,
+}
+
+/// The lane rounds of a world's entity walk and players' ticks
+/// (`performance.region-threading.entity-lanes`).
 #[derive(Debug)]
 pub(super) struct Lanes {
     /// The rule.
     pub(super) enabled: bool,
-    /// Units that must be able to tick apart for a round ([`MIN_LANE_UNITS`]).
+    /// Units that must be able to tick apart for a round of the walk ([`MIN_LANE_UNITS`]).
     pub(super) min_units: usize,
-    /// Ticks left without planning (after a plan without enough units or an escape).
-    backoff: u32,
+    /// Players that must be able to tick apart for a round of the players' ticks
+    /// ([`MIN_LANE_PLAYERS`]).
+    pub(super) min_players: usize,
+    /// Ticks left without rounds after an escape.
+    escape_backoff: u32,
+    /// Per phase ([`PhaseKind`]), ticks left without planning after a plan without enough
+    /// units.
+    plan_backoff: [u32; 2],
     /// Ticks since the last round.
     idle: u32,
     /// Whether the rounds put the entities into cell partitions (and take them out again).
     partitioned: bool,
-    /// Rounds and their escapes since the world started.
-    rounds: u64,
-    escapes: u64,
+    /// The rounds and their escapes since the world started.
+    stats: LaneStats,
+}
+
+/// The lane rounds of a world since it started.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LaneStats {
+    /// Rounds of the entity walk.
+    pub walk_rounds: u64,
+    /// Rounds of the players' ticks.
+    pub player_rounds: u64,
+    /// The escapes of all rounds.
+    pub escapes: u64,
 }
 
 impl Lanes {
@@ -103,17 +139,18 @@ impl Lanes {
         Lanes {
             enabled,
             min_units: MIN_LANE_UNITS,
-            backoff: 0,
+            min_players: MIN_LANE_PLAYERS,
+            escape_backoff: 0,
+            plan_backoff: [0; 2],
             idle: 0,
             partitioned: false,
-            rounds: 0,
-            escapes: 0,
+            stats: LaneStats::default(),
         }
     }
 
-    /// Rounds and their escapes since the world started.
-    pub(super) fn stats(&self) -> (u64, u64) {
-        (self.rounds, self.escapes)
+    /// The rounds and their escapes since the world started.
+    pub(super) fn stats(&self) -> LaneStats {
+        self.stats
     }
 
     /// A lane's copy: no rounds of its own.
@@ -132,12 +169,206 @@ impl Lanes {
     }
 }
 
-/// What a lane's runner owns during a round.
+/// What every runner of a round owns: a level, mob state and survival state over its
+/// territory (the main lane: the world's own).
 struct LaneParts {
     level: Level,
     mobs: WorldMobs,
     survival: WorldSurvival,
+}
+
+/// A phase that ticks in lane rounds ([`WorldMobs::round`]): the entity walk ([`EntityWalk`]) or
+/// the players' ticks ([`Players`]). The round lends every lane its [`LaneParts`]; the phase
+/// runs the units of each runner on them and adds what it keeps of its own.
+trait RoundPhase {
+    /// What a lane's runner gets of the phase.
+    type Lane: Send;
+    /// What a lane's runner gives back to the phase.
+    type Back: Send;
+    /// Which phase this is.
+    const KIND: PhaseKind;
+    /// What the runners do with the effects of their units.
+    const EFFECTS: RoundEffects;
+    /// The main lane's survival state, and the server.
+    fn survival(&mut self) -> (&mut WorldSurvival, &Global);
+    /// Hands the phase's own ordered states to the round.
+    fn begin(&mut self, sequencer: &Sequencer);
+    /// What a lane gets.
+    fn lend(&self) -> Self::Lane;
+    /// The main lane's units, on the world's thread.
+    fn run_main(
+        &mut self,
+        mobs: &mut WorldMobs,
+        level: &mut Level,
+        units: &[Unit],
+        runner: &Runner,
+    );
+    /// A lane's units, on its tick helper.
+    fn run_lane(
+        lane: Self::Lane,
+        parts: &mut LaneParts,
+        units: &[Unit],
+        runner: &Runner,
+    ) -> Self::Back;
+    /// Takes the lanes' backs (in lane order) and the phase's ordered states back. Returns
+    /// the escapes.
+    fn end(&mut self, backs: Vec<Self::Back>, sequencer: &Sequencer) -> u32;
+}
+
+/// The entity walk as a [`RoundPhase`].
+struct EntityWalk<'r, 'a> {
+    run: &'r mut PhaseRun<'a>,
+}
+
+/// What a lane of the walk gets: the shared run, its copy of the TNT limit and its own
+/// entity times.
+struct WalkLane<'a> {
+    shared: Shared<'a>,
+    tnt: Option<TntLeft>,
     profile: Option<crate::profiler::EntityProfile>,
+}
+
+impl<'a> RoundPhase for EntityWalk<'_, 'a> {
+    type Lane = WalkLane<'a>;
+    type Back = Option<crate::profiler::EntityProfile>;
+    const KIND: PhaseKind = PhaseKind::Walk;
+    const EFFECTS: RoundEffects = RoundEffects::Settled;
+
+    fn survival(&mut self) -> (&mut WorldSurvival, &Global) {
+        (self.run.survival, self.run.global)
+    }
+
+    fn begin(&mut self, sequencer: &Sequencer) {
+        if let Some(tnt) = &mut self.run.tnt_left {
+            tnt.hand_in(sequencer);
+        }
+    }
+
+    fn lend(&self) -> WalkLane<'a> {
+        WalkLane {
+            shared: self.run.shared(),
+            tnt: self
+                .run
+                .tnt_left
+                .as_ref()
+                .map(soulshale_base::order::Ordered::lane_copy),
+            profile: self
+                .run
+                .profile
+                .as_ref()
+                .map(|_| crate::profiler::EntityProfile::default()),
+        }
+    }
+
+    fn run_main(
+        &mut self,
+        mobs: &mut WorldMobs,
+        level: &mut Level,
+        units: &[Unit],
+        runner: &Runner,
+    ) {
+        mobs.run_units(level, self.run, units, runner);
+    }
+
+    fn run_lane(
+        lane: WalkLane<'a>,
+        parts: &mut LaneParts,
+        units: &[Unit],
+        runner: &Runner,
+    ) -> Self::Back {
+        let WalkLane {
+            shared,
+            tnt,
+            profile,
+        } = lane;
+        let mut run = shared.run(&mut parts.survival, tnt, profile);
+        parts
+            .mobs
+            .run_units(&mut parts.level, &mut run, units, runner);
+        run.profile.take()
+    }
+
+    fn end(&mut self, backs: Vec<Self::Back>, sequencer: &Sequencer) -> u32 {
+        for profile in backs {
+            if let (Some(main), Some(lane)) = (&mut self.run.profile, profile) {
+                main.absorb(lane);
+            }
+        }
+        if let Some(tnt) = &mut self.run.tnt_left {
+            tnt.finish(sequencer);
+        }
+        0
+    }
+}
+
+/// The players' ticks as a [`RoundPhase`]: every runner ticks its players in player order
+/// ([`WorldSurvival::tick_player_units`]); what they leave for after the phase is merged in
+/// player order into `out`.
+struct Players<'r, 'a> {
+    survival: &'r mut WorldSurvival,
+    ticks: PlayerTicks<'a>,
+    /// The main lane's output while the round runs, then everybody's.
+    out: PlayerTicksOut,
+}
+
+impl<'a> RoundPhase for Players<'_, 'a> {
+    type Lane = PlayerTicks<'a>;
+    type Back = PlayerTicksOut;
+    const KIND: PhaseKind = PhaseKind::Players;
+    const EFFECTS: RoundEffects = RoundEffects::Kept;
+
+    fn survival(&mut self) -> (&mut WorldSurvival, &Global) {
+        (self.survival, self.ticks.global)
+    }
+
+    fn begin(&mut self, _: &Sequencer) {}
+
+    fn lend(&self) -> PlayerTicks<'a> {
+        self.ticks
+    }
+
+    fn run_main(
+        &mut self,
+        mobs: &mut WorldMobs,
+        level: &mut Level,
+        units: &[Unit],
+        runner: &Runner,
+    ) {
+        let units = units.iter().map(|u| (u.position, u.root));
+        self.survival.tick_player_units(
+            level,
+            &mut mobs.cx,
+            &self.ticks,
+            units,
+            &mut self.out,
+            Some(runner),
+        );
+    }
+
+    fn run_lane(
+        lane: PlayerTicks<'a>,
+        parts: &mut LaneParts,
+        units: &[Unit],
+        runner: &Runner,
+    ) -> Self::Back {
+        let mut out = PlayerTicksOut::default();
+        let units = units.iter().map(|u| (u.position, u.root));
+        parts.survival.tick_player_units(
+            &mut parts.level,
+            &mut parts.mobs.cx,
+            &lane,
+            units,
+            &mut out,
+            Some(runner),
+        );
+        out
+    }
+
+    fn end(&mut self, backs: Vec<Self::Back>, _: &Sequencer) -> u32 {
+        let main = std::mem::take(&mut self.out);
+        self.out = PlayerTicksOut::merge(std::iter::once(main).chain(backs).collect());
+        0
+    }
 }
 
 impl WorldMobs {
@@ -192,23 +423,88 @@ impl WorldMobs {
         if !self.lanes.enabled || helpers == 0 {
             return false;
         }
-        let ran = self.try_round(level, run, compute, helpers);
-        if ran {
-            self.lanes.idle = 0;
-        } else {
+        self.lanes.escape_backoff = self.lanes.escape_backoff.saturating_sub(1);
+        let ran = self
+            .plan_round(level, run.hooks, PhaseKind::Walk)
+            .is_some_and(|plan| {
+                self.round(level, &mut EntityWalk { run }, &plan, compute, helpers)
+            });
+        if !ran {
             self.lanes.idle(level);
         }
         ran
     }
 
-    /// [`Self::walk_in_lanes`] once the rule allows rounds.
-    fn try_round(
+    /// The players' ticks (`ServerPlayer.doTick`, [`WorldSurvival::do_tick`]): in a round of
+    /// lanes when rounds are on, the planner found enough players that may tick apart and
+    /// tick helpers are free, else on the world's thread.
+    pub(crate) fn player_ticks(
         &mut self,
         level: &mut Level,
-        run: &mut PhaseRun<'_>,
+        survival: &mut WorldSurvival,
+        global: &Global,
+        dimension: &str,
+        portals: &mut PortalRequests,
+    ) {
+        let compute = survival.compute.clone();
+        if level.entities.no_players()
+            || !compute.is_some_and(|c| {
+                self.players_in_lanes(level, survival, global, dimension, portals, &c)
+            })
+        {
+            survival.do_tick(level, &mut self.cx, global, dimension, portals);
+        }
+    }
+
+    /// [`Self::player_ticks`] as a round: `false` (and nothing happened) when none runs.
+    fn players_in_lanes(
+        &mut self,
+        level: &mut Level,
+        survival: &mut WorldSurvival,
+        global: &Global,
+        dimension: &str,
+        portals: &mut PortalRequests,
         compute: &Compute,
-        helpers: usize,
     ) -> bool {
+        let helpers = compute.phase_threads().saturating_sub(1);
+        if !self.lanes.enabled || helpers == 0 {
+            return false;
+        }
+        let hooks = crate::plugins::Hooks::of(global, dimension);
+        let Some(plan) = self.plan_round(level, &hooks, PhaseKind::Players) else {
+            return false;
+        };
+        let mut phase = Players {
+            survival,
+            ticks: PlayerTicks {
+                global,
+                dimension,
+                after_portal: false,
+                // The lanes tick their players' walks through the blocks themselves.
+                ahead: &[],
+            },
+            out: PlayerTicksOut::default(),
+        };
+        if !self.round(level, &mut phase, &plan, compute, helpers) {
+            return false;
+        }
+        let Players {
+            survival, mut out, ..
+        } = phase;
+        *portals = std::mem::take(&mut out.portals);
+        survival.finish_player_ticks(level, global, &mut out.removed);
+        true
+    }
+
+    /// The plan of a round of `phase` this tick, or `None`: a test's forced split, else the
+    /// planner's unless the world backs off after an escape or a plan without enough units,
+    /// or a plugin that is not region-safe listens to an event of the rounds.
+    fn plan_round(
+        &mut self,
+        level: &mut Level,
+        hooks: &crate::plugins::Hooks<'_>,
+        phase: PhaseKind,
+    ) -> Option<Plan> {
         #[cfg(feature = "test-support")]
         let forced = FORCED.with(|f| {
             f.borrow()
@@ -219,29 +515,53 @@ impl WorldMobs {
         let forced = None;
         // A forced plan replaces the planner and its backoff, not the plugins' rule.
         let plan = match forced {
-            Some(plan) if run.hooks.host.region_safe() => plan,
-            Some(_) => return false,
+            Some(plan) if hooks.host.region_safe() => match phase {
+                PhaseKind::Walk => plan,
+                PhaseKind::Players => plan.for_players(&level.entities, 0)?,
+            },
+            Some(_) => return None,
             None => {
-                if self.lanes.backoff > 0 {
-                    self.lanes.backoff -= 1;
-                    return false;
+                let backoff = &mut self.lanes.plan_backoff[phase as usize];
+                if *backoff > 0 {
+                    *backoff -= 1;
+                    return None;
                 }
-                if !run.hooks.host.region_safe() {
-                    return false;
+                if self.lanes.escape_backoff > 0 || !hooks.host.region_safe() {
+                    return None;
                 }
-                let Some(plan) = plan::plan(level, self.cx.settings, self.lanes.min_units) else {
-                    self.lanes.backoff = PLAN_BACKOFF;
-                    return false;
+                let found = match phase {
+                    PhaseKind::Walk => plan::plan(level, self.cx.settings, self.lanes.min_units),
+                    PhaseKind::Players => plan::plan(level, self.cx.settings, 0)
+                        .and_then(|p| p.for_players(&level.entities, self.lanes.min_players)),
+                };
+                let Some(plan) = found else {
+                    self.lanes.plan_backoff[phase as usize] = PLAN_BACKOFF;
+                    return None;
                 };
                 plan
             }
         };
+        Some(plan)
+    }
+
+    /// Runs a round of `phase` over `plan`: the level, mob state and survival state go to
+    /// the lanes, every runner runs its units, and everything comes back with every output in
+    /// walk order. `false` (and nothing happened) when no tick helper is free or the entities
+    /// cannot be split.
+    fn round<P: RoundPhase>(
+        &mut self,
+        level: &mut Level,
+        phase: &mut P,
+        plan: &Plan,
+        compute: &Compute,
+        helpers: usize,
+    ) -> bool {
         // A round lends cell partitions of the entities.
         if !level.entities.is_partitioned() {
             level.entities.set_partitioned(true);
             self.lanes.partitioned = true;
         }
-        let back: Mutex<Vec<(usize, LaneParts)>> = Mutex::new(Vec::new());
+        let back: Mutex<Vec<(usize, LaneParts, P::Back)>> = Mutex::new(Vec::new());
         let (plugin_escapes, on_escape) = plugin_escapes();
         let round = compute.scope(|scope| {
             let gang = scope.gang(plan.wanted(helpers));
@@ -259,57 +579,41 @@ impl WorldMobs {
             let lanes = levels.len();
             self.cx.begin_round(lanes, &sequencer);
             self.activation.begin_round(&sequencer);
-            run.survival.begin_round();
-            if let Some(tnt) = &mut run.tnt_left {
-                tnt.hand_in(&sequencer);
-            }
+            phase.survival().0.begin_round(P::EFFECTS);
+            phase.begin(&sequencer);
             let settings = streams::hand_in(&sequencer);
-            let shared = run.shared();
             let mut units = split.units.into_iter();
             let main_units = units.next().unwrap_or_default();
             let mut jobs: Vec<Box<dyn FnOnce() + Send + '_>> = Vec::with_capacity(lanes);
             for (index, (lane_level, units)) in levels.into_iter().zip(units).enumerate() {
-                let roots: soulshale_base::hash::FxHashSet<EntityId> =
-                    units.iter().map(|u| u.root).collect();
+                let mobs = self.lend(index + 1, |id| lane_level.entities.store.has_row(id));
                 let mut parts = LaneParts {
                     level: lane_level,
-                    mobs: self.lend(index + 1, |id| roots.contains(&id)),
-                    survival: run.survival.lend(),
-                    profile: run
-                        .profile
-                        .as_ref()
-                        .map(|_| crate::profiler::EntityProfile::default()),
+                    mobs,
+                    survival: phase.survival().0.lend(),
                 };
-                let tnt = run
-                    .tnt_left
-                    .as_ref()
-                    .map(soulshale_base::order::Ordered::lane_copy);
+                let lane = phase.lend();
                 let (sequencer, back) = (Arc::clone(&sequencer), &back);
                 let on_escape = Arc::clone(&on_escape);
                 jobs.push(Box::new(move || {
                     let own = streams::enter(settings);
-                    {
+                    let given = {
                         let runner = Runner::enter(&sequencer, index + 1);
                         let _plugins = RoundThread::enter(on_escape);
                         parts.level.prepare_lane();
-                        let mut lane_run =
-                            shared.run(&mut parts.survival, tnt, parts.profile.take());
-                        parts
-                            .mobs
-                            .run_units(&mut parts.level, &mut lane_run, &units, &runner);
-                        parts.profile = lane_run.profile.take();
-                    }
+                        P::run_lane(lane, &mut parts, &units, &runner)
+                    };
                     streams::leave(own);
                     back.lock()
                         .unwrap_or_else(PoisonError::into_inner)
-                        .push((index, parts));
+                        .push((index, parts, given));
                 }));
             }
             gang.spawn(jobs);
             {
                 let runner = Runner::enter(&sequencer, 0);
                 let _plugins = RoundThread::enter(on_escape);
-                self.run_units(level, run, &main_units, &runner);
+                phase.run_main(self, level, &main_units, &runner);
             }
             Some(sequencer)
         });
@@ -317,15 +621,16 @@ impl WorldMobs {
             return false;
         };
         let mut lanes = back.into_inner().unwrap_or_else(PoisonError::into_inner);
-        lanes.sort_by_key(|(index, _)| *index);
+        lanes.sort_by_key(|(index, ..)| *index);
         let plugin_escapes = plugin_escapes.load(Ordering::Relaxed);
-        self.end_round(level, run, &sequencer, lanes, plugin_escapes);
+        self.end_round(level, phase, &sequencer, lanes, plugin_escapes);
         true
     }
 
-    /// One runner's units: the walk over them, each root only while it still holds its slot
-    /// in the tick order (as the serial walk skips removed entities). After every unit the
-    /// shared streams it took go back to the round and every output notes where it ends.
+    /// One runner's units of the walk: the walk over them, each root only while it still
+    /// holds its slot in the tick order (as the serial walk skips removed entities). After
+    /// every unit the shared streams it took go back to the round and every output notes
+    /// where it ends.
     fn run_units(
         &mut self,
         level: &mut Level,
@@ -364,47 +669,49 @@ impl WorldMobs {
         level.entities = ents;
     }
 
-    /// Ends a round: the lanes' states come back and their outputs join the main lane's in
-    /// walk order; escapes (with the `plugin_escapes` of events for plugins that are not
-    /// region-safe) are logged and stop rounds for a while.
-    fn end_round(
+    /// Ends a round of `phase`: the lanes' states come back and their outputs join the main
+    /// lane's in walk order; escapes (with the `plugin_escapes` of events for plugins that are
+    /// not region-safe) are logged and stop rounds for a while.
+    fn end_round<P: RoundPhase>(
         &mut self,
         level: &mut Level,
-        run: &mut PhaseRun<'_>,
+        phase: &mut P,
         sequencer: &Sequencer,
-        lanes: Vec<(usize, LaneParts)>,
+        lanes: Vec<(usize, LaneParts, P::Back)>,
         plugin_escapes: u32,
     ) {
         let mut levels = Vec::with_capacity(lanes.len());
         let mut cxs = Vec::with_capacity(lanes.len());
         let mut survivals = Vec::with_capacity(lanes.len());
-        for (_, parts) in lanes {
+        let mut backs = Vec::with_capacity(lanes.len());
+        for (_, parts, given) in lanes {
             let LaneParts {
                 level: lane_level,
                 mobs,
                 survival,
-                profile,
             } = parts;
             levels.push(lane_level);
             survivals.push(survival);
             cxs.push(self.take_back(mobs));
-            if let (Some(main), Some(lane)) = (&mut run.profile, profile) {
-                main.absorb(lane);
-            }
+            backs.push(given);
         }
         let (mut escapes, walk) = level.end_lanes(levels, sequencer);
         escapes += plugin_escapes;
         escapes += self.cx.end_round(cxs, sequencer);
         self.activation.end_round(sequencer);
-        escapes += run.survival.end_round(survivals, walk, level, run.global);
-        if let Some(tnt) = &mut run.tnt_left {
-            tnt.finish(sequencer);
-        }
+        let (survival, global) = phase.survival();
+        escapes += survival.end_round(survivals, walk, level, global);
+        escapes += phase.end(backs, sequencer);
         streams::take_back(sequencer);
-        self.lanes.rounds += 1;
+        let stats = &mut self.lanes.stats;
+        match P::KIND {
+            PhaseKind::Walk => stats.walk_rounds += 1,
+            PhaseKind::Players => stats.player_rounds += 1,
+        }
+        self.lanes.idle = 0;
         if escapes > 0 {
-            self.lanes.escapes += u64::from(escapes);
-            self.lanes.backoff = ESCAPE_BACKOFF;
+            self.lanes.stats.escapes += u64::from(escapes);
+            self.lanes.escape_backoff = ESCAPE_BACKOFF;
             log::warn!(
                 "An entity round reached beyond its lanes ({escapes} times); entities tick \
                  serially for {ESCAPE_BACKOFF} ticks"

@@ -180,7 +180,8 @@ pub fn check(case: &Case) -> Result<String, String> {
         world.command(&command.replace("{owner}", &owner))?;
     }
     let before = State::of(world.level(), case, player);
-    let (rounds_before, escapes_before) = world.lane_rounds();
+    let stats = world.lane_rounds();
+    let (rounds_before, escapes_before) = (stats.walk_rounds + stats.player_rounds, stats.escapes);
     if escapes_before > 0 {
         return Err(format!("{}: the planner's rounds escaped", case.name));
     }
@@ -188,8 +189,9 @@ pub fn check(case: &Case) -> Result<String, String> {
     let (mut rounds, mut escapes) = (0, 0);
     for _ in 0..FORCED_TICKS {
         world.step();
-        let (all, escaped) = world.lane_rounds();
-        (rounds, escapes) = (all - rounds_before, escaped);
+        let stats = world.lane_rounds();
+        rounds = stats.walk_rounds + stats.player_rounds - rounds_before;
+        escapes = stats.escapes;
         if escapes > 0 {
             break;
         }

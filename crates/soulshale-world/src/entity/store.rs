@@ -177,6 +177,14 @@ impl EntityStore {
         self.loc(id).is_some()
     }
 
+    /// Whether this store has a row of `id` (in a round: its own entities and the players
+    /// it reads), without an escape for an entity another runner holds: for splitting state
+    /// by owner when a round starts, not for entity ticks.
+    #[inline]
+    pub fn has_row(&self, id: EntityId) -> bool {
+        self.rows.get(id).is_some()
+    }
+
     /// Where `id` lives; [`Loc::part`] indexes [`Self::parts`] (a runner of a lane round
     /// does not see the entities another runner holds).
     #[inline]

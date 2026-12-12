@@ -21,8 +21,9 @@ impl ServerWorld {
         Box::new(world.unwrap_or_else(|e| panic!("{e}")))
     }
 
-    /// The lane rounds of the selected world's entity walk and their escapes.
-    pub fn lane_rounds(&mut self) -> (u64, u64) {
+    /// The lane rounds of the selected world's entity walk and players' ticks and their
+    /// escapes.
+    pub fn lane_rounds(&mut self) -> soulshale_server::LaneStats {
         self.server.world(self.selected).entity_lanes()
     }
 
@@ -34,17 +35,23 @@ impl ServerWorld {
             shake: false,
         };
         let mut world = Self::with_scheduler(spec, Box::new(scheduler))?;
-        for id in world.worlds() {
-            world.server.world(id).set_entity_lane_min_units(1);
-        }
+        world.set_lane_min_units(1);
         world.lanes = true;
         Ok(world)
+    }
+
+    /// Lane rounds of every world whenever at least `units` units (and players) can tick
+    /// apart.
+    pub(crate) fn set_lane_min_units(&mut self, units: usize) {
+        for id in self.worlds() {
+            self.server.world(id).set_entity_lane_min_units(units);
+        }
     }
 
     /// Fails if a lane round of any world reached beyond its lanes.
     pub(super) fn assert_no_escapes(&mut self) {
         for id in self.worlds() {
-            let (_, escapes) = self.server.world(id).entity_lanes();
+            let escapes = self.server.world(id).entity_lanes().escapes;
             assert!(escapes == 0, "{escapes} lane escapes in {id:?}");
         }
     }

@@ -15,8 +15,9 @@ pub struct EventRecord {
     pub kind: u32,
     /// The name of its record in `soulshale.events`, e.g. `PlayerJoinEvent`.
     pub record: &'static str,
-    /// Whether it can fire in a world's entity walk (an entity's tick, a player's tick, or what
-    /// they set off: explosions, block reactions, deaths). The walk may run on several threads
+    /// Whether it can fire in a world's entity walk (an entity's tick, a player's tick in the
+    /// walk or in the players' ticks after it, or what they set off: explosions, block
+    /// reactions, deaths). The walk and the players' ticks may run on several threads
     /// (entity lanes) only while every plugin subscribed to such a kind is region-safe
     /// ([`super::plugin_flag::REGION_SAFE`]); the other kinds fire outside it (packets,
     /// logins, commands, block entities, chunk and world events) and keep no lanes from

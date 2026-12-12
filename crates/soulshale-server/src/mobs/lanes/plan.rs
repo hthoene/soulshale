@@ -345,6 +345,58 @@ fn components(mut units: Vec<(Unit, u32)>, cells: &mut Cells, min_units: usize) 
 }
 
 impl Plan {
+    /// The same territories with the players of `ents` as the units, in player order (a
+    /// player's position is its index in it): a player ticks in the component holding its
+    /// cell, as its entity does in the walk. Components without a player stay with the main
+    /// lane (nothing ticks in them). `None` when fewer than `min_units` players lie outside
+    /// the main lane.
+    pub(super) fn for_players(self, ents: &Entities, min_units: usize) -> Option<Plan> {
+        let Plan {
+            units: _,
+            components,
+            read_ring,
+        } = self;
+        let mut of_cell: FxHashMap<(i32, i32), usize> = FxHashMap::default();
+        for (c, component) in components.iter().enumerate() {
+            of_cell.extend(component.cells.iter().map(|&cell| (cell, c)));
+        }
+        let mut found: Vec<(Unit, Option<usize>)> = Vec::with_capacity(ents.player_count());
+        let mut players = vec![0usize; components.len()];
+        for (position, (id, _)) in (0u64..).zip(ents.all_players()) {
+            let c = ents
+                .store
+                .cell_of(id)
+                .and_then(|cell| of_cell.get(&cell).copied());
+            if let Some(c) = c {
+                players[c] += 1;
+            }
+            found.push((Unit { position, root: id }, c));
+        }
+        if players.iter().sum::<usize>() < min_units {
+            return None;
+        }
+        // The components with players, numbered from 1 again.
+        let mut node = vec![MAIN; components.len()];
+        let mut kept = Vec::new();
+        for (c, component) in components.into_iter().enumerate() {
+            if players[c] > 0 {
+                kept.push(Component {
+                    cells: component.cells,
+                    units: players[c],
+                });
+                node[c] = u32::try_from(kept.len()).unwrap_or(MAIN);
+            }
+        }
+        Some(Plan {
+            units: found
+                .into_iter()
+                .map(|(unit, c)| (unit, c.map_or(MAIN, |c| node[c])))
+                .collect(),
+            components: kept,
+            read_ring,
+        })
+    }
+
     /// The lanes worth asking threads for: one per component, at most `threads`.
     pub(super) fn wanted(&self, threads: usize) -> usize {
         self.components.len().min(threads)

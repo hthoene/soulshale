@@ -2,7 +2,7 @@
 
 Crates: `soulshale-base` (`order`), `soulshale-world` (`entity::lane`, `chunks::lane`,
 `ticks::lane`), `soulshale-game` (`level::lane`, `entities::lane`, `mob::lane`, `lanes`),
-`soulshale-server` (`mobs::lanes`, `compute`), `soulshale-config`
+`soulshale-server` (`mobs::lanes`, `survival::player_ticks`, `compute`), `soulshale-config`
 (`performance.region-threading.entity-lanes`).
 
 Vanilla ticks a world's entities in one walk over the tick list (`entityTickList.forEach`). A
@@ -113,6 +113,31 @@ mob or player state changed: a mob picking up an item, items merging, a pearl te
 owner, a leash to a knot, a mob attacking its target, a vehicle seating its passengers and a
 merchant asking about its trading player.
 
+## The players' ticks
+
+The players' ticks after the level tick (`ServerPlayer.doTick`, `WorldSurvival::do_tick`) run
+in rounds of the same machine (`WorldMobs::round` with a `RoundPhase` each: `EntityWalk`,
+`Players`).
+
+- **Plan.** The planner runs again after the walk (entities moved) and its territories take the
+  players as units (`Plan::for_players`): a player ticks in the lane holding its cell, the main
+  lane keeps the players of main cells, and a component without a player stays with the main
+  lane. A unit's position is the player's index in the player order.
+- **Runners.** Every runner ticks its players in player order through the same code as the
+  world's thread (`WorldSurvival::tick_player_units`). The level is read only there: the lent
+  level random is the one stream that moves, with the mob context's and the entity streams. The
+  work-ahead of the players' walks through blocks (`inside_ahead`) is left out: the lanes do
+  that work themselves.
+- **Outputs.** The effects are kept per unit (`RoundEffects::Kept`), not settled: the serial
+  phase settles and delivers them only after all players. Removed players, portal travels and
+  entered gateways are recorded per unit too (`PlayerTicksOut`). The end of the round merges
+  them in player order, replays the walk log (the players' own packets) and finishes the phase
+  on the world's thread (`WorldSurvival::finish_player_ticks`): the removals' tracking
+  effects, the scoreboard criteria and the delivery, as the serial phase does. A gateway or a
+  block outside the runner's territory escapes before anything enters it.
+- **Rule.** A round of the players' ticks needs 16 players (about 0.2 ms of player ticks) that
+  can tick apart, and the same plugin rule and escape backoff as the walk.
+
 ## Escapes
 
 What a lane reaches beyond its territory (an entity, chunk or chunk with POI it does not hold,
@@ -126,20 +151,21 @@ serially for a minute. In tests an escape fails (`ServerWorld::with_lanes`).
 ## When it runs
 
 A round runs when the rule is on, the world has at least two tick threads, every plugin that
-listens to an event kind that can fire in the walk is region-safe (see Plugins), and at least
-48 units (about 0.5 ms of entity ticks) can tick apart. Otherwise the entities tick serially,
-with no planner and no extra work: one core pays nothing.
+listens to an event kind that can fire in the walk or the players' ticks is region-safe (see
+Plugins), and at least 48 units (about 0.5 ms of entity ticks; for the players' ticks 16
+players) can tick apart. Otherwise the entities and players tick serially, with no planner
+and no extra work: one core pays nothing.
 
 ## Plugins
 
 - Every ABI event kind says in the catalogue whether it can fire in the entity walk
   (`soulshale_abi::meta::EventRecord::walk`, `fires_in_walk`; plugin events always can): an
-  entity's or player's tick and what it sets off (damage, deaths, spawns, explosions, block
+  entity's or player's tick (in the walk or the players' ticks) and what it sets off (damage, deaths, spawns, explosions, block
   reactions, trades, pickups). Kinds of packets, logins, chat, commands, menus, block entities,
   chunks and the world fire outside it.
 - `PluginHost::region_safe` asks only the subscribers of those kinds: a plugin that is not
   region-safe (the Bukkit layer, which subscribes the kinds its Java listeners need) listening
-  to one makes the walk of that tick serial; listeners of packet events keep the lanes. Java
+  to one makes the walk and the players' ticks of that tick serial; listeners of packet events keep the lanes. Java
   never runs in a round, so `isPrimaryThread` and the plugins' event order stay as they are.
 - In a round every runner thread is a `RoundThread` of the host: an event for a plugin that is
   not region-safe there escapes instead of reaching the plugin (a kind's flag missed a path).
@@ -152,7 +178,8 @@ with no planner and no extra work: one core pays nothing.
   walk, fight, pick up, open chests, trade, throw pearls, ride, die and are kicked among villages and
   beehives, ticks serially and in rounds on 2, 4 and 8 threads, also with shaken runner timing
   (`order::set_shake`); every run must end in the serial world (world hash, every player's
-  state and every connection's byte stream) with rounds and without escapes.
+  state and every connection's byte stream) with rounds of the walk and, with players, of the
+  players' ticks in at least half of the ticks, and without escapes.
 - `lane_transfers` (soulshale-test): every link and transfer forced across runners escapes
   without losing or duplicating anything.
 - Parity verify mode: the parallel run of every scenario across dimensions ticks its entities

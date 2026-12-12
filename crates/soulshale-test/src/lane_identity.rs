@@ -56,8 +56,11 @@ fn compare(scenario: &Value, runs: &[Run], ticks: u32) -> Result<String, String>
             shake: false,
         },
     )?;
-    if serial.rounds != 0 {
-        return Err(format!("the serial run ran {} lane rounds", serial.rounds));
+    if serial.rounds != soulshale_server::LaneStats::default() {
+        return Err(format!(
+            "the serial run ran lane rounds: {:?}",
+            serial.rounds
+        ));
     }
     let mut summary = format!(
         "{} entities, {} connections after {ticks} ticks",
@@ -69,10 +72,14 @@ fn compare(scenario: &Value, runs: &[Run], ticks: u32) -> Result<String, String>
         if outcome.escapes > 0 {
             return Err(format!("{lanes:?}: {} escapes", outcome.escapes));
         }
-        if outcome.rounds < u64::from(ticks) / 2 {
+        // The players' ticks run in rounds too when there are players (connections).
+        let has_players = !serial.streams.is_empty();
+        let rounds = outcome.rounds;
+        if rounds.walk_rounds < u64::from(ticks) / 2
+            || (has_players && rounds.player_rounds < u64::from(ticks) / 2)
+        {
             return Err(format!(
-                "{lanes:?}: only {} lane rounds in {ticks} ticks",
-                outcome.rounds
+                "{lanes:?}: too few lane rounds in {ticks} ticks: {rounds:?}"
             ));
         }
         first_difference(
@@ -88,8 +95,8 @@ fn compare(scenario: &Value, runs: &[Run], ticks: u32) -> Result<String, String>
         }
         let _ = write!(
             summary,
-            "; identical with {lanes:?} ({} rounds)",
-            outcome.rounds
+            "; identical with {lanes:?} ({} walk and {} player rounds)",
+            outcome.rounds.walk_rounds, outcome.rounds.player_rounds
         );
     }
     Ok(summary)
@@ -125,7 +132,7 @@ struct Outcome {
     entities: Vec<String>,
     /// Per player connection: every packet body it got.
     streams: Vec<(String, Vec<Vec<u8>>)>,
-    rounds: u64,
+    rounds: soulshale_server::LaneStats,
     escapes: u64,
 }
 
@@ -312,6 +319,9 @@ fn run(scenario: &Value, lanes: Run) -> Result<Outcome, String> {
         shake: lanes.shake,
     });
     let mut world = ServerWorld::with_scheduler(&scenario.world, scheduler)?;
+    // Rounds whenever anything can tick apart: the scenario is smaller than a round needs to
+    // pay off.
+    world.set_lane_min_units(1);
     let kinds = std::sync::Arc::new(crate::walk_events::EveryKind::default());
     let hooks: std::sync::Arc<dyn soulshale_game::hooks::GameHooks + Send> = kinds.clone();
     world.set_game_hooks(&hooks);
@@ -347,7 +357,8 @@ fn run(scenario: &Value, lanes: Run) -> Result<Outcome, String> {
         BlockPos::new(SIDE + 64, 0, SIDE + 64),
         &mut obs,
     );
-    let (rounds, escapes) = world.lane_rounds();
+    let rounds = world.lane_rounds();
+    let escapes = rounds.escapes;
     Ok(Outcome {
         entities: obs.iter().map(|e| format!("{e:?}")).collect(),
         streams,

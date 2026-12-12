@@ -1181,10 +1181,10 @@ impl PluginHost {
         Ok(())
     }
 
-    /// Whether a world's entity walk may run in lanes (`performance.region-threading.
-    /// entity-lanes`): every plugin subscribed to an event kind that can fire in the walk
-    /// ([`abi::meta::fires_in_walk`]) is region-safe ([`abi::plugin_flag::REGION_SAFE`]);
-    /// otherwise the walk of this tick runs serially. Read once per tick.
+    /// Whether a world's entity walk and players' ticks may run in lanes
+    /// (`performance.region-threading.entity-lanes`): every plugin subscribed to an event kind
+    /// that can fire in them ([`abi::meta::fires_in_walk`]) is region-safe
+    /// ([`abi::plugin_flag::REGION_SAFE`]); otherwise they run serially. Read once per phase.
     pub fn region_safe(&self) -> bool {
         self.inner
             .events
