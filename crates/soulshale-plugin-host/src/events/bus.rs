@@ -6,9 +6,10 @@
 //! build its record once ([`Fire`]), runs the handlers on it in priority order and takes the
 //! changes back.
 
+use crate::lockcheck::{CheckedMutex, CheckedRwLock};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, PoisonError};
 
 use arc_swap::ArcSwap;
 use soulshale_abi as abi;
@@ -106,9 +107,9 @@ pub(crate) struct Events {
     mask: Mask,
     /// The subscriptions; writers replace the snapshot under `writer`.
     table: ArcSwap<Table>,
-    writer: Mutex<()>,
+    writer: CheckedMutex<()>,
     /// Names of the plugin events; index `i` is kind `FIRST_CUSTOM + i`.
-    custom: RwLock<Vec<String>>,
+    custom: CheckedRwLock<Vec<String>>,
     /// The last handler id handed out.
     next_id: AtomicU64,
 }

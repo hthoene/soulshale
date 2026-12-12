@@ -105,5 +105,46 @@ fn run_host(dir: &Path) {
     for tick in 1..=3 {
         host.run_global_tasks(tick, &mut NoWorlds);
     }
+    place_structures(&host);
+    // A restart disables, loads and enables the plugin again; its `disable` calls back into the
+    // host (a lock held across it deadlocks, debug builds fail on it at once).
+    host.restart("host-conformance", &mut NoWorlds)
+        .expect("the plugin restarts");
+    let done = host
+        .finish_restart(&mut NoWorlds)
+        .expect("the restart ends once `load` returned");
+    assert_eq!(
+        done.result,
+        Ok(()),
+        "the restarted plugin loads and enables"
+    );
     host.disable_all();
+}
+
+/// Places a structure part through the plugin's structure hook on two generation threads at
+/// once, as a server's generator does: the handler and the transformer call back into the host.
+fn place_structures(host: &PluginHost) {
+    use soulshale_abi::BlockPos;
+    use soulshale_plugin_host::api::{StructureDecision, StructurePart};
+    let hook = host.structure_hook(0);
+    let at = BlockPos { x: 0, y: 64, z: 0 };
+    std::thread::scope(|scope| {
+        for _ in 0..2 {
+            scope.spawn(|| {
+                let part = StructurePart {
+                    structure: "minecraft:swamp_hut",
+                    chunk: [0, 0],
+                    bounds: (at, at),
+                };
+                if let StructureDecision::Transform(mut transformers) = hook.placing(&part) {
+                    transformers.block(at, 1, 0);
+                    let mut witch = "{id:\"minecraft:witch\",Pos:[0.5d,64.0d,0.5d]}".to_owned();
+                    assert!(
+                        transformers.entity(&mut witch),
+                        "the transformer keeps the entity"
+                    );
+                }
+            });
+        }
+    });
 }

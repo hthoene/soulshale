@@ -2,10 +2,11 @@
 //! as palette and indices (world editors), with biomes and block entities.
 
 use soulshale_base::jcast;
+use soulshale_plugin_host::lockcheck::CheckedMutex;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use soulshale_abi::{block_state, status};
@@ -30,11 +31,11 @@ const SLICE: Duration = Duration::from_millis(20);
 /// between its ticks in slices of at most [`SLICE`]: an edit from many plugin threads at once
 /// holds a tick back by one slice at most.
 #[derive(Default)]
-pub(crate) struct Queues(Mutex<HashMap<u32, Arc<Queue>>>);
+pub(crate) struct Queues(CheckedMutex<HashMap<u32, Arc<Queue>>>);
 
 #[derive(Default)]
 struct Queue {
-    tasks: Mutex<VecDeque<WorldTask>>,
+    tasks: CheckedMutex<VecDeque<WorldTask>>,
     /// A drain of this queue is on its way to the world's owner.
     scheduled: AtomicBool,
 }

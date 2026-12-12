@@ -3,9 +3,10 @@
 //! `/datapack`: packs are opened and loaded on a worker thread, and the results swapped in at
 //! the next global pre-phase. Dynamic registries keep what was loaded at start, like Vanilla.
 
+use soulshale_plugin_host::lockcheck::{CheckedMutex, CheckedMutexGuard};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, PoisonError};
 
 use soulshale_datapack::repository::{self, DataPackConfig, Pack, PackRepository};
 use soulshale_datapack::{LoadedPacks, OpenedPack};
@@ -18,14 +19,14 @@ use crate::commands::functions::{self, FunctionLibrary};
 use crate::global::Global;
 use crate::systems::RegistryTags as TagMap;
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+fn lock<T>(m: &CheckedMutex<T>) -> CheckedMutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The pack repository and what reloads need.
 #[derive(Debug)]
 pub(crate) struct DataPacks {
-    repository: Mutex<PackRepository>,
+    repository: CheckedMutex<PackRepository>,
     /// `WorldData.enabledFeatures`: fixed when the server starts.
     pub(crate) features: Vec<String>,
     /// Where zip packs are extracted.
@@ -33,7 +34,7 @@ pub(crate) struct DataPacks {
     /// What was loaded at start; reloads keep its registries. `None` without the Vanilla pack.
     loaded: Option<Arc<LoadedPacks>>,
     /// Lets one reload load at a time, so they are applied in order.
-    reloading: Mutex<()>,
+    reloading: CheckedMutex<()>,
     /// Counts reloads, so a failed one restores the selection only if no other followed.
     generation: AtomicU64,
     /// Counts the reloads applied: the loaded packs changed (session recordings start anew).
@@ -96,11 +97,11 @@ pub(crate) fn select(
     let opened = open(&repo.packs(repo.selected()), &cache);
     Selected {
         packs: DataPacks {
-            repository: Mutex::new(repo),
+            repository: CheckedMutex::new("packs.repository", repo),
             features,
             cache,
             loaded: None,
-            reloading: Mutex::new(()),
+            reloading: CheckedMutex::new("packs.reloading", ()),
             generation: AtomicU64::new(0),
             applied: AtomicU64::new(0),
             synchronous: false,
@@ -158,7 +159,7 @@ impl DataPacks {
     }
 
     /// Held while a reload or a rebuild of the plugin recipes loads, so they apply in order.
-    pub(crate) fn serial(&self) -> MutexGuard<'_, ()> {
+    pub(crate) fn serial(&self) -> CheckedMutexGuard<'_, ()> {
         lock(&self.reloading)
     }
 
@@ -203,7 +204,7 @@ impl DataPacks {
     }
 
     /// The repository, locked for one command.
-    pub(crate) fn repository(&self) -> MutexGuard<'_, PackRepository> {
+    pub(crate) fn repository(&self) -> CheckedMutexGuard<'_, PackRepository> {
         lock(&self.repository)
     }
 

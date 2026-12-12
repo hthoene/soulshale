@@ -508,3 +508,121 @@ fn structure_hook_without_changes_keeps_the_world() {
         "the swamp hut's witch came without its part"
     );
 }
+
+/// Lets the transformers of one structure's parts in two chunks meet: each waits (up to
+/// `WAIT`) until the other one runs.
+#[derive(Debug, Default)]
+struct Meeting {
+    arrived: std::sync::Mutex<u32>,
+    all: std::sync::Condvar,
+}
+
+const WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The hook that gives each part of the structure with the box `bounds` a [`Meet`]
+/// transformer.
+#[derive(Debug)]
+struct MeetingHook(
+    std::sync::Arc<Meeting>,
+    (soulshale_base::BlockPos, soulshale_base::BlockPos),
+);
+
+impl StructureHook for MeetingHook {
+    fn wants(&self) -> bool {
+        true
+    }
+
+    fn placing(&self, part: &StructurePart<'_>) -> StructureDecision {
+        if part.bounds == self.1 {
+            StructureDecision::Transform(Box::new(Meet(Some(std::sync::Arc::clone(&self.0)))))
+        } else {
+            StructureDecision::Place
+        }
+    }
+}
+
+/// A transformer that waits for the other chunk's at its first block.
+struct Meet(Option<std::sync::Arc<Meeting>>);
+
+impl StructureTransform for Meet {
+    fn block(
+        &mut self,
+        _: soulshale_base::BlockPos,
+        state: soulshale_data::block::BlockState,
+        _: soulshale_data::block::BlockState,
+    ) -> soulshale_data::block::BlockState {
+        if let Some(meeting) = self.0.take() {
+            let mut arrived = meeting.arrived.lock().unwrap();
+            *arrived += 1;
+            meeting.all.notify_all();
+            let (arrived, timeout) = meeting
+                .all
+                .wait_timeout_while(arrived, WAIT, |n| *n < 2)
+                .unwrap();
+            assert!(
+                !timeout.timed_out() && *arrived >= 2,
+                "the transformer of the other chunk never ran: a generation thread holds the \
+                 structure's pieces while the plugins' transformers run"
+            );
+        }
+        state
+    }
+
+    fn entity(&mut self, _: &mut String) -> bool {
+        true
+    }
+}
+
+/// The chunks a box covers.
+fn chunks_of(bb: &soulshale_worldgen::template::BoundingBox) -> Vec<ChunkPos> {
+    (bb.min_x() >> 4..=bb.max_x() >> 4)
+        .flat_map(|cx| (bb.min_z() >> 4..=bb.max_z() >> 4).map(move |cz| ChunkPos::new(cx, cz)))
+        .collect()
+}
+
+/// The plugins' transformers run outside the lock of the structure's pieces: two generation
+/// threads placing the same structure in two chunks run their transformers at the same time
+/// (a transformer that waits for the other thread, as a plugin may, deadlocked under the lock).
+#[test]
+fn structure_transformers_of_one_structure_run_on_two_threads_at_once() {
+    let generator = generator("minecraft:overworld", 42);
+    let mut world = World::new(&generator);
+    world.ensure_starts(ChunkPos::new(0, 0), 8);
+    // A start whose pieces reach into two chunks.
+    let (bb, chunks) = world
+        .starts
+        .values()
+        .flat_map(|chunk| chunk.structure_starts().iter())
+        .find_map(|(_, start)| {
+            let mut chunks: Vec<ChunkPos> = start
+                .pieces()
+                .iter()
+                .flat_map(|piece| chunks_of(piece.bounding_box()))
+                .collect();
+            chunks.sort_by_key(|c| (c.x, c.z));
+            chunks.dedup();
+            (chunks.len() >= 2).then(|| (start.bounding_box(), chunks))
+        })
+        .expect("a structure in two chunks near the origin");
+    for &chunk in &chunks[..2] {
+        world.ensure_starts(chunk, 9);
+    }
+    // Both worlds share the starts (and so the pieces) of their chunks.
+    let worlds = [chunks[0], chunks[1]].map(|chunk| {
+        let mut copy = World::new(&generator);
+        copy.starts = world.starts.clone();
+        (copy, chunk)
+    });
+    let bounds = (
+        soulshale_base::BlockPos::new(bb.min_x(), bb.min_y(), bb.min_z()),
+        soulshale_base::BlockPos::new(bb.max_x(), bb.max_y(), bb.max_z()),
+    );
+    let meeting = std::sync::Arc::new(Meeting::default());
+    std::thread::scope(|scope| {
+        for (mut world, chunk) in worlds {
+            let hook = MeetingHook(std::sync::Arc::clone(&meeting), bounds);
+            scope.spawn(move || world.decorate_hooked(chunk, true, Some(&hook)));
+        }
+    });
+    assert_eq!(*meeting.arrived.lock().unwrap(), 2);
+}

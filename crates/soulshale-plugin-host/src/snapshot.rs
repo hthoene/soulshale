@@ -18,8 +18,9 @@
 //! out; it runs at most once and is never retried. A write cannot be cancelled after it was
 //! queued, and none of them creates, moves or removes items.
 
+use crate::lockcheck::CheckedMutex;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, PoisonError};
 
 use arc_swap::ArcSwap;
 use soulshale_abi::players::{PlayerInfo, PlayerPosition, position_flag};
@@ -251,8 +252,8 @@ impl Published {
 #[derive(Default)]
 pub struct GlobalSnapshot {
     state: ArcSwap<Published>,
-    writes: Mutex<Vec<GlobalWrite>>,
-    tasks: Mutex<Vec<(u32, WorldTask)>>,
+    writes: CheckedMutex<Vec<GlobalWrite>>,
+    tasks: CheckedMutex<Vec<(u32, WorldTask)>>,
 }
 
 impl std::fmt::Debug for GlobalSnapshot {

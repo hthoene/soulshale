@@ -6,9 +6,10 @@
 //! give out until they `release` them; [`item_stack::EMPTY`] is the empty stack and needs no
 //! release.
 
+use soulshale_plugin_host::lockcheck::CheckedMutex;
 use std::cell::Cell;
+use std::sync::PoisonError;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError};
 
 use soulshale_abi::{DataValue, ItemStack as Handle, Key, item_stack, key, status};
 use soulshale_game::item::ItemStack;
@@ -31,7 +32,7 @@ pub(crate) const MAX_COUNT: u32 = 9900;
 /// The item stacks plugins hold, by handle.
 #[derive(Debug)]
 pub(crate) struct Stacks {
-    shards: [Mutex<Shard>; SHARDS],
+    shards: [CheckedMutex<Shard>; SHARDS],
     next_shard: AtomicUsize,
     /// The containers of plugin menus (`inventories.create_container`).
     pub(crate) containers: super::inventories::Containers,
@@ -52,7 +53,7 @@ struct Slot {
 impl Default for Stacks {
     fn default() -> Self {
         Stacks {
-            shards: std::array::from_fn(|_| Mutex::default()),
+            shards: std::array::from_fn(|_| CheckedMutex::new("items.shard", Shard::default())),
             next_shard: AtomicUsize::new(0),
             containers: super::inventories::Containers::default(),
         }
@@ -73,7 +74,10 @@ impl Stacks {
         })
     }
 
-    fn shard(&self, index: usize) -> std::sync::MutexGuard<'_, Shard> {
+    fn shard(
+        &self,
+        index: usize,
+    ) -> soulshale_plugin_host::lockcheck::CheckedMutexGuard<'_, Shard> {
         self.shards[index % SHARDS]
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

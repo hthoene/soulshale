@@ -9,10 +9,11 @@
 //! Each owner has its own queue ordered by due tick, so a tick takes only its due tasks (no
 //! scan of the waiting ones) and owners never wait for each other's queue.
 
+use crate::lockcheck::{CheckedMutex, CheckedRwLock};
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use soulshale_abi::{self as abi, Status, status};
@@ -208,14 +209,14 @@ impl Waiting {
 #[derive(Debug, Default)]
 pub(crate) struct Tasks {
     next_id: AtomicU64,
-    queues: RwLock<HashMap<Queue, Arc<Mutex<Waiting>>>>,
+    queues: CheckedRwLock<HashMap<Queue, Arc<CheckedMutex<Waiting>>>>,
     /// Tasks cancelled while they ran (they are not put back), with a count for the fast path.
-    cancelled: Mutex<std::collections::HashSet<u64>>,
+    cancelled: CheckedMutex<std::collections::HashSet<u64>>,
     cancelled_count: AtomicUsize,
     /// Tasks that run once their chunk request ended, by task id ([`Tasks::request_chunk`]).
-    chunk_requests: Mutex<HashMap<u64, Task>>,
+    chunk_requests: CheckedMutex<HashMap<u64, Task>>,
     /// Slow stop-the-world tasks per plugin id since its last warning ([`SLOW_REPORT`]).
-    slow: Mutex<HashMap<String, SlowTasks>>,
+    slow: CheckedMutex<HashMap<String, SlowTasks>>,
 }
 
 /// A plugin's slow stop-the-world tasks since its last warning.
@@ -241,7 +242,7 @@ fn drop_task(inner: &Inner, task: &Task) {
 
 impl Tasks {
     /// The queue of an owner, created on first use.
-    fn queue(&self, queue: Queue) -> Arc<Mutex<Waiting>> {
+    fn queue(&self, queue: Queue) -> Arc<CheckedMutex<Waiting>> {
         if let Some(q) = self
             .queues
             .read()
@@ -260,7 +261,7 @@ impl Tasks {
     }
 
     /// The queue of an owner if it has one.
-    fn existing(&self, queue: Queue) -> Option<Arc<Mutex<Waiting>>> {
+    fn existing(&self, queue: Queue) -> Option<Arc<CheckedMutex<Waiting>>> {
         self.queues
             .read()
             .unwrap_or_else(PoisonError::into_inner)
@@ -268,7 +269,7 @@ impl Tasks {
             .cloned()
     }
 
-    fn all(&self) -> Vec<Arc<Mutex<Waiting>>> {
+    fn all(&self) -> Vec<Arc<CheckedMutex<Waiting>>> {
         self.queues
             .read()
             .unwrap_or_else(PoisonError::into_inner)

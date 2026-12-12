@@ -126,9 +126,13 @@ impl StructureStart {
             .with("Children", Tag::List(List(children)))
     }
 
-    /// `getPieces()`, locked.
-    pub fn pieces(&self) -> MutexGuard<'_, Vec<Box<dyn StructurePiece>>> {
-        self.pieces.lock().unwrap_or_else(PoisonError::into_inner)
+    /// `getPieces()`, locked: generation threads that place the same structure wait for it,
+    /// so no plugin code may run while it is held ([`assert_no_pieces_held`]).
+    pub fn pieces(&self) -> Pieces<'_> {
+        let guard = self.pieces.lock().unwrap_or_else(PoisonError::into_inner);
+        #[cfg(debug_assertions)]
+        PIECES_HELD.set(PIECES_HELD.get() + 1);
+        Pieces(guard)
     }
 
     /// [`Self::place_in_chunk`] behind the plugins' structure `hook` where one listens: left
@@ -145,6 +149,7 @@ impl StructureStart {
     ) {
         let decision = match hook {
             Some(hook) if hook.wants() => {
+                assert_no_pieces_held("a structure hook");
                 let bb = &self.bounding_box;
                 hook.placing(&StructurePart {
                     structure: registry.structure(self.structure).name.as_str(),
@@ -160,10 +165,13 @@ impl StructureStart {
         match decision {
             StructureDecision::Place => self.place_in_chunk(registry, ctx, chunk_bb, chunk_pos),
             StructureDecision::Skip => {}
-            StructureDecision::Transform(transform) => {
-                ctx.level.set_transform(Some(transform));
+            StructureDecision::Transform(mut transform) => {
+                // The pieces are locked while the part is placed; the transformers run after,
+                // so no plugin code runs under that lock (another generation thread placing
+                // the same structure waits for it).
+                ctx.level.record_structure_writes();
                 self.place_in_chunk(registry, ctx, chunk_bb, chunk_pos);
-                ctx.level.set_transform(None);
+                ctx.level.apply_transform(&mut *transform);
             }
         }
     }
@@ -196,6 +204,50 @@ impl StructureStart {
             &mut pieces[..],
         );
     }
+}
+
+#[cfg(debug_assertions)]
+thread_local! {
+    /// The pieces' locks ([`StructureStart::pieces`]) this thread holds.
+    static PIECES_HELD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// The locked pieces of a structure start ([`StructureStart::pieces`]).
+#[derive(Debug)]
+pub struct Pieces<'a>(MutexGuard<'a, Vec<Box<dyn StructurePiece>>>);
+
+impl std::ops::Deref for Pieces<'_> {
+    type Target = Vec<Box<dyn StructurePiece>>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Pieces<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl Drop for Pieces<'_> {
+    fn drop(&mut self) {
+        #[cfg(debug_assertions)]
+        PIECES_HELD.set(PIECES_HELD.get().saturating_sub(1));
+    }
+}
+
+/// Fails (debug builds) when this thread holds the pieces of a structure start while it is
+/// about to run plugin code (`what`): another generation thread placing the same structure
+/// would wait for the plugin, and a plugin that waits for that thread would never return.
+#[inline]
+pub fn assert_no_pieces_held(what: &str) {
+    #[cfg(debug_assertions)]
+    assert!(
+        PIECES_HELD.get() == 0,
+        "{what} runs while this thread holds the pieces of a structure start"
+    );
+    #[cfg(not(debug_assertions))]
+    let _ = what;
 }
 
 /// The starts stored in one chunk (`ChunkAccess.structureStarts`), in insertion order.

@@ -29,6 +29,7 @@ mod events;
 mod generator;
 mod goals;
 pub mod loader;
+pub mod lockcheck;
 mod packets;
 mod permissions;
 mod pins;
@@ -44,10 +45,11 @@ mod user;
 
 pub use timing::PluginTime;
 
+use crate::lockcheck::{CheckedMutex, CheckedRwLock};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, Weak};
+use std::sync::{Arc, OnceLock, PoisonError, Weak};
 
 use soulshale_abi::{self as abi, Status, status};
 
@@ -297,9 +299,9 @@ pub(crate) struct Plugin {
     pub(crate) tag: &'static crash::Tag,
     serialized: Option<SerialLock>,
     pub(crate) enabled: AtomicBool,
-    pub(crate) config: Mutex<Option<toml::Table>>,
+    pub(crate) config: CheckedMutex<Option<toml::Table>>,
     /// Refused calls already logged: (why, event kind or `u32::MAX`).
-    refused: Mutex<std::collections::HashSet<(crash::Refused, u32)>>,
+    refused: CheckedMutex<std::collections::HashSet<(crash::Refused, u32)>>,
     /// The time of its calls while the server measures.
     timing: timing::Timing,
     /// The plugin that runs this one inside itself, for a child plugin (`hosting.add_child`).
@@ -409,6 +411,7 @@ impl Plugin {
         locked: bool,
         f: impl FnOnce() -> Status,
     ) -> Status {
+        lockcheck::assert_free(self.id(), what);
         let nested = event.is_some_and(|(_, n)| n);
         let _entered = match crash::enter(self.tag, nested) {
             Ok(entered) => entered,
@@ -469,6 +472,7 @@ impl Plugin {
     /// Calls a provider of the plugin: attributed like any call, but without the plugin lock
     /// (providers are thread-safe by contract) and regardless of the enabled flag.
     pub(crate) fn call_provider(&self, f: impl FnOnce() -> Status) -> Status {
+        lockcheck::assert_free(self.id(), "a provider");
         let _entered = crash::enter(self.tag, true);
         f()
     }
@@ -499,7 +503,7 @@ pub(crate) struct Inner {
     /// Changes of registry entries (`modify_registry`); before `plugins`, so they are freed
     /// while their plugins are still there.
     pub(crate) registry_modifiers: registry::Modifiers,
-    pub(crate) plugins: RwLock<Vec<Arc<Plugin>>>,
+    pub(crate) plugins: CheckedRwLock<Vec<Arc<Plugin>>>,
     phase: AtomicU8,
     /// Local index + 1 of the plugin being reloaded (its registrations replace the old ones).
     reloading: AtomicU32,
@@ -510,24 +514,25 @@ pub(crate) struct Inner {
     pub(crate) events: events::Events,
     pub(crate) packets: packets::Packets,
     pub(crate) commands: commands::Commands,
-    pub(crate) permission: RwLock<Option<PermissionProvider>>,
+    pub(crate) permission: CheckedRwLock<Option<PermissionProvider>>,
     /// Registered permission nodes with their [`abi::commands::permission_default`].
-    pub(crate) permission_defaults: RwLock<HashMap<String, u32>>,
+    pub(crate) permission_defaults: CheckedRwLock<HashMap<String, u32>>,
     /// Services by registration order.
-    pub(crate) services: RwLock<Vec<Service>>,
+    pub(crate) services: CheckedRwLock<Vec<Service>>,
     /// Plugins that plugins host (`set_hosted_plugins`), by the hosting plugin.
-    pub(crate) hosted: RwLock<Vec<(u32, Vec<PluginEntry>)>>,
+    pub(crate) hosted: CheckedRwLock<Vec<(u32, Vec<PluginEntry>)>>,
     /// Packages that did not load (shown disabled, with the reason).
-    failed: RwLock<Vec<PluginEntry>>,
+    failed: CheckedRwLock<Vec<PluginEntry>>,
     /// Plugin message channels: (plugin, channel).
-    pub(crate) channels: RwLock<Vec<(u32, String)>>,
-    pub(crate) generator: Mutex<Option<(u32, Shared<abi::slots::GeneratorSpec>)>>,
+    pub(crate) channels: CheckedRwLock<Vec<(u32, String)>>,
+    pub(crate) generator: CheckedMutex<Option<(u32, Shared<abi::slots::GeneratorSpec>)>>,
     /// Named generators (`register_generator`): name, plugin, provider.
-    pub(crate) named_generators: Mutex<Vec<(String, u32, Shared<abi::slots::GeneratorSpec>)>>,
+    pub(crate) named_generators:
+        CheckedMutex<Vec<(String, u32, Shared<abi::slots::GeneratorSpec>)>>,
     /// Generators that failed while their worlds are loaded (#714).
-    pub(crate) generator_failures: Mutex<Vec<generator::GeneratorFailure>>,
+    pub(crate) generator_failures: CheckedMutex<Vec<generator::GeneratorFailure>>,
     /// Chunk populators in registration order.
-    pub(crate) populators: Mutex<Vec<(u32, Shared<abi::slots::PopulatorSpec>)>>,
+    pub(crate) populators: CheckedMutex<Vec<(u32, Shared<abi::slots::PopulatorSpec>)>>,
     pub(crate) tasks: scheduler::Tasks,
     pub(crate) server: OnceLock<Arc<dyn ServerHost>>,
     pub(crate) tick: AtomicU64,
@@ -547,11 +552,11 @@ impl std::fmt::Debug for Inner {
 
 /// All hosts of the process (normally one; tests may run several servers). A plugin id holds
 /// the host's index in its upper 16 bits.
-static HOSTS: RwLock<Vec<Weak<Inner>>> = RwLock::new(Vec::new());
+static HOSTS: CheckedRwLock<Vec<Weak<Inner>>> = CheckedRwLock::new("host.hosts", Vec::new());
 
 /// Libraries loaded in this process: a library's statics are shared, so it can only serve one
 /// host.
-static LOADED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+static LOADED: CheckedMutex<Vec<PathBuf>> = CheckedMutex::new("host.loaded", Vec::new());
 
 impl Inner {
     /// The host and plugin of a plugin id from a C call.
@@ -653,7 +658,7 @@ impl PluginHost {
             dir,
             settings,
             registry_modifiers: registry::Modifiers::default(),
-            plugins: RwLock::new(Vec::new()),
+            plugins: CheckedRwLock::new("host.plugins", Vec::new()),
             phase: AtomicU8::new(LOADING),
             reloading: AtomicU32::new(0),
             restarting: AtomicU32::new(0),
@@ -661,16 +666,16 @@ impl PluginHost {
             events: events::Events::default(),
             packets,
             commands: commands::Commands::default(),
-            permission: RwLock::new(None),
-            permission_defaults: RwLock::new(HashMap::new()),
-            services: RwLock::new(Vec::new()),
-            hosted: RwLock::new(Vec::new()),
-            failed: RwLock::new(Vec::new()),
-            channels: RwLock::new(Vec::new()),
-            generator: Mutex::new(None),
-            named_generators: Mutex::new(Vec::new()),
-            generator_failures: Mutex::new(Vec::new()),
-            populators: Mutex::new(Vec::new()),
+            permission: CheckedRwLock::new("host.permission", None),
+            permission_defaults: CheckedRwLock::new("host.permission_defaults", HashMap::new()),
+            services: CheckedRwLock::new("host.services", Vec::new()),
+            hosted: CheckedRwLock::new("host.hosted", Vec::new()),
+            failed: CheckedRwLock::new("host.failed", Vec::new()),
+            channels: CheckedRwLock::new("host.channels", Vec::new()),
+            generator: CheckedMutex::new("host.generator", None),
+            named_generators: CheckedMutex::new("host.named_generators", Vec::new()),
+            generator_failures: CheckedMutex::new("host.generator_failures", Vec::new()),
+            populators: CheckedMutex::new("host.populators", Vec::new()),
             tasks: scheduler::Tasks::default(),
             server: OnceLock::new(),
             tick: AtomicU64::new(0),
@@ -848,9 +853,9 @@ impl PluginHost {
                 tag: crash::Tag::new(&manifest.id, &package.sha256),
                 serialized: info.serialized(manifest).then(SerialLock::default),
                 enabled: AtomicBool::new(true),
-                refused: Mutex::default(),
+                refused: CheckedMutex::new("host.refused", std::collections::HashSet::new()),
                 timing: timing::Timing::default(),
-                config: Mutex::new(None),
+                config: CheckedMutex::new("host.config", None),
                 parent: None,
                 group: None,
                 child_loading: AtomicBool::new(false),
@@ -1101,9 +1106,9 @@ impl PluginHost {
             tag: crash::Tag::new(id, &package.sha256),
             serialized: info.serialized(&package.manifest).then(SerialLock::default),
             enabled: AtomicBool::new(true),
-            refused: Mutex::default(),
+            refused: CheckedMutex::new("host.refused", std::collections::HashSet::new()),
             timing: timing::Timing::default(),
-            config: Mutex::new(None),
+            config: CheckedMutex::new("host.config", None),
             parent: None,
             group: None,
             child_loading: AtomicBool::new(false),

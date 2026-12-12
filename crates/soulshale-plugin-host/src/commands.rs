@@ -6,8 +6,9 @@
 //! `soulshale-plugin:<tree>:<provider>`. A development reload keeps the trees and replaces the
 //! callbacks.
 
+use crate::lockcheck::{CheckedMutex, CheckedRwLock};
+use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError, RwLock};
 
 use soulshale_abi::commands::{self as cmd, arg, node, sender};
 use soulshale_abi::{self as abi, status};
@@ -104,14 +105,14 @@ struct Tree {
 
 #[derive(Debug, Default)]
 pub(crate) struct Commands {
-    trees: RwLock<Vec<Tree>>,
+    trees: CheckedRwLock<Vec<Tree>>,
     /// How many trees the server's command tree has; trees after it were added after the start
     /// and wait for [`PluginHost::late_command_trees`].
     applied: AtomicUsize,
     /// Set by a registration after the start; one atomic load per tick otherwise.
     late: AtomicBool,
     /// During a development reload: the plugin and how many of its trees were registered again.
-    reload: Mutex<Option<(u32, usize)>>,
+    reload: CheckedMutex<Option<(u32, usize)>>,
     /// Set when a child plugin's trees were dropped: the server builds its tree anew.
     rebuild: AtomicBool,
 }

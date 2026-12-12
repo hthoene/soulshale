@@ -81,8 +81,9 @@ pub struct WorldGenRegion<'a> {
     live_changes: Vec<(BlockPos, BlockState)>,
     /// The chunks up to [`FAR_RADIUS`] away, for reads.
     far: Option<&'a dyn FarBlocks>,
-    /// The plugins' transformers of the structure part being placed ([`Self::set_transform`]).
-    transform: Option<Box<dyn soulshale_chunk::slots::StructureTransform>>,
+    /// The writes of the structure part being placed, recorded for the plugins' transformers
+    /// ([`Self::record_structure_writes`]).
+    structure_writes: Option<StructureWrites>,
     /// The slots of finished chunks, as bits ([`Self::set_read_only`]).
     read_only: u64,
     /// The blocks written into read-only chunks past `setBlock` ([`Self::take_read_only_writes`]).
@@ -126,7 +127,7 @@ impl<'a> WorldGenRegion<'a> {
             live: None,
             live_changes: Vec::new(),
             far: None,
-            transform: None,
+            structure_writes: None,
             read_only: 0,
             read_only_writes: Vec::new(),
         }
@@ -523,11 +524,12 @@ impl<'a> WorldGenRegion<'a> {
             }
             return true;
         }
-        let state = if self.transform.is_some() {
-            self.transformed(pos, state)
-        } else {
-            state
-        };
+        if self.structure_writes.is_some() {
+            let world = self.block(pos);
+            if let Some(writes) = &mut self.structure_writes {
+                writes.blocks.push((pos, state, world, update_flags));
+            }
+        }
         let chunk = self.chunk_mut(pos);
         let old = chunk.set_block(pos.x, pos.y, pos.z, state);
         let outside = chunk.is_outside(pos.y);
@@ -580,13 +582,10 @@ impl<'a> WorldGenRegion<'a> {
     /// `addFreshEntity(entity)`: stores the entity (its saved NBT with `id` and `Pos`, see
     /// [`entity_tag`]) in the chunk holding its block position.
     pub fn add_fresh_entity(&mut self, entity: Compound) -> bool {
-        let entity = match self.transform.as_mut() {
-            Some(transform) => match transformed_entity(&mut **transform, entity) {
-                Some(entity) => entity,
-                None => return false,
-            },
-            None => entity,
-        };
+        if let Some(writes) = &mut self.structure_writes {
+            writes.entities.push(entity);
+            return true;
+        }
         let [x, _, z] = entity_pos(&entity);
         let pos = BlockPos::new(jcast::d2i(x.floor()), 0, jcast::d2i(z.floor()));
         if !self.is_read_only(pos) {
@@ -595,21 +594,60 @@ impl<'a> WorldGenRegion<'a> {
         true
     }
 
-    /// Lets the writes of a structure part go through the plugins' transformers
-    /// ([`soulshale_chunk::slots::StructureTransform`]) until it is taken away again (`None`).
-    pub fn set_transform(
-        &mut self,
-        transform: Option<Box<dyn soulshale_chunk::slots::StructureTransform>>,
-    ) {
-        self.transform = transform;
+    /// Starts recording the writes of a structure part for the plugins' transformers: its
+    /// blocks are written as the part places them and its entities held back until
+    /// [`Self::apply_transform`]. The part is placed under the lock of its structure's pieces,
+    /// which other generation threads wait for; plugin code must not run under it.
+    pub fn record_structure_writes(&mut self) {
+        self.structure_writes = Some(StructureWrites::default());
     }
 
-    /// The block the transformers place at `pos` instead of `state`.
-    fn transformed(&mut self, pos: BlockPos, state: BlockState) -> BlockState {
-        let world = self.block(pos);
-        match self.transform.as_mut() {
-            Some(transform) => transform.block(pos, state, world),
-            None => state,
+    /// Ends the recording of [`Self::record_structure_writes`] and runs the recorded writes
+    /// through the plugins' transformers, outside the pieces' lock: each block write in the
+    /// order the part made it (`world` the block there before it, as the transformers changed
+    /// it), the last one per position placed, then the held-back entities. The part itself
+    /// read its own writes untransformed.
+    pub fn apply_transform(
+        &mut self,
+        transform: &mut dyn soulshale_chunk::slots::StructureTransform,
+    ) {
+        crate::structure::start::assert_no_pieces_held("a structure transformer");
+        let Some(writes) = self.structure_writes.take() else {
+            return;
+        };
+        let mut placed: rustc_hash::FxHashMap<BlockPos, (usize, BlockState)> =
+            rustc_hash::FxHashMap::default();
+        let mut out = Vec::with_capacity(writes.blocks.len());
+        for (i, &(pos, state, before, _)) in writes.blocks.iter().enumerate() {
+            let world = placed.get(&pos).map_or(before, |&(_, s)| s);
+            let new = transform.block(pos, state, world);
+            placed.insert(pos, (i, new));
+            out.push(new);
+        }
+        for (i, &(pos, state, _, update_flags)) in writes.blocks.iter().enumerate() {
+            let new = out[i];
+            if new != state && placed.get(&pos).is_some_and(|&(last, _)| last == i) {
+                self.set_block(pos, new, update_flags);
+                self.retype_block_entity(pos, new);
+            }
+        }
+        for entity in writes.entities {
+            if let Some(entity) = transformed_entity(transform, entity) {
+                self.add_fresh_entity(entity);
+            }
+        }
+    }
+
+    /// A block entity the part created for the block a transformer replaced takes the new
+    /// block's type (its data, such as a loot table, stays).
+    fn retype_block_entity(&mut self, pos: BlockPos, state: BlockState) {
+        let Some(kind) = block_entity_type(state) else {
+            return;
+        };
+        if let Some(tag) = self.chunk_mut(pos).block_entity_mut(pos)
+            && !matches!(tag.get("id"), Some(Tag::String(id)) if id == "DUMMY" || id == kind)
+        {
+            tag.insert("id", Tag::String(kind.into()));
         }
     }
 
@@ -660,6 +698,15 @@ impl<'a> WorldGenRegion<'a> {
             .fluid_ticks_mut()
             .schedule(fluid, pos, 0);
     }
+}
+
+/// The writes of a structure part recorded for the plugins' transformers.
+#[derive(Debug, Default)]
+struct StructureWrites {
+    /// Position, state written, the block there before and the update flags, in call order.
+    blocks: Vec<(BlockPos, BlockState, BlockState, i32)>,
+    /// The entities the part adds, held back.
+    entities: Vec<Compound>,
 }
 
 /// Whether the state's block has a block entity (`BlockState.hasBlockEntity`).

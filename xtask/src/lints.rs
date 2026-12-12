@@ -4,7 +4,8 @@
 //! and on any source file longer than [`MAX_FILE_LINES`] lines. A rule that does not fit a place
 //! is switched off there with `#[allow(..., reason = "...")]`. It also holds the unsafe code of
 //! each crate against its recorded count ([`crate::unsafe_count`]) and the thread-locals of the
-//! game and world code against their list ([`crate::thread_locals`]). A test harness binary
+//! game and world code against their list ([`crate::thread_locals`]) and the plugin host's locks
+//! ([`crate::host_locks`]). A test harness binary
 //! (`crates/soulshale-test/src/bin/`) whose `main` ends in an unconditional
 //! `ExitCode::SUCCESS` fails it too: its exit status must come from what ran (#1036).
 
@@ -62,6 +63,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         check(&found, &lines, &harness),
         crate::unsafe_count::check(root),
         crate::thread_locals::check(root),
+        crate::host_locks::check(root),
     ]
     .into_iter()
     .filter_map(Result::err)

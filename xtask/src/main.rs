@@ -70,6 +70,7 @@ mod devenv;
 mod docker;
 mod egg;
 mod golden;
+mod host_locks;
 mod idlecpu;
 mod lints;
 mod loadtest;
