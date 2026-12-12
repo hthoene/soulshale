@@ -807,7 +807,7 @@ pub(super) fn mobs_at<'t>(
     };
     let wanted = |name: &str| (monster && name == "minecraft:fortress") || overrides(name);
     if monster || table.any_override(category) {
-        index.structures_at_of(level, pos, wanted, |name, in_piece, in_box| {
+        index.structures_at_of(level, pos, near, wanted, |name, in_piece, in_box| {
             if monster && in_box && name == "minecraft:fortress" && below_bricks() {
                 fortress = true;
             }

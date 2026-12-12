@@ -319,6 +319,10 @@ fn spawn_lists_skip_structures_only_where_no_override_can_matter() {
                         let got = natural::mobs_at(&level, &table, &mut fast, c, pos, None);
                         let want = mobs_at_reference(&level, &table, &mut full, c, pos);
                         assert_eq!(got, want, "{c:?} at {pos:?} (axolotls {axolotls})");
+                        // With the chunk at hand the index answers the same.
+                        let near = level.chunks.chunk(pos.chunk()).map(|c| &**c);
+                        let got = natural::mobs_at(&level, &table, &mut fast, c, pos, near);
+                        assert_eq!(got, want, "{c:?} at {pos:?} with its chunk");
                         emptied +=
                             usize::from(c == Category::Axolotls && axolotls && got.is_empty());
                     }
@@ -328,4 +332,25 @@ fn spawn_lists_skip_structures_only_where_no_override_can_matter() {
         // With axolotls in the biome, the monument's box still empties their list.
         assert_eq!(emptied > 0, axolotls);
     }
+}
+
+#[test]
+fn spawn_costs_read_the_biome_only_for_types_some_biome_charges() {
+    let level = flat_level();
+    let mut biomes = table().biomes;
+    biomes[0].spawn_costs = vec![(e::ZOMBIE, 0.7, 0.15)];
+    let table = SpawnTable::new(biomes, FxHashMap::default());
+    for t in [e::ZOMBIE, e::SPIDER, e::COW, e::GHAST] {
+        for pos in [
+            BlockPos::new(0, -61, 0),
+            BlockPos::new(37, 0, -20),
+            BlockPos::new(-300, 80, 500),
+        ] {
+            let full = table
+                .biome(rough_biome(&level, pos))
+                .and_then(|b| b.spawn_cost(t));
+            assert_eq!(spawn_cost(&level, &table, t, pos), full, "{t:?} at {pos:?}");
+        }
+    }
+    assert!(spawn_cost(&level, &table, e::ZOMBIE, BlockPos::new(0, -61, 0)).is_some());
 }

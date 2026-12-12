@@ -241,6 +241,8 @@ pub struct SpawnTable {
     overridden: std::sync::OnceLock<[(bool, bool); 7]>,
     /// Per category how far its attempts walk ([`SpawnTable::walk`]).
     walk: std::sync::OnceLock<[i32; 7]>,
+    /// The entity types some biome gives a spawn cost, sorted ([`SpawnTable::costs_anywhere`]).
+    costed: std::sync::OnceLock<Vec<EntityTypeId>>,
 }
 
 /// `StructureSpawnOverride`: the spawns inside a structure (its pieces or its whole box).
@@ -262,7 +264,25 @@ impl SpawnTable {
             structures,
             overridden: std::sync::OnceLock::new(),
             walk: std::sync::OnceLock::new(),
+            costed: std::sync::OnceLock::new(),
         }
+    }
+
+    /// Whether any biome gives `t` a spawn cost: else no biome needs to be looked up for it.
+    fn costs_anywhere(&self, t: EntityTypeId) -> bool {
+        self.costed
+            .get_or_init(|| {
+                let mut types: Vec<EntityTypeId> = self
+                    .biomes
+                    .iter()
+                    .flat_map(|b| b.spawn_costs.iter().map(|c| c.0))
+                    .collect();
+                types.sort_unstable();
+                types.dedup();
+                types
+            })
+            .binary_search(&t)
+            .is_ok()
     }
 
     /// How far the attempts of `category` walk ([`reach::walk_of`]), over the biomes' lists,
@@ -854,13 +874,17 @@ impl Round for TileRound<'_> {
     }
 }
 
-/// The spawn cost of a type at a position (`getRoughBiome(pos).getMobSpawnCost(type)`).
+/// The spawn cost of a type at a position (`getRoughBiome(pos).getMobSpawnCost(type)`); the
+/// biome is only read for types that some biome gives a cost.
 fn spawn_cost(
     level: &Level,
     table: &SpawnTable,
     t: EntityTypeId,
     pos: BlockPos,
 ) -> Option<(f64, f64)> {
+    if !table.costs_anywhere(t) {
+        return None;
+    }
     table
         .biome(rough_biome(level, pos))
         .and_then(|b| b.spawn_cost(t))
