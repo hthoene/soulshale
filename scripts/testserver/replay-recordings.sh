@@ -17,8 +17,12 @@
 # Vanilla recorders. Its summary goes to <out dir>/session-replay/<port>-<name>.md; its
 # results, cost and, with a divergence, the kept copy with the repros to <state dir>/state and
 # <state dir>/kept (scripts/testserver/replay-results.py). Then <port>/<name> goes to
-# <state dir>/replayed and the copy is deleted. A recording whose replay was aborted twice
-# (killed, out of memory) is given up as such. No new recording starts after MAX_MINUTES
+# <state dir>/replayed and the copy is deleted. A replay keeps its progress in
+# <state dir>/partial/<port>[-<world>]-<name>/ (the results of its scenarios so far and
+# Vanilla's traces): one stopped at the run's time limit continues there in the next run, before
+# the other recordings, so a session longer than one run's time is replayed over several runs.
+# A recording whose replay was aborted twice without getting further (killed, out of memory)
+# is given up as such. No new recording starts after MAX_MINUTES
 # (default 35) or MAX_RECORDINGS (default 60), so a run ends within its time limit and the rest
 # follows the next run (#347). <out dir>/session-replay/summary.md lists them all and goes to
 # the replay viewer (#386).
@@ -72,13 +76,33 @@ done
 marked=()
 scored=()
 skipped=()
+# The progress of replays that will not continue: replayed, given up or no longer recorded.
+for dir in "$state"/partial/*/; do
+    [ -d "$dir" ] || continue
+    name=$(basename "$dir")
+    grep -qxF "$name" <(tr / - <<< "$recordings") && ! grep -qxF "$name" <(tr / - < "$state/replayed") \
+        || rm -rf "$dir"
+done
+resumed=()
 for recording in $recordings; do
     grep -qxF "$recording" "$state/replayed" && continue
+    partial=$state/partial/${recording//\//-}
+    # An aborted replay that got further than where its last attempt started has not failed:
+    # it continues from there.
+    if [ "$(wc -l < "$partial/progress.jsonl" 2> /dev/null || echo 0)" -gt "$(cat "$partial/lines" 2> /dev/null || echo 0)" ]; then
+        grep -vxF "$recording" "$state/state/attempts" > "$state/state/attempts.tmp"
+        mv "$state/state/attempts.tmp" "$state/state/attempts"
+    fi
     if [ "$(grep -cxF "$recording" "$state/state/attempts")" -ge 2 ]; then
+        rm -rf "$partial"
         echo "$recording: replay aborted twice, given up"
-        printf '{"session":"%s","verdict":"replay aborted twice (killed or out of memory)","divergence_tick":null}\n' \
+        printf '{"session":"%s","verdict":"replay aborted twice without getting further (killed or out of memory)","divergence_tick":null}\n' \
             "$recording" > "$state/state/results/${recording//\//-}.json"
         echo "$recording" >> "$state/replayed"
+        continue
+    fi
+    if [ -s "$partial/progress.jsonl" ]; then
+        resumed+=("$recording")
         continue
     fi
     meta=$state/meta/$recording/meta.json
@@ -93,7 +117,7 @@ for recording in $recordings; do
     fi
     scored+=("${score:-0} $recording")
 done
-picked=("${marked[@]}")
+picked=("${resumed[@]}" "${marked[@]}")
 for entry in $(printf '%s\n' "${scored[@]}" | sort -s -k1,1nr | cut -d' ' -f2); do
     picked+=("$entry")
 done
@@ -116,12 +140,17 @@ for recording in "${picked[@]}"; do
         rm -rf "$local_dir"
         continue
     fi
-    echo "replaying $recording in segments, at most $max_ticks ticks each, $resyncs resyncs"
+    partial=$state/partial/$name
+    mkdir -p "$partial"
+    wc -l < "$partial/progress.jsonl" > "$partial/lines" 2> /dev/null || echo 0 > "$partial/lines"
+    echo "replaying $recording in segments, at most $max_ticks ticks each, $resyncs resyncs" \
+        "($(cat "$partial/lines") scenario(s) done by aborted runs)"
     echo "$recording" >> "$state/state/attempts"
     rm -rf target/parity-fuzz
     started=$SECONDS
     cargo xtask parity replay "$local_dir" --ticks "$max_ticks" --segments --resyncs "$resyncs" \
-        --shrink-rounds "$shrink_rounds" --jobs "$jobs" --report-divergences || status=1
+        --shrink-rounds "$shrink_rounds" --jobs "$jobs" --report-divergences \
+        --progress "$partial/progress.jsonl" --vanilla-cache "$partial/vanilla" || status=1
     if [ -d target/parity-fuzz ]; then
         if [ -f target/parity-fuzz/summary.md ]; then
             cp target/parity-fuzz/summary.md "$out/session-replay/$name.md"
@@ -136,7 +165,7 @@ for recording in "${picked[@]}"; do
     # replay must not block the next ones.
     echo "$recording" >> "$state/replayed"
     grep -qxF "$recording" <(printf '%s\n' "${marked[@]}") && replayed_marked=$((replayed_marked + 1))
-    rm -rf "$local_dir"
+    rm -rf "$local_dir" "$partial"
     done=$((done + 1))
 done
 {
