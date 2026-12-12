@@ -128,6 +128,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Set-Content D:\srv\eula.txt "eula=true"
           Set-Content D:\srv\server.properties "online-mode=false"
+          # As on a 16-core machine: many compute threads call into the JVM.
+          Set-Content D:\srv\soulshale.toml "[performance.threads]`ncompute = 16"
           New-Item -ItemType Directory D:\dumps | Out-Null
           $k = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\soulshale.exe"
           New-Item -Force $k | Out-Null
@@ -137,6 +139,8 @@ jobs:
         run: |
           python -I scripts/windows-plugins/plot-worlds.py D:\srv\soulshale.exe D:\srv --warm
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # The class cache is written only while nobody is online: the test bot joins after it.
+          Add-Content D:\srv\soulshale.toml "`n[debug]`ntest-bots = 1"
           $failed = 0
           foreach ($run in 1..[int]$env:RUNS) {
             python -I scripts/windows-plugins/plot-worlds.py D:\srv\soulshale.exe D:\srv "$run"
