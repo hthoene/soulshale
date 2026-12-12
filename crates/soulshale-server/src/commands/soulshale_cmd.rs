@@ -1400,6 +1400,7 @@ mod tests {
             }],
             sync_loads: (0, Duration::ZERO),
             relights: soulshale_world::chunks::Relights::default(),
+            lanes: crate::LaneStats::default(),
         };
         let lines: Vec<String> = profile_lines(&report, Some(Path::new("profiles/p.txt")))
             .iter()

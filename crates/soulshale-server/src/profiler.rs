@@ -180,6 +180,9 @@ pub(crate) struct WorldProfile {
     pub(crate) entities: EntityProfile,
     /// Block entities, scheduled ticks and block events.
     pub(crate) blocks: BlockTimings,
+    /// The lane rounds when the profile started, and during it.
+    pub(crate) lanes_at_start: crate::LaneStats,
+    pub(crate) lanes: crate::LaneStats,
 }
 
 impl WorldProfile {
@@ -194,6 +197,8 @@ impl WorldProfile {
             relights: Relights::default(),
             entities: EntityProfile::default(),
             blocks: BlockTimings::default(),
+            lanes_at_start: crate::LaneStats::default(),
+            lanes: crate::LaneStats::default(),
         }
     }
 
@@ -410,6 +415,8 @@ pub(crate) struct Report {
     pub(crate) sync_loads: (u64, Duration),
     /// Light updates after block changes, all worlds.
     pub(crate) relights: Relights,
+    /// The lane rounds, all worlds.
+    pub(crate) lanes: crate::LaneStats,
 }
 
 /// Rows of the report's top lists.
@@ -453,6 +460,7 @@ pub(crate) fn report<S>(finished: &Finished<S>, worlds: &[(String, WorldProfile)
     let mut chunks = Vec::new();
     let mut sync_loads = (0, Duration::ZERO);
     let mut relights = Relights::default();
+    let mut lanes = crate::LaneStats::default();
     let mut random_ticks: FxHashMap<&str, (Duration, u64)> = FxHashMap::default();
     let mut spawning = [(Duration::ZERO, 0); 7];
     for (dimension, world) in worlds {
@@ -503,6 +511,7 @@ pub(crate) fn report<S>(finished: &Finished<S>, worlds: &[(String, WorldProfile)
         relights.computed += world.relights.computed;
         relights.discarded += world.relights.discarded;
         relights.time += world.relights.time;
+        lanes.add(world.lanes);
     }
     let by_time = |a: &Row, b: &Row| b.millis_per_tick.total_cmp(&a.millis_per_tick);
     phases.sort_by(by_time);
@@ -552,6 +561,7 @@ pub(crate) fn report<S>(finished: &Finished<S>, worlds: &[(String, WorldProfile)
         spawning,
         sync_loads,
         relights,
+        lanes,
     }
 }
 
@@ -587,6 +597,18 @@ pub(crate) fn report_text(report: &Report, version: &str) -> String {
         report.relights.computed,
         report.relights.time.as_millis(),
         report.relights.discarded
+    );
+    let l = &report.lanes;
+    let _ = writeln!(
+        out,
+        "Entity lanes: {} walk rounds ({} of {} units in lanes), {} player tick rounds ({} of {} players in lanes), {} escapes",
+        l.walk_rounds,
+        l.walk_units_apart,
+        l.walk_units,
+        l.player_rounds,
+        l.players_apart,
+        l.players,
+        l.escapes
     );
     for (title, rows) in [
         ("Tick phases", &report.phases),
