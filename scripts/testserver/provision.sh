@@ -1978,6 +1978,41 @@ if [ -x /usr/local/bin/soulshale-disk-guard ]; then
     systemctl enable --quiet --now soulshale-disk-guard.timer
 fi
 
+echo "== signals and status probes (soulshale-signal, soulshale-status-probe)"
+# soulshale-signal (scripts/testserver/signal.sh) sends a finding of an unattended run to the
+# team's signal inbox; it sends only where /etc/soulshale/signal.env exists (copied by hand,
+# root 600, never in the repository). soulshale-status-probe (scripts/testserver/status-probe.sh)
+# prints the newest results this machine holds for scripts/nightly-status.sh. Both files come
+# from `cargo xtask testserver provision` as $SOULSHALE_SIGNAL_SCRIPT and
+# $SOULSHALE_STATUS_PROBE_SCRIPT.
+for tool in signal:SOULSHALE_SIGNAL_SCRIPT status-probe:SOULSHALE_STATUS_PROBE_SCRIPT; do
+    var=${tool#*:}
+    if [ -n "${!var:-}" ]; then
+        printf '%s\n' "${!var}" | write_if_changed "/usr/local/bin/soulshale-${tool%%:*}" 755
+    else
+        echo "no $var (run cargo xtask testserver provision): soulshale-${tool%%:*} unchanged"
+    fi
+done
+install -d -m 700 /etc/soulshale
+# The daily status report of the test server (soulshale-status-report, see below) reads this
+# machine with its own key: $SOULSHALE_STATUS_READER may run soulshale-status-probe and nothing
+# else; $SOULSHALE_STATUS_JUMP_KEY (the benchmark server in front of the mini-PC's tunnel) may only
+# forward to that tunnel ($SOULSHALE_STATUS_JUMP_TO, host:port).
+status_key() { # <authorized_keys line> <what>
+    touch /root/.ssh/authorized_keys
+    if ! grep -qxF "$1" /root/.ssh/authorized_keys; then
+        sed -i '/ soulshale-status$/d' /root/.ssh/authorized_keys
+        echo "$1" >> /root/.ssh/authorized_keys
+        echo "updated /root/.ssh/authorized_keys ($2)"
+    fi
+}
+install -d -m 700 /root/.ssh
+if [ -n "${SOULSHALE_STATUS_READER:-}" ]; then
+    status_key "restrict,command=\"/usr/local/bin/soulshale-status-probe\" $SOULSHALE_STATUS_READER" "status reader"
+elif [ -n "${SOULSHALE_STATUS_JUMP_KEY:-}" ] && [ -n "${SOULSHALE_STATUS_JUMP_TO:-}" ]; then
+    status_key "restrict,port-forwarding,permitopen=\"$SOULSHALE_STATUS_JUMP_TO\",command=\"/bin/false\" $SOULSHALE_STATUS_JUMP_KEY" "status reader's jump to the mini-PC"
+fi
+
 if [ "$role" = bench ]; then
 echo "== autonomous benchmark series (soulshale-bench-auto, #232)"
 # Runs the benchmark series of the newest green dev by itself, without anyone driving it from
@@ -3550,6 +3585,21 @@ sha=
 
 log() {
     printf '%s %s %s\n' "$(date '+%F %T')" "${sha:0:12}" "$*" | tee -a "$logfile"
+    case $* in
+        FAILED:*) signal_failure "$*" ;;
+    esac
+}
+# A failed or rolled back deploy goes to the signal inbox (soulshale-signal), one signal per
+# commit, with this commit's lines of the log.
+signal_failure() {
+    command -v soulshale-signal > /dev/null || return 0
+    local lines
+    lines=$(mktemp --suffix=.log) || return 0
+    grep -F " ${sha:0:12} " "$logfile" | tail -n 200 > "$lines"
+    soulshale-signal --file "$lines" error deploy soulshale-autodeploy "deploy-failed:${sha:0:12}" \
+        "Autodeploy of dev ${sha:0:7} failed on the test server" \
+        "$1 (deployed before: ${deployed:-none})"
+    rm -f "$lines"
 }
 # Test servers that would not come back after a reboot: every service listening on a TCP port in
 # 30000-30999 must be an enabled unit file, not a transient (systemd-run) or disabled unit or a
@@ -3896,15 +3946,22 @@ write_if_changed /usr/local/bin/soulshale-incidents 755 <<'EOF'
 #!/usr/bin/env python3
 """Crash and disconnect incidents of the Soulshale test servers.
 
-Usage: soulshale-incidents watch | scan <since> [<until>] | list [<count>] | show <id>
-  watch  (soulshale-incidents.service) follows the journal of soulshale@*.service and
-         soulshale-proxy.service and saves an incident bundle for every crash (panic, crashed
-         world thread, exit with an error, kill, OOM kill) and every suspicious disconnect (a log
-         line starting with "Suspicious disconnect", a player who loses the connection within
-         10 s of logging in or with an error as reason; not on the load test instance 30901)
+Usage: soulshale-incidents watch | scan <since> [<until>] | list [<count>] | show <id> | signal-test
+  watch  (soulshale-incidents.service) follows the journal of soulshale@*.service,
+         soulshale-hosted@*.service (the free servers), soulshale-proxy.service and the hosting
+         services (soulshale-agent, soulshale-hosting-*) and saves an incident bundle for every
+         crash (panic, crashed world thread, watchdog shutdown, exit with an error, kill, OOM
+         kill), every hang (the watchdog's "has not responded" warning, at most one per instance
+         in 10 minutes), every ERROR line of a hosting service and every suspicious disconnect (a
+         log line starting with "Suspicious disconnect", a player who loses the connection within
+         10 s of logging in or with an error as reason; not on the load test instance 30901 and
+         not on the free servers). Every incident but a disconnect also goes to the signal inbox
+         (soulshale-signal, category server or hosting, one dedupe key per instance and kind of
+         error), without player names or addresses.
   scan   the same for a past time range (journalctl --since/--until syntax)
   list   the newest incidents (default 20); "new" marks the first one of its signature
   show   the summary and the backtrace of an incident
+  signal-test  sends one harmless info signal per category (server, hosting)
 Bundles: /var/lib/soulshale-incidents/<id>/ with summary.txt, journal.log (the instance's
 journal around the event), backtrace.txt, meta.json; index.tsv lists all incidents.
 Retention: 60 days, at most 300 bundles. Installed by scripts/testserver/provision.sh.
@@ -3917,6 +3974,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime, timezone
@@ -3924,7 +3982,8 @@ from datetime import datetime, timezone
 ROOT = os.environ.get("SOULSHALE_INCIDENTS_DIR", "/var/lib/soulshale-incidents")
 CURSOR = os.path.join(ROOT, ".cursor")
 INDEX = os.path.join(ROOT, "index.tsv")
-UNITS = ["-u", "soulshale@*.service", "-u", "soulshale-proxy.service"]
+UNITS = ["-u", "soulshale@*.service", "-u", "soulshale-hosted@*.service", "-u", "soulshale-proxy.service",
+         "-u", "soulshale-agent.service", "-u", "soulshale-hosting-*.service"]
 AUTODEPLOYED = {
     "soulshale@30001.service",
     "soulshale@30002.service",
@@ -3936,9 +3995,9 @@ AUTODEPLOYED = {
 }
 NO_DISCONNECT = {"soulshale@30901.service"}  # load test bots come and go
 SETTLE = 30  # seconds after the last trigger line before the bundle is written
-BEFORE = {"crash": 300, "disconnect": 120}  # journal seconds before the first trigger line
+BEFORE = {"crash": 300, "disconnect": 120, "hang": 120, "error": 120}  # journal seconds before the first trigger
 EARLY = 10  # a disconnect this soon after the login is suspicious
-COOLDOWN = 600  # at most one disconnect incident per instance and player in this time
+COOLDOWN = 600  # at most one disconnect incident per instance and player (one hang per instance) in this time
 KEEP_DAYS, KEEP_MAX = 60, 300
 MAX_LINES = 5000
 
@@ -3949,6 +4008,26 @@ LOGIN = re.compile(r"^(?P<name>\S+)\[(?P<addr>[^\]]*)\] logged in with entity id
 LOST = re.compile(r"^(?P<name>\S+) (?:lost connection: (?P<reason>.*)|left the game)")
 EXIT = re.compile(r"Main process exited, code=(?P<code>\w+), status=(?P<status>\S+)")
 SUSPICIOUS = "Suspicious disconnect"
+TRACING = re.compile(r"^\S+Z\s+ERROR (?P<target>[\w:]+): (?P<text>.*)$")
+HANG = ("The server has not responded for", "A single server tick took")
+WATCHDOG = "Considering it to be crashed"
+SIGNAL = "/usr/local/bin/soulshale-signal"
+IPV4 = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b")
+IPV6 = re.compile(r"(?<![\w:])[0-9a-fA-F]{0,4}(?::[0-9a-fA-F]{0,4}){2,7}(?![\w:])")
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+
+
+def hosting(unit):
+    return unit.startswith("soulshale-agent") or unit.startswith("soulshale-hosting-")
+
+
+def instance_of(unit):
+    name = unit.rsplit(".", 1)[0]
+    if name.startswith("soulshale@"):
+        return name.split("@", 1)[1]
+    if name.startswith("soulshale-hosted@"):
+        return "hosted-" + name.split("@", 1)[1]
+    return name.removeprefix("soulshale-")
 
 
 def message(entry):
@@ -3978,6 +4057,7 @@ class Watcher:
         self.last_pid = {}  # unit -> main pid
         self.logins = {}  # (unit, name) -> login time
         self.cooldown = {}  # (unit, name) -> time of the last disconnect incident
+        self.hangs = {}  # unit -> time of the last hang incident
 
     def trigger(self, key, kind, unit, ts, line, **extra):
         inc = self.pending.get(key)
@@ -4006,16 +4086,24 @@ class Watcher:
         first = msg.split("\n", 1)[0]
         log = LOG.match(first)
         text = log["text"] if log else first
-        if PANIC.match(first) or "crashed; stopping the server" in text:
+        quiet = unit in NO_DISCONNECT or unit.startswith("soulshale-hosted@") or hosting(unit)
+        if PANIC.match(first) or "crashed; stopping the server" in text or text.startswith(WATCHDOG):
             self.trigger((unit, "crash"), "crash", unit, ts, first)
-        elif text.startswith(SUSPICIOUS) and unit not in NO_DISCONNECT:
+        elif hosting(unit):
+            if m := TRACING.match(first):
+                self.trigger((unit, "error", m["target"]), "error", unit, ts, first, target=m["target"])
+        elif text.startswith(HANG):
+            if (unit, "hang") in self.pending or ts - self.hangs.get(unit, -COOLDOWN) >= COOLDOWN:
+                self.hangs[unit] = ts
+                self.trigger((unit, "hang"), "hang", unit, ts, first)
+        elif text.startswith(SUSPICIOUS) and not quiet:
             name = text[len(SUSPICIOUS):].lstrip(": ").split(" ", 1)[0]
             self.trigger((unit, "disconnect", name), "disconnect", unit, ts, first, player=name,
                          reason="suspicious")
         elif m := LOGIN.match(text):
             if not m["addr"].startswith("127.0.0.1"):
                 self.logins[(unit, m["name"])] = ts
-        elif (m := LOST.match(text)) and unit not in NO_DISCONNECT:
+        elif (m := LOST.match(text)) and not quiet:
             login = self.logins.pop((unit, m["name"]), None)
             key = (unit, m["name"])
             early = login is not None and ts - login <= EARLY
@@ -4039,8 +4127,9 @@ class Watcher:
 def binary_of(unit):
     if unit == "soulshale-proxy.service":
         return "/opt/soulshale-proxy/soulshale-proxy"
-    port = unit.split("@", 1)[1].split(".", 1)[0]
-    return f"/opt/soulshale/{port}/soulshale"
+    if unit.startswith("soulshale@"):
+        return f"/opt/soulshale/{instance_of(unit)}/soulshale"
+    return None
 
 
 def deployed(unit):
@@ -4052,6 +4141,8 @@ def deployed(unit):
         except OSError:
             pass
     path = binary_of(unit)
+    if path is None:
+        return info
     try:
         h = hashlib.sha256()
         with open(path, "rb") as f:
@@ -4083,6 +4174,13 @@ def backtraces(lines):
 def signature(inc, blocks):
     if inc["kind"] == "disconnect":
         return f"disconnect: {inc['reason']}", ""
+    if inc["kind"] == "hang":
+        return "hang", (LOG.match(inc["triggers"][0]) or {"text": inc["triggers"][0]})["text"][:160]
+    if inc["kind"] == "error":
+        m = TRACING.match(inc["triggers"][0])
+        return f"error in {inc['target']}", (m["text"] if m else inc["triggers"][0])[:160]
+    if any(WATCHDOG in line for line in inc["triggers"]):
+        return "watchdog shutdown (server hung)", ""
     if blocks:
         block = blocks[0]
         loc = PANIC.match(block[0])["loc"]
@@ -4102,7 +4200,7 @@ def signature(inc, blocks):
 
 def players(inc, until):
     """Players online in the instance's process at the event, with their last world and login position."""
-    if inc["unit"] == "soulshale-proxy.service" or not inc["pid"]:
+    if not inc["unit"].startswith(("soulshale@", "soulshale-hosted@")) or not inc["pid"]:
         return []
     text = journal([f"_SYSTEMD_UNIT={inc['unit']}", f"_PID={inc['pid']}", "--until", f"@{until:.0f}", "-o", "cat"])
     online = {}
@@ -4148,7 +4246,7 @@ def collect(inc):
     online = players(inc, until if inc["kind"] == "crash" else t1 + 1)
     info = deployed(inc["unit"])
 
-    instance = inc["unit"].split("@", 1)[1].split(".", 1)[0] if "@" in inc["unit"] else "proxy"
+    instance = instance_of(inc["unit"])
     base = f"{datetime.fromtimestamp(t0, timezone.utc):%Y%m%d-%H%M%S}-{instance}-{inc['kind']}"
     ident, n = base, 1
     while os.path.exists(os.path.join(ROOT, ident)):
@@ -4202,7 +4300,62 @@ def collect(inc):
         f.write("\t".join([ident, iso(t0), inc["unit"], inc["kind"], commit[:12] or "-", sig,
                            "new" if not earlier else "seen", text.replace("\t", " ")]) + "\n")
     print(f"incident {ident}: {sig}", flush=True)
+    if inc["kind"] != "disconnect":
+        signal_incident(meta, instance, blocks, [p["name"] for p in online])
     prune()
+
+
+def redact(text, names):
+    text = EMAIL.sub("<address>", IPV4.sub("<address>", text))
+    # An IPv6 address, not a time or a line:column (those have no "::", no a-f, few colons).
+    text = IPV6.sub(lambda m: "<address>" if "::" in m[0] or re.search("[a-fA-F]", m[0])
+                    or m[0].count(":") >= 5 else m[0], text)
+    for name in names:
+        if len(name) > 2:
+            text = re.sub(rf"\b{re.escape(name)}\b", "<player>", text)
+    return text
+
+
+def send(args, attachment=None):
+    """Runs soulshale-signal in the background: sending never holds up watching the journal."""
+    def run():
+        try:
+            subprocess.run([SIGNAL, *(["--file", attachment] if attachment else []), *args],
+                           timeout=120, capture_output=True)
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"signal failed: {e!r}", file=sys.stderr)
+        finally:
+            if attachment:
+                shutil.rmtree(os.path.dirname(attachment), ignore_errors=True)
+    if os.access(SIGNAL, os.X_OK):
+        threading.Thread(target=run, daemon=True).start()
+
+
+def signal_incident(meta, instance, blocks, names):
+    """One signal per incident: no player names, no addresses (the bundle stays on this machine)."""
+    kind, sig = meta["kind"], meta["signature"]
+    category = "hosting" if hosting(meta["unit"]) else "server"
+    severity = "warn" if kind == "hang" else "error"
+    stable = re.sub(r":\d+(?::\d+)?$", "", sig)  # a panic keeps its key when its line moves
+    key = "server:" + re.sub(r"[^\w:./-]+", "_", f"{instance}:{kind}:{stable}")[:180]
+    names = [*names, *(t.split(" ", 1)[0] for t in meta["triggers"] if LOGIN.match(t))]
+    lines = [f"**{kind}** on `{instance}` ({meta['unit']}), {meta['time']}",
+             "",
+             f"- signature: {redact(sig, names)}" + (f" ({redact(meta['message'], names)})" if meta["message"] else ""),
+             f"- seen: {len(meta['earlier'])} time(s) before" if meta["earlier"] else "- seen: first time",
+             f"- commit: {meta.get('commit') or 'not an auto-deployed instance'}",
+             f"- incident: {meta['id']} (`soulshale-incidents show {meta['id']}` on the test server)"]
+    frames = [line.strip() for line in (blocks[0] if blocks else []) if FRAME.match(line)][:8]
+    if frames:
+        lines += ["", "Soulshale frames:", "```", *frames, "```"]
+    attachment = None
+    if blocks:
+        folder = tempfile.mkdtemp(prefix="incident-signal-")
+        attachment = os.path.join(folder, "backtrace.txt")
+        with open(attachment, "w") as f:
+            f.write(redact("\n\n".join("\n".join(b) for b in blocks), names) + "\n")
+    title = f"{kind.capitalize()} on {instance}: {redact(sig, names)}"[:200]
+    send([severity, category, "soulshale-incidents", key, title, "\n".join(lines)], attachment)
 
 
 def prune():
@@ -4271,6 +4424,15 @@ def main(argv):
         return run(["-f", *(["--after-cursor", cursor] if cursor else ["-n", "0"])], follow=True)
     if cmd == "scan" and len(argv) in (3, 4):
         return run(["--since", argv[2], *(["--until", argv[3]] if len(argv) == 4 else [])], follow=False)
+    if cmd == "signal-test" and len(argv) == 2:
+        for category in ("server", "hosting"):
+            send(["info", category, "soulshale-incidents", f"signal-test:{category}",
+                  f"signal test: {category}", "A harmless test of the incident signals; close it."])
+        time.sleep(1)
+        for t in threading.enumerate():
+            if t is not threading.current_thread():
+                t.join(130)
+        return 0
     if cmd == "list" and len(argv) <= 3:
         for r in rows()[-int(argv[2] if len(argv) == 3 else 20):]:
             print(f"{r[0]:<36} {r[4]:<12} {r[6]:<4} {r[5]}" + (f"  ({r[7][:80]})" if len(r) > 7 and r[7] else ""))
@@ -4350,6 +4512,137 @@ fi
 # Resumes from its saved journal cursor: nothing between two provisions is lost.
 systemctl enable --quiet soulshale-incidents.service
 systemctl restart soulshale-incidents.service
+
+echo "== daily status report (soulshale-status-report: every unattended run's result as signals)"
+# Once a day after the nightlies, scripts/nightly-status.sh of the newest dev reads every source
+# (the GitHub nightly, the heavy nightly and the session replays on soulshale-test2, the
+# benchmark series on the mini-PC, the bot arena here) as the user soulshale-status, whose SSH
+# key may only run soulshale-status-probe there (installed by provisioning those machines, which
+# fetches this key). Every red finding goes to the signal inbox under a stable dedupe key, then
+# the whole report as one signal of its own. The machines' addresses come from
+# `cargo xtask testserver provision` as host:port in $SOULSHALE_STATUS_HEAVY_ADDR,
+# $SOULSHALE_STATUS_BENCH_ADDR and $SOULSHALE_STATUS_JUMP_ADDR (the mini-PC is reached through
+# the benchmark server). `soulshale-status-report print` shows the report without sending.
+dpkg -s gh > /dev/null 2>&1 || { apt-get update -q; apt-get install -y -q gh; }
+status_home=/var/lib/soulshale-status
+id soulshale-status > /dev/null 2>&1 ||
+    useradd --system --home-dir "$status_home" --create-home --shell /usr/sbin/nologin soulshale-status
+install -d -m 700 -o soulshale-status -g soulshale-status "$status_home" "$status_home/.ssh"
+[ -f "$status_home/.ssh/id_ed25519" ] ||
+    runuser -u soulshale-status -- ssh-keygen -q -t ed25519 -N '' -C soulshale-status -f "$status_home/.ssh/id_ed25519"
+if [ -n "${SOULSHALE_STATUS_HEAVY_ADDR:-}" ] && [ -n "${SOULSHALE_STATUS_BENCH_ADDR:-}" ] \
+    && [ -n "${SOULSHALE_STATUS_JUMP_ADDR:-}" ]; then
+    write_if_changed "$status_home/.ssh/config" 600 << EOF
+Host status-heavy
+    HostName ${SOULSHALE_STATUS_HEAVY_ADDR%:*}
+    Port ${SOULSHALE_STATUS_HEAVY_ADDR##*:}
+Host status-jump
+    HostName ${SOULSHALE_STATUS_JUMP_ADDR%:*}
+    Port ${SOULSHALE_STATUS_JUMP_ADDR##*:}
+Host status-bench
+    HostName ${SOULSHALE_STATUS_BENCH_ADDR%:*}
+    Port ${SOULSHALE_STATUS_BENCH_ADDR##*:}
+    ProxyJump status-jump
+Host *
+    User root
+    IdentityFile ~/.ssh/id_ed25519
+    IdentitiesOnly yes
+    BatchMode yes
+    StrictHostKeyChecking accept-new
+    ConnectTimeout 20
+    LogLevel ERROR
+EOF
+    chown soulshale-status: "$status_home/.ssh/config"
+else
+    echo "no SOULSHALE_STATUS_*_ADDR (run cargo xtask testserver provision): status hosts unchanged"
+fi
+# Only scripts/ is checked out (sparse, without blobs elsewhere): the report needs the scripts and
+# the divergence registry's file names, not the code.
+if [ ! -d "$status_home/repo/.git" ]; then
+    runuser -u soulshale-status -- git clone -q --filter=blob:none --no-checkout --branch dev \
+        https://github.com/hthoene/soulshale.git "$status_home/repo"
+    runuser -u soulshale-status -- git -C "$status_home/repo" sparse-checkout set scripts
+fi
+write_if_changed /usr/local/bin/soulshale-status-report 755 <<'EOF'
+#!/usr/bin/env bash
+# Usage: soulshale-status-report [run | print]
+# run (soulshale-status-report.timer, daily): scripts/nightly-status.sh of the newest dev as the
+# user soulshale-status; every red finding goes to the signal inbox (soulshale-signal, one
+# stable dedupe key per finding), then the whole report as one signal (info when green, warn
+# when red). print: the report only, nothing is sent.
+# Installed by scripts/testserver/provision.sh.
+set -uo pipefail
+home=/var/lib/soulshale-status
+mode=${1:-run}
+case $mode in run | print) ;; *) echo "usage: soulshale-status-report [run | print]" >&2; exit 2 ;; esac
+out=$(mktemp -d) || exit 1
+trap 'rm -rf "$out"' EXIT
+chown soulshale-status: "$out"
+# The read-only GitHub token of the auto-deploy, for the GitHub nightly's runs; it travels in
+# the environment, never on a command line.
+GH_TOKEN=$(cat /etc/soulshale-test/github-token 2> /dev/null)
+export GH_TOKEN NIGHTLY_STATUS_HEAVY=status-heavy NIGHTLY_STATUS_BENCH=status-bench NIGHTLY_STATUS_ARENA=local
+as_status() { runuser -u soulshale-status -- "$@"; }
+cd "$home/repo" || exit 1
+if ! as_status git fetch -q origin dev || ! as_status git checkout -qf --detach origin/dev; then
+    [ "$mode" = run ] && soulshale-signal error nightly nightly-status nightly-status:update \
+        "Daily status report cannot update its scripts" "git fetch/checkout of dev failed in $home/repo on the test server."
+    exit 1
+fi
+as_status bash scripts/nightly-status.sh --signals "$out/signals.tsv" > "$out/report.txt" 2>&1
+status=$?
+if [ "$mode" = print ]; then
+    cat "$out/report.txt"
+    exit "$status"
+fi
+declare -A label=([github]="GitHub nightly" [heavy]="Heavy nightly" [replays]="Session replays"
+    [bench]="Benchmark series" [arena]="Bot arena")
+while IFS=$'\t' read -r category key source text; do
+    [ -n "$key" ] || continue
+    soulshale-signal --file "$out/report.txt" error "$category" "$source" "$key" \
+        "${label[$source]:-$source}: ${text:0:150}" "$text"
+    sleep 1 # the inbox takes at most 60 signals a minute
+done < "$out/signals.tsv"
+findings=$(grep -c . "$out/signals.tsv")
+day=$(date -u +%F)
+if [ "$status" = 0 ]; then
+    severity=info title="Nightly status $day: green"
+else
+    severity=warn title="Nightly status $day: red, $findings finding(s)"
+fi
+{
+    echo "Every unattended run's newest result (scripts/nightly-status.sh); each red finding has a signal of its own."
+    echo
+    echo '```'
+    cat "$out/report.txt"
+    echo '```'
+} | soulshale-signal --file "$out/report.txt" "$severity" nightly nightly-status "nightly-status:$day" "$title" -
+exit 0
+EOF
+write_if_changed /etc/systemd/system/soulshale-status-report.service <<'EOF'
+[Unit]
+Description=Daily status of every unattended run as signals (soulshale-status-report)
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/soulshale-status-report run
+TimeoutStartSec=30min
+Nice=10
+EOF
+# After the heavy nightly (from 00:30), the GitHub nightly (from 03:00) and the benchmark
+# series' gate (morning). Persistent: a run missed while the machine was down comes after boot.
+write_if_changed /etc/systemd/system/soulshale-status-report.timer <<'EOF'
+[Unit]
+Description=Daily status of every unattended run as signals, 11:00 Europe/Berlin
+[Timer]
+OnCalendar=*-*-* 11:00:00 Europe/Berlin
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --quiet --now soulshale-status-report.timer
 
 echo "== players (whitelisted and OP 4 on Paper; copied into Soulshale instances on deploy)"
 for _ in $(seq 60); do

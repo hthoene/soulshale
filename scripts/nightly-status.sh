@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Usage: scripts/nightly-status.sh
+# Usage: scripts/nightly-status.sh [--signals <file>]
 #
 # The latest result of every unattended test run in one report, so that a red nightly or a new
 # finding reaches the team without anyone looking at a job summary or a test server. Exits 1
 # when anything is red: a failed job or step, a run that died, did not run or is too old, a
 # source that cannot be read, or a finding that is not registered with owner and cause. Exits 0
 # only when every source is green. Read-only: it changes nothing, here or on the servers.
-# Run it once a day after the nightlies, from a scheduler that reports a non-zero exit.
+# Run it once a day after the nightlies, from a scheduler that reports a non-zero exit: the test
+# server does (soulshale-status-report, scripts/testserver/provision.sh), and sends every red
+# line as a signal. --signals <file> writes one tab-separated line per red finding for that:
+# category, dedupe key (stable while the finding stays the same), source, text.
 #
 # Sources and what counts as red:
 # 1. GitHub nightly (.github/workflows/nightly.yml, gh): the newest finished run fails or is
@@ -27,8 +30,10 @@
 # 5. Bot arena (on $NIGHTLY_STATUS_ARENA): any file in its findings directory.
 #
 # The registries come from origin/dev (fetched first). Hosts are ssh host names of the local
-# ssh configuration: NIGHTLY_STATUS_HEAVY (default soulshale-test2), NIGHTLY_STATUS_BENCH
-# (default soulshale-minipc), NIGHTLY_STATUS_ARENA (default soulshale-test). Age limit
+# ssh configuration, or "local" for this machine: NIGHTLY_STATUS_HEAVY (default
+# soulshale-test2), NIGHTLY_STATUS_BENCH (default soulshale-minipc), NIGHTLY_STATUS_ARENA
+# (default soulshale-test). They read each source with soulshale-status-probe
+# (scripts/testserver/status-probe.sh, installed there by the provision scripts). Age limit
 # NIGHTLY_STATUS_MAX_AGE_HOURS (default 36: GitHub starts scheduled runs late).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
@@ -38,18 +43,36 @@ bench=${NIGHTLY_STATUS_BENCH:-soulshale-minipc}
 arena=${NIGHTLY_STATUS_ARENA:-soulshale-test}
 max_age=${NIGHTLY_STATUS_MAX_AGE_HOURS:-36}
 bench_age=${NIGHTLY_STATUS_BENCH_HOURS:-54}
+signals=/dev/null
+if [ "${1:-}" = --signals ] && [ -n "${2:-}" ]; then
+    signals=$2
+    : > "$signals" || exit 2
+fi
 repo=$(git remote get-url origin | sed -E 's#(\.git)?$##; s#^.*github\.com[:/]##')
 reds=0
 
-# red <source> <text>: one red line; the run exits 1.
+# red <source> <key> <text>: one red line; the run exits 1. <key> names the finding for the
+# signal's dedupe key (<source>:<key>): the same finding keeps the same key from day to day.
 red() {
-    echo "RED   $1: $2"
+    echo "RED   $1: $3"
     reds=$((reds + 1))
+    local category
+    case $1 in
+        github | heavy) category=nightly ;;
+        replays) category=comparison ;;
+        bench) category=bench ;;
+        arena) category=bots ;;
+    esac
+    printf '%s\t%s\t%s\t%s\n' "$category" "$1:${2//[$'\t\n']/ }" "$1" "${3//[$'\t\n']/ }" >> "$signals"
 }
 ok() { echo "ok    $1: $2"; }
-# remote <host> <program> [interpreter]: runs a read-only program on a host over ssh.
-remote() {
-    ssh -o BatchMode=yes -o ConnectTimeout=20 "$1" "${3:-bash} -s" <<< "$2"
+# probe <host> <name>: one read-only probe of scripts/testserver/status-probe.sh on a host.
+probe() {
+    if [ "$1" = local ]; then
+        bash scripts/testserver/status-probe.sh "$2"
+    else
+        ssh -o BatchMode=yes -o ConnectTimeout=20 "$1" soulshale-status-probe "$2" < /dev/null
+    fi
 }
 hours_since() { echo $((($(date +%s) - $1) / 3600)); }
 
@@ -61,99 +84,69 @@ gh_nightly() {
     run=$(gh run list -R "$repo" --workflow nightly.yml --status completed -L 1 \
         --json databaseId,conclusion,createdAt,url \
         --jq '.[0] | [.databaseId, .conclusion, .createdAt, .url] | @tsv' 2>&1) ||
-        { red github "cannot read the nightly runs: $run"; return; }
-    [ -n "$run" ] || { red github "no finished nightly run"; return; }
+        { red github unreadable "cannot read the nightly runs: $run"; return; }
+    [ -n "$run" ] || { red github missing "no finished nightly run"; return; }
     IFS=$'\t' read -r id conclusion created url <<< "$run"
     local age
     age=$(hours_since "$(date -d "$created" +%s)")
-    [ "$age" -le "$max_age" ] || red github "the newest nightly run started ${age} h ago ($url)"
+    [ "$age" -le "$max_age" ] || red github stale "the newest nightly run started ${age} h ago ($url)"
     if [ "$conclusion" = success ]; then
         ok github "nightly passed, ${age} h ago ($url)"
         return
     fi
-    red github "nightly $conclusion, ${age} h ago ($url)"
-    gh run view -R "$repo" "$id" --json jobs \
+    # One red line per failed job: a job that stays red keeps its finding from night to night.
+    local jobs name result job_url
+    jobs=$(gh run view -R "$repo" "$id" --json jobs \
         --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
-              | "        job \(.name): \(.conclusion) \(.url)"' 2>&1
+              | [.name, .conclusion, .url] | @tsv' 2>&1) || jobs=
+    if [ -z "$jobs" ]; then
+        red github "run-$conclusion" "nightly $conclusion, ${age} h ago ($url)"
+        return
+    fi
+    while IFS=$'\t' read -r name result job_url; do
+        red github "job:$name" "nightly job $name: $result, ${age} h ago ($job_url)"
+    done <<< "$jobs"
 }
 
 # --- 2. Heavy nightly ------------------------------------------------------------------------
-# Prints the newest finished run (or the newest one when it is not running any more): its
-# directory, its modification time, whether the service runs and its result, then its summary.
-# shellcheck disable=SC2016
-heavy_probe='
-state=/var/lib/soulshale-nightly
-runs=$(ls -1d "$state"/2*/ 2> /dev/null | sort)
-active=$(systemctl is-active soulshale-nightly.service)
-dir=$(tail -n 1 <<< "$runs")
-if [ "$active" = active ] || [ "$active" = activating ]; then
-    dir=$(tail -n 2 <<< "$runs" | head -n 1)
-fi
-[ -n "$dir" ] || exit 3
-echo "${dir%/} $(stat -c %Y "$dir") $active $(systemctl show -P Result soulshale-nightly.service)"
-cat "$dir/summary.md" 2> /dev/null
-'
 heavy_nightly() {
     local out head dir mtime active result age
-    out=$(remote "$heavy" "$heavy_probe" 2>&1) || { red heavy "cannot read the heavy nightly: $out"; return; }
+    out=$(probe "$heavy" heavy 2>&1) || { red heavy unreadable "cannot read the heavy nightly: $out"; return; }
     head=$(head -n 1 <<< "$out")
     read -r dir mtime active result <<< "$head"
     dir=${dir##*/}
     age=$(hours_since "$mtime")
     local before=$reds
-    [ "$age" -le "$max_age" ] || red heavy "the newest heavy nightly run ($dir) is ${age} h old"
+    [ "$age" -le "$max_age" ] || red heavy stale "the newest heavy nightly run ($dir) is ${age} h old"
     if ! grep -q '^Finished ' <<< "$out"; then
-        red heavy "run $dir ended without finishing (service: $active, result $result): killed or out of memory; the steps after the last one below did not run"
+        red heavy unfinished "run $dir ended without finishing (service: $active, result $result): killed or out of memory; the steps after the last one below did not run"
     fi
     local steps
     steps=$(grep -E '^\| [a-z0-9-]+ \| ' <<< "$out" | awk -F' [|] ' '$1 != "| step" && $2 != "ok" { print $1 ": " $2 }' | sed 's/^| //')
     while IFS= read -r line; do
-        [ -n "$line" ] && red heavy "run $dir, step $line"
+        [ -n "$line" ] && red heavy "step:${line%%:*}" "run $dir, step $line"
     done <<< "$steps"
     # The parity steps head each divergence without an entry in scenarios/divergences/ so.
+    local name
     while IFS= read -r line; do
-        [ -n "$line" ] && red heavy "run $dir: unregistered divergence ${line#\#\# }"
+        name=${line#\#\# }
+        [ -n "$line" ] && red heavy "divergence:${name% (unregistered)}" "run $dir: unregistered divergence $name"
     done <<< "$(grep -E '^## .* \(unregistered\)$' <<< "$out")"
     [ "$before" = "$reds" ] && ok heavy "run $dir: every step ok"
 }
 
 # --- 3. Session replays ----------------------------------------------------------------------
-# One line per recording that is not "replays equal": DIV <session> <divergence names...>, or
-# FAIL <session> <verdict>; then the worker service's result.
-replay_probe='
-import glob, json, os, re, subprocess
-def slug(s):
-    s = re.sub(r"_+", "_", "".join(c.lower() if c.isascii() and c.isalnum() else "_" for c in s))
-    return s.strip("_")[:48]
-for p in sorted(glob.glob("/opt/soulshale-work/recordings/state/results/*.json")):
-    try:
-        r = json.load(open(p))
-    except (OSError, ValueError):
-        print("FAIL", os.path.basename(p), "unreadable result file")
-        continue
-    v = (r.get("verdict") or "").replace("\n", " ")
-    if v.startswith("replays equal") or v.startswith("not replayed: only Bedrock"):
-        continue
-    names = sorted({"session_" + slug(x.get("signature") or "") for x in r.get("results", [])
-                    if x.get("result") in ("diverges", "soulshale-error") and x.get("resyncs") == 0})
-    if names:
-        print("DIV", r["session"], *names)
-    else:
-        print("FAIL", r["session"], v[:160])
-res = subprocess.run(["systemctl", "show", "-P", "Result", "soulshale-replay-worker.service"],
-                     capture_output=True, text=True).stdout.strip()
-print("WORKER", res)
-'
 replays() {
     local out registered known
-    out=$(remote "$heavy" "$replay_probe" python3 2>&1) || { red replays "cannot read the replay results: $out"; return; }
+    out=$(probe "$heavy" replays 2>&1) || { red replays unreadable "cannot read the replay results: $out"; return; }
     registered=$(git ls-tree --name-only origin/dev crates/soulshale-test/scenarios/divergences/ |
         sed -n 's#.*/\(.*\)\.toml$#\1#p')
     known=$(git show origin/dev:scripts/testserver/replays-known.txt 2> /dev/null |
         sed -n 's/^\([0-9][0-9_-]*\) .*/\1/p')
     local before=$reds diverging=0 kind session rest name
-    # Unregistered divergence name -> its recordings, one red line per name.
-    local -A unregistered=()
+    # Unregistered divergence name -> its recordings, one red line per name; the same for the
+    # verdicts of failed replays (aborted, rejected by Vanilla).
+    local -A unregistered=() failed=()
     while read -r kind session rest; do
         case $kind in
             DIV)
@@ -164,56 +157,72 @@ replays() {
                 done
                 ;;
             FAIL)
-                grep -qxF "${session##*/}" <<< "$known" ||
-                    red replays "$session: $rest (not in scripts/testserver/replays-known.txt)"
+                grep -qxF "${session##*/}" <<< "$known" || failed[$rest]+=" $session"
                 ;;
             WORKER)
-                [ "$session" = success ] || red replays "the last replay worker run failed ($session)"
+                [ "$session" = success ] || red replays worker "the last replay worker run failed ($session)"
                 ;;
         esac
     done <<< "$out"
-    local sessions
+    local sessions verdict
+    while IFS= read -r verdict; do
+        [ -n "$verdict" ] || continue
+        read -ra sessions <<< "${failed[$verdict]}"
+        red replays "failed:$(tr -c 'A-Za-z\n' _ <<< "${verdict:0:60}" | tr -s _)" \
+            "$verdict: ${#sessions[@]} recording(s) not in scripts/testserver/replays-known.txt: ${sessions[*]}"
+    done <<< "$(printf '%s\n' "${!failed[@]}" | sort)"
     for name in $(printf '%s\n' "${!unregistered[@]}" | sort); do
         read -ra sessions <<< "${unregistered[$name]}"
-        red replays "$name (not in scenarios/divergences/): ${#sessions[@]} recording(s), newest ${sessions[-1]}"
+        red replays "divergence:$name" "$name (not in scenarios/divergences/): ${#sessions[@]} recording(s), newest ${sessions[-1]}"
     done
     [ "$before" = "$reds" ] && ok replays "$diverging diverging recording(s), every divergence registered"
 }
 
 # --- 4. Benchmark series ---------------------------------------------------------------------
-# shellcheck disable=SC2016
-bench_probe='
-state=/var/lib/soulshale-bench-auto
-run=$(readlink -f /opt/soulshale/bench/auto/latest) || exit 3
-echo "${run##*/} $(cat "$state/last-finished" 2> /dev/null || echo 0) $(cut -c1-12 "$state/failed-code" 2> /dev/null)"
-cat "$run/gate.txt" 2> /dev/null
-'
 bench_series() {
     local out id finished unbuildable age
-    out=$(remote "$bench" "$bench_probe" 2>&1) || { red bench "cannot read the benchmark series: $out"; return; }
+    out=$(probe "$bench" bench 2>&1) || { red bench unreadable "cannot read the benchmark series: $out"; return; }
     read -r id finished unbuildable <<< "$(head -n 1 <<< "$out")"
     age=$(hours_since "$finished")
     local before=$reds
-    [ -z "$unbuildable" ] || red bench "dev $unbuildable does not build on the benchmark machine"
-    [ "$age" -le "$bench_age" ] || red bench "no finished benchmark run for ${age} h (newest $id)"
+    [ -z "$unbuildable" ] || red bench "unbuildable:$unbuildable" "dev $unbuildable does not build on the benchmark machine"
+    [ "$age" -le "$bench_age" ] || red bench stale "no finished benchmark run for ${age} h (newest $id)"
     if [ "$(wc -l <<< "$out")" -le 1 ]; then
-        [ "$age" -le 24 ] || red bench "run $id finished ${age} h ago and was never gated (scripts/bench/publish-nightly.sh)"
+        [ "$age" -le 24 ] || red bench ungated "run $id finished ${age} h ago and was never gated (scripts/bench/publish-nightly.sh)"
     elif grep -q 'not normal' <<< "$out" && ! grep -qE '^(published|forced by hand)' <<< "$out"; then
-        red bench "run $id did not pass the publish gate and is not published:"
-        grep -E '^- ' <<< "$out" | sed 's/^/        /'
+        # One red line per gate section and kind of finding (a server that does not speak the
+        # bots' protocol, a spread over the limit, a change outside its band).
+        local -A gate=()
+        local section="" line kind
+        while IFS= read -r line; do
+            case $line in
+                [a-z0-9]*:) [[ $line =~ ^[a-z0-9]+:$ ]] && section="${line%:}/" ;;
+                "- "*)
+                    case $line in
+                        *unsupported*) kind=unsupported ;;
+                        *spread*) kind=spread ;;
+                        *) kind=change ;;
+                    esac
+                    gate["$section$kind"]+="; ${line#- }"
+                    ;;
+            esac
+        done <<< "$out"
+        local k
+        for k in $(printf '%s\n' "${!gate[@]}" | sort); do
+            red bench "gate:$k" "run $id is not published, gate $k: ${gate[$k]#; }"
+        done
     fi
     [ "$before" = "$reds" ] && ok bench "run $id: gate passed, finished ${age} h ago"
 }
 
 # --- 5. Bot arena ----------------------------------------------------------------------------
-arena_probe='find /var/lib/soulbot-arena/findings -type f 2> /dev/null | sort; test -d /var/lib/soulbot-arena'
 bot_arena() {
-    local out
-    out=$(remote "$arena" "$arena_probe" 2>&1) || { red arena "cannot read the arena findings: $out"; return; }
+    local out file
+    out=$(probe "$arena" arena 2>&1) || { red arena unreadable "cannot read the arena findings: $out"; return; }
     if [ -n "$out" ]; then
-        red arena "$(wc -l <<< "$out") finding file(s):"
-        # shellcheck disable=SC2001
-        sed 's/^/        /' <<< "$out"
+        while IFS= read -r file; do
+            red arena "finding:${file#/var/lib/soulbot-arena/findings/}" "finding $file"
+        done <<< "$out"
     else
         ok arena "no findings"
     fi
