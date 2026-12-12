@@ -5,7 +5,7 @@ use super::{
     Digging, LevelReader, PlayContext, Swing, any_block_use, apply_block_state_component,
     dig_events, events_ids, hand_index, held, is_game_master_block, item_use,
 };
-use crate::advancements::trigger::Event;
+use crate::advancements::trigger::{Event, TriggerKind};
 use crate::block::place::{self, PlaceContext};
 use crate::inventory::Drop;
 use crate::item::{self, ItemStack};
@@ -131,7 +131,9 @@ impl Digging {
             ctx.level.placed_by(target, placed);
         }
         if still_there {
-            ctx.trigger(Event::PlacedBlock(target, stack.clone()));
+            ctx.trigger_at(TriggerKind::PLACED_BLOCK, target, |state| {
+                Event::PlacedBlock(target, state, stack.clone())
+            });
         }
         let sound = placed.block().sound();
         // `SolidBucketItem`: its own place sound, the empty bucket stays in the hand.
@@ -258,7 +260,9 @@ impl Digging {
         }
         ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
         self.item_used = true;
-        ctx.trigger(Event::ItemUsedOnBlock(pos, stack.clone()));
+        ctx.trigger_at(TriggerKind::ITEM_USED_ON_BLOCK, pos, |state| {
+            Event::ItemUsedOnBlock(pos, state, stack.clone())
+        });
         any_block_use(ctx, hand, pos, self.use_before);
         Some(true)
     }

@@ -7,7 +7,7 @@ use super::{
     hand_index, has_use_action, held, is_game_master_block, item_use, open_menu, relative,
     use_ender_eye, was_block_placement_attempt, wear, wire,
 };
-use crate::advancements::trigger::Event;
+use crate::advancements::trigger::{Event, TriggerKind};
 use crate::block::place::{self, PlaceContext};
 use crate::inventory::Drop;
 use crate::item::{self, ItemStack};
@@ -205,7 +205,9 @@ impl Digging {
             ) {
                 self.swing_server = result == item_use::Used::SuccessServer;
                 self.item_used = true;
-                ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
+                ctx.trigger_at(TriggerKind::ITEM_USED_ON_BLOCK, pos, |state| {
+                    Event::ItemUsedOnBlock(pos, state, stack)
+                });
                 any_block_use(ctx, hand, pos, self.use_before);
                 return true;
             }
@@ -259,7 +261,9 @@ impl Digging {
             // `ItemStack.useOn` of a successful item interaction.
             ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
             self.item_used = true;
-            ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
+            ctx.trigger_at(TriggerKind::ITEM_USED_ON_BLOCK, pos, |state| {
+                Event::ItemUsedOnBlock(pos, state, stack)
+            });
             any_block_use(ctx, hand, pos, self.use_before);
         } else {
             self.consumable_fallback(ctx, hand, &stack, pos);
@@ -297,7 +301,9 @@ impl Digging {
             // a mob gets tied, else `PASS` and the item is used): the world ties the
             // player's leashed mobs to the fence next.
             self.bind_fence = Some(pos);
-            ctx.trigger(Event::DefaultBlockUse(pos));
+            ctx.trigger_at(TriggerKind::DEFAULT_BLOCK_USE, pos, |state| {
+                Event::DefaultBlockUse(pos, state)
+            });
             any_block_use(ctx, hand, pos, self.use_before);
             self.swing_server = true;
             Some(true)
@@ -330,7 +336,9 @@ impl Digging {
             && let Some(level) = ctx.level.level_mut()
             && crate::block::technical::use_without_item(level, pos, &editor)
         {
-            ctx.trigger(Event::DefaultBlockUse(pos));
+            ctx.trigger_at(TriggerKind::DEFAULT_BLOCK_USE, pos, |state| {
+                Event::DefaultBlockUse(pos, state)
+            });
             any_block_use(ctx, hand, pos, self.use_before);
             return Some(true);
         }
@@ -364,7 +372,9 @@ impl Digging {
             None => None,
         };
         if let Some(result) = result {
-            ctx.trigger(Event::ItemUsedOnBlock(pos, before));
+            ctx.trigger_at(TriggerKind::ITEM_USED_ON_BLOCK, pos, |state| {
+                Event::ItemUsedOnBlock(pos, state, before)
+            });
             any_block_use(ctx, hand, pos, self.use_before);
             self.swing_server = result == crate::block::Interaction::SuccessServer;
             return Some(self.swing_server || result == crate::block::Interaction::Success);
@@ -452,11 +462,15 @@ impl Digging {
                 | crate::block::Interaction::Consume),
             ) = result
             {
-                ctx.trigger(if item_used {
-                    Event::ItemUsedOnBlock(pos, before)
+                if item_used {
+                    ctx.trigger_at(TriggerKind::ITEM_USED_ON_BLOCK, pos, |state| {
+                        Event::ItemUsedOnBlock(pos, state, before)
+                    });
                 } else {
-                    Event::DefaultBlockUse(pos)
-                });
+                    ctx.trigger_at(TriggerKind::DEFAULT_BLOCK_USE, pos, |state| {
+                        Event::DefaultBlockUse(pos, state)
+                    });
+                }
                 any_block_use(ctx, hand, pos, self.use_before);
                 self.swing_server = result == crate::block::Interaction::SuccessServer;
                 return Some(self.swing_server || result == crate::block::Interaction::Success);
@@ -509,7 +523,9 @@ impl Digging {
                     slot.shrink(count);
                 }
             }
-            ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
+            ctx.trigger_at(TriggerKind::ITEM_USED_ON_BLOCK, pos, |state| {
+                Event::ItemUsedOnBlock(pos, state, stack)
+            });
             any_block_use(ctx, hand, pos, self.use_before);
             // `VaultBlock.useItemOn`: `SUCCESS_SERVER`.
             self.swing_server = true;
@@ -538,7 +554,9 @@ impl Digging {
             if ok {
                 ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
                 self.item_used = true;
-                ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
+                ctx.trigger_at(TriggerKind::ITEM_USED_ON_BLOCK, pos, |state| {
+                    Event::ItemUsedOnBlock(pos, state, stack)
+                });
                 any_block_use(ctx, hand, pos, self.use_before);
             }
             return ControlFlow::Break(ok);
@@ -581,7 +599,9 @@ impl Digging {
             }
             ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
             self.item_used = true;
-            ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
+            ctx.trigger_at(TriggerKind::ITEM_USED_ON_BLOCK, pos, |state| {
+                Event::ItemUsedOnBlock(pos, state, stack)
+            });
             any_block_use(ctx, hand, pos, self.use_before);
             return ControlFlow::Break(true);
         }
@@ -617,7 +637,9 @@ impl Digging {
                 // `ITEM_USED_ON_BLOCK` and `ANY_BLOCK_USE`.
                 ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
                 self.item_used = true;
-                ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
+                ctx.trigger_at(TriggerKind::ITEM_USED_ON_BLOCK, pos, |state| {
+                    Event::ItemUsedOnBlock(pos, state, stack)
+                });
                 any_block_use(ctx, hand, pos, self.use_before);
             }
             return ControlFlow::Break(done);
@@ -644,7 +666,9 @@ impl Digging {
             }
             ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
             self.item_used = true;
-            ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
+            ctx.trigger_at(TriggerKind::ITEM_USED_ON_BLOCK, pos, |state| {
+                Event::ItemUsedOnBlock(pos, state, stack)
+            });
             any_block_use(ctx, hand, pos, self.use_before);
             return ControlFlow::Break(true);
         }
@@ -659,7 +683,9 @@ impl Digging {
             self.start_using = Some(hand);
             ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
             self.item_used = true;
-            ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
+            ctx.trigger_at(TriggerKind::ITEM_USED_ON_BLOCK, pos, |state| {
+                Event::ItemUsedOnBlock(pos, state, stack)
+            });
             any_block_use(ctx, hand, pos, self.use_before);
             return ControlFlow::Break(false);
         }
@@ -697,7 +723,9 @@ impl Digging {
         self.start_using = Some(hand);
         ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
         self.item_used = true;
-        ctx.trigger(Event::ItemUsedOnBlock(pos, stack.clone()));
+        ctx.trigger_at(TriggerKind::ITEM_USED_ON_BLOCK, pos, |state| {
+            Event::ItemUsedOnBlock(pos, state, stack.clone())
+        });
         any_block_use(ctx, hand, pos, self.use_before);
     }
 
@@ -780,7 +808,9 @@ impl Digging {
             }
             ctx.award_stat(Stat::of(StatType::Used, stack.item), 1);
             self.item_used = true;
-            ctx.trigger(Event::ItemUsedOnBlock(pos, stack.clone()));
+            ctx.trigger_at(TriggerKind::ITEM_USED_ON_BLOCK, pos, |state| {
+                Event::ItemUsedOnBlock(pos, state, stack.clone())
+            });
         }
         Some(result == Placed::Success)
     }
@@ -930,7 +960,9 @@ impl Digging {
                 Hand::MainHand => ctx.inventory.selected_item().clone(),
                 Hand::OffHand => ctx.inventory.offhand.clone(),
             };
-            ctx.trigger(Event::PlacedBlock(target, stack));
+            ctx.trigger_at(TriggerKind::PLACED_BLOCK, target, |state| {
+                Event::PlacedBlock(target, state, stack)
+            });
         }
         hurt_and_break(ctx, hand, 1);
         true
