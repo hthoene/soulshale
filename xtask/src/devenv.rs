@@ -251,16 +251,21 @@ fn provision(root: &Path, host: &str) -> Result<()> {
     });
     let read =
         |path: &Path| std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()));
-    // The disk guard (#384) is the same file on every host: it goes ahead of the script
-    // as $SOULSHALE_DISK_GUARD_SCRIPT. The one-time migration from the old project name
-    // (#480) runs before it and, from a trap, after it succeeded.
+    // The disk guard (#384), the signal sender and the status probes are the same files on
+    // every host: they go ahead of the script as $SOULSHALE_DISK_GUARD_SCRIPT,
+    // $SOULSHALE_SIGNAL_SCRIPT and $SOULSHALE_STATUS_PROBE_SCRIPT. The one-time migration
+    // from the old project name (#480) runs before it and, from a trap, after it succeeded.
     let migrate = read(&root.join("scripts/testserver/migrate-name.sh"))?;
     let input = format!(
         "SOULSHALE_MIGRATE_SCRIPT=$(cat <<'SOULSHALE_MIGRATE_EOF'\n{migrate}SOULSHALE_MIGRATE_EOF\n)\n\
          bash -c \"$SOULSHALE_MIGRATE_SCRIPT\" migrate before\n\
          trap '[ $? = 0 ] && bash -c \"$SOULSHALE_MIGRATE_SCRIPT\" migrate after' EXIT\n\
-         SOULSHALE_DISK_GUARD_SCRIPT=$(cat <<'SOULSHALE_DISK_GUARD_EOF'\n{}SOULSHALE_DISK_GUARD_EOF\n)\n{}",
+         SOULSHALE_DISK_GUARD_SCRIPT=$(cat <<'SOULSHALE_DISK_GUARD_EOF'\n{}SOULSHALE_DISK_GUARD_EOF\n)\n\
+         SOULSHALE_SIGNAL_SCRIPT=$(cat <<'SOULSHALE_SIGNAL_EOF'\n{}SOULSHALE_SIGNAL_EOF\n)\n\
+         SOULSHALE_STATUS_PROBE_SCRIPT=$(cat <<'SOULSHALE_STATUS_PROBE_EOF'\n{}SOULSHALE_STATUS_PROBE_EOF\n)\n{}",
         read(&root.join("scripts/testserver/disk-guard.sh"))?,
+        read(&root.join("scripts/testserver/signal.sh"))?,
+        read(&root.join("scripts/testserver/status-probe.sh"))?,
         read(&script)?
     );
     let bench = is_bench(host);
@@ -296,6 +301,7 @@ fn provision(root: &Path, host: &str) -> Result<()> {
         .arg(format!("SOULSHALE_TESTSERVER_ROLE={role}"))
         .args(vanilla_pin(root)?)
         .args(recordings)
+        .args(status_reader(host))
         .args(bench.then(|| {
             let on = if host == NIGHTLY_BENCH_HOST {
                 "on"
@@ -318,6 +324,71 @@ fn provision(root: &Path, host: &str) -> Result<()> {
         Ok(())
     } else {
         Err(format!("{cmd:?} failed: {status}"))
+    }
+}
+
+/// `hostname:port` of an SSH host and the host it jumps through, from the local SSH
+/// configuration (`ssh -G`).
+fn ssh_address(host: &str) -> (Option<String>, Option<String>) {
+    let config = ssh_output(&["-G", host]);
+    let value = |key: &str| {
+        config.lines().find_map(|l| {
+            l.strip_prefix(key)
+                .and_then(|v| v.strip_prefix(' '))
+                .map(str::to_owned)
+        })
+    };
+    let address = value("hostname")
+        .zip(value("port"))
+        .map(|(name, port)| format!("{name}:{port}"));
+    let jump = value("proxyjump")
+        .filter(|j| j != "none")
+        .map(|j| j.rsplit('@').next().unwrap_or_default().to_owned());
+    (address, jump)
+}
+
+/// The daily status report of the test server (soulshale-status-report) reads the heavy
+/// nightly, the session replays and the benchmark series with a key of its own that may only
+/// run `soulshale-status-probe` there: the test server learns the machines' addresses, the
+/// machines learn its key (the benchmark server in front of the mini-PC's tunnel: as a jump
+/// that may only forward to the tunnel).
+fn status_reader(host: &str) -> Vec<String> {
+    let quoted = |var: &str, value: &str| {
+        (!value.is_empty() && !value.contains('\'')).then(|| format!("{var}='{value}'"))
+    };
+    let (bench, jump) = ssh_address(NIGHTLY_BENCH_HOST);
+    if host == DEFAULT_HOST {
+        let jump = jump.and_then(|j| ssh_address(&j).0);
+        return [
+            ("SOULSHALE_STATUS_HEAVY_ADDR", ssh_address(HEAVY_HOST).0),
+            ("SOULSHALE_STATUS_BENCH_ADDR", bench),
+            ("SOULSHALE_STATUS_JUMP_ADDR", jump),
+        ]
+        .into_iter()
+        .filter_map(|(var, value)| quoted(var, &value?))
+        .collect();
+    }
+    let key = ssh_output(&[
+        DEFAULT_HOST,
+        "cat /var/lib/soulshale-status/.ssh/id_ed25519.pub",
+    ]);
+    let key = key.trim();
+    if !key.starts_with("ssh-") {
+        return Vec::new();
+    }
+    if host == HEAVY_HOST || host == NIGHTLY_BENCH_HOST {
+        return quoted("SOULSHALE_STATUS_READER", key).into_iter().collect();
+    }
+    let is_jump = jump.is_some_and(|j| ssh_address(&j).0 == ssh_address(host).0);
+    match (is_jump, bench) {
+        (true, Some(bench)) => [
+            quoted("SOULSHALE_STATUS_JUMP_KEY", key),
+            quoted("SOULSHALE_STATUS_JUMP_TO", &bench),
+        ]
+        .into_iter()
+        .flatten()
+        .collect(),
+        _ => Vec::new(),
     }
 }
 

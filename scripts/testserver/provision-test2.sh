@@ -781,6 +781,31 @@ fi
 systemctl daemon-reload
 systemctl enable --now soulshale-nightly.timer > /dev/null
 systemctl enable --now soulshale-replay-worker.timer > /dev/null
+echo "== status probes (soulshale-status-probe, soulshale-signal)"
+# The daily status report of soulshale-test (soulshale-status-report) reads the heavy nightly and
+# the session replays here with soulshale-status-probe (scripts/testserver/status-probe.sh); its
+# key ($SOULSHALE_STATUS_READER, fetched from soulshale-test by `cargo xtask testserver
+# provision`) may run that probe and nothing else. soulshale-signal (scripts/testserver/signal.sh)
+# sends nothing here unless /etc/soulshale/signal.env exists.
+for tool in signal:SOULSHALE_SIGNAL_SCRIPT status-probe:SOULSHALE_STATUS_PROBE_SCRIPT; do
+    var=${tool#*:}
+    if [ -n "${!var:-}" ]; then
+        printf '%s\n' "${!var}" | write_if_changed "/usr/local/bin/soulshale-${tool%%:*}" 755
+    else
+        echo "no $var (run cargo xtask testserver provision): soulshale-${tool%%:*} unchanged"
+    fi
+done
+if [ -n "${SOULSHALE_STATUS_READER:-}" ]; then
+    reader="restrict,command=\"/usr/local/bin/soulshale-status-probe\" $SOULSHALE_STATUS_READER"
+    install -d -m 700 /root/.ssh
+    touch /root/.ssh/authorized_keys
+    if ! grep -qxF "$reader" /root/.ssh/authorized_keys; then
+        sed -i '/ soulshale-status$/d' /root/.ssh/authorized_keys
+        echo "$reader" >> /root/.ssh/authorized_keys
+        echo "updated /root/.ssh/authorized_keys (status reader)"
+    fi
+fi
+
 echo "== done"
 systemctl --no-pager list-timers soulshale-nightly.timer | head -n 2
 df -h / | tail -n 1
