@@ -601,8 +601,21 @@ pub fn move_other(
     let below = vertical && wanted.y < 0.0;
     let x_collision = !java_equal(wanted.x, moved.x);
     let z_collision = !java_equal(wanted.z, moved.z);
+    // `movedVertically || isLocalInstanceAuthoritative()`: the server sets the ground state
+    // (and `verticalCollisionBelow`, which the movement packets of a player read) of a player
+    // only on a move with a vertical part.
+    let player = ents.player(id).is_some();
+    let sets_ground = !player || wanted.y.abs() > 0.0;
+    if player
+        && sets_ground
+        && let Some(p) = ents.player_mut(id)
+    {
+        p.connection.movement.floating.player_below = below;
+    }
     if let Some(mut entity) = ents.store.get_mut(id) {
-        entity.set_flags(EntityFlags::ON_GROUND, below);
+        if sets_ground {
+            entity.set_flags(EntityFlags::ON_GROUND, below);
+        }
         if vertical && wanted.y != 0.0 || x_collision || z_collision {
             let mut v = entity.as_ref().velocity();
             if x_collision {

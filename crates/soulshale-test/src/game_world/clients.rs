@@ -134,6 +134,7 @@ impl GameWorld {
             sleeping: false,
             fail_move: None,
             solids: None,
+            resend_block: None,
         };
         let ids: Vec<EntityId> = self.clients.iter().map(|c| c.id).collect();
         let mut players = self.level.entities.lend_players();

@@ -87,6 +87,7 @@ fn ctx<'a>(rules: &'a MovementRules, blocks: &'a World) -> MoveContext<'a> {
         sleeping: false,
         fail_move: None,
         solids: None,
+        resend_block: None,
     }
 }
 
