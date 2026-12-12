@@ -50,7 +50,7 @@ pub fn lift_player(
 fn travel_fall_flying(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mut Env<'_>) {
     if player.survival.last_climbable.is_some() {
         travel_in_air(entity, player, env);
-        if crate::elytra::may_stop_gliding(entity, env) {
+        if crate::elytra::may_stop_gliding(entity, player, env) {
             entity.set_flags(EntityFlags::FALL_FLYING, false);
             entity.mark_data_dirty();
         }

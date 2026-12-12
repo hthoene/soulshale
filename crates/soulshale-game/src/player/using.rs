@@ -759,16 +759,15 @@ fn consume(
         .player(player)
         .is_some_and(|p| p.game_mode == GameMode::Creative);
     emit(ents, env, player, c, 16);
-    let me = ents.store.get(player).map_or(0, |e| e.uuid());
     if let Some(p) = ents.player_mut(player) {
         p.stats.award(
             crate::stats::Stat::of(crate::stats::StatType::Used, stack.item),
             1,
         );
-        // As Paper: the statistic's event before the food's.
-        if env.hooks.wants(event::PLAYER_STATISTIC) {
-            p.stats.fire_new(env.hooks, me);
-        }
+    }
+    // As Paper: the statistic's event before the food's.
+    crate::gameplay_events::fire_player_stats(env.hook_world.level, ents, player);
+    if let Some(p) = ents.player_mut(player) {
         p.advancements.trigger_item(
             crate::advancements::trigger::TriggerKind::CONSUME_ITEM,
             stack,

@@ -141,7 +141,7 @@ fn water_splash(entity: &EntityMut<'_>, player: &mut PlayerData, env: &mut Env<'
 /// The portal blocks the player touched on its way this tick (`entityInside` of nether and
 /// End portals and gateways). Returns whether the end credits start.
 pub(super) fn enter_portals(
-    entity: &EntityMut<'_>,
+    entity: &mut EntityMut<'_>,
     player: &mut PlayerData,
     env: &mut Env<'_>,
 ) -> bool {
@@ -154,7 +154,17 @@ pub(super) fn enter_portals(
     }
     let mut portals = blocks::inside_portals(env.blocks, swept);
     let (uuid, at) = (entity.as_ref().uuid(), entity.as_ref().pos());
-    crate::portal::entered(env.hooks, env.hook_world, uuid, at, &mut portals);
+    // The world lent with the events ([`event_world`]).
+    let inside = crate::gameplay_actions::kind_of(crate::gameplay_actions::action::INSIDE_BLOCK);
+    if env.hooks.wants(inside)
+        || env
+            .hooks
+            .wants(soulshale_abi::events::event::ENTITY_PORTAL_ENTER)
+    {
+        event_world(env, entity, player, |hooks, world| {
+            crate::portal::entered(hooks, world, uuid, at, &mut portals);
+        });
+    }
     let portal = &mut player.survival.portal;
     if let Some(pos) = portals.nether {
         portal.set_inside(PortalKind::Nether, pos);
@@ -376,13 +386,7 @@ fn apply_step(
     }
     if let Some(snow) = step.melt_snow
         && player.survival.fire_ticks > 0
-        && crate::hook_events::change_block(
-            env.hooks,
-            env.hook_world,
-            (entity.as_ref().uuid(), "minecraft:player"),
-            snow,
-            soulshale_data::block::BlockState::AIR,
-        )
+        && melt_snow_allowed(entity, player, env, snow)
     {
         // A burning player melts the powder snow (`runBefore(EXTINGUISH)`).
         player
@@ -394,6 +398,24 @@ fn apply_step(
         let s = &mut player.survival;
         s.fire_ticks = s.fire_ticks.min(0);
     }
+}
+
+/// Bukkit's `EntityChangeBlockEvent` of a burning player melting the powder snow at `snow`
+/// (the world lent with it, [`event_world`]): whether it melts.
+fn melt_snow_allowed(
+    entity: &mut EntityMut<'_>,
+    player: &mut PlayerData,
+    env: &mut Env<'_>,
+    snow: BlockPos,
+) -> bool {
+    if !crate::hook_events::wants_change_block(env.hooks) {
+        return true;
+    }
+    let uuid = entity.as_ref().uuid();
+    event_world(env, entity, player, |hooks, world| {
+        let air = soulshale_data::block::BlockState::AIR;
+        crate::hook_events::change_block(hooks, world, (uuid, "minecraft:player"), snow, air)
+    })
 }
 
 /// `Entity.applyEffectsFromBlocks` at the player's position: the floor it stands on (magma),
@@ -438,16 +460,27 @@ pub(super) fn apply_block_effects(
         }
     };
     let fast_fall = player.survival.fall_distance > 2.5;
+    let (access, facts) = (env.blocks, env.facts);
     let ahead = env
         .inside_ahead
         .get(part)
         .and_then(|p| p.get(row))
-        .and_then(|a| a.get(env.blocks, dims, fast_fall, &path));
-    let uuid = entity.as_ref().uuid();
-    let veto =
-        crate::gameplay_actions::inside_veto(env.hooks, env.hook_world, uuid, "minecraft:player");
+        .and_then(|a| a.get(access, dims, fast_fall, &path));
     let way = (dims, fast_fall);
-    let inside = blocks::inside_walk(env.blocks, env.facts, way, &path, ahead, veto, each);
+    let inside_block =
+        crate::gameplay_actions::kind_of(crate::gameplay_actions::action::INSIDE_BLOCK);
+    let inside = if env.hooks.wants(inside_block) {
+        // Paper's `EntityInsideBlockEvent` per cell, the world lent once for the whole walk
+        // ([`event_world`]).
+        let uuid = entity.as_ref().uuid();
+        event_world(env, entity, player, |hooks, world| {
+            let veto = crate::gameplay_actions::inside_veto(hooks, world, uuid, "minecraft:player");
+            blocks::inside_walk(access, facts, way, &path, ahead, veto, each)
+        })
+    } else {
+        let veto: Option<fn(&crate::survival::inside::Cell) -> bool> = None;
+        blocks::inside_walk(access, facts, way, &path, ahead, veto, each)
+    };
     // `BubbleColumnBlock.entityInside` of a player that does not fly: the particles at the
     // top of the column (the drag is the client's), the fall distance reset inside it.
     if !player.survival.flying {

@@ -2,7 +2,9 @@
 //! (a mob's hit with knockback, velocity and armour durability, an effect, a lightning strike
 //! with burning, the death and its drops), with a plugin listening to that kind alone, finds
 //! the player with its position, health and inventory where its world is lent
-//! ([`super::lend_player`]); none answers `WRONG_OWNER`.
+//! ([`super::lend_player`]); none answers `WRONG_OWNER`. So do the events of a ticking
+//! player's own path (air, swimming, gliding, jumps, statistics, portals, the blocks it is
+//! inside) and of an effect added outside its tick.
 
 use std::sync::{Arc, Mutex};
 
@@ -180,16 +182,107 @@ fn every_damage_path_event_reads_the_hurt_player() {
         );
     }
     for &kind in &fired {
-        // Statistic events read no world anywhere yet (not a lend of the hurt).
-        if kind == event::PLAYER_STATISTIC {
-            continue;
-        }
         let seen = damage_path(Some(kind));
         assert!(!seen.is_empty(), "kind {kind:#x} alone fired nothing");
         let blind: Vec<_> = seen.iter().filter(|(_, readable)| !readable).collect();
         assert!(
             blind.is_empty(),
             "events of kind {kind:#x} without the hurt player: {blind:?}"
+        );
+    }
+}
+
+/// A ticking player's own events with a plugin listening to `kind` (`None`: every kind): an
+/// air change, a swim and a glide toggle, a jump with its statistic, a nether portal it stands
+/// in (the inside and enter events), then a beacon's effect from outside its tick. The events
+/// seen, with whether the player was readable.
+fn tick_path(kind: Option<u32>) -> Vec<(u32, bool)> {
+    use soulshale_world::entity::EntityFlags;
+    let mut level = crate::level::tests::flat_level();
+    let id = crate::block::spawner_tests::add_player(&mut level, AT, GameMode::Survival);
+    let portal = soulshale_base::BlockPos::new(0, -60, 0);
+    let state = soulshale_data::block::ids::NETHER_PORTAL.default_state();
+    assert!(level.set_block(portal, state, crate::level::update::KNOWN_SHAPE));
+    let uuid = level.entities.store.get(id).map(|e| e.uuid()).unwrap();
+    if let Some(p) = level.entities.player_mut(id) {
+        p.profile.name = NAME.to_owned();
+        p.connection.movement.mark_client_loaded();
+    }
+    let hooks = Arc::new(Witness {
+        kind,
+        player: uuid,
+        seen: Mutex::new(Vec::new()),
+    });
+    level.set_hooks(hooks.clone());
+    crate::level::mob_env::with_mob_env(&mut level, |level, ents, env, _cx| {
+        env.types = types();
+        let mut spares = None;
+        super::lend_player(
+            Some(level),
+            ents,
+            env,
+            &mut spares,
+            id,
+            |entity, data, env| {
+                let air = data.survival.air - 1;
+                super::super::set_air(entity, data, env, air);
+                data.survival.fluids.water_height = 1.0;
+                data.survival.fluids.eye_in_water = true;
+                entity.set_flags(EntityFlags::SPRINTING, true);
+                super::super::body::update_swimming(entity, data, env);
+                entity.set_flags(EntityFlags::FALL_FLYING, true);
+                crate::elytra::update_fall_flying(entity, data, env);
+                let jump = crate::survival::player::MoveRecord {
+                    from: AT,
+                    to: AT + Vec3::new(0.0, 0.42, 0.0),
+                    was_on_ground: true,
+                    on_ground: false,
+                    moved_upwards: true,
+                    accepted: true,
+                    sprinting: false,
+                    y_rot: 0.0,
+                    collision: None,
+                };
+                super::super::moves::on_move(entity, data, env, jump);
+                super::fire_stats(entity, data, env);
+                super::super::surroundings::enter_portals(entity, data, env);
+            },
+        );
+        let speed = crate::effect::EffectInstance::new(crate::effect::MobEffect::SPEED, 100, 0);
+        crate::effect::living::add_to_player(ents, id, speed);
+    });
+    std::mem::take(&mut *hooks.seen.lock().unwrap())
+}
+
+/// Every kind a ticking player's own path fires, then each of them with a plugin listening to
+/// it alone (the world is lent per kind, [`super::lends`]): no event misses the player.
+#[test]
+fn every_tick_path_event_reads_the_ticking_player() {
+    use crate::gameplay_actions::{action, kind_of};
+    let mut fired: Vec<u32> = tick_path(None).iter().map(|(k, _)| *k).collect();
+    fired.sort_unstable();
+    fired.dedup();
+    for kind in [
+        event::ENTITY_AIR_CHANGE,
+        event::ENTITY_TOGGLE,
+        event::PLAYER_STATISTIC,
+        event::ENTITY_PORTAL_ENTER,
+        event::ENTITY_POTION_EFFECT,
+        kind_of(action::PLAYER_JUMP),
+        kind_of(action::INSIDE_BLOCK),
+    ] {
+        assert!(
+            fired.contains(&kind),
+            "no event of kind {kind:#x}: {fired:#x?}"
+        );
+    }
+    for &kind in &fired {
+        let seen = tick_path(Some(kind));
+        assert!(!seen.is_empty(), "kind {kind:#x} alone fired nothing");
+        let blind: Vec<_> = seen.iter().filter(|(_, readable)| !readable).collect();
+        assert!(
+            blind.is_empty(),
+            "events of kind {kind:#x} without the ticking player: {blind:?}"
         );
     }
 }

@@ -793,11 +793,11 @@ fn handle_drops(
                     player.stats.award(Stat::of(StatType::Dropped, item), count);
                     player.stats.award(custom::DROP, 1);
                     // As Paper: the statistic events right after the drop's.
-                    if soulshale_game::hooks::GameHooks::wants(
-                        hooks,
-                        soulshale_abi::events::event::PLAYER_STATISTIC,
-                    ) {
-                        player.stats.fire_new(hooks, player_uuid);
+                    if let Some(mut events) = player.stats.prepare_new(hooks) {
+                        let world = soulshale_game::hooks::HookWorld::of(level.level)
+                            .with_player(player_uuid, &player.inventory);
+                        events.fire(hooks, world, player_uuid);
+                        player.stats.apply_new(events);
                     }
                     continue;
                 }

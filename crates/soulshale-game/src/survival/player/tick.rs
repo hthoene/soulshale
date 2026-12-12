@@ -115,7 +115,11 @@ pub fn do_tick_base(
     };
     if let Some((kind, entry)) = player.survival.portal.handle(can_use_portal, portal_delay) {
         let (uuid, at) = (entity.as_ref().uuid(), entity.as_ref().pos());
-        if crate::portal::ready(env.hooks, env.hook_world, uuid, kind, entry, at) {
+        // The world lent with the event ([`event_world`]).
+        let slot = soulshale_abi::events::event::ENTITY_PORTAL_READY;
+        if event_world_if(env, entity, player, slot, true, |hooks, world| {
+            crate::portal::ready(hooks, world, uuid, kind, entry, at)
+        }) {
             return Break(TickResult::Portal(kind, entry));
         }
     }
@@ -191,9 +195,9 @@ pub fn base_tick_after_portal(
         if eye_in_water {
             if !abilities.invulnerable && !player.survival.effects.has_water_breathing() {
                 let air = air::decrease(player, player.survival.air);
-                set_air(entity, &mut player.survival, env, air);
+                set_air(entity, player, env, air);
                 if player.survival.air <= -20 {
-                    set_air(entity, &mut player.survival, env, 0);
+                    set_air(entity, player, env, 0);
                     env.out.push(Effect::Tracking {
                         entity: id,
                         with_self: true,
@@ -207,11 +211,11 @@ pub fn base_tick_after_portal(
                 }
             } else if player.survival.air < max_air && player.survival.effects.refills_air() {
                 let air = (player.survival.air + 4).min(max_air);
-                set_air(entity, &mut player.survival, env, air);
+                set_air(entity, player, env, air);
             }
         } else if player.survival.air < max_air {
             let air = (player.survival.air + 4).min(max_air);
-            set_air(entity, &mut player.survival, env, air);
+            set_air(entity, player, env, air);
         }
         // `EnchantmentHelper.tickEffects` and `onChangedBlock` (Frost Walker, Soul Speed).
         if crate::enchant::location::base_tick(entity, player, env) {
