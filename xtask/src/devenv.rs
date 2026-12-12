@@ -17,6 +17,10 @@ const BENCH_HOST: &str = "soulshale-bench";
 /// SSH host of the user's benchmark mini-PC (#437, LXC container behind a reverse SSH tunnel):
 /// the same role `bench`.
 const MINIPC_HOST: &str = "soulshale-minipc";
+/// SSH host of the A/B machine (#1105, a VM with dedicated cores): the role `bench` without the
+/// hardening, its SSH settings and firewall stay as its owner set them. Only for before/after
+/// comparisons (`cargo xtask ab`); the nightly series stays on [`NIGHTLY_BENCH_HOST`].
+pub(crate) const AB_HOST: &str = "soulshale-bench2";
 /// The benchmark machine whose soulshale-bench-auto timer runs the nightly series (#437); on the
 /// other one it stays off.
 const NIGHTLY_BENCH_HOST: &str = MINIPC_HOST;
@@ -157,7 +161,7 @@ pub fn testserver(root: &Path, args: &[&str]) -> Result<()> {
     };
     match args {
         ["provision"] => provision(root, &host),
-        ["status"] if host == BENCH_HOST || host == MINIPC_HOST => ssh(
+        ["status"] if is_bench(&host) => ssh(
             &host,
             "systemctl --no-pager --all list-units 'soulshale@*' '*-loadtest.service'; echo; \
              ss -ltnp | grep -E ':30[0-9]{3} ' || true; echo; \
@@ -259,7 +263,7 @@ fn provision(root: &Path, host: &str) -> Result<()> {
         read(&root.join("scripts/testserver/disk-guard.sh"))?,
         read(&script)?
     );
-    let bench = host == BENCH_HOST || host == MINIPC_HOST;
+    let bench = is_bench(host);
     let role = if bench { "bench" } else { "test" };
     // The nightly session replay on soulshale-test2 copies the recordings of
     // soulshale-test with its own key, read-only (#257): test2 learns the address of
@@ -300,6 +304,7 @@ fn provision(root: &Path, host: &str) -> Result<()> {
             };
             format!("SOULSHALE_BENCH_AUTO={on}")
         }))
+        .args((host == AB_HOST).then_some("SOULSHALE_BENCH_HARDENING=off"))
         .args(["bash", "-s"])
         .stdin(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("{cmd:?}: {e}"))?;
@@ -314,6 +319,11 @@ fn provision(root: &Path, host: &str) -> Result<()> {
     } else {
         Err(format!("{cmd:?} failed: {status}"))
     }
+}
+
+/// Whether `host` is one of the benchmark machines (role `bench` of provision.sh).
+fn is_bench(host: &str) -> bool {
+    [BENCH_HOST, MINIPC_HOST, AB_HOST].contains(&host)
 }
 
 /// An incident id as `soulshale-incidents` writes it (`20261125-102719-30001-crash`).

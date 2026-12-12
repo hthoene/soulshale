@@ -664,7 +664,11 @@ fn deploy_or_restart(target: Target, o: &Options, host: &str, bin_dir: &Path) ->
 
 /// The test server's benchmark lock: `xtask loadtest` and `xtask bench` restart the benchmark
 /// instances (30900, 30901), so only one run may use them at a time. Held while this lives.
-pub(crate) struct Lock(Child);
+pub(crate) struct Lock(Option<Child>);
+
+/// Names the host whose benchmark lock a calling `xtask ab` already holds for this run: the
+/// run measures there without taking it again (it would wait for itself).
+pub(crate) const LOCK_HELD: &str = "SOULSHALE_BENCH_LOCK_HELD";
 
 impl Lock {
     /// Waits for the lock; `owner` is shown to runs that wait for it.
@@ -675,6 +679,9 @@ impl Lock {
     /// Waits for a lock of the same protocol taken by the remote command `lock` (for example
     /// `soulshale-lock` on soulshale-test2).
     pub(crate) fn take_with(host: &str, lock: &str, owner: &str) -> Result<Self> {
+        if std::env::var(LOCK_HELD).is_ok_and(|h| h == host) {
+            return Ok(Self(None));
+        }
         let mut child = Command::new("ssh")
             .args([host, &format!("{lock} '{}'", owner.replace('\'', ""))])
             .stdin(Stdio::piped())
@@ -686,7 +693,7 @@ impl Lock {
             if let Some(holder) = line.strip_prefix("busy") {
                 println!("waiting for the lock on {host} (held by{holder})");
             } else if line == "locked" {
-                return Ok(Self(child));
+                return Ok(Self(Some(child)));
             }
         }
         let _ = child.kill();
@@ -697,9 +704,10 @@ impl Lock {
 
 impl Drop for Lock {
     fn drop(&mut self) {
-        drop(self.0.stdin.take());
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let Some(child) = &mut self.0 else { return };
+        drop(child.stdin.take());
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }
 

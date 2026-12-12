@@ -61,6 +61,7 @@
     reason = "developer tooling: measurements, statistics and charts are approximate numbers by nature"
 )]
 
+mod ab;
 mod affected;
 mod bench;
 mod callgrind;
@@ -375,7 +376,7 @@ pub const USAGE: &str = "usage:
                        [--movement <movement>] [--hold <s>] [--settle <s>]
                        [--join-rate <per s>] [--chat <s>]
                        [--view-distance <n>] [--release] [--no-deploy] [--no-gate]
-                       [--limits 4c8g|10c8g|1c1g] [--rule <key>=<value>]...
+                       [--limits 4c8g|10c8g|3c6g|1c1g] [--rule <key>=<value>]...
                        [--fresh-players] [--fresh-world] [--binary <file>]
                        [--plugin <dir> [--plugin-set <toml line>]...]...
       Scaling benchmark: tools/loadbot bots against soulshale@30901 (deployed from this
@@ -466,6 +467,21 @@ pub const USAGE: &str = "usage:
       their median, up to 2 more runs follow, and a result whose runs still differ that much is
       marked unreliable like an overloaded one. Comparisons use the median of the last 3
       reliable runs as their base.
+  cargo xtask ab <A> <B> [--rounds <n>] [--host <host>] -- loadtest <args> | bench <scenario>... <args>
+      Before/after comparison of two server builds on the A/B machine soulshale-bench2
+      (--host overrides it; the nightly series stays on the mini-PC). <A> and <B> are git
+      revisions (built with release-fast in the worktree target/ab/tree, cached per commit in
+      target/ab/bin) or server binaries. Takes the machine's benchmark lock once for the whole
+      pair (others queue), then runs the given `loadtest` or `bench` command --rounds times
+      (default 2) per side in turns, A B then B A, with the side's binary (loadtest --binary,
+      without its history gate; bench --no-deploy after deploying it; not pregen, proxy, all,
+      --publish, --repeat) under the hardware profile 3c6g unless the command sets --limits
+      (the A/B machine has four cores: three for the server, the fourth for the bots). Prints and writes target/ab/<time>/summary.md: the machine's CPU
+      model, kernel, governor and virtualisation, then per metric (loadtest: MSPT p50/p95 and
+      chunks/s per step; bench: each headline; steal per run) the values of every run, the
+      medians, B against A and the spread of each side. Fails when the CPU model changed
+      during the pair; numbers of different days only compare on the same CPU model.
+      E.g. cargo xtask ab origin/dev HEAD -- loadtest --steps 100,500 --fresh-world
   cargo xtask bench publish <time|latest|results.json>
       Publishes a finished run like --publish: a local results.json or the suite directory
       /opt/soulshale/bench/suite/<time>/ on the test server (latest: the newest).
@@ -627,6 +643,7 @@ fn main() -> ExitCode {
         ["loadtest", "weak", rest @ ..] => weak::run(&repo_root(), rest),
         ["loadtest", rest @ ..] => loadtest::run(&repo_root(), rest),
         ["bench", rest @ ..] => bench::run(&repo_root(), rest),
+        ["ab", rest @ ..] => ab::run(&repo_root(), rest),
         ["lints", rest @ ..] => lints::run(&repo_root(), rest),
         ["affected", rest @ ..] => affected::run(&repo_root(), rest),
         ["unsafe-count"] => unsafe_count::check(&repo_root()),

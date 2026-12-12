@@ -68,8 +68,14 @@
 # without a public address, reached by a reverse SSH tunnel): in a container the firewall is
 # left to the host. SOULSHALE_BENCH_AUTO=off (set by xtask per host) installs soulshale-bench-auto
 # but keeps its timer off: the nightly series runs on one benchmark machine only.
+# And the A/B machine soulshale-bench2 (#1105, a VM with dedicated cores and a public address,
+# only for before/after comparisons): SOULSHALE_BENCH_HARDENING=off (set by xtask for that host)
+# leaves its SSH settings and firewall exactly as they are, the machine's owner manages them.
+# On every bench machine the periodic timers (package updates, log rotation, trim, scrub) and the
+# package update services give way to every benchmark (`soulshale-bench yield`).
 set -euo pipefail
 role=${SOULSHALE_TESTSERVER_ROLE:-test}
+hardening=${SOULSHALE_BENCH_HARDENING:-on}
 case $role in
     test | bench) ;;
     *) echo "unknown role $role (test, bench)" >&2; exit 2 ;;
@@ -146,7 +152,13 @@ if [ ${#missing[@]} -gt 0 ]; then
     apt-get install -y -q "${missing[@]}"
 fi
 
-if [ "$role" = bench ]; then
+if [ "$role" = bench ] && [ "$hardening" = off ]; then
+    echo "== security upgrades (SSH settings and firewall left to the machine's owner)"
+    if ! dpkg -s unattended-upgrades > /dev/null 2>&1; then
+        apt-get update -q
+        apt-get install -y -q unattended-upgrades
+    fi
+elif [ "$role" = bench ]; then
     echo "== hardening (public address: firewall, SSH keys only, security upgrades)"
     missing=()
     for pkg in ufw unattended-upgrades; do
@@ -169,7 +181,7 @@ EOF
     systemctl reload ssh
 fi
 # A container (the mini-PC) has no address of its own on the internet: its host owns the firewall.
-if [ "$role" = bench ] && ! systemd-detect-virt -c -q; then
+if [ "$role" = bench ] && [ "$hardening" = on ] && ! systemd-detect-virt -c -q; then
     ufw default deny incoming > /dev/null
     ufw default allow outgoing > /dev/null
     ufw allow 22/tcp > /dev/null
@@ -203,6 +215,17 @@ EOF
         fi
     done
     systemctl daemon-reload
+    # Periodic work that would wake up during a run stops for the run and catches up after it
+    # (`soulshale-bench yield` and `resume`): only units this machine has.
+    install -d /etc/soulshale-bench.yield.d
+    quiet=()
+    for unit in apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service \
+        logrotate.timer man-db.timer fstrim.timer e2scrub_all.timer dpkg-db-backup.timer \
+        systemd-tmpfiles-clean.timer; do
+        [ "$(systemctl show -P LoadState "$unit" 2> /dev/null)" = loaded ] && quiet+=("$unit")
+    done
+    printf '%s\n' "# Installed by scripts/testserver/provision.sh (role bench)." "${quiet[@]}" \
+        | write_if_changed /etc/soulshale-bench.yield.d/periodic
 fi
 
 # Docker engine with buildx: `cargo xtask docker` builds the image here over SSH.
@@ -1096,7 +1119,8 @@ write_if_changed /usr/local/bin/soulshale-bench 755 <<'EOF'
 #                                  when it does not stop; starts it again afterwards (`resume`)
 #   yield                          stops the units listed in /etc/soulshale-bench.yield (one per
 #                                  line: background work such as a Vanilla comparison worker that
-#                                  must not run during a benchmark); fails when one stays active
+#                                  must not run during a benchmark) and /etc/soulshale-bench.yield.d/*
+#                                  (periodic timers, from provision.sh); fails when one stays active
 #   resume                         starts them again when the lock is free and no run of the
 #                                  benchmark series is under way (soulshale-bench-resume.timer
 #                                  every 10 minutes, and after every lock and series tick)
@@ -1124,7 +1148,10 @@ shift
 target=${1:-}
 
 # The units that give way to every benchmark (`yield`, `resume`).
-yield_units() { grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' /etc/soulshale-bench.yield 2> /dev/null || true; }
+yield_units() {
+    cat /etc/soulshale-bench.yield /etc/soulshale-bench.yield.d/* 2> /dev/null \
+        | grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' || true
+}
 unit_of() {
     case $1 in
         soulshale) echo soulshale@30901.service ;;
@@ -1278,7 +1305,8 @@ print(json.dumps({"sent": sent, "failed": len(errors), "errors": errors[:5]}))
 # the siblings stay idle, the bots get every thread of the cores after the first four (the 4c8g
 # profile; all CPUs when there are none); so server and bots never share a physical core.
 # Without SMT (one CPU per core, soulshale-bench): the first n CPUs, the bots those after the
-# first four.
+# first four. A machine with only four cores (soulshale-bench2) gives the bots the CPUs the last
+# `limit` left free (3c6g: the fourth core), all CPUs when it left none.
 cpu_layout() {
     python3 -c '
 import sys
@@ -1295,7 +1323,14 @@ for c in cpus:
     cores.setdefault(key, []).append(c)
 cores = list(cores.values())
 if sys.argv[1] == "bots":
-    print(",".join(str(c) for core in cores[4:] for c in core) or ",".join(map(str, cpus)))
+    spare = [c for core in cores[4:] for c in core]
+    if not spare:
+        try:
+            server = {int(c) for c in open("/run/soulshale-bench.server-cpus").read().split(",")}
+        except (OSError, ValueError):
+            server = set()
+        spare = [c for c in cpus if c not in server]
+    print(",".join(map(str, spare or cpus)))
 else:
     n = int(sys.argv[2])
     if len(cpus) < n:
@@ -1312,8 +1347,9 @@ hw_profile() {
     case $1 in
         4c8g) n=4 mib=8192 ;;
         10c8g) n=10 mib=8192 ;;
+        3c6g) n=3 mib=6144 ;;
         1c1g) n=1 mib=1024 ;;
-        *) echo "unknown hardware profile $1 (4c8g, 10c8g, 1c1g)" >&2; exit 2 ;;
+        *) echo "unknown hardware profile $1 (4c8g, 10c8g, 3c6g, 1c1g)" >&2; exit 2 ;;
     esac
     cpus=$(cpu_layout server "$n")
     quota=$((n * 100))
@@ -1442,6 +1478,7 @@ print(json.dumps({"version": v.get("name"), "protocol": v.get("protocol")}))
         hw_profile "${2:?profile}"
         printf '[Service]\nAllowedCPUs=%s\nCPUQuota=%s%%\nMemoryMax=%sM\nMemorySwapMax=0\n' \
             "$cpus" "$quota" "$mib" > "$dropin"
+        echo "$cpus" > /run/soulshale-bench.server-cpus
         systemctl daemon-reload
         echo "$profile_json"
         ;;
@@ -1467,6 +1504,12 @@ for node in os.listdir("/sys/devices/system/node"):
     if node.startswith("node"):
         node_kib += int(first(f"/sys/devices/system/node/{node}/meminfo", f"Node {node[4:]} MemTotal").split()[0])
 virt = os.popen("systemd-detect-virt 2> /dev/null").read().strip() or "none"
+def governor():
+    # The CPU frequency governor, or "none" where the guest cannot set it (a VM).
+    try:
+        return open("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor").read().strip()
+    except OSError:
+        return "none"
 print(json.dumps({
     "cpu_model": first("/proc/cpuinfo", "model name"),
     "cpus": count(open("/sys/fs/cgroup/cpuset.cpus.effective").read()),
@@ -1475,6 +1518,7 @@ print(json.dumps({
     "mem_mib": int(first("/proc/meminfo", "MemTotal").split()[0]) // 1024,
     "host_mem_mib": node_kib // 1024,
     "kernel": platform.release(),
+    "governor": governor(),
     "virtualisation": virt,
     "bot_cpu_list": sys.argv[1],
 }))
