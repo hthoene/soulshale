@@ -128,10 +128,62 @@ pub(super) struct Lanes {
 pub struct LaneStats {
     /// Rounds of the entity walk.
     pub walk_rounds: u64,
+    /// The units of those rounds, and those of them that ticked in a lane (not the main lane).
+    pub walk_units: u64,
+    pub walk_units_apart: u64,
     /// Rounds of the players' ticks.
     pub player_rounds: u64,
+    /// The players of those rounds, and those of them that ticked in a lane.
+    pub players: u64,
+    pub players_apart: u64,
     /// The escapes of all rounds.
     pub escapes: u64,
+}
+
+impl LaneStats {
+    /// What happened since `start` (an earlier copy).
+    #[must_use]
+    pub fn since(self, start: LaneStats) -> LaneStats {
+        // Every field, so that a new one needs a decision here.
+        let LaneStats {
+            walk_rounds,
+            walk_units,
+            walk_units_apart,
+            player_rounds,
+            players,
+            players_apart,
+            escapes,
+        } = self;
+        LaneStats {
+            walk_rounds: walk_rounds.saturating_sub(start.walk_rounds),
+            walk_units: walk_units.saturating_sub(start.walk_units),
+            walk_units_apart: walk_units_apart.saturating_sub(start.walk_units_apart),
+            player_rounds: player_rounds.saturating_sub(start.player_rounds),
+            players: players.saturating_sub(start.players),
+            players_apart: players_apart.saturating_sub(start.players_apart),
+            escapes: escapes.saturating_sub(start.escapes),
+        }
+    }
+
+    /// Adds `other`'s counts (another world's).
+    pub fn add(&mut self, other: LaneStats) {
+        let LaneStats {
+            walk_rounds,
+            walk_units,
+            walk_units_apart,
+            player_rounds,
+            players,
+            players_apart,
+            escapes,
+        } = other;
+        self.walk_rounds += walk_rounds;
+        self.walk_units += walk_units;
+        self.walk_units_apart += walk_units_apart;
+        self.player_rounds += player_rounds;
+        self.players += players;
+        self.players_apart += players_apart;
+        self.escapes += escapes;
+    }
 }
 
 impl Lanes {
@@ -512,7 +564,7 @@ impl WorldMobs {
                 .map(|lanes| plan::forced(level, lanes))
         });
         #[cfg(not(feature = "test-support"))]
-        let forced = None;
+        let forced: Option<Plan> = None;
         // A forced plan replaces the planner and its backoff, not the plugins' rule.
         let plan = match forced {
             Some(plan) if hooks.host.region_safe() => match phase {
@@ -569,6 +621,8 @@ impl WorldMobs {
                 return None;
             }
             let split = plan.split(gang.threads());
+            let all: usize = split.units.iter().map(Vec::len).sum();
+            let units = (all, all - split.units.first().map_or(0, Vec::len));
             let firsts: Vec<u64> = split
                 .units
                 .iter()
@@ -582,6 +636,7 @@ impl WorldMobs {
             phase.survival().0.begin_round(P::EFFECTS);
             phase.begin(&sequencer);
             let settings = streams::hand_in(&sequencer);
+            let counts = units;
             let mut units = split.units.into_iter();
             let main_units = units.next().unwrap_or_default();
             let mut jobs: Vec<Box<dyn FnOnce() + Send + '_>> = Vec::with_capacity(lanes);
@@ -615,15 +670,15 @@ impl WorldMobs {
                 let _plugins = RoundThread::enter(on_escape);
                 phase.run_main(self, level, &main_units, &runner);
             }
-            Some(sequencer)
+            Some((sequencer, counts))
         });
-        let Some(sequencer) = round else {
+        let Some((sequencer, units)) = round else {
             return false;
         };
         let mut lanes = back.into_inner().unwrap_or_else(PoisonError::into_inner);
         lanes.sort_by_key(|(index, ..)| *index);
         let plugin_escapes = plugin_escapes.load(Ordering::Relaxed);
-        self.end_round(level, phase, &sequencer, lanes, plugin_escapes);
+        self.end_round(level, phase, &sequencer, lanes, plugin_escapes, units);
         true
     }
 
@@ -669,9 +724,10 @@ impl WorldMobs {
         level.entities = ents;
     }
 
-    /// Ends a round of `phase`: the lanes' states come back and their outputs join the main
-    /// lane's in walk order; escapes (with the `plugin_escapes` of events for plugins that are
-    /// not region-safe) are logged and stop rounds for a while.
+    /// Ends a round of `phase` with `units` (all, and those in lanes): the lanes' states come
+    /// back and their outputs join the main lane's in walk order; escapes (with the
+    /// `plugin_escapes` of events for plugins that are not region-safe) are logged and stop
+    /// rounds for a while.
     fn end_round<P: RoundPhase>(
         &mut self,
         level: &mut Level,
@@ -679,6 +735,7 @@ impl WorldMobs {
         sequencer: &Sequencer,
         lanes: Vec<(usize, LaneParts, P::Back)>,
         plugin_escapes: u32,
+        units: (usize, usize),
     ) {
         let mut levels = Vec::with_capacity(lanes.len());
         let mut cxs = Vec::with_capacity(lanes.len());
@@ -704,9 +761,18 @@ impl WorldMobs {
         escapes += phase.end(backs, sequencer);
         streams::take_back(sequencer);
         let stats = &mut self.lanes.stats;
+        let (all, apart) = (units.0 as u64, units.1 as u64);
         match P::KIND {
-            PhaseKind::Walk => stats.walk_rounds += 1,
-            PhaseKind::Players => stats.player_rounds += 1,
+            PhaseKind::Walk => {
+                stats.walk_rounds += 1;
+                stats.walk_units += all;
+                stats.walk_units_apart += apart;
+            }
+            PhaseKind::Players => {
+                stats.player_rounds += 1;
+                stats.players += all;
+                stats.players_apart += apart;
+            }
         }
         self.lanes.idle = 0;
         if escapes > 0 {
