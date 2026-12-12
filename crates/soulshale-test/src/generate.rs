@@ -24,6 +24,8 @@
 //! - `advancements`: every advancement granted, and its criteria done ([`advancements`]).
 //! - `scoreboard`: objectives of every criterion, display slots, team options and game rules
 //!   ([`scoreboard`]).
+//! - `gamemodes`: every game mode and hardcore doing every kind of thing a player does
+//!   ([`gamemodes`]).
 //!
 //! A family meets content it does not know (a new recipe or loot table type, menu or trigger)
 //! with an error, so a new version cannot leave it out unnoticed.
@@ -33,6 +35,7 @@
 
 mod advancements;
 mod client;
+mod gamemodes;
 mod loot;
 mod menus;
 mod recipes;
@@ -53,6 +56,7 @@ pub const FAMILIES: &[&str] = &[
     "loot",
     "advancements",
     "scoreboard",
+    "gamemodes",
 ];
 
 /// Blocks no player can have in a world.
@@ -104,6 +108,7 @@ pub fn family(name: &str, shard: Shard) -> Result<Vec<(String, Value)>, String> 
         "loot" => loot::loot()?,
         "advancements" => advancements::advancements()?,
         "scoreboard" => scoreboard::scoreboard()?,
+        "gamemodes" => gamemodes::gamemodes()?,
         other => {
             return Err(format!(
                 "unknown family {other} (known: {})",

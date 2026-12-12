@@ -1034,7 +1034,14 @@ fn on_equip_item(ctx: &mut PlayContext<'_>, slot: EquipmentSlot, old: &ItemStack
         && let Some(sound) = &e.equip_sound
     {
         let id = soulshale_data::registry::SOUND_EVENT.id(sound).unwrap_or(0);
-        level.play_sound(None, at.x, at.y, at.z, id, SOUND_PLAYERS, 1.0, 1.0);
+        // `playSeededSound(..., this.random.nextLong())`: the seed is the player's own draw.
+        match ctx.random.as_deref_mut() {
+            Some(random) => {
+                let seed = soulshale_base::random::RandomSource::next_long(random);
+                level.play_seeded_sound(None, at.x, at.y, at.z, id, SOUND_PLAYERS, 1.0, 1.0, seed);
+            }
+            None => level.play_sound(None, at.x, at.y, at.z, id, SOUND_PLAYERS, 1.0, 1.0),
+        }
     }
     let equippable = equippable.is_some();
     // `Player.doesEmitEquipEvent`: armour slots only, which these all are.

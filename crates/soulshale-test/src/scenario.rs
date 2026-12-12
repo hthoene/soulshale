@@ -257,7 +257,8 @@
 //!   recorded ones are among the `packet` actions, where the client sent them.
 //! - `target` of a `packet` action may also be `uuid:<32 hex digits>` (an entity of the
 //!   snapshot) or `none`; a target that does not exist is the id -1 (an unknown entity). For
-//!   `spectator_action` the target's UUID replaces the body.
+//!   `teleport_to_entity` the target's UUID replaces the body, for `spectator_action` its
+//!   optional id (`none`: no entity).
 
 use soulshale_base::jcast;
 use std::collections::BTreeMap;
@@ -469,13 +470,21 @@ pub struct PacketOp {
 
 impl PacketOp {
     /// The body with the network id of the target (if any) in place of its leading VarInt
-    /// (`spectator_action`: the target's UUID as the body).
+    /// (`teleport_to_entity`: the target's UUID as the body; `spectator_action`: the optional id).
     pub fn body(&self, target: Option<(i32, u128)>) -> Result<Vec<u8>, String> {
         let Some((id, uuid)) = target else {
             return Ok(self.data.clone());
         };
-        if self.packet == "spectator_action" {
-            return Ok(uuid.to_be_bytes().to_vec());
+        match self.packet.as_str() {
+            // The target's UUID is the whole body.
+            "teleport_to_entity" => return Ok(uuid.to_be_bytes().to_vec()),
+            // `OPTIONAL_VAR_INT`: 0 for none, else the id + 1.
+            "spectator_action" => {
+                let mut out = Vec::with_capacity(5);
+                soulshale_protocol::codec::write_varint(&mut out, id.wrapping_add(1));
+                return Ok(out);
+            }
+            _ => {}
         }
         let skip = self
             .data
