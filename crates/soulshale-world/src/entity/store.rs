@@ -170,10 +170,11 @@ impl EntityStore {
         self.rows.is_empty()
     }
 
-    /// Whether `id` refers to a live entity.
+    /// Whether `id` refers to a live entity. In a lane round, an entity another runner holds
+    /// is an escape (like every lookup through [`Self::loc`]).
     #[inline]
     pub fn contains(&self, id: EntityId) -> bool {
-        self.rows.contains(id)
+        self.loc(id).is_some()
     }
 
     /// Where `id` lives; [`Loc::part`] indexes [`Self::parts`] (a runner of a lane round
@@ -314,7 +315,7 @@ impl EntityStore {
     #[inline]
     pub fn get_mut(&mut self, id: EntityId) -> Option<EntityMut<'_>> {
         let loc = self.loc(id)?;
-        if self.is_read_only(loc.part) {
+        if self.is_read_only(id, &loc) {
             self.round_escape();
             return None;
         }
@@ -367,6 +368,7 @@ impl EntityStore {
         } else {
             0
         };
+        self.player_change_escapes(new.kind);
         #[allow(
             clippy::expect_used,
             reason = "u32 rows: four billion live entries exceed any memory first"
@@ -480,7 +482,10 @@ impl EntityStore {
     /// also logged for the tracker until [`Self::clear_removed`].
     pub fn despawn(&mut self, id: EntityId) -> Option<Removed> {
         let loc = self.loc(id)?;
-        if self.is_read_only(loc.part) {
+        if self.player_change_escapes(loc.kind) {
+            return None;
+        }
+        if self.is_read_only(id, &loc) {
             self.round_escape();
             return None;
         }
@@ -496,6 +501,7 @@ impl EntityStore {
             network_id: core.network_id[row],
             kind: core.kind[row],
             kind_row: core.kind_row[row],
+            pos: core.pos[row],
         };
         self.sections
             .remove(core.section[row], class_of(removed.kind), id);
@@ -692,7 +698,7 @@ impl EntityStore {
     /// The slot of `id` in the tick order; `None` while it does not tick. A walk visits an
     /// entity at a slot only while it still holds that slot.
     pub fn tick_slot(&self, id: EntityId) -> Option<u32> {
-        let loc = self.rows.get(id)?;
+        let loc = self.loc(id)?;
         let slot = *self
             .parts
             .get(loc.part as usize)?

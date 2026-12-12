@@ -37,6 +37,26 @@ use crate::survival::WorldSurvival;
 /// estimate: about 0.5 ms of entity ticks).
 const MIN_LANE_UNITS: usize = 48;
 
+/// The cells (4 × 4 chunks) of each lane of a forced split.
+#[cfg(feature = "test-support")]
+type ForcedLanes = Vec<Vec<(i32, i32)>>;
+
+#[cfg(feature = "test-support")]
+thread_local! {
+    /// The lanes' cells of this thread's rounds instead of the planner's ([`force_lanes`]).
+    static FORCED: std::cell::RefCell<Option<ForcedLanes>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Makes the entity rounds of the worlds this thread ticks give lane `k` the cells (4 × 4
+/// chunks) of `lanes[k]` and the main lane everything else, instead of the planner's split;
+/// `None` returns to the planner. For tests that put the ends of a link or transfer into
+/// different runners on purpose: such an access must escape.
+#[cfg(feature = "test-support")]
+pub fn force_lanes(lanes: Option<ForcedLanes>) {
+    FORCED.with(|f| *f.borrow_mut() = lanes);
+}
+
 /// Ticks without rounds after a round escaped.
 const ESCAPE_BACKOFF: u32 = 1200;
 
@@ -175,16 +195,32 @@ impl WorldMobs {
         compute: &Compute,
         helpers: usize,
     ) -> bool {
-        if self.lanes.backoff > 0 {
-            self.lanes.backoff -= 1;
-            return false;
-        }
-        if !run.hooks.host.region_safe() {
-            return false;
-        }
-        let Some(plan) = plan::plan(level, self.cx.settings, self.lanes.min_units) else {
-            self.lanes.backoff = PLAN_BACKOFF;
-            return false;
+        #[cfg(feature = "test-support")]
+        let forced = FORCED.with(|f| {
+            f.borrow()
+                .as_deref()
+                .map(|lanes| plan::forced(level, lanes))
+        });
+        #[cfg(not(feature = "test-support"))]
+        let forced = None;
+        // A forced plan replaces the planner and its backoff, not the plugins' rule.
+        let plan = match forced {
+            Some(plan) if run.hooks.host.region_safe() => plan,
+            Some(_) => return false,
+            None => {
+                if self.lanes.backoff > 0 {
+                    self.lanes.backoff -= 1;
+                    return false;
+                }
+                if !run.hooks.host.region_safe() {
+                    return false;
+                }
+                let Some(plan) = plan::plan(level, self.cx.settings, self.lanes.min_units) else {
+                    self.lanes.backoff = PLAN_BACKOFF;
+                    return false;
+                };
+                plan
+            }
         };
         // A round lends cell partitions of the entities.
         if !level.entities.is_partitioned() {
@@ -335,10 +371,10 @@ impl WorldMobs {
                 main.absorb(lane);
             }
         }
-        let mut escapes = level.end_lanes(levels, sequencer);
+        let (mut escapes, walk) = level.end_lanes(levels, sequencer);
         escapes += self.cx.end_round(cxs, sequencer);
         self.activation.end_round(sequencer);
-        escapes += run.survival.end_round(survivals);
+        escapes += run.survival.end_round(survivals, walk, level, run.global);
         if let Some(tnt) = &mut run.tnt_left {
             tnt.finish(sequencer);
         }

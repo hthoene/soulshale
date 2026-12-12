@@ -4,10 +4,10 @@
 //! - `default`: the reach in blocks of a type without its own entry;
 //! - `mob_margin`: added to a mob's follow range (its targets, paths and goal searches);
 //! - `kinds`: types that reach further than their follow range or the default (teleports,
-//!   explosions, clouds);
+//!   explosions, clouds, the neutral mobs a dying player forgives within 32 blocks);
 //! - `poi`: types whose tick reads the POI (village distance, job sites, beds, hives), with how
 //!   far from them in blocks: the chunks with POI within it join their component;
-//! - `main`: types that tick in the main lane only (players, bosses, raids, the End fight).
+//! - `main`: types that tick in the main lane only (bosses, raids, the End fight).
 //!   Owners and other ends of a tick are links ([`super::plan`]).
 //!
 //! An entity's reach also grows by its speed: the most it moves in one tick.
@@ -119,7 +119,8 @@ mod tests {
     fn mobs_reach_past_their_follow_range() {
         let zombie = soulshale_data::entity::ids::ZOMBIE;
         assert!(REACH.blocks(zombie, Some(35.0)) >= 51.0);
-        assert!(REACH.is_main(soulshale_data::entity::ids::PLAYER));
+        assert!(REACH.is_main(soulshale_data::entity::ids::WITHER));
+        assert!(!REACH.is_main(soulshale_data::entity::ids::PLAYER));
         assert!(!REACH.is_main(soulshale_data::entity::ids::SHEEP));
     }
 }

@@ -432,7 +432,7 @@ fn entity_bytes(entities: &soulshale_game::entities::Entities) -> usize {
             + vec(&c.tick_seq)
     });
     let kinds = entities.parts().iter().map(|p| {
-        dense(&p.players)
+        p.players.len() * size_of::<soulshale_game::player::PlayerData>()
             + dense(&p.items)
             + dense(&p.falling_blocks)
             + dense(&p.mobs)

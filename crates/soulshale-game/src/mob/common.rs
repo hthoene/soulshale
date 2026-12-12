@@ -390,16 +390,12 @@ pub fn tell_neutral_mobs_player_died(ents: &mut crate::entities::Entities, playe
     let p = e.pos();
     let (x, y, z) = (p.x.floor(), p.y.floor(), p.z.floor());
     let area = Aabb::new(x - 32.0, y - 10.0, z - 32.0, x + 33.0, y + 11.0, z + 33.0);
-    let angry: Vec<EntityId> = ents
-        .all_mobs()
-        .filter(|(_, m)| m.anger_target == Some(uuid))
-        .map(|(id, _)| id)
-        .filter(|&id| {
-            ents.store
-                .get(id)
-                .is_some_and(|e| e.aabb().intersects(&area))
-        })
-        .collect();
+    let mut angry = Vec::new();
+    ents.store.for_each_in(&area, false, |id| {
+        if ents.mob(id).is_some_and(|m| m.anger_target == Some(uuid)) {
+            angry.push(id);
+        }
+    });
     for id in angry {
         if let Some(m) = ents.mob_mut(id) {
             stop_being_angry(m);

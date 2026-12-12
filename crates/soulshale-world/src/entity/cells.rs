@@ -41,7 +41,7 @@ impl EntityStore {
 
     /// The cell of the section `id` is in.
     pub fn cell_of(&self, id: EntityId) -> Option<(i32, i32)> {
-        let loc = self.rows.get(id)?;
+        let loc = self.loc(id)?;
         let part = self.parts.get(loc.part as usize)?;
         part.core
             .section

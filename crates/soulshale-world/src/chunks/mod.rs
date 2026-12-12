@@ -1460,14 +1460,9 @@ impl Chunks {
 }
 
 /// [`Chunks::is_block_ticking`] over the fields, for use while the tick queues are borrowed.
-fn tick_check(
-    holders: &FxHashMap<ChunkPos, Holder>,
-    simulation: &SimulationLevels,
-    pos: ChunkPos,
-) -> bool {
+fn tick_check(holders: &Holders, simulation: &SimulationLevels, pos: ChunkPos) -> bool {
     simulation.level(pos) <= BLOCK_TICKING_LEVEL
-        && holders
-            .get(&pos)
+        && holder_of(holders, pos)
             .is_some_and(|h| h.entities_loaded && h.level <= BLOCK_TICKING_LEVEL && h.is_full())
         && neighbours_full(holders, pos)
 }
@@ -1475,13 +1470,22 @@ fn tick_check(
 /// Whether the eight chunks around `pos` are full (`ChunkMap.prepareTickingChunk` waits for
 /// the 3 × 3 area at `FULL` before a chunk ticks). A ticking chunk's neighbours are within the
 /// accessible level, so a block change next to it never has to load a chunk synchronously.
-fn neighbours_full(holders: &FxHashMap<ChunkPos, Holder>, pos: ChunkPos) -> bool {
+fn neighbours_full(holders: &Holders, pos: ChunkPos) -> bool {
     (-1..=1).all(|dz| {
         (-1..=1).all(|dx| {
             (dx == 0 && dz == 0)
-                || holders
-                    .get(&ChunkPos::new(pos.x + dx, pos.z + dz))
+                || holder_of(holders, ChunkPos::new(pos.x + dx, pos.z + dz))
                     .is_some_and(Holder::is_full)
         })
     })
+}
+
+/// The holder of `pos`; in a lane round a miss of a chunk another runner holds escapes
+/// ([`Holders::missed`]) instead of reading as "not loaded".
+fn holder_of(holders: &Holders, pos: ChunkPos) -> Option<&Holder> {
+    let holder = holders.get(&pos);
+    if holder.is_none() {
+        holders.missed(pos);
+    }
+    holder
 }

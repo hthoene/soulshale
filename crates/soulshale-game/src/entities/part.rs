@@ -5,13 +5,13 @@ use soulshale_world::entity::{Dense, EntityId, RowOrder};
 
 use soulshale_data::entity::{EntityTypeId, ids};
 
+use super::players::KindRows;
 use super::{EntityExtra, FallingBlockData, KnotData, PrimedTntData, is_mob_kind};
 use crate::experience_orb::ExperienceOrbData;
 use crate::item_entity::ItemData;
 use crate::mob::MobData;
 use crate::mob::boss::special::{SpecialData, is_special_kind};
 use crate::mob::projectile::ArrowData;
-use crate::player::PlayerData;
 
 /// The kind stores and the side state of the entities of one partition of
 /// [`super::Entities`]: everything of an entity besides its core columns, which live in the
@@ -20,7 +20,7 @@ use crate::player::PlayerData;
 #[derive(Debug, Default)]
 pub struct KindPart {
     /// Player kind data.
-    pub players: Dense<PlayerData>,
+    pub players: super::players::PlayerRows,
     /// Item entity kind data.
     pub items: Dense<ItemData>,
     /// Falling block kind data.
@@ -183,7 +183,7 @@ impl KindPart {
         macro_rules! remove {
             ($($v:ident => $f:ident),*) => {
                 match store {
-                    $(KindStore::$v => self.$f.swap_remove(row).and_then(|(_, moved)| moved),)*
+                    $(KindStore::$v => self.$f.take_row(row).and_then(|(_, moved)| moved),)*
                 }
             };
         }
@@ -194,7 +194,7 @@ impl KindPart {
     pub(super) fn kind_orders(&self) -> Vec<RowOrder> {
         macro_rules! orders {
             ($($v:ident => $f:ident),*) => {
-                vec![$(RowOrder::of(self.$f.rows().0.iter().copied())),*]
+                vec![$(RowOrder::of(self.$f.row_ids().iter().copied())),*]
             };
         }
         kind_stores!(orders)
@@ -263,7 +263,7 @@ impl KindPart {
     }
 
     /// Moves the per-entity side state of `id` to `to`.
-    fn move_side_state(&mut self, to: &mut KindPart, id: EntityId) {
+    pub(super) fn move_side_state(&mut self, to: &mut KindPart, id: EntityId) {
         fn mv<V, S: std::hash::BuildHasher>(
             from: &mut std::collections::HashMap<EntityId, V, S>,
             to: &mut std::collections::HashMap<EntityId, V, S>,
@@ -343,30 +343,30 @@ impl KindPart {
 }
 
 /// Moves the kind stores of `from` into `to`, in `order`.
-fn merge_store<T>(
-    from: impl Iterator<Item = Dense<T>>,
-    to: &mut Dense<T>,
+fn merge_store<R: KindRows>(
+    from: impl Iterator<Item = R>,
+    to: &mut R,
     order: Option<&RowOrder>,
     set_row: &mut impl FnMut(EntityId, u32),
 ) {
-    let mut data: FxHashMap<EntityId, T> = from.flat_map(Dense::into_entries).collect();
+    let mut data: FxHashMap<EntityId, R::Value> = from.flat_map(KindRows::drain_rows).collect();
     for &id in order.map_or(&[][..], RowOrder::ids) {
         if let Some(d) = data.remove(&id) {
-            set_row(id, to.push(id, d));
+            set_row(id, to.push_row(id, d));
         }
     }
 }
 
 /// Moves kind row `row` of `id` from `from` to `to`; returns its new row and the entity that
 /// moved into the freed one.
-fn move_kind_row<T>(
-    from: &mut Dense<T>,
-    to: &mut Dense<T>,
+fn move_kind_row<R: KindRows>(
+    from: &mut R,
+    to: &mut R,
     id: EntityId,
     row: u32,
 ) -> (Option<u32>, Option<EntityId>) {
-    match from.swap_remove(row) {
-        Some((data, moved)) => (Some(to.push(id, data)), moved),
+    match from.take_row(row) {
+        Some((data, moved)) => (Some(to.push_row(id, data)), moved),
         None => (None, None),
     }
 }

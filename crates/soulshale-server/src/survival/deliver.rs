@@ -1,5 +1,6 @@
 //! Delivery of survival effects to the players that receive them.
 
+use super::lane::WalkPoint;
 use super::{
     Outgoing, PARALLEL_PAIRS, PARALLEL_RECEIVERS, RECEIVERS_PER_PART, Reach, Receiver,
     WorldSurvival, chunk_of, collect_game_events, drops, send_departed,
@@ -21,13 +22,13 @@ use std::sync::Arc;
 
 impl WorldSurvival {
     /// The players by row and by chunk for the delivery of effects.
-    fn build_grid(&mut self, entities: &Entities) {
+    fn build_grid(&mut self, entities: &Entities, point: &WalkPoint) {
         for list in self.grid.values_mut() {
             list.clear();
         }
         self.receivers.clear();
         for ((id, player), row) in entities.all_players().zip(0u32..) {
-            let pos = entities.store.get(id).map(|e| e.pos());
+            let pos = point.pos_of(entities, id);
             if let Some(pos) = pos {
                 self.grid.entry(chunk_of(pos)).or_default().push(row);
             }
@@ -61,6 +62,17 @@ impl WorldSurvival {
         }
         let (entities, _, _) = world.entity_parts();
         let mut fresh = self.effects.split_off(self.settled);
+        // `ServerPlayer.die` → `tellNeutralMobsThatIDied` with `forgive_dead_players`, before
+        // the drops (`dropAllDeathLoot`): right after the tick that killed the player.
+        if global.level.rules().bool(Rule::FORGIVE_DEAD_PLAYERS) {
+            for effect in &fresh {
+                if let Effect::Died { victim, .. } = effect
+                    && entities.player(*victim).is_some()
+                {
+                    soulshale_game::mob::common::tell_neutral_mobs_player_died(entities, *victim);
+                }
+            }
+        }
         // `addEntity` pairs an entity at once: what it does before the tracker paired it
         // waits for that, so its viewers get it after the entity.
         let tracker = &*self.tracker;
@@ -82,7 +94,12 @@ impl WorldSurvival {
             spawn_drops(&fresh, entities, level, ids, &mut random, global);
         });
         world.restore_random(random);
-        self.effects.append(&mut fresh);
+        if self.round.is_some() {
+            // They wait for the next delivery of the walk in its log.
+            world.entities.log_effects(fresh);
+        } else {
+            self.effects.append(&mut fresh);
+        }
         self.settled = self.effects.len();
     }
 
@@ -94,17 +111,32 @@ impl WorldSurvival {
 
     /// Sends what the survival logic produced to its receivers ([`Self::settle`] first).
     /// Each receiver lookup visits the players near the source only: all players when there
-    /// are few, else the chunks in range. In a lane round the packets wait for the end of the
-    /// round, which puts every runner's in walk order.
+    /// are few, else the chunks in range. In a lane round the delivery goes into the walk
+    /// log, which the world replays at the end of the round (`WorldSurvival::end_round`).
     pub(crate) fn deliver(&mut self, world: &mut soulshale_game::level::Level, global: &Global) {
         self.settle(world, global);
-        if self.effects.is_empty() || self.round.is_some() {
+        if self.round.is_some() {
+            world.entities.log_delivery();
             return;
         }
         let (entities, _, _) = world.entity_parts();
         let effects = std::mem::take(&mut self.effects);
         self.settled = 0;
-        self.build_grid(entities);
+        self.deliver_at(&effects, entities, global, &WalkPoint::default());
+    }
+
+    /// Delivers `effects` to the receivers as they stand at `point`.
+    pub(super) fn deliver_at(
+        &mut self,
+        effects: &[Effect],
+        entities: &mut Entities,
+        global: &Global,
+        point: &WalkPoint,
+    ) {
+        if effects.is_empty() {
+            return;
+        }
+        self.build_grid(entities, point);
         let mut out = std::mem::take(&mut self.outgoing);
         out.begin(entities);
         match self.compute.clone().filter(|c| {
@@ -112,8 +144,10 @@ impl WorldSurvival {
                 && self.receivers.len() >= PARALLEL_RECEIVERS
                 && effects.len().saturating_mul(self.receivers.len()) >= PARALLEL_PAIRS
         }) {
-            Some(compute) => self.deliver_parts(&effects, entities, global, &mut out, &compute),
-            None => self.deliver_serial(&effects, entities, global, &mut out),
+            Some(compute) => {
+                self.deliver_parts(effects, entities, global, &mut out, &compute, point);
+            }
+            None => self.deliver_serial(effects, entities, global, &mut out, point),
         }
         out.flush(entities);
         self.outgoing = out;
@@ -132,6 +166,7 @@ impl WorldSurvival {
         global: &Global,
         out: &mut Outgoing,
         compute: &Compute,
+        point: &WalkPoint,
     ) {
         let mut reaches: Vec<(Reach, usize, usize)> = Vec::new();
         let (mut rows, mut near) = (Vec::new(), Vec::new());
@@ -139,7 +174,7 @@ impl WorldSurvival {
         for effect in effects {
             let (reach, packet) = match effect {
                 Effect::Tracking { packet, .. } | Effect::TrackingAt { packet, .. } => {
-                    let Some((entity, pos, with_self)) = tracking(entities, effect) else {
+                    let Some((entity, pos, with_self)) = tracking(entities, effect, point) else {
                         continue;
                     };
                     let start = rows.len();
@@ -191,7 +226,7 @@ impl WorldSurvival {
                     reaches.clear();
                     rows.clear();
                     out.arena.clear();
-                    self.deliver_serial(std::slice::from_ref(effect), entities, global, out);
+                    self.deliver_serial(std::slice::from_ref(effect), entities, global, out, point);
                     out.flush(entities);
                     continue;
                 }
@@ -204,7 +239,7 @@ impl WorldSurvival {
                 reaches.clear();
                 rows.clear();
                 out.arena.clear();
-                self.deliver_serial(std::slice::from_ref(effect), entities, global, out);
+                self.deliver_serial(std::slice::from_ref(effect), entities, global, out, point);
                 out.flush(entities);
                 continue;
             }
@@ -372,12 +407,13 @@ impl WorldSurvival {
         entities: &mut Entities,
         global: &Global,
         out: &mut Outgoing,
+        point: &WalkPoint,
     ) {
         let mut receivers = Vec::new();
         for effect in effects {
             match effect {
                 Effect::Tracking { packet, .. } | Effect::TrackingAt { packet, .. } => {
-                    let Some((entity, pos, with_self)) = tracking(entities, effect) else {
+                    let Some((entity, pos, with_self)) = tracking(entities, effect, point) else {
                         continue;
                     };
                     self.tracking_rows(entities, entity, pos, &mut receivers);
@@ -433,14 +469,7 @@ impl WorldSurvival {
                     message,
                 } => {
                     out.flush(entities);
-                    // `ServerPlayer.die`: `tellNeutralMobsThatIDied` with `forgive_dead_players`.
-                    if entities.player(*victim).is_some()
-                        && global.level.rules().bool(Rule::FORGIVE_DEAD_PLAYERS)
-                    {
-                        soulshale_game::mob::common::tell_neutral_mobs_player_died(
-                            entities, *victim,
-                        );
-                    }
+                    // Its world part ran when it settled ([`Self::settle`]).
                     crate::scoreboard::died(
                         global,
                         entities,
@@ -498,16 +527,19 @@ fn near_rows(
     }
 }
 
-/// The source of a tracking effect: the entity, where it is and whether it gets the packet
-/// itself; `None` for an entity gone before the delivery.
-fn tracking(entities: &Entities, effect: &Effect) -> Option<(EntityId, Vec3, bool)> {
+/// The source of a tracking effect at `point`: the entity, where it is and whether it gets
+/// the packet itself; `None` for an entity gone before the delivery.
+fn tracking(
+    entities: &Entities,
+    effect: &Effect,
+    point: &WalkPoint,
+) -> Option<(EntityId, Vec3, bool)> {
     match effect {
         Effect::Tracking {
             entity, with_self, ..
-        } => entities
-            .store
-            .get(*entity)
-            .map(|source| (*entity, source.pos(), *with_self)),
+        } => point
+            .pos_of(entities, *entity)
+            .map(|pos| (*entity, pos, *with_self)),
         Effect::TrackingAt { entity, pos, .. } => Some((*entity, *pos, false)),
         _ => None,
     }
@@ -526,7 +558,9 @@ pub(super) fn deliver_simple(
     for effect in effects {
         match effect {
             Effect::Tracking { packet, .. } | Effect::TrackingAt { packet, .. } => {
-                let Some((entity, pos, with_self)) = tracking(entities, effect) else {
+                let Some((entity, pos, with_self)) =
+                    tracking(entities, effect, &WalkPoint::default())
+                else {
                     continue;
                 };
                 let chunk = chunk_of(pos);

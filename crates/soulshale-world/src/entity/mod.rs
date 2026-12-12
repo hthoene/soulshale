@@ -415,6 +415,46 @@ impl CoreColumns {
         self.tick_seq.push(other.tick_seq[row]);
     }
 
+    /// Sets row `row` to row `from` of `other`, all but the kind row (the kind data of the
+    /// two may live in different kind stores).
+    pub(super) fn set_row_of(&mut self, row: usize, other: &CoreColumns, from: usize) {
+        if row >= self.len() || from >= other.len() {
+            return;
+        }
+        // Every column, so that a new one needs a decision here.
+        let CoreColumns {
+            id,
+            network_id,
+            uuid,
+            kind,
+            kind_row: _,
+            pos,
+            old_pos,
+            velocity,
+            rot,
+            dims,
+            aabb,
+            flags,
+            pose,
+            section,
+            tick_seq,
+        } = self;
+        id[row] = other.id[from];
+        network_id[row] = other.network_id[from];
+        uuid[row] = other.uuid[from];
+        kind[row] = other.kind[from];
+        pos[row] = other.pos[from];
+        old_pos[row] = other.old_pos[from];
+        velocity[row] = other.velocity[from];
+        rot[row] = other.rot[from];
+        dims[row] = other.dims[from];
+        aabb[row] = other.aabb[from];
+        flags[row] = other.flags[from];
+        pose[row] = other.pose[from];
+        section[row] = other.section[from];
+        tick_seq[row] = other.tick_seq[from];
+    }
+
     /// Whether there are no rows.
     #[inline]
     pub fn is_empty(&self) -> bool {
@@ -457,7 +497,7 @@ impl NewEntity {
 }
 
 /// An entity that left the store: what its kind store and the tracker still need.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Removed {
     /// The (now stale) id.
     pub id: EntityId,
@@ -467,6 +507,8 @@ pub struct Removed {
     pub kind: EntityTypeId,
     /// Its row in the kind store; the caller removes that row.
     pub kind_row: u32,
+    /// Where it was when it left.
+    pub pos: Vec3,
 }
 
 /// Read access to one entity's core fields.
@@ -609,6 +651,12 @@ impl EntityMut<'_> {
     /// section index.
     pub fn set_pos(&mut self, pos: Vec3) {
         let row = self.row;
+        let core = &mut self.store.parts[self.part].core;
+        // A round logs the moves of players for the receivers of its deliveries.
+        if core.kind[row] == soulshale_data::entity::ids::PLAYER && self.store.round.is_some() {
+            let (id, from) = (core.id[row], core.pos[row]);
+            self.store.player_moves(id, from);
+        }
         let core = &mut self.store.parts[self.part].core;
         core.pos[row] = pos;
         let aabb = core.dims[row].bounding_box(pos);

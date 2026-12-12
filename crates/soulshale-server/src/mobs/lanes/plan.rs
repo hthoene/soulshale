@@ -5,11 +5,11 @@
 //! link of a tick ([`LaneLink`]: owners, targets, trading partners, open containers) and of a
 //! mob and every player that might cross one of its despawn ranges ([`super::boundary`]) are
 //! merged too, and the cells of an entity whose tick reads the POI with the cells holding POI
-//! within its POI reach. A component joins the main lane (node [`MAIN`]) when it holds a
-//! player, an entity of a main-only type, one linked through state only the main lane holds
-//! (riders, leashes, NPCs, plugin goals) or to something of another world, a section with a
-//! block whose reaction reaches beyond it (redstone, portals, TNT) or a cell near a raid.
-//! Every other component may become a lane's territory: its cells' entities, chunks and POI.
+//! within its POI reach. A component joins the main lane (node [`MAIN`]) when it holds an
+//! entity of a main-only type, one linked through state only the main lane holds (NPCs,
+//! plugin goals) or to something of another world, a section with a block whose reaction
+//! reaches beyond it (redstone, portals, TNT) or a cell near a raid. Every other component
+//! may become a lane's territory: its cells' entities, players, chunks and POI.
 
 use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_base::{ChunkPos, Vec3};
@@ -47,6 +47,9 @@ pub(super) struct Plan {
     units: Vec<(Unit, u32)>,
     /// The components from 1 on: their cells and number of units.
     components: Vec<Component>,
+    /// Whether each lane also reads the chunks around its own (a forced plan: its ends sit
+    /// right at the border, whose chunks the planner's lanes never need).
+    read_ring: bool,
 }
 
 #[derive(Debug, Default)]
@@ -142,13 +145,6 @@ pub(super) fn plan(level: &mut Level, settings: MobSettings, min_units: usize) -
             }
         }
     }
-    for (id, _) in ents.all_players() {
-        if let Some(e) = ents.store.get(id) {
-            let pos = e.pos();
-            let node = cells.node(cell_at(pos.x, pos.z));
-            cells.union(node, MAIN);
-        }
-    }
     let mut linked = FxHashSet::default();
     ents.linked_entities(&mut linked);
     let mut links = Vec::new();
@@ -221,6 +217,45 @@ pub(super) fn plan(level: &mut Level, settings: MobSettings, min_units: usize) -
     }
     main_cells(level, &mut cells);
     components(units, &mut cells, min_units)
+}
+
+/// A round over the cells a test gives instead of the planner's: lane `k` gets `lanes[k]`,
+/// the main lane everything else. Tests force the two ends of a link or transfer into
+/// different runners with it, to prove that the access escapes instead of reaching across.
+#[cfg(feature = "test-support")]
+pub(super) fn forced(level: &mut Level, lanes: &[Vec<(i32, i32)>]) -> Plan {
+    let mut cursor = level.entities.store.tick_cursor();
+    let store = &level.entities.store;
+    let mut components: Vec<Component> = lanes
+        .iter()
+        .map(|cells| Component {
+            cells: cells.clone(),
+            units: 0,
+        })
+        .collect();
+    let mut units = Vec::new();
+    while let Some((slot, id)) = store.next_to_tick_slot(&mut cursor) {
+        let Some(home) = store.cell_of(id) else {
+            continue;
+        };
+        let lane = lanes.iter().position(|cells| cells.contains(&home));
+        if let Some(c) = lane.and_then(|k| components.get_mut(k)) {
+            c.units += 1;
+        }
+        let component = lane.map_or(MAIN, |k| u32::try_from(k + 1).unwrap_or(MAIN));
+        units.push((
+            Unit {
+                position: u64::from(slot),
+                root: id,
+            },
+            component,
+        ));
+    }
+    Plan {
+        units,
+        components,
+        read_ring: true,
+    }
 }
 
 /// The node of the other end of a link; `None` when it is nowhere (gone, never loaded). A
@@ -302,7 +337,11 @@ fn components(mut units: Vec<(Unit, u32)>, cells: &mut Cells, min_units: usize) 
                 .push(cells.cell[node as usize]);
         }
     }
-    Some(Plan { units, components })
+    Some(Plan {
+        units,
+        components,
+        read_ring: false,
+    })
 }
 
 impl Plan {
@@ -345,6 +384,11 @@ impl Plan {
                 }
             }
         }
+        if self.read_ring {
+            for plan in &mut plans {
+                plan.read = ring(&plan.written);
+            }
+        }
         let mut units = vec![Vec::new(); lanes + 1];
         for &(unit, c) in &self.units {
             units[runner_of[c as usize]].push(unit);
@@ -366,6 +410,21 @@ impl Plan {
             units: kept_units,
         }
     }
+}
+
+/// The chunks around `chunks` that are not among them.
+fn ring(chunks: &[ChunkPos]) -> Vec<ChunkPos> {
+    let own: FxHashSet<ChunkPos> = chunks.iter().copied().collect();
+    let mut ring: Vec<ChunkPos> = chunks
+        .iter()
+        .flat_map(|c| {
+            (-1..=1).flat_map(move |dx| (-1..=1).map(move |dz| ChunkPos::new(c.x + dx, c.z + dz)))
+        })
+        .filter(|c| !own.contains(c))
+        .collect();
+    ring.sort_unstable_by_key(|c| (c.x, c.z));
+    ring.dedup();
+    ring
 }
 
 #[cfg(test)]

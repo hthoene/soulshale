@@ -14,14 +14,16 @@
 //! - *ordered*: the level random and the sound seeds go from unit to unit in walk order through
 //!   the round (`Stream::Level`, `Stream::SoundSeeds`); the random sequences take the turn;
 //! - *recorded per unit and merged in walk order*: the level output, the queued block events,
-//!   tracking effects, player awards and the queued POI changes of block changes (a runner
+//!   tracking effects, what blocks ask of players (menus, sign editors, bed and anchor uses,
+//!   stacks given, effects, awards) and the queued POI changes of block changes (a runner
 //!   applies its queue when a block change finds its entities in the level; the serial walk
 //!   would also apply the other runners' entries then, so a round with both applied and queued
 //!   POI changes escapes);
 //! - *scratch* (fresh in a lane): neighbour updater, piston and explosion buffers, redstone
 //!   memo, scratch lists;
-//! - *the main lane's only*: what players, chunk loading, entity storage and the explosion in
-//!   progress use. A lane starts them empty or as copies; finding them changed
+//! - *the main lane's only*: chunk loading, entity storage, the explosion in progress, the
+//!   players a block pushed up while their data was out (a lane holds the data of its
+//!   players) and test instances. A lane starts them empty or as copies; finding them changed
 //!   at the end is an escape (a planner bug).
 
 use std::sync::Arc;
@@ -92,6 +94,73 @@ output_lists!(
     order,
 );
 
+/// Generates [`PlayerLists`] over the lists of [`Level`] that a round records per unit and
+/// merges in walk order after the main lane's entries from before the round.
+macro_rules! level_lists {
+    ($($field:ident: $ty:ty),* $(,)?) => {
+        /// The recorded lists of [`Level`]: one runner's, or the main lane's from before the
+        /// round.
+        #[derive(Debug, Default)]
+        struct PlayerLists {
+            $($field: Vec<$ty>,)*
+        }
+
+        /// Per list of [`PlayerLists`], where each unit's entries end.
+        #[derive(Debug, Default)]
+        struct ListRuns {
+            $($field: Runs,)*
+        }
+
+        impl PlayerLists {
+            /// The lists of `level`, taken out.
+            fn take(level: &mut Level) -> PlayerLists {
+                PlayerLists {
+                    $($field: std::mem::take(&mut level.$field),)*
+                }
+            }
+
+            /// Puts the lists into `level`.
+            fn put(self, level: &mut Level) {
+                $(level.$field = self.$field;)*
+            }
+
+            /// Appends every runner's lists in walk order.
+            fn merge(&mut self, mut runners: Vec<(PlayerLists, ListRuns)>) {
+                $(
+                    let lists = runners
+                        .iter_mut()
+                        .map(|(l, r)| (std::mem::take(&mut l.$field), &r.$field))
+                        .collect();
+                    merge_runs(&mut self.$field, lists);
+                )*
+            }
+        }
+
+        impl ListRuns {
+            fn mark(&mut self, position: u64, level: &Level) {
+                $(self.$field.mark(position, level.$field.len());)*
+            }
+        }
+    };
+}
+
+level_lists!(
+    tracking_effects: crate::survival::Effect,
+    menu_requests: crate::menu::container::MenuRequest,
+    sign_editors: (soulshale_world::entity::EntityId, soulshale_base::BlockPos, bool),
+    player_block_uses: (
+        soulshale_world::entity::EntityId,
+        soulshale_base::BlockPos,
+        crate::block::bed::PlayerBlockUse,
+    ),
+    player_gives: (soulshale_world::entity::EntityId, crate::item::ItemStack),
+    player_effects: (soulshale_world::entity::EntityId, crate::block::PlayerEffect),
+    player_awards: (
+        soulshale_world::entity::EntityId,
+        crate::advancements::award::Award,
+    ),
+);
+
 /// What one runner of a round keeps aside until the end of the round.
 #[derive(Debug, Default)]
 pub(crate) struct LevelRound {
@@ -101,8 +170,9 @@ pub(crate) struct LevelRound {
     /// The main lane's queued block events from before the round.
     block_events_before: Vec<BlockEvent>,
     block_event_runs: Runs,
-    tracking_runs: Runs,
-    award_runs: Runs,
+    /// The main lane's recorded lists from before the round.
+    lists_before: PlayerLists,
+    list_runs: ListRuns,
     /// The main lane's queued POI changes from before the round.
     poi_changes_before: Vec<PoiChange>,
     poi_change_runs: Runs,
@@ -171,6 +241,7 @@ impl Level {
         let poi_changes_before = std::mem::take(&mut self.poi_changes);
         self.round = Some(Box::new(LevelRound {
             before,
+            lists_before: PlayerLists::take(self),
             block_events_before: std::mem::take(&mut self.block_events),
             poi_queued: !poi_changes_before.is_empty(),
             poi_changes_before,
@@ -349,33 +420,36 @@ impl Level {
         self.chunks.mark_unit(position);
         self.entities.mark_unit(position);
         self.block_entities.mark_unit(position);
-        if let Some(round) = &mut self.round {
+        if let Some(mut round) = self.round.take() {
             round.output_runs.mark(position, &self.output);
             round
                 .block_event_runs
                 .mark(position, self.block_events.len());
-            round
-                .tracking_runs
-                .mark(position, self.tracking_effects.len());
-            round.award_runs.mark(position, self.player_awards.len());
+            round.list_runs.mark(position, self);
             round.poi_change_runs.mark(position, self.poi_changes.len());
+            self.round = Some(round);
         }
     }
 
     /// Ends the round: the lanes' territories come back and every output of the main lane and
     /// the lanes goes into walk order, as the serial walk makes them. Returns the escapes of
-    /// all runners (zero unless the planner let a lane reach what it does not hold).
-    pub fn end_lanes(&mut self, lanes: Vec<Level>, sequencer: &Sequencer) -> u32 {
+    /// all runners (zero unless the planner let a lane reach what it does not hold) and the
+    /// merged walk log for the world to replay ([`crate::entities::walk_log`]).
+    pub fn end_lanes(
+        &mut self,
+        lanes: Vec<Level>,
+        sequencer: &Sequencer,
+    ) -> (u32, Vec<crate::entities::walk_log::Logged>) {
         let Some(round) = self.round.take() else {
-            return 0;
+            return (0, Vec::new());
         };
         let LevelRound {
             before,
             output_runs,
             block_events_before,
             block_event_runs,
-            tracking_runs,
-            award_runs,
+            mut lists_before,
+            list_runs,
             poi_changes_before,
             poi_change_runs,
             mut poi_applied,
@@ -387,8 +461,7 @@ impl Level {
         let mut block_entities = Vec::with_capacity(lanes.len());
         let mut outputs = vec![(std::mem::take(&mut self.output), output_runs)];
         let mut block_events = vec![(std::mem::take(&mut self.block_events), block_event_runs)];
-        let mut tracking = vec![(std::mem::take(&mut self.tracking_effects), tracking_runs)];
-        let mut awards = vec![(std::mem::take(&mut self.player_awards), award_runs)];
+        let mut lists = vec![(PlayerLists::take(self), list_runs)];
         let mut pois = vec![(std::mem::take(&mut self.poi_changes), poi_change_runs)];
         let mut escapes = 0;
         for lane in lanes {
@@ -400,8 +473,7 @@ impl Level {
             let round = back.round;
             outputs.push((back.output, round.output_runs));
             block_events.push((back.block_events, round.block_event_runs));
-            tracking.push((back.tracking_effects, round.tracking_runs));
-            awards.push((back.player_awards, round.award_runs));
+            lists.push((back.lists, round.list_runs));
             poi_applied |= round.poi_applied;
             poi_queued |= round.poi_queued;
             pois.push((back.poi_changes, round.poi_change_runs));
@@ -409,26 +481,15 @@ impl Level {
         escapes += self
             .chunks
             .end_round(chunks, sequencer.finish(Stream::SubTick));
-        escapes += self.entities.end_lanes(entities);
+        let (entity_escapes, walk) = self.entities.end_lanes(entities);
+        escapes += entity_escapes;
         escapes += self.block_entities.end_round(block_entities, sequencer);
         self.random = sequencer.finish(Stream::Level);
         self.sound_seeds = sequencer.finish(Stream::SoundSeeds);
         self.merge_outputs(before, outputs);
         self.merge_block_events(block_events_before, block_events);
-        merge_runs(
-            &mut self.tracking_effects,
-            tracking
-                .iter_mut()
-                .map(|(l, r)| (std::mem::take(l), &*r))
-                .collect(),
-        );
-        merge_runs(
-            &mut self.player_awards,
-            awards
-                .iter_mut()
-                .map(|(l, r)| (std::mem::take(l), &*r))
-                .collect(),
-        );
+        lists_before.merge(lists);
+        lists_before.put(self);
         self.poi_changes = poi_changes_before;
         merge_runs(
             &mut self.poi_changes,
@@ -440,7 +501,7 @@ impl Level {
             "POI changes queued and applied in one round",
             poi_applied && poi_queued,
         )]);
-        escapes
+        (escapes, walk)
     }
 
     /// Puts the lane's outputs after the main lane's from before the round, in walk order.
@@ -606,11 +667,6 @@ impl Level {
             ("the next entity seed", next_entity_seed.is_some()),
             ("an explosion", pending_blast.is_some()),
             ("a custom explosion", custom_explosion.is_some()),
-            ("menus", !menu_requests.is_empty()),
-            ("sign editors", !sign_editors.is_empty()),
-            ("player block uses", !player_block_uses.is_empty()),
-            ("player gives", !player_gives.is_empty()),
-            ("player effects", !player_effects.is_empty()),
             ("test instances", !test_instance_actions.is_empty()),
         ]);
         // Entities a lane loaded keep their stored data with them.
@@ -621,8 +677,15 @@ impl Level {
             block_entities,
             output,
             block_events,
-            tracking_effects,
-            player_awards,
+            lists: PlayerLists {
+                tracking_effects,
+                menu_requests,
+                sign_editors,
+                player_block_uses,
+                player_gives,
+                player_effects,
+                player_awards,
+            },
             poi_changes,
             round,
             escapes,
@@ -637,11 +700,7 @@ struct LaneBack {
     block_entities: super::BlockEntities,
     output: LevelOutput,
     block_events: Vec<BlockEvent>,
-    tracking_effects: Vec<crate::survival::Effect>,
-    player_awards: Vec<(
-        soulshale_world::entity::EntityId,
-        crate::advancements::award::Award,
-    )>,
+    lists: PlayerLists,
     poi_changes: Vec<PoiChange>,
     round: LevelRound,
     escapes: u32,

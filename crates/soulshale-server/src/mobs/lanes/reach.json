@@ -3,6 +3,7 @@
   "mob_margin": 16,
   "kinds": {
     "minecraft:area_effect_cloud": 40,
+    "minecraft:player": 36,
     "minecraft:enderman": 96,
     "minecraft:shulker": 32,
     "minecraft:breeze": 48,
@@ -26,7 +27,6 @@
     "minecraft:bee": 48
   },
   "main": [
-    "minecraft:player",
     "minecraft:ender_dragon",
     "minecraft:dragon_fireball",
     "minecraft:end_crystal",

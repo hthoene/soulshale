@@ -99,12 +99,6 @@ impl Locator {
         (slot.generation == raw.generation()).then_some(slot)
     }
 
-    /// Whether `id` is live.
-    #[inline]
-    pub(super) fn contains(&self, id: EntityId) -> bool {
-        self.slot(id).is_some()
-    }
-
     /// The location of `id`, `None` if it is stale (or another runner's).
     #[inline]
     pub(super) fn get(&self, id: EntityId) -> Option<Loc> {
@@ -265,14 +259,14 @@ impl Locator {
         (alloc, copy)
     }
 
-    /// A lane's table from the world's at the start of the round: `local` gives the lane's
-    /// partition and row of an entity, `None` for entities the lane does not see (they turn
-    /// foreign).
+    /// A lane's table from the world's at the start of the round: `local` gives where an
+    /// entity is in the lane (from where it is in the world), `None` for entities the lane
+    /// does not see (they turn foreign).
     pub(super) fn lane_copy(
         world: &[SlotCopy],
         alloc: &Arc<Mutex<SlotAlloc>>,
         len: usize,
-        local: impl Fn(EntityId, &Loc) -> Option<(u32, u32)>,
+        local: impl Fn(EntityId, &Loc) -> Option<Loc>,
     ) -> Locator {
         let slots = world
             .iter()
@@ -283,9 +277,9 @@ impl Locator {
                 }
                 let id = EntityId::from_raw(raw_key(index, s.generation));
                 match local(id, &s.loc) {
-                    Some((part, row)) => Slot {
+                    Some(loc) => Slot {
                         generation: s.generation,
-                        loc: Loc { part, row, ..s.loc },
+                        loc,
                     },
                     None => Slot {
                         generation: s.generation ^ FOREIGN,
