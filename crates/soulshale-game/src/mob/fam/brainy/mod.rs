@@ -81,6 +81,9 @@ pub struct State {
     /// `LongJumpToRandomPos.jumpCandidates` and the not preferred ones of frogs.
     pub jump_candidates: Vec<(BlockPos, i32)>,
     pub not_preferred: Vec<(BlockPos, i32)>,
+    /// A frog's amphibious path search ran: `AmphibiousNodeEvaluator.prepare` set the water
+    /// path cost to 0 and `done` does not restore it. Not saved.
+    pub water_malus_cleared: bool,
     /// The frog's tongue target as wire value (network id + 1, 0 for none).
     pub tongue_net_id: i32,
     /// The air supply before `baseTick` (axolotls drying out).
