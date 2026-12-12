@@ -47,6 +47,7 @@
 //! cargo xtask lints [--since <rev>] | affected <rev> | unsafe-count
 //! cargo xtask size [--update] | size --binary <file> --key <os-arch/file> [--update] [--warn]
 //! cargo xtask idle-cpu [--binary <file>] [--loadbot <file>] [--seconds N]
+//! cargo xtask join-stall [--binary <file>] [--loadbot <file>]
 //! cargo xtask callgrind -p <package> (--test <name> | --bench <name> | --lib) [--base <rev>] [--set K=V,...]... [-- <args>]
 //! cargo xtask setup [--global] | regen
 //! cargo xtask clean-stale [--auto] [--dry-run] [--every MIN] [--<kind>-hours N] [--<kind>-gib N] [<dir>...]
@@ -73,6 +74,7 @@ mod egg;
 mod golden;
 mod host_locks;
 mod idlecpu;
+mod joinstall;
 mod lints;
 mod loadtest;
 mod merge;
@@ -525,6 +527,13 @@ pub const USAGE: &str = "usage:
       a thread uses more than a few % of a core, never waits (almost only involuntary context
       switches) or a server's total is over its budget; prints the threads. Builds both
       binaries (release-fast) unless given. Linux only.
+  cargo xtask join-stall [--binary <file>] [--loadbot <file>]
+      The join stall guard (#1088): a release-fast server with a fresh world on two cores
+      that busy loops share at first (the compute workers then get almost no CPU time);
+      players join one per second and in a burst, change dimension, teleport, die and
+      respawn. Fails when no tick finished for 1 s (watchdog), the server falls behind, or a
+      player does not get in or is disconnected. Builds both binaries (release-fast) unless
+      given. Linux only.
   cargo xtask callgrind -p <package> (--test <name> | --bench <name> | --lib) [--base <rev>]
                         [--profile <name>] [--set K=V[,K=V...]]... [--top N] [--jobs N]
                         [-- <test binary args>]
@@ -623,6 +632,7 @@ fn main() -> ExitCode {
         ["unsafe-count"] => unsafe_count::check(&repo_root()),
         ["size", rest @ ..] => size::run(&repo_root(), rest),
         ["idle-cpu", rest @ ..] => idlecpu::run(&repo_root(), rest),
+        ["join-stall", rest @ ..] => joinstall::run(&repo_root(), rest),
         ["callgrind", rest @ ..] => callgrind::run(&repo_root(), rest),
         ["setup", rest @ ..] => merge::setup(rest),
         ["regen"] => merge::regen(&repo_root()),

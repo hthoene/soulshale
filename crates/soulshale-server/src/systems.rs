@@ -23,6 +23,29 @@ fn lock<T>(m: &CheckedMutex<T>) -> CheckedMutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// What [`GameSystems::advancements`] and its background read share.
+#[derive(Debug, Default)]
+struct AdvancementLoad {
+    /// Changes with the packs and the plugin advancements: a read that started before a
+    /// change is not kept.
+    generation: u64,
+    /// A background read ([`GameSystems::prefetch_advancements`]) is queued or running.
+    prefetching: bool,
+    /// The advancements were read once: reading them again after a memory release is not
+    /// logged at info level.
+    logged: bool,
+}
+
+/// A queued or running background read of the advancements; clears
+/// [`AdvancementLoad::prefetching`] when dropped.
+struct Prefetch(Arc<crate::global::Global>);
+
+impl Drop for Prefetch {
+    fn drop(&mut self) {
+        lock(&self.0.systems.advancements_loading).prefetching = false;
+    }
+}
+
 /// The saved data of the scoreboard (`ScoreboardSaveData.TYPE`).
 const SCOREBOARD: &str = "minecraft:scoreboard";
 /// The saved data of the scheduled functions (`TimerQueue.TYPE`).
@@ -143,9 +166,9 @@ pub(crate) struct GameSystems {
     advancements: CheckedRwLock<Option<Arc<Advancements>>>,
     /// The pack directories the advancements are read from.
     advancement_roots: CheckedRwLock<Vec<PathBuf>>,
-    /// Held while the advancements are read, so they are read once; `true` once they were
-    /// read, so reading them again after a memory release is not logged at info level.
-    advancements_loading: CheckedMutex<bool>,
+    /// Held briefly around the reads of the advancements: never while one runs, so a thread
+    /// that needs them never waits for another thread's read.
+    advancements_loading: CheckedMutex<AdvancementLoad>,
     /// The advancements plugins added (`soulshale.advancements` `load`): id → JSON, read with
     /// the packs' files on every load and `/reload`.
     plugin_advancements: CheckedMutex<BTreeMap<String, String>>,
@@ -197,7 +220,10 @@ impl GameSystems {
             ),
             advancements: CheckedRwLock::new("systems.advancements", None),
             advancement_roots: CheckedRwLock::new("systems.advancement_roots", Vec::new()),
-            advancements_loading: CheckedMutex::new("systems.advancements_loading", false),
+            advancements_loading: CheckedMutex::new(
+                "systems.advancements_loading",
+                AdvancementLoad::default(),
+            ),
             plugin_advancements: CheckedMutex::new("systems.plugin_advancements", BTreeMap::new()),
             post_reload: AtomicBool::new(false),
             function_level,
@@ -400,32 +426,56 @@ impl GameSystems {
 
     /// The advancements (`ServerAdvancementManager`), read from the packs on first use: only
     /// players need them, and a login reads them ahead ([`GameSystems::prefetch_advancements`]).
+    ///
+    /// The caller reads them itself if none are loaded, without waiting for a read under way
+    /// on another thread: a background read runs at the workers' lower OS priority and can
+    /// take long on a busy host, and a tick thread must never wait for it. Of reads that run at
+    /// the same time the first one to finish is kept.
     pub(crate) fn advancements(&self) -> Arc<Advancements> {
-        if let Some(set) = self.loaded_advancements() {
+        loop {
+            if let Some(set) = self.loaded_advancements() {
+                return set;
+            }
+            let (generation, roots, plugin) = {
+                let load = lock(&self.advancements_loading);
+                let roots = self
+                    .advancement_roots
+                    .read()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                (
+                    load.generation,
+                    roots,
+                    lock(&self.plugin_advancements).clone(),
+                )
+            };
+            let set = Arc::new(crate::commands::load_advancements_from(&roots, &plugin));
+            let mut load = lock(&self.advancements_loading);
+            if let Some(published) = self.loaded_advancements() {
+                return published;
+            }
+            if load.generation != generation {
+                // The packs or the plugin advancements changed meanwhile: read them again.
+                continue;
+            }
+            if !load.logged {
+                log::info!("Loaded {} advancements", set.len());
+                load.logged = true;
+            }
+            *self
+                .advancements
+                .write()
+                .unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&set));
             return set;
         }
-        let mut loaded_before = lock(&self.advancements_loading);
-        if let Some(set) = self.loaded_advancements() {
-            return set;
-        }
-        let roots = self
-            .advancement_roots
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        let set = Arc::new(crate::commands::load_advancements_from(
-            &roots,
-            &lock(&self.plugin_advancements),
-        ));
-        if !*loaded_before {
-            log::info!("Loaded {} advancements", set.len());
-            *loaded_before = true;
-        }
-        *self
-            .advancements
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&set));
-        set
+    }
+
+    /// Whether a join can take the advancements without waiting for a read: they are loaded,
+    /// or no background read ([`GameSystems::prefetch_advancements`]) is under way, so the
+    /// join reads them itself. A join waits for a read under way instead of reading them a
+    /// second time on its world's thread.
+    pub(crate) fn advancements_ready(&self) -> bool {
+        self.loaded_advancements().is_some() || !lock(&self.advancements_loading).prefetching
     }
 
     fn loaded_advancements(&self) -> Option<Arc<Advancements>> {
@@ -444,7 +494,7 @@ impl GameSystems {
     /// id exists, the parser's message when it rejects the JSON.
     pub(crate) fn add_plugin_advancement(&self, id: &str, json: &str) -> Result<bool, String> {
         let loaded = self.advancements();
-        let _loading = lock(&self.advancements_loading);
+        let mut load = lock(&self.advancements_loading);
         let set = self.loaded_advancements().unwrap_or(loaded);
         let mut plugin = lock(&self.plugin_advancements);
         if set.index(id).is_some() || plugin.contains_key(id) {
@@ -452,6 +502,7 @@ impl GameSystems {
         }
         let added = set.with_added(id, json)?;
         plugin.insert(id.to_owned(), json.to_owned());
+        load.generation += 1;
         *self
             .advancements
             .write()
@@ -462,11 +513,12 @@ impl GameSystems {
     /// Removes a plugin advancement; false when no plugin added one of this id.
     pub(crate) fn remove_plugin_advancement(&self, id: &str) -> bool {
         let loaded = self.advancements();
-        let _loading = lock(&self.advancements_loading);
+        let mut load = lock(&self.advancements_loading);
         let set = self.loaded_advancements().unwrap_or(loaded);
         if lock(&self.plugin_advancements).remove(id).is_none() {
             return false;
         }
+        load.generation += 1;
         if let Some(rest) = set.without(id) {
             *self
                 .advancements
@@ -476,21 +528,36 @@ impl GameSystems {
         true
     }
 
-    /// Reads the advancements on a background thread if they are not loaded (a player logs in).
+    /// Reads the advancements in the background if they are not loaded and no such read is
+    /// under way (a player logs in; many logins start one read). On a thread of its own at
+    /// the caller's priority ([`Compute::spawn_prompt`](crate::compute::Compute::spawn_prompt)),
+    /// not on the workers: the joins wait for it.
     pub(crate) fn prefetch_advancements(
         global: &Arc<crate::global::Global>,
         compute: &crate::compute::Compute,
     ) {
-        if global.systems.loaded_advancements().is_none() {
-            let global = Arc::clone(global);
-            compute.spawn_background(0, move || {
-                global.systems.advancements();
-            });
+        if global.systems.loaded_advancements().is_some() {
+            return;
         }
+        {
+            let mut load = lock(&global.systems.advancements_loading);
+            if load.prefetching {
+                return;
+            }
+            load.prefetching = true;
+        }
+        // Clears `prefetching` when the job ends, or when it is dropped without running.
+        let prefetch = Prefetch(Arc::clone(global));
+        compute.spawn_prompt("Advancements", move || {
+            let Prefetch(global) = &prefetch;
+            global.systems.advancements();
+        });
     }
 
     /// Where the advancements are read from on first use (the start).
     pub(crate) fn set_advancement_roots(&self, roots: Vec<PathBuf>) {
+        let mut load = lock(&self.advancements_loading);
+        load.generation += 1;
         *self
             .advancement_roots
             .write()
@@ -504,7 +571,8 @@ impl GameSystems {
     /// Replaces the advancements read from `roots` (`/reload`); players that join afterwards
     /// use them.
     pub(crate) fn set_advancements(&self, advancements: Advancements, roots: Vec<PathBuf>) {
-        let _loading = lock(&self.advancements_loading);
+        let mut load = lock(&self.advancements_loading);
+        load.generation += 1;
         *self
             .advancement_roots
             .write()

@@ -60,7 +60,16 @@ pub struct SharedTerrain(Arc<TerrainSlot>);
 
 struct TerrainSlot {
     build: Option<Build>,
+    /// Only held briefly: never while the generator is built, so releasing it or asking
+    /// whether it is there never waits for a build (a background build runs at the workers'
+    /// lower OS priority and can take long on a busy host).
     current: Mutex<Option<Arc<TerrainGenerator>>>,
+    /// Held while the generator is built, so one build runs at a time and the callers of
+    /// [`SharedTerrain::get`] that come meanwhile wait for it.
+    building: Mutex<()>,
+    /// Changes (under `current`) when what a build must start from changes
+    /// ([`SharedTerrain::set_custom_biomes`]): a build that started before is not kept.
+    epoch: std::sync::atomic::AtomicU64,
     memo: Mutex<TerrainMemo>,
     /// Where the memo is kept across starts ([`SharedTerrain::persist_memo`]).
     memo_file: Mutex<Option<MemoFile>>,
@@ -90,6 +99,8 @@ impl From<TerrainGenerator> for SharedTerrain {
         Self(Arc::new(TerrainSlot {
             build: None,
             current: Mutex::new(Some(Arc::new(generator))),
+            building: Mutex::default(),
+            epoch: std::sync::atomic::AtomicU64::new(0),
             memo: Mutex::default(),
             memo_file: Mutex::default(),
             custom_biomes: std::sync::OnceLock::new(),
@@ -107,6 +118,8 @@ impl SharedTerrain {
         Ok(Self(Arc::new(TerrainSlot {
             build: Some(Box::new(build)),
             current: Mutex::new(Some(Arc::new(generator))),
+            building: Mutex::default(),
+            epoch: std::sync::atomic::AtomicU64::new(0),
             memo: Mutex::default(),
             memo_file: Mutex::default(),
             custom_biomes: std::sync::OnceLock::new(),
@@ -125,6 +138,8 @@ impl SharedTerrain {
         Self(Arc::new(TerrainSlot {
             build: Some(Box::new(build)),
             current: Mutex::new(None),
+            building: Mutex::default(),
+            epoch: std::sync::atomic::AtomicU64::new(0),
             memo: Mutex::default(),
             memo_file: Mutex::default(),
             custom_biomes: std::sync::OnceLock::new(),
@@ -142,25 +157,49 @@ impl SharedTerrain {
         reason = "documented: only a rebuildable generator is released, and it is rebuilt from the data that built it at startup"
     )]
     pub fn get(&self) -> Arc<TerrainGenerator> {
-        let mut current = self
-            .0
-            .current
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some(generator) = &*current {
-            return Arc::clone(generator);
+        use std::sync::atomic::Ordering;
+        loop {
+            if let Some(generator) = self.current() {
+                return generator;
+            }
+            let _building = self
+                .0
+                .building
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let epoch = {
+                let current = self
+                    .0
+                    .current
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                // Built by the caller this one waited for.
+                if let Some(generator) = &*current {
+                    return Arc::clone(generator);
+                }
+                self.0.epoch.load(Ordering::Acquire)
+            };
+            let build = self.0.build.as_ref().expect("only rebuildable is released");
+            let generator = match build() {
+                Ok(generator) => Arc::new(generator),
+                Err(e) => panic!("cannot build the terrain generator: {e}"),
+            };
+            generator.restore(&self.0.memo.lock().unwrap_or_else(PoisonError::into_inner));
+            let mut current = self
+                .0
+                .current
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if self.0.epoch.load(Ordering::Acquire) != epoch {
+                // A plugin's biomes came meanwhile: built again with them.
+                continue;
+            }
+            if let Some(biomes) = self.0.custom_biomes.get() {
+                generator.set_custom_biomes(Arc::clone(biomes));
+            }
+            *current = Some(Arc::clone(&generator));
+            return generator;
         }
-        let build = self.0.build.as_ref().expect("only rebuildable is released");
-        let generator = match build() {
-            Ok(generator) => Arc::new(generator),
-            Err(e) => panic!("cannot build the terrain generator: {e}"),
-        };
-        generator.restore(&self.0.memo.lock().unwrap_or_else(PoisonError::into_inner));
-        if let Some(biomes) = self.0.custom_biomes.get() {
-            generator.set_custom_biomes(Arc::clone(biomes));
-        }
-        *current = Some(Arc::clone(&generator));
-        generator
     }
 
     /// Makes a plugin's biomes the generator's biome source outside the biome step (Bukkit's
@@ -185,6 +224,9 @@ impl SharedTerrain {
         if self.0.build.is_some() {
             // Built again with the plugin's biomes and nothing searched yet.
             *current = None;
+            self.0
+                .epoch
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         } else if let Some(generator) = &*current {
             generator.set_custom_biomes(biomes);
         }
