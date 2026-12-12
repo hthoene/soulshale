@@ -918,6 +918,17 @@ fn profile_lines(report: &Report, file: Option<&Path>) -> Vec<Component> {
             ],
         )));
     }
+    if report.relights.computed > 0 {
+        lines.push(style::text(t(
+            "profile.relights",
+            "Light after block changes: %s chunks in %s ms, %s thrown away and computed again",
+            vec![
+                count(report.relights.computed),
+                value(report.relights.time.as_millis().to_string()),
+                count(report.relights.discarded),
+            ],
+        )));
+    }
     if let Some(path) = file {
         let shown = path.display().to_string();
         let file_name = path
@@ -1339,6 +1350,7 @@ mod tests {
                 chunk: None,
             }],
             sync_loads: (0, Duration::ZERO),
+            relights: soulshale_world::chunks::Relights::default(),
         };
         let lines: Vec<String> = profile_lines(&report, Some(Path::new("profiles/p.txt")))
             .iter()

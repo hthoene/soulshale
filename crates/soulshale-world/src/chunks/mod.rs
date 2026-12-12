@@ -570,6 +570,8 @@ enum Done {
         changes: Vec<(ChunkPos, Vec<BlockPos>)>,
         read: Vec<Arc<ProtoChunk>>,
         light: Vec<(ChunkPos, ChunkLight)>,
+        /// How long the light took to compute.
+        took: Duration,
     },
     /// A cold chunk was packed (`None`: too little to gain), from `chunk` as it was.
     Packed {
@@ -746,6 +748,8 @@ pub struct Chunks {
     unread: AtomicUsize,
     /// Synchronous loads that blocked the tick ([`Chunks::load_now`]).
     sync_loads: SyncLoads,
+    /// Light updates after block changes ([`Chunks::relights`]).
+    relights: Relights,
     /// The world is prepared on its own thread before it ticks ([`Chunks::set_off_tick`]).
     off_tick: bool,
     /// Chunks that may be packed from a tick on (#298), in tick order.
@@ -765,6 +769,31 @@ pub struct SyncLoads {
     pub count: u64,
     /// How long they waited together.
     pub waited: Duration,
+}
+
+/// Light updates after block changes, counted since the world started: the changed chunks
+/// whose light was computed, and those whose computed light was thrown away and queued again
+/// because a chunk it writes changed its light (or got busy) while it ran.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Relights {
+    /// Changed chunks whose light was computed.
+    pub computed: u64,
+    /// Changed chunks whose computed light was thrown away and computed again later.
+    pub discarded: u64,
+    /// The time the light computations took together.
+    pub time: Duration,
+}
+
+impl Relights {
+    /// What was counted since `start`.
+    #[must_use]
+    pub fn since(self, start: Relights) -> Relights {
+        Relights {
+            computed: self.computed.saturating_sub(start.computed),
+            discarded: self.discarded.saturating_sub(start.discarded),
+            time: self.time.saturating_sub(start.time),
+        }
+    }
 }
 
 /// What the entities of a chunk do (Vanilla's `Visibility`, from the chunk's full status).
@@ -894,6 +923,7 @@ impl Chunks {
             unknown: FxHashMap::default(),
             unread: AtomicUsize::new(0),
             sync_loads: SyncLoads::default(),
+            relights: Relights::default(),
             off_tick: false,
             cold_queue: VecDeque::new(),
             thaw_log: ThawLog::default(),

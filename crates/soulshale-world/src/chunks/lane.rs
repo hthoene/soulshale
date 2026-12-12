@@ -396,6 +396,7 @@ impl Chunks {
             unknown,
             unread: _,
             sync_loads: _,
+            relights: _,
             off_tick: _,
             cold_queue: _,
             thaw_log: _,
