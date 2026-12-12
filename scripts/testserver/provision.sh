@@ -215,6 +215,13 @@ EOF
         fi
     done
     systemctl daemon-reload
+    # The servers and scripts print and parse numbers with a decimal point: services and logins
+    # run in the C locale, as on the cloud images (a German image wrote decimal commas).
+    if ! grep -qx 'LANG=C.UTF-8' /etc/default/locale 2> /dev/null; then
+        printf 'LANG=C.UTF-8\n' > /etc/default/locale
+        systemctl daemon-reexec
+        echo "updated /etc/default/locale"
+    fi
     # Periodic work that would wake up during a run stops for the run and catches up after it
     # (`soulshale-bench yield` and `resume`): only units this machine has.
     install -d /etc/soulshale-bench.yield.d
@@ -1142,6 +1149,8 @@ write_if_changed /usr/local/bin/soulshale-bench 755 <<'EOF'
 #                                  prints {"jar", "channel", "version", "protocol"}
 # Installed by scripts/testserver/provision.sh.
 set -euo pipefail
+# Numbers with a decimal point (awk, printf, jq), whatever the login's locale.
+export LC_ALL=C.UTF-8
 seed=-578941029922802438
 cmd=${1:?usage: soulshale-bench <command> [<target>] ...}
 shift

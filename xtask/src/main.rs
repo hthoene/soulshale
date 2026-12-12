@@ -476,7 +476,9 @@ pub const USAGE: &str = "usage:
       (default 2) per side in turns, A B then B A, with the side's binary (loadtest --binary,
       without its history gate; bench --no-deploy after deploying it; not pregen, proxy, all,
       --publish, --repeat) under the hardware profile 3c6g unless the command sets --limits
-      (the A/B machine has four cores: three for the server, the fourth for the bots). Prints and writes target/ab/<time>/summary.md: the machine's CPU
+      (the A/B machine has four cores: three for the server, the fourth for the bots), and
+      only against Soulshale unless it names servers (loadtest --server soulshale; bench
+      --servers soulshale,soulshale-paper). Prints and writes target/ab/<time>/summary.md: the machine's CPU
       model, kernel, governor and virtualisation, then per metric (loadtest: MSPT p50/p95 and
       chunks/s per step; bench: each headline; steal per run) the values of every run, the
       medians, B against A and the spread of each side. Fails when the CPU model changed

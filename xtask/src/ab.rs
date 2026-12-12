@@ -206,6 +206,15 @@ fn measure(root: &Path, host: &str, kind: &str, inner: &[&str], binary: &Path) -
     if !inner.contains(&"--limits") {
         cmd.args(["--limits", LIMITS]);
     }
+    // Only the servers the binary runs, unless the command names others: the references would
+    // measure the same thing on both sides.
+    match kind {
+        "loadtest" if !inner.contains(&"--server") => cmd.args(["--server", "soulshale"]),
+        "bench" if !inner.contains(&"--servers") => {
+            cmd.args(["--servers", "soulshale,soulshale-paper"])
+        }
+        _ => &mut cmd,
+    };
     if kind == "loadtest" {
         // The regression gate compares with the machine's history, the pair compares A with B.
         cmd.arg("--binary").arg(binary).arg("--no-gate");

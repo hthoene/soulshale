@@ -910,7 +910,8 @@ pub(crate) fn ramp(o: &Options, session: &mut Session) -> Result<Vec<Value>> {
 fn command_latency(host: &str, target: Target) -> Value {
     let regex = match target {
         Target::Paper | Target::Vanilla | Target::Folia => "-",
-        Target::Soulshale => "commands.tick.status|commands.tick.query",
+        // The translation key, or its English text when the server has the language data.
+        Target::Soulshale => "commands.tick.status|commands.tick.query|Target tick rate: ",
         Target::Velocity | Target::SoulshaleProxy => return Value::Null,
     };
     let timeout = COMMAND_TIMEOUT_S.to_string();
