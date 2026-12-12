@@ -798,8 +798,12 @@ pub fn update_dirty_flags(ents: &mut Entities) {
                 continue;
             }
             if let Some(mut entity) = store.get_mut(id) {
-                update_flags(&mut entity, &player.survival.effects);
+                let before = synched_flags(&entity);
+                let data = update_flags(&mut entity, &mut player.survival.effects);
                 spectator_invisible(&mut entity, player.game_mode);
+                if data || synched_flags(&entity) != before {
+                    entity.mark_data_dirty();
+                }
             }
         }
     }
@@ -816,7 +820,8 @@ pub fn update_dirty_flags(ents: &mut Entities) {
         if !m.effects.take_dirty() {
             continue;
         }
-        update_flags(&mut entity, &m.effects);
+        let before = synched_flags(&entity);
+        let data = update_flags(&mut entity, &mut m.effects);
         // `ArmorStand.updateInvisibilityStatus` keeps its own `Invisible`; the `Glowing` tag
         // stays (`isCurrentlyGlowing`: the effect or the tag).
         if let Some(s) = crate::decoration::stand::state(m) {
@@ -824,6 +829,9 @@ pub fn update_dirty_flags(ents: &mut Entities) {
             if s.glowing {
                 entity.set_flags(EntityFlags::GLOWING, true);
             }
+        }
+        if data || synched_flags(&entity) != before {
+            entity.mark_data_dirty();
         }
     }
 }
@@ -838,12 +846,23 @@ fn spectator_invisible(entity: &mut EntityMut<'_>, mode: soulshale_config::GameM
     }
 }
 
-fn update_flags(entity: &mut EntityMut<'_>, fx: &ActiveEffects) {
+/// The shared flags `updateDirtyEffects` sets: invisible and glowing.
+fn synched_flags(entity: &EntityMut<'_>) -> (bool, bool) {
+    let flags = entity.as_ref().flags();
+    (
+        flags.contains(EntityFlags::INVISIBLE),
+        flags.contains(EntityFlags::GLOWING),
+    )
+}
+
+/// Sets the invisibility and glowing flags; returns whether the effect particles or ambience
+/// changed. The caller marks the data dirty only when a value changed.
+fn update_flags(entity: &mut EntityMut<'_>, fx: &mut ActiveEffects) -> bool {
     entity.set_flags(EntityFlags::INVISIBLE, fx.has(MobEffect::INVISIBILITY));
     // `isCurrentlyGlowing`: the effect or the `Glowing` tag.
     let tagged = entity.as_ref().flags().contains(EntityFlags::GLOWING_TAG);
     entity.set_flags(EntityFlags::GLOWING, tagged || fx.has(MobEffect::GLOWING));
-    entity.mark_data_dirty();
+    fx.take_data_change()
 }
 
 /// `ClientboundUpdateMobEffectPacket(entityId, effect, blend)`.

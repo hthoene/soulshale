@@ -34,7 +34,7 @@ impl WorldPlayers {
                 }
             }
         }
-        self.tick_players(level, global, blocks);
+        self.tick_players(level, global, world, blocks);
         crate::progress::tick_location(
             level,
             global,
@@ -89,7 +89,9 @@ impl WorldPlayers {
 
     /// The progress part of the players' `ServerPlayer.tick` in the level tick, before the
     /// entity tracking: statistics, advancement triggers (`TICK` and the checks), the recipes
-    /// they unlock and `advancements.flushDirty`.
+    /// they unlock, `containerMenu.broadcastChanges` and `advancements.flushDirty`.
+    /// `broadcastChanges` fires the inventory's container listener (`inventory_changed`) before
+    /// each slot packet, so its slot packets follow the rewards of the checks.
     pub(crate) fn tick_progress(
         &mut self,
         level: &mut Level,
@@ -97,7 +99,6 @@ impl WorldPlayers {
         world: crate::world::WorldId,
         compute: &Compute,
     ) {
-        super::tick::broadcast_inventories(level, None);
         crate::progress::tick(
             level,
             global,
@@ -106,6 +107,8 @@ impl WorldPlayers {
             compute,
             &self.structures,
         );
+        super::tick::broadcast_inventories(level, None);
+        crate::progress::flush(level);
     }
 
     /// The floating part of the connection tick for the players that float
