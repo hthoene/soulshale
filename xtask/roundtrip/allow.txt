@@ -125,6 +125,54 @@ s0x-s0xs value players/data/<uuid>.dat/Pos[]
 * value players/data/<uuid>.dat/OnGround
 
 # --- Old worlds upgraded (old) -----------------------------------------------------------------
+# Both servers save every chunk, entity and POI record they upgraded (#1049). Vanilla reruns the
+# statuses of an old chunk from noise_biomes (`retrogen`), so it loads and generates a wider ring
+# of proto chunks than Soulshale and brings some of them further (new features and loot chests,
+# block and fluid ticks, heightmaps, biomes, post-processing, carving mask); records only it
+# loaded stay in the old version on Soulshale's side, with the old status tag and blending data.
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x value dimensions/*/region/r.mca@/DataVersion
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x value dimensions/*/poi/r.mca@/DataVersion
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only * dimensions/*/region/r.mca@/Status
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x * dimensions/*/region/r.mca@/status
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only * dimensions/*/region/r.mca@/isLightOn
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only * dimensions/*/region/r.mca@/blending_data*
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only * dimensions/*/region/r.mca@/retrogen
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x * dimensions/*/region/r.mca@/Heightmaps/*
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x value dimensions/*/region/r.mca@/LastUpdate
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x * dimensions/*/region/r.mca@/sections[]/biomes*
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x value dimensions/*/region/r.mca@/sections[]/block_states
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only * dimensions/*/region/r.mca@/sections[]/noise_biomes
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only * dimensions/*/region/r.mca@/PostProcessing[]*
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only * dimensions/*/region/r.mca@/carving_mask
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only B dimensions/*/region/r.mca@/entities
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only A dimensions/*/region/r.mca@/block_entities[P]
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only A dimensions/*/region/r.mca@/block_ticks[]
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x * dimensions/*/region/r.mca@/fluid_ticks[]*
+# Fields Vanilla writes through its codecs once it loaded the data and Soulshale keeps as the
+# data fixers left them; both read alike: a plain text name as {text}, map decoration types
+# without namespace, a mineshaft piece's D as an int, the id of structure starts, the default
+# height_adjusted of shipwrecks, References in stored order, POI free_tickets:0, empty components
+# and keepPacked:0b on block entities.
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x type dimensions/*/region/r.mca@/block_entities[P]/Items[]/components/minecraft:custom_name
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x value dimensions/*/region/r.mca@/block_entities[P]/Items[]/components/minecraft:map_decorations/+/type
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only A dimensions/*/region/r.mca@/block_entities[P]/components
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only A dimensions/*/region/r.mca@/block_entities[P]/keepPacked
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x type dimensions/*/region/r.mca@/structures/starts/*/Children[]/D
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only B dimensions/*/region/r.mca@/structures/starts/*/id
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only A dimensions/*/region/r.mca@/structures/starts/*/height_adjusted
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x value dimensions/*/region/r.mca@/structures/References/*
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only B dimensions/*/poi/r.mca@/Sections/*/Records[]/free_tickets
+# An old AngerTime of 0 turns into anger_end_time at the game time in Vanilla and 0 in
+# Soulshale: both mean not angry.
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x value */entities/r.mca@/Entities[U]*/anger_end_time
+# Soulshale writes the Bukkit and Paper play times into player files (#571) and keeps the Nether
+# and End spawns in Paper's level_overrides.dat (#577).
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only B players/data/<uuid>.dat/Paper
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x only B players/data/<uuid>.dat/bukkit
+o1204v-o1204x,o1214v-o1214x,o12111v-o12111x file only B dimensions/*/data/paper/level_overrides.dat
+# Two Soulshale runs: whether a retrogen chunk is full again at the save depends on timing.
+o12111x-o12111s value */region/r.mca@/LastUpdate
+o12111x-o12111s only * */region/r.mca@/retrogen
 # Saved data is written in the version that saves it: Vanilla keeps the upgraded file of 4772
 # until it changes, Soulshale writes weather and clocks on each save and the upgraded files at
 # once. Vanilla 26.4 leaves out fields at their default value (boss bar flags, objective
