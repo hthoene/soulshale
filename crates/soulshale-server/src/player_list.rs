@@ -78,6 +78,32 @@ pub struct PlayerEntry {
 /// A player's connection with its chat inbox.
 pub type Receiver = (Arc<dyn PacketSink>, Arc<Mutex<ChatInbox>>);
 
+/// A chat message to one player: `disguised_chat` when `sender_listed` is false (the sender
+/// is hidden from its tab list, see [`ChatInbox::send`]); a player with too many
+/// unacknowledged messages is kicked.
+fn deliver_chat(
+    sink: &Arc<dyn PacketSink>,
+    inbox: &Mutex<ChatInbox>,
+    sender_listed: bool,
+    message: &ChatMessage,
+    chat_type: &ChatTypeBound,
+    max_pending: usize,
+) {
+    let sent = lock_inbox(inbox).send(
+        message,
+        chat_type,
+        sink.as_ref(),
+        max_pending,
+        sender_listed,
+    );
+    if !sent {
+        sink.kick(Component::translatable(
+            "multiplayer.disconnect.too_many_pending_chats",
+            vec![],
+        ));
+    }
+}
+
 fn lock_inbox(inbox: &Mutex<ChatInbox>) -> MutexGuard<'_, ChatInbox> {
     inbox.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -127,6 +153,19 @@ impl PlayerEntry {
             hidden: Vec::new(),
             chat_name: None,
         }
+    }
+
+    /// `ServerPlayer.sendChatMessage` to this player (see [`PlayerList::send_chat`]).
+    pub fn send_chat(&self, message: &ChatMessage, chat_type: &ChatTypeBound, max_pending: usize) {
+        let listed = PlayerList::lists(self, message.sender);
+        deliver_chat(
+            &self.sink,
+            &self.inbox,
+            listed,
+            message,
+            chat_type,
+            max_pending,
+        );
     }
 }
 
@@ -496,15 +535,36 @@ impl PlayerList {
         chat_type: &ChatTypeBound,
         max_pending: usize,
     ) {
-        for (sink, inbox) in self.receivers(None) {
-            let sent = lock_inbox(&inbox).send(message, chat_type, sink.as_ref(), max_pending);
-            if !sent {
-                sink.kick(Component::translatable(
-                    "multiplayer.disconnect.too_many_pending_chats",
-                    vec![],
-                ));
-            }
+        let receivers: Vec<(Receiver, bool)> = self
+            .lock()
+            .iter()
+            .map(|p| {
+                let listed = Self::lists(p, message.sender);
+                ((Arc::clone(&p.sink), Arc::clone(&p.inbox)), listed)
+            })
+            .collect();
+        for ((sink, inbox), listed) in receivers {
+            deliver_chat(&sink, &inbox, listed, message, chat_type, max_pending);
         }
+    }
+
+    /// `ServerPlayer.sendChatMessage` to one online player; `false` when it is not online.
+    pub fn send_chat(
+        &self,
+        viewer: Uuid,
+        message: &ChatMessage,
+        chat_type: &ChatTypeBound,
+        max_pending: usize,
+    ) -> bool {
+        let receiver = self.lock().iter().find(|p| p.uuid == viewer).map(|p| {
+            let listed = Self::lists(p, message.sender);
+            (Arc::clone(&p.sink), Arc::clone(&p.inbox), listed)
+        });
+        let Some((sink, inbox, listed)) = receiver else {
+            return false;
+        };
+        deliver_chat(&sink, &inbox, listed, message, chat_type, max_pending);
+        true
     }
 
     /// Connections and inboxes of all players, copied so no lock is held while sending.

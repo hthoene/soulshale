@@ -601,17 +601,24 @@ impl ChatInbox {
     /// `OutgoingChatMessage.sendToPlayer`: a system message as `disguised_chat`, a player's
     /// message as `player_chat`. Returns `false` when the player has too many unacknowledged
     /// messages and must be kicked (`multiplayer.disconnect.too_many_pending_chats`).
+    ///
+    /// `sender_listed`: the sender is on this player's tab list. A client validates a
+    /// `player_chat` against the sender's tab list entry (its chat session) and shows "Chat
+    /// validation error" for a sender it does not know, so the message of a player hidden from
+    /// this one goes as `disguised_chat` instead (as on Spigot and Paper), outside the signed
+    /// chain of this client.
     pub fn send(
         &mut self,
         message: &ChatMessage,
         chat_type: &ChatTypeBound,
         sink: &dyn PacketSink,
         max_pending: usize,
+        sender_listed: bool,
     ) -> bool {
         if !self.accepts_chat() {
             return true;
         }
-        if message.is_system() {
+        if message.is_system() || !sender_listed {
             sink.send(&DisguisedChat {
                 message: message.decorated_content(),
                 chat_type: chat_type.clone(),
@@ -769,6 +776,57 @@ mod tests {
         assert_eq!(cache.pack(&sig(3)), PackedSignature::Id(0));
         assert_eq!(cache.pack(&sig(2)), PackedSignature::Id(1));
         assert_eq!(cache.pack(&sig(1)), PackedSignature::Id(2));
+    }
+
+    /// A client shows "Chat validation error" for a `player_chat` whose sender is not on its
+    /// tab list: such a player gets the message as `disguised_chat`, outside its signed chain.
+    #[test]
+    fn hidden_sender_goes_disguised_outside_the_chain() {
+        use soulshale_protocol::Packet;
+        use soulshale_protocol::codec::{Decode, Reader};
+        #[derive(Default)]
+        struct Sink(std::sync::Mutex<Vec<Vec<u8>>>);
+        impl PacketSink for Sink {
+            fn send_body(&self, body: Vec<u8>) -> bool {
+                self.0.lock().unwrap().push(body);
+                true
+            }
+            fn send_shared(&self, _: &Arc<soulshale_protocol::SharedPacket>) -> bool {
+                true
+            }
+            fn close(&self) {}
+            fn is_closed(&self) -> bool {
+                false
+            }
+            fn latency_ms(&self) -> u32 {
+                0
+            }
+        }
+        let message = ChatMessage {
+            signature: Some(sig(1)),
+            ..ChatMessage::unsigned(7, "hi".to_owned())
+        };
+        let chat_type = ChatTypeBound {
+            chat_type: 0,
+            name: Component::text("sender"),
+            target_name: None,
+        };
+        let sink = Sink::default();
+        let mut inbox = ChatInbox::default();
+        let window = inbox.last_seen.tracked_count();
+        assert!(inbox.send(&message, &chat_type, &sink, 4096, false));
+        assert_eq!(inbox.last_seen.tracked_count(), window);
+        assert!(inbox.send(&message, &chat_type, &sink, 4096, true));
+        assert_eq!(inbox.last_seen.tracked_count(), window + 1);
+        let bodies = sink.0.into_inner().unwrap();
+        let [disguised, player] = bodies.as_slice() else {
+            panic!("two packets expected, got {}", bodies.len());
+        };
+        let mut disguised = Reader::new(disguised);
+        assert_eq!(disguised.varint().unwrap(), DisguisedChat::ID);
+        let mut player = Reader::new(player);
+        assert_eq!(player.varint().unwrap(), PlayerChat::ID);
+        assert_eq!(PlayerChat::decode(&mut player).unwrap().global_index, 0);
     }
 
     #[test]

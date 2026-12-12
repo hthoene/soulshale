@@ -842,40 +842,19 @@ pub(crate) fn msg(
                     .unwrap_or_else(|| display_name(&target.name, target.uuid)),
             ),
         };
-        match source
+        let to_sender = source
             .uuid()
-            .and_then(|u| global.players.connection(Uuid(u)))
-        {
-            Some((sink, inbox)) => {
-                let sent = inbox
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .send(message, &outgoing, sink.as_ref(), max);
-                if !sent {
-                    sink.kick(Component::translatable(
-                        "multiplayer.disconnect.too_many_pending_chats",
-                        vec![],
-                    ));
-                }
-            }
-            None => log::info!(
+            .is_some_and(|u| global.players.send_chat(Uuid(u), message, &outgoing, max));
+        if !to_sender {
+            log::info!(
                 "You whisper to {}: {}",
                 target.name,
                 message.decorated_content().plain()
-            ),
+            );
         }
-        if let Some((sink, inbox)) = global.players.connection(Uuid(target.uuid)) {
-            let sent = inbox
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .send(message, &incoming, sink.as_ref(), max);
-            if !sent {
-                sink.kick(Component::translatable(
-                    "multiplayer.disconnect.too_many_pending_chats",
-                    vec![],
-                ));
-            }
-        }
+        global
+            .players
+            .send_chat(Uuid(target.uuid), message, &incoming, max);
     }
     i32::try_from(targets.len()).unwrap_or(i32::MAX)
 }
