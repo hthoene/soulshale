@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
-# The fast checks of .github/workflows/ci.yml: formatting, clippy, the generated-file checks
-# (codegen, egg with the configuration reference, parity goldens, the ABI snapshots with the C
-# header and the plugin SDK's event views) and the quick tier of the parity scenarios (#257; the full tier
-# runs in ci.yml). Keep in sync with ci.yml. Not here: the binary size check (`cargo xtask
-# size`, an optimised build of the server; ci.yml's size job).
+# The fast checks of .github/workflows/ci.yml: formatting, the provenance scan, the package
+# check, the generated-file checks (codegen, egg with the configuration reference, parity
+# goldens, the ABI snapshots with the C header and the plugin SDK's event views) and clippy with
+# the clean-code rules over the packages the change can affect (`cargo xtask lints --since`,
+# see `cargo xtask affected`): what the change since its merge base with origin/dev touches and
+# every package depending on it. Keep in sync with ci.yml, which lints the whole workspace.
+# Not here, only in the full check (the train's test suite and ci.yml): the tests, among them
+# the parity scenarios (`cargo xtask parity quick` runs their quick tier by hand), and the
+# binary size check (`cargo xtask size`). QUICK_CHECK_BASE=<rev> sets the base; when no base
+# is found, the whole workspace is linted.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -72,6 +77,11 @@ slot_check() {
     exec 9>&-
     return $rc
 }
+# The base of the change, found in the checkout itself (a slot has no origin/dev).
+if [ -z "${QUICK_CHECK_BASE+set}" ]; then
+    QUICK_CHECK_BASE=$(git merge-base HEAD origin/dev 2>/dev/null || git merge-base HEAD origin/main 2>/dev/null)
+    export QUICK_CHECK_BASE
+fi
 if [ -n "${QUICK_CHECK_SLOTS:-}" ]; then
     slot_check
     rc=$?
@@ -117,17 +127,17 @@ step() {
     esac
     echo "   ($((SECONDS - start)) s)"
 }
-# Formatting needs no build: it runs beside the other checks, its output comes last (#400).
+# The checks that need no build run beside the others, their output comes last (#400).
 fmt_log=$(mktemp)
 {
     step cargo fmt --all --check
     step cargo fmt --check --manifest-path fuzz/Cargo.toml
+    step python3 scripts/provenance.py headers
+    step bash scripts/names.sh
     [ $status = 0 ] && [ $infra = 1 ] && exit 75
     exit $status
 } >"$fmt_log" 2>&1 &
 fmt=$!
-step python3 scripts/provenance.py headers
-step bash scripts/names.sh
 # Every publishable crate packages against crates.io (no unpublished dependency); seconds.
 step bash scripts/package-check.sh
 step cargo xtask codegen --check
@@ -137,9 +147,12 @@ step cargo xtask golden check
 # snapshots and include/soulshale.h, and the SDK's event views. Two small crates, a few seconds.
 step cargo test --locked -q -p soulshale-abi --lib
 step cargo test --locked -q -p soulshale-plugin --test generated
-# Clippy with the clean-code rules (#502) runs beside the parity tests once their build is
-# done (#400).
-step cargo xtask parity quick -- cargo xtask lints
+# Clippy with the clean-code rules (#502), over the packages the change can affect.
+if [ -n "${QUICK_CHECK_BASE:-}" ]; then
+    step cargo xtask lints --since "$QUICK_CHECK_BASE"
+else
+    step cargo xtask lints
+fi
 wait "$fmt"
 case $? in
 0) ;;

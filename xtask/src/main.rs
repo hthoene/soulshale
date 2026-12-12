@@ -43,7 +43,7 @@
 //! cargo xtask bench list | report | publish <time|latest|results.json> | nightly [--no-push]
 //! cargo xtask bench gate <results.json> [--baseline <latest.json>] [--steps <done.txt>] [--present-only | --scenarios <a,b>]
 //! cargo xtask bench commands <scenario>
-//! cargo xtask lints
+//! cargo xtask lints [--since <rev>] | affected <rev>
 //! cargo xtask size [--update] | size --binary <file> --key <os-arch/file> [--update] [--warn]
 //! cargo xtask idle-cpu [--binary <file>] [--loadbot <file>] [--seconds N]
 //! cargo xtask callgrind -p <package> (--test <name> | --bench <name> | --lib) [--base <rev>] [--set K=V,...]... [-- <args>]
@@ -59,6 +59,7 @@
     reason = "developer tooling: measurements, statistics and charts are approximate numbers by nature"
 )]
 
+mod affected;
 mod bench;
 mod callgrind;
 mod clean;
@@ -189,7 +190,7 @@ pub const USAGE: &str = "usage:
       tick and the full diff goes to target/parity-soak/<scenario>.md (summary.md lists all).
       Runs nightly on soulshale-test2 (scripts/testserver/nightly.sh).
   cargo xtask parity quick [-- <command>...]
-      The quick tier of the parity scenarios (#257, part of scripts/quick-check.sh): the fast
+      The quick tier of the parity scenarios (#257; by hand, the full check runs them all): the fast
       scenarios without the slow ones of crates/soulshale-test/scenarios/quick-skip.txt against
       their goldens, serial and parallel, on all cores, and the stream identity check of 16
       players on the real server (#284: every connection's packets with parallel tick phases
@@ -480,9 +481,14 @@ pub const USAGE: &str = "usage:
       bench/results-<date> (pushed unless --no-push; then hand it to the normal landing).
       Then runs `loadtest --steps 1000,2000,5000` on the same commit (#88 is judged from these
       quiet night runs; results under /opt/soulshale/bench/results on the test server).
-  cargo xtask lints
+  cargo xtask lints [--since <rev>]
       The clean-code check (#502): runs clippy over the workspace and fails on any warning
-      and on any source file longer than 1500 lines.
+      and on any source file longer than 1500 lines. --since lints only the packages a
+      change since <rev> can affect (the quick check; see `affected`).
+  cargo xtask affected <rev>
+      The workspace packages a change since <rev> (committed, uncommitted, untracked) can
+      affect: the changed packages and all that depend on them; the whole workspace when a
+      file outside the packages changed that a build may read.
   cargo xtask size [--update]
       The binary size ratchet (#677): builds soulshale with the release-fast profile and
       fails when its stripped size is more than 5 % above its entry for this target in
@@ -593,6 +599,7 @@ fn main() -> ExitCode {
         ["loadtest", rest @ ..] => loadtest::run(&repo_root(), rest),
         ["bench", rest @ ..] => bench::run(&repo_root(), rest),
         ["lints", rest @ ..] => lints::run(&repo_root(), rest),
+        ["affected", rest @ ..] => affected::run(&repo_root(), rest),
         ["size", rest @ ..] => size::run(&repo_root(), rest),
         ["idle-cpu", rest @ ..] => idlecpu::run(&repo_root(), rest),
         ["callgrind", rest @ ..] => callgrind::run(&repo_root(), rest),
