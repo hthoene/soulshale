@@ -138,15 +138,40 @@ pub struct PrimedTntData {
 pub const PERSISTENT_DATA: &str = "BukkitValues";
 
 /// Whether a key of saved entity data is one Paper, Spigot or Bukkit adds and Vanilla never
-/// reads (`Paper.SpawnReason`, `Bukkit.Aware`, `Spigot.ticksLived`, `WorldUUIDMost`, ...).
-/// Soulshale keeps them on the entity and saves them again, so a world goes back to Paper with
-/// them (#461).
+/// reads (`Paper.SpawnReason`, `Bukkit.Aware`, `Spigot.ticksLived`, `WorldUUIDMost`, ...) or
+/// one of a mod ([`mod_data_key`]). Soulshale keeps them on the entity and saves them again, so
+/// a world goes back to Paper or the mod's server with them (#461).
 pub fn foreign_entity_key(key: &str) -> bool {
     key.starts_with("Paper.")
         || key.starts_with("Bukkit.")
         || key.starts_with("Spigot.")
         || key == "WorldUUIDMost"
         || key == "WorldUUIDLeast"
+        || mod_data_key(key)
+}
+
+/// Whether a root key of saved entity or block entity data holds a mod's data, which Vanilla
+/// never reads: a namespaced key (`neoforge:attachments`, `fabric:attachments`; Vanilla's keys
+/// have no namespace) or one of the mod loaders' data roots (`ForgeCaps`, `ForgeData`,
+/// `NeoForgeData`, `cardinal_components`).
+pub fn mod_data_key(key: &str) -> bool {
+    key.contains(':')
+        || matches!(
+            key,
+            "ForgeCaps" | "ForgeData" | "NeoForgeData" | "cardinal_components"
+        )
+}
+
+/// The keys of saved entity data that [`foreign_entity_key`] accepts; empty (and allocating
+/// nothing) for data without any.
+pub fn foreign_entity_data(nbt: &soulshale_nbt::Compound) -> soulshale_nbt::Compound {
+    let mut foreign = soulshale_nbt::Compound::new();
+    for (key, value) in nbt.iter() {
+        if foreign_entity_key(key) {
+            foreign.insert(key, value.clone());
+        }
+    }
+    foreign
 }
 
 /// Entity state few entities have, set by NBT.

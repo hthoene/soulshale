@@ -448,6 +448,17 @@ pub fn take_owned(ents: &mut Entities, owner: u128, dimension: &str) -> Vec<Comp
     for id in ids {
         if let (Some(core), Some(d)) = (ents.store.get(id), ents.missile(id)) {
             let mut tag = missile::save(&core, d, None);
+            if let Some(tags) = ents.tags_nbt(id) {
+                tag.insert("Tags", tags);
+            }
+            if let Some(data) = ents.persistent_data(id) {
+                tag.insert(crate::entities::PERSISTENT_DATA, data.clone());
+            }
+            if let Some(foreign) = ents.foreign_data(id) {
+                for (key, value) in foreign.iter() {
+                    tag.insert(key, value.clone());
+                }
+            }
             tag.insert(DIMENSION_TAG, Tag::String(dimension.to_owned()));
             out.push(tag);
         }
@@ -480,6 +491,14 @@ pub fn spawn_saved(
     let (e, mut data) = missile::load(tag)?;
     data.ints[1] = 1;
     let id = missile::spawn(ents, network_ids, e.uuid, e.pos, e.velocity, e.rot, data);
+    if let Some(Tag::List(tags)) = tag.get("Tags") {
+        let tags = tags.0.iter().filter_map(|t| t.as_str().map(str::to_owned));
+        ents.set_tags(id, tags.collect());
+    }
+    if let Some(Tag::Compound(data)) = tag.get(crate::entities::PERSISTENT_DATA) {
+        ents.set_persistent_data(id, Some(data.clone()));
+    }
+    ents.set_foreign_data(id, crate::entities::foreign_entity_data(tag));
     let pos = ents.store.get(id)?.pos();
     Some(ChunkPos::new(
         soulshale_base::math::floor(pos.x) >> 4,

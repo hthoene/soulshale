@@ -996,12 +996,7 @@ fn load_one(
         Some(Tag::Compound(c)) => Some(c.clone()),
         _ => None,
     };
-    let mut foreign = Compound::new();
-    for (key, value) in nbt.iter() {
-        if crate::entities::foreign_entity_key(key) {
-            foreign.insert(key, value.clone());
-        }
-    }
+    let foreign = crate::entities::foreign_entity_data(&nbt);
     let base = crate::mob::entity_nbt::base_keys(&nbt);
     let Some(vehicle) = create_entity_in(ents, network_ids, nbt, seed, next, raw)? else {
         return Some(None);
