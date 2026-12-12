@@ -481,7 +481,9 @@ fn create_path_limited(
         return Found::Path(None);
     }
     let mob = path_mob(t);
-    t.mob().water_malus_cleared |= matches!(mob.evaluator, Evaluator::Amphibious { .. });
+    if t.mob_ref().kind == super::Kind::Frog && matches!(mob.evaluator, Evaluator::Amphibious { .. }) {
+        crate::mob::fam::brainy::state_mut(t.mob()).water_malus_cleared = true;
+    }
     let m = t.mob_ref();
     let max_len = max_path_length
         .unwrap_or_else(|| (m.attrs.follow_range as f32).max(m.nav.required_path_length));

@@ -31,7 +31,7 @@ use crate::player::encode::DataWriter;
 pub const MALUS: &MalusTable = &[(PathType::Water, 4.0), (PathType::DropDown, -1.0)];
 
 /// [`MALUS`] once a path search cleared the water cost
-/// ([`crate::mob::MobData::water_malus_cleared`]).
+/// ([`super::State::water_malus_cleared`]).
 pub const MALUS_WATER_CLEARED: &MalusTable = &[(PathType::Water, 0.0), (PathType::DropDown, -1.0)];
 
 /// `FrogAttackablesSensor.requires`.
