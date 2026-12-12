@@ -1277,9 +1277,18 @@ fn spigot_jar(cache: &Path, version: &str) -> Result<PathBuf> {
     let log = build.join("build.log");
     let log_file = std::fs::File::create(&log).map_err(|e| format!("{}: {e}", log.display()))?;
     let log_err = log_file.try_clone().map_err(|e| e.to_string())?;
+    // A fixed heap like the legs: sized from the machine, the decompile took all of a test
+    // server's memory.
     let status = Command::new(java_tool("java"))
         .current_dir(&build)
-        .args(["-jar", "BuildTools.jar", "--rev", version, "--output-dir"])
+        .args([
+            "-Xmx2G",
+            "-jar",
+            "BuildTools.jar",
+            "--rev",
+            version,
+            "--output-dir",
+        ])
         .arg(cache)
         .arg("--final-name")
         .arg(jar.file_name().unwrap_or_default())

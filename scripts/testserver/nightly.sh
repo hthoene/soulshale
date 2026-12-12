@@ -3,9 +3,10 @@
 # runs this file of the newest green dev commit in /opt/soulshale-work/src as user
 # soulshale-work while it holds the server's lock: `nightly.sh <out dir> <commit>`.
 # Every step gets a time limit; its output goes to <out dir>/<name>.log and one line per step
-# to <out dir>/summary.md. All steps together must end before 03:00 Europe/Berlin, when the
-# benchmark suite starts on soulshale-test (same Proxmox host). Add new heavy nightly tests
-# (soak, ...) as steps here.
+# to <out dir>/summary.md. All steps together must end before 05:20 Europe/Berlin, when the
+# replay worker takes the machine again; the steps run one after another, each with the
+# memory of the service (soulshale-nightly.service). Add new heavy nightly tests (soak, ...) as
+# steps here and keep the sum of their time limits inside the window.
 set -uo pipefail
 out=${1:?usage: nightly.sh <out dir> <commit>}
 commit=${2:-unknown}
@@ -33,13 +34,13 @@ step() {
     echo "| $name | $result | $(((SECONDS - started) / 60)) |" >> "$out/summary.md"
 }
 
-# Minutes left until 02:50 Europe/Berlin; a run started by hand at another time gets 140.
+# Minutes left until 05:20 Europe/Berlin; a run started by hand at another time gets 290.
 minutes_left() {
     local now end
     now=$(date +%s)
-    end=$(TZ=Europe/Berlin date -d '02:50' +%s)
-    if [ "$end" -le "$now" ] || [ $((end - now)) -gt 10800 ]; then
-        end=$((started_at + 140 * 60))
+    end=$(TZ=Europe/Berlin date -d '05:20' +%s)
+    if [ "$end" -le "$now" ] || [ $((end - now)) -gt 18000 ]; then
+        end=$((started_at + 290 * 60))
     fi
     echo $(((end - now) / 60))
 }

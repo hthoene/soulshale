@@ -14,14 +14,14 @@
 # - Lock: `soulshale-lock <owner>` (flock on /run/soulshale-lock), the same protocol as
 #   `soulshale-bench lock` on soulshale-test: prints "busy <owner>" while another run holds it,
 #   then "locked", and holds it until stdin closes. `soulshale-lock status` shows the holder.
-# - Nightly heavy tests: soulshale-nightly.timer (00:30 Europe/Berlin, done before the 03:00
-#   benchmark on soulshale-test, which shares the Proxmox host) runs scripts/testserver/nightly.sh
+# - Nightly heavy tests: soulshale-nightly.timer (00:30 Europe/Berlin, done by 05:20, at most
+#   5 GiB: soulshale-nightly.service) runs scripts/testserver/nightly.sh
 #   of the newest green dev commit under the lock; results in /var/lib/soulshale-nightly/<run>/
 #   (`soulshale-nightly status`, `cargo xtask testserver --host soulshale-test2 nightly`).
 #   The replay worker below copies the new recordings of soulshale-test (ssh host
 #   soulshale-recordings of soulshale-work, read-only key; provision soulshale-test after this).
 # - Continuous session replay (#392): soulshale-replay-worker.timer (every 20 minutes, not
-#   between 00:15 and 03:15 Europe/Berlin) replays the new recordings of soulshale-test
+#   between 00:15 and 05:30 Europe/Berlin) replays the new recordings of soulshale-test
 #   (marked first, then by activity) with scripts/testserver/replay-worker.sh under the lock,
 #   at low CPU and IO priority; `soulshale-replays` (`cargo xtask testserver replays`) lists
 #   the verdicts, the divergences to ticket and the cost. The nightly replays what is left.
@@ -346,6 +346,11 @@ status=$?
 ls -1d "$state"/*/ | sort | head -n -14 | xargs -r rm -rf
 exit "$status"
 EOF
+# The JVMs of a step that sets no heap size (BuildTools, the decompiler, the extractors) size it
+# from the memory limit of their cgroup: without one they see the Proxmox host's RAM, take up to
+# 32 GiB and the kernel's OOM killer ended the whole run. The unit's limit leaves 1 GiB of the
+# 6 GiB to the system; a step killed for memory fails alone (OOMPolicy=continue), the steps after
+# it still run.
 write_if_changed /etc/systemd/system/soulshale-nightly.service <<'EOF'
 [Unit]
 Description=Nightly heavy tests of the newest green dev (scripts/testserver/nightly.sh)
@@ -354,11 +359,14 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/soulshale-nightly run
-TimeoutStartSec=4h
+TimeoutStartSec=5h
+MemoryMax=5G
+MemorySwapMax=0
+OOMPolicy=continue
 EOF
 write_if_changed /etc/systemd/system/soulshale-nightly.timer <<'EOF'
 [Unit]
-Description=Nightly heavy tests on soulshale-test2 (done before the 03:00 benchmark on soulshale-test)
+Description=Nightly heavy tests on soulshale-test2 (00:30-05:20 Europe/Berlin)
 [Timer]
 OnCalendar=*-*-* 00:30:00 Europe/Berlin
 Persistent=false
@@ -370,19 +378,19 @@ echo "== continuous session replay (soulshale-replay-worker.timer, soulshale-rep
 write_if_changed /usr/local/bin/soulshale-replay-worker 755 <<'EOF'
 #!/usr/bin/env bash
 # Usage: soulshale-replay-worker [run]
-# (soulshale-replay-worker.timer, every 20 minutes): outside the nightly window (00:15-03:15
+# (soulshale-replay-worker.timer, every 20 minutes): outside the nightly window (00:15-05:30
 # Europe/Berlin) takes the lock without waiting (held: next time), puts the newest dev commit
 # whose CI passed into /opt/soulshale-work/src (or the branch in /etc/soulshale-replay-worker.ref
 # while that commit does not contain the branch yet; a deleted branch removes the file) and runs its scripts/testserver/replay-worker.sh
 # at low CPU and IO priority: new recordings start for 25 minutes, a started one may finish
-# up to the nightly window (two hours at most).
+# up to the nightly window (two hours at most; a longer one continues in the next run).
 # Installed by scripts/testserver/provision-test2.sh.
 set -uo pipefail
 api=https://api.github.com/repos/hthoene/soulshale
 repo=https://github.com/hthoene/soulshale.git
 work=/opt/soulshale-work
 hhmm=$(TZ=Europe/Berlin date +%H%M)
-if [ "$hhmm" -ge 0015 ] && [ "$hhmm" -lt 0315 ]; then
+if [ "$hhmm" -ge 0015 ] && [ "$hhmm" -lt 0530 ]; then
     echo "nightly window, next time"
     exit 0
 fi
@@ -522,6 +530,7 @@ IOSchedulingClass=idle
 CPUWeight=20
 MemoryMax=5G
 MemorySwapMax=0
+OOMPolicy=continue
 TimeoutStartSec=2h15min
 EOF
 write_if_changed /etc/systemd/system/soulshale-replay-worker.timer <<'EOF'

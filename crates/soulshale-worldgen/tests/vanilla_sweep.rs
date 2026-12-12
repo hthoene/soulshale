@@ -134,7 +134,7 @@ fn read_chunk(r: &mut Reader, sections: usize, names: &mut Vec<String>) -> Vanil
     let blocks = (0..sections * 4096)
         .map(|_| r.i16().cast_unsigned())
         .collect();
-    let biomes = (0..sections * 64)
+    let biomes = (0..sections * 4096)
         .map(|_| {
             let index = r.i16().cast_unsigned();
             if usize::from(index) == names.len() {
@@ -906,10 +906,10 @@ fn compare(
         }
         // Biomes.
         for (si, section) in ours.chunk.sections().iter().enumerate() {
-            let mut i = si * 64;
-            for y in 0..4 {
-                for z in 0..4 {
-                    for x in 0..4 {
+            let mut i = si * 4096;
+            for y in 0..16 {
+                for z in 0..16 {
+                    for x in 0..16 {
                         let a = &names[usize::from(section.biome(x, y, z))];
                         let b = &vanilla_names[usize::from(v.biomes[i])];
                         i += 1;
@@ -918,10 +918,10 @@ fn compare(
                             *area.biome_pairs.entry((a.clone(), b.clone())).or_default() += 1;
                             if area.biome_diffs as usize <= verbose {
                                 println!(
-                                    "{label}: biome at quart {} {} {}: ours {a} vanilla {b}",
-                                    (v.pos.x << 2) + x.cast_signed(),
-                                    (min_y >> 2) + jcast::len(si) * 4 + y.cast_signed(),
-                                    (v.pos.z << 2) + z.cast_signed()
+                                    "{label}: biome at {} {} {}: ours {a} vanilla {b}",
+                                    v.pos.x * 16 + x.cast_signed(),
+                                    min_y + jcast::len(si) * 16 + y.cast_signed(),
+                                    v.pos.z * 16 + z.cast_signed()
                                 );
                             }
                         }
@@ -1107,7 +1107,7 @@ fn sweep_matches_vanilla() {
             .expect("gunzip");
         let mut r = Reader { data, at: 0 };
         assert_eq!(r.i32(), 0x5653_5750, "{}: magic", file.display());
-        assert_eq!(r.i32(), 1, "{}: format", file.display());
+        assert_eq!(r.i32(), 2, "{}: format", file.display());
         let kind = r.utf();
         let seed = r.i64();
         let (min_y, height) = (r.i32(), r.i32());

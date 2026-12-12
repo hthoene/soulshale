@@ -1,0 +1,3 @@
+tick = 0
+cause = "after loading the upgraded 1.15.2 world: item text components in its chests keep the file's NBT form ({\"text\":..}, one-element lists, book pages as objects) where Vanilla re-encodes them compactly (#1112), and a zombie villager's random differs right after load (#1113)"
+owner = "storage-developer #1112, gameplay-developer #1113"

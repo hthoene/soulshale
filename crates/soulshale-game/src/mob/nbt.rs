@@ -459,8 +459,8 @@ pub fn load_mob(tag: &Compound, seed: i64) -> Option<LoadedMob> {
     });
     let mut m = MobData::new(kind, seed);
     read_mob(&mut m, tag);
-    // `setYBodyRot(getYRot())`: an armor stand's override sets the old rotations only.
-    m.y_body_rot = if kind == Kind::ArmorStand { 0.0 } else { y_rot };
+    // `setYBodyRot(getYRot())`: an armor stand's override (`snapToYRot`) turns its body too.
+    m.y_body_rot = y_rot;
     Some(LoadedMob {
         pos,
         velocity,

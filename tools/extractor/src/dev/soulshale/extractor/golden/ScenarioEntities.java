@@ -379,6 +379,17 @@ final class ScenarioEntities {
     if (players != null && players.contains(p)) {
       dm.removePlayer(p.getLastSectionPos(), p);
     }
+    // Every client's last chunk keeps its set: a client that leaves a chunk empties and drops
+    // the set the others there share (they are not in it), and the next move of one of them
+    // would remove it from a chunk without players, which a real server never does.
+    for (ServerPlayer c : clients) {
+      if (c.level() != level) {
+        continue;
+      }
+      perChunk.computeIfAbsent(
+          c.getLastSectionPos().chunk().pack(),
+          k -> new it.unimi.dsi.fastutil.objects.ObjectOpenHashSet<>());
+    }
     perChunk.computeIfAbsent(chunk, k -> new it.unimi.dsi.fastutil.objects.ObjectOpenHashSet<>());
   }
 

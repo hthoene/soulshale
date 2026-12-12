@@ -14,7 +14,7 @@
 //!             [--replay <scenario.json>...] [--session <recording dir>... [--ticks N]]
 //!             [--coverage <coverage.json>] [--fluids <sites.json>|synthetic]
 //!             [--profiles vanilla,paper,performance] [--vanilla-cache <dir>]
-//!             [--generate <family>... [--shard k/n]]
+//!             [--generate <family>... [--shard k/n]] [--progress <file>]
 //! ```
 //!
 //! `--generate` writes the scenarios of a generated family ([`soulshale_test::generate`]:
@@ -57,6 +57,11 @@
 //! (it starts at an untracked change), `divergence_tick`, `signature`, `text`, `diff`: the first
 //! lines of the divergence, `bedrock_players`, `not_comparable`: the ticks it leaves out from
 //! an untracked change on, see [`soulshale_test::session::NotComparable::json`], or null).
+//! `--progress <file>` makes a long replay resumable: the `sessions.jsonl` lines so far go to the
+//! file after every batch, and a run with a file from an aborted one takes the scenarios it
+//! found equal (or not comparable) from it instead of replaying them again; the others run
+//! again (with `--vanilla-cache`, Vanilla's side of them is not recorded again).
+//!
 //! Bedrock players are not replayed (#434): a session of Bedrock players alone is not
 //! replayed at all (`bedrock-only`), the text of the others names them.
 //!
@@ -105,6 +110,7 @@ use soulshale_test::vanilla_cache::VanillaCache;
 use soulshale_test::world::Execution;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod progress;
 mod recorder;
 mod stall;
 mod verdict;
@@ -134,6 +140,10 @@ struct Args {
     segments: bool,
     /// Resyncs per segment after a divergence (`--resyncs`, #392).
     resyncs: u32,
+    /// The `sessions.jsonl` lines so far, kept after every batch (`--progress`).
+    progress: Option<PathBuf>,
+    /// The scenarios an aborted run with the same `--progress` file finished: name and line.
+    resumed: BTreeMap<String, String>,
     /// Weights from the coverage of Vanilla's code (`--coverage <coverage.json>`, #257).
     bias: Option<fuzz::Bias>,
     /// Fluid scenarios on these sites (`--fluids`, #372).
@@ -209,6 +219,8 @@ impl Default for Args {
             ticks: None,
             segments: false,
             resyncs: 0,
+            progress: None,
+            resumed: BTreeMap::new(),
             bias: None,
             fluids: None,
             profiles: Vec::new(),
@@ -238,6 +250,11 @@ fn args() -> Result<Args, String> {
         match k.as_str() {
             "--resyncs" => a.resyncs = v()?.parse().map_err(|e| format!("--resyncs: {e}"))?,
             "--vanilla-cache" => cache_dir = Some(PathBuf::from(v()?)),
+            "--progress" => {
+                let path = PathBuf::from(v()?);
+                a.resumed = progress::resumed(&path);
+                a.progress = Some(path);
+            }
             "--java" => a.java = v()?,
             "--agent" => a.agent = v()?,
             "--classpath" => a.classpath = v()?,
@@ -982,6 +999,16 @@ fn queue_session(
             continue;
         }
         for (name, json, segment) in variants {
+            if let Some(line) = args.resumed.get(&name) {
+                // Finished by an aborted run with the same progress file.
+                let text: Value = serde_json::from_str(line).unwrap_or_default();
+                let text = text["text"].as_str().unwrap_or("replays equal").to_owned();
+                println!("{name}: {text} (from the progress of an earlier run)");
+                results.push_str(line);
+                results.push('\n');
+                sessions.push((name, text));
+                continue;
+            }
             if !marks.is_empty() {
                 marked.insert(name.clone(), marks.clone());
             }
@@ -1236,6 +1263,10 @@ fn main() -> std::process::ExitCode {
     let mut seed = args.seed;
     let mut ran = 0u64;
     let mut tally = Tally::default();
+    // The scenarios an aborted run compared equal count as compared in this one.
+    let resumed_equal = progress::equal(&args.resumed);
+    tally.ran += resumed_equal;
+    tally.same += resumed_equal;
     // Smallest scenario per signature.
     let mut found: BTreeMap<String, (String, Value, Outcome, u64)> = BTreeMap::new();
     let batch_size = (args.jobs * 3).max(4) as u64;
@@ -1350,6 +1381,7 @@ fn main() -> std::process::ExitCode {
             found.insert(sig, (name, small, small_outcome, seed));
         }
         pending.extend(resyncs(&args, &recorders, &work, resync, &mut segments));
+        progress::save(args.progress.as_deref(), &results);
     }
     let _ = std::fs::write(args.out.join("sessions.jsonl"), &results);
     let _ = std::fs::write(
