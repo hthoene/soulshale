@@ -226,7 +226,8 @@ impl Trace {
                 .with_combat(true)
                 .with_effects(true)
                 .with_particles(true)
-                .with_waypoints(true),
+                .with_waypoints(true)
+                .with_recipes(true),
             wires: crate::packet_stream::Wires::default(),
             classes: crate::packet_class::Streams::default(),
         }

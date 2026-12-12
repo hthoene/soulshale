@@ -67,6 +67,8 @@
 //!   got: motion, hurt animation, damage events, animations, teleports and rotations.
 //! - `client_effects`: with `client_view`, the view also holds the sounds and hand swings
 //!   the players got.
+//! - `client_recipes`: with `client_view`, the view also holds the recipe book packets the
+//!   players got (`recipe_book_add` and the others, as sent).
 //! - `client_particles`: with `client_view`, the view also holds the particles
 //!   (`level_particles`) and block events (`block_event`: lids, note blocks, bells, pot
 //!   wobbles) the players got.
@@ -363,6 +365,9 @@ pub struct WorldSpec {
     /// Whether the client view holds the sounds and hand swings (`"client_effects": true`;
     /// the recorder then records them).
     pub client_effects: bool,
+    /// Whether the client view holds the recipe book packets (`"client_recipes": true`; the
+    /// recorder then records them).
+    pub client_recipes: bool,
     /// Whether the client view holds the particles and block events (`"client_particles":
     /// true`; the recorder then records them).
     pub client_particles: bool,
@@ -821,6 +826,7 @@ impl Scenario {
         let client_attributes = flag(&v, "client_attributes", false);
         let client_combat = flag(&v, "client_combat", false);
         let client_effects = flag(&v, "client_effects", false);
+        let client_recipes = flag(&v, "client_recipes", false);
         let client_particles = flag(&v, "client_particles", false);
         let client_waypoints = flag(&v, "client_waypoints", false);
         let client_packets = flag(&v, "client_packets", false);
@@ -899,6 +905,7 @@ impl Scenario {
                 client_attributes,
                 client_combat,
                 client_effects,
+                client_recipes,
                 client_particles,
                 client_waypoints,
                 client_packets,

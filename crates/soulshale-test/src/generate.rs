@@ -13,13 +13,47 @@
 //! - `mobs`: every summonable mob lives 300 ticks in a pen: on grass by day (`day`), at night
 //!   (`night`), in water (`water`) and next to a survival player (`player`).
 //!
+//!
+//! The game-system families come from the Vanilla data pack and registries and are played by
+//! a client player that sends a real client's packets (`player_state`, `progress_state`,
+//! block entities and command feedback in every frame):
+//!
+//! - `recipes`: every recipe made the way a player makes it ([`recipes`]).
+//! - `menus`: every menu worked with every class of container click ([`menus`]).
+//! - `loot`: every loot table rolled the ways the game rolls it ([`loot`]).
+//! - `advancements`: every advancement granted, and its criteria done ([`advancements`]).
+//! - `scoreboard`: objectives of every criterion, display slots, team options and game rules
+//!   ([`scoreboard`]).
+//!
+//! A family meets content it does not know (a new recipe or loot table type, menu or trigger)
+//! with an error, so a new version cannot leave it out unnoticed.
+//!
 //! Names are `gen_<family>_<variant>_<registry path>`. `shard` (`k/n`) keeps every n-th
 //! scenario from the k-th on, to spread a family over several runs.
 
+mod advancements;
+mod client;
+mod loot;
+mod menus;
+mod recipes;
+mod scoreboard;
+
 use serde_json::{Value, json};
 
+/// The start of every generated scenario's name.
+pub const PREFIX: &str = "gen_";
+
 /// The families [`family`] generates.
-pub const FAMILIES: &[&str] = &["blocks", "items", "mobs"];
+pub const FAMILIES: &[&str] = &[
+    "blocks",
+    "items",
+    "mobs",
+    "recipes",
+    "menus",
+    "loot",
+    "advancements",
+    "scoreboard",
+];
 
 /// Blocks no player can have in a world.
 const TECHNICAL_BLOCKS: &[&str] = &[
@@ -65,6 +99,11 @@ pub fn family(name: &str, shard: Shard) -> Result<Vec<(String, Value)>, String> 
         "blocks" => blocks(),
         "items" => items(),
         "mobs" => mobs(),
+        "recipes" => recipes::recipes()?,
+        "menus" => menus::menus()?,
+        "loot" => loot::loot()?,
+        "advancements" => advancements::advancements()?,
+        "scoreboard" => scoreboard::scoreboard()?,
         other => {
             return Err(format!(
                 "unknown family {other} (known: {})",
@@ -240,12 +279,15 @@ mod tests {
     #[test]
     fn families_parse_as_scenarios() {
         for name in FAMILIES {
-            let all = family(name, Shard::ALL).unwrap();
+            let all = family(name, Shard::ALL).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert!(all.len() > 50, "{name}: {}", all.len());
-            for (scenario, json) in all.iter().step_by(37) {
+            let names: std::collections::BTreeSet<&String> = all.iter().map(|s| &s.0).collect();
+            assert_eq!(names.len(), all.len(), "{name}: scenario names repeat");
+            for (scenario, json) in &all {
                 crate::scenario::Scenario::parse(scenario, &json.to_string())
                     .unwrap_or_else(|e| panic!("{scenario}: {e}"));
             }
+            println!("{name}: {} scenarios", all.len());
         }
         let half = family("items", Shard::parse("1/2").unwrap()).unwrap().len();
         let all = family("items", Shard::ALL).unwrap().len();

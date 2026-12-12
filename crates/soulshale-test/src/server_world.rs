@@ -373,7 +373,8 @@ impl ServerWorld {
                 .with_combat(spec.client_combat)
                 .with_effects(spec.client_effects)
                 .with_particles(spec.client_particles)
-                .with_waypoints(spec.client_waypoints),
+                .with_waypoints(spec.client_waypoints)
+                .with_recipes(spec.client_recipes),
             wires: Default::default(),
             classes: Default::default(),
             pin_tick_count: spec.client_packets,

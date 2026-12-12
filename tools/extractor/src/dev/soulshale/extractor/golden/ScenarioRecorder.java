@@ -687,6 +687,8 @@ public final class ScenarioRecorder {
           scenario.has("client_combat") && scenario.get("client_combat").getAsBoolean();
       entities.clientEffects =
           scenario.has("client_effects") && scenario.get("client_effects").getAsBoolean();
+      entities.clientRecipes =
+          scenario.has("client_recipes") && scenario.get("client_recipes").getAsBoolean();
       entities.clientParticles =
           scenario.has("client_particles") && scenario.get("client_particles").getAsBoolean();
       entities.clientWaypoints =

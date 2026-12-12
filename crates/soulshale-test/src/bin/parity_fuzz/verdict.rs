@@ -9,6 +9,9 @@ pub(super) struct Tally {
     pub(super) diverged: u64,
     /// Rejected by Vanilla.
     pub(super) invalid: u64,
+    /// Of those, the scenarios generated from the game's data (`--generate`): Vanilla runs
+    /// every one of them unless their generator is broken.
+    pub(super) generated_invalid: u64,
     pub(super) soulshale_errors: u64,
     /// Not recorded: the recorder JVM did not start or died.
     pub(super) recorder_errors: u64,
@@ -37,6 +40,16 @@ pub(super) fn verdict(
             missing,
             format!(
                 "FAILED: {skipped_inputs} input(s) could not be queued (see the messages above)"
+            ),
+        );
+    }
+    if tally.generated_invalid > 0 {
+        return (
+            missing,
+            format!(
+                "FAILED: Vanilla rejected {} generated scenario(s): their generator writes \
+                 scenarios Vanilla cannot run (see the messages above)",
+                tally.generated_invalid
             ),
         );
     }
@@ -80,6 +93,7 @@ mod tests {
             diverged,
             invalid,
             soulshale_errors,
+            generated_invalid: 0,
             recorder_errors: 0,
         }
     }
@@ -92,6 +106,11 @@ mod tests {
         assert_eq!(verdict(&Tally::default(), 0, 0, true).0, 3, "nothing ran");
         // A broken class path used to give "0 equal, N invalid" and exit 0.
         assert_eq!(verdict(&tally(0, 0, 7, 0), 0, 0, true).0, 3, "all rejected");
+        let generated = Tally {
+            generated_invalid: 1,
+            ..tally(5, 0, 1, 0)
+        };
+        assert_eq!(verdict(&generated, 0, 0, true).0, 3, "a generated one rejected");
         assert_eq!(
             verdict(&tally(0, 0, 0, 7), 0, 0, true).0,
             3,

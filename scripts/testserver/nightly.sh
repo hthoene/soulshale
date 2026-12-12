@@ -161,6 +161,16 @@ step parity-generated 30 cargo xtask parity fuzz --generate blocks --generate it
 mkdir -p "$out/parity-generated"
 cp target/parity-generated/summary.md "$out/parity-generated/" 2> /dev/null
 
+# Generated game-system scenarios: every recipe, menu and click class, loot table,
+# advancement, scoreboard criterion, display slot, team option and game rule (from the Vanilla
+# data pack and registries), a fourteenth each night. Vanilla rejecting a generated scenario
+# fails the step like a recorder that does not run: its generator is broken (#1036).
+step parity-game-systems 30 cargo xtask parity fuzz --generate recipes --generate menus \
+    --generate loot --generate advancements --generate scoreboard --shard "$shard/14" \
+    --shrink-rounds 0 --jobs 2 --out target/parity-game-systems --report-divergences
+mkdir -p "$out/parity-game-systems"
+cp target/parity-game-systems/summary.md "$out/parity-game-systems/" 2> /dev/null
+
 # Soak parity runs (#166): game days against Vanilla, per-tick checksums; Vanilla's run is
 # recorded once per golden key, so only a new jar, harness or scenario costs its recording.
 soak=$(($(minutes_left) / 2))
@@ -223,6 +233,9 @@ if [ -f "$out/plugin-load.md" ]; then
 fi
 if [ -f "$out/parity-generated/summary.md" ]; then
     { echo; echo "## parity generated (shard $shard/14)"; sed '1d' "$out/parity-generated/summary.md"; } >> "$out/summary.md"
+fi
+if [ -f "$out/parity-game-systems/summary.md" ]; then
+    { echo; echo "## parity game systems (shard $shard/14)"; sed '1d' "$out/parity-game-systems/summary.md"; } >> "$out/summary.md"
 fi
 if [ -f "$out/parity-soak/summary.md" ]; then
     { echo; echo "## parity soak"; cat "$out/parity-soak/summary.md"; } >> "$out/summary.md"

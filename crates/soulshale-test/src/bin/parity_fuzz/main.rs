@@ -18,8 +18,10 @@
 //! ```
 //!
 //! `--generate` writes the scenarios of a generated family ([`soulshale_test::generate`]:
-//! `blocks`, `items`, `mobs`; `--shard k/n` a part of each) to `<out>/generated/` and
-//! compares them like `--replay` ones; `--replay` also takes a folder (its `*.json`).
+//! `blocks`, `items`, `mobs`, and the game systems `recipes`, `menus`, `loot`, `advancements`,
+//! `scoreboard`; `--shard k/n` a part of each) to `<out>/generated/` and compares them like
+//! `--replay` ones; `--replay` also takes a folder (its `*.json`). Vanilla rejecting a
+//! generated scenario fails the run like a side that does not run: its generator is broken.
 //!
 //! `--jobs` is the number of recorder JVMs and of the scenarios Soulshale runs at once; `--heap`
 //! is each recorder's `-Xmx` (default 1536m). The recorders stay up while Soulshale runs, so
@@ -59,8 +61,8 @@
 //! The exit status gates the run (#1036): 0 when every scenario was compared and none diverged,
 //! 1 for divergences or Soulshale failures (0 with `--report-divergences`, for runs that only report
 //! them), 3 when a side did not run: a recorder JVM that does not start or dies (its last
-//! standard error lines are in the message), an input that cannot be queued, or no scenario
-//! compared at all. `--report-divergences` never hides 3.
+//! standard error lines are in the message), an input that cannot be queued, a generated
+//! scenario Vanilla rejects, or no scenario compared at all. `--report-divergences` never hides 3.
 //!
 //! `--vanilla-cache <dir>` keeps every Vanilla trace by content
 //! ([`soulshale_test::vanilla_cache`]): a scenario recorded before with the same recorder is
@@ -1019,6 +1021,9 @@ fn count_outcome(name: &str, outcome: &Outcome, tally: &mut Tally, equal: &mut V
         }
         Outcome::VanillaError(e) => {
             tally.invalid += 1;
+            if name.starts_with(soulshale_test::generate::PREFIX) {
+                tally.generated_invalid += 1;
+            }
             println!(
                 "{name}: invalid (Vanilla: {})",
                 e.lines().next().unwrap_or("")

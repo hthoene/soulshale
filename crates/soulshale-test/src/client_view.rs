@@ -41,6 +41,9 @@
 //!   decimals) and `block_event <x> <y> <z> <block> <a> <b>` (`block_event`: chest and
 //!   shulker lids, note blocks, bells, pot wobbles, pistons).
 //!
+//! - With `client_recipes`: `<packet> <body hex>`: the recipe book packets as sent
+//!   (`recipe_book_add`, `recipe_book_remove`, `recipe_book_settings`, `place_ghost_recipe`):
+//!   the display ids, the displays and the flags of every recipe a player learns.
 //! - With `client_waypoints`: `waypoint <op> <source> <style> <color> <target>` (`waypoint`,
 //!   the locator bar): the source is the type of the entity of that UUID the client got
 //!   (`?` for another), the target `pos <x> <y> <z>`, `chunk <x> <z>`, `azimuth <radians>` (3
@@ -79,6 +82,8 @@ struct Shown {
     waypoints: bool,
     /// Whether the particle and block event packets count (`client_particles`).
     particles: bool,
+    /// Whether the recipe book packets count (`client_recipes`).
+    recipes: bool,
 }
 
 /// The client of one scenario player.
@@ -560,6 +565,20 @@ impl ClientView {
                 };
                 events.push(format!("{name} {}", crate::scenario::to_hex(r.take_rest())));
             }
+            cb::RecipeBookAdd::ID
+            | cb::RecipeBookRemove::ID
+            | cb::RecipeBookSettings::ID
+            | cb::PlaceGhostRecipe::ID
+                if self.shown.recipes =>
+            {
+                let name = match id {
+                    cb::RecipeBookAdd::ID => "recipe_book_add",
+                    cb::RecipeBookRemove::ID => "recipe_book_remove",
+                    cb::RecipeBookSettings::ID => "recipe_book_settings",
+                    _ => "place_ghost_recipe",
+                };
+                events.push(format!("{name} {}", crate::scenario::to_hex(r.take_rest())));
+            }
             cb::MapItemData::ID => {
                 let rest = r.take_rest();
                 let hash = rest.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
@@ -746,6 +765,14 @@ impl ClientViews {
     #[must_use]
     pub fn with_waypoints(mut self, waypoints: bool) -> Self {
         self.1.waypoints = waypoints;
+        self
+    }
+
+    /// Views that also show the recipe book packets (`client_recipes`); a golden holds them
+    /// only when its scenario asked for them.
+    #[must_use]
+    pub fn with_recipes(mut self, recipes: bool) -> Self {
+        self.1.recipes = recipes;
         self
     }
 
