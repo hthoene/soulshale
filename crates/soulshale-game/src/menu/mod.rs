@@ -1236,10 +1236,43 @@ fn send_data(sink: &dyn PacketSink, container_id: i32, index: usize, value: i32)
 /// `broadcastChanges`: every slot, the carried stack and every data slot whose client view
 /// differs.
 pub fn broadcast_changes<S: MenuSlots + ?Sized>(s: &mut S, sink: &dyn PacketSink) {
+    broadcast_changes_of(s, sink, |_| true);
+}
+
+/// The slot part of [`broadcast_changes`] for the slots `pick` selects only; the others wait
+/// for a later broadcast.
+pub fn broadcast_slot_changes<S: MenuSlots + ?Sized>(
+    s: &mut S,
+    sink: &dyn PacketSink,
+    pick: impl Fn(usize) -> bool,
+) {
     if s.state_ref().suppress_remote {
         return;
     }
-    for i in 0..s.slot_count() {
+    sync_slots(s, sink, &pick);
+}
+
+/// [`broadcast_changes`] with only the slots `pick` selects; the carried stack and the data
+/// slots always.
+pub fn broadcast_changes_of<S: MenuSlots + ?Sized>(
+    s: &mut S,
+    sink: &dyn PacketSink,
+    pick: impl Fn(usize) -> bool,
+) {
+    if s.state_ref().suppress_remote {
+        return;
+    }
+    sync_slots(s, sink, &pick);
+    sync_carried_and_data(s, sink);
+}
+
+/// `synchronizeSlotToRemote` of every slot `pick` selects, in slot order.
+fn sync_slots<S: MenuSlots + ?Sized>(
+    s: &mut S,
+    sink: &dyn PacketSink,
+    pick: &dyn Fn(usize) -> bool,
+) {
+    for i in (0..s.slot_count()).filter(|&i| pick(i)) {
         let differs = match s.state_ref().remote.get(i) {
             Some(Remote::Hashed(_)) => {
                 let current = s.item(i).clone();
@@ -1262,6 +1295,10 @@ pub fn broadcast_changes<S: MenuSlots + ?Sized>(s: &mut S, sink: &dyn PacketSink
             });
         }
     }
+}
+
+/// `synchronizeCarriedToRemote` and `synchronizeDataSlotToRemote` of every data slot.
+fn sync_carried_and_data<S: MenuSlots + ?Sized>(s: &mut S, sink: &dyn PacketSink) {
     let st = s.state();
     let carried_matches = match &st.remote_carried {
         Remote::Hashed(h) => {

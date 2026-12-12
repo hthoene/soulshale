@@ -81,17 +81,23 @@ pub(super) fn add_bare(
     {
         fx.set_cause(cause);
     }
-    if let Some(m) = ents.mob_mut(id) {
+    if ents.mob(id).is_some() {
+        let Some(m) = bare::Holder::of(ents, id, gate.as_ref()) else {
+            return false;
+        };
         return active::add_from(&mut BareMobHost { m, kind, gate }, new, source);
     }
     let Some(at) = ents.store.get(id).map(|e| (e.network_id().0, e.pos())) else {
         return false;
     };
-    let Some(data) = ents.player_mut(id) else {
+    let Some(player) = bare::Holder::of(ents, id, gate.as_ref()) else {
         return false;
     };
-    let changed = active::add_from(&mut BareHost { player: data, gate }, new, source);
-    send_now(data, at);
+    let mut host = BareHost { player, gate };
+    let changed = active::add_from(&mut host, new, source);
+    if let Some(data) = host.player.get_mut() {
+        send_now(data, at);
+    }
     changed
 }
 
@@ -182,16 +188,22 @@ pub fn remove_queued(ents: &mut Entities, id: EntityId, only: Option<MobEffect>)
         Some(effect) => active::remove_by(host, effect, cause),
         None => active::clear_by(host, cause),
     };
-    if let Some(m) = ents.mob_mut(id) {
+    if ents.mob(id).is_some() {
+        let Some(m) = bare::Holder::of(ents, id, gate.as_ref()) else {
+            return false;
+        };
         return remove(&mut BareMobHost { m, kind, gate });
     }
     let Some(at) = ents.store.get(id).map(|e| (e.network_id().0, e.pos())) else {
         return false;
     };
-    let Some(player) = ents.player_mut(id) else {
+    let Some(player) = bare::Holder::of(ents, id, gate.as_ref()) else {
         return false;
     };
-    let removed = remove(&mut BareHost { player, gate });
-    send_now(player, at);
+    let mut host = BareHost { player, gate };
+    let removed = remove(&mut host);
+    if let Some(data) = host.player.get_mut() {
+        send_now(data, at);
+    }
     removed
 }

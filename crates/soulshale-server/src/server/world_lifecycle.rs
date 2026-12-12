@@ -87,6 +87,8 @@ impl Server {
         if taken {
             return Err(StartError::Io(format!("{name} is a default world folder")));
         }
+        crate::worlds::adopt_old_plugin_world(&self.dir, &self.dir.join(level_name), &key)
+            .map_err(StartError::Io)?;
         let place = crate::worlds::world_folder(&self.dir, level_name, name, &key);
         let folder = place.path.clone();
         let packs = self.factory.packs.clone();

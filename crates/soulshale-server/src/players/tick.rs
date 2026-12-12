@@ -336,9 +336,19 @@ impl WorldPlayers {
         {
             let hooks = crate::plugins::Hooks::of(global, dimension_name);
             for picker in pickers {
-                let uuid = entities.store.get(picker).map(|e| e.uuid());
-                if let (Some(uuid), Some(p)) = (uuid, entities.player_mut(picker)) {
-                    p.stats.fire_new(&hooks, uuid);
+                let Some(uuid) = level.entities.store.get(picker).map(|e| e.uuid()) else {
+                    continue;
+                };
+                let Some(mut events) = level
+                    .entities
+                    .player_mut(picker)
+                    .and_then(|p| p.stats.prepare_new(&hooks))
+                else {
+                    continue;
+                };
+                events.fire(&hooks, soulshale_game::hooks::HookWorld::of(level), uuid);
+                if let Some(p) = level.entities.player_mut(picker) {
+                    p.stats.apply_new(events);
                 }
             }
         }
@@ -385,19 +395,25 @@ impl WorldPlayers {
         // `ServerPlayer.disconnect`: out of bed before the player is saved.
         let hooks = crate::plugins::Hooks::of(global, self.level.dimension.as_str());
         soulshale_game::survival::sleep::stop_sleep_in_bed(level, id, true, false, &hooks);
-        let entities = &mut level.entities;
-        let Some(entity) = entities.store.get(id) else {
+        let Some(uuid) = level.entities.store.get(id).map(|e| e.uuid()) else {
             return;
         };
-        let uuid = entity.uuid();
-        let Some(player) = entities.player_mut(id) else {
+        let Some(player) = level.entities.player_mut(id) else {
+            return;
+        };
+        player.stats.award(custom::LEAVE_GAME, 1);
+        let mut changes = player.stats.take_score_changes();
+        if let Some(mut events) = player.stats.prepare_increases(&mut changes, &hooks) {
+            events.fire(&hooks, soulshale_game::hooks::HookWorld::of(level), uuid);
+            if let Some(player) = level.entities.player_mut(id) {
+                changes.append(&mut player.stats.apply(events));
+            }
+        }
+        let Some(player) = level.entities.player_mut(id) else {
             return;
         };
         let sink = std::sync::Arc::clone(&player.connection.sink);
-        player.stats.award(custom::LEAVE_GAME, 1);
         let name = player.profile.name.clone();
-        let mut changes = player.stats.take_score_changes();
-        player.stats.fire_increases(&mut changes, &hooks, uuid);
         crate::progress::apply_scores(global, vec![(name.clone(), uuid, changes)]);
         let reconfigure = matches!(how, Leave::Reconfigure);
         match how {
@@ -931,9 +947,35 @@ fn tick_inventory(
 }
 
 /// `containerMenu.broadcastChanges` of the players in `only` (all without): what changed of
-/// the open container (or the inventory menu) since it last ran. Vanilla runs it at the start
-/// of `ServerPlayer.tick` in the level tick and when a player takes an item.
+/// the open container (or the inventory menu) since it last ran, when a player takes an item.
 pub(crate) fn broadcast_inventories(level: &mut Level, only: Option<&[EntityId]>) {
+    broadcast_menus(level, only, |view, sink| {
+        view.flush_result_updates(sink);
+        soulshale_game::menu::broadcast_changes(view, sink);
+    });
+}
+
+/// The rest of `containerMenu.broadcastChanges` of every player in `ServerPlayer.tick`, after
+/// the inventory triggers: the open container's slots went out at the player's place in the
+/// entity walk ([`soulshale_game::menu::container::broadcast_container_slots`]), its other
+/// slots, the carried stack and the data slots (or the inventory menu) go out here.
+pub(crate) fn broadcast_inventories_rest(level: &mut Level) {
+    broadcast_menus(level, None, |view, sink| {
+        view.flush_result_updates(sink);
+        soulshale_game::menu::container::broadcast_rest(view, sink);
+    });
+}
+
+/// Runs `container` on the open container menu of the players in `only` (all without), the
+/// inventory menu's `broadcastChanges` for those without one.
+fn broadcast_menus(
+    level: &mut Level,
+    only: Option<&[EntityId]>,
+    container: impl Fn(
+        &mut soulshale_game::menu::container::ContainerView<'_>,
+        &dyn soulshale_game::player::sink::PacketSink,
+    ),
+) {
     let mut players = level.entities.lend_players();
     for (id, player) in players.iter_mut() {
         if only.is_some_and(|ids| !ids.contains(&id)) {
@@ -950,10 +992,7 @@ pub(crate) fn broadcast_inventories(level: &mut Level, only: Option<&[EntityId]>
                 pos,
                 Some(&mut player.survival.xp),
                 Some(&mut player.survival.random),
-                |view| {
-                    view.flush_result_updates(sink.as_ref());
-                    soulshale_game::menu::broadcast_changes(view, sink.as_ref());
-                },
+                |view| container(view, sink.as_ref()),
             );
         } else {
             player.inventory.broadcast_changes(sink.as_ref());

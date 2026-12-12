@@ -403,14 +403,16 @@ impl PlayContext<'_> {
     /// `ServerPlayer.awardStat`.
     /// Bukkit's `PlayerStatisticIncrementEvent` fires at once, as Paper fires it.
     pub fn award_stat(&mut self, stat: Stat, count: i32) {
+        let Some(stats) = self.stats.as_deref_mut() else {
+            return;
+        };
+        stats.award(stat, count);
+        let Some(mut events) = stats.prepare_new(self.hooks) else {
+            return;
+        };
+        events.fire(self.hooks, self.hook_world(), self.actor.uuid);
         if let Some(stats) = self.stats.as_deref_mut() {
-            stats.award(stat, count);
-            if self
-                .hooks
-                .wants(soulshale_abi::events::event::PLAYER_STATISTIC)
-            {
-                stats.fire_new(self.hooks, self.actor.uuid);
-            }
+            stats.apply_new(events);
         }
     }
 

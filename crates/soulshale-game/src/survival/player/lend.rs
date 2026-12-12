@@ -79,7 +79,8 @@ impl<'a> PlayerLend<'a> {
 
 /// The event kinds a player fires while its entity store and data are out ([`PlayerLend`]):
 /// its hurt, death and drops, knockback and velocity, the durability of its armour and
-/// shield, its effects, food, burning, experience and pose. Every site of these events goes
+/// shield, its effects, food, burning, experience and pose, its statistics, jumps, swimming
+/// and gliding, air, portals, the blocks it is inside and the powder snow it melts. Every site of these events goes
 /// through [`event_world`]; while a plugin listens to one of them the players' entity stores
 /// and data go out and come back for each such event.
 fn lent_kinds() -> impl Iterator<Item = u32> {
@@ -97,6 +98,11 @@ fn lent_kinds() -> impl Iterator<Item = u32> {
         event::ENTITY_POTION_EFFECT,
         event::PLAYER_FOOD_LEVEL_CHANGE,
         event::ENTITY_COMBUST,
+        event::PLAYER_STATISTIC,
+        event::ENTITY_TOGGLE,
+        event::ENTITY_PORTAL_READY,
+        event::ENTITY_PORTAL_ENTER,
+        event::ENTITY_CHANGE_BLOCK,
     ]
     .into_iter()
     .chain(
@@ -105,6 +111,9 @@ fn lent_kinds() -> impl Iterator<Item = u32> {
             action::PLAYER_VELOCITY,
             action::EFFECT_TICK,
             action::POSE_CHANGE,
+            action::PLAYER_JUMP,
+            action::AIR_CHANGE,
+            action::INSIDE_BLOCK,
         ]
         .map(kind_of),
     )
@@ -223,6 +232,23 @@ pub fn event_world<R>(
     lend_world(env, entity, player, |lent| f(hooks, lent.unwrap_or(world)))
 }
 
+/// [`event_world`] while `hooks` listen to event kind `kind` (`kind_of` for an action), else
+/// `idle` without moving anything.
+pub(crate) fn event_world_if<R>(
+    env: &mut Env<'_>,
+    entity: &mut EntityMut<'_>,
+    player: &mut PlayerData,
+    kind: u32,
+    idle: R,
+    f: impl FnOnce(&dyn crate::hooks::GameHooks, crate::hooks::HookWorld<'_>) -> R,
+) -> R {
+    if env.hooks.wants(kind) {
+        event_world(env, entity, player, f)
+    } else {
+        idle
+    }
+}
+
 /// Bukkit's `EntityRegainHealthEvent` of a ticking player (the world lent with it,
 /// [`event_world`]): the amount to heal, `None` when cancelled.
 pub fn regain(
@@ -322,11 +348,17 @@ pub(super) fn apply_item_damage(
     broke
 }
 
-/// Bukkit's `PlayerStatisticIncrementEvent` of a ticking player's increases so far, at once.
-pub(super) fn fire_stats(entity: &EntityMut<'_>, player: &mut PlayerData, env: &Env<'_>) {
-    if env.hooks.wants(event::PLAYER_STATISTIC) {
-        player.stats.fire_new(env.hooks, entity.as_ref().uuid());
-    }
+/// Bukkit's `PlayerStatisticIncrementEvent` of a ticking player's increases so far, at once
+/// (the world lent with it, [`event_world`]).
+pub(super) fn fire_stats(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mut Env<'_>) {
+    let Some(mut events) = player.stats.prepare_new(env.hooks) else {
+        return;
+    };
+    let uuid = entity.as_ref().uuid();
+    event_world(env, entity, player, |hooks, world| {
+        events.fire(hooks, world, uuid);
+    });
+    player.stats.apply_new(events);
 }
 
 /// `baseTick`'s check of `getLastHurtByMob` for player `id`, run before its tick: the mob is

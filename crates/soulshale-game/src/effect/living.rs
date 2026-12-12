@@ -1477,7 +1477,7 @@ pub fn add_to_mob(m: &mut crate::mob::MobData, new: EffectInstance) -> bool {
     }
     active::add(
         &mut BareMobHost {
-            m,
+            m: bare::Holder::Data(m),
             kind,
             gate: None,
         },

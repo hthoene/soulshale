@@ -732,9 +732,8 @@ fn output(
                 for i in 0..count {
                     let add = drops.get(i).cloned().unwrap_or_default();
                     let index = start.saturating_add(i32::try_from(i).unwrap_or(i32::MAX));
-                    let entities = &mut env.level.entities;
-                    if let Some(slot) = items::entity_slot(entities, id, index)
-                        && items::slot_set(entities, id, slot, add.clone())
+                    if let Some(slot) = items::entity_slot(&env.level.entities, id, index)
+                        && items::slot_set(env.level, id, slot, add.clone())
                     {
                         used.track(&add, 1);
                     }

@@ -107,14 +107,37 @@ pub(crate) fn slot_get(entities: &Entities, id: EntityId, slot: EntitySlot) -> I
     stack.cloned().unwrap_or_default()
 }
 
-/// `SlotAccess.set`: armour slots below the head take only their own armour.
+/// `SlotAccess.set`: armour slots below the head take only their own armour; a player's
+/// equipment slot set through `setItemSlot` runs `onEquipItem` ([`soulshale_game::equip`]).
 pub(crate) fn slot_set(
-    entities: &mut Entities,
+    level: &mut soulshale_game::level::Level,
     id: EntityId,
     slot: EntitySlot,
     stack: ItemStack,
 ) -> bool {
-    slot_put(entities, id, slot, stack, true)
+    let equipment = equipment_slot(slot).filter(|_| level.entities.player(id).is_some());
+    let old = equipment.map(|_| slot_get(&level.entities, id, slot));
+    let new = equipment.map(|_| stack.clone());
+    if !slot_put(&mut level.entities, id, slot, stack, true) {
+        return false;
+    }
+    if let (Some(e), Some(old), Some(new)) = (equipment, old, new) {
+        soulshale_game::equip::player_on_equip(level, id, e, &old, &new);
+    }
+    true
+}
+
+/// The equipment slot `setItemSlot` sets for a player's inventory slot: armour and off hand
+/// (the main hand is the selected inventory slot, set as such).
+fn equipment_slot(slot: EntitySlot) -> Option<EquipmentSlot> {
+    Some(match slot {
+        EntitySlot::Inventory(36) => EquipmentSlot::Feet,
+        EntitySlot::Inventory(37) => EquipmentSlot::Legs,
+        EntitySlot::Inventory(38) => EquipmentSlot::Chest,
+        EntitySlot::Inventory(39) => EquipmentSlot::Head,
+        EntitySlot::Inventory(OFFHAND) => EquipmentSlot::OffHand,
+        _ => return None,
+    })
 }
 
 /// Puts a stack into a slot; `armour_only`: armour slots below the head take only their own

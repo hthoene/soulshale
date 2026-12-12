@@ -234,10 +234,59 @@ pub struct StatsCounter {
     dirty: FxHashSet<Stat>,
     scores: Vec<(Stat, ScoreChange)>,
     /// The leading entries of `scores` whose `PlayerStatisticIncrementEvent` fired already
-    /// ([`StatsCounter::fire_new`]).
+    /// ([`StatsCounter::prepare_new`]).
     fired: usize,
     /// `fired` of the changes [`StatsCounter::take_score_changes`] handed out last.
     taken_fired: usize,
+}
+
+/// Bukkit's `PlayerStatisticIncrementEvent`s of a player's latest statistic changes, out of
+/// its counter while they fire ([`StatsCounter::prepare_new`],
+/// [`StatsCounter::prepare_increases`]): the player's data can be back in the world meanwhile.
+#[derive(Debug)]
+pub struct StatEvents {
+    changes: Vec<(Stat, ScoreChange)>,
+    /// The value before and after each change.
+    steps: Vec<(i64, i64)>,
+    /// Whether each change fired so far stays.
+    keep: Vec<bool>,
+    /// The increases taken back by cancelled events, per statistic.
+    taken_back: FxHashMap<Stat, i64>,
+}
+
+impl StatEvents {
+    /// Fires the events of player `player` (UUID) to `hooks`, which read `world`.
+    pub fn fire(
+        &mut self,
+        hooks: &dyn crate::hooks::GameHooks,
+        world: crate::hooks::HookWorld<'_>,
+        player: u128,
+    ) {
+        use soulshale_abi::events::event;
+        for (&(stat, change), &(old, new)) in
+            self.changes.iter().zip(&self.steps).skip(self.keep.len())
+        {
+            let ScoreChange::Add(count) = change else {
+                self.taken_back.remove(&stat);
+                self.keep.push(true);
+                continue;
+            };
+            let back = self.taken_back.get(&stat).copied().unwrap_or(0);
+            let mut ev = crate::hooks::Event {
+                entity: player,
+                entity_type: "minecraft:player".to_owned(),
+                key: stat.name(),
+                value: new.saturating_sub(back),
+                extra: old.saturating_sub(back),
+                ..crate::hooks::Event::new(event::PLAYER_STATISTIC)
+            };
+            hooks.event(world, &mut ev);
+            if ev.cancelled {
+                *self.taken_back.entry(stat).or_insert(0) = back.saturating_add(i64::from(count));
+            }
+            self.keep.push(!ev.cancelled);
+        }
+    }
 }
 
 impl StatsCounter {
@@ -285,43 +334,49 @@ impl StatsCounter {
     }
 
     /// Bukkit's `PlayerStatisticIncrementEvent` for the increases since the last call, at once
-    /// (as Paper fires it inside `awardStat`): a cancelled increase is taken back. The score
-    /// changes stay for [`StatsCounter::take_score_changes`], which fires them no more.
-    pub fn fire_new(&mut self, hooks: &dyn crate::hooks::GameHooks, player: u128) {
-        let mut fresh = self.scores.split_off(self.fired.min(self.scores.len()));
-        self.fire_events(&mut fresh, hooks, player);
-        self.scores.append(&mut fresh);
+    /// (as Paper fires it inside `awardStat`), taken out of the counter so they can fire while
+    /// the player is back in the world ([`StatEvents::fire`]); [`StatsCounter::apply_new`]
+    /// takes back the cancelled ones. The score changes stay for
+    /// [`StatsCounter::take_score_changes`], which fires them no more. `None` while no plugin
+    /// listens.
+    pub fn prepare_new(&mut self, hooks: &dyn crate::hooks::GameHooks) -> Option<StatEvents> {
+        if !hooks.wants(soulshale_abi::events::event::PLAYER_STATISTIC) {
+            self.fired = self.scores.len();
+            return None;
+        }
+        let fresh = self.scores.split_off(self.fired.min(self.scores.len()));
+        Some(self.prepare(fresh))
+    }
+
+    /// The end of [`StatsCounter::prepare_new`] after its events fired: the kept changes go
+    /// back to the score changes, the cancelled increases are taken back.
+    pub fn apply_new(&mut self, events: StatEvents) {
+        let mut kept = self.apply(events);
+        self.scores.append(&mut kept);
         self.fired = self.scores.len();
     }
 
     /// Bukkit's `PlayerStatisticIncrementEvent` for the increases in `changes` (from
-    /// [`StatsCounter::take_score_changes`], in award order), fired after them: a cancelled
-    /// increase is taken back and its score change dropped. Nothing happens unless a plugin
-    /// listens.
-    pub fn fire_increases(
+    /// [`StatsCounter::take_score_changes`], in award order), fired after them: the changes
+    /// [`StatsCounter::prepare_new`] did not fire yet are taken out of `changes` to fire
+    /// ([`StatEvents::fire`]); [`StatsCounter::apply`] gives back the kept ones. `None` while
+    /// no plugin listens or nothing is left to fire.
+    pub fn prepare_increases(
         &mut self,
         changes: &mut Vec<(Stat, ScoreChange)>,
         hooks: &dyn crate::hooks::GameHooks,
-        player: u128,
-    ) {
-        // The changes [`StatsCounter::fire_new`] fired already lead the list.
-        let mut fresh = changes.split_off(std::mem::take(&mut self.taken_fired).min(changes.len()));
-        self.fire_events(&mut fresh, hooks, player);
-        changes.append(&mut fresh);
+    ) -> Option<StatEvents> {
+        // The changes [`StatsCounter::prepare_new`] fired already lead the list.
+        let fired = std::mem::take(&mut self.taken_fired).min(changes.len());
+        if fired == changes.len() || !hooks.wants(soulshale_abi::events::event::PLAYER_STATISTIC) {
+            return None;
+        }
+        Some(self.prepare(changes.split_off(fired)))
     }
 
-    /// The events of [`StatsCounter::fire_increases`] for `changes`, the latest changes.
-    fn fire_events(
-        &mut self,
-        changes: &mut Vec<(Stat, ScoreChange)>,
-        hooks: &dyn crate::hooks::GameHooks,
-        player: u128,
-    ) {
-        use soulshale_abi::events::event;
-        if changes.is_empty() || !hooks.wants(event::PLAYER_STATISTIC) {
-            return;
-        }
-        // The value before and after each increase, walking back from the current values.
+    /// The events of `changes`, the latest changes, with the value before and after each
+    /// increase, walking back from the current values.
+    fn prepare(&self, changes: Vec<(Stat, ScoreChange)>) -> StatEvents {
         let mut current: FxHashMap<Stat, i64> = FxHashMap::default();
         let mut steps: Vec<(i64, i64)> = changes
             .iter()
@@ -341,29 +396,25 @@ impl StatsCounter {
             })
             .collect();
         steps.reverse();
-        let mut taken_back: FxHashMap<Stat, i64> = FxHashMap::default();
-        let mut keep = Vec::with_capacity(changes.len());
-        for (&(stat, change), (old, new)) in changes.iter().zip(steps) {
-            let ScoreChange::Add(count) = change else {
-                taken_back.remove(&stat);
-                keep.push(true);
-                continue;
-            };
-            let back = taken_back.get(&stat).copied().unwrap_or(0);
-            let mut ev = crate::hooks::Event {
-                entity: player,
-                entity_type: "minecraft:player".to_owned(),
-                key: stat.name(),
-                value: new.saturating_sub(back),
-                extra: old.saturating_sub(back),
-                ..crate::hooks::Event::new(event::PLAYER_STATISTIC)
-            };
-            hooks.event(crate::hooks::HookWorld::NONE, &mut ev);
-            if ev.cancelled {
-                *taken_back.entry(stat).or_insert(0) = back.saturating_add(i64::from(count));
-            }
-            keep.push(!ev.cancelled);
+        StatEvents {
+            keep: Vec::with_capacity(changes.len()),
+            changes,
+            steps,
+            taken_back: FxHashMap::default(),
         }
+    }
+
+    /// The end of [`StatsCounter::prepare_increases`] (and of [`StatsCounter::apply_new`])
+    /// after its events fired: the cancelled
+    /// increases are taken back from the current values (a plugin's writes during the events
+    /// stay) and the kept changes returned, in order.
+    pub fn apply(&mut self, events: StatEvents) -> Vec<(Stat, ScoreChange)> {
+        let StatEvents {
+            mut changes,
+            keep,
+            taken_back,
+            ..
+        } = events;
         for (stat, back) in taken_back {
             if back != 0 {
                 let value = i64::from(self.get(stat)).saturating_sub(back);
@@ -373,6 +424,7 @@ impl StatsCounter {
         }
         let mut keep = keep.into_iter();
         changes.retain(|_| keep.next().unwrap_or(true));
+        changes
     }
 
     /// `markAllDirty` (on join).

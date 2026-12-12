@@ -1068,6 +1068,16 @@ static SoulStatus conf_call_Events_fired_kinds(ConfCall *c, const void *table) {
     return conf_done(c, t->fired_kinds(c->plugin, out));
 }
 
+static SoulStatus conf_call_Events_take_stages(ConfCall *c, const void *table) {
+    const SoulEvents *t = (const SoulEvents *)table;
+    SoulContext *a1;
+    a1 = conf_ctx(c);
+    struct { SoulBool v; uint8_t canary[CONF_CANARY]; } o;
+    SoulBool *out = &o.v;
+    conf_out(c, out, sizeof o.v, o.canary, CONF_OUT_VALUE);
+    return conf_done(c, t->take_stages(c->plugin, a1, out));
+}
+
 static SoulStatus conf_call_Commands_add(ConfCall *c, const void *table) {
     const SoulCommands *t = (const SoulCommands *)table;
     const SoulCommandSpec *a1;
@@ -5127,7 +5137,7 @@ static const ConfInterface conf_interfaces[CONF_INTERFACES] = {
     {"soulshale.worldgen", SOUL_WORLDGEN_MAJOR, SOUL_WORLDGEN_MINOR, sizeof(SoulWorldgen), CONF_TIER_COMMON},
 };
 
-#define CONF_FUNCTIONS 416
+#define CONF_FUNCTIONS 417
 static const ConfFunction conf_functions[CONF_FUNCTIONS] = {
     {0, "data_dir", offsetof(SoulLifecycle, data_dir), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_OUT, conf_call_Lifecycle_data_dir},
     {0, "plugins", offsetof(SoulLifecycle, plugins), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_LIST_OUT, conf_call_Lifecycle_plugins},
@@ -5163,6 +5173,7 @@ static const ConfFunction conf_functions[CONF_FUNCTIONS] = {
     {2, "kind_of", offsetof(SoulEvents, kind_of), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_IN, conf_call_Events_kind_of},
     {2, "fire", offsetof(SoulEvents, fire), CONF_TIER_CORE, CONF_OWNER_HOST, 0, conf_call_Events_fire},
     {2, "fired_kinds", offsetof(SoulEvents, fired_kinds), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_LIST_OUT, conf_call_Events_fired_kinds},
+    {2, "take_stages", offsetof(SoulEvents, take_stages), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Events_take_stages},
     {3, "add", offsetof(SoulCommands, add), CONF_TIER_CORE, CONF_OWNER_HOST, 0, conf_call_Commands_add},
     {3, "run_console", offsetof(SoulCommands, run_console), CONF_TIER_CORE, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Commands_run_console},
     {3, "update", offsetof(SoulCommands, update), CONF_TIER_CORE, CONF_OWNER_GLOBAL, 0, conf_call_Commands_update},

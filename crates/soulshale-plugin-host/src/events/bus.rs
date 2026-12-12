@@ -415,11 +415,17 @@ impl Inner {
         let here = world.as_deref_mut().map(|w| w.handle());
         let mut conv = Conv::new(self, first.plugin, here);
         let mut handlers = |header: *mut abi::EventHeader| {
-            for subscriber in list.iter() {
-                if Some(subscriber.plugin) != except {
-                    self.call_handler(kind, subscriber, &mut world, header);
+            // A handler of a nested dispatch must not see or end the outer one's take.
+            let outer = TAKE.replace(Take::Closed);
+            let sole = sole_from(&list, except);
+            for (i, subscriber) in list.iter().enumerate() {
+                if Some(subscriber.plugin) != except
+                    && self.call_handler(kind, subscriber, &mut world, header, i >= sole)
+                {
+                    break;
                 }
             }
+            TAKE.set(outer);
         };
         let before = cancelled;
         let out_writes = OUT_WRITES.with(Cell::get);
@@ -430,22 +436,30 @@ impl Inner {
         cancelled
     }
 
+    /// Runs one handler; whether it took the rest of the dispatch (`events.take_stages`,
+    /// allowed when `last_plugin`: no other plugin's handler comes after it).
     fn call_handler(
         &self,
         kind: u32,
         subscriber: &Subscriber,
         world: &mut Option<&mut dyn crate::api::World>,
         header: *mut abi::EventHeader,
-    ) {
+        last_plugin: bool,
+    ) -> bool {
         let Some(plugin) = self.plugin(subscriber.plugin) else {
-            return;
+            return false;
         };
         // SAFETY: `header` points to the live record of this dispatch.
         let cancelled = unsafe { (*header).cancelled };
         if cancelled != 0 && subscriber.flags & ev::subscribe_flag::IGNORE_CANCELLED != 0 {
-            return;
+            return false;
         }
         let mut ctx = CallCtx::new(crate::context::reborrow(world), &plugin);
+        TAKE.set(if last_plugin {
+            Take::Open(std::ptr::from_mut(&mut ctx).addr())
+        } else {
+            Take::Closed
+        });
         let nested = subscriber.flags & ev::subscribe_flag::NESTED != 0;
         // Events on no owner may run without a serialized plugin's lock when it asks for it.
         let ownerless = matches!(
@@ -467,10 +481,53 @@ impl Inner {
             // SAFETY: as above.
             unsafe { (*header).cancelled = cancelled };
         }
+        TAKE.replace(Take::Closed) == Take::Taken
     }
 }
 
+/// Whether the handler running on this thread may take the rest of its dispatch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Take {
+    /// No handler runs, or another plugin's handler comes after it.
+    Closed,
+    /// The handler with the context at this address may take the rest.
+    Open(usize),
+    /// It did: the dispatch ends after it.
+    Taken,
+}
+
+/// The first index of `list` from which every handler still to run (`except`'s run not) is of
+/// one plugin.
+fn sole_from(list: &[Subscriber], except: Option<u32>) -> usize {
+    let mut last = None;
+    for (i, s) in list.iter().enumerate().rev() {
+        if Some(s.plugin) == except {
+            continue;
+        }
+        match last {
+            None => last = Some(s.plugin),
+            Some(p) if p != s.plugin => return i + 1,
+            Some(_) => {}
+        }
+    }
+    0
+}
+
+/// `events.take_stages`: ends the dispatch after the running handler with context `ctx` when
+/// no other plugin's handler comes after it; whether it did.
+pub(crate) fn take_stages(ctx: abi::Ctx) -> bool {
+    TAKE.with(|take| {
+        let open = take.get() == Take::Open(ctx.addr());
+        if open {
+            take.set(Take::Taken);
+        }
+        open
+    })
+}
+
 thread_local! {
+    /// The running handler's right to take the rest of its dispatch ([`take_stages`]).
+    static TAKE: Cell<Take> = const { Cell::new(Take::Closed) };
     /// Changes of handlers to event records and writes into out records that change the
     /// simulation (items, command text) on this thread, to find events whose handlers changed
     /// something.

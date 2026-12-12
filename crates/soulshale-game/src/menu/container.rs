@@ -884,6 +884,52 @@ fn with_player<R>(
     result
 }
 
+/// `containerMenu.broadcastChanges()` of `ServerPlayer.tick`, at the player's place in the
+/// entity walk: the slots of the open menu's container. Its inventory slots, carried stack
+/// and data slots follow in the tick's late broadcast ([`broadcast_rest`]), after the
+/// inventory triggers; what entities later in the walk or block entities change in the
+/// container goes out with the next tick's walk, as in Vanilla.
+pub fn broadcast_container_slots(level: &mut Level, player: EntityId) {
+    let Some(row) = level.entities.player_slot(player) else {
+        return;
+    };
+    let Some(pos) = level.entities.store.get(player).map(|e| e.pos()) else {
+        return;
+    };
+    let mut players = level.entities.lend_players();
+    if let Some(p) = players.get_mut(row) {
+        let sink = std::sync::Arc::clone(&p.connection.sink);
+        let (xp, random) = (&mut p.survival.xp, &mut p.survival.random);
+        with_view(
+            &mut p.inventory,
+            level,
+            pos,
+            Some(xp),
+            Some(random),
+            |view| {
+                let kind = view.menu.kind;
+                super::broadcast_slot_changes(view, sink.as_ref(), |slot| {
+                    shows_container(kind, slot)
+                });
+            },
+        );
+    }
+    level.entities.restore_players(players);
+}
+
+/// The rest of `broadcastChanges` after [`broadcast_container_slots`]: the inventory slots of
+/// the open menu, its carried stack and its data slots.
+pub fn broadcast_rest(view: &mut ContainerView<'_>, sink: &dyn PacketSink) {
+    let kind = view.menu.kind;
+    super::broadcast_changes_of(view, sink, |slot| !shows_container(kind, slot));
+}
+
+/// Whether menu slot `slot` of a `kind` menu shows its container, not the player's inventory.
+fn shows_container(kind: MenuKind, slot: usize) -> bool {
+    let n = kind.container_slots();
+    slot < n || (kind == MenuKind::Crafter && slot == n + 36)
+}
+
 /// Runs `f` on the open container menu with the player's inventory and the level.
 pub fn with_view<R>(
     inv: &mut PlayerInventory,

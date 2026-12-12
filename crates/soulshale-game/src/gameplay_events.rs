@@ -392,8 +392,10 @@ pub fn exhaust_player(
 }
 
 /// `PlayerStatisticIncrementEvent` of the increases of the player `id` of `ents` so far, at
-/// once (as Paper fires it inside `awardStat`).
+/// once (as Paper fires it inside `awardStat`), with the player in `ents` while they fire;
+/// `level` holds the blocks (`None`: plugins read only the entities).
 pub fn fire_player_stats(
+    level: Option<&crate::level::Level>,
     ents: &mut crate::entities::Entities,
     id: soulshale_world::entity::EntityId,
 ) {
@@ -403,7 +405,18 @@ pub fn fire_player_stats(
     ) else {
         return;
     };
+    let Some(mut events) = ents
+        .player_mut(id)
+        .and_then(|p| p.stats.prepare_new(&*hooks))
+    else {
+        return;
+    };
+    let world = match level {
+        Some(level) => HookWorld::split(level, ents),
+        None => HookWorld::entities(ents),
+    };
+    events.fire(&*hooks, world, uuid);
     if let Some(p) = ents.player_mut(id) {
-        p.stats.fire_new(&*hooks, uuid);
+        p.stats.apply_new(events);
     }
 }
