@@ -98,6 +98,50 @@ impl Server {
         }
     }
 
+    /// Handles the players' queued packets now, between ticks, in every world (sequential
+    /// dimensions only): Vanilla handles a client's packet when it arrives, so a command after
+    /// it sees what it did.
+    ///
+    /// # Panics
+    ///
+    /// If the dimensions tick in parallel.
+    #[allow(
+        clippy::panic,
+        reason = "test-harness API with documented panics; the server itself never calls it"
+    )]
+    pub fn handle_packets_now(&mut self) {
+        // As the next tick would handle them.
+        let tick = self.tick_count + 1;
+        let runs_normally = self.global.tick_rate().runs_normally();
+        let deadline = self.next_tick;
+        let Worlds::Sequential(worlds) = &mut self.worlds else {
+            panic!("the harness needs sequential dimensions");
+        };
+        let mut outboxes: Vec<Vec<(WorldId, WorldTask)>> = std::iter::repeat_with(Vec::new)
+            .take(worlds.len())
+            .collect();
+        for (index, outbox) in outboxes.iter_mut().enumerate() {
+            let (before, rest) = worlds.split_at_mut(index);
+            let Some((Some(world), after)) = rest.split_first_mut() else {
+                continue;
+            };
+            let mut ctx = TickContext::new(
+                world.id(),
+                tick,
+                runs_normally,
+                deadline,
+                &self.compute,
+                &self.global,
+                outbox,
+            )
+            .with_others(before, after);
+            world.handle_packets_between_ticks(&mut ctx);
+        }
+        for (target, op) in outboxes.into_iter().flatten() {
+            self.run_in_world(target, op);
+        }
+    }
+
     /// Runs a console command now, as the global pre-phase runs one.
     pub fn command(&mut self, line: &str) {
         self.run_console_command(line);

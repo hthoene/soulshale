@@ -165,6 +165,10 @@ fn apply(
     action: bool,
     feedback: &mut Vec<String>,
 ) -> Result<(), String> {
+    // The actions of a tick run in their order: what the clients sent before is handled first.
+    if op.packet.is_none() {
+        world.handle_pending_packets()?;
+    }
     if let Some(hurt) = &op.hurt {
         return world.hurt(hurt);
     }

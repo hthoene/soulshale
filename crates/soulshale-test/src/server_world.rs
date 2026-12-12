@@ -229,6 +229,9 @@ pub struct ServerWorld {
     /// The packet-level players (`"client": true`) by name, and whether their client
     /// reported the world loaded.
     client_players: Vec<(String, bool)>,
+    /// Packets wait in the scenario players' queues (handled before the next action that is
+    /// no packet, or in the next tick).
+    queued: bool,
 }
 
 /// A sink for packets nobody reads.
@@ -380,6 +383,7 @@ impl ServerWorld {
             pin_tick_count: spec.client_packets,
             use_echoes: Vec::new(),
             client_players: Vec::new(),
+            queued: false,
         };
         world.apply_rules(spec);
         // The recorder's difficulty (`ScenarioRecorder.timeAndDifficulty`); the time of day
@@ -772,7 +776,7 @@ impl ServerWorld {
     /// Queues a packet the client of the scenario player `name` sends by itself (it does not
     /// mark the player loaded); the server handles it in its next tick.
     fn push(
-        &self,
+        &mut self,
         name: &str,
         packet: soulshale_protocol::sets::ServerboundPlay,
     ) -> Result<(), String> {
@@ -783,6 +787,7 @@ impl ServerWorld {
             .map(|(_, tx)| tx)
             .ok_or("no packet queue")?;
         if tx.try_send(soulshale_protocol::Inbound { seq: 0, packet }) {
+            self.queued = true;
             Ok(())
         } else {
             Err(format!("the packet of `{name}` was dropped"))
@@ -807,17 +812,7 @@ impl ServerWorld {
         {
             p.connection.movement.mark_client_loaded();
         }
-        let tx = self
-            .players
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, tx)| tx)
-            .ok_or("no packet queue")?;
-        if tx.try_send(soulshale_protocol::Inbound { seq: 0, packet }) {
-            Ok(())
-        } else {
-            Err(format!("the packet of `{name}` was dropped"))
-        }
+        self.push(name, packet)
     }
 }
 
@@ -898,6 +893,7 @@ impl ScenarioWorld for ServerWorld {
 
     fn step(&mut self) {
         self.settle_chunks();
+        self.queued = false;
         self.server.step();
         if self.lanes {
             self.assert_no_escapes();
@@ -1106,7 +1102,8 @@ impl ScenarioWorld for ServerWorld {
         use soulshale_protocol::packets::play::serverbound::ClientTickEnd;
         use soulshale_protocol::sets::ServerboundPlay;
         if self.spec.client_tick_end {
-            for (name, _) in &self.client_players {
+            let names: Vec<String> = self.client_players.iter().map(|(n, _)| n.clone()).collect();
+            for name in &names {
                 self.push(name, ServerboundPlay::ClientTickEnd(ClientTickEnd))?;
             }
         }
@@ -1198,6 +1195,14 @@ impl ScenarioWorld for ServerWorld {
 
     fn client_classes(&mut self) -> Vec<String> {
         std::mem::take(&mut self.classes.1)
+    }
+
+    /// In every world, as Vanilla handles a packet when it arrives.
+    fn handle_pending_packets(&mut self) -> Result<(), String> {
+        if std::mem::take(&mut self.queued) {
+            self.server.handle_packets_now();
+        }
+        Ok(())
     }
 
     /// As the server at the origin of the overworld, before the tick.
