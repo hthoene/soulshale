@@ -3,7 +3,7 @@
 use super::super::physics::Blocks;
 use super::super::{Tick, kinds};
 use super::{move_relative, move_self, post_game_event};
-use crate::survival::blocks::fluid_contact;
+use crate::survival::blocks::fluid_contact_in;
 use soulshale_base::math::floor;
 use soulshale_base::random::RandomSource;
 use soulshale_base::{Aabb, BlockPos, Vec3};
@@ -20,13 +20,15 @@ pub(super) fn update_fluids(t: &mut Tick<'_, '_>) {
     let pushed = super::super::fam::pushed_by_fluid(t.mob_ref())
         && !(t.mob_ref().kind == super::super::Kind::Drowned
             && t.core().flags().contains(EntityFlags::SWIMMING));
-    let (contact, currents) = if pushed {
-        fluid_currents(t.level, t.env.facts, t.aabb(), eye)
-    } else {
-        (
-            fluid_contact(t.env.blocks, t.env.facts, t.aabb(), eye),
+    let aabb = t.aabb();
+    let (contact, currents) = match crate::vehicle::fluid_interaction_box(t.ents, t.id, aabb) {
+        // A boat keeps all fluids off it.
+        None => Default::default(),
+        Some(b) if pushed => fluid_currents_in(t.level, t.env.facts, aabb.min_y, b, eye),
+        Some(b) => (
+            fluid_contact_in(t.env.blocks, t.env.facts, aabb.min_y, b, eye),
             Currents::default(),
-        )
+        ),
     };
     let first_tick = t.mob_ref().tick_count <= 1;
     let m = t.mob();
@@ -138,7 +140,7 @@ pub(crate) fn fluid_height(
 }
 
 /// `EntityFluidInteraction.update` with the currents: the contact like
-/// [`fluid_contact`], and per fluid the flow of every block the box touches (scaled by the
+/// [`crate::survival::blocks::fluid_contact`], and per fluid the flow of every block the box touches (scaled by the
 /// height while it is below 0.4).
 pub fn fluid_currents(
     level: &crate::level::Level,
@@ -146,9 +148,21 @@ pub fn fluid_currents(
     aabb: Aabb,
     eye: Vec3,
 ) -> (crate::survival::blocks::FluidContact, Currents) {
+    let b = crate::survival::blocks::interaction_box(aabb);
+    fluid_currents_in(level, facts, aabb.min_y, b, eye)
+}
+
+/// [`fluid_currents`] in the fluid interaction box `b` of an entity whose bounding box starts
+/// at `min_y`.
+pub fn fluid_currents_in(
+    level: &crate::level::Level,
+    facts: &crate::survival::blocks::BlockFacts,
+    min_y: f64,
+    b: Aabb,
+    eye: Vec3,
+) -> (crate::survival::blocks::FluidContact, Currents) {
     let mut contact = crate::survival::blocks::FluidContact::default();
     let mut currents = Currents::default();
-    let b = aabb.inflate(-0.001, -0.001, -0.001);
     let ceil = |v: f64| soulshale_base::math::ceil(v);
     let (x0, y0, z0) = (floor(b.min_x), floor(b.min_y), floor(b.min_z));
     let (x1, y1, z1) = (ceil(b.max_x) - 1, ceil(b.max_y) - 1, ceil(b.max_z) - 1);
@@ -220,7 +234,7 @@ pub fn fluid_currents(
                     };
                     eye.y <= bottom + f64::from(camera)
                 };
-                let height = top - aabb.min_y;
+                let height = top - min_y;
                 let (running, current) = if water {
                     contact.water_height = contact.water_height.max(height);
                     contact.eye_in_water |= eyes;

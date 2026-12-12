@@ -275,7 +275,7 @@ pub(crate) fn apply_entity_nbt(
     if soulshale_game::decoration::apply_nbt(entities, id, data) {
         return Ok(());
     }
-    // `readAdditionalSaveData` of mobs and minecarts.
+    // `readAdditionalSaveData` of mobs, minecarts, boats and primed TNT.
     let (game_time, day_time) = (entities.game_time, entities.day_time);
     if let Some(m) = entities.mob_mut(id) {
         let before = soulshale_game::mob::kinds::mob_dimensions(m);
@@ -289,6 +289,8 @@ pub(crate) fn apply_entity_nbt(
         }
     } else if let Some(m) = entities.minecart_mut(id) {
         soulshale_game::mob::nbt::apply_minecart(m, data);
+    } else if let Some(b) = entities.boat_mut(id) {
+        soulshale_game::mob::nbt::apply_boat(b, data);
     } else if let Some(tnt) = entities.primed_tnt_mut(id) {
         // `PrimedTnt.readAdditionalSaveData`: the fuse and the explosion power.
         if let Some(fuse) = soulshale_game::mob::entity_nbt::get_int(data, "fuse") {

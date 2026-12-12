@@ -897,7 +897,7 @@ fn server_tick(level: &mut Level, holder: Holder, pos: BlockPos) {
         level.level_event(None, 2004, pos, 0);
         entity_place_event(level, id, block);
         // `Mob.spawnAnim`: the poof particles.
-        level.broadcast_entity_event(id, crate::mob::living::event::SPAWN_POOF);
+        level.spawn_anim(id);
         delayed = true;
     }
     if delayed {

@@ -253,6 +253,29 @@ impl Pack {
         }
     }
 
+    /// The entity types of an entity type tag (`minecraft:can_equip_saddle`), as listed.
+    pub(super) fn entity_tag(&self, tag: &str) -> Result<Vec<String>, String> {
+        let file = self
+            .root
+            .join("data/minecraft/tags/entity_type")
+            .join(format!("{}.json", tag.trim_start_matches("minecraft:")));
+        let text =
+            std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let json: Value =
+            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+        json["values"]
+            .as_array()
+            .ok_or_else(|| format!("{}: no values", file.display()))?
+            .iter()
+            .map(|v| {
+                v.as_str()
+                    .filter(|s| !s.starts_with('#'))
+                    .map(str::to_owned)
+                    .ok_or_else(|| format!("{}: unexpected value {v}", file.display()))
+            })
+            .collect()
+    }
+
     /// The first item an ingredient (`minecraft:x`, `#tag` or a list of them) accepts.
     pub(super) fn first_item(&self, ingredient: &Value) -> Option<String> {
         match ingredient {

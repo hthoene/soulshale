@@ -120,6 +120,14 @@ pub struct BoatData {
     /// Bukkit's `lastLocation`: the tick count and place of the last `VehicleMoveEvent` check
     /// (only while a plugin listens).
     pub last_place: Option<(i32, crate::hooks::Place)>,
+    /// `EntityFluidInteraction` after the last `baseTick`: touching water, eyes in water, and
+    /// whether a fluid tracker is kept (the next update applies currents then too).
+    pub in_water: bool,
+    pub eye_in_water: bool,
+    pub fluid_tracked: bool,
+    /// `Entity.firstTick`: true until the end of the first `baseTick` of this entity object
+    /// (also after a load).
+    pub first_tick: bool,
 }
 
 impl BoatData {
@@ -154,6 +162,10 @@ impl BoatData {
             bubble_column_down: false,
             pending_leash: None,
             last_place: None,
+            in_water: false,
+            eye_in_water: false,
+            fluid_tracked: false,
+            first_tick: true,
         }
     }
 }
@@ -367,6 +379,67 @@ pub fn player_controlled(ents: &Entities, id: EntityId) -> bool {
         .is_some_and(|&p| ents.player(p).is_some())
 }
 
+/// `Entity.updateFluidInteraction` of a boat in `baseTick`: whether it touches water and has
+/// its eyes in it, the splash of falling into water (`doWaterSplashEffect`: the speed of the
+/// controlling passenger if there is one, draws from the boat's random) and the push of
+/// flowing water and lava (`applyCurrentsTo`).
+fn update_fluids(level: &Level, ents: &mut Entities, env: &mut Env<'_>, id: EntityId) {
+    let Some(e) = ents.store.get(id) else {
+        return;
+    };
+    let (pos, velocity) = (e.pos(), e.velocity());
+    let info = e.kind().info();
+    let eye = pos + Vec3::new(0.0, f64::from(info.eye_height), 0.0);
+    let (contact, currents) = crate::mob::living::fluid_currents(level, env.facts, e.aabb(), eye);
+    // `AbstractBoat.getControllingPassenger`: the first passenger if it is living.
+    let rider = ents
+        .passengers_of(id)
+        .first()
+        .and_then(|&p| ents.store.get(p))
+        .filter(|p| p.kind().is_living())
+        .map(|p| p.velocity());
+    let Some(b) = ents.boat_mut(id) else {
+        return;
+    };
+    let splash = (contact.in_water() && !b.in_water && !b.first_tick).then(|| {
+        let (v, modifier) = rider.map_or((velocity, 0.2), |v| (v, 0.9));
+        crate::mob::living::water_splash_draws(&mut b.random, v, info.width, modifier)
+    });
+    let was_tracked = b.fluid_tracked;
+    b.in_water = contact.in_water();
+    b.eye_in_water = contact.eye_in_water;
+    b.fluid_tracked = contact.tracked();
+    b.first_tick = false;
+    if let Some((volume, pitch)) = splash {
+        crate::survival::play_sound(
+            env.out,
+            None,
+            pos,
+            "minecraft:entity.generic.splash",
+            soulshale_protocol::packets::play::clientbound::SoundSource::Neutral,
+            volume,
+            pitch,
+            crate::survival::sound_seed(),
+        );
+        crate::survival::game_event(
+            env.out,
+            crate::level::game_event::events().splash,
+            pos,
+            Some(id),
+        );
+    }
+    let scale = crate::experience_orb::lava_current_scale(level);
+    let pushed = currents.apply(
+        velocity,
+        (contact.in_water(), contact.in_lava()),
+        was_tracked,
+        scale,
+    );
+    if let Some(mut e) = ents.store.get_mut(id) {
+        e.set_velocity(pushed);
+    }
+}
+
 /// `AbstractBoat.tick` on the server.
 pub fn tick_boat(
     level: &Level,
@@ -404,7 +477,9 @@ pub fn tick_boat(
     if eject {
         crate::riding::eject_passengers(ents, env, id);
     }
-    // `super.tick()`: the end of `Entity.baseTick` (`Leashable.tickLeash`).
+    // `super.tick()`: `Entity.baseTick` with `updateFluidInteraction`, then its end
+    // (`Leashable.tickLeash`).
+    update_fluids(level, ents, env, id);
     crate::mob::tame::tick_boat_leash(level, ents, env, id);
     if controlled {
         // The rider's client moves the boat.
@@ -741,8 +816,10 @@ fn board_nearby(
             near.push(o);
         }
     });
+    let top = e.aabb().max_y;
     for o in near {
         let Some(m) = ents.mob(o) else {
+            push_vehicle(ents, id, o, bottom, top);
             continue;
         };
         // `EntitySelector.pushableBy`: pushable mobs.
@@ -772,6 +849,47 @@ fn board_nearby(
             // of the same vehicle (`Entity.push`).
             push_apart(ents, id, o);
         }
+    }
+}
+
+/// `Entity.getFluidInteractionBox` of `id` with bounding box `aabb`: shrunk by 0.001, and
+/// a boat that is not under water keeps fluids off its passengers below its top
+/// (`AbstractBoat.modifyPassengerFluidInteractionBox`); `None` when the boat covers it all.
+pub fn fluid_interaction_box(ents: &Entities, id: EntityId, aabb: Aabb) -> Option<Aabb> {
+    let b = crate::survival::blocks::interaction_box(aabb);
+    let Some((boat, data)) = ents
+        .vehicle_of(id)
+        .and_then(|v| Some((ents.store.get(v)?, ents.boat(v)?)))
+    else {
+        return Some(b);
+    };
+    if data.eye_in_water {
+        return Some(b);
+    }
+    let top = boat.aabb().max_y;
+    if top >= b.max_y {
+        return None;
+    }
+    Some(Aabb {
+        min_y: b.min_y.max(top),
+        ..b
+    })
+}
+
+/// `AbstractBoat.push(entity)` of the boats and minecarts next to the boat (both always
+/// `isPushable`): another boat when its bottom is below this one's top, a minecart when its
+/// bottom is not above this one's; nothing that carries the boat (`hasPassenger(this)`).
+fn push_vehicle(ents: &mut Entities, id: EntityId, other: EntityId, bottom: f64, top: f64) {
+    let boat = ents.boat(other).is_some();
+    if !boat && ents.minecart(other).is_none() || ents.vehicle_of(id) == Some(other) {
+        return;
+    }
+    let Some(min_y) = ents.store.get(other).map(|e| e.aabb().min_y) else {
+        return;
+    };
+    let pushes = if boat { min_y < top } else { min_y <= bottom };
+    if pushes && crate::mob::root_vehicle(ents, other) != crate::mob::root_vehicle(ents, id) {
+        push_apart(ents, id, other);
     }
 }
 
@@ -825,18 +943,31 @@ fn float_boat(level: &Level, ents: &mut Entities, cx: &mut MobContext, id: Entit
         0.04
     };
     let mut v = e.velocity();
+    // Landing on water: the boat goes up to the surface if nothing is in the way there
+    // (`noCollision`: blocks and the entities it collides with).
+    let landing = ents.boat(id).and_then(|b| {
+        let landed = b.old_status == Status::InAir
+            && b.status != Status::InAir
+            && b.status != Status::OnLand;
+        landed.then(|| {
+            let target_y = f64::from(water_level_above(level, &aabb, b.last_yd)) - height + 0.101;
+            let moved = aabb.offset(0.0, target_y - pos.y, 0.0);
+            let free = physics::no_collision(&level.view(), &moved, &mut cx.boxes)
+                && crate::block::piston::entity_collisions(level, ents, id, moved, Vec3::ZERO)
+                    .is_empty();
+            (target_y, free)
+        })
+    });
     let Some(b) = ents.boat_mut(id) else {
         return;
     };
     let mut vspeed = -gravity;
     let mut buoyancy = 0.0;
     let inv_friction: f32;
-    if b.old_status == Status::InAir && b.status != Status::InAir && b.status != Status::OnLand {
+    if let Some((target_y, free)) = landing {
         b.water_level = pos.y + height;
-        let target_y = f64::from(water_level_above(level, &aabb, b.last_yd)) - height + 0.101;
-        let moved = aabb.offset(0.0, target_y - pos.y, 0.0);
         b.status = Status::InWater;
-        if physics::no_collision(&level.view(), &moved, &mut cx.boxes) {
+        if free {
             b.last_yd = 0.0;
             if let Some(mut e) = ents.store.get_mut(id) {
                 e.set_pos(Vec3::new(pos.x, target_y, pos.z));

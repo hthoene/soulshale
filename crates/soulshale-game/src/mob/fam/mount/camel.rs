@@ -39,6 +39,9 @@ pub struct Camel {
     pub temper: i32,
     /// `eatingCounter`.
     pub eating_counter: i32,
+    /// `yHeadRotO` and `xRotO`: the head yaw and pitch at the start of the last tick, which a
+    /// new rider takes (`AbstractHorse.addPassenger`).
+    pub view_rot_o: [f32; 2],
 }
 
 const EATING: u8 = 16;
@@ -49,7 +52,10 @@ pub fn is_immobile(m: &MobData) -> bool {
 }
 
 /// `AbstractHorse.aiStep` before `super.aiStep()`: the `moveTail` roll.
+/// The head yaw and pitch are still those at the start of the tick here.
 pub fn ai_step_start(t: &mut Tick<'_, '_>) {
+    let rot = t.core().rot();
+    camel_mut(t.mob()).view_rot_o = [rot.y_head_rot, rot.x_rot];
     let _ = t.mob().random.next_int_bounded(200);
 }
 
@@ -524,7 +530,8 @@ pub fn save(m: &MobData, out: &mut Compound) {
     out.insert("EatingHaystack", c.horse_flags & 16 != 0);
     out.insert("Bred", c.horse_flags & 8 != 0);
     out.insert("Temper", c.temper);
-    out.insert("Tame", c.horse_flags & 2 != 0);
+    // `isTamed()`: camels always are, whatever their synced tame flag says.
+    out.insert("Tame", true);
     out.insert("LastPoseTick", c.last_pose_change_tick);
 }
 

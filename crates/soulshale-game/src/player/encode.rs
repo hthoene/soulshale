@@ -897,11 +897,7 @@ fn mob_data(
 /// `set_equipment` with every non-empty equipment slot of a player (pairing data).
 fn equipment(entity: &EntityRef<'_>, entities: &Entities) -> Option<SetEquipment> {
     if let Some(mob) = entities.mob(entity.id()) {
-        let mut slots = crate::mob::equipment::visible(mob);
-        if mob.saddled {
-            let saddle = soulshale_data::registry::ITEM.id("minecraft:saddle")?;
-            slots.push((EquipmentSlot::Saddle.ordinal(), ItemStack::new(saddle, 1)));
-        }
+        let slots = crate::mob::equipment::visible(mob);
         return (!slots.is_empty()).then(|| SetEquipment {
             entity_id: entity.network_id().0,
             slots,

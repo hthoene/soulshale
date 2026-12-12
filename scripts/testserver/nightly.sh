@@ -171,12 +171,13 @@ cp target/parity-generated/summary.md "$out/parity-generated/" 2> /dev/null
 
 # Generated game-system scenarios: every recipe, menu and click class, loot table,
 # advancement, scoreboard criterion, display slot, team option and game rule (from the Vanilla
-# data pack and registries), and every game mode and hardcore doing every kind of player action,
-# a fourteenth each night. Vanilla rejecting a generated scenario
+# data pack and registries), every game mode and hardcore doing every kind of player action,
+# and every minecart, boat and rideable mob doing every kind of vehicle action, a fourteenth
+# each night. Vanilla rejecting a generated scenario
 # fails the step like a recorder that does not run: its generator is broken (#1036).
 step parity-game-systems 30 cargo xtask parity fuzz --generate recipes --generate menus \
     --generate loot --generate advancements --generate scoreboard --generate gamemodes \
-    --shard "$shard/14" \
+    --generate vehicles --shard "$shard/14" \
     --shrink-rounds 0 --jobs 2 --out target/parity-game-systems --report-divergences
 mkdir -p "$out/parity-game-systems"
 cp target/parity-game-systems/summary.md "$out/parity-game-systems/" 2> /dev/null

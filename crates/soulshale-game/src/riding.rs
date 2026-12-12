@@ -244,7 +244,7 @@ pub fn passengers_packet(ents: &Entities, vehicle: EntityId) -> Option<SetPassen
 }
 
 /// `canAddPassenger` of a vehicle.
-fn can_add_passenger(ents: &Entities, vehicle: EntityId) -> bool {
+pub(crate) fn can_add_passenger(ents: &Entities, vehicle: EntityId) -> bool {
     let count = ents.passengers_of(vehicle).len();
     // `Marker.canAddPassenger`.
     if ents
@@ -254,8 +254,9 @@ fn can_add_passenger(ents: &Entities, vehicle: EntityId) -> bool {
     {
         return false;
     }
+    // `AbstractBoat.canAddPassenger`: not with its eyes in water.
     if let Some(b) = ents.boat(vehicle) {
-        return count < b.kind.max_passengers();
+        return count < b.kind.max_passengers() && !b.eye_in_water;
     }
     if let Some(m) = ents.mob(vehicle) {
         // `Strider.canAddPassenger`: not with its eyes in lava.
@@ -337,10 +338,13 @@ pub fn start_riding(
     ents.add_passenger(passenger, vehicle, first);
     // `AbstractHorse.addPassenger`: the passenger looks where the horse looked at the start
     // of its last tick (`absSnapRotationTo(getViewYRot(0), getViewXRot(0))`).
-    let horse_view = ents
-        .mob(vehicle)
-        .filter(|m| crate::mob::fam::companion::is_horse(m.kind))
-        .map(|m| crate::mob::fam::companion::st(m).view_rot_o);
+    let horse_view = ents.mob(vehicle).and_then(|m| {
+        if crate::mob::fam::companion::is_horse(m.kind) {
+            Some(crate::mob::fam::companion::st(m).view_rot_o)
+        } else {
+            crate::mob::fam::mount::camel::camel(m).map(|c| c.view_rot_o)
+        }
+    });
     if let Some([y, x]) = horse_view
         && let Some(mut p) = ents.store.get_mut(passenger)
     {
@@ -1014,7 +1018,9 @@ pub fn controls(ents: &Entities, player: EntityId, vehicle: EntityId) -> bool {
         return true;
     }
     ents.mob(vehicle).is_some_and(|m| {
-        (m.saddled && m.kind == Kind::Pig && holds_carrot_on_a_stick(ents, player))
+        (m.kind == Kind::Pig
+            && crate::mob::equipment::is_saddled(m)
+            && holds_carrot_on_a_stick(ents, player))
             || (m.kind == Kind::Strider
                 && !m
                     .equipment

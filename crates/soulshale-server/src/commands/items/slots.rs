@@ -190,12 +190,20 @@ pub(crate) fn slot_write(
         );
     }
     if let EntitySlot::Equipment(e) = slot {
-        // `createEquipmentSlotAccess`: below the head only items for that slot.
+        // `createEquipmentSlotAccess`: below the head only items the mob would equip in that
+        // slot (`getEquipmentSlotForItem`: the item's slot, if the mob can use it).
         let any = matches!(
             e,
             EquipmentSlot::Head | EquipmentSlot::MainHand | EquipmentSlot::OffHand
         );
-        let fits = || item::equippable_slot(&stack) == Some(e);
+        let usable = entities.mob(id).is_none_or(|m| {
+            if soulshale_game::decoration::stand::is_stand(m.kind) {
+                soulshale_game::decoration::stand::can_use_slot(m, e)
+            } else {
+                soulshale_game::mob::animal::can_use_slot(m, e)
+            }
+        });
+        let fits = || usable && item::equippable_slot(&stack) == Some(e);
         if armour_only && !any && !stack.is_empty() && !fits() {
             return None;
         }

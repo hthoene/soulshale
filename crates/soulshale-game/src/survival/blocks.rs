@@ -338,15 +338,24 @@ pub fn fluid_contact(
     aabb: Aabb,
     eye: Vec3,
 ) -> FluidContact {
+    fluid_contact_in(blocks, facts, aabb.min_y, interaction_box(aabb), eye)
+}
+
+/// `Entity.getFluidInteractionBox` of an entity without a vehicle: its box shrunk by 0.001.
+pub fn interaction_box(aabb: Aabb) -> Aabb {
+    aabb.inflate(-0.001, -0.001, -0.001)
+}
+
+/// [`fluid_contact`] in the fluid interaction box `b` of an entity whose bounding box starts
+/// at `min_y` (the fluid heights are measured from there).
+pub fn fluid_contact_in(
+    blocks: &dyn BlockAccess,
+    facts: &BlockFacts,
+    min_y: f64,
+    b: Aabb,
+    eye: Vec3,
+) -> FluidContact {
     let mut out = FluidContact::default();
-    let b = Aabb {
-        min_x: aabb.min_x + 0.001,
-        min_y: aabb.min_y + 0.001,
-        min_z: aabb.min_z + 0.001,
-        max_x: aabb.max_x - 0.001,
-        max_y: aabb.max_y - 0.001,
-        max_z: aabb.max_z - 0.001,
-    };
     let (x0, y0, z0) = (floor(b.min_x), floor(b.min_y), floor(b.min_z));
     let (x1, y1, z1) = (
         ceil(b.max_x).saturating_sub(1),
@@ -380,7 +389,7 @@ pub fn fluid_contact(
                     && eye.y >= bottom
                     && eye.y
                         <= bottom + f64::from(fluid_height_for_camera(blocks, facts, pos, fluid));
-                let height = top - aabb.min_y;
+                let height = top - min_y;
                 if water {
                     out.water_height = out.water_height.max(height);
                     out.eye_in_water |= eyes;

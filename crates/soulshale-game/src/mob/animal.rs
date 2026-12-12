@@ -622,10 +622,10 @@ pub fn interact_on(
         {
             return Interaction::Success;
         }
-        // `AbstractChestBoat.interact`: sneaking, or a full boat, opens the chest.
-        if let Some(b) = ents.boat(target).filter(|b| b.kind.chest) {
-            let room = ents.passengers_of(target).len() < b.kind.max_passengers();
-            if room && !sneaking {
+        // `AbstractChestBoat.interact`: sneaking, or a boat that takes nobody more (full, or
+        // with its eyes in water), opens the chest.
+        if ents.boat(target).is_some_and(|b| b.kind.chest) {
+            if crate::riding::can_add_passenger(ents, target) && !sneaking {
                 return Interaction::Pass;
             }
             crate::minecart::open_container(ents, env, cx, player, target);
@@ -865,7 +865,9 @@ fn own_interact(
         Kind::Pig => {
             let food = is_food(kind, stack.item);
             let ridden = !ents.passengers_of(target).is_empty();
-            let saddled = ents.mob(target).is_some_and(|m| m.saddled);
+            let saddled = ents
+                .mob(target)
+                .is_some_and(crate::mob::equipment::is_saddled);
             if !food && saddled && !ridden && !sneaking {
                 crate::riding::start_riding(ents, env, player, target, false);
                 return Interaction::Success;
@@ -880,14 +882,6 @@ fn own_interact(
             return Interaction::Pass;
         }
         _ => {}
-    }
-    if name == "minecraft:shears" && !sneaking && ents.mob(target).is_some_and(|m| m.saddled) {
-        // `attemptToShearEquipment`: the saddle comes off.
-        unequip_saddle(ents, env, target);
-        let event = crate::level::game_event::events().shear;
-        entity_game_event(ents, env, target, event, Some(player));
-        hurt_held(ents, env, player, hand, 1);
-        return Interaction::Success;
     }
     if kind.ageable() {
         return animal_interact(ents, env, player, target, hand, stack);
@@ -1148,7 +1142,8 @@ pub(crate) fn shear_sheep(
     }
 }
 
-/// Saddles a pig (the saddle's `equippable` component with `equip_on_interact`).
+/// Saddles a pig (`Equippable.equipOnTarget`: the saddle's `equippable` component with
+/// `equip_on_interact`): `setItemSlot` with one of the held stack, a guaranteed drop.
 fn equip_saddle(
     ents: &mut Entities,
     env: &mut Env<'_>,
@@ -1158,7 +1153,7 @@ fn equip_saddle(
 ) -> Interaction {
     let ok = ents
         .mob(target)
-        .is_some_and(|m| m.is_alive() && !m.saddled && !m.baby);
+        .is_some_and(|m| m.is_alive() && !crate::mob::equipment::is_saddled(m) && !m.baby);
     if !ok {
         return Interaction::Pass;
     }
@@ -1167,74 +1162,18 @@ fn equip_saddle(
         .player(player)
         .map(|p| p.inventory.get(i).with_count(1))
         .unwrap_or_default();
-    // `setItemSlot` with `onEquipItem`; the pig keeps its saddle as a flag.
+    let slot = item::EquipmentSlot::Saddle;
     let equipped = ents.mob_mut(target).map(|m| {
-        m.saddled = true;
-        m.persistent = true;
-        let slot = item::EquipmentSlot::Saddle;
-        crate::equip::mob_on_equip(m, slot, &ItemStack::EMPTY, &saddle)
+        let equipped = crate::equip::mob_set_slot(m, slot, saddle);
+        m.equipment.set_guaranteed_drop(slot);
+        equipped
     });
     if let Some(equipped) = equipped {
+        ents.equipment_updates.push(target);
         equipped.emit_to(ents, env.out, target);
     }
     use_item(ents, player, hand);
-    send_saddle(ents, env, target);
     Interaction::Success
-}
-
-/// Takes the saddle off and drops it (`attemptToShearEquipment`).
-fn unequip_saddle(ents: &mut Entities, env: &mut Env<'_>, target: EntityId) {
-    if let Some(m) = ents.mob_mut(target) {
-        m.saddled = false;
-    }
-    sound_at(
-        ents,
-        env,
-        target,
-        "minecraft:item.saddle.unequip",
-        SoundSource::Players,
-        1.0,
-    );
-    send_saddle(ents, env, target);
-    let Some(pos) = ents.store.get(target).map(|e| e.pos()) else {
-        return;
-    };
-    if let Some(saddle) = soulshale_data::registry::ITEM.id("minecraft:saddle") {
-        let (uuid, y_rot, velocity, item_random) = crate::mob::new_item_entity();
-        env.out.push(Effect::DropItem {
-            random: item_random,
-            uuid,
-            pos: pos + Vec3::new(0.0, 1.0, 0.0),
-            velocity,
-            y_rot,
-            pickup_delay: 10,
-            stack: ItemStack::new(saddle, 1),
-        });
-    }
-}
-
-/// `set_equipment` with the saddle slot of a mob.
-fn send_saddle(ents: &Entities, env: &mut Env<'_>, target: EntityId) {
-    let Some(e) = ents.store.get(target) else {
-        return;
-    };
-    let stack = if ents.mob(target).is_some_and(|m| m.saddled) {
-        soulshale_data::registry::ITEM
-            .id("minecraft:saddle")
-            .map_or_else(ItemStack::default, |i| ItemStack::new(i, 1))
-    } else {
-        ItemStack::default()
-    };
-    env.out.push(Effect::Tracking {
-        entity: target,
-        with_self: false,
-        packet: SharedPacket::of(
-            &soulshale_protocol::packets::play::clientbound::SetEquipment {
-                entity_id: e.network_id().0,
-                slots: vec![(item::EquipmentSlot::Saddle.ordinal(), stack)],
-            },
-        ),
-    });
 }
 
 /// `NameTagItem.interactLivingEntity`: a named tag names the mob and keeps it from

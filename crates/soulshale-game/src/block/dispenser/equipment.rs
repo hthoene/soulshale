@@ -140,12 +140,7 @@ fn mob_can_equip(m: &crate::mob::MobData, stack: &ItemStack, slot: EquipmentSlot
     if !item::equippable(stack).is_some_and(|e| e.can_be_equipped_by(m.kind.type_id().0)) {
         return false;
     }
-    let empty = if m.kind == K::Pig && slot == EquipmentSlot::Saddle {
-        !m.saddled
-    } else {
-        m.equipment.get(slot).is_empty()
-    };
-    if !empty {
+    if !m.equipment.get(slot).is_empty() {
         return false;
     }
     // `canDispenserEquipIntoSlot`.
@@ -174,15 +169,8 @@ fn equip_mob(level: &mut Level, id: EntityId, slot: EquipmentSlot, equip: ItemSt
     let Some(m) = level.entities.mob_mut(id) else {
         return;
     };
-    let equipped = if m.kind == crate::mob::Kind::Pig && slot == EquipmentSlot::Saddle {
-        // The pig keeps its saddle as a flag.
-        m.saddled = true;
-        crate::equip::mob_on_equip(m, slot, &ItemStack::EMPTY, &equip)
-    } else {
-        let equipped = crate::equip::mob_set_slot(m, slot, equip);
-        m.equipment.set_guaranteed_drop(slot);
-        equipped
-    };
+    let equipped = crate::equip::mob_set_slot(m, slot, equip);
+    m.equipment.set_guaranteed_drop(slot);
     m.persistent = true;
     level.entities.equipment_updates.push(id);
     equipped.emit(level, id);

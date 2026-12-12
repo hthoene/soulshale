@@ -439,7 +439,7 @@ fn death_loot(
                 .map(|m| kinds::death_loot(m, killed_by_player))
         })
         .unwrap_or_default();
-    // `dropCustomDeathLoot` / `dropEquipment`: the equipment, the saddle and the
+    // `dropCustomDeathLoot` / `dropEquipment`: the equipment (with the saddle) and the
     // enderman's block.
     // `LivingEntity.dropEquipment` drops nothing; `Mob` and the players drop theirs.
     let chances = ents
@@ -451,12 +451,6 @@ fn death_loot(
         && let Some(m) = ents.mob_mut(target)
     {
         super::super::equipment::death_drops(m, killed_by_player, &chances, &mut loot);
-        if m.saddled
-            && let Some(saddle) = soulshale_data::registry::ITEM.id("minecraft:saddle")
-        {
-            m.saddled = false;
-            loot.push(crate::item::ItemStack::new(saddle, 1));
-        }
         if let Some(block) =
             super::super::fam::classic::try_enderman_mut(m).and_then(|e| e.carried.take())
             && let Some(item) = soulshale_data::registry::ITEM.id(block.block().info().name)

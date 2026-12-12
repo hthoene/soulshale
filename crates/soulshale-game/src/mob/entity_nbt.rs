@@ -604,17 +604,22 @@ fn add_player_attributes(out: &mut Compound, kind: EntityTypeId) {
     out.insert("attributes", List(list));
 }
 
-/// [`save_full`] without the passengers.
-fn save_own(entities: &Entities, id: EntityId) -> Option<Compound> {
+/// The whole stored data of the kinds the server keeps it for: decorations, mobs (armor
+/// stands and mannequins too), minecarts, boats (the leash comes from `save_full`), arrows
+/// and other missiles.
+fn save_stored(entities: &Entities, id: EntityId) -> Option<Compound> {
     let e = entities.store.get(id)?;
-    // Decorations, mobs (armor stands and mannequins too) and minecarts with all their
-    // stored data.
-    let full = crate::decoration::save(entities, id)
+    crate::decoration::save(entities, id)
         .or_else(|| entities.mob(id).map(|m| super::nbt::save_mob(&e, m)))
         .or_else(|| {
             entities
                 .minecart(id)
                 .map(|m| super::nbt::save_minecart(&e, m))
+        })
+        .or_else(|| {
+            entities
+                .boat(id)
+                .map(|b| super::nbt::save_boat(&e, b, None))
         })
         .or_else(|| {
             let owner =
@@ -626,8 +631,12 @@ fn save_own(entities: &Entities, id: EntityId) -> Option<Compound> {
                 let d = entities.missile(id)?;
                 Some(super::missile::save(&e, d, owner(d.owner)))
             }
-        });
-    if let Some(mut full) = full {
+        })
+}
+
+/// [`save_full`] without the passengers.
+fn save_own(entities: &Entities, id: EntityId) -> Option<Compound> {
+    if let Some(mut full) = save_stored(entities, id) {
         full.remove("id");
         save_base(entities, id, &mut full);
         if let Some(tags) = entities.tags_nbt(id) {
@@ -635,6 +644,7 @@ fn save_own(entities: &Entities, id: EntityId) -> Option<Compound> {
         }
         return Some(full);
     }
+    let e = entities.store.get(id)?;
     let mut out = Compound::new();
     out.insert("Pos", vec3_list(e.pos()));
     out.insert("Motion", vec3_list(e.velocity()));

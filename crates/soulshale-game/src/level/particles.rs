@@ -180,6 +180,26 @@ impl Level {
         self.send_particles_packet(packet(particle, pos, count, dist, speed));
     }
 
+    /// `Mob.spawnAnim` of a mob added this tick: entity event 20 to the players tracking it
+    /// and itself. It goes through the trackers, so the players get it after the mob's spawn
+    /// packet, as `addFreshEntity` pairs the mob at once.
+    pub fn spawn_anim(&mut self, entity: soulshale_world::entity::EntityId) {
+        let Some(network_id) = self.entities.store.get(entity).map(|e| e.network_id().0) else {
+            return;
+        };
+        self.tracking_effects
+            .push(crate::survival::Effect::Tracking {
+                entity,
+                with_self: true,
+                packet: soulshale_protocol::SharedPacket::of(
+                    &soulshale_protocol::packets::play::clientbound::EntityEvent {
+                        entity_id: network_id,
+                        event: crate::mob::living::event::SPAWN_POOF,
+                    },
+                ),
+            });
+    }
+
     /// `broadcastEntityEvent(entity, event)` for the players near the entity.
     pub fn broadcast_entity_event(&mut self, entity: soulshale_world::entity::EntityId, event: i8) {
         let Some((pos, network_id)) = self
