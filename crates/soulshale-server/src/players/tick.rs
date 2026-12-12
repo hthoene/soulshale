@@ -260,6 +260,8 @@ impl WorldPlayers {
                 }
             }
         }
+        let mut orb_takers: Vec<EntityId> = taken_orbs.iter().map(|&(_, p)| p).collect();
+        orb_takers.dedup();
         for (orb, taker) in taken_orbs {
             // `Player.take(orb, 1)`; the orb goes when its last merged orb was taken.
             let Some(orb_net) = entities.store.get(orb).map(|e| e.network_id().0) else {
@@ -282,6 +284,7 @@ impl WorldPlayers {
                 entities.despawn_for(orb, PICKED_UP);
             }
         }
+        crate::scoreboard::update_experience_criteria(global, entities, &orb_takers);
         for (projectile, taker) in taken_projectiles {
             // `Player.take(arrow, 1)`, then the arrow is gone.
             let (Some(net), Some(player_net)) = (

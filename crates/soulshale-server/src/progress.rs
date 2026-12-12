@@ -788,8 +788,9 @@ pub(crate) fn apply_scores(global: &Global, scores: Vec<PlayerScores>) {
                         let value = board.score(&holder, objective).map_or(0, |s| s.value);
                         board.set_score(&holder, objective, value.wrapping_add(n), Some(&display));
                     }
+                    // `ScoreAccess.reset` sets the score to 0; it does not remove it.
                     ScoreChange::Reset => {
-                        board.reset_score(&holder, objective);
+                        board.set_score(&holder, objective, 0, Some(&display));
                     }
                     ScoreChange::Set(n) => {
                         board.set_score(&holder, objective, n, Some(&display));

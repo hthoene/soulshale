@@ -939,9 +939,10 @@ final class ScenarioEntities {
     for (int i = 0; i < tickedPlayers.size(); i++) {
       ServerPlayer p = tickedPlayers.get(i);
       if (p.isRemoved()) {
-        // A respawned player is a new `ServerPlayer` on the same connection.
+        // A respawned player is a new `ServerPlayer` on the same connection. A dead player
+        // `tickDeath` removed is still on the list: its connection keeps ticking it.
         ServerPlayer now = server.getPlayerList().getPlayer(p.getUUID());
-        if (now == null || now == p) {
+        if (now == null) {
           continue;
         }
         String name = name(p);

@@ -31,6 +31,11 @@ impl ServerWorld {
                     !player.connection.chunks.entity_overrides.is_empty(),
                 );
             }
+            // `ChunkMap.removeEntity`: a dead player removed at the end of `tickDeath` sees no
+            // entities until it respawns.
+            if player.survival.removed {
+                continue;
+            }
             let view_center = player.chunk_view.center;
             self.viewers.push(Viewer {
                 entity,
@@ -90,6 +95,7 @@ impl ServerWorld {
                     sent_radius: 0,
                 };
                 id != entity
+                    && !player.survival.removed
                     && view.sees_chunk(chunk)
                     && ents.store.get(id).is_some_and(|p| {
                         let (dx, dz) = (p.pos().x - pos.x, p.pos().z - pos.z);
@@ -186,6 +192,9 @@ impl ServerWorld {
         if !store.removed().is_empty() || store.len() != self.tracked_len {
             self.entity_updates.clear();
             let entities = &self.level.entities;
+            // The players `tickDeath` removed since the viewers were collected.
+            self.viewers
+                .retain(|v| entities.player(v.entity).is_none_or(|p| !p.survival.removed));
             let input = TrackerInput {
                 entities: entities.store.flat_rows(&mut self.flat_rows),
                 viewers: &self.viewers,
