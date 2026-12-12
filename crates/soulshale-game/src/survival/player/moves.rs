@@ -25,13 +25,12 @@ pub fn on_move(
             exhaustion::JUMP
         };
         jump_from_ground(entity, player, env, mv.from, sprinting.then_some(mv.y_rot));
-        crate::gameplay_actions::player_jump(
-            env.hooks,
-            env.hook_world,
-            entity.as_ref(),
-            mv.from,
-            mv.to,
-        );
+        // The world lent with the jump's event ([`event_world`]).
+        let me = (entity.as_ref().uuid(), entity.as_ref().rot());
+        let kind = crate::gameplay_actions::kind_of(crate::gameplay_actions::action::PLAYER_JUMP);
+        event_world_if(env, entity, player, kind, (), |hooks, world| {
+            crate::gameplay_actions::player_jump(hooks, world, me, mv.from, mv.to);
+        });
         player.stats.award(custom::JUMP, 1);
         let reason = if sprinting {
             crate::gameplay_events::exhaustion_reason::JUMP_SPRINT

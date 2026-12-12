@@ -336,9 +336,19 @@ impl WorldPlayers {
         {
             let hooks = crate::plugins::Hooks::of(global, dimension_name);
             for picker in pickers {
-                let uuid = entities.store.get(picker).map(|e| e.uuid());
-                if let (Some(uuid), Some(p)) = (uuid, entities.player_mut(picker)) {
-                    p.stats.fire_new(&hooks, uuid);
+                let Some(uuid) = level.entities.store.get(picker).map(|e| e.uuid()) else {
+                    continue;
+                };
+                let Some(mut events) = level
+                    .entities
+                    .player_mut(picker)
+                    .and_then(|p| p.stats.prepare_new(&hooks))
+                else {
+                    continue;
+                };
+                events.fire(&hooks, soulshale_game::hooks::HookWorld::of(level), uuid);
+                if let Some(p) = level.entities.player_mut(picker) {
+                    p.stats.apply_new(events);
                 }
             }
         }
@@ -385,19 +395,25 @@ impl WorldPlayers {
         // `ServerPlayer.disconnect`: out of bed before the player is saved.
         let hooks = crate::plugins::Hooks::of(global, self.level.dimension.as_str());
         soulshale_game::survival::sleep::stop_sleep_in_bed(level, id, true, false, &hooks);
-        let entities = &mut level.entities;
-        let Some(entity) = entities.store.get(id) else {
+        let Some(uuid) = level.entities.store.get(id).map(|e| e.uuid()) else {
             return;
         };
-        let uuid = entity.uuid();
-        let Some(player) = entities.player_mut(id) else {
+        let Some(player) = level.entities.player_mut(id) else {
+            return;
+        };
+        player.stats.award(custom::LEAVE_GAME, 1);
+        let mut changes = player.stats.take_score_changes();
+        if let Some(mut events) = player.stats.prepare_increases(&mut changes, &hooks) {
+            events.fire(&hooks, soulshale_game::hooks::HookWorld::of(level), uuid);
+            if let Some(player) = level.entities.player_mut(id) {
+                changes.append(&mut player.stats.apply(events));
+            }
+        }
+        let Some(player) = level.entities.player_mut(id) else {
             return;
         };
         let sink = std::sync::Arc::clone(&player.connection.sink);
-        player.stats.award(custom::LEAVE_GAME, 1);
         let name = player.profile.name.clone();
-        let mut changes = player.stats.take_score_changes();
-        player.stats.fire_increases(&mut changes, &hooks, uuid);
         crate::progress::apply_scores(global, vec![(name.clone(), uuid, changes)]);
         let reconfigure = matches!(how, Leave::Reconfigure);
         match how {

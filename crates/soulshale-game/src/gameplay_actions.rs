@@ -815,15 +815,14 @@ pub fn armor_change(
 pub fn player_jump(
     hooks: &dyn GameHooks,
     world: HookWorld<'_>,
-    entity: soulshale_world::entity::EntityRef<'_>,
+    (uuid, rot): (u128, soulshale_world::entity::Rotation),
     from: Vec3,
     to: Vec3,
 ) {
     if !wants(hooks, action::PLAYER_JUMP) {
         return;
     }
-    let rot = entity.rot();
-    Action::new(action::PLAYER_JUMP, entity.uuid(), "minecraft:player")
+    Action::new(action::PLAYER_JUMP, uuid, "minecraft:player")
         .from(from, rot.y_rot, rot.x_rot)
         .to(to, rot.y_rot, rot.x_rot)
         .fire(hooks, world);

@@ -78,7 +78,11 @@ pub(super) fn exhaustion_events(
 }
 
 /// `updateSwimming`: sprinting under water swims.
-pub(super) fn update_swimming(entity: &mut EntityMut<'_>, player: &PlayerData, env: &Env<'_>) {
+pub(super) fn update_swimming(
+    entity: &mut EntityMut<'_>,
+    player: &mut PlayerData,
+    env: &mut Env<'_>,
+) {
     let flags = entity.as_ref().flags();
     let fluids = player.survival.fluids;
     let sprinting = flags.contains(EntityFlags::SPRINTING);
@@ -88,17 +92,17 @@ pub(super) fn update_swimming(entity: &mut EntityMut<'_>, player: &PlayerData, e
         sprinting && fluids.eye_in_water && fluids.in_water()
     };
     let swimming = swimming && player.game_mode != GameMode::Spectator;
-    // Bukkit's `EntityToggleSwimEvent`: cancelled, the player keeps swimming or not.
-    if swimming != flags.contains(EntityFlags::SWIMMING)
-        && crate::gameplay_events::toggle(
-            env.hooks,
-            env.hook_world,
-            entity.as_ref().uuid(),
-            "minecraft:player",
-            crate::gameplay_events::toggle_kind::SWIM,
-            swimming,
-        )
-    {
+    if swimming == flags.contains(EntityFlags::SWIMMING) {
+        return;
+    }
+    // Bukkit's `EntityToggleSwimEvent` (the world lent with it, [`event_world`]): cancelled,
+    // the player keeps swimming or not.
+    let uuid = entity.as_ref().uuid();
+    let kind = soulshale_abi::events::event::ENTITY_TOGGLE;
+    if event_world_if(env, entity, player, kind, true, |hooks, world| {
+        let swim = crate::gameplay_events::toggle_kind::SWIM;
+        crate::gameplay_events::toggle(hooks, world, uuid, "minecraft:player", swim, swimming)
+    }) {
         entity.set_flags(EntityFlags::SWIMMING, swimming);
     }
 }

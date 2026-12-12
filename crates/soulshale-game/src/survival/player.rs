@@ -64,6 +64,7 @@ use client_travel::{handle_on_climbable, server_step, travel_motion};
 pub(crate) use freeze::freeze_for_ticks;
 use freeze::{player_can_freeze, tick_freezing};
 mod lend;
+pub(crate) use lend::event_world_if;
 pub use lend::{
     LendSpares, PlayerLend, event_world, forget_last_hurt_by_mob, lend_player, lends, regain,
     with_player,
@@ -1163,29 +1164,25 @@ fn set_health(entity: &mut EntityMut<'_>, s: &mut Survival, health: f32) {
     }
 }
 
-/// `setAirSupply`, with Bukkit's `EntityAirChangeEvent` on a change.
-fn set_air(entity: &mut EntityMut<'_>, s: &mut Survival, env: &Env<'_>, air: i32) {
-    if air == s.air {
+/// `setAirSupply`, with Bukkit's `EntityAirChangeEvent` on a change (the world lent with it,
+/// [`event_world`]).
+fn set_air(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mut Env<'_>, air: i32) {
+    use crate::gameplay_actions::{Action, action, kind_of};
+    if air == player.survival.air {
         return;
     }
-    let air =
-        if crate::gameplay_actions::wants(env.hooks, crate::gameplay_actions::action::AIR_CHANGE) {
-            let f = crate::gameplay_actions::Action::new(
-                crate::gameplay_actions::action::AIR_CHANGE,
-                entity.as_ref().uuid(),
-                "minecraft:player",
-            )
+    let uuid = entity.as_ref().uuid();
+    let kind = kind_of(action::AIR_CHANGE);
+    let air = event_world_if(env, entity, player, kind, Some(air), |hooks, world| {
+        let f = Action::new(action::AIR_CHANGE, uuid, "minecraft:player")
             .value(i64::from(air))
-            .fire(env.hooks, env.hook_world);
-            if f.cancelled {
-                return;
-            }
-            i32::try_from(f.value).unwrap_or(air)
-        } else {
-            air
-        };
-    s.air = air;
-    entity.mark_data_dirty();
+            .fire(hooks, world);
+        (!f.cancelled).then(|| i32::try_from(f.value).unwrap_or(air))
+    });
+    if let Some(air) = air {
+        player.survival.air = air;
+        entity.mark_data_dirty();
+    }
 }
 
 /// `heal`.

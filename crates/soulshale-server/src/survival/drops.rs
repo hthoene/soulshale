@@ -107,7 +107,7 @@ pub(super) fn spawn_drops(
             );
         }
         if let Effect::DeathStats(id) = *effect {
-            soulshale_game::gameplay_events::fire_player_stats(entities, id);
+            soulshale_game::gameplay_events::fire_player_stats(level, entities, id);
         }
     }
     // Where Paper's tracker sends the motion: after the deaths.

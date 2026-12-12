@@ -338,23 +338,33 @@ pub(crate) fn tick(
     }
     let mut scores = Vec::new();
     let mut order = Vec::new();
+    let hooks = crate::plugins::Hooks::of(global, dimension);
+    let mut fire = Vec::new();
     for (id, player) in players.iter_mut() {
         let Some(entity) = level.entities.store.get(id) else {
             continue;
         };
         order.push(id);
         let mut changes = player.stats.take_score_changes();
-        if !changes.is_empty() && global.plugins.wants(event::PLAYER_STATISTIC) {
-            let hooks = crate::plugins::Hooks::of(global, dimension);
-            player
-                .stats
-                .fire_increases(&mut changes, &hooks, entity.uuid());
-        }
         if !changes.is_empty() {
+            if let Some(events) = player.stats.prepare_increases(&mut changes, &hooks) {
+                fire.push((id, scores.len(), events));
+            }
             scores.push((player.profile.name.clone(), entity.uuid(), changes));
         }
     }
     level.entities.restore_players(players);
+    // Bukkit's `PlayerStatisticIncrementEvent`s with every player back in the world.
+    for (id, score, mut events) in fire {
+        let Some((_, uuid, changes)) = scores.get_mut(score) else {
+            continue;
+        };
+        events.fire(&hooks, soulshale_game::hooks::HookWorld::of(level), *uuid);
+        if let Some(p) = level.entities.player_mut(id) {
+            changes.append(&mut p.stats.apply(events));
+        }
+    }
+    scores.retain(|(_, _, changes)| !changes.is_empty());
     apply_scores(global, scores);
     let mut env = Env {
         level,

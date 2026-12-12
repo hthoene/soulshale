@@ -106,16 +106,19 @@ pub fn start_fall_flying(
     entity.mark_data_dirty();
 }
 
-/// Bukkit's `EntityToggleGlideEvent` of a gliding player about to stop: whether it may.
-pub fn may_stop_gliding(entity: &EntityMut<'_>, env: &Env<'_>) -> bool {
-    crate::gameplay_events::toggle(
-        env.hooks,
-        env.hook_world,
-        entity.as_ref().uuid(),
-        "minecraft:player",
-        crate::gameplay_events::toggle_kind::GLIDE,
-        false,
-    )
+/// Bukkit's `EntityToggleGlideEvent` of a gliding player about to stop (the world lent with
+/// it, [`crate::survival::player::event_world`]): whether it may.
+pub fn may_stop_gliding(
+    entity: &mut EntityMut<'_>,
+    player: &mut PlayerData,
+    env: &mut Env<'_>,
+) -> bool {
+    let uuid = entity.as_ref().uuid();
+    let kind = soulshale_abi::events::event::ENTITY_TOGGLE;
+    crate::survival::player::event_world_if(env, entity, player, kind, true, |hooks, world| {
+        let glide = crate::gameplay_events::toggle_kind::GLIDE;
+        crate::gameplay_events::toggle(hooks, world, uuid, "minecraft:player", glide, false)
+    })
 }
 
 /// `updateFallFlying` of a gliding player (in `aiStep`, before its travel): a slow fall caps
@@ -132,7 +135,7 @@ pub fn update_fall_flying(entity: &mut EntityMut<'_>, player: &mut PlayerData, e
         player.survival.fall_distance = 1.0;
     }
     if !can_glide(&entity.as_ref(), player) {
-        if may_stop_gliding(entity, env) {
+        if may_stop_gliding(entity, player, env) {
             entity.set_flags(EntityFlags::FALL_FLYING, false);
             entity.mark_data_dirty();
         }

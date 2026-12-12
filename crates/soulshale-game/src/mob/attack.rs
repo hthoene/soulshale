@@ -806,7 +806,7 @@ pub(crate) fn damage_stats_and_hearts(
         if let Some(p) = ents.player_mut(attacker) {
             let v = (damage * 10.0).round() as i32;
             p.stats.award(crate::stats::custom::DAMAGE_DEALT, v);
-            crate::gameplay_events::fire_player_stats(ents, attacker);
+            crate::gameplay_events::fire_player_stats(None, ents, attacker);
         }
         if damage > 2.0
             && let Some(e) = ents.store.get(target)
@@ -1299,7 +1299,7 @@ pub fn weapon_used_stat(
             1,
         );
         // As Paper: the statistic's event at once, before the weapon's durability event.
-        crate::gameplay_events::fire_player_stats(ents, attacker);
+        crate::gameplay_events::fire_player_stats(None, ents, attacker);
     }
 }
 
