@@ -1100,6 +1100,10 @@ impl BlockReader for Overlay<'_> {
     fn max_y(&self) -> i32 {
         self.level.max_y()
     }
+
+    fn level(&self) -> Option<&crate::level::Level> {
+        self.level.level()
+    }
 }
 
 /// `MossyCarpetBlock.createTopperWithSideChance` for a carpet `state` just placed at `pos` (the

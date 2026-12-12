@@ -219,7 +219,8 @@ impl BlockFacts {
             Landing::Slime
         } else if block == special::HONEY_BLOCK {
             Landing::Honey
-        } else if block == special::POINTED_DRIPSTONE
+        } else if (block == special::POINTED_DRIPSTONE
+            || block == soulshale_data::block::ids::ICICLE)
             && state.value("vertical_direction") == Some("up")
             && state.value("thickness") == Some("tip")
         {

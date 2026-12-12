@@ -191,6 +191,7 @@ pub fn default_gravity(kind: soulshale_data::entity::EntityTypeId) -> f64 {
         "minecraft:experience_orb"
         | "minecraft:fishing_bobber"
         | "minecraft:snowball"
+        | "minecraft:ice_ball"
         | "minecraft:egg"
         | "minecraft:ender_pearl" => 0.03,
         "minecraft:arrow"
@@ -218,6 +219,7 @@ pub fn default_air_drag(kind: soulshale_data::entity::EntityTypeId) -> f32 {
     match kind.name() {
         "minecraft:llama_spit"
         | "minecraft:snowball"
+        | "minecraft:ice_ball"
         | "minecraft:egg"
         | "minecraft:ender_pearl"
         | "minecraft:experience_bottle"

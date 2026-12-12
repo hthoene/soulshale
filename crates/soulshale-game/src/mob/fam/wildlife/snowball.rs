@@ -257,13 +257,13 @@ pub(super) fn thrown_source(t: &MissileTick<'_, '_>, owner: Option<EntityId>) ->
     source
 }
 
-/// `ThrowableProjectile.tick` of a snowball.
+/// `ThrowableProjectile.tick` of a snowball or an ice ball.
 pub(super) fn tick(t: &mut MissileTick<'_, '_>) {
     let Some(d) = t.ents.missile(t.id) else {
         return;
     };
     match d.kind {
-        MissileKind::Snowball => {}
+        MissileKind::Snowball | MissileKind::IceBall => {}
         MissileKind::EnderPearl => return super::ender_pearl::tick(t),
         MissileKind::Egg | MissileKind::ExperienceBottle => return tick_egg_or_bottle(t),
         MissileKind::EyeOfEnder => return super::eye_of_ender::tick(t),
@@ -275,49 +275,92 @@ pub(super) fn tick(t: &mut MissileTick<'_, '_>) {
     let Flight::Hit(target, block, at) = fly(t) else {
         return;
     };
-    snowball_hit(t, owner, target, block, at);
+    ball_hit(t, owner, target, block, at);
 }
 
-/// A snowball's `onHit`: blazes take 3 damage, everything else a damage-free hit; it breaks.
-fn snowball_hit(
+/// `ThrowableBallProjectile.onHit` of a snowball or an ice ball: `onHitEntity` hurts the
+/// entity by `getDamage` (with the post attack effects of the thrown item when it took damage),
+/// then the break particles, the hit sound and the ball is gone.
+fn ball_hit(
     t: &mut MissileTick<'_, '_>,
     owner: Option<EntityId>,
     target: Option<EntityId>,
     block: Option<soulshale_base::BlockPos>,
     at: Vec3,
 ) {
+    let Some(kind) = t.ents.missile(t.id).map(|d| d.kind) else {
+        return;
+    };
     if let Some(target) = target {
         let source = thrown_source(t, owner);
-        let damage = if t.ents.mob(target).is_some_and(|m| m.kind == Kind::Blaze) {
-            3.0
-        } else {
-            0.0
-        };
-        crate::mob::combat::hurt(t.level, t.ents, t.env, t.cx, target, source, damage);
+        let damage = ball_damage(t, kind, target);
+        let hurt = crate::mob::combat::hurt(t.level, t.ents, t.env, t.cx, target, source, damage);
+        if hurt && damage > 0.0 {
+            let weapon = t.ents.missile(t.id).map(|d| d.item.clone());
+            crate::mob::attack::post_attack(
+                t.level,
+                t.ents,
+                t.env,
+                t.cx,
+                target,
+                &source,
+                weapon.as_ref().filter(|w| !w.is_empty()),
+            );
+        }
     }
     if let Some(block) = block {
         crate::mob::missile::hit_block(t.level, t.cx, t.id, block, at);
     }
     crate::mob::missile::land_event(t.env.out, t.level, t.id, owner, block, at);
     break_event(t);
+    if kind == MissileKind::IceBall {
+        let pitch = 0.4 / (t.env.random.next_float() * 0.4 + 0.8);
+        play_sound(
+            t.env.out,
+            None,
+            at,
+            "minecraft:entity.ice_ball.break",
+            SoundSource::Neutral,
+            0.5,
+            pitch,
+            crate::survival::sound_seed(),
+        );
+    }
     if let Some(d) = t.data() {
         d.removed = true;
     }
 }
 
-/// Paper's `Projectile.hitEntity` of a snowball, egg, experience bottle or ender pearl: its
+/// `getDamage`: a snowball hurts blazes by 3 and nothing else; an ice ball hurts by its speed
+/// times 1.3, rounded up.
+fn ball_damage(t: &MissileTick<'_, '_>, kind: MissileKind, target: EntityId) -> f32 {
+    if kind == MissileKind::IceBall {
+        let speed = t.core().map_or(0.0, |e| e.velocity().length()) as f32;
+        return (speed * 1.3).clamp(0.0, 2.147_483_6E9).ceil();
+    }
+    if t.ents.mob(target).is_some_and(|m| m.kind == Kind::Blaze) {
+        3.0
+    } else {
+        0.0
+    }
+}
+
+/// Paper's `Projectile.hitEntity` of a snowball, ice ball, egg, experience bottle or ender pearl: its
 /// `onHit` on `target` at `at` (where it stays); false for another kind.
 pub(crate) fn forced_hit(t: &mut MissileTick<'_, '_>, target: EntityId, at: Vec3) -> bool {
     let Some((kind, owner)) = t.ents.missile(t.id).map(|d| (d.kind, d.owner)) else {
         return false;
     };
     match kind {
-        MissileKind::Snowball | MissileKind::Egg | MissileKind::ExperienceBottle => {
+        MissileKind::Snowball
+        | MissileKind::IceBall
+        | MissileKind::Egg
+        | MissileKind::ExperienceBottle => {
             // `Projectile.onHit`: a `#redirectable_projectile` it hits flies off along the
             // owner's look.
             crate::mob::attack::aim_deflect(t.ents, target, owner, owner);
-            if kind == MissileKind::Snowball {
-                snowball_hit(t, owner, Some(target), None, at);
+            if matches!(kind, MissileKind::Snowball | MissileKind::IceBall) {
+                ball_hit(t, owner, Some(target), None, at);
             } else {
                 egg_or_bottle_hit(t, kind, owner, Some(target), None, at, None);
             }
@@ -359,20 +402,22 @@ fn expand_towards(b: Aabb, v: Vec3) -> Aabb {
     )
 }
 
-/// The kind a thrown item flies as: snowballs, eggs and experience bottles.
+/// The kind a thrown item flies as: snowballs, ice balls, eggs and experience bottles.
 pub fn thrown_kind(stack: &ItemStack) -> Option<MissileKind> {
     if stack.is_empty() {
         return None;
     }
     match crate::item::item_id(stack).name() {
         "minecraft:snowball" => Some(MissileKind::Snowball),
+        "minecraft:ice_ball" => Some(MissileKind::IceBall),
         "minecraft:egg" | "minecraft:blue_egg" | "minecraft:brown_egg" => Some(MissileKind::Egg),
         "minecraft:experience_bottle" => Some(MissileKind::ExperienceBottle),
         _ => None,
     }
 }
 
-/// `SnowballItem.use`, `EggItem.use` and `ExperienceBottleItem.use`: the throw sound, the
+/// `SnowballItem.use`, `IceBallItem.use`, `EggItem.use` and `ExperienceBottleItem.use`: the
+/// throw sound, the
 /// projectile from the player's eyes (`spawnProjectileFromRotation` with power 1.5, the bottle
 /// 0.7 aimed 20 degrees higher), the use statistic and one item less.
 pub fn player_throw(
@@ -388,6 +433,7 @@ pub fn player_throw(
     };
     let (sound, source) = match kind {
         MissileKind::Egg => ("minecraft:entity.egg.throw", SoundSource::Players),
+        MissileKind::IceBall => ("minecraft:entity.ice_ball.throw", SoundSource::Players),
         MissileKind::ExperienceBottle => (
             "minecraft:entity.experience_bottle.throw",
             SoundSource::Neutral,

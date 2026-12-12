@@ -10,6 +10,9 @@ pub enum MenuKind {
         /// Rows of nine slots (3 or 6).
         rows: u8,
     },
+    /// `jukebox`: a single chest above a jukebox (`JukeboxMenu`, three rows); its data slot
+    /// is the jukebox's playlist position.
+    Jukebox,
     /// `generic_3x3`: dispensers and droppers.
     Dispenser,
     /// `hopper`.
@@ -77,6 +80,7 @@ impl MenuKind {
                 5 => "minecraft:generic_9x5",
                 _ => "minecraft:generic_9x6",
             },
+            MenuKind::Jukebox => "minecraft:jukebox",
             MenuKind::Dispenser => "minecraft:generic_3x3",
             MenuKind::Hopper => "minecraft:hopper",
             MenuKind::ShulkerBox => "minecraft:shulker_box",
@@ -104,6 +108,7 @@ impl MenuKind {
     pub fn container_slots(self) -> usize {
         match self {
             MenuKind::Generic { rows } => usize::from(rows) * 9,
+            MenuKind::Jukebox => 27,
             MenuKind::Dispenser => 9,
             MenuKind::Hopper => 5,
             MenuKind::ShulkerBox => 27,
@@ -142,7 +147,8 @@ impl MenuKind {
             | MenuKind::Anvil
             | MenuKind::Smithing
             | MenuKind::Loom
-            | MenuKind::Lectern => 1,
+            | MenuKind::Lectern
+            | MenuKind::Jukebox => 1,
             MenuKind::Enchantment | MenuKind::Crafter => 10,
             MenuKind::Beacon => 3,
             _ => 0,

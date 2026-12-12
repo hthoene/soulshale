@@ -389,6 +389,7 @@ fn with_projectile_motion(ents: &Entities, mut source: DamageSource) -> DamageSo
                 | "minecraft:wind_charge"
                 | "minecraft:breeze_wind_charge"
                 | "minecraft:snowball"
+                | "minecraft:ice_ball"
                 | "minecraft:egg"
                 | "minecraft:ender_pearl"
                 | "minecraft:experience_bottle"

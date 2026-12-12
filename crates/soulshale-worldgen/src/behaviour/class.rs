@@ -182,6 +182,8 @@ pub enum Class {
     IronBars,
     /// `JigsawBlock`.
     Jigsaw,
+    /// `JukeboxBlock`.
+    Jukebox,
     /// `KelpBlock`.
     Kelp,
     /// `KelpPlantBlock`.

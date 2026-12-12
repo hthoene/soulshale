@@ -28,10 +28,12 @@ use crate::survival::rules::{Difficulty, Rule};
 
 mod conversion;
 mod finalize;
+mod frostbite;
 mod persist;
 mod spear;
 pub use conversion::*;
 pub use finalize::*;
+pub use frostbite::frostbite_throw;
 pub use persist::*;
 pub use spear::*;
 
@@ -52,11 +54,10 @@ pub struct ZombieState {
     pub knockback_bonus: f64,
     pub follow_bonus: f64,
     pub leader_health: f64,
-    /// The drowning conversion (`ConversionTracker`): ticks with the eyes in water, the
-    /// conversion countdown and whether it converts (`DATA_DROWNED_CONVERSION_ID`).
-    pub in_water_time: i32,
-    pub conversion_time: i32,
-    pub converting: bool,
+    /// The drowning conversion (`ConversionTracker`, `DATA_DROWNED_CONVERSION_ID`).
+    pub drowning: Conversion,
+    /// The freezing conversion (`DATA_FROSTBITE_CONVERSION_ID`).
+    pub freezing: Conversion,
     /// `ZombieVillager`: the villager data (type and profession registry ids, level),
     /// whether it is final, the curing countdown, who started it and the villager's xp.
     pub villager_type: u16,
@@ -75,6 +76,8 @@ pub struct ZombieState {
     pub first_anger_sound_in: i32,
     pub next_alert: i32,
     pub speed_bonus: bool,
+    /// `RangedZombie.isRanged`: its ranged attack goal runs.
+    pub ranged: bool,
     /// `Drowned.searchingForLand`.
     pub searching_for_land: bool,
     /// `setBaby` (also on load and for an unchanged age) looked up the movement speed
@@ -115,7 +118,12 @@ fn village_mut(m: &mut MobData) -> &mut VillageWalk {
 pub fn is_zombie(kind: Kind) -> bool {
     matches!(
         kind,
-        Kind::Zombie | Kind::Husk | Kind::Drowned | Kind::ZombieVillager | Kind::ZombifiedPiglin
+        Kind::Zombie
+            | Kind::Husk
+            | Kind::Frostbite
+            | Kind::Drowned
+            | Kind::ZombieVillager
+            | Kind::ZombifiedPiglin
     )
 }
 
@@ -154,6 +162,7 @@ pub fn baby_speed(m: &mut MobData, baby: bool) {
 pub fn ambient_sound(m: &MobData) -> Option<&'static str> {
     Some(match m.kind {
         Kind::Husk => "minecraft:entity.husk.ambient",
+        Kind::Frostbite => "minecraft:entity.frostbite.ambient",
         Kind::Drowned if m.fluids.in_water() => "minecraft:entity.drowned.ambient_water",
         Kind::Drowned => "minecraft:entity.drowned.ambient",
         Kind::ZombieVillager => "minecraft:entity.zombie_villager.ambient",
@@ -167,6 +176,7 @@ pub fn ambient_sound(m: &MobData) -> Option<&'static str> {
 pub fn hurt_sound(m: &MobData) -> &'static str {
     match m.kind {
         Kind::Husk => "minecraft:entity.husk.hurt",
+        Kind::Frostbite => "minecraft:entity.frostbite.hurt",
         Kind::Drowned if m.fluids.in_water() => "minecraft:entity.drowned.hurt_water",
         Kind::Drowned => "minecraft:entity.drowned.hurt",
         Kind::ZombieVillager => "minecraft:entity.zombie_villager.hurt",
@@ -180,6 +190,7 @@ pub fn hurt_sound(m: &MobData) -> &'static str {
 pub fn death_sound(m: &MobData) -> &'static str {
     match m.kind {
         Kind::Husk => "minecraft:entity.husk.death",
+        Kind::Frostbite => "minecraft:entity.frostbite.death",
         Kind::Drowned if m.fluids.in_water() => "minecraft:entity.drowned.death_water",
         Kind::Drowned => "minecraft:entity.drowned.death",
         Kind::ZombieVillager => "minecraft:entity.zombie_villager.death",
@@ -261,6 +272,29 @@ pub fn surface_monster_rules(
         && (is_spawner(reason) || crate::mob::can_see_sky(level, pos))
 }
 
+/// `Monster.checkColdVariantSpawnRules`: in `#spawns_cold_variants_underground` biomes like
+/// any monster, elsewhere only under the open sky above the powder snow.
+pub fn cold_variant_rules(
+    kind: Kind,
+    level: &Level,
+    env: &Environment,
+    pos: BlockPos,
+    random: &mut LegacyRandom,
+    reason: SpawnReason,
+) -> bool {
+    let can_spawn = monster_rules(kind, level, env, pos, random, reason);
+    if biome_is(level, pos, "minecraft:spawns_cold_variants_underground") {
+        return can_spawn;
+    }
+    let mut sky = BlockPos::new(pos.x, pos.y + 1, pos.z);
+    while level.block(sky).block().name() == "minecraft:powder_snow" {
+        sky = BlockPos::new(sky.x, sky.y + 1, sky.z);
+    }
+    can_spawn
+        && (is_spawner(reason)
+            || crate::mob::can_see_sky(level, BlockPos::new(sky.x, sky.y - 1, sky.z)))
+}
+
 pub fn check_spawn_rules(
     kind: Kind,
     level: &Level,
@@ -271,6 +305,7 @@ pub fn check_spawn_rules(
 ) -> bool {
     match kind {
         Kind::Husk => surface_monster_rules(kind, level, env, pos, random, reason),
+        Kind::Frostbite => cold_variant_rules(kind, level, env, pos, random, reason),
         Kind::Drowned => drowned_spawn_rules(level, env, pos, random, reason),
         Kind::ZombifiedPiglin => {
             // `checkZombifiedPiglinSpawnRules`: anywhere but on nether wart blocks.
@@ -354,6 +389,7 @@ pub fn register_goals(m: &mut MobData) {
     }
     match m.kind {
         Kind::Giant => {}
+        Kind::Frostbite => frostbite::register_goals(m),
         Kind::Drowned => {
             g.add(8, goals::Goal::look_at_player(8.0));
             g.add(8, goals::Goal::random_look());
@@ -503,9 +539,7 @@ pub fn before_tick(t: &mut Tick<'_, '_>) {
 }
 
 pub fn after_tick(t: &mut Tick<'_, '_>) {
-    if converts_in_water(t.mob_ref().kind) {
-        drowning_tick(t);
-    }
+    conversion_tick(t);
 }
 
 pub fn ai_step(t: &mut Tick<'_, '_>) {
@@ -795,6 +829,9 @@ pub fn do_hurt_target(t: &mut Tick<'_, '_>, target: EntityId) -> Option<bool> {
             Some(me),
         );
     }
+    if kind == Kind::Frostbite {
+        frostbite::freeze_target(t, target);
+    }
     Some(true)
 }
 
@@ -1038,6 +1075,14 @@ pub fn pick_up_items(t: &mut Tick<'_, '_>) {
             wants: |_, s| zombie_wants(true, s) && !in_tag(s, "minecraft:spears"),
             preferred_weapon: Some("minecraft:drowned_preferred_weapons"),
         },
+        (Kind::Frostbite, false) => PickupRules {
+            wants: |_, s| zombie_wants(false, s),
+            preferred_weapon: Some("minecraft:frostbite_preferred_weapons"),
+        },
+        (Kind::Frostbite, true) => PickupRules {
+            wants: |_, s| zombie_wants(true, s),
+            preferred_weapon: Some("minecraft:frostbite_preferred_weapons"),
+        },
         (Kind::ZombifiedPiglin, false) => PickupRules {
             wants: |_, s| zombie_can_hold(false, s),
             preferred_weapon: None,
@@ -1164,7 +1209,7 @@ pub fn goal_flags(g: &Goal) -> u8 {
     use crate::mob::goals::flag::{JUMP, LOOK, MOVE, TARGET};
     match g {
         Goal::DrownedMelee(_) => MOVE | LOOK,
-        Goal::DrownedTrident(c) => c.flags(),
+        Goal::DrownedTrident(c) | Goal::FrostbiteRanged(c) => c.flags(),
         Goal::DrownedGoToWater { .. } => MOVE,
         Goal::DrownedGoToBeach(_) => MOVE | JUMP,
         Goal::HurtByIgnoringDrowned(_) => TARGET,
@@ -1177,7 +1222,10 @@ pub fn goal_flags(g: &Goal) -> u8 {
 pub fn goal_every_tick(g: &Goal) -> bool {
     matches!(
         g,
-        Goal::DrownedMelee(_) | Goal::DrownedTrident(_) | Goal::DrownedGoToBeach(_)
+        Goal::DrownedMelee(_)
+            | Goal::DrownedTrident(_)
+            | Goal::FrostbiteRanged(_)
+            | Goal::DrownedGoToBeach(_)
     )
 }
 
@@ -1194,6 +1242,7 @@ pub fn goal_can_use(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
         Goal::DrownedTrident(c) => {
             common::can_use(t, c) && t.mob_ref().equipment.holds(items::TRIDENT.0)
         }
+        Goal::FrostbiteRanged(c) => frostbite::ranged_can_use(t, c),
         Goal::DrownedGoToWater { wanted, .. } => {
             if !t.cx.env.is_bright_outside() || t.mob_ref().fluids.in_water() {
                 return false;
@@ -1250,6 +1299,7 @@ pub fn goal_can_continue(t: &mut Tick<'_, '_>, g: &mut Goal) -> bool {
                     .is_some_and(|id| drowned_ok_target(t, id))
         }
         Goal::DrownedTrident(c) => common::can_continue(t, c),
+        Goal::FrostbiteRanged(c) => frostbite::ranged_can_continue(t, c),
         Goal::DrownedGoToWater { .. } => !t.nav_ref().is_done(),
         Goal::DrownedGoToBeach(mtb) => mtb.can_continue(t, beach_target),
         Goal::DrownedSwimUp { stuck, .. } => {
@@ -1276,6 +1326,7 @@ pub fn goal_start(t: &mut Tick<'_, '_>, g: &mut Goal) {
             goals::set_aggressive(t, true);
             crate::mob::projectile::start_using_item(t);
         }
+        Goal::FrostbiteRanged(c) => frostbite::ranged_start(t, c),
         Goal::DrownedGoToWater { speed, wanted } => {
             nav::move_to_pos(t, *wanted, *speed);
         }
@@ -1307,6 +1358,7 @@ pub fn goal_stop(t: &mut Tick<'_, '_>, g: &mut Goal) {
             crate::mob::projectile::stop_using_item(t);
             goals::set_aggressive(t, false);
         }
+        Goal::FrostbiteRanged(c) => frostbite::ranged_stop(t, c),
         Goal::DrownedSwimUp { .. } => zs_mut(t.mob()).searching_for_land = false,
         Goal::HurtByIgnoringDrowned(h) => h.with(t, goals::stop),
         _ => {}
@@ -1317,7 +1369,7 @@ pub fn goal_tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
     match g {
         Goal::SpearUse(s) => spear_tick(t, s),
         Goal::DrownedMelee(melee) => melee.with(t, goals::tick),
-        Goal::DrownedTrident(c) => common::tick(t, c),
+        Goal::DrownedTrident(c) | Goal::FrostbiteRanged(c) => common::tick(t, c),
         Goal::DrownedGoToBeach(mtb) => {
             let b = mtb.block_pos;
             mtb.tick(t, BlockPos::new(b.x, b.y + 1, b.z), 1.0);

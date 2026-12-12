@@ -83,6 +83,7 @@ fn zombie(t: &Tick<'_, '_>, id: EntityId) -> bool {
             m.kind,
             Kind::Zombie
                 | Kind::Husk
+                | Kind::Frostbite
                 | Kind::Drowned
                 | Kind::ZombieVillager
                 | Kind::ZombifiedPiglin

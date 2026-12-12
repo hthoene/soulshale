@@ -222,7 +222,7 @@ fn falling_block_fall_on(level: &mut Level, on: BlockState, distance: f64) -> Op
         }
         b if b == ids::FARMLAND => Landing::Farmland,
         b if b == ids::POWDER_SNOW => Landing::PowderSnow,
-        b if b == ids::POINTED_DRIPSTONE
+        b if (b == ids::POINTED_DRIPSTONE || b == ids::ICICLE)
             && on.value("vertical_direction") == Some("up")
             && on.value("thickness") == Some("tip") =>
         {
@@ -260,7 +260,8 @@ fn falling_block_fall_damage(level: &mut Level, id: EntityId, distance: f64) {
     let block = data.state.block();
     let kind = if is_anvil(block) {
         FallingDamage::Anvil
-    } else if block == ids::POINTED_DRIPSTONE {
+    } else if class_of(data.state) == Class::Speleothem {
+        // `SpeleothemBlock.getFallDamageSource`.
         FallingDamage::Stalactite
     } else {
         FallingDamage::Block
@@ -892,6 +893,8 @@ fn on_broken_after_fall(
             // `getStalactiteLandingSound`.
             let event = if state.is(ids::SULFUR_SPIKE) {
                 1052
+            } else if state.is(ids::ICICLE) {
+                1055
             } else {
                 1045
             };

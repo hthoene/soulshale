@@ -354,7 +354,6 @@ static EFFECTS: [EffectInfo; 41] = [
         ..e("infested", H, 9_214_860)
     },
     e("breath_of_the_nautilus", B, 65_518),
-    // TODO(#48): its tick (`FreezingMobEffect`: `freezeForTicks(1)` every tick) is not built yet.
     EffectInfo {
         particle: Particle::Simple("minecraft:freezing"),
         sound_on_added: Some("minecraft:event.mob_effect.freezing"),

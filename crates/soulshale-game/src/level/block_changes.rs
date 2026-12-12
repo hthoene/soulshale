@@ -331,6 +331,9 @@ impl Level {
             block::beehive::neighbour_changed_shape(self, pos, state, neighbour_pos);
         }
         let new = shared::update_shape(self, state, pos, direction, neighbour_pos, neighbour_state);
+        if new.block() == soulshale_data::block::ids::JUKEBOX {
+            return block::jukebox::with_updated_playlist_mode(self, new, pos);
+        }
         // `PotentSulfurBlock.validBlockState`: a block that becomes a periodic geyser starts a
         // new countdown.
         if state.block() == soulshale_data::block::ids::POTENT_SULFUR

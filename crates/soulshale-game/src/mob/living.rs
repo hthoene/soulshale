@@ -96,6 +96,7 @@ fn mob_tick(t: &mut Tick<'_, '_>) {
         t.mob_ref().kind,
         super::Kind::Zombie
             | super::Kind::Husk
+            | super::Kind::Frostbite
             | super::Kind::ZombieVillager
             | super::Kind::ZombifiedPiglin
     ) {

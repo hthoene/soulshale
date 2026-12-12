@@ -577,6 +577,7 @@ pub(super) const CLASSES: &[(Class, &[&str])] = &[
         ],
     ),
     (Class::Jigsaw, &["jigsaw"]),
+    (Class::Jukebox, &["jukebox"]),
     (Class::Kelp, &["kelp"]),
     (Class::KelpPlant, &["kelp_plant"]),
     (Class::Ladder, &["ladder"]),
@@ -899,7 +900,10 @@ pub(super) const CLASSES: &[(Class, &[&str])] = &[
     (Class::SnowLayer, &["snow"]),
     (Class::Snowy, &["grass_block", "podzol", "mycelium"]),
     (Class::SoulFire, &["soul_fire"]),
-    (Class::Speleothem, &["pointed_dripstone", "sulfur_spike"]),
+    (
+        Class::Speleothem,
+        &["pointed_dripstone", "sulfur_spike", "icicle"],
+    ),
     (Class::SporeBlossom, &["spore_blossom"]),
     (
         Class::Stair,

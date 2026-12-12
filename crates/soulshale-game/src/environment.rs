@@ -266,6 +266,7 @@ pub fn discrete_attribute(name: &str) -> Option<u16> {
 /// [`FLOAT_ATTRIBUTES`].
 pub mod attr {
     pub const CAN_START_RAID: u16 = 2;
+    pub const WATER_EVAPORATES: u16 = 3;
     pub const BED_RULE: u16 = 4;
     pub const STRAW_BED_RULE: u16 = 5;
     pub const RESPAWN_ANCHOR_WORKS: u16 = 6;
