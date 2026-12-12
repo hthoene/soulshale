@@ -128,7 +128,11 @@ impl NeighborUpdater {
 
 impl Level {
     /// `addAndRun(pos, update)`.
-    pub(super) fn add_and_run(&mut self, new: Update) {
+    pub(super) fn add_and_run(&mut self, mut new: Update) {
+        if self.updater.count == 0 && self.updater.max_chained != 0 && self.run_idle_steps(&mut new)
+        {
+            return;
+        }
         let updater = &mut self.updater;
         let running = updater.count > 0;
         let too_many = updater.max_chained >= 0 && updater.count >= updater.max_chained;
@@ -147,6 +151,55 @@ impl Level {
         }
         if !running {
             self.run_updates();
+        }
+    }
+
+    /// The first steps of `update`, added while no update runs, that do nothing but their
+    /// block read (a shape update of a block whose shape never changes, neighbour updates of
+    /// blocks without `neighborChanged`): run here with that read, without the queue. Such a
+    /// step triggers no other update, so what runs and in which order stays as the queue
+    /// would run it. Whether nothing is left to run.
+    fn run_idle_steps(&mut self, update: &mut Update) -> bool {
+        match update {
+            Update::Shape { pos, .. } => {
+                let done = is_plain(self.block_loading(*pos));
+                #[cfg(test)]
+                count_steps(u64::from(done));
+                done
+            }
+            // Wire's own updates go through its neighbour mask (`next_live_step`); with a
+            // physics listener the step fires the event.
+            Update::Multi {
+                source_pos,
+                source,
+                skip,
+                index,
+            } if *source != ids::REDSTONE_WIRE
+                && !self
+                    .hooks
+                    .as_ref()
+                    .is_some_and(|h| h.wants(soulshale_abi::events::event::BLOCK_PHYSICS)) =>
+            {
+                while *index < UPDATE_ORDER.len() {
+                    let state = self.block_loading(source_pos.relative(UPDATE_ORDER[*index]));
+                    if self
+                        .behaviours
+                        .get(state.block())
+                        .neighbor_changed
+                        .is_some()
+                    {
+                        return false;
+                    }
+                    #[cfg(test)]
+                    count_steps(1);
+                    *index += 1;
+                    if *index < UPDATE_ORDER.len() && Some(UPDATE_ORDER[*index]) == *skip {
+                        *index += 1;
+                    }
+                }
+                true
+            }
+            _ => false,
         }
     }
 

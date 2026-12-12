@@ -321,6 +321,7 @@ impl WorldFactory {
         .with_crowd(CrowdSettings::new(&rules.crowd));
         let tracker = self.tracker.create(&tracker_settings);
         let info = crate::world_setup::world_info(packs, place.dir.clone(), dimension, kind, seed)?;
+        global.dimensions.set_dir(id, &place.dir);
         let index = id.0;
         let store = match &self.built_in_storage {
             Some((pool, settings)) if place.format != self.format => RegionStoreProvider {

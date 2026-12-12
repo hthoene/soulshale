@@ -361,18 +361,36 @@ fn adjust_surface_level(level: i32) -> i32 {
 /// ([`AquiferFunctions::surface_level_position_only`]): the aquifers of neighbouring chunks
 /// sample the same positions (each chunk needs the levels of 11 × 11 quart columns around it,
 /// of which 4 × 4 are its own).
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct SurfaceLevelCache {
     levels: Mutex<FxHashMap<i64, i32>>,
     /// Fluid statuses of aquifer cells by the packed position of their centre, where a status
     /// depends on the position alone (point-exact cell functions and position-only levels):
     /// the aquifers of neighbouring chunks share most of their cells.
     statuses: Mutex<FxHashMap<i64, FluidStatus>>,
+    /// Most levels and most statuses kept; a full map starts over.
+    max: usize,
+}
+
+impl Default for SurfaceLevelCache {
+    fn default() -> Self {
+        Self::with_shift(0)
+    }
 }
 
 impl SurfaceLevelCache {
-    /// Most levels kept (about a megabyte); a full cache starts over.
+    /// Most levels (and statuses) kept by default: about 2 MiB per map once full.
     const MAX: usize = 1 << 16;
+
+    /// An empty cache that keeps `1 / 2^shift` of the default entries (small memory limits);
+    /// what it no longer holds is computed again, with the same result.
+    pub fn with_shift(shift: u32) -> Self {
+        Self {
+            levels: Mutex::default(),
+            statuses: Mutex::default(),
+            max: (Self::MAX >> shift).max(1),
+        }
+    }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, FxHashMap<i64, i32>> {
         self.levels.lock().unwrap_or_else(PoisonError::into_inner)
@@ -392,7 +410,7 @@ impl SurfaceLevelCache {
     /// Adds sampled levels.
     fn insert_all(&self, entries: &[(i64, i32)]) {
         let mut levels = self.lock();
-        if levels.len() + entries.len() > Self::MAX {
+        if levels.len() + entries.len() > self.max {
             levels.clear();
         }
         levels.extend(entries.iter().copied());
@@ -410,7 +428,7 @@ impl SurfaceLevelCache {
     /// Adds the computed status of the cell centred at `location`.
     fn insert_status(&self, location: i64, status: FluidStatus) {
         let mut statuses = self.lock_statuses();
-        if statuses.len() >= Self::MAX {
+        if statuses.len() >= self.max {
             statuses.clear();
         }
         statuses.insert(location, status);

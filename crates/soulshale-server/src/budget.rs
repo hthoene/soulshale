@@ -66,6 +66,7 @@ const MEMORY_TIERS: [(u64, MemoryPlan); 2] = [
         MemoryPlan {
             tier: "tiny",
             dense_chunks: 32,
+            worldgen_cache_shift: 2,
             max_workers: Some(2),
             min_unsaved_unloaded: 2 << 20,
             packet_recompression: false,
@@ -80,6 +81,7 @@ const MEMORY_TIERS: [(u64, MemoryPlan); 2] = [
         MemoryPlan {
             tier: "small",
             dense_chunks: 96,
+            worldgen_cache_shift: 1,
             max_workers: Some(4),
             min_unsaved_unloaded: 4 << 20,
             packet_recompression: false,
@@ -101,6 +103,10 @@ pub struct MemoryPlan {
     /// chunk) between the terrain step and full; further chunks generate on paletted blocks,
     /// a little slower, with the same result.
     pub dense_chunks: usize,
+    /// The generators' shared caches (aquifer surface levels and statuses, carver climates;
+    /// about 6 MiB per world once full) keep `1 / 2^shift` of their entries; what they drop
+    /// is computed again, with the same result.
+    pub worldgen_cache_shift: u32,
     /// Most compute workers for `performance.threads.compute = 0`: every worker generating
     /// keeps its own scratch (density, carvers, aquifers: about 10 MiB).
     pub max_workers: Option<usize>,
@@ -134,6 +140,7 @@ impl MemoryPlan {
     pub const NORMAL: MemoryPlan = MemoryPlan {
         tier: "normal",
         dense_chunks: soulshale_worldgen::DENSE_CHUNKS,
+        worldgen_cache_shift: 0,
         max_workers: None,
         min_unsaved_unloaded: 8 << 20,
         packet_recompression: true,

@@ -2,7 +2,9 @@ name: Windows plugins
 
 # Plugin worlds on a Windows server: PlotSquared creates plot worlds whose chunks its Java
 # generator fills, with the plugins of a typical server next to it, in several server runs in a
-# row (scripts/windows-plugins/plot-worlds.py). A JVM call on a Windows thread that ends the
+# row (scripts/windows-plugins/plot-worlds.py), and a world of the layer's reentrancy test plugin
+# (a parallel generator that calls back into the server from its chunk steps, its populators
+# and WorldInitEvent inside a synchronized method) created from the console. A JVM call on a Windows thread that ends the
 # process (a stack the JVM cannot grow, a fault in its handler) fails the run, which keeps the
 # console, the logs and the analysed crash dump. Runs when a push to dev changes the JVM's
 # host, the server's threads or the pinned Open Bukkit Layer, every night and on demand (also
@@ -65,10 +67,23 @@ jobs:
           cd ps && git init -q && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -qm source
           JAVA_HOME=$JAVA_HOME_25_X64 ./gradlew --no-daemon -q -Pskip.signing -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64 :plotsquared-bukkit:shadowJar
           cp "Bukkit/build/libs/plotsquared-bukkit-$PLOTSQUARED.jar" ../PlotSquared.jar
+      # The layer's reentrancy test plugin, from the layer's newest source.
+      - name: Reentrancy test plugin
+        run: |
+          git clone -q --depth 1 https://github.com/hthoene/open-bukkit-layer.git obl
+          cd obl
+          export JAVA_HOME=$JAVA_HOME_25_X64
+          source scripts/env.sh
+          fetch_libraries
+          compile_java build/classes/reentrancy "$CLASSPATH_LIBS" examples/reentrancy/src
+          cp -r examples/reentrancy/resources/. build/classes/reentrancy/
+          "$JAR" --create --file ../Reentrancy.jar -C build/classes/reentrancy .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: plotsquared
-          path: PlotSquared.jar
+          path: |
+            PlotSquared.jar
+            Reentrancy.jar
 
   windows:
     name: Plot worlds on Windows

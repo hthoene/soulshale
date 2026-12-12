@@ -91,6 +91,7 @@ fn remote_run(host: &str, stamp: &str) -> Result<Value> {
         root,
         bin_dir: root.to_path_buf(),
         versions,
+        jars: BTreeMap::new(),
         hardware: Value::Null,
         limits: Value::Null,
         profile: loadtest::LIMITS.to_owned(),

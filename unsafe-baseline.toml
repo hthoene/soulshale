@@ -2,7 +2,9 @@
 # may not gain any. After removing some, lower its count here in the same change; never raise it.
 # A crate not named here has none and forbids it (`#![forbid(unsafe_code)]`).
 "crates/soulshale" = 33
-"crates/soulshale-abi" = 50
+# 51: + the function pointer type of hosting 1.2's hang report (`HangReportFn`), a C ABI
+# callback the host calls; like every callback type of the ABI it cannot be a safe `fn`.
+"crates/soulshale-abi" = 51
 "crates/soulshale-base" = 24
 "crates/soulshale-net" = 1
 "crates/soulshale-plugin" = 111

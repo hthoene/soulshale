@@ -77,6 +77,10 @@ static void conf_cb_GoalTickFn(void *user, const SoulGoalMob *mob, SoulGoalActio
     (void)action;
     conf_callback(user, "GoalTickFn");
 }
+static void conf_cb_HangReportFn(void *user, const SoulByteSink *sink) {
+    (void)sink;
+    conf_callback(user, "HangReportFn");
+}
 static SoulStatus conf_cb_PacketFn(void *user, SoulContext *ctx, SoulPacketEvent *event) {
     (void)ctx;
     (void)event;
@@ -199,6 +203,7 @@ static void conf_fill_ExplosionSpec(ConfCall *c, SoulExplosionSpec *r);
 static void conf_fill_FeatureSpec(ConfCall *c, SoulFeatureSpec *r);
 static void conf_fill_GeneratorSpec(ConfCall *c, SoulGeneratorSpec *r);
 static void conf_fill_GoalSpec(ConfCall *c, SoulGoalSpec *r);
+static void conf_fill_HangReport(ConfCall *c, SoulHangReport *r);
 static void conf_fill_HostedPlugin(ConfCall *c, SoulHostedPlugin *r);
 static void conf_fill_Location(ConfCall *c, SoulLocation *r);
 static void conf_fill_LootParams(ConfCall *c, SoulLootParams *r);
@@ -468,6 +473,13 @@ static void conf_fill_GoalSpec(ConfCall *c, SoulGoalSpec *r) {
     r->start = conf_cb_GoalFn;
     r->stop = conf_cb_GoalFn;
     r->tick = conf_cb_GoalTickFn;
+    r->drop = conf_drop;
+    r->user = conf_user(c);
+}
+static void conf_fill_HangReport(ConfCall *c, SoulHangReport *r) {
+    memset(r, 0, sizeof *r);
+    r->size = (uint32_t)sizeof *r;
+    r->write = conf_cb_HangReportFn;
     r->drop = conf_drop;
     r->user = conf_user(c);
 }
@@ -4919,6 +4931,15 @@ static SoulStatus conf_call_Hosting_set_child_state(ConfCall *c, const void *tab
     return conf_done(c, t->set_child_state(c->plugin, a1, a2));
 }
 
+static SoulStatus conf_call_Hosting_set_hang_report(ConfCall *c, const void *table) {
+    const SoulHosting *t = (const SoulHosting *)table;
+    const SoulHangReport *a1;
+    { SoulHangReport *p1 = (SoulHangReport *)conf_alloc(c, sizeof *p1);
+    conf_fill_HangReport(c, &(*p1));
+    a1 = conf_opt(c, p1); }
+    return conf_done(c, t->set_hang_report(c->plugin, a1));
+}
+
 static SoulStatus conf_call_Bedrock_player(ConfCall *c, const void *table) {
     const SoulBedrock *t = (const SoulBedrock *)table;
     SoulUuid a1;
@@ -5106,7 +5127,7 @@ static const ConfInterface conf_interfaces[CONF_INTERFACES] = {
     {"soulshale.worldgen", SOUL_WORLDGEN_MAJOR, SOUL_WORLDGEN_MINOR, sizeof(SoulWorldgen), CONF_TIER_COMMON},
 };
 
-#define CONF_FUNCTIONS 415
+#define CONF_FUNCTIONS 416
 static const ConfFunction conf_functions[CONF_FUNCTIONS] = {
     {0, "data_dir", offsetof(SoulLifecycle, data_dir), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_STR_OUT, conf_call_Lifecycle_data_dir},
     {0, "plugins", offsetof(SoulLifecycle, plugins), CONF_TIER_CORE, CONF_OWNER_HOST, CONF_F_LIST_OUT, conf_call_Lifecycle_plugins},
@@ -5509,6 +5530,7 @@ static const ConfFunction conf_functions[CONF_FUNCTIONS] = {
     {20, "add_child", offsetof(SoulHosting, add_child), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Hosting_add_child},
     {20, "remove_child", offsetof(SoulHosting, remove_child), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Hosting_remove_child},
     {20, "set_child_state", offsetof(SoulHosting, set_child_state), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Hosting_set_child_state},
+    {20, "set_hang_report", offsetof(SoulHosting, set_hang_report), CONF_TIER_EXTENSION, CONF_OWNER_HOST, 0, conf_call_Hosting_set_hang_report},
     {21, "player", offsetof(SoulBedrock, player), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_LIST_OUT, conf_call_Bedrock_player},
     {21, "send_form", offsetof(SoulBedrock, send_form), CONF_TIER_EXTENSION, CONF_OWNER_GLOBAL, CONF_F_STR_IN, conf_call_Bedrock_send_form},
     {22, "roll", offsetof(SoulLoot, roll), CONF_TIER_COMMON, CONF_OWNER_READ, CONF_F_CTX | CONF_F_WORLD_IN | CONF_F_LIST_OUT | CONF_F_SUBJECT_WORLD, conf_call_Loot_roll},

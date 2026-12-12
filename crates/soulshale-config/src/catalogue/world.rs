@@ -339,8 +339,8 @@ rules! {
             /// Vanilla's serial entity tick to the bit, in every profile. Needs at least two
             /// tick threads, and the plugins listening to events that fire while entities tick
             /// (damage, deaths, spawns; not chat, commands, clicks or menus) must be
-            /// region-safe; otherwise, or when the entities are too few, they tick serially at
-            /// no cost.
+            /// region-safe; otherwise, or when the entities are too few or a round would take
+            /// longer than ticking serially, they tick serially at no cost.
             entity_lanes: bool = "entity-lanes", Performance, vanilla = true;
         }
         /// World simulation: scheduled ticks, neighbour updates and light after block changes.

@@ -75,9 +75,11 @@ case $role in
     *) echo "unknown role $role (test, bench)" >&2; exit 2 ;;
 esac
 
-PAPER_VERSION=26.3
-PAPER_BUILD=273
-PAPER_SHA256=2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364
+# Pinned by `cargo xtask bench pins` (the newest build of the pinned Minecraft version).
+PAPER_VERSION=26.4
+PAPER_BUILD=64
+PAPER_CHANNEL=alpha
+PAPER_SHA256=0836f9303b8a4e5b251c6029965f81447105d6123247a9e53ed9c212a47a6bea
 PAPER_URL="https://fill-data.papermc.io/v1/objects/${PAPER_SHA256}/paper-${PAPER_VERSION}-${PAPER_BUILD}.jar"
 
 # Writes stdin to $1 only when the content changed; prints the path when it did.
@@ -379,6 +381,8 @@ if [ ! -f "$jar" ]; then
     chown minecraft:minecraft "$jar"
 fi
 ln -sfn "$(basename "$jar")" /opt/paper/paper.jar
+# The build's release channel next to it: `soulshale-bench jar paper` reports it with the build.
+echo "$PAPER_CHANNEL" | write_if_changed "${jar%.jar}.channel" > /dev/null
 chown -h minecraft:minecraft /opt/paper/paper.jar
 if [ ! -f /opt/paper/server.properties ]; then
     # Fresh install: the owner accepted the Minecraft EULA for this test machine.
@@ -727,8 +731,10 @@ echo "== benchmark instances (xtask loadtest and bench; running only during a ru
 # (vanilla-loadtest), Pumpkin (pumpkin-loadtest), and as proxies in front of 30901 Velocity
 # (velocity-loadtest) and soulshale-proxy (soulshale-proxy-loadtest). All share the settings of
 # `soulshale-bench props` (same seed, world type, difficulty and distances).
-VANILLA_VERSION=26.4
-VANILLA_SHA1=33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c
+# The pinned Minecraft version (data/vanilla/version.toml), passed in by `cargo xtask testserver
+# provision`: the Vanilla server never lags behind the version the bots speak.
+VANILLA_VERSION=${SOULSHALE_VANILLA_VERSION:?run through cargo xtask testserver provision}
+VANILLA_SHA1=${SOULSHALE_VANILLA_SHA1:?run through cargo xtask testserver provision}
 # Release tag and its commit; `cargo xtask bench` reads both into the published results.
 PUMPKIN_TAG="0.2.2+26.3-26.60"
 PUMPKIN_COMMIT=eda69440e6369c5f8a05c3f69fc809c40dab93a6
@@ -744,7 +750,8 @@ CHUNKY_SHA512=c67b14569b8624d8d4ca550f0a064703e144d388073b4c34a913c3bd34ea39351b
 # Downloads $2 to $1 unless present and checks it with `<tool>sum -c` ($3: tool, $4: hash).
 fetch() {
     local target=$1 url=$2 tool=$3 hash=$4
-    [ -f "$target" ] && return 0
+    # A present file counts only with the pinned hash (a pin that changed under the same name).
+    [ -f "$target" ] && echo "$hash  $target" | "${tool}sum" -c --quiet - > /dev/null 2>&1 && return 0
     curl -fsSL -o "$target.part" "$url"
     echo "$hash  $target.part" | "${tool}sum" -c -
     mv "$target.part" "$target"
@@ -1105,6 +1112,10 @@ write_if_changed /usr/local/bin/soulshale-bench 755 <<'EOF'
 #                                  runs bin/chunk_bench (generate, save, load) under the hardware
 #                                  profile 4c8g and prints its JSON
 #   profile <profile>              prints a hardware profile as JSON (like `limit`, not applied)
+#   jar <target>                   without starting it: the Minecraft version and protocol of a
+#                                  Java server's jar (paper, folia, vanilla; version.json in the
+#                                  jar), the jar's file name and its release channel when known;
+#                                  prints {"jar", "channel", "version", "protocol"}
 # Installed by scripts/testserver/provision.sh.
 set -euo pipefail
 seed=-578941029922802438
@@ -1314,6 +1325,21 @@ hw_profile() {
 bot_cpus() { cpu_layout bots; }
 
 case $cmd in
+    jar)
+        case $target in
+            paper | folia) jar=$(dir_of "$target")/$target.jar ;;
+            vanilla) jar=$(dir_of "$target")/server.jar ;;
+            *) echo "jar: $target has no Java server jar" >&2; exit 2 ;;
+        esac
+        jar=$(readlink -f "$jar") || { echo "jar: $target has no jar installed" >&2; exit 1; }
+        channel=$(cat "${jar%.jar}.channel" 2> /dev/null || true)
+        python3 -c '
+import json, sys, zipfile
+v = json.loads(zipfile.ZipFile(sys.argv[1]).read("version.json"))
+print(json.dumps({"jar": sys.argv[1].rsplit("/", 1)[-1], "channel": sys.argv[2] or None,
+                  "version": v.get("id"), "protocol": v.get("protocol_version")}))
+' "$jar" "$channel"
+        ;;
     props)
         case $target in
             soulshale | paper | folia | vanilla)

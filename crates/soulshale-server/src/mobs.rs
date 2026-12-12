@@ -203,10 +203,9 @@ impl WorldMobs {
     }
 
     /// Tests: the units (in the players' ticks: players) that must be able to tick apart for
-    /// a lane round (1 runs a round whenever anything can tick apart).
+    /// a lane round (1 runs a round whenever anything can tick apart), paid off or not.
     pub(crate) fn set_lane_min_units(&mut self, units: usize) {
-        self.lanes.min_units = units.max(1);
-        self.lanes.min_players = units.max(1);
+        self.lanes.set_min_units(units);
     }
 
     /// Takes the entity times of the last profile.
@@ -848,10 +847,17 @@ impl WorldMobs {
         };
         let compute = run.survival.compute.clone();
         if !compute.is_some_and(|c| self.walk_in_lanes(level, &mut run, &c)) {
+            let started = std::time::Instant::now();
+            let mut units = 0;
             let mut ents = std::mem::take(&mut level.entities);
-            let roots = |ents: &Entities| ents.store.next_to_tick(&mut cursor);
+            let roots = |ents: &Entities| {
+                let root = ents.store.next_to_tick(&mut cursor);
+                units += usize::from(root.is_some());
+                root
+            };
             self.walk(level, &mut run, &mut ents, roots, |_, _, _, _| {});
             level.entities = ents;
+            self.lanes.walk_ran_serially(units, started.elapsed());
         }
         let mut profile = run.profile;
         let mut ents = std::mem::take(&mut level.entities);

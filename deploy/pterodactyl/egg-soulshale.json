@@ -1105,7 +1105,7 @@
     },
     {
       "name": "Performance: Region Threading › Entity Lanes",
-      "description": "Ticks a world's entities in lanes on several cores: groups of entities and players whose ticks cannot reach each other tick at the same time, while redstone, raids and bosses tick on the world's thread. Exact: the result is Vanilla's serial entity tick to the bit, in every profile. Needs at least two tick threads, and the plugins listening to events that fire while entities tick (damage, deaths, spawns; not chat, commands, clicks or menus) must be region-safe; otherwise, or when the entities are too few, they tick serially at no cost. Applies to every world. default: soulshale.toml decides, else the profile (paper profile: true). soulshale.toml: performance.region-threading.entity-lanes.",
+      "description": "Ticks a world's entities in lanes on several cores: groups of entities and players whose ticks cannot reach each other tick at the same time, while redstone, raids and bosses tick on the world's thread. Exact: the result is Vanilla's serial entity tick to the bit, in every profile. Needs at least two tick threads, and the plugins listening to events that fire while entities tick (damage, deaths, spawns; not chat, commands, clicks or menus) must be region-safe; otherwise, or when the entities are too few or a round would take longer than ticking serially, they tick serially at no cost. Applies to every world. default: soulshale.toml decides, else the profile (paper profile: true). soulshale.toml: performance.region-threading.entity-lanes.",
       "env_variable": "SOULSHALE_PERFORMANCE__REGION_THREADING__ENTITY_LANES",
       "default_value": "default",
       "user_viewable": true,

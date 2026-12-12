@@ -708,6 +708,7 @@ fn built_in_generators(
 ) -> impl FnOnce() -> Box<dyn ChunkGeneratorProvider> + Clone {
     let config = Arc::new(env.config.clone());
     let dense_chunks = env.budget.memory_plan().dense_chunks;
+    let worldgen_cache_shift = env.budget.memory_plan().worldgen_cache_shift;
     // Java's own `Math` results for the rare ulp-sensitive decisions (#300): only in the
     // `vanilla` profile, with a runtime already installed; its JVM starts on first use.
     let java_math = (config.profile == Profile::Vanilla)
@@ -724,6 +725,7 @@ fn built_in_generators(
             templates: Arc::clone(&templates),
             config: Arc::clone(&config),
             dense_chunks,
+            worldgen_cache_shift,
             java_math: java_math.clone(),
         })
     }

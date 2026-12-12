@@ -62,6 +62,22 @@ impl HostingHost for HostCall<'_> {
     fn set_child_state(&self, child: PluginId, state: u32) -> Result<()> {
         self.inner.set_child_state(self.plugin, child, state)
     }
+
+    fn set_hang_report(&self, report: Option<&HangReport>) -> Result<()> {
+        let report = match report {
+            None => None,
+            Some(r) => {
+                if usize::try_from(r.size).unwrap_or(0) < size_of::<HangReport>() {
+                    return Err(Error::invalid("the hang report record is too small"));
+                }
+                Some((
+                    r.write,
+                    crate::user::UserData::contained(self.plugin, r.user, r.drop),
+                ))
+            }
+        };
+        crate::hang_report::set(self.plugin, report)
+    }
 }
 
 /// Checks and copies a hosting plugin's records of the plugins it hosts; `None` when one is

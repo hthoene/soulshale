@@ -38,12 +38,13 @@
 //! cargo xtask egg [--check] | egg smoke [--image <ref>]
 //! cargo xtask config-docs [--check]
 //! cargo xtask loadtest [--server soulshale|paper|folia|both] [--steps <n,...>] [--hold <s>] ...
-//! cargo xtask loadtest weak [--minutes <n>] [--binary <file>] [--rule <key>=<value>]... [--small] [--expect-view-distance <n>] [--max-owned-mib <n>]
+//! cargo xtask loadtest weak [--minutes <n>] [--binary <file>] [--rule <key>=<value>]... [--small] [--expect-view-distance <n>] [--hold-view-distance <n>] [--max-owned-mib <n>]
 //! cargo xtask bench all|<scenario>... [--servers <a,b>] [--publish] [--no-deploy] [--repeat <n>]
 //! cargo xtask bench list | report | publish <time|latest|results.json> | nightly [--no-push]
 //! cargo xtask bench gate <results.json> [--baseline <latest.json>] [--steps <done.txt>] [--present-only | --scenarios <a,b>]
 //! cargo xtask bench commands <scenario>
-//! cargo xtask lints [--since <rev>] | affected <rev>
+//! cargo xtask bench pins [<minecraft version>]
+//! cargo xtask lints [--since <rev>] | affected <rev> | unsafe-count
 //! cargo xtask size [--update] | size --binary <file> --key <os-arch/file> [--update] [--warn]
 //! cargo xtask idle-cpu [--binary <file>] [--loadbot <file>] [--seconds N]
 //! cargo xtask callgrind -p <package> (--test <name> | --bench <name> | --lib) [--base <rev>] [--set K=V,...]... [-- <args>]
@@ -417,7 +418,7 @@ pub const USAGE: &str = "usage:
   cargo xtask loadtest weak [--minutes <n>] [--binary <file>] [--release] [--cpu <n>]
                             [--memory-mib <n>] [--port <n>] [--rule <key>=<value>]...
                             [--prebuilt <dir>] [--small] [--expect-view-distance <n>]
-                            [--max-owned-mib <n>]
+                            [--hold-view-distance <n>] [--max-owned-mib <n>]
       Weak hardware under a realistic mixed load, on this machine (#270): the server from
       this checkout (or --binary) with a fresh world on one CPU (--cpu, default the first one
       allowed) and 1 GiB (systemd-run scope as root or via the soulshale-limited helper of
@@ -433,7 +434,8 @@ pub const USAGE: &str = "usage:
       it runs <dir>/soulshale (or --binary) and <dir>/loadbot, results under
       <dir>/loadtest-weak/ (a machine without the checkout). Memory gate: the run fails when
       the overworld's view distance never reached --expect-view-distance (memory pressure,
-      performance.overload.memory-percent) or the memory the server holds itself (its
+      performance.overload.memory-percent), fell below --hold-view-distance after reaching
+      it, or the memory the server holds itself (its
       cgroup's anon + shmem) went above --max-owned-mib; the smallest machines: --small --memory-mib 128
       --expect-view-distance 4. On soulshale-test2:
       cargo xtask testserver run --fetch target/loadtest-weak -- loadtest weak
@@ -475,12 +477,20 @@ pub const USAGE: &str = "usage:
       Whether a finished run is normal enough to be published without review (#762): every
       scenario on every server measured, no crash or timeout (also no failed step in the
       series' done.txt), no new failure, no new failed bot logins, no overloaded host, repeated
-      runs within max_spread_percent and every headline within band_percent of the published
-      run (default baseline benchmarks/results/latest.json; thresholds in
-      benchmarks/gate.toml). --present-only checks only the scenarios in the run (the 1c1g
+      runs within max_spread_percent and every headline (a ramp's capacity in players: the
+      MSPT p95 of every step both measured) within band_percent of the published run (default
+      baseline benchmarks/results/latest.json; thresholds in benchmarks/gate.toml). --present-only checks only the scenarios in the run (the 1c1g
       runs); --scenarios only these, each of which must be in the run (a night measures a few
       sections of the series, #896). Prints the verdict and fails when the run is not normal.
       scripts/bench/publish-nightly.sh runs it before publishing a nightly run.
+  cargo xtask bench pins [<minecraft version>]
+      Pins PaperMC, the benchmark's Paper reference, to the newest build (any channel; the
+      channel goes into the published results) of the pinned Minecraft version
+      (data/vanilla/version.toml) in scripts/testserver/provision.sh and provision-test2.sh.
+      Vanilla needs no pin: `testserver provision` installs the server jar of
+      data/vanilla/version.toml. Provision the benchmark machines afterwards: `bench` reads the
+      reference jars before the first scenario and refuses to start while one speaks another
+      protocol than the bots. `version update` runs it.
   cargo xtask bench nightly [--no-push]
       When origin/dev has code newer than the published results: runs `bench all --publish` in
       the worktree target/bench/tree and commits the results on the branch
@@ -491,6 +501,10 @@ pub const USAGE: &str = "usage:
       The clean-code check (#502): runs clippy over the workspace and fails on any warning
       and on any source file longer than 1500 lines. --since lints only the packages a
       change since <rev> can affect (the quick check; see `affected`).
+  cargo xtask unsafe-count
+      The unsafe-code ratchet alone (part of `lints`): the `unsafe` keywords of every crate
+      against unsafe-baseline.toml. Seconds, no build; the quick check runs it first, so a
+      check stopped later at its deadline still fails on it.
   cargo xtask affected <rev>
       The workspace packages a change since <rev> (committed, uncommitted, untracked) can
       affect: the changed packages and all that depend on them; the whole workspace when a
@@ -606,6 +620,7 @@ fn main() -> ExitCode {
         ["bench", rest @ ..] => bench::run(&repo_root(), rest),
         ["lints", rest @ ..] => lints::run(&repo_root(), rest),
         ["affected", rest @ ..] => affected::run(&repo_root(), rest),
+        ["unsafe-count"] => unsafe_count::check(&repo_root()),
         ["size", rest @ ..] => size::run(&repo_root(), rest),
         ["idle-cpu", rest @ ..] => idlecpu::run(&repo_root(), rest),
         ["callgrind", rest @ ..] => callgrind::run(&repo_root(), rest),

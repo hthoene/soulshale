@@ -255,19 +255,59 @@ fn result(
     let base = old["headline"]
         .as_f64()
         .filter(|_| !unchecked_profile(server, old));
+    let band = limits.band(name);
     match (new, base) {
+        (None, Some(old)) if status == "ok" => {
+            findings.push(format!("{at}: no value (published: {old})"));
+        }
+        // A ramp's capacity (`most players with ...`) is one of its steps (100, 500, 1 000, ...):
+        // a small change of the MSPT at the step next to the limit moves it by a whole step
+        // (+100 % or more), so the band applies to the MSPT p95 of every step both runs measured.
+        (_, Some(_)) if capacity(name) => {
+            for (target, old, new) in common_steps(old, r) {
+                let change = (new - old) / old.abs() * 100.0;
+                if change.abs() > band {
+                    findings.push(format!(
+                        "{at}: MSPT p95 at {target} players {old} -> {new} ({change:+.0} %, band \
+                         ±{band} %): publish by hand with a note"
+                    ));
+                }
+            }
+        }
         (Some(new), Some(old)) if old != 0.0 => {
             let change = (new - old) / old.abs() * 100.0;
-            let band = limits.band(name);
             if change.abs() > band {
                 findings.push(format!(
                     "{at}: {old} -> {new} ({change:+.0} %, band ±{band} %): publish by hand with a note"
                 ));
             }
         }
-        (None, Some(old)) if status == "ok" => {
-            findings.push(format!("{at}: no value (published: {old})"));
-        }
         _ => {}
     }
+}
+
+/// Whether a scenario's headline is a ramp's capacity in players (a step of the ramp).
+fn capacity(name: &str) -> bool {
+    SCENARIOS
+        .iter()
+        .any(|s| s.name == name && s.headline.1 == "players")
+}
+
+/// The MSPT p95 of the ramp steps both results measured: (players, published, new).
+fn common_steps(old: &Value, new: &Value) -> Vec<(u64, f64, f64)> {
+    let p95 = |r: &Value, target: u64| {
+        r["steps"].as_array()?.iter().find_map(|s| {
+            (s["target"].as_u64() == Some(target))
+                .then(|| s["mspt"]["p95"].as_f64())
+                .flatten()
+        })
+    };
+    new["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["target"].as_u64())
+        .filter_map(|t| Some((t, p95(old, t)?, p95(new, t)?)))
+        .filter(|(_, old, _)| *old != 0.0)
+        .collect()
 }

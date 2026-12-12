@@ -167,6 +167,15 @@ impl WorldsGlobal for Services {
             .name(id)
             .and_then(|key| crate::worlds::plugin_key_dir(Path::new(&self.level_name), key))
             .map(|dir| dir.to_string_lossy().into_owned());
+        let dimension_dir = dims
+            .dir(id)
+            .map(|dir| {
+                dir.strip_prefix(&self.dir)
+                    .unwrap_or(dir)
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .unwrap_or_default();
         out(&WorldInfo {
             size: soulshale_abi::size_of::<WorldInfo>(),
             world,
@@ -178,6 +187,7 @@ impl WorldsGlobal for Services {
             min_y,
             height,
             dimension_type: Str::new(kind),
+            dimension_dir: Str::new(&dimension_dir),
         });
         Ok(())
     }

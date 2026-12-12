@@ -95,9 +95,9 @@ mod surroundings;
 pub use surroundings::thunder_hit;
 use surroundings::{apply_block_effects, enter_portals, update_fluids};
 mod moves;
-use moves::movement_emission;
 pub(crate) use moves::passenger_fall;
 pub use moves::{apply_moves, fall_damage, fall_damage_with, on_move, shelf_mushroom_bounce};
+use moves::{emits_movement, movement_emission};
 mod travel;
 pub use travel::lift_player;
 use travel::{
@@ -709,19 +709,22 @@ pub struct MoveRecord {
     /// The yaw before the packet turned the player: `jumpFromGround` comes before the move
     /// takes the packet's rotation, so a sprint jump pushes along the earlier look.
     pub y_rot: f32,
-    /// The server's collision move of a packet that moved vertically, which sets the ground
-    /// state before the client's (`Entity.move` → `setOnGroundWithMovement`).
-    pub vertical: Option<VerticalMove>,
+    /// The server's collision move of the packet (`Entity.move(MoverType.PLAYER)`), also of a
+    /// rejected one; `None` without one (no physics, no blocks or no movement check).
+    pub collision: Option<MoveCollision>,
 }
 
-/// `Entity.move(MoverType.PLAYER, delta)` of a move packet with a vertical part: where the
-/// collision took the player, the collided movement and `verticalCollisionBelow`.
+/// `Entity.move(MoverType.PLAYER, delta)` of a move packet: where the collision took the
+/// player, the collided movement and, for a move with a vertical part (only that sets the
+/// ground state before the client's, `setOnGroundWithMovement`), `verticalCollisionBelow`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct VerticalMove {
+pub struct MoveCollision {
     /// The position after the collision move.
     pub to: Vec3,
     /// The collided movement.
     pub movement: Vec3,
+    /// The move had a vertical part (`movedVertically`).
+    pub vertical: bool,
     /// `verticalCollisionBelow`: the move landed on something.
     pub below: bool,
 }

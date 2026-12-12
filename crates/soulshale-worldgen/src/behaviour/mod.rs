@@ -52,6 +52,12 @@ pub trait BlockLevel {
     /// `getBlockState(pos)`.
     fn block(&self, pos: BlockPos) -> BlockState;
 
+    /// Leaves out the reads of the six neighbours of `pos` when nothing depends on their
+    /// results, keeping what the reads would do besides reading; `false` if they must happen.
+    fn skip_neighbour_reads(&self, _pos: BlockPos) -> bool {
+        false
+    }
+
     /// `getMinY()`: the lowest block row. Without bounds, reads below the level are void air,
     /// which stops every search there as well.
     fn min_y(&self) -> i32 {
@@ -200,6 +206,11 @@ pub fn update_from_neighbour_shapes(
     state: BlockState,
     pos: BlockPos,
 ) -> BlockState {
+    // `BlockBehaviour.updateShape` keeps the state whatever the neighbours are: only the reads
+    // are left.
+    if class_of(state) == Class::Plain && level.skip_neighbour_reads(pos) {
+        return state;
+    }
     let mut state = state;
     for direction in props::UPDATE_SHAPE_ORDER {
         let neighbour_pos = pos.relative(direction);

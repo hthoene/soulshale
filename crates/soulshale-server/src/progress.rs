@@ -26,7 +26,7 @@ use soulshale_game::mob::structures::StructureIndex;
 use soulshale_game::player::join::display_name;
 use soulshale_game::player::{PlayerData, with_player_hooks};
 use soulshale_game::scoreboard::CriteriaKind;
-use soulshale_game::stats::{ScoreChange, Stat, StatType, StatsCounter};
+use soulshale_game::stats::{ScoreChange, Stat, StatEvents, StatType, StatsCounter};
 use soulshale_game::survival::player::Survival;
 use soulshale_game::survival::rules::Rule;
 use soulshale_protocol::text::Component;
@@ -345,26 +345,10 @@ pub(crate) fn tick(
             continue;
         };
         order.push(id);
-        let mut changes = player.stats.take_score_changes();
-        if !changes.is_empty() {
-            if let Some(events) = player.stats.prepare_increases(&mut changes, &hooks) {
-                fire.push((id, scores.len(), events));
-            }
-            scores.push((player.profile.name.clone(), entity.uuid(), changes));
-        }
+        take_scores(&hooks, id, entity.uuid(), player, &mut scores, &mut fire);
     }
     level.entities.restore_players(players);
-    // Bukkit's `PlayerStatisticIncrementEvent`s with every player back in the world.
-    for (id, score, mut events) in fire {
-        let Some((_, uuid, changes)) = scores.get_mut(score) else {
-            continue;
-        };
-        events.fire(&hooks, soulshale_game::hooks::HookWorld::of(level), *uuid);
-        if let Some(p) = level.entities.player_mut(id) {
-            changes.append(&mut p.stats.apply(events));
-        }
-    }
-    scores.retain(|(_, _, changes)| !changes.is_empty());
+    fire_scores(level, &hooks, &mut scores, fire);
     apply_scores(global, scores);
     let mut env = Env {
         level,
@@ -423,7 +407,8 @@ pub(crate) fn inventory_listeners(env: &mut Env<'_>, dimension: &str, ids: &[Ent
 /// The triggers of the connection tick: those its packets fired (Vanilla runs them as the
 /// packet arrives) and `CriteriaTriggers.LOCATION` in the players' `doTick` (every 20 ticks of
 /// a player), after it moved them. What they complete is rewarded at once, their progress
-/// goes out with the next `flushDirty` of [`tick`].
+/// goes out with the next `flushDirty` of [`tick`]. The statistics the players' ticks awarded
+/// reach their scores first.
 pub(crate) fn tick_location(
     level: &mut Level,
     global: &Global,
@@ -432,6 +417,7 @@ pub(crate) fn tick_location(
     compute: &crate::compute::Compute,
     caches: &StructureCaches,
 ) {
+    apply_tick_scores(level, global, dimension);
     // The damage and effects of the connection tick whose triggers need the entities.
     let ids: Vec<EntityId> = level.entities.all_players().map(|(id, _)| id).collect();
     for id in ids {
@@ -712,6 +698,69 @@ fn process_events(
 
 /// A player's name, UUID and statistic changes.
 pub(crate) type PlayerScores = (String, u128, Vec<(Stat, ScoreChange)>);
+
+/// The `PlayerStatisticIncrementEvent`s [`take_scores`] prepared: the player, the index of
+/// its entry in the scores and the events.
+type PendingStats = Vec<(EntityId, usize, StatEvents)>;
+
+/// The statistic changes of `player` since the last call into `scores`; the Bukkit
+/// `PlayerStatisticIncrementEvent`s of its increases go into `fire`, for [`fire_scores`]
+/// once the players are back in the world.
+fn take_scores(
+    hooks: &crate::plugins::Hooks<'_>,
+    id: EntityId,
+    uuid: u128,
+    player: &mut PlayerData,
+    scores: &mut Vec<PlayerScores>,
+    fire: &mut PendingStats,
+) {
+    let mut changes = player.stats.take_score_changes();
+    if changes.is_empty() {
+        return;
+    }
+    if let Some(events) = player.stats.prepare_increases(&mut changes, hooks) {
+        fire.push((id, scores.len(), events));
+    }
+    scores.push((player.profile.name.clone(), uuid, changes));
+}
+
+/// Fires the events [`take_scores`] prepared with every player back in the world and gives
+/// the kept increases back to their scores.
+fn fire_scores(
+    level: &mut Level,
+    hooks: &crate::plugins::Hooks<'_>,
+    scores: &mut Vec<PlayerScores>,
+    fire: PendingStats,
+) {
+    for (id, score, mut events) in fire {
+        let Some((_, uuid, changes)) = scores.get_mut(score) else {
+            continue;
+        };
+        events.fire(hooks, soulshale_game::hooks::HookWorld::of(level), *uuid);
+        if let Some(p) = level.entities.player_mut(id) {
+            changes.append(&mut p.stats.apply(events));
+        }
+    }
+    scores.retain(|(_, _, changes)| !changes.is_empty());
+}
+
+/// `updateScoreForCriteria` of the statistics the players' `doTick` awarded (the time
+/// statistics of every tick): Vanilla changes the scores at once, so they are in place before
+/// the next tick's commands and functions read them.
+fn apply_tick_scores(level: &mut Level, global: &Global, dimension: &str) {
+    let hooks = crate::plugins::Hooks::of(global, dimension);
+    let mut players = level.entities.lend_players();
+    let mut scores = Vec::new();
+    let mut fire = Vec::new();
+    for (id, player) in players.iter_mut() {
+        if let Some(entity) = level.entities.store.get(id) {
+            take_scores(&hooks, id, entity.uuid(), player, &mut scores, &mut fire);
+        }
+    }
+    level.entities.restore_players(players);
+    fire_scores(level, &hooks, &mut scores, fire);
+    apply_scores(global, scores);
+}
 
 /// `forAllObjectives(stat, player, ...)` for the statistic changes of the tick.
 pub(crate) fn apply_scores(global: &Global, scores: Vec<PlayerScores>) {

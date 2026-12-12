@@ -236,6 +236,8 @@ pub(crate) fn distance(space: &[Parameter; 7], target: &[i64; 7]) -> i64 {
 /// repeat them. Sharded so threads rarely meet; a full shard is cleared.
 pub struct ClimateCache {
     shards: Box<[Mutex<ClimateShard>]>,
+    /// Columns per shard before it is cleared.
+    max_per_shard: usize,
 }
 
 /// Climates and recent searches by quart column.
@@ -261,8 +263,15 @@ impl ClimateCache {
 
     /// An empty cache.
     pub fn new() -> Self {
+        Self::with_shift(0)
+    }
+
+    /// An empty cache that keeps `1 / 2^shift` of the columns of [`Self::new`] (small memory
+    /// limits); a column it no longer holds is sampled again, with the same result.
+    pub fn with_shift(shift: u32) -> Self {
         Self {
             shards: (0..Self::SHARDS).map(|_| Mutex::default()).collect(),
+            max_per_shard: (Self::MAX_PER_SHARD >> shift).max(1),
         }
     }
 
@@ -299,7 +308,7 @@ impl ClimateCache {
         };
         let result = search(&target, hint);
         let mut map = shard.lock().unwrap_or_else(PoisonError::into_inner);
-        if map.len() >= Self::MAX_PER_SHARD && !map.contains_key(&key) {
+        if map.len() >= self.max_per_shard && !map.contains_key(&key) {
             map.clear();
         }
         let entry = map.entry(key).or_insert(ClimateEntry {
