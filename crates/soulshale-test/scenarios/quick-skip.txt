@@ -66,6 +66,7 @@ player_death_drops_all_slots
 player_death_fall
 player_death_open_barrel
 player_death_sculk_catalyst
+player_dig_session_replay
 player_fall_damage
 player_stand_sculk_catalyst
 progress_arrow_kills

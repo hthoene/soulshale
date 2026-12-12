@@ -475,7 +475,7 @@ public final class ScenarioRecorder {
     // depend on when the worker threads finish its chunks.
     // `features`: experimental feature flags of the world (not with "dimensions").
     List<String> features = new ArrayList<>();
-    if (scenario.has("features")) {
+    if (scenario.has("features") && !scenario.getAsJsonArray("features").isEmpty()) {
       if (dimensions) {
         throw new IllegalArgumentException("\"features\" cannot be used with \"dimensions\"");
       }
@@ -650,8 +650,24 @@ public final class ScenarioRecorder {
       if (clientView && !dimensions) {
         throw new IllegalArgumentException("\"client_view\" needs \"dimensions\"");
       }
+      // "client_classes": the packet classes the Rust side compares (packet_class.rs).
+      java.util.Set<String> classPackets = new java.util.HashSet<>();
+      if (scenario.has("client_classes")) {
+        for (com.google.gson.JsonElement c : scenario.getAsJsonArray("client_classes")) {
+          java.util.Set<String> packets = ScenarioEntities.CLASS_PACKETS.get(c.getAsString());
+          if (packets == null) {
+            throw new IllegalArgumentException("unknown client class " + c.getAsString());
+          }
+          classPackets.addAll(packets);
+        }
+      }
+      if (!classPackets.isEmpty() && !dimensions) {
+        throw new IllegalArgumentException("\"client_classes\" need \"dimensions\"");
+      }
+      entities.clientView = clientView;
+      entities.classPackets = classPackets;
       Trace trace = new Trace(min, max, entities, light, levelRng, dimension, views, stream);
-      trace.clientView = clientView;
+      trace.clientView = clientView || !classPackets.isEmpty();
       // Ticks the Rust side compares as sets: in a fixed order, not in the run-dependent order
       // they were scheduled in (decoration of neighbouring chunks).
       JsonObject worldSpec = scenario.has("world") ? scenario.getAsJsonObject("world") : null;
@@ -1383,7 +1399,7 @@ public final class ScenarioRecorder {
     /** The dimension of the region. */
     private final String dimension;
     private final List<View> views;
-    /** Frames hold the raw packets of the players' clients ({@code "client_view"}). */
+    /** Frames hold the players' packets ({@code "client_view"}, {@code "client_classes"}). */
     boolean clientView;
     boolean unorderedTicks;
     /** Frames hold the block entities of the region ({@code "block_entities"}, #244). */

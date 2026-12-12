@@ -138,9 +138,15 @@ pub trait ScenarioWorld {
         None
     }
     /// What the players' clients received since the last call, normalized
-    /// (`"client_view"` scenarios, see [`crate::client_view`]).
+    /// (`"client_view"` scenarios, see [`crate::client_view`]; empty in `"client_classes"`
+    /// scenarios without a client view, which take the packets the same way).
     fn client_view(&mut self) -> Result<Vec<String>, String> {
         Err("this world has no clients to observe".to_owned())
+    }
+    /// The class packet lines of the last [`ScenarioWorld::client_view`]
+    /// (`"client_classes"` scenarios, see [`crate::packet_class`]).
+    fn client_classes(&mut self) -> Vec<String> {
+        Vec::new()
     }
     /// The packet stream lines of the last [`ScenarioWorld::client_view`]
     /// (`"client_packets"` scenarios, see [`crate::packet_stream`]).

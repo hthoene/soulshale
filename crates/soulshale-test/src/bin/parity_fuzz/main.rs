@@ -443,9 +443,13 @@ fn evaluate(
                         let outcome = match expected {
                             Err(e) => e.outcome(),
                             Ok(mut expected) => {
-                                let world = Scenario::parse(name, &texts[i])
-                                    .map(|s| (s.world.generated, s.world.unordered_ticks));
-                                let (generated, unordered) = world.unwrap_or_default();
+                                let parsed = Scenario::parse(name, &texts[i]).ok();
+                                if let Some(s) = &parsed {
+                                    s.world.client_classes.retain(&mut expected);
+                                }
+                                let (generated, unordered) = parsed
+                                    .map(|s| (s.world.generated, s.world.unordered_ticks))
+                                    .unwrap_or_default();
                                 if unordered {
                                     expected.sort_ticks();
                                 }
@@ -497,6 +501,9 @@ fn evaluate(
                 continue;
             };
             trace.sort_ticks();
+            if let Ok(s) = Scenario::parse(&names[i], &texts[i]) {
+                s.world.client_classes.retain(&mut trace);
+            }
             let r = retry.get_mut(&i).expect("pending retry");
             let known = r
                 .expected

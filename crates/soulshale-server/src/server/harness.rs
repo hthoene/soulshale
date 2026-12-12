@@ -148,6 +148,14 @@ impl Server {
         (scores, storage)
     }
 
+    /// Makes the player `uuid` an operator like `PlayerList.op`: its client gets its new
+    /// permission level and command tree.
+    pub fn op_player(&self, uuid: u128, name: &str) {
+        if self.global.access.op(uuid, name) {
+            crate::commands::permissions_changed(&self.global, uuid);
+        }
+    }
+
     /// Sets the server's tick count (`MinecraftServer.tickCount`), which times the game time
     /// sync among others.
     pub fn set_tick_count(&mut self, ticks: u64) {

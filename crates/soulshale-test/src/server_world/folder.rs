@@ -1,6 +1,11 @@
-//! Installing a scenario's world folder: its data pack and the saved data of a recorded level.
+//! Installing a scenario's server folder: its settings, its data pack and the saved data of a
+//! recorded level.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use super::VIEW_DISTANCE;
+use crate::scenario::WorldSpec;
 
 /// Copies the scenario data pack `name` into the world's `datapacks/` folder; returns the flat
 /// layers of its dimensions.
@@ -116,4 +121,68 @@ pub(super) fn install_level(level: &Path, world_dir: &Path) -> Result<(), String
         }
     }
     Ok(())
+}
+
+/// A fresh server directory for `spec`: EULA, `soulshale.toml`, `server.properties` and the
+/// Vanilla cache.
+pub(super) fn server_dir(spec: &WorldSpec) -> Result<PathBuf, String> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "soulshale-dimensions-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let io = |e: std::io::Error| e.to_string();
+    std::fs::write(dir.join("eula.txt"), "eula=true\n").map_err(io)?;
+    // Scenarios run the `vanilla` profile, not the default, unless they name another (the
+    // fluid fuzzer's profile runs, #372); the harness steps the dimensions one after
+    // another in every profile. A snapshot's chunks are Anvil records.
+    let mut toml = format!("profile = \"{}\"\n", spec.profile);
+    if spec.snapshot.is_some() {
+        toml.push_str("\n[storage]\nworld-format = \"anvil\"\n");
+    }
+    if spec.profile != "vanilla" {
+        toml.push_str("\n[performance.tick]\nparallel-dimensions = false\n");
+    }
+    toml.push_str(&spec.config);
+    if spec.client_packets {
+        // The clients compare their packets with Vanilla's: the server's own commands that
+        // every player may run (Paper's `plugins` and `pl`, `soulshale` and `soul`) stay out
+        // of their command tree.
+        toml.push_str("\n[commands]\nblocked = [\"plugins\", \"pl\", \"soulshale\"]\n");
+    }
+    std::fs::write(dir.join("soulshale.toml"), toml).map_err(io)?;
+    std::fs::write(
+        dir.join("server.properties"),
+        format!(
+            "level-seed={}\nview-distance={}\nsimulation-distance={VIEW_DISTANCE}\n\
+             online-mode=false\nmax-tick-time=-1\npause-when-empty-seconds=0\n\
+             spawn-protection={}\ngamemode=survival\ngenerate-structures={}\nhardcore={}\n\
+             {}max-chained-neighbor-updates={}\n\
+             entity-broadcast-range-percentage={}\n",
+            spec.seed,
+            spec.view_distance,
+            spec.server.spawn_protection,
+            spec.snapshot.is_none(),
+            spec.hardcore,
+            spec.server
+                .allow_flight
+                .map_or_else(String::new, |a| format!("allow-flight={a}\n")),
+            spec.server
+                .max_chained_neighbor_updates
+                .unwrap_or(1_000_000),
+            spec.server.entity_broadcast_range_percentage.unwrap_or(100),
+        ),
+    )
+    .map_err(io)?;
+    let cache = std::env::var_os("SOULSHALE_CACHE").map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/vanilla-cache"),
+        PathBuf::from,
+    );
+    let cache = std::fs::canonicalize(&cache).unwrap_or(cache);
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&cache, dir.join("cache")).map_err(io)?;
+    Ok(dir)
 }

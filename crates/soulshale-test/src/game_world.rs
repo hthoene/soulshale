@@ -627,13 +627,7 @@ impl GameWorld {
                 name: spec.name.clone(),
                 properties: Vec::new(),
             },
-            game_mode: match spec.game_mode.as_deref() {
-                None | Some("survival") => soulshale_config::GameMode::Survival,
-                Some("creative") => soulshale_config::GameMode::Creative,
-                Some("adventure") => soulshale_config::GameMode::Adventure,
-                Some("spectator") => soulshale_config::GameMode::Spectator,
-                Some(m) => return Err(format!("unknown game mode `{m}`")),
-            },
+            game_mode: spec.game_mode()?,
             previous_game_mode: None,
             client: ClientInformation::default(),
             chunk_view: ChunkView {
