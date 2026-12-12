@@ -120,11 +120,11 @@ pub(super) fn set_slot_stack(
 ) -> Result<()> {
     let id = entity(w.0.entities(), holder)?;
     let slot = entity_slot(w.0.entities(), id, slot)?;
-    let entities = w.0.entities_mut();
-    if !items::slot_put(entities, id, slot, stack, false) {
+    let level = w.0.level_mut();
+    if !items::slot_put(level, id, slot, stack, false) {
         return Err(Error::invalid("the slot does not take the stack"));
     }
-    soulshale_game::player::send_inventory(entities, id);
+    soulshale_game::player::send_inventory(&mut level.entities, id);
     Ok(())
 }
 

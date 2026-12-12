@@ -388,6 +388,7 @@ impl Chunks {
             ticking_changed: _,
             generated: _,
             promoted: _,
+            ready: _,
             generated_full: _,
             no_save: _,
             visibility: _,

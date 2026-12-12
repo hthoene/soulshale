@@ -539,16 +539,17 @@ pub enum Event {
     Player(TriggerKind),
     /// `inventory_changed` with the stack of the changed slot.
     InventoryChanged(ItemStack),
-    /// `placed_block` at `pos` with the used stack.
-    PlacedBlock(BlockPos, ItemStack),
-    /// `item_used_on_block` at `pos` with the stack before its use.
-    ItemUsedOnBlock(BlockPos, ItemStack),
-    /// `allay_drop_item_on_block` at `pos` with the dropped stack.
-    AllayDropItemOnBlock(BlockPos, ItemStack),
-    /// `default_block_use` at `pos`.
-    DefaultBlockUse(BlockPos),
-    /// `any_block_use` at `pos` with the held stack.
-    AnyBlockUse(BlockPos, ItemStack),
+    /// `placed_block` at `pos` with the state there when it fired and the used stack.
+    PlacedBlock(BlockPos, BlockState, ItemStack),
+    /// `item_used_on_block` at `pos` with the state there when it fired (the old state for
+    /// the triggers before a change, e.g. waxing) and the stack before its use.
+    ItemUsedOnBlock(BlockPos, BlockState, ItemStack),
+    /// `allay_drop_item_on_block` at `pos` with the state there and the dropped stack.
+    AllayDropItemOnBlock(BlockPos, BlockState, ItemStack),
+    /// `default_block_use` at `pos` with the state there when it fired.
+    DefaultBlockUse(BlockPos, BlockState),
+    /// `any_block_use` at `pos` with the state there when it fired and the held stack.
+    AnyBlockUse(BlockPos, BlockState, ItemStack),
     /// `enter_block` with the state the player is inside.
     EnterBlock(BlockState),
     /// `slide_down_block` with the honey block state.
@@ -635,7 +636,7 @@ impl Event {
             Event::PlacedBlock(..) => K::PLACED_BLOCK,
             Event::ItemUsedOnBlock(..) => K::ITEM_USED_ON_BLOCK,
             Event::AllayDropItemOnBlock(..) => K::ALLAY_DROP_ITEM_ON_BLOCK,
-            Event::DefaultBlockUse(_) => K::DEFAULT_BLOCK_USE,
+            Event::DefaultBlockUse(..) => K::DEFAULT_BLOCK_USE,
             Event::AnyBlockUse(..) => K::ANY_BLOCK_USE,
             Event::EnterBlock(_) => K::ENTER_BLOCK,
             Event::SlideDownBlock(_) => K::SLIDE_DOWN_BLOCK,
@@ -722,6 +723,63 @@ impl<'a> TriggerContext<'a> {
             inventory: self.inventory,
             counts: self.counts.clone(),
         }
+    }
+}
+
+/// The world with the block at `pos` as it was when a location trigger fired.
+struct BlockAt<'a> {
+    world: &'a dyn World,
+    pos: BlockPos,
+    state: BlockState,
+}
+
+impl World for BlockAt<'_> {
+    fn dimension(&self) -> &str {
+        self.world.dimension()
+    }
+    fn block(&self, pos: BlockPos) -> Option<BlockState> {
+        if pos == self.pos {
+            Some(self.state)
+        } else {
+            self.world.block(pos)
+        }
+    }
+    fn biome(&self, pos: BlockPos) -> Option<String> {
+        self.world.biome(pos)
+    }
+    fn in_tag(&self, registry: &str, tag: &str, id: &str) -> bool {
+        self.world.in_tag(registry, tag, id)
+    }
+    fn structure_at(&self, pos: BlockPos, structures: &IdSet) -> bool {
+        self.world.structure_at(pos, structures)
+    }
+    fn block_entity_nbt(&self, pos: BlockPos) -> Option<soulshale_nbt::Compound> {
+        self.world.block_entity_nbt(pos)
+    }
+    fn block_components(&self, pos: BlockPos) -> Option<Vec<(u16, Box<[u8]>)>> {
+        self.world.block_components(pos)
+    }
+    fn smokey(&self, pos: BlockPos) -> bool {
+        self.world.smokey(pos)
+    }
+    fn light(&self, pos: BlockPos) -> i32 {
+        self.world.light(pos)
+    }
+    fn can_see_sky(&self, pos: BlockPos) -> bool {
+        self.world.can_see_sky(pos)
+    }
+    fn progress(&self) -> Option<&super::PlayerAdvancements> {
+        self.world.progress()
+    }
+    fn looking_at(&self) -> Option<&EntityView<'static>> {
+        self.world.looking_at()
+    }
+    fn loot_condition(
+        &self,
+        condition: &serde_json::Value,
+        origin: Option<soulshale_base::Vec3>,
+    ) -> bool {
+        self.world.loot_condition(condition, origin)
     }
 }
 
@@ -831,13 +889,18 @@ impl Conditions {
     fn data_matches(&self, event: &Event, ctx: &TriggerContext<'_>) -> bool {
         let world = ctx.world;
         let origin = ctx.player.pos;
-        let location = |c: &Option<Box<Condition>>, pos: BlockPos, tool: Option<&ItemStack>| {
+        // `ItemUsedOnLocationTrigger.trigger`: the state at `pos` is the one when the trigger
+        // fired (`level.getBlockState(pos)` then), not the one when the queue is evaluated.
+        let location = |c: &Option<Box<Condition>>,
+                        pos: BlockPos,
+                        state: BlockState,
+                        tool: Option<&ItemStack>| {
             c.as_ref().is_none_or(|c| {
                 c.test(&Context {
-                    world,
+                    world: &BlockAt { world, pos, state },
                     this: Some(ctx.player),
                     origin: Some(center(pos)),
-                    block_state: world.block(pos),
+                    block_state: Some(state),
                     tool,
                 })
             })
@@ -869,12 +932,14 @@ impl Conditions {
             }
             (
                 Data::Location(c),
-                Event::PlacedBlock(pos, tool)
-                | Event::ItemUsedOnBlock(pos, tool)
-                | Event::AllayDropItemOnBlock(pos, tool)
-                | Event::AnyBlockUse(pos, tool),
-            ) => location(c, *pos, Some(tool)),
-            (Data::Location(c), Event::DefaultBlockUse(pos)) => location(c, *pos, None),
+                Event::PlacedBlock(pos, state, tool)
+                | Event::ItemUsedOnBlock(pos, state, tool)
+                | Event::AllayDropItemOnBlock(pos, state, tool)
+                | Event::AnyBlockUse(pos, state, tool),
+            ) => location(c, *pos, *state, Some(tool)),
+            (Data::Location(c), Event::DefaultBlockUse(pos, state)) => {
+                location(c, *pos, *state, None)
+            }
             (
                 Data::EnterBlock { blocks, state },
                 Event::EnterBlock(s) | Event::SlideDownBlock(s),

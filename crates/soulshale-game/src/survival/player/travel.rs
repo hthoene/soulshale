@@ -331,6 +331,8 @@ fn simulate_move(
         vertical = delta.y != movement.y;
         on_ground = vertical && delta.y < 0.0;
         entity.set_flags(EntityFlags::ON_GROUND, on_ground);
+        // `verticalCollisionBelow`, which the movement packets read.
+        player.connection.movement.floating.player_below = on_ground;
         let at = entity.as_ref().pos();
         check_supporting(entity, player, env, on_ground, at, Some(movement));
     }

@@ -180,7 +180,14 @@ pub trait ScenarioWorld {
         Err("this world has no players".to_owned())
     }
 
-    /// Sends a serverbound play packet of a client player (handled before the next tick).
+    /// Handles the client players' queued packets now, before an action that is no packet:
+    /// the actions of a tick run in their order, as the recorder handles each packet at once.
+    fn handle_pending_packets(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Sends a serverbound play packet of a client player (handled before the next action
+    /// that is no packet, or before the next tick).
     fn packet(&mut self, op: &crate::scenario::PacketOp) -> Result<(), String> {
         Err(format!(
             "this world has no client players (`{}`)",

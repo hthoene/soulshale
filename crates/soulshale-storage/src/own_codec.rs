@@ -1014,6 +1014,46 @@ pub(crate) mod tests {
         assert_eq!(own.encode_raw(&own.decode_raw(*pos, &raw).unwrap()).1, raw);
     }
 
+    /// Scheduled ticks of flowing water and lava saved by 26.3 (fluid ids of their own) load as
+    /// ticks of water and lava, like Vanilla's `FluidRenameFix`: fluids keep flowing after the
+    /// upgrade to 26.4 and are saved with the current ids.
+    #[test]
+    fn flowing_fluid_ticks_survive_the_26_4_upgrade() {
+        use crate::upgrade::tests::{DATA_VERSION_26_3, table_with_26_3_fluids};
+        use soulshale_data::registry::FLUID;
+        let chunks = golden();
+        let anvil = codec(&chunks);
+        let (pos, bytes, _) = &chunks[0];
+        let mut chunk = anvil.read_bytes(*pos, bytes).unwrap().value;
+        let tick = |kind, delay| SavedTick {
+            kind,
+            pos: BlockPos::new(pos.x * 16, 64, pos.z * 16 + i32::from(kind)),
+            delay,
+            priority: 0,
+        };
+        // 26.3 ids: 1 flowing_water, 2 water, 3 flowing_lava, 4 lava.
+        chunk.fluid_ticks = (1..=4).map(|kind| tick(kind, i32::from(kind))).collect();
+        chunk.block_ticks = vec![tick(7, 2)];
+        let own = OwnCodec::new(anvil.info(), DEFAULT_LEVEL);
+        let (_, mut raw) = own.encode_raw(&chunk);
+        raw[3..7].copy_from_slice(&DATA_VERSION_26_3.to_le_bytes());
+        let remap =
+            crate::upgrade::IdRemap::parse(DATA_VERSION_26_3, &table_with_26_3_fluids()).unwrap();
+        let own = own.with_upgrades(Upgrades::new(vec![remap]));
+        let back = own.decode_raw(*pos, &raw).unwrap();
+        let [water, lava] = ["minecraft:water", "minecraft:lava"].map(|n| FLUID.id(n).unwrap());
+        let upgraded: Vec<_> = [water, water, lava, lava]
+            .into_iter()
+            .zip(&chunk.fluid_ticks)
+            .map(|(kind, old)| SavedTick { kind, ..*old })
+            .collect();
+        assert_eq!(back.fluid_ticks, upgraded);
+        assert_eq!(back.block_ticks, chunk.block_ticks);
+        let (meta, raw) = own.encode_raw(&back);
+        assert_eq!(meta.data_version, DATA_VERSION as u32);
+        assert_eq!(own.decode_raw(*pos, &raw).unwrap().fluid_ticks, upgraded);
+    }
+
     /// Gives every section of `chunk` a biome container whose palette holds an entry no biome
     /// uses any more (what worldgen and biome changes leave behind), varied by `salt`.
     pub(crate) fn with_unused_biomes(chunk: &mut ProtoChunk, biomes: usize, salt: usize) {

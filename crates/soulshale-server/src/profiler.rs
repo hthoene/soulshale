@@ -69,11 +69,14 @@ pub(crate) enum Phase {
     NetworkOut,
     /// Autosave rounds.
     Saving,
+    /// Not part of a tick: the chunk system's work between ticks (finished generation, light
+    /// and load jobs applied, next steps started, chunks a player waits for sent at once).
+    ChunksBetweenTicks,
 }
 
 impl Phase {
     /// Every phase.
-    pub(crate) const ALL: [Phase; 18] = [
+    pub(crate) const ALL: [Phase; 19] = [
         Phase::NetworkIn,
         Phase::Plugins,
         Phase::Players,
@@ -92,6 +95,7 @@ impl Phase {
         Phase::PlayerTicks,
         Phase::NetworkOut,
         Phase::Saving,
+        Phase::ChunksBetweenTicks,
     ];
 
     fn index(self) -> usize {
@@ -119,6 +123,7 @@ impl Phase {
             Phase::PlayerTicks => "player ticks",
             Phase::NetworkOut => "network out (flush)",
             Phase::Saving => "saving",
+            Phase::ChunksBetweenTicks => "chunk system between ticks (not in tick time)",
         }
     }
 }
@@ -227,7 +232,7 @@ impl WorldProfile {
         self.ticks
     }
 
-    #[cfg(test)]
+    /// Adds `time` to `phase` outside the laps of a tick (work between ticks).
     pub(crate) fn add(&mut self, phase: Phase, time: Duration) {
         if let Some(slot) = self.phases.get_mut(phase.index()) {
             *slot += time;

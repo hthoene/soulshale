@@ -111,7 +111,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
 }
 
 /// Builds the server like `cargo xtask size` (so CI reuses that build) and the load bot.
-fn build(root: &Path, soulshale: bool, loadbot: bool) -> Result<()> {
+pub(crate) fn build(root: &Path, soulshale: bool, loadbot: bool) -> Result<()> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let mut steps: Vec<Vec<&str>> = Vec::new();
     if soulshale {

@@ -137,7 +137,9 @@ pub(super) fn bucket(
             level.game_event_at(player, events().entity_place, place_pos);
         }
         if fluid.is_some() {
-            ctx.trigger(Event::PlacedBlock(place_pos, stack.clone()));
+            ctx.trigger_at(TriggerKind::PLACED_BLOCK, place_pos, |state| {
+                Event::PlacedBlock(place_pos, state, stack.clone())
+            });
         }
         used_stat(ctx, stack.item);
         filled_result(ctx, hand, result);

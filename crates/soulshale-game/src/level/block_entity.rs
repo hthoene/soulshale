@@ -1377,6 +1377,34 @@ impl Level {
     }
 }
 
+/// `BlockEntity.getUpdatePacket` of the block entity at `pos`: its client data, `None` without
+/// a block entity there or for kinds whose client data is empty.
+pub fn update_packet(
+    level: &Level,
+    pos: BlockPos,
+) -> Option<soulshale_protocol::packets::play::clientbound::BlockEntityData> {
+    let entity = level.block_entity(pos)?;
+    let state = level.block(pos);
+    let kind = state.block().info().block_entity;
+    if kind == u16::MAX {
+        return None;
+    }
+    let tag = update_tag(entity, state)?;
+    let mut nbt = Vec::new();
+    soulshale_nbt::write::write_network_compound(&tag, &mut nbt).ok()?;
+    Some(
+        soulshale_protocol::packets::play::clientbound::BlockEntityData {
+            pos: soulshale_protocol::types::BlockPos {
+                x: pos.x,
+                y: pos.y,
+                z: pos.z,
+            },
+            kind: i32::from(kind),
+            nbt,
+        },
+    )
+}
+
 /// `BlockEntity.getUpdateTag`: what clients see of a block entity, `None` for kinds whose
 /// client data is empty.
 pub fn update_tag(entity: &BlockEntity, state: BlockState) -> Option<Compound> {

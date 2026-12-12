@@ -67,6 +67,7 @@ impl GameWorld {
             packet,
         };
         if client.tx.try_send(inbound) {
+            self.queued = true;
             Ok(())
         } else {
             Err("the client's packet queue is full".to_owned())
@@ -109,6 +110,7 @@ impl GameWorld {
         use soulshale_game::player::movement::MoveContext;
         use soulshale_game::player::play::PlayContext;
         use soulshale_game::survival::rules::Rule;
+        self.queued = false;
         if self.clients.is_empty() {
             return Ok(());
         }
@@ -134,6 +136,7 @@ impl GameWorld {
             sleeping: false,
             fail_move: None,
             solids: None,
+            resend_block: None,
         };
         let ids: Vec<EntityId> = self.clients.iter().map(|c| c.id).collect();
         let mut players = self.level.entities.lend_players();

@@ -390,6 +390,9 @@ pub struct GameWorld {
     ride_walk: soulshale_game::riding::TickWalk,
     /// The packet-level players, in join order.
     clients: Vec<Client>,
+    /// Packets wait in the clients' queues (handled before the next action that is no
+    /// packet, or at the end of the client tick).
+    queued: bool,
     /// Network ids of the scenario entities (they stay valid after an entity is gone).
     network_names: Vec<(String, i32)>,
     /// The scenario's own teams and scores; the command server has them while
@@ -495,6 +498,7 @@ impl GameWorld {
             item_scratch: soulshale_server::ItemScratch::default(),
             ride_walk: soulshale_game::riding::TickWalk::default(),
             clients: Vec::new(),
+            queued: false,
             network_names: Vec::new(),
             scoreboard: soulshale_game::scoreboard::Scoreboard::new(),
             command_storage: soulshale_server::CommandStorage::default(),

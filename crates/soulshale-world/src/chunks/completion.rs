@@ -234,7 +234,7 @@ impl Chunks {
         }
         if let Some(holder) = self.holders.map_mut().get_mut(&pos) {
             holder.chunk = Slot::Live(Arc::new(chunk));
-            holder.sync_full();
+            holder.sync_full(pos, &mut self.ready);
             holder.busy = false;
             holder.entities_stored = entities_stored;
             holder.relit_from = relit_from;
@@ -323,7 +323,7 @@ impl Chunks {
                             current.noise_biomes.clone_from(&target.noise_biomes);
                         }
                         current.status = ChunkStatus::Light;
-                        holder.sync_full();
+                        holder.sync_full(pos, &mut self.ready);
                         holder.busy = false;
                         holder.touch(pos, &mut self.changed);
                     }
@@ -521,7 +521,7 @@ impl Chunks {
             if let Slot::Live(old) = std::mem::replace(&mut holder.chunk, Slot::Live(chunk)) {
                 self.dead.chunk(old);
             }
-            holder.sync_full();
+            holder.sync_full(pos, &mut self.ready);
             holder.touch(pos, &mut self.changed);
         }
     }

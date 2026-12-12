@@ -7,7 +7,6 @@
 //! `mount_screen_open` and finds the mob by its id.
 
 use soulshale_base::BlockPos;
-use soulshale_base::random::RandomSource;
 use soulshale_world::entity::EntityId;
 
 use super::container::{ContainerView, MenuKind, MenuRequest, Storage};
@@ -115,31 +114,7 @@ fn equipment_slot(i: usize) -> Option<EquipmentSlot> {
     }
 }
 
-/// `getEquipSound(slot, stack, equippable)` of a mount.
-fn equip_sound(m: &MobData, slot: EquipmentSlot, stack: &ItemStack) -> &'static str {
-    if slot == EquipmentSlot::Saddle {
-        return match m.kind {
-            Kind::Camel => "entity.camel.saddle",
-            Kind::CamelHusk => "entity.camel_husk.saddle",
-            Kind::Nautilus | Kind::ZombieNautilus if m.fluids.eye_in_water => {
-                "item.nautilus_saddle_underwater_equip"
-            }
-            Kind::Nautilus | Kind::ZombieNautilus => "item.nautilus_saddle_equip",
-            _ => "entity.horse.saddle",
-        };
-    }
-    let name = item::item_id(stack).name();
-    if name.ends_with("_horse_armor") {
-        "entity.horse.armor"
-    } else if name.ends_with("_nautilus_armor") {
-        "item.armor.equip_nautilus"
-    } else {
-        "entity.llama.swag"
-    }
-}
-
-/// `LivingEntity.onEquipItem(slot, old, new)`: the equip sound (from the mob's random) and the
-/// equip or unequip game event when the stack changed.
+/// `LivingEntity.onEquipItem(slot, old, new)` of a mount ([`crate::equip::mob_on_equip`]).
 fn on_equip(
     level: &mut crate::level::Level,
     id: EntityId,
@@ -147,55 +122,9 @@ fn on_equip(
     old: &ItemStack,
     new: &ItemStack,
 ) {
-    if old.same_item_same_components(new) {
-        return;
+    if let Some(m) = level.entities.mob_mut(id) {
+        crate::equip::mob_on_equip(m, slot, old, new).emit(level, id);
     }
-    let Some(pos) = level.entities.store.get(id).map(|e| e.pos()) else {
-        return;
-    };
-    let Some(m) = level.entities.mob_mut(id) else {
-        return;
-    };
-    let equippable = item::equippable(new).filter(|e| e.slot == slot);
-    // `getEquipSound(...).ifPresent`: an item without equip sound plays none.
-    let sound = equippable.as_ref().filter(|_| !m.silent).and_then(|e| {
-        let own = e.equip_sound.as_deref()?;
-        let seed = m.random.next_long();
-        let sound = if matches!(
-            item::patched(new, soulshale_protocol::components::ids::EQUIPPABLE),
-            item::Patched::Value(_)
-        ) {
-            soulshale_data::registry::SOUND_EVENT.id(own).unwrap_or(0)
-        } else {
-            crate::block::sound_id(equip_sound(m, slot, new))
-        };
-        Some((sound, seed))
-    });
-    let equippable = equippable.is_some();
-    if let Some((sound, seed)) = sound {
-        level.play_seeded_sound(
-            None,
-            pos.x,
-            pos.y,
-            pos.z,
-            sound,
-            crate::level::SOUND_NEUTRAL,
-            1.0,
-            1.0,
-            seed,
-        );
-    }
-    let events = crate::level::game_event::events();
-    let event = if equippable {
-        events.equip
-    } else {
-        events.unequip
-    };
-    level.game_event(
-        event,
-        pos,
-        crate::level::game_event::GameEventContext::of(Some(id)),
-    );
 }
 
 /// The stack in a slot of a mount's inventory menu.
@@ -235,14 +164,13 @@ impl ContainerView<'_> {
                     return;
                 };
                 let filled = !stack.is_empty();
-                let old = m.equipment.get(slot).clone();
-                m.equipment.set(slot, stack.clone());
+                let equipped = crate::equip::mob_set_slot(m, slot, stack);
                 if filled {
                     m.equipment.set_guaranteed_drop(slot);
                     m.persistent = true;
                 }
                 self.level.entities.equipment_updates.push(id);
-                on_equip(self.level, id, slot, &old, &stack);
+                equipped.emit(self.level, id);
             }
             None => {
                 if let Some(target) = self

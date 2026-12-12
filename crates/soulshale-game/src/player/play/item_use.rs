@@ -283,7 +283,9 @@ fn transform(ctx: &mut PlayContext<'_>, click: Click, transformer: item::Transfo
     } else {
         target
     };
-    ctx.trigger(Event::ItemUsedOnBlock(pos, stack.clone()));
+    ctx.trigger_at(TriggerKind::ITEM_USED_ON_BLOCK, pos, |state| {
+        Event::ItemUsedOnBlock(pos, state, stack.clone())
+    });
     let Some(level) = ctx.level.level_mut() else {
         return Used::Pass;
     };
@@ -457,7 +459,9 @@ fn honeycomb(ctx: &mut PlayContext<'_>, click: Click) -> Used {
     let Some(waxed) = crate::block::dispenser::waxed(old) else {
         return Used::Pass;
     };
-    ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
+    ctx.trigger_at(TriggerKind::ITEM_USED_ON_BLOCK, pos, |state| {
+        Event::ItemUsedOnBlock(pos, state, stack)
+    });
     let mut stack = held(ctx, click.hand);
     stack.shrink(1);
     set_held(ctx, click.hand, stack);
@@ -508,7 +512,9 @@ fn shears(ctx: &mut PlayContext<'_>, click: Click) -> Used {
         return Used::Pass;
     }
     let max_age = state.set_int("age", 25);
-    ctx.trigger(Event::ItemUsedOnBlock(pos, stack));
+    ctx.trigger_at(TriggerKind::ITEM_USED_ON_BLOCK, pos, |state| {
+        Event::ItemUsedOnBlock(pos, state, stack)
+    });
     let Some(level) = ctx.level.level_mut() else {
         return Used::Pass;
     };

@@ -544,6 +544,11 @@ jobs:
       # It runs after the side builds, on an otherwise idle runner.
       - name: Idle CPU
         run: cargo xtask idle-cpu --loadbot "$SIDE_TARGET/release-fast/loadbot"
+      # The join stall guard on the same binaries: a fresh world on two cores that busy loops
+      # share while players join (one per second and a burst), change dimension, teleport,
+      # die and respawn; fails when a tick thread waits for background work (no tick for 1 s).
+      - name: Join stall
+        run: cargo xtask join-stall --loadbot "$SIDE_TARGET/release-fast/loadbot"
       # The test server deploys the newest green dev from these files instead of compiling on
       # its own CPUs: the server binary built above, the proxy and the native example plugins
       # (release-fast, from the side builds), with the pinned Open Bukkit Layer release. Only

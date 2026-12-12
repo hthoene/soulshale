@@ -522,9 +522,27 @@ impl Connection {
                 crate::block::piston::solid_entity_boxes(&level.entities, me, *area, out);
             }
         };
+        let resend_block = move |pos: soulshale_base::BlockPos, sink: &dyn PacketSink| {
+            if let Some(level) = level {
+                sink.send(
+                    &soulshale_protocol::packets::play::clientbound::BlockUpdate {
+                        pos: soulshale_protocol::types::BlockPos {
+                            x: pos.x,
+                            y: pos.y,
+                            z: pos.z,
+                        },
+                        state: i32::from(level.block(pos).0),
+                    },
+                );
+                if let Some(packet) = crate::level::block_entity::update_packet(level, pos) {
+                    sink.send(&packet);
+                }
+            }
+        };
         let ctx = MoveContext {
             fail_move: Some(&fail_move),
             solids: Some(&solids),
+            resend_block: Some(&resend_block),
             blocks: play
                 .level
                 .level()

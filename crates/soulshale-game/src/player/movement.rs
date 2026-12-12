@@ -9,7 +9,7 @@
 
 use std::time::{Duration, Instant};
 
-use soulshale_base::{Aabb, Vec3};
+use soulshale_base::{Aabb, BlockPos, Vec3};
 use soulshale_config::MovementRules;
 use soulshale_protocol::packets::play::clientbound::{PlayerPosition, PositionMoveRotation};
 use soulshale_protocol::packets::play::serverbound::AcceptTeleportation;
@@ -125,6 +125,9 @@ pub struct MoveContext<'a> {
     /// The boxes of the entities the player collides with (boats, shulkers, happy ghasts:
     /// `getEntityCollisions`) around an area, into the list (`None`: none).
     pub solids: Option<&'a SolidsFn<'a>>,
+    /// Sends the block at a position to the client again: `ClientboundBlockUpdatePacket(level,
+    /// pos)` and the block entity's update packet (`None`: nothing is sent).
+    pub resend_block: Option<&'a ResendBlockFn<'a>>,
 }
 
 impl std::fmt::Debug for MoveContext<'_> {
@@ -141,6 +144,9 @@ impl std::fmt::Debug for MoveContext<'_> {
 /// Finds the boxes of the entities a player collides with around an area, into the list.
 pub type SolidsFn<'a> = dyn Fn(&Aabb, &mut Vec<Aabb>) + Sync + 'a;
 
+/// Sends the block at a position to the client, see [`MoveContext::resend_block`].
+pub type ResendBlockFn<'a> = dyn Fn(BlockPos, &dyn PacketSink) + Sync + 'a;
+
 /// Per-connection movement state.
 #[derive(Clone, Debug)]
 pub struct Movement {
@@ -150,6 +156,8 @@ pub struct Movement {
     known_move_packets: i32,
     received_position_this_tick: bool,
     tick_count: i32,
+    /// `lastSupportedBlocksSend`: the tick the blocks below the player were last sent again.
+    last_supported_blocks_send: i32,
     awaiting_teleport: i32,
     awaiting_position: Option<Vec3>,
     awaiting_teleport_time: i32,
@@ -197,6 +205,10 @@ const LAG_BURST_PACKETS: u32 = 20;
 const AHEAD_MAX_MOVE_SQR: f64 = 64.0 * 64.0;
 /// Real time per client tick.
 const CLIENT_TICK: Duration = Duration::from_millis(50);
+
+/// Ticks between two sends of the blocks below a player that stands on nothing
+/// (`forceSendPlayerSupportBlocks`).
+const SUPPORT_BLOCKS_INTERVAL: i32 = 200;
 
 /// Ticks between two "moved wrongly" warnings of one player.
 const WRONGLY_LOG_INTERVAL: i32 = 20;
@@ -287,6 +299,7 @@ impl Movement {
             known_move_packets: 0,
             received_position_this_tick: false,
             tick_count: 0,
+            last_supported_blocks_send: 0,
             awaiting_teleport: 0,
             awaiting_position: None,
             awaiting_teleport_time: 0,
@@ -756,6 +769,12 @@ impl Movement {
         let stands_on_something = self.floating.player_below;
         let delta = self.stuck_move(body, delta, ctx.no_physics);
         let (mut allowed, moved_to, collision) = self.collision_allows(body, target, delta, ctx);
+        if on_ground && !stands_on_something {
+            // After `player.move`: the box is where the move took the player (`noPhysics`
+            // moves it by the whole delta).
+            let at = moved_to.unwrap_or(if ctx.no_physics { target } else { from });
+            self.force_send_support_blocks(at, ctx, sink);
+        }
         let mut warn = true;
         if !allowed && let Some(f) = ctx.fail_move {
             (allowed, warn) = f(1, from, target);
@@ -831,6 +850,44 @@ impl Movement {
         });
     }
 
+    /// `forceSendPlayerSupportBlocks`: a client on the ground where the server's last move of
+    /// the player collided with nothing below gets the blocks under the corners of its box
+    /// again, at most once per [`SUPPORT_BLOCKS_INTERVAL`] ticks.
+    fn force_send_support_blocks(&mut self, at: Vec3, ctx: MoveContext<'_>, sink: &dyn PacketSink) {
+        use soulshale_base::math::floor;
+        if self.tick_count
+            < self
+                .last_supported_blocks_send
+                .wrapping_add(SUPPORT_BLOCKS_INTERVAL)
+        {
+            return;
+        }
+        self.last_supported_blocks_send = self.tick_count;
+        log::debug!("Player standing on air - force-sending blocks below");
+        let Some(resend) = ctx.resend_block else {
+            return;
+        };
+        let bb = ctx.dims.bounding_box(at);
+        let y = floor(bb.min_y - f64::from(1.0e-5_f32));
+        let mut sent: [Option<BlockPos>; 4] = [None; 4];
+        let corners = [
+            (bb.min_x, bb.min_z),
+            (bb.max_x, bb.min_z),
+            (bb.min_x, bb.max_z),
+            (bb.max_x, bb.max_z),
+        ];
+        for (slot, (x, z)) in corners.into_iter().enumerate() {
+            let pos = BlockPos::new(floor(x), y, floor(z));
+            if sent.contains(&Some(pos)) {
+                continue;
+            }
+            if let Some(s) = sent.get_mut(slot) {
+                *s = Some(pos);
+            }
+            resend(pos, sink);
+        }
+    }
+
     /// The collision part of `handlePlayerPositionChange`: `player.move` by `delta` from the
     /// current position, then the move to `target` passes unless it ends more than 0.25
     /// blocks horizontally from the collided position ("moved wrongly", not for creative
@@ -844,14 +901,19 @@ impl Movement {
         delta: Vec3,
         ctx: MoveContext<'_>,
     ) -> (bool, Option<Vec3>, Option<MoveCollision>) {
-        self.floating.player_below = false;
+        // `movedVertically`: only then does `Entity.move` set `verticalCollisionBelow`
+        // (`noPhysics` always clears it); a move nothing collides collides with nothing.
+        let moved_vertically = delta.y.abs() > 0.0;
         if ctx.no_physics {
+            self.floating.player_below = false;
             return (true, None, None);
         }
         let Some(blocks) = ctx.blocks else {
+            self.floating.player_below &= !moved_vertically;
             return (true, Some(target), None);
         };
         if !ctx.rules.wrong_movement_check {
+            self.floating.player_below &= !moved_vertically;
             return (true, Some(target), None);
         }
         let input = CollideInput {
@@ -891,12 +953,14 @@ impl Movement {
         if let Some(on_ground) = answer.on_ground {
             body.on_ground = on_ground;
         }
-        self.floating.player_below = answer.below;
-        // `movedVertically`: only then does `Entity.move` set the ground state.
+        if moved_vertically {
+            self.floating.player_below = answer.below;
+        }
+        // `movedVertically`: only then does `Entity.move` set the ground state either.
         let collision = MoveCollision {
             to: answer.moved_to.unwrap_or(body.pos),
             movement: answer.movement,
-            vertical: delta.y.abs() > 0.0,
+            vertical: moved_vertically,
             below: answer.below,
         };
         (answer.allowed, answer.moved_to, Some(collision))

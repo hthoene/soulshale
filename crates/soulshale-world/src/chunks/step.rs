@@ -189,7 +189,7 @@ impl Chunks {
                 holder.relit_from = None;
                 holder.retrogen = false;
             }
-            holder.sync_full();
+            holder.sync_full(pos, &mut self.ready);
             holder.touch(pos, &mut self.changed);
             if next == ChunkStatus::Spawn && !stored && self.slots.generator.spawns_original_mobs()
             {
