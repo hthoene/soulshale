@@ -26,6 +26,7 @@ use soulshale_data::entity::EntityTypeId;
 use soulshale_game::level::timings::{BlockCost, BlockTimings};
 use soulshale_game::mob::spawn::Category;
 use soulshale_plugin_host::PluginTime;
+use soulshale_world::chunks::Relights;
 
 use crate::commands::CommandSource;
 
@@ -172,19 +173,25 @@ pub(crate) struct WorldProfile {
     pub(crate) sync_loads_at_start: (u64, Duration),
     /// Synchronous chunk loads during the profile.
     pub(crate) sync_loads: (u64, Duration),
+    /// Light updates after block changes when the profile started.
+    pub(crate) relights_at_start: Relights,
+    /// Light updates after block changes during the profile.
+    pub(crate) relights: Relights,
     pub(crate) entities: EntityProfile,
     /// Block entities, scheduled ticks and block events.
     pub(crate) blocks: BlockTimings,
 }
 
 impl WorldProfile {
-    pub(crate) fn new(sync_loads: (u64, Duration)) -> Self {
+    pub(crate) fn new(sync_loads: (u64, Duration), relights: Relights) -> Self {
         WorldProfile {
             phases: [Duration::ZERO; Phase::ALL.len()],
             ticks: 0,
             last: Instant::now(),
             sync_loads_at_start: sync_loads,
             sync_loads: (0, Duration::ZERO),
+            relights_at_start: relights,
+            relights: Relights::default(),
             entities: EntityProfile::default(),
             blocks: BlockTimings::default(),
         }
@@ -401,6 +408,8 @@ pub(crate) struct Report {
     /// The natural spawn attempts by category.
     pub(crate) spawning: Vec<Row>,
     pub(crate) sync_loads: (u64, Duration),
+    /// Light updates after block changes, all worlds.
+    pub(crate) relights: Relights,
 }
 
 /// Rows of the report's top lists.
@@ -443,6 +452,7 @@ pub(crate) fn report<S>(finished: &Finished<S>, worlds: &[(String, WorldProfile)
     let mut types: FxHashMap<EntityTypeId, (Duration, u64)> = FxHashMap::default();
     let mut chunks = Vec::new();
     let mut sync_loads = (0, Duration::ZERO);
+    let mut relights = Relights::default();
     let mut random_ticks: FxHashMap<&str, (Duration, u64)> = FxHashMap::default();
     let mut spawning = [(Duration::ZERO, 0); 7];
     for (dimension, world) in worlds {
@@ -490,6 +500,9 @@ pub(crate) fn report<S>(finished: &Finished<S>, worlds: &[(String, WorldProfile)
         }
         sync_loads.0 += world.sync_loads.0;
         sync_loads.1 += world.sync_loads.1;
+        relights.computed += world.relights.computed;
+        relights.discarded += world.relights.discarded;
+        relights.time += world.relights.time;
     }
     let by_time = |a: &Row, b: &Row| b.millis_per_tick.total_cmp(&a.millis_per_tick);
     phases.sort_by(by_time);
@@ -538,6 +551,7 @@ pub(crate) fn report<S>(finished: &Finished<S>, worlds: &[(String, WorldProfile)
         random_ticks,
         spawning,
         sync_loads,
+        relights,
     }
 }
 
@@ -566,6 +580,13 @@ pub(crate) fn report_text(report: &Report, version: &str) -> String {
         "Synchronous chunk loads that blocked the tick: {} ({} ms)",
         report.sync_loads.0,
         report.sync_loads.1.as_millis()
+    );
+    let _ = writeln!(
+        out,
+        "Light after block changes: {} changed chunks computed in {} ms (worker threads), {} of them thrown away and computed again",
+        report.relights.computed,
+        report.relights.time.as_millis(),
+        report.relights.discarded
     );
     for (title, rows) in [
         ("Tick phases", &report.phases),
@@ -611,7 +632,7 @@ mod tests {
 
     #[test]
     fn report_sorts_phases_types_and_chunks_by_time() {
-        let mut world = WorldProfile::new((0, Duration::ZERO));
+        let mut world = WorldProfile::new((0, Duration::ZERO), Relights::default());
         world.ticks = 20;
         world.add(Phase::Entities, Duration::from_millis(60));
         world.add(Phase::Chunks, Duration::from_millis(30));

@@ -156,6 +156,11 @@ impl Chunks {
         self.sync_loads
     }
 
+    /// The light updates after block changes since the world started.
+    pub fn relights(&self) -> Relights {
+        self.relights
+    }
+
     /// Whether this world is prepared on its own thread while the others tick (a world created
     /// at runtime searching its spawn): its waits for loads no longer tell the executor that a
     /// tick waits, so on scarce CPUs its jobs keep running between ticks only.

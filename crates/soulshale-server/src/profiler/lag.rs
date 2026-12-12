@@ -277,7 +277,10 @@ mod tests {
 
     #[test]
     fn ranks_chunks_entities_blocks_worlds_and_plugins() {
-        let mut world = WorldProfile::new((0, Duration::ZERO));
+        let mut world = WorldProfile::new(
+            (0, Duration::ZERO),
+            soulshale_world::chunks::Relights::default(),
+        );
         world.begin_tick();
         world.add(Phase::Entities, Duration::from_millis(30));
         world.add(Phase::BlockEntities, Duration::from_millis(50));

@@ -274,7 +274,10 @@ mod tests {
 
     #[test]
     fn summary_and_pages() {
-        let mut world = WorldProfile::new((0, Duration::ZERO));
+        let mut world = WorldProfile::new(
+            (0, Duration::ZERO),
+            soulshale_world::chunks::Relights::default(),
+        );
         let zombie = soulshale_data::entity::EntityTypeId::by_name("minecraft:zombie").unwrap();
         for x in 0..12 {
             world.entities.by.insert(
