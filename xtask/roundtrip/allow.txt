@@ -177,10 +177,8 @@ o12111x-o12111s value players/data/<uuid>.dat/bukkit/*
 o12111x-o12111s file only B level.dat
 
 # --- Data of mods and other servers (mod) -------------------------------------------------------
-# Lost on load, like in Vanilla or worse (#1050): unknown root fields of entities and block
-# entities, a block entity without its block, unknown items, unknown biomes (Vanilla: plains).
-m0-m0x only A */Entities[U]/neoforge:attachments
+# Lost on load like in Vanilla (#1050): a block entity without its block, unknown items,
+# unknown biomes (Vanilla: plains).
 m0-m0x only A */region/r.mca@/block_entities[P]
-m0-m0x only A */region/r.mca@/block_entities[P]/neoforge:attachments
 m0-m0x value */region/r.mca@/sections[]/biomes
 m0-m0x * players/data/<uuid>.dat/Inventory*

@@ -179,8 +179,9 @@ struct Kept {
     /// `BlockEntity.components`: the item components the block entity keeps without using them
     /// (`item_name`, `lore`, `custom_data`, ...), in their saved form (`"components"`).
     components: Compound,
-    /// Keys other servers add to block entity data ([`foreign_key`]): Bukkit's persistent data
-    /// (`PublicBukkitValues`) and Paper's own keys, kept as they were loaded and saved again.
+    /// Keys other servers and mods add to block entity data ([`foreign_key`]): Bukkit's
+    /// persistent data (`PublicBukkitValues`), Paper's own keys and mod data, kept as they were
+    /// loaded and saved again.
     foreign: Compound,
 }
 
@@ -191,14 +192,16 @@ impl Kept {
     }
 }
 
-/// Whether a key of saved block entity data is one another server adds and Vanilla never reads:
-/// Bukkit's persistent data (`PublicBukkitValues`) and keys with a `Bukkit.`, `Paper.` or
-/// `Spigot.` prefix. Soulshale keeps them on the block entity and saves them again.
+/// Whether a key of saved block entity data is one another server or a mod adds and Vanilla
+/// never reads: Bukkit's persistent data (`PublicBukkitValues`), keys with a `Bukkit.`, `Paper.`
+/// or `Spigot.` prefix and mod data ([`crate::entities::mod_data_key`]). Soulshale keeps them
+/// on the block entity and saves them again.
 pub fn foreign_key(key: &str) -> bool {
     key == "PublicBukkitValues"
         || key.starts_with("Bukkit.")
         || key.starts_with("Paper.")
         || key.starts_with("Spigot.")
+        || crate::entities::mod_data_key(key)
 }
 
 /// The foreign keys ([`foreign_key`]) of saved block entity data; empty compounds are dropped.
