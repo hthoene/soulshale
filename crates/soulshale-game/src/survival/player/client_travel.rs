@@ -6,7 +6,10 @@ use soulshale_base::{Aabb, BlockPos, Vec3};
 use soulshale_config::GameMode;
 use soulshale_world::entity::{EntityFlags, EntityId, EntityMut};
 
-use super::{Env, MoveBlocks, block_pos, player_gravity, reset_fall_distance};
+use super::{
+    Env, MoveBlocks, MoveRecord, block_pos, emits_movement, movement_emission, player_gravity,
+    reset_fall_distance,
+};
 use crate::mob::supporting::SupportingBlock;
 use crate::player::PlayerData;
 
@@ -193,7 +196,7 @@ pub(super) fn travel_motion(
     let y = if v.y.abs() < 0.003 { 0.0 } else { v.y };
     let v = Vec3::new(x, y, z);
     if player.survival.is_dead_or_dying() {
-        entity.set_velocity(v);
+        step_emission(entity, player, env, vertical, v);
         return;
     }
     let flags = entity.as_ref().flags();
@@ -208,6 +211,7 @@ pub(super) fn travel_motion(
     {
         // `travelFallFlying`: the server glides on its own motion and the look the client
         // sent, never on the client's reported moves.
+        step_emission(entity, player, env, vertical, v);
         let rot = entity.as_ref().rot();
         let m = crate::elytra::fall_flying_movement(v, rot.x_rot, rot.y_rot, gravity);
         entity.set_velocity(m);
@@ -236,6 +240,7 @@ pub(super) fn travel_motion(
     if bounced_up || restitution > 0.0 && (vertical.x || vertical.z) {
         bounced(player, env, effect);
     }
+    step_emission(entity, player, env, vertical, Vec3::new(v.x, fall, v.z));
     let m = if fluids.in_water() {
         let slow_down = if player
             .survival
@@ -287,6 +292,45 @@ pub(super) fn travel_motion(
     // `Player.travel` while flying keeps 60 % of the vertical motion instead.
     let y = if flying { v.y * 0.6 } else { m.y };
     entity.set_velocity(Vec3::new(m.x, y, m.z));
+}
+
+/// `Entity.move` → `applyMovementEmissionAndPlaySound` of the server's own move of a player its
+/// client moves, with `velocity` the motion after the collision (the swim sound's volume): the
+/// collided movement counts towards the next step or swim sound like a client move does, so a
+/// player pushed by a current or knocked back gets its swim sounds (and their random pitch) and
+/// step game events where Vanilla does.
+fn step_emission(
+    entity: &mut EntityMut<'_>,
+    player: &mut PlayerData,
+    env: &mut Env<'_>,
+    vertical: VerticalCollision,
+    velocity: Vec3,
+) {
+    entity.set_velocity(velocity);
+    let flags = entity.as_ref().flags();
+    let was_on_ground = flags.contains(EntityFlags::ON_GROUND);
+    let on_ground = if vertical.moved {
+        vertical.below
+    } else {
+        was_on_ground
+    };
+    if !emits_movement(player, flags, on_ground) {
+        return;
+    }
+    let from = entity.as_ref().pos();
+    let mv = MoveRecord {
+        from,
+        to: from + vertical.movement,
+        was_on_ground,
+        on_ground,
+        moved_upwards: false,
+        accepted: true,
+        sprinting: false,
+        y_rot: entity.as_ref().rot().y_rot,
+        collision: None,
+    };
+    let support = player.survival.supporting;
+    movement_emission(entity, player, env, mv, vertical.collided, support);
 }
 
 /// The vertical motion `restituteMovementAfterCollisions` leaves after the server's own move
