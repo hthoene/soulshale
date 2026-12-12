@@ -6,12 +6,13 @@
 //! core (`core.snapshot`) and each interface with its records and constants
 //! (`<area>.snapshot`). [`check`] compares a unit with its snapshot:
 //!
-//! - removing or changing a declaration, a field, a function, its type or its offset is a
-//!   **breaking** change and needs a new major version;
+//! - removing or changing a declaration, a field, a function, its type, its offset or a record's
+//!   size or alignment is a **breaking** change and is refused: plugins and hosts built against
+//!   an earlier version must keep working, so the ABI only grows and the major version stays;
 //! - appending fields at the end of a record or functions at the end of a table and adding
-//!   declarations is an **extension** and needs a new minor version;
-//! - either way the snapshot is then recorded again (`SOULSHALE_BLESS=1 cargo test -p
-//!   soulshale-abi`).
+//!   declarations is an **extension** and needs a new minor version; the snapshot is then
+//!   recorded again (`SOULSHALE_BLESS=1 cargo test -p soulshale-abi`);
+//! - every snapshot belongs to a unit: a unit is never dropped.
 
 extern crate alloc;
 
@@ -228,8 +229,28 @@ struct Parsed {
     minor: u16,
     /// `type X` and `const X` lines (key: the part before `=`/`:`, value: the whole line).
     items: Vec<(String, String)>,
-    /// Records: name and field lines.
-    structs: Vec<(String, Vec<String>)>,
+    /// Records: name, `size=… align=…` and field lines.
+    structs: Vec<(String, Layout, Vec<String>)>,
+}
+
+/// Size and alignment of a record, from its `struct` line.
+#[derive(Debug, Default, PartialEq, Clone, Copy)]
+struct Layout {
+    size: usize,
+    align: usize,
+}
+
+fn parse_layout(line: &str, rest: &str) -> Result<Layout, String> {
+    let mut layout = Layout::default();
+    for part in rest.split(' ').skip(1) {
+        let bad = || format!("bad record line {line:?}");
+        match part.split_once('=') {
+            Some(("size", v)) => layout.size = v.parse().map_err(|_| bad())?,
+            Some(("align", v)) => layout.align = v.parse().map_err(|_| bad())?,
+            _ => return Err(bad()),
+        }
+    }
+    Ok(layout)
 }
 
 fn parse(text: &str) -> Result<Parsed, String> {
@@ -247,9 +268,10 @@ fn parse(text: &str) -> Result<Parsed, String> {
                 .map_err(|_| format!("bad minor in {line:?}"))?;
         } else if let Some(rest) = line.strip_prefix("struct ") {
             let name = rest.split(' ').next().unwrap_or_default();
-            parsed.structs.push((name.into(), Vec::new()));
+            let layout = parse_layout(line, rest)?;
+            parsed.structs.push((name.into(), layout, Vec::new()));
         } else if let Some(field) = line.strip_prefix("  ") {
-            let (_, fields) = parsed
+            let (_, _, fields) = parsed
                 .structs
                 .last_mut()
                 .ok_or_else(|| format!("field outside a struct: {line:?}"))?;
@@ -297,11 +319,22 @@ pub fn compare(old: &str, new: &str) -> Result<Change, String> {
             added.push(format!("added: {line}"));
         }
     }
-    for (name, fields) in &old.structs {
-        let Some((_, current)) = new.structs.iter().find(|(n, _)| n == name) else {
+    for (name, layout, fields) in &old.structs {
+        let Some((_, now, current)) = new.structs.iter().find(|(n, _, _)| n == name) else {
             breaking.push(format!("removed: struct {name}"));
             continue;
         };
+        // Appended fields may grow a record; nothing else may move its size or alignment.
+        let grows = current.len() > fields.len();
+        if now.align != layout.align
+            || now.size < layout.size
+            || (!grows && now.size != layout.size)
+        {
+            breaking.push(format!(
+                "changed: struct {name} size={} align={} -> size={} align={}",
+                layout.size, layout.align, now.size, now.align
+            ));
+        }
         let common = fields.len().min(current.len());
         for (a, b) in fields.iter().zip(current).take(common) {
             if a != b {
@@ -318,8 +351,8 @@ pub fn compare(old: &str, new: &str) -> Result<Change, String> {
             added.push(format!("appended: {name}.{f}"));
         }
     }
-    for (name, _) in &new.structs {
-        if !old.structs.iter().any(|(n, _)| n == name) {
+    for (name, _, _) in &new.structs {
+        if !old.structs.iter().any(|(n, _, _)| n == name) {
             added.push(format!("added: struct {name}"));
         }
     }
@@ -333,13 +366,26 @@ pub fn compare(old: &str, new: &str) -> Result<Change, String> {
 }
 
 /// Checks a unit against its recorded snapshot. `Ok(true)` when the snapshot must be recorded
-/// again (a correctly versioned change, or the next minor for a change of behaviour only), `Ok(false)` when nothing changed; `Err` with the reason
-/// when the version does not match the change.
+/// again (an extension with a new minor version, or the next minor for a change of behaviour
+/// only), `Ok(false)` when nothing changed; `Err` with the reason for a breaking change, a new
+/// major version or a version that does not match the change.
 pub fn check(abi: &Abi, snapshot: &str) -> Result<bool, String> {
     let current = render(abi);
     let old = parse(snapshot)?;
     let (major, minor) = (abi.major, abi.minor);
+    if major != old.major {
+        return Err(format!(
+            "the major version changed to {major} (snapshot: {}): the ABI stays backward \
+             compatible, so its major version never changes",
+            old.major
+        ));
+    }
     match compare(snapshot, &current)? {
+        Change::Breaking(changes) => Err(format!(
+            "breaking ABI change: plugins and hosts built against the released ABI would break; \
+             append instead of removing or changing:\n  {}",
+            changes.join("\n  ")
+        )),
         Change::None if (old.major, old.minor) == (major, minor) => Ok(false),
         // A minor that only allows more (a call accepted in more phases) needs no new layout.
         Change::None if major == old.major && minor == old.minor + 1 => Ok(true),
@@ -347,15 +393,11 @@ pub fn check(abi: &Abi, snapshot: &str) -> Result<bool, String> {
             "the version changed to {major}.{minor} without an ABI change (snapshot: {}.{})",
             old.major, old.minor
         )),
-        Change::Breaking(changes) if major <= old.major => Err(format!(
-            "breaking ABI change without a new major version (still {major}):\n  {}",
-            changes.join("\n  ")
-        )),
-        Change::Extension(changes) if major == old.major && minor <= old.minor => Err(format!(
+        Change::Extension(changes) if minor <= old.minor => Err(format!(
             "ABI extension without a new minor version (still {major}.{minor}):\n  {}",
             changes.join("\n  ")
         )),
-        Change::Breaking(_) | Change::Extension(_) => Ok(true),
+        Change::Extension(_) => Ok(true),
     }
 }
 
@@ -365,8 +407,8 @@ mod tests {
 
     use super::*;
 
-    /// Compares `abi` with `snapshots/<name>.snapshot`: fails on a breaking change without a
-    /// major version bump and on any change that is not recorded (`SOULSHALE_BLESS=1` records).
+    /// Compares `abi` with `snapshots/<name>.snapshot`: fails on a breaking change and on any
+    /// change that is not recorded (`SOULSHALE_BLESS=1` records extensions).
     fn check_snapshot(name: &str, abi: &Abi) {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("snapshots")
@@ -403,6 +445,21 @@ mod tests {
         for (name, abi) in crate::UNITS {
             check_snapshot(name, abi);
         }
+        // A snapshot without its unit is a unit that was dropped.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("snapshots");
+        for entry in std::fs::read_dir(dir).expect("read the snapshot folder") {
+            let path = entry.expect("read the snapshot folder").path();
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
+            assert!(
+                crate::UNITS.iter().any(|(name, _)| *name == stem),
+                "{}: no unit of the ABI has this snapshot (a removed unit breaks plugins and \
+                 hosts built against it)",
+                path.display()
+            );
+        }
     }
 
     #[test]
@@ -418,5 +475,41 @@ mod tests {
         assert!(matches!(compare(old, reordered), Ok(Change::Breaking(_))));
         let grouped = "abi 1.0\nconst a::X: u32 = 1\nconst a::Y: u32 = 2\n";
         assert!(matches!(compare(grouped, grouped), Ok(Change::None)));
+        let realigned = "abi 1.1\nconst a::X: u32 = 1\nstruct S size=8 align=8\n  a: u32 @0\n";
+        assert!(matches!(compare(old, realigned), Ok(Change::Breaking(_))));
+        let resized = "abi 1.1\nconst a::X: u32 = 1\nstruct S size=16 align=4\n  a: u32 @0\n";
+        assert!(matches!(compare(old, resized), Ok(Change::Breaking(_))));
+    }
+
+    /// Breaking changes and new majors are refused even with a version bump; extensions pass.
+    #[test]
+    fn only_extensions_pass_the_check() {
+        const X: ConstLayout = ConstLayout {
+            name: "a::X",
+            ty: "u32",
+            value: 1,
+            docs: &[],
+        };
+        const Y: ConstLayout = ConstLayout {
+            name: "a::Y",
+            value: 2,
+            ..X
+        };
+        let abi = |major, minor, consts| Abi {
+            major,
+            minor,
+            types: &[],
+            groups: &[],
+            consts,
+            structs: &[],
+            interfaces: &[],
+        };
+        let snapshot = "abi 1.0\nconst a::X: u32 = 1\n";
+        assert_eq!(check(&abi(1, 0, &[X]), snapshot), Ok(false));
+        assert_eq!(check(&abi(1, 1, &[X, Y]), snapshot), Ok(true));
+        assert!(check(&abi(1, 0, &[X, Y]), snapshot).is_err());
+        assert!(check(&abi(2, 0, &[Y]), snapshot).is_err());
+        assert!(check(&abi(1, 1, &[Y]), snapshot).is_err());
+        assert!(check(&abi(2, 0, &[X]), snapshot).is_err());
     }
 }
