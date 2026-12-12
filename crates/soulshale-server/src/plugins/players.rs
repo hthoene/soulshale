@@ -917,6 +917,14 @@ impl PlayersWrite for PluginWorld<'_> {
         }
     }
 
+    fn save_live(&mut self, player: AbiUuid) -> Result<()> {
+        if self.0.save_player_data(self.1, player.to_u128()) {
+            Ok(())
+        } else {
+            Err(Error::not_found("no such player in this world"))
+        }
+    }
+
     fn open_merchant(&mut self, player: AbiUuid, merchant: AbiUuid, force: bool) -> Result<()> {
         open_merchant(self, player.to_u128(), merchant.to_u128(), force)
     }

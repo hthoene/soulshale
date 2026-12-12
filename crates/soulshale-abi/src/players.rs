@@ -350,7 +350,7 @@ output_by_pointer!(PlayerInfo, PlayerState, PlayTimes, PlayerPosition);
 
 interface! {
     /// Online players.
-    pub interface Players = "soulshale.players" (1, 13), export soulshale_players {
+    pub interface Players = "soulshale.players" (1, 14), export soulshale_players {
         /// The online players.
         fn online(plugin: PluginId) -> Each<Uuid> [global];
         /// The UUID of an online player by name (case-insensitive); [`status::NOT_FOUND`] for
@@ -526,6 +526,13 @@ interface! {
         /// and selected slot, effects, operator level and commands, and its vehicle. Without
         /// `respawn` it repairs the client after a plugin sent its own respawn packet.
         fn refresh(ctx: Ctx, player: Uuid, respawn: Bool) [write(player)];
+
+        /// Since 1.14. Writes the online player's data file from its live state now (Paper's
+        /// `Player.saveData`, `PlayerDataStorage.save`): position, rotation, game mode and
+        /// what [`load_data`](Self::load_data) reads; statistics and advancements are not part
+        /// of it. The write runs in the background; reads of the file after this call, a
+        /// `load_data` among them, see it. [`status::NOT_FOUND`] for a player not in this world.
+        fn save_live(ctx: Ctx, player: Uuid) [write(player)];
     }
 }
 

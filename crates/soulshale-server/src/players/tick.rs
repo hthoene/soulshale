@@ -461,6 +461,25 @@ impl WorldPlayers {
         let (Some(entity), Some(player)) = (entities.store.get(id), entities.player(id)) else {
             return;
         };
+        let uuid = entity.uuid();
+        // `PlayerList.save`: the statistics and advancements files with the data.
+        self.store
+            .save_json(JsonFile::Stats, uuid, player.stats.to_json());
+        self.store
+            .save_json(JsonFile::Advancements, uuid, player.advancements.to_json());
+        self.save_data(level, global, id);
+    }
+
+    /// Queues the write of a player's data file alone (`PlayerDataStorage.save`, Paper's
+    /// `Player.saveData`); [`save_player`](Self::save_player) also writes its statistics and
+    /// advancements. A later [`PlayerDataStore::load`] of the player reads what it wrote.
+    ///
+    /// [`PlayerDataStore::load`]: soulshale_storage::player_data::PlayerDataStore::load
+    pub(crate) fn save_data(&self, level: &Level, global: Option<&Global>, id: EntityId) {
+        let entities = &level.entities;
+        let (Some(entity), Some(player)) = (entities.store.get(id), entities.player(id)) else {
+            return;
+        };
         let pos = entity.pos();
         let pos = [pos.x, pos.y, pos.z];
         let rotation = [entity.rot().y_rot, entity.rot().x_rot];
@@ -540,11 +559,6 @@ impl WorldPlayers {
             live.insert("locator_bar_icon", Tag::Compound(icon.clone()));
         }
         let (abilities, flying) = (player.survival.abilities, player.survival.flying);
-        // `PlayerList.save`: the statistics and advancements files with the data.
-        self.store
-            .save_json(JsonFile::Stats, uuid, player.stats.to_json());
-        self.store
-            .save_json(JsonFile::Advancements, uuid, player.advancements.to_json());
         let icon_is_live = icon.is_some();
         self.store.update(uuid, move |data| {
             data.pos = pos;
