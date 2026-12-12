@@ -292,9 +292,7 @@ impl ServerWorld {
         if spec.observe_light {
             return Err("scenarios across dimensions observe no light".to_owned());
         }
-        if spec.weather != "clear" {
-            return Err("scenarios across dimensions have clear weather".to_owned());
-        }
+        let (rain, thunder) = weather(&spec.weather)?;
         let dir = server_dir(spec)?;
         let pack_dimensions = match &spec.datapack {
             Some(name) => install_datapack(&dir.join("world"), name)?,
@@ -434,6 +432,8 @@ impl ServerWorld {
         world.server.world(overworld).fresh_custom_spawners();
         // The scenario starts at game time 0 like the recorder's.
         world.server.set_game_time(0);
+        // The recorder's weather (`ScenarioRecorder.timeAndDifficulty`), after the warm-up.
+        world.server.set_weather(rain, thunder);
         world.seed_levels(false);
         if let Some(time) = spec.time {
             world.server.command(&format!("time set {time}"));
@@ -1446,6 +1446,16 @@ fn scenario_stack(
         c.insert("components", soulshale_nbt::Tag::Compound(components));
     }
     Ok(soulshale_game::item_nbt::stack_from_nbt(&c))
+}
+
+/// Rain and thunder of the scenario's `weather`.
+fn weather(weather: &str) -> Result<(bool, bool), String> {
+    match weather {
+        "clear" => Ok((false, false)),
+        "rain" => Ok((true, false)),
+        "thunder" => Ok((true, true)),
+        w => Err(format!("unknown weather `{w}`")),
+    }
 }
 
 /// The scenario world of a scenario: across dimensions on the server, else the headless
