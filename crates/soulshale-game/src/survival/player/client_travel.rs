@@ -198,10 +198,8 @@ pub(super) fn travel_motion(
     };
     let y = if v.y.abs() < 0.003 { 0.0 } else { v.y };
     let v = Vec3::new(x, y, z);
-    if player.survival.is_dead_or_dying() {
-        step_emission(entity, player, env, vertical, v);
-        return;
-    }
+    // A dying player travels on as well (`aiStep` only drops its input): its knockback decays
+    // with friction and gravity, and `pushEntities` pushes from where that takes it.
     let flags = entity.as_ref().flags();
     let flying = player.survival.flying;
     let gravity = player_gravity(entity, player);

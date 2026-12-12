@@ -269,7 +269,8 @@ pub fn fly_into_wall_damage(last_speed: f64, new_speed: f64) -> Option<f32> {
     (damage > 0.0).then_some(damage)
 }
 
-/// `Player.updatePlayerPose`: sleeping and dying stay; nothing changes unless the swimming box
+/// `Player.updatePlayerPose`: sleeping stays (`getDesiredPose`), a dying player stands up again
+/// (its next tick replaces the `DYING` pose of `die`); nothing changes unless the swimming box
 /// fits (`fits`: `canPlayerFitWithinBlocksAndEntitiesWhen`); then the desired pose (swimming,
 /// fall flying, the riptide spin, crouching with the shift key unless flying, standing) when
 /// it fits or the player is exempt (a spectator or passenger), else crouching or swimming.
@@ -282,7 +283,7 @@ pub fn update_player_pose(
     fits: &mut dyn FnMut(Vec3, soulshale_world::entity::Dimensions) -> bool,
 ) {
     let current = entity.as_ref().pose();
-    if matches!(current, Pose::Sleeping | Pose::Dying) {
+    if current == Pose::Sleeping {
         return;
     }
     let pos = entity.as_ref().pos();

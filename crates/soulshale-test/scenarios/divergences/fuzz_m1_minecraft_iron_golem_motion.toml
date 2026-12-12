@@ -1,3 +1,0 @@
-tick = 59
-cause = "an idle iron golem (no goals, no target, path done since tick 52) that overlaps the standing player gets a push in Vanilla at tick 59 only (motion -0.047, 0.050), not in ticks 52 to 58 while it overlapped as well; Soulshale gives none, so what makes Vanilla's pushEntities (or the player's) act on that tick is still unknown"
-owner = "gameplay-developer"

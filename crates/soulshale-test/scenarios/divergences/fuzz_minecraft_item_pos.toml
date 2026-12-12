@@ -1,3 +1,0 @@
-tick = 79
-cause = "after a creeper explosion Soulshale spawns the explosion's merged stack at once (id 6) and a second drop later through the queued DropItem effects (id 7); the item left lying has id 6, and its resting move (ItemEntity: (tickCount + id) % 4) comes a tick before Vanilla's, so Vanilla gave that item an id of another residue, most likely by creating the two drops in the other order"
-owner = "gameplay-developer"
