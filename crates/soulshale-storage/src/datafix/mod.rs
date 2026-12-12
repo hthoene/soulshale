@@ -176,6 +176,52 @@ pub fn upgrade_structure_template(root: &mut Compound) {
     root.insert("DataVersion", DATA_VERSION);
 }
 
+/// A block state of `data_version` (`name` and its `properties`) as this version stores it,
+/// after the fixes Vanilla runs on a `BLOCK_STATE`. Own-format worlds map the names of their
+/// older id tables with this and [`upgrade_block_name`], [`upgrade_fluid_name`]
+/// ([`crate::upgrade`]), so they upgrade like Anvil chunks.
+pub fn upgrade_block_state<'a>(
+    data_version: i64,
+    name: &str,
+    properties: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> (String, Vec<(String, String)>) {
+    let cx = Ctx::new(data_version);
+    let (name_key, properties_key) = if cx.runs(5006_0) {
+        ("Name", "Properties")
+    } else {
+        ("id", "properties")
+    };
+    let mut stored = Compound::new();
+    for (key, value) in properties {
+        stored.insert(key, value);
+    }
+    let mut state = Compound::new();
+    state.insert(name_key, name);
+    if !stored.is_empty() {
+        state.insert(properties_key, stored);
+    }
+    block_state(&mut state, cx);
+    let name = get_str(&state, "id").unwrap_or(name).to_owned();
+    let properties = match state.get("properties") {
+        Some(Tag::Compound(p)) => p
+            .iter()
+            .filter_map(|(k, v)| Some((k.to_owned(), v.as_str()?.to_owned())))
+            .collect(),
+        _ => Vec::new(),
+    };
+    (name, properties)
+}
+
+/// A block name (`BLOCK_NAME`, e.g. of a block tick) of `data_version` as this version names it.
+pub fn upgrade_block_name(data_version: i64, name: &mut String) {
+    block_name(name, Ctx::new(data_version));
+}
+
+/// A fluid name (`FLUID_NAME`, e.g. of a fluid tick) of `data_version` as this version names it.
+pub fn upgrade_fluid_name(data_version: i64, name: &mut String) {
+    fluid_name(name, Ctx::new(data_version));
+}
+
 /// The `DataVersion` of a record, 0 without one.
 pub fn data_version(root: &Compound) -> i64 {
     root.get("DataVersion").and_then(Tag::as_i64).unwrap_or(0)
@@ -461,6 +507,20 @@ fn block_name(name: &mut String, cx: Ctx) {
         if let Some(new) = new {
             new.clone_into(name);
         }
+    }
+}
+
+/// A fluid name (`FLUID_NAME`, 26.4): namespaced by the schema change of 5123 that made it a
+/// type (`WriteAndReadFix`), and the flowing fluids, no longer types of their own, renamed to
+/// their fluid (`FluidRenameFix`).
+fn fluid_name(name: &mut String, cx: Ctx) {
+    if cx.runs(5123_0) {
+        let fixed = match ns(name).as_ref() {
+            "minecraft:flowing_water" => "minecraft:water".to_owned(),
+            "minecraft:flowing_lava" => "minecraft:lava".to_owned(),
+            other => other.to_owned(),
+        };
+        *name = fixed;
     }
 }
 

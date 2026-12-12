@@ -8,10 +8,12 @@
 //! load and every save writes the current data version.
 //!
 //! Names are mapped like Vanilla reads a stored block state after its data fixers ran
-//! (`NbtUtils.readBlockState`): the block by its (possibly renamed) name, starting from its
-//! default state, with every stored property the block still has; an unknown block becomes
-//! air. Ticks of unknown blocks and fluids are dropped and block entities of an unknown type
-//! keep their data without a type, as Vanilla skips them.
+//! (`NbtUtils.readBlockState`): the names and properties go through the same fixes as those of
+//! Anvil chunks ([`crate::datafix`]: renamed blocks, the flowing fluids merged into their fluid
+//! in 26.4, …), then the block by its name, starting from its default state, with every stored
+//! property the block still has; an unknown block becomes air. Ticks of unknown blocks and
+//! fluids are dropped and block entities of an unknown type keep their data without a type, as
+//! Vanilla skips them.
 
 use std::fmt::Write as _;
 use std::io;
@@ -23,10 +25,7 @@ use soulshale_data::registry::{BLOCK, BLOCK_ENTITY_TYPE, FLUID, Registry};
 use soulshale_data::version::DATA_VERSION;
 
 use crate::compression::zstd_decompress;
-
-/// Blocks Vanilla's data fixers renamed (`old name`, `new name`), applied to blocks and block
-/// states of older tables. A version update adds the renames of the new version's schemas.
-const RENAMED_BLOCKS: &[(&str, &str)] = &[];
+use crate::datafix;
 
 /// `<level>/soulshale/ids-<data version>.txt.zst`.
 pub fn id_table_path(level_dir: &Path, data_version: i32) -> PathBuf {
@@ -69,13 +68,6 @@ const TABLES: [(&str, &Registry); 3] = [
     ("fluids", &FLUID),
     ("block_entity_types", &BLOCK_ENTITY_TYPE),
 ];
-
-fn renamed(name: &str) -> &str {
-    RENAMED_BLOCKS
-        .iter()
-        .find(|(old, _)| *old == name)
-        .map_or(name, |(_, new)| new)
-}
 
 /// Ids of one older data version mapped to this server's ids.
 #[derive(Debug)]
@@ -125,7 +117,7 @@ impl IdRemap {
             }
             match section {
                 Some(3) => {
-                    let (state, exact) = map_state(line);
+                    let (state, exact) = map_state(data_version, line);
                     if let Some(state) = state {
                         remap.changed_states += usize::from(!exact);
                         states.push(state);
@@ -136,8 +128,13 @@ impl IdRemap {
                 }
                 Some(list) => {
                     let (kind, registry) = TABLES[list];
-                    let name = if list == 0 { renamed(line) } else { line };
-                    let id = registry.id(name);
+                    let mut name = line.to_owned();
+                    match list {
+                        0 => datafix::upgrade_block_name(i64::from(data_version), &mut name),
+                        1 => datafix::upgrade_fluid_name(i64::from(data_version), &mut name),
+                        _ => {}
+                    }
+                    let id = registry.id(&name);
                     if id.is_none() {
                         remap.lost.push(format!("{kind} {line}"));
                     }
@@ -207,30 +204,31 @@ impl IdRemap {
     }
 }
 
-/// The current block state of a stored `name[key=value,…]` and whether it is the same state;
-/// `None` if the block is gone.
-fn map_state(line: &str) -> (Option<u16>, bool) {
+/// The current block state of a `name[key=value,…]` stored by `data_version` and whether it is
+/// the same state; `None` if the block is gone.
+fn map_state(data_version: u32, line: &str) -> (Option<u16>, bool) {
     let (name, properties) = match line.split_once('[') {
         Some((name, rest)) => (name, rest.strip_suffix(']').unwrap_or(rest)),
         None => (line, ""),
     };
-    let Some(block) = BlockId::by_name(renamed(name)) else {
+    let properties = properties
+        .split(',')
+        .filter(|p| !p.is_empty())
+        .map(|pair| pair.split_once('=').unwrap_or((pair, "")));
+    let (fixed, properties) =
+        datafix::upgrade_block_state(i64::from(data_version), name, properties);
+    let Some(block) = BlockId::by_name(&fixed) else {
         return (None, false);
     };
     let mut state = block.default_state();
     let mut exact = name == block.name();
-    let mut stored = 0;
-    for pair in properties.split(',').filter(|p| !p.is_empty()) {
-        stored += 1;
-        match pair
-            .split_once('=')
-            .and_then(|(key, value)| state.with(key, value))
-        {
+    for (key, value) in &properties {
+        match state.with(key, value) {
             Some(with) => state = with,
             None => exact = false,
         }
     }
-    if state.properties().count() != stored {
+    if state.properties().count() != properties.len() {
         exact = false;
     }
     (Some(state.0), exact)
@@ -342,6 +340,23 @@ pub(crate) mod tests {
         out
     }
 
+    /// The data version of 26.3 (the last before the flowing fluids were merged in 26.4).
+    pub(crate) const DATA_VERSION_26_3: u32 = 5023;
+
+    /// The current id table with the fluids of 26.3: `flowing_water` and `flowing_lava` were
+    /// fluids of their own, ids 1 and 3.
+    pub(crate) fn table_with_26_3_fluids() -> String {
+        let text = id_table_text();
+        let start = text.find("[fluids]\n").unwrap();
+        let end = text.find("[block_entity_types]").unwrap();
+        format!(
+            "{}[fluids]\nminecraft:empty\nminecraft:flowing_water\nminecraft:water\n\
+             minecraft:flowing_lava\nminecraft:lava\n{}",
+            &text[..start],
+            &text[end..]
+        )
+    }
+
     /// The current state of an old one of [`older_table`].
     pub(crate) fn upgraded_state(removed: usize, old: u16) -> u16 {
         match usize::from(old) {
@@ -353,7 +368,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_current_table_maps_to_itself() {
-        let remap = IdRemap::parse(1, &id_table_text()).unwrap();
+        let remap = IdRemap::parse(DATA_VERSION.cast_unsigned() - 1, &id_table_text()).unwrap();
         assert!((0..STATE_COUNT as u16).all(|id| remap.state(id) == Some(id)));
         assert!((0..BLOCK.len() as u16).all(|id| remap.block(id) == Some(id)));
         assert!((0..FLUID.len() as u16).all(|id| remap.fluid(id) == Some(id)));
@@ -367,7 +382,11 @@ pub(crate) mod tests {
     #[test]
     fn shifted_and_removed_ids_are_mapped() {
         let removed = 10;
-        let remap = IdRemap::parse(1, &older_table(removed, true)).unwrap();
+        let remap = IdRemap::parse(
+            DATA_VERSION.cast_unsigned() - 1,
+            &older_table(removed, true),
+        )
+        .unwrap();
         for old in 0..STATE_COUNT as u16 {
             assert_eq!(
                 remap.state(old),
@@ -396,15 +415,39 @@ pub(crate) mod tests {
     fn states_keep_the_properties_the_block_still_has() {
         let block = BlockId::by_name("minecraft:oak_log").unwrap();
         let x = block.default_state().with("axis", "x").unwrap();
-        assert_eq!(map_state("minecraft:oak_log[axis=x]"), (Some(x.0), true));
         assert_eq!(
-            map_state("minecraft:oak_log[axis=x,burnt=true]"),
+            map_state(DATA_VERSION.cast_unsigned(), "minecraft:oak_log[axis=x]"),
+            (Some(x.0), true)
+        );
+        assert_eq!(
+            map_state(
+                DATA_VERSION.cast_unsigned(),
+                "minecraft:oak_log[axis=x,burnt=true]"
+            ),
             (Some(x.0), false)
         );
         assert_eq!(
-            map_state("minecraft:oak_log"),
+            map_state(DATA_VERSION.cast_unsigned(), "minecraft:oak_log"),
             (Some(block.default_state().0), false)
         );
-        assert_eq!(map_state("minecraft:no_such_block[a=b]"), (None, false));
+        assert_eq!(
+            map_state(DATA_VERSION.cast_unsigned(), "minecraft:no_such_block[a=b]"),
+            (None, false)
+        );
+    }
+
+    /// 26.4 merged the flowing fluids into their fluid; ids of an older table map like
+    /// Vanilla's `FluidRenameFix`, so no fluid and none of its ticks are lost.
+    #[test]
+    fn flowing_fluids_of_26_3_map_to_their_fluid() {
+        let remap = IdRemap::parse(DATA_VERSION_26_3, &table_with_26_3_fluids()).unwrap();
+        let [empty, water, lava] =
+            ["minecraft:empty", "minecraft:water", "minecraft:lava"].map(|name| FLUID.id(name));
+        assert_eq!(
+            (0..5).map(|old| remap.fluid(old)).collect::<Vec<_>>(),
+            [empty, water, water, lava, lava]
+        );
+        assert_eq!(remap.lost, [] as [std::string::String; 0]);
+        assert_eq!((remap.changed_states, remap.air_states), (0, 0));
     }
 }
