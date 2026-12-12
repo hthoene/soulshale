@@ -8,6 +8,7 @@
     reason = "Vanilla's numeric casts: `as` truncates, saturates and rounds like Java's primitive conversions"
 )]
 
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -36,6 +37,8 @@ struct Dimension {
     /// The folder of an extra world (relative to the server folder); `None` for the
     /// dimensions of the default world.
     folder: Option<String>,
+    /// The folder of its chunks (`region/`, `entities/`, `poi/`, `data/`), once it was built.
+    dir: OnceLock<PathBuf>,
     loaded: AtomicBool,
     /// How often the world was unloaded (plugins' world handles).
     generation: AtomicU32,
@@ -194,6 +197,7 @@ impl Dimensions {
             default_clock,
             seed: AtomicI64::new(seed),
             folder: folder.map(str::to_owned),
+            dir: OnceLock::new(),
             loaded: AtomicBool::new(folder.is_none()),
             generation: AtomicU32::new(0),
             view_distance: AtomicU8::new(0),
@@ -309,6 +313,22 @@ impl Dimensions {
     /// The folder of an extra world; `None` for the default world's dimensions.
     pub fn folder(&self, world: WorldId) -> Option<&str> {
         self.get(world).and_then(|d| d.folder.as_deref())
+    }
+
+    /// The folder of the world's chunks (`region/`, `entities/`, `poi/`, `data/`); `None`
+    /// before it was first built.
+    pub fn dir(&self, world: WorldId) -> Option<&Path> {
+        self.get(world)
+            .and_then(|d| d.dir.get())
+            .map(PathBuf::as_path)
+    }
+
+    /// Records the folder of the world's chunks when it is built. A world that loads again
+    /// has the same folder ([`Self::register`] refuses another one).
+    pub(crate) fn set_dir(&self, world: WorldId, dir: &Path) {
+        if let Some(d) = self.get(world) {
+            let _ = d.dir.set(dir.to_owned());
+        }
     }
 
     /// The environment of an extra world (Bukkit portals and respawns go by it); `None` for
