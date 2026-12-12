@@ -361,7 +361,7 @@ impl Trace {
                 .and_then(Value::as_array)
                 .map_or(Some(Vec::new()), |a| {
                     a.iter()
-                        .map(|e| e.as_str().map(str::to_owned))
+                        .map(|e| e.as_str().map(|e| canonical_feedback(e.to_owned())))
                         .collect::<Option<Vec<_>>>()
                 })
                 .ok_or("feedback lines are strings")?,
@@ -926,6 +926,56 @@ fn feedback_diff(t: u32, expected: &[String], actual: &[String], out: &mut Vec<S
             ));
             return;
         }
+    }
+}
+
+/// A feedback line with the component patches of its item hovers (`show_item`) in key order,
+/// on both sides: Vanilla writes a patch in the order its components were set and enchantments
+/// in hash order (`ItemEnchantments` is an `Object2IntOpenHashMap` of identity-hashed holders,
+/// another order each run); neither reaches players. Other lines stay as they are.
+pub fn canonical_feedback(line: String) -> String {
+    let Some(json) = line.strip_prefix("msg ") else {
+        return line;
+    };
+    if !json.contains("\"show_item\"") {
+        return line;
+    }
+    let Ok(mut value) = serde_json::from_str::<Value>(json) else {
+        return line;
+    };
+    sort_item_components(&mut value);
+    format!("msg {value}")
+}
+
+/// Sorts the keys of every `show_item` hover's `components` in `value`.
+fn sort_item_components(value: &mut Value) {
+    match value {
+        Value::Object(o) => {
+            if o.get("action").and_then(Value::as_str) == Some("show_item")
+                && let Some(c) = o.get_mut("components")
+            {
+                sort_keys(c);
+            }
+            for (_, v) in o.iter_mut() {
+                sort_item_components(v);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(sort_item_components),
+        _ => {}
+    }
+}
+
+/// Sorts the keys of every object in `value`.
+fn sort_keys(value: &mut Value) {
+    match value {
+        Value::Object(o) => {
+            o.sort_keys();
+            for (_, v) in o.iter_mut() {
+                sort_keys(v);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(sort_keys),
+        _ => {}
     }
 }
 

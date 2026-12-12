@@ -136,6 +136,29 @@ impl GameData {
             .map_or(0, |(_, level)| level)
     }
 
+    /// `EnchantmentHelper.getEnchantmentLevel(enchantment, entity)`: the highest level of the
+    /// enchantment `name` on the `equipment` of an entity ([`crate::mob::attack::equipment`]) in
+    /// the slots it works in (Looting of a killer, whatever entity it is).
+    pub fn equipment_enchantment_level(
+        &self,
+        equipment: &[(item::EquipmentSlot, ItemStack)],
+        name: &str,
+    ) -> i32 {
+        let Some(info) = self
+            .enchantments
+            .get(name)
+            .and_then(|&id| self.enchanting.get(id))
+        else {
+            return 0;
+        };
+        equipment
+            .iter()
+            .filter(|(slot, _)| info.matches_slot(*slot))
+            .map(|(_, stack)| self.enchantment_level(stack, name))
+            .max()
+            .unwrap_or(0)
+    }
+
     /// `EnchantmentHelper.has(stack, PREVENT_ARMOR_CHANGE)` (Curse of Binding).
     pub fn prevents_armor_change(&self, stack: &ItemStack) -> bool {
         self.enchants.of(stack).any(|(e, _)| e.prevent_armor_change)

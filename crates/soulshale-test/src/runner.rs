@@ -113,7 +113,10 @@ pub fn stream(
             tick,
         )?;
         if scenario.world.feedback {
-            frame.feedback = feedback;
+            frame.feedback = feedback
+                .into_iter()
+                .map(crate::trace::canonical_feedback)
+                .collect();
         }
         last.clone_from(&frame.blocks);
         if !sink(&trace, frame)? {

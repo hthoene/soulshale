@@ -51,6 +51,23 @@ pub fn new_entity_seed() -> i64 {
     })
 }
 
+/// The seeds of `count` entities that an entity's constructor creates right after it took its
+/// own (the dragon's parts): drawn like [`new_entity_seed`], but the entity's seed stays the
+/// one its UUID comes from ([`parity_uuid`]).
+pub fn new_inner_entity_seeds(count: usize) {
+    with_seeds(|seeds| {
+        if let Some(s) = &mut seeds.stream {
+            for _ in 0..count {
+                s.next_long();
+            }
+        } else {
+            for _ in 0..count {
+                seeds.unique.next_long();
+            }
+        }
+    });
+}
+
 /// Mixed into a stream seed for the entity's UUID, so the UUID's random is not the entity's.
 const UUID_SALT: i64 = 0x5555_5555_5555_5555;
 

@@ -708,6 +708,9 @@ fn summon_one(
         // holds every attribute the kind writes, which would all count as given and go out
         // with the mob's pairing.
         loaded.remove("attributes");
+        // `Bat.readAdditionalSaveData` reads a missing `BatFlags` as 0: a summoned bat flies
+        // unless the given data says it rests, though its constructor made it rest.
+        loaded.remove("BatFlags");
         super::data_cmd::merge_compound(&mut loaded, nbt);
         loaded.remove("Pos");
         data::apply_entity_nbt(&mut env.level.entities, id, &loaded)?;
@@ -716,7 +719,8 @@ fn summon_one(
     if soulshale_game::mob::kinds::Kind::by_name(id)
         .is_some_and(|k| k.family() == soulshale_game::mob::Family::Decor)
     {
-        return summon_decor(env, kind, uuid, pos, nbt, reason);
+        let given_uuid = matches!(nbt.get("UUID"), Some(Tag::IntArray(i)) if i.len() == 4);
+        return summon_decor(env, kind, given_uuid.then_some(uuid), pos, nbt, reason);
     }
     if kind == ids::LIGHTNING_BOLT {
         if !soulshale_game::lightning::may_strike(
@@ -749,11 +753,12 @@ fn summon_one(
     summon_plain(env, kind, uuid, pos, nbt, fresh_seed, reason)
 }
 
-/// [`summon_one`] of an armor stand or mannequin.
+/// [`summon_one`] of an armor stand or mannequin; `uuid` is the given one, else the entity
+/// draws its own.
 fn summon_decor(
     env: &mut Env<'_>,
     kind: EntityTypeId,
-    uuid: u128,
+    uuid: Option<u128>,
     pos: Vec3,
     nbt: &soulshale_nbt::Compound,
     reason: u32,
@@ -770,9 +775,12 @@ fn summon_decor(
             Tag::Double(pos.z),
         ]),
     );
+    // The constructor takes the entity's seed, then its UUID from it (`createInsecureUUID`);
+    // the load replaces a given one.
+    let seed = soulshale_game::mob::new_entity_seed();
+    let uuid = uuid.unwrap_or_else(soulshale_game::mob::new_uuid);
     full.insert("UUID", soulshale_game::mob::nbt::uuid_tag(uuid));
-    let loaded = soulshale_game::mob::nbt::load_mob(&full, soulshale_game::mob::new_entity_seed())
-        .ok_or_else(failed)?;
+    let loaded = soulshale_game::mob::nbt::load_mob(&full, seed).ok_or_else(failed)?;
     let network_ids = Arc::clone(env.level.network_ids_arc());
     let id = soulshale_game::mob::spawn(
         &mut env.level.entities,
