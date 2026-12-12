@@ -323,9 +323,6 @@ impl Default for Sent {
 /// The survival state of a player.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Survival {
-    /// The player's own random (`Entity.random`) as the state of its legacy LCG
-    /// (`LegacyRandom::from_state`); thrown items draw from it.
-    pub own_random: i64,
     /// `DATA_HEALTH_ID`.
     pub health: f32,
     /// `DATA_PLAYER_ABSORPTION_ID`.

@@ -531,8 +531,10 @@ fn sprint_particle(
 ) {
     let flags = entity.as_ref().flags();
     let fluids = player.survival.fluids;
+    // `isCrouching` is the pose: a sneak key pressed this tick changes it only at the end of
+    // the tick (`updatePlayerPose`), after the particle.
     if !flags.contains(EntityFlags::SPRINTING)
-        || flags.contains(EntityFlags::CROUCHING)
+        || entity.as_ref().pose() == Pose::Crouching
         || fluids.in_water()
         || fluids.in_lava()
         || spectator

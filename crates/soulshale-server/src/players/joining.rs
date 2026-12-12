@@ -794,7 +794,7 @@ fn handle_drops(
                 &player.inventory,
                 &actor,
                 std::mem::take(&mut drop.stack),
-                &mut player.survival.own_random,
+                &mut player.survival.random,
             ) {
                 Ok(()) => {
                     player.stats.award(Stat::of(StatType::Dropped, item), count);
@@ -827,7 +827,7 @@ fn handle_drops(
                 .award(Stat::of(StatType::Dropped, item), drop.stack.count);
             player.stats.award(custom::DROP, 1);
         }
-        throw_item(level, &actor, drop, &mut player.survival.own_random);
+        throw_item(level, &actor, drop, &mut player.survival.random);
     }
 }
 

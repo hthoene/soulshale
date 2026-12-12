@@ -10,7 +10,7 @@ use soulshale_game::player::chat::ChatSettings;
 use soulshale_game::player::connection::PlayerState;
 use soulshale_game::player::movement::Body;
 use soulshale_game::survival::player::{self as survival_player};
-use soulshale_world::entity::{EntityFlags, EntityId, EntityMut, EntityRef, Pose, Rotation};
+use soulshale_world::entity::{EntityFlags, EntityId, EntityMut, EntityRef, Rotation};
 use std::sync::Arc;
 
 /// The packet-level players: their packets go through the real handlers
@@ -219,7 +219,7 @@ impl GameWorld {
                         &mut world,
                         &player.connection.drop_actor(&actor, i),
                         drop,
-                        &mut player.survival.own_random,
+                        &mut player.survival.random,
                     );
                 }
                 handled
@@ -586,17 +586,8 @@ fn apply_client_state(
     entity.set_flags(EntityFlags::ON_GROUND, body.on_ground);
     entity.set_flags(EntityFlags::SPRINTING, state.sprinting);
     player.survival.flying = state.flying;
-    if state.shift_key_down != before.shift_key_down || state.flying != before.flying {
+    if state.shift_key_down != before.shift_key_down {
+        // `setShiftKeyDown`; the pose follows in the player's tick (`updatePlayerPose`).
         entity.set_flags(EntityFlags::CROUCHING, state.shift_key_down);
-        let pose = if state.shift_key_down && !state.flying {
-            Pose::Crouching
-        } else {
-            Pose::Standing
-        };
-        entity.set_pose(pose);
-        entity.set_dims(soulshale_game::player::scaled_dimensions(
-            pose,
-            soulshale_game::effect::attribute_map::scale_of(&player.survival.effects.modifiers),
-        ));
     }
 }
