@@ -3,6 +3,37 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## 0.1.0-beta.28
+
+### Fixes
+
+- Windows: the server no longer stops without a report when a plugin creates worlds, such as
+  PlotSquared's plot world setup.
+- Mob AI and physics match Vanilla in 25 more cases, among them ghast fireballs, frogs, shulkers,
+  dolphins, allays, vexes, the ender dragon, the wither and items pushed by pistons into cobwebs.
+- Players and experience orbs standing at block edges use the block they stand on like Vanilla, for
+  friction, step sounds, fall damage and sprint particles.
+- Chat from a hidden sender is sent as disguised chat, and recipe unlocks on pickup, effect data and
+  hand drops reach clients like on Vanilla.
+- End crystal explosions started outside the entity tick run as in Vanilla.
+
+### Plugins
+
+- Open Bukkit Layer 0.1.34: LuckPerms stays enabled next to plugins such as PlotSquared, and entity
+  location and velocity lookups are faster.
+- Plugin code no longer runs while the server holds an internal lock, so plugins that call back
+  into the server from disable or from structure generation cannot deadlock it.
+- Plugin block writes without physics no longer run placement logic, and plugins can save an online
+  player's data.
+
+### Performance
+
+- Entities tick in ordered lanes on several cores, with tick links and points of interest kept in the
+  right lane.
+- Chunk packets are recompressed only while the compute pool is idle, world generation reuses its
+  work buffers, and light updates after block changes keep finished results.
+- The paper profile updates the locator bar every 5 ticks.
+
 ## 0.1.0-beta.27
 
 ### Fixes
