@@ -37,11 +37,13 @@ use serde_json::{Value, json};
 
 use crate::Result;
 pub(crate) use load::{load_sample, load_window};
+pub(crate) use lock::{LOCK_HELD, Lock};
 use target_run::{prepare_and_ramp, run_settings, stop_target};
 
 mod bots;
 mod charts;
 mod load;
+mod lock;
 mod mspt;
 mod target_run;
 #[allow(
@@ -662,47 +664,6 @@ fn deploy_or_restart(target: Target, o: &Options, host: &str, bin_dir: &Path) ->
     wait_for_port(host, target.port(), Duration::from_secs(180))
 }
 
-/// The test server's benchmark lock: `xtask loadtest` and `xtask bench` restart the benchmark
-/// instances (30900, 30901), so only one run may use them at a time. Held while this lives.
-pub(crate) struct Lock(Child);
-
-impl Lock {
-    /// Waits for the lock; `owner` is shown to runs that wait for it.
-    pub(crate) fn take(host: &str, owner: &str) -> Result<Self> {
-        Self::take_with(host, "soulshale-bench lock", owner)
-    }
-
-    /// Waits for a lock of the same protocol taken by the remote command `lock` (for example
-    /// `soulshale-lock` on soulshale-test2).
-    pub(crate) fn take_with(host: &str, lock: &str, owner: &str) -> Result<Self> {
-        let mut child = Command::new("ssh")
-            .args([host, &format!("{lock} '{}'", owner.replace('\'', ""))])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("ssh: {e}"))?;
-        let out = child.stdout.take().ok_or("no ssh output")?;
-        for line in BufReader::new(out).lines().map_while(std::io::Result::ok) {
-            if let Some(holder) = line.strip_prefix("busy") {
-                println!("waiting for the lock on {host} (held by{holder})");
-            } else if line == "locked" {
-                return Ok(Self(child));
-            }
-        }
-        let _ = child.kill();
-        let _ = child.wait();
-        Err(format!("cannot take the lock on {host}"))
-    }
-}
-
-impl Drop for Lock {
-    fn drop(&mut self) {
-        drop(self.0.stdin.take());
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
 /// The server monitor and the load bots of one run against a started server.
 pub(crate) struct Session {
     pub(crate) target: Target,
@@ -902,7 +863,8 @@ pub(crate) fn ramp(o: &Options, session: &mut Session) -> Result<Vec<Value>> {
 fn command_latency(host: &str, target: Target) -> Value {
     let regex = match target {
         Target::Paper | Target::Vanilla | Target::Folia => "-",
-        Target::Soulshale => "commands.tick.status|commands.tick.query",
+        // The translation key, or its English text when the server has the language data.
+        Target::Soulshale => "commands.tick.status|commands.tick.query|Target tick rate: ",
         Target::Velocity | Target::SoulshaleProxy => return Value::Null,
     };
     let timeout = COMMAND_TIMEOUT_S.to_string();
