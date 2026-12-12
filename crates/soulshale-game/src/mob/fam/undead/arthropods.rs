@@ -480,8 +480,11 @@ pub fn goal_start(t: &mut Tick<'_, '_>, g: &mut Goal) {
 }
 
 pub fn goal_stop(t: &mut Tick<'_, '_>, g: &mut Goal) {
-    if let Goal::SpiderTarget(c) = g {
-        common::stop(t, c);
+    match g {
+        Goal::SpiderTarget(c) => common::stop(t, c),
+        // `RandomStrollGoal.stop`.
+        Goal::SilverfishMergeWithStone { .. } => t.nav().stop(),
+        _ => {}
     }
 }
 

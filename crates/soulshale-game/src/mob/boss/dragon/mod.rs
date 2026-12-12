@@ -708,12 +708,19 @@ fn check_walls(t: &mut Tick<'_, '_>, b: Aabb, removed: &mut Vec<BlockPos>) -> bo
                     continue;
                 }
                 if griefing && !tags.dragon_immune.contains(state) {
-                    // `removeBlock(pos, false)`: the block becomes the fluid it holds.
+                    // `removeBlock(pos, false)`: the block becomes the fluid it holds; it
+                    // only counts as destroyed when that changes the block (a water source
+                    // stays water).
                     let fluid: BlockState = state.fluid_state().block_state();
-                    t.cx.actions
-                        .push(WorldAction::SetBlock(pos, fluid, crate::level::update::ALL));
-                    removed.push(pos);
-                    destroyed = true;
+                    if fluid != state {
+                        t.cx.actions.push(WorldAction::SetBlock(
+                            pos,
+                            fluid,
+                            crate::level::update::ALL,
+                        ));
+                        removed.push(pos);
+                        destroyed = true;
+                    }
                 } else {
                     hit_wall = true;
                 }

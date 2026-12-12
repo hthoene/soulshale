@@ -22,6 +22,7 @@ use crate::mob::{Attrs, MobData, Tick, combat, equipment, is_lava};
 pub(super) fn register_goals(m: &mut MobData) {
     // `canStandOnFluid(lava)` and `StriderPathNavigation`.
     m.nav.stands_on_lava = true;
+    m.nav.variant = crate::mob::nav::NavVariant::Strider;
     let g = &mut m.goals;
     g.add(1, MobGoal::panic(1.65));
     g.add(2, MobGoal::breed(1.0));

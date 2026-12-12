@@ -614,7 +614,8 @@ impl FamilyHooks for Hooks {
     fn travel(t: &mut Tick<'_, '_>, input: Vec3) -> bool {
         match t.mob_ref().kind {
             Kind::Ghast => {
-                travel_flying(t, input, 0.02);
+                // `travelFlying(input, 0.02F)`.
+                super::super::living::travel_flying(t, input, 0.02, 0.02);
                 true
             }
             Kind::Vex => {
@@ -1123,26 +1124,6 @@ impl FamilyHooks for Hooks {
             _ => {}
         }
     }
-}
-
-/// `LivingEntity.travelFlying(input, speed)`: flight without gravity, slowed in fluids.
-pub fn travel_flying(t: &mut Tick<'_, '_>, input: Vec3, speed: f32) {
-    let fluids = t.mob_ref().fluids;
-    let (s, scale) = if fluids.in_water() {
-        (0.02, f64::from(0.8_f32))
-    } else if fluids.in_lava() {
-        (0.02, 0.5)
-    } else {
-        (speed, f64::from(0.91_f32))
-    };
-    super::super::living::move_relative(t, s, input);
-    let v = t.velocity();
-    super::super::living::move_self(t, v);
-    if !t.exists() {
-        return;
-    }
-    let v = t.velocity();
-    t.set_velocity(v * scale);
 }
 
 /// Common goal constructors of the family.

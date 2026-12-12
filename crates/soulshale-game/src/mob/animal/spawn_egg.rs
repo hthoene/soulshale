@@ -443,9 +443,7 @@ pub fn spawn_from_item(
         return Some(id);
     };
     let volume = super::super::fam::mob_sound_volume(m);
-    let a = m.random.next_float();
-    let b = m.random.next_float();
-    let pitch = (a - b) * 0.2 + if m.baby { 1.5 } else { 1.0 };
+    let pitch = crate::mob::combat::voice_pitch(m);
     if !m.silent {
         let source = m.sound_source() as u8;
         let sound = soulshale_data::registry::SOUND_EVENT.id(sound).unwrap_or(0);
@@ -467,9 +465,7 @@ fn play_ambient_sound(ents: &mut Entities, env: &mut Env<'_>, id: EntityId) {
         return;
     };
     let volume = super::super::fam::mob_sound_volume(m);
-    let a = m.random.next_float();
-    let b = m.random.next_float();
-    let pitch = (a - b) * 0.2 + if m.baby { 1.5 } else { 1.0 };
+    let pitch = crate::mob::combat::voice_pitch(m);
     if m.silent {
         return;
     }

@@ -714,7 +714,7 @@ fn hurt_mob_inner(
     if let Some((rot, height)) = view
         && let Some(m) = ents.mob_mut(target).filter(|m| !m.effects.is_empty())
     {
-        let look = crate::effect::living::view_vector(rot.x_rot, rot.y_rot);
+        let look = crate::effect::living::view_vector(rot.x_rot, rot.y_head_rot);
         let fx = std::mem::take(&mut m.effects);
         crate::effect::living::on_hurt(&fx, &mut m.random, env.random, pos, height, look, env.out);
         m.effects = fx;
@@ -1138,6 +1138,27 @@ fn angers(
         }))
 }
 
+/// `getVoicePitch`: two draws around 1 (1.5 for babies, 2 for baby zombie villagers), the
+/// bat's a little lower; the happy ghast's is constant (no draws).
+pub fn voice_pitch(m: &mut super::MobData) -> f32 {
+    if m.kind == Kind::HappyGhast {
+        return 1.0;
+    }
+    let a = m.random.next_float();
+    let b = m.random.next_float();
+    let base = match (m.baby, m.kind) {
+        (true, Kind::ZombieVillager) => 2.0,
+        (true, _) => 1.5,
+        (false, _) => 1.0,
+    };
+    let pitch = (a - b) * 0.2 + base;
+    if m.kind == Kind::Bat {
+        pitch * 0.95
+    } else {
+        pitch
+    }
+}
+
 /// Plays a mob's sound at its position with its volume and voice pitch (`makeSound`).
 pub fn mob_sound(ents: &mut Entities, env: &mut Env<'_>, id: EntityId, sound: &str) {
     let Some(pos) = ents.store.get(id).map(|e| e.pos()) else {
@@ -1147,23 +1168,7 @@ pub fn mob_sound(ents: &mut Entities, env: &mut Env<'_>, id: EntityId, sound: &s
         return;
     };
     let volume = super::fam::mob_sound_volume(m);
-    // `getVoicePitch`: the happy ghast's is constant (no draws), the bat's a little lower.
-    let pitch = if m.kind == Kind::HappyGhast {
-        1.0
-    } else {
-        let a = m.random.next_float();
-        let b = m.random.next_float();
-        let pitch = if m.baby {
-            (a - b) * 0.2 + 1.5
-        } else {
-            (a - b) * 0.2 + 1.0
-        };
-        if m.kind == Kind::Bat {
-            pitch * 0.95
-        } else {
-            pitch
-        }
-    };
+    let pitch = voice_pitch(m);
     // `playSound` checks `isSilent` after the pitch is drawn.
     if m.silent {
         return;

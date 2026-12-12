@@ -302,10 +302,8 @@ fn update_drinking(t: &mut Tick<'_, '_>) {
 
 /// `Consumable.emitParticlesAndSounds` of a drink: half volume, pitch 0.9 to 1.
 fn drink_sound(t: &mut Tick<'_, '_>, held: &ItemStack) {
-    let m = t.mob();
-    let _eat_volume = m.random.next_boolean();
-    let _eat_pitch = m.random.next_float() - m.random.next_float();
-    let pitch = m.random.next_float() * 0.1 + 0.9;
+    // `Consumable.emitParticlesAndSounds` of a drink: `Mth.randomBetween(random, 0.9F, 1.0F)`.
+    let pitch = t.mob().random.next_float() * (1.0_f32 - 0.9) + 0.9;
     let sound = if held.item == soulshale_data::item::ids::MILK_BUCKET.0 {
         "minecraft:entity.wandering_trader.drink_milk"
     } else {

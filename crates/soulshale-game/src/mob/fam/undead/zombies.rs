@@ -738,7 +738,7 @@ fn piglin_server_ai_step(t: &mut Tick<'_, '_>) {
             z.first_anger_sound_in -= 1;
             if z.first_anger_sound_in == 0 {
                 let volume = 2.0;
-                let pitch = voice_pitch(t) * 1.8;
+                let pitch = crate::mob::combat::voice_pitch(t.mob()) * 1.8;
                 sound(t, "minecraft:entity.zombified_piglin.angry", volume, pitch);
             }
         }
@@ -760,18 +760,6 @@ fn piglin_server_ai_step(t: &mut Tick<'_, '_>) {
             let next = t.mob().random.next_int_between_inclusive(80, 120);
             zs_mut(t.mob()).next_alert = next;
         }
-    }
-}
-
-/// `getVoicePitch`.
-fn voice_pitch(t: &mut Tick<'_, '_>) -> f32 {
-    let baby = t.mob_ref().baby;
-    let r = &mut t.mob().random;
-    let (a, b) = (r.next_float(), r.next_float());
-    if baby {
-        (a - b) * 0.2 + 1.5
-    } else {
-        (a - b) * 0.2 + 1.0
     }
 }
 

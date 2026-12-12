@@ -1126,6 +1126,13 @@ pub fn goal_tick(t: &mut Tick<'_, '_>, g: &mut FamGoal) {
 /// (`makeBrain(packed)`): sensors with new random delays from the mob's random, every
 /// behaviour stopped, only the saved memories.
 pub fn reload_brain(m: &mut MobData, tag: &Compound) {
+    // An adult happy ghast keeps the brain its constructor made without using it: the load
+    // still makes it anew (its sensors draw their start delays).
+    if m.kind == Kind::HappyGhast && !m.baby && tag.get("Brain").is_some() {
+        mount::ai::happy_ghast_brain(m);
+        m.brain = None;
+        return;
+    }
     if m.brain.is_none() || tag.get("Brain").is_none() {
         return;
     }

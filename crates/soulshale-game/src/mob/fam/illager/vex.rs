@@ -63,21 +63,12 @@ pub fn after_tick(t: &mut Tick<'_, '_>) {
     }
 }
 
-/// `travelInAir` with `noPhysics`: flies through blocks; the gravity only counts in its first
-/// tick (no gravity afterwards).
+/// `LivingEntity.travel` of a vex: `noPhysics` (see [`living::move_self`]) never puts it on
+/// the ground, so it flies through blocks with the air's or the fluid's drag; the gravity only
+/// counts in its first tick (no gravity afterwards).
 pub fn travel(t: &mut Tick<'_, '_>, input: Vec3) {
-    living::move_relative(t, 0.02, input);
-    let v = t.velocity();
-    let p = t.pos();
-    t.core_mut().set_pos(p + v);
     t.core_mut().set_flags(EntityFlags::ON_GROUND, false);
-    let v = t.velocity();
-    let y = v.y - living::gravity(t);
-    t.set_velocity(Vec3::new(
-        v.x * f64::from(0.91_f32),
-        y * f64::from(0.98_f32),
-        v.z * f64::from(0.91_f32),
-    ));
+    living::base_travel(t, input);
 }
 
 /// `VexMoveControl.tick`.

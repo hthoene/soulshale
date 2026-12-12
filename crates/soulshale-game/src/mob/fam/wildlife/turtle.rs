@@ -20,6 +20,11 @@ use crate::mob::{Environment, MobData, Tick, WorldAction, is_water, nav, randomp
 use crate::survival::damage::tag;
 use crate::survival::rules::Rule;
 
+/// `turtle.travelPos != null` (`TurtlePathNavigation.isStableDestination`).
+pub(crate) fn travelling(m: &MobData) -> bool {
+    st(m).travel_pos.is_some()
+}
+
 fn fam(g: Goal) -> MobGoal {
     MobGoal::Fam(FamGoal::Wildlife(g))
 }
@@ -377,6 +382,8 @@ pub(super) fn stop(t: &mut Tick<'_, '_>, g: &mut Goal) {
     match g {
         Goal::TurtleGoHome { .. } => st_mut(t.mob()).going_home = false,
         Goal::TurtleTravel { .. } => st_mut(t.mob()).travel_pos = None,
+        // `RandomStrollGoal.stop`.
+        Goal::TurtleStroll { .. } => t.nav().stop(),
         Goal::TurtleBreed {
             partner, love_time, ..
         } => {

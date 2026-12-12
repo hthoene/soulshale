@@ -700,20 +700,16 @@ fn swim_pos(t: &mut Tick<'_, '_>) -> Option<Vec3> {
     let mut target = None;
     for (h, v) in TIERS {
         target = match fallback {
-            None => swimmable_pos(t, h, v),
+            None => randompos::swimmable_pos(t, h, v),
             Some(f) => {
+                // `position().add(position().vectorTo(fallback).normalize().multiply(h, v, h))`.
                 let p = t.pos();
-                let d = Vec3::new(f.x - p.x, f.y - p.y, f.z - p.z);
-                let len = d.length();
-                if len < 1.0e-4 {
-                    Some(p)
-                } else {
-                    Some(Vec3::new(
-                        p.x + d.x / len * f64::from(h),
-                        p.y + d.y / len * f64::from(v),
-                        p.z + d.z / len * f64::from(h),
-                    ))
-                }
+                let n = (f - p).normalize();
+                Some(Vec3::new(
+                    p.x + n.x * f64::from(h),
+                    p.y + n.y * f64::from(v),
+                    p.z + n.z * f64::from(h),
+                ))
             }
         };
         let restrict = randompos::mob_restricted(t, f64::from(h));
@@ -729,20 +725,4 @@ fn swim_pos(t: &mut Tick<'_, '_>) -> Option<Vec3> {
         fallback = target;
     }
     target
-}
-
-/// `BehaviorUtils.getRandomSwimmablePos`.
-fn swimmable_pos(t: &mut Tick<'_, '_>, h: i32, v: i32) -> Option<Vec3> {
-    let mut p = randompos::default_pos(t, h, v);
-    let mut count = 0;
-    while let Some(tp) = p {
-        let state = t.level.block(BlockPos::containing(tp.x, tp.y, tp.z));
-        let swimmable = crate::mob::is_water(state) && state.collision_shape().is_empty();
-        if swimmable || count >= 10 {
-            break;
-        }
-        count += 1;
-        p = randompos::default_pos(t, h, v);
-    }
-    p
 }

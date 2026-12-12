@@ -141,8 +141,8 @@ pub fn after_tick(t: &mut Tick<'_, '_>) {
     }
 }
 
-/// A kind whose `aiStep` replaces `LivingEntity.aiStep` entirely (the ender dragon): runs it
-/// and returns `true`.
+/// The boss's `aiStep` before `LivingEntity.aiStep`: the ender dragon's replaces it entirely
+/// (returns `true`), the wither's runs before `super.aiStep()`.
 pub fn ai_step_override(t: &mut Tick<'_, '_>) -> bool {
     match t.mob_ref().kind {
         Kind::EnderDragon => {
@@ -150,7 +150,6 @@ pub fn ai_step_override(t: &mut Tick<'_, '_>) -> bool {
             true
         }
         Kind::Wither => {
-            // `WitherBoss.aiStep` before `super.aiStep()`.
             wither::ai_step_before(t);
             false
         }

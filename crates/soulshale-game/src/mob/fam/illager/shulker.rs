@@ -14,7 +14,7 @@ use super::super::super::common::{self, CommonGoal};
 use super::super::super::goals::{self, Goal as MobGoal};
 use super::super::super::kinds::Kind;
 use super::super::super::missile::{self, MissileData, MissileKind};
-use super::super::super::{MobData, Tick, WorldAction, combat, physics};
+use super::super::super::{MobData, Tick, WorldAction, physics};
 use super::super::Hurt;
 use super::raider::{self, Ignore};
 use super::{Gate, Goal, dirty, fam, look_at_player, st, st_mut};
@@ -439,9 +439,10 @@ pub fn look_control(t: &mut Tick<'_, '_>) {
         let dot = |a: (f32, f32, f32)| a.0 * out.0 + (a.1 * out.1 + a.2 * out.2);
         let (dr, df) = (dot(right), dot(forward));
         if dr.abs() > 1.0e-5 || df.abs() > 1.0e-5 {
-            // `(float)(Mth.atan2(-dr, df) * 180.0F / (float)Math.PI)`.
-            let y_rot_d = (soulshale_base::math::atan2(f64::from(-dr), f64::from(df)) * 180.0
-                / f64::from(std::f32::consts::PI)) as f32;
+            // `(float)(Mth.atan2(-dr, df) * Mth.RAD_TO_DEG)`: the float constant
+            // `180.0F / (float)Math.PI` widened to a double.
+            let y_rot_d = (soulshale_base::math::atan2(f64::from(-dr), f64::from(df))
+                * f64::from(180.0_f32 / std::f32::consts::PI)) as f32;
             rot.y_head_rot = rotate_towards(rot.y_head_rot, y_rot_d, look.y_max_rot_speed);
         }
         rot.x_rot = rotate_towards(rot.x_rot, 0.0, look.x_max_rot_angle);
@@ -535,7 +536,21 @@ pub fn teleport_somewhere(
             s.peek = 0;
             m.target = None;
         }
-        combat::mob_sound(ents, env, id, "minecraft:entity.shulker.teleport");
+        // `playSound(SHULKER_TELEPORT)`: volume and pitch 1, no voice pitch draws.
+        if let Some(source) = ents
+            .mob(id)
+            .filter(|m| !m.silent)
+            .map(crate::mob::MobData::sound_source)
+        {
+            crate::mob::animal::sound_at(
+                ents,
+                env,
+                id,
+                "minecraft:entity.shulker.teleport",
+                source,
+                1.0,
+            );
+        }
         if let Some(mut e) = ents.store.get_mut(id) {
             e.set_pos(Vec3::new(
                 f64::from(target.x) + 0.5,

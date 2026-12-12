@@ -93,9 +93,9 @@ pub enum LookKind {
 pub enum NavVariant {
     #[default]
     Default,
-    /// `TurtlePathNavigation`: while travelling to water (`travelPos`), only water is a
-    /// stable destination.
-    Turtle { to_water: bool },
+    /// `TurtlePathNavigation`: while the turtle travels (`travelPos`), only water is a stable
+    /// destination.
+    Turtle,
     /// `FrogPathNavigation` with `FrogNodeEvaluator(true)`.
     Frog,
     /// `StriderPathNavigation`: lava is a stable destination.
@@ -271,7 +271,9 @@ pub fn is_stable_destination(t: &Tick<'_, '_>, pos: BlockPos) -> bool {
             .level
             .block(pos)
             .has(soulshale_data::block::flags::SOLID_RENDER),
-        (NavKind::Amphibious, NavVariant::Turtle { to_water: true }) => {
+        (NavKind::Amphibious, NavVariant::Turtle)
+            if super::fam::wildlife::turtle::travelling(t.mob_ref()) =>
+        {
             t.level.block(pos).block() == soulshale_data::block::ids::WATER
         }
         (NavKind::Amphibious, _) | (NavKind::Flying, NavVariant::Bee) => {
@@ -479,6 +481,7 @@ fn create_path_limited(
         return Found::Path(None);
     }
     let mob = path_mob(t);
+    t.mob().water_malus_cleared |= matches!(mob.evaluator, Evaluator::Amphibious { .. });
     let m = t.mob_ref();
     let max_len = max_path_length
         .unwrap_or_else(|| (m.attrs.follow_range as f32).max(m.nav.required_path_length));
@@ -488,7 +491,7 @@ fn create_path_limited(
         max_path_length: max_len,
         reach_range,
         max_visited_nodes: max_nodes.min(budget),
-        malus: super::kinds::mob_malus(m),
+        malus: super::kinds::pathfinding_malus(m),
         min_y: t.level.min_y(),
     };
     if defer {

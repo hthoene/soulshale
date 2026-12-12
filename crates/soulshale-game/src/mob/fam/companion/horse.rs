@@ -216,7 +216,6 @@ pub fn register_goals(m: &mut MobData) {
             );
         }
     }
-    m.nav.can_float = true;
     let _ = Cond::NotTame;
 }
 

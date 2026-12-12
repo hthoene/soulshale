@@ -244,8 +244,18 @@ impl Tick<'_, '_> {
         })
     }
 
-    /// The light level dependent value at the mob's eyes (`getLightLevelDependentMagicValue`).
+    /// The light level dependent value at the mob's eyes (`getLightLevelDependentMagicValue`);
+    /// always 1 for blazes, vexes, magma cubes and sulfur cubes, which override it.
     pub fn light_magic_value(&self) -> f32 {
+        if matches!(
+            self.mob_ref().kind,
+            super::Kind::Blaze
+                | super::Kind::Vex
+                | super::Kind::MagmaCube
+                | super::Kind::SulfurCube
+        ) {
+            return 1.0;
+        }
         let p = self.pos();
         let pos = BlockPos::containing(p.x, self.eye_y(), p.z);
         if !self.level.is_loaded(pos) {

@@ -163,18 +163,6 @@ pub fn entity_sound_at(
     crate::survival::play_entity_sound(t.env.out, t.ents, None, t.id, sound, source, volume, pitch);
 }
 
-/// `getVoicePitch`.
-pub fn voice_pitch(m: &mut MobData) -> f32 {
-    use soulshale_base::random::RandomSource;
-    let a = m.random.next_float();
-    let b = m.random.next_float();
-    if m.baby {
-        (a - b) * 0.2 + 1.5
-    } else {
-        (a - b) * 0.2 + 1.0
-    }
-}
-
 /// `level.broadcastEntityEvent(body, event)`.
 pub fn entity_event(t: &mut Tick<'_, '_>, event: i8) {
     let id = t.id;

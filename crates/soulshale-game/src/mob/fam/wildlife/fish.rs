@@ -524,6 +524,8 @@ pub(super) fn start(t: &mut Tick<'_, '_>, g: &mut Goal) {
 
 pub(super) fn stop(t: &mut Tick<'_, '_>, g: &mut Goal) {
     match g {
+        // `RandomStrollGoal.stop`.
+        Goal::Swim { .. } => t.nav().stop(),
         Goal::FollowFlockLeader { .. } => stop_following(t),
         Goal::Puff => st_mut(t.mob()).inflate_counter = 0,
         _ => {}
