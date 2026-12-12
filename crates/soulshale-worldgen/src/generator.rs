@@ -544,6 +544,15 @@ impl TerrainGenerator {
         }
     }
 
+    /// Keeps the caches generators share across chunks (aquifer surface levels and statuses,
+    /// carver climates) at `1 / 2^shift` of their size: on a small memory limit they would
+    /// otherwise fill up to several MiB while players explore. Before the first chunk
+    /// generates.
+    pub fn shrink_caches(&mut self, shift: u32) {
+        self.surface_levels = Arc::new(SurfaceLevelCache::with_shift(shift));
+        self.carver_climates = ClimateCache::with_shift(shift);
+    }
+
     /// The parsed features and their global order.
     pub fn features(&self) -> &FeatureSet {
         &self.features

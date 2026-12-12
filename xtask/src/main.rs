@@ -38,7 +38,7 @@
 //! cargo xtask egg [--check] | egg smoke [--image <ref>]
 //! cargo xtask config-docs [--check]
 //! cargo xtask loadtest [--server soulshale|paper|folia|both] [--steps <n,...>] [--hold <s>] ...
-//! cargo xtask loadtest weak [--minutes <n>] [--binary <file>] [--rule <key>=<value>]... [--small] [--expect-view-distance <n>] [--max-owned-mib <n>]
+//! cargo xtask loadtest weak [--minutes <n>] [--binary <file>] [--rule <key>=<value>]... [--small] [--expect-view-distance <n>] [--hold-view-distance <n>] [--max-owned-mib <n>]
 //! cargo xtask bench all|<scenario>... [--servers <a,b>] [--publish] [--no-deploy] [--repeat <n>]
 //! cargo xtask bench list | report | publish <time|latest|results.json> | nightly [--no-push]
 //! cargo xtask bench gate <results.json> [--baseline <latest.json>] [--steps <done.txt>] [--present-only | --scenarios <a,b>]
@@ -418,7 +418,7 @@ pub const USAGE: &str = "usage:
   cargo xtask loadtest weak [--minutes <n>] [--binary <file>] [--release] [--cpu <n>]
                             [--memory-mib <n>] [--port <n>] [--rule <key>=<value>]...
                             [--prebuilt <dir>] [--small] [--expect-view-distance <n>]
-                            [--max-owned-mib <n>]
+                            [--hold-view-distance <n>] [--max-owned-mib <n>]
       Weak hardware under a realistic mixed load, on this machine (#270): the server from
       this checkout (or --binary) with a fresh world on one CPU (--cpu, default the first one
       allowed) and 1 GiB (systemd-run scope as root or via the soulshale-limited helper of
@@ -434,7 +434,8 @@ pub const USAGE: &str = "usage:
       it runs <dir>/soulshale (or --binary) and <dir>/loadbot, results under
       <dir>/loadtest-weak/ (a machine without the checkout). Memory gate: the run fails when
       the overworld's view distance never reached --expect-view-distance (memory pressure,
-      performance.overload.memory-percent) or the memory the server holds itself (its
+      performance.overload.memory-percent), fell below --hold-view-distance after reaching
+      it, or the memory the server holds itself (its
       cgroup's anon + shmem) went above --max-owned-mib; the smallest machines: --small --memory-mib 128
       --expect-view-distance 4. On soulshale-test2:
       cargo xtask testserver run --fetch target/loadtest-weak -- loadtest weak

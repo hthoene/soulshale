@@ -11,8 +11,9 @@
 //! the allocator return memory or not), CPU, chunk delivery to the bots and the bots' actions.
 //! Output: `target/loadtest-weak/<time>/result.json` and the server log next to it.
 //!
-//! The memory gate (`--expect-view-distance`, `--max-owned-mib`): the run fails when the
-//! overworld's view distance under memory pressure never reached the expected one, or the
+//! The memory gate (`--expect-view-distance`, `--hold-view-distance`, `--max-owned-mib`): the
+//! run fails when the overworld's view distance under memory pressure never reached the
+//! expected one, fell below the held one after reaching it, or the
 //! memory the server holds itself (its cgroup's `anon` + `shmem`, what the view distance follows)
 //! went above the bound; e.g. `--small --memory-mib 128 --expect-view-distance 4` for the
 //! smallest machines. Run it on
@@ -129,6 +130,9 @@ struct Options {
     rules: Vec<(String, String)>,
     /// The memory gate: the least view distance the overworld has to reach during the run.
     expect_view_distance: Option<u8>,
+    /// The memory gate: once the overworld's view distance reached this, it has to stay there
+    /// to the end of the run.
+    hold_view_distance: Option<u8>,
     /// The memory gate: the most MiB the server may hold itself ([`cgroup_held_kib`]).
     max_owned_mib: Option<f64>,
 }
@@ -145,6 +149,7 @@ fn parse(args: &[&str]) -> Result<Options> {
         port: 30950,
         rules: Vec::new(),
         expect_view_distance: None,
+        hold_view_distance: None,
         max_owned_mib: None,
     };
     let mut it = args.iter();
@@ -162,6 +167,9 @@ fn parse(args: &[&str]) -> Result<Options> {
             "--port" => o.port = value()?.parse().map_err(|e| bad(&e))?,
             "--expect-view-distance" => {
                 o.expect_view_distance = Some(value()?.parse().map_err(|e| bad(&e))?);
+            }
+            "--hold-view-distance" => {
+                o.hold_view_distance = Some(value()?.parse().map_err(|e| bad(&e))?);
             }
             "--max-owned-mib" => o.max_owned_mib = Some(value()?.parse().map_err(|e| bad(&e))?),
             "--rule" => {
@@ -514,6 +522,19 @@ fn memory_gate(o: &Options, result: &Value, view_distances: &[(f64, u8)]) -> Vec
             failed.push(format!(
                 "the view distance reached {reached}, expected at least {expected}"
             ));
+        }
+    }
+    if let Some(held) = o.hold_view_distance {
+        let since = view_distances.iter().position(|v| v.1 >= held);
+        let lowest = since.and_then(|i| view_distances[i..].iter().map(|v| v.1).min());
+        match lowest {
+            None if !view_distances.is_empty() => failed.push(format!(
+                "the view distance never reached {held}, expected to hold it"
+            )),
+            Some(lowest) if lowest < held => failed.push(format!(
+                "the view distance fell to {lowest} after it reached {held}, expected to hold it"
+            )),
+            _ => {}
         }
     }
     if let (Some(bound), Some(peak)) = (o.max_owned_mib, result["owned_mib"]["max"].as_f64())
