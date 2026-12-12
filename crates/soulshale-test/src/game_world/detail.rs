@@ -169,6 +169,7 @@ pub(crate) fn entity_detail(
             d.insert("inv".into(), Value::Array(inv));
             if player_rng {
                 d.insert("prng".into(), json!(p.survival.random.state()));
+                d.insert("exh".into(), bits(p.survival.food.exhaustion));
             }
             d.insert(
                 "food".into(),

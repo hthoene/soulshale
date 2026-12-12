@@ -97,7 +97,8 @@ pub fn server_step_solids(ents: &crate::entities::Entities, id: EntityId, out: &
 
 /// The `Entity.move(MoverType.SELF, deltaMovement)` of `Player.travel` for a player its client
 /// moves: how far the motion takes it past the blocks and the `solid` entity boxes in the way
-/// (after the small motion cut-off of `aiStep`), and its vertical collision.
+/// (after the small motion cut-off of `aiStep`, slowed by the `stuck` multiplier it takes),
+/// and its vertical collision.
 #[allow(
     clippy::float_cmp,
     reason = "`Entity.move` compares the asked and the collided motion exactly"
@@ -106,6 +107,7 @@ pub(super) fn server_step(
     entity: &EntityMut<'_>,
     env: &Env<'_>,
     solid: &[Aabb],
+    stuck: Option<Vec3>,
 ) -> (Vec3, VerticalCollision) {
     let v = entity.as_ref().velocity();
     let (x, z) = if v.x * v.x + v.z * v.z < 9.0e-6 {
@@ -115,6 +117,7 @@ pub(super) fn server_step(
     };
     let y = if v.y.abs() < 0.003 { 0.0 } else { v.y };
     let delta = Vec3::new(x, y, z);
+    let delta = stuck.map_or(delta, |s| delta.multiply(s.x, s.y, s.z));
     let blocks = MoveBlocks(env.blocks, env.border);
     let mut scratch = Vec::new();
     let movement = crate::mob::physics::collide_with_entities(

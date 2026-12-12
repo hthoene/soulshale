@@ -40,8 +40,9 @@
 //! - `level_rng`: frames also hold the state of the level random (always with entities).
 //!   Scenarios with random ticks set it: the random draws must match call by call.
 //! - `player_rng`: frames also hold the state of each client player's own random
-//!   (`Entity.random`: sprint particles, sounds, thrown items) as `prng`. Default `false`;
-//!   session replays set it.
+//!   (`Entity.random`: sprint particles, sounds, thrown items) as `prng`, and its food
+//!   exhaustion as `exh` (it shows a stray exhaustion source in the tick it adds, not when a
+//!   saturation point drops later). Default `false`; session replays set it.
 //! - `follow_moves`: the run fails when a client player's position in Vanilla's trace stays
 //!   off its recorded moves ([`crate::follow`]). Default `false`; session replays set it.
 //!
