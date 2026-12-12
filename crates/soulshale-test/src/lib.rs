@@ -35,6 +35,7 @@
 pub mod client_view;
 pub mod farm;
 pub mod fluid_fuzz;
+pub mod follow;
 pub mod fuzz;
 pub mod game_world;
 pub mod generate;

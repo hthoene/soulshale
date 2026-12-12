@@ -65,8 +65,9 @@
 //! them), 3 when a side did not run: a recorder JVM that does not start or dies (its last
 //! standard error lines are in the message), an input that cannot be queued, a generated
 //! scenario Vanilla rejects, a scenario that does not finish in Soulshale within
-//! [`stall::SCENARIO_LIMIT`] (the run ends there), or no scenario compared at all.
-//! `--report-divergences` never hides 3.
+//! [`stall::SCENARIO_LIMIT`] (the run ends there), a replay whose players do not follow their
+//! recorded moves in Vanilla ([`soulshale_test::follow`]; its `sessions.jsonl` result is
+//! vanilla-error), or no scenario compared at all. `--report-divergences` never hides 3.
 //!
 //! `--vanilla-cache <dir>` keeps every Vanilla trace by content
 //! ([`soulshale_test::vanilla_cache`]): a scenario recorded before with the same recorder is
@@ -359,6 +360,9 @@ enum Outcome {
     RecorderError(String),
     /// Soulshale failed where Vanilla ran.
     SoulshaleError(String),
+    /// A replayed player did not follow its recorded moves in Vanilla
+    /// ([`soulshale_test::follow`]): the replay is no longer the session.
+    Strays(String),
 }
 
 impl Outcome {
@@ -462,10 +466,12 @@ fn evaluate(
                                     expected.sort_ticks();
                                 }
                                 let mut runs = Runs::new(&args.profiles, unordered);
+                                let stray = stray(&texts[i], &expected);
                                 let expected = vec![expected];
                                 let watch = stall::watch(name, stall::SCENARIO_LIMIT, "Soulshale");
                                 let outcome = compare(&mut runs, &expected, name, &texts[i]);
                                 drop(watch);
+                                let outcome = with_stray(outcome, stray);
                                 Stats::add(&args.stats.soulshale_ms, runs.spent.as_millis() as u64);
                                 if generated && matches!(outcome, Outcome::Diverges(..)) {
                                     retry
@@ -548,6 +554,31 @@ fn evaluate(
         }
     );
     outcomes.into_iter().map(|o| o.1).collect()
+}
+
+/// Where a replayed player of the scenario `text` stops following its recorded moves in
+/// Vanilla's trace `expected`.
+fn stray(text: &str, expected: &Trace) -> Option<soulshale_test::follow::Stray> {
+    let scenario: Value = serde_json::from_str(text).ok()?;
+    soulshale_test::follow::stray(&scenario, expected)
+}
+
+/// `outcome` for a replay whose player strays: a divergence or a Soulshale failure before the
+/// stray stays, anything after it compares a session that did not happen.
+fn with_stray(outcome: Outcome, stray: Option<soulshale_test::follow::Stray>) -> Outcome {
+    let Some(stray) = stray else {
+        return outcome;
+    };
+    let before = match &outcome {
+        Outcome::Diverges(t, ..) => *t < stray.tick,
+        Outcome::SoulshaleError(_) => true,
+        _ => false,
+    };
+    if before {
+        outcome
+    } else {
+        Outcome::Strays(stray.to_string())
+    }
 }
 
 /// Vanilla recordings of a fresh site at most (#406).
@@ -981,6 +1012,7 @@ fn session_text(outcome: &Outcome, segment: &Segment, marks: Option<&String>) ->
         Outcome::SoulshaleError(e) => {
             format!("Soulshale fails: {}", e.lines().next().unwrap_or(""))
         }
+        Outcome::Strays(e) => format!("not compared, the replay strays: {e}"),
     };
     if segment.resyncs > 0 {
         result = format!(
@@ -1036,7 +1068,8 @@ fn session_line(name: &str, segment: &Segment, outcome: &Outcome, result: &str) 
     let offset = segment.start.tick;
     let (kind, tick, signature, diff) = match &outcome {
         Outcome::Same => ("equal", None, None, &[][..]),
-        Outcome::VanillaError(_) => ("vanilla-error", None, None, &[][..]),
+        // A replay that strays did not run as the session did: readers count it as failed.
+        Outcome::VanillaError(_) | Outcome::Strays(_) => ("vanilla-error", None, None, &[][..]),
         Outcome::RecorderError(_) => ("recorder-error", None, None, &[][..]),
         Outcome::Diverges(t, sig, diff) => (
             "diverges",
@@ -1099,6 +1132,10 @@ fn count_outcome(name: &str, outcome: &Outcome, tally: &mut Tally, equal: &mut V
                 "{name}: Soulshale fails: {}",
                 e.lines().next().unwrap_or("")
             );
+        }
+        Outcome::Strays(e) => {
+            tally.strays += 1;
+            println!("{name}: not compared, the replay strays: {e}");
         }
     }
 }
@@ -1338,8 +1375,8 @@ fn summary_head(
 ) -> String {
     format!(
         "# Parity fuzz{}\n\n{ran} scenarios (seeds from {}, profiles {}), {} equal, {} \
-         invalid (Vanilla rejected them), {} not recorded (recorder failed), {distinct} \
-         distinct divergences, {:.0} s.\n\n**{verdict}**\n\n",
+         invalid (Vanilla rejected them), {} not recorded (recorder failed), {} not compared \
+         (the replay strays), {distinct} distinct divergences, {:.0} s.\n\n**{verdict}**\n\n",
         if args.fluids.is_some() {
             " (fluids, #372)"
         } else {
@@ -1350,6 +1387,7 @@ fn summary_head(
         tally.same,
         tally.invalid,
         tally.recorder_errors,
+        tally.strays,
         elapsed.as_secs_f64()
     )
 }
