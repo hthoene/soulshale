@@ -658,3 +658,8 @@ path = "crates/soulshale-game/src/level/block_entity/nbt.rs"
 source = "steelmc"
 anchor = "fn direction_to_3d(direction: Direction) -> i32 {"
 reason = "vanilla-data"
+[[clone]]
+path = "crates/soulshale-plugin-host/src/api/effects.rs"
+source = "pumpkin"
+anchor = "let (a, b) = (a.as_bytes(), b.as_bytes());"
+reason = "standard"
