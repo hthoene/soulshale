@@ -52,7 +52,7 @@ mod joining;
 mod tick;
 
 /// Packets handled per player and tick; the rest waits for the next tick (SEC-16).
-const PACKETS_PER_TICK: usize = 128;
+pub(crate) const PACKETS_PER_TICK: usize = 128;
 /// Ticks between latency updates of the tab list (Vanilla's `PlayerList.tick`).
 const LATENCY_UPDATE_TICKS: u64 = 600;
 /// Fewer players are handled on one thread: working out their collisions and walks ahead

@@ -135,11 +135,19 @@ public final class ParityHooks {
   }
 
   /**
-   * Replaces the {@code activeEffects} map of a new {@code LivingEntity}: its effects in the
-   * order they were added instead of their holders' identity hash order.
+   * Replaces the {@code activeEffects} map of a new {@code LivingEntity}: its effects in
+   * registry order, as Soulshale keeps them, instead of their holders' identity hash order.
    */
+  @SuppressWarnings("unchecked")
   public static <K, V> java.util.Map<K, V> effectMap(java.util.Map<K, V> map) {
-    return new java.util.LinkedHashMap<>(map);
+    java.util.Map<K, V> sorted =
+        new java.util.TreeMap<>(
+            Comparator.comparingInt(
+                k ->
+                    BuiltInRegistries.MOB_EFFECT.getId(
+                        ((Holder<net.minecraft.world.effect.MobEffect>) k).value())));
+    sorted.putAll(map);
+    return sorted;
   }
 
   /** Starts a scenario: unique seeds from the start, no entity stream yet. */

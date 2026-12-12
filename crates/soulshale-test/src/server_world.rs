@@ -785,7 +785,10 @@ impl ServerWorld {
         if tx.try_send(soulshale_protocol::Inbound { seq: 0, packet }) {
             Ok(())
         } else {
-            Err(format!("the packet of `{name}` was dropped"))
+            Err(format!(
+                "the packet of `{name}` was dropped: more packets in one tick than the server \
+                 handles per tick"
+            ))
         }
     }
 
@@ -807,17 +810,7 @@ impl ServerWorld {
         {
             p.connection.movement.mark_client_loaded();
         }
-        let tx = self
-            .players
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, tx)| tx)
-            .ok_or("no packet queue")?;
-        if tx.try_send(soulshale_protocol::Inbound { seq: 0, packet }) {
-            Ok(())
-        } else {
-            Err(format!("the packet of `{name}` was dropped"))
-        }
+        self.push(name, packet)
     }
 }
 
@@ -1095,7 +1088,9 @@ impl ScenarioWorld for ServerWorld {
         for i in 0..self.client_players.len() {
             if !std::mem::replace(&mut self.client_players[i].1, true) {
                 let name = self.client_players[i].0.clone();
-                self.push(&name, ServerboundPlay::PlayerLoaded(PlayerLoaded))?;
+                // The recorder handles `player_loaded` at once, before the tick's commands (a
+                // player whose client has not loaded takes no damage).
+                self.send(&name, ServerboundPlay::PlayerLoaded(PlayerLoaded))?;
             }
         }
         Ok(())

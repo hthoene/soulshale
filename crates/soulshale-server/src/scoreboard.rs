@@ -296,7 +296,9 @@ pub fn swap_scoreboard(global: &Global, board: &mut soulshale_game::scoreboard::
 pub(crate) fn update_criteria(global: &Global, entities: &mut Entities) {
     let mut changed = Vec::new();
     for (id, data) in entities.all_players_mut() {
-        let criteria = data.survival.changed_criteria();
+        let fresh = (data.equipment_changed() || data.survival.equipment_dirty)
+            .then(|| soulshale_game::effect::living::player_equipment_modifiers(data));
+        let criteria = data.survival.changed_criteria(fresh.as_ref());
         if !criteria.is_empty() {
             changed.push((id, criteria));
         }

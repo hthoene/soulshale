@@ -107,7 +107,7 @@ impl WorldPlayers {
             compute,
             &self.structures,
         );
-        super::tick::broadcast_inventories(level, None);
+        super::tick::broadcast_inventories_rest(level);
         crate::progress::flush(level);
     }
 

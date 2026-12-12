@@ -20,7 +20,7 @@ use crate::block::sound_id;
 use crate::inventory::Drop;
 use crate::item::{self, EquipmentSlot, ItemStack};
 use crate::level::game_event::{GameEventContext, events};
-use crate::level::{Level, SOUND_BLOCKS, SOUND_NEUTRAL, SOUND_PLAYERS, update};
+use crate::level::{Level, SOUND_BLOCKS, SOUND_NEUTRAL, update};
 use crate::stats::{Stat, StatType};
 pub(crate) use buckets::{mob_bucket_kind, mob_bucket_sound, release_mob};
 
@@ -1016,41 +1016,22 @@ fn swap_with_equipment_slot(ctx: &mut PlayContext<'_>, hand: Hand) -> Used {
     Used::Success
 }
 
-/// `LivingEntity.onEquipItem` of a player's armour slot: the equip sound of an item made for
-/// the slot, and `equip` (or `unequip` for an item that is not equippable).
+/// `LivingEntity.onEquipItem` of a player's armour slot ([`crate::equip`]): the equip sound
+/// of an item made for the slot, seeded by the player's random, and `equip` or `unequip`.
 fn on_equip_item(ctx: &mut PlayContext<'_>, slot: EquipmentSlot, old: &ItemStack, new: &ItemStack) {
     if ctx.actor.game_mode == soulshale_config::GameMode::Spectator
         || old.same_item_same_components(new)
     {
         return;
     }
-    let player = ctx.actor.entity;
-    let at = ctx.actor.pos;
+    let (player, at) = (ctx.actor.entity, ctx.actor.pos);
+    let seed = crate::equip::equip_sound(slot, new)
+        .and(ctx.random.as_deref_mut())
+        .map(soulshale_base::random::RandomSource::next_long);
     let Some(level) = ctx.level.level_mut() else {
         return;
     };
-    let equippable = item::equippable(new);
-    if let Some(e) = equippable.as_ref().filter(|e| e.slot == slot)
-        && let Some(sound) = &e.equip_sound
-    {
-        let id = soulshale_data::registry::SOUND_EVENT.id(sound).unwrap_or(0);
-        // `playSeededSound(..., this.random.nextLong())`: the seed is the player's own draw.
-        match ctx.random.as_deref_mut() {
-            Some(random) => {
-                let seed = soulshale_base::random::RandomSource::next_long(random);
-                level.play_seeded_sound(None, at.x, at.y, at.z, id, SOUND_PLAYERS, 1.0, 1.0, seed);
-            }
-            None => level.play_sound(None, at.x, at.y, at.z, id, SOUND_PLAYERS, 1.0, 1.0),
-        }
-    }
-    let equippable = equippable.is_some();
-    // `Player.doesEmitEquipEvent`: armour slots only, which these all are.
-    let event = if equippable {
-        events().equip
-    } else {
-        events().unequip
-    };
-    level.game_event(event, at, GameEventContext::of(player));
+    crate::equip::player_equip_effects(level, player, at, slot, new, seed);
 }
 
 /// `onEquipItem` of the armour slots the player's menu clicks set (`ArmorSlot.setByPlayer`).

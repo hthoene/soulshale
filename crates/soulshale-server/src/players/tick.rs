@@ -931,9 +931,35 @@ fn tick_inventory(
 }
 
 /// `containerMenu.broadcastChanges` of the players in `only` (all without): what changed of
-/// the open container (or the inventory menu) since it last ran. Vanilla runs it at the start
-/// of `ServerPlayer.tick` in the level tick and when a player takes an item.
+/// the open container (or the inventory menu) since it last ran, when a player takes an item.
 pub(crate) fn broadcast_inventories(level: &mut Level, only: Option<&[EntityId]>) {
+    broadcast_menus(level, only, |view, sink| {
+        view.flush_result_updates(sink);
+        soulshale_game::menu::broadcast_changes(view, sink);
+    });
+}
+
+/// The rest of `containerMenu.broadcastChanges` of every player in `ServerPlayer.tick`, after
+/// the inventory triggers: the open container's slots went out at the player's place in the
+/// entity walk ([`soulshale_game::menu::container::broadcast_container_slots`]), its other
+/// slots, the carried stack and the data slots (or the inventory menu) go out here.
+pub(crate) fn broadcast_inventories_rest(level: &mut Level) {
+    broadcast_menus(level, None, |view, sink| {
+        view.flush_result_updates(sink);
+        soulshale_game::menu::container::broadcast_rest(view, sink);
+    });
+}
+
+/// Runs `container` on the open container menu of the players in `only` (all without), the
+/// inventory menu's `broadcastChanges` for those without one.
+fn broadcast_menus(
+    level: &mut Level,
+    only: Option<&[EntityId]>,
+    container: impl Fn(
+        &mut soulshale_game::menu::container::ContainerView<'_>,
+        &dyn soulshale_game::player::sink::PacketSink,
+    ),
+) {
     let mut players = level.entities.lend_players();
     for (id, player) in players.iter_mut() {
         if only.is_some_and(|ids| !ids.contains(&id)) {
@@ -950,10 +976,7 @@ pub(crate) fn broadcast_inventories(level: &mut Level, only: Option<&[EntityId]>
                 pos,
                 Some(&mut player.survival.xp),
                 Some(&mut player.survival.random),
-                |view| {
-                    view.flush_result_updates(sink.as_ref());
-                    soulshale_game::menu::broadcast_changes(view, sink.as_ref());
-                },
+                |view| container(view, sink.as_ref()),
             );
         } else {
             player.inventory.broadcast_changes(sink.as_ref());
