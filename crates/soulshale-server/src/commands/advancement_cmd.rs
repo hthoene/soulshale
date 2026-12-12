@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use soulshale_command::error::CommandError;
 use soulshale_command::{Arg as ErrArg, Args};
-use soulshale_game::advancements::{Advancements, Grant};
+use soulshale_game::advancements::{Advancement, Advancements, Grant};
 use soulshale_game::commands::AdvancementMode;
 use soulshale_game::level::Level;
 use soulshale_protocol::text::{Arg, Component};
@@ -274,7 +274,7 @@ pub(crate) fn advancement(
     let only = (list.len() == 1)
         .then(|| list.first().and_then(|&i| set.get(i)))
         .flatten()
-        .map(|a| a.name());
+        .map(Advancement::name);
     let (what, mut err_args, mut args) = match (criterion, only) {
         (Some((_, name)), Some(a)) => (
             "criterion",
