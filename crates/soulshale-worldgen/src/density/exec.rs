@@ -106,6 +106,8 @@ pub struct SamplerContext {
     pool: Vec<Vec<f32>>,
     /// Buffers in use by spline and interval-select instructions, as a stack.
     slots: Vec<Scratch>,
+    /// Free point masks of the branches ([`Self::acquire_mask`]).
+    masks: Vec<Vec<bool>>,
     /// Per-point spline coordinate values, as a stack.
     scratch: Vec<f32>,
     /// The bound `beardifier` field, if any.
@@ -282,6 +284,17 @@ impl SamplerContext {
         if !buffer.buf.is_empty() {
             self.pool.push(buffer.buf);
         }
+    }
+
+    /// An empty point mask from the pool, to fill and give back with [`Self::release_mask`].
+    fn acquire_mask(&mut self) -> Vec<bool> {
+        self.masks.pop().unwrap_or_default()
+    }
+
+    /// Returns a mask of [`Self::acquire_mask`] to the pool.
+    fn release_mask(&mut self, mut mask: Vec<bool>) {
+        mask.clear();
+        self.masks.push(mask);
     }
 
     fn cell(&mut self, id: u32) -> &mut CacheCell {
@@ -514,23 +527,24 @@ fn needed(mask: Mask<'_>, index: usize) -> bool {
     mask.is_none_or(|mask| mask[index])
 }
 
-/// The needed points of `mask` where `values` satisfies `test`, with their number and the
-/// number of needed points. Written without branches, so the loops vectorise.
-fn refine(mask: Mask<'_>, values: &[f32], test: impl Fn(f32) -> bool) -> (Vec<bool>, usize, usize) {
-    let mut chosen = vec![false; values.len()];
+/// The needed points of `mask` where `values` satisfies `test` (into `chosen`), with their
+/// number and the number of needed points. Written without branches, so the loops vectorise.
+fn refine(
+    chosen: &mut Vec<bool>,
+    mask: Mask<'_>,
+    values: &[f32],
+    test: impl Fn(f32) -> bool,
+) -> (usize, usize) {
+    chosen.clear();
     let needed = if let Some(mask) = mask {
-        for ((chosen, &m), &x) in chosen.iter_mut().zip(mask).zip(values) {
-            *chosen = m & test(x);
-        }
+        chosen.extend(mask.iter().zip(values).map(|(&m, &x)| m & test(x)));
         mask.iter().map(|&m| usize::from(m)).sum()
     } else {
-        for (chosen, &x) in chosen.iter_mut().zip(values) {
-            *chosen = test(x);
-        }
+        chosen.extend(values.iter().map(|&x| test(x)));
         values.len()
     };
     let count = chosen.iter().map(|&c| usize::from(c)).sum();
-    (chosen, count, needed)
+    (count, needed)
 }
 
 /// Whether enough of `values` satisfy `skipped` (an eighth) that sampling the other operand
