@@ -131,6 +131,18 @@ pub struct ActiveEffects {
     mods: ModCount,
     /// The plugin cause (`effect_cause`) of the next change ([`Self::set_cause`]).
     cause: ModCount,
+    /// The synched effect data as last set ([`Self::take_data_change`]).
+    synced: SyncedDigest,
+}
+
+/// A digest of the synched effect data that never makes two effect sets differ.
+#[derive(Clone, Copy, Debug, Default)]
+struct SyncedDigest(u64);
+
+impl PartialEq for SyncedDigest {
+    fn eq(&self, _: &SyncedDigest) -> bool {
+        true
+    }
 }
 
 /// A change counter that never makes two effect sets differ.
@@ -202,6 +214,30 @@ impl ActiveEffects {
     /// `updateEffectVisibility`: the synched effect data is refreshed with the next sync.
     pub fn mark_dirty(&mut self) {
         self.dirty = true;
+    }
+
+    /// `entityData.set(DATA_EFFECT_PARTICLES / DATA_EFFECT_AMBIENCE_ID, ...)` in
+    /// `updateDirtyEffects`: whether the values differ from those set last time (the data is
+    /// only dirty then, as `SynchedEntityData.set` compares them).
+    pub fn take_data_change(&mut self) -> bool {
+        let digest = self.data_digest();
+        std::mem::replace(&mut self.synced.0, digest) != digest
+    }
+
+    /// A digest of the particles of the visible effects and whether all are ambient; 0 for
+    /// the defaults (no particles, not ambient).
+    fn data_digest(&self) -> u64 {
+        use std::hash::Hasher as _;
+        let ambient = !self.is_empty() && self.all_ambient();
+        if !ambient && !self.list.iter().any(|e| e.visible) {
+            return 0;
+        }
+        let mut bytes = Vec::new();
+        self.encode_particles(&mut bytes);
+        bytes.push(u8::from(ambient));
+        let mut hasher = std::hash::DefaultHasher::new();
+        hasher.write(&bytes);
+        hasher.finish() | 1
     }
 
     fn add_modifiers(&mut self, instance: &EffectInstance) {

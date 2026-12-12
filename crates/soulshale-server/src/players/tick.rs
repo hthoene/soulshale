@@ -39,6 +39,7 @@ impl WorldPlayers {
         &mut self,
         level: &mut Level,
         global: &Global,
+        world: crate::world::WorldId,
         blocks: &mut WorldBlocks<'_>,
     ) {
         let protection = self.spawn_protection(global, level);
@@ -162,7 +163,7 @@ impl WorldPlayers {
             tick_inventory(&ctx, level, blocks, player, &me);
         }
         level.entities.restore_players(players);
-        self.deliver_tick_lists(level, global, dimension_name, blocks, lists);
+        self.deliver_tick_lists(level, (global, world), dimension_name, blocks, lists);
     }
 
     /// `ServerPlayerGameMode.tick` of every player (in `ServerPlayer.tick`): the dig
@@ -226,7 +227,7 @@ impl WorldPlayers {
     fn deliver_tick_lists(
         &mut self,
         level: &mut Level,
-        global: &Global,
+        (global, world): (&Global, crate::world::WorldId),
         dimension_name: &str,
         blocks: &WorldBlocks<'_>,
         lists: TickLists,
@@ -342,6 +343,13 @@ impl WorldPlayers {
             }
         }
         if !takers.is_empty() {
+            let mut env = crate::commands::Env {
+                level: &mut *level,
+                global,
+                world,
+                others: Vec::new(),
+            };
+            crate::progress::inventory_listeners(&mut env, dimension_name, &takers);
             broadcast_inventories(level, Some(&takers));
         }
     }

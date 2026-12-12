@@ -1149,7 +1149,7 @@ pub fn throw_item(t: &mut Tick<'_, '_>, stack: ItemStack, target: Vec3) {
     }
     crate::mob::brain::behavior::swing(t, false);
     let p = t.pos();
-    let start = Vec3::new(p.x, t.eye_y() - 0.3, p.z);
+    let start = Vec3::new(p.x, t.eye_y() - f64::from(0.3_f32), p.z);
     let aim = Vec3::new(target.x, target.y + 1.0, target.z);
     let d = Vec3::new(aim.x - p.x, aim.y - p.y, aim.z - p.z).normalize();
     let v = f64::from(0.3_f32);
