@@ -15,6 +15,8 @@ pub(super) struct Tally {
     pub(super) soulshale_errors: u64,
     /// Not recorded: the recorder JVM did not start or died.
     pub(super) recorder_errors: u64,
+    /// Replays whose players did not follow their recorded moves (`soulshale_test::follow`).
+    pub(super) strays: u64,
 }
 
 /// The run's exit status and its reason (see the module docs): `recorder_failures` and
@@ -50,6 +52,16 @@ pub(super) fn verdict(
                 "FAILED: Vanilla rejected {} generated scenario(s): their generator writes \
                  scenarios Vanilla cannot run (see the messages above)",
                 tally.generated_invalid
+            ),
+        );
+    }
+    if tally.strays > 0 {
+        return (
+            missing,
+            format!(
+                "FAILED: {} replay(s) do not follow their recorded moves: the server rejected \
+                 them, the replay lost what the session had there (see the messages above)",
+                tally.strays
             ),
         );
     }
@@ -95,6 +107,7 @@ mod tests {
             soulshale_errors,
             generated_invalid: 0,
             recorder_errors: 0,
+            strays: 0,
         }
     }
 
@@ -120,6 +133,11 @@ mod tests {
             3,
             "Soulshale ran none"
         );
+        let strays = Tally {
+            strays: 1,
+            ..tally(5, 0, 0, 0)
+        };
+        assert_eq!(verdict(&strays, 0, 0, true).0, 3, "a replay strays");
     }
 
     #[test]

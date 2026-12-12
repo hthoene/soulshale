@@ -42,6 +42,8 @@
 //! - `player_rng`: frames also hold the state of each client player's own random
 //!   (`Entity.random`: sprint particles, sounds, thrown items) as `prng`. Default `false`;
 //!   session replays set it.
+//! - `follow_moves`: the run fails when a client player's position in Vanilla's trace stays
+//!   off its recorded moves ([`crate::follow`]). Default `false`; session replays set it.
 //!
 //! Random ticks: the level random is reseeded with the world seed after the setup, and the LCG
 //! of random tick positions (`Level.randValue`) starts at the seed's low 32 bits.

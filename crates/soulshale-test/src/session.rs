@@ -36,11 +36,14 @@
 //! Segments (#392): a recording with checkpoints (`checkpoints/<tick>/`, written by the server
 //! every few minutes) splits into segments, each from one checkpoint to the next, that replay
 //! independently ([`Start`], [`segment`]): the segment's world is the session's snapshot with
-//! the checkpoint's chunks over it, its players start in their checkpointed state. A resync
+//! the checkpoint's chunks over it, its players start in their checkpointed state and select
+//! the hotbar slot of their last `set_carried_item` before it (a checkpoint does not keep
+//! it). The players must follow their recorded moves ([`crate::follow`]). A resync
 //! after a divergence starts the rest of a segment the same way from Vanilla's state at the
 //! divergent tick (`"checkpoint"` of the Vanilla recorder).
 
 use soulshale_base::jcast;
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -63,6 +66,9 @@ const MAX_Y: i32 = 319;
 /// The largest region a replay observes (blocks per frame); a session is cut before its players
 /// leave it.
 pub const LARGE_REGION: i64 = 1_000_000;
+
+/// The packet that selects a hotbar slot.
+const HELD_SLOT: &str = "set_carried_item";
 
 /// Packets whose body starts with the position of the player or its vehicle (three doubles).
 const MOVES: &[&str] = &["move_player_pos", "move_player_pos_rot", "move_vehicle"];
@@ -416,6 +422,7 @@ pub fn scenario_from(
     let mut untracked: Option<(u32, String)> = None;
     // The players of a checkpoint are there from the start.
     checkpoint_players(state, &left_out, &mut include, &mut entities)?;
+    actions.extend(select_held_slots(&packets, start.tick, &entities));
     for (n, line) in packets.lines().enumerate() {
         let Ok(entry) = serde_json::from_str::<Value>(line) else {
             // The last line of a session that is still running may be incomplete.
@@ -518,6 +525,8 @@ pub fn scenario_from(
         "client_tick_end": false,
         // The players' own random: every sprint particle, sound and throw must draw alike.
         "player_rng": true,
+        // A replay whose players stop following their recorded moves fails (`crate::follow`).
+        crate::follow::FOLLOW_MOVES: true,
         "rules": settings.rules,
         "features": settings.features,
         "server": settings.server,
@@ -576,6 +585,39 @@ fn checkpoint_players(
         entities.push(client_player(name, player));
     }
     Ok(())
+}
+
+/// A checkpoint does not keep the hotbar slot its `players` selected: the actions that select
+/// it again before their first packet (the `set_carried_item` each sent last before recording
+/// tick `start` in `packets`), or they would dig and use with the item of slot 0.
+fn select_held_slots(packets: &str, start: u64, players: &[Value]) -> Vec<Value> {
+    let mut held = BTreeMap::new();
+    for line in packets.lines().filter(|l| l.contains(HELD_SLOT)) {
+        let Ok(entry) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if entry["tick"].as_u64().is_none_or(|t| t >= start) {
+            break;
+        }
+        if let (Some(player), Some(data)) = (entry["player"].as_str(), entry["data"].as_str())
+            && entry["packet"].as_str() == Some(HELD_SLOT)
+        {
+            held.insert(player.to_owned(), data.to_owned());
+        }
+    }
+    players
+        .iter()
+        .filter_map(|p| {
+            let player = p["name"].as_str()?;
+            Some(json!({
+                "tick": 1,
+                "op": "packet",
+                "entity": player,
+                "packet": HELD_SLOT,
+                "data": held.get(player)?,
+            }))
+        })
+        .collect()
 }
 
 /// The text `key` of the checkpoint `state`, else of the session's `meta`, else `default`.
@@ -893,7 +935,7 @@ fn vec3(v: &Value) -> Option<[f64; 3]> {
 }
 
 /// The three big-endian doubles a move packet's body starts with.
-fn leading_position(hex: &str) -> Option<[f64; 3]> {
+pub(crate) fn leading_position(hex: &str) -> Option<[f64; 3]> {
     let byte = |i: usize| u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok();
     let mut out = [0.0; 3];
     for (k, c) in out.iter_mut().enumerate() {
