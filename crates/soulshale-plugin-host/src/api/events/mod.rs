@@ -108,4 +108,8 @@ impl EventsHost for crate::api::HostCall<'_> {
         }
         Ok(())
     }
+
+    fn take_stages(&self, ctx: Ctx) -> crate::api::Result<bool> {
+        Ok(crate::events::bus::take_stages(ctx))
+    }
 }
