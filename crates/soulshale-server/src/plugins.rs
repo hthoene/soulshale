@@ -660,6 +660,15 @@ impl GameHooks for WorldHooks {
         GameHooks::event(&self.hooks(), world, event);
     }
 
+    fn physics_batch(
+        &self,
+        world: HookWorld<'_>,
+        source: BlockState,
+        entries: &mut [soulshale_game::hooks::PhysicsEntry],
+    ) -> bool {
+        GameHooks::physics_batch(&self.hooks(), world, source, entries)
+    }
+
     fn event_lent(
         &self,
         world: HookWorld<'_>,
@@ -884,6 +893,52 @@ impl GameHooks for Hooks<'_> {
         }
         let mut view = self.view(world);
         self.event_in(Some(&mut view), event);
+    }
+
+    fn physics_batch(
+        &self,
+        world: HookWorld<'_>,
+        source: BlockState,
+        entries: &mut [soulshale_game::hooks::PhysicsEntry],
+    ) -> bool {
+        // The replay guard takes single events.
+        if self.guard.is_some() {
+            return false;
+        }
+        let mut batch = [soulshale_abi::events::PhysicsEntry {
+            pos: soulshale_abi::BlockPos { x: 0, y: 0, z: 0 },
+            state: 0,
+            source: soulshale_abi::BlockPos { x: 0, y: 0, z: 0 },
+            cancelled: 0,
+        }; 6];
+        let Some(batch) = batch.get_mut(..entries.len()) else {
+            return false;
+        };
+        for (out, e) in batch.iter_mut().zip(entries.iter()) {
+            let pos = soulshale_abi::BlockPos {
+                x: e.pos.x,
+                y: e.pos.y,
+                z: e.pos.z,
+            };
+            // As the single event: the source position is not known.
+            *out = soulshale_abi::events::PhysicsEntry {
+                pos,
+                state: u32::from(e.state.0),
+                source: pos,
+                cancelled: 0,
+            };
+        }
+        let mut view = self.view(world);
+        if !self
+            .host
+            .physics_batch(Some(&mut view), self.world, u32::from(source.0), batch)
+        {
+            return false;
+        }
+        for (e, out) in entries.iter_mut().zip(batch.iter()) {
+            e.cancelled = out.cancelled != 0;
+        }
+        true
     }
 
     fn event_lent(

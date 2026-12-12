@@ -593,10 +593,13 @@ impl Inner {
 
     /// Whether `plugin` may register now: during `load`, or its own development reload.
     pub(crate) fn fires(&self, kind: u32) -> bool {
-        self.settings
-            .fired_events
-            .as_ref()
-            .is_none_or(|kinds| kinds.contains(&kind))
+        // A batch record reaches `BLOCK_PHYSICS` handlers; it is no kind of its own.
+        kind != abi::events::event::BLOCK_PHYSICS_BATCH
+            && self
+                .settings
+                .fired_events
+                .as_ref()
+                .is_none_or(|kinds| kinds.contains(&kind))
     }
 
     pub(crate) fn may_register(&self, plugin: &Plugin) -> bool {
