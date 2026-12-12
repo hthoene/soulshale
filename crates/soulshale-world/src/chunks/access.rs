@@ -309,6 +309,7 @@ impl Chunks {
             {
                 let marks = std::mem::take(&mut Arc::make_mut(chunk).post_processing);
                 holder.touch(pos, &mut self.changed);
+                self.ready.changed(pos);
                 out.push((pos, marks));
             }
         }
@@ -330,7 +331,7 @@ impl Chunks {
             return None;
         }
         let result = f(Arc::make_mut(chunk));
-        holder.sync_full();
+        holder.sync_full(pos, &mut self.ready);
         holder.dirty = true;
         // The packet cache drops chunks with block changes.
         self.block_changes

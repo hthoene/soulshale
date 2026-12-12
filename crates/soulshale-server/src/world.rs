@@ -158,6 +158,9 @@ pub struct ServerWorld {
     /// Chunks that became ready to go live between ticks, and the players waiting for them.
     due_between: Vec<ChunkPos>,
     waiting_players: Vec<EntityId>,
+    /// The chunks that may have become ready to be sent, handed to every player before it
+    /// chooses chunks ([`soulshale_world::chunks::Chunks::take_ready_changes`]).
+    ready_changes: soulshale_world::chunks::ReadyChanges,
     pub(crate) players: WorldPlayers,
     packets: ChunkPackets,
     /// Sounds and crack progress of the player handlers.
@@ -350,6 +353,7 @@ impl ServerWorld {
             moved_viewers: Vec::new(),
             between_until: None,
             due_between: Vec::new(),
+            ready_changes: soulshale_world::chunks::ReadyChanges::default(),
             waiting_players: Vec::new(),
             players,
             packets,
@@ -590,6 +594,20 @@ impl ServerWorld {
     /// to go live then go live and are sent at once instead of with the next tick, while the
     /// time before the next tick allows.
     pub(crate) fn pump_chunks(&mut self) {
+        let started = (self.profiling && self.profile.is_some()).then(Instant::now);
+        self.pump_and_send();
+        if let Some(started) = started
+            && let Some(profile) = self.profile.as_deref_mut()
+        {
+            profile.add(
+                crate::profiler::Phase::ChunksBetweenTicks,
+                started.elapsed(),
+            );
+        }
+    }
+
+    /// [`ServerWorld::pump_chunks`] without its time measurement.
+    fn pump_and_send(&mut self) {
         self.level.chunks.pump();
         self.level.chunks.take_due(&mut self.due_between);
         if self.due_between.is_empty() {
@@ -618,6 +636,14 @@ impl ServerWorld {
             wanted
         });
         if !self.due_between.is_empty() && self.level.promote_between_ticks(&self.due_between) {
+            // Every player hears of the chunks that may have become ready, not only those
+            // sent to now: the changes are taken once.
+            self.level
+                .chunks
+                .take_ready_changes(&mut self.ready_changes);
+            for (_, player) in self.level.entities.all_players_mut() {
+                player.connection.chunks.note_ready(&self.ready_changes);
+            }
             let source = self
                 .packets
                 .source(&self.level.chunks, &self.level.block_entities);
@@ -708,9 +734,13 @@ impl ServerWorld {
         lap!(self, Tracking);
         // `sendNextChunks` runs after `ChunkMap.tick`: entities in the chunks sent now are
         // still pending for this tick's tracking and become visible from the next one.
+        self.level
+            .chunks
+            .take_ready_changes(&mut self.ready_changes);
         WorldPlayers::send_chunks(
             &mut self.level.entities,
             &mut self.packets,
+            &self.ready_changes,
             (&self.level.chunks, &self.level.block_entities),
             ctx.compute,
         );

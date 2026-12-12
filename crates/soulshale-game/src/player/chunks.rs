@@ -15,6 +15,8 @@ use soulshale_protocol::packets::play::clientbound::{
     ChunkBatchFinished, ChunkBatchStart, ForgetLevelChunk, SetChunkCacheCenter,
 };
 
+use soulshale_world::chunks::ReadyChanges;
+
 use super::ChunkView;
 use super::sink::PacketSink;
 
@@ -152,6 +154,13 @@ pub struct PlayerChunks {
     ordered: JavaLongSet,
     /// Pending chunks the client still has from an earlier send ([`PlayerChunks::resend`]).
     refreshing: FxHashSet<ChunkPos>,
+    /// Pending chunks not in `ordered` whose readiness is to be checked: those that became
+    /// pending and those the world reported as possibly ready
+    /// ([`PlayerChunks::note_ready`]). A pending chunk outside it and `ordered` was not
+    /// ready when last checked and has not become ready since.
+    unchecked: FxHashSet<ChunkPos>,
+    /// Every pending chunk is to be checked ([`ReadyChanges::all`]).
+    check_all: bool,
     memory_connection: bool,
     /// All pending chunks go out at once (Vanilla's `memoryConnection`), not in batches.
     all_at_once: bool,
@@ -196,6 +205,8 @@ impl PlayerChunks {
             pending: FxHashSet::default(),
             ordered: JavaLongSet::new(),
             refreshing: FxHashSet::default(),
+            unchecked: FxHashSet::default(),
+            check_all: false,
             memory_connection,
             all_at_once: memory_connection,
             desired_chunks_per_tick: START_CHUNKS_PER_TICK,
@@ -307,6 +318,7 @@ impl PlayerChunks {
         self.sent_radius = None;
         if self.pending.insert(pos) {
             self.refreshing.insert(pos);
+            self.unchecked.insert(pos);
         }
         true
     }
@@ -368,7 +380,7 @@ impl PlayerChunks {
                         let sees = next.contains(pos, true);
                         if saw != sees {
                             if sees {
-                                self.pending.insert(pos);
+                                self.add_pending(pos);
                             } else {
                                 self.drop_chunk(pos, sink);
                             }
@@ -378,13 +390,9 @@ impl PlayerChunks {
             }
             Some(last) => {
                 last.for_each(|pos| self.drop_chunk(pos, sink));
-                next.for_each(|pos| {
-                    self.pending.insert(pos);
-                });
+                next.for_each(|pos| self.add_pending(pos));
             }
-            None => next.for_each(|pos| {
-                self.pending.insert(pos);
-            }),
+            None => next.for_each(|pos| self.add_pending(pos)),
         }
         self.view = Some(next);
     }
@@ -397,13 +405,62 @@ impl PlayerChunks {
         self.pending.clear();
         self.ordered = JavaLongSet::new();
         self.refreshing.clear();
+        self.unchecked.clear();
+        self.check_all = false;
         self.sent_radius = None;
         self.sent_light.clear();
+    }
+
+    /// A chunk entered the view: it waits to be sent, its readiness is checked with the next
+    /// batch.
+    fn add_pending(&mut self, pos: ChunkPos) {
+        if self.pending.insert(pos) {
+            self.unchecked.insert(pos);
+        }
+    }
+
+    /// The chunks of the world that may have become ready since the last call
+    /// ([`Chunks::take_ready_changes`]): those this player waits for are checked with its
+    /// next batch. Every change of the world goes to every player once, before it chooses a
+    /// batch; a player that chooses none keeps them for the next.
+    ///
+    /// [`Chunks::take_ready_changes`]: soulshale_world::chunks::Chunks::take_ready_changes
+    pub fn note_ready(&mut self, changes: &ReadyChanges) {
+        if changes.all() {
+            self.check_all = true;
+            return;
+        }
+        let Some(view) = self.view else {
+            return;
+        };
+        if self.pending.is_empty() {
+            return;
+        }
+        let (min_x, max_x) = (view.min_x(), view.max_x());
+        let (min_z, max_z) = (view.min_z(), view.max_z());
+        let chunks = changes.chunks();
+        // Sorted by x: only the part within the view's columns.
+        let from = chunks.partition_point(|p| p.x < min_x);
+        for &pos in chunks.get(from..).unwrap_or_default() {
+            if pos.x > max_x {
+                break;
+            }
+            if pos.z >= min_z
+                && pos.z <= max_z
+                && self.pending.contains(&pos)
+                && !self.ordered.contains(pos.as_long())
+            {
+                self.unchecked.insert(pos);
+            }
+        }
     }
 
     /// `dropChunk`.
     fn drop_chunk(&mut self, pos: ChunkPos, sink: &dyn PacketSink) {
         self.sent_radius = None;
+        if !self.unchecked.is_empty() {
+            self.unchecked.remove(&pos);
+        }
         // A chunk waiting to go out again is still on the client.
         let refreshing = !self.refreshing.is_empty() && self.refreshing.remove(&pos);
         self.ordered.remove(pos.as_long());
@@ -524,11 +581,21 @@ impl PlayerChunks {
         for k in gone {
             self.ordered.remove(k);
         }
-        let mut ready: Vec<ChunkPos> = self
-            .pending
-            .iter()
-            .copied()
-            .filter(|&pos| !self.ordered.contains(pos.as_long()) && source.is_ready(pos))
+        // Only chunks that became pending or may have become ready since the last check can
+        // join: the others were not ready then and are not now.
+        let candidates: Vec<ChunkPos> = if std::mem::take(&mut self.check_all) {
+            self.unchecked.clear();
+            self.pending.iter().copied().collect()
+        } else {
+            self.unchecked.drain().collect()
+        };
+        let mut ready: Vec<ChunkPos> = candidates
+            .into_iter()
+            .filter(|&pos| {
+                self.pending.contains(&pos)
+                    && !self.ordered.contains(pos.as_long())
+                    && source.is_ready(pos)
+            })
             .collect();
         ready.sort_unstable_by_key(|p| (p.x, p.z));
         for pos in ready {
@@ -544,6 +611,9 @@ impl PlayerChunks {
         for &pos in &chosen {
             if let Some(packet) = source.chunk_packet(pos) {
                 self.pending.remove(&pos);
+                if !self.unchecked.is_empty() {
+                    self.unchecked.remove(&pos);
+                }
                 self.ordered.remove(pos.as_long());
                 if !self.refreshing.is_empty() {
                     self.refreshing.remove(&pos);
@@ -610,3 +680,7 @@ impl PlayerChunks {
         self.max_unacknowledged_batches = MAX_UNACKNOWLEDGED_BATCHES;
     }
 }
+
+#[cfg(test)]
+#[path = "chunks_tests.rs"]
+mod tests;
