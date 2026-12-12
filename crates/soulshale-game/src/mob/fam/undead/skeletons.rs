@@ -42,6 +42,13 @@ pub fn is_skeleton(kind: Kind) -> bool {
     )
 }
 
+/// `AbstractSkeleton.onEquipItem`: `reassessWeaponGoal`, done before the mob's next tick.
+pub fn on_equip(m: &mut MobData) {
+    if m.kind == Kind::Skeleton || is_skeleton(m.kind) {
+        ss_mut(m).reassess = true;
+    }
+}
+
 fn ss_mut(m: &mut MobData) -> &mut SkeletonState {
     let s = state_mut(m);
     if !matches!(s, State::Skeleton(_)) {
@@ -513,12 +520,8 @@ pub fn pick_up_items(t: &mut Tick<'_, '_>) {
             preferred_weapon: Some("minecraft:skeleton_preferred_weapons"),
         }
     };
-    let before = t.mob_ref().equipment.get(EquipmentSlot::MainHand).clone();
+    // `onEquipItem` reassesses the weapon goal (`crate::equip::mob_on_equip`).
     equipment::pick_up_items(t, &rules, None, (1.0, 0.0, 1.0));
-    // `onEquipItem` reassesses the weapon goal.
-    if t.exists() && *t.mob_ref().equipment.get(EquipmentSlot::MainHand) != before {
-        ss_mut(t.mob()).reassess = true;
-    }
 }
 
 fn in_tag(s: &ItemStack, tag: &str) -> bool {

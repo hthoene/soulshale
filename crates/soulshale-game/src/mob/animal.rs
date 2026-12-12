@@ -1162,30 +1162,21 @@ fn equip_saddle(
     if !ok {
         return Interaction::Pass;
     }
-    let pos = ents.store.get(target).map(|e| e.pos());
-    if let Some(m) = ents.mob_mut(target) {
+    let i = hand_index(ents, player, hand);
+    let saddle = ents
+        .player(player)
+        .map(|p| p.inventory.get(i).with_count(1))
+        .unwrap_or_default();
+    // `setItemSlot` with `onEquipItem`; the pig keeps its saddle as a flag.
+    let equipped = ents.mob_mut(target).map(|m| {
         m.saddled = true;
         m.persistent = true;
-        // `onEquipItem`: the equip sound, seeded by the pig's random, then `EQUIP`.
-        if !m.silent
-            && let Some(pos) = pos
-        {
-            let seed = m.random.next_long();
-            let source = m.sound_source();
-            play_sound(
-                env.out,
-                None,
-                pos,
-                "minecraft:entity.pig.saddle",
-                source,
-                1.0,
-                1.0,
-                seed,
-            );
-        }
+        let slot = item::EquipmentSlot::Saddle;
+        crate::equip::mob_on_equip(m, slot, &ItemStack::EMPTY, &saddle)
+    });
+    if let Some(equipped) = equipped {
+        equipped.emit_to(ents, env.out, target);
     }
-    let event = crate::level::game_event::events().equip;
-    entity_game_event(ents, env, target, event, Some(target));
     use_item(ents, player, hand);
     send_saddle(ents, env, target);
     Interaction::Success
@@ -1358,39 +1349,13 @@ fn equip_on_target(
     {
         s.shrink(1);
     }
-    let Some(pos) = ents.store.get(target).map(|e| e.pos()) else {
-        return Interaction::Pass;
-    };
     let Some(m) = ents.mob_mut(target) else {
         return Interaction::Pass;
     };
-    m.equipment.set(slot, one);
+    // `setItemSlot` with `onEquipItem`, then `setGuaranteedDrop`.
+    let equipped = crate::equip::mob_set_slot(m, slot, one);
     m.equipment.set_guaranteed_drop(slot);
-    // `LivingEntity.onEquipItem`: the equip sound (seeded by the mob's random) and `EQUIP`.
-    // `getEquipSound(...).ifPresent`: an item without equip sound plays none.
-    if !m.silent
-        && let Some(equip_sound) = equippable.equip_sound.as_deref()
-    {
-        let saddle = slot == item::EquipmentSlot::Saddle;
-        let sound = match kind {
-            Kind::Strider if saddle => "minecraft:entity.strider.saddle",
-            Kind::Camel if saddle => "minecraft:entity.camel.saddle",
-            Kind::CamelHusk if saddle => "minecraft:entity.camel_husk.saddle",
-            Kind::Nautilus | Kind::ZombieNautilus if saddle => {
-                if m.fluids.eye_in_water {
-                    "minecraft:item.nautilus_saddle_underwater_equip"
-                } else {
-                    "minecraft:item.nautilus_saddle_equip"
-                }
-            }
-            _ => equip_sound,
-        };
-        let seed = m.random.next_long();
-        let source = kind.sound_source();
-        play_sound(env.out, None, pos, sound, source, 1.0, 1.0, seed);
-    }
-    let event = crate::level::game_event::events().equip;
-    entity_game_event(ents, env, target, event, Some(target));
+    equipped.emit_to(ents, env.out, target);
     if let Some(update) = super::equipment::tracking_update(ents, target) {
         env.out.push(update);
     }

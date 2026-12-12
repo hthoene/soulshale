@@ -4,8 +4,8 @@
 //! writes. When the second write is refused, the first slot gets its old stack back: the call
 //! changes both slots or neither, and the items in them are never copied or lost.
 
-use soulshale_game::entities::Entities;
 use soulshale_game::item::ItemStack;
+use soulshale_game::level::Level;
 use soulshale_game::menu::container::SharedItems;
 use soulshale_plugin_host::api::{Error, Result};
 use soulshale_world::entity::EntityId;
@@ -49,16 +49,16 @@ fn refused() -> Error {
 /// Puts `new_a` into `a`, then `new_b` into `b`; when `b` refuses, `a` gets `old_a` back (it
 /// held it a moment ago, so it takes it again).
 fn put_both(
-    entities: &mut Entities,
+    level: &mut Level,
     id: EntityId,
     (a, new_a, old_a): (EntitySlot, ItemStack, ItemStack),
     (b, new_b): (EntitySlot, ItemStack),
 ) -> Result<()> {
-    if !items::slot_put(entities, id, a, new_a, false) {
+    if !items::slot_put(level, id, a, new_a, false) {
         return Err(refused());
     }
-    if !items::slot_put(entities, id, b, new_b, false) {
-        let restored = items::slot_put(entities, id, a, old_a, false);
+    if !items::slot_put(level, id, b, new_b, false) {
+        let restored = items::slot_put(level, id, a, old_a, false);
         debug_assert!(restored, "a slot takes back the stack it held");
         return Err(refused());
     }
@@ -90,27 +90,27 @@ pub(super) fn move_slot(
     count: u32,
 ) -> Result<u32> {
     let (id, a, b) = two_slots(w, holder, from, to)?;
-    let entities = w.0.entities_mut();
-    let source = items::slot_get(entities, id, a);
-    let target = items::slot_get(entities, id, b);
+    let level = w.0.level_mut();
+    let source = items::slot_get(&level.entities, id, a);
+    let target = items::slot_get(&level.entities, id, b);
     let n = movable(&source, &target, count);
     if n == 0 {
         return Ok(0);
     }
     let (rest, target) = moved(&source, &target, n);
-    put_both(entities, id, (a, rest, source), (b, target))?;
-    soulshale_game::player::send_inventory(entities, id);
+    put_both(level, id, (a, rest, source), (b, target))?;
+    soulshale_game::player::send_inventory(&mut level.entities, id);
     Ok(n.unsigned_abs())
 }
 
 /// `swap_slots`: swaps the stacks of two slots of an entity.
 pub(super) fn swap_slots(w: &mut PluginWorld<'_>, holder: u128, a: &str, b: &str) -> Result<()> {
     let (id, a, b) = two_slots(w, holder, a, b)?;
-    let entities = w.0.entities_mut();
-    let first = items::slot_get(entities, id, a);
-    let second = items::slot_get(entities, id, b);
-    put_both(entities, id, (a, second, first.clone()), (b, first))?;
-    soulshale_game::player::send_inventory(entities, id);
+    let level = w.0.level_mut();
+    let first = items::slot_get(&level.entities, id, a);
+    let second = items::slot_get(&level.entities, id, b);
+    put_both(level, id, (a, second, first.clone()), (b, first))?;
+    soulshale_game::player::send_inventory(&mut level.entities, id);
     Ok(())
 }
 
@@ -136,19 +136,21 @@ pub(super) fn take_into(
     let cell = slots
         .get_mut(container_slot as usize)
         .ok_or_else(|| Error::invalid("the container has no such slot"))?;
-    let entities = w.0.entities_mut();
-    let source = items::slot_get(entities, id, a);
+    let level = w.0.level_mut();
+    let source = items::slot_get(&level.entities, id, a);
     let n = movable(&source, cell, count);
     if n == 0 {
         return Ok(0);
     }
     let (rest, target) = moved(&source, cell, n);
-    if !items::slot_put(entities, id, a, rest, false) {
+    // The equip sound and game event reach plugins: emitted once the container is unlocked.
+    let Some(equipped) = items::slot_write(level, id, a, rest, false) else {
         return Err(refused());
-    }
+    };
     *cell = target;
     *version += 1;
     drop(guard);
-    soulshale_game::player::send_inventory(entities, id);
+    equipped.emit(level, id);
+    soulshale_game::player::send_inventory(&mut level.entities, id);
     Ok(n.unsigned_abs())
 }

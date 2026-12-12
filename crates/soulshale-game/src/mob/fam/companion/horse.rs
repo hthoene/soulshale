@@ -767,33 +767,22 @@ fn try_saddle(ix: &mut Interact<'_, '_>) -> bool {
     }
     let one = ix.stack.with_count(1);
     consume(ix);
-    if let Some(m) = ix.ents.mob_mut(ix.target) {
-        m.equipment.set(EquipmentSlot::Saddle, one);
-        m.equipment.set_guaranteed_drop(EquipmentSlot::Saddle);
-    }
-    send_equipment(ix);
-    // `LivingEntity.onEquipItem`: the equip sound takes its seed from the mob's random.
-    let pos = ix.ents.store.get(ix.target).map(|e| e.pos());
-    if let (Some(pos), Some(m)) = (pos, ix.ents.mob_mut(ix.target))
-        && !m.silent
-    {
-        let seed = m.random.next_long();
-        let source = m.sound_source();
-        crate::survival::play_sound(
-            ix.env.out,
-            None,
-            pos,
-            "minecraft:entity.horse.saddle",
-            source,
-            1.0,
-            1.0,
-            seed,
-        );
-    }
-    let event = crate::level::game_event::events().equip;
-    let target = ix.target;
-    crate::mob::animal::entity_game_event(ix.ents, ix.env, target, event, Some(target));
+    equip(ix, EquipmentSlot::Saddle, one);
     true
+}
+
+/// `setItemSlotAndDropWhenKilled(slot, stack)` of the target: `setItemSlot` with
+/// `onEquipItem`, `setGuaranteedDrop` and the equipment packet.
+fn equip(ix: &mut Interact<'_, '_>, slot: EquipmentSlot, stack: ItemStack) {
+    let equipped = ix.ents.mob_mut(ix.target).map(|m| {
+        let equipped = crate::equip::mob_set_slot(m, slot, stack);
+        m.equipment.set_guaranteed_drop(slot);
+        equipped
+    });
+    send_equipment(ix);
+    if let Some(equipped) = equipped {
+        equipped.emit_to(ix.ents, ix.env.out, ix.target);
+    }
 }
 
 /// `set_equipment` of the target after an interaction.
@@ -901,17 +890,7 @@ pub fn interact(ix: &mut Interact<'_, '_>) -> Interaction {
         if accepts_body(kind, ix.stack) && !wearing {
             let one = ix.stack.with_count(1);
             consume(ix);
-            if let Some(m) = ix.ents.mob_mut(ix.target) {
-                m.equipment.set(EquipmentSlot::Body, one);
-                m.equipment.set_guaranteed_drop(EquipmentSlot::Body);
-            }
-            send_equipment(ix);
-            let s = if matches!(kind, Kind::Llama | Kind::TraderLlama) {
-                "minecraft:entity.llama.swag"
-            } else {
-                "minecraft:entity.horse.armor"
-            };
-            sound(ix, s, 1.0, 1.0);
+            equip(ix, EquipmentSlot::Body, one);
             return Interaction::Success;
         }
     }
