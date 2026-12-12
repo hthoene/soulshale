@@ -130,6 +130,7 @@ pub(crate) fn update_shape(
         | Class::HorizontalDirectional
         | Class::InfestedRotatedPillar
         | Class::Jigsaw
+        | Class::Jukebox
         | Class::Lectern
         | Class::MovingPiston
         | Class::PistonBase

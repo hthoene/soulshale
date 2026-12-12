@@ -63,6 +63,11 @@ pub trait BlockReader {
     fn within_border(&self, _pos: BlockPos) -> bool {
         true
     }
+    /// The live level, for placement rules that read block entities; `None` for readers
+    /// without one.
+    fn level(&self) -> Option<&crate::level::Level> {
+        None
+    }
 }
 
 /// `BlockPlaceContext`: a block item used on a block.
@@ -300,8 +305,8 @@ fn group(kind: BlockKind) -> Group {
         K::WeatheringCopperFullBlock | K::WebBlock | K::PowderSnowBlock => Group::Default,
         K::BeaconBlock | K::EnchantingTableBlock | K::SpawnerBlock => Group::Default,
         K::RedStoneOreBlock => Group::Default,
-        // TODO(#48): 26.4 ice blocks; their own behaviour is not built yet.
-        K::BrittleIceBlock | K::IceCrystalBlock | K::IcicleBlock => Group::Default,
+        // TODO(#48): 26.4 brittle ice; its cracking under entities is not built yet.
+        K::BrittleIceBlock => Group::Default,
         K::StairBlock | K::WeatheringCopperStairBlock | K::SlabBlock => Group::Building,
         K::WeatheringCopperSlabBlock | K::FenceBlock | K::FenceGateBlock => Group::Building,
         K::WallBlock | K::IronBarsBlock | K::WeatheringCopperBarsBlock => Group::Building,
@@ -335,6 +340,7 @@ fn group(kind: BlockKind) -> Group {
         K::AmethystClusterBlock | K::CocoaBlock | K::TripWireHookBlock => Group::Attached,
         K::TripWireBlock | K::ShelfMushroomBlock | K::PointedDripstoneBlock => Group::Attached,
         K::SulfurSpikeBlock | K::MultifaceBlock | K::GlowLichenBlock => Group::Attached,
+        K::IcicleBlock | K::IceCrystalBlock => Group::Attached,
         K::SculkVeinBlock | K::VineBlock | K::HangingRootsBlock => Group::Attached,
         K::SporeBlossomBlock | K::HangingMossBlock | K::CaveVinesBlock => Group::Attached,
         K::CaveVinesPlantBlock | K::WeepingVinesBlock => Group::Attached,

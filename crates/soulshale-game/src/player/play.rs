@@ -608,6 +608,10 @@ impl BlockReader for LevelReader<'_> {
     fn within_border(&self, pos: BlockPos) -> bool {
         self.0.within_border(pos)
     }
+
+    fn level(&self) -> Option<&crate::level::Level> {
+        self.0.level()
+    }
 }
 
 /// How a hand swing shows (`LivingEntity.swing`).

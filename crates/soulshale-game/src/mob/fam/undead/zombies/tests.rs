@@ -145,13 +145,13 @@ fn synched_data_ids() {
 fn drowning_conversion_round_trip() {
     let mut m = MobData::new(Kind::Zombie, 1);
     let z = zs_mut(&mut m);
-    z.converting = true;
-    z.conversion_time = 123;
+    z.drowning.converting = true;
+    z.drowning.time = 123;
     let mut out = Compound::new();
     save_conversion(&m, &mut out);
     let mut n = MobData::new(Kind::Zombie, 2);
     load_conversion(&mut n, &out);
-    assert!(zs(&n).is_some_and(|z| z.converting && z.conversion_time == 123));
+    assert!(zs(&n).is_some_and(|z| z.drowning.converting && z.drowning.time == 123));
 }
 
 #[test]

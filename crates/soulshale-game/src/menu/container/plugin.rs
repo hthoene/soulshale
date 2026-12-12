@@ -131,6 +131,7 @@ pub fn plugin_kind(name: &str) -> Option<MenuKind> {
         "minecraft:generic_9x4" => MenuKind::Generic { rows: 4 },
         "minecraft:generic_9x5" => MenuKind::Generic { rows: 5 },
         "minecraft:generic_9x6" => MenuKind::Generic { rows: 6 },
+        "minecraft:jukebox" => MenuKind::Jukebox,
         "minecraft:generic_3x3" => MenuKind::Dispenser,
         "minecraft:crafter_3x3" => MenuKind::Crafter,
         "minecraft:hopper" => MenuKind::Hopper,

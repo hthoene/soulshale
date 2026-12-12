@@ -83,9 +83,10 @@ pub enum CommonGoal {
     /// family's `perform_ranged_attack`.
     Ranged {
         speed: f64,
-        interval_min: i32,
-        interval_max: i32,
+        intervals: RangedIntervals,
         radius: f32,
+        /// `stopWhenInRange`: it stands still once the target is in range and seen.
+        stop_in_range: bool,
         attack_time: i32,
         see_time: i32,
         target: Option<EntityId>,
@@ -99,6 +100,25 @@ pub enum CommonGoal {
     },
     /// The movement goals (strolling, swimming, flying, doors, ...) of `movement.rs`.
     Move(super::movement::MoveGoal),
+}
+
+/// The attack intervals of a [`CommonGoal::Ranged`] (`attackIntervalMin`/`Max`).
+#[derive(Clone, Copy, Debug)]
+pub enum RangedIntervals {
+    /// Fixed minimum and maximum.
+    Fixed(i32, i32),
+    /// Read from the mob when used (difficulty dependent intervals).
+    Of(fn(&Tick<'_, '_>) -> (i32, i32)),
+}
+
+impl RangedIntervals {
+    /// The minimum and maximum now.
+    pub fn get(self, t: &Tick<'_, '_>) -> (i32, i32) {
+        match self {
+            RangedIntervals::Fixed(lo, hi) => (lo, hi),
+            RangedIntervals::Of(f) => f(t),
+        }
+    }
 }
 
 impl CommonGoal {
@@ -162,11 +182,27 @@ impl CommonGoal {
     }
 
     pub fn ranged(speed: f64, interval_min: i32, interval_max: i32, radius: f32) -> CommonGoal {
+        CommonGoal::ranged_with(
+            speed,
+            RangedIntervals::Fixed(interval_min, interval_max),
+            radius,
+            true,
+        )
+    }
+
+    /// `RangedAttackGoal` with intervals that are read when they are used (`IntSupplier`)
+    /// and `stopWhenInRange`.
+    pub fn ranged_with(
+        speed: f64,
+        intervals: RangedIntervals,
+        radius: f32,
+        stop_in_range: bool,
+    ) -> CommonGoal {
         CommonGoal::Ranged {
             speed,
-            interval_min,
-            interval_max,
+            intervals,
             radius,
+            stop_in_range,
             attack_time: -1,
             see_time: 0,
             target: None,
@@ -755,9 +791,9 @@ pub fn tick(t: &mut Tick<'_, '_>, g: &mut CommonGoal) {
         }
         CommonGoal::Ranged {
             speed,
-            interval_min,
-            interval_max,
+            intervals,
             radius,
+            stop_in_range,
             attack_time,
             see_time,
             target,
@@ -776,7 +812,7 @@ pub fn tick(t: &mut Tick<'_, '_>, g: &mut CommonGoal) {
                 *see_time = 0;
             }
             let radius_sqr = f64::from(*radius * *radius);
-            if dist_sqr <= radius_sqr && *see_time >= 5 {
+            if dist_sqr <= radius_sqr && *see_time >= 5 && *stop_in_range {
                 t.nav().stop();
             } else {
                 nav::move_to_entity(t, o.pos, 1, *speed);
@@ -791,15 +827,12 @@ pub fn tick(t: &mut Tick<'_, '_>, g: &mut CommonGoal) {
                 let dist = dist_sqr.sqrt() as f32 / *radius;
                 let power = dist.clamp(0.1, 1.0);
                 super::fam::perform_ranged_attack(t, id, power);
-                {
-                    *attack_time = (dist * (*interval_max - *interval_min) as f32
-                        + *interval_min as f32)
-                        .floor() as i32;
-                }
+                let (lo, hi) = intervals.get(t);
+                *attack_time = (dist * (hi - lo) as f32 + lo as f32).floor() as i32;
             } else if *attack_time < 0 {
                 let d = dist_sqr.sqrt() / f64::from(*radius);
-                let lo = f64::from(*interval_min);
-                let hi = f64::from(*interval_max);
+                let (lo, hi) = intervals.get(t);
+                let (lo, hi) = (f64::from(lo), f64::from(hi));
                 *attack_time = soulshale_base::math::floor(lo + d * (hi - lo));
             }
         }

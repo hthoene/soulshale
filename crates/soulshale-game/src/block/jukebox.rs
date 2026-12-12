@@ -2,6 +2,10 @@
 //! plays its song (level event 1010) until it ends or the disc comes out. While it plays, the
 //! jukebox emits `jukebox_play` every second (allays dance) and gives a redstone signal of 15;
 //! comparators read the song's comparator output.
+//!
+//! Playlist mode: under a single chest (`#jukebox_containers`) the jukebox swaps its finished
+//! disc for the next one in the chest (`playlist_position`), takes the first disc when it is
+//! empty, and the chest opens as the `jukebox` menu that shows the position.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -13,7 +17,7 @@ use soulshale_base::random::RandomSource;
 use soulshale_base::{BlockPos, Direction, Vec3};
 use soulshale_data::block::{BlockId, BlockState, ids};
 use soulshale_nbt::{Compound, Tag};
-use soulshale_worldgen::behaviour::StateExt;
+use soulshale_worldgen::behaviour::{PosExt, StateExt};
 
 use super::{BlockBehaviour, Interaction, ItemInteraction, UseContext};
 use crate::item::ItemStack;
@@ -61,6 +65,8 @@ pub struct Jukebox {
     pub song: Option<JukeboxSong>,
     /// `ticksSinceSongStarted`.
     pub ticks_since_song_started: i64,
+    /// `playlistPosition`: the chest slot the playlist last took a disc from.
+    pub playlist_position: Option<i32>,
 }
 
 impl Jukebox {
@@ -78,6 +84,10 @@ impl Jukebox {
             self.song = Some(s);
             self.ticks_since_song_started = *ticks;
         }
+        self.playlist_position = match nbt.get("playlist_position") {
+            Some(Tag::Int(p)) => Some(*p),
+            _ => None,
+        };
     }
 
     /// `saveAdditional`.
@@ -91,6 +101,14 @@ impl Jukebox {
                 Tag::Long(self.ticks_since_song_started),
             );
         }
+        if let Some(p) = self.playlist_position {
+            out.insert("playlist_position", Tag::Int(p));
+        }
+    }
+
+    /// `dataAccess.get(0)`: the playlist position, `-1` for none.
+    pub fn playlist_data(&self) -> i32 {
+        self.playlist_position.unwrap_or(-1)
     }
 
     /// `getComparatorOutput`: the comparator output of the disc's song.
@@ -204,7 +222,49 @@ pub(super) fn fill(block: BlockId, b: &mut BlockBehaviour) {
         b.use_without_item = Some(use_without_item);
         b.use_item_on = Some(use_item_on);
         b.affect_neighbors_after_removal = Some(affect_neighbors_after_removal);
+        b.neighbor_changed = Some(neighbor_changed);
     }
+}
+
+/// `JukeboxBlockEntity.isInPlaylistMode`: a container block of `#jukebox_containers` above,
+/// a chest only as a single chest.
+pub fn is_in_playlist_mode(level: &Level, pos: BlockPos) -> bool {
+    let above = pos.above();
+    let state = level.block(above);
+    let in_tag = crate::player::play::game_data()
+        .is_some_and(|d| d.block_in_tag(state.block().0, "minecraft:jukebox_containers"));
+    in_tag
+        && super::container::items(level, above).is_some()
+        && (!is_chest(state) || matches!(state.value("type"), None | Some("single")))
+}
+
+/// Whether a block is a `ChestBlock` (chests, trapped and copper chests).
+fn is_chest(state: BlockState) -> bool {
+    use soulshale_worldgen::behaviour::{Class, class_of};
+    matches!(class_of(state), Class::Chest | Class::CopperChest)
+}
+
+/// `JukeboxBlock.withUpdatedPlaylistMode` (`updateShape`).
+pub fn with_updated_playlist_mode(level: &Level, state: BlockState, pos: BlockPos) -> BlockState {
+    let playlist = is_in_playlist_mode(level, pos);
+    if state.flag("playlist_mode") == playlist {
+        state
+    } else {
+        state.set_flag("playlist_mode", playlist)
+    }
+}
+
+/// `JukeboxBlock.neighborChanged`: the playlist mode follows the block above.
+fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, _: BlockId, _: bool) {
+    let updated = with_updated_playlist_mode(level, state, pos);
+    if updated != state {
+        level.set_block(pos, updated, update::CLIENTS);
+    }
+}
+
+/// `shouldLoop`: a disc is in and the jukebox is in playlist mode.
+fn should_loop(level: &Level, pos: BlockPos) -> bool {
+    jukebox(level, pos).is_some_and(|j| is_playable(&j.item)) && is_in_playlist_mode(level, pos)
 }
 
 fn jukebox(level: &Level, pos: BlockPos) -> Option<&Jukebox> {
@@ -284,8 +344,12 @@ fn affect_neighbors_after_removal(level: &mut Level, state: BlockState, pos: Blo
     level.update_neighbour_for_output_signal(pos, state.block());
 }
 
-/// `onSongChanged`: neighbours and comparators update.
+/// `onSongChanged`: in playlist mode a stopped song makes way for the next disc; neighbours
+/// and comparators update.
 fn on_song_changed(level: &mut Level, pos: BlockPos) {
+    if jukebox(level, pos).is_some_and(|j| j.song.is_none()) && should_loop(level, pos) {
+        try_to_advance_playlist(level, pos, true);
+    }
     let state = level.block(pos);
     level.update_neighbors_at(pos, state.block());
     super::container::set_changed(level, pos);
@@ -305,15 +369,17 @@ pub fn set_the_item(level: &mut Level, pos: BlockPos, item: ItemStack) {
     if state.is(ids::JUKEBOX) {
         let new = state.set_flag("has_record", inserted);
         level.set_block(pos, new, update::CLIENTS);
-        level.game_event_block(
-            events().block_change,
-            pos,
-            GameEventContext {
-                source: None,
-                affected: Some(new),
-                owner: None,
-            },
-        );
+        if !inserted || !is_in_playlist_mode(level, pos) {
+            level.game_event_block(
+                events().block_change,
+                pos,
+                GameEventContext {
+                    source: None,
+                    affected: Some(new),
+                    owner: None,
+                },
+            );
+        }
     }
     match song {
         Some(s) if inserted => play(level, pos, s),
@@ -400,24 +466,44 @@ pub fn pop_out_the_item(level: &mut Level, pos: BlockPos) {
     }
     // `removeTheItem` → `setTheItem(EMPTY)`.
     set_the_item(level, pos, ItemStack::EMPTY);
-    // `atLowerCornerWithOffset(pos, 0.5, 1.01, 0.5).offsetRandomXZ(random, 0.7)`.
-    let random = level.random();
-    let dx = (random.next_float() - 0.5) * 0.7;
-    let dz = (random.next_float() - 0.5) * 0.7;
-    let at = Vec3::new(
-        f64::from(pos.x) + 0.5 + f64::from(dx),
-        f64::from(pos.y) + 1.01,
-        f64::from(pos.z) + 0.5 + f64::from(dz),
-    );
+    let at = if is_in_playlist_mode(level, pos) {
+        // `atBottomCenterOf(pos).add(0, 2.2F, 0)`: on top of the chest.
+        Vec3::new(
+            f64::from(pos.x) + 0.5,
+            f64::from(pos.y) + f64::from(2.2f32),
+            f64::from(pos.z) + 0.5,
+        )
+    } else {
+        // `atLowerCornerWithOffset(pos, 0.5, 1.01, 0.5).offsetRandomXZ(random, 0.7)`.
+        let random = level.random();
+        let dx = (random.next_float() - 0.5) * 0.7;
+        let dz = (random.next_float() - 0.5) * 0.7;
+        Vec3::new(
+            f64::from(pos.x) + 0.5 + f64::from(dx),
+            f64::from(pos.y) + 1.01,
+            f64::from(pos.z) + 0.5 + f64::from(dz),
+        )
+    };
     super::drops::spawn_item_moving(level, at, item, None, 10, None);
     on_song_changed(level, pos);
 }
 
-/// `JukeboxBlockEntity.tick` (`getTicker` only while it has a record).
+/// The jukebox ticker (`getTicker`): `tickWithRecord` with a disc, `tickWithoutRecord` in
+/// playlist mode, none otherwise.
 pub fn tick(level: &mut Level, pos: BlockPos, state: BlockState) {
-    if !state.flag("has_record") {
-        return;
+    if state.flag("has_record") {
+        if jukebox(level, pos).is_some_and(|j| j.song.is_some()) {
+            song_tick(level, pos, state);
+        } else if should_loop(level, pos) {
+            try_to_advance_playlist(level, pos, true);
+        }
+    } else if state.flag("playlist_mode") {
+        try_to_advance_playlist(level, pos, false);
     }
+}
+
+/// `JukeboxSongPlayer.tick` of a playing song.
+fn song_tick(level: &mut Level, pos: BlockPos, state: BlockState) {
     let Some(j) = jukebox(level, pos) else {
         return;
     };
@@ -439,23 +525,81 @@ pub fn tick(level: &mut Level, pos: BlockPos, state: BlockState) {
                 owner: None,
             },
         );
-        // `spawnMusicParticles`: a note above the jukebox in one of four colours.
+        // `spawnMusicParticles`: a note above the jukebox (above its chest in playlist mode)
+        // in one of four colours.
+        let y = 1.2f32 + if should_loop(level, pos) { 1.0 } else { 0.0 };
         let color = level.random().next_int_bounded(4) as f32 / 24.0;
-        let at = soulshale_base::Vec3::new(
+        let at = Vec3::new(
             f64::from(pos.x) + 0.5,
-            f64::from(pos.y) + f64::from(1.2f32),
+            f64::from(pos.y) + f64::from(y),
             f64::from(pos.z) + 0.5,
         );
         level.send_particles(
             crate::level::particles::simple("minecraft:note"),
             at,
             0,
-            soulshale_base::Vec3::new(f64::from(color), 0.0, 0.0),
+            Vec3::new(f64::from(color), 0.0, 0.0),
             1.0,
         );
     }
     if let Some(j) = jukebox_mut(level, pos) {
         j.ticks_since_song_started += 1;
+    }
+}
+
+/// `findNextPlaylistPosition`: the next slot after `start` (wrapping) with a disc.
+fn find_next_playlist_position(
+    level: &mut Level,
+    container: super::container::ContainerRef,
+    start: i32,
+) -> Option<i32> {
+    let size = container.size(level);
+    if size == 0 {
+        return None;
+    }
+    // `RandomizableContainerBlockEntity.getItem` rolls the loot table first.
+    container.unpack(level, 0);
+    let size = i64::try_from(size).ok()?;
+    let start = i64::from(start).clamp(-1, size);
+    (1..=size)
+        .map(|offset| (start + offset).rem_euclid(size))
+        .find(|&slot| usize::try_from(slot).is_ok_and(|i| is_playable(&container.get(level, i))))
+        .and_then(|slot| i32::try_from(slot).ok())
+}
+
+/// `tryToAdvancePlaylist`: the jukebox swaps its disc for the next one of the container above,
+/// or replays its own (`replayCurrentSongOtherwise`) when there is none.
+fn try_to_advance_playlist(level: &mut Level, pos: BlockPos, replay_otherwise: bool) {
+    let above = pos.above();
+    if super::container::items(level, above).is_none() {
+        return;
+    }
+    let container = super::container::ContainerRef::Block(above);
+    let start = jukebox(level, pos).map_or(-1, Jukebox::playlist_data);
+    let next = find_next_playlist_position(level, container, start);
+    let Some(j) = jukebox_mut(level, pos) else {
+        return;
+    };
+    j.playlist_position = next;
+    match next.and_then(|n| usize::try_from(n).ok()) {
+        // `advancePlaylist`: the disc and the chest's slot trade places (one move each way).
+        Some(slot) => {
+            let record = container.get(level, slot);
+            let current = jukebox(level, pos)
+                .map(|j| j.item.clone())
+                .unwrap_or_default();
+            container.set(level, slot, current);
+            container.set_changed(level);
+            set_the_item(level, pos, record);
+        }
+        // `replayCurrentSong`.
+        None if replay_otherwise => {
+            let current = jukebox(level, pos)
+                .map(|j| j.item.clone())
+                .unwrap_or_default();
+            set_the_item(level, pos, current);
+        }
+        None => {}
     }
 }
 

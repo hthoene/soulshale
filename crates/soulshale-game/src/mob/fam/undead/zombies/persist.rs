@@ -1,6 +1,6 @@
 //! Synched data and NBT of the zombie family.
 
-use super::{set_can_break_doors, zs, zs_mut};
+use super::{Affliction, set_can_break_doors, zs, zs_mut};
 use crate::mob::common;
 use crate::mob::{Kind, MobData};
 use crate::player::encode::{DataWriter, serializer};
@@ -13,9 +13,8 @@ pub fn encode_data(w: &mut DataWriter<'_>, m: &MobData) {
     let z = zs(m);
     w.boolean(16, m.baby, false);
     w.int(17, 0, 0);
-    w.boolean(18, z.is_some_and(|z| z.converting), false);
-    // TODO(#48): 26.4's frostbite conversion (`DATA_FROSTBITE_CONVERSION_ID`) is not built yet.
-    w.boolean(19, false, false);
+    w.boolean(18, z.is_some_and(|z| z.drowning.converting), false);
+    w.boolean(19, z.is_some_and(|z| z.freezing.converting), false);
     if m.kind == Kind::ZombieVillager {
         let z = z.cloned().unwrap_or_default();
         w.boolean(20, z.curing, false);
@@ -28,34 +27,46 @@ pub fn encode_data(w: &mut DataWriter<'_>, m: &MobData) {
     }
 }
 
-/// The conversion data of a zombie (`DrownedConversionTime`, `InWaterTime`).
+/// The conversion data of a zombie: each tracker of its kind
+/// (`ConversionTracker.addAdditionalSaveData`).
 pub fn save_conversion(m: &MobData, out: &mut Compound) {
     let z = zs(m).cloned().unwrap_or_default();
-    out.insert(
-        "DrownedConversionTime",
-        if z.converting { z.conversion_time } else { -1 },
-    );
-    out.insert(
-        "InWaterTime",
-        if m.fluids.eye_in_water {
-            z.in_water_time
-        } else {
-            -1
-        },
-    );
+    for which in [Affliction::Drowning, Affliction::Freezing] {
+        if !which.applies(m.kind) {
+            continue;
+        }
+        let c = which.state(&z);
+        let (affliction, conversion) = which.tags();
+        out.insert(conversion, if c.converting { c.time } else { -1 });
+        out.insert(
+            affliction,
+            if which.afflicted(m) { c.affliction } else { -1 },
+        );
+    }
 }
 
-/// Reads the conversion data of a zombie.
+/// Reads the conversion data of a zombie (`ConversionTracker.readAdditionalSaveData`).
 pub fn load_conversion(m: &mut MobData, tag: &Compound) {
     let int = |k: &str| crate::mob::entity_nbt::get_int(tag, k);
+    let kind = m.kind;
     let z = zs_mut(m);
-    z.in_water_time = int("InWaterTime").unwrap_or(0);
-    match int("DrownedConversionTime") {
-        Some(t) if t != -1 => {
-            z.conversion_time = t;
-            z.converting = true;
+    for which in [Affliction::Drowning, Affliction::Freezing] {
+        if !which.applies(kind) {
+            continue;
         }
-        _ => z.converting = false,
+        let (affliction, conversion) = which.tags();
+        let c = match which {
+            Affliction::Drowning => &mut z.drowning,
+            Affliction::Freezing => &mut z.freezing,
+        };
+        c.affliction = int(affliction).unwrap_or(0);
+        match int(conversion) {
+            Some(t) if t != -1 => {
+                c.time = t;
+                c.converting = true;
+            }
+            _ => c.converting = false,
+        }
     }
 }
 

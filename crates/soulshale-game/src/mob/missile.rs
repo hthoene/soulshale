@@ -36,6 +36,8 @@ pub enum MissileKind {
     LingeringPotion,
     LlamaSpit,
     Snowball,
+    /// `IceBall` (players, frostbites).
+    IceBall,
     /// `ThrownEnderpearl` (players).
     EnderPearl,
     /// `ThrownEgg`.
@@ -65,6 +67,7 @@ impl MissileKind {
                 | MissileKind::SplashPotion
                 | MissileKind::LingeringPotion
                 | MissileKind::Snowball
+                | MissileKind::IceBall
                 | MissileKind::EnderPearl
                 | MissileKind::Egg
                 | MissileKind::ExperienceBottle
@@ -73,7 +76,7 @@ impl MissileKind {
         )
     }
 
-    pub const ALL: [MissileKind; 17] = [
+    pub const ALL: [MissileKind; 18] = [
         MissileKind::SmallFireball,
         MissileKind::Fireball,
         MissileKind::ShulkerBullet,
@@ -82,6 +85,7 @@ impl MissileKind {
         MissileKind::LingeringPotion,
         MissileKind::LlamaSpit,
         MissileKind::Snowball,
+        MissileKind::IceBall,
         MissileKind::EnderPearl,
         MissileKind::Egg,
         MissileKind::ExperienceBottle,
@@ -104,6 +108,7 @@ impl MissileKind {
             MissileKind::LingeringPotion => ids::LINGERING_POTION,
             MissileKind::LlamaSpit => ids::LLAMA_SPIT,
             MissileKind::Snowball => ids::SNOWBALL,
+            MissileKind::IceBall => ids::ICE_BALL,
             MissileKind::EnderPearl => ids::ENDER_PEARL,
             MissileKind::Egg => ids::EGG,
             MissileKind::ExperienceBottle => ids::EXPERIENCE_BOTTLE,
@@ -121,6 +126,7 @@ impl MissileKind {
         matches!(
             self,
             MissileKind::Snowball
+                | MissileKind::IceBall
                 | MissileKind::EnderPearl
                 | MissileKind::Egg
                 | MissileKind::ExperienceBottle
@@ -145,6 +151,7 @@ impl MissileKind {
             | MissileKind::LingeringPotion => Family::Illager,
             MissileKind::LlamaSpit => Family::Companion,
             MissileKind::Snowball
+            | MissileKind::IceBall
             | MissileKind::EnderPearl
             | MissileKind::Egg
             | MissileKind::ExperienceBottle

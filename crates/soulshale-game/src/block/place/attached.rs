@@ -114,7 +114,10 @@ pub(super) fn state_for_placement(
             };
             Some(default.set_dir("facing", facing))
         }
-        K::LightningRodBlock | K::WeatheringLightningRodBlock | K::AmethystClusterBlock => {
+        K::LightningRodBlock
+        | K::WeatheringLightningRodBlock
+        | K::AmethystClusterBlock
+        | K::IceCrystalBlock => {
             Some(util::waterlogged(default, ctx, level).set_dir("facing", ctx.face))
         }
         _ => state_for_placement_more(block, ctx, level),
@@ -160,6 +163,15 @@ fn state_for_placement_more(
         K::PointedDripstoneBlock | K::SulfurSpikeBlock => {
             speleothem_placement(block, default, ctx, level)
         }
+        // `IcicleBlock.getStateForPlacement`: `attached` at the root of a stalactite or a
+        // stalagmite.
+        K::IcicleBlock => speleothem_placement(block, default, ctx, level).map(|state| {
+            let behind = match state.get_dir("vertical_direction") {
+                Some(Direction::Down) => util::above(pos),
+                _ => util::below(pos),
+            };
+            state.set_bool("attached", !level.state(behind).is(block))
+        }),
         K::MultifaceBlock | K::GlowLichenBlock | K::SculkVeinBlock => {
             let old = level.state(pos);
             ctx.nearest_looking_directions()
@@ -254,15 +266,17 @@ pub(super) fn can_survive(state: BlockState, pos: BlockPos, level: &dyn BlockRea
                 can_attach(level, pos, connection)
             }
         }
-        K::AmethystClusterBlock | K::ShelfMushroomBlock => match state.get_dir("facing") {
-            Some(facing) => util::sturdy(
-                level,
-                pos.relative(facing.opposite()),
-                facing,
-                Support::Full,
-            ),
-            None => false,
-        },
+        K::AmethystClusterBlock | K::IceCrystalBlock | K::ShelfMushroomBlock => {
+            match state.get_dir("facing") {
+                Some(facing) => util::sturdy(
+                    level,
+                    pos.relative(facing.opposite()),
+                    facing,
+                    Support::Full,
+                ),
+                None => false,
+            }
+        }
         K::CocoaBlock => match state.get_dir("facing") {
             Some(facing) => tags::SUPPORTS_COCOA.has(level.state(pos.relative(facing))),
             None => false,
@@ -279,11 +293,12 @@ pub(super) fn can_survive(state: BlockState, pos: BlockPos, level: &dyn BlockRea
             }
             None => false,
         },
-        K::PointedDripstoneBlock | K::SulfurSpikeBlock => match state.get_dir("vertical_direction")
-        {
-            Some(tip) => speleothem_valid_placement(state.block(), level, pos, tip),
-            None => false,
-        },
+        K::PointedDripstoneBlock | K::SulfurSpikeBlock | K::IcicleBlock => {
+            match state.get_dir("vertical_direction") {
+                Some(tip) => speleothem_valid_placement(state.block(), level, pos, tip),
+                None => false,
+            }
+        }
         K::MultifaceBlock | K::GlowLichenBlock | K::SculkVeinBlock => {
             let mut has_face = false;
             for direction in Direction::ALL {

@@ -334,6 +334,7 @@ fn swing_after_use(
 fn launched_projectile(stack: &ItemStack) -> Option<&'static str> {
     Some(match item::item_id(stack).name() {
         "minecraft:snowball" => "minecraft:snowball",
+        "minecraft:ice_ball" => "minecraft:ice_ball",
         "minecraft:egg" | "minecraft:blue_egg" | "minecraft:brown_egg" => "minecraft:egg",
         "minecraft:experience_bottle" => "minecraft:experience_bottle",
         "minecraft:ender_pearl" => "minecraft:ender_pearl",

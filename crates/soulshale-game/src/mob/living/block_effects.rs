@@ -79,7 +79,8 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
                 stuck = Some(Vec3::new(f64::from(0.8_f32), 0.75, f64::from(0.8_f32)));
             }
         } else if block == ids::POWDER_SNOW {
-            if feet_in_snow {
+            // `Frostbite.makeStuckInBlock` ignores powder snow.
+            if feet_in_snow && kind != super::super::Kind::Frostbite {
                 stuck = Some(Vec3::new(f64::from(0.9_f32), 1.5, f64::from(0.9_f32)));
             }
         } else if block == ids::HONEY_BLOCK {
@@ -402,9 +403,7 @@ pub const TICKS_TO_FREEZE: i32 = 140;
 /// `#freeze_immune_wearables` (leather) armor.
 fn can_freeze(m: &super::super::MobData) -> bool {
     use super::super::Kind;
-    use crate::entity_tags::{bit, has, item_in_tag};
-    use crate::item::EquipmentSlot;
-    use soulshale_data::item::ids;
+    use crate::entity_tags::{bit, has};
     let immune = has(m.kind.type_id(), bit::IMMUNE_TO_FREEZING).unwrap_or(
         matches!(m.kind, Kind::PolarBear | Kind::SnowGolem | Kind::Wither)
             || super::super::fam::undead::is_undead(m.kind),
@@ -417,6 +416,15 @@ fn can_freeze(m: &super::super::MobData) -> bool {
     {
         return false;
     }
+    !wears_freeze_immune(m)
+}
+
+/// `LivingEntity.isWearingFreezeImmuneWearables`: `#freeze_immune_wearables` (leather) in an
+/// armor slot.
+pub fn wears_freeze_immune(m: &super::super::MobData) -> bool {
+    use crate::entity_tags::item_in_tag;
+    use crate::item::EquipmentSlot;
+    use soulshale_data::item::ids;
     let leather = [
         ids::LEATHER_BOOTS,
         ids::LEATHER_LEGGINGS,
@@ -424,7 +432,7 @@ fn can_freeze(m: &super::super::MobData) -> bool {
         ids::LEATHER_HELMET,
         ids::LEATHER_HORSE_ARMOR,
     ];
-    ![
+    [
         EquipmentSlot::Feet,
         EquipmentSlot::Legs,
         EquipmentSlot::Chest,

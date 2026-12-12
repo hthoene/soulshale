@@ -112,6 +112,7 @@ const MOB_SOUNDS: &[(Kind, &str)] = &[
     ),
     (Kind::Endermite, "minecraft:entity.parrot.imitate.endermite"),
     (Kind::Evoker, "minecraft:entity.parrot.imitate.evoker"),
+    (Kind::Frostbite, "minecraft:entity.parrot.imitate.frostbite"),
     (Kind::Ghast, "minecraft:entity.parrot.imitate.ghast"),
     (Kind::HappyGhast, "minecraft:intentionally_empty"),
     (Kind::Guardian, "minecraft:entity.parrot.imitate.guardian"),

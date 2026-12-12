@@ -1,9 +1,10 @@
-//! Pointed dripstone and sulfur spikes (`SpeleothemBlock`, `PointedDripstoneBlock`) and the
-//! cauldrons they drip into (`AbstractCauldronBlock.tick`).
+//! Pointed dripstone, sulfur spikes and icicles (`SpeleothemBlock`, `PointedDripstoneBlock`,
+//! `IcicleBlock`) and the cauldrons they drip into (`AbstractCauldronBlock.tick`).
 //!
 //! A stalactite grows by random ticks while a water source sits on top of the block it hangs
 //! from; it drips water or lava from above its root into a cauldron below its tip (a scheduled
-//! cauldron tick fills it); an unsupported stalactite falls as `falling_block` entities.
+//! cauldron tick fills it); an unsupported stalactite falls as `falling_block` entities. Icicles
+//! grow down from packed ice only and melt in light, heat and the Nether.
 
 #![allow(
     clippy::cast_precision_loss,
@@ -49,6 +50,11 @@ fn is_with_direction(state: BlockState, tip: Direction) -> bool {
 /// `isStalactite`.
 fn is_stalactite(state: BlockState) -> bool {
     is_with_direction(state, Direction::Down)
+}
+
+/// `isStalagmite`.
+fn is_stalagmite(state: BlockState) -> bool {
+    is_with_direction(state, Direction::Up)
 }
 
 /// `isTip(state, includeMergedTip)`.
@@ -185,16 +191,49 @@ fn cauldron_receives(state: BlockState, drip: Drip) -> bool {
     }
 }
 
-/// `SpeleothemBlock.randomTick` and `PointedDripstoneBlock.randomTick`.
+/// `SpeleothemBlock.randomTick`, `PointedDripstoneBlock.randomTick` and
+/// `IcicleBlock.randomTick`.
 pub(super) fn random_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
-    let dripstone = state.is(ids::POINTED_DRIPSTONE);
-    if dripstone {
+    if state.is(ids::ICICLE) && !is_start(level, state, pos) && icicle_would_melt(level, pos) {
+        // A melting icicle below its root falls from here, or breaks when it stands or its
+        // tip rests on something.
+        if !is_stalagmite(state) && (!is_tip(state, true) || level.block(pos.below()).is_air()) {
+            spawn_falling_stalactite(level, state, pos);
+        } else {
+            level.destroy_block(pos, true, None);
+        }
+        return;
+    }
+    if state.is(ids::POINTED_DRIPSTONE) {
         let value = level.random().next_float();
         maybe_transfer_fluid(level, state, pos, value);
     }
     if level.random().next_float() < GROWTH && is_stalactite_start(level, state, pos) {
         grow_if_possible(level, state, pos);
     }
+}
+
+/// `IcicleBlock.isStartPos`: the root of a stalactite or a stalagmite.
+fn is_start(level: &Level, state: BlockState, pos: BlockPos) -> bool {
+    is_stalactite_start(level, state, pos)
+        || is_stalagmite(state) && !level.block(pos.below()).is(state.block())
+}
+
+/// `IcicleBlock.wouldMelt`: water evaporates there, the block light is above 4, or a
+/// `#melts_icicle_above` block is one or two below.
+fn icicle_would_melt(level: &Level, pos: BlockPos) -> bool {
+    let evaporates = level.bool_attribute_at(
+        crate::environment::attr::WATER_EVAPORATES,
+        crate::level::attributes::center(pos),
+        level.settings.water_evaporates,
+    );
+    let melts = |p: BlockPos| {
+        let s = level.block(p);
+        crate::player::play::game_data().map_or(s.is(ids::MAGMA_BLOCK), |d| {
+            d.block_in_tag(s.block().0, "minecraft:melts_icicle_above")
+        })
+    };
+    evaporates || level.light(pos).1 > 4 || melts(pos.below()) || melts(pos.offset(0, -2, 0))
 }
 
 /// `PointedDripstoneBlock.maybeTransferFluid`.
@@ -254,10 +293,13 @@ fn grow_if_possible(level: &mut Level, state: BlockState, pos: BlockPos) {
     let block = state.block();
     let (grows_on, max_length) = if block == ids::POINTED_DRIPSTONE {
         (ids::DRIPSTONE_BLOCK, 7)
+    } else if block == ids::ICICLE {
+        (ids::PACKED_ICE, 4)
     } else {
         (ids::SULFUR, 2)
     };
-    // `canGrow`: the block to grow on above; dripstone also needs a water source on top of it.
+    // `canGrow`: the block to grow on above; dripstone also needs a water source on top of it,
+    // an icicle must not melt.
     if !level.block(pos.above()).is(grows_on) {
         return;
     }
@@ -267,12 +309,22 @@ fn grow_if_possible(level: &mut Level, state: BlockState, pos: BlockPos) {
             return;
         }
     }
+    if block == ids::ICICLE && (icicle_would_melt(level, pos) || !is_stalactite(level.block(pos))) {
+        return;
+    }
     let Some(tip) = find_tip(level, state, pos, max_length, false) else {
         return;
     };
     let tip_state = level.block(tip);
     if is_free_hanging_stalactite(tip_state) && can_tip_grow(level, block, tip_state, tip) {
-        if level.random().next_boolean() {
+        // `getNaturalGrowthDirections`: icicles only grow down (one draw from a list of one).
+        let down = if block == ids::ICICLE {
+            let _ = level.random().next_int_bounded(1);
+            true
+        } else {
+            level.random().next_boolean()
+        };
+        if down {
             grow(level, block, tip, Direction::Down);
         } else {
             grow_stalagmite_below(level, block, tip);
@@ -301,7 +353,8 @@ fn is_unmerged_tip(state: BlockState, block: BlockId, dir: Direction) -> bool {
 fn grow(level: &mut Level, block: BlockId, from: BlockPos, dir: Direction) {
     let target = from.relative(dir);
     let existing = level.block(target);
-    if is_unmerged_tip(existing, block, dir.opposite()) {
+    // `shouldMergeTips`: icicles never merge.
+    if is_unmerged_tip(existing, block, dir.opposite()) && block != ids::ICICLE {
         // `createMergedTips`.
         let (stalactite, stalagmite) =
             if existing.direction("vertical_direction") == Some(Direction::Up) {
@@ -365,7 +418,12 @@ pub(super) fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         level.destroy_block(pos, true, None);
         return;
     }
-    // `spawnFallingStalactite`: the tip hurts what it lands on, more the longer it was.
+    spawn_falling_stalactite(level, state, pos);
+}
+
+/// `spawnFallingStalactite`: the stalactite from `pos` down falls; the tip hurts what it lands
+/// on, more the longer it was.
+fn spawn_falling_stalactite(level: &mut Level, state: BlockState, pos: BlockPos) {
     let mut p = pos;
     let mut s = state;
     while is_stalactite(s) {

@@ -2,6 +2,7 @@
 //! anvil fields plugins set (Bukkit's `InventoryView` subtypes such as `AnvilView`).
 
 use soulshale_world::entity::EntityId;
+use soulshale_worldgen::behaviour::PosExt;
 
 use super::{ContainerMenu, MenuKind, Storage, with_player};
 use crate::block::beacon;
@@ -45,6 +46,14 @@ pub(super) fn data(menu: &ContainerMenu, level: &Level, index: usize) -> i32 {
             Some(BlockEntity::Beacon(b)) => b.data(index),
             _ => 0,
         },
+        // The chest's menu shows the jukebox below it.
+        MenuKind::Jukebox => match menu.storage {
+            Storage::Block(pos) => match level.block_entity(pos.below()) {
+                Some(BlockEntity::Jukebox(j)) if index == 0 => j.playlist_data(),
+                _ => 0,
+            },
+            _ => menu.data.get(index).copied().unwrap_or(0),
+        },
         _ => menu.data.get(index).copied().unwrap_or(0),
     }
 }
@@ -67,6 +76,13 @@ fn set_data(menu: &mut ContainerMenu, level: &mut Level, index: usize, value: i3
         MenuKind::Lectern => {
             if let Some(pos) = pos {
                 crate::block::lectern::set_page(level, pos, value);
+            }
+        }
+        MenuKind::Jukebox => {
+            if let Some(BlockEntity::Jukebox(j)) =
+                pos.and_then(|p| level.block_entity_mut(p.below()))
+            {
+                j.playlist_position = Some(value);
             }
         }
         MenuKind::Furnace(_) | MenuKind::BrewingStand | MenuKind::Crafter | MenuKind::Beacon => {

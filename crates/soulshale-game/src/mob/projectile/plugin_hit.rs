@@ -104,6 +104,7 @@ fn missile_hit(t: &mut MissileTick<'_, '_>, kind: MissileKind, target: EntityId,
     let deflecting = matches!(
         kind,
         MissileKind::Snowball
+            | MissileKind::IceBall
             | MissileKind::Egg
             | MissileKind::ExperienceBottle
             | MissileKind::EnderPearl
@@ -116,6 +117,7 @@ fn missile_hit(t: &mut MissileTick<'_, '_>, kind: MissileKind, target: EntityId,
     }
     match kind {
         MissileKind::Snowball
+        | MissileKind::IceBall
         | MissileKind::Egg
         | MissileKind::ExperienceBottle
         | MissileKind::EnderPearl => snowball::forced_hit(t, target, at),

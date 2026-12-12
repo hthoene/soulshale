@@ -34,6 +34,12 @@ pub(super) fn state_for_placement(
             state.set_bool("locked", repeater_locked(state, pos, level))
         }
         K::ComparatorBlock => default.set_dir("facing", ctx.horizontal_direction().opposite()),
+        K::JukeboxBlock => default.set_bool(
+            "playlist_mode",
+            level
+                .level()
+                .is_some_and(|l| crate::block::jukebox::is_in_playlist_mode(l, pos)),
+        ),
         // `ObserverBlock`: the nearest looking direction (opposite of the opposite).
         K::ObserverBlock => default.set_dir("facing", ctx.nearest_looking_direction()),
         K::PistonBaseBlock => default

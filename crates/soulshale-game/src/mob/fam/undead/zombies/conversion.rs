@@ -1,70 +1,160 @@
-//! Drowning and curing conversions.
+//! Drowning, freezing and curing conversions.
 
 use super::super::level_event;
-use super::{handle_attributes, villager_type_of_biome, zs, zs_mut};
+use super::{ZombieState, handle_attributes, villager_type_of_biome, zs, zs_mut};
 use crate::item::{EquipmentSlot, ItemStack};
 use crate::mob::equipment;
 use crate::mob::fam::SpawnReason;
-use crate::mob::{Kind, Tick};
+use crate::mob::{Kind, MobData, Tick};
 use soulshale_base::BlockPos;
 use soulshale_base::random::RandomSource;
 
-/// `convertsInWater`: zombies become drowned and husks zombies.
+/// `convertsInWater`: every zombie but drowned, zombie villagers and zombified piglins.
 pub(super) fn converts_in_water(kind: Kind) -> bool {
-    matches!(kind, Kind::Zombie | Kind::Husk)
+    matches!(kind, Kind::Zombie | Kind::Husk | Kind::Frostbite)
 }
 
-/// `ConversionTracker.tick` of the drowning conversion (after `Zombie.tick`).
-pub fn drowning_tick(t: &mut Tick<'_, '_>) {
-    if !t.mob_ref().is_alive() || t.mob_ref().no_ai {
+/// `convertsWhenFreezing`: every zombie but frostbites, zombie villagers and zombified piglins.
+pub(super) fn converts_when_freezing(kind: Kind) -> bool {
+    matches!(kind, Kind::Zombie | Kind::Husk | Kind::Drowned)
+}
+
+/// One of the two `ConversionTracker`s of a zombie.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Affliction {
+    /// The eyes in water (`InWaterTime` 600, `DrownedConversionTime` 300).
+    Drowning,
+    /// In powder snow without freeze immune armor (`FreezingTime` 140,
+    /// `FrostbiteConversionTime` 300).
+    Freezing,
+}
+
+impl Affliction {
+    /// `totalAfflictionTime` and `totalConversionTime`.
+    fn times(self) -> (i32, i32) {
+        match self {
+            Affliction::Drowning => (600, 300),
+            Affliction::Freezing => (140, 300),
+        }
+    }
+
+    /// The NBT keys of the affliction time and the conversion time.
+    pub fn tags(self) -> (&'static str, &'static str) {
+        match self {
+            Affliction::Drowning => ("InWaterTime", "DrownedConversionTime"),
+            Affliction::Freezing => ("FreezingTime", "FrostbiteConversionTime"),
+        }
+    }
+
+    /// Whether the kind has this tracker.
+    pub fn applies(self, kind: Kind) -> bool {
+        match self {
+            Affliction::Drowning => converts_in_water(kind),
+            Affliction::Freezing => converts_when_freezing(kind),
+        }
+    }
+
+    /// `isAfflicted`.
+    pub fn afflicted(self, m: &MobData) -> bool {
+        match self {
+            Affliction::Drowning => m.fluids.eye_in_water,
+            Affliction::Freezing => m.in_powder_snow && !crate::mob::living::wears_freeze_immune(m),
+        }
+    }
+
+    /// The kind it becomes and the level event of the conversion.
+    fn target(self, kind: Kind) -> (Kind, i32) {
+        match (self, kind) {
+            (Affliction::Drowning, Kind::Husk) => (Kind::Zombie, 1041),
+            (Affliction::Drowning, Kind::Frostbite) => (Kind::Zombie, 1057),
+            (Affliction::Drowning, _) => (Kind::Drowned, 1040),
+            (Affliction::Freezing, Kind::Zombie) => (Kind::Frostbite, 1056),
+            (Affliction::Freezing, _) => (Kind::Zombie, 1056),
+        }
+    }
+
+    /// The tracker's state in the zombie state.
+    pub fn state(self, z: &ZombieState) -> &Conversion {
+        match self {
+            Affliction::Drowning => &z.drowning,
+            Affliction::Freezing => &z.freezing,
+        }
+    }
+
+    fn state_mut(self, z: &mut ZombieState) -> &mut Conversion {
+        match self {
+            Affliction::Drowning => &mut z.drowning,
+            Affliction::Freezing => &mut z.freezing,
+        }
+    }
+}
+
+/// The state of a `ConversionTracker`: the affliction time, the conversion countdown and
+/// whether it converts (its synched boolean).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Conversion {
+    pub affliction: i32,
+    pub time: i32,
+    pub converting: bool,
+}
+
+/// `Zombie.tick`'s trackers after `Monster.tick`: drowning, then freezing.
+pub fn conversion_tick(t: &mut Tick<'_, '_>) {
+    for which in [Affliction::Drowning, Affliction::Freezing] {
+        if which.applies(t.mob_ref().kind) {
+            tracker_tick(t, which);
+        }
+    }
+}
+
+/// `ConversionTracker.tick`.
+fn tracker_tick(t: &mut Tick<'_, '_>, which: Affliction) {
+    if !t.mob_ref().is_alive() || t.mob_ref().removed || t.mob_ref().no_ai {
         return;
     }
-    let afflicted = t.mob_ref().fluids.eye_in_water;
-    let z = zs_mut(t.mob());
+    let afflicted = which.afflicted(t.mob_ref());
+    let (total_affliction, total_conversion) = which.times();
+    let c = which.state_mut(zs_mut(t.mob()));
     if afflicted {
-        if z.converting {
-            z.conversion_time -= 1;
-            if z.conversion_time < 0 {
-                drown_convert(t);
+        if c.converting {
+            c.time -= 1;
+            if c.time < 0 {
+                convert(t, which);
             }
         } else {
-            z.in_water_time += 1;
-            if z.in_water_time >= 600 {
-                z.conversion_time = 300;
-                z.converting = true;
+            c.affliction += 1;
+            if c.affliction >= total_affliction {
+                c.time = total_conversion;
+                c.converting = true;
                 t.core_mut().mark_data_dirty();
             }
         }
     } else {
-        z.in_water_time = -1;
-        if z.converting {
-            z.converting = false;
+        c.affliction = -1;
+        if c.converting {
+            c.converting = false;
             t.core_mut().mark_data_dirty();
         }
     }
 }
 
-/// The drowning conversion: zombie → drowned (event 1040), husk → zombie (1041).
-fn drown_convert(t: &mut Tick<'_, '_>) {
-    let (to, event) = match t.mob_ref().kind {
-        Kind::Husk => (Kind::Zombie, 1041),
-        _ => (Kind::Drowned, 1040),
+/// `ConversionTracker.doConversion`: zombie → drowned (event 1040) or frostbite (1056), husk
+/// → zombie (1041 or 1056), frostbite → zombie (1057), drowned → zombie (1056); the new mob
+/// gets `handleAttributes(CONVERSION)`.
+fn convert(t: &mut Tick<'_, '_>, which: Affliction) {
+    let (to, event) = which.target(t.mob_ref().kind);
+    let reason = match which {
+        Affliction::Drowning => soulshale_abi::events::transform_reason::DROWNED,
+        Affliction::Freezing => soulshale_abi::events::transform_reason::FROZEN,
     };
     // `getCurrentDifficultyAt(converted.blockPosition())`: the converted mob is where this
     // one is.
     let special = crate::level::difficulty::at(t.level, t.block_pos()).special_multiplier();
-    let Some(id) = super::super::convert_to(
-        t,
-        to,
-        true,
-        true,
-        soulshale_abi::events::transform_reason::DROWNED,
-        |n| {
-            let mut own = n.random.clone();
-            handle_attributes(n, special, SpawnReason::Conversion, &mut own);
-            n.random = own;
-        },
-    ) else {
+    let Some(id) = super::super::convert_to(t, to, true, true, reason, |n| {
+        let mut own = n.random.clone();
+        handle_attributes(n, special, SpawnReason::Conversion, &mut own);
+        n.random = own;
+    }) else {
         return;
     };
     let silent = t.ents.mob(id).is_some_and(|m| m.silent);
