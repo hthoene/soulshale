@@ -10,16 +10,16 @@
 # 2. Promotes dev to main (fast-forward only) and pushes the tag v<VERSION>+mc<MC> on that commit,
 #    which starts .github/workflows/release.yml.
 # 3. Waits for the release workflow and checks the GitHub release has its files.
-# 4. Switches the website (WEBSITE_REPO, main) to the new version; its own workflow builds and
-#    pushes the image, the server picks it up by itself.
 #
-# Works only on origin refs and temporary clones: the local checkout is never touched, so a
-# dirty or switched clone does not matter. Needs git and an authenticated gh.
+# Nothing else is written: pages that show the version read the newest GitHub release by
+# themselves. scripts/release-guard.sh keeps release scripts to these two pushes.
+#
+# Works only on origin refs: the local checkout is never touched, so a dirty or switched clone
+# does not matter. Needs git and an authenticated gh.
 set -euo pipefail
 
 : "${VERSION:?set VERSION, e.g. 0.1.0-beta.8}"
 REPO="${REPO:-hthoene/soulshale}"
-WEBSITE_REPO="${WEBSITE_REPO:-hthoene/soulshale-website}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 step() { printf '\n== %s\n' "$*"; }
 fail() { echo "error: $*" >&2; exit 1; }
@@ -107,23 +107,3 @@ for f in "$name-linux-x86_64" "$name-windows-x86_64.exe" "$name-macos-aarch64" \
 done
 echo "release $TAG has all files"
 
-step "4. Website"
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
-gh repo clone "$WEBSITE_REPO" "$tmp/site" -- -q --depth 1 --branch main
-page="$tmp/site/site/index.html"
-old="$(sed -n 's/.*"softwareVersion": "\([^"]*\)".*/\1/p;T;q' "$page")"
-[[ -n "$old" ]] || fail "cannot read softwareVersion from the website"
-if [[ "$old" == "$VERSION" ]]; then
-    echo "website shows $VERSION already"
-else
-    old_esc="${old//./\\.}"
-    sed -i "s/${old_esc}/${VERSION}/g" "$page"
-    # The Linux and macOS archives are .tar.xz (#677); the website may still link .tar.gz.
-    sed -i -E "s/(soulshale-${VERSION//./\\.}-mc[0-9.]+-(linux|macos)-[a-z0-9_]+)\.tar\.gz/\1.tar.xz/g" "$page"
-    grep -q "$old" "$page" && fail "website still names $old after the switch"
-    git -C "$tmp/site" commit -q -am "Switch the download page to the Soulshale $VERSION release" \
-        -m "Download links, structured data and heading now point to the $TAG GitHub release."
-    git -C "$tmp/site" push -q origin HEAD:main
-    echo "website switched from $old to $VERSION; the image builds on push and deploys itself"
-fi

@@ -134,6 +134,7 @@ fmt_log=$(mktemp)
     step cargo fmt --check --manifest-path fuzz/Cargo.toml
     step python3 scripts/provenance.py headers
     step bash scripts/names.sh
+    step bash scripts/release-guard.sh
     [ $status = 0 ] && [ $infra = 1 ] && exit 75
     exit $status
 } >"$fmt_log" 2>&1 &
