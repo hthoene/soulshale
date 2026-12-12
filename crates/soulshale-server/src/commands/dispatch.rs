@@ -481,7 +481,15 @@ fn execute_other(
         | CommandId::DebugStop
         | CommandId::SetIdleTimeout
         | CommandId::Transfer => super::system_cmd::run(parsed, source, env),
-        CommandId::Soulshale(op) => super::soulshale_cmd::run(op, parsed, source, env),
+        CommandId::Soulshale(op) => {
+            if op.changes_replay() {
+                // Before it runs: what it changes may follow later, never before the mark.
+                global
+                    .own_interventions
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            super::soulshale_cmd::run(op, parsed, source, env)
+        }
         CommandId::SetBlock(mode) => super::blocks_cmd::set_block(mode, &parsed.args, source, env),
         CommandId::Fill(mode) => super::blocks_cmd::fill(mode, &parsed.args, source, env),
         CommandId::Clone {

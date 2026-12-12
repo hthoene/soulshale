@@ -88,6 +88,9 @@ pub struct Global {
     /// A plugin asked for chunks since the last tick (a chunk ticket or request): an empty
     /// server does not pause while plugins pregenerate, and a paused one resumes.
     pub(crate) plugin_chunk_work: std::sync::atomic::AtomicBool,
+    /// A count of the own commands run that may change what a session replay compares
+    /// ([`soulshale_game::commands::SoulshaleOp::changes_replay`]), for session recordings.
+    pub(crate) own_interventions: std::sync::atomic::AtomicU64,
     /// The replay viewer's guard of its viewers (`debug.replay-library`), in front of the
     /// plugins' hooks.
     pub(crate) replay_guard: Option<Arc<crate::replay_guard::Guard>>,

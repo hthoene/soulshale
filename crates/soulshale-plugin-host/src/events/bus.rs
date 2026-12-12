@@ -485,7 +485,8 @@ pub(crate) fn note_out_write() {
 
 impl crate::PluginHost {
     /// A count that grows with every plugin call that may have changed a world or a player
-    /// (`[write]` functions), every event whose handlers changed whether it is cancelled, a
+    /// (`[write]` functions and the `[global]` and `[host]` functions of
+    /// [`crate::api::effects::CHANGES`]), every run of a plugin's generator or populator, every event whose handlers changed whether it is cancelled, a
     /// field of its record or an out record that changes the simulation (packet listeners
     /// need none: sessions record serverbound packets as the server got them, after them);
     /// it may also shrink (a reloaded plugin starts again from 0). For session recordings.

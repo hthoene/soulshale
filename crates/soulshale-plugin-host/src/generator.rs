@@ -300,6 +300,8 @@ impl GeneratorInstance {
         if self.broken.load(Ordering::Acquire) {
             return false;
         }
+        // What it generates is not Vanilla's: a change for session recordings.
+        self.plugin.writes.fetch_add(1, Ordering::Relaxed);
         let s = self.plugin.call_provider(|| {
             // SAFETY: the instance comes from `create`; the records and arrays are valid for
             // the call.
@@ -493,6 +495,8 @@ impl PluginPopulator {
         if chunks.is_empty() {
             return true;
         }
+        // What it writes is not Vanilla's: a change for session recordings.
+        self.plugin.writes.fetch_add(1, Ordering::Relaxed);
         let info = gen_world(world, &[]);
         let records: Vec<GenChunk> = chunks
             .iter_mut()

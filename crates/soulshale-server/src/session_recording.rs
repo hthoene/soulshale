@@ -51,17 +51,22 @@
 //!     runs them as the player's bot at that level, in the replay world), with the names of online players replaced by their anonymous ids
 //!     (`none` for players that are not recorded);
 //!   - `{"tick":9,"leave":"p0"}` (left the server or the overworld);
-//!   - `{"tick":7,"untracked":"command spawn","player":"p0"}`: something that may have
-//!     changed the world or a player outside what the session keeps happened in or right
-//!     before that tick, so a replay cannot follow it from there: a command that is not kept
-//!     ([`untracked_effect`]: own commands like `soulshale inspect`, plugin commands, kept
-//!     commands of a player below the game master level are not, they fail) with its root,
-//!     `console <root>`, `rcon <root>` or `server <root>` (the server's own, e.g. the replay
-//!     viewer's) for commands of the server and `plugin` for plugin calls that may change a
-//!     world (`[write]` functions) or events whose handlers changed whether they are
-//!     cancelled, a field of their record, the items or the command text they return
-//!     (`PluginHost::interventions`). Packets plugin listeners cancel or replace need no
-//!     entry: the session records serverbound packets as the server got them;
+//!   - `{"tick":7,"untracked":"command spawn","kind":"command","player":"p0"}`: something
+//!     that may have changed the world or a player outside what the session keeps happened in
+//!     or right before that tick, so a replay cannot follow it from there; `kind` says what
+//!     ([`Untracked`]): `command`, a command that is not kept ([`untracked_effect`]: plugin
+//!     commands and Vanilla commands outside [`COMMANDS`]; kept commands of a player below the
+//!     game master level are not, they fail) with its root, or `console <root>`, `rcon <root>`
+//!     or `server <root>` (the server's own, e.g. the replay viewer's) for commands of the
+//!     server; `own`, an own `soulshale` subcommand that may change it
+//!     (`SoulshaleOp::changes_replay`, counted when it runs, whoever ran it); `plugin`, plugin
+//!     calls that may change a world (`[write]` functions, the `[global]` and `[host]`
+//!     functions that change something, generators and populators) or events whose handlers
+//!     changed whether they are cancelled, a field of their record, the items or the command
+//!     text they return (`PluginHost::interventions`). Packets plugin listeners cancel or
+//!     replace need no entry: the session records serverbound packets as the server got them.
+//!     A replay compares nothing from such an entry to the next checkpoint and counts those
+//!     ticks as not comparable;
 //! - `checkpoints/<tick>/` (`debug.session-checkpoint-minutes`): every few minutes, and as soon
 //!   as possible after an `untracked` entry (at most one per [`RESUME_GAP`] ticks), the
 //!   state before that tick's packets, from which the replay starts a segment of its own:
@@ -184,6 +189,8 @@ struct Session {
     moved_tick: Option<u64>,
     /// The plugins' intervention count at the end of the last tick.
     interventions: Option<u64>,
+    /// The own commands' intervention count at the end of the last tick.
+    own_interventions: Option<u64>,
     /// The last `untracked` entry written (no repeats within a tick).
     untracked: Option<String>,
     /// The first tick after an untracked change that has no checkpoint yet: a checkpoint
@@ -300,6 +307,53 @@ const RESUME_GAP: u64 = 20;
 /// Characters of a mark's note.
 const MAX_MARK_NOTE: usize = 256;
 
+/// What an `untracked` entry of a session is (its `kind`): a replay counts the ticks it cannot
+/// compare by it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Untracked {
+    /// A command outside the recording: of the server, a plugin's, or a Vanilla command a
+    /// session does not keep (`command`).
+    Command,
+    /// An own `soulshale` subcommand that changes the world, a player or the settings (`own`).
+    Own,
+    /// A plugin's change of a world, a player or an event (`plugin`).
+    Plugin,
+}
+
+impl Untracked {
+    /// Every kind.
+    pub const ALL: [Untracked; 3] = [Untracked::Command, Untracked::Own, Untracked::Plugin];
+
+    /// Its name in the recording.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Untracked::Command => "command",
+            Untracked::Own => "own",
+            Untracked::Plugin => "plugin",
+        }
+    }
+
+    /// The kind of a recording's `untracked` entry; one without `kind` (older recordings) is
+    /// guessed from its text.
+    #[must_use]
+    pub fn of_entry(kind: Option<&str>, what: &str) -> Untracked {
+        if let Some(k) = Untracked::ALL.into_iter().find(|k| Some(k.name()) == kind) {
+            return k;
+        }
+        if what == "plugin" {
+            Untracked::Plugin
+        } else if what.split_whitespace().nth(1).is_some_and(|r| {
+            let r = r.rsplit(':').next().unwrap_or(r);
+            r == "soulshale" || r == "soul"
+        }) {
+            Untracked::Own
+        } else {
+            Untracked::Command
+        }
+    }
+}
+
 /// What `/soulshale session mark` did.
 pub(crate) enum Mark {
     /// Marked at this tick.
@@ -324,9 +378,9 @@ pub(crate) fn kept_command(command: &str) -> bool {
 }
 
 /// Whether `command` (of a player, the console or RCON) may change the world or a player in a
-/// way the replay compares: every command except those of [`WITHOUT_EFFECT`] and the
-/// `soulshale` subcommands of [`SOULSHALE_WITHOUT_EFFECT`] (messages, lists, measurements,
-/// administration whose effects are recorded as leaves or only come at the next start).
+/// way the replay compares: every command except those of [`WITHOUT_EFFECT`] (messages, lists,
+/// measurements, administration whose effects are recorded as leaves) and `soulshale`, whose
+/// subcommands are marked when they run (`SoulshaleOp::changes_replay`).
 pub(crate) fn untracked_effect(command: &str) -> bool {
     let mut words = command
         .trim()
@@ -337,22 +391,7 @@ pub(crate) fn untracked_effect(command: &str) -> bool {
         return false;
     };
     let root = root.rsplit(':').next().unwrap_or(&root);
-    if WITHOUT_EFFECT.contains(&root) {
-        return false;
-    }
-    if !matches!(root, "soulshale" | "soul") {
-        return true;
-    }
-    let sub = words.next();
-    let then = words.next();
-    let Some(sub) = sub else {
-        return false;
-    };
-    match SOULSHALE_WITHOUT_EFFECT.iter().find(|(s, _)| *s == sub) {
-        Some((_, None)) => false,
-        Some((_, Some(only))) => then.is_some_and(|t| !only.contains(&t.as_str())),
-        None => true,
-    }
+    !WITHOUT_EFFECT.contains(&root) && !matches!(root, "soulshale" | "soul")
 }
 
 /// Commands that change nothing a replay compares: chat, lists, saving, administration whose
@@ -396,43 +435,6 @@ const WITHOUT_EFFECT: &[&str] = &[
     "version",
     "w",
     "whitelist",
-];
-
-/// `soulshale` subcommands that change nothing a replay compares, with the words that may follow
-/// (`None`: any). `inspect`, `vanish`, the block log, `reload`, `plugins` that load or stop
-/// plugins, `config set`/`reset`, `fork` copies and teleports, `pregen` and `trim` change what
-/// the replay sees. `schedule` only plans commands, which count when they run (console).
-#[allow(clippy::type_complexity, reason = "a table")]
-const SOULSHALE_WITHOUT_EFFECT: &[(&str, Option<&[&str]>)] = &[
-    ("backup", None),
-    ("chunks", None),
-    ("config", Some(&["list", "get", "search"])),
-    ("debug", None),
-    ("dump", None),
-    ("entities", None),
-    ("fork", Some(&["list"])),
-    ("help", None),
-    ("lag", None),
-    ("maintenance", None),
-    ("memory", None),
-    ("mspt", None),
-    ("ping", None),
-    ("players", None),
-    ("plugins", Some(&["list"])),
-    ("pregen", Some(&["status"])),
-    ("profile", None),
-    ("restart", None),
-    ("save", None),
-    ("schedule", None),
-    ("session", None),
-    ("status", None),
-    ("tablist", None),
-    ("tps", None),
-    ("trim", Some(&["status"])),
-    ("tunnel", None),
-    ("version", None),
-    ("voice", None),
-    ("worlds", None),
 ];
 
 const COMMANDS: &[&str] = &[
@@ -816,7 +818,11 @@ impl SessionRecording {
                 if !(permitted && kept_command(command)) {
                     // A kept command below the game master level fails.
                     if !kept_command(command) && untracked_effect(command) {
-                        session.untracked(&format!("command {}", root(command)), Some(&anonymous));
+                        session.untracked(
+                            Untracked::Command,
+                            &format!("command {}", root(command)),
+                            Some(&anonymous),
+                        );
                     }
                     continue;
                 }
@@ -893,7 +899,11 @@ impl SessionRecording {
         if let Some(session) = &mut self.session
             && untracked_effect(command)
         {
-            session.untracked(&format!("{kind} {}", root(command)), None);
+            session.untracked(
+                Untracked::Command,
+                &format!("{kind} {}", root(command)),
+                None,
+            );
         }
     }
 
@@ -969,21 +979,27 @@ impl SessionRecording {
     }
 
     /// After the tick's packets: the players that left; the session ends without players.
-    pub(crate) fn end_tick(
-        &mut self,
-        entities: &Entities,
-        plugins: &soulshale_plugin_host::PluginHost,
-    ) {
+    pub(crate) fn end_tick(&mut self, entities: &Entities, global: &crate::global::Global) {
         let Some(session) = &mut self.session else {
             return;
         };
-        let interventions = plugins.interventions();
+        let interventions = global.plugins.interventions();
         if session
             .interventions
             .replace(interventions)
             .is_some_and(|last| last != interventions)
         {
-            session.untracked("plugin", None);
+            session.untracked(Untracked::Plugin, "plugin", None);
+        }
+        let own = global
+            .own_interventions
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if session
+            .own_interventions
+            .replace(own)
+            .is_some_and(|last| last != own)
+        {
+            session.untracked(Untracked::Own, "own command", None);
         }
         session.leaves(entities);
         if session.moved_tick == Some(session.tick) {
@@ -1068,6 +1084,7 @@ impl Session {
             positions: Vec::new(),
             moved_tick: None,
             interventions: None,
+            own_interventions: None,
             untracked: None,
             resume: None,
             checkpointed: None,
@@ -1144,11 +1161,12 @@ impl Session {
     }
 
     /// Writes an `untracked` entry for this tick, unless the last one was the same.
-    fn untracked(&mut self, what: &str, player: Option<&str>) {
+    fn untracked(&mut self, kind: Untracked, what: &str, player: Option<&str>) {
         let mut line = format!(
-            "{{\"tick\":{},\"untracked\":{}",
+            "{{\"tick\":{},\"untracked\":{},\"kind\":\"{}\"",
             self.tick,
-            serde_json::Value::String(what.to_owned())
+            serde_json::Value::String(what.to_owned()),
+            kind.name()
         );
         if let Some(p) = player {
             let _ = write!(line, ",\"player\":\"{p}\"");

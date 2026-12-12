@@ -275,7 +275,7 @@ macro_rules! host_interface {
 
         $(
             $crate::api::generate::shim! {
-                [$g $r $w $h] $fname [$($owner)*] ( $first $(, $pname : $pty $(< $parg >)? )* ) $( -> $rty $(< $rarg >)? )?
+                [$g $r $w $h] $table $fname [$($owner)*] ( $first $(, $pname : $pty $(< $parg >)? )* ) $( -> $rty $(< $rarg >)? )?
             }
         )*
 
@@ -429,7 +429,7 @@ macro_rules! __soulshale_ret_or_unit {
 /// The C function of a definition.
 macro_rules! shim {
     (
-        [$g:ident $r:ident $w:ident $h:ident] $f:ident [$($owner:tt)*]
+        [$g:ident $r:ident $w:ident $h:ident] $table:ident $f:ident [$($owner:tt)*]
         ( $first:ident $(, $p:ident : $pt:ident $(< $pa:ident >)? )* ) $(-> $rty:ident $(< $rarg:ident >)?)?
     ) => {
         #[allow(clippy::too_many_arguments, reason = "the C signature of the definition")]
@@ -438,6 +438,9 @@ macro_rules! shim {
             $($p: $pt $(< $pa >)?,)*
             $(out: soulshale_abi::OutParam<$rty $(< $rarg >)?>,)?
         ) -> soulshale_abi::Status {
+            /// Whether the call may change what a session replay compares.
+            #[allow(dead_code, reason = "only `[global]` and `[host]` functions read it")]
+            const CHANGES: bool = $crate::api::effects::changes(stringify!($table), stringify!($f));
             $crate::api::generate::run(|| {
                 $(
                     #[allow(unused_unsafe, reason = "only some conversions read pointers")]
@@ -450,7 +453,7 @@ macro_rules! shim {
     };
 
     (@owner [$g:ident $r:ident $w:ident $h:ident] [global] $first:ident $out:ident $f:ident $args:tt $ret:tt) => {
-        $crate::api::global($first, |server, caller| {
+        $crate::api::global($first, CHANGES, |server, caller| {
             $crate::api::generate::shim!(@call [<dyn $crate::api::Server as $g>::$f] (server, caller) $out $args $ret)
         })
     };
@@ -468,12 +471,12 @@ macro_rules! shim {
         $crate::api::generate::shim!(@host $h $first $first $out $f $args $ret)
     };
     (@host $h:ident plugin $first:ident $out:ident $f:ident $args:tt $ret:tt) => {
-        $crate::api::host($first, |call| {
+        $crate::api::host($first, CHANGES, |call| {
             $crate::api::generate::shim!(@call [<$crate::api::HostCall<'_> as $h>::$f] (call) $out $args $ret)
         })
     };
     (@host $h:ident ctx $first:ident $out:ident $f:ident $args:tt $ret:tt) => {
-        $crate::api::host_ctx($first, |call, ctx| {
+        $crate::api::host_ctx($first, CHANGES, |call, ctx| {
             $crate::api::generate::shim!(@call [<$crate::api::HostCall<'_> as $h>::$f] (call, ctx) $out $args $ret)
         })
     };

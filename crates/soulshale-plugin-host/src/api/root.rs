@@ -68,7 +68,7 @@ unsafe extern "C" fn interface(
 ) -> *const c_void {
     let mut found = std::ptr::null();
     generate::run(|| {
-        super::host(plugin, |_| {
+        super::host(plugin, false, |_| {
             // SAFETY: the plugin's string is valid for the call.
             let name = unsafe { generate::str_arg(name) }?;
             let (_, _, minor, table) = tables()
@@ -91,7 +91,7 @@ unsafe extern "C" fn interface(
 
 unsafe extern "C" fn log(plugin: PluginId, level: u32, message: abi::Str) {
     generate::run(|| {
-        super::host(plugin, |call| {
+        super::host(plugin, false, |call| {
             let level = match level {
                 abi::log_level::ERROR => log::Level::Error,
                 abi::log_level::WARN => log::Level::Warn,
