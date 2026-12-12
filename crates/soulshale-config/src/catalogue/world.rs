@@ -684,7 +684,8 @@ rules! {
             /// above for 3 seconds, at most one chunk a minute (every `step-seconds` while the
             /// memory is above the middle between this share and the limit), down to
             /// `min-view-distance`. A chunk comes back only after the memory stayed below this
-            /// share minus 10 for 5 minutes without interruption (1 minute before the first
+            /// share minus 10 (minus 5 below 192 MiB) for 5 minutes without interruption (1
+            /// minute before the first
             /// lowering); a chunk that brings the pressure back is tried again only after twice
             /// that calm, up to an hour. Each change makes the clients redraw their view edge,
             /// so it changes rarely. Checked once a second, only with a memory limit. Below 192 MiB of memory it starts at
