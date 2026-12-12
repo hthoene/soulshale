@@ -878,10 +878,7 @@ impl ServerWorld {
             self.memory_limit,
             self.rule_view_distance,
             occupied,
-            || {
-                let process = crate::diagnostics::process();
-                process.owned.or(process.rss)
-            },
+            crate::budget::held_memory,
         ) {
             if starting {
                 log::info!(
@@ -904,7 +901,8 @@ impl ServerWorld {
         plan: &crate::budget::MemoryPlan,
     ) {
         self.memory_limit = limit;
-        self.memory_relief.start_low(plan.relief_starts_low);
+        self.memory_relief
+            .configure(plan.relief_starts_low, plan.relief_calm_margin);
         self.empty_ticks = plan.release_empty_worlds.then_some(0);
     }
 

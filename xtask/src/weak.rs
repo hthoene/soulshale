@@ -9,7 +9,13 @@
 //! normal, natural spawning), and two players stand at an animal farm (500 cows) and a
 //! redstone contraption (93 observer clocks). Records MSPT, TPS, RSS (also per minute, to see
 //! the allocator return memory or not), CPU, chunk delivery to the bots and the bots' actions.
-//! Output: `target/loadtest-weak/<time>/result.json` and the server log next to it. Run it on
+//! Output: `target/loadtest-weak/<time>/result.json` and the server log next to it.
+//!
+//! The memory gate (`--expect-view-distance`, `--max-owned-mib`): the run fails when the
+//! overworld's view distance under memory pressure never reached the expected one, or the
+//! memory the server holds itself (its cgroup's `anon` + `shmem`, what the view distance follows)
+//! went above the bound; e.g. `--small --memory-mib 128 --expect-view-distance 4` for the
+//! smallest machines. Run it on
 //! soulshale-test2 with `cargo xtask testserver run --fetch target/loadtest-weak -- loadtest
 //! weak`.
 
@@ -121,6 +127,10 @@ struct Options {
     memory_mib: u64,
     port: u16,
     rules: Vec<(String, String)>,
+    /// The memory gate: the least view distance the overworld has to reach during the run.
+    expect_view_distance: Option<u8>,
+    /// The memory gate: the most MiB the server may hold itself ([`cgroup_held_kib`]).
+    max_owned_mib: Option<f64>,
 }
 
 fn parse(args: &[&str]) -> Result<Options> {
@@ -134,6 +144,8 @@ fn parse(args: &[&str]) -> Result<Options> {
         memory_mib: 1024,
         port: 30950,
         rules: Vec::new(),
+        expect_view_distance: None,
+        max_owned_mib: None,
     };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -148,6 +160,10 @@ fn parse(args: &[&str]) -> Result<Options> {
             "--cpu" => o.cpu = Some(value()?.parse().map_err(|e| bad(&e))?),
             "--memory-mib" => o.memory_mib = value()?.parse().map_err(|e| bad(&e))?,
             "--port" => o.port = value()?.parse().map_err(|e| bad(&e))?,
+            "--expect-view-distance" => {
+                o.expect_view_distance = Some(value()?.parse().map_err(|e| bad(&e))?);
+            }
+            "--max-owned-mib" => o.max_owned_mib = Some(value()?.parse().map_err(|e| bad(&e))?),
             "--rule" => {
                 let (key, rule) = value()?
                     .split_once('=')
@@ -170,6 +186,11 @@ struct Collected {
     ticks: Vec<(f64, f64)>,
     /// RSS in KiB and CPU time in clock ticks of the server, every second.
     stats: Vec<(f64, u64, u64)>,
+    /// The memory the server holds itself in KiB, every second ([`cgroup_held_kib`], else
+    /// `RssAnon` + `RssShmem`).
+    owned: Vec<(f64, u64)>,
+    /// The overworld's view distance after each change memory pressure made (server log).
+    view_distances: Vec<(f64, u8)>,
     /// CPU time in clock ticks per thread group ([`THREAD_GROUPS`]), every second.
     threads: Vec<(f64, [u64; 4])>,
     /// One report per second and bot group.
@@ -417,6 +438,26 @@ fn cgroup_memory(pid: u32) -> Value {
     })
 }
 
+/// `anon` + `shmem` of the server's cgroup in KiB: what the memory limit counts besides the
+/// file pages the system can drop, exactly (the process's `RssAnon` is a per-CPU estimate
+/// that reads tens of MiB too high on hosts with many CPUs). `None` outside a cgroup v2.
+fn cgroup_held_kib(pid: u32) -> Option<u64> {
+    let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+    let path = cgroup.lines().find_map(|l| l.strip_prefix("0::"))?;
+    let stat = std::fs::read_to_string(
+        Path::new("/sys/fs/cgroup")
+            .join(path.trim_start_matches('/'))
+            .join("memory.stat"),
+    )
+    .ok()?;
+    let value = |key: &str| {
+        stat.lines()
+            .find_map(|l| l.strip_prefix(key)?.strip_prefix(' '))
+            .and_then(|v| v.trim().parse::<u64>().ok())
+    };
+    Some((value("anon")? + value("shmem").unwrap_or(0)) >> 10)
+}
+
 /// Logs the server's output and notes when it is ready.
 fn read_server(
     out: impl std::io::Read,
@@ -434,7 +475,48 @@ fn read_server(
         {
             d.ready = Some(start.elapsed().as_secs_f64());
         }
+        if let Some(distance) = overworld_view_distance(&line)
+            && let Ok(mut d) = data.lock()
+        {
+            d.view_distances
+                .push((start.elapsed().as_secs_f64(), distance));
+        }
     }
+}
+
+/// The view distance of a log line in which memory pressure changed the overworld's
+/// (`minecraft:overworld: ... view distance <n> ...`).
+fn overworld_view_distance(line: &str) -> Option<u8> {
+    let (_, rest) = line.split_once("minecraft:overworld: ")?;
+    let (_, number) = rest.split_once("view distance ")?;
+    number
+        .split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// The memory gate of `o` on a finished run's `result`: what failed, empty when it passed or
+/// was not asked for.
+fn memory_gate(o: &Options, result: &Value, view_distances: &[(f64, u8)]) -> Vec<String> {
+    let mut failed = Vec::new();
+    if let Some(expected) = o.expect_view_distance {
+        // Without a change in the log memory pressure never lowered it: the configured 10.
+        let reached = view_distances.iter().map(|v| v.1).max().unwrap_or(10);
+        if reached < expected {
+            failed.push(format!(
+                "the view distance reached {reached}, expected at least {expected}"
+            ));
+        }
+    }
+    if let (Some(bound), Some(peak)) = (o.max_owned_mib, result["owned_mib"]["max"].as_f64())
+        && peak > bound
+    {
+        failed.push(format!(
+            "the server held {peak} MiB itself, at most {bound} allowed"
+        ));
+    }
+    failed
 }
 
 struct Bots {
@@ -628,13 +710,41 @@ impl Run {
             show(&result["bots"]["chunk_ms_p50"]),
             show(&result["bots"]["chunk_ms_p95"]),
         );
+        let gate = self.memory_gate(o, &mut result);
         let online: u64 = (0..self.groups.len()).map(|i| self.online(i)).sum();
         let wanted: u64 = self.groups.iter().map(|g| g.bots).sum();
         if online < wanted {
             result["status"] = json!("failed");
             result["note"] = json!(format!("only {online} of {wanted} bots online at the end"));
+        } else if !gate.is_empty() {
+            result["status"] = json!("failed");
+            result["note"] = json!(format!("memory gate: {}", gate.join("; ")));
         }
         Ok(result)
+    }
+
+    /// The overworld's view distance changes into `result`, the memory line, and what failed of
+    /// the memory gate of `o` ([`memory_gate`]).
+    fn memory_gate(&self, o: &Options, result: &mut Value) -> Vec<String> {
+        let view_distances = self
+            .data
+            .lock()
+            .map(|d| d.view_distances.clone())
+            .unwrap_or_default();
+        result["view_distances"] = json!(view_distances);
+        let gate = memory_gate(o, result, &view_distances);
+        println!(
+            "== memory: held {} MiB at most (RSS {} MiB), view distance {}{}",
+            show(&result["owned_mib"]["max"]),
+            show(&result["rss_mib"]["max"]),
+            view_distances.last().map_or(10, |v| v.1),
+            if gate.is_empty() {
+                String::new()
+            } else {
+                format!("; memory gate failed: {}", gate.join("; "))
+            }
+        );
+        gate
     }
 
     /// Supplies the players with blocks; the full run also builds the animal farm and the
@@ -708,6 +818,12 @@ impl Run {
             }
         }
         let rss: Vec<f64> = stats.iter().map(|s| s.1 as f64 / 1024.0).collect();
+        let owned: Vec<f64> = d
+            .owned
+            .iter()
+            .filter(|s| inside(s.0))
+            .map(|s| s.1 as f64 / 1024.0)
+            .collect();
         let cpu = match (stats.first(), stats.last()) {
             (Some(a), Some(b)) if b.0 > a.0 => {
                 Some(b.2.saturating_sub(a.2) as f64 / (b.0 - a.0) * 100.0 / clock_ticks())
@@ -777,6 +893,10 @@ impl Run {
                 "mean": round(mean(&rss)),
                 "max": round(rss.iter().copied().reduce(f64::max)),
                 "last": round(rss.last().copied()),
+            },
+            "owned_mib": {
+                "mean": round(mean(&owned)),
+                "max": round(owned.iter().copied().reduce(f64::max)),
             },
             "cpu_percent": round(cpu),
             "threads": threads,
@@ -873,11 +993,15 @@ fn sample(pid: u32, tick_log: &Path, start: Instant, data: &Mutex<Collected>) {
         let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) else {
             return;
         };
-        let rss = status
-            .lines()
-            .find_map(|l| l.strip_prefix("VmRSS:"))
-            .and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
-            .unwrap_or(0);
+        let kib = |key: &str| {
+            status
+                .lines()
+                .find_map(|l| l.strip_prefix(key))
+                .and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
+                .unwrap_or(0)
+        };
+        let rss = kib("VmRSS:");
+        let owned = cgroup_held_kib(pid).unwrap_or_else(|| kib("RssAnon:") + kib("RssShmem:"));
         let cpu = std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(0, |s| stat_cpu(&s));
         let mut new = String::new();
         if let Ok(mut f) = std::fs::File::open(tick_log)
@@ -909,6 +1033,7 @@ fn sample(pid: u32, tick_log: &Path, start: Instant, data: &Mutex<Collected>) {
         }
         if let Ok(mut d) = data.lock() {
             d.stats.push((t, rss, cpu));
+            d.owned.push((t, owned));
             d.threads.push((t, groups));
             d.ticks.extend(lines.into_iter().map(|ms| (t, ms)));
         }

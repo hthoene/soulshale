@@ -239,12 +239,13 @@ impl Regulator {
 }
 
 /// The view distance under memory pressure (`performance.overload.memory-percent`): while
-/// the memory the server holds (resident memory without file pages) stays above that share
+/// the memory the server holds ([`crate::budget::held_memory`]: with a cgroup limit the cgroup's
+/// memory without file pages, else the process's) stays above that share
 /// of the memory limit for [`PRESSURE_SAMPLES`] seconds, the view distance goes down one chunk,
 /// at most one chunk per [`DOWN_GAP_SECS`] (per `step-seconds` while the memory is above the
 /// middle between the share and the limit), to `min-view-distance`. A chunk comes back only
-/// after the memory stayed below the share minus 10 for a whole calm period without
-/// interruption: [`FIRST_CALM_SECS`] until the first lowering, then [`CALM_SECS`], doubled up to
+/// after the memory stayed below the share minus [`CALM_MARGIN`] (the tiny memory tier: 5) for
+/// a whole calm period without interruption: [`FIRST_CALM_SECS`] until the first lowering, then [`CALM_SECS`], doubled up to
 /// [`MAX_CALM_SECS`] each time a raise brings the pressure back within [`RAISE_HOLD_SECS`].
 /// Every change of the view distance resets the client's render edge, so the dip after
 /// lowering (chunks freed) never raises at once and a raise that does not fit is not tried
@@ -262,11 +263,13 @@ pub(crate) struct MemoryRelief {
     since_change: u32,
     /// Starts lowered and holds while the world is empty.
     starts_low: bool,
+    /// Percentage points below the share for a raise ([`CALM_MARGIN`] if not configured).
+    calm_margin: Option<u8>,
     /// The first step ran.
     started: bool,
     /// Samples in a row above the share since the last change.
     above: u32,
-    /// Samples in a row below the share minus 10 since the last change.
+    /// Samples in a row below the share minus the calm margin since the last change.
     calm: u32,
     /// Seconds of calm the next raise needs; 0 until the first lowering.
     calm_needed: u32,
@@ -274,6 +277,9 @@ pub(crate) struct MemoryRelief {
     raised: bool,
 }
 
+/// Percentage points below the share the memory has to stay under for a raise, unless the
+/// memory tier sets its own ([`crate::budget::MemoryPlan::relief_calm_margin`]).
+const CALM_MARGIN: u8 = 10;
 /// Seconds in a row above the share before the view distance goes down.
 const PRESSURE_SAMPLES: u32 = 3;
 /// Least seconds between a change and the next lowering (unless memory is critical).
@@ -289,9 +295,11 @@ const MAX_CALM_SECS: u32 = 3600;
 const RAISE_HOLD_SECS: u32 = 600;
 
 impl MemoryRelief {
-    /// Starts lowered and holds while the world is empty (the tiny memory tier).
-    pub(crate) fn start_low(&mut self, starts_low: bool) {
+    /// Starts lowered and holds while the world is empty (the tiny memory tier), and gives a
+    /// chunk back below the share minus `calm_margin` percentage points.
+    pub(crate) fn configure(&mut self, starts_low: bool, calm_margin: u8) {
         self.starts_low = starts_low;
+        self.calm_margin = Some(calm_margin);
     }
 
     /// Whether the next update is the first one of a relief that starts low.
@@ -326,7 +334,8 @@ impl MemoryRelief {
         }
         let rss = rss()?;
         let high = limit / 100 * u64::from(percent);
-        let low = limit / 100 * u64::from(percent.saturating_sub(10));
+        let margin = self.calm_margin.unwrap_or(CALM_MARGIN);
+        let low = limit / 100 * u64::from(percent.saturating_sub(margin));
         self.above = if rss > high { self.above + 1 } else { 0 };
         self.calm = if rss < low { self.calm + 1 } else { 0 };
         let since = self.since_change / 20;
@@ -460,7 +469,7 @@ mod tests {
         let free = || Some(16 << 20);
         let mut normal = MemoryRelief::default();
         let mut low = MemoryRelief::default();
-        low.start_low(true);
+        low.configure(true, CALM_MARGIN);
         assert_eq!(normal.update(1, &rules, limit, 10, false, free), None);
         assert_eq!(low.update(1, &rules, limit, 10, false, free), Some(min));
         let step = u64::from(rules.step_seconds) * 20;
@@ -488,7 +497,7 @@ mod tests {
         let mib = 1u64 << 20;
         let limit = 128 * mib;
         let mut relief = MemoryRelief::default();
-        relief.start_low(true);
+        relief.configure(true, CALM_MARGIN);
         let mut distance = 10u8;
         let mut changes: Vec<(u64, u8)> = Vec::new();
         let mut since_change = 0u64;

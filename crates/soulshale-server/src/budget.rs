@@ -60,6 +60,7 @@ const MEMORY_TIERS: [(u64, MemoryPlan); 2] = [
             min_unsaved_unloaded: 2 << 20,
             packet_recompression: false,
             relief_starts_low: true,
+            relief_calm_margin: 5,
             min_view_distance: 2,
             release_empty_worlds: true,
         },
@@ -73,6 +74,7 @@ const MEMORY_TIERS: [(u64, MemoryPlan); 2] = [
             min_unsaved_unloaded: 4 << 20,
             packet_recompression: false,
             relief_starts_low: false,
+            relief_calm_margin: 10,
             min_view_distance: 4,
             release_empty_worlds: true,
         },
@@ -103,6 +105,11 @@ pub struct MemoryPlan {
     /// starts at `min-view-distance` and comes back only while players are in the world: their
     /// first chunks would otherwise take more memory within seconds than the limit leaves.
     pub relief_starts_low: bool,
+    /// Percentage points below `memory-percent` the memory has to stay under before memory
+    /// pressure gives a chunk of view distance back: about one view step's memory. At 128 MiB
+    /// a step costs about 5 MiB (4 %), so 10 points would wait for memory two steps below the
+    /// share and never let the view climb to where it fits.
+    pub relief_calm_margin: u8,
     /// The lowest view distance memory pressure takes a world to on weak hardware
     /// (`performance.overload.min-view-distance`).
     pub min_view_distance: u8,
@@ -121,6 +128,7 @@ impl MemoryPlan {
         min_unsaved_unloaded: 8 << 20,
         packet_recompression: true,
         relief_starts_low: false,
+        relief_calm_margin: 10,
         min_view_distance: 4,
         release_empty_worlds: false,
     };
@@ -616,6 +624,17 @@ fn page_out_program() {
     }
 }
 
+/// The memory the server holds itself in bytes as its memory limit counts it: with a cgroup
+/// memory limit what the cgroup holds besides droppable file pages, else the process's own
+/// resident memory without file pages. Linux reports the process's counters per CPU and
+/// approximately (on hosts with many CPUs tens of MiB too high), the cgroup's exactly.
+pub(crate) fn held_memory() -> Option<u64> {
+    cgroup::held_memory().or_else(|| {
+        let process = crate::diagnostics::process();
+        process.owned.or(process.rss)
+    })
+}
+
 /// The memory limit the system sets the process, and where it comes from.
 #[cfg(not(windows))]
 fn system_memory_limit() -> Option<(u64, &'static str)> {
@@ -759,6 +778,47 @@ mod cgroup {
         })
     }
 
+    /// The cgroup v2 directory with the smallest memory limit along the path, found once
+    /// (the cgroup of a process does not change while it runs).
+    fn limiting_dir() -> Option<&'static Path> {
+        static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+        DIR.get_or_init(|| {
+            v2_dirs()
+                .into_iter()
+                .filter_map(|dir| {
+                    let limit = ["memory.max", "memory.high"]
+                        .iter()
+                        .filter_map(|f| read(&dir.join(f))?.parse::<u64>().ok())
+                        .min()?;
+                    Some((limit, dir))
+                })
+                .min_by_key(|(limit, _)| *limit)
+                .map(|(_, dir)| dir)
+        })
+        .as_deref()
+    }
+
+    /// The memory the limiting cgroup holds itself in bytes (`anon` + `shmem` of its
+    /// `memory.stat`, v1 `total_rss` + `total_shmem`): what counts against the limit besides
+    /// the file pages the system can drop.
+    pub(super) fn held_memory() -> Option<u64> {
+        let (stat, keys) = if let Some(dir) = limiting_dir() {
+            (read(&dir.join("memory.stat"))?, ["anon", "shmem"])
+        } else {
+            v1_limit()?;
+            (
+                read(Path::new("/sys/fs/cgroup/memory/memory.stat"))?,
+                ["total_rss", "total_shmem"],
+            )
+        };
+        let value = |key: &str| {
+            stat.lines()
+                .find_map(|l| l.strip_prefix(key)?.strip_prefix(' '))
+                .and_then(|v| v.trim().parse::<u64>().ok())
+        };
+        Some(value(keys[0])? + value(keys[1]).unwrap_or(0))
+    }
+
     /// The smallest memory limit in bytes along the cgroup path (`memory.max`, or
     /// `memory.high` when lower).
     pub(super) fn memory_limit() -> Option<u64> {
@@ -767,13 +827,16 @@ mod cgroup {
             .flat_map(|dir| ["memory.max", "memory.high"].map(|f| dir.join(f)))
             .filter_map(|file| read(&file)?.parse::<u64>().ok())
             .min();
-        v2.or_else(|| {
-            let limit: u64 = read(Path::new("/sys/fs/cgroup/memory/memory.limit_in_bytes"))?
-                .parse()
-                .ok()?;
-            // v1 reports "no limit" as a huge number.
-            (limit < 1 << 60).then_some(limit)
-        })
+        v2.or_else(v1_limit)
+    }
+
+    /// The cgroup v1 memory limit in bytes, if any.
+    fn v1_limit() -> Option<u64> {
+        let limit: u64 = read(Path::new("/sys/fs/cgroup/memory/memory.limit_in_bytes"))?
+            .parse()
+            .ok()?;
+        // v1 reports "no limit" as a huge number.
+        (limit < 1 << 60).then_some(limit)
     }
 }
 
