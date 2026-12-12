@@ -123,6 +123,7 @@ impl Deliver<*const abi::ByteSink> for Vec<u8> {
     fn deliver(self, out: *const abi::ByteSink) -> Result<()> {
         // SAFETY: the plugin passes a valid sink record or null.
         let sink = unsafe { out.as_ref() }.ok_or_else(|| Error::invalid("the output is null"))?;
+        crate::lockcheck::assert_free("the calling plugin", "a byte sink");
         // SAFETY: the sink's function takes its own state and the bytes for the call.
         unsafe {
             (sink.write)(
@@ -162,6 +163,7 @@ pub(crate) fn each<T>(
     // SAFETY: the plugin passes a valid sink record or null.
     let sink = unsafe { out.as_ref() }.ok_or_else(|| Error::invalid("the output is null"))?;
     f(&mut |item: &T| {
+        crate::lockcheck::assert_free("the calling plugin", "a list sink");
         // SAFETY: the sink's function takes its own state and an element for the call.
         unsafe { (sink.push)(sink.state, std::ptr::from_ref(item)) };
     })

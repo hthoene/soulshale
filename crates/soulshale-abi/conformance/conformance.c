@@ -1112,6 +1112,118 @@ static void conf_unsubscribe_scenario(void) {
     conf_line("scenario unsubscribe: ok");
 }
 
+/* ---- Locks: the host runs no plugin code under a lock of its own ---- */
+
+/* Functions a plugin calls back from any callback. A host that runs the callback while it holds
+ * a lock these take (its plugin list, its services) deadlocks on the same thread; the watchdog
+ * fails the run. Debug builds of a host may also check every call into a plugin against the
+ * locks the thread holds. */
+static const char *const conf_reentry[][2] = {
+    {"soulshale.lifecycle", "plugins"},
+    {"soulshale.lifecycle", "find_service"},
+    {"soulshale.lifecycle", "data_dir"},
+};
+
+static void conf_reenter(const char *phase) {
+    int ran = 0;
+    for (size_t i = 0; i < sizeof conf_reentry / sizeof conf_reentry[0]; i++) {
+        if (conf_usable(conf_reentry[i][0], conf_reentry[i][1])) {
+            conf_run(conf_fn(conf_reentry[i][0], conf_reentry[i][1]), CONF_PLAIN, phase, NULL);
+            ran++;
+        }
+    }
+    conf_line("scenario re-entry in %s: %d calls returned", phase, ran);
+}
+
+/* The structure hook: a `STRUCTURE_GENERATE` handler adds a transformer; both call back into the
+ * host (once each), as plugins do while a generation thread places a structure. */
+static atomic_int conf_structure_events, conf_structure_blocks;
+static atomic_int conf_transformers_added, conf_transformers_dropped;
+static int conf_transformer_user;
+
+static void conf_transformer_drop(void *user) {
+    if (user != &conf_transformer_user) {
+        conf_violation(conf_fn("soulshale.worldgen", "transform"), "structure", -1, "dropped a transformer with foreign user data");
+    }
+    atomic_fetch_add(&conf_transformers_dropped, 1);
+}
+
+static SoulStatus conf_transform_block(void *user, SoulBlockPos pos, SoulBlockState current, SoulBlockState world,
+                                       SoulBlockState *out) {
+    (void)user;
+    (void)pos;
+    (void)world;
+    if (atomic_fetch_add(&conf_structure_blocks, 1) == 0) {
+        conf_reenter("structure-transform");
+    }
+    *out = current;
+    return SOUL_STATUS_OK;
+}
+
+static SoulStatus conf_transform_entity(void *user, SoulStr data, const SoulTextOut *data_out, SoulBool *keep) {
+    (void)user;
+    (void)data;
+    (void)data_out;
+    *keep = 1;
+    return SOUL_STATUS_OK;
+}
+
+static SoulStatus conf_structure_event(void *user, SoulContext *ctx, SoulEventHeader *event) {
+    (void)ctx;
+    (void)event;
+    conf_callback(user, "EventFn");
+    if (atomic_fetch_add(&conf_structure_events, 1) == 0) {
+        conf_reenter("structure-generate");
+    }
+    const SoulWorldgen *worldgen = (const SoulWorldgen *)conf_table("soulshale.worldgen");
+    SoulStructureTransformer spec;
+    memset(&spec, 0, sizeof spec);
+    spec.size = sizeof spec;
+    spec.user = &conf_transformer_user;
+    spec.block = conf_transform_block;
+    spec.entity = conf_transform_entity;
+    spec.drop = conf_transformer_drop;
+    SoulStatus s = worldgen->transform(self, &spec);
+    if (s == SOUL_STATUS_OK) {
+        atomic_fetch_add(&conf_transformers_added, 1);
+    } else {
+        conf_violation(conf_fn("soulshale.worldgen", "transform"), "structure", -1,
+                       "adding a transformer from a STRUCTURE_GENERATE handler answered %d", (int)s);
+    }
+    return SOUL_STATUS_OK;
+}
+
+static void conf_structure_scenario(void) {
+    if (!conf_usable("soulshale.events", "subscribe") || !conf_usable("soulshale.worldgen", "transform")) {
+        return;
+    }
+    const SoulEvents *events = (const SoulEvents *)conf_table("soulshale.events");
+    ConfCall c;
+    conf_init_call(&c, conf_fn("soulshale.events", "subscribe"), CONF_PLAIN, "enable", NULL);
+    SoulSubscribeSpec spec;
+    memset(&spec, 0, sizeof spec);
+    spec.size = sizeof spec;
+    spec.kind = SOUL_EVENT_STRUCTURE_GENERATE;
+    spec.run = conf_structure_event;
+    spec.drop = conf_drop;
+    spec.user = conf_user(&c);
+    uint64_t handler = 0;
+    SoulStatus s = events->subscribe(self, &spec, &handler);
+    atomic_store(&conf_tokens[c.tokens[0]].state, s == SOUL_STATUS_OK ? CONF_TOKEN_ACCEPTED : CONF_TOKEN_REFUSED);
+    conf_line("scenario structures: subscribe %d", (int)s);
+}
+
+static void conf_structure_summary(void) {
+    int added = atomic_load(&conf_transformers_added);
+    int dropped = atomic_load(&conf_transformers_dropped);
+    conf_line("scenario structures: %d events, %d transformed blocks, %d transformers added, %d dropped",
+              atomic_load(&conf_structure_events), atomic_load(&conf_structure_blocks), added, dropped);
+    if (dropped > added) {
+        conf_violation(conf_fn("soulshale.worldgen", "transform"), "disable", -1, "dropped %d transformers, %d were added", dropped,
+                       added);
+    }
+}
+
 static void conf_scenarios(void) {
     if (conf_items_table != NULL && conf_stone != 0) {
         SoulItemStack s = SOUL_ITEM_STACK_EMPTY;
@@ -1448,9 +1560,17 @@ static void conf_open_report(void) {
     conf_log(message);
 }
 
+/* Loads and enables of the plugin: a host may restart it (disable, load and enable again). */
+static int conf_lifecycles;
+
 static SoulStatus conf_load(const SoulHostRoot *host, SoulPluginId plugin) {
     root = host;
     self = plugin;
+    if (conf_lifecycles++ > 0) {
+        conf_line("load again: the host restarted the plugin");
+        conf_reenter("restart-load");
+        return SOUL_STATUS_OK;
+    }
     atexit(conf_at_exit);
     conf_start_thread(conf_watchdog, 0);
     for (int i = 0; i < CONF_INTERFACES; i++) {
@@ -1469,6 +1589,11 @@ static SoulStatus conf_load(const SoulHostRoot *host, SoulPluginId plugin) {
 }
 
 static SoulStatus conf_enable(SoulContext *ctx) {
+    if (conf_lifecycles > 1) {
+        conf_line("enable again after the restart");
+        conf_reenter("restart-enable");
+        return SOUL_STATUS_OK;
+    }
     conf_discover();
     conf_discover_world();
     conf_line("enable: world %s, stone key %u, stone state %u", conf_have_world ? "found" : "none", conf_stone, conf_stone_state);
@@ -1493,6 +1618,7 @@ static SoulStatus conf_enable(SoulContext *ctx) {
     }
     conf_scenarios();
     conf_unsubscribe_scenario();
+    conf_structure_scenario();
     conf_stale_ctx = ctx;
     conf_schedule();
     conf_log("conformance: enabled");
@@ -1514,6 +1640,9 @@ static SoulStatus conf_disable(SoulContext *ctx) {
                            atomic_load(&k->drops));
         }
     }
+    /* A host that disables the plugin under a lock (a restart, the shutdown) deadlocks here. */
+    conf_reenter("disable");
+    conf_structure_summary();
     conf_summary("disable");
     conf_verdict();
     return SOUL_STATUS_OK;

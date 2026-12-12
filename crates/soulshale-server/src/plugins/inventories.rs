@@ -1,9 +1,10 @@
 //! `soulshale.inventories` for plugins: slots of entities (as `/item` names them),
 //! `/give`, plugin menus and the containers they share.
 
+use soulshale_plugin_host::lockcheck::CheckedMutex;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, PoisonError};
 
 use soulshale_abi::inventories::{AnvilState, MenuSpec, MerchantMenuInfo, SlotItem};
 use soulshale_abi::{ItemStack as Handle, Key, Uuid, status};
@@ -35,12 +36,15 @@ const MAX_CONTAINER_SLOTS: u32 = 54;
 /// The containers of plugin menus (`inventories.create_container`) by handle.
 #[derive(Debug, Default)]
 pub(crate) struct Containers {
-    by_handle: Mutex<HashMap<u64, Arc<SharedContainer>>>,
+    by_handle: CheckedMutex<HashMap<u64, Arc<SharedContainer>>>,
     last: AtomicU64,
 }
 
 impl Containers {
-    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Arc<SharedContainer>>> {
+    fn map(
+        &self,
+    ) -> soulshale_plugin_host::lockcheck::CheckedMutexGuard<'_, HashMap<u64, Arc<SharedContainer>>>
+    {
         self.by_handle
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

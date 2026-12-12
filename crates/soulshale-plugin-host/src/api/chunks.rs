@@ -1,5 +1,6 @@
 //! `soulshale.chunks`: the host side of [`soulshale_abi::chunks`].
 
+use crate::lockcheck::CheckedMutex;
 #[allow(
     unused_imports,
     clippy::wildcard_imports,
@@ -368,7 +369,7 @@ const MAX_CAPTURES: usize = 1 << 16;
 
 /// Chunks captured on their world's owner (`chunks.capture`) until a plugin thread completes
 /// them (`chunks.capture_nbt`), by handle.
-static CAPTURES: std::sync::Mutex<Option<Captures>> = std::sync::Mutex::new(None);
+static CAPTURES: CheckedMutex<Option<Captures>> = CheckedMutex::new("chunks.captures", None);
 
 /// The open captures and the last handle given out.
 type Captures = (u64, std::collections::HashMap<u64, Box<dyn ChunkCaptured>>);

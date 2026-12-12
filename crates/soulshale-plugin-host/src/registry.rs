@@ -2,9 +2,10 @@
 //! (`soulshale.data` 1.7 `modify_registry`, Paper's `RegistryEntryAddEvent`). They are
 //! registered in `load`, run once per start and are freed when their plugin is unloaded.
 
+use crate::lockcheck::CheckedMutex;
 use std::ffi::c_void;
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, PoisonError, Weak};
 
 use soulshale_abi::{self as abi, status};
 
@@ -26,7 +27,7 @@ pub(crate) struct Modifier {
 /// (its plugin may register further changes from it).
 #[derive(Default)]
 pub(crate) struct Modifiers {
-    list: Mutex<Vec<Arc<Modifier>>>,
+    list: CheckedMutex<Vec<Arc<Modifier>>>,
 }
 
 impl Modifiers {

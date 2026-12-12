@@ -4,8 +4,9 @@
 //! like a native plugin's, while its hosting plugin runs its lifecycle and calls into the host
 //! with the child's id. Removing a child drops what it registered as an unload does.
 
+use crate::lockcheck::CheckedMutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, PoisonError};
 
 use soulshale_abi::hosting::{ChildPlugin, child_state, hosting_limits};
 use soulshale_abi::{self as abi, status};
@@ -112,8 +113,8 @@ impl Inner {
             tag,
             serialized: None,
             enabled: AtomicBool::new(true),
-            config: Mutex::new(None),
-            refused: Mutex::default(),
+            config: CheckedMutex::new("host.config", None),
+            refused: CheckedMutex::new("host.refused", std::collections::HashSet::new()),
             timing: timing::Timing::default(),
             parent: Some(Arc::clone(parent)),
             group: (!group.is_empty()).then_some(group),

@@ -90,6 +90,7 @@ impl Drop for UserData {
                 }
             }
             Release::Contained(tag) => {
+                crate::lockcheck::assert_free(&tag.id, "dropping its data");
                 let _entered = crash::enter(tag, true);
                 release();
             }

@@ -3,10 +3,11 @@
 //! profilers. Each sits behind its own lock, held only for one command's change. The
 //! scoreboard, the command storage and the scheduled functions are the world's saved data.
 
+use soulshale_plugin_host::lockcheck::{CheckedMutex, CheckedMutexGuard, CheckedRwLock};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
+use std::sync::{Arc, MutexGuard, PoisonError};
 
 use soulshale_base::Vec3;
 use soulshale_game::advancements::Advancements;
@@ -18,7 +19,7 @@ use crate::command_state::{Profiling, Stopwatches, TimerQueue, WaypointIcon};
 use crate::commands::functions::FunctionLibrary;
 use soulshale_game::level::{RandomSequences, SharedRandomSequences};
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+fn lock<T>(m: &CheckedMutex<T>) -> CheckedMutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -132,38 +133,38 @@ impl CommandStorage {
 pub(crate) struct GameSystems {
     /// The mob spawn table of the data packs, for `/summon`'s biome variants.
     pub(crate) mob_spawns: std::sync::OnceLock<Arc<soulshale_game::mob::spawn::SpawnTable>>,
-    scoreboard: Mutex<Scoreboard>,
+    scoreboard: CheckedMutex<Scoreboard>,
     /// What the clients know of the scoreboard; locked before the scoreboard.
-    scoreboard_sync: Mutex<crate::scoreboard::ScoreboardSync>,
-    storage: Mutex<CommandStorage>,
-    functions: RwLock<Arc<FunctionLibrary>>,
+    scoreboard_sync: CheckedMutex<crate::scoreboard::ScoreboardSync>,
+    storage: CheckedMutex<CommandStorage>,
+    functions: CheckedRwLock<Arc<FunctionLibrary>>,
     /// `None` until first needed ([`GameSystems::advancements`]) and again after
     /// [`GameSystems::release_advancements`].
-    advancements: RwLock<Option<Arc<Advancements>>>,
+    advancements: CheckedRwLock<Option<Arc<Advancements>>>,
     /// The pack directories the advancements are read from.
-    advancement_roots: RwLock<Vec<PathBuf>>,
+    advancement_roots: CheckedRwLock<Vec<PathBuf>>,
     /// Held while the advancements are read, so they are read once; `true` once they were
     /// read, so reading them again after a memory release is not logged at info level.
-    advancements_loading: Mutex<bool>,
+    advancements_loading: CheckedMutex<bool>,
     /// The advancements plugins added (`soulshale.advancements` `load`): id → JSON, read with
     /// the packs' files on every load and `/reload`.
-    plugin_advancements: Mutex<BTreeMap<String, String>>,
+    plugin_advancements: CheckedMutex<BTreeMap<String, String>>,
     post_reload: AtomicBool,
     /// `function-permission-level`.
     pub(crate) function_level: u8,
     /// The world directory.
     pub(crate) level_dir: PathBuf,
-    spawn: Mutex<Vec3>,
+    spawn: CheckedMutex<Vec3>,
     /// Tags of the static and dynamic registries: registry → tag → entries.
-    tags: RwLock<Arc<RegistryTags>>,
-    scheduled: Mutex<TimerQueue>,
+    tags: CheckedRwLock<Arc<RegistryTags>>,
+    scheduled: CheckedMutex<TimerQueue>,
     /// The server's random sequences, shared with every world's loot.
     random_sequences: SharedRandomSequences,
-    stopwatches: Mutex<Stopwatches>,
-    profiling: Mutex<Profiling>,
-    waypoints: Mutex<std::collections::BTreeMap<u128, WaypointIcon>>,
-    bossbars: Mutex<crate::bossbars::CustomBossEvents>,
-    game_tests: Mutex<crate::commands::gametest::GameTests>,
+    stopwatches: CheckedMutex<Stopwatches>,
+    profiling: CheckedMutex<Profiling>,
+    waypoints: CheckedMutex<std::collections::BTreeMap<u128, WaypointIcon>>,
+    bossbars: CheckedMutex<crate::bossbars::CustomBossEvents>,
+    game_tests: CheckedMutex<crate::commands::gametest::GameTests>,
 }
 
 /// Registry tags: registry name → tag id → resolved entry ids.
@@ -184,58 +185,75 @@ impl GameSystems {
     ) -> Self {
         GameSystems {
             mob_spawns: std::sync::OnceLock::new(),
-            scoreboard: Mutex::new(Scoreboard::new()),
-            scoreboard_sync: Mutex::default(),
-            storage: Mutex::default(),
-            functions: RwLock::new(Arc::new(FunctionLibrary::default())),
-            advancements: RwLock::default(),
-            advancement_roots: RwLock::default(),
-            advancements_loading: Mutex::new(false),
-            plugin_advancements: Mutex::default(),
+            scoreboard: CheckedMutex::new("systems.scoreboard", Scoreboard::new()),
+            scoreboard_sync: CheckedMutex::new(
+                "systems.scoreboard_sync",
+                crate::scoreboard::ScoreboardSync::default(),
+            ),
+            storage: CheckedMutex::new("systems.storage", CommandStorage::default()),
+            functions: CheckedRwLock::new(
+                "systems.functions",
+                Arc::new(FunctionLibrary::default()),
+            ),
+            advancements: CheckedRwLock::new("systems.advancements", None),
+            advancement_roots: CheckedRwLock::new("systems.advancement_roots", Vec::new()),
+            advancements_loading: CheckedMutex::new("systems.advancements_loading", false),
+            plugin_advancements: CheckedMutex::new(
+                "systems.plugin_advancements",
+                Default::default(),
+            ),
             post_reload: AtomicBool::new(false),
             function_level,
             level_dir,
-            spawn: Mutex::new(Vec3::ZERO),
-            tags: RwLock::new(Arc::new(RegistryTags::new())),
-            scheduled: Mutex::default(),
+            spawn: CheckedMutex::new("systems.spawn", Vec3::ZERO),
+            tags: CheckedRwLock::new("systems.tags", Arc::new(RegistryTags::new())),
+            scheduled: CheckedMutex::new("systems.scheduled", TimerQueue::default()),
             random_sequences,
-            stopwatches: Mutex::default(),
-            profiling: Mutex::default(),
-            waypoints: Mutex::default(),
-            bossbars: Mutex::default(),
-            game_tests: Mutex::default(),
+            stopwatches: CheckedMutex::new("systems.stopwatches", Stopwatches::default()),
+            profiling: CheckedMutex::new("systems.profiling", Profiling::default()),
+            waypoints: CheckedMutex::new("systems.waypoints", BTreeMap::new()),
+            bossbars: CheckedMutex::new(
+                "systems.bossbars",
+                crate::bossbars::CustomBossEvents::default(),
+            ),
+            game_tests: CheckedMutex::new(
+                "systems.game_tests",
+                crate::commands::gametest::GameTests::default(),
+            ),
         }
     }
 
     /// The game tests (`GameTestTicker.SINGLETON`, `FailedTestTracker`).
-    pub(crate) fn game_tests(&self) -> MutexGuard<'_, crate::commands::gametest::GameTests> {
+    pub(crate) fn game_tests(&self) -> CheckedMutexGuard<'_, crate::commands::gametest::GameTests> {
         lock(&self.game_tests)
     }
 
     /// Scheduled functions (`MinecraftServer.getScheduledEvents`).
-    pub(crate) fn scheduled(&self) -> MutexGuard<'_, TimerQueue> {
+    pub(crate) fn scheduled(&self) -> CheckedMutexGuard<'_, TimerQueue> {
         lock(&self.scheduled)
     }
 
     /// Random sequences (`MinecraftServer.getRandomSequences`).
     pub(crate) fn random_sequences(&self) -> MutexGuard<'_, RandomSequences> {
-        lock(&self.random_sequences)
+        self.random_sequences
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Stopwatches (`MinecraftServer.getStopwatches`).
-    pub(crate) fn stopwatches(&self) -> MutexGuard<'_, Stopwatches> {
+    pub(crate) fn stopwatches(&self) -> CheckedMutexGuard<'_, Stopwatches> {
         lock(&self.stopwatches)
     }
 
     /// The profilers of `debug`, `perf` and `jfr`.
-    pub(crate) fn profiling(&self) -> MutexGuard<'_, Profiling> {
+    pub(crate) fn profiling(&self) -> CheckedMutexGuard<'_, Profiling> {
         lock(&self.profiling)
     }
 
     /// Waypoint icons changed by `/waypoint`, by entity UUID.
     pub(crate) fn waypoints(
         &self,
-    ) -> MutexGuard<'_, std::collections::BTreeMap<u128, WaypointIcon>> {
+    ) -> CheckedMutexGuard<'_, std::collections::BTreeMap<u128, WaypointIcon>> {
         lock(&self.waypoints)
     }
 
@@ -258,14 +276,16 @@ impl GameSystems {
     }
 
     /// The scoreboard.
-    pub(crate) fn scoreboard(&self) -> MutexGuard<'_, Scoreboard> {
+    pub(crate) fn scoreboard(&self) -> CheckedMutexGuard<'_, Scoreboard> {
         self.scoreboard
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The scoreboard as the clients know it ([`crate::scoreboard::flush`]).
-    pub(crate) fn scoreboard_sync(&self) -> MutexGuard<'_, crate::scoreboard::ScoreboardSync> {
+    pub(crate) fn scoreboard_sync(
+        &self,
+    ) -> CheckedMutexGuard<'_, crate::scoreboard::ScoreboardSync> {
         lock(&self.scoreboard_sync)
     }
 
@@ -358,7 +378,7 @@ impl GameSystems {
     }
 
     /// Command storage.
-    pub(crate) fn storage(&self) -> MutexGuard<'_, CommandStorage> {
+    pub(crate) fn storage(&self) -> CheckedMutexGuard<'_, CommandStorage> {
         self.storage.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -517,7 +537,7 @@ impl GameSystems {
     }
 
     /// The command boss bars (`MinecraftServer.getCustomBossEvents`).
-    pub(crate) fn bossbars(&self) -> MutexGuard<'_, crate::bossbars::CustomBossEvents> {
+    pub(crate) fn bossbars(&self) -> CheckedMutexGuard<'_, crate::bossbars::CustomBossEvents> {
         lock(&self.bossbars)
     }
 

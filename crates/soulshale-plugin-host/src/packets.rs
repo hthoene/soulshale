@@ -19,11 +19,12 @@
 //! still counts against the rate limits, and a clientbound body the client cannot read
 //! disconnects that client only.
 
+use crate::lockcheck::{CheckedMutex, CheckedRwLock};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, PoisonError};
 use std::time::Instant;
 
 use soulshale_abi::network as net;
@@ -201,9 +202,9 @@ struct Pending {
 pub(crate) struct Transactions {
     /// Whether any plugin has a handler: one load per `ping` or `pong` the tap shows.
     active: AtomicBool,
-    handlers: RwLock<Vec<Arc<TxHandler>>>,
+    handlers: CheckedRwLock<Vec<Arc<TxHandler>>>,
     /// By player, oldest first.
-    pending: Mutex<PendingTable>,
+    pending: CheckedMutex<PendingTable>,
     next: AtomicU32,
 }
 
@@ -366,7 +367,7 @@ pub(crate) struct Packets {
     /// The listeners per state and direction ([`table`]), sorted by priority, then plugin
     /// and age. A dispatch takes its list out of the lock, so listeners may subscribe and
     /// unsubscribe.
-    tables: RwLock<[List; 10]>,
+    tables: CheckedRwLock<[List; 10]>,
     next: AtomicU64,
     /// The server's protocol; `None` refuses listeners.
     protocol: Option<Arc<dyn PacketProtocol>>,
@@ -387,7 +388,7 @@ impl Packets {
         let ping = id(net::packet_direction::CLIENTBOUND, "ping")
             .zip(id(net::packet_direction::SERVERBOUND, "pong"));
         Self {
-            tables: RwLock::new(std::array::from_fn(|_| Arc::from([]))),
+            tables: CheckedRwLock::new("packets.tables", std::array::from_fn(|_| Arc::from([]))),
             next: AtomicU64::new(0),
             protocol,
             ping,

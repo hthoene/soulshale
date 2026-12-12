@@ -8,8 +8,9 @@
 //! after that. Its generators stay registered: worlds that use one keep it. Unlike the
 //! development reload the library is not replaced: the plugin starts anew in the same one.
 
+use crate::lockcheck::CheckedMutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use soulshale_abi::{self as abi, Status, status};
@@ -74,7 +75,7 @@ pub struct RestartDone {
 pub(crate) struct Restart {
     /// Set when the background `load` returned; read once per tick.
     loaded: AtomicBool,
-    running: Mutex<Option<Running>>,
+    running: CheckedMutex<Option<Running>>,
 }
 
 struct Running {
@@ -201,15 +202,24 @@ impl PluginHost {
         if !plugin.enabled.load(Ordering::Acquire) {
             return Err(format!("plugin {id} is disabled"));
         }
-        let mut running = inner
-            .restart
-            .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if running.is_some() {
-            return Err("a reload is running already".into());
+        // The restart is claimed under the lock and the lock released before the plugin runs:
+        // its `disable` may call back into the host (a second restart is refused, not waited
+        // for). `finish_restart` takes it only once `load` returned.
+        {
+            let mut running = inner
+                .restart
+                .running
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if running.is_some() {
+                return Err("a reload is running already".into());
+            }
+            *running = Some(Running {
+                plugin: Arc::clone(&plugin),
+                started: Instant::now(),
+                status: None,
+            });
         }
-        let started = Instant::now();
         worlds.lend();
         {
             let mut ctx = context::CallCtx::lifecycle(worlds, &plugin);
@@ -220,12 +230,6 @@ impl PluginHost {
         plugin.enabled.store(false, Ordering::Release);
         inner.drop_registrations(plugin.local);
         inner.restarting.store(plugin.local + 1, Ordering::Release);
-        *running = Some(Running {
-            plugin: Arc::clone(&plugin),
-            started,
-            status: None,
-        });
-        drop(running);
         let host = Arc::clone(inner);
         let job = move || {
             // SAFETY: the host table is static; `load` is the validated entry.

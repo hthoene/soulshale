@@ -8,6 +8,7 @@
 //! unless it crashed the server at the last two runs in a row within a short time (a crash
 //! loop); then one start goes without it (see [`review`]).
 
+use crate::lockcheck::CheckedMutex;
 use soulshale_abi as abi;
 use std::cell::{Cell, RefCell};
 use std::ffi::CString;
@@ -15,7 +16,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::ptr;
 use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{OnceLock, PoisonError};
 
 /// The crash file in the plugin folder.
 pub(crate) const CRASH_FILE: &str = ".crashed";
@@ -47,7 +48,7 @@ struct Slot {
     ticking: AtomicU32,
 }
 
-static SLOTS: Mutex<Vec<&'static Slot>> = Mutex::new(Vec::new());
+static SLOTS: CheckedMutex<Vec<&'static Slot>> = CheckedMutex::new("crash.slots", Vec::new());
 
 thread_local! {
     static SLOT: Cell<Option<&'static Slot>> = const { Cell::new(None) };

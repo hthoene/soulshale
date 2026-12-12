@@ -3,8 +3,9 @@
 //! the server and compared as numbers. A key never changes its name during a run; the names
 //! are kept for the whole run (their number is bounded by [`MAX_KEYS`]).
 
+use crate::lockcheck::CheckedRwLock;
 use std::collections::HashMap;
-use std::sync::{PoisonError, RwLock};
+use std::sync::PoisonError;
 
 use soulshale_abi::{Key, key, status};
 
@@ -22,7 +23,7 @@ struct Keys {
     names: Vec<&'static str>,
 }
 
-static KEYS: RwLock<Option<Keys>> = RwLock::new(None);
+static KEYS: CheckedRwLock<Option<Keys>> = CheckedRwLock::new("keys.keys", None);
 
 /// The key of a name; `stone` is `minecraft:stone`. Refuses names that are no resource
 /// location.

@@ -77,6 +77,12 @@ automatically:
   names why it holds in a `// SAFETY:` comment, and a value from the other side of the ABI is
   read through the views of `soulshale-abi` (`Str::to_str`, `Items::as_slice`, ...), not with
   own pointer code. Crates without unsafe code declare `#![forbid(unsafe_code)]`.
+- **No plugin code under a lock**: copy out what a plugin callback, sink or `drop` needs and
+  release the lock first. The plugin host's locks are `lockcheck::CheckedMutex` and
+  `CheckedRwLock` (the lints fail on a plain `std::sync` lock there), as are the server systems
+  the plugin API reaches; debug builds fail every call into a plugin made while the thread holds
+  one. Structure pieces are placed under their start's lock, so the plugins' transformers run
+  after it (`WorldGenRegion::apply_transform`).
 
 `cargo xtask lints` runs clippy over the workspace and fails on any warning and on any source
 file longer than 1500 lines; the output shows the warnings of each file and lint concerned. It
