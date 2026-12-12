@@ -35,6 +35,7 @@ mod permissions;
 mod pins;
 mod registry;
 mod restart;
+mod round;
 mod scheduler;
 mod serial_lock;
 mod server;
@@ -67,6 +68,7 @@ pub use packets::{
     Around, PacketInterest, PacketProtocol, PacketStage, Peer, Protocol, Verdict, packet_id,
 };
 pub use restart::{MANAGER_SERVICE, ManagerRequest, ManagerTable, RestartDone, manager_op};
+pub use round::{OnEscape, RoundThread};
 pub use scheduler::{ChunkRequest, ChunkRequestDone};
 use serial_lock::SerialLock;
 pub use server::ServerHost;
@@ -572,6 +574,11 @@ impl Inner {
             return None;
         }
         Some((inner, plugin))
+    }
+
+    /// Whether plugin `local` is region-safe ([`abi::plugin_flag::REGION_SAFE`]).
+    pub(crate) fn region_safe(&self, local: u32) -> bool {
+        self.plugin(local).is_some_and(|p| p.info.region_safe())
     }
 
     pub(crate) fn plugin(&self, local: u32) -> Option<Arc<Plugin>> {
@@ -1174,20 +1181,14 @@ impl PluginHost {
         Ok(())
     }
 
-    /// Whether a world's entity phase may run tiled (`performance.region-threading.entities`):
-    /// every plugin with an event handler is region-safe
-    /// ([`abi::plugin_flag::REGION_SAFE`]); otherwise it runs serially. Read once per tick.
+    /// Whether a world's entity walk may run in lanes (`performance.region-threading.
+    /// entity-lanes`): every plugin subscribed to an event kind that can fire in the walk
+    /// ([`abi::meta::fires_in_walk`]) is region-safe ([`abi::plugin_flag::REGION_SAFE`]);
+    /// otherwise the walk of this tick runs serially. Read once per tick.
     pub fn region_safe(&self) -> bool {
-        let plugins = self
-            .inner
-            .plugins
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        self.inner.events.all_subscribers(|plugin| {
-            plugins
-                .iter()
-                .any(|p| p.local == plugin && p.info.region_safe())
-        })
+        self.inner
+            .events
+            .walk_subscribers(|plugin| self.inner.region_safe(plugin))
     }
 
     /// Whether any plugin listens to an event kind ([`abi::events::event`]); hook points check

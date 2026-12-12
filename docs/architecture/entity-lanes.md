@@ -126,9 +126,25 @@ serially for a minute. In tests an escape fails (`ServerWorld::with_lanes`).
 ## When it runs
 
 A round runs when the rule is on, the world has at least two tick threads, every plugin that
-listens to events is region-safe, and at least 48 units (about 0.5 ms of entity ticks) can tick
-apart. Otherwise the entities tick serially, with no planner and no extra work: one core pays
-nothing.
+listens to an event kind that can fire in the walk is region-safe (see Plugins), and at least
+48 units (about 0.5 ms of entity ticks) can tick apart. Otherwise the entities tick serially,
+with no planner and no extra work: one core pays nothing.
+
+## Plugins
+
+- Every ABI event kind says in the catalogue whether it can fire in the entity walk
+  (`soulshale_abi::meta::EventRecord::walk`, `fires_in_walk`; plugin events always can): an
+  entity's or player's tick and what it sets off (damage, deaths, spawns, explosions, block
+  reactions, trades, pickups). Kinds of packets, logins, chat, commands, menus, block entities,
+  chunks and the world fire outside it.
+- `PluginHost::region_safe` asks only the subscribers of those kinds: a plugin that is not
+  region-safe (the Bukkit layer, which subscribes the kinds its Java listeners need) listening
+  to one makes the walk of that tick serial; listeners of packet events keep the lanes. Java
+  never runs in a round, so `isPrimaryThread` and the plugins' event order stay as they are.
+- In a round every runner thread is a `RoundThread` of the host: an event for a plugin that is
+  not region-safe there escapes instead of reaching the plugin (a kind's flag missed a path).
+- Guard: `lane_identity` listens to every kind (`soulshale_test::walk_events::EveryKind`) and
+  fails on a kind a round asks for without its walk flag.
 
 ## Guards
 
@@ -142,5 +158,7 @@ nothing.
 - Parity verify mode: the parallel run of every scenario across dimensions ticks its entities
   in rounds whenever anything can tick apart and must equal the serial run and the golden; an
   escape fails it.
+- `walk_events` (soulshale-test, in `lane_identity`): no round asks for an event kind without
+  its walk flag.
 - `cargo xtask lints` lists every `thread_local!` of the game and world crates with its reason.
 - Exhaustive destructuring of every lent state: a new field needs a rule to compile.

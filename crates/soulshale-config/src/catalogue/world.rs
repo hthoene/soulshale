@@ -333,12 +333,14 @@ rules! {
             /// Edge of a tile in chunks. Smaller tiles balance better over the cores, larger
             /// ones cost less bookkeeping.
             tile_size: u8 = "tile-size", Performance, range = [8, 32], vanilla = 16;
-            /// Ticks a world's entities in lanes on several cores: groups of entities far from
-            /// players, redstone and villages, whose ticks cannot reach each other, tick at the
-            /// same time while the rest ticks on the world's thread. Exact: the result is
+            /// Ticks a world's entities in lanes on several cores: groups of entities and
+            /// players whose ticks cannot reach each other tick at the same time, while
+            /// redstone, raids and bosses tick on the world's thread. Exact: the result is
             /// Vanilla's serial entity tick to the bit, in every profile. Needs at least two
-            /// tick threads and only region-safe plugins; otherwise, or when the entities are
-            /// too few, they tick serially at no cost.
+            /// tick threads, and the plugins listening to events that fire while entities tick
+            /// (damage, deaths, spawns; not chat, commands, clicks or menus) must be
+            /// region-safe; otherwise, or when the entities are too few, they tick serially at
+            /// no cost.
             entity_lanes: bool = "entity-lanes", Performance, vanilla = true;
         }
         /// World simulation: scheduled ticks, neighbour updates and light after block changes.
