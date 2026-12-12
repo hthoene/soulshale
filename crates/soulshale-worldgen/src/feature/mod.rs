@@ -741,9 +741,9 @@ impl FeatureSet {
         let mut parser = FeatureParser::new(packs, biomes, random_state).with_templates(templates);
         let mut biome_steps = vec![Vec::new(); biomes.all().len()];
         for biome in biomes.all() {
-            let steps = &biome.features;
+            let steps = biome.features(packs)?;
             let mut parsed = Vec::with_capacity(steps.len());
-            for step in steps {
+            for step in &steps {
                 parsed.push(
                     parser
                         .placed_list(step)

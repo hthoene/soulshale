@@ -260,7 +260,7 @@ fn biome_flower_features(
     let mut out = Vec::with_capacity(biomes.all().len());
     for biome in biomes.all() {
         let mut list = Vec::new();
-        for step in &biome.features {
+        for step in &biome.features(packs).unwrap_or_default() {
             let names: Vec<String> = match step {
                 serde_json::Value::Array(a) => a
                     .iter()

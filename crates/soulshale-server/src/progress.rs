@@ -826,7 +826,7 @@ fn announcement(
         || {
             Component::translatable(
                 format!("chat.type.advancement.{}", display.frame.name()),
-                vec![display_name(name, uuid), a.name.clone()],
+                vec![display_name(name, uuid), a.name()],
             )
         },
     )

@@ -364,7 +364,6 @@ impl Climates {
                     has_precipitation: b.has_precipitation,
                     frozen_temperature_modifier: b.frozen_temperature_modifier,
                     carvers: Vec::new(),
-                    features: Vec::new(),
                 })
                 .collect(),
         )

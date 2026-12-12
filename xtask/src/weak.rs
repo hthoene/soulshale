@@ -209,7 +209,14 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
         let mut build = vec!["build", "--locked", "--profile", o.profile, "-p", "loadbot"];
         if o.binary.is_none() {
-            build.extend(["-p", "soulshale"]);
+            // The allocator of the release builds: the memory figures and the memory gate
+            // are those of the server users run.
+            build.extend([
+                "-p",
+                "soulshale",
+                "--features",
+                "soulshale/release-allocator",
+            ]);
         }
         crate::devenv::run(Command::new(&cargo).current_dir(root).args(&build))?;
         (

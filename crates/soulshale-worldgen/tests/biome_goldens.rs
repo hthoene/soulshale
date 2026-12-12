@@ -63,7 +63,7 @@ fn check_search(preset: Preset, golden: &Value, seed: i64) {
     );
     let mut hash = 0i64;
     let mut bounds: [Vec<i64>; 6] = Default::default();
-    for (point, name) in entries {
+    for (point, name) in &entries {
         hash = hash.wrapping_mul(31).wrapping_add(java_hash(name));
         let space = point.parameter_space();
         for d in 0..6 {
@@ -226,7 +226,7 @@ fn registry() {
     }
     for preset in [Preset::Overworld, Preset::Nether] {
         for (_, name) in preset.entries() {
-            assert!(registry.id_of(name).is_some(), "{name}");
+            assert!(registry.id_of(&name).is_some(), "{name}");
         }
     }
 }
