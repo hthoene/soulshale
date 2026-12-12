@@ -37,6 +37,10 @@ use crate::server::StartError;
 use crate::world::{ServerWorld, WorldId};
 use crate::world_setup::WorldGen;
 
+mod old_plugin_folders;
+
+pub(crate) use old_plugin_folders::adopt_old_plugin_world;
+
 /// `performance.chunks.max-jobs` at most on scarce hardware ([`crate::budget::Budget::scarce`]).
 const SCARCE_MAX_JOBS: usize = 16;
 
