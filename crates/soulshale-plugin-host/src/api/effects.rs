@@ -145,7 +145,14 @@ pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
     ),
     (
         "Events",
-        &["subscribe", "unsubscribe", "kind_of", "fire", "fired_kinds"],
+        &[
+            "subscribe",
+            "unsubscribe",
+            "kind_of",
+            "fire",
+            "fired_kinds",
+            "take_stages",
+        ],
     ),
     (
         "Hosting",
