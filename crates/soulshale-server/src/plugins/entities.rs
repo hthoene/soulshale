@@ -422,6 +422,12 @@ macro_rules! entities_read {
                 location(self, entity)
             }
 
+            fn velocity(&self, entity: Uuid) -> Result<Vec3> {
+                entity_ops::entity_velocity(self, entity.to_u128())
+                    .map(to_vec3)
+                    .map_err(err)
+            }
+
             fn kind(&self, entity: Uuid) -> Result<Key> {
                 let name = entity_ops::entity_type(self, entity.to_u128()).map_err(err)?;
                 keys::intern(&name)

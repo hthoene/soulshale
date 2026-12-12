@@ -37,6 +37,16 @@ pub(super) fn entity_location(w: &impl ReadWorld, entity: u128) -> Result<Locati
     })
 }
 
+pub(super) fn entity_velocity(w: &impl ReadWorld, entity: u128) -> Result<[f64; 3]> {
+    let entities = w.entities()?;
+    let e = entities
+        .store
+        .get(any_entity(entities, entity)?)
+        .ok_or(status::NOT_FOUND)?;
+    let v = e.velocity();
+    Ok([v.x, v.y, v.z])
+}
+
 pub(super) fn entity_type(w: &impl ReadWorld, entity: u128) -> Result<String> {
     let entities = w.entities()?;
     let e = entities

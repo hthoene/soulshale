@@ -10382,7 +10382,7 @@ struct SoulServer {
 /* Tier: common. */
 #define SOUL_ENTITIES_NAME "soulshale.entities"
 #define SOUL_ENTITIES_MAJOR 1
-#define SOUL_ENTITIES_MINOR 15
+#define SOUL_ENTITIES_MINOR 16
 struct SoulEntities {
     uint32_t size;
     uint16_t major;
@@ -10545,6 +10545,11 @@ struct SoulEntities {
      * sent. `status::NOT_FOUND` for an attribute the type does not have.
      */
     SoulStatus (*touch_attribute)(SoulContext *ctx, SoulUuid entity, SoulKey attribute);
+    /**
+     * Since 1.16. The entity's motion in blocks per tick (`getDeltaMovement`, saved as
+     * `Motion`), without reading its whole data.
+     */
+    SoulStatus (*velocity)(SoulContext *ctx, SoulUuid entity, SoulVec3 *out);
 };
 
 /**
