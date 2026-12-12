@@ -1142,7 +1142,7 @@ impl Server {
     /// A console command: `soulshale plugin reload <id>` here, everything else (also
     /// `soulshale reload config`) through the command tree on the overworld.
     pub(crate) fn run_console_command(&mut self, line: &str) {
-        let command = line.trim().trim_start_matches('/');
+        let command = crate::commands::command_text(line);
         if let Some(id) = command.strip_prefix("soulshale plugin reload ") {
             match self.global.plugins.reload(id.trim()) {
                 Ok(()) => {}

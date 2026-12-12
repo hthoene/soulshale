@@ -185,6 +185,14 @@ step parity-game-systems 30 cargo xtask parity fuzz --generate recipes --generat
 mkdir -p "$out/parity-game-systems"
 cp target/parity-game-systems/summary.md "$out/parity-game-systems/" 2> /dev/null
 
+# Recording determinism: the same night's vehicle scenarios recorded on one recorder JVM and
+# on three at once must give the same Vanilla traces; a recording that depends on the host's
+# load or on the other recorders makes every parity result flaky (exit 1 lists them).
+step parity-determinism 15 cargo xtask parity fuzz --generate vehicles --shard "$shard/14" \
+    --determinism 3 --heap 1g --out target/parity-determinism
+mkdir -p "$out/parity-determinism"
+cp target/parity-determinism/summary.md "$out/parity-determinism/" 2> /dev/null
+
 # Soak parity runs (#166): game days against Vanilla, per-tick checksums; Vanilla's run is
 # recorded once per golden key, so only a new jar, harness or scenario costs its recording.
 soak=$(($(minutes_left) / 2))
