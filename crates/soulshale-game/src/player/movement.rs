@@ -182,6 +182,10 @@ pub struct Movement {
     /// `movementThisTick`: the moves `Entity.move` made since the player's last tick, for
     /// the blocks on their way (`applyEffectsFromBlocks`).
     pub path: Vec<crate::survival::inside::Movement>,
+    /// `stuckSpeedMultiplier`: a cobweb, sweet berry bush or powder snow the player's tick
+    /// found it in slows the next `Entity.move`, of a move packet or of the server's own
+    /// travel ([`Self::take_stuck`]).
+    pub stuck: Vec3,
     /// The tick of the last "moved wrongly" warning and the warnings held back since: the
     /// log shows one per second and player, with a count of the rest.
     wrongly_logged: Option<i32>,
@@ -308,6 +312,7 @@ impl Movement {
             received_movement_this_tick: false,
             chunk_move: false,
             path: Vec::new(),
+            stuck: Vec3::ZERO,
             lag_allowance: LAG_BURST_PACKETS,
             lag_clock: None,
             wrongly_logged: None,
@@ -387,6 +392,27 @@ impl Movement {
     pub fn reset_position(&mut self, pos: Vec3) {
         self.first_good = pos;
         self.last_good = pos;
+    }
+
+    /// `Entity.move` takes the stuck multiplier ([`Self::stuck`]): the move it slows by it
+    /// (a piston's move goes in full), and the caller stops the player's motion.
+    pub fn take_stuck(&mut self) -> Option<Vec3> {
+        (self.stuck.length_sqr() > 1.0e-7).then(|| std::mem::replace(&mut self.stuck, Vec3::ZERO))
+    }
+
+    /// `player.move(MoverType.PLAYER, delta)` in a cobweb (not with `noPhysics`): the move is
+    /// slowed and the motion stops, so the server's own travel after it has none to fall with.
+    fn stuck_move(&mut self, body: &mut Body, delta: Vec3, no_physics: bool) -> Vec3 {
+        if no_physics {
+            return delta;
+        }
+        match self.take_stuck() {
+            Some(s) => {
+                body.velocity = Vec3::ZERO;
+                delta.multiply(s.x, s.y, s.z)
+            }
+            None => delta,
+        }
     }
 
     /// The movement part of `tickPlayer`, once per tick before the player's packets of the
@@ -741,6 +767,7 @@ impl Movement {
         );
         let moved_upwards = delta.y > 0.0;
         let stands_on_something = self.floating.player_below;
+        let delta = self.stuck_move(body, delta, ctx.no_physics);
         let (mut allowed, moved_to, collision) = self.collision_allows(body, target, delta, ctx);
         if on_ground && !stands_on_something {
             // After `player.move`: the box is where the move took the player (`noPhysics`

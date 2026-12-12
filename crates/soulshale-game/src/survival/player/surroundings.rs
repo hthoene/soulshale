@@ -420,6 +420,49 @@ fn melt_snow_allowed(
 
 /// `Entity.applyEffectsFromBlocks` at the player's position: the floor it stands on (magma),
 /// fire and lava inside its box, water and rain putting the fire out.
+/// `makeStuckInBlock` of a player by the `entityInside` of cobwebs, sweet berry bushes and
+/// powder snow its feet are in: the multiplier that slows its next move.
+struct StuckIn {
+    /// `WebBlock.entityInside`: Weaving halves the slowdown.
+    web: Vec3,
+    /// `PowderSnowBlock.entityInside`: only the powder snow the feet are in.
+    feet_in_snow: bool,
+}
+
+impl StuckIn {
+    fn new(player: &PlayerData, env: &Env<'_>, pos: Vec3) -> Self {
+        let weaving = player
+            .survival
+            .effects
+            .has(crate::effect::MobEffect::WEAVING);
+        Self {
+            web: if weaving {
+                Vec3::new(0.5, 0.25, 0.5)
+            } else {
+                Vec3::new(0.25, f64::from(0.05_f32), 0.25)
+            },
+            feet_in_snow: env
+                .blocks
+                .block_state(BlockPos::containing(pos.x, pos.y, pos.z))
+                .is_some_and(|s| s.block() == soulshale_data::block::ids::POWDER_SNOW),
+        }
+    }
+
+    /// The multiplier of `block`, if it makes the player stuck.
+    fn of(&self, block: soulshale_data::block::BlockId) -> Option<Vec3> {
+        use soulshale_data::block::ids;
+        if block == ids::COBWEB {
+            Some(self.web)
+        } else if block == ids::SWEET_BERRY_BUSH {
+            Some(Vec3::new(f64::from(0.8_f32), 0.75, f64::from(0.8_f32)))
+        } else if block == ids::POWDER_SNOW && self.feet_in_snow {
+            Some(Vec3::new(f64::from(0.9_f32), 1.5, f64::from(0.9_f32)))
+        } else {
+            None
+        }
+    }
+}
+
 pub(super) fn apply_block_effects(
     entity: &mut EntityMut<'_>,
     player: &mut PlayerData,
@@ -445,6 +488,9 @@ pub(super) fn apply_block_effects(
     crate::survival::inside::finish(&mut path, pos, pos);
     let mut honey = Vec::new();
     let mut bubbles = Vec::new();
+    // The last block on the way that makes the player stuck slows its next move.
+    let stuck_in = StuckIn::new(player, env, pos);
+    let mut stuck = None;
     // `Player.onInsideBlock`: `enter_block` for every block the box is inside on its way.
     let enter_block = crate::advancements::trigger::TriggerKind::ENTER_BLOCK;
     let listens = player.advancements.listens(enter_block);
@@ -453,6 +499,7 @@ pub(super) fn apply_block_effects(
         if listens && cell.in_block {
             entered.push(cell.state);
         }
+        stuck = stuck_in.of(cell.state.block()).or(stuck);
         if cell.state.block() == soulshale_data::block::ids::HONEY_BLOCK {
             honey.push((cell.pos, cell.state));
         } else if cell.state.block() == soulshale_data::block::ids::BUBBLE_COLUMN && cell.precise {
@@ -509,15 +556,13 @@ pub(super) fn apply_block_effects(
     for (block, state) in honey {
         honey_slide(entity, player, env, block, state);
     }
-    // `makeStuckInBlock` of cobwebs, sweet berry bushes and powder snow the feet are in:
-    // the fall so far does not count (`Player`: unless flying); the slowdown is the client's.
-    let feet_in_snow = inside.powder_snow.is_some()
-        && env
-            .blocks
-            .block_state(BlockPos::containing(pos.x, pos.y, pos.z))
-            .is_some_and(|s| s.block() == soulshale_data::block::ids::POWDER_SNOW);
-    if (inside.cobweb || inside.berry_bush.is_some() || feet_in_snow) && !player.survival.flying {
+    // `Player.makeStuckInBlock`: the fall so far does not count, unless flying.
+    let feet_in_snow = inside.powder_snow.is_some() && stuck_in.feet_in_snow;
+    if let Some(stuck) = stuck
+        && !player.survival.flying
+    {
         crate::advancements::tracking::reset_fall_distance(player);
+        player.connection.movement.stuck = stuck;
     }
     if let Some(snow) = inside.powder_snow.filter(|_| feet_in_snow) {
         snowflakes(player, env, pos, snow);

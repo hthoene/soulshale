@@ -369,7 +369,20 @@ impl WorldSurvival {
         global: &Global,
         removed: &mut Vec<EntityId>,
     ) {
+        let mut seen = Vec::new();
         for id in removed.drain(..) {
+            // `ChunkMap.removeEntity` → `TrackedEntity.removePlayer`: everything the player saw
+            // leaves its view (the viewers drop it without packets from now on).
+            seen.clear();
+            self.tracker.seen_of(id, &mut seen);
+            if !seen.is_empty() {
+                self.effects.push(Effect::To {
+                    player: id,
+                    packet: SharedPacket::of(&RemoveEntities {
+                        ids: VarIntList(seen.iter().map(|n| n.0).collect()),
+                    }),
+                });
+            }
             // `remove(KILLED)`: the entity leaves the others' view; the player itself stays
             // until it respawns.
             if let Some(entity) = world.entities.store.get(id) {

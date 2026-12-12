@@ -303,6 +303,38 @@ pub(crate) fn update_criteria(global: &Global, entities: &mut Entities) {
             changed.push((id, criteria));
         }
     }
+    apply_criteria(global, entities, changed);
+}
+
+/// The experience part of [`update_criteria`] and `set_experience` for the players that took
+/// experience orbs: `touch` runs before both in `doTick`, here in the connection tick after
+/// the players' ticks.
+pub(crate) fn update_experience_criteria(
+    global: &Global,
+    entities: &mut Entities,
+    players: &[EntityId],
+) {
+    let mut changed = Vec::new();
+    for &id in players {
+        let Some(data) = entities.player_mut(id) else {
+            continue;
+        };
+        let mut criteria = Vec::new();
+        data.survival.changed_experience_criteria(&mut criteria);
+        data.survival.sync_experience(data.connection.sink.as_ref());
+        if !criteria.is_empty() {
+            changed.push((id, criteria));
+        }
+    }
+    apply_criteria(global, entities, changed);
+}
+
+/// Sets the changed built-in criteria of players on their objectives.
+fn apply_criteria(
+    global: &Global,
+    entities: &Entities,
+    changed: Vec<(EntityId, Vec<(CriteriaKind, i32)>)>,
+) {
     if changed.is_empty() {
         return;
     }

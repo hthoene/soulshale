@@ -517,6 +517,7 @@ impl ServerWorld {
             return;
         };
         let keep_all = player.survival.portal.won_game;
+        let removed = player.survival.removed;
         if !keep_all && !player.survival.is_dead_or_dying() {
             return;
         }
@@ -529,7 +530,7 @@ impl ServerWorld {
             .unwrap_or(OVERWORLD);
         // `removePlayerImmediately(KILLED)` → `triggerOnDeathMobEffects` of a player that
         // respawns before `tickDeath` removed it.
-        if !keep_all && !player.survival.removed {
+        if !keep_all && !removed {
             let cramming = ctx.global.level.rules().get(Rule::MAX_ENTITY_CRAMMING);
             soulshale_game::effect::living::player_death_effects(&mut self.level, id, cramming);
         }
@@ -540,9 +541,12 @@ impl ServerWorld {
         }
         // `removePlayerImmediately` → `ChunkMap.removeEntity`: the client keeps its entities
         // when the dimension stays, so everything the old player saw leaves it before the
-        // respawn packet (else items out of range after the respawn stay as ghosts).
+        // respawn packet (else items out of range after the respawn stay as ghosts). A player
+        // `tickDeath` removed already got them then.
         let mut seen = Vec::new();
-        self.survival.tracker.seen_of(id, &mut seen);
+        if !removed {
+            self.survival.tracker.seen_of(id, &mut seen);
+        }
         if !seen.is_empty()
             && let Some(player) = self.level.entities.player(id)
         {

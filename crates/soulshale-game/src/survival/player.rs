@@ -1130,6 +1130,21 @@ impl Survival {
             (CriteriaKind::Food, self.food.food_level, &mut r.food),
             (CriteriaKind::Air, self.air, &mut r.air),
             (CriteriaKind::Armor, armor, &mut r.armor),
+        ] {
+            if value != *last {
+                *last = value;
+                out.push((kind, value));
+            }
+        }
+        self.changed_experience_criteria(&mut out);
+        out
+    }
+
+    /// The experience part of [`Self::changed_criteria`]: total experience and level. Also
+    /// after the experience orbs the player touched (`touch` runs before it in `doTick`).
+    pub fn changed_experience_criteria(&mut self, out: &mut Vec<(CriteriaKind, i32)>) {
+        let r = &mut self.recorded;
+        for (kind, value, last) in [
             (CriteriaKind::Experience, self.xp.total, &mut r.experience),
             (CriteriaKind::Level, self.xp.level, &mut r.level),
         ] {
@@ -1138,7 +1153,6 @@ impl Survival {
                 out.push((kind, value));
             }
         }
-        out
     }
 
     /// `doTick`'s packets: `set_health` and `set_experience` when they changed.
@@ -1157,6 +1171,11 @@ impl Survival {
             self.sent.food = self.food.food_level;
             self.sent.saturation_zero = saturation_zero;
         }
+        self.sync_experience(sink);
+    }
+
+    /// `doTick`'s `set_experience` when the total experience changed.
+    pub fn sync_experience(&mut self, sink: &dyn crate::player::PacketSink) {
         if self.xp.total != self.sent.exp {
             self.sent.exp = self.xp.total;
             sink.send(&SetExperience {

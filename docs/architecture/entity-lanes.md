@@ -8,11 +8,13 @@ Crates: `soulshale-base` (`order`), `soulshale-world` (`entity::lane`, `chunks::
 Vanilla ticks a world's entities in one walk over the tick list (`entityTickList.forEach`). A
 *lane round* runs that walk on several threads at once and ends in the same world as the serial
 walk, to the bit: the same entities, positions, randoms, ids, packets and their order. Because
-it is exact, it is on in every profile, `vanilla` included.
+it is exact, it may run in every profile, `vanilla` included. It is off by default until the
+rounds pay off under load: while on, the partitioned entity store costs the entity phases even in
+ticks without a round.
 
 ```toml
 [performance.region-threading]
-entity-lanes = true   # every profile
+entity-lanes = true   # off by default in every profile
 ```
 
 ## Units, reach and the planner

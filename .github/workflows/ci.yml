@@ -221,6 +221,24 @@ jobs:
           tool: cargo-nextest
       - name: Tests
         run: cargo nextest run --workspace --exclude soulshale-worldgen --exclude soulshale-game --exclude soulshale-world --exclude soulshale-test --all-features --locked --profile ci --no-tests=warn
+      # The light engine against the light the pinned Vanilla server stored in four worlds of one
+      # seed (ignored by default; the nightly runs it too). The worlds come from the cache and are
+      # generated from Mojang's server jar only when the version or the script changed.
+      - id: light-worlds
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: target/reference-worlds/generated
+          key: reference-worlds-generated-${{ hashFiles('data/vanilla/version.toml', 'scripts/reference-worlds.sh') }}
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        if: steps.light-worlds.outputs.cache-hit != 'true'
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Light against the Vanilla worlds
+        run: |
+          scripts/reference-worlds.sh target/reference-worlds generated > target/reference-worlds/env
+          set -a; . target/reference-worlds/env; set +a
+          cargo nextest run --workspace --exclude soulshale-worldgen --exclude soulshale-game --exclude soulshale-world --exclude soulshale-test --all-features --locked --profile ci --run-ignored only -E 'binary_id(soulshale-light::vanilla_world_light)'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
