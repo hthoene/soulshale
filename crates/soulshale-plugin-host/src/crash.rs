@@ -203,13 +203,16 @@ pub fn log_fatal_to(log_file: &Path) {
     install_handlers();
 }
 
+#[cfg(windows)]
+mod stack_growth;
+
 fn install_handlers() {
     #[cfg(unix)]
     signals::install();
     #[cfg(windows)]
     {
         exceptions::install();
-        crate::stack_growth::install();
+        stack_growth::install();
     }
 }
 
