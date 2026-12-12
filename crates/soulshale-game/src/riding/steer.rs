@@ -118,8 +118,11 @@ pub fn move_vehicle(
     if let Some(p) = ents.player_mut(player) {
         let f = &mut p.connection.movement.floating;
         f.vehicle = floating;
-        // `delta.y != movement.y && delta.y < 0`: the collision only shortens a move.
-        f.vehicle_below = delta_y < 0.0 && moved_y > delta_y;
+        // `delta.y != movement.y && delta.y < 0`: the collision only shortens a move. Only a
+        // move with a vertical part sets it (`movedVertically` of `Entity.move`).
+        if delta_y.abs() > 0.0 {
+            f.vehicle_below = delta_y < 0.0 && moved_y > delta_y;
+        }
     }
     if let Some(mut e) = ents.store.get_mut(vehicle) {
         e.set_pos(target);

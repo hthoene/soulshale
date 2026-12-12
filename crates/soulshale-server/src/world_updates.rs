@@ -343,26 +343,8 @@ fn vanilla_order(section: SectionPos, positions: &[BlockPos]) -> Vec<BlockPos> {
 /// a block entity without client data (a command block); the packet needs a compound, the
 /// client disconnects on anything else.
 fn block_entity_data(level: &Level, pos: BlockPos) -> Option<Arc<SharedPacket>> {
-    let entity = level.block_entity(pos)?;
-    let state = level.block(pos);
-    let kind = state.block().info().block_entity;
-    if kind == u16::MAX {
-        return None;
-    }
-    let tag = soulshale_game::level::block_entity::update_tag(entity, state)?;
-    let mut nbt = Vec::new();
-    soulshale_nbt::write::write_network_compound(&tag, &mut nbt).ok()?;
-    Some(SharedPacket::of(
-        &soulshale_protocol::packets::play::clientbound::BlockEntityData {
-            pos: soulshale_protocol::types::BlockPos {
-                x: pos.x,
-                y: pos.y,
-                z: pos.z,
-            },
-            kind: i32::from(kind),
-            nbt,
-        },
-    ))
+    soulshale_game::level::block_entity::update_packet(level, pos)
+        .map(|packet| SharedPacket::of(&packet))
 }
 
 /// Adds the changed positions of `from` to `into`, each position once per section.

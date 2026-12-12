@@ -373,6 +373,12 @@ pub fn do_tick_ai(
             if vertical.moved && !spectator {
                 entity.set_flags(EntityFlags::ON_GROUND, vertical.below);
             }
+            // `verticalCollisionBelow` of that move (`noPhysics` clears it): the movement
+            // packets read it as "stands on something" (`forceSendPlayerSupportBlocks`,
+            // `clientIsFloating`).
+            if vertical.moved || spectator {
+                player.connection.movement.floating.player_below = vertical.below && !spectator;
+            }
         }
     }
     // `autoSpinAttackTicks` count down after the travel (the hits are the world's:
