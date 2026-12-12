@@ -35,6 +35,16 @@ use std::time::{Duration, Instant};
 const SCARCE_CORES: f64 = 2.0;
 /// The accounting period of the CPU quota (the kernel's default `cpu.max` period).
 const PERIOD: Duration = Duration::from_millis(100);
+/// What the allocator holds, in bytes; `None` where it does not tell (`soulshale memory`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AllocatorMemory {
+    /// Pages in use by live blocks, with the gaps between them in partly used pages.
+    pub active: Option<u64>,
+    /// Freed pages kept for reuse; they go back to the system about a second after they were
+    /// freed.
+    pub reserve: Option<u64>,
+}
+
 /// Share of the quota background work may fill in a period before the tick's reserve.
 const QUOTA_SHARE: f64 = 0.9;
 /// Background work waits for a running tick at most this long.
@@ -256,8 +266,8 @@ pub struct Budget {
     /// Returns what the calling thread's allocator heap keeps (mimalloc: its free pages), for
     /// allocators that cannot do that for all threads at once.
     thread_release: OnceLock<fn()>,
-    /// Bytes of freed memory the allocator keeps for reuse (registered by the binary).
-    reserve: OnceLock<fn() -> Option<u64>>,
+    /// What the allocator holds (registered by the binary).
+    allocator: OnceLock<fn() -> AllocatorMemory>,
     /// Bumped by [`Budget::release_memory`]: threads that saw an older round run
     /// `thread_release` at their next idle point ([`Budget::release_thread_memory`]).
     release_round: AtomicU64,
@@ -306,7 +316,7 @@ impl Budget {
             wake: OnceLock::new(),
             release: OnceLock::new(),
             thread_release: OnceLock::new(),
-            reserve: OnceLock::new(),
+            allocator: OnceLock::new(),
             release_round: AtomicU64::new(0),
             idle_wakers: Mutex::new(Vec::new()),
             keep_rebuildable: AtomicBool::new(false),
@@ -382,14 +392,16 @@ impl Budget {
         let _ = self.thread_release.set(release);
     }
 
-    /// Registers the allocator's way to tell how much freed memory it keeps for reuse.
-    pub fn set_memory_reserve(&self, reserve: fn() -> Option<u64>) {
-        let _ = self.reserve.set(reserve);
+    /// Registers the allocator's way to tell what it holds.
+    pub fn set_allocator_memory(&self, memory: fn() -> AllocatorMemory) {
+        let _ = self.allocator.set(memory);
     }
 
-    /// Bytes of freed memory the allocator keeps for reuse; `None` if it does not tell.
-    pub fn memory_reserve(&self) -> Option<u64> {
-        self.reserve.get().and_then(|reserve| reserve())
+    /// What the allocator holds, as far as it tells.
+    pub fn allocator_memory(&self) -> AllocatorMemory {
+        self.allocator
+            .get()
+            .map_or_else(AllocatorMemory::default, |memory| memory())
     }
 
     /// The per-thread release ([`Budget::set_thread_memory_release`]).

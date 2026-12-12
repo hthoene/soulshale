@@ -626,7 +626,7 @@ fn slot_decoration_matches_vanilla() {
             let mut proto = chunk
                 .generation
                 .as_ref()
-                .and_then(|g| g.0.downcast_ref::<ProtoChunk>())
+                .and_then(|g| g.state.downcast_ref::<ProtoChunk>())
                 .expect("generation state")
                 .clone();
             let mut packed = chunk.chunk.clone();

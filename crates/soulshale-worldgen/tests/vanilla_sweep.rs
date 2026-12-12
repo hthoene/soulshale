@@ -606,7 +606,7 @@ fn details_diff(
     let state = chunk
         .generation
         .as_ref()
-        .and_then(|g| g.0.downcast_ref::<ProtoChunk>());
+        .and_then(|g| g.state.downcast_ref::<ProtoChunk>());
     // Starts.
     let (ours, references) = our_starts(state, generator);
     starts_diff(&ours, expected, out);

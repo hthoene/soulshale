@@ -27,8 +27,8 @@ pxfm.workspace = true
 rustc-hash.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-# Close-on-exec of inherited descriptors (`inherit`).
-nix = { workspace = true, features = ["fs"] }
+# Close-on-exec of inherited descriptors (`inherit`), the limit of open files (`open_files`).
+nix = { workspace = true, features = ["fs", "resource"] }
 
 [lints]
 workspace = true

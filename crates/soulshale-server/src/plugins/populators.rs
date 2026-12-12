@@ -92,6 +92,10 @@ impl ChunkGenerator for Populating {
         self.inner.tables_in_memory()
     }
 
+    fn jobs_in_flight(&self) -> (usize, usize) {
+        self.inner.jobs_in_flight()
+    }
+
     fn spawns_original_mobs(&self) -> bool {
         self.inner.spawns_original_mobs()
     }

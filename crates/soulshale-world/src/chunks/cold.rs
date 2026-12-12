@@ -164,6 +164,18 @@ impl Slot {
         }
     }
 
+    /// Heap bytes of what the chunk carries besides blocks, light and heightmaps: for storage
+    /// and for its generation ([`ProtoChunk::stored_heap_bytes`],
+    /// [`ProtoChunk::generation_heap_bytes`]; a packed chunk's unpacked copy shares them).
+    pub(super) fn carried_heap_bytes(&self) -> (usize, usize) {
+        let chunk = match self {
+            Slot::Live(chunk) => &**chunk,
+            Slot::Empty => return (0, 0),
+            Slot::Cold(cold) => &cold.shell,
+        };
+        (chunk.stored_heap_bytes(), chunk.generation_heap_bytes())
+    }
+
     /// Heap bytes of the chunk (packed: what it takes packed).
     pub(super) fn heap_bytes(&self) -> usize {
         match self {

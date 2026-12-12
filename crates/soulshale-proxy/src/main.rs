@@ -58,6 +58,8 @@ fn main() -> ExitCode {
         }
     }
     env_logger::Builder::from_env(env_logger::Env::new().filter_or("SOULSHALE_LOG", "info")).init();
+    // Every client and its backend link take a file each: 1024 would end at ~500 players.
+    soulshale_base::open_files::raise();
     let config = match soulshale_proxy::ProxyConfig::load(&dir) {
         Ok(c) => c,
         Err(e) => {

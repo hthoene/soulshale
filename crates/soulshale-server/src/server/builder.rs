@@ -23,7 +23,7 @@ pub struct ServerBuilder {
     pub(super) wrap_generator: Option<GeneratorWrap>,
     memory_release: Option<fn()>,
     thread_memory_release: Option<fn()>,
-    memory_reserve: Option<fn() -> Option<u64>>,
+    allocator_memory: Option<fn() -> crate::budget::AllocatorMemory>,
     /// [`ServerBuilder::sleep`].
     sleep: bool,
     /// Overrides `plugins.enabled` ([`ServerBuilder::plugins`]).
@@ -61,7 +61,7 @@ impl ServerBuilder {
             wrap_generator: None,
             memory_release: None,
             thread_memory_release: None,
-            memory_reserve: None,
+            allocator_memory: None,
             sleep: false,
             plugins: None,
             inherited: None,
@@ -89,10 +89,13 @@ impl ServerBuilder {
         self
     }
 
-    /// The allocator's way to tell how much freed memory it keeps for reuse, in bytes
-    /// (`soulshale memory`).
-    pub fn memory_reserve(&mut self, reserve: fn() -> Option<u64>) -> &mut Self {
-        self.memory_reserve = Some(reserve);
+    /// The allocator's way to tell what it holds: its pages in use and the freed memory it
+    /// keeps for reuse (`soulshale memory`).
+    pub fn allocator_memory(
+        &mut self,
+        memory: fn() -> crate::budget::AllocatorMemory,
+    ) -> &mut Self {
+        self.allocator_memory = Some(memory);
         self
     }
 
@@ -196,6 +199,7 @@ impl ServerBuilder {
         let dir = self.dir;
         fs::create_dir_all(&dir).map_err(|e| StartError::io(&dir, &e))?;
         let (config, budget, hardware) = load_config(&dir, self.plugins, self.network)?;
+        crate::open_files::raise(config.properties.max_players);
         phases.lap("config");
 
         // Plugins load first: they register commands, events and slot providers. The Vanilla
@@ -209,7 +213,7 @@ impl ServerBuilder {
         let memory = MemoryHooks {
             release: self.memory_release,
             thread_release: self.thread_memory_release,
-            reserve: self.memory_reserve,
+            allocator: self.allocator_memory,
         };
         let (compute, workers) = start_compute(self.scheduler, memory, &config, &budget, &dir)?;
         phases.lap("pools");
@@ -352,12 +356,12 @@ impl ServerBuilder {
 }
 
 /// The allocator's hooks of the builder ([`ServerBuilder::memory_release`],
-/// [`ServerBuilder::thread_memory_release`], [`ServerBuilder::memory_reserve`]).
+/// [`ServerBuilder::thread_memory_release`], [`ServerBuilder::allocator_memory`]).
 #[derive(Clone, Copy)]
 struct MemoryHooks {
     release: Option<fn()>,
     thread_release: Option<fn()>,
-    reserve: Option<fn() -> Option<u64>>,
+    allocator: Option<fn() -> crate::budget::AllocatorMemory>,
 }
 
 /// What most steps of [`ServerBuilder::start`] read.
@@ -441,8 +445,8 @@ fn start_compute(
         budget.set_memory_release(release);
     }
     budget.set_thread_memory_release(memory.thread_release.unwrap_or(|| {}));
-    if let Some(reserve) = memory.reserve {
-        budget.set_memory_reserve(reserve);
+    if let Some(allocator) = memory.allocator {
+        budget.set_allocator_memory(allocator);
     }
     log::info!("Hardware budget: {}", budget.describe());
     let workers = match config.server.threads.compute {

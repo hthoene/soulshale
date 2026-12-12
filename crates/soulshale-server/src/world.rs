@@ -400,6 +400,11 @@ impl ServerWorld {
         &self.level
     }
 
+    /// Heap bytes of the world's cached chunk packets (`/soulshale memory`).
+    pub(crate) fn chunk_packet_bytes(&self) -> usize {
+        self.packets.memory_bytes()
+    }
+
     /// Sets where this world lends the other worlds' levels to its command blocks.
     pub(crate) fn set_lent_levels(&mut self, lent: Arc<crate::commands::LentLevels>) {
         self.lent = lent;

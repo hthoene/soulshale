@@ -39,7 +39,7 @@ pub use auth::{
 pub use config::{HttpReceiver, HttpSender, IdleHook, NetConfig, RateLimit, ResourcePackInfo};
 pub use configuration::{ConfigurationData, json_to_nbt, network_tags};
 pub use conn::rand_bytes;
-pub use connections::{ConnectionError, Connections};
+pub use connections::{ConnectionError, Connections, NetMemory};
 pub use limits::{
     AddressMap, ConnectionGuard, ConnectionLimiter, ConnectionLimits, IpNet, Slot, ip_key,
 };

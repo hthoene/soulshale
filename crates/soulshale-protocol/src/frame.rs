@@ -141,6 +141,11 @@ impl FrameDecoder {
         self.buf.get(self.pos..self.end).unwrap_or_default()
     }
 
+    /// Heap bytes of the receive and inflate buffers.
+    pub fn heap_bytes(&self) -> usize {
+        self.buf.capacity().saturating_add(self.inflated.capacity())
+    }
+
     /// Bytes received but not yet returned as frames.
     pub fn buffered(&self) -> usize {
         self.end.saturating_sub(self.pos)
@@ -397,6 +402,13 @@ impl FrameEncoder {
     /// The compression threshold in use.
     pub fn threshold(&self) -> Option<usize> {
         self.threshold
+    }
+
+    /// Heap bytes of the scratch buffers.
+    pub fn heap_bytes(&self) -> usize {
+        self.scratch
+            .capacity()
+            .saturating_add(self.compressed.capacity())
     }
 
     /// Releases scratch buffers that grew beyond `max` bytes (after a burst such as the

@@ -88,6 +88,14 @@ impl Source {
         }
     }
 
+    /// Heap bytes of the receive buffers.
+    fn heap_bytes(&self) -> usize {
+        match self {
+            Self::Tcp { decoder, buf, .. } => decoder.heap_bytes().saturating_add(buf.len()),
+            Self::Virtual { .. } => 0,
+        }
+    }
+
     fn set_state(&mut self, state: State) {
         match self {
             Self::Tcp { decoder, .. } => decoder.set_limits(state.limits()),
@@ -673,7 +681,9 @@ impl Conn {
                 r = self.source.read() => {
                     self.last_read = Instant::now();
                     match r {
-                        Read::Bytes => {}
+                        Read::Bytes => {
+                            self.out.buffers().read.store(self.source.heap_bytes(), std::sync::atomic::Ordering::Relaxed);
+                        }
                         Read::Eof(e) => return Err(End::Closed(e)),
                         Read::Frame(f) => {
                             let max = match &self.source { Source::Virtual { max, .. } => *max, Source::Tcp { .. } => 0 };

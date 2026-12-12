@@ -178,7 +178,7 @@ impl Chunks {
                     chunk.retrogen_noise_biomes = noise;
                 }
                 if let Some(generation) = chunk.generation.take()
-                    && Arc::strong_count(&generation.0) == 1
+                    && Arc::strong_count(&generation.state) == 1
                 {
                     self.dead.other.push(Box::new(generation));
                 }
