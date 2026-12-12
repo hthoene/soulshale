@@ -146,7 +146,8 @@ weak=$(ls -d target/loadtest-weak/2* 2> /dev/null | tail -n 1)
 # with the Open Bukkit Layer of its main branch (the layer's scripts/load-bench.sh, cloned and
 # built in ~/.cache/soulshale/openbukkit-load, downloads cached in ~/.cache/openbukkit): tick
 # times, CPU, RSS and single API calls of both. A side that does not start, a plugin that is not
-# enabled or bots that do not join fail the step.
+# enabled or bots that do not join fail the step, and so does a Block.setType with physics that
+# costs more than 3 times Paper's (one upcall per event and priority made it 8-14 times).
 layer=$HOME/.cache/soulshale/openbukkit-load
 rm -f "$layer/build/load-bench/report.md"
 step plugin-load 40 bash -c "{ git -C '$layer' fetch -q --depth 1 origin main &&
@@ -154,7 +155,7 @@ step plugin-load 40 bash -c "{ git -C '$layer' fetch -q --depth 1 origin main &&
     { rm -rf '$layer' && git clone -q --depth 1 https://github.com/hthoene/open-bukkit-layer.git '$layer'; } &&
     cargo build --locked -q --profile release-fast -p soulshale -p loadbot --bin soulshale --bin loadbot &&
     EULA=true SOULSHALE_BIN='$PWD/target/release-fast/soulshale' LOADBOT_BIN='$PWD/target/release-fast/loadbot' \
-        '$layer/scripts/load-bench.sh' --port 30950"
+        '$layer/scripts/load-bench.sh' --port 30950 --gate 'Block.setType (physics on)=3'"
 [ -f "$layer/build/load-bench/report.md" ] && cp "$layer/build/load-bench/report.md" "$out/plugin-load.md"
 
 # Generated parity scenarios: every block, item and mob in a few situations
