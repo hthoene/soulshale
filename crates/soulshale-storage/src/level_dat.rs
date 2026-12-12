@@ -85,6 +85,8 @@ pub struct LevelData {
     /// Every other field (`DataPacks`, `enabled_features`, `removed_features`,
     /// `singleplayer_uuid`, fields of other servers, ...).
     pub other: Compound,
+    /// Tags of the file root beside `Data` (of mod loaders, other servers), kept as they are.
+    pub root: Compound,
 }
 
 impl LevelData {
@@ -110,6 +112,7 @@ impl LevelData {
                     .with("Enabled", List(vec![Tag::from("vanilla")]))
                     .with("Disabled", List(Vec::new())),
             ),
+            root: Compound::new(),
         }
     }
 
@@ -117,16 +120,21 @@ impl LevelData {
     /// `None` if the world has neither.
     pub fn read(world_dir: &Path) -> io::Result<Option<LevelData>> {
         let root = files::read_gzip_nbt_or_old(&world_dir.join("level.dat"))?;
-        Ok(root.map(|mut root| match root.remove("Data") {
-            Some(Tag::Compound(data)) => LevelData::from_nbt(data),
-            _ => LevelData::from_nbt(Compound::new()),
+        Ok(root.map(|mut root| {
+            let mut level = match root.remove("Data") {
+                Some(Tag::Compound(data)) => LevelData::from_nbt(data),
+                _ => LevelData::from_nbt(Compound::new()),
+            };
+            level.root = root;
+            level
         }))
     }
 
     /// Writes `<world_dir>/level.dat` like Vanilla: atomically, the previous file kept as
     /// `level.dat_old`. Sets `LastPlayed` to now.
     pub fn write(&self, world_dir: &Path) -> io::Result<()> {
-        let root = Compound::new().with("Data", self.to_nbt());
+        let mut root = self.root.clone();
+        root.insert("Data", self.to_nbt());
         files::write_gzip_nbt(&world_dir.join("level.dat"), &root, true)
     }
 

@@ -27,12 +27,21 @@ pub fn saved_data_path(dir: &Path, id: &str) -> PathBuf {
     dir.join("data").join(namespace).join(format!("{path}.dat"))
 }
 
-/// Reads the `data` compound of saved data `id` below `dir`; `None` if there is none.
+/// Reads the `data` compound of saved data `id` below `dir`, upgraded from the version that
+/// wrote it ([`crate::datafix::upgrade_saved_data`]; the file itself stays until the data
+/// changes, like Vanilla's); `None` if there is none.
 pub fn read_saved_data(dir: &Path, id: &str) -> io::Result<Option<Compound>> {
     let root = files::read_gzip_nbt(&saved_data_path(dir, id))?;
-    Ok(root.map(|mut root| match root.remove("data") {
-        Some(Tag::Compound(data)) => data,
-        _ => Compound::default(),
+    Ok(root.map(|mut root| {
+        let mut data = match root.remove("data") {
+            Some(Tag::Compound(data)) => data,
+            _ => Compound::default(),
+        };
+        let version = crate::datafix::data_version(&root);
+        if crate::datafix::is_old(version) {
+            crate::datafix::upgrade_saved_data(id, &mut data, version);
+        }
+        data
     }))
 }
 
