@@ -18,6 +18,7 @@ pub mod jcast;
 pub mod jmath;
 pub mod math;
 mod mth_tables;
+pub mod open_files;
 pub mod order;
 #[cfg(feature = "peak-alloc")]
 pub mod peak_alloc;

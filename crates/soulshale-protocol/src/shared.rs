@@ -89,6 +89,34 @@ impl SharedPacket {
         self.len
     }
 
+    /// Heap bytes the packet holds: its body, frames and translations (`/soulshale memory`).
+    pub fn heap_bytes(&self) -> usize {
+        let frame =
+            |f: &OnceLock<(Option<usize>, Vec<u8>)>| f.get().map_or(0, |(_, f)| f.capacity());
+        let translated = self.translated.get().map_or(0, |t| {
+            t.iter()
+                .filter_map(|t| t.get().and_then(|(_, b)| b.as_ref()))
+                .map(|b| b.len())
+                .fold(
+                    size_of::<[Translation; TRANSLATIONS]>(),
+                    usize::saturating_add,
+                )
+        });
+        let tapped = self
+            .tapped
+            .get()
+            .map_or(0, |_| size_of::<crate::tap::Tapped>());
+        [
+            self.body.get().map_or(0, Vec::capacity),
+            frame(&self.frame),
+            frame(&self.small),
+            translated,
+            tapped,
+        ]
+        .into_iter()
+        .fold(size_of::<Self>(), usize::saturating_add)
+    }
+
     /// Whether the body is empty.
     pub fn is_empty(&self) -> bool {
         self.len == 0

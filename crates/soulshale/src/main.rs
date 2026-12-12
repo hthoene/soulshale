@@ -283,7 +283,7 @@ fn run(
                 #[cfg(any(alloc = "jemalloc", alloc = "mimalloc"))]
                 builder.thread_memory_release(alloc::release_thread_memory);
                 #[cfg(alloc = "jemalloc")]
-                builder.memory_reserve(alloc::reserve);
+                builder.allocator_memory(alloc::memory);
                 if let Some(package) = handed.take() {
                     builder.adopt(package);
                 }

@@ -21,6 +21,10 @@
 //! with the gate on, a gate that cannot compare (no earlier reliable run with these settings,
 //! an overloaded host, the history unreadable) or a step the earlier runs reached and this one
 //! did not. `--no-gate` is the explicit way to run without the comparison.
+//!
+//! Every step also asks the server a console command (`tick query`) and records how long the
+//! answer took (`command`); a Soulshale step whose answer took more than [`COMMAND_MAX_S`] or
+//! never came fails the run, gate or not: admin commands have to stay usable under any load.
 
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Write as _};
@@ -64,6 +68,11 @@ pub(crate) const LIMITS: &str = "4c8g";
 const OVERLOAD_PER_CPU: f64 = 1.0;
 /// A run is unreliable when the hypervisor gave more than this share of the CPU time away.
 const MAX_STEAL_PERCENT: f64 = 5.0;
+/// The longest a console command may take to answer under load: it runs before the next tick,
+/// so even a tick of a few hundred milliseconds leaves it far below this.
+const COMMAND_MAX_S: f64 = 5.0;
+/// How long a step waits for the answer of its console command.
+const COMMAND_TIMEOUT_S: u32 = 30;
 
 /// A server (or proxy) under test on the test server; the references take turns on 30900.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -364,6 +373,15 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
                 "   host overloaded during the run (load {} on {} CPUs): unreliable",
                 load["host_load"], hw["host_cpus"]
             );
+        }
+        // Soulshale's commands answer within a few ticks at every step; the references are
+        // only measured.
+        if target == Target::Soulshale {
+            let slow = slow_commands(&run);
+            for problem in &slow {
+                println!("   {problem}");
+            }
+            failures.extend(slow);
         }
         let with_rules = run_settings(&mut run, &o, target, &limits, &plugins, with_plugins);
         let file = out_dir.join(format!("{}.json", target.name()));
@@ -688,6 +706,8 @@ impl Drop for Lock {
 /// The server monitor and the load bots of one run against a started server.
 pub(crate) struct Session {
     pub(crate) target: Target,
+    /// The benchmark server.
+    host: String,
     start: Instant,
     pub(crate) data: Arc<Mutex<Collected>>,
     monitor: Child,
@@ -750,6 +770,7 @@ impl Session {
         let bot_in = bot.stdin.take().ok_or("no loadbot input")?;
         Ok(Self {
             target,
+            host: host.to_owned(),
             start,
             data,
             monitor,
@@ -809,6 +830,7 @@ pub(crate) fn ramp(o: &Options, session: &mut Session) -> Result<Vec<Value>> {
         std::thread::sleep(o.hold);
         let hold_end = session.now();
         let mut step = session.window(n, ramp_start, hold_start, hold_end)?;
+        step["command"] = command_latency(&session.host, session.target);
         step["movement"] = json!(spec);
         step["ramp_s"] = round(Some(ramp_end - ramp_start));
         // The most bots online at any time of the step: what a step that broke off reached
@@ -829,7 +851,8 @@ pub(crate) fn ramp(o: &Options, session: &mut Session) -> Result<Vec<Value>> {
         let players = step["players"].as_u64().unwrap_or(0);
         println!(
             "   {players:>5}/{n:<5} players: MSPT p50 {} p95 {} p99 {} ms, RSS {} MiB, CPU {} %, \
-             out {} MB/s, join p50 {} ms, {}: {} chunks/s, disk read {} MB/s, {} teleports",
+             out {} MB/s, join p50 {} ms, {}: {} chunks/s, disk read {} MB/s, {} teleports, \
+             command {} s",
             show(&step["mspt"]["p50"]),
             show(&step["mspt"]["p95"]),
             show(&step["mspt"]["p99"]),
@@ -841,6 +864,7 @@ pub(crate) fn ramp(o: &Options, session: &mut Session) -> Result<Vec<Value>> {
             show(&step["bots"]["chunks_per_s"]),
             show(&step["server"]["disk_read_mbps"]),
             step["bots"]["teleports"],
+            show(&step["command"]["seconds"]),
         );
         let alive = step["server"]["rss_mib"].as_f64().unwrap_or(0.0) > 0.0;
         let reached = players * 100 >= n * 95;
@@ -869,6 +893,53 @@ pub(crate) fn ramp(o: &Options, session: &mut Session) -> Result<Vec<Value>> {
         }
     }
     Ok(steps)
+}
+
+/// How long the server took to answer a console command (`tick query`) under the step's load:
+/// `{seconds}`, or `{error}` when it did not answer within [`COMMAND_TIMEOUT_S`]. Soulshale's
+/// through its console (the answer's log line), the references' through RCON; the proxies and
+/// Pumpkin are not asked.
+fn command_latency(host: &str, target: Target) -> Value {
+    let regex = match target {
+        Target::Paper | Target::Vanilla | Target::Folia => "-",
+        Target::Soulshale => "commands.tick.status|commands.tick.query",
+        Target::Velocity | Target::SoulshaleProxy => return Value::Null,
+    };
+    let timeout = COMMAND_TIMEOUT_S.to_string();
+    match bench_json(
+        host,
+        &["timed", target.name(), &timeout, regex, "tick", "query"],
+    ) {
+        Ok(v) => json!({ "seconds": round(v["seconds"].as_f64()) }),
+        Err(e) => json!({ "error": e }),
+    }
+}
+
+/// The steps of `run` whose console command took longer than [`COMMAND_MAX_S`] or got no
+/// answer: admin commands have to stay usable under any load.
+fn slow_commands(run: &Value) -> Vec<String> {
+    let server = run["server"].as_str().unwrap_or_default();
+    let empty = Vec::new();
+    run["steps"]
+        .as_array()
+        .unwrap_or(&empty)
+        .iter()
+        .filter_map(|step| {
+            let command = &step["command"];
+            let problem = match command["seconds"].as_f64() {
+                Some(s) if s <= COMMAND_MAX_S => return None,
+                Some(s) => format!("took {s} s (at most {COMMAND_MAX_S} s)"),
+                None => format!(
+                    "got no answer: {}",
+                    command["error"].as_str().unwrap_or("not measured")
+                ),
+            };
+            Some(format!(
+                "{server} at {} players: the console command `tick query` {problem}",
+                step["target"]
+            ))
+        })
+        .collect()
 }
 
 fn read_monitor(out: impl std::io::Read, start: Instant, data: &Mutex<Collected>) {

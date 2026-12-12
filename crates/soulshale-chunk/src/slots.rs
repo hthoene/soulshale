@@ -353,7 +353,12 @@ pub struct OldGeneration {
 /// Generator-private data of a chunk being generated (e.g. Vanilla's world generation
 /// heightmaps, block entity data and scheduled ticks), shared between snapshots.
 #[derive(Clone)]
-pub struct GenerationState(pub Arc<dyn std::any::Any + Send + Sync>);
+pub struct GenerationState {
+    /// The generator's own state of the chunk.
+    pub state: Arc<dyn std::any::Any + Send + Sync>,
+    /// Its heap bytes as the generator counts them (`/soulshale memory`).
+    pub heap_bytes: usize,
+}
 
 impl std::fmt::Debug for GenerationState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -362,6 +367,38 @@ impl std::fmt::Debug for GenerationState {
 }
 
 impl ProtoChunk {
+    /// Heap bytes of what the chunk carries for storage besides its blocks, light and
+    /// heightmaps ([`Chunk::heap_bytes`]): stored block entities, entities, POI and other tags,
+    /// ticks and post-processing marks (`/soulshale memory`; shared parts count in each chunk).
+    pub fn stored_heap_bytes(&self) -> usize {
+        let blob = |b: &Option<Arc<[u8]>>| b.as_ref().map_or(0, |b| b.len());
+        self.block_entities.capacity() * size_of::<BlockEntityData>()
+            + self
+                .block_entities
+                .iter()
+                .map(|b| b.nbt.len())
+                .sum::<usize>()
+            + self.entities.capacity() * size_of::<Arc<[u8]>>()
+            + self.entities.iter().map(|e| e.len()).sum::<usize>()
+            + blob(&self.poi)
+            + blob(&self.extra)
+            + (self.block_ticks.capacity() + self.fluid_ticks.capacity()) * size_of::<SavedTick>()
+            + self.post_processing.capacity() * size_of::<BlockPos>()
+    }
+
+    /// Heap bytes of what generation keeps with the chunk until it is full: the generator's
+    /// state and the noise biomes (`/soulshale memory`).
+    pub fn generation_heap_bytes(&self) -> usize {
+        let biomes = |b: &Option<Arc<[PalettedContainer<Biomes>]>>| {
+            b.as_deref().map_or(0, |b| {
+                size_of_val(b) + b.iter().map(PalettedContainer::heap_bytes).sum::<usize>()
+            })
+        };
+        self.generation.as_ref().map_or(0, |g| g.heap_bytes)
+            + biomes(&self.noise_biomes)
+            + biomes(&self.retrogen_noise_biomes)
+    }
+
     /// An empty chunk at status `Empty`.
     pub fn empty(pos: ChunkPos, world: &WorldInfo) -> Self {
         ProtoChunk {
@@ -607,6 +644,12 @@ pub trait ChunkGenerator: Send + Sync {
     /// them), for `soulshale memory`; generators without such tables say `false`.
     fn tables_in_memory(&self) -> bool {
         false
+    }
+
+    /// The generation jobs running now and the heap bytes of the chunk copies they work on,
+    /// for `soulshale memory`; generators that keep no such count say `(0, 0)`.
+    fn jobs_in_flight(&self) -> (usize, usize) {
+        (0, 0)
     }
 
     /// Whether chunks get their first animals when they pass the spawn step

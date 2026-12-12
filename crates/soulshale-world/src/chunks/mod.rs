@@ -1053,6 +1053,12 @@ impl Chunks {
         self.slots.generator.tables_in_memory()
     }
 
+    /// The generator's jobs running now and the heap bytes of the chunk copies they work on
+    /// (`/soulshale memory`).
+    pub fn generator_jobs(&self) -> (usize, usize) {
+        self.slots.generator.jobs_in_flight()
+    }
+
     /// Heap bytes of the loaded chunks' block, light and heightmap data (`/soulshale
     /// memory`); walks every chunk, only on demand.
     pub fn memory_bytes(&self) -> usize {
@@ -1061,6 +1067,16 @@ impl Chunks {
             .map(|h| size_of::<Holder>() + h.chunk.heap_bytes())
             .sum::<usize>()
             + self.unloaded_encoding_bytes
+    }
+
+    /// Heap bytes of what the loaded chunks carry besides blocks, light and heightmaps: for
+    /// storage (stored tags, ticks) and for their generation (the generator's state, noise
+    /// biomes); `/soulshale memory`, walks every chunk, only on demand.
+    pub fn carried_memory_bytes(&self) -> (usize, usize) {
+        self.holders
+            .values()
+            .map(|h| h.chunk.carried_heap_bytes())
+            .fold((0, 0), |(s, g), (hs, hg)| (s + hs, g + hg))
     }
 
     // --- Tickets -------------------------------------------------------------------------

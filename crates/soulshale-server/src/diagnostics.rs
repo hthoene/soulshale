@@ -264,6 +264,16 @@ pub(crate) struct WorldMemory {
     pub(crate) chunks: usize,
     pub(crate) entities: usize,
     pub(crate) block_entities: usize,
+    /// The chunk packets cached for sending.
+    pub(crate) packets: usize,
+    /// What the chunks carry for storage besides blocks, light and heightmaps.
+    pub(crate) chunk_stored: usize,
+    /// What chunks being generated keep between their steps (the generator's state, noise
+    /// biomes).
+    pub(crate) generation_state: usize,
+    /// The chunk copies the generation jobs running now work on, and how many jobs run.
+    pub(crate) generation: usize,
+    pub(crate) generation_jobs: usize,
     /// The world generator's tables are in memory.
     pub(crate) generator: bool,
 }
@@ -319,10 +329,17 @@ pub(crate) fn snapshot(world: &ServerWorld, detail: Detail) -> WorldSnapshot {
     match detail {
         Detail::Counts => {}
         Detail::Memory => {
+            let (generation_jobs, generation) = level.chunks.generator_jobs();
+            let (chunk_stored, generation_state) = level.chunks.carried_memory_bytes();
             snapshot.memory = Some(WorldMemory {
                 chunks: level.chunks.memory_bytes(),
                 entities: entity_bytes(entities),
                 block_entities: level.block_entities.memory_bytes(),
+                packets: world.chunk_packet_bytes(),
+                chunk_stored,
+                generation_state,
+                generation,
+                generation_jobs,
                 generator: level.chunks.generator_in_memory(),
             });
         }

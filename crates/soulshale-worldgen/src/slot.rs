@@ -38,6 +38,9 @@ use crate::structure::start::ChunkStarts;
 use crate::structure::{NeighbourStarts, ReferencedStarts, StructureRegistry};
 use crate::{NeighbourBiomes, ProtoChunk, TerrainGenerator, TerrainJob};
 
+mod in_flight;
+use in_flight::{InFlight, Job};
+
 /// Chunks whose starts the generator keeps at most; beyond, it forgets them all and regenerates
 /// them when they are needed again.
 const MAX_KEPT_STARTS: usize = 1 << 18;
@@ -290,6 +293,8 @@ pub struct VanillaChunkGenerator {
     original_mobs: std::sync::OnceLock<bool>,
     /// The plugins' structure hook of the world, set once when it starts.
     structure_hook: std::sync::OnceLock<Arc<dyn slots::StructureHook>>,
+    /// The jobs running and their chunk copies.
+    in_flight: InFlight,
 }
 
 impl VanillaChunkGenerator {
@@ -303,6 +308,7 @@ impl VanillaChunkGenerator {
             starts: Mutex::default(),
             original_mobs: std::sync::OnceLock::new(),
             structure_hook: std::sync::OnceLock::new(),
+            in_flight: InFlight::default(),
         }
     }
 
@@ -350,7 +356,7 @@ fn state(chunk: &slots::ProtoChunk) -> Option<&ProtoChunk> {
     chunk
         .generation
         .as_ref()
-        .and_then(|g| g.0.downcast_ref::<ProtoChunk>())
+        .and_then(|g| g.state.downcast_ref::<ProtoChunk>())
 }
 
 /// The stored tags of a chunk ([`slots::ProtoChunk::extra`]) as a compound.
@@ -370,8 +376,9 @@ fn extra(chunk: &slots::ProtoChunk) -> Compound {
 
 /// The runtime's chunk as a proto chunk: its sections plus the generation state it carries, or
 /// (for chunks that come from storage) one derived from its blocks. Without the starts and
-/// references of chunks from storage; [`VanillaChunkGenerator::take`] adds them.
-fn take(chunk: &slots::ProtoChunk) -> ProtoChunk {
+/// references of chunks from storage; [`VanillaChunkGenerator::take`] adds them. `job` counts
+/// the copied sections.
+fn take(chunk: &slots::ProtoChunk, job: &Job<'_>) -> ProtoChunk {
     // A dense chunk's sections hold only its biomes; its blocks are shared until written.
     let dense = chunk.chunk.dense_blocks().cloned();
     let sections: Vec<Section> = chunk
@@ -380,10 +387,11 @@ fn take(chunk: &slots::ProtoChunk) -> ProtoChunk {
         .iter()
         .map(|s| Section::clone(s))
         .collect();
+    job.hold(sections.iter().map(Section::heap_bytes).sum());
     if let Some(state) = chunk
         .generation
         .as_ref()
-        .and_then(|g| g.0.downcast_ref::<ProtoChunk>())
+        .and_then(|g| g.state.downcast_ref::<ProtoChunk>())
     {
         let mut proto = state.clone();
         proto.set_sections(sections);
@@ -555,7 +563,10 @@ fn put(chunk: &mut slots::ProtoChunk, mut proto: ProtoChunk) {
         .iter()
         .map(|&(x, y, z)| BlockPos::new(x, y, z))
         .collect();
-    chunk.generation = Some(GenerationState(Arc::new(proto)));
+    chunk.generation = Some(GenerationState {
+        heap_bytes: proto.state_heap_bytes(),
+        state: Arc::new(proto),
+    });
 }
 
 /// `packStructureData`: the chunk's `structures` tag.
@@ -605,8 +616,8 @@ fn neighbour_biomes(target: &slots::ProtoChunk, neighbours: &Neighbours<'_>) -> 
 
 impl VanillaChunkGenerator {
     /// [`take`] plus the starts and references of a chunk from storage.
-    fn take(&self, chunk: &slots::ProtoChunk) -> ProtoChunk {
-        let mut proto = take(chunk);
+    fn take(&self, chunk: &slots::ProtoChunk, job: &Job<'_>) -> ProtoChunk {
+        let mut proto = take(chunk, job);
         if state(chunk).is_none() && chunk.status >= ChunkStatus::StructureStarts {
             for (structure, start) in self.starts_of(chunk) {
                 proto.set_start_for_structure(structure, start);
@@ -751,6 +762,10 @@ impl ChunkGenerator for VanillaChunkGenerator {
         self.terrain.is_built()
     }
 
+    fn jobs_in_flight(&self) -> (usize, usize) {
+        self.in_flight.get()
+    }
+
     fn trim_idle(&self) {
         if let Some(terrain) = self.terrain.current() {
             terrain.release_scratch();
@@ -781,7 +796,8 @@ impl ChunkGenerator for VanillaChunkGenerator {
             ChunkStatus::Biomes => {
                 let terrain = self.terrain.get();
                 for target in targets.iter_mut() {
-                    let mut chunk = take(target);
+                    let job = self.in_flight.start();
+                    let mut chunk = take(target, &job);
                     let blender = terrain.blender(&Area {
                         center: target,
                         neighbours,
@@ -798,7 +814,8 @@ impl ChunkGenerator for VanillaChunkGenerator {
             }
             ChunkStatus::StructureStarts => {
                 for target in targets.iter_mut() {
-                    let mut proto = self.take(target);
+                    let job = self.in_flight.start();
+                    let mut proto = self.take(target, &job);
                     if self.structures {
                         self.terrain
                             .get()
@@ -823,7 +840,8 @@ impl ChunkGenerator for VanillaChunkGenerator {
                                 .map_or_else(ChunkStarts::new, |chunk| self.starts_of(chunk)),
                         }
                     });
-                    let mut proto = self.take(target);
+                    let job = self.in_flight.start();
+                    let mut proto = self.take(target, &job);
                     self.terrain
                         .get()
                         .generate_structure_references(&mut proto, &starts);
@@ -939,10 +957,11 @@ impl VanillaChunkGenerator {
         hook: Option<(TerrainSteps, TerrainHook<'_>)>,
     ) {
         let terrain = self.terrain.get();
+        let job = self.in_flight.start();
         let mut batch: Vec<TerrainJob> = targets
             .iter()
             .map(|target| {
-                let chunk = self.take(target);
+                let chunk = self.take(target, &job);
                 let structures = ReferencedStarts::collect_with(&chunk, |pos, s| {
                     self.start_at(target, neighbours, pos, s)
                 });
@@ -985,6 +1004,7 @@ impl VanillaChunkGenerator {
             ..steps
         };
         let center = target.pos;
+        let job = self.in_flight.start();
         let positions: [ChunkPos; 9] = std::array::from_fn(|i| {
             ChunkPos::new(
                 center.x + jcast::len(i) % 3 - 1,
@@ -995,19 +1015,19 @@ impl VanillaChunkGenerator {
             clippy::panic,
             reason = "the scheduler runs the features stage only once the neighbours are there"
         )]
-        let mut area: [ProtoChunk; 9] =
-            std::array::from_fn(|i| {
-                if i == 4 {
-                    // `dropNoiseBiomes`: the chunk's biomes per block are final.
-                    let mut proto = self.take(target);
-                    proto.take_noise_biomes();
-                    proto
-                } else {
-                    self.take(neighbours.get(positions[i]).unwrap_or_else(|| {
-                        panic!("features of {center:?} need {:?}", positions[i])
-                    }))
-                }
-            });
+        let mut area: [ProtoChunk; 9] = std::array::from_fn(|i| {
+            if i == 4 {
+                // `dropNoiseBiomes`: the chunk's biomes per block are final.
+                let mut proto = self.take(target, &job);
+                proto.take_noise_biomes();
+                proto
+            } else {
+                let chunk = neighbours
+                    .get(positions[i])
+                    .unwrap_or_else(|| panic!("features of {center:?} need {:?}", positions[i]));
+                self.take(chunk, &job)
+            }
+        });
         let structures = ReferencedStarts::collect_with(&area[4], |pos, s| {
             self.start_at(target, neighbours, pos, s)
         });

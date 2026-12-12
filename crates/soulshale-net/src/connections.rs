@@ -139,6 +139,16 @@ struct Entry {
     login: Arc<LoginProfile>,
 }
 
+/// What the open connections hold in memory ([`Connections::memory`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NetMemory {
+    pub connections: usize,
+    /// Heap bytes of the receive and send buffers.
+    pub buffers: usize,
+    /// Bytes queued and not written yet.
+    pub queued: usize,
+}
+
 /// The open connections by number. Cheap to clone.
 #[derive(Clone, Default)]
 pub struct Connections(Arc<Mutex<HashMap<u64, Entry>>>);
@@ -170,6 +180,21 @@ impl Connections {
                     login,
                 },
             );
+    }
+
+    /// The open connections, the heap bytes of their receive and send buffers, and the bytes
+    /// queued for them (`/soulshale memory`; shared packets in a queue count fully).
+    pub fn memory(&self) -> NetMemory {
+        let map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut memory = NetMemory {
+            connections: map.len(),
+            ..NetMemory::default()
+        };
+        for entry in map.values() {
+            memory.buffers = memory.buffers.saturating_add(entry.out.buffers().bytes());
+            memory.queued = memory.queued.saturating_add(entry.out.queued_bytes());
+        }
+        memory
     }
 
     pub(crate) fn remove(&self, connection: u64) {

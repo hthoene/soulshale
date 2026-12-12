@@ -75,6 +75,14 @@ impl<T> Default for ProtoTicks<T> {
     }
 }
 
+impl<T> ProtoTicks<T> {
+    /// Heap bytes of the ticks and their index.
+    fn heap_bytes(&self) -> usize {
+        self.ticks.capacity() * size_of::<ProtoTick<T>>()
+            + self.unique.capacity() * (size_of::<(T, BlockPos)>() + 1)
+    }
+}
+
 impl<T: Copy + Eq + std::hash::Hash> ProtoTicks<T> {
     /// `schedule(tick)`: ignored if a tick of the same type is already at the position.
     pub fn schedule(&mut self, kind: T, pos: BlockPos, priority: i8) {
@@ -372,6 +380,41 @@ impl ProtoChunk {
     pub fn take_sections(&mut self) -> Vec<Section> {
         self.pack_blocks();
         std::mem::take(&mut self.sections)
+    }
+
+    /// Heap bytes of what the chunk keeps besides its sections and dense blocks (heightmaps,
+    /// ticks, block entities, structure data, entities; nested tags shallowly): the state a
+    /// chunk carries between its generation steps (`/soulshale memory`).
+    pub fn state_heap_bytes(&self) -> usize {
+        size_of::<Self>()
+            + self.noise_biomes.capacity() * size_of::<PalettedContainer<Biomes>>()
+            + self
+                .noise_biomes
+                .iter()
+                .map(PalettedContainer::heap_bytes)
+                .sum::<usize>()
+            + self
+                .lazy_wg
+                .as_ref()
+                .map_or(0, |_| 2 * size_of::<OnceLock<[i32; 256]>>())
+            + self.post_processing.capacity() * size_of::<(i32, i32, i32)>()
+            + self
+                .palette_biomes
+                .as_ref()
+                .map_or(0, |b| size_of_val(&**b))
+            + self.block_entities.capacity() * (size_of::<(BlockPos, Compound)>() + 1)
+            + self.block_ticks.heap_bytes()
+            + self.fluid_ticks.heap_bytes()
+            + self.structure_starts.capacity() * size_of::<(StructureId, Arc<StructureStart>)>()
+            + self
+                .structure_references
+                .iter()
+                .map(|(_, set)| size_of::<(StructureId, LongOpenHashSet)>() + set.heap_bytes())
+                .sum::<usize>()
+            + self.entities.capacity() * size_of::<Compound>()
+            + self.columns.as_ref().map_or(0, |c| {
+                c.states.capacity() * size_of::<u16>() + c.non_air.capacity() * size_of::<u16>()
+            })
     }
 
     /// [`Self::take_sections`] without packing dense section arrays: the sections and the

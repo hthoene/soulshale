@@ -88,6 +88,11 @@ impl LongOpenHashSet {
         set
     }
 
+    /// Heap bytes of the slots.
+    pub fn heap_bytes(&self) -> usize {
+        self.keys.capacity() * size_of::<i64>()
+    }
+
     /// Number of elements.
     pub fn len(&self) -> usize {
         self.size

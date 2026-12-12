@@ -65,6 +65,21 @@ impl ChunkPackets {
         self.changes.shrink_to_fit();
     }
 
+    /// Heap bytes of the cached packets (`/soulshale memory`); walks the cache, only on demand.
+    /// A packet a player's queue shares is counted here once.
+    pub(crate) fn memory_bytes(&self) -> usize {
+        let Ok(cache) = self.cache.try_borrow() else {
+            return 0;
+        };
+        // The map's slots (and their control bytes), the `Arc` counts, the packets.
+        let slot = size_of::<(ChunkPos, Arc<SharedPacket>)>() + 1;
+        cache.capacity() * slot
+            + cache
+                .values()
+                .map(|p| 2 * size_of::<usize>() + p.heap_bytes())
+                .sum::<usize>()
+    }
+
     /// Applies `performance.chunks.packet-recompression` and `fast-view-fill`.
     pub(crate) fn set_rules(&mut self, rules: &soulshale_config::ChunkRules) {
         self.when_full = rules.fast_view_fill;

@@ -374,8 +374,10 @@ struct ServerFacts {
     plugins: usize,
     /// Whether the Open Bukkit Layer (a JVM inside the process) is enabled.
     jvm: bool,
-    /// Bytes of freed memory the allocator keeps for reuse, if it tells.
-    reserve: Option<u64>,
+    /// What the allocator holds, as far as it tells.
+    allocator: crate::budget::AllocatorMemory,
+    /// What the open connections hold; `None` without a network.
+    net: Option<soulshale_net::NetMemory>,
 }
 
 /// A byte figure, or `unknown` where the system did not tell it.
@@ -399,6 +401,8 @@ fn on_server(
     let source = source.clone();
     handle.run_global(move |server: &mut Server| {
         let limits = *server.limits();
+        // Only `soulshale memory` asks the allocator and walks the connections.
+        let memory = matches!(detail, Detail::Memory);
         let facts = ServerFacts {
             memory_limit: limits.memory,
             cores: limits.cpu,
@@ -409,7 +413,20 @@ fn on_server(
                 .plugins()
                 .iter()
                 .any(|id| id == crate::plugins::OPENBUKKIT_ID),
-            reserve: server.memory_reserve(),
+            allocator: if memory {
+                server.allocator_memory()
+            } else {
+                crate::budget::AllocatorMemory::default()
+            },
+            net: memory
+                .then(|| {
+                    server
+                        .global()
+                        .connections
+                        .get()
+                        .map(soulshale_net::Connections::memory)
+                })
+                .flatten(),
         };
         let only_name = only.and_then(|w| server.global().dimensions.name(w).map(str::to_owned));
         server.gather_worlds(
@@ -1192,6 +1209,11 @@ mod tests {
                 chunks: 1 << 20,
                 entities: 1024,
                 block_entities: 512,
+                packets: 4096,
+                chunk_stored: 0,
+                generation_state: 0,
+                generation: 0,
+                generation_jobs: 0,
                 generator: true,
             }),
             top_chunks: vec![diagnostics::ChunkCount {
@@ -1210,7 +1232,8 @@ mod tests {
             cores: 2.0,
             plugins: 3,
             jvm: true,
-            reserve: None,
+            allocator: crate::budget::AllocatorMemory::default(),
+            net: None,
         }
     }
 
@@ -1261,7 +1284,9 @@ mod tests {
         assert_eq!(memory[2], " • Chunks: 2.0 MiB");
         assert_eq!(memory[3], " • Entities: 2.0 KiB");
         assert_eq!(memory[4], " • Block entities: 1.0 KiB");
-        assert!(memory[6].starts_with(" • Other: "), "{memory:?}");
+        assert_eq!(memory[5], " • Chunk packets: 8.0 KiB");
+        assert_eq!(memory[7], " • Chunk generation: 0 B");
+        assert!(memory[8].starts_with(" • Other: "), "{memory:?}");
         let other = memory_impl(&facts(), &worlds, process, None)
             .pop()
             .map(|c| c.to_json_string());
@@ -1280,7 +1305,31 @@ mod tests {
             None,
         ));
         assert_eq!(unknown[1], "Process: unknown of 1.0 GiB");
-        assert!(unknown[6].ends_with(": unknown"), "{unknown:?}");
+        assert!(unknown[8].ends_with(": unknown"), "{unknown:?}");
+        // With the allocator's pages known, "Other" is the heap the counted parts leave, and
+        // what lies outside the heap gets its own line.
+        let known = ServerFacts {
+            allocator: crate::budget::AllocatorMemory {
+                active: Some(40 << 20),
+                reserve: Some(4 << 20),
+            },
+            net: Some(soulshale_net::NetMemory {
+                connections: 2,
+                buffers: 1 << 20,
+                queued: 0,
+            }),
+            ..facts()
+        };
+        let owned = diagnostics::ProcessStats {
+            owned: Some(56 << 20),
+            ..process
+        };
+        let split = texts(memory_impl(&known, &worlds, owned, None));
+        assert_eq!(split[8], " • Network buffers: 1.0 MiB");
+        assert_eq!(split[9], " • Program: 8.0 MiB");
+        assert_eq!(split[10], " • Allocator reserve: 4.0 MiB");
+        assert_eq!(split[11], " • Outside the heap: 12.0 MiB");
+        assert_eq!(split[12], " • Other: 36.9 MiB");
     }
 
     #[test]

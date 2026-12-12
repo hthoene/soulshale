@@ -501,6 +501,12 @@ impl ChunkGenerator for PluginGenerator {
         }
     }
 
+    fn jobs_in_flight(&self) -> (usize, usize) {
+        self.built_in
+            .as_ref()
+            .map_or((0, 0), |built_in| built_in.jobs_in_flight())
+    }
+
     fn spawns_original_mobs(&self) -> bool {
         self.built_in_for(gen_step::MOBS)
             .is_some_and(|g| g.spawns_original_mobs())
