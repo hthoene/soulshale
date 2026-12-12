@@ -1,0 +1,5 @@
+# Session recordings whose replay fails for a known reason (scripts/nightly-status.sh): the replay
+# worker gave up on them (aborted twice) or Vanilla rejects them. One line per recording: its
+# start time as in the recording's name, the owner, a colon and the cause, e.g.
+#   2026-01-31_20-15-00 storage-developer: the recording's world is cut at a region border
+# Divergences are not registered here but in crates/soulshale-test/scenarios/divergences/.
