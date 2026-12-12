@@ -460,7 +460,7 @@ fn evaluate(
                                 }
                                 let mut runs = Runs::new(&args.profiles, unordered);
                                 let expected = vec![expected];
-                                let watch = stall::watch(name, stall::SCENARIO_LIMIT);
+                                let watch = stall::watch(name, stall::SCENARIO_LIMIT, "Soulshale");
                                 let outcome = compare(&mut runs, &expected, name, &texts[i]);
                                 drop(watch);
                                 Stats::add(&args.stats.soulshale_ms, runs.spent.as_millis() as u64);

@@ -977,11 +977,9 @@ pub fn ignores_knockback(ents: &Entities, id: EntityId) -> bool {
 }
 
 /// The seeds the eight `EnderDragonPart`s take from the entity seed stream: the dragon's
-/// constructor creates them right after the dragon took its own.
+/// constructor creates them right after the dragon took its own, which its UUID comes from.
 pub fn part_seeds() {
-    for _ in 0..PARTS.len() {
-        crate::mob::new_entity_seed();
-    }
+    crate::mob::new_inner_entity_seeds(PARTS.len());
 }
 
 /// The part a network id names (`dragon id + 1 ..= + 8`), if `target` is a dragon.

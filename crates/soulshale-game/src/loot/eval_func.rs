@@ -36,7 +36,7 @@ impl<'t> Eval<'t, '_> {
                 }
             }
             FuncKind::SetCount { count, add } => {
-                let base = if *add { stack.count } else { 0 };
+                let base = if *add { get_count(stack) } else { 0 };
                 stack.count = base.wrapping_add(self.int(count));
             }
             FuncKind::ApplyBonus {
@@ -44,13 +44,13 @@ impl<'t> Eval<'t, '_> {
                 formula,
             } => {
                 let level = (self.ctx.enchantment_level)(enchantment);
-                stack.count = self.bonus(formula, stack.count, level);
+                stack.count = self.bonus(formula, get_count(stack), level);
             }
             FuncKind::ExplosionDecay => {
                 if let Some(radius) = self.ctx.explosion_radius {
                     let probability = 1.0 / radius;
                     let mut kept = 0i32;
-                    for _ in 0..stack.count {
+                    for _ in 0..get_count(stack) {
                         if self.rng.next_float() <= probability {
                             kept += 1;
                         }
@@ -61,7 +61,7 @@ impl<'t> Eval<'t, '_> {
             FuncKind::LimitCount { min, max } => {
                 let min = min.as_ref().map(|m| self.int(m));
                 let max = max.as_ref().map(|m| self.int(m));
-                let value = stack.count;
+                let value = get_count(stack);
                 stack.count = match (min, max) {
                     (None, None) => value,
                     (None, Some(max)) => value.min(max),
@@ -93,8 +93,9 @@ impl<'t> Eval<'t, '_> {
                     .map_or(0, |e| (e.attacker_enchantment_level)(enchantment));
                 if level > 0 {
                     let extra = (level as f32 * self.float(count)).round() as i32;
-                    stack.count = stack.count.saturating_add(extra);
-                    if *limit > 0 {
+                    // `ItemStack.grow` and `limitSize`.
+                    stack.count = get_count(stack).saturating_add(extra);
+                    if *limit > 0 && !stack.is_empty() {
                         stack.count = stack.count.min(*limit);
                     }
                 }
@@ -850,4 +851,10 @@ impl<'t> Eval<'t, '_> {
             }
         }
     }
+}
+
+/// `ItemStack.getCount`: 0 for an empty stack, whose count can be below 0 after `set_count`
+/// (a later `grow` starts from 0).
+fn get_count(stack: &ItemStack) -> i32 {
+    if stack.is_empty() { 0 } else { stack.count }
 }

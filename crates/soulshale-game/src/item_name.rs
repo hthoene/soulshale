@@ -155,7 +155,8 @@ pub fn rarity_color(rarity: Rarity) -> NamedColor {
 }
 
 /// `ItemStack.getDisplayName`: the hover name (italic when custom) in brackets in the rarity
-/// colour, showing the item on hover; `components` is the component patch as NBT when known.
+/// colour, showing the item with its component patch on hover; `components` is that patch as
+/// NBT when the caller has it as written, else it comes from the stack.
 pub fn display_name(stack: &ItemStack, components: Option<OpaqueNbt>) -> Component {
     let mut name = Component::empty().append(hover_name(stack));
     if stack.component(ids::CUSTOM_NAME).is_some() {
@@ -169,6 +170,13 @@ pub fn display_name(stack: &ItemStack, components: Option<OpaqueNbt>) -> Compone
         .hover(HoverEvent::ShowItem {
             id: ITEM.name(stack.item).unwrap_or("minecraft:air").to_owned(),
             count: stack.count,
-            components,
+            components: components.or_else(|| hover_components(stack)),
         })
+}
+
+/// The stack's component patch in its persistent form (`ItemStack.CODEC`'s `components`), as
+/// the show-item hover carries it; `None` for an unchanged stack.
+fn hover_components(stack: &ItemStack) -> Option<OpaqueNbt> {
+    let (patch, _) = crate::item_nbt::patch_to_nbt(stack.patch()?);
+    (!patch.is_empty()).then_some(OpaqueNbt(soulshale_nbt::Tag::Compound(patch)))
 }

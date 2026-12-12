@@ -314,7 +314,10 @@ fn record_one(
             Some(r) => r,
             None => slot.insert(Recorder::start(args)?),
         };
-        match recorder.record(&scenario, &trace, &args.stats) {
+        let watch = super::stall::watch(name, super::stall::SCENARIO_LIMIT, "Vanilla");
+        let recorded = recorder.record(&scenario, &trace, &args.stats);
+        drop(watch);
+        match recorded {
             Ok(()) => {
                 Stats::add(&args.stats.vanilla_recorded, 1);
                 return Ok(());

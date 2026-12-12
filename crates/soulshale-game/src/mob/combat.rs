@@ -1371,12 +1371,12 @@ fn named_table_loot(
         .last_hurt_by_player
         .filter(|_| m.last_hurt_by_player_time > 0)
         .and_then(|p| super::attack::facts(ents, p));
-    let weapon = source
+    // `ATTACKING_ENTITY`'s equipment: a mob killer's Looting counts like a player's.
+    let killer_equipment = source
         .cause
-        .and_then(|c| ents.player(c))
-        .map(|p| p.inventory.selected_item().clone())
+        .map(|c| super::attack::equipment(ents, c))
         .unwrap_or_default();
-    let ench_level = |name: &str| data.enchantment_level(&weapon, name);
+    let ench_level = |name: &str| data.equipment_enchantment_level(&killer_equipment, name);
     let entity = crate::loot::EntityLootContext {
         this,
         attacker,

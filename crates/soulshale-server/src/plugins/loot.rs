@@ -46,7 +46,11 @@ impl LootRead for PluginWorld<'_> {
         let this = entity(loot_flag::ENTITY, params.entity)?;
         let killer = entity(loot_flag::KILLER, params.killer)?;
         let facts = |id| soulshale_game::mob::attack::facts(entities, id);
-        let no_level = |_: &str| 0;
+        // `ATTACKING_ENTITY` is the killer: its Looting counts.
+        let killer_equipment = killer
+            .map(|k| soulshale_game::mob::attack::equipment(entities, k))
+            .unwrap_or_default();
+        let killer_level = |name: &str| data.equipment_enchantment_level(&killer_equipment, name);
         let entity_context = this.and_then(facts).map(|this_facts| EntityLootContext {
             this: this_facts,
             attacker: killer.and_then(facts),
@@ -55,7 +59,7 @@ impl LootRead for PluginWorld<'_> {
             source: None,
             types: &global.level.damage_types,
             tags: &*data,
-            attacker_enchantment_level: &no_level,
+            attacker_enchantment_level: &killer_level,
             ids: LootEntities {
                 attacker: killer,
                 direct_attacker: killer,

@@ -465,12 +465,9 @@ fn mine_drops(
                 world: Some(world),
                 ..ctx
             };
-            match data.loot.block_random_sequence(state) {
-                Some(key) => level.with_random_sequence(key, |r| {
-                    data.loot.block_drops(&ctx, r, &mut out);
-                }),
-                None => data.loot.block_drops(&ctx, &mut random, &mut out),
-            }
+            // `location_check` sees the blocks around (the other half of a double plant).
+            data.loot
+                .roll_block(level, pos, &ctx, &mut random, &mut out);
         });
     }
     level.restore_random(random);
@@ -511,7 +508,11 @@ fn kill_drops(
         .filter(|&k| ents.player(k).is_some())
         .and_then(|k| soulshale_game::mob::attack::facts(ents, k));
     let types = &env.global.level.damage_types;
-    let no_level = |_: &str| 0;
+    // `ATTACKING_ENTITY` is the command's entity: its Looting counts.
+    let killer_equipment = this
+        .map(|k| soulshale_game::mob::attack::equipment(ents, k))
+        .unwrap_or_default();
+    let killer_level = |name: &str| data.equipment_enchantment_level(&killer_equipment, name);
     let entity = EntityLootContext {
         this: this_facts,
         attacker: killer,
@@ -525,7 +526,7 @@ fn kill_drops(
         }),
         types,
         tags: &*data,
-        attacker_enchantment_level: &no_level,
+        attacker_enchantment_level: &killer_level,
         ids: soulshale_game::loot::LootEntities {
             attacker: this,
             direct_attacker: this,
