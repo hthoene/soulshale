@@ -22,7 +22,9 @@ pub mod explosion;
 pub mod forced;
 pub mod game_event;
 mod generation;
+mod lane;
 pub mod live;
+pub use lane::LanePlan;
 pub mod locate;
 pub mod mob_env;
 mod neighbors;
@@ -425,6 +427,8 @@ pub struct Level {
         Option<crate::poi::PoiType>,
         Option<crate::poi::PoiType>,
     )>,
+    /// What a runner of a lane round keeps aside ([`Level::begin_lanes`]).
+    round: Option<Box<lane::LevelRound>>,
 }
 
 // Read-only phases share the level between threads (tile region mode, `tiles`).
@@ -557,6 +561,7 @@ impl Level {
             loot_access: None,
             hooks: None,
             poi_changes: Vec::new(),
+            round: None,
         };
         level.entities.poi = crate::poi::PoiManager::new_live();
         // Chunks that are visible already queue their entities for the end of the first tick.
@@ -848,10 +853,12 @@ impl Level {
         self.random_sequences = sequences;
     }
 
-    /// The server's random sequences.
+    /// The server's random sequences. In a lane round they are drawn in walk order
+    /// ([`soulshale_base::order::turn`]).
     pub fn random_sequences(
         &self,
     ) -> &Arc<std::sync::Mutex<crate::random_sequences::RandomSequences>> {
+        soulshale_base::order::turn();
         &self.random_sequences
     }
 

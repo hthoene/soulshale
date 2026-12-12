@@ -7,10 +7,11 @@
 //! [`BlockLevel`], which the generation region ([`WorldGenRegion`]) and the game's live level
 //! implement. Block and fluid tags come from the data packs ([`init`]).
 //!
-//! Not ported (the state is kept unchanged): `BeehiveBlock.updateShape` (releases bees next to fire) and the block entity side
-//! effect of `PotentSulfurBlock.updateShape` (geyser countdown reset). Shapes are the
-//! precomputed ones of an empty level without the random offset of offset blocks (bamboo,
-//! pointed dripstone, …), as everywhere in generation.
+//! Kept unchanged here (the game's level does them): `BeehiveBlock.updateShape` (releases
+//! bees next to fire), the block entity side effect of `PotentSulfurBlock.updateShape` (geyser
+//! countdown reset) and `JukeboxBlock.updateShape` (playlist mode, read from the block entity
+//! above). Shapes are the precomputed ones of an empty level without the random offset of
+//! offset blocks (bamboo, pointed dripstone, …), as everywhere in generation.
 
 mod class;
 mod geometry;

@@ -306,7 +306,7 @@ impl SpawnPotentials {
 
 /// `Level.hasNearbyAlivePlayer(x, y, z, range)`: a living non-spectator player closer than
 /// `range` (any distance for a negative range). Only players within the range on X and Z can
-/// be closer, and outside a zone the player regions find all of them (`players_around`); the
+/// be closer, and the player regions find all of them (`players_around`); the
 /// answer does not depend on the order, so it is Vanilla's without a look at every player
 /// (every spawner asks it every tick).
 pub fn has_nearby_alive_player(level: &Level, pos: Vec3, range: f64) -> bool {
@@ -320,7 +320,7 @@ pub fn has_nearby_alive_player(level: &Level, pos: Vec3, range: f64) -> bool {
         };
         range < 0.0 || e.pos().distance_to_sqr(pos) < range * range
     };
-    if range < 0.0 || ents.is_zone() {
+    if range < 0.0 {
         return ents.all_players().any(|(id, p)| near(id, p));
     }
     let mut found = false;

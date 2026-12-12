@@ -7,7 +7,6 @@ use soulshale_data::entity::{EntityTypeId, ids};
 use soulshale_game::block::falling;
 use soulshale_game::entities::is_mob_kind;
 use soulshale_game::item_entity::ItemData;
-use soulshale_game::level::explosion::BlockInteraction;
 use soulshale_game::lightning;
 use soulshale_game::minecart::{self, MinecartKind};
 use soulshale_game::mob::{self, MobSettings, WorldAction, combat, projectile};
@@ -62,6 +61,7 @@ impl GameWorld {
                     });
                     continue;
                 }
+                soulshale_game::riding::Walk::UnitEnd => continue,
             };
             if !soulshale_game::entities::in_ticking_range(&self.level, id) {
                 continue;
@@ -321,26 +321,8 @@ impl GameWorld {
     pub(super) fn apply_actions(&mut self) {
         for action in std::mem::take(&mut self.mobs.actions) {
             match action {
-                WorldAction::Explode(e) => {
-                    e.run(&mut self.level, &self.rules);
-                    self.explosion_hurts();
-                }
-                WorldAction::ExplodeWith {
-                    source,
-                    indirect,
-                    pos,
-                    radius,
-                    blocks,
-                } => {
-                    let interaction = if !blocks {
-                        BlockInteraction::Keep
-                    } else if self.rules.bool(Rule::BLOCK_EXPLOSION_DROP_DECAY) {
-                        BlockInteraction::DestroyWithDecay
-                    } else {
-                        BlockInteraction::Destroy
-                    };
-                    self.level
-                        .explode(source, indirect, pos, radius, interaction);
+                WorldAction::Explode(_) | WorldAction::ExplodeWith { .. } => {
+                    action.explode(&mut self.level, &self.rules);
                     self.explosion_hurts();
                 }
                 WorldAction::Level(action) => action.apply(&mut self.level),

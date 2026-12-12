@@ -113,8 +113,9 @@ rules! {
         /// Crowd mode: thousands of players in one place. Players far from a viewer are
         /// updated less often, each player sees only the nearest players and the locator bar
         /// updates less often, so the work and traffic of a crowd grow with players × the
-        /// visible ones instead of players². Off in every profile but `crowd`; while off it
-        /// costs nothing.
+        /// visible ones instead of players². Off in every profile but `crowd` (the paper and
+        /// performance profiles only space the locator bar updates); while off it costs
+        /// nothing.
         crowd: CrowdRules = "performance.crowd" {
             /// Players farther than this many blocks (horizontally) from a viewer are in its
             /// far tier: their movement, rotation and head reach that viewer every
@@ -139,8 +140,11 @@ rules! {
             /// Ticks between two position updates of a player on the locator bar (changes of
             /// visibility, team colour and view still apply at once). Deviation: with more than
             /// 1, the locator bar follows moving players with a delay of up to this many ticks.
+            /// The locator bar of every player follows every other player of the world, so its
+            /// work grows with players²; the paper and performance profiles update a player's
+            /// dot every 5 ticks (a quarter of a second).
             waypoint_interval: u8 = "waypoint-interval", Performance, range = [1, 100],
-                vanilla = 1, crowd = 10;
+                vanilla = 1, paper = 5, crowd = 10;
         }
         /// Server-side checks of player movement (Vanilla's `ServerGamePacketListenerImpl`).
         movement: MovementRules = "movement" {
@@ -329,17 +333,13 @@ rules! {
             /// Edge of a tile in chunks. Smaller tiles balance better over the cores, larger
             /// ones cost less bookkeeping.
             tile_size: u8 = "tile-size", Performance, range = [8, 32], vanilla = 16;
-            /// Also ticks the entities per tile on several cores (needs `enabled`). Mobs well
-            /// inside a tile tick in parallel, each tile on its own copy of the tick's state;
-            /// mobs near a tile edge, riding, leashed or of kinds that act beyond their
-            /// surroundings (villagers, raiders, bosses, endermen, tamed animals, …), and all
-            /// other entities tick serially afterwards in Vanilla's order. Only while every
-            /// plugin with an event handler is region-safe; otherwise the entities tick
-            /// serially. Deviations: the parallel mobs tick before the serial ones and tile by
-            /// tile instead of in the world's order; they draw random numbers per tile; their
-            /// block changes and sounds apply after all tiles ticked; a mob does not see
-            /// entities of another tile. `false` keeps the serial entity tick at no cost.
-            entities: bool = "entities", Performance, vanilla = false;
+            /// Ticks a world's entities in lanes on several cores: groups of entities far from
+            /// players, redstone and villages, whose ticks cannot reach each other, tick at the
+            /// same time while the rest ticks on the world's thread. Exact: the result is
+            /// Vanilla's serial entity tick to the bit, in every profile. Needs at least two
+            /// tick threads and only region-safe plugins; otherwise, or when the entities are
+            /// too few, they tick serially at no cost.
+            entity_lanes: bool = "entity-lanes", Performance, vanilla = true;
         }
         /// World simulation: scheduled ticks, neighbour updates and light after block changes.
         /// Work over a budget waits for the next tick.

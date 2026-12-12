@@ -56,6 +56,7 @@ const INHERITING_KINDS: &[(&str, Class)] = &[
     ("HoneyBlock", Class::Plain),
     ("IceBlock", Class::Plain),
     ("IceCrystalBlock", Class::AmethystCluster),
+    ("IcicleBlock", Class::Speleothem),
     ("InfestedBlock", Class::Plain),
     ("LavaCauldronBlock", Class::Plain),
     ("LayeredCauldronBlock", Class::Plain),
@@ -137,10 +138,6 @@ const INHERITING_KINDS: &[(&str, Class)] = &[
     ("WitherSkullBlock", Class::Skull),
     ("WitherWallSkullBlock", Class::WallSkull),
     ("WoolCarpetBlock", Class::Carpet),
-    // Not ported yet: 26.4 icicles (`SpeleothemBlock` with their own growth, melting and
-    // landing) and the playlist mode the jukebox keeps in `updateShape`.
-    ("IcicleBlock", Class::Plain),
-    ("JukeboxBlock", Class::Plain),
 ];
 
 #[test]

@@ -808,9 +808,17 @@ fn mob_data(
     match mob.kind {
         Kind::Zombie => {
             boolean(out, data_id::KIND_16, mob.baby);
-            let converting =
-                crate::mob::fam::undead::zombies::zs(mob).is_some_and(|z| z.converting);
-            boolean(out, data_id::KIND_18, converting);
+            let z = crate::mob::fam::undead::zombies::zs(mob);
+            boolean(
+                out,
+                data_id::KIND_18,
+                z.is_some_and(|z| z.drowning.converting),
+            );
+            boolean(
+                out,
+                data_id::KIND_19,
+                z.is_some_and(|z| z.freezing.converting),
+            );
         }
         Kind::Creeper => {
             let c = crate::mob::fam::classic::creeper(mob);

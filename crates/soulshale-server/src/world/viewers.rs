@@ -118,9 +118,9 @@ impl ServerWorld {
             threads: compute.phase_threads(),
             fork: &|n, job| compute.for_each(n, job),
         };
-        self.survival
-            .tracker
-            .update(&input, &mut self.entity_updates);
+        if let Some(tracker) = self.survival.tracker_mut() {
+            tracker.update(&input, &mut self.entity_updates);
+        }
         self.level.entities.store.clear_removed();
         self.tracked_len = self.level.entities.store.len();
         self.send_tracked(compute, global);
@@ -148,9 +148,9 @@ impl ServerWorld {
             threads: compute.phase_threads(),
             fork: &|n, job| compute.for_each(n, job),
         };
-        self.survival
-            .tracker
-            .send_changes(&input, &mut self.entity_updates);
+        if let Some(tracker) = self.survival.tracker_mut() {
+            tracker.send_changes(&input, &mut self.entity_updates);
+        }
         self.level.entities.store.clear_sync_flags();
         self.fan_out.attributes = self.players.take_due_attributes(
             &mut self.level.entities,
@@ -198,9 +198,9 @@ impl ServerWorld {
                 threads: compute.phase_threads(),
                 fork: &|n, job| compute.for_each(n, job),
             };
-            self.survival
-                .tracker
-                .pair_changes(&input, &mut self.entity_updates);
+            if let Some(tracker) = self.survival.tracker_mut() {
+                tracker.pair_changes(&input, &mut self.entity_updates);
+            }
             self.level.entities.store.clear_removed();
             self.tracked_len = self.level.entities.store.len();
             self.send_tracked(compute, global);

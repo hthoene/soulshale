@@ -96,6 +96,7 @@ fn mob_tick(t: &mut Tick<'_, '_>) {
         t.mob_ref().kind,
         super::Kind::Zombie
             | super::Kind::Husk
+            | super::Kind::Frostbite
             | super::Kind::ZombieVillager
             | super::Kind::ZombifiedPiglin
     ) {
@@ -1200,16 +1201,15 @@ fn despawn(
     let reach = hard.max(soft).max(128.0);
     let mut nearest = f64::MAX;
     let mut found = false;
+    // `getNearestPlayer` skips spectators; Paper's `affectsSpawning`.
+    let counts = |fact: crate::entities::PlayerFact| {
+        fact.game_mode != soulshale_config::GameMode::Spectator && fact.affects_spawning
+    };
     ents.store.players_around(pos, reach, |player| {
         if let Some(e) = ents.store.get(player) {
             let dist = e.pos().distance_to_sqr(pos);
-            // `getNearestPlayer` skips spectators (looked up only for a closer player).
-            if dist < nearest
-                && !ents
-                    .player(player)
-                    .is_some_and(|p| p.game_mode == soulshale_config::GameMode::Spectator)
-                && ents.affects_spawning(player)
-            {
+            // The player's state is looked up only for a closer player.
+            if dist < nearest && ents.player_fact(player).is_some_and(counts) {
                 nearest = dist;
                 found = true;
             }
@@ -1218,11 +1218,7 @@ fn despawn(
     });
     // `getNearestPlayer` found nobody (only spectators, or players in other worlds): Vanilla
     // neither despawns nor resets the idle time. One beyond the ranges still counts.
-    if !found
-        && !ents.all_players().any(|(pid, player)| {
-            player.game_mode != soulshale_config::GameMode::Spectator && ents.affects_spawning(pid)
-        })
-    {
+    if !found && !ents.player_facts().any(|(_, fact)| counts(fact)) {
         return;
     }
     let far_away_ok = super::fam::remove_when_far_away_mob(m, nearest);

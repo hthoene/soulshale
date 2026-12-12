@@ -182,7 +182,8 @@ impl GlobalWorlds for NoWorlds {
 pub enum SetMode {
     /// Vanilla's `setBlock` with neighbour and shape updates.
     Update,
-    /// No neighbour and shape updates; clients still see the change.
+    /// No neighbour and shape updates and no `onPlace` of the new block; clients still see
+    /// the change.
     NoPhysics,
 }
 

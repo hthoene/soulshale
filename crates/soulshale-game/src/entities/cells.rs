@@ -1,7 +1,7 @@
 //! Cell partitions of [`Entities`] (tile mode's entity rule): while partitioned, every entity
 //! but the players lives in the partition of its cell, its core row in the store's and its
 //! kind data and side state in the [`KindPart`] with the same index. Players stay in
-//! partition 0, which is no cell's: every zone reads them. One [`RowOrder`] per kind store
+//! partition 0, which is no cell's. One [`RowOrder`] per kind store
 //! keeps the order of a world with one partition, so sweeps visit the entities as without
 //! partitions.
 
@@ -15,7 +15,7 @@ impl Entities {
     /// Whether the entities live in cell partitions.
     #[inline]
     pub fn is_partitioned(&self) -> bool {
-        self.kind_orders.is_some() || self.zone.is_some()
+        self.kind_orders.is_some() || self.round.is_some()
     }
 
     /// Puts the entities into cell partitions (`on`) or back into one. Either way the world
@@ -120,12 +120,13 @@ impl Entities {
         id: EntityId,
         kind: soulshale_data::entity::EntityTypeId,
     ) {
+        if self.round_kind_op(id, kind, true) {
+            return;
+        }
         if let Some(orders) = &mut self.kind_orders
             && let Some(order) = KindStore::of(kind).and_then(|s| orders.get_mut(s as usize))
         {
             order.push(id);
-        } else if let Some(zone) = &mut self.zone {
-            zone.spawned.push((id, kind));
         }
     }
 
@@ -136,12 +137,13 @@ impl Entities {
         id: EntityId,
         kind: soulshale_data::entity::EntityTypeId,
     ) {
+        if self.round_kind_op(id, kind, false) {
+            return;
+        }
         if let Some(orders) = &mut self.kind_orders
             && let Some(order) = KindStore::of(kind).and_then(|s| orders.get_mut(s as usize))
         {
             order.remove(id);
-        } else if let Some(zone) = &mut self.zone {
-            zone.despawned.push((id, kind));
         }
     }
 }

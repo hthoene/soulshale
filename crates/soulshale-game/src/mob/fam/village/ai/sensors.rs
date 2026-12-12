@@ -37,7 +37,12 @@ pub fn sensor_requires(s: &Sensor) -> &'static [M] {
 /// `VillagerHostilesSensor.ACCEPTABLE_DISTANCE_FROM_HOSTILES`.
 fn hostile_distance(kind: Kind) -> Option<f32> {
     Some(match kind {
-        Kind::Drowned | Kind::Husk | Kind::Vex | Kind::Zombie | Kind::ZombieVillager => 8.0,
+        Kind::Drowned
+        | Kind::Husk
+        | Kind::Frostbite
+        | Kind::Vex
+        | Kind::Zombie
+        | Kind::ZombieVillager => 8.0,
         Kind::Evoker | Kind::Illusioner | Kind::Ravager => 12.0,
         Kind::Pillager => 15.0,
         Kind::Vindicator | Kind::Zoglin => 10.0,

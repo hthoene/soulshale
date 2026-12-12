@@ -199,6 +199,7 @@ fn play_step_sound(t: &mut Tick<'_, '_>, pos: BlockPos, state: BlockState) {
         Kind::Goat => ("minecraft:entity.goat.step", 0.15),
         Kind::Zombie | Kind::ZombifiedPiglin => ("minecraft:entity.zombie.step", 0.15),
         Kind::Husk => ("minecraft:entity.husk.step", 0.15),
+        Kind::Frostbite => ("minecraft:entity.frostbite.step", 0.15),
         Kind::Drowned => ("minecraft:entity.drowned.step", 0.15),
         Kind::ZombieVillager => ("minecraft:entity.zombie_villager.step", 0.15),
         Kind::Skeleton => ("minecraft:entity.skeleton.step", 0.15),

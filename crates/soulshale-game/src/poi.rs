@@ -418,6 +418,20 @@ impl PoiManager {
         }
     }
 
+    /// Whether chunk `chunk` holds a POI in its sections `sections` (section y).
+    pub fn any_in_chunk(&self, chunk: ChunkPos, sections: std::ops::Range<i32>) -> bool {
+        !self.sections.is_empty()
+            && sections.into_iter().any(|y| {
+                self.sections
+                    .get(&SectionPos {
+                        x: chunk.x,
+                        y,
+                        z: chunk.z,
+                    })
+                    .is_some_and(|s| !s.records.is_empty())
+            })
+    }
+
     /// Whether the POI of the chunk are loaded.
     pub fn is_loaded(&self, chunk: ChunkPos) -> bool {
         self.chunks.contains_key(&chunk)

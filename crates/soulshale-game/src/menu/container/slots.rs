@@ -403,7 +403,10 @@ impl MenuSlots for ContainerView<'_> {
                 }
                 super::super::finish_quick_move(self, index, stack, &original, ctx, drops)
             }
-            MenuKind::Generic { .. } | MenuKind::Hopper | MenuKind::ShulkerBox => {
+            MenuKind::Generic { .. }
+            | MenuKind::Jukebox
+            | MenuKind::Hopper
+            | MenuKind::ShulkerBox => {
                 let moved = if index < n {
                     super::super::move_to(self, &mut stack, n, total, true)
                 } else {

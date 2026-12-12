@@ -182,6 +182,40 @@ pub enum WorldAction {
 }
 
 impl WorldAction {
+    /// Runs an explosion ([`WorldAction::Explode`], [`WorldAction::ExplodeWith`]) with the
+    /// block interaction of the rules; returns `false` for every other action. The entities
+    /// it hurts wait in the level's `explosion_hurts` for the caller.
+    pub fn explode(
+        &self,
+        level: &mut crate::level::Level,
+        rules: &crate::survival::rules::GameRules,
+    ) -> bool {
+        use crate::level::explosion::BlockInteraction;
+        use crate::survival::rules::Rule;
+        match *self {
+            WorldAction::Explode(ref e) => e.run(level, rules),
+            WorldAction::ExplodeWith {
+                source,
+                indirect,
+                pos,
+                radius,
+                blocks,
+            } => {
+                // `ExplosionInteraction.BLOCK` decays with `blockExplosionDropDecay`.
+                let interaction = if !blocks {
+                    BlockInteraction::Keep
+                } else if rules.bool(Rule::BLOCK_EXPLOSION_DROP_DECAY) {
+                    BlockInteraction::DestroyWithDecay
+                } else {
+                    BlockInteraction::Destroy
+                };
+                level.explode(source, indirect, pos, radius, interaction);
+            }
+            _ => return false,
+        }
+        true
+    }
+
     /// Applies the actions that need nothing but the level; returns `false` for the others.
     pub fn apply_to_level(&self, level: &mut crate::level::Level) -> bool {
         match *self {

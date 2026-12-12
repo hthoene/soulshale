@@ -179,7 +179,7 @@ impl<'c> WorldMut<'c> {
         )
     }
 
-    /// Sets a block without physics (no updates of neighbours).
+    /// Sets a block without physics (no updates of neighbours, no `onPlace` of the new block).
     pub fn set_block_quietly(&self, pos: BlockPos, state: BlockState) -> Result<bool> {
         raw::blocks::set(
             self.ctx,

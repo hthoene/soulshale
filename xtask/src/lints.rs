@@ -3,7 +3,8 @@
 //! Runs clippy over the workspace with the workspace lints (Cargo.toml) and fails on any warning
 //! and on any source file longer than [`MAX_FILE_LINES`] lines. A rule that does not fit a place
 //! is switched off there with `#[allow(..., reason = "...")]`. It also holds the unsafe code of
-//! each crate against its recorded count ([`crate::unsafe_count`]). A test harness binary
+//! each crate against its recorded count ([`crate::unsafe_count`]) and the thread-locals of the
+//! game and world code against their list ([`crate::thread_locals`]). A test harness binary
 //! (`crates/soulshale-test/src/bin/`) whose `main` ends in an unconditional
 //! `ExitCode::SUCCESS` fails it too: its exit status must come from what ran (#1036).
 
@@ -55,12 +56,18 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
     let found = clippy(root)?;
     let lines = file_lines(root)?;
     let harness = harness_exits(root)?;
-    match (
+    let failures: Vec<String> = [
         check(&found, &lines, &harness),
         crate::unsafe_count::check(root),
-    ) {
-        (Err(lints), Err(counted)) => Err(format!("{lints}\n{counted}")),
-        (lints, counted) => lints.and(counted),
+        crate::thread_locals::check(root),
+    ]
+    .into_iter()
+    .filter_map(Result::err)
+    .collect();
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("\n"))
     }
 }
 

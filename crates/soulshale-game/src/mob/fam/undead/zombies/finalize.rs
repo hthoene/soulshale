@@ -120,6 +120,7 @@ pub(super) fn set_can_break_doors(m: &mut MobData, on: bool) {
 /// `populateDefaultEquipmentSlots` of each zombie kind.
 fn populate_equipment(m: &mut MobData, difficulty: Difficulty, special: f32) {
     match m.kind {
+        Kind::Frostbite => super::frostbite::populate_equipment(m),
         Kind::Drowned => {
             if m.random.next_float() > 0.9 {
                 let item = if m.random.next_int_bounded(16) < 10 {

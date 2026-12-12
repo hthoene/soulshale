@@ -1,0 +1,292 @@
+//! The planner of a lane round: which units of the walk may tick apart from the rest.
+//!
+//! Every entity's tick reaches the cells (4 × 4 chunks) its reach box ([`super::reach`])
+//! touches; union-find merges those cells into components. A component joins the main lane
+//! (node [`MAIN`]) when it holds a player, an entity of a main-only type or one linked beyond
+//! itself (riders, leashes, NPCs, plugin goals, tamed mobs), a section with a block whose
+//! reaction reaches beyond it (redstone, portals, TNT) or a POI. Every other component may
+//! become a lane's territory: its cells' entities and chunks.
+
+use soulshale_base::hash::{FxHashMap, FxHashSet};
+use soulshale_base::{ChunkPos, Vec3};
+use soulshale_game::level::{LanePlan, Level};
+use soulshale_world::entity::{CELL_SHIFT, EntityId};
+
+use super::reach::REACH;
+
+/// The node of the main lane.
+const MAIN: u32 = 0;
+
+/// The reach beyond which no round runs this tick (a very fast entity would claim too much).
+const MAX_REACH: f64 = 256.0;
+
+/// One unit of a round: a root of the walk at its tick-order slot (its position).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Unit {
+    pub(super) position: u64,
+    pub(super) root: EntityId,
+}
+
+/// What the planner found: the units in walk order with their component, and the components
+/// that may tick apart.
+#[derive(Debug, Default)]
+pub(super) struct Plan {
+    /// Every unit in walk order with its component (0: the main lane).
+    units: Vec<(Unit, u32)>,
+    /// The components from 1 on: their cells and number of units.
+    components: Vec<Component>,
+}
+
+#[derive(Debug, Default)]
+struct Component {
+    cells: Vec<(i32, i32)>,
+    units: usize,
+}
+
+/// The round as split over its runners.
+#[derive(Debug)]
+pub(super) struct Split {
+    /// One per lane (runner 1 on).
+    pub(super) lanes: Vec<LanePlan>,
+    /// Per runner (0: the main lane) its units in walk order.
+    pub(super) units: Vec<Vec<Unit>>,
+}
+
+/// Union-find over cells; node [`MAIN`] is the main lane and stays the root of its set.
+#[derive(Debug)]
+struct Cells {
+    index: FxHashMap<(i32, i32), u32>,
+    parent: Vec<u32>,
+    cell: Vec<(i32, i32)>,
+}
+
+impl Cells {
+    fn new() -> Cells {
+        Cells {
+            index: FxHashMap::default(),
+            parent: vec![MAIN],
+            cell: vec![(i32::MIN, i32::MIN)],
+        }
+    }
+
+    fn node(&mut self, cell: (i32, i32)) -> u32 {
+        let next = u32::try_from(self.parent.len()).unwrap_or(MAIN);
+        let node = *self.index.entry(cell).or_insert(next);
+        if node == next {
+            self.parent.push(next);
+            self.cell.push(cell);
+        }
+        node
+    }
+
+    fn find(&mut self, mut node: u32) -> u32 {
+        while self.parent[node as usize] != node {
+            let grand = self.parent[self.parent[node as usize] as usize];
+            self.parent[node as usize] = grand;
+            node = grand;
+        }
+        node
+    }
+
+    /// Merges two sets; the smaller root wins, so [`MAIN`] stays a root.
+    fn union(&mut self, a: u32, b: u32) {
+        let (a, b) = (self.find(a), self.find(b));
+        match a.cmp(&b) {
+            std::cmp::Ordering::Less => self.parent[b as usize] = a,
+            std::cmp::Ordering::Greater => self.parent[a as usize] = b,
+            std::cmp::Ordering::Equal => {}
+        }
+    }
+}
+
+/// The cell of a block position.
+fn cell_at(x: f64, z: f64) -> (i32, i32) {
+    (
+        (x.floor() as i32 >> 4) >> CELL_SHIFT,
+        (z.floor() as i32 >> 4) >> CELL_SHIFT,
+    )
+}
+
+/// Plans a round over the level's entity walk; `None` when fewer than `min_units` units could
+/// tick apart from the main lane or an entity reaches too far.
+pub(super) fn plan(level: &mut Level, min_units: usize) -> Option<Plan> {
+    let mut cursor = level.entities.store.tick_cursor();
+    let ents = &level.entities;
+    let mut cells = Cells::new();
+    for (id, _) in ents.all_players() {
+        if let Some(e) = ents.store.get(id) {
+            let pos = e.pos();
+            let node = cells.node(cell_at(pos.x, pos.z));
+            cells.union(node, MAIN);
+        }
+    }
+    let mut linked = FxHashSet::default();
+    ents.linked_entities(&mut linked);
+    let mut units = Vec::new();
+    while let Some((slot, id)) = ents.store.next_to_tick_slot(&mut cursor) {
+        let Some(e) = ents.store.get(id) else {
+            continue;
+        };
+        let Some(home) = ents.store.cell_of(id) else {
+            continue;
+        };
+        let (kind, pos, velocity) = (e.kind(), e.pos(), e.velocity());
+        let node = cells.node(home);
+        let mob = ents.mob(id);
+        let reach = REACH.blocks(kind, mob.map(|m| m.attrs.follow_range)) + speed(velocity);
+        if reach > MAX_REACH {
+            return None;
+        }
+        let (x0, z0) = cell_at(pos.x - reach, pos.z - reach);
+        let (x1, z1) = cell_at(pos.x + reach, pos.z + reach);
+        for x in x0..=x1 {
+            for z in z0..=z1 {
+                let other = cells.node((x, z));
+                cells.union(node, other);
+            }
+        }
+        if REACH.is_main(kind) || linked.contains(&id) || mob.is_some_and(|m| m.owner.is_some()) {
+            cells.union(node, MAIN);
+        }
+        units.push((
+            Unit {
+                position: u64::from(slot),
+                root: id,
+            },
+            node,
+        ));
+    }
+    main_cells(level, &mut cells);
+    components(units, &mut cells, min_units)
+}
+
+/// The most an entity moves in one tick.
+fn speed(velocity: Vec3) -> f64 {
+    velocity.x.abs() + velocity.y.abs() + velocity.z.abs()
+}
+
+/// Joins the cells with a chunk whose blocks react beyond themselves or with a POI to the
+/// main lane.
+fn main_cells(level: &Level, cells: &mut Cells) {
+    let sections = (level.min_y() >> 4)..((level.max_y() >> 4) + 1);
+    let side = 1 << CELL_SHIFT;
+    for node in 1..cells.cell.len() {
+        let node = u32::try_from(node).unwrap_or(MAIN);
+        if cells.find(node) == MAIN {
+            continue;
+        }
+        let (cx, cz) = cells.cell[node as usize];
+        let main = (0..side).any(|dx| {
+            (0..side).any(|dz| {
+                let pos = ChunkPos::new((cx << CELL_SHIFT) + dx, (cz << CELL_SHIFT) + dz);
+                level
+                    .chunks
+                    .chunk(pos)
+                    .is_some_and(|c| c.chunk.maybe_interactive())
+                    || level.entities.poi.any_in_chunk(pos, sections.clone())
+            })
+        });
+        if main {
+            cells.union(node, MAIN);
+        }
+    }
+}
+
+/// The components of the cells, with the units of each; `None` when fewer than `min_units`
+/// units lie outside the main lane.
+fn components(mut units: Vec<(Unit, u32)>, cells: &mut Cells, min_units: usize) -> Option<Plan> {
+    let mut of_root: FxHashMap<u32, u32> = FxHashMap::default();
+    let mut components: Vec<Component> = Vec::new();
+    let mut apart = 0;
+    for (_, node) in &mut units {
+        let root = cells.find(*node);
+        *node = if root == MAIN {
+            0
+        } else {
+            apart += 1;
+            let next = u32::try_from(components.len() + 1).unwrap_or(0);
+            let c = *of_root.entry(root).or_insert(next);
+            if c == next {
+                components.push(Component::default());
+            }
+            components[c as usize - 1].units += 1;
+            c
+        };
+    }
+    if apart < min_units {
+        return None;
+    }
+    for node in 1..cells.cell.len() {
+        let node = u32::try_from(node).unwrap_or(MAIN);
+        let root = cells.find(node);
+        if let Some(&c) = of_root.get(&root) {
+            components[c as usize - 1]
+                .cells
+                .push(cells.cell[node as usize]);
+        }
+    }
+    Some(Plan { units, components })
+}
+
+impl Plan {
+    /// The lanes worth asking threads for: one per component, at most `threads`.
+    pub(super) fn wanted(&self, threads: usize) -> usize {
+        self.components.len().min(threads)
+    }
+
+    /// Splits the round over the main lane and `lanes` lanes: the components go to the runner
+    /// with the fewest units so far (the largest first), the main lane counting its own. A
+    /// component left with the main lane stays in it.
+    pub(super) fn split(&self, lanes: usize) -> Split {
+        let mut load = vec![0usize; lanes + 1];
+        load[0] = self.units.iter().filter(|(_, c)| *c == 0).count();
+        let mut order: Vec<usize> = (0..self.components.len()).collect();
+        order.sort_by_key(|&c| std::cmp::Reverse(self.components[c].units));
+        let mut runner_of = vec![0usize; self.components.len() + 1];
+        for c in order {
+            let lightest = (0..load.len()).min_by_key(|&r| load[r]).unwrap_or(0);
+            load[lightest] += self.components[c].units;
+            runner_of[c + 1] = lightest;
+        }
+        let mut plans = vec![LanePlan::default(); lanes];
+        for (c, component) in self.components.iter().enumerate() {
+            let runner = runner_of[c + 1];
+            if runner == 0 {
+                continue;
+            }
+            let plan = &mut plans[runner - 1];
+            plan.cells.extend_from_slice(&component.cells);
+            let side = 1 << CELL_SHIFT;
+            for &(cx, cz) in &component.cells {
+                for dx in 0..side {
+                    for dz in 0..side {
+                        plan.written.push(ChunkPos::new(
+                            (cx << CELL_SHIFT) + dx,
+                            (cz << CELL_SHIFT) + dz,
+                        ));
+                    }
+                }
+            }
+        }
+        let mut units = vec![Vec::new(); lanes + 1];
+        for &(unit, c) in &self.units {
+            units[runner_of[c as usize]].push(unit);
+        }
+        // A lane that got no component (more threads than worth it) is dropped.
+        let keep: Vec<bool> = (1..=lanes)
+            .map(|r| !plans[r - 1].cells.is_empty())
+            .collect();
+        let mut kept_plans = Vec::new();
+        let mut kept_units = vec![std::mem::take(&mut units[0])];
+        for (r, keep) in keep.into_iter().enumerate() {
+            if keep {
+                kept_plans.push(std::mem::take(&mut plans[r]));
+                kept_units.push(std::mem::take(&mut units[r + 1]));
+            }
+        }
+        Split {
+            lanes: kept_plans,
+            units: kept_units,
+        }
+    }
+}

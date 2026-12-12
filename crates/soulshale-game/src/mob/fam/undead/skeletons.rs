@@ -110,18 +110,9 @@ pub fn check_spawn_rules(
     random: &mut LegacyRandom,
     reason: SpawnReason,
 ) -> bool {
-    use super::zombies::{is_spawner, monster_rules, surface_monster_rules};
+    use super::zombies::{cold_variant_rules, monster_rules, surface_monster_rules};
     match kind {
-        Kind::Stray => {
-            // `checkStraySpawnRules`: the sky above the powder snow.
-            let mut sky = BlockPos::new(pos.x, pos.y + 1, pos.z);
-            while level.block(sky).block().name() == "minecraft:powder_snow" {
-                sky = BlockPos::new(sky.x, sky.y + 1, sky.z);
-            }
-            monster_rules(kind, level, env, pos, random, reason)
-                && (is_spawner(reason)
-                    || crate::mob::can_see_sky(level, BlockPos::new(sky.x, sky.y - 1, sky.z)))
-        }
+        Kind::Stray => cold_variant_rules(kind, level, env, pos, random, reason),
         Kind::Parched => surface_monster_rules(kind, level, env, pos, random, reason),
         _ => monster_rules(kind, level, env, pos, random, reason),
     }

@@ -282,6 +282,7 @@ fn goal_name(kind: Kind, goal: &Goal) -> &'static str {
         Goal::Melee { .. } if kind == Kind::Bee => "BeeAttackGoal",
         Goal::Melee { .. } if kind == Kind::Panda => "PandaAttackGoal",
         Goal::Melee { .. } if kind == Kind::Fox => "FoxMeleeAttackGoal",
+        Goal::Melee { .. } if kind == Kind::Frostbite => "RangedZombieMeleeAttackGoal",
         Goal::Melee { kind, .. } => match kind {
             MeleeKind::Plain => "MeleeAttackGoal",
             MeleeKind::Zombie => "ZombieAttackGoal",
@@ -383,6 +384,7 @@ fn fam_goal_name(kind: Kind, goal: &FamGoal) -> &'static str {
     match (family, variant) {
         ("Undead", "DrownedMelee") => "DrownedAttackGoal",
         ("Undead", "DrownedTrident") => "DrownedTridentAttackGoal",
+        ("Undead", "FrostbiteRanged") => "RangedZombieRangedAttackGoal",
         ("Undead", "HurtByIgnoringDrowned") => "HurtByTargetGoal",
         ("Undead", "SkeletonMelee") => "MeleeAttackGoal",
         ("Undead", "CubeFloat") => "CubeMobFloatGoal",

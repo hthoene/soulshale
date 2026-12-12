@@ -16,12 +16,12 @@
 
 mod cells;
 mod dense;
+mod lane;
 mod locator;
 mod row_order;
 mod sections;
 mod store;
 mod tick_order;
-mod zone;
 
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -34,7 +34,6 @@ pub use row_order::RowOrder;
 pub use sections::{EntityClass, KindSet, SectionIndex};
 pub use store::{CELL_SHIFT, CorePart, EntityStore, FlatRows, FlatScratch, Loc};
 pub use tick_order::TickCursor;
-pub use zone::{ZONE_LEASE, ZONE_MARGIN};
 
 soulshale_base::define_slot_key!(
     /// A generational entity id within one world. Stale ids fail lookups; plugin handles map to
@@ -57,14 +56,17 @@ impl NetworkIds {
         NetworkIds(AtomicI32::new(0))
     }
 
-    /// The next id (`incrementAndGet`, wrapping like Java).
+    /// The next id (`incrementAndGet`, wrapping like Java). In a lane round the ids go out in
+    /// walk order ([`soulshale_base::order::turn`]).
     pub fn next(&self) -> NetworkId {
+        soulshale_base::order::turn();
         NetworkId(self.0.fetch_add(1, Ordering::Relaxed).wrapping_add(1))
     }
 
     /// The first of `count` consecutive ids (an entity with parts: the ender dragon's parts are
     /// numbered after it on the client).
     pub fn next_block(&self, count: i32) -> NetworkId {
+        soulshale_base::order::turn();
         NetworkId(self.0.fetch_add(count, Ordering::Relaxed).wrapping_add(1))
     }
 }
@@ -619,6 +621,7 @@ impl EntityMut<'_> {
         } else {
             core.section[row] = section;
             let kind = core.kind[row];
+            self.store.check_move(cells::cell_of(section));
             let class = class_of(kind);
             self.store.sections.remove(old, class, id);
             self.store.sections.insert(section, class, kind, id, aabb);

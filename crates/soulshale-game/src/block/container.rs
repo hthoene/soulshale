@@ -437,8 +437,16 @@ fn menu_provider_for(
                         title,
                     ))
                 }
+                // `ChestBlockEntity.createMenu`: a jukebox below makes it the playlist menu.
                 None => Some(request(
-                    MenuKind::Generic { rows: 3 },
+                    if matches!(
+                        level.block_entity(pos.below()),
+                        Some(BlockEntity::Jukebox(_))
+                    ) {
+                        MenuKind::Jukebox
+                    } else {
+                        MenuKind::Generic { rows: 3 }
+                    },
                     Storage::Block(pos),
                     named("container.chest"),
                 )),

@@ -605,7 +605,12 @@ pub(super) fn face_shape(
         Class::FlowerPot | Class::Frogspawn | Class::Grindstone | Class::HangingMoss => state,
         Class::HangingRoots | Class::HeavyCore | Class::Hopper => state,
         Class::HorizontalDirectional | Class::HugeMushroom | Class::InfestedRotatedPillar => state,
-        Class::IronBars | Class::Jigsaw | Class::Kelp | Class::KelpPlant | Class::Ladder => state,
+        Class::IronBars
+        | Class::Jigsaw
+        | Class::Jukebox
+        | Class::Kelp
+        | Class::KelpPlant
+        | Class::Ladder => state,
         Class::Lantern | Class::LeafLitter | Class::Leaves | Class::Lectern | Class::Light => state,
         Class::LightningRod | Class::LilyPad | Class::Liquid | Class::MangrovePropagule => state,
         Class::MangroveRoots | Class::MovingPiston | Class::Mushroom | Class::NetherFungus => state,

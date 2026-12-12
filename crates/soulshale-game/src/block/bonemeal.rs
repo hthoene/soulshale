@@ -1173,4 +1173,8 @@ impl super::place::BlockReader for Level {
     fn level_neighbor_signal(&self, pos: BlockPos) -> Option<bool> {
         Some(self.has_neighbor_signal(pos))
     }
+
+    fn level(&self) -> Option<&Level> {
+        Some(self)
+    }
 }

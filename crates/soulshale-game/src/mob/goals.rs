@@ -108,6 +108,8 @@ pub enum Goal {
         kind: MeleeKind,
         speed: f64,
         follow_unseen: bool,
+        /// `attackInterval` (20 unless given).
+        interval: i32,
         pathed: Vec3,
         recalc: i32,
         attack_in: i32,
@@ -337,10 +339,21 @@ impl Goal {
     }
 
     pub fn melee(kind: MeleeKind, speed: f64, follow_unseen: bool) -> Goal {
+        Goal::melee_with_interval(kind, speed, follow_unseen, 20)
+    }
+
+    /// `MeleeAttackGoal(mob, speed, followingTargetEvenIfNotSeen, attackInterval)`.
+    pub fn melee_with_interval(
+        kind: MeleeKind,
+        speed: f64,
+        follow_unseen: bool,
+        interval: i32,
+    ) -> Goal {
         Goal::Melee {
             kind,
             speed,
             follow_unseen,
+            interval,
             pathed: Vec3::ZERO,
             recalc: 0,
             attack_in: 0,
@@ -951,7 +964,7 @@ fn other_pos(t: &Tick<'_, '_>, id: EntityId) -> Option<Vec3> {
 }
 
 /// `Mob.isWithinMeleeAttackRange`.
-pub(super) fn within_melee_range(t: &Tick<'_, '_>, target: EntityId) -> bool {
+pub(crate) fn within_melee_range(t: &Tick<'_, '_>, target: EntityId) -> bool {
     let Some(o) = t.other(target) else {
         return false;
     };

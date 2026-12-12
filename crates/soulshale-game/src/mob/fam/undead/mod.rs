@@ -76,6 +76,8 @@ pub struct Melee {
     pub kind: goals::MeleeKind,
     pub speed: f64,
     pub follow_unseen: bool,
+    /// `attackInterval`.
+    pub interval: i32,
     pathed: Vec3,
     recalc: i32,
     attack_in: i32,
@@ -89,6 +91,7 @@ impl Melee {
             kind,
             speed,
             follow_unseen,
+            interval: 20,
             pathed: Vec3::ZERO,
             recalc: 0,
             attack_in: 0,
@@ -108,6 +111,7 @@ impl Melee {
             kind: self.kind,
             speed: self.speed,
             follow_unseen: self.follow_unseen,
+            interval: self.interval,
             pathed: self.pathed,
             recalc: self.recalc,
             attack_in: self.attack_in,
@@ -183,6 +187,8 @@ pub enum Goal {
     DrownedMelee(Melee),
     /// `Drowned.DrownedTridentAttackGoal`.
     DrownedTrident(CommonGoal),
+    /// `RangedZombie.RangedZombieRangedAttackGoal` of frostbites.
+    FrostbiteRanged(CommonGoal),
     /// `Drowned.DrownedGoToWaterGoal`.
     DrownedGoToWater { speed: f64, wanted: Vec3 },
     /// `Drowned.DrownedGoToBeachGoal`.
@@ -257,9 +263,12 @@ enum Group {
 
 fn group(kind: Kind) -> Group {
     match kind {
-        Kind::Husk | Kind::Drowned | Kind::ZombieVillager | Kind::ZombifiedPiglin | Kind::Giant => {
-            Group::Zombie
-        }
+        Kind::Husk
+        | Kind::Frostbite
+        | Kind::Drowned
+        | Kind::ZombieVillager
+        | Kind::ZombifiedPiglin
+        | Kind::Giant => Group::Zombie,
         Kind::Stray | Kind::Bogged | Kind::Parched | Kind::WitherSkeleton => Group::Skeleton,
         Kind::CaveSpider | Kind::Silverfish | Kind::Endermite => Group::Arthropod,
         Kind::Slime | Kind::MagmaCube | Kind::SulfurCube => Group::Cube,
@@ -271,6 +280,7 @@ fn goal_group(g: &Goal) -> Group {
     match g {
         Goal::DrownedMelee(_)
         | Goal::DrownedTrident(_)
+        | Goal::FrostbiteRanged(_)
         | Goal::DrownedGoToWater { .. }
         | Goal::DrownedGoToBeach(_)
         | Goal::DrownedSwimUp { .. }
@@ -300,6 +310,7 @@ pub fn is_undead(kind: Kind) -> bool {
     matches!(
         kind,
         Kind::Husk
+            | Kind::Frostbite
             | Kind::Drowned
             | Kind::ZombieVillager
             | Kind::ZombifiedPiglin
@@ -489,6 +500,7 @@ impl FamilyHooks for Hooks {
                 | Kind::Bogged
                 | Kind::ZombieVillager
                 | Kind::Drowned
+                | Kind::Frostbite
                 | Kind::Phantom
         )
     }
@@ -522,9 +534,14 @@ impl FamilyHooks for Hooks {
     fn malus(kind: Kind) -> &'static MalusTable {
         const LAVA: &MalusTable = &[(PathType::Lava, 8.0)];
         const WATER: &MalusTable = &[(PathType::Water, 0.0)];
+        const POWDER_SNOW: &MalusTable = &[
+            (PathType::PowderSnow, 0.0),
+            (PathType::OnTopOfPowderSnow, 0.0),
+        ];
         match kind {
             Kind::ZombifiedPiglin | Kind::WitherSkeleton => LAVA,
             Kind::Drowned => WATER,
+            Kind::Frostbite => POWDER_SNOW,
             _ => &[],
         }
     }
@@ -672,6 +689,8 @@ impl FamilyHooks for Hooks {
     fn perform_ranged_attack(t: &mut Tick<'_, '_>, target: EntityId, power: f32) {
         if t.mob_ref().kind == Kind::Drowned {
             zombies::drowned_throw_trident(t, target, power);
+        } else if t.mob_ref().kind == Kind::Frostbite {
+            zombies::frostbite_throw(t, target);
         } else if skeletons::is_skeleton(t.mob_ref().kind) {
             crate::mob::projectile::skeleton_shoot(t, target, power);
         }

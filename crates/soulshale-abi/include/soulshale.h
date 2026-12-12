@@ -9763,7 +9763,7 @@ struct SoulCommands {
 /* Tier: core. */
 #define SOUL_PLAYERS_NAME "soulshale.players"
 #define SOUL_PLAYERS_MAJOR 1
-#define SOUL_PLAYERS_MINOR 13
+#define SOUL_PLAYERS_MINOR 14
 struct SoulPlayers {
     uint32_t size;
     uint16_t major;
@@ -10037,6 +10037,14 @@ struct SoulPlayers {
      * `respawn` it repairs the client after a plugin sent its own respawn packet.
      */
     SoulStatus (*refresh)(SoulContext *ctx, SoulUuid player, SoulBool respawn);
+    /**
+     * Since 1.14. Writes the online player's data file from its live state now (Paper's
+     * `Player.saveData`, `PlayerDataStorage.save`): position, rotation, game mode and
+     * what `load_data` reads; statistics and advancements are not part
+     * of it. The write runs in the background; reads of the file after this call, a
+     * `load_data` among them, see it. `status::NOT_FOUND` for a player not in this world.
+     */
+    SoulStatus (*save_live)(SoulContext *ctx, SoulUuid player);
 };
 
 /**

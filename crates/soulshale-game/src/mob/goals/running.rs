@@ -176,7 +176,10 @@ pub(crate) fn start(t: &mut Tick<'_, '_>, g: &mut Goal) {
 pub(super) fn alerts_kind(kind: Kind, other: Kind) -> bool {
     other == kind
         || kind == Kind::Zombie
-            && matches!(other, Kind::Husk | Kind::Drowned | Kind::ZombieVillager)
+            && matches!(
+                other,
+                Kind::Husk | Kind::Frostbite | Kind::Drowned | Kind::ZombieVillager
+            )
 }
 
 /// `stop`.
@@ -409,6 +412,7 @@ fn melee_tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
         kind,
         speed,
         follow_unseen,
+        interval,
         pathed,
         recalc,
         attack_in,
@@ -450,7 +454,7 @@ fn melee_tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
     }
     *attack_in = (*attack_in - 1).max(0);
     if *attack_in <= 0 && within_melee_range(t, target) && has_line_of_sight(t, target) {
-        *attack_in = 20;
+        *attack_in = *interval;
         combat::mob_attack(t, target);
     }
     if !t.exists() {
@@ -458,7 +462,7 @@ fn melee_tick(t: &mut Tick<'_, '_>, g: &mut Goal) {
     }
     if *kind == MeleeKind::Zombie {
         *raise_arm += 1;
-        let up = *raise_arm >= 5 && *attack_in < 10;
+        let up = *raise_arm >= 5 && *attack_in < *interval / 2;
         set_aggressive(t, up);
     }
 }

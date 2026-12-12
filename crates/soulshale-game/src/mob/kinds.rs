@@ -94,6 +94,7 @@ kinds! {
     Sheep "sheep" SHEEP Classic;
     Chicken "chicken" CHICKEN Classic;
     Husk "husk" HUSK Undead;
+    Frostbite "frostbite" FROSTBITE Undead;
     Drowned "drowned" DROWNED Undead;
     ZombieVillager "zombie_villager" ZOMBIE_VILLAGER Undead;
     ZombifiedPiglin "zombified_piglin" ZOMBIFIED_PIGLIN Undead;
@@ -243,6 +244,7 @@ impl Kind {
             self,
             Kind::Zombie
                 | Kind::Husk
+                | Kind::Frostbite
                 | Kind::Drowned
                 | Kind::ZombieVillager
                 | Kind::ZombifiedPiglin
@@ -882,8 +884,8 @@ pub fn after_tick(t: &mut Tick<'_, '_>) {
         }
     }
     if t.mob_ref().kind == Kind::Zombie {
-        // `Zombie.tick`: the drowning conversion into a drowned.
-        fam::undead::zombies::drowning_tick(t);
+        // `Zombie.tick`: the drowning and freezing conversions.
+        fam::undead::zombies::conversion_tick(t);
     }
 }
 
