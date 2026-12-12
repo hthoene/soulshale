@@ -74,10 +74,23 @@ impl Default for StoreSettings {
 
 // --- IO threads --------------------------------------------------------------------------
 
-/// The disk IO thread group, shared by every dimension. Cheap to clone.
+/// The disk IO thread group, shared by every dimension. Cheap to clone; the threads end
+/// after the queued jobs once the last handle is dropped (or at [`IoPool::shutdown`]).
 #[derive(Clone)]
 pub struct IoPool {
     inner: Arc<PoolInner>,
+    _handles: Arc<Handles>,
+}
+
+/// Shared by the [`IoPool`] handles only (the threads hold [`PoolInner`]): its drop stops
+/// the threads without waiting for them.
+struct Handles(Arc<PoolInner>);
+
+impl Drop for Handles {
+    fn drop(&mut self) {
+        lock(&self.0.queue).stop = true;
+        self.0.wake.notify_all();
+    }
 }
 
 impl std::fmt::Debug for IoPool {
@@ -161,7 +174,10 @@ impl IoPool {
                 .spawn(move || worker_loop(&worker))?;
             lock(&inner.threads).push(handle);
         }
-        Ok(IoPool { inner })
+        Ok(IoPool {
+            _handles: Arc::new(Handles(Arc::clone(&inner))),
+            inner,
+        })
     }
 
     fn push(&self, priority: Priority, work: Work) {

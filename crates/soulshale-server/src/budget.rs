@@ -872,8 +872,14 @@ pub(crate) fn hook_storage_threads(
     let Some(release) = budget.thread_release() else {
         return;
     };
-    let hook = Arc::clone(budget);
-    io.set_idle_hook(Box::new(move || hook.release_thread_memory()));
+    // Weak: the budget keeps the pool's idle waker (a pool handle), so a strong reference
+    // from the pool's hook would keep the pool, its threads and the budget alive for good.
+    let hook = Arc::downgrade(budget);
+    io.set_idle_hook(Box::new(move || {
+        if let Some(budget) = hook.upgrade() {
+            budget.release_thread_memory();
+        }
+    }));
     let wake = io.clone();
     budget.add_idle_waker(Box::new(move || wake.wake_idle()));
     let writer = writer.clone();
