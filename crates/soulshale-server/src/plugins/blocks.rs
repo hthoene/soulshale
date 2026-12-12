@@ -29,12 +29,15 @@ pub(super) fn plugin_state(state: u32) -> Option<soulshale_data::block::BlockSta
     state.is_valid().then_some(state)
 }
 
-/// The `setBlock` flags of a plugin's block change.
+/// The `setBlock` flags of a plugin's block change. Without physics they are Paper API
+/// semantics of `Block.setType(type, false)`: clients see the change, but neither the
+/// neighbours (no neighbour or shape updates, so no observers) nor the new block itself
+/// (no `onPlace`) react to it.
 pub(super) fn set_flags(mode: SetMode) -> u32 {
     use soulshale_game::level::update;
     match mode {
         SetMode::Update => update::ALL,
-        SetMode::NoPhysics => update::CLIENTS | update::KNOWN_SHAPE,
+        SetMode::NoPhysics => update::CLIENTS | update::KNOWN_SHAPE | update::SKIP_ON_PLACE,
     }
 }
 
@@ -774,6 +777,38 @@ mod tests {
             max: [15, max + 16, 15],
         };
         assert!(!section_box(&level, &above, &mut out));
+    }
+
+    /// `set` without physics leaves the new block's `onPlace` out: a sponge beside water stays
+    /// dry and TNT beside a redstone block stays unprimed, while `UPDATE` runs both.
+    #[test]
+    fn no_physics_skips_on_place() {
+        use soulshale_data::block::BlockId;
+        let mut level = crate::plugins::chunk_batch::tests::flat_level();
+        let block = |name: &str| BlockId::by_name(name).expect("block").default_state();
+        let (sponge, tnt) = (block("minecraft:sponge"), block("minecraft:tnt"));
+        let mut place = |x: i32, mode: u32, beside: &str, new| {
+            let (at, next) = (
+                soulshale_base::BlockPos::new(x, -59, 8),
+                soulshale_base::BlockPos::new(x + 1, -59, 8),
+            );
+            level.set_block(next, block(beside), set_flags(SetMode::NoPhysics));
+            assert!(level.set_block(at, new, mode_flags(mode).expect("mode")));
+            (level.block(at), level.block(next))
+        };
+        let water = block("minecraft:water");
+        let redstone = block("minecraft:redstone_block");
+        let quiet = set_mode::NO_PHYSICS;
+        assert_eq!(place(2, quiet, "minecraft:water", sponge), (sponge, water));
+        assert_eq!(
+            place(6, quiet, "minecraft:redstone_block", tnt),
+            (tnt, redstone)
+        );
+        let (soaked, drained) = place(10, set_mode::UPDATE, "minecraft:water", sponge);
+        assert_eq!(soaked, block("minecraft:wet_sponge"));
+        assert_ne!(drained.block(), water.block());
+        let (primed, _) = place(14, set_mode::UPDATE, "minecraft:redstone_block", tnt);
+        assert_ne!(primed, tnt);
     }
 
     /// `set` replacing a filled chest: with [`set_mode::SKIP_BLOCK_ENTITY_DROPS`] the contents
