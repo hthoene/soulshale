@@ -264,12 +264,17 @@ impl WorldGen {
 
     /// Takes the seeds of the plugin dimensions (not `minecraft:`) that saved world settings of
     /// their own in their dimension folder of `level_dir`: a world a plugin created there (a
-    /// data pack dimension of the same key loads it at the next start) keeps its seed.
+    /// data pack dimension of the same key loads it at the next start) keeps its seed. A folder
+    /// such a world was saved in before is moved there first
+    /// ([`crate::worlds::adopt_old_plugin_world`]).
     fn with_own_seeds(mut self, level_dir: &Path) -> Result<Self, StartError> {
         for stem in &mut self.stems {
             if crate::worlds::plugin_key_dir(level_dir, &stem.id).is_none() {
                 continue;
             }
+            let server_dir = level_dir.parent().unwrap_or(Path::new(""));
+            crate::worlds::adopt_old_plugin_world(server_dir, level_dir, &stem.id)
+                .map_err(StartError::Io)?;
             let dir = soulshale_storage::dimension_dir(level_dir, &stem.id);
             let data = soulshale_storage::read_saved_data(&dir, WORLD_GEN_SETTINGS)
                 .map_err(|e| StartError::io(&dir, &e))?;

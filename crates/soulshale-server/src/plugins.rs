@@ -307,6 +307,11 @@ impl Services {
         if let Some(world) = global.dimensions.world(&key) {
             return Ok(u32::from(world.0));
         }
+        crate::worlds::adopt_old_plugin_world(&self.dir, &self.dir.join(&self.level_name), &key)
+            .map_err(|e| {
+                log::warn!("Cannot load the world {}: {e}", spec.name);
+                status::INVALID_ARGUMENT
+            })?;
         let folder = crate::worlds::world_folder(&self.dir, &self.level_name, &spec.name, &key);
         let saved =
             crate::worlds::saved_world(&folder.path, &key, spec.environment).map_err(|e| {
