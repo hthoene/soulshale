@@ -406,15 +406,15 @@ fn arrive(ents: &mut Entities, env: &mut Env<'_>, player: EntityId, pos: Vec3, t
 /// After the owner's teleport to a pearl (in the pearl's world or brought over from another
 /// one): `resetFallDistance`, `resetCurrentImpulseContext`, then 5 ender pearl damage.
 pub fn land(ents: &mut Entities, env: &mut Env<'_>, player: EntityId) {
-    let Some((mut entity, data)) = ents.player_entity_mut(player) else {
-        return;
-    };
-    // `ServerPlayer.resetFallDistance`: `FALL_FROM_HEIGHT` and the start of the fall.
-    crate::advancements::tracking::reset_fall_distance(data);
-    data.survival.impulse_impact = None;
-    data.survival.impulse_grace = 0;
     let source = DamageSource::of(env.types.named("minecraft:ender_pearl"));
-    crate::survival::player::hurt(&mut entity, data, env, source, 5.0);
+    // The plugins' events of the hurt see the player in the world.
+    crate::survival::player::lend_player(None, ents, env, &mut None, player, |e, data, env| {
+        // `ServerPlayer.resetFallDistance`: `FALL_FROM_HEIGHT` and the start of the fall.
+        crate::advancements::tracking::reset_fall_distance(data);
+        data.survival.impulse_impact = None;
+        data.survival.impulse_grace = 0;
+        crate::survival::player::hurt(e, data, env, source, 5.0);
+    });
 }
 
 /// `playSound(PLAYER_TELEPORT)` at the landing.

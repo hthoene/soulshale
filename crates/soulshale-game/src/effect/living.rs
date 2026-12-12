@@ -61,9 +61,10 @@ pub struct PlayerHost<'a, 'b, 'c> {
     pub entity: &'a mut EntityMut<'b>,
     pub player: &'a mut PlayerData,
     pub env: &'a mut Env<'c>,
-    /// The players of the world by UUID, for the pvp rule of player-caused damage; `None`
-    /// where effects hurt without a causing entity (ticking effects).
-    pub players: Option<&'a soulshale_base::hash::FxHashMap<u128, EntityId>>,
+    /// The players among the entities that may cause the damage, with their UUIDs, for the
+    /// pvp rule of player-caused damage; empty where effects hurt without a causing entity
+    /// (ticking effects).
+    pub players: &'a [(EntityId, u128)],
     /// The names of the entities that may cause the damage, resolved before the host took the
     /// player out of the entities (death messages).
     pub names: &'a [(EntityId, AttackerName)],
@@ -88,29 +89,27 @@ impl EffectHost for PlayerHost<'_, '_, '_> {
             .wants(soulshale_abi::events::event::ENTITY_POTION_EFFECT)
     }
     fn effect_tick(&mut self, effect: MobEffect, amplifier: i32) -> bool {
+        use crate::gameplay_actions::{action, effect_tick, wants};
+        if !wants(self.env.hooks, action::EFFECT_TICK) {
+            return true;
+        }
         let uuid = self.entity.as_ref().uuid();
-        crate::gameplay_actions::effect_tick(
-            self.env.hooks,
-            self.env.hook_world,
-            uuid,
-            "minecraft:player",
-            effect,
-            amplifier,
-        )
+        player::event_world(self.env, self.entity, self.player, |hooks, world| {
+            effect_tick(hooks, world, uuid, "minecraft:player", effect, amplifier)
+        })
     }
     fn effect_change(
         &mut self,
         change: active::EffectChange<'_>,
         _source: Option<EntityId>,
     ) -> active::EffectVerdict {
+        if !self.wants_effect_changes() {
+            return active::EffectVerdict::Go { replace: true };
+        }
         let uuid = self.entity.as_ref().uuid();
-        crate::gameplay_actions::effect_change(
-            self.env.hooks,
-            self.env.hook_world,
-            uuid,
-            "minecraft:player",
-            change,
-        )
+        player::event_world(self.env, self.entity, self.player, |hooks, world| {
+            crate::gameplay_actions::effect_change(hooks, world, uuid, "minecraft:player", change)
+        })
     }
     fn health(&self) -> f32 {
         self.player.survival.health
@@ -131,24 +130,23 @@ impl EffectHost for PlayerHost<'_, '_, '_> {
         // `resolvePlayerResponsibleForDamage`: a causing player.
         source.responsible_player = source
             .cause
-            .filter(|c| self.players.is_some_and(|ps| ps.values().any(|p| p == c)));
+            .filter(|c| self.players.iter().any(|(p, _)| p == c));
         // `ServerPlayer.hurtServer`: `canHarmPlayer` of a causing player (the pvp rule).
         if !self.env.rules.bool(crate::survival::rules::Rule::PVP)
-            && let (Some(cause), Some(players)) = (source.cause, self.players)
-            && players.values().any(|&p| p == cause)
+            && let Some(cause) = source.cause
+            && self.players.iter().any(|&(p, _)| p == cause)
         {
             return false;
         }
         // The plugins' damage and death events see a causing or direct player (the UUIDs of other
         // entities are not at hand here).
-        let attackers = match self.players {
-            Some(players) if player::wants_attackers(self.env.hooks) => {
-                let uuid_of = |id: Option<EntityId>| {
-                    id.and_then(|id| players.iter().find(|(_, p)| **p == id).map(|(u, _)| *u))
-                };
-                (uuid_of(source.cause), uuid_of(source.direct))
-            }
-            _ => (None, None),
+        let attackers = if player::wants_attackers(self.env.hooks) {
+            let uuid_of = |id: Option<EntityId>| {
+                id.and_then(|id| self.players.iter().find(|(p, _)| *p == id).map(|(_, u)| *u))
+            };
+            (uuid_of(source.cause), uuid_of(source.direct))
+        } else {
+            (None, None)
         };
         let own = self.entity.as_ref().id();
         let name = |id: Option<EntityId>| {
@@ -208,13 +206,15 @@ impl EffectHost for PlayerHost<'_, '_, '_> {
     fn eat(&mut self, food: i32, saturation: f32) {
         // Bukkit's `FoodLevelChangeEvent` of the Saturation effect.
         let old = self.player.survival.food.food_level;
-        let Some(level) = crate::hook_events::food_level(
-            self.env.hooks,
-            self.env.hook_world,
-            self.entity.as_ref().uuid(),
-            old.saturating_add(food),
-            None,
-        ) else {
+        let level = if crate::hook_events::wants_food(self.env.hooks) {
+            let uuid = self.entity.as_ref().uuid();
+            player::event_world(self.env, self.entity, self.player, |hooks, world| {
+                crate::hook_events::food_level(hooks, world, uuid, old.saturating_add(food), None)
+            })
+        } else {
+            Some(old.saturating_add(food))
+        };
+        let Some(level) = level else {
             return;
         };
         self.player
@@ -404,7 +404,7 @@ pub fn tick_player(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mu
             entity,
             player,
             env,
-            players: None,
+            players: &[],
             names: &[],
         };
         active::tick(&mut host);
@@ -1134,50 +1134,57 @@ pub fn with_host_from<R>(
         sync_mob(ents, env.out, target);
         return Some(r);
     }
-    let mut names = Vec::new();
+    let (mut names, mut players) = (Vec::new(), Vec::new());
     if let HurtKind::IndirectMagic { direct, owner } = source {
         for id in [direct, owner].into_iter().flatten() {
             if let Some(n) = crate::mob::combat::attacker_name(ents, env, id) {
                 names.push((id, n));
             }
+            if ents.player(id).is_some()
+                && let Some(e) = ents.store.get(id)
+            {
+                players.push((id, e.uuid()));
+            }
         }
     }
-    let crate::entities::SplitWorld {
-        store,
-        part,
-        players_by_uuid,
-        ..
-    } = ents.split_world(target)?;
-    let mut entity = store.get_mut(target)?;
-    let row = entity.as_ref().kind_row();
-    let data = part.players.get_mut(row)?;
-    let r = {
-        let mut host = PlayerHost {
-            entity: &mut entity,
-            player: data,
-            env,
-            players: Some(players_by_uuid),
-            names: &names,
-        };
-        f(&mut host)
-    };
-    // `onEffectAdded` and its kin send the player's effect packets at once.
-    let pos = entity.as_ref().pos();
-    let network_id = entity.as_ref().network_id().0;
-    for sound in send_player_events(network_id, pos, data) {
-        let seed = crate::survival::sound_seed();
-        play_sound(
-            env.out,
-            None,
-            pos,
-            &sound,
-            SoundSource::Players,
-            1.0,
-            1.0,
-            seed,
-        );
-    }
-    Some(r)
+    // The plugins' effect and damage events see the player in the world.
+    let spares = &mut cx.lend_spares;
+    player::lend_player(
+        Some(level),
+        ents,
+        env,
+        spares,
+        target,
+        |entity, data, env| {
+            let r = {
+                let mut host = PlayerHost {
+                    entity: &mut *entity,
+                    player: &mut *data,
+                    env: &mut *env,
+                    players: &players,
+                    names: &names,
+                };
+                f(&mut host)
+            };
+            // `onEffectAdded` and its kin send the player's effect packets at once.
+            let pos = entity.as_ref().pos();
+            let network_id = entity.as_ref().network_id().0;
+            for sound in send_player_events(network_id, pos, data) {
+                let seed = crate::survival::sound_seed();
+                play_sound(
+                    env.out,
+                    None,
+                    pos,
+                    &sound,
+                    SoundSource::Players,
+                    1.0,
+                    1.0,
+                    seed,
+                );
+            }
+            r
+        },
+    )
 }
 
 /// `PotionContents.applyToLivingEntity` on any living entity (the potion was drunk).

@@ -692,23 +692,23 @@ fn emit(ents: &mut Entities, env: &mut Env<'_>, player: EntityId, c: &Consumable
     );
 }
 
-/// Runs `f` with the player as an effect host.
+/// Runs `f` with the player as an effect host, its world lent to the plugins' events.
 fn with_host(
     ents: &mut Entities,
     env: &mut Env<'_>,
     player: EntityId,
     f: impl FnOnce(&mut crate::effect::living::PlayerHost<'_, '_, '_>),
 ) {
-    if let Some((mut entity, data)) = ents.player_entity_mut(player) {
+    crate::survival::player::lend_player(None, ents, env, &mut None, player, |e, data, env| {
         let mut host = crate::effect::living::PlayerHost {
-            entity: &mut entity,
+            entity: e,
             player: data,
-            env: &mut *env,
-            players: None,
+            env,
+            players: &[],
             names: &[],
         };
         f(&mut host);
-    }
+    });
 }
 
 /// `Consumable.onConsume` of the `stack` a player holds in `hand`, then

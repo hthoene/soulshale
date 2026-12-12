@@ -39,7 +39,8 @@ impl Default for LendSpares {
 /// vehicle, passengers and position, the killer). Without such a plugin nothing moves.
 #[derive(Debug)]
 pub struct PlayerLend<'a> {
-    level: &'a crate::level::Level,
+    /// The level of the entities (blocks); `None`: plugins read only the entities.
+    level: Option<&'a crate::level::Level>,
     entities: &'a mut crate::entities::Entities,
     /// The places of the store and data that are out; `None` when nothing is lent.
     spares: &'a mut Option<LendSpares>,
@@ -48,27 +49,16 @@ pub struct PlayerLend<'a> {
 }
 
 impl<'a> PlayerLend<'a> {
-    /// The world of `level` with its entities lent out to `entities`. `spares` are kept
-    /// from tick to tick while `hooks` listen to the player's damage events (made here when
-    /// missing), else dropped.
+    /// The world of `level` (`None`: only the entities) with its entities lent out to
+    /// `entities`. `spares` are kept from call to call while `hooks` listen to one of the
+    /// player's [`lends`] events (made here when missing), else dropped.
     pub fn new(
-        level: &'a crate::level::Level,
+        level: Option<&'a crate::level::Level>,
         entities: &'a mut crate::entities::Entities,
         hooks: &dyn crate::hooks::GameHooks,
         spares: &'a mut Option<LendSpares>,
     ) -> Self {
-        let lending = [
-            event::ENTITY_DAMAGE,
-            event::ENTITY_RESURRECT,
-            event::PLAYER_DEATH,
-            event::ENTITY_DROPS,
-            event::ENTITY_REGAIN_HEALTH,
-            event::ENTITY_EXHAUSTION,
-            event::PLAYER_LEVEL_CHANGE,
-        ]
-        .into_iter()
-        .any(|kind| hooks.wants(kind));
-        if !lending {
+        if !lends(hooks) {
             *spares = None;
         } else if spares.is_none() {
             *spares = Some(LendSpares::new());
@@ -85,6 +75,65 @@ impl<'a> PlayerLend<'a> {
     pub fn entities(&mut self) -> &mut crate::entities::Entities {
         self.entities
     }
+}
+
+/// The event kinds a player fires while its entity store and data are out ([`PlayerLend`]):
+/// its hurt, death and drops, knockback and velocity, the durability of its armour and
+/// shield, its effects, food, burning, experience and pose. Every site of these events goes
+/// through [`event_world`]; while a plugin listens to one of them the players' entity stores
+/// and data go out and come back for each such event.
+fn lent_kinds() -> impl Iterator<Item = u32> {
+    use crate::gameplay_actions::{action, kind_of};
+    [
+        event::ENTITY_DAMAGE,
+        event::ENTITY_RESURRECT,
+        event::PLAYER_DEATH,
+        event::ENTITY_DROPS,
+        event::ENTITY_REGAIN_HEALTH,
+        event::ENTITY_EXHAUSTION,
+        event::PLAYER_LEVEL_CHANGE,
+        event::ITEM_DAMAGE,
+        event::ITEM_BREAK,
+        event::ENTITY_POTION_EFFECT,
+        event::PLAYER_FOOD_LEVEL_CHANGE,
+        event::ENTITY_COMBUST,
+    ]
+    .into_iter()
+    .chain(
+        [
+            action::KNOCKBACK,
+            action::PLAYER_VELOCITY,
+            action::EFFECT_TICK,
+            action::POSE_CHANGE,
+        ]
+        .map(kind_of),
+    )
+}
+
+/// Whether `hooks` listen to an event of a player that [`PlayerLend`] lends the world to
+/// ([`lent_kinds`]).
+pub fn lends(hooks: &dyn crate::hooks::GameHooks) -> bool {
+    lent_kinds().any(|kind| hooks.wants(kind))
+}
+
+/// Runs `f` on the player `id` of `entities` with the world lent to the player's events as
+/// in the players' own ticks ([`PlayerLend`], [`with_player`]): for a hurt or an effect from
+/// outside its tick (a mob's or another player's hit, a command), so the plugins' events of
+/// it read the player in the world. `level` holds the blocks (`None`: the level of
+/// [`Env::hook_world`], if any); `spares` are the caller's to keep between calls (`&mut None`
+/// where hurts are rare). `None` when the player is gone.
+pub fn lend_player<R>(
+    level: Option<&crate::level::Level>,
+    entities: &mut crate::entities::Entities,
+    env: &mut Env<'_>,
+    spares: &mut Option<LendSpares>,
+    id: EntityId,
+    f: impl FnOnce(&mut EntityMut<'_>, &mut PlayerData, &mut Env<'_>) -> R,
+) -> Option<R> {
+    let level = level.or(env.hook_world.level);
+    let mut lend = PlayerLend::new(level, entities, env.hooks, spares);
+    let mut env = env.with_lend(&mut lend);
+    with_player(&mut env, id, f)
 }
 
 /// Runs `f` on the player `id` of the world lent to `env` ([`Env::lend`]; `None` without one
@@ -150,10 +199,10 @@ pub(super) fn lend_world<R>(
     if let Some(slot) = lend.entities.player_in_mut(row) {
         std::mem::swap(slot, player);
     }
-    let r = f(Some(crate::hooks::HookWorld::split(
-        lend.level,
-        lend.entities,
-    )));
+    let r = f(Some(match lend.level {
+        Some(level) => crate::hooks::HookWorld::split(level, lend.entities),
+        None => crate::hooks::HookWorld::entities(lend.entities),
+    }));
     if let Some(slot) = lend.entities.player_in_mut(row) {
         std::mem::swap(slot, player);
     }
@@ -164,7 +213,7 @@ pub(super) fn lend_world<R>(
 /// Runs `f` with the hooks and what plugins may read during an event of the ticking player:
 /// the whole world with the player while it is lent ([`lend_world`]), else
 /// [`Env::hook_world`].
-pub(super) fn event_world<R>(
+pub fn event_world<R>(
     env: &mut Env<'_>,
     entity: &mut EntityMut<'_>,
     player: &mut PlayerData,
@@ -217,6 +266,62 @@ pub(super) fn exhaust_now(
     }
 }
 
+/// [`crate::durability::change`] of `stack`, an item of a ticking or hurt player, with
+/// Bukkit's `PlayerItemDamageEvent` (the world lent with it, [`event_world`]): the durability
+/// to lose. `stack` is a copy while a plugin listens, so the player's own data can go back.
+pub(super) fn item_damage(
+    entity: &mut EntityMut<'_>,
+    player: &mut PlayerData,
+    env: &mut Env<'_>,
+    stack: &crate::item::ItemStack,
+    amount: i32,
+    infinite: bool,
+) -> i32 {
+    let n = crate::durability::change(stack, amount, infinite, env.random);
+    if !env.hooks.wants(event::ITEM_DAMAGE)
+        || !crate::durability::fires_damage_event(stack, amount, infinite)
+    {
+        return n;
+    }
+    let uuid = entity.as_ref().uuid();
+    event_world(env, entity, player, |hooks, world| {
+        let owner = crate::gameplay_events::ItemOwner::player(hooks, world, uuid);
+        crate::gameplay_events::item_damage(Some(owner), stack, n, amount)
+    })
+}
+
+/// Sets the damage of the item in slot `index` of a ticking or hurt player to `damage`
+/// ([`crate::advancements::view::apply_damage`]), then Bukkit's `PlayerItemBreakEvent` of the
+/// stack as it was when it broke (the world lent with it, [`event_world`]). Returns whether it
+/// broke.
+pub(super) fn apply_item_damage(
+    entity: &mut EntityMut<'_>,
+    player: &mut PlayerData,
+    env: &mut Env<'_>,
+    index: usize,
+    damage: i32,
+) -> bool {
+    let listen = env.hooks.wants(event::ITEM_BREAK);
+    let Some(stack) = player.inventory.get_mut(index) else {
+        return false;
+    };
+    let before = listen.then(|| stack.clone());
+    let broke = crate::advancements::view::apply_damage(
+        Some(&mut player.advancements),
+        Some(&mut player.stats),
+        stack,
+        damage,
+    );
+    if broke && let Some(before) = before {
+        let uuid = entity.as_ref().uuid();
+        event_world(env, entity, player, |hooks, world| {
+            let owner = crate::gameplay_events::ItemOwner::player(hooks, world, uuid);
+            crate::gameplay_events::item_break(owner, &before);
+        });
+    }
+    broke
+}
+
 /// Bukkit's `PlayerStatisticIncrementEvent` of a ticking player's increases so far, at once.
 pub(super) fn fire_stats(entity: &EntityMut<'_>, player: &mut PlayerData, env: &Env<'_>) {
     if env.hooks.wants(event::PLAYER_STATISTIC) {
@@ -264,3 +369,6 @@ pub fn forget_last_hurt_by_mob(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

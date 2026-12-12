@@ -551,9 +551,10 @@ pub(crate) fn passenger_fall(
     multiplier: f32,
     kind: DamageKind,
 ) {
-    if let Some((mut entity, data)) = ents.player_entity_mut(player) {
-        cause_fall_damage(&mut entity, data, env, fall_distance, multiplier, kind);
-    }
+    // The plugins' events of the hurt see the player in the world.
+    super::lend_player(None, ents, env, &mut None, player, |entity, data, env| {
+        cause_fall_damage(entity, data, env, fall_distance, multiplier, kind);
+    });
 }
 
 /// `Player.causeFallDamage` → `LivingEntity.causeFallDamage`.

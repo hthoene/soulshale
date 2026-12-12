@@ -601,7 +601,7 @@ impl WorldSurvival {
             let names = |name: &str, uuid| crate::scoreboard::display_name(global, name, uuid);
             let teams = |holder: &str| crate::scoreboard::entity_team(global, holder);
             let mut spares = self.lend_spares.take();
-            let mut lend = player::PlayerLend::new(world, &mut ents, &hooks, &mut spares);
+            let mut lend = player::PlayerLend::new(Some(world), &mut ents, &hooks, &mut spares);
             {
                 let mut env = self.env(
                     &mut random,
@@ -765,7 +765,7 @@ impl WorldSurvival {
             );
             // The plugins' damage and death events of a ticking player see the world.
             let mut spares = self.lend_spares.take();
-            let mut lend = player::PlayerLend::new(world, entities, &hooks, &mut spares);
+            let mut lend = player::PlayerLend::new(Some(world), entities, &hooks, &mut spares);
             {
                 let mut env = self.env(
                     &mut random,
@@ -1149,18 +1149,18 @@ impl WorldSurvival {
             return false;
         };
         let mut hurt = hurt(uuid);
-        let done = loop {
-            let Some((mut entity, data)) = entities.player_entity_mut(id) else {
-                return false;
-            };
-            if let Some(done) = hurt.step(&mut entity, data, &mut env, None) {
-                break done;
+        // The plugins' events of the hurt see the entities with the player in them.
+        let done = player::lend_player(None, entities, &mut env, &mut None, id, |e, data, env| {
+            loop {
+                if let Some(done) = hurt.step(e, data, env, None) {
+                    break done;
+                }
+                let (hooks, types) = (env.hooks, env.types);
+                player::event_world(env, e, data, |_, world| hurt.ask(hooks, types, world));
             }
-            hurt.ask(
-                env.hooks,
-                env.types,
-                soulshale_game::hooks::HookWorld::entities(entities),
-            );
+        });
+        let Some(done) = done else {
+            return false;
         };
         deliver_simple(&out, entities, None, &global.network_ids, random, global);
         collect_game_events(&out, events);
@@ -1186,14 +1186,12 @@ fn tick_end(
     let before = entity.as_ref().pose();
     let result = player::do_tick_end(entity, data, env, result);
     let pose = entity.as_ref().pose();
-    if pose != before {
+    let action = soulshale_game::gameplay_actions::action::POSE_CHANGE;
+    if pose != before && soulshale_game::gameplay_actions::wants(env.hooks, action) {
         let uuid = entity.as_ref().uuid();
-        soulshale_game::gameplay_actions::player_pose_changed(
-            env.hooks,
-            env.hook_world,
-            uuid,
-            pose,
-        );
+        player::event_world(env, entity, data, |hooks, world| {
+            soulshale_game::gameplay_actions::player_pose_changed(hooks, world, uuid, pose);
+        });
     }
     result
 }
