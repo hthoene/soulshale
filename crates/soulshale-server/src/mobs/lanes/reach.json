@@ -15,6 +15,16 @@
     "minecraft:wind_charge": 24,
     "minecraft:breeze_wind_charge": 24
   },
+  "poi": {
+    "minecraft:villager": 160,
+    "minecraft:iron_golem": 160,
+    "minecraft:zombie": 144,
+    "minecraft:husk": 144,
+    "minecraft:zombie_villager": 144,
+    "minecraft:drowned": 144,
+    "minecraft:fox": 144,
+    "minecraft:bee": 48
+  },
   "main": [
     "minecraft:player",
     "minecraft:ender_dragon",
@@ -23,13 +33,8 @@
     "minecraft:wither",
     "minecraft:wither_skull",
     "minecraft:lightning_bolt",
-    "minecraft:villager",
-    "minecraft:wandering_trader",
     "minecraft:trader_llama",
-    "minecraft:bee",
     "minecraft:warden",
-    "minecraft:allay",
-    "minecraft:piglin",
     "minecraft:piglin_brute",
     "minecraft:pillager",
     "minecraft:vindicator",

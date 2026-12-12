@@ -11,15 +11,17 @@
 //! - *copied* (read-only in the lanes): the settings, the times, the players by UUID, the
 //!   plugin hooks, the players of other worlds, and what every runner may read of the players
 //!   ([`PlayerFact`]); a lane holds no player data (a lookup of it is an escape);
-//! - *split*: the store and the kind partitions of the lane's cells;
+//! - *split*: the store and the kind partitions of the lane's cells, and the POI of their
+//!   chunks (`crate::poi::PoiManager::begin_lanes`);
 //! - *logged in walk order*: the kind row orders, and the output lists (destroyed entities,
 //!   effect flags, equipment updates, spawned projectiles, gone NPCs), each with the unit that
 //!   made each entry ([`soulshale_base::order::Runs`]);
 //! - *united at the end*: the network id index (unique keys, never iterated) and the
 //!   waypoint sets (read sorted);
-//! - *the main lane's only*: riding, leashes, NPCs, plugin goals, the POI, raids and the
-//!   departed players. A lane holds none of them; the planner keeps every entity linked
-//!   through them in the main lane ([`Entities::linked_entities`]).
+//! - *the main lane's only*: riding, leashes, NPCs, plugin goals, raids and the departed
+//!   players. A lane holds none of them; the planner keeps every entity linked through them
+//!   ([`Entities::linked_entities`]) and every cell near a raid in the main lane. A lane's
+//!   raids know where the world's are, so that a lookup that should find one escapes.
 
 use std::sync::Arc;
 
@@ -91,6 +93,7 @@ impl Entities {
     pub fn begin_lanes(&mut self, lanes: &[Vec<(i32, i32)>]) -> Option<Vec<Entities>> {
         self.kind_orders.as_ref()?;
         let stores = self.store.begin_lanes(lanes)?;
+        let pois = self.poi.begin_lanes(lanes);
         self.sync_parts();
         let players: Arc<FxHashMap<EntityId, PlayerFact>> = Arc::new(
             self.all_players()
@@ -106,7 +109,8 @@ impl Entities {
         };
         let lanes = stores
             .into_iter()
-            .map(|store| self.lend_lane(store, &players))
+            .zip(pois)
+            .map(|(store, poi)| self.lend_lane(store, poi, &players))
             .collect();
         self.round = Some(Box::new(KindRound {
             before,
@@ -120,6 +124,7 @@ impl Entities {
     fn lend_lane(
         &mut self,
         store: soulshale_world::entity::EntityStore,
+        poi: crate::poi::PoiManager,
         players: &Arc<FxHashMap<EntityId, PlayerFact>>,
     ) -> Entities {
         let world_parts = store.lane_world_parts().to_vec();
@@ -147,7 +152,7 @@ impl Entities {
             players_by_uuid,
             departed: _,
             poi: _,
-            raids: _,
+            raids,
             equipment_updates: _,
             projectile_spawned: _,
             hooks,
@@ -167,6 +172,8 @@ impl Entities {
             store,
             parts,
             players_by_uuid: players_by_uuid.clone(),
+            poi,
+            raids: raids.lend(),
             hooks: hooks.clone(),
             elsewhere: elsewhere.clone(),
             round: Some(Box::new(KindRound {
@@ -212,14 +219,17 @@ impl Entities {
         let mut outputs = Vec::with_capacity(lanes.len() + 1);
         let own = self.take_outputs();
         let mut escapes = 0;
+        let mut pois = Vec::with_capacity(lanes.len());
         for lane in lanes {
-            let (store, round, out, lane_escapes) = self.take_back(lane);
+            let (store, poi, round, out, lane_escapes) = self.take_back(lane);
             escapes += lane_escapes;
+            pois.push(poi);
             stores.push(store);
             rounds.push(round);
             outputs.push(out);
         }
         escapes += self.store.end_lanes(stores);
+        escapes += self.poi.end_lanes(pois);
         let KindRound {
             world_parts: _,
             kind_ops,
@@ -244,13 +254,14 @@ impl Entities {
         escapes
     }
 
-    /// Puts one lane's partitions back and unites its indexes; returns its store, its round
-    /// and its outputs for the ordered merge, and its escapes.
+    /// Puts one lane's partitions back and unites its indexes; returns its store and POI, its
+    /// round and its outputs for the ordered merge, and its escapes.
     fn take_back(
         &mut self,
         lane: Entities,
     ) -> (
         soulshale_world::entity::EntityStore,
+        crate::poi::PoiManager,
         KindRound,
         Outputs,
         u32,
@@ -272,8 +283,8 @@ impl Entities {
             destroyed,
             players_by_uuid: _,
             departed,
-            poi: _,
-            raids: _,
+            poi,
+            raids,
             equipment_updates,
             projectile_spawned,
             hooks: _,
@@ -298,7 +309,8 @@ impl Entities {
             + u32::from(!departed.is_empty())
             + u32::from(!riding.is_empty())
             + u32::from(!leashes.is_empty())
-            + u32::from(!plugin_goals.is_empty());
+            + u32::from(!plugin_goals.is_empty())
+            + raids.lent_escapes();
         let out = Outputs {
             effect_flags,
             npcs_gone,
@@ -306,7 +318,7 @@ impl Entities {
             equipment_updates,
             projectile_spawned,
         };
-        (store, round, out, strays)
+        (store, poi, round, out, strays)
     }
 
     /// The output lists of the round so far, taken.

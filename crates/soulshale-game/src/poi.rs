@@ -31,6 +31,8 @@ use soulshale_base::{BlockPos, ChunkPos, SectionPos};
 use soulshale_data::block::BlockState;
 use soulshale_nbt::{Compound, List, Tag};
 
+mod lane;
+
 /// Declares the POI types with their name, maximum tickets and valid range.
 macro_rules! poi_types {
     ($($ty:ident $name:literal $tickets:literal $range:literal;)*) => {
@@ -385,6 +387,9 @@ pub struct PoiManager {
     /// Lodestones removed since the server started: a compass far away finds its lodestone
     /// gone while the chunk is not loaded (Vanilla loads the POI section from disk).
     removed_lodestones: FxHashSet<BlockPos>,
+    /// What a runner of a lane round keeps aside ([`PoiManager::begin_lanes`]); `None`
+    /// outside rounds.
+    round: Option<Box<lane::PoiRound>>,
 }
 
 impl PoiManager {
@@ -418,27 +423,23 @@ impl PoiManager {
         }
     }
 
-    /// Whether chunk `chunk` holds a POI in its sections `sections` (section y).
-    pub fn any_in_chunk(&self, chunk: ChunkPos, sections: std::ops::Range<i32>) -> bool {
-        !self.sections.is_empty()
-            && sections.into_iter().any(|y| {
-                self.sections
-                    .get(&SectionPos {
-                        x: chunk.x,
-                        y,
-                        z: chunk.z,
-                    })
-                    .is_some_and(|s| !s.records.is_empty())
-            })
+    /// The chunks with a POI (each once per section holding some).
+    pub fn chunks_with_poi(&self) -> impl Iterator<Item = ChunkPos> + '_ {
+        self.sections
+            .iter()
+            .filter(|(_, s)| !s.records.is_empty())
+            .map(|(pos, _)| pos.chunk())
     }
 
     /// Whether the POI of the chunk are loaded.
     pub fn is_loaded(&self, chunk: ChunkPos) -> bool {
+        self.touch(chunk);
         self.chunks.contains_key(&chunk)
     }
 
     /// `add(pos, type)`: `false` if the chunk is not loaded or the POI is already there.
     pub fn add(&mut self, pos: BlockPos, ty: PoiType) -> bool {
+        self.touch(pos.chunk());
         if !self.is_loaded(pos.chunk()) {
             return false;
         }
@@ -459,6 +460,7 @@ impl PoiManager {
 
     /// `remove(pos)`.
     pub fn remove(&mut self, pos: BlockPos) {
+        self.touch(pos.chunk());
         let section = pos.section();
         let lodestone = self.get_type(pos) == Some(PoiType::Lodestone);
         if let Some(s) = self.sections.get_mut(&section)
@@ -478,6 +480,7 @@ impl PoiManager {
     }
 
     fn record_mut(&mut self, pos: BlockPos) -> Option<&mut PoiRecord> {
+        self.touch(pos.chunk());
         self.sections
             .get_mut(&pos.section())?
             .records
@@ -486,6 +489,7 @@ impl PoiManager {
 
     /// The record at a position.
     pub fn record(&self, pos: BlockPos) -> Option<&PoiRecord> {
+        self.touch(pos.chunk());
         self.sections
             .get(&pos.section())?
             .records
@@ -717,10 +721,9 @@ impl PoiManager {
         let mut best = 7;
         for dz in -6..=6 {
             for dx in -6..=6 {
-                let Some(ys) = self
-                    .centers
-                    .get(&ChunkPos::new(section.x + dx, section.z + dz))
-                else {
+                let column = ChunkPos::new(section.x + dx, section.z + dz);
+                self.touch(column);
+                let Some(ys) = self.centers.get(&column) else {
                     continue;
                 };
                 for &y in ys {
@@ -760,6 +763,7 @@ impl PoiManager {
         stored: Option<Compound>,
         sections: &mut dyn Iterator<Item = (i32, &dyn ChunkSectionBlocks)>,
     ) {
+        self.main_only("loading POI");
         if self.is_loaded(chunk) {
             return;
         }
@@ -838,6 +842,7 @@ impl PoiManager {
     /// The record of a loaded chunk (`SectionStorage.writeChunk`) without `DataVersion`;
     /// `None` without sections. Clears the chunk's dirty mark.
     pub fn save_chunk(&mut self, chunk: ChunkPos) -> Option<Compound> {
+        self.main_only("saving POI");
         self.dirty.remove(&chunk);
         let extra = self.chunks.get(&chunk)?;
         let mut ys: Vec<i32> = self
@@ -883,6 +888,7 @@ impl PoiManager {
 
     /// Forgets a chunk that stopped being live (after [`Self::save_chunk`]).
     pub fn unload_chunk(&mut self, chunk: ChunkPos) {
+        self.main_only("unloading POI");
         if self.chunks.remove(&chunk).is_none() {
             return;
         }

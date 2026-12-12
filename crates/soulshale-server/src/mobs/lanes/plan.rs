@@ -4,11 +4,12 @@
 //! touches; union-find merges those cells into components. The cells at both ends of every
 //! link of a tick ([`LaneLink`]: owners, targets, trading partners, open containers) and of a
 //! mob and every player that might cross one of its despawn ranges ([`super::boundary`]) are
-//! merged too. A component joins the main lane (node [`MAIN`]) when it holds a player, an
-//! entity of a main-only type, one linked through state only the main lane holds (riders,
-//! leashes, NPCs, plugin goals) or to a player of another world, a section with a block whose
-//! reaction reaches beyond it (redstone, portals, TNT) or a POI. Every other component may
-//! become a lane's territory: its cells' entities and chunks.
+//! merged too, and the cells of an entity whose tick reads the POI with the cells holding POI
+//! within its POI reach. A component joins the main lane (node [`MAIN`]) when it holds a
+//! player, an entity of a main-only type, one linked through state only the main lane holds
+//! (riders, leashes, NPCs, plugin goals) or to something of another world, a section with a
+//! block whose reaction reaches beyond it (redstone, portals, TNT) or a cell near a raid.
+//! Every other component may become a lane's territory: its cells' entities, chunks and POI.
 
 use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_base::{ChunkPos, Vec3};
@@ -26,6 +27,10 @@ const MAIN: u32 = 0;
 
 /// The reach beyond which no round runs this tick (a very fast entity would claim too much).
 const MAX_REACH: f64 = 256.0;
+
+/// How far from its center a raid finds the entities it concerns (`Raids.getNearbyRaid` with
+/// `VALID_RAID_RADIUS_SQR`).
+const RAID_RADIUS: f64 = 96.0;
 
 /// One unit of a round: a root of the walk at its tick-order slot (its position).
 #[derive(Clone, Copy, Debug)]
@@ -119,7 +124,24 @@ pub(super) fn cell_at(x: f64, z: f64) -> (i32, i32) {
 pub(super) fn plan(level: &mut Level, settings: MobSettings, min_units: usize) -> Option<Plan> {
     let mut cursor = level.entities.store.tick_cursor();
     let ents = &level.entities;
+    let dimension = level.chunks.info().dimension.as_str();
     let mut cells = Cells::new();
+    let poi_cells: FxHashSet<(i32, i32)> = ents
+        .poi
+        .chunks_with_poi()
+        .map(|c| (c.x >> CELL_SHIFT, c.z >> CELL_SHIFT))
+        .collect();
+    for center in ents.raids.centers() {
+        let (x, z) = (f64::from(center.x), f64::from(center.z));
+        let (x0, z0) = cell_at(x - RAID_RADIUS, z - RAID_RADIUS);
+        let (x1, z1) = cell_at(x + RAID_RADIUS, z + RAID_RADIUS);
+        for cx in x0..=x1 {
+            for cz in z0..=z1 {
+                let node = cells.node((cx, cz));
+                cells.union(node, MAIN);
+            }
+        }
+    }
     for (id, _) in ents.all_players() {
         if let Some(e) = ents.store.get(id) {
             let pos = e.pos();
@@ -155,11 +177,23 @@ pub(super) fn plan(level: &mut Level, settings: MobSettings, min_units: usize) -
                 cells.union(node, other);
             }
         }
+        if let Some(poi) = REACH.poi(kind).filter(|_| !poi_cells.is_empty()) {
+            let (x0, z0) = cell_at(pos.x - poi, pos.z - poi);
+            let (x1, z1) = cell_at(pos.x + poi, pos.z + poi);
+            for x in x0..=x1 {
+                for z in z0..=z1 {
+                    if poi_cells.contains(&(x, z)) {
+                        let other = cells.node((x, z));
+                        cells.union(node, other);
+                    }
+                }
+            }
+        }
         if REACH.is_main(kind) || linked.contains(&id) {
             cells.union(node, MAIN);
         }
         links.clear();
-        ents.lane_links(id, &mut links);
+        ents.lane_links(id, dimension, &mut links);
         for &link in &links {
             if let Some(other) = link_node(ents, &mut cells, link) {
                 cells.union(node, other);
@@ -201,6 +235,7 @@ fn link_node(ents: &Entities, cells: &mut Cells, link: LaneLink) -> Option<u32> 
         LaneLink::Block(pos) => {
             return Some(cells.node(cell_at(f64::from(pos.x), f64::from(pos.z))));
         }
+        LaneLink::Elsewhere => return Some(MAIN),
     };
     ents.store.cell_of(id).map(|cell| cells.node(cell))
 }
@@ -210,10 +245,8 @@ pub(super) fn speed(velocity: Vec3) -> f64 {
     velocity.x.abs() + velocity.y.abs() + velocity.z.abs()
 }
 
-/// Joins the cells with a chunk whose blocks react beyond themselves or with a POI to the
-/// main lane.
+/// Joins the cells with a chunk whose blocks react beyond themselves to the main lane.
 fn main_cells(level: &Level, cells: &mut Cells) {
-    let sections = (level.min_y() >> 4)..((level.max_y() >> 4) + 1);
     let side = 1 << CELL_SHIFT;
     for node in 1..cells.cell.len() {
         let node = u32::try_from(node).unwrap_or(MAIN);
@@ -228,7 +261,6 @@ fn main_cells(level: &Level, cells: &mut Cells) {
                     .chunks
                     .chunk(pos)
                     .is_some_and(|c| c.chunk.maybe_interactive())
-                    || level.entities.poi.any_in_chunk(pos, sections.clone())
             })
         });
         if main {
