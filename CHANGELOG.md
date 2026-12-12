@@ -3,6 +3,42 @@
 The changes of each Soulshale release for players and server owners; the GitHub release of a
 version shows its section.
 
+## 0.1.0-beta.29
+
+### Fixes
+
+- New players joining a busy machine no longer stall the world for many seconds: loading
+  advancements and rebuilding the terrain generator no longer hold a lock the world waits for.
+- Worlds upgraded from an older data version keep their scheduled water and lava ticks, so flowing
+  fluids carry on after an update.
+- Chunks, entities and points of interest upgraded from older versions are saved in the current
+  format once, instead of being converted again on every load; unknown entity data from mods is kept.
+- Cobwebs, sweet berry bushes and powder snow slow players like in Vanilla, so jumps in them no
+  longer cost extra hunger.
+- Landing players get the blocks below them resent like in Vanilla.
+- Equipping armour or gear by command, loot, dispenser or menu plays the equip sound and game event
+  like Vanilla, for players and mobs.
+- Open container menus update in the same tick as in Vanilla when a furnace or hopper changes them;
+  brewing stands show their bottles correctly.
+- Advancement triggers such as waxing copper check the block as it was when the trigger fired.
+- All game modes (Survival, Creative, Adventure, Spectator, Hardcore) are compared with Vanilla.
+
+### Plugins
+
+- Plugin worlds are named like on Paper (for example `worlds_scen`), settings in `bukkit.yml` and
+  `spigot.yml` move to the new name once, and plugin worlds stored in the folder layout used before
+  December 5 are taken over on first use.
+- Player events that fire while a player ticks (statistics, movement states, effects) see the
+  player in its world, so plugins can read position, health and inventory there.
+- When a server hangs, plugins can add a report to the watchdog's log, such as the Java thread dump.
+
+### Performance
+
+- Entity lanes are off by default; they rarely applied in real worlds and cost time on every tick.
+  A `soulshale.toml` that sets `entity-lanes` keeps its value.
+- Large `/fill` commands run faster, and finding chunks that are ready to send costs much less.
+- Servers with 128 MiB size their world generation caches to the memory budget.
+
 ## 0.1.0-beta.28
 
 ### Fixes
