@@ -3,7 +3,9 @@
 //! Runs clippy over the workspace with the workspace lints (Cargo.toml) and fails on any warning
 //! and on any source file longer than [`MAX_FILE_LINES`] lines. A rule that does not fit a place
 //! is switched off there with `#[allow(..., reason = "...")]`. It also holds the unsafe code of
-//! each crate against its recorded count ([`crate::unsafe_count`]).
+//! each crate against its recorded count ([`crate::unsafe_count`]). A test harness binary
+//! (`crates/soulshale-test/src/bin/`) whose `main` ends in an unconditional
+//! `ExitCode::SUCCESS` fails it too: its exit status must come from what ran (#1036).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader};
@@ -36,6 +38,9 @@ const EXEMPT_TARGETS: [&str; 4] = ["test", "bench", "example", "custom-build"];
 const THREAD_RULES: [&str; 2] = ["std::thread::", "tokio::runtime::Builder"];
 const THREAD_EXEMPT_FILES: [&str; 3] = ["xtask/", "tools/", "crates/soulshale-test/"];
 
+/// The test harness binaries: their `main` must not end in an unconditional success.
+const HARNESS_BINS: &str = "crates/soulshale-test/src/bin";
+
 /// Warnings per file and lint, with the rendered messages to show.
 #[derive(Default)]
 struct Found {
@@ -49,15 +54,26 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
     }
     let found = clippy(root)?;
     let lines = file_lines(root)?;
-    match (check(&found, &lines), crate::unsafe_count::check(root)) {
+    let harness = harness_exits(root)?;
+    match (
+        check(&found, &lines, &harness),
+        crate::unsafe_count::check(root),
+    ) {
         (Err(lints), Err(counted)) => Err(format!("{lints}\n{counted}")),
         (lints, counted) => lints.and(counted),
     }
 }
 
 /// Prints every warning and oversized file; any of them fails.
-fn check(found: &Found, lines: &BTreeMap<String, usize>) -> Result<()> {
+fn check(found: &Found, lines: &BTreeMap<String, usize>, harness: &[String]) -> Result<()> {
     let mut failures = 0;
+    for file in harness {
+        failures += 1;
+        eprintln!(
+            "{file}: main ends in an unconditional ExitCode::SUCCESS: a test harness must fail \
+             when a side did not run or its results fail (#1036)"
+        );
+    }
     for (file, lints) in &found.counts {
         for (lint, &count) in lints {
             failures += 1;
@@ -227,4 +243,59 @@ fn file_lines(root: &Path) -> Result<BTreeMap<String, usize>> {
         lines.insert(file, text.lines().count());
     }
     Ok(lines)
+}
+
+/// The harness binaries ([`HARNESS_BINS`]) whose `main` ends in an unconditional success.
+fn harness_exits(root: &Path) -> Result<Vec<String>> {
+    let out = Command::new("git")
+        .current_dir(root)
+        .args(["ls-files", "-z", "--", &format!("{HARNESS_BINS}/*.rs")])
+        .output()
+        .map_err(|e| format!("git ls-files: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("git ls-files: {}", out.status));
+    }
+    Ok(out
+        .stdout
+        .split(|b| *b == 0)
+        .filter(|f| !f.is_empty())
+        .map(|f| String::from_utf8_lossy(f).into_owned())
+        .filter(|file| {
+            std::fs::read_to_string(root.join(file))
+                .is_ok_and(|text| ends_in_unconditional_success(&text))
+        })
+        .collect())
+}
+
+/// Whether the `main` of `text` ends with `ExitCode::SUCCESS` as its tail expression (at the
+/// function's own indentation, so not in a branch).
+fn ends_in_unconditional_success(text: &str) -> bool {
+    let mut in_main = false;
+    let mut last = "";
+    for line in text.lines() {
+        if line.starts_with("fn main(") {
+            in_main = true;
+        } else if in_main && line == "}" {
+            return last.trim_start() == last.strip_prefix("    ").unwrap_or("")
+                && last.trim().ends_with("ExitCode::SUCCESS");
+        } else if in_main && !line.trim().is_empty() && !line.trim_start().starts_with("//") {
+            last = line;
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ends_in_unconditional_success;
+
+    #[test]
+    fn an_unconditional_harness_success_is_found() {
+        let always = "fn main() -> std::process::ExitCode {\n    run();\n    std::process::ExitCode::SUCCESS\n}\n";
+        assert!(ends_in_unconditional_success(always));
+        let gated = "fn main() -> ExitCode {\n    if failed {\n        ExitCode::FAILURE\n    } else {\n        ExitCode::SUCCESS\n    }\n}\n";
+        assert!(!ends_in_unconditional_success(gated));
+        let derived = "fn main() -> ExitCode {\n    ExitCode::from(status)\n}\n";
+        assert!(!ends_in_unconditional_success(derived));
+    }
 }

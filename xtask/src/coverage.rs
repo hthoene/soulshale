@@ -48,7 +48,7 @@ fn record_fuzz(root: &Path, minutes: &str, opt: String) -> Value {
     println!("coverage: parity fuzz for {minutes} minutes");
     if let Err(e) = crate::parity::driver(
         root,
-        &["--minutes", minutes],
+        &["--minutes", minutes, "--report-divergences"],
         Some(("JAVA_TOOL_OPTIONS", opt)),
     ) {
         println!("coverage: the fuzz run failed ({e}); its coverage is kept");
@@ -63,7 +63,15 @@ fn record_generated(root: &Path, generate: &[&str], jobs: usize, out: &Path, opt
     let jobs = jobs.to_string();
     let gen_out = out.join("generated").to_string_lossy().into_owned();
     let mut pass = generate.to_vec();
-    pass.extend(["--shrink-rounds", "0", "--jobs", &jobs, "--out", &gen_out]);
+    pass.extend([
+        "--shrink-rounds",
+        "0",
+        "--jobs",
+        &jobs,
+        "--out",
+        &gen_out,
+        "--report-divergences",
+    ]);
     if let Err(e) = crate::parity::driver(root, &pass, Some(("JAVA_TOOL_OPTIONS", opt))) {
         println!("coverage: the generated run failed ({e}); its coverage is kept");
     }

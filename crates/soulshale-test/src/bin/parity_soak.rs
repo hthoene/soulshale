@@ -3,7 +3,9 @@
 //!
 //! Runs the soak scenarios (`scenarios/soak/*.json`, or those of `--dir`; all or the named
 //! ones) `--jobs` at a time and writes `<out>/<name>.md` per scenario and `<out>/summary.md`.
-//! Exit code 1 if a scenario failed or diverged from Vanilla other than known. `cargo xtask
+//! Exit code 1 if a scenario failed, diverged from Vanilla other than known, or started but was
+//! stopped by `--minutes` before anything was compared (#1036); scenarios the time limit left
+//! out before they started are listed as not started. `cargo xtask
 //! parity worlds` (#244) runs its generated world scenarios with `--dir` and `--title`.
 //!
 //! ```text
@@ -173,11 +175,12 @@ fn main() -> std::process::ExitCode {
     let _ = write!(
         summary,
         "\n**{} same as Vanilla and active, {} inactive (same, but nothing changes in the \
-         region), {} diverging, {} errors or stopped** of {}.\n",
+         region), {} diverging, {} errors or stopped, {} not started (time limit)** of {}.\n",
         count(&|r| r.verdict == Verdict::Same && !r.activity.idle()),
         count(&|r| r.verdict == Verdict::Same && r.activity.idle()),
         count(&|r| matches!(r.verdict, Verdict::Diverges { .. })),
         count(&|r| matches!(r.verdict, Verdict::Error(_) | Verdict::Stopped(_))),
+        count(&|r| r.verdict == Verdict::Skipped),
         reports.len()
     );
     summary.push_str("\nDetails per scenario: `<scenario>.md`.\n");

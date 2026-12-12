@@ -1,0 +1,109 @@
+//! The exit status of a `parity_fuzz` run (#1036): a side that does not run fails it always,
+//! divergences unless `--report-divergences`.
+
+/// What the scenarios of a run did (shrinking not counted), for its summary and exit status.
+#[derive(Debug, Default)]
+pub(super) struct Tally {
+    pub(super) ran: u64,
+    pub(super) same: u64,
+    pub(super) diverged: u64,
+    /// Rejected by Vanilla.
+    pub(super) invalid: u64,
+    pub(super) soulshale_errors: u64,
+    /// Not recorded: the recorder JVM did not start or died.
+    pub(super) recorder_errors: u64,
+}
+
+/// The run's exit status and its reason (see the module docs): `recorder_failures` and
+/// `skipped_inputs` from [`Stats`] (they include the shrinking and resync recordings).
+pub(super) fn verdict(
+    tally: &Tally,
+    recorder_failures: u64,
+    skipped_inputs: u64,
+    report_divergences: bool,
+) -> (u8, String) {
+    let missing = 3;
+    if recorder_failures > 0 {
+        return (
+            missing,
+            format!(
+                "FAILED: the Vanilla recorder could not record {recorder_failures} scenario(s) \
+                 (its JVM did not start or died; the messages above have its last log lines)"
+            ),
+        );
+    }
+    if skipped_inputs > 0 {
+        return (
+            missing,
+            format!(
+                "FAILED: {skipped_inputs} input(s) could not be queued (see the messages above)"
+            ),
+        );
+    }
+    if tally.ran == 0 {
+        return (missing, "FAILED: no scenario ran".to_owned());
+    }
+    if tally.same + tally.diverged == 0 {
+        return (
+            missing,
+            format!(
+                "FAILED: no scenario was compared ({} rejected by Vanilla, {} failed in \
+                 Soulshale)",
+                tally.invalid, tally.soulshale_errors
+            ),
+        );
+    }
+    let findings = tally.diverged + tally.soulshale_errors;
+    match (findings, report_divergences) {
+        (0, _) => (0, "ok: no divergence".to_owned()),
+        (n, true) => (
+            0,
+            format!(
+                "{n} scenario(s) diverge or fail in Soulshale (reported only: --report-divergences)"
+            ),
+        ),
+        (n, false) => (
+            1,
+            format!("FAILED: {n} scenario(s) diverge or fail in Soulshale"),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tally(same: u64, diverged: u64, invalid: u64, soulshale_errors: u64) -> Tally {
+        Tally {
+            ran: same + diverged + invalid + soulshale_errors,
+            same,
+            diverged,
+            invalid,
+            soulshale_errors,
+            recorder_errors: 0,
+        }
+    }
+
+    #[test]
+    fn a_side_that_does_not_run_fails_even_when_only_reporting() {
+        let ok = tally(5, 0, 0, 0);
+        assert_eq!(verdict(&ok, 1, 0, true).0, 3, "recorder failure");
+        assert_eq!(verdict(&ok, 0, 1, true).0, 3, "input not queued");
+        assert_eq!(verdict(&Tally::default(), 0, 0, true).0, 3, "nothing ran");
+        // A broken class path used to give "0 equal, N invalid" and exit 0.
+        assert_eq!(verdict(&tally(0, 0, 7, 0), 0, 0, true).0, 3, "all rejected");
+        assert_eq!(
+            verdict(&tally(0, 0, 0, 7), 0, 0, true).0,
+            3,
+            "Soulshale ran none"
+        );
+    }
+
+    #[test]
+    fn divergences_gate_unless_reported_only() {
+        assert_eq!(verdict(&tally(5, 0, 2, 0), 0, 0, false).0, 0);
+        assert_eq!(verdict(&tally(5, 1, 0, 0), 0, 0, false).0, 1);
+        assert_eq!(verdict(&tally(5, 0, 0, 1), 0, 0, false).0, 1);
+        assert_eq!(verdict(&tally(5, 1, 0, 1), 0, 0, true).0, 0);
+    }
+}

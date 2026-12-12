@@ -215,12 +215,13 @@ jobs:
           path: target/vanilla
           key: vanilla-jar-${{ hashFiles('data/vanilla/version.toml') }}
       # New seeds every night; found divergences are shrunk and listed in the job summary
-      # (not a failure: known ones go into scenarios/divergences/ with their owner).
+      # (--report-divergences: not a failure, known ones go into scenarios/divergences/ with their
+      # owner). A recorder JVM that does not start or dies, or nothing compared, fails the job.
       - name: Random scenarios with a packet-level player, compared with Vanilla
         env:
           SEED: ${{ github.run_number }}000
           PARITY_MINUTES: ${{ inputs.parity_minutes || 40 }}
-        run: cargo xtask parity fuzz --seed "$SEED" --minutes "$PARITY_MINUTES" --jobs 2
+        run: cargo xtask parity fuzz --seed "$SEED" --minutes "$PARITY_MINUTES" --jobs 2 --report-divergences
       - name: Summary
         if: always()
         run: cat target/parity-fuzz/summary.md >> "$GITHUB_STEP_SUMMARY" || true

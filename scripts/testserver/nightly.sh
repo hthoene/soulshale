@@ -136,9 +136,12 @@ weak=$(ls -d target/loadtest-weak/2* 2> /dev/null | tail -n 1)
 
 # Generated parity scenarios: every block, item and mob in a few situations
 # (soulshale_test::generate), a fourteenth of them each night, compared without shrinking.
+# The parity fuzz steps report divergences in the summary (--report-divergences); a recorder
+# JVM that does not start or dies, or a run that compares nothing, fails them (#1036).
 shard=$(($(date -u +%s) / 86400 % 14))
 step parity-generated 30 cargo xtask parity fuzz --generate blocks --generate items \
-    --generate mobs --shard "$shard/14" --shrink-rounds 0 --jobs 2 --out target/parity-generated
+    --generate mobs --shard "$shard/14" --shrink-rounds 0 --jobs 2 --out target/parity-generated \
+    --report-divergences
 mkdir -p "$out/parity-generated"
 cp target/parity-generated/summary.md "$out/parity-generated/" 2> /dev/null
 
@@ -159,7 +162,7 @@ fi
 fluids=$(($(minutes_left) / 3))
 [ "$fluids" -gt 30 ] && fluids=30
 if [ "$fluids" -ge 5 ]; then
-    step parity-fluids $((fluids + 15)) cargo xtask parity fluids --seed "$(($(date -u +%s) / 86400 * 1000))" --minutes "$fluids" --jobs 2
+    step parity-fluids $((fluids + 15)) cargo xtask parity fluids --seed "$(($(date -u +%s) / 86400 * 1000))" --minutes "$fluids" --jobs 2 --report-divergences
     mkdir -p "$out/parity-fluids"
     cp -r target/parity-fluids/summary.md target/parity-fluids/found "$out/parity-fluids/" 2> /dev/null
 else
@@ -170,7 +173,7 @@ fi
 seed=$(($(date -u +%s) / 86400 * 1000))
 fuzz=$(($(minutes_left) - 10))
 if [ "$fuzz" -ge 5 ]; then
-    step parity-fuzz $((fuzz + 8)) cargo xtask parity fuzz --seed "$seed" --minutes "$fuzz"
+    step parity-fuzz $((fuzz + 8)) cargo xtask parity fuzz --seed "$seed" --minutes "$fuzz" --report-divergences
     [ -d target/parity-fuzz ] && cp -r target/parity-fuzz "$out/parity-fuzz"
 else
     echo "| parity-fuzz | skipped (no time left) | 0 |" >> "$out/summary.md"

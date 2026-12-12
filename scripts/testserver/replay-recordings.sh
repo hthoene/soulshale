@@ -121,7 +121,7 @@ for recording in "${picked[@]}"; do
     rm -rf target/parity-fuzz
     started=$SECONDS
     cargo xtask parity replay "$local_dir" --ticks "$max_ticks" --segments --resyncs "$resyncs" \
-        --shrink-rounds "$shrink_rounds" --jobs "$jobs" || status=1
+        --shrink-rounds "$shrink_rounds" --jobs "$jobs" --report-divergences || status=1
     if [ -d target/parity-fuzz ]; then
         if [ -f target/parity-fuzz/summary.md ]; then
             cp target/parity-fuzz/summary.md "$out/session-replay/$name.md"

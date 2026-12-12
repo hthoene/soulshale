@@ -63,10 +63,14 @@ pub enum Verdict {
     Same,
     /// The first frame that differs.
     Diverges { tick: u32, known: bool },
-    /// The time limit ended the run after this many ticks without a difference.
+    /// The time limit ended the run after this many ticks without a difference; `Stopped(0)`:
+    /// before anything was compared (also while Vanilla was still recording).
     Stopped(u32),
     /// The run failed (recorder, Soulshale panic, ...).
     Error(String),
+    /// Not started: the time limit was reached before its turn (a short budget leaves some
+    /// scenarios for another night, #439).
+    Skipped,
 }
 
 /// The result of one soak scenario.
@@ -264,8 +268,10 @@ impl Report {
                 tick / DAY + 1,
                 tick % DAY
             ),
+            Verdict::Stopped(0) => "FAILED: time limit before anything was compared".to_owned(),
             Verdict::Stopped(t) => format!("time limit after {t} ticks, same so far"),
             Verdict::Error(e) => format!("ERROR: {}", e.lines().next().unwrap_or_default()),
+            Verdict::Skipped => "not started (time limit reached)".to_owned(),
         };
         let tps = f64::from(self.ran) / self.soulshale.as_secs_f64().max(1e-3);
         format!(
@@ -281,11 +287,13 @@ impl Report {
         )
     }
 
-    /// Whether the nightly should flag it: errors and divergences that are not known.
+    /// Whether the nightly should flag it: errors, divergences that are not known, and a run
+    /// the time limit ended before anything was compared (a Vanilla recording that never
+    /// finishes would otherwise pass every night, #1036).
     pub fn failed(&self) -> bool {
         matches!(
             self.verdict,
-            Verdict::Error(_) | Verdict::Diverges { known: false, .. }
+            Verdict::Error(_) | Verdict::Diverges { known: false, .. } | Verdict::Stopped(0)
         )
     }
 }
@@ -336,6 +344,10 @@ pub fn run(
         ran: 0,
         activity: Activity::default(),
     };
+    if deadline.is_some_and(|d| Instant::now() >= d) {
+        report.verdict = Verdict::Skipped;
+        return report;
+    }
     let dir = out.join(&scenario.name);
     if let Err(e) = std::fs::create_dir_all(&dir) {
         report.verdict = Verdict::Error(format!("{}: {e}", dir.display()));
@@ -406,7 +418,11 @@ fn soak(
                     diverged = Some(one_frame(trace, frame));
                     return Ok(false);
                 }
-                if frame.tick % 1000 == 0 && deadline.is_some_and(|d| Instant::now() >= d) {
+                // Not at frame 0: a run that started compares something (`Stopped(0)` fails).
+                if frame.tick > 0
+                    && frame.tick % 1000 == 0
+                    && deadline.is_some_and(|d| Instant::now() >= d)
+                {
                     stopped = true;
                     return Ok(false);
                 }
@@ -621,13 +637,30 @@ fn record_sums(
     Ok(Some(sums))
 }
 
+/// A recorder that writes no line for this long is stopped and the recording fails (#1036):
+/// server start and world load take a few minutes at most, a tick far less.
+pub(crate) const RECORDER_STALL: Duration = Duration::from_mins(10);
+
 /// Runs the recorder on a scenario file (up to `ticks`, default all) and hands every frame
-/// to `sink`; `false` from the sink ends the recording. The recorder's log goes to `log`.
+/// to `sink`; `false` from the sink ends the recording. The recorder's log goes to `log`. A
+/// recorder silent for [`RECORDER_STALL`] is killed and the recording fails.
 pub(crate) fn vanilla(
     java: &Java,
     file: &Path,
     ticks: Option<u32>,
     log: &Path,
+    sink: &mut dyn FnMut(&Trace, Frame) -> Result<bool, String>,
+) -> Result<(), String> {
+    vanilla_within(java, file, ticks, log, RECORDER_STALL, sink)
+}
+
+/// [`vanilla`] with the stall limit `stall`.
+pub(crate) fn vanilla_within(
+    java: &Java,
+    file: &Path,
+    ticks: Option<u32>,
+    log: &Path,
+    stall: Duration,
     sink: &mut dyn FnMut(&Trace, Frame) -> Result<bool, String>,
 ) -> Result<(), String> {
     let log_file = std::fs::File::create(log).map_err(|e| format!("{}: {e}", log.display()))?;
@@ -653,18 +686,35 @@ pub(crate) fn vanilla(
         .spawn()
         .map_err(|e| format!("{}: {e}", java.java.display()))?;
     let stdout = child.stdout.take().ok_or("no recorder output")?;
-    let mut reader = std::io::BufReader::with_capacity(1 << 20, stdout);
+    // The lines come through a thread, so a recorder that stops writing is noticed.
+    let (tx, rx) = std::sync::mpsc::sync_channel::<std::io::Result<String>>(64);
+    std::thread::spawn(move || {
+        let mut reader = std::io::BufReader::with_capacity(1 << 20, stdout);
+        loop {
+            let mut line = String::new();
+            let read = reader.read_line(&mut line);
+            let end = !matches!(read, Ok(n) if n > 0);
+            if tx.send(read.map(|_| line)).is_err() || end {
+                return;
+            }
+        }
+    });
     let result: Result<bool, String> = (|| {
-        let mut line = String::new();
         let mut trace: Option<Trace> = None;
         let mut last = crate::trace::Blocks::default();
         loop {
-            line.clear();
-            if reader
-                .read_line(&mut line)
-                .map_err(|e| format!("recorder: {e}"))?
-                == 0
-            {
+            let line = match rx.recv_timeout(stall) {
+                Ok(read) => read.map_err(|e| format!("recorder: {e}"))?,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    return Err(format!(
+                        "the Vanilla recorder wrote nothing for {} s and was stopped; see {}",
+                        stall.as_secs(),
+                        log.display()
+                    ));
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(true),
+            };
+            if line.is_empty() {
                 return Ok(true);
             }
             let l = line.trim_end();
@@ -696,4 +746,64 @@ pub(crate) fn vanilla(
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn report(verdict: Verdict) -> Report {
+        Report {
+            name: "soak".to_owned(),
+            ticks: 100,
+            verdict,
+            vanilla: None,
+            soulshale: Duration::ZERO,
+            ran: 0,
+            activity: Activity::default(),
+        }
+    }
+
+    #[test]
+    fn a_run_that_compared_nothing_fails() {
+        assert!(report(Verdict::Stopped(0)).failed());
+        assert!(!report(Verdict::Stopped(1000)).failed());
+        assert!(!report(Verdict::Same).failed());
+        assert!(!report(Verdict::Skipped).failed());
+        assert!(report(Verdict::Error("recorder".to_owned())).failed());
+    }
+
+    /// A recorder that stops writing is stopped instead of hanging the run.
+    #[cfg(unix)]
+    #[test]
+    fn a_silent_recorder_fails_the_recording() {
+        let dir = std::env::temp_dir().join(format!("soak-stall-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("java");
+        std::fs::write(&fake, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        let java = Java {
+            java: fake,
+            agent: dir.join("agent.jar"),
+            classpath: String::new(),
+            work_dir: dir.clone(),
+            heap: "64m".to_owned(),
+        };
+        let started = Instant::now();
+        let result = vanilla_within(
+            &java,
+            &dir.join("scenario.json"),
+            None,
+            &dir.join("vanilla.log"),
+            Duration::from_millis(300),
+            &mut |_, _| Ok(true),
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            result.as_ref().is_err_and(|e| e.contains("wrote nothing")),
+            "{result:?}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(20));
+    }
 }

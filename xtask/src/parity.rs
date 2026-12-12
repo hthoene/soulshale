@@ -6,7 +6,7 @@
 //! Compiles the Java recorder on the pinned jar (like `golden regen`) and runs the
 //! `parity_fuzz` binary of `soulshale-test` with its class path; that binary generates (or
 //! converts a session recording), records, compares and shrinks (see
-//! `crates/soulshale-test/src/bin/parity_fuzz.rs`). Results go to `target/parity-fuzz/`
+//! `crates/soulshale-test/src/bin/parity_fuzz/main.rs`). Results go to `target/parity-fuzz/`
 //! (`found/*.json`, `summary.md`).
 
 use std::path::Path;
@@ -391,11 +391,12 @@ pub fn fuzz(root: &Path, args: &[&str]) -> Result<()> {
         println!("fuzz: weighting the scenarios by {coverage}");
         pass.extend(["--coverage", coverage.as_ref()]);
     }
-    driver(root, &pass, None)?;
-    if !adopt {
-        return Ok(());
+    // The found divergences are adopted even though they fail the run; its result stays.
+    let run = driver(root, &pass, None);
+    if adopt {
+        adopt_found(root)?;
     }
-    adopt_found(root)
+    run
 }
 
 /// Runs the `parity_fuzz` driver with the recorder's class path, with an extra environment

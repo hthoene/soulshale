@@ -10,6 +10,10 @@
 //! caves (`/locate`), force-loads the chunks around them and the spawn with the game frozen
 //! and saves them. Each place becomes a site of `target/parity-fluids/sites.json`; a `fresh`
 //! site far away from them makes both servers generate the terrain during the run.
+//!
+//! A world that cannot be prepared fails the run before anything is compared: the run would
+//! otherwise pass on fewer sites than asked for (#1036). Divergences fail it too, unless
+//! `--report-divergences` (passed on to `parity_fuzz`) asks only for the report.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -46,6 +50,7 @@ pub fn fluids(root: &Path, args: &[&str]) -> Result<()> {
         let mut value = |name: &str| it.next().copied().ok_or(format!("{name} needs a value"));
         match *arg {
             "--synthetic" => synthetic = true,
+            "--report-divergences" => pass.push("--report-divergences"),
             "--worlds" => {
                 worlds = value("--worlds")?
                     .parse()
@@ -75,10 +80,9 @@ pub fn fluids(root: &Path, args: &[&str]) -> Result<()> {
         let cache = soulshale_datagen::cache::cache_root(root).join("parity-fluids");
         let mut sites = Vec::new();
         for &seed in WORLD_SEEDS.iter().take(worlds) {
-            match prepare(&cache, &key.minecraft, &work_dir, seed) {
-                Ok(s) => sites.extend(s),
-                Err(e) => println!("parity fluids: world {seed}: {e}"),
-            }
+            let prepared = prepare(&cache, &key.minecraft, &work_dir, seed)
+                .map_err(|e| format!("parity fluids: world {seed} cannot be prepared: {e}"))?;
+            sites.extend(prepared);
         }
         println!("parity fluids: {} prepared sites", sites.len());
         std::fs::write(&sites_file, Value::Array(sites).to_string())
@@ -86,11 +90,12 @@ pub fn fluids(root: &Path, args: &[&str]) -> Result<()> {
         sites_arg = sites_file.to_string_lossy().into_owned();
         pass.extend(["--fluids", sites_arg.as_str()]);
     }
-    crate::parity::driver_to(root, "parity-fluids", &pass, None)?;
+    // The equal scenarios are adopted even when others diverge; the run's result stays.
+    let run = crate::parity::driver_to(root, "parity-fluids", &pass, None);
     if adopt > 0 {
         adopt_equal(root, &out, adopt)?;
     }
-    Ok(())
+    run
 }
 
 /// The sites of world `seed`, prepared by Vanilla (cached).
