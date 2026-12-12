@@ -55,7 +55,12 @@ pub struct BiomeData {
 impl BiomeData {
     /// Parses a biome entry (`Biome.DIRECT_CODEC`: the climate settings are inlined at the top
     /// level, `carvers` is a carver holder set).
-    fn from_json(name: &str, id: BiomeId, json: Value, packs: &LoadedPacks) -> Result<Self, Error> {
+    fn from_json(
+        name: &str,
+        id: BiomeId,
+        json: &Value,
+        packs: &LoadedPacks,
+    ) -> Result<Self, Error> {
         let err = |what: &str| Error::new(format!("biome {name}: {what}"));
         let float = |field: &str| {
             json.get(field)
@@ -154,7 +159,7 @@ impl BiomeRegistry {
                     .map_err(|_| Error::new("too many biomes for a biome id"))?;
                 let json: Value = serde_json::from_str(entry.json.get())
                     .map_err(|e| Error::new(format!("biome {}: {e}", entry.id)))?;
-                BiomeData::from_json(&entry.id, id, json, packs)
+                BiomeData::from_json(&entry.id, id, &json, packs)
             })
             .collect::<Result<_, _>>()?;
         Ok(Self { biomes })
