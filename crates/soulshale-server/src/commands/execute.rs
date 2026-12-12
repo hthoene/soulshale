@@ -683,37 +683,28 @@ fn summon_one(
         // Mobs with behaviour: `finalizeSpawn` with the command reason.
         let table = env.global.systems.mob_spawns.get().map(Arc::as_ref);
         let difficulty = env.global.level.difficulty();
+        let given_uuid = matches!(nbt.get("UUID"), Some(Tag::IntArray(i)) if i.len() == 4);
+        // `EntityType.loadEntityRecursive` before `addFreshEntity`: the spawn event and the
+        // pairing see the given data.
+        let mut applied = Ok(());
+        let load = |level: &mut soulshale_game::level::Level, id| {
+            applied = load_summoned(
+                &mut level.entities,
+                id,
+                given_uuid.then_some(uuid),
+                nbt,
+                finalize,
+            );
+        };
         // The constructor's seed is the one the fresh UUID's entity took.
         let id = soulshale_game::mob::spawn::summon_seeded(
-            env.level, table, mob, pos, difficulty, reason, finalize, fresh_seed,
+            env.level, table, mob, pos, difficulty, reason, finalize, fresh_seed, load,
         );
         if !env.level.entities.store.contains(id) {
             // A plugin cancelled the spawn.
             return cancelled(made(env, kind, uuid), reason);
         }
-        // `Entity.load` of the given data: its `UUID` replaces the constructor's.
-        if matches!(nbt.get("UUID"), Some(Tag::IntArray(i)) if i.len() == 4) {
-            env.level.entities.store.set_uuid(id, uuid);
-        }
-        // The given tags on top of what the mob has (like `data merge`).
-        let mut loaded = data::entity_nbt(&env.level.entities, id).unwrap_or_default();
-        // `Entity.load` of the given tags: without `Health` the mob has its full health.
-        if !finalize {
-            loaded.remove("Health");
-        }
-        // Only a given `Brain` makes a new brain (`readAdditionalSaveData`): the saved one would
-        // draw the sensor delays again.
-        loaded.remove("Brain");
-        // Only the given `attributes` become instances (`AttributeMap.load`): the saved list
-        // holds every attribute the kind writes, which would all count as given and go out
-        // with the mob's pairing.
-        loaded.remove("attributes");
-        // `Bat.readAdditionalSaveData` reads a missing `BatFlags` as 0: a summoned bat flies
-        // unless the given data says it rests, though its constructor made it rest.
-        loaded.remove("BatFlags");
-        super::data_cmd::merge_compound(&mut loaded, nbt);
-        loaded.remove("Pos");
-        data::apply_entity_nbt(&mut env.level.entities, id, &loaded)?;
+        applied?;
         return select::local(&env.level.entities, env.world, id).ok_or_else(failed);
     }
     if soulshale_game::mob::kinds::Kind::by_name(id)
@@ -751,6 +742,39 @@ fn summon_one(
         return summon_with_data(env, kind, uuid, pos, nbt, fresh_seed, reason);
     }
     summon_plain(env, kind, uuid, pos, nbt, fresh_seed, reason)
+}
+
+/// `Entity.load` of the data given to `/summon` on a mob just made (with `finalizeSpawn`
+/// when `finalize`): its `UUID` (`uuid`) replaces the constructor's, the given tags go on top
+/// of what the mob has (like `data merge`).
+fn load_summoned(
+    entities: &mut soulshale_game::entities::Entities,
+    id: soulshale_world::entity::EntityId,
+    uuid: Option<u128>,
+    nbt: &soulshale_nbt::Compound,
+    finalize: bool,
+) -> Result<(), CommandError> {
+    if let Some(uuid) = uuid {
+        entities.store.set_uuid(id, uuid);
+    }
+    let mut loaded = data::entity_nbt(entities, id).unwrap_or_default();
+    // Without `Health` the mob has its full health.
+    if !finalize {
+        loaded.remove("Health");
+    }
+    // Only a given `Brain` makes a new brain (`readAdditionalSaveData`): the saved one would
+    // draw the sensor delays again.
+    loaded.remove("Brain");
+    // Only the given `attributes` become instances (`AttributeMap.load`): the saved list
+    // holds every attribute the kind writes, which would all count as given and go out
+    // with the mob's pairing.
+    loaded.remove("attributes");
+    // `Bat.readAdditionalSaveData` reads a missing `BatFlags` as 0: a summoned bat flies
+    // unless the given data says it rests, though its constructor made it rest.
+    loaded.remove("BatFlags");
+    super::data_cmd::merge_compound(&mut loaded, nbt);
+    loaded.remove("Pos");
+    data::apply_entity_nbt(entities, id, &loaded)
 }
 
 /// [`summon_one`] of an armor stand or mannequin; `uuid` is the given one, else the entity

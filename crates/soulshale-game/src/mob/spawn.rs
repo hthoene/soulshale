@@ -1059,11 +1059,14 @@ pub fn summon(
         reason,
         finalize_spawn,
         None,
+        |_, _| {},
     )
 }
 
 /// [`summon`] of a mob whose constructor already took its seed from the entity seed stream
-/// (`seed`), else it takes the next one.
+/// (`seed`), else it takes the next one. `loaded` gives the mob the command's data
+/// (`EntityType.loadEntityRecursive`) before it is added fresh: its spawn event and its pairing
+/// see that data.
 #[allow(clippy::too_many_arguments, reason = "split borrows of world state")]
 pub fn summon_seeded(
     level: &mut Level,
@@ -1074,6 +1077,7 @@ pub fn summon_seeded(
     reason: u32,
     finalize_spawn: bool,
     seed: Option<i64>,
+    loaded: impl FnOnce(&mut Level, EntityId),
 ) -> EntityId {
     let seed = seed.unwrap_or_else(crate::mob::new_entity_seed);
     if kind == Kind::EnderDragon {
@@ -1101,7 +1105,7 @@ pub fn summon_seeded(
     };
     // `EntityType.loadEntityRecursive` of `{id}` reads no `Rotation`: yaw, head and body 0;
     // `snapTo` keeps it (no draw from the level random).
-    add_mob_with_code(level, mob, pos, 0.0, extra, reason)
+    add_mob_with_code(level, mob, pos, 0.0, extra, reason, loaded)
 }
 
 /// `CatSpawner`'s state.
