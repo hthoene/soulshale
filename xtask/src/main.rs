@@ -171,7 +171,8 @@ pub const USAGE: &str = "usage:
       target/parity-coverage/coverage.json (parity coverage) the generator picks behaviours,
       mobs, items and blocks whose Vanilla code is least exercised more often (--no-coverage:
       not). --jobs recorder JVMs (and as many Soulshale runs at once), --heap their -Xmx
-      (default 1536m). Fails on divergences (--report-divergences: only reports them) and
+      (default 1536m). Fails on divergences (--report-divergences: only on those not
+      registered in scenarios/divergences/<name>.toml, the summary marks them) and
       always when a side does not run: a recorder JVM that does not start or dies, an input
       that cannot be queued, or no scenario compared (#1036). parity replay and parity
       fluids take --report-divergences too.

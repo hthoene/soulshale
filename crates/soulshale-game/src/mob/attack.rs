@@ -206,7 +206,9 @@ pub fn player_attribute(
     player_data_attribute(p, name, base, min, max)
 }
 
-/// [`player_attribute`] of a player's data.
+/// [`player_attribute`] of a player's data: the modifiers its equipment had at the last
+/// `detectEquipmentUpdates` (an item switched to or taken off this tick counts from the next
+/// tick on, as in `getAttributeValue`), with those of its status effects.
 pub fn player_data_attribute(
     p: &crate::player::PlayerData,
     name: &str,
@@ -214,24 +216,17 @@ pub fn player_data_attribute(
     min: f64,
     max: f64,
 ) -> f64 {
-    let mut mods = Vec::new();
-    for slot in crate::player::encode::EQUIPMENT_SLOTS {
-        item::attribute_modifiers(p.inventory.equipment(slot), slot, name, &mut mods);
-    }
-    let effects = &p.survival.effects.modifiers;
-    let mut base = base;
-    if !effects.is_empty()
-        && let Some(id) = item::attribute_id(name)
-        && let Ok(id) = u8::try_from(id)
-    {
-        // A base value set by a command or plugin.
-        let attribute = crate::effect::attribute::Attribute(id);
-        base = effects.base(attribute).unwrap_or(base);
-        for m in effects.of(attribute) {
-            mods.push((m.operation as u8, m.amount));
-        }
-    }
-    item::attribute_value(base, &mods, min, max)
+    let Some(attribute) = item::attribute_id(name)
+        .and_then(|id| u8::try_from(id).ok())
+        .map(crate::effect::attribute::Attribute)
+    else {
+        return base.clamp(min, max);
+    };
+    let own = &p.survival.effects.modifiers;
+    // A base value set by a command or plugin.
+    let base = own.base(attribute).unwrap_or(base);
+    own.value_with(&p.survival.equipment_modifiers, attribute, base)
+        .clamp(min, max)
 }
 
 /// `getCurrentItemAttackStrengthDelay`: ticks until a full-strength attack.

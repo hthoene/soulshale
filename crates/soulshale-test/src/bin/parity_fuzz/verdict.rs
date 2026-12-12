@@ -1,5 +1,23 @@
 //! The exit status of a `parity_fuzz` run (#1036): a side that does not run fails it always,
-//! divergences unless `--report-divergences`.
+//! divergences unless `--report-divergences`; even then a divergence that is not registered in
+//! `scenarios/divergences/<name>.toml` (`<name>` as in `<out>/found/`) fails it, so no finding
+//! of a nightly goes unnoticed. The summary marks those headings with [`UNREGISTERED`] and
+//! counts them in a line starting with [`UNREGISTERED_LINE`].
+
+/// The mark after the heading of a divergence that is not registered.
+pub(super) const UNREGISTERED: &str = "(unregistered)";
+
+/// The summary line with the number of unregistered divergences.
+pub(super) const UNREGISTERED_LINE: &str = "Unregistered divergences:";
+
+/// Whether the found divergence `name` is registered with its cause and owner
+/// (`scenarios/divergences/<name>.toml`).
+pub(super) fn registered(name: &str) -> bool {
+    soulshale_test::scenario::Scenario::dir()
+        .join("divergences")
+        .join(format!("{name}.toml"))
+        .is_file()
+}
 
 /// What the scenarios of a run did (shrinking not counted), for its summary and exit status.
 #[derive(Debug, Default)]
@@ -17,6 +35,8 @@ pub(super) struct Tally {
     pub(super) recorder_errors: u64,
     /// Replays whose players did not follow their recorded moves (`soulshale_test::follow`).
     pub(super) strays: u64,
+    /// Distinct divergences not registered in `scenarios/divergences/`.
+    pub(super) unregistered: u64,
 }
 
 /// The run's exit status and its reason (see the module docs): `recorder_failures` and
@@ -81,10 +101,20 @@ pub(super) fn verdict(
     let findings = tally.diverged + tally.soulshale_errors;
     match (findings, report_divergences) {
         (0, _) => (0, "ok: no divergence".to_owned()),
+        (n, true) if tally.unregistered > 0 => (
+            1,
+            format!(
+                "FAILED: {} distinct divergence(s) not registered: fix them or add \
+                 scenarios/divergences/<name>.toml with tick, cause and owner ({n} scenario(s) \
+                 diverge or fail in Soulshale)",
+                tally.unregistered
+            ),
+        ),
         (n, true) => (
             0,
             format!(
-                "{n} scenario(s) diverge or fail in Soulshale (reported only: --report-divergences)"
+                "{n} scenario(s) diverge or fail in Soulshale, all registered (reported only: \
+                 --report-divergences)"
             ),
         ),
         (n, false) => (
@@ -108,6 +138,7 @@ mod tests {
             generated_invalid: 0,
             recorder_errors: 0,
             strays: 0,
+            unregistered: 0,
         }
     }
 
@@ -146,5 +177,10 @@ mod tests {
         assert_eq!(verdict(&tally(5, 1, 0, 0), 0, 0, false).0, 1);
         assert_eq!(verdict(&tally(5, 0, 0, 1), 0, 0, false).0, 1);
         assert_eq!(verdict(&tally(5, 1, 0, 1), 0, 0, true).0, 0);
+        let unregistered = Tally {
+            unregistered: 1,
+            ..tally(5, 1, 0, 0)
+        };
+        assert_eq!(verdict(&unregistered, 0, 0, true).0, 1, "unregistered");
     }
 }

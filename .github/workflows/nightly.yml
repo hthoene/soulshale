@@ -215,8 +215,9 @@ jobs:
           path: target/vanilla
           key: vanilla-jar-${{ hashFiles('data/vanilla/version.toml') }}
       # New seeds every night; found divergences are shrunk and listed in the job summary
-      # (--report-divergences: not a failure, known ones go into scenarios/divergences/ with their
-      # owner). A recorder JVM that does not start or dies, or nothing compared, fails the job.
+      # (--report-divergences: those registered in scenarios/divergences/ with their cause and
+      # owner are reported, an unregistered one fails the job). A recorder JVM that does not
+      # start or dies, or nothing compared, fails the job.
       - name: Random scenarios with a packet-level player, compared with Vanilla
         env:
           SEED: ${{ github.run_number }}000

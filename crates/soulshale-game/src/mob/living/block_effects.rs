@@ -127,7 +127,8 @@ pub(super) fn apply_effects_from_blocks(t: &mut Tick<'_, '_>) {
     if !t.exists() {
         return;
     }
-    if let Some(snow) = inside.powder_snow {
+    // `PowderSnowBlock.entityInside` acts on a living entity only while its feet are in the snow.
+    if let Some(snow) = inside.powder_snow.filter(|_| feet_in_snow) {
         snowflakes(t, snow);
     }
     let fire_immune = t.core().kind().info().fire_immune;

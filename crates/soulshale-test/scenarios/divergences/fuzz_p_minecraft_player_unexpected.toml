@@ -1,0 +1,3 @@
+tick = 78
+cause = "not reproducible in Vanilla: an ender pearl thrown at tick 20 leaves the scenario region at tick 28 and flies on into chunks that load while it flies; Vanilla lands it and teleports the player out of the region at tick 78 in one recording and at tick 72 in another, depending on when those chunks are ready, while Soulshale's player stays (no scenario kept: the golden would not be stable)"
+owner = "gameplay-developer"

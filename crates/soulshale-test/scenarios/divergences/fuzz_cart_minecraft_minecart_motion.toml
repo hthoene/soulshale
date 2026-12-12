@@ -1,0 +1,3 @@
+tick = 24
+cause = "last bits of a minecart pushed off rails by a player standing against it: Soulshale's z motion after the second push is AbstractMinecart.push's arithmetic on the recorded positions exactly (-0.004543210177318506), Vanilla's is a few ulps away (-0.00454321017731851); no reordering of the push, the off-rail halving or the inputs by up to 3000 ulps reproduces it, so some other step of Vanilla's off-rail tick touches the motion"
+owner = "gameplay-developer"

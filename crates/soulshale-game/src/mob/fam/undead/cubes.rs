@@ -269,7 +269,8 @@ pub fn init(m: &mut MobData) {
     cs_mut(m);
     m.nav.kind = NavKind::Ground;
     m.move_ctl.kind = MoveKind::Custom;
-    set_size(m, 1, true);
+    // The constructor keeps size 1 from the synced data's default but does not call `setSize`:
+    // health and speed stay the type's default attributes until `finalizeSpawn` or loading.
     if m.kind == Kind::SulfurCube {
         // A fresh sulfur cube is not a baby until it spawns as one.
         m.baby = false;

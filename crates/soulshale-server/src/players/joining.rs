@@ -663,7 +663,10 @@ impl WorldPlayers {
         if body.velocity != before.body.velocity {
             entity.set_velocity(body.velocity);
         }
-        if body.y_rot != before.body.y_rot || body.x_rot != before.body.x_rot {
+        // By bits: a teleport turns -0.0 into 0.0, which `!=` would not see.
+        if body.y_rot.to_bits() != before.body.y_rot.to_bits()
+            || body.x_rot.to_bits() != before.body.x_rot.to_bits()
+        {
             entity.set_rot(Rotation {
                 y_rot: body.y_rot,
                 x_rot: body.x_rot,
