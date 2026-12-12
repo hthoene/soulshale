@@ -1281,7 +1281,14 @@ fn spigot_jar(cache: &Path, version: &str) -> Result<PathBuf> {
     // server's memory.
     let status = Command::new(java_tool("java"))
         .current_dir(&build)
-        .args(["-Xmx2G", "-jar", "BuildTools.jar", "--rev", version, "--output-dir"])
+        .args([
+            "-Xmx2G",
+            "-jar",
+            "BuildTools.jar",
+            "--rev",
+            version,
+            "--output-dir",
+        ])
         .arg(cache)
         .arg("--final-name")
         .arg(jar.file_name().unwrap_or_default())
