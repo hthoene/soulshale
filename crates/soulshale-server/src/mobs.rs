@@ -950,26 +950,8 @@ impl WorldMobs {
         self.deferred_actions += actions.len() as u64;
         for action in actions {
             match action {
-                WorldAction::ExplodeWith {
-                    source,
-                    indirect,
-                    pos,
-                    radius,
-                    blocks,
-                } => {
-                    // `ExplosionInteraction.BLOCK` decays with `blockExplosionDropDecay`.
-                    let interaction = if !blocks {
-                        BlockInteraction::Keep
-                    } else if rules.bool(Rule::BLOCK_EXPLOSION_DROP_DECAY) {
-                        BlockInteraction::DestroyWithDecay
-                    } else {
-                        BlockInteraction::Destroy
-                    };
-                    level.explode(source, indirect, pos, radius, interaction);
-                    self.apply_explosion_hurts(level, survival, global, dimension);
-                }
-                WorldAction::Explode(e) => {
-                    e.run(level, rules);
+                WorldAction::Explode(_) | WorldAction::ExplodeWith { .. } => {
+                    action.explode(level, rules);
                     self.apply_explosion_hurts(level, survival, global, dimension);
                 }
                 // An enchantment's world effect; an `explode` hurts at once.
