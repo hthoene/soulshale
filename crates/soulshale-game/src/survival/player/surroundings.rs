@@ -253,11 +253,8 @@ fn step_on_floor(
     env: &mut Env<'_>,
     (pos, id, flags): (Vec3, EntityId, EntityFlags),
 ) {
-    let on = BlockPos::new(
-        soulshale_base::math::floor(pos.x),
-        soulshale_base::math::floor(pos.y - 0.2),
-        soulshale_base::math::floor(pos.z),
-    );
+    // `getOnPosLegacy()`.
+    let on = super::travel::on_pos(env, player, pos, 0.2);
     let on_state = env.blocks.block_state(on);
     // `MagmaBlock.stepOn`: careful (sneaking) players are safe.
     if on_state.is_some_and(|s| env.facts.is_hot_floor(s))

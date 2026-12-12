@@ -17,6 +17,7 @@ use soulshale_protocol::text::Component;
 use soulshale_protocol::types;
 
 use super::sink::PacketSink;
+use crate::survival::player::VerticalMove;
 
 /// The player's `step_height` attribute default.
 const PLAYER_STEP_HEIGHT: f32 = 0.6;
@@ -727,7 +728,7 @@ impl Movement {
         );
         let moved_upwards = delta.y > 0.0;
         let stands_on_something = self.floating.player_below;
-        let (mut allowed, moved_to) = self.collision_allows(body, target, delta, ctx);
+        let (mut allowed, moved_to, vertical) = self.collision_allows(body, target, delta, ctx);
         let mut warn = true;
         if !allowed && let Some(f) = ctx.fail_move {
             (allowed, warn) = f(1, from, target);
@@ -758,6 +759,7 @@ impl Movement {
                 accepted: false,
                 sprinting: false,
                 y_rot: jump_y_rot,
+                vertical,
             });
             return;
         }
@@ -798,6 +800,7 @@ impl Movement {
             accepted: true,
             sprinting: false,
             y_rot: jump_y_rot,
+            vertical,
         });
     }
 
@@ -813,16 +816,16 @@ impl Movement {
         target: Vec3,
         delta: Vec3,
         ctx: MoveContext<'_>,
-    ) -> (bool, Option<Vec3>) {
+    ) -> (bool, Option<Vec3>, Option<VerticalMove>) {
         self.floating.player_below = false;
         if ctx.no_physics {
-            return (true, None);
+            return (true, None, None);
         }
         let Some(blocks) = ctx.blocks else {
-            return (true, Some(target));
+            return (true, Some(target), None);
         };
         if !ctx.rules.wrong_movement_check {
-            return (true, Some(target));
+            return (true, Some(target), None);
         }
         let input = CollideInput {
             pos: body.pos,
@@ -862,7 +865,13 @@ impl Movement {
             body.on_ground = on_ground;
         }
         self.floating.player_below = answer.below;
-        (answer.allowed, answer.moved_to)
+        // `movedVertically`: only then does `Entity.move` set the ground state.
+        let vertical = (delta.y.abs() > 0.0).then(|| VerticalMove {
+            to: answer.moved_to.unwrap_or(body.pos),
+            movement: answer.movement,
+            below: answer.below,
+        });
+        (answer.allowed, answer.moved_to, vertical)
     }
 
     /// Works out the collisions of the moves in `packets` ahead, read-only and on any
@@ -1018,6 +1027,8 @@ struct Collided {
     on_ground: Option<bool>,
     /// `verticalCollisionBelow` of the move.
     below: bool,
+    /// The collided movement.
+    movement: Vec3,
 }
 
 impl CollideInput {
@@ -1112,6 +1123,7 @@ impl CollideInput {
                 .then_some(delta.y != movement.y && delta.y < 0.0),
             // The same; the collision only shortens a move.
             below: delta.y < 0.0 && movement.y > delta.y,
+            movement,
         }
     }
 }

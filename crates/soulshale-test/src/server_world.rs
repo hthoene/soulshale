@@ -977,6 +977,7 @@ impl ScenarioWorld for ServerWorld {
                 &is_client,
                 self.spec.player_state,
                 self.spec.sleep_state,
+                self.spec.player_rng,
             );
             if dimension != OVERWORLD {
                 detail

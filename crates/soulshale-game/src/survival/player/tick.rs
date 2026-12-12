@@ -333,6 +333,7 @@ pub fn do_tick_ai(
     // `Player.tick`: a passenger is never on the ground.
     if entity.as_ref().flags().contains(EntityFlags::PASSENGER) {
         entity.set_flags(EntityFlags::ON_GROUND, false);
+        player.survival.supporting = crate::mob::supporting::SupportingBlock::default();
     }
     if result == TickResult::Alive {
         if player.survival.simulate_movement {
@@ -348,10 +349,23 @@ pub fn do_tick_ai(
             let climbing = handle_on_climbable(entity, player, env);
             let (step, vertical) = server_step(entity, env, solid);
             player.survival.server_step = step;
-            travel_motion(entity, player, env, vertical, climbing);
+            // The friction of the travel comes from the supporting block before the move.
+            let support_before = player.survival.supporting;
             // `Entity.move` → `setOnGroundWithMovement(verticalCollisionBelow)` when it moved
             // vertically: the server's own move lands the player, or lifts it off the ground,
             // until its client's next move says otherwise (a spectator has `noPhysics`).
+            if vertical.moved && !spectator {
+                let at = entity.as_ref().pos() + step;
+                check_supporting(
+                    entity,
+                    player,
+                    env,
+                    vertical.below,
+                    at,
+                    Some(vertical.collided),
+                );
+            }
+            travel_motion(entity, player, env, vertical, climbing, support_before);
             if vertical.moved && !spectator {
                 entity.set_flags(EntityFlags::ON_GROUND, vertical.below);
             }
@@ -544,34 +558,7 @@ fn sprint_particle(
     }
     // `getOnPosLegacy()`: the supporting block's column 0.2 below the feet.
     let pos = entity.as_ref().pos();
-    let y = soulshale_base::math::floor(pos.y - f64::from(0.2_f32));
-    let mut at = BlockPos::new(
-        soulshale_base::math::floor(pos.x),
-        y,
-        soulshale_base::math::floor(pos.z),
-    );
-    if flags.contains(EntityFlags::ON_GROUND) {
-        let b = entity.as_ref().aabb();
-        let test = soulshale_base::Aabb::new(
-            b.min_x,
-            b.min_y - 1.0e-6,
-            b.min_z,
-            b.max_x,
-            b.min_y,
-            b.max_z,
-        );
-        let blocks = MoveBlocks(env.blocks, env.border);
-        if let Some(s) = crate::mob::physics::supporting_block(&blocks, &test, pos, b.min_y) {
-            let tags = crate::block::block_tags();
-            let keeps = env.blocks.block_state(s).is_some_and(|state| {
-                tags.fences.contains(state)
-                    || tags.walls.contains(state)
-                    || soulshale_worldgen::behaviour::class_of_block(state.block())
-                        == soulshale_worldgen::behaviour::Class::FenceGate
-            });
-            at = if keeps { s } else { BlockPos::new(s.x, y, s.z) };
-        }
-    }
+    let at = super::travel::on_pos(env, player, pos, 0.2);
     let Some(state) = env.blocks.block_state(at) else {
         return;
     };

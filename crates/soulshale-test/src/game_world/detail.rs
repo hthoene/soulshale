@@ -116,6 +116,7 @@ pub(crate) fn entity_detail(
     is_client: &dyn Fn(EntityId) -> bool,
     player_state: bool,
     sleep_state: bool,
+    player_rng: bool,
 ) -> Option<Map<String, Value>> {
     let entity = ents.store.get(id)?;
     let mut d = Map::new();
@@ -166,6 +167,9 @@ pub(crate) fn entity_detail(
                 })
                 .collect();
             d.insert("inv".into(), Value::Array(inv));
+            if player_rng {
+                d.insert("prng".into(), json!(p.survival.random.state()));
+            }
             d.insert(
                 "food".into(),
                 json!([p.survival.food.food_level, bits(p.survival.food.saturation)]),

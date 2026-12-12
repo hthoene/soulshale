@@ -6,9 +6,8 @@ use soulshale_base::{Aabb, BlockPos, Vec3};
 use soulshale_config::GameMode;
 use soulshale_world::entity::{EntityFlags, EntityId, EntityMut};
 
-use super::{
-    Env, MoveBlocks, block_pos, player_gravity, pos_below_affecting_movement, reset_fall_distance,
-};
+use super::{Env, MoveBlocks, block_pos, player_gravity, reset_fall_distance};
+use crate::mob::supporting::SupportingBlock;
 use crate::player::PlayerData;
 
 /// The vertical collision of the server's own move of a player (`Entity.move`).
@@ -32,6 +31,9 @@ pub(super) struct VerticalCollision {
     /// The collided movement (`setPos` adds it unless it is tiny): the bounce looks at the
     /// block below where it took the player.
     movement: Vec3,
+    /// The collided movement even where it is too tiny to move the player
+    /// (`setOnGroundWithMovement` checks the supporting block with it).
+    pub(super) collided: Vec3,
 }
 
 /// `handleOnClimbable` before the server's own move of a player its client moves
@@ -135,6 +137,7 @@ pub(super) fn server_step(
         z: differs(delta.z, movement.z),
         dy: movement.y,
         movement,
+        collided: movement,
     };
     let length = movement.length_sqr();
     let step = if length > 1.0e-7 || delta.length_sqr() - length < 1.0e-7 {
@@ -166,6 +169,7 @@ pub(super) fn travel_motion(
     env: &mut Env<'_>,
     vertical: VerticalCollision,
     climbing: bool,
+    support_before: SupportingBlock,
 ) {
     let v = entity.as_ref().velocity();
     // `Entity.restituteMovementAfterCollisions`: a collision on a horizontal axis turns the
@@ -214,7 +218,7 @@ pub(super) fn travel_motion(
     // (`restituteMovementAfterCollisions`); the ground the client reports does not: over the
     // hole of a block it just broke, the server's motion keeps falling.
     let effect = if vertical.any || restitution > 0.0 {
-        effect_pos(entity, env, vertical)
+        effect_pos(entity, player, env, vertical)
     } else {
         (entity.as_ref().pos(), BlockPos::new(0, 0, 0))
     };
@@ -251,7 +255,11 @@ pub(super) fn travel_motion(
         Vec3::new(v.x * 0.5, fall * 0.5 - gravity / 4.0, v.z * 0.5)
     } else {
         let pos = entity.as_ref().pos();
-        let below = env.blocks.block_state(pos_below_affecting_movement(pos));
+        // `getBlockPosBelowThatAffectsMyMovement` before the move.
+        let blocks = MoveBlocks(env.blocks, env.border);
+        let below = env
+            .blocks
+            .block_state(support_before.on_pos(&blocks, pos, 0.500_001));
         let block_friction = match below {
             Some(state) if on_ground => state.block().info().friction,
             _ => 1.0,
@@ -317,44 +325,17 @@ fn vertical_restitution(
     ((portion * gravity - y) * drag * restitution, true)
 }
 
-/// Where the server's own move took the player, and `getOnPosLegacy` there: a move that
-/// landed it (`checkSupportingBlock`) looks at the column of the block it stands on (the block
-/// itself under fences, walls and fence gates), else at the block 0.2 below its feet.
+/// Where the server's own move took the player, and `getOnPosLegacy` there (from the
+/// supporting block the move checked).
 fn effect_pos(
     entity: &EntityMut<'_>,
+    player: &PlayerData,
     env: &Env<'_>,
     vertical: VerticalCollision,
 ) -> (Vec3, BlockPos) {
-    use soulshale_base::math::floor;
-    let m = vertical.movement;
-    let to = entity.as_ref().pos() + m;
-    let y = floor(to.y - f64::from(0.2_f32));
-    let below = BlockPos::new(floor(to.x), y, floor(to.z));
-    if !vertical.below {
-        return (to, below);
-    }
-    let b = entity.as_ref().aabb().offset(m.x, m.y, m.z);
-    let test = Aabb::new(
-        b.min_x,
-        b.min_y - 1.0e-6,
-        b.min_z,
-        b.max_x,
-        b.min_y,
-        b.max_z,
-    );
+    let to = entity.as_ref().pos() + vertical.movement;
     let blocks = MoveBlocks(env.blocks, env.border);
-    let find = |area: &Aabb| crate::mob::physics::supporting_block(&blocks, area, to, b.min_y);
-    let Some(s) = find(&test).or_else(|| find(&test.offset(-m.x, 0.0, -m.z))) else {
-        return (to, below);
-    };
-    let tags = crate::block::block_tags();
-    let keeps = env.blocks.block_state(s).is_some_and(|state| {
-        tags.fences.contains(state)
-            || tags.walls.contains(state)
-            || soulshale_worldgen::behaviour::class_of_block(state.block())
-                == soulshale_worldgen::behaviour::Class::FenceGate
-    });
-    (to, if keeps { s } else { BlockPos::new(s.x, y, s.z) })
+    (to, player.survival.supporting.on_pos(&blocks, to, 0.2))
 }
 
 /// `bounceOn` of the block below (the shelf mushroom's sound) and the `bounce` game event.

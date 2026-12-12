@@ -39,6 +39,9 @@
 //!   source got and their results (see [`crate::trace`]). Default `false`.
 //! - `level_rng`: frames also hold the state of the level random (always with entities).
 //!   Scenarios with random ticks set it: the random draws must match call by call.
+//! - `player_rng`: frames also hold the state of each client player's own random
+//!   (`Entity.random`: sprint particles, sounds, thrown items) as `prng`. Default `false`;
+//!   session replays set it.
 //!
 //! Random ticks: the level random is reseeded with the world seed after the setup, and the LCG
 //! of random tick positions (`Level.randValue`) starts at the seed's low 32 bits.
@@ -343,6 +346,8 @@ pub struct WorldSpec {
     pub views: Vec<View>,
     /// Whether frames hold the players' sleep state, pose and respawn point.
     pub sleep_state: bool,
+    /// Whether frames hold the state of the client players' own random.
+    pub player_rng: bool,
     /// The data pack in the world from the start (`datapacks/<name>/` of this crate).
     pub datapack: Option<String>,
     /// Whether frames hold the players' completed advancement criteria and statistics.
@@ -887,6 +892,7 @@ impl Scenario {
                 dimension,
                 views,
                 sleep_state: flag(&v, "sleep_state", false),
+                player_rng: flag(&v, "player_rng", false),
                 datapack,
                 progress_state,
                 client_view,
@@ -905,11 +911,7 @@ impl Scenario {
             },
             min,
             max,
-            ticks: v
-                .get("ticks")
-                .and_then(Value::as_u64)
-                .and_then(|t| u32::try_from(t).ok())
-                .ok_or("ticks is missing")?,
+            ticks: ticks(&v)?,
             setup: ops("setup", false)?,
             actions,
             entities: v
@@ -924,6 +926,14 @@ impl Scenario {
                 .unwrap_or(0),
         })
     }
+}
+
+/// The scenario's `"ticks"`.
+fn ticks(v: &Value) -> Result<u32, String> {
+    v.get("ticks")
+        .and_then(Value::as_u64)
+        .and_then(|t| u32::try_from(t).ok())
+        .ok_or_else(|| "ticks is missing".to_owned())
 }
 
 /// The packet classes of `"client_classes"` for the scenario's `actions`.

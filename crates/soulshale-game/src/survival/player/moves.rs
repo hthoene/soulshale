@@ -40,6 +40,24 @@ pub fn on_move(
         };
         cause_food_exhaustion(player, cost, reason);
     }
+    // `Entity.move(MoverType.PLAYER)` of a vertical move sets the ground state where the
+    // collision took the player (its step sounds stand on that), then the client's ground
+    // state and move set it at the target (`setOnGroundWithMovement`, then again in
+    // `updateFallDistanceAndCheckFallDamageForClientControlledEntity`, which finds the same).
+    if let Some(v) = mv.vertical {
+        check_supporting(entity, player, env, v.below, v.to, Some(v.movement));
+    }
+    let emission_support = player.survival.supporting;
+    if mv.accepted {
+        check_supporting(
+            entity,
+            player,
+            env,
+            mv.on_ground,
+            mv.to,
+            Some(mv.to - mv.from),
+        );
+    }
     let dy = mv.to.y - mv.from.y;
     check_fall_damage(entity, player, env, dy, mv.on_ground, crouching);
     if !mv.accepted {
@@ -56,7 +74,7 @@ pub fn on_move(
     }
     if player.game_mode != GameMode::Spectator && !(moving.on_ground && crouching) {
         let flying = player.survival.flying;
-        movement_emission(entity, player, env, moving, !flying);
+        movement_emission(entity, player, env, moving, emission_support, !flying);
     }
     update_climbable(entity, player, env);
     movement_statistics(player, entity, env, mv);
@@ -80,7 +98,7 @@ fn jump_from_ground(
     };
     let here = factor(block_pos(from));
     let block_factor = if here == 1.0 {
-        factor(pos_below_affecting_movement(from))
+        factor(pos_below_affecting_movement(env, player, from))
     } else {
         here
     };
@@ -152,6 +170,7 @@ pub(super) fn movement_emission(
     player: &mut PlayerData,
     env: &mut Env<'_>,
     mv: MoveRecord,
+    support: crate::mob::supporting::SupportingBlock,
     sounds: bool,
 ) {
     let delta = mv.to - mv.from;
@@ -160,17 +179,10 @@ pub(super) fn movement_emission(
         ((delta.x * delta.x + delta.z * delta.z).sqrt() * f64::from(0.6_f32)) as f32,
     );
     let pos = mv.to;
-    let at = |dy: f64| {
-        BlockPos::new(
-            soulshale_base::math::floor(pos.x),
-            soulshale_base::math::floor(pos.y - dy),
-            soulshale_base::math::floor(pos.z),
-        )
-    };
-    // `getOnPos()` and `getOnPosLegacy()` from the feet (the supporting block search of
-    // `mainSupportingBlockPos` is approximated by the block below the feet).
-    let supporting_pos = at(1.0e-5);
-    let effect_pos = at(0.2);
+    // `getOnPos()` and `getOnPosLegacy()`.
+    let blocks = MoveBlocks(env.blocks, env.border);
+    let supporting_pos = support.on_pos(&blocks, pos, 1.0e-5);
+    let effect_pos = support.on_pos(&blocks, pos, 0.2);
     let state = |p: BlockPos| env.blocks.block_state(p);
     let Some(supporting) = state(supporting_pos) else {
         return;
@@ -374,11 +386,7 @@ fn check_fall_damage(
 ) {
     // 26.4 no longer updates the fluids here (`LivingEntity.checkFallDamage`).
     let pos = entity.as_ref().pos();
-    let on_pos = BlockPos::new(
-        soulshale_base::math::floor(pos.x),
-        soulshale_base::math::floor(pos.y - 0.2),
-        soulshale_base::math::floor(pos.z),
-    );
+    let on_pos = super::travel::on_pos(env, player, pos, 0.2);
     let Some(on_state) = env.blocks.block_state(on_pos) else {
         // `touchingUnloadedChunk`.
         return;
@@ -422,10 +430,17 @@ fn check_fall_damage(
             if crate::enchant::location::on_changed_block(entity, player, env) {
                 player.survival.equipment_dirty = true;
             }
+            // The context is the supporting block, else the block 0.2 below.
+            let context = player
+                .survival
+                .supporting
+                .pos
+                .and_then(|p| env.blocks.block_state(p))
+                .unwrap_or(on_state);
             player.survival.game_events.push((
                 crate::level::game_event::events().hit_ground,
                 pos,
-                Some(on_state),
+                Some(context),
             ));
             // `TurtleEggBlock.fallOn`: one egg in three breaks (spawn protection is not
             // checked).

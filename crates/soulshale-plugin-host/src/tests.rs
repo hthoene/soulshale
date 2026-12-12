@@ -1,4 +1,4 @@
-//! Unit tests of the plugin host: hosted plugins, the serial lock and permissions.
+//! Plugin host tests: hosted plugin records, plugin listing and permissions.
 
 use super::*;
 

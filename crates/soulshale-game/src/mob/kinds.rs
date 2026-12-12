@@ -1381,7 +1381,7 @@ pub fn pathfinding_malus(m: &MobData) -> &'static MalusTable {
 pub fn mob_malus(m: &MobData) -> &'static MalusTable {
     if fam::mount::creaking::heart_bound(m) {
         fam::mount::creaking::HEART_BOUND_MALUS
-    } else if m.kind == Kind::Frog && m.water_malus_cleared {
+    } else if m.kind == Kind::Frog && fam::brainy::state(m).water_malus_cleared {
         fam::brainy::frog::MALUS_WATER_CLEARED
     } else if m.follow_water_free {
         fam::companion::following_owner_malus(m.kind)

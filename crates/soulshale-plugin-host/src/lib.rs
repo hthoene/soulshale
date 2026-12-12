@@ -40,8 +40,6 @@ mod serial_lock;
 mod server;
 mod settings;
 pub mod snapshot;
-#[cfg(windows)]
-mod stack_growth;
 mod timing;
 mod user;
 

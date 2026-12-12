@@ -36,6 +36,7 @@ pub mod projectile;
 pub mod randompos;
 pub mod spawn;
 pub mod structures;
+pub mod supporting;
 pub mod tame;
 pub mod teleport;
 pub mod variants;
@@ -367,9 +368,6 @@ pub struct MobData {
     pub boarding_cooldown: i32,
     /// `FollowOwnerGoal` runs: its `start` set the water path cost to 0 (`stop` restores it).
     pub follow_water_free: bool,
-    /// An amphibious path search ran: `AmphibiousNodeEvaluator.prepare` set the water path
-    /// cost to 0 and `done` does not restore it. Not saved.
-    pub water_malus_cleared: bool,
 }
 
 /// What holds a leash in entity NBT (`leash`).
@@ -508,7 +506,6 @@ impl MobData {
             active_until: 0,
             boarding_cooldown: 0,
             follow_water_free: false,
-            water_malus_cleared: false,
         };
         // `Mob.ambientSoundTime` starts at 0; only playing a sound resets it to `-interval`.
         // `LivingEntity`'s constructor turns the entity to a random yaw (`setYRot(random.nextFloat()

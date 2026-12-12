@@ -333,8 +333,10 @@ impl Chunks {
                 changes,
                 read,
                 light,
+                took,
             } => {
                 self.relighting.clear();
+                self.relights.time += took;
                 self.apply_relit(changes, read, light);
                 self.start_relights();
             }
@@ -504,16 +506,26 @@ impl Chunks {
         }
     }
 
-    /// Applies a light update, unless the light of a chunk it writes changed since the update
-    /// read it (initial light of a neighbour arrived): then its changes are queued again.
-    /// `read` is sorted by position (the job's [`Neighbours`]).
+    /// Applies a light update, except where the light of a chunk it writes changed since the
+    /// update read it (initial light of a neighbour arrived) or a job writes it now: the changes
+    /// whose light reaches such a chunk are queued again. `read` is sorted by position (the
+    /// job's [`Neighbours`]).
+    ///
+    /// The light of a changed block reaches at most the chunks next to its own, so changed
+    /// chunks whose 3 × 3 areas share no chunk are independent: each group of overlapping areas
+    /// computes the same light in a job of its own as together with the others, and is applied
+    /// or queued again on its own.
     pub(super) fn apply_relit(
         &mut self,
         changes: Vec<(ChunkPos, Vec<BlockPos>)>,
         read: Vec<Arc<ProtoChunk>>,
-        light: Vec<(ChunkPos, ChunkLight)>,
+        mut light: Vec<(ChunkPos, ChunkLight)>,
     ) {
-        let unchanged = light.iter().all(|(pos, _)| {
+        let mut groups = RelightGroups::new(changes.iter().map(|(center, _)| *center));
+        let mut conflict = vec![false; changes.len()];
+        // A written chunk outside every area (not expected): nothing can be applied alone.
+        let mut stray = false;
+        for (pos, _) in &light {
             let before = read
                 .binary_search_by_key(pos, |chunk| chunk.pos)
                 .ok()
@@ -523,24 +535,35 @@ impl Chunks {
                 .get(pos)
                 .filter(|holder| !holder.busy)
                 .and_then(|holder| holder.chunk.as_ref());
-            match (now, before) {
+            let unchanged = match (now, before) {
                 (Some(now), Some(before)) => {
                     Arc::ptr_eq(now, before) || now.chunk.light() == before.chunk.light()
                 }
                 // Unloaded meanwhile: nothing to write.
                 (None, _) => !self.holders.contains_key(pos),
                 (Some(_), None) => false,
+            };
+            if !unchanged {
+                match groups.of(*pos) {
+                    Some(group) => conflict[group] = true,
+                    None => stray = true,
+                }
             }
-        });
+        }
         // The snapshots share the chunks with the holders: gone before the light is written,
         // `Arc::make_mut` below copies no chunk that only the holder holds.
         drop(read);
-        if !unchanged {
-            for (pos, blocks) in changes {
-                self.relight.entry(pos).or_default().extend(blocks);
+        let discarded = |groups: &mut RelightGroups, center: ChunkPos| {
+            stray || groups.of(center).is_some_and(|group| conflict[group])
+        };
+        self.relights.computed += changes.len() as u64;
+        for (center, blocks) in changes {
+            if discarded(&mut groups, center) {
+                self.relights.discarded += 1;
+                self.relight.entry(center).or_default().extend(blocks);
             }
-            return;
         }
+        light.retain(|(pos, _)| !discarded(&mut groups, *pos));
         // The sections next to changed borders in the chunks around (`aroundAndAtBlockPos`).
         let mut around: FxHashMap<ChunkPos, LightChange> = FxHashMap::default();
         for (pos, light) in light {
@@ -644,6 +667,59 @@ impl Chunks {
                 .light_mut()
                 .clone_from(old.chunk.light());
         }
+    }
+}
+
+/// The changed chunks of a light update grouped by overlapping 3 × 3 areas: two changed chunks
+/// at most 2 apart share a chunk their light can reach, and are in one group.
+struct RelightGroups {
+    /// Union-find over the changed chunks, by index.
+    parent: Vec<usize>,
+    /// A changed chunk whose area holds a chunk, by chunk.
+    owner: FxHashMap<ChunkPos, usize>,
+}
+
+impl RelightGroups {
+    fn new(centers: impl Iterator<Item = ChunkPos>) -> Self {
+        let mut groups = RelightGroups {
+            parent: Vec::new(),
+            owner: FxHashMap::default(),
+        };
+        for (index, center) in centers.enumerate() {
+            groups.parent.push(index);
+            for dz in -1..=1 {
+                for dx in -1..=1 {
+                    let pos = ChunkPos::new(center.x + dx, center.z + dz);
+                    match groups.owner.get(&pos) {
+                        Some(&other) => groups.join(index, other),
+                        None => {
+                            groups.owner.insert(pos, index);
+                        }
+                    }
+                }
+            }
+        }
+        groups
+    }
+
+    fn root(&mut self, mut index: usize) -> usize {
+        while self.parent[index] != index {
+            let next = self.parent[self.parent[index]];
+            self.parent[index] = next;
+            index = next;
+        }
+        index
+    }
+
+    fn join(&mut self, a: usize, b: usize) {
+        let (a, b) = (self.root(a), self.root(b));
+        self.parent[a] = b;
+    }
+
+    /// The group (its root index) of the area holding `pos`.
+    fn of(&mut self, pos: ChunkPos) -> Option<usize> {
+        let owner = *self.owner.get(&pos)?;
+        Some(self.root(owner))
     }
 }
 

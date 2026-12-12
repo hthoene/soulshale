@@ -433,6 +433,7 @@ impl Chunks {
         self.slots.executor.spawn(
             0,
             Box::new(move || {
+                let start = Instant::now();
                 let mut read = read;
                 let blocks: Vec<BlockPos> = changes
                     .iter()
@@ -443,6 +444,7 @@ impl Chunks {
                     changes,
                     read,
                     light,
+                    took: start.elapsed(),
                 });
             }),
         );
