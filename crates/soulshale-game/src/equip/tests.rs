@@ -48,7 +48,6 @@ const DIRECT_WRITES: &[(&str, usize)] = &[
     ("soulshale-game/src/mob/item_components.rs", 1),
     ("soulshale-game/src/mob/kinds/setup.rs", 2),
     ("soulshale-game/src/mob/living/wear.rs", 1),
-    ("soulshale-game/src/mob/nbt.rs", 1),
     ("soulshale-game/src/mob/tame.rs", 1),
     ("soulshale-game/src/raid/mod.rs", 2),
 ];

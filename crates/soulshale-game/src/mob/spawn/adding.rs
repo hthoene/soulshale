@@ -112,7 +112,7 @@ pub fn add_mob_with(
     extra: Vec<ExtraMob>,
     reason: SpawnReason,
 ) -> EntityId {
-    add_mob_with_code(level, mob, pos, y_rot, extra, reason.abi())
+    add_mob_with_code(level, mob, pos, y_rot, extra, reason.abi(), |_, _| {})
 }
 
 /// The head and body yaw of a mob the natural spawner places (`snapTo` turns only the body's
@@ -130,7 +130,15 @@ pub(crate) fn add_mob_looking(
     extra: Vec<ExtraMob>,
     reason: SpawnReason,
 ) -> EntityId {
-    add_mob_with_look(level, mob, pos, y_rot, look, extra, reason.abi())
+    add_mob_with_look(
+        level,
+        mob,
+        pos,
+        (y_rot, look),
+        extra,
+        reason.abi(),
+        |_, _| {},
+    )
 }
 
 /// [`add_mob_with`] with the plugins' `soulshale_abi::events::spawn_reason` (riders: `JOCKEY`).
@@ -141,20 +149,32 @@ pub(super) fn add_mob_with_code(
     y_rot: f32,
     extra: Vec<ExtraMob>,
     reason: u32,
+    loaded: impl FnOnce(&mut Level, EntityId),
 ) -> EntityId {
-    add_mob_with_look(level, mob, pos, y_rot, (y_rot, y_rot), extra, reason)
+    add_mob_with_look(
+        level,
+        mob,
+        pos,
+        (y_rot, (y_rot, y_rot)),
+        extra,
+        reason,
+        loaded,
+    )
 }
 
+/// Adds the mob, runs `loaded` on it before it is added fresh (`addFreshEntity`: its spawn
+/// event and pairing see what `loaded` set), then the mobs spawned with it.
 fn add_mob_with_look(
     level: &mut Level,
     mob: MobData,
     pos: Vec3,
-    y_rot: f32,
-    (head, body): (f32, f32),
+    (y_rot, (head, body)): (f32, (f32, f32)),
     extra: Vec<ExtraMob>,
     reason: u32,
+    loaded: impl FnOnce(&mut Level, EntityId),
 ) -> EntityId {
     let id = add_mob_raw_looking(level, mob, pos, y_rot, head, body);
+    loaded(level, id);
     level.spawned(id, reason, 0);
     if extra.is_empty() || !level.entities.store.contains(id) {
         return id;

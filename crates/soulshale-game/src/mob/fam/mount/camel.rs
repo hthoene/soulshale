@@ -574,6 +574,8 @@ mod tests {
         save(&m, &mut out);
         let mut n = MobData::new(Kind::Camel, 2);
         load(&mut n, &out);
+        // Camels always save `Tame:1b`, which loading turns into the synced tame flag.
+        camel_mut(&mut m).horse_flags |= 2;
         assert_eq!(camel(&n), camel(&m));
         assert_eq!(loaded_pose(&n), Pose::Sitting);
     }
