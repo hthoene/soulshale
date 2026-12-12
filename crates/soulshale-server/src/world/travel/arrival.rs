@@ -775,6 +775,15 @@ impl ServerWorld {
                 ticket: None,
                 missing: false,
             }),
+            Route::Passenger(at) => Some(Landing {
+                pos: at.pos,
+                y_rot: at.y_rot,
+                x_rot: at.x_rot,
+                relatives: at.relatives,
+                sound: at.sound,
+                ticket: at.ticket,
+                missing: false,
+            }),
             Route::Back => Some(Landing {
                 pos: traveller.pos,
                 y_rot: traveller.y_rot,
