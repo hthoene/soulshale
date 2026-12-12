@@ -7881,6 +7881,13 @@ struct SoulWorldInfo {
      * Since 1.7. Its dimension type key, e.g. `minecraft:overworld`.
      */
     SoulStr dimension_type;
+    /**
+     * Since 1.16. The folder of its chunks (`region/`, `entities/`, `poi/`, `data/`),
+     * relative to the server folder: `world/dimensions/minecraft/overworld` for the
+     * default world's overworld (Paper's `World.getWorldPath`). Empty before the world
+     * was first loaded.
+     */
+    SoulStr dimension_dir;
 };
 
 /**
@@ -10694,7 +10701,7 @@ struct SoulAi {
 /* Tier: core. */
 #define SOUL_WORLDS_NAME "soulshale.worlds"
 #define SOUL_WORLDS_MAJOR 1
-#define SOUL_WORLDS_MINOR 15
+#define SOUL_WORLDS_MINOR 16
 struct SoulWorlds {
     uint32_t size;
     uint16_t major;

@@ -141,18 +141,20 @@ fn open(services: &crate::plugins::Services, name: &str, flags: u32) -> Result<W
         .map_err(|e| e.code)
 }
 
-fn info(services: &crate::plugins::Services, world: WorldId) -> (u32, u32, i64, String) {
+fn info(services: &crate::plugins::Services, world: WorldId) -> (u32, u32, i64, String, String) {
     let mut found = None;
     WorldsGlobal::info(
         services,
         &Caller::server(),
         handle(services, world),
         &mut |i: &WorldInfo| {
-            // SAFETY: the record's strings are valid during the call.
-            let folder = unsafe { soulshale_plugin_host::api::record_str(i.folder) }
-                .unwrap_or_default()
-                .to_owned();
-            found = Some((i.environment, i.flags, i.seed, folder));
+            let [folder, dimension_dir] = [i.folder, i.dimension_dir].map(|s| {
+                // SAFETY: the record's strings are valid during the call.
+                unsafe { soulshale_plugin_host::api::record_str(s) }
+                    .unwrap_or_default()
+                    .to_owned()
+            });
+            found = Some((i.environment, i.flags, i.seed, folder, dimension_dir));
         },
     )
     .expect("the world exists");
@@ -190,10 +192,17 @@ fn extra_worlds_load_move_players_and_unload() {
     server.step_until_loaded(arena);
     assert_eq!(dims.world("minecraft:arena"), Some(arena));
     assert_eq!(dims.extra_environment(arena), Some(Environment::Nether));
-    let (env, flags, seed, folder) = info(&services, arena);
+    let (env, flags, seed, folder, dimension_dir) = info(&services, arena);
     assert_eq!(env, environment::NETHER);
     assert_eq!(flags, world_flag::LOADED | world_flag::EXTRA);
     assert_eq!((seed, folder.as_str()), (7, "Arena"));
+    // Paper's World.getWorldPath: the folder of the chunks, also the default world's overworld.
+    assert_eq!(dimension_dir, "Arena/dimensions/minecraft/arena");
+    let overworld = info(&services, WorldId(0));
+    assert_eq!(
+        (overworld.3.as_str(), overworld.4.as_str()),
+        ("world", "world/dimensions/minecraft/overworld")
+    );
     let mut count = 0;
     services
         .list(&Caller::server(), &mut |_: &WorldHandle| count += 1)

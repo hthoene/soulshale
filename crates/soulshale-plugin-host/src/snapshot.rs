@@ -99,6 +99,8 @@ pub struct SnapshotWorld {
     pub dimension: String,
     /// Its folder name.
     pub folder: String,
+    /// The folder of its chunks, relative to the server folder.
+    pub dimension_dir: String,
     /// Its dimension type key.
     pub dimension_type: String,
     /// Lowest block Y.
@@ -499,6 +501,7 @@ impl api::WorldsGlobal for GlobalSnapshot {
             min_y: w.min_y,
             height: w.height,
             dimension_type: Str::new(&w.dimension_type),
+            dimension_dir: Str::new(&w.dimension_dir),
         });
         Ok(())
     }

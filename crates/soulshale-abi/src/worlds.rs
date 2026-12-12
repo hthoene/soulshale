@@ -303,6 +303,11 @@ decl! {
             pub height: u32,
             /// Since 1.7. Its dimension type key, e.g. `minecraft:overworld`.
             pub dimension_type: Str,
+            /// Since 1.16. The folder of its chunks (`region/`, `entities/`, `poi/`, `data/`),
+            /// relative to the server folder: `world/dimensions/minecraft/overworld` for the
+            /// default world's overworld (Paper's `World.getWorldPath`). Empty before the world
+            /// was first loaded.
+            pub dimension_dir: Str,
         }
         /// A world's weather as `level.dat` keeps it: times in ticks, 0 when not set (Vanilla
         /// then rolls a new one).
@@ -523,7 +528,7 @@ output_by_pointer!(
 
 interface! {
     /// The worlds.
-    pub interface Worlds = "soulshale.worlds" (1, 15), export soulshale_worlds {
+    pub interface Worlds = "soulshale.worlds" (1, 16), export soulshale_worlds {
         /// The worlds, loaded or not, in index order.
         fn list(plugin: PluginId) -> Each<WorldHandle> [global];
         /// What a world is (one element).
