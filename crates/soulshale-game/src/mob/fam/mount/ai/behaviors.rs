@@ -366,14 +366,17 @@ fn throw_to(t: &mut Tick<'_, '_>, target: Vec3) {
     let drop_kind = crate::advancements::trigger::TriggerKind::ALLAY_DROP_ITEM_ON_BLOCK;
     if let Some(player) = liked_player_near(t)
         && crate::advancements::view::listens(t.ents, player, drop_kind)
-        && let Some(p) = t.ents.player_mut(player)
     {
         let below = crate::player::play::block_pos_of(target).offset(0, -1, 0);
-        p.advancements
-            .trigger(crate::advancements::trigger::Event::AllayDropItemOnBlock(
-                below,
-                stack.clone(),
-            ));
+        let state = t.block(below);
+        if let Some(p) = t.ents.player_mut(player) {
+            p.advancements
+                .trigger(crate::advancements::trigger::Event::AllayDropItemOnBlock(
+                    below,
+                    state,
+                    stack.clone(),
+                ));
+        }
     }
     super::super::allay::throw_item(
         t.ents,

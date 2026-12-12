@@ -14,7 +14,7 @@ use soulshale_protocol::packets::play::serverbound::Hand;
 use soulshale_protocol::types::BlockPos as WirePos;
 
 use super::sink::PacketSink;
-use crate::advancements::trigger::Event;
+use crate::advancements::trigger::{Event, TriggerKind};
 use crate::block::place::BlockReader;
 use crate::inventory::{Drop, PlayerInventory};
 use crate::item::{self, ItemStack, ToolTable};
@@ -451,6 +451,22 @@ impl PlayContext<'_> {
             advancements.trigger(event);
         }
     }
+
+    /// Fires the block trigger `kind` at `pos` that `make` builds from the state there now:
+    /// Vanilla's location triggers read `getBlockState(pos)` when they fire, before the rest
+    /// of the use changes the block (waxing, stripping). Nothing is read or built when no
+    /// criterion listens.
+    pub fn trigger_at(
+        &mut self,
+        kind: TriggerKind,
+        pos: BlockPos,
+        make: impl FnOnce(BlockState) -> Event,
+    ) {
+        if let Some(advancements) = self.advancements.as_deref_mut() {
+            let level = &*self.level;
+            advancements.trigger_with(kind, || make(level.block(pos)));
+        }
+    }
 }
 
 impl std::fmt::Debug for PlayContext<'_> {
@@ -790,7 +806,9 @@ fn any_block_use(ctx: &mut PlayContext<'_>, hand: Hand, pos: BlockPos, before: u
     } else {
         ItemStack::EMPTY
     };
-    ctx.trigger(Event::AnyBlockUse(pos, held));
+    ctx.trigger_at(TriggerKind::ANY_BLOCK_USE, pos, |state| {
+        Event::AnyBlockUse(pos, state, held)
+    });
 }
 
 /// `ItemStack.applyAfterUseComponentSideEffects` of a successful item interaction on a block:

@@ -452,9 +452,11 @@ pub fn use_item_on(
         after_use(ents, env, player, hand, &before);
         if let Some(p) = ents.player_mut(player) {
             use crate::advancements::trigger::Event;
+            let state = level.block(pos);
             p.advancements
-                .trigger(Event::ItemUsedOnBlock(pos, before.clone()));
-            p.advancements.trigger(Event::AnyBlockUse(pos, after));
+                .trigger(Event::ItemUsedOnBlock(pos, state, before.clone()));
+            p.advancements
+                .trigger(Event::AnyBlockUse(pos, state, after));
         }
     }
     if used {
