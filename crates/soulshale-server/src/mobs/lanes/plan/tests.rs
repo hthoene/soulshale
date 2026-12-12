@@ -137,3 +137,31 @@ fn cells_near_a_raid_tick_in_the_main_lane() {
     assert_eq!(component(&of, near), 0);
     assert_ne!(component(&of, far), 0);
 }
+
+#[test]
+fn lodestone_compasses_join_their_lodestone() {
+    use soulshale_game::item::EquipmentSlot::MainHand;
+    let mut level = crate::test_level::flat_level();
+    let lodestone = BlockPos::new(600, -60, 8);
+    let compass = |dimension: &str| {
+        let mut stack =
+            soulshale_game::item::ItemStack::new(soulshale_data::item::ids::COMPASS.0, 1);
+        assert!(
+            soulshale_game::carried::bind_lodestone(&mut stack, dimension, lodestone, false)
+                .is_none()
+        );
+        stack
+    };
+    let here = add(&mut level, Kind::Zombie, 0.5, 8.5);
+    let elsewhere = add(&mut level, Kind::Zombie, 0.5, 600.5);
+    let ents = &mut level.entities;
+    mob(ents, here)
+        .equipment
+        .set(MainHand, compass("minecraft:overworld"));
+    mob(ents, elsewhere)
+        .equipment
+        .set(MainHand, compass("minecraft:the_nether"));
+    let plan = planned(&mut level);
+    assert!(holds(&plan, here, lodestone));
+    assert!(!holds(&plan, elsewhere, lodestone));
+}
