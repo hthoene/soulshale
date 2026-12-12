@@ -1104,15 +1104,17 @@ fn push_and_pickup_entities(c: &mut Cart<'_, '_>) {
     c.cx.ids = near;
 }
 
-/// `Entity.push(x, y, z)` on an entity the server moves (players move on their clients).
+/// `Entity.push(x, y, z)`: adds to the motion.
 pub(super) fn add_velocity(ents: &mut Entities, id: EntityId, x: f64, z: f64) {
-    if ents.player(id).is_some() {
-        return;
-    }
+    // A player takes the push in its server-side motion (its next travel and `pushEntities`
+    // start from it); only one the server moves itself is synced (a client moves the others).
+    let synced = ents.player(id).is_none_or(|p| p.survival.simulate_movement);
     if let Some(mut e) = ents.store.get_mut(id) {
         let v = e.as_ref().velocity();
         e.set_velocity(v + Vec3::new(x, 0.0, z));
-        e.set_flags(EntityFlags::HAS_IMPULSE, true);
+        if synced {
+            e.set_flags(EntityFlags::HAS_IMPULSE, true);
+        }
     }
 }
 

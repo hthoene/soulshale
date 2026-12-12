@@ -4,7 +4,9 @@
     reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
 )]
 
-use super::{BLOCKS, Behaviour, Cell, Client, GROUND_TOP, Rng, Writer, dig_ticks};
+use super::{
+    BLOCKS, Behaviour, Cell, Client, GROUND_TOP, REGION_MAX, REGION_MIN, Rng, Writer, dig_ticks,
+};
 use soulshale_base::jcast;
 use soulshale_protocol::packets::play::serverbound::{
     Attack, ContainerClick, ContainerClose, ContainerInput, DigAction, Hand, HashedStack, Input,
@@ -388,6 +390,7 @@ fn use_item(rng: &mut Rng, w: &mut Writer, c: &mut Client, mut tick: u32, end: u
         c.yaw = (rng.below(8) * 45) as f32;
         c.pitch = jcast::i2f(rng.range(-60, 30));
     }
+    aim_inside(rng, c);
     let seq = c.next_sequence();
     w.packet(
         tick,
@@ -419,6 +422,62 @@ fn use_item(rng: &mut Rng, w: &mut Writer, c: &mut Client, mut tick: u32, end: u
         tick += 1;
     }
     tick
+}
+
+/// Turns a projectile's aim (a throw, or a bow at full power) away from where it would leave
+/// the region: outside it the world has no chunks of its own, and Vanilla's flight there
+/// depends on when chunks around it happen to load. Another random aim that keeps it inside,
+/// else straight down.
+fn aim_inside(rng: &mut Rng, c: &mut Client) {
+    let flight = match c.held().unwrap_or_default() {
+        "minecraft:snowball" | "minecraft:egg" | "minecraft:ender_pearl" => (1.5, 0.03),
+        "minecraft:bow" => (3.0, 0.05),
+        _ => return,
+    };
+    let eye = [c.pos[0], c.pos[1] + 1.62, c.pos[2]];
+    for _ in 0..16 {
+        if stays_inside(eye, c.yaw, c.pitch, flight) {
+            return;
+        }
+        c.yaw = (rng.below(8) * 45) as f32;
+        c.pitch = jcast::i2f(rng.range(-60, 30));
+    }
+    if !stays_inside(eye, c.yaw, c.pitch, flight) {
+        c.pitch = 90.0;
+    }
+}
+
+/// Whether a projectile shot from `eye` (`shootFromRotation` with `(speed, gravity)`, drag
+/// 0.99) comes down to the ground at least a block inside the region's sides; a margin covers
+/// the shot's inaccuracy and the shooter's own movement.
+fn stays_inside(eye: [f64; 3], yaw: f32, pitch: f32, (speed, gravity): (f64, f64)) -> bool {
+    const MARGIN: f64 = 1.0;
+    let (min_x, max_x) = (f64::from(REGION_MIN[0]), f64::from(REGION_MAX[0] + 1));
+    let (min_z, max_z) = (f64::from(REGION_MIN[2]), f64::from(REGION_MAX[2] + 1));
+    let (y, p) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
+    let mut v = [
+        -y.sin() * p.cos() * speed,
+        -p.sin() * speed,
+        y.cos() * p.cos() * speed,
+    ];
+    let mut at = eye;
+    for _ in 0..400 {
+        for (a, d) in at.iter_mut().zip(v) {
+            *a += d;
+        }
+        if at[0] < min_x + MARGIN
+            || at[0] > max_x - MARGIN
+            || at[2] < min_z + MARGIN
+            || at[2] > max_z - MARGIN
+        {
+            return false;
+        }
+        if at[1] < f64::from(GROUND_TOP + 1) {
+            return true;
+        }
+        v = [v[0] * 0.99, v[1] * 0.99 - gravity, v[2] * 0.99];
+    }
+    false
 }
 
 /// Attacks or interacts with a mob.

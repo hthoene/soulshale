@@ -398,6 +398,9 @@ impl GameWorld {
                 combat::hurt(level, ents, env, cx, hurt.target, source, hurt.amount);
             }
         });
+        // What the victims dropped (`dropAllDeathLoot`: items and experience orbs) comes
+        // before the blocks' drops of `interactWithBlocks`, as the server settles it.
+        self.settle_drops();
         // `interactWithBlocks` after `hurtEntities`.
         self.level.finish_explosion();
         self.finish_removals();
@@ -413,7 +416,7 @@ impl GameWorld {
     /// the game events of the effects (as the server posts them after delivering); the other
     /// effects go to clients nobody has.
     pub(super) fn spawn_drops(&mut self) {
-        let mut events = Vec::new();
+        self.settle_drops();
         for effect in std::mem::take(&mut self.effects) {
             if let Effect::GameEvent {
                 event,
@@ -421,7 +424,18 @@ impl GameWorld {
                 context,
             } = effect
             {
-                events.push((event, pos, context));
+                self.level.game_event(event, pos, context);
+            }
+        }
+    }
+
+    /// The item entities and experience orbs of the effects since the last call, as the
+    /// server's `settle` spawns them; the game events stay queued for [`Self::spawn_drops`].
+    fn settle_drops(&mut self) {
+        let mut events = Vec::new();
+        for effect in std::mem::take(&mut self.effects) {
+            if matches!(effect, Effect::GameEvent { .. }) {
+                events.push(effect);
                 continue;
             }
             // `ServerPlayer.die`: `tellNeutralMobsThatIDied` (as the server does on this effect).
@@ -458,9 +472,9 @@ impl GameWorld {
                 );
             }
         }
-        for (event, pos, context) in events {
-            self.level.game_event(event, pos, context);
-        }
+        // Effects queued while spawning come after the earlier game events.
+        events.append(&mut self.effects);
+        self.effects = events;
     }
 
     /// `ServerPlayer.doTick` of every player (the connection tick).
