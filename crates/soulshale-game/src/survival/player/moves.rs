@@ -44,10 +44,33 @@ pub fn on_move(
     // collision took the player (its step sounds stand on that), then the client's ground
     // state and move set it at the target (`setOnGroundWithMovement`, then again in
     // `updateFallDistanceAndCheckFallDamageForClientControlledEntity`, which finds the same).
-    if let Some(v) = mv.vertical {
-        check_supporting(entity, player, env, v.below, v.to, Some(v.movement));
+    if let Some(c) = mv.collision.filter(|c| c.vertical) {
+        check_supporting(entity, player, env, c.below, c.to, Some(c.movement));
     }
-    let emission_support = player.survival.supporting;
+    // The emission comes from inside `Entity.move(MoverType.PLAYER)`, also for a move the
+    // checks after it reject: where its collision took the player, on the ground only if a
+    // vertical move landed (`verticalCollisionBelow`, not the client's report).
+    let mut moving = mv;
+    let movement = if let Some(c) = mv.collision {
+        moving.to = c.to;
+        moving.on_ground = if c.vertical {
+            c.below
+        } else {
+            mv.was_on_ground
+        };
+        c.movement
+    } else {
+        // Without a collision move (no blocks, or no movement check) only a level move
+        // keeps the ground state from before the packet.
+        if mv.to.y - mv.from.y == 0.0 {
+            moving.on_ground = mv.was_on_ground;
+        }
+        mv.to - mv.from
+    };
+    if emits_movement(player, flags, moving.on_ground) {
+        let support = player.survival.supporting;
+        movement_emission(entity, player, env, moving, movement, support);
+    }
     if mv.accepted {
         check_supporting(
             entity,
@@ -66,15 +89,6 @@ pub fn on_move(
     }
     if mv.moved_upwards {
         reset_fall_distance(player);
-    }
-    let mut moving = mv;
-    if mv.to.y - mv.from.y == 0.0 {
-        // `Entity.move` keeps the ground state from before the packet for a level move.
-        moving.on_ground = mv.was_on_ground;
-    }
-    if player.game_mode != GameMode::Spectator && !(moving.on_ground && crouching) {
-        let flying = player.survival.flying;
-        movement_emission(entity, player, env, moving, emission_support, !flying);
     }
     update_climbable(entity, player, env);
     movement_statistics(player, entity, env, mv);
@@ -163,17 +177,27 @@ pub fn apply_moves(entity: &mut EntityMut<'_>, player: &mut PlayerData, env: &mu
     player.connection.movement.moves = moves;
 }
 
-/// `Entity.applyMovementEmissionAndPlaySound` for a player's move: the step and swim sounds
-/// for the others (`sounds`: not while flying) and the `STEP` and `SWIM` game events.
+/// Whether a move of the player emits anything (`Entity.move`): `Player.getMovementEmission`
+/// is `NONE` while flying or sneaking on the ground, a spectator moves without physics and a
+/// passenger never emits.
+pub(super) fn emits_movement(player: &PlayerData, flags: EntityFlags, on_ground: bool) -> bool {
+    player.game_mode != GameMode::Spectator
+        && !player.survival.flying
+        && !(on_ground && flags.contains(EntityFlags::CROUCHING))
+        && !flags.contains(EntityFlags::PASSENGER)
+}
+
+/// `Entity.applyMovementEmissionAndPlaySound` for a player's move (see [`emits_movement`]):
+/// `delta` is the collided movement, which counts even where it is too small to move the
+/// player. The step and swim sounds for the others and the `STEP` and `SWIM` game events.
 pub(super) fn movement_emission(
     entity: &EntityMut<'_>,
     player: &mut PlayerData,
     env: &mut Env<'_>,
     mv: MoveRecord,
+    delta: Vec3,
     support: crate::mob::supporting::SupportingBlock,
-    sounds: bool,
 ) {
-    let delta = mv.to - mv.from;
     let (moved, horizontal) = (
         (delta.length() * f64::from(0.6_f32)) as f32,
         ((delta.x * delta.x + delta.z * delta.z).sqrt() * f64::from(0.6_f32)) as f32,
@@ -225,18 +249,13 @@ pub(super) fn movement_emission(
         s.next_step = next_step(s.move_dist);
     } else if s.fluids.in_water() {
         s.next_step = next_step(s.move_dist);
-        if sounds {
-            player_swim_sound(player, env, id, pos, velocity);
-        }
+        player_swim_sound(player, env, id, pos, velocity);
         player
             .survival
             .game_events
             .push((crate::level::game_event::events().swim, pos, None));
     }
-    if effect_stepped
-        && sounds
-        && let Some(on_state) = state(effect_pos)
-    {
+    if effect_stepped && let Some(on_state) = state(effect_pos) {
         player_walking_step_sound(player, env, id, pos, velocity, effect_pos, on_state);
     }
 }

@@ -375,7 +375,7 @@ fn simulate_move(
         entity.set_velocity(v);
     }
     let to = entity.as_ref().pos();
-    if player.game_mode != GameMode::Spectator && !(on_ground && crouching) {
+    if emits_movement(player, entity.as_ref().flags(), on_ground) {
         let mv = MoveRecord {
             from,
             to,
@@ -385,11 +385,10 @@ fn simulate_move(
             accepted: true,
             sprinting: false,
             y_rot: entity.as_ref().rot().y_rot,
-            vertical: None,
+            collision: None,
         };
-        let flying = player.survival.flying;
         let support = player.survival.supporting;
-        movement_emission(entity, player, env, mv, support, !flying);
+        movement_emission(entity, player, env, mv, movement, support);
     }
     // `getBlockSpeedFactor`.
     let here = env

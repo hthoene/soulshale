@@ -17,7 +17,7 @@ use soulshale_protocol::text::Component;
 use soulshale_protocol::types;
 
 use super::sink::PacketSink;
-use crate::survival::player::VerticalMove;
+use crate::survival::player::MoveCollision;
 
 /// The player's `step_height` attribute default.
 const PLAYER_STEP_HEIGHT: f32 = 0.6;
@@ -728,7 +728,7 @@ impl Movement {
         );
         let moved_upwards = delta.y > 0.0;
         let stands_on_something = self.floating.player_below;
-        let (mut allowed, moved_to, vertical) = self.collision_allows(body, target, delta, ctx);
+        let (mut allowed, moved_to, collision) = self.collision_allows(body, target, delta, ctx);
         let mut warn = true;
         if !allowed && let Some(f) = ctx.fail_move {
             (allowed, warn) = f(1, from, target);
@@ -759,7 +759,7 @@ impl Movement {
                 accepted: false,
                 sprinting: false,
                 y_rot: jump_y_rot,
-                vertical,
+                collision,
             });
             return;
         }
@@ -800,7 +800,7 @@ impl Movement {
             accepted: true,
             sprinting: false,
             y_rot: jump_y_rot,
-            vertical,
+            collision,
         });
     }
 
@@ -816,7 +816,7 @@ impl Movement {
         target: Vec3,
         delta: Vec3,
         ctx: MoveContext<'_>,
-    ) -> (bool, Option<Vec3>, Option<VerticalMove>) {
+    ) -> (bool, Option<Vec3>, Option<MoveCollision>) {
         self.floating.player_below = false;
         if ctx.no_physics {
             return (true, None, None);
@@ -866,12 +866,13 @@ impl Movement {
         }
         self.floating.player_below = answer.below;
         // `movedVertically`: only then does `Entity.move` set the ground state.
-        let vertical = (delta.y.abs() > 0.0).then(|| VerticalMove {
+        let collision = MoveCollision {
             to: answer.moved_to.unwrap_or(body.pos),
             movement: answer.movement,
+            vertical: delta.y.abs() > 0.0,
             below: answer.below,
-        });
-        (answer.allowed, answer.moved_to, vertical)
+        };
+        (answer.allowed, answer.moved_to, Some(collision))
     }
 
     /// Works out the collisions of the moves in `packets` ahead, read-only and on any
