@@ -740,15 +740,8 @@ impl WorldPlayers {
             soulshale_game::player::movement::MovesAhead::default(),
         );
         let store = &level.entities.store;
-        // Partition by partition, in the order the handling walks the players.
-        let mut base = 0;
-        for part in players.parts_mut() {
-            let n = part.len();
-            let (ids, rows) = part.rows_mut();
-            let Some(moves) = self.moves_ahead.get_mut(base..base + n) else {
-                break;
-            };
-            base += n;
+        let (ids, rows) = players.rows_mut().rows_mut();
+        if let Some(moves) = self.moves_ahead.get_mut(..rows.len()) {
             collide_part(compute, store, level, ctx, ids, rows, moves);
         }
         true
@@ -939,11 +932,14 @@ fn collide_part(
     level: &Level,
     ctx: MoveContext<'_>,
     ids: &[EntityId],
-    rows: &mut [PlayerData],
+    rows: &mut [soulshale_game::entities::PlayerRow],
     moves: &mut [soulshale_game::player::movement::MovesAhead],
 ) {
     compute.parts_zip(rows, moves, AHEAD_PART, |offset, rows, out| {
         for (i, (player, out)) in rows.iter_mut().zip(out).enumerate() {
+            let Some(player) = player.as_deref_mut() else {
+                continue;
+            };
             let Some(entity) = ids.get(offset + i).and_then(|&id| store.get(id)) else {
                 continue;
             };

@@ -201,12 +201,13 @@ const REACTIVE_BLOCKS: [&str; 4] = [
     "minecraft:tnt",
 ];
 
-/// [`INTERACTIVE`]: signal sources, comparator inputs, blocks with a reactive property and the
-/// reactive blocks.
+/// [`INTERACTIVE`]: signal sources, blocks with a reactive property and the reactive blocks.
+/// A comparator input (a container, a beehive, a composter) is none: its change only notifies
+/// the comparators up to two blocks away (`updateNeighbourForOutputSignal`), which schedule a
+/// tick and are interactive themselves.
 fn interactive(state: soulshale_data::block::BlockState) -> bool {
     use soulshale_data::block::flags;
     state.has(flags::SIGNAL_SOURCE)
-        || state.has(flags::ANALOG_OUTPUT)
         || state
             .properties()
             .any(|(name, _)| REACTIVE_PROPERTIES.contains(&name))

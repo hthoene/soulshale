@@ -59,6 +59,8 @@ mod entity_tick;
 mod environment;
 mod gravity;
 mod lanes;
+#[cfg(feature = "test-support")]
+pub use lanes::force_lanes;
 mod player_events;
 mod plugin_spawns;
 mod saved;

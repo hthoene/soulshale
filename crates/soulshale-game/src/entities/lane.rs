@@ -9,30 +9,41 @@
 //! destructuring in [`Entities::lend_lane`] and [`Entities::take_back`]:
 //!
 //! - *copied* (read-only in the lanes): the settings, the times, the players by UUID, the
-//!   plugin hooks, the players of other worlds, and what every runner may read of the players
-//!   ([`PlayerFact`]); a lane holds no player data (a lookup of it is an escape);
-//! - *split*: the store and the kind partitions of the lane's cells, and the POI of their
-//!   chunks (`crate::poi::PoiManager::begin_lanes`);
+//!   plugin hooks, the players of other worlds, and what every runner may read of every
+//!   player ([`PlayerFact`]);
+//! - *split*: the store and the kind partitions of the lane's cells, the POI of their chunks
+//!   (`crate::poi::PoiManager::begin_lanes`), the riding and leash links of their entities,
+//!   and the players in them: each lane gets the data and side state of its players in a
+//!   partition of its own, their rows of partition 0 stay lent out
+//!   ([`super::PlayerRows::lend`]) and their packets are recorded until the end of the round
+//!   ([`crate::player::recording`]). A runner reads the players it does not hold through
+//!   their core rows and [`PlayerFact`]; their data is an escape;
 //! - *logged in walk order*: the kind row orders, and the output lists (destroyed entities,
 //!   effect flags, equipment updates, spawned projectiles, gone NPCs), each with the unit that
 //!   made each entry ([`soulshale_base::order::Runs`]);
 //! - *united at the end*: the network id index (unique keys, never iterated) and the
 //!   waypoint sets (read sorted);
-//! - *the main lane's only*: riding, leashes, NPCs, plugin goals, raids and the departed
-//!   players. A lane holds none of them; the planner keeps every entity linked through them
+//! - *the main lane's only*: NPCs, plugin goals, raids and the departed players. A lane holds
+//!   none of them; the planner keeps every entity linked through them
 //!   ([`Entities::linked_entities`]) and every cell near a raid in the main lane. A lane's
 //!   raids know where the world's are, so that a lookup that should find one escapes.
 
 use std::sync::Arc;
 
 use soulshale_base::hash::{FxHashMap, FxHashSet};
-use soulshale_base::order::{Runs, merge_runs};
+use soulshale_base::order::{Runs, merge_runs, merge_runs_owned};
 use soulshale_config::GameMode;
 use soulshale_data::entity::{EntityTypeId, ids};
 use soulshale_world::entity::{EntityId, Removed};
 
+use super::access::Riding;
 use super::part::KindStore;
+use super::players::KindRows;
+use super::walk_log::{self, Logged, WalkLog};
 use super::{Entities, KindPart};
+
+/// The leash links (leashed entity → holder).
+type LeashMap = FxHashMap<EntityId, EntityId>;
 
 /// A change of a kind row order in a round: an entity of a kind appended (`true`) or removed.
 type KindOp = (EntityId, EntityTypeId, bool);
@@ -63,7 +74,33 @@ pub(crate) struct KindRound {
     runs: OutputRuns,
     /// What the runners may read of the players.
     players: Arc<FxHashMap<EntityId, PlayerFact>>,
+    /// The partition with the runner's players (0: the world's).
+    players_part: u32,
+    /// Whether the runner holds every player of the world.
+    holds_all: bool,
+    /// The runner's walk log ([`super::walk_log`]) and its units.
+    log: Arc<WalkLog>,
+    log_runs: Runs,
+    /// How many entries of the store's removal log the walk log has.
+    removed_logged: usize,
     lane: bool,
+}
+
+impl KindRound {
+    /// The partition with the runner's players.
+    pub(super) fn players_part(&self) -> u32 {
+        self.players_part
+    }
+
+    /// Whether the runner holds every player of the world.
+    pub(super) fn holds_all_players(&self) -> bool {
+        self.holds_all
+    }
+
+    /// The number of players of the world (fixed in a round).
+    pub(super) fn player_count(&self) -> usize {
+        self.players.len()
+    }
 }
 
 /// The output lists of [`Entities`] that the runners of a round fill.
@@ -92,14 +129,25 @@ impl Entities {
     /// [`Self::mark_unit`]. `None` (nothing changes) unless partitioned with valid lanes.
     pub fn begin_lanes(&mut self, lanes: &[Vec<(i32, i32)>]) -> Option<Vec<Entities>> {
         self.kind_orders.as_ref()?;
-        let stores = self.store.begin_lanes(lanes)?;
-        let pois = self.poi.begin_lanes(lanes);
-        self.sync_parts();
+        if self.round.is_some() {
+            return None;
+        }
         let players: Arc<FxHashMap<EntityId, PlayerFact>> = Arc::new(
             self.all_players()
                 .map(|(id, p)| (id, self.fact_of(id, p)))
                 .collect(),
         );
+        // Split while the store still finds every entity's cell.
+        let links = self.split_links(lanes);
+        let Some(stores) = self.store.begin_lanes(lanes) else {
+            for (riding, leashes) in links {
+                self.riding.absorb(riding);
+                self.leashes.extend(leashes);
+            }
+            return None;
+        };
+        let pois = self.poi.begin_lanes(lanes);
+        self.sync_parts();
         let before = Outputs {
             effect_flags: std::mem::take(&mut self.effect_flags),
             npcs_gone: std::mem::take(&mut self.npcs_gone),
@@ -110,14 +158,44 @@ impl Entities {
         let lanes = stores
             .into_iter()
             .zip(pois)
-            .map(|(store, poi)| self.lend_lane(store, poi, &players))
+            .zip(links)
+            .map(|((store, poi), links)| self.lend_lane(store, poi, links, &players))
             .collect();
+        // The players the main lane holds log what they are sent, too.
+        let log = Arc::new(WalkLog::default());
+        if let Some(part) = self.parts.first_mut() {
+            for (id, player) in part.players.iter_mut() {
+                walk_log::record(player, id, &log);
+            }
+        }
         self.round = Some(Box::new(KindRound {
             before,
+            holds_all: self.parts.first().is_none_or(|p| p.players.is_whole()),
             players,
+            log,
             ..KindRound::default()
         }));
         Some(lanes)
+    }
+
+    /// The riding and leash links of each lane's entities, taken out (a link goes with the
+    /// entity whose key it is: a rider, a vehicle, a leashed entity; the planner puts both
+    /// ends into one territory).
+    fn split_links(&mut self, lanes: &[Vec<(i32, i32)>]) -> Vec<(Riding, LeashMap)> {
+        let lane_of_cell: FxHashMap<(i32, i32), usize> = lanes
+            .iter()
+            .enumerate()
+            .flat_map(|(lane, cells)| cells.iter().map(move |&cell| (cell, lane)))
+            .collect();
+        let store = &self.store;
+        let lane_of = |id: EntityId| {
+            store
+                .cell_of(id)
+                .and_then(|c| lane_of_cell.get(&c).copied())
+        };
+        let riding = self.riding.split(lanes.len(), lane_of);
+        let leashes = super::access::split_map(&mut self.leashes, lanes.len(), &lane_of);
+        riding.into_iter().zip(leashes).collect()
     }
 
     /// The entities of one lane around its store.
@@ -125,6 +203,7 @@ impl Entities {
         &mut self,
         store: soulshale_world::entity::EntityStore,
         poi: crate::poi::PoiManager,
+        (riding, leashes): (Riding, LeashMap),
         players: &Arc<FxHashMap<EntityId, PlayerFact>>,
     ) -> Entities {
         let world_parts = store.lane_world_parts().to_vec();
@@ -132,7 +211,11 @@ impl Entities {
             .iter()
             .map(|&p| std::mem::take(&mut self.parts[p as usize]))
             .collect();
-        // The players' copy holds no player data.
+        // The lane's players, then the copy of the others (no data).
+        let (players_part, own) = store.lane_players().unwrap_or((0, &[]));
+        let own_count = own.len();
+        let log = Arc::new(WalkLog::default());
+        parts.push(self.lend_players_to_lane(own, &log));
         parts.resize_with(store.parts().len(), KindPart::default);
         let Entities {
             minecart_improvements,
@@ -165,6 +248,8 @@ impl Entities {
             round: _,
         } = self;
         Entities {
+            riding,
+            leashes,
             minecart_improvements: *minecart_improvements,
             item_obfuscation: *item_obfuscation,
             game_time: *game_time,
@@ -179,11 +264,52 @@ impl Entities {
             round: Some(Box::new(KindRound {
                 world_parts,
                 players: Arc::clone(players),
+                players_part,
+                holds_all: own_count == players.len(),
+                log,
                 lane: true,
                 ..KindRound::default()
             })),
             ..Entities::default()
         }
+    }
+
+    /// The partition of a lane's players `own` (in the lane's row order): their data lent out
+    /// of partition 0, their side state moved, their packets logged in `log`.
+    fn lend_players_to_lane(&mut self, own: &[EntityId], log: &Arc<WalkLog>) -> KindPart {
+        let mut part = KindPart::default();
+        for &id in own {
+            let Some(row) = self.store.loc(id).map(|l| l.kind_row) else {
+                continue;
+            };
+            let Some(mut data) = self.parts[0].players.lend(row) else {
+                continue;
+            };
+            walk_log::record(&mut data, id, log);
+            part.players.push_row(id, data);
+            self.parts[0].move_side_state(&mut part, id);
+        }
+        part
+    }
+
+    /// Takes a lane's players back into their rows of partition 0 (see
+    /// [`Self::lend_players_to_lane`]); returns the escapes (a player without its row).
+    fn take_players_back(&mut self, mut part: KindPart) -> u32 {
+        let mut escapes = 0;
+        let players = std::mem::take(&mut part.players);
+        for (id, mut data) in players.drain_rows() {
+            walk_log::stop_recording(&mut data);
+            part.move_side_state(&mut self.parts[0], id);
+            let row = self.store.loc(id).map(|l| l.kind_row);
+            if row
+                .and_then(|row| self.parts[0].players.restore(row, data).ok())
+                .is_none()
+            {
+                soulshale_base::order::escape("a lent player without its row");
+                escapes += 1;
+            }
+        }
+        escapes
     }
 
     /// Makes a lane's slot table (on the lane's thread, before its first use).
@@ -194,9 +320,11 @@ impl Entities {
     /// The unit at `position` of the round ended: the logs note what it added.
     pub fn mark_unit(&mut self, position: u64) {
         self.store.mark_unit(position);
+        self.log_changes();
         let Some(round) = &mut self.round else {
             return;
         };
+        round.log_runs.mark(position, round.log.len());
         round.kind_runs.mark(position, round.kind_ops.len());
         let runs = &mut round.runs;
         runs.effect_flags.mark(position, self.effect_flags.len());
@@ -208,11 +336,49 @@ impl Entities {
             .mark(position, self.projectile_spawned.len());
     }
 
+    /// In a round: logs effects settled in the walk ([`Logged::Effects`]).
+    pub fn log_effects(&mut self, effects: Vec<crate::survival::Effect>) {
+        if let Some(round) = &self.round
+            && !effects.is_empty()
+        {
+            let _ = round.log.push(Logged::Effects(effects));
+        }
+    }
+
+    /// In a round: logs a delivery ([`Logged::Delivery`]), after the moves and removals
+    /// before it.
+    pub fn log_delivery(&mut self) {
+        self.log_changes();
+        if let Some(round) = &self.round {
+            let _ = round.log.push(Logged::Delivery);
+        }
+    }
+
+    /// Logs the moves of players and the removals since the last call.
+    fn log_changes(&mut self) {
+        let Some(round) = &mut self.round else {
+            return;
+        };
+        let log = &round.log;
+        self.store.drain_moved_players(|player, from, to| {
+            let _ = log.push(Logged::Moved { player, from, to });
+        });
+        let removed = self.store.removed();
+        for r in removed.get(round.removed_logged..).unwrap_or_default() {
+            let _ = log.push(Logged::Removed {
+                entity: r.id,
+                pos: r.pos,
+            });
+        }
+        round.removed_logged = removed.len();
+    }
+
     /// Ends the round: the lanes' partitions come back, then the logs of all runners are
-    /// applied in walk order. Returns the escapes of all runners.
-    pub fn end_lanes(&mut self, lanes: Vec<Entities>) -> u32 {
+    /// applied in walk order. Returns the escapes of all runners and the merged walk log
+    /// ([`super::walk_log`]), which the caller replays.
+    pub fn end_lanes(&mut self, lanes: Vec<Entities>) -> (u32, Vec<Logged>) {
         let Some(round) = self.round.take() else {
-            return 0;
+            return (0, Vec::new());
         };
         let mut stores = Vec::with_capacity(lanes.len());
         let mut rounds = Vec::with_capacity(lanes.len() + 1);
@@ -238,20 +404,34 @@ impl Entities {
             before,
             runs,
             players: _,
+            players_part: _,
+            holds_all: _,
+            log,
+            log_runs,
+            removed_logged: _,
             lane: _,
         } = *round;
+        if let Some(part) = self.parts.first_mut() {
+            for (_, player) in part.players.iter_mut() {
+                walk_log::stop_recording(player);
+            }
+        }
         let mut all = vec![(own, runs)];
         let mut ops = vec![(kind_ops, kind_runs)];
+        let mut logs = vec![(log.close(), log_runs)];
         for (round, out) in rounds.into_iter().zip(outputs) {
             for removed in &round.network_gone {
                 self.forget_network_id(removed);
             }
             all.push((out, round.runs));
             ops.push((round.kind_ops, round.kind_runs));
+            logs.push((round.log.close(), round.log_runs));
         }
         self.replay_kind_ops(ops);
         self.merge_outputs(before, all);
-        escapes
+        let mut walk = Vec::new();
+        merge_runs_owned(&mut walk, logs);
+        (escapes, walk)
     }
 
     /// Puts one lane's partitions back and unites its indexes; returns its store and POI, its
@@ -297,20 +477,25 @@ impl Entities {
             round,
         } = lane;
         let round = round.map(|r| *r).unwrap_or_default();
-        for (part, &p) in parts.into_iter().zip(&round.world_parts) {
+        // The cell partitions first (`world_parts` drives the zip, so the partition after them
+        // stays in `parts`), then the players'.
+        let mut parts = parts.into_iter();
+        for (&p, part) in round.world_parts.iter().zip(parts.by_ref()) {
             self.parts[p as usize] = part;
         }
+        let mut strays = parts.next().map_or(0, |own| self.take_players_back(own));
+        self.riding.absorb(riding);
+        self.leashes.extend(leashes);
         self.by_network_id.extend(by_network_id);
         self.waypoint_mobs.extend(waypoint_mobs);
         self.waypoint_retrack.extend(waypoint_retrack);
         // What only the main lane holds must stay empty in a lane: anything there is an
         // entity the planner should have kept in the main lane.
-        let strays = u32::from(!npcs.is_empty())
-            + u32::from(!departed.is_empty())
-            + u32::from(!riding.is_empty())
-            + u32::from(!leashes.is_empty())
-            + u32::from(!plugin_goals.is_empty())
-            + raids.lent_escapes();
+        strays += soulshale_base::order::escapes(&[
+            ("NPCs", !npcs.is_empty()),
+            ("departed players", !departed.is_empty()),
+            ("plugin goals", !plugin_goals.is_empty()),
+        ]) + raids.lent_escapes();
         let out = Outputs {
             effect_flags,
             npcs_gone,
@@ -450,16 +635,16 @@ impl Entities {
     /// What every runner may read of player `id`; `None` for other entities.
     pub fn player_fact(&self, id: EntityId) -> Option<PlayerFact> {
         match &self.round {
-            Some(round) if round.lane => round.players.get(&id).copied(),
-            _ => self.player(id).map(|p| self.fact_of(id, p)),
+            Some(round) => round.players.get(&id).copied(),
+            None => self.player(id).map(|p| self.fact_of(id, p)),
         }
     }
 
     /// [`Self::player_fact`] of every player of the world.
     pub fn player_facts(&self) -> Box<dyn Iterator<Item = (EntityId, PlayerFact)> + '_> {
         match &self.round {
-            Some(round) if round.lane => Box::new(round.players.iter().map(|(&id, &f)| (id, f))),
-            _ => Box::new(self.all_players().map(|(id, p)| (id, self.fact_of(id, p)))),
+            Some(round) => Box::new(round.players.iter().map(|(&id, &f)| (id, f))),
+            None => Box::new(self.all_players().map(|(id, p)| (id, self.fact_of(id, p)))),
         }
     }
 
@@ -477,11 +662,8 @@ impl Entities {
     }
 
     /// Adds to `out` the entities linked beyond themselves through what only the main lane
-    /// holds: riders and their vehicles, leashed entities and their holders, NPCs and mobs
-    /// with plugin goals. The planner keeps them in the main lane.
+    /// holds: NPCs and mobs with plugin goals. The planner keeps them in the main lane.
     pub fn linked_entities(&self, out: &mut FxHashSet<EntityId>) {
-        out.extend(self.riding.vehicle.iter().flat_map(|(&a, &b)| [a, b]));
-        out.extend(self.leashes.iter().flat_map(|(&a, &b)| [a, b]));
         out.extend(self.npcs.keys().copied());
         out.extend(self.plugin_goals.mobs());
     }

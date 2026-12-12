@@ -10,21 +10,29 @@
 //!   unit that made each entry, and applied in walk order at the end
 //!   ([`soulshale_base::order::merge_runs`]). The UUID index of the round's start is shared
 //!   read-only; each runner sees its own changes on top.
-//! - **What a runner may not touch**: a lane sees its cells' entities and a read-only copy of
-//!   the players; the main lane sees everything but the lanes' cells. A lookup, query, spawn
-//!   or move beyond that is an *escape*: the planner's reach data missed a case. Escapes are
-//!   counted ([`EntityStore::lane_escapes`]); the caller fails tests on them and falls back
-//!   to serial rounds for the kinds involved.
+//! - **Players** live in partition 0 (no cell's) between rounds. A round lends each player to
+//!   the runner whose territory holds its cell: a lane gets its players' rows in a partition
+//!   of its own and writes them back into their rows of partition 0 at the end, so the
+//!   players keep their rows and order. Every runner reads the players it does not hold
+//!   (a read-only copy in a lane; the main lane's rows of the lent players stay as they were
+//!   at the start and are read-only); writing them is an escape, as is adding or removing a
+//!   player in a round.
+//! - **What a runner may not touch**: a lane sees its cells' entities and players; the main
+//!   lane sees everything but the lanes' cells. A lookup, query, spawn or move beyond that is
+//!   an *escape*: the planner's reach data missed a case. Escapes are counted
+//!   ([`EntityStore::lane_escapes`]); the caller fails tests on them and falls back to serial
+//!   rounds for the kinds involved.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use soulshale_base::Aabb;
 use soulshale_base::hash::{FxHashMap, FxHashSet};
 use soulshale_base::order::{Runs, merge_runs};
+use soulshale_base::{Aabb, Vec3};
 use soulshale_data::entity::ids;
 
 use super::locator::{Locator, SlotAlloc, SlotCopy};
+use super::store::Loc;
 use super::store::{CELL_SHIFT, CorePart, EntityStore};
 use super::tick_order::{self, TickOrder};
 use super::{EntityId, Removed};
@@ -60,15 +68,23 @@ pub(super) struct StoreRound {
     lent: FxHashSet<(i32, i32)>,
     /// The main lane's removal log at the start (the round's removals follow it).
     removed_before: Vec<Removed>,
+    /// The players lent to lanes (the main lane's: their rows in partition 0 are read-only
+    /// in the round; empty for a lane).
+    lent_players: FxHashSet<EntityId>,
+    /// The players that moved since [`EntityStore::drain_moved_players`] last took them, with
+    /// where they were before ([`super::EntityMut::set_pos`]).
+    moved_players: Vec<(EntityId, Vec3)>,
     escapes: AtomicU32,
 }
 
 /// A lane's store's link to its world.
 #[derive(Debug)]
 struct LaneLink {
-    /// The world's partition of each of the lane's but the players'.
+    /// The world's partition of each of the lane's cell partitions (the first ones).
     world_parts: Vec<u32>,
-    /// The lane's partition with the read-only copy of the players.
+    /// The lane's partition with the players of its territory (moved from partition 0).
+    own_players: u32,
+    /// The lane's partition with the read-only copy of the other players.
     players: u32,
     /// The world's table at the start, until the lane makes its own copy
     /// ([`EntityStore::fill_lane_rows`]), and its number of entries.
@@ -98,6 +114,8 @@ impl StoreRound {
             lane: None,
             lent: FxHashSet::default(),
             removed_before: Vec::new(),
+            lent_players: FxHashSet::default(),
+            moved_players: Vec::new(),
             escapes: AtomicU32::new(0),
         }
     }
@@ -143,38 +161,74 @@ impl EntityStore {
             .flat_map(|&(_, p)| self.parts[p as usize].core.id.iter().copied())
             .collect();
         let (alloc, copy) = self.rows.begin_round(self.next_seq, lent_ids);
-        let players = self.player_rows();
+        let owners = self.player_owners(lanes);
         let uuids = Arc::new(std::mem::take(&mut self.by_uuid));
         let slot_base = u32::try_from(self.tick_order.len()).unwrap_or(u32::MAX);
         let mut stores = Vec::with_capacity(lanes.len());
-        for mine in cells {
-            stores.push(self.lend_lane(&mine, &players, &uuids, &alloc, &copy, slot_base));
+        for (lane, mine) in cells.into_iter().enumerate() {
+            let players = self.split_players(&owners, lane);
+            stores.push(self.lend_lane(&mine, players, &uuids, &alloc, &copy, slot_base));
         }
         let mut round = StoreRound::new(uuids, slot_base);
         round.lent = lent;
         round.removed_before = std::mem::take(&mut self.removed);
+        round.lent_players = owners
+            .iter()
+            .filter(|&&(_, _, lane)| lane.is_some())
+            .map(|&(id, _, _)| id)
+            .collect();
         self.round = Some(Box::new(round));
         Some(stores)
     }
 
-    /// A copy of the players' rows (they live in partition 0, the main lane's).
-    fn player_rows(&self) -> CorePart {
-        let mut copy = CorePart::default();
+    /// The players of partition 0 in row order: each with its row and the lane whose cells
+    /// hold it (`None`: the main lane's).
+    fn player_owners(&self, lanes: &[Vec<(i32, i32)>]) -> Vec<(EntityId, usize, Option<usize>)> {
+        let lane_of: FxHashMap<(i32, i32), usize> = lanes
+            .iter()
+            .enumerate()
+            .flat_map(|(lane, cells)| cells.iter().map(move |&cell| (cell, lane)))
+            .collect();
+        let core = &self.parts[0].core;
+        (0..core.len())
+            .filter(|&row| core.kind[row] == ids::PLAYER)
+            .map(|row| {
+                let cell = super::cells::cell_of(core.section[row]);
+                (core.id[row], row, lane_of.get(&cell).copied())
+            })
+            .collect()
+    }
+
+    /// Lane `lane`'s players: its own (rows moved out of partition 0, their kind rows
+    /// counting from 0 in row order, as the caller lends their kind data) and a read-only copy
+    /// of every other player.
+    fn split_players(
+        &self,
+        owners: &[(EntityId, usize, Option<usize>)],
+        lane: usize,
+    ) -> (CorePart, CorePart) {
         let part = &self.parts[0];
-        for (row, &kind) in part.core.kind.iter().enumerate() {
-            if kind == ids::PLAYER {
-                copy.core.push_row_of(&part.core, row);
-                copy.order_slot.push(part.order_slot[row]);
-            }
+        let (mut own, mut others) = (CorePart::default(), CorePart::default());
+        for &(_, row, owner) in owners {
+            let to = if owner == Some(lane) {
+                &mut own
+            } else {
+                &mut others
+            };
+            to.core.push_row_of(&part.core, row);
+            to.order_slot.push(part.order_slot[row]);
         }
-        copy
+        for (row, kind_row) in own.core.kind_row.iter_mut().zip(0u32..) {
+            *row = kind_row;
+        }
+        (own, others)
     }
 
     /// The store of one lane: its cells' partitions, sections and ticking chunks.
     fn lend_lane(
         &mut self,
         cells: &[((i32, i32), u32)],
-        players: &CorePart,
+        (own, others): (CorePart, CorePart),
         uuids: &Arc<FxHashMap<u128, EntityId>>,
         alloc: &Arc<Mutex<SlotAlloc>>,
         copy: &Arc<[SlotCopy]>,
@@ -195,12 +249,15 @@ impl EntityStore {
             local_of[p as usize] = local;
             self.drain_cell(cell, &mut lane);
         }
+        let own_players = u32::try_from(lane.parts.len()).unwrap_or(u32::MAX);
+        lane.parts.push(own);
         let players_part = u32::try_from(lane.parts.len()).unwrap_or(u32::MAX);
-        lane.parts.push(players.clone_rows());
+        lane.parts.push(others);
         let start_totals = lane.sections.totals().to_vec();
         let mut round = StoreRound::new(Arc::clone(uuids), slot_base);
         round.lane = Some(Box::new(LaneLink {
             world_parts,
+            own_players,
             players: players_part,
             copy: Some(Arc::clone(copy)),
             len: self.rows.len(),
@@ -227,8 +284,8 @@ impl EntityStore {
     }
 
     /// Makes a lane's slot table from the world's at the start of the round (on the lane's
-    /// thread, before its first lookup): its entities in its partitions, the players in their
-    /// copy, every other entity foreign.
+    /// thread, before its first lookup): its entities in its partitions, its players in
+    /// theirs, the other players in their copy, every other entity foreign.
     pub fn fill_lane_rows(&mut self) {
         let Some(link) = self.round.as_mut().and_then(|r| r.lane.as_mut()) else {
             return;
@@ -236,20 +293,34 @@ impl EntityStore {
         let Some(copy) = link.copy.take() else {
             return;
         };
-        let players: FxHashMap<EntityId, u32> = self.parts[link.players as usize]
-            .core
-            .id
-            .iter()
-            .zip(0u32..)
-            .map(|(&id, row)| (id, row))
+        // The players: where each is in the lane, and its kind row there (the lane's own
+        // count from 0; the copy keeps the world's, the lane has no data for them).
+        let players: FxHashMap<EntityId, (u32, u32, u32)> = [link.own_players, link.players]
+            .into_iter()
+            .flat_map(|part| {
+                let core = &self.parts[part as usize].core;
+                core.id
+                    .iter()
+                    .zip(&core.kind_row)
+                    .zip(0u32..)
+                    .map(move |((&id, &kind_row), row)| (id, (part, row, kind_row)))
+            })
             .collect();
-        let (local_of, players_part) = (&link.local_of, link.players);
+        let local_of = &link.local_of;
         self.rows = Locator::lane_copy(&copy, &link.alloc, link.len, |id, loc| {
-            if let Some(&row) = players.get(&id) {
-                return Some((players_part, row));
+            if let Some(&(part, row, kind_row)) = players.get(&id) {
+                return Some(Loc {
+                    part,
+                    row,
+                    kind_row,
+                    ..*loc
+                });
             }
             let local = *local_of.get(loc.part as usize)?;
-            (local != u32::MAX).then_some((local, loc.row))
+            (local != u32::MAX).then_some(Loc {
+                part: local,
+                ..*loc
+            })
         });
     }
 
@@ -271,13 +342,35 @@ impl EntityStore {
             .map_or(0, |r| r.escapes.load(Ordering::Relaxed))
     }
 
-    /// A lane's world partition of each of its partitions (the last one, its copy of the
-    /// players, has none); empty for the main lane and outside rounds.
+    /// A lane's world partition of each of its cell partitions (the first ones; its players'
+    /// partitions follow); empty for the main lane and outside rounds.
     pub fn lane_world_parts(&self) -> &[u32] {
         self.round
             .as_ref()
             .and_then(|r| r.lane.as_ref())
             .map_or(&[], |l| &l.world_parts)
+    }
+
+    /// A lane's partition with the players of its territory and their ids in row order (their
+    /// kind rows count from 0 in this order); `None` for the main lane and outside rounds.
+    pub fn lane_players(&self) -> Option<(u32, &[EntityId])> {
+        let link = self.round.as_ref()?.lane.as_ref()?;
+        let part = self.parts.get(link.own_players as usize)?;
+        Some((link.own_players, &part.core.id))
+    }
+
+    /// Whether the runner holds `id` (may change it): every entity it finds outside rounds; in
+    /// a round not the players it only reads (see [`Self::is_read_only`]).
+    #[inline]
+    pub fn holds(&self, id: EntityId) -> bool {
+        self.round.is_none() || self.loc(id).is_some_and(|loc| !self.is_read_only(id, &loc))
+    }
+
+    /// Whether `id` is a player the main lane lent to a lane in this round.
+    pub fn is_lent_player(&self, id: EntityId) -> bool {
+        self.round
+            .as_ref()
+            .is_some_and(|r| r.lent_players.contains(&id))
     }
 
     /// Counts an escape the caller found (a lookup in state only the main lane holds); a
@@ -315,6 +408,8 @@ impl EntityStore {
             lane: _,
             lent: _,
             removed_before,
+            lent_players: _,
+            moved_players: _,
             escapes,
         } = *round;
         let mut escapes = escapes.into_inner();
@@ -395,17 +490,25 @@ impl EntityStore {
             lane: link,
             lent: _,
             removed_before: _,
+            lent_players: _,
+            moved_players: _,
             escapes,
         } = *round;
-        let escapes = escapes.into_inner();
+        let mut escapes = escapes.into_inner();
         let Some(link) = link else {
             return LaneLogs::default();
         };
-        for (part, &p) in parts.into_iter().zip(&link.world_parts) {
+        // The cell partitions first (`world_parts` drives the zip, so the partition after them
+        // stays in `parts`), then the lane's players'.
+        let mut parts = parts.into_iter();
+        for (&p, part) in link.world_parts.iter().zip(parts.by_ref()) {
             for (row, &id) in (0u32..).zip(&part.core.id) {
                 self.rows.adopt(&rows, id, p, row);
             }
             self.parts[p as usize] = part;
+        }
+        if let Some(own) = parts.next() {
+            escapes += self.put_players_back(&own);
         }
         self.sections.absorb(sections, &link.start_totals);
         for slot in untick {
@@ -418,6 +521,26 @@ impl EntityStore {
             removed: (removed, removed_runs),
             appended: (appended.into_slots(), appended_runs),
         }
+    }
+
+    /// Writes the rows of a lane's players back into their rows of partition 0 (keeping the
+    /// world's kind rows). Returns the escapes: players that have no row there.
+    fn put_players_back(&mut self, own: &CorePart) -> u32 {
+        let mut escapes = 0;
+        for (row, &id) in own.core.id.iter().enumerate() {
+            match self.rows.get(id) {
+                Some(loc) if loc.part == 0 && loc.kind == ids::PLAYER => {
+                    let to = &mut self.parts[0];
+                    to.core.set_row_of(loc.row as usize, &own.core, row);
+                    to.order_slot[loc.row as usize] = own.order_slot[row];
+                }
+                _ => {
+                    soulshale_base::order::escape("a player without its row");
+                    escapes += 1;
+                }
+            }
+        }
+        escapes
     }
 
     /// Appends the entities that started ticking in the round to the tick order, in walk
@@ -598,13 +721,57 @@ impl EntityStore {
         }
     }
 
-    /// Whether `part` is a lane's read-only copy of the players.
+    /// Whether the runner of a round may only read `id` at `loc`: a lane's copy of the players
+    /// it does not hold, the main lane's rows of the players it lent.
     #[inline]
-    pub(super) fn is_read_only(&self, part: u32) -> bool {
-        self.round
-            .as_ref()
-            .and_then(|r| r.lane.as_ref())
-            .is_some_and(|l| l.players == part)
+    pub(super) fn is_read_only(&self, id: EntityId, loc: &super::Loc) -> bool {
+        match &self.round {
+            None => false,
+            Some(round) => match &round.lane {
+                Some(link) => link.players == loc.part,
+                None => loc.part == 0 && round.lent_players.contains(&id),
+            },
+        }
+    }
+
+    /// Counts an escape for adding or removing a player in a round (the players are fixed for
+    /// a round: lanes hold their rows); `true` if it is one.
+    #[inline]
+    /// Notes in a round that player `id` moves away from `from`.
+    #[cold]
+    pub(super) fn player_moves(&mut self, id: EntityId, from: Vec3) {
+        if let Some(round) = &mut self.round {
+            round.moved_players.push((id, from));
+        }
+    }
+
+    /// Calls `f` with every player that moved in this round since the last call, in the
+    /// order of their moves: where it was before the move and where it is now.
+    pub fn drain_moved_players(&mut self, mut f: impl FnMut(EntityId, Vec3, Vec3)) {
+        let Some(round) = &mut self.round else {
+            return;
+        };
+        if round.moved_players.is_empty() {
+            return;
+        }
+        let mut moved = std::mem::take(&mut round.moved_players);
+        for &(id, from) in &moved {
+            if let Some(to) = self.get(id).map(|e| e.pos()) {
+                f(id, from, to);
+            }
+        }
+        moved.clear();
+        if let Some(round) = &mut self.round {
+            round.moved_players = moved;
+        }
+    }
+
+    pub(super) fn player_change_escapes(&self, kind: soulshale_data::entity::EntityTypeId) -> bool {
+        if kind == ids::PLAYER && self.round.is_some() {
+            self.round_escape();
+            return true;
+        }
+        false
     }
 }
 
@@ -622,18 +789,6 @@ struct LaneLogs {
 fn merge<T>(out: &mut Vec<T>, logs: Vec<(Vec<T>, Runs)>) {
     let (lists, runs): (Vec<Vec<T>>, Vec<Runs>) = logs.into_iter().unzip();
     merge_runs(out, lists.into_iter().zip(&runs).collect());
-}
-
-impl CorePart {
-    /// A copy of the rows.
-    fn clone_rows(&self) -> CorePart {
-        let mut copy = CorePart::default();
-        for row in 0..self.core.len() {
-            copy.core.push_row_of(&self.core, row);
-        }
-        copy.order_slot.clone_from(&self.order_slot);
-        copy
-    }
 }
 
 #[cfg(test)]

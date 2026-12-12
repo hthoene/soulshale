@@ -554,7 +554,7 @@ impl ServerWorld {
         }
     }
 
-    fn level(&self) -> &Level {
+    pub(crate) fn level(&self) -> &Level {
         self.server.world_ref(self.selected).level()
     }
 
@@ -1215,7 +1215,7 @@ impl ScenarioWorld for ServerWorld {
             })
             .collect::<Result<Vec<_>, String>>()?;
         let target = match (&op.target, &op.mode) {
-            (Some(t), _) | (None, UseMode::Attack(t)) => Some(self.network_id(t)?),
+            (Some(t), _) | (None, UseMode::Attack(t)) => Some(self.packet_target(t)?.0),
             _ => None,
         };
         let level = self.server.world(self.selected_player).level_mut();

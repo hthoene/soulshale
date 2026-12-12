@@ -21,11 +21,14 @@ mod cells;
 mod lane;
 mod links;
 mod part;
+mod players;
+pub mod walk_log;
 
 pub use access::{LentPlayers, PlayerSlot, Riding, SplitWorld};
 pub use lane::PlayerFact;
 pub use links::LaneLink;
 pub use part::KindPart;
+pub use players::{PlayerRow, PlayerRows};
 
 /// A leash knot (`LeashFenceKnotEntity`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1214,7 +1217,7 @@ impl Entities {
         }
         let data = self.parts.get(loc.part as usize)?.players.get(loc.kind_row);
         if data.is_none() {
-            // A lane holds no player data ([`PlayerFact`] is what it may read).
+            // A player another runner holds ([`PlayerFact`] is what it may read).
             self.store.lane_escape();
         }
         data
@@ -1228,6 +1231,11 @@ impl Entities {
             return None;
         }
         let row = loc.kind_row;
+        if self.round.is_some() && !self.store.holds(id) {
+            // A player another runner holds ([`PlayerFact`] is what it may read).
+            self.store.lane_escape();
+            return None;
+        }
         self.parts.get_mut(loc.part as usize)?.players.get_mut(row)
     }
 }

@@ -94,7 +94,7 @@ fn inside_ahead_part(
     blocks: &WorldBlocks<'_>,
     facts: &soulshale_game::survival::blocks::BlockFacts,
     ids: &[EntityId],
-    rows: &[soulshale_game::player::PlayerData],
+    rows: &[soulshale_game::entities::PlayerRow],
     out: &mut [soulshale_game::survival::blocks::InsideAhead],
 ) {
     compute.parts(out, crate::players::AHEAD_PART, |offset, part| {
@@ -103,7 +103,7 @@ fn inside_ahead_part(
             .zip(ids[offset..].iter().zip(&rows[offset..]))
         {
             out.clear();
-            let Some(e) = store.get(*id) else {
+            let (Some(e), Some(player)) = (store.get(*id), player.as_deref()) else {
                 continue;
             };
             soulshale_game::survival::blocks::inside_blocks_ahead(

@@ -22,8 +22,9 @@ entity-lanes = true   # every profile
 - Every entity type has a **reach** (`mobs/lanes/reach.json`): how far its tick may read or
   write. Mobs reach their follow range plus a margin, types that teleport, explode or spread
   (endermen, creepers, clouds) have their own entry, and every entity reaches as far again as
-  it moves in one tick. Types whose tick touches world-wide state (players, bosses, the End
-  fight, raiders) are *main* types. Types whose tick reads the POI (villagers, golems, zombies
+  it moves in one tick (a player reaches 36 blocks: a death angers the neutral mobs within
+  32). Types whose tick touches world-wide state (bosses, the End fight, raiders) are *main*
+  types. Types whose tick reads the POI (villagers, golems, zombies
   and foxes for the village distance, bees for hives) have a *POI reach* in the same file.
 - The **planner** (`mobs/lanes/plan.rs`) merges the entity cells (4 × 4 chunks) that each
   entity's reach box touches (union-find). It also merges the cells at both ends of every
@@ -39,10 +40,11 @@ entity-lanes = true   # every profile
   to the nearest player with the despawn ranges (`despawn_ranges`), so a mob for which some
   player might cross one of them during the walk (riding a vehicle, or where one of its pearls
   lands) joins that player's component.
-- A component joins the **main lane** when it holds a player, a main type, an entity linked
-  through state only the main lane holds (riders, leashes, NPCs, plugin goals), a section with
-  a block whose reaction reaches beyond it (the chunk section flag `INTERACTIVE`: redstone
-  sources and outputs, powered, triggered or attached blocks, portals, TNT) or lies within
+- A component joins the **main lane** when it holds a main type, an entity linked through
+  state only the main lane holds (NPCs, plugin goals), a section with a block whose reaction
+  reaches beyond it (the chunk section flag `INTERACTIVE`: redstone sources, powered,
+  triggered or attached blocks, portals, TNT; blocks that only feed a comparator do not count,
+  a comparator reads them in its own scheduled tick) or lies within
   96 blocks of a raid (`getRaidAt`; raids are the main lane's). The other
   components can tick apart.
 - The components are spread over the runners by their number of units (the main lane counts
@@ -58,7 +60,8 @@ entity-lanes = true   # every profile
   (`PoiManager::begin_lanes`: sections, village centers, loaded chunks), copies of the
   settings, and empty outputs. The world's level is the main lane with everything else. The
   mob state (`WorldMobs::lend`), the mob context (`MobContext::lend`) and the survival state
-  (`WorldSurvival::lend`) are split the same way. Every field of these states is listed in an
+  (`WorldSurvival::lend`) are split the same way. Riders and leashes go with the lane that
+  holds the entity (`split_links`). Every field of these states is listed in an
   exhaustive destructuring in its `lend`/`take_back`, so a new field does not compile until it
   has a rule.
 - **Walk order.** Every runner walks its units in walk order through the same code as the
@@ -75,6 +78,40 @@ entity-lanes = true   # every profile
   walk order, as the serial walk made them.
 - **Drops** of a unit enter the world right after it (`WorldSurvival::settle`), in the serial
   walk too, so later units of the walk see them as in Vanilla.
+
+## Players
+
+Players are territorial like every other entity: a player's cell joins whatever its reach and
+links join, and the lane holding that cell holds the player.
+
+- **Records.** Each runner gets the core rows and the `PlayerData` of the players in its cells
+  (moved, never copied: `Entities::lend_players_to_lane`, `take_players_back`) and a read-only
+  copy of the others' rows for queries by box. The player lists (`players_by_uuid`, the
+  world's player rows) are rebuilt per runner; a player that joins, leaves or changes worlds
+  during the walk is an escape.
+- **Packets.** During a round no byte reaches a socket. The sink of every player any runner
+  holds (the main lane's too) is a recording sink (`entities::walk_log::RecordingSink`) that
+  writes each send into its runner's *walk log*.
+- **Walk log.** Besides the sends, each runner logs where a player moved (`set_pos`), which
+  entities it removed, the effects each unit settled and where it delivered them (the serial
+  walk delivers at fixed points: explosions, bolts, actions). The logs merge in walk order;
+  `WorldSurvival::end_round` replays them on the main thread: sends go to the real sinks,
+  deliveries run with the player positions and the removed entities as of their point in the
+  walk (`WalkPoint`), so every connection gets the bytes of the serial walk in its order.
+  Effects settled after the last delivery wait for the next one, as in the serial walk.
+- **Read-only facts.** What a mob reads of a player another runner holds (`PlayerFact`) is the
+  copy from the start of the round; every write to such a player escapes.
+
+### Transfers across runners
+
+Every link or transfer whose two ends two runners hold reads both ends before it changes
+either: the far end is "not there", the tick escapes and moves nothing. Lookups by id, by box
+and of chunks (`EntityStore::loc`, `contains`, `for_each_in`, `Holders::missed`) count it.
+`lane_transfers` (soulshale-test) forces each such pair into two runners
+(`soulshale_server::force_lanes`, test-support only) and checks the escape and that no item,
+mob or player state changed: a mob picking up an item, items merging, a pearl teleporting its
+owner, a leash to a knot, a mob attacking its target, a vehicle seating its passengers and a
+merchant asking about its trading player.
 
 ## Escapes
 
@@ -95,9 +132,13 @@ nothing.
 
 ## Guards
 
-- `lane_identity` (soulshale-test): a world with groups of mobs ticks serially and in rounds on
-  2, 4 and 8 threads, also with shaken runner timing (`order::set_shake`); every run must end
-  in the serial world with rounds and without escapes.
+- `lane_identity` (soulshale-test): a world with groups of mobs, and one with players that
+  walk, fight, pick up, open chests, trade, throw pearls, ride, die and are kicked among villages and
+  beehives, ticks serially and in rounds on 2, 4 and 8 threads, also with shaken runner timing
+  (`order::set_shake`); every run must end in the serial world (world hash, every player's
+  state and every connection's byte stream) with rounds and without escapes.
+- `lane_transfers` (soulshale-test): every link and transfer forced across runners escapes
+  without losing or duplicating anything.
 - Parity verify mode: the parallel run of every scenario across dimensions ticks its entities
   in rounds whenever anything can tick apart and must equal the serial run and the golden; an
   escape fails it.

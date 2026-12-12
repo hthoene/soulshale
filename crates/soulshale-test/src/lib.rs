@@ -40,6 +40,7 @@ pub mod game_world;
 pub mod generate;
 pub mod golden;
 pub mod lane_identity;
+pub mod lane_transfers;
 pub mod packet_class;
 pub mod packet_stream;
 pub mod runner;

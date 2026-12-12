@@ -29,19 +29,23 @@ impl Entities {
     /// - owners: of pets (`TamableAnimal.owner`), projectiles, pearls and fishing hooks, primed
     ///   TNT and clouds; the love cause of breeding animals (it gets the statistic);
     /// - targets a tick follows wherever they are: the player that hurt a mob within its
-    ///   memory (`lastHurtByPlayer`), a neutral mob's anger target, a shulker bullet's target,
-    ///   a hooked entity, the entity a firework rocket is attached to;
+    ///   memory (`lastHurtByPlayer`), a mob's target, the entity it last hurt and the one that
+    ///   last hurt it, the cause of its last damage, a neutral mob's anger target, a shulker
+    ///   bullet's target, a hooked entity, the entity a firework rocket is attached to;
     /// - a merchant's trading player;
     /// - what a mob remembers ([`crate::mob::brain`]): positions (a villager's home, job site and
     ///   meeting point, an allay's note block) and entities or UUIDs (an allay's liked player,
     ///   the entity it is angry at); a bee's hive and flower;
-    /// - a player's open container: its block or container entity.
+    /// - a player's open container: its block or container entity;
+    /// - the vehicle an entity rides and the holder of its leash.
     ///
     /// `dimension` is the world's: a remembered position elsewhere is [`LaneLink::Elsewhere`].
     ///
-    /// Riders, leashes, NPCs and plugin goals link through state only the main lane holds
+    /// NPCs and plugin goals link through state only the main lane holds
     /// ([`Entities::linked_entities`]).
     pub fn lane_links(&self, id: EntityId, dimension: &str, out: &mut Vec<LaneLink>) {
+        out.extend(self.vehicle_of(id).map(LaneLink::Entity));
+        out.extend(self.leash_holder(id).map(LaneLink::Entity));
         if let Some(m) = self.mob(id) {
             out.extend(m.owner.map(LaneLink::Uuid));
             out.extend(m.love_cause.map(LaneLink::Uuid));
@@ -49,6 +53,19 @@ impl Entities {
             if m.last_hurt_by_player_time > 0 {
                 out.extend(m.last_hurt_by_player.map(LaneLink::Entity));
             }
+            // Checked for being alive wherever they are (`LivingEntity.baseTick`), and the
+            // target by the target goals.
+            out.extend(
+                [
+                    m.target,
+                    m.last_hurt_mob,
+                    m.last_hurt_by_mob,
+                    m.last_damage_cause,
+                ]
+                .into_iter()
+                .flatten()
+                .map(LaneLink::Entity),
+            );
             let village = crate::mob::fam::village::state(m);
             out.extend(village.merchant.trading_player.map(LaneLink::Entity));
             let wildlife = crate::mob::fam::wildlife::st(m);
