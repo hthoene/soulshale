@@ -433,15 +433,15 @@ impl ContainerView<'_> {
 
 impl ContainerView<'_> {
     /// `BeaconMenu.updateEffects`: new powers paid with the payment slot's item.
-    pub fn update_beacon(&mut self, primary: Option<i32>, secondary: Option<i32>) {
+    pub fn update_beacon(&mut self, primary: Option<i32>, secondary: Option<i32>) -> bool {
         let Storage::Block(pos) = self.menu.storage else {
-            return;
+            return false;
         };
         let Some(payment) = self.menu.local.get_mut(0) else {
-            return;
+            return false;
         };
         let player = self.menu.player;
-        crate::block::beacon::update_effects(self.level, pos, player, payment, primary, secondary);
+        crate::block::beacon::update_effects(self.level, pos, player, payment, primary, secondary)
     }
 
     /// `clickMenuButton`: whether the button did something.

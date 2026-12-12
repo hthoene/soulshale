@@ -7,7 +7,7 @@ use std::time::Duration;
 
 /// The longest a scenario's Soulshale runs (all profiles, shrinking excluded) may take; the
 /// scenarios run a few hundred ticks at most, in seconds.
-pub(crate) const SCENARIO_LIMIT: Duration = Duration::from_secs(900);
+pub(crate) const SCENARIO_LIMIT: Duration = Duration::from_mins(15);
 
 /// Watches one scenario while it lives; dropping it ends the watch.
 pub(crate) struct Watch {

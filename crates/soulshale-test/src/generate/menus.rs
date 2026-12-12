@@ -39,7 +39,7 @@ enum Extra {
     None,
     /// `container_button_click` with these ids.
     Buttons(&'static [i32]),
-    /// `set_beacon` with speed and regeneration.
+    /// `set_beacon` without powers, paid with an emerald.
     Beacon,
     /// `rename_item`.
     Rename,
@@ -481,11 +481,13 @@ fn buttons(s: &mut Script, menu: &Menu, container: i32) {
             }
         }
         Extra::Beacon => {
-            // `MobEffects` protocol ids: speed 0, regeneration 9.
+            // An emerald (hotbar slot 8) as payment, then no powers: the only request a beacon
+            // without pyramid takes (any power there kicks the player, in Vanilla too).
+            s.place_one(container, 36, 0);
             s.packet(
                 &SetBeacon {
-                    primary: Some(0),
-                    secondary: Some(9),
+                    primary: None,
+                    secondary: None,
                 },
                 None,
             );

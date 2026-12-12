@@ -402,7 +402,8 @@ fn apply_effects(
 
 /// `BeaconMenu.updateEffects` from `set_beacon` of `player`: with an item in the payment slot
 /// and valid powers for the beacon's tier, the powers are set and the payment is used up.
-/// Returns whether it happened.
+/// Returns false for a request Vanilla refuses (no payment, powers the tier cannot give: the
+/// player is kicked); a plugin that cancels it leaves everything as it was and returns true.
 pub fn update_effects(
     level: &mut Level,
     pos: BlockPos,
@@ -434,7 +435,7 @@ pub fn update_effects(
             p.as_deref(),
             s.as_deref(),
         ) else {
-            return false;
+            return true;
         };
         primary = p.as_deref().and_then(MobEffect::by_name);
         secondary = s.as_deref().and_then(MobEffect::by_name);
