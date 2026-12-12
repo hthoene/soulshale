@@ -184,21 +184,21 @@ enum Data {
         to: Option<String>,
     },
     /// `consume_item`, `filled_bucket`, `used_totem`, `shot_crossbow`, `using_item`.
-    Item(Option<ItemPredicate>),
+    Item(Option<Box<ItemPredicate>>),
     /// `KilledTrigger`: `player_killed_entity`, `entity_killed_player`,
     /// `kill_mob_near_sculk_catalyst`.
     Killed {
         entity: Option<Box<Condition>>,
-        killing_blow: Option<DamageSourcePredicate>,
+        killing_blow: Option<Box<DamageSourcePredicate>>,
     },
     /// `player_hurt_entity`, `entity_hurt_player` (without `entity`).
     Hurt {
-        damage: Option<DamagePredicate>,
+        damage: Option<Box<DamagePredicate>>,
         entity: Option<Box<Condition>>,
     },
     /// `enchanted_item`.
     Enchanted {
-        item: Option<ItemPredicate>,
+        item: Option<Box<ItemPredicate>>,
         levels: Bounds,
     },
     /// `brewed_potion`: the potion ids (an `effects` collection predicate never matches).
@@ -226,17 +226,17 @@ enum Data {
     /// item.
     EntityItem {
         entity: Option<Box<Condition>>,
-        item: Option<ItemPredicate>,
+        item: Option<Box<ItemPredicate>>,
     },
     /// `item_durability_changed`.
     Durability {
-        item: Option<ItemPredicate>,
+        item: Option<Box<ItemPredicate>>,
         durability: Bounds,
         delta: Bounds,
     },
     /// `levitation`.
     Levitation {
-        distance: Option<DistancePredicate>,
+        distance: Option<Box<DistancePredicate>>,
         duration: Bounds,
     },
     /// `effects_changed`.
@@ -246,21 +246,21 @@ enum Data {
     },
     /// `DistanceTrigger` and `fall_after_explosion` (with `cause`).
     Distance {
-        start: Option<LocationPredicate>,
-        distance: Option<DistancePredicate>,
+        start: Option<Box<LocationPredicate>>,
+        distance: Option<Box<DistancePredicate>>,
         cause: Option<Box<Condition>>,
     },
     /// `fishing_rod_hooked`.
     Fishing {
-        rod: Option<ItemPredicate>,
+        rod: Option<Box<ItemPredicate>>,
         entity: Option<Box<Condition>>,
-        item: Option<ItemPredicate>,
+        item: Option<Box<ItemPredicate>>,
     },
     /// `channeled_lightning`, `killed_by_arrow`.
     Victims {
         victims: Vec<Condition>,
         unique_types: Bounds,
-        weapon: Option<ItemPredicate>,
+        weapon: Option<Box<ItemPredicate>>,
     },
     /// `spear_mobs`.
     Count(Option<i64>),
@@ -268,7 +268,7 @@ enum Data {
     BeeNest {
         blocks: Option<IdSet>,
         state: Option<StateMatcher>,
-        item: Option<ItemPredicate>,
+        item: Option<Box<ItemPredicate>>,
         bees: Bounds,
     },
     /// `target_hit`.
@@ -297,8 +297,12 @@ fn condition(o: &Map<String, Value>, key: &str) -> Res<Option<Box<Condition>>> {
     Ok(o.get(key).map(Condition::parse).transpose()?.map(Box::new))
 }
 
-fn item(o: &Map<String, Value>, key: &str) -> Res<Option<ItemPredicate>> {
-    o.get(key).map(ItemPredicate::parse).transpose()
+/// Boxed: item predicates are large and most criteria have none.
+fn item(o: &Map<String, Value>, key: &str) -> Res<Option<Box<ItemPredicate>>> {
+    Ok(o.get(key)
+        .map(ItemPredicate::parse)
+        .transpose()?
+        .map(Box::new))
 }
 
 fn bounds(o: &Map<String, Value>, key: &str) -> Res<Bounds> {
@@ -387,11 +391,16 @@ impl Conditions {
                     killing_blow: o
                         .get("killing_blow")
                         .map(DamageSourcePredicate::parse)
-                        .transpose()?,
+                        .transpose()?
+                        .map(Box::new),
                 }
             }
             K::PLAYER_HURT_ENTITY | K::ENTITY_HURT_PLAYER => Data::Hurt {
-                damage: o.get("damage").map(DamagePredicate::parse).transpose()?,
+                damage: o
+                    .get("damage")
+                    .map(DamagePredicate::parse)
+                    .transpose()?
+                    .map(Box::new),
                 entity: condition(o, "entity")?,
             },
             K::ENCHANTED_ITEM => Data::Enchanted {
@@ -456,7 +465,8 @@ fn parse_more_data(kind: TriggerKind, o: &Map<String, Value>) -> Res<Data> {
             distance: o
                 .get("distance")
                 .map(DistancePredicate::parse)
-                .transpose()?,
+                .transpose()?
+                .map(Box::new),
             duration: bounds(o, "duration")?,
         },
         K::EFFECTS_CHANGED => Data::Effects {
@@ -473,11 +483,13 @@ fn parse_more_data(kind: TriggerKind, o: &Map<String, Value>) -> Res<Data> {
             start: o
                 .get("start_position")
                 .map(LocationPredicate::parse)
-                .transpose()?,
+                .transpose()?
+                .map(Box::new),
             distance: o
                 .get("distance")
                 .map(DistancePredicate::parse)
-                .transpose()?,
+                .transpose()?
+                .map(Box::new),
             cause: condition(o, "cause")?,
         },
         K::FISHING_ROD_HOOKED => Data::Fishing {
@@ -835,7 +847,7 @@ impl Conditions {
         let entity = |c: &Option<Box<Condition>>, e: Option<&EntityView<'_>>| {
             c.as_ref().is_none_or(|c| entity_test(c, e))
         };
-        let item = |p: &Option<ItemPredicate>, stack: &ItemStack| {
+        let item = |p: &Option<Box<ItemPredicate>>, stack: &ItemStack| {
             p.as_ref().is_none_or(|p| p.test(stack, world))
         };
         let ingredients_match = |ingredients: &[ItemPredicate], used: &[ItemStack]| {
@@ -929,7 +941,7 @@ impl Conditions {
         let entity = |c: &Option<Box<Condition>>, e: Option<&EntityView<'_>>| {
             c.as_ref().is_none_or(|c| entity_test(c, e))
         };
-        let item = |p: &Option<ItemPredicate>, stack: &ItemStack| {
+        let item = |p: &Option<Box<ItemPredicate>>, stack: &ItemStack| {
             p.as_ref().is_none_or(|p| p.test(stack, world))
         };
         match (&self.data, event) {
@@ -1026,7 +1038,7 @@ impl Conditions {
         let entity = |c: &Option<Box<Condition>>, e: Option<&EntityView<'_>>| {
             c.as_ref().is_none_or(|c| entity_test(c, e))
         };
-        let item = |p: &Option<ItemPredicate>, stack: &ItemStack| {
+        let item = |p: &Option<Box<ItemPredicate>>, stack: &ItemStack| {
             p.as_ref().is_none_or(|p| p.test(stack, world))
         };
         match (&self.data, event) {

@@ -215,7 +215,7 @@ pub(crate) fn advancement(
                 CommandError::new(
                     "commands.advancement.criterionNotFound",
                     vec![
-                        ErrArg::Component(Box::new(a.name.clone())),
+                        ErrArg::Component(Box::new(a.name())),
                         ErrArg::Str(name.clone()),
                     ],
                 )
@@ -274,7 +274,7 @@ pub(crate) fn advancement(
     let only = (list.len() == 1)
         .then(|| list.first().and_then(|&i| set.get(i)))
         .flatten()
-        .map(|a| a.name.clone());
+        .map(|a| a.name());
     let (what, mut err_args, mut args) = match (criterion, only) {
         (Some((_, name)), Some(a)) => (
             "criterion",

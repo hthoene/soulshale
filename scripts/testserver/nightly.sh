@@ -134,6 +134,13 @@ step weak-hardware 35 cargo xtask loadtest weak --minutes 20
 weak=$(ls -d target/loadtest-weak/2* 2> /dev/null | tail -n 1)
 [ -n "$weak" ] && cp "$weak/result.json" "$out/weak-hardware.json"
 
+# The 128 MiB gate (#1069): three players on the smallest machines (one core, 128 MiB) have to
+# get the overworld's view distance under memory pressure up to 4; below, the step fails.
+step weak-128mib 15 cargo xtask loadtest weak --small --memory-mib 128 --minutes 10 \
+    --expect-view-distance 4
+weak=$(ls -d target/loadtest-weak/2* 2> /dev/null | tail -n 1)
+[ -n "$weak" ] && cp "$weak/result.json" "$out/weak-128mib.json"
+
 # Paper and Spigot plugins under load: WorldEdit, LuckPerms, EssentialsX and PlotSquared (jars
 # pinned by the layer) with 100 walking, chatting load bots, first on Paper and then on this build
 # with the Open Bukkit Layer of its main branch (the layer's scripts/load-bench.sh, cloned and

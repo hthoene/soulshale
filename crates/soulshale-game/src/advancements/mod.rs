@@ -119,14 +119,20 @@ pub struct Advancement {
     pub in_tree: bool,
     /// Children in insertion order.
     pub children: Vec<u32>,
-    /// `Advancement.name`: the decorated title, or the id.
-    pub name: Component,
     parent_id: Option<String>,
     x: f32,
     y: f32,
 }
 
 impl Advancement {
+    /// `Advancement.name`: the decorated title, or the id. Built when asked for (messages and
+    /// announcements), not kept for each of the advancements.
+    pub fn name(&self) -> Component {
+        self.display
+            .as_ref()
+            .map_or_else(|| Component::text(&self.id), |d| decorate_name(d))
+    }
+
     /// A criterion's index by name.
     pub fn criterion(&self, name: &str) -> Option<u16> {
         self.criteria
@@ -330,9 +336,6 @@ fn parse(id: &str, text: &str) -> Res<Advancement> {
     if parent_id.is_some() && has_background {
         return Err("Only advancement roots can have background".into());
     }
-    let name = display
-        .as_ref()
-        .map_or_else(|| Component::text(id), |d| decorate_name(d));
     Ok(Advancement {
         id: id.to_owned(),
         parent: None,
@@ -346,7 +349,6 @@ fn parse(id: &str, text: &str) -> Res<Advancement> {
             .unwrap_or(false),
         in_tree: false,
         children: Vec::new(),
-        name,
         parent_id,
         x: 0.0,
         y: 0.0,
