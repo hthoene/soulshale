@@ -1135,8 +1135,7 @@ struct PhysicsBatchEvent size=40 align=8
   header: EventHeader @0
   world: WorldHandle @12
   source_state: BlockState @20
-  count: u32 @24
-  entries: *mutPhysicsEntry @32
+  entries: ItemsMut<PhysicsEntry> @24
 struct PhysicsEntry size=32 align=4
   pos: BlockPos @0
   state: BlockState @12

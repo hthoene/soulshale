@@ -115,15 +115,11 @@ impl PluginHost {
         let Some(slot) = bus::Slot::of(kind) else {
             return false;
         };
-        let Ok(count) = u32::try_from(entries.len()) else {
-            return false;
-        };
         self.inner.fire_batch(
             slot,
             event::BLOCK_PHYSICS_BATCH,
             world,
             &mut |c: &mut bool, conv: &mut Conv, h: bus::Handlers<'_>| {
-                let ptr = entries.as_mut_ptr();
                 bus::record!(
                     h,
                     c,
@@ -131,8 +127,10 @@ impl PluginHost {
                     ev::PhysicsBatchEvent {
                         world: conv.world(world_index),
                         source_state,
-                        count,
-                        entries: ptr,
+                        entries: soulshale_abi::ItemsMut {
+                            ptr: entries.as_mut_ptr(),
+                            len: entries.len(),
+                        },
                     }
                 );
                 // The entries are outside the record: a cancel counts as its change.

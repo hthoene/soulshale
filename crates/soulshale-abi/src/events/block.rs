@@ -321,10 +321,8 @@ decl! {
             pub world: WorldHandle,
             /// The state of the block that changed (the `source_state` of every entry).
             pub source_state: BlockState,
-            /// How many entries `entries` holds (at least 2).
-            pub count: u32,
-            /// The events; valid only during the call.
-            pub entries: *mut PhysicsEntry,
+            /// The events (at least 2); valid only during the call.
+            pub entries: ItemsMut<PhysicsEntry>,
         }
         /// One event of a [`PhysicsBatchEvent`]. Since 1.29.
         pub struct PhysicsEntry {

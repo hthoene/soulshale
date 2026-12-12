@@ -455,6 +455,9 @@ typedef struct SoulItemsMut_ChunkSection { SoulChunkSection *ptr; size_t len; } 
 typedef struct SoulItemsMut_EnchantOffer { SoulEnchantOffer *ptr; size_t len; } SoulItemsMut_EnchantOffer;
 
 /** A caller-owned array the callee fills. */
+typedef struct SoulItemsMut_PhysicsEntry { SoulPhysicsEntry *ptr; size_t len; } SoulItemsMut_PhysicsEntry;
+
+/** A caller-owned array the callee fills. */
 typedef struct SoulItemsMut_f64 { double *ptr; size_t len; } SoulItemsMut_f64;
 
 /** A caller-owned array the callee fills. */
@@ -3992,13 +3995,9 @@ struct SoulPhysicsBatchEvent {
      */
     SoulBlockState source_state;
     /**
-     * How many entries `entries` holds (at least 2).
+     * The events (at least 2); valid only during the call.
      */
-    uint32_t count;
-    /**
-     * The events; valid only during the call.
-     */
-    SoulPhysicsEntry *entries;
+    SoulItemsMut_PhysicsEntry entries;
 };
 
 /**

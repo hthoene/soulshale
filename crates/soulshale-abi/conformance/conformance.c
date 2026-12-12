@@ -1124,11 +1124,11 @@ static SoulStatus conf_physics_event(void *user, SoulContext *ctx, SoulEventHead
     } else if (event->kind == SOUL_EVENT_BLOCK_PHYSICS_BATCH && event->size >= sizeof(SoulPhysicsBatchEvent)) {
         const SoulPhysicsBatchEvent *b = (const SoulPhysicsBatchEvent *)event;
         atomic_fetch_add(&conf_physics_batches, 1);
-        if (event->cancelled != 0 || b->count < 2 || b->count > 6 || b->entries == NULL) {
+        if (event->cancelled != 0 || b->entries.len < 2 || b->entries.len > 6 || b->entries.ptr == NULL) {
             atomic_fetch_add(&conf_physics_bad, 1);
         } else {
-            for (uint32_t i = 0; i < b->count; i++) {
-                if (b->entries[i].cancelled != 0) {
+            for (size_t i = 0; i < b->entries.len; i++) {
+                if (b->entries.ptr[i].cancelled != 0) {
                     atomic_fetch_add(&conf_physics_bad, 1);
                 }
             }
