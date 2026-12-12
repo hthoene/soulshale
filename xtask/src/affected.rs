@@ -3,7 +3,8 @@
 //! A changed file inside a package affects that package and every workspace package that
 //! depends on it (normal, dev or build dependency, transitively). A changed file outside every
 //! package affects the whole workspace, unless it is one of [`NO_BUILD_INPUT`], which no build
-//! reads. The quick check lints only the affected packages (`cargo xtask lints --since <rev>`);
+//! reads, or `Cargo.lock`: a lock change affects the packages whose resolved dependency graph
+//! reaches a lock entry that was added or changed ([`lock_changes`]). The quick check lints only the affected packages (`cargo xtask lints --since <rev>`);
 //! ci.yml lints the whole workspace.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,6 +42,8 @@ const NO_BUILD_INPUT: [&str; 21] = [
 ];
 /// Inside [`NO_BUILD_INPUT`], but read by a build.
 const BUILD_INPUT: [&str; 1] = ["scripts/release/"];
+/// The lock file, read by [`lock_changes`].
+const LOCK: &str = "Cargo.lock";
 /// Files of a package that change how every package is linted.
 const LINT_RULES: [&str; 2] = ["xtask/src/lints.rs", "xtask/src/affected.rs"];
 
@@ -112,6 +115,14 @@ pub fn packages(root: &Path, since: &str) -> Result<Option<Vec<String>>> {
         if LINT_RULES.contains(&file.as_str()) {
             return Ok(None);
         }
+        if file == LOCK {
+            let names: BTreeSet<&str> = dirs.values().map(String::as_str).collect();
+            match lock_changes(root, since, &names)? {
+                Some(packages) => changed.extend(packages),
+                None => return Ok(None),
+            }
+            continue;
+        }
         // The innermost package holding the file (packages nest: test plugins).
         let owner = dirs
             .iter()
@@ -143,6 +154,101 @@ pub fn packages(root: &Path, since: &str) -> Result<Option<Vec<String>>> {
         affected.extend(more);
     }
     Ok(Some(affected.into_iter().collect()))
+}
+
+/// The workspace packages whose resolved dependencies (`Cargo.lock` in the work tree) reach a
+/// lock entry that is new or differs from the one at `since`: a version, source, checksum or
+/// dependency list changed. A dependency bumped or added changes its own entry, one removed the
+/// list of the entry that had it, so every package that can build differently is among them.
+/// `None` (the whole workspace) when the lock's other tables changed or it cannot be read.
+fn lock_changes(
+    root: &Path,
+    since: &str,
+    workspace: &BTreeSet<&str>,
+) -> Result<Option<Vec<String>>> {
+    let base = Command::new("git")
+        .current_dir(root)
+        .args(["show", &format!("{since}:{LOCK}")])
+        .output()
+        .map_err(|e| format!("git show {since}:{LOCK}: {e}"))?;
+    let (Ok(head), true) = (
+        std::fs::read_to_string(root.join(LOCK)),
+        base.status.success(),
+    ) else {
+        return Ok(None);
+    };
+    let parse = |text: &str| text.parse::<toml::Table>().ok();
+    let (Some(mut base), Some(mut head)) =
+        (parse(&String::from_utf8_lossy(&base.stdout)), parse(&head))
+    else {
+        return Ok(None);
+    };
+    let (base_entries, head_entries) = (base.remove("package"), head.remove("package"));
+    if base != head {
+        return Ok(None);
+    }
+    let entries = |v: Option<toml::Value>| match v {
+        Some(toml::Value::Array(a)) => a
+            .into_iter()
+            .filter_map(|e| match e {
+                toml::Value::Table(t) => Some(t),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let (base_entries, head_entries): (Vec<toml::Table>, Vec<toml::Table>) =
+        (entries(base_entries), entries(head_entries));
+    let field = |t: &toml::Table, k: &str| {
+        t.get(k)
+            .and_then(toml::Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let key = |t: &toml::Table| (field(t, "name"), field(t, "version"), field(t, "source"));
+    let base_keys: BTreeMap<_, _> = base_entries.iter().map(|t| (key(t), t)).collect();
+    let keys: Vec<_> = head_entries.iter().map(key).collect();
+    // Dependents of every entry; a dependency is `name`, `name version` or `name version (source)`.
+    let mut dependents: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (i, entry) in head_entries.iter().enumerate() {
+        let deps = entry.get("dependencies").and_then(toml::Value::as_array);
+        for dep in deps.into_iter().flatten().filter_map(toml::Value::as_str) {
+            let mut parts = dep.splitn(3, ' ');
+            let (name, version) = (parts.next().unwrap_or_default(), parts.next());
+            let source = parts
+                .next()
+                .map(|s| s.trim_start_matches('(').trim_end_matches(')'));
+            let mut hits = keys.iter().enumerate().filter(|(_, (n, v, s))| {
+                n == name && version.is_none_or(|w| v == w) && source.is_none_or(|w| s == w)
+            });
+            let (Some((d, _)), None) = (hits.next(), hits.next()) else {
+                return Ok(None);
+            };
+            dependents.entry(d).or_default().push(i);
+        }
+    }
+    let mut reached: BTreeSet<usize> = keys
+        .iter()
+        .enumerate()
+        .filter(|(i, k)| base_keys.get(*k) != Some(&&head_entries[*i]))
+        .map(|(i, _)| i)
+        .collect();
+    let mut todo: Vec<usize> = reached.iter().copied().collect();
+    while let Some(i) = todo.pop() {
+        for &d in dependents.get(&i).into_iter().flatten() {
+            if reached.insert(d) {
+                todo.push(d);
+            }
+        }
+    }
+    Ok(Some(
+        reached
+            .into_iter()
+            .map(|i| &keys[i])
+            .filter(|(name, _, source)| source.is_empty() && workspace.contains(name.as_str()))
+            .map(|(name, _, _)| name.clone())
+            .collect(),
+    ))
 }
 
 /// Whether no build reads `file` ([`NO_BUILD_INPUT`]).
