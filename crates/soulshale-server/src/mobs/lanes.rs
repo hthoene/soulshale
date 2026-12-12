@@ -564,7 +564,7 @@ impl WorldMobs {
                 .map(|lanes| plan::forced(level, lanes))
         });
         #[cfg(not(feature = "test-support"))]
-        let forced = None;
+        let forced: Option<Plan> = None;
         // A forced plan replaces the planner and its backoff, not the plugins' rule.
         let plan = match forced {
             Some(plan) if hooks.host.region_safe() => match phase {
