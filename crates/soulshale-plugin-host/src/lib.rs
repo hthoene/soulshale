@@ -28,6 +28,7 @@ mod entry;
 mod events;
 mod generator;
 mod goals;
+pub mod hang_report;
 pub mod loader;
 pub mod lockcheck;
 mod packets;
@@ -1031,6 +1032,7 @@ impl PluginHost {
                 unsafe { (plugin.info.disable)(ctx.as_raw()) }
             });
             plugin.enabled.store(false, Ordering::Release);
+            hang_report::remove_plugin(plugin.abi_id);
         }
         self.inner.tasks.report_slow(true);
         self.inner.tasks.clear(&self.inner);
@@ -1131,6 +1133,7 @@ impl PluginHost {
         {
             *slot = Arc::clone(&new);
         }
+        hang_report::remove_plugin(old.abi_id);
         self.inner.events.remove_plugin(&self.inner, old.local);
         self.inner.registry_modifiers.remove_plugin(old.local);
         self.inner.packets.remove(old.local, None);
@@ -1254,8 +1257,11 @@ impl Inner {
     /// Removes everything a plugin registered (after a failed load or enable).
     pub(crate) fn forget(&self, local: u32) {
         self.remove_children(local);
-        if let (Some(server), Some(plugin)) = (self.server(), self.plugin(local)) {
-            server.plugin_disabled(plugin.id());
+        if let Some(plugin) = self.plugin(local) {
+            hang_report::remove_plugin(plugin.abi_id);
+            if let Some(server) = self.server() {
+                server.plugin_disabled(plugin.id());
+            }
         }
         self.populators
             .lock()

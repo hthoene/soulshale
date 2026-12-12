@@ -1,7 +1,8 @@
 //! The watchdog: detects a hanging server, warns early and stops the process at the hard limit
 //! (`max-tick-time`), like Vanilla's `ServerWatchdog` with Paper-style early warnings. Before
 //! it stops the process it writes a crash report and saves what still responds, bounded in
-//! time.
+//! time. Plugins that set a hang report (a runtime's thread dump) add it to each warning and
+//! to the hang report.
 #![allow(
     clippy::cast_precision_loss,
     reason = "statistics, timings and test data: counts and durations stay far below 2^52 and the target ranges"
@@ -208,6 +209,13 @@ fn check(
             details.push('\n');
             details.push_str(line);
         });
+        for line in
+            soulshale_plugin_host::hang_report::collect(soulshale_plugin_host::hang_report::TIMEOUT)
+        {
+            log::error!("{line}");
+            details.push('\n');
+            details.push_str(&line);
+        }
         let plugins = soulshale_plugin_host::crash::record_crash();
         if !plugins.is_empty() {
             log::error!(
@@ -228,6 +236,11 @@ fn check(
             behind as f64 / 1e9
         );
         state.report_busy(now, |line| log::warn!("{line}"));
+        for line in
+            soulshale_plugin_host::hang_report::collect(soulshale_plugin_host::hang_report::TIMEOUT)
+        {
+            log::warn!("{line}");
+        }
     }
     None
 }
