@@ -4,6 +4,20 @@
 use super::*;
 
 impl ServerWorld {
+    /// Paper's `Player.saveData` on an online player of this world: its data file written from
+    /// the live state now ([`WorldPlayers::save_data`]), so a later
+    /// [`reload_player`](Self::reload_player) reads it. `false` for a player that is not in
+    /// this world.
+    ///
+    /// [`WorldPlayers::save_data`]: crate::players::WorldPlayers::save_data
+    pub(crate) fn save_player_data(&self, global: &Global, uuid: u128) -> bool {
+        let Some(id) = self.level.entities.player_by_uuid(uuid) else {
+            return false;
+        };
+        self.players.save_data(&self.level, Some(global), id);
+        true
+    }
+
     /// Paper's `Player.loadData` on an online player of this world: its saved data over the
     /// live state ([`WorldPlayers::reload_player`]). A saved position other than the live one
     /// moves the player there in this world as the server corrects a client that is
