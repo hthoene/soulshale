@@ -32,7 +32,8 @@ enum Fns {
     ),
 }
 
-/// A goal a plugin added to one mob. Dropping it frees the plugin's data.
+/// A goal a plugin added to one mob. Dropping it frees the plugin's data; a goal the server
+/// refuses goes back to the plugin with [`PluginGoal::refuse`].
 pub struct PluginGoal {
     /// First, so it is freed while `plugin` is still held.
     user: UserData,
@@ -59,7 +60,7 @@ const FLAGS: u32 =
 
 impl PluginGoal {
     /// A goal of the plugin whose owner-bound call runs now. Refuses a spec that is too small
-    /// or names unknown flags; its `drop` runs then.
+    /// or names unknown flags; its `drop` never runs then (the caller keeps its data).
     pub fn of_caller(spec: &abi::GoalSpec) -> api::Result<PluginGoal> {
         let ok = (spec.size as usize) >= size_of::<abi::GoalSpec>();
         let fns = GoalFns {
@@ -119,6 +120,12 @@ impl PluginGoal {
             flags,
             target,
         })
+    }
+
+    /// Gives a goal the server refused (no such mob, a full goal selector) back to the plugin:
+    /// its `drop` never runs, the plugin still owns its data.
+    pub fn refuse(self) {
+        self.user.refuse();
     }
 
     /// The goal's priority (lower runs first).

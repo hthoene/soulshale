@@ -205,9 +205,15 @@ fn examples_and_conformance_load_through_the_abi() {
     }
     // Refused registrations leave their data to the plugin: the host never calls its `drop`.
     for name in [
+        "events.subscribe",
         "network.subscribe",
         "network.subscribe_transactions",
         "scheduler.schedule",
+        "chunks.request",
+        "ai.add_goal",
+        "ai.add_context_goal",
+        "data.modify_registry",
+        "worldgen.transform",
     ] {
         let prefix = format!("refused {name} ");
         let line = results.lines().find(|l| l.starts_with(&prefix));

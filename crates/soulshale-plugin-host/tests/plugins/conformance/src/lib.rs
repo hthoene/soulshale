@@ -120,7 +120,7 @@ impl Dummy for Aabb {
     }
 }
 
-unsafe extern "C" fn no_permission(_: *mut c_void, _: Uuid, _: Str, _: *mut u32) -> Status {
+extern "C" fn no_permission(_: *mut c_void, _: Uuid, _: Str, _: *mut u32) -> Status {
     status::OK
 }
 
@@ -636,20 +636,8 @@ fn results_path() -> Option<std::path::PathBuf> {
     if let Some(path) = std::env::var_os("SOULSHALE_CONFORMANCE_OUT") {
         return Some(path.into());
     }
-    let &(root, plugin) = ROOT.get()?;
-    let mut minor = 0u16;
-    // SAFETY: the host's root table; the name is valid for the call.
-    let table = unsafe {
-        (root.interface)(
-            plugin,
-            Str::new(Lifecycle::NAME),
-            Lifecycle::MAJOR,
-            0,
-            &raw mut minor,
-        )
-    };
-    // SAFETY: a table of this name and version.
-    let lifecycle = unsafe { table.cast::<Lifecycle>().as_ref() }?;
+    let &(_, plugin) = ROOT.get()?;
+    let lifecycle = table::<Lifecycle>(Lifecycle::NAME, Lifecycle::MAJOR, 0)?;
     let mut bytes = vec![0u8; 4096];
     let mut buf = StrBuf {
         ptr: bytes.as_mut_ptr(),
@@ -675,7 +663,7 @@ unsafe extern "C" fn load(root: *const HostRoot, plugin: PluginId) -> Status {
     status::OK
 }
 
-unsafe extern "C" fn enable(ctx: Ctx) -> Status {
+extern "C" fn enable(ctx: Ctx) -> Status {
     run("enable", ctx);
     // Events 1.14: a handler added after `load`, from another thread, gets the next events.
     #[cfg(not(target_family = "wasm"))]
@@ -686,7 +674,7 @@ unsafe extern "C" fn enable(ctx: Ctx) -> Status {
     #[cfg(target_family = "wasm")]
     let late = subscribe_late();
     record("late events.subscribe", late);
-    refuse_registrations();
+    refuse_registrations(ctx);
     status::OK
 }
 
@@ -717,30 +705,92 @@ extern "C" fn no_transaction(
     status::OK
 }
 
-/// A table of the root by name, at any minor.
-fn table<T>(name: &str, major: u16) -> Option<&'static T> {
+extern "C" fn no_event(_: *mut c_void, _: Ctx, _: *mut EventHeader) -> Status {
+    status::OK
+}
+
+extern "C" fn no_entry(_: *mut c_void, _: Str, _: Str, _: Str, _: *const TextOut) -> Status {
+    status::OK
+}
+
+extern "C" fn no_goal(_: *mut c_void, _: *const soulshale_abi::ai::GoalMob) -> Bool {
+    0
+}
+
+extern "C" fn idle_goal(
+    _: *mut c_void,
+    _: *const soulshale_abi::ai::GoalMob,
+    _: *mut soulshale_abi::ai::GoalAction,
+) {
+}
+
+extern "C" fn no_context_goal(
+    _: *mut c_void,
+    _: Ctx,
+    _: *const soulshale_abi::ai::GoalMob,
+) -> Bool {
+    0
+}
+
+extern "C" fn idle_context_goal(
+    _: *mut c_void,
+    _: Ctx,
+    _: *const soulshale_abi::ai::GoalMob,
+    _: *mut soulshale_abi::ai::GoalAction,
+) {
+}
+
+/// A table of the root by name, at `min_minor` or later.
+fn table<T>(name: &str, major: u16, min_minor: u16) -> Option<&'static T> {
     let &(root, plugin) = ROOT.get()?;
     let mut minor = 0u16;
     // SAFETY: the host's root table; the name is valid for the call; a table of this name has
     // the type `T`.
     unsafe {
-        (root.interface)(plugin, Str::new(name), major, 0, &raw mut minor)
+        (root.interface)(plugin, Str::new(name), major, min_minor, &raw mut minor)
             .cast::<T>()
             .as_ref()
     }
 }
 
-/// Registrations with a spec too small for the host to take, each with a `drop`: the host
-/// refuses them and leaves the data to the caller, so it never calls `drop`. Records the
-/// status of each call and, last, `refused host-drops <count>`.
-fn refuse_registrations() {
-    use soulshale_abi::network::{Network, PacketSpec, TransactionSpec};
-    use soulshale_abi::scheduler::{Scheduler, TaskSpec};
+/// One registration through every function that takes user data with a `drop`, each with
+/// a spec the host must refuse (too small, an unknown kind, world or mob, the wrong phase):
+/// the host leaves the data to the caller, so it never calls `drop`. Records the status of
+/// each call and, last, `refused host-drops <count>`.
+fn refuse_registrations(ctx: Ctx) {
     let Some(&(_, plugin)) = ROOT.get() else {
         return;
     };
+    refuse_listeners(plugin);
+    refuse_tasks(plugin);
+    refuse_goals(ctx);
+    refuse_data(plugin);
+    record(
+        "refused host-drops",
+        HOST_DROPS.load(std::sync::atomic::Ordering::SeqCst),
+    );
+}
+
+/// Event, packet and transaction handlers.
+fn refuse_listeners(plugin: PluginId) {
+    use soulshale_abi::events::{Events, SubscribeSpec, event};
+    use soulshale_abi::network::{Network, PacketSpec, TransactionSpec};
     let mut handle = 0u64;
-    if let Some(net) = table::<Network>(Network::NAME, Network::MAJOR) {
+    if let Some(events) = table::<Events>(Events::NAME, Events::MAJOR, 0) {
+        let spec = SubscribeSpec {
+            size: soulshale_abi::size_of::<SubscribeSpec>(),
+            kind: event::FIRST_CUSTOM + 0xFFFF,
+            priority: priority::NORMAL,
+            flags: 0,
+            run: no_event,
+            drop: Some(count_drop),
+            user: std::ptr::null_mut(),
+        };
+        // SAFETY: the spec and the out value live for the call.
+        let s = unsafe { (events.subscribe)(plugin, &raw const spec, &raw mut handle) };
+        record("refused events.subscribe", s);
+    }
+    if let Some(net) = table::<Network>(Network::NAME, Network::MAJOR, 0) {
         let spec = PacketSpec {
             size: 1,
             direction: 0,
@@ -765,7 +815,14 @@ fn refuse_registrations() {
         let s = unsafe { (net.subscribe_transactions)(plugin, &raw const spec, &raw mut handle) };
         record("refused network.subscribe_transactions", s);
     }
-    if let Some(scheduler) = table::<Scheduler>(Scheduler::NAME, Scheduler::MAJOR) {
+}
+
+/// Tasks and chunk requests.
+fn refuse_tasks(plugin: PluginId) {
+    use soulshale_abi::chunks::{ChunkRequestSpec, Chunks};
+    use soulshale_abi::scheduler::{Scheduler, TaskSpec};
+    let mut handle = 0u64;
+    if let Some(scheduler) = table::<Scheduler>(Scheduler::NAME, Scheduler::MAJOR, 0) {
         let spec = TaskSpec {
             size: 1,
             owner: Owner {
@@ -785,10 +842,95 @@ fn refuse_registrations() {
         let s = unsafe { (scheduler.schedule)(plugin, &raw const spec, &raw mut handle) };
         record("refused scheduler.schedule", s);
     }
-    record(
-        "refused host-drops",
-        HOST_DROPS.load(std::sync::atomic::Ordering::SeqCst),
-    );
+    if let Some(chunks) = table::<Chunks>(Chunks::NAME, Chunks::MAJOR, 0) {
+        let spec = ChunkRequestSpec {
+            size: soulshale_abi::size_of::<ChunkRequestSpec>(),
+            run: no_task,
+            drop: Some(count_drop),
+            user: std::ptr::null_mut(),
+        };
+        let world = WorldHandle {
+            index: u32::MAX,
+            generation: u32::MAX,
+        };
+        // SAFETY: as above.
+        let s =
+            unsafe { (chunks.request)(plugin, world, 0, 0, 0, &raw const spec, &raw mut handle) };
+        record("refused chunks.request", s);
+    }
+}
+
+/// Goals of a mob that does not exist.
+fn refuse_goals(ctx: Ctx) {
+    use soulshale_abi::ai::{Ai, ContextGoalSpec, GoalSpec};
+    let Some(ai) = table::<Ai>(Ai::NAME, Ai::MAJOR, 0) else {
+        return;
+    };
+    let mut handle = 0u64;
+    let spec = GoalSpec {
+        size: soulshale_abi::size_of::<GoalSpec>(),
+        priority: 0,
+        flags: 0,
+        target: 0,
+        can_use: no_goal,
+        can_continue: None,
+        start: None,
+        stop: None,
+        tick: idle_goal,
+        drop: Some(count_drop),
+        user: std::ptr::null_mut(),
+    };
+    // SAFETY: the spec and the out value live for the call.
+    let s = unsafe { (ai.add_goal)(ctx, Uuid::NIL, &raw const spec, &raw mut handle) };
+    record("refused ai.add_goal", s);
+    let spec = ContextGoalSpec {
+        size: soulshale_abi::size_of::<ContextGoalSpec>(),
+        priority: 0,
+        flags: 0,
+        target: 0,
+        key: 0,
+        can_use: no_context_goal,
+        can_continue: None,
+        start: None,
+        stop: None,
+        tick: idle_context_goal,
+        drop: Some(count_drop),
+        user: std::ptr::null_mut(),
+    };
+    // SAFETY: as above.
+    let s = unsafe { (ai.add_context_goal)(ctx, Uuid::NIL, &raw const spec, &raw mut handle) };
+    record("refused ai.add_context_goal", s);
+}
+
+/// A registry change after `load` and a structure transformer outside a structure event.
+fn refuse_data(plugin: PluginId) {
+    use soulshale_abi::data::{Data, RegistryModifierSpec};
+    use soulshale_abi::worldgen::{StructureTransformer, Worldgen};
+    if let Some(data) = table::<Data>(Data::NAME, Data::MAJOR, 0) {
+        let spec = RegistryModifierSpec {
+            size: soulshale_abi::size_of::<RegistryModifierSpec>(),
+            registry: Str::new("minecraft:enchantment"),
+            entry: Str::new(""),
+            run: no_entry,
+            drop: Some(count_drop),
+            user: std::ptr::null_mut(),
+        };
+        // SAFETY: the spec lives for the call.
+        let s = unsafe { (data.modify_registry)(plugin, &raw const spec) };
+        record("refused data.modify_registry", s);
+    }
+    if let Some(worldgen) = table::<Worldgen>(Worldgen::NAME, Worldgen::MAJOR, 0) {
+        let spec = StructureTransformer {
+            size: soulshale_abi::size_of::<StructureTransformer>(),
+            user: std::ptr::null_mut(),
+            block: None,
+            entity: None,
+            drop: Some(count_drop),
+        };
+        // SAFETY: as above.
+        let s = unsafe { (worldgen.transform)(plugin, &raw const spec) };
+        record("refused worldgen.transform", s);
+    }
 }
 
 /// Appends a result line and writes the results again.
@@ -803,22 +945,10 @@ fn record(name: &str, status: Status) {
 /// Subscribes [`late_chat`] to chat messages.
 fn subscribe_late() -> Status {
     use soulshale_abi::events::{Events, SubscribeSpec, event};
-    let Some(&(root, plugin)) = ROOT.get() else {
+    let Some(&(_, plugin)) = ROOT.get() else {
         return status::ERROR;
     };
-    let mut minor = 0u16;
-    // SAFETY: the host's root table; the name is valid for the call.
-    let table = unsafe {
-        (root.interface)(
-            plugin,
-            Str::new(Events::NAME),
-            Events::MAJOR,
-            14,
-            &raw mut minor,
-        )
-    };
-    // SAFETY: a table of this name and version.
-    let Some(events) = (unsafe { table.cast::<Events>().as_ref() }) else {
+    let Some(events) = table::<Events>(Events::NAME, Events::MAJOR, 14) else {
         return status::UNSUPPORTED;
     };
     let spec = SubscribeSpec {
@@ -835,12 +965,12 @@ fn subscribe_late() -> Status {
     unsafe { (events.subscribe)(plugin, &raw const spec, &raw mut handle) }
 }
 
-unsafe extern "C" fn late_chat(_: *mut c_void, _: Ctx, _: *mut EventHeader) -> Status {
+extern "C" fn late_chat(_: *mut c_void, _: Ctx, _: *mut EventHeader) -> Status {
     record("late events.handler", status::OK);
     status::OK
 }
 
-unsafe extern "C" fn disable(_ctx: Ctx) -> Status {
+extern "C" fn disable(_ctx: Ctx) -> Status {
     status::OK
 }
 

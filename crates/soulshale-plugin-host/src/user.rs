@@ -1,7 +1,8 @@
 //! Data a plugin hands over with a callback: the `user` and `drop` of its spec. Once the host
 //! accepted the spec it owns the data; [`UserData`] frees it exactly once, when the last owner
 //! lets go of it. A host function that refuses a spec never frees its data: the caller keeps
-//! it (freeing it on both sides would free it twice).
+//! it (freeing it on both sides would free it twice). A refusal after the data was taken over
+//! gives it back with [`UserData::refuse`].
 
 use std::ffi::c_void;
 use std::sync::{Arc, Weak};
@@ -62,6 +63,12 @@ impl UserData {
     pub(crate) fn ptr(&self) -> *mut c_void {
         self.ptr.0
     }
+
+    /// Gives the data back to the caller of a registration refused after it was taken over:
+    /// its `drop` never runs (the caller frees the data itself).
+    pub(crate) fn refuse(mut self) {
+        self.drop = None;
+    }
 }
 
 impl Drop for UserData {
@@ -87,5 +94,35 @@ impl Drop for UserData {
                 release();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    static DROPS: AtomicUsize = AtomicUsize::new(0);
+
+    extern "C" fn count_drop(_: *mut c_void) {
+        DROPS.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Accepted data is freed once; refused data goes back to the caller unfreed.
+    #[test]
+    fn refused_data_is_never_freed_by_the_host() {
+        let tag = crash::Tag::new("user-data-test", "0");
+        let data = || {
+            UserData::with(
+                std::ptr::null_mut(),
+                Some(count_drop),
+                Release::Contained(tag),
+            )
+        };
+        data().refuse();
+        assert_eq!(DROPS.load(Ordering::SeqCst), 0);
+        drop(data());
+        assert_eq!(DROPS.load(Ordering::SeqCst), 1);
     }
 }

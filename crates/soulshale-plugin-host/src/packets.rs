@@ -672,6 +672,10 @@ impl Packets {
         if tables.iter().map(|t| t.len()).sum::<usize>() >= MAX_LISTENERS {
             return Err(status::ERROR);
         }
+        // Every refusal comes before the data is taken over.
+        let Some(slot) = tables.get_mut(table(direction, state)) else {
+            return Err(status::ERROR);
+        };
         let handle = self.next.fetch_add(1, Ordering::Relaxed) + 1;
         let listener = Arc::new(Listener {
             handle,
@@ -682,9 +686,6 @@ impl Packets {
             run: spec.run,
             user: UserData::contained(plugin, spec.user, spec.drop),
         });
-        let Some(slot) = tables.get_mut(table(direction, state)) else {
-            return Err(status::ERROR);
-        };
         let mut list = slot.to_vec();
         // After every listener with a lower or equal priority, and among equal priorities
         // after earlier plugins and earlier listeners.

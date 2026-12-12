@@ -247,7 +247,8 @@ The Open Bukkit Layer starts a Java virtual machine inside the server process. I
   - `items.create` / `from_snbt` give owned stacks that the plugin frees with `items.release`;
   - stacks in event records are borrowed for the callback.
 - A plugin's `drop` callbacks (tasks, handlers, providers) run exactly once, when the host lets
-  go of the registration *(crate)*.
+  go of the registration *(crate)*. A refused registration (any status but `OK`) never calls
+  `drop`: the plugin still owns its data and frees it itself.
 
 ## What the server says about itself
 
