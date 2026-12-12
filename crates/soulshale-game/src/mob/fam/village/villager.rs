@@ -98,9 +98,14 @@ pub fn requested_items(p: u16) -> &'static [u16] {
     if p == profession::FARMER { FARMER } else { &[] }
 }
 
+/// Whether the profession has a `secondaryPoi` (only farmers: farmland).
+pub fn has_secondary_poi(p: u16) -> bool {
+    p == profession::FARMER
+}
+
 /// `secondaryPoi`: farmers work farmland.
 pub fn secondary_poi(p: u16, state: BlockState) -> bool {
-    p == profession::FARMER && state.block().name() == "minecraft:farmland"
+    has_secondary_poi(p) && state.block() == soulshale_data::block::ids::FARMLAND
 }
 
 /// `workSound`.

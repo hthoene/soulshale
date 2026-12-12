@@ -32,6 +32,9 @@ use soulshale_data::block::BlockState;
 use soulshale_nbt::{Compound, List, Tag};
 
 mod lane;
+mod sections;
+
+use sections::Sections;
 
 /// Declares the POI types with their name, maximum tickets and valid range.
 macro_rules! poi_types {
@@ -377,7 +380,7 @@ pub struct PoiManager {
     /// Whether this is the level's manager (not the empty one left while the entities are
     /// taken out for a tick).
     pub live: bool,
-    sections: FxHashMap<SectionPos, PoiSection>,
+    sections: Sections,
     /// The chunks whose POI are loaded, with the unknown tags of their record.
     chunks: FxHashMap<ChunkPos, Compound>,
     /// Chunks with changes not yet written back.
@@ -446,8 +449,7 @@ impl PoiManager {
         let section = pos.section();
         let added = self
             .sections
-            .entry(section)
-            .or_insert_with(PoiSection::new_valid)
+            .get_or_insert_with(section, PoiSection::new_valid)
             .add_record(PoiRecord::new(pos, ty));
         if added {
             self.set_dirty(section);
@@ -545,17 +547,8 @@ impl PoiManager {
         if !self.is_loaded(chunk) {
             return;
         }
-        let mut ys: Vec<i32> = self
-            .sections
-            .keys()
-            .filter(|s| s.x == chunk.x && s.z == chunk.z)
-            .map(|s| s.y)
-            .collect();
-        ys.sort_unstable();
-        for y in ys {
-            if let Some(s) = self.sections.get(&SectionPos::new(chunk.x, y, chunk.z)) {
-                s.visit(pred, occupancy, out);
-            }
+        for (_, s) in self.sections.column(chunk) {
+            s.visit(pred, occupancy, out);
         }
     }
 
@@ -719,6 +712,20 @@ impl PoiManager {
     /// `sectionsToVillage(section)`: 0 in a village center, up to 7 (no village near).
     pub fn sections_to_village(&self, section: SectionPos) -> i32 {
         let mut best = 7;
+        // Fewer center columns than the 13 × 13 around: visiting them finds the same minimum
+        // (in a lane round every column around is looked up, which checks the lane's reach).
+        if self.round.is_none() && self.centers.len() < 13 * 13 {
+            for (column, ys) in &self.centers {
+                let (dx, dz) = (column.x - section.x, column.z - section.z);
+                if dx.abs() > 6 || dz.abs() > 6 {
+                    continue;
+                }
+                for &y in ys {
+                    best = best.min(dx.abs().max(dz.abs()).max((y - section.y).abs()));
+                }
+            }
+            return best;
+        }
         for dz in -6..=6 {
             for dx in -6..=6 {
                 let column = ChunkPos::new(section.x + dx, section.z + dz);
@@ -845,21 +852,11 @@ impl PoiManager {
         self.main_only("saving POI");
         self.dirty.remove(&chunk);
         let extra = self.chunks.get(&chunk)?;
-        let mut ys: Vec<i32> = self
-            .sections
-            .keys()
-            .filter(|s| s.x == chunk.x && s.z == chunk.z)
-            .map(|s| s.y)
-            .collect();
-        if ys.is_empty() && extra.is_empty() {
+        if self.sections.column(chunk).next().is_none() && extra.is_empty() {
             return None;
         }
-        ys.sort_unstable();
         let mut sections = Compound::new();
-        for y in ys {
-            let Some(s) = self.sections.get(&SectionPos::new(chunk.x, y, chunk.z)) else {
-                continue;
-            };
+        for (y, s) in self.sections.column(chunk) {
             let mut records: Vec<&PoiRecord> = s.records.values().collect();
             records.sort_unstable_by_key(|r| relative(r.pos));
             let list: Vec<Tag> = records
@@ -892,8 +889,7 @@ impl PoiManager {
         if self.chunks.remove(&chunk).is_none() {
             return;
         }
-        self.sections
-            .retain(|s, _| s.x != chunk.x || s.z != chunk.z);
+        self.sections.remove_column(chunk);
         self.centers.remove(&chunk);
         self.dirty.remove(&chunk);
     }
@@ -1039,6 +1035,122 @@ mod tests {
         let mut n = PoiManager::new_live();
         n.load_chunk(chunk, Some(saved.clone()), &mut std::iter::empty());
         assert_eq!(n.save_chunk(chunk), Some(saved));
+    }
+
+    /// `getInSquare` and the village distance over the column index against the scans of
+    /// all sections and of the 13 × 13 columns around, over random POI, removals and unloads.
+    #[test]
+    fn column_index_matches_full_scans() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = |n: i32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % u64::from(n.unsigned_abs())) as i32
+        };
+        let types = [
+            PoiType::Home,
+            PoiType::Meeting,
+            PoiType::Farmer,
+            PoiType::Beehive,
+        ];
+        let mut m = PoiManager::new_live();
+        for x in -6..6 {
+            for z in -6..6 {
+                m.load_chunk(ChunkPos::new(x, z), None, &mut std::iter::empty());
+            }
+        }
+        let random_pos = |next: &mut dyn FnMut(i32) -> i32| {
+            BlockPos::new(next(192) - 96, next(384) - 64, next(192) - 96)
+        };
+        for round in 0..400 {
+            let pos = random_pos(&mut next);
+            match next(10) {
+                0..=5 => {
+                    m.add(pos, types[next(4) as usize]);
+                }
+                6 | 7 => {
+                    let center = random_pos(&mut next);
+                    let near = m.in_square(|_| true, center, 32, Occupancy::Any);
+                    if let Some(r) = near.first() {
+                        m.remove(r.pos);
+                    }
+                }
+                8 => {
+                    let near = m.in_square(|_| true, pos, 48, Occupancy::Any);
+                    if let Some(r) = near.iter().find(|r| r.ty.is_village()) {
+                        m.acquire(r.pos);
+                    }
+                }
+                _ if round % 7 == 0 => {
+                    let chunk = pos.chunk();
+                    let saved = m.save_chunk(chunk);
+                    m.unload_chunk(chunk);
+                    m.load_chunk(chunk, saved, &mut std::iter::empty());
+                }
+                _ => {}
+            }
+            assert!(m.sections.consistent());
+            for _ in 0..4 {
+                let center = random_pos(&mut next);
+                let radius = 1 + next(64);
+                assert_eq!(
+                    m.in_square(|_| true, center, radius, Occupancy::Any),
+                    full_scan(&m, center, radius),
+                    "{center:?} r {radius}"
+                );
+                let section = center.section();
+                assert_eq!(
+                    m.sections_to_village(section),
+                    around_scan(&m, section),
+                    "{section:?}"
+                );
+            }
+        }
+    }
+
+    /// `in_square` as a scan of every section.
+    fn full_scan(m: &PoiManager, center: BlockPos, radius: i32) -> Vec<PoiRecord> {
+        let chunks = radius.div_euclid(16) + 1;
+        let c = center.chunk();
+        let mut out = Vec::new();
+        for z in c.z - chunks..=c.z + chunks {
+            for x in c.x - chunks..=c.x + chunks {
+                if !m.chunks.contains_key(&ChunkPos::new(x, z)) {
+                    continue;
+                }
+                let mut ys: Vec<i32> = m
+                    .sections
+                    .keys()
+                    .filter(|s| s.x == x && s.z == z)
+                    .map(|s| s.y)
+                    .collect();
+                ys.sort_unstable();
+                for y in ys {
+                    if let Some(s) = m.sections.get(&SectionPos::new(x, y, z)) {
+                        s.visit(&|_| true, Occupancy::Any, &mut out);
+                    }
+                }
+            }
+        }
+        out.retain(|r| {
+            (r.pos.x - center.x).abs() <= radius && (r.pos.z - center.z).abs() <= radius
+        });
+        out
+    }
+
+    /// `sections_to_village` as a lookup of the 13 × 13 columns around.
+    fn around_scan(m: &PoiManager, section: SectionPos) -> i32 {
+        let mut best = 7;
+        for dz in -6..=6_i32 {
+            for dx in -6..=6_i32 {
+                let column = ChunkPos::new(section.x + dx, section.z + dz);
+                for &y in m.centers.get(&column).into_iter().flatten() {
+                    best = best.min(dx.abs().max(dz.abs()).max((y - section.y).abs()));
+                }
+            }
+        }
+        best
     }
 
     #[test]
