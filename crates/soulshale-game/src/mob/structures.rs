@@ -139,6 +139,9 @@ impl ChunkStructures {
 #[derive(Debug, Default)]
 pub struct StructureIndex {
     chunks: FxHashMap<ChunkPos, (usize, Arc<ChunkStructures>)>,
+    /// The entry of the last chunk asked about (positions near each other ask for the same
+    /// chunk in a row), checked by its key like the others.
+    last: Option<(ChunkPos, usize, Arc<ChunkStructures>)>,
     /// Size at which the next sweep runs (at least [`MIN_SWEEP`]).
     sweep_at: usize,
 }
@@ -208,12 +211,44 @@ impl StructureIndex {
     /// The structure data of a loaded chunk at `StructureStarts` or later, full or not (`None`
     /// otherwise): the starts of chunks around full ones that references point to.
     pub fn chunk(&mut self, level: &Level, pos: ChunkPos) -> Option<Arc<ChunkStructures>> {
-        let chunk = level.chunks.structure_chunk(pos)?;
+        self.chunk_near(level, pos, None)
+    }
+
+    /// [`Self::chunk`] where `near` may be the chunk at `pos` already at hand (no lookup).
+    fn chunk_near(
+        &mut self,
+        level: &Level,
+        pos: ChunkPos,
+        near: Option<&ProtoChunk>,
+    ) -> Option<Arc<ChunkStructures>> {
+        let chunk = match near {
+            Some(c) if c.pos == pos => c,
+            _ => level.chunks.structure_chunk(pos)?,
+        };
         let key = key_of(chunk);
-        if let Some((k, s)) = self.chunks.get(&pos)
+        if let Some((p, k, s)) = &self.last
+            && *p == pos
             && *k == key
         {
             return Some(Arc::clone(s));
+        }
+        let found = self.lookup(level, pos, chunk, key);
+        self.last = Some((pos, key, Arc::clone(&found)));
+        Some(found)
+    }
+
+    /// The entry of `chunk` at `pos` from the cache, parsed when it is missing or stale.
+    fn lookup(
+        &mut self,
+        level: &Level,
+        pos: ChunkPos,
+        chunk: &ProtoChunk,
+        key: usize,
+    ) -> Arc<ChunkStructures> {
+        if let Some((k, s)) = self.chunks.get(&pos)
+            && *k == key
+        {
+            return Arc::clone(s);
         }
         let parsed = parse_chunk(chunk);
         if self.chunks.len() >= self.sweep_at.max(MIN_SWEEP) {
@@ -227,25 +262,26 @@ impl StructureIndex {
         }
         let parsed = Arc::new(parsed);
         self.chunks.insert(pos, (key, Arc::clone(&parsed)));
-        Some(parsed)
+        parsed
     }
 
     /// The structures whose starts reach `pos`, with whether `pos` is in one of their pieces
     /// (`structureHasPieceAt`) and in their whole box (`getBoundingBox().isInside`).
     pub fn structures_at(&mut self, level: &Level, pos: BlockPos, f: impl FnMut(&str, bool, bool)) {
-        self.structures_at_of(level, pos, |_| true, f);
+        self.structures_at_of(level, pos, None, |_| true, f);
     }
 
     /// [`Self::structures_at`] for the structures `wanted` accepts; the others are not looked
-    /// up.
+    /// up. `near` may be the chunk of `pos` already at hand.
     pub fn structures_at_of(
         &mut self,
         level: &Level,
         pos: BlockPos,
+        near: Option<&ProtoChunk>,
         wanted: impl Fn(&str) -> bool,
         mut f: impl FnMut(&str, bool, bool),
     ) {
-        let Some(here) = self.chunk(level, pos.chunk()) else {
+        let Some(here) = self.chunk_near(level, pos.chunk(), near) else {
             return;
         };
         for (name, refs) in &here.references {

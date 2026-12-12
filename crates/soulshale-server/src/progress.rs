@@ -82,6 +82,7 @@ impl World for LevelWorld<'_> {
         self.structures.borrow_mut().structures_at_of(
             self.level,
             pos,
+            None,
             |name| structures.contains("minecraft:worldgen/structure", name, self),
             |_, in_piece, _| found |= in_piece,
         );
