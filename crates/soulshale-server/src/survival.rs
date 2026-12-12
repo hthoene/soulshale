@@ -1054,10 +1054,16 @@ impl WorldSurvival {
             use soulshale_game::mob::WorldAction;
             match action {
                 // The entities an explosion hurts take the damage in the world's next tick.
-                WorldAction::Explode(e) => e.run(level, &rules),
+                WorldAction::Explode(_) | WorldAction::ExplodeWith { .. } => {
+                    action.explode(level, &rules);
+                }
                 WorldAction::Level(action) => action.apply(level),
+                WorldAction::ConvertTeam { from, to, leave } => {
+                    crate::scoreboard::convert_team(global, from, to, leave);
+                }
                 other => {
-                    other.apply_to_level(level);
+                    let applied = other.apply_to_level(level);
+                    debug_assert!(applied, "world action dropped outside the tick: {other:?}");
                 }
             }
         }
