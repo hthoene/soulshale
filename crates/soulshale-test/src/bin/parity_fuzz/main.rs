@@ -53,8 +53,10 @@
 //! the rest of the segment replays from that state in both (up to N times per segment); what
 //! diverges after a resync says so. One JSON line per replayed scenario goes to
 //! `<out>/sessions.jsonl` (`session`, `scenario`, `segment`, `start`, `end`, `resyncs`,
-//! `result`: equal, diverges, vanilla-error, soulshale-error or bedrock-only, `divergence_tick`,
-//! `signature`, `text`, `diff`: the first lines of the divergence, `bedrock_players`).
+//! `result`: equal, diverges, vanilla-error, soulshale-error, bedrock-only or not-comparable
+//! (it starts at an untracked change), `divergence_tick`, `signature`, `text`, `diff`: the first
+//! lines of the divergence, `bedrock_players`, `not_comparable`: the ticks it leaves out from
+//! an untracked change on, see [`soulshale_test::session::NotComparable::json`], or null).
 //! Bedrock players are not replayed (#434): a session of Bedrock players alone is not
 //! replayed at all (`bedrock-only`), the text of the others names them.
 //!
@@ -96,6 +98,7 @@ use soulshale_test::fluid_fuzz;
 use soulshale_test::fuzz;
 use soulshale_test::runner;
 use soulshale_test::scenario::Scenario;
+use soulshale_test::session::NotComparable;
 use soulshale_test::trace::Trace;
 use soulshale_test::vanilla_cache::VanillaCache;
 use soulshale_test::world::Execution;
@@ -639,6 +642,8 @@ struct Segment {
     resyncs: u32,
     /// The Bedrock players the replay leaves out (#434).
     bedrock: Vec<String>,
+    /// The ticks it does not compare from an untracked change on (#921).
+    not_comparable: Option<soulshale_test::session::NotComparable>,
 }
 
 /// The scenarios of a segment: the whole one and, when its players go too far apart, one per
@@ -917,21 +922,35 @@ fn queue_session(
                 }
             }
         };
+        let end = bounds.get(index + 1).copied();
         let segment = Segment {
             dir: dir.to_path_buf(),
             index,
             start,
-            end: bounds.get(index + 1).copied(),
+            end,
             only: None,
             resyncs: 0,
             bedrock: bedrock.clone(),
+            not_comparable: soulshale_test::session::not_comparable(dir, from, end),
         };
         let name = if index == 0 {
             base.clone()
         } else {
             format!("{base}_s{index}")
         };
-        for (name, json, segment) in session_variants(args, &name, &segment) {
+        let variants = session_variants(args, &name, &segment);
+        if variants.is_empty()
+            && let Some(nc) = segment.not_comparable.as_ref().filter(|nc| nc.tick == from)
+        {
+            // Changed outside the recording at its start: nothing of it is compared.
+            let text = format!("not compared: changed outside the recording ({})", nc.what);
+            println!("{name}: {text}");
+            results.push_str(&not_comparable_line(&name, &segment, &text));
+            results.push('\n');
+            sessions.push((name, text));
+            continue;
+        }
+        for (name, json, segment) in variants {
             if !marks.is_empty() {
                 marked.insert(name.clone(), marks.clone());
             }
@@ -978,7 +997,35 @@ fn session_text(outcome: &Outcome, segment: &Segment, marks: Option<&String>) ->
             segment.bedrock.join(", ")
         );
     }
+    if let Some(nc) = &segment.not_comparable {
+        // Ticks from the session's start count from 1.
+        result = format!(
+            "{result} (not compared from tick {} for {} ticks, changed outside the recording: {})",
+            nc.tick + 1,
+            nc.ticks,
+            nc.what
+        );
+    }
     result
+}
+
+/// The `sessions.jsonl` line of a segment that starts at an untracked change.
+fn not_comparable_line(name: &str, segment: &Segment, text: &str) -> String {
+    serde_json::json!({
+        "session": segment.dir.display().to_string(),
+        "scenario": name,
+        "segment": segment.index,
+        "start": segment.start.tick,
+        "end": segment.end,
+        "resyncs": 0,
+        "result": "not-comparable",
+        "divergence_tick": null,
+        "signature": null,
+        "text": text,
+        "bedrock_players": segment.bedrock,
+        "not_comparable": segment.not_comparable.as_ref().map(NotComparable::json),
+    })
+    .to_string()
 }
 
 /// The lines of a divergence's diff in its `sessions.jsonl` line.
@@ -1012,6 +1059,7 @@ fn session_line(name: &str, segment: &Segment, outcome: &Outcome, result: &str) 
         "text": result,
         "diff": diff,
         "bedrock_players": segment.bedrock,
+        "not_comparable": segment.not_comparable.as_ref().map(NotComparable::json),
     })
     .to_string()
 }

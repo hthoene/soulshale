@@ -102,17 +102,42 @@ fn files(dir: &Path, ext: &str) -> usize {
         .count()
 }
 
-/// A change outside the recording (here a console command) ends the replay before it.
-fn untracked_change_ends_replay(session: &Path, packets: &Path) {
-    let java = std::fs::read_to_string(packets).unwrap();
-    std::fs::write(
-        packets,
-        format!("{java}{{\"tick\":4,\"untracked\":\"console fill\"}}\n"),
-    )
-    .unwrap();
-    let json = soulshale_test::session::scenario(session, None, None).expect("session scenario");
-    assert!(soulshale_test::session::ends_untracked(&json), "{json}");
-    assert_eq!(json["ticks"], 4, "{json}");
+/// An own command that changes the settings (`soulshale reload config` of the console while
+/// the player was on, [`record_walk`]) is marked `own` in the recording: the replay ends before
+/// it and the rest of the session counts as not comparable, never as equal.
+fn own_command_is_not_compared(session: &Path, packets: &Path) {
+    use soulshale_server::Untracked;
+    use soulshale_test::session::{ends_untracked, not_comparable, scenario, ticks};
+    let text = std::fs::read_to_string(packets).unwrap();
+    let entry: serde_json::Value = text
+        .lines()
+        .find(|l| l.contains("\"untracked\""))
+        .map_or_else(
+            || panic!("the own command is not marked:\n{text}"),
+            |l| serde_json::from_str(l).unwrap(),
+        );
+    assert_eq!(entry["kind"], "own", "{entry}");
+    let tick = entry["tick"].as_u64().unwrap();
+    let json = scenario(session, None, None).expect("session scenario");
+    assert!(ends_untracked(&json), "{json}");
+    assert!(json["ticks"].as_u64().unwrap() <= tick, "{json}");
+    let excluded = not_comparable(session, 0, None).expect("not comparable");
+    assert_eq!(excluded.kind, Untracked::Own);
+    assert_eq!(excluded.tick, tick);
+    assert_eq!(excluded.ticks, ticks(session) - tick);
+    // A segment that starts at the change compares nothing; one after it is not affected.
+    assert_eq!(not_comparable(session, tick, None), Some(excluded));
+    assert_eq!(not_comparable(session, tick + 1, None), None);
+    // Entries of recordings from before `kind`.
+    assert_eq!(Untracked::of_entry(None, "plugin"), Untracked::Plugin);
+    assert_eq!(
+        Untracked::of_entry(None, "console soulshale"),
+        Untracked::Own
+    );
+    assert_eq!(
+        Untracked::of_entry(None, "console fill"),
+        Untracked::Command
+    );
 }
 
 /// Starts a server in `dir` with the `[storage]` lines `storage`, lets a remote player join
@@ -198,6 +223,9 @@ fn record_walk(dir: &Path, storage: &str) -> (std::path::PathBuf, soulshale_prot
         client.send(&ClientTickEnd).unwrap();
         std::thread::sleep(Duration::from_millis(50));
     }
+    // An own command that may change the simulation while the session runs.
+    handle.console("soulshale reload config".to_owned());
+    std::thread::sleep(Duration::from_millis(200));
     drop(client);
     std::thread::sleep(Duration::from_millis(300));
     handle.stop();
@@ -277,7 +305,7 @@ fn own_format_session_is_recorded_as_anvil_and_replays() {
     )
     .expect("the session replays");
     assert!(trace.frames.len() > 1, "{} frames", trace.frames.len());
-    untracked_change_ends_replay(session, &packets);
+    own_command_is_not_compared(session, &packets);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

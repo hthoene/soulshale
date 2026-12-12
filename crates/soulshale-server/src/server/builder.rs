@@ -985,6 +985,7 @@ fn new_global(
         packet_tap: parts.packet_tap,
         item_stacks: Arc::default(),
         plugin_chunk_work: std::sync::atomic::AtomicBool::new(false),
+        own_interventions: std::sync::atomic::AtomicU64::new(0),
         replay_guard: (!config.server.debug.replay_library.is_empty())
             .then(|| Arc::new(crate::replay_guard::Guard::default())),
         version: parts.version.to_owned(),

@@ -29,7 +29,9 @@
 //! command, a plugin call that may have changed the world or a player outside the recording):
 //! Vanilla cannot follow it from there ([`ends_untracked`]). The server writes a checkpoint
 //! right after such a change, and the comparison goes on from it as a segment of its own
-//! ([`resume_checkpoints`], also without `--segments`).
+//! ([`resume_checkpoints`], also without `--segments`). The ticks in between are counted as
+//! not comparable, by the entry's kind (own command, plugin, command; [`not_comparable`]),
+//! never as equal and never as a divergence.
 //!
 //! Segments (#392): a recording with checkpoints (`checkpoints/<tick>/`, written by the server
 //! every few minutes) splits into segments, each from one checkpoint to the next, that replay
@@ -191,6 +193,56 @@ pub fn resume_checkpoints(dir: &Path) -> Vec<u64> {
         .collect();
     out.dedup();
     out
+}
+
+/// The ticks of a segment a replay does not compare because of an `untracked` entry: from it to
+/// the segment's end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotComparable {
+    /// The recording tick of the entry.
+    pub tick: u64,
+    /// The recording ticks from it to the segment's end.
+    pub ticks: u64,
+    /// What it was.
+    pub kind: soulshale_server::Untracked,
+    /// The entry's text, with the player it names (`command spawn of p0`).
+    pub what: String,
+}
+
+impl NotComparable {
+    /// Its JSON object in `sessions.jsonl` (`tick`, `ticks`, `kind`, `what`).
+    pub fn json(&self) -> Value {
+        json!({
+            "tick": self.tick,
+            "ticks": self.ticks,
+            "kind": self.kind.name(),
+            "what": self.what,
+        })
+    }
+}
+
+/// The first `untracked` entry of the recording in `dir` from recording tick `start` up to
+/// `end` (exclusive; `None`: the recording's end) and the ticks from it to there, which a
+/// replay of that segment does not compare.
+pub fn not_comparable(dir: &Path, start: u64, end: Option<u64>) -> Option<NotComparable> {
+    let text = std::fs::read_to_string(dir.join("packets.jsonl")).ok()?;
+    let (tick, entry) = text
+        .lines()
+        .filter(|l| l.contains("\"untracked\""))
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter_map(|e| Some((e["tick"].as_u64()?, e)))
+        .find(|(t, _)| *t >= start && end.is_none_or(|e| *t < e))?;
+    let what = entry["untracked"].as_str().unwrap_or_default();
+    let end = end.unwrap_or_else(|| ticks(dir)).max(tick + 1);
+    Some(NotComparable {
+        tick,
+        ticks: end - tick,
+        kind: soulshale_server::Untracked::of_entry(entry["kind"].as_str(), what),
+        what: match entry["player"].as_str() {
+            Some(p) => format!("{what} of {p}"),
+            None => what.to_owned(),
+        },
+    })
 }
 
 /// The recording ticks of a recording: from `meta.json`, else the last entry's.

@@ -167,6 +167,95 @@ pub enum SoulshaleOp {
 }
 
 impl SoulshaleOp {
+    /// Whether running it may change a world, a player or the simulation's settings in a way a
+    /// session replay on Vanilla cannot follow (the session recording marks it). Not:
+    /// information, measurements, client displays, maintenance and restarts (their kicks are
+    /// recorded leaves), backups (only saves, a restore comes at the next start), schedules
+    /// (their tasks count when they run) and the replay viewer (its commands count as the
+    /// server's). Exhaustive: every new subcommand must be classified here.
+    #[must_use]
+    pub const fn changes_replay(self) -> bool {
+        match self {
+            Self::ReloadConfig
+            | Self::ConfigSet
+            | Self::ConfigReset
+            | Self::PluginsReload
+            | Self::PluginsEnable
+            | Self::PluginsDisable
+            | Self::PluginsLoad
+            | Self::PregenConfirm
+            | Self::PregenResume
+            | Self::TrimConfirm
+            | Self::TrimResume
+            | Self::TrimUndo
+            | Self::TrimPurge
+            | Self::Fork
+            | Self::ForkCreative
+            | Self::ForkTp
+            | Self::ForkResetConfirm
+            | Self::ForkDeleteConfirm => true,
+            Self::Help
+            | Self::Version
+            | Self::Status
+            | Self::Tps
+            | Self::Mspt
+            | Self::Profile
+            | Self::Lag
+            | Self::LagStop
+            | Self::LagShow
+            | Self::Chunks
+            | Self::Entities
+            | Self::Memory
+            | Self::Config
+            | Self::ConfigList
+            | Self::ConfigGet
+            | Self::ConfigSearch
+            | Self::Debug
+            | Self::Session
+            | Self::SessionMark
+            | Self::Replay
+            | Self::TabListSet
+            | Self::TabListClear
+            | Self::Plugins
+            | Self::Maintenance
+            | Self::MaintenanceOn
+            | Self::MaintenanceKick
+            | Self::MaintenanceOff
+            | Self::Restart
+            | Self::RestartCancel
+            | Self::RestartUpdate
+            | Self::BackupStatus
+            | Self::BackupNow
+            | Self::BackupList
+            | Self::BackupRestore
+            | Self::BackupRestoreConfirm
+            | Self::BackupRestoreCancel
+            | Self::BackupExport
+            | Self::BackupSave
+            | Self::Schedule(_)
+            | Self::Players
+            | Self::Ping
+            | Self::Worlds
+            | Self::PregenStart
+            | Self::PregenStatus
+            | Self::PregenPause
+            | Self::PregenCancel
+            | Self::TrimStart
+            | Self::TrimStatus
+            | Self::TrimPause
+            | Self::TrimCancel
+            | Self::Dump
+            | Self::Tunnel
+            | Self::TunnelOn
+            | Self::TunnelOff
+            | Self::TunnelName
+            | Self::ForkList
+            | Self::ForkReset
+            | Self::ForkDelete
+            | Self::Voice => false,
+        }
+    }
+
     /// Permission node of `soulshale ping <player>` (another player's ping), with its default
     /// level.
     pub const PING_OTHERS: (&'static str, u8) =

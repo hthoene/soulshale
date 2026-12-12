@@ -14,6 +14,7 @@ use soulshale_abi::{self as abi, BlockPos, PluginId, Status, Uuid, WorldHandle, 
 use crate::context::{CallCtx, ctx};
 use crate::{Inner, Plugin};
 
+pub(crate) mod effects;
 pub mod generate;
 pub(crate) mod root;
 
@@ -285,19 +286,37 @@ fn resolve(id: PluginId) -> Result<(Arc<Inner>, Arc<Plugin>)> {
     Inner::resolve(id).ok_or_else(|| Error::invalid("unknown plugin id"))
 }
 
-/// Runs a `[global]` function on the server.
+/// Counts a call that may change what a session replay compares ([`effects`]) as a `[write]`
+/// call of the plugin.
+fn note_change(plugin: &Plugin, changes: bool) {
+    if changes {
+        plugin
+            .writes
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Runs a `[global]` function on the server; `changes`: it may change what a session replay
+/// compares ([`effects::changes`]).
 pub(crate) fn global(
     id: PluginId,
+    changes: bool,
     f: impl FnOnce(&dyn Server, &Caller<'_>) -> Result<()>,
 ) -> Result<()> {
     let (inner, plugin) = resolve(id)?;
+    note_change(&plugin, changes);
     let server = inner.server().ok_or_else(Error::wrong_phase)?;
     f(server.api(), &Caller::new(&plugin))
 }
 
-/// Runs a `[host]` function.
-pub(crate) fn host(id: PluginId, f: impl FnOnce(&HostCall<'_>) -> Result<()>) -> Result<()> {
+/// Runs a `[host]` function; `changes` as for [`global`].
+pub(crate) fn host(
+    id: PluginId,
+    changes: bool,
+    f: impl FnOnce(&HostCall<'_>) -> Result<()>,
+) -> Result<()> {
     let (inner, plugin) = resolve(id)?;
+    note_change(&plugin, changes);
     f(&HostCall {
         inner: &inner,
         plugin: &plugin,
@@ -307,11 +326,13 @@ pub(crate) fn host(id: PluginId, f: impl FnOnce(&HostCall<'_>) -> Result<()>) ->
 /// Runs a `[host]` function that takes the callback's context.
 pub(crate) fn host_ctx(
     raw: abi::Ctx,
+    changes: bool,
     f: impl FnOnce(&HostCall<'_>, &mut CallCtx<'_, '_>) -> Result<()>,
 ) -> Result<()> {
     // SAFETY: checked against the contexts of this thread's running callbacks.
     let mut ctx = unsafe { ctx(raw) }.ok_or_else(Error::wrong_phase)?;
     let (inner, plugin) = resolve(ctx.plugin.abi_id)?;
+    note_change(&plugin, changes);
     f(
         &HostCall {
             inner: &inner,

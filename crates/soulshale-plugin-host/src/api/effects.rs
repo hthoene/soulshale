@@ -1,0 +1,397 @@
+//! Which `[global]` and `[host]` functions may change a world or a player in a way a session
+//! replay compares (`PluginHost::interventions`). `[write]` calls always count, `[read]` calls
+//! never. Every `[global]` and `[host]` function of the definition is in exactly one of
+//! [`CHANGES`] and [`NO_CHANGE`] (a test checks it); one in neither counts as a change.
+
+/// Functions by interface table that may change a world, a player or what the simulation
+/// depends on (game rules, time, weather, scores, recipes, chunk tickets, world generation,
+/// console commands, packets fed in as a client's).
+pub(crate) const CHANGES: &[(&str, &[&str])] = &[
+    ("Advancements", &["load", "remove"]),
+    ("Chunks", &["write_queued", "request"]),
+    ("Commands", &["run_console"]),
+    ("Data", &["modify_registry"]),
+    (
+        "Maps",
+        &["set_info", "create", "colors", "set_plugin_drawn"],
+    ),
+    (
+        "Network",
+        &[
+            "receive",
+            "receive_connection",
+            "hold_configuration",
+            "release_configuration",
+            "reconfigure",
+        ],
+    ),
+    ("Players", &["move_to", "save_data"]),
+    ("Recipes", &["add", "remove", "clear"]),
+    (
+        "Scoreboard",
+        &[
+            "objective_add",
+            "objective_remove",
+            "objective_display",
+            "score_set",
+            "score_reset",
+            "team_add",
+            "team_remove",
+            "team_join",
+            "team_leave",
+            "team_set",
+            "objective_set",
+            "objective_set_format",
+            "score_set_locked",
+            "score_set_display",
+            "score_set_format",
+        ],
+    ),
+    (
+        "Server",
+        &[
+            "access_set",
+            "set_pause_allowed",
+            "set_spawn_protection",
+            "start_pregen",
+            "set_pause_when_empty",
+            "set_respawn_world",
+        ],
+    ),
+    ("Slots", &["generator", "populator"]),
+    ("Worldgen", &["transform"]),
+    (
+        "Worlds",
+        &[
+            "set_time",
+            "set_weather",
+            "set_game_rule",
+            "set_view_distance",
+            "set_simulation_distance",
+        ],
+    ),
+];
+
+/// Functions that change nothing a replay compares: reads, what only clients see (messages,
+/// titles, sounds, boss bars, fake blocks), the plugin's own state (configuration, item stacks
+/// it holds, its containers, services, schedules, listeners), registrations whose callbacks
+/// count themselves, and administration whose effect the recording keeps (kicks and transfers
+/// are leaves, a restart ends the session).
+pub(crate) const NO_CHANGE: &[(&str, &[&str])] = &[
+    ("Advancements", &["list", "info"]),
+    ("Bedrock", &["player", "send_form"]),
+    (
+        "Blocks",
+        &[
+            "parse_state",
+            "state_text",
+            "state_type",
+            "face_sturdy",
+            "state_shape",
+        ],
+    ),
+    (
+        "BossBars",
+        &[
+            "create", "remove", "get", "set", "set_name", "show", "list", "info",
+        ],
+    ),
+    (
+        "Chunks",
+        &[
+            "capture_nbt",
+            "read_queued",
+            "capture_queued",
+            "release_capture",
+        ],
+    ),
+    (
+        "Commands",
+        &[
+            "update",
+            "server_commands",
+            "add",
+            "register_permission",
+            "has_permission",
+        ],
+    ),
+    (
+        "Data",
+        &[
+            "server_rule",
+            "registry_entries",
+            "registry_entry",
+            "registry_tags",
+            "tag_entries",
+            "data_pack_dir",
+            "data_packs",
+            "block_type",
+            "item_type",
+            "block_state_info",
+            "entity_type",
+            "attribute",
+            "config_load",
+            "config_string",
+            "config_int",
+            "config_float",
+            "config_bool",
+            "config_toml",
+            "config_set",
+            "config_save",
+            "key",
+            "key_name",
+            "game",
+        ],
+    ),
+    (
+        "Events",
+        &["subscribe", "unsubscribe", "kind_of", "fire", "fired_kinds"],
+    ),
+    (
+        "Hosting",
+        &[
+            "reserve_entity_ids",
+            "set_hosted",
+            "vanilla_server_jar",
+            "add_child",
+            "remove_child",
+            "set_child_state",
+            "set_hang_report",
+        ],
+    ),
+    (
+        "Inventories",
+        &[
+            "create_container",
+            "release_container",
+            "container_slot",
+            "set_container_slot",
+            "container_version",
+        ],
+    ),
+    (
+        "Items",
+        &[
+            "create",
+            "from_snbt",
+            "to_snbt",
+            "from_nbt",
+            "to_nbt",
+            "copy",
+            "release",
+            "kind",
+            "count",
+            "set_count",
+            "same",
+            "component",
+            "set_component",
+            "data",
+            "set_data",
+            "remove_data",
+            "data_keys",
+            "enchant_with_levels",
+            "damage_item",
+            "fuel_ticks",
+        ],
+    ),
+    (
+        "Lifecycle",
+        &[
+            "data_dir",
+            "plugins",
+            "provide_service",
+            "withdraw_service",
+            "find_service",
+        ],
+    ),
+    ("Maps", &["info", "holders"]),
+    (
+        "Network",
+        &[
+            "send",
+            "send_plugin_message",
+            "send_connection",
+            "set_login_profile",
+            "subscribe",
+            "unsubscribe",
+            "packet_id",
+            "packet_name",
+            "protocol_version",
+            "register_channel",
+            "subscribe_transactions",
+            "unsubscribe_transactions",
+            "send_transaction",
+        ],
+    ),
+    (
+        "Players",
+        &[
+            "online",
+            "find",
+            "name",
+            "info",
+            "client",
+            "send_message",
+            "send_action_bar",
+            "send_title",
+            "set_tab_list",
+            "play_sound",
+            "stop_sound",
+            "spawn_particle",
+            "kick",
+            "transfer",
+            "saved_data",
+            "send_block_changes",
+            "send_sign",
+            "send_equipment",
+            "push_resource_pack",
+            "pop_resource_pack",
+            "set_list_name",
+            "set_list_order",
+            "play_times",
+            "position",
+            "positions",
+            "set_display_name",
+            "profile_properties",
+        ],
+    ),
+    ("Recipes", &["list", "info"]),
+    ("Scheduler", &["of_entity", "schedule", "cancel", "current"]),
+    (
+        "Scoreboard",
+        &[
+            "score",
+            "team_of",
+            "teams",
+            "team",
+            "objectives",
+            "scores",
+            "holders",
+        ],
+    ),
+    (
+        "Server",
+        &[
+            "stats",
+            "set_motd",
+            "broadcast",
+            "access_get",
+            "access_list",
+            "tick_state",
+            "save_players",
+            "whitelist_enforced",
+            "set_whitelist_enforced",
+            "spawn_protection",
+            "respawn_world",
+            "maintenance",
+            "set_maintenance",
+            "schedule_restart",
+            "cancel_restart",
+            "start_backup",
+            "cancel_pregen",
+            "tick_times",
+            "set_max_players",
+            "update_resources",
+            "next_entity_id",
+            "frozen_ticks_to_run",
+        ],
+    ),
+    ("Slots", &["permissions"]),
+    (
+        "Worlds",
+        &[
+            "list",
+            "info",
+            "find",
+            "create",
+            "unload",
+            "time",
+            "weather",
+            "game_rule",
+            "view_distance",
+            "simulation_distance",
+            "open",
+        ],
+    ),
+];
+
+/// Whether `function` of the interface table `table` (a `[global]` or `[host]` function) may
+/// change what a replay compares: listed in [`CHANGES`], or in neither list.
+pub(crate) const fn changes(table: &str, function: &str) -> bool {
+    !listed(NO_CHANGE, table, function) || listed(CHANGES, table, function)
+}
+
+const fn listed(list: &[(&str, &[&str])], table: &str, function: &str) -> bool {
+    let mut i = 0;
+    while i < list.len() {
+        if same(list[i].0, table) {
+            let mut j = 0;
+            while j < list[i].1.len() {
+                if same(list[i].1[j], function) {
+                    return true;
+                }
+                j += 1;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+const fn same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every `[global]` and `[host]` function is classified exactly once, and every listed one
+    /// exists: a new function cannot change a world unnoticed by session recordings.
+    #[test]
+    fn every_global_and_host_function_is_classified() {
+        let mut missing = Vec::new();
+        let mut known = Vec::new();
+        for (_, unit) in soulshale_abi::UNITS {
+            for interface in unit.interfaces {
+                for f in interface.functions {
+                    if f.owner != "global" && f.owner != "host" {
+                        continue;
+                    }
+                    known.push((interface.table, f.name));
+                    let yes = listed(CHANGES, interface.table, f.name);
+                    let no = listed(NO_CHANGE, interface.table, f.name);
+                    if yes == no {
+                        missing.push(format!("{}::{} ({})", interface.table, f.name, f.owner));
+                    }
+                }
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "classify in CHANGES or NO_CHANGE (exactly one): {missing:?}"
+        );
+        for (table, functions) in CHANGES.iter().chain(NO_CHANGE) {
+            for f in *functions {
+                assert!(
+                    known.contains(&(*table, *f)),
+                    "{table}::{f} is no [global] or [host] function"
+                );
+            }
+        }
+        assert!(changes("Worlds", "set_time"));
+        assert!(!changes("Players", "send_message"));
+        assert!(changes("Nothing", "unknown"));
+    }
+}

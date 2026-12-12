@@ -315,7 +315,7 @@ pub(crate) struct Plugin {
     pub(crate) child_loading: AtomicBool,
     /// A removed child plugin: its id is refused, `/plugins` no longer lists it.
     pub(crate) removed: AtomicBool,
-    /// Its `[write]` calls ([`PluginHost::interventions`]).
+    /// Its calls that may change what a session replay compares ([`PluginHost::interventions`]).
     pub(crate) writes: AtomicU64,
 }
 

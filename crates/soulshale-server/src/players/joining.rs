@@ -456,7 +456,7 @@ impl WorldPlayers {
         for id in std::mem::take(&mut self.reconfiguring) {
             self.leave_as(level, global, id, super::tick::Leave::Reconfigure);
         }
-        self.recording.end_tick(&level.entities, &global.plugins);
+        self.recording.end_tick(&level.entities, global);
     }
 
     /// One player's packets of [`WorldPlayers::handle_packets`] and what they change of its
