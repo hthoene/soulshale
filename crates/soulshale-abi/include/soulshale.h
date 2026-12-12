@@ -9659,7 +9659,7 @@ struct SoulData {
 /* Tier: core. */
 #define SOUL_EVENTS_NAME "soulshale.events"
 #define SOUL_EVENTS_MAJOR 1
-#define SOUL_EVENTS_MINOR 27
+#define SOUL_EVENTS_MINOR 28
 struct SoulEvents {
     uint32_t size;
     uint16_t major;
@@ -9693,6 +9693,16 @@ struct SoulEvents {
      * others never arrive. Plugin events (`Events::kind_of`) always do.
      */
     SoulStatus (*fired_kinds)(SoulPluginId plugin, const SoulListSink_u32 *out);
+    /**
+     * Since 1.28. In an event handler (`ctx` its context): when no other plugin's handler
+     * runs after it in this dispatch, skips the plugin's own handlers still to come and
+     * writes true; the handler does their work itself, at once (a plugin subscribed once
+     * per priority, so that other plugins' handlers run between its stages, runs all its
+     * stages in one call; it keeps a `MONITOR` stage from changing whether the event is
+     * cancelled itself). Writes false otherwise and changes nothing.
+     */
+    /* Tier: extension. */
+    SoulStatus (*take_stages)(SoulPluginId plugin, SoulContext *ctx, SoulBool *out);
 };
 
 /**
