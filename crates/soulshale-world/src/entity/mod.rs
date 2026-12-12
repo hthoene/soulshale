@@ -511,6 +511,18 @@ pub struct Removed {
     pub pos: Vec3,
 }
 
+/// An entity that entered or left the level (Vanilla's `ServerLevel.EntityCallbacks`
+/// `onTrackingStart` / `onTrackingEnd`), in the order it happened: the store logs every
+/// spawn and despawn until [`EntityStore::clear_changes`], so the tracker pairs only what
+/// changed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LevelChange {
+    /// The entity was added.
+    Entered(EntityId),
+    /// The entity was removed.
+    Left(Removed),
+}
+
 /// Read access to one entity's core fields.
 #[derive(Clone, Copy, Debug)]
 pub struct EntityRef<'a> {

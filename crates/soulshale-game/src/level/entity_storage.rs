@@ -224,7 +224,7 @@ impl Level {
             .entities
             .spawn_event(crate::hooks::HookWorld::of(self), id, reason, parent)
         {
-            self.entities.record_spawn(id, reason);
+            self.entities.added_fresh(id, reason);
             return true;
         }
         self.entities.despawn_unspawned(id);
@@ -272,7 +272,7 @@ impl Level {
             }
         } else {
             for id in loaded {
-                self.entities.record_spawn(id, reason);
+                self.entities.added_fresh(id, reason);
             }
         }
         ok

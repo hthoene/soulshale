@@ -20,6 +20,7 @@ mod access;
 mod cells;
 mod lane;
 mod links;
+mod membership;
 mod part;
 mod players;
 pub mod walk_log;
@@ -27,6 +28,7 @@ pub mod walk_log;
 pub use access::{LentPlayers, PlayerSlot, Riding, SplitWorld};
 pub use lane::PlayerFact;
 pub use links::LaneLink;
+pub use membership::{EntityCallbacks, Pairing};
 pub use part::KindPart;
 pub use players::{PlayerRow, PlayerRows};
 
@@ -273,6 +275,8 @@ pub struct Entities {
     kind_orders: Option<Box<[soulshale_world::entity::RowOrder]>>,
     /// Reused id buffer of [`Entities::rehome`].
     rehome_scratch: Vec<EntityId>,
+    /// The seam where entities enter and leave the level ([`membership`]).
+    membership: membership::Membership,
     /// What a runner of a lane round keeps aside ([`Entities::begin_lanes`]); `None` outside
     /// rounds.
     round: Option<Box<lane::KindRound>>,
@@ -308,6 +312,7 @@ impl Default for Entities {
             leashes: FxHashMap::default(),
             kind_orders: None,
             rehome_scratch: Vec::new(),
+            membership: membership::Membership::default(),
             round: None,
         }
     }
@@ -372,7 +377,7 @@ impl Entities {
             attributes: None,
         };
         if self.spawn_event(world, id, reason, parent) {
-            self.record_spawn(id, reason);
+            self.added_fresh(id, reason);
             return true;
         }
         self.despawn_unspawned(id);
@@ -1111,6 +1116,7 @@ impl Entities {
         {
             self.destroyed.push(e.uuid());
         }
+        self.leaving(id, false);
         self.take_out(id)
     }
 
@@ -1158,6 +1164,7 @@ impl Entities {
         }
         self.unlink(id);
         let removed = self.store.despawn(id)?;
+        self.leaving(id, true);
         if self.is_partitioned() {
             self.order_removed(id, removed.kind);
         }
@@ -1184,6 +1191,7 @@ impl Entities {
         let uuid = entity.uuid();
         self.unlink(id);
         let removed = self.store.despawn(id)?;
+        self.leaving(id, true);
         if self.is_partitioned() {
             self.order_removed(id, removed.kind);
         }

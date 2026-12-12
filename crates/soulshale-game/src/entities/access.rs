@@ -211,11 +211,14 @@ impl Entities {
         new: NewEntity,
         kind_row: impl FnOnce(&mut KindPart, EntityId) -> u32,
     ) -> EntityId {
-        if !self.is_partitioned() {
+        let id = if self.is_partitioned() {
+            self.spawn_partitioned(new, kind_row)
+        } else {
             let part = &mut self.parts[0];
-            return self.store.spawn(new, |id| kind_row(part, id));
-        }
-        self.spawn_partitioned(new, kind_row)
+            self.store.spawn(new, |id| kind_row(part, id))
+        };
+        self.entered(id);
+        id
     }
 
     /// [`Entities::spawn_with`] while partitioned: into the cell's partition (players into

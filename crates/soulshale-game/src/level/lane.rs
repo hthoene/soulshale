@@ -220,6 +220,8 @@ impl Level {
         if !self.output.live.is_empty() {
             return None;
         }
+        // The listeners of entities that entered go to their sections before they are lent.
+        self.register_entered_listeners();
         let cells: Vec<Vec<(i32, i32)>> = plans.iter().map(|p| p.cells.clone()).collect();
         let entities = self.entities.begin_lanes(&cells)?;
         sequencer.put(

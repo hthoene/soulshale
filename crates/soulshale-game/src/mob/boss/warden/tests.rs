@@ -132,6 +132,9 @@ fn sonic_boom_deals_ten_damage_after_its_charge_and_cools_down() {
 fn the_warden_listener_follows_the_warden_and_hears_block_events() {
     let mut level = flat_level();
     let warden = spawn(&mut level, Kind::Warden, 0.5, 0.5);
+    // `onTrackingStart`: registered when it entered, before its first tick.
+    level.register_entered_listeners();
+    assert_eq!(level.game_event_listeners().len(), 1);
     with_tick(&mut level, warden, after_tick);
     assert_eq!(level.game_event_listeners().len(), 1);
     let pos = BlockPos::new(4, -60, 0);

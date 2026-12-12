@@ -412,6 +412,23 @@ impl Level {
         &mut self.block_entities.listeners
     }
 
+    /// Registers the dynamic listeners of the entities that entered since the last call
+    /// (`onTrackingStart` → `updateDynamicGameEventListener`): before any game event goes
+    /// out, so a warden hears the events of its own spawn.
+    #[inline]
+    pub(crate) fn register_entered_listeners(&mut self) {
+        if !self.entities.has_entered_listeners() {
+            return;
+        }
+        let listeners = &mut self.block_entities.listeners;
+        for (remove, add) in self.entities.take_entered_listeners() {
+            if let Some(old) = remove {
+                listeners.unregister(old);
+            }
+            listeners.register(add);
+        }
+    }
+
     /// `gameEvent(sourceEntity, event, pos)`: an event at the centre of a block.
     pub fn game_event_at(&mut self, source: Option<EntityId>, event: u16, pos: BlockPos) {
         self.game_event(event, center(pos), GameEventContext::of(source));
@@ -444,6 +461,7 @@ impl Level {
             }
             radius = i32::try_from(ev.value.clamp(0, 256)).unwrap_or(radius);
         }
+        self.register_entered_listeners();
         if self.block_entities.listeners.is_empty() {
             return;
         }

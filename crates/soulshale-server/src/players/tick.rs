@@ -254,7 +254,7 @@ impl WorldPlayers {
         self.mark_dirty_attributes(entities);
         for (id, packet) in equipment {
             let packet = SharedPacket::of(&packet);
-            for viewer in blocks.tracker.seen_by(id) {
+            for viewer in super::trackers_of(blocks.tracker, entities, id) {
                 if let Some(p) = entities.player(*viewer) {
                     p.connection.sink.send_shared(&packet);
                 }
@@ -275,7 +275,7 @@ impl WorldPlayers {
                 player_id: player_net,
                 amount: 1,
             });
-            for viewer in blocks.tracker.seen_by(orb) {
+            for viewer in super::trackers_of(blocks.tracker, entities, orb) {
                 if let Some(p) = entities.player(*viewer) {
                     p.connection.sink.send_shared(&packet);
                 }
@@ -298,7 +298,7 @@ impl WorldPlayers {
                 player_id: player_net,
                 amount: 1,
             });
-            for viewer in blocks.tracker.seen_by(projectile) {
+            for viewer in super::trackers_of(blocks.tracker, entities, projectile) {
                 if let Some(p) = entities.player(*viewer) {
                     p.connection.sink.send_shared(&packet);
                 }
@@ -319,7 +319,7 @@ impl WorldPlayers {
                 player_id: player_net,
                 amount: count,
             });
-            for viewer in blocks.tracker.seen_by(item_id) {
+            for viewer in super::trackers_of(blocks.tracker, entities, item_id) {
                 if let Some(p) = entities.player(*viewer) {
                     p.connection.sink.send_shared(&packet);
                 }

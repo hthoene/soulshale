@@ -887,7 +887,7 @@ fn send_swings(
             kind,
             duration,
         });
-        for viewer in tracker.seen_by(id) {
+        for viewer in super::trackers_of(tracker, entities, id) {
             if let Some(p) = entities.player(*viewer) {
                 p.connection.sink.send_shared(&packet);
             }
