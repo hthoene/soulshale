@@ -561,7 +561,7 @@ pub(super) fn chunk(root: &mut Compound, dimension: &str, cx: Ctx) {
             5013_0 => merge_terrain_status(root),
             5116_0 => super::noise_biomes::chunk(root),
             5122_0 => blending_data_26_4(root, dimension),
-            5123_0 => fluid_names(root),
+            5123_0 => fluid_names(root, cx),
             _ => {}
         }
     }
@@ -669,28 +669,25 @@ fn blending_data_26_4(root: &mut Compound, dimension: &str) {
     }
 }
 
-/// The fluid names of a chunk (`FLUID_NAME` since 26.4, 5123): namespaced by the schema change
-/// (`WriteAndReadFix`), and the flowing fluids, no longer types of their own, renamed to their
-/// fluid (`FluidRenameFix`). The block names of the retrogen ticks are namespaced too.
-fn fluid_names(root: &mut Compound) {
-    fn fix(ticks: Option<&mut Vec<Tag>>, fluids: bool) {
+/// The fluid names of a chunk (`FLUID_NAME` since 26.4, 5123, see [`super::fluid_name`]); the
+/// block names of the retrogen ticks are namespaced by the same schema change.
+fn fluid_names(root: &mut Compound, cx: Ctx) {
+    fn fix(ticks: Option<&mut Vec<Tag>>, fix: impl Fn(&mut String)) {
         for tick in ticks.into_iter().flatten() {
             if let Tag::Compound(tick) = tick
                 && let Some(Tag::String(name)) = tick.get_mut("i")
             {
-                let fixed = match super::ns(name).as_ref() {
-                    "minecraft:flowing_water" if fluids => "minecraft:water".to_owned(),
-                    "minecraft:flowing_lava" if fluids => "minecraft:lava".to_owned(),
-                    other => other.to_owned(),
-                };
-                *name = fixed;
+                fix(name);
             }
         }
     }
-    fix(list_mut(root, "fluid_ticks"), true);
+    let fluid = |name: &mut String| super::fluid_name(name, cx);
+    fix(list_mut(root, "fluid_ticks"), fluid);
     if let Some(upgrade) = compound_mut(root, "UpgradeData") {
-        fix(list_mut(upgrade, "neighbor_fluid_ticks"), true);
-        fix(list_mut(upgrade, "neighbor_block_ticks"), false);
+        fix(list_mut(upgrade, "neighbor_fluid_ticks"), fluid);
+        fix(list_mut(upgrade, "neighbor_block_ticks"), |name| {
+            *name = super::ns(name).into_owned();
+        });
     }
 }
 
