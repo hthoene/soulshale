@@ -230,17 +230,7 @@ fn team_msg(
             } else {
                 &incoming
             };
-            let sent = receiver
-                .inbox
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .send(&message, chat_type, receiver.sink.as_ref(), max);
-            if !sent {
-                receiver.sink.kick(Component::translatable(
-                    "multiplayer.disconnect.too_many_pending_chats",
-                    vec![],
-                ));
-            }
+            receiver.send_chat(&message, chat_type, max);
         }
     }
     Ok(count(receivers.len()))
