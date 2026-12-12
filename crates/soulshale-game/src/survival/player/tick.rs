@@ -351,7 +351,13 @@ pub fn do_tick_ai(
             }
         } else {
             let climbing = handle_on_climbable(entity, player, env);
-            let (step, vertical) = server_step(entity, env, solid);
+            // A cobweb slows the move (unless a move packet took the multiplier first) and
+            // stops the motion: the travel after it starts from none.
+            let stuck = player.connection.movement.take_stuck();
+            let (step, vertical) = server_step(entity, env, solid, stuck);
+            if stuck.is_some() {
+                entity.set_velocity(Vec3::ZERO);
+            }
             player.survival.server_step = step;
             // The friction of the travel comes from the supporting block before the move.
             let support_before = player.survival.supporting;

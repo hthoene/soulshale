@@ -34,6 +34,7 @@ import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
+import net.minecraft.world.food.FoodData;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.pathfinder.Node;
@@ -1234,6 +1235,7 @@ final class ScenarioEntities {
           .append(']');
       if (playerRng) {
         sb.append(",\"prng\":").append(state(client.getRandom()));
+        sb.append(",\"exh\":").append(Float.floatToRawIntBits(exhaustion(client.getFoodData())));
       }
     }
     if (playerState && e instanceof Player player) {
@@ -1347,6 +1349,17 @@ final class ScenarioEntities {
       Field f = LegacyRandomSource.class.getDeclaredField("seed");
       f.setAccessible(true);
       return ((AtomicLong) f.get(random)).get();
+    } catch (ReflectiveOperationException ex) {
+      throw new IllegalStateException(ex);
+    }
+  }
+
+  /** {@code FoodData.exhaustionLevel}. */
+  static float exhaustion(FoodData food) {
+    try {
+      Field f = FoodData.class.getDeclaredField("exhaustionLevel");
+      f.setAccessible(true);
+      return f.getFloat(food);
     } catch (ReflectiveOperationException ex) {
       throw new IllegalStateException(ex);
     }

@@ -40,8 +40,12 @@ pub fn lift_player(
     // The move may hurt (fall damage): its events see the player in the world.
     super::lend_player(None, ents, env, &mut None, player, |entity, data, env| {
         let v = entity.as_ref().velocity();
+        let stuck = data.connection.movement.stuck;
         simulate_move(entity, data, env, Vec3::new(0.0, dy, 0.0));
-        entity.set_velocity(v);
+        // A cobweb's slowed move stops the motion.
+        if stuck == data.connection.movement.stuck {
+            entity.set_velocity(v);
+        }
     });
 }
 
@@ -284,6 +288,14 @@ fn simulate_move(
     env: &mut Env<'_>,
     delta: Vec3,
 ) {
+    // A cobweb slows the move and stops the motion.
+    let delta = match player.connection.movement.take_stuck() {
+        Some(s) => {
+            entity.set_velocity(Vec3::ZERO);
+            delta.multiply(s.x, s.y, s.z)
+        }
+        None => delta,
+    };
     let from = entity.as_ref().pos();
     let was_on_ground = entity.as_ref().flags().contains(EntityFlags::ON_GROUND);
     let blocks = MoveBlocks(env.blocks, env.border);
