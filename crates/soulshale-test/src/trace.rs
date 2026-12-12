@@ -34,6 +34,10 @@
 //!   the players' clients got during the tick (see [`crate::client_view`]). The recorder
 //!   writes the raw packets instead (`"packets":{"<player>":["<id + body hex>", ...]}`);
 //!   parsing normalizes them.
+//! - Classes (scenarios with `"client_classes"`): `"classes":["<player> <packet>:<id + body
+//!   hex>", ...]`, the packets of the scenario's classes in order (see
+//!   [`crate::packet_class`]). The recorder writes them per player (`"classes":{"<player>":
+//!   ["<id + body hex>", ...]}`); parsing turns them into lines.
 //! - Wire (scenarios with `"client_packets": true`): `"wire":{"<player>":["<id + body hex>",
 //!   ...]}`, every packet in order (see [`crate::packet_stream`]).
 //! - Block entities (scenarios with `"block_entities": true`, #244): `"block_entities":
@@ -182,6 +186,9 @@ pub struct Frame {
     /// (`"client_packets"` scenarios, see [`crate::packet_stream`]); compared by
     /// [`crate::packet_stream::check`] only, not by [`Trace::diff`] or [`Trace::checksum`].
     pub wire: Vec<String>,
+    /// The packets of the scenario's classes the players' clients got during the tick, each
+    /// player's in order (`"client_classes"` scenarios, see [`crate::packet_class`]).
+    pub classes: Vec<String>,
 }
 
 /// A recorded wire packet: its bytes, or the digest text of a digested one.
@@ -201,6 +208,8 @@ pub struct Trace {
     clients: crate::client_view::ClientViews,
     /// The players' packet streams (`"wire"`, `"client_packets"` scenarios).
     wires: crate::packet_stream::Wires,
+    /// The players' class packets (`"classes"`, `"client_classes"` scenarios).
+    classes: crate::packet_class::Streams,
 }
 
 impl Trace {
@@ -219,6 +228,7 @@ impl Trace {
                 .with_particles(true)
                 .with_waypoints(true),
             wires: crate::packet_stream::Wires::default(),
+            classes: crate::packet_class::Streams::default(),
         }
     }
 
@@ -261,6 +271,7 @@ impl Trace {
     fn frame_of(&mut self, f: &Value, last: &Blocks) -> Result<Frame, String> {
         let view = self.view_of(f)?;
         let wire = self.wire_of(f)?;
+        let classes = self.classes_of(f)?;
         let trace = &*self;
         let volume: usize = trace.size().iter().product();
         let tick = f
@@ -330,6 +341,7 @@ impl Trace {
             level_rng: f.get("level_rng").and_then(Value::as_i64),
             view,
             wire,
+            classes,
             block_entities: {
                 let mut list = f
                     .get("block_entities")
@@ -399,6 +411,37 @@ impl Trace {
                 .iter()
                 .map(|(n, p)| (*n, p.iter().map(Vec::as_slice).collect())),
         ))
+    }
+
+    /// The class packet lines of a frame: written by [`Trace::to_json`], or the recorder's
+    /// packets per player (see [`crate::packet_class`]).
+    fn classes_of(&mut self, f: &Value) -> Result<Vec<String>, String> {
+        match f.get("classes") {
+            None => Ok(Vec::new()),
+            Some(Value::Array(lines)) => lines
+                .iter()
+                .map(|l| l.as_str().map(str::to_owned))
+                .collect::<Option<_>>()
+                .ok_or_else(|| "class lines are strings".to_owned()),
+            Some(Value::Object(players)) => {
+                let mut raw: Vec<(&str, Vec<Vec<u8>>)> = Vec::new();
+                for (name, packets) in players {
+                    let packets = packets
+                        .as_array()
+                        .ok_or("class packets per player are arrays")?
+                        .iter()
+                        .map(|p| p.as_str().and_then(unhex))
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or("class packets are hex strings")?;
+                    raw.push((name, packets));
+                }
+                Ok(self.classes.frame(
+                    raw.iter()
+                        .map(|(n, p)| (*n, p.iter().map(Vec::as_slice).collect())),
+                ))
+            }
+            Some(_) => Err("classes are lines or packets per player".to_owned()),
+        }
     }
 
     /// The packet stream lines of a frame's recorded `"wire"` (see [`crate::packet_stream`]).
@@ -642,6 +685,9 @@ impl Trace {
             if !f.view.is_empty() {
                 let _ = write!(s, ",\"view\":{}", Value::from(f.view.clone()));
             }
+            if !f.classes.is_empty() {
+                let _ = write!(s, ",\"classes\":{}", Value::from(f.classes.clone()));
+            }
             if !f.block_entities.is_empty() {
                 let _ = write!(
                     s,
@@ -731,6 +777,9 @@ impl Trace {
             if e.view != a.view {
                 view_diff(t, &e.view, &a.view, &mut out);
             }
+            if e.classes != a.classes {
+                classes_diff(t, &e.classes, &a.classes, &mut out);
+            }
             if e.block_entities != a.block_entities {
                 block_entity_diff(t, &e.block_entities, &a.block_entities, &mut out);
             }
@@ -776,6 +825,45 @@ impl Trace {
 }
 
 /// JSON text with the object keys sorted, whatever order the map keeps.
+/// The first class packet of each player that differs in a frame: its packet's name first, so
+/// divergences of one kind share their signature.
+fn classes_diff(t: u32, expected: &[String], actual: &[String], out: &mut Vec<String>) {
+    let player = |l: &String| {
+        l.split_once(' ')
+            .map_or(String::new(), |(p, _)| p.to_owned())
+    };
+    let mut players: Vec<String> = expected.iter().chain(actual).map(player).collect();
+    players.sort_unstable();
+    players.dedup();
+    for p in players {
+        let of = |lines: &[String]| -> Vec<String> {
+            lines.iter().filter(|l| player(l) == p).cloned().collect()
+        };
+        let (e, a) = (of(expected), of(actual));
+        let i = e.iter().zip(&a).take_while(|(x, y)| x == y).count();
+        if i == e.len() && i == a.len() {
+            continue;
+        }
+        let packet = |lines: &[String]| {
+            lines.get(i).map_or_else(
+                || ("nothing".to_owned(), "nothing".to_owned()),
+                |l| {
+                    let line = l.split_once(' ').map_or(l.as_str(), |(_, r)| r);
+                    let name = line.split(':').next().unwrap_or(line).to_owned();
+                    (name, line.chars().take(120).collect())
+                },
+            )
+        };
+        let ((an, al), (en, el)) = (packet(&a), packet(&e));
+        out.push(format!(
+            "tick {t} client packets: {an} to {p} (packet {i} of {} in the tick), expected \
+             {en} (of {}): `{al}`, expected `{el}`",
+            a.len(),
+            e.len()
+        ));
+    }
+}
+
 /// The client view events of a frame that only one side has.
 fn view_diff(t: u32, expected: &[String], actual: &[String], out: &mut Vec<String>) {
     let mut missing: Vec<&String> = expected.iter().collect();

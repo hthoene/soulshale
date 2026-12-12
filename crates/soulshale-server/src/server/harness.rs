@@ -148,10 +148,32 @@ impl Server {
         (scores, storage)
     }
 
+    /// Makes the player `uuid` an operator like `PlayerList.op`: its client gets its new
+    /// permission level and command tree.
+    pub fn op_player(&self, uuid: u128, name: &str) {
+        if self.global.access.op(uuid, name) {
+            crate::commands::permissions_changed(&self.global, uuid);
+        }
+    }
+
     /// Sets the server's tick count (`MinecraftServer.tickCount`), which times the game time
     /// sync among others.
     pub fn set_tick_count(&mut self, ticks: u64) {
         self.tick_count = ticks;
+    }
+
+    /// Sets the weather at once, without the fade (`setWeatherParameters(0, rain ? 1000000 : 0,
+    /// rain, thunder)`, then the rain and thunder levels of every world with weather in full).
+    pub fn set_weather(&mut self, rain: bool, thunder: bool) {
+        self.global
+            .level
+            .weather()
+            .set(0, if rain { 1_000_000 } else { 0 }, rain, thunder);
+        if let Worlds::Sequential(worlds) = &mut self.worlds {
+            for world in worlds.iter_mut().flatten() {
+                world.survival.set_full_weather(&self.global.level);
+            }
+        }
     }
 
     /// Sets the game time of the server and every world (the overworld data's `setGameTime`).

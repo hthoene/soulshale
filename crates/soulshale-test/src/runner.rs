@@ -257,11 +257,16 @@ fn observe(
         world.scores(&mut frame.scores);
         frame.scores.sort_unstable();
     }
-    if scenario.world.client_view {
+    let classes = &scenario.world.client_classes;
+    if scenario.world.client_view || !classes.is_empty() {
         frame.view = world.client_view()?;
     }
     if scenario.world.client_packets {
         frame.wire = world.client_wire();
+    }
+    if !classes.is_empty() {
+        frame.classes = world.client_classes();
+        classes.retain_lines(&mut frame.classes);
     }
     for view in &scenario.world.views {
         world.select_dimension(&view.dimension)?;
@@ -507,6 +512,9 @@ pub fn check(scenario: &Scenario, factory: WorldFactory) -> Result<(), String> {
         }
     }
     let mut serial = serial;
+    for trace in &mut expected {
+        scenario.world.client_classes.retain(trace);
+    }
     if scenario.world.client_view && !scenario.world.view_events {
         // Level and entity events only count where the scenario asks for them.
         for trace in expected.iter_mut().chain([&mut serial]) {

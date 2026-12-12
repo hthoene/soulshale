@@ -413,6 +413,20 @@ fn lent<R>(env: &mut Env<'_>, f: impl FnOnce(&mut Entities, &mut Env<'_>) -> R) 
 }
 
 impl WorldSurvival {
+    /// The levels at full rain and thunder of the shared weather (`setRainLevel`,
+    /// `setThunderLevel`), as the parity harness starts a scenario.
+    #[cfg(feature = "test-support")]
+    pub(crate) fn set_full_weather(&mut self, level: &LevelState) {
+        if self.can_have_weather {
+            let w = LevelWeather::prepare(&level.weather());
+            self.weather = LevelWeather {
+                o_rain_level: w.rain_level,
+                o_thunder_level: w.thunder_level,
+                ..w
+            };
+        }
+    }
+
     pub(crate) fn new(
         dimension: &str,
         can_have_weather: bool,

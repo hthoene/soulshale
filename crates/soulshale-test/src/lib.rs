@@ -13,6 +13,8 @@
 //!   with its golden.
 //! - [`packet_stream`]: packet-exact client parity: the packets a scenario player got, in
 //!   order, byte for byte (`"client_packets"`).
+//! - [`packet_class`]: the packets of one gesture (dig) the players got, compared without the
+//!   rest of the stream (`"client_classes"`; session replays).
 //! - [`fuzz`]: random scenarios with a packet-level player, and their shrinking (#132).
 //! - [`session`]: recorded server sessions as scenarios on their world snapshot (#152).
 //! - [`soak`]: long scenarios (game days) against Vanilla by per-tick checksums (#166).
@@ -38,6 +40,7 @@ pub mod game_world;
 pub mod generate;
 pub mod golden;
 pub mod lane_identity;
+pub mod packet_class;
 pub mod packet_stream;
 pub mod runner;
 pub mod scenario;
