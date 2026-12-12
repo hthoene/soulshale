@@ -43,6 +43,7 @@
 //! cargo xtask bench list | report | publish <time|latest|results.json> | nightly [--no-push]
 //! cargo xtask bench gate <results.json> [--baseline <latest.json>] [--steps <done.txt>] [--present-only | --scenarios <a,b>]
 //! cargo xtask bench commands <scenario>
+//! cargo xtask bench pins [<minecraft version>]
 //! cargo xtask lints [--since <rev>] | affected <rev>
 //! cargo xtask size [--update] | size --binary <file> --key <os-arch/file> [--update] [--warn]
 //! cargo xtask idle-cpu [--binary <file>] [--loadbot <file>] [--seconds N]
@@ -475,12 +476,20 @@ pub const USAGE: &str = "usage:
       Whether a finished run is normal enough to be published without review (#762): every
       scenario on every server measured, no crash or timeout (also no failed step in the
       series' done.txt), no new failure, no new failed bot logins, no overloaded host, repeated
-      runs within max_spread_percent and every headline within band_percent of the published
-      run (default baseline benchmarks/results/latest.json; thresholds in
-      benchmarks/gate.toml). --present-only checks only the scenarios in the run (the 1c1g
+      runs within max_spread_percent and every headline (a ramp's capacity in players: the
+      MSPT p95 of every step both measured) within band_percent of the published run (default
+      baseline benchmarks/results/latest.json; thresholds in benchmarks/gate.toml). --present-only checks only the scenarios in the run (the 1c1g
       runs); --scenarios only these, each of which must be in the run (a night measures a few
       sections of the series, #896). Prints the verdict and fails when the run is not normal.
       scripts/bench/publish-nightly.sh runs it before publishing a nightly run.
+  cargo xtask bench pins [<minecraft version>]
+      Pins PaperMC, the benchmark's Paper reference, to the newest build (any channel; the
+      channel goes into the published results) of the pinned Minecraft version
+      (data/vanilla/version.toml) in scripts/testserver/provision.sh and provision-test2.sh.
+      Vanilla needs no pin: `testserver provision` installs the server jar of
+      data/vanilla/version.toml. Provision the benchmark machines afterwards: `bench` reads the
+      reference jars before the first scenario and refuses to start while one speaks another
+      protocol than the bots. `version update` runs it.
   cargo xtask bench nightly [--no-push]
       When origin/dev has code newer than the published results: runs `bench all --publish` in
       the worktree target/bench/tree and commits the results on the branch

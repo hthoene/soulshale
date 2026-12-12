@@ -32,6 +32,8 @@ use crate::loadtest::{self, Session, Target, bench_cmd, bench_json, round};
 use servers::{WORLD_SERVERS, target_of};
 
 mod gate;
+mod pins;
+pub use pins::pin_paper;
 mod measure;
 #[allow(
     unused_imports,
@@ -408,6 +410,8 @@ struct Ctx<'a> {
     bin_dir: std::path::PathBuf,
     /// Version strings from the status pings.
     versions: BTreeMap<String, String>,
+    /// The reference servers' jars (`soulshale-bench jar`): file name, channel, version.
+    jars: BTreeMap<String, Value>,
     /// The test server's hardware (`loadtest::hardware`).
     hardware: Value,
     /// The hardware profile of the current server run (`soulshale-bench limit`).
@@ -441,6 +445,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         ["publish", source] => publish(root, source),
         ["nightly", rest @ ..] => nightly(root, rest),
         ["gate", rest @ ..] => gate::gate(root, rest),
+        ["pins", rest @ ..] => pins::pins(root, rest),
         _ => suite(root, args),
     }
 }
@@ -528,6 +533,7 @@ fn suite(root: &Path, args: &[&str]) -> Result<()> {
         root,
         bin_dir: crate::target_dir(root).join("release-fast"),
         versions: BTreeMap::new(),
+        jars: BTreeMap::new(),
         hardware: Value::Null,
         limits: Value::Null,
         profile,
@@ -538,6 +544,7 @@ fn suite(root: &Path, args: &[&str]) -> Result<()> {
         "hardware: {}",
         ctx.hardware["baseline"].as_str().unwrap_or("?")
     );
+    check_references(&mut ctx, &measured(&scenarios, only_servers.as_deref()))?;
     prepare(&ctx, &scenarios, deploy)?;
 
     let out_dir = root.join("target/bench").join(&stamp);
@@ -595,6 +602,20 @@ fn suite(root: &Path, args: &[&str]) -> Result<()> {
         publish_results(root, &run)?;
     }
     Ok(())
+}
+
+/// Every server the run measures in one of its scenarios.
+fn measured(scenarios: &[&Scenario], only: Option<&[String]>) -> Vec<&'static str> {
+    let mut all = Vec::new();
+    for scenario in scenarios {
+        let profiles = !matches!(scenario.kind, Kind::Pregen);
+        for server in servers::select(scenario.name, scenario.servers, profiles, only).0 {
+            if !all.contains(&server) {
+                all.push(server);
+            }
+        }
+    }
+    all
 }
 
 fn built(
@@ -971,14 +992,36 @@ fn environment(ctx: &Ctx) -> Value {
         "servers": {
             "soulshale": format!("Soulshale dev {}, release-fast build, rule profile vanilla (game behaviour like Vanilla)", ctx.versions.get("soulshale").map_or("", String::as_str)),
             "soulshale-paper": "the same Soulshale build with the rule profile paper (Paper's default optimisations as rules: activation range, spawning and the like)",
-            "paper": format!("{} build 262, default configuration (Paper's own optimisations on), Java 25, -Xms1G -Xmx6G", ctx.versions.get("paper").map_or("Paper 26.3", String::as_str)),
-            "vanilla": "Mojang's server.jar 26.4, Java 25, -Xms1G -Xmx6G",
+            "paper": format!("{}, default configuration (Paper's own optimisations on), Java 25, -Xms1G -Xmx6G", paper_build(ctx)),
+            "vanilla": format!("Mojang's server.jar {}, Java 25, -Xms1G -Xmx6G", ctx.jars.get("vanilla").and_then(|j| j["version"].as_str()).or_else(|| ctx.versions.get("vanilla").map(String::as_str)).unwrap_or("(version not recorded)")),
             "velocity": "Velocity 4.3.1 build 45, Java 25, -Xms512M -Xmx2G, modern forwarding",
             "soulshale-proxy": "soulshale-proxy from the same commit, modern forwarding",
         },
+        "reference_jars": ctx.jars,
         "mspt": "Soulshale: every tick (tick log). Paper and Vanilla: `/tick query` every 5 s (P50/P95/P99/mean of the last 100 ticks), averaged over the window; max is the highest P99 window.",
         "noise": NOISE,
     })
+}
+
+/// Paper's exact build as measured: version, build number, release channel and jar.
+fn paper_build(ctx: &Ctx) -> String {
+    let Some(jar) = ctx.jars.get("paper") else {
+        return format!(
+            "{} (build not recorded)",
+            ctx.versions.get("paper").map_or("PaperMC", String::as_str)
+        );
+    };
+    let name = jar["jar"].as_str().unwrap_or("?");
+    let version = jar["version"].as_str().unwrap_or("?");
+    let build = name
+        .strip_suffix(".jar")
+        .and_then(|n| n.rsplit_once('-'))
+        .map_or("?", |(_, b)| b);
+    let channel = jar["channel"]
+        .as_str()
+        .map(|c| format!(", {c} build"))
+        .unwrap_or_default();
+    format!("PaperMC {version} build {build} ({name}{channel})")
 }
 
 /// Sends console commands; returns `{sent, failed, errors}`.

@@ -297,6 +297,15 @@ fn regenerate(steps: &mut Steps, tree: &Path, new: &Extracted, data: &Path, pinn
         version_strings(tree, pinned, &new.info.id)
     });
     steps.run("packet test vectors", || crate::vectors::capture(tree));
+    // Paper often publishes its first build of a release days later: then the checklist asks
+    // for `bench pins` again instead of failing the switch.
+    steps.run("benchmark Paper pin", || {
+        match crate::bench::pin_paper(tree, Some(&new.info.id)) {
+            Ok(pinned) => println!("version: pinned {pinned}"),
+            Err(e) => println!("version: Paper not pinned: {e}"),
+        }
+        Ok(())
+    });
 }
 
 /// The change report's sections on the data tables, with the areas they touch.
@@ -517,6 +526,13 @@ fn checklist(r: &mut String, s: &Switch<'_>, steps: &Steps, areas: &Areas, final
     item(format!(
         "Open Bukkit Layer: a layer release built against the {new} server, pinned with \
          `scripts/release/pin-openbukkit.sh <layer version>`."
+    ));
+    item(format!(
+        "Benchmark comparison servers: Vanilla follows `data/vanilla/version.toml`, Paper is \
+         pinned by `cargo xtask bench pins` (run it again while PaperMC has no build of {new}); \
+         then provision the benchmark machines (`cargo xtask testserver --host soulshale-minipc \
+         provision`, the same for soulshale-bench) before the next nightly run: `cargo xtask \
+         bench` refuses to start while Vanilla or Paper speak another protocol than the bots."
     ));
     item("`cargo xtask lints` and `cargo xtask parity quick`.".to_owned());
     item(if finalise {
