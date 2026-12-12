@@ -59,6 +59,7 @@ mod entity_tick;
 mod environment;
 mod gravity;
 mod lanes;
+pub use lanes::LaneStats;
 #[cfg(feature = "test-support")]
 pub use lanes::force_lanes;
 mod player_events;
@@ -196,15 +197,16 @@ impl WorldMobs {
         }
     }
 
-    /// Lane rounds of the entity walk and their escapes since the world started.
-    pub(crate) fn lane_stats(&self) -> (u64, u64) {
+    /// The lane rounds of the entity walk and the players' ticks since the world started.
+    pub(crate) fn lane_stats(&self) -> LaneStats {
         self.lanes.stats()
     }
 
-    /// Tests: the units that must be able to tick apart for a lane round (1 runs a round
-    /// whenever anything can tick apart).
+    /// Tests: the units (in the players' ticks: players) that must be able to tick apart for
+    /// a lane round (1 runs a round whenever anything can tick apart).
     pub(crate) fn set_lane_min_units(&mut self, units: usize) {
         self.lanes.min_units = units.max(1);
+        self.lanes.min_players = units.max(1);
     }
 
     /// Takes the entity times of the last profile.

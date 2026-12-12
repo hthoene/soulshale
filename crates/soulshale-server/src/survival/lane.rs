@@ -1,10 +1,12 @@
-//! Lane rounds of a [`WorldSurvival`]: each lane of a world's entity round collects its
-//! effects in a survival state of its own ([`WorldSurvival::lend`]); every runner settles
-//! them after each unit ([`WorldSurvival::settle`]) into its walk log, where its deliveries
-//! go too (`soulshale_game::entities::walk_log`). At the end of the round the world replays
-//! the merged log ([`WorldSurvival::end_round`]): every delivery sends the effects settled
-//! before it in walk order to the receivers where they stood at that moment, between the
-//! packets the players' own code sent, as in the serial walk.
+//! Lane rounds of a [`WorldSurvival`]: each lane of a world's round collects its effects in
+//! a survival state of its own ([`WorldSurvival::lend`]). In the entity walk every runner
+//! settles them after each unit ([`WorldSurvival::settle`]) into its walk log, where its
+//! deliveries go too (`soulshale_game::entities::walk_log`); in the players' ticks, which
+//! deliver only after the phase, they are kept per unit ([`RoundEffects`]). At the end of the
+//! round the world merges the kept effects in player order and replays the merged log
+//! ([`WorldSurvival::end_round`]): every delivery sends the effects settled before it in walk
+//! order to the receivers where they stood at that moment, between the packets the players'
+//! own code sent, as in the serial walk.
 //!
 //! Every field has one rule, spelled out by the exhaustive destructuring in
 //! [`WorldSurvival::lend`] and [`WorldSurvival::take_back`]: the weather, climate, heights and
@@ -26,13 +28,29 @@ use soulshale_world::entity::EntityId;
 use super::{Outgoing, PendingGameEvent, WorldSurvival};
 use crate::global::Global;
 
+/// What the runners of a round do with the effects of their units.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum RoundEffects {
+    /// Settled after every unit into the walk log (the entity walk).
+    #[default]
+    Settled,
+    /// Kept per unit and merged in unit order at the end (the players' ticks, whose effects
+    /// are settled and delivered after the phase).
+    Kept,
+}
+
 /// What one runner's survival state keeps aside in a round.
 #[derive(Debug, Default)]
 pub(crate) struct SurvivalRound {
+    effects: RoundEffects,
+    /// Where each unit's kept effects end ([`RoundEffects::Kept`]).
+    effect_runs: Runs,
     game_event_runs: Runs,
     later_runs: Runs,
     /// The main lane's lists from before the round.
     before: Option<Box<Lists>>,
+    /// How many of the main lane's effects from before the round were settled.
+    settled_before: usize,
 }
 
 /// Where a delivery stands in the walk: outside rounds the world as it is; in the replay of
@@ -69,15 +87,17 @@ struct Lists {
 }
 
 impl WorldSurvival {
-    /// Starts an entity round: the lists so far (settled) wait aside, the round's follow
-    /// them.
-    pub(crate) fn begin_round(&mut self) {
+    /// Starts a round whose runners handle their effects as `effects` says: the lists so far
+    /// wait aside, the round's follow them.
+    pub(crate) fn begin_round(&mut self, effects: RoundEffects) {
         self.round = Some(Box::new(SurvivalRound {
+            effects,
             before: Some(Box::new(Lists {
                 effects: std::mem::take(&mut self.effects),
                 game_events: std::mem::take(&mut self.game_events),
                 later: std::mem::take(&mut self.later),
             })),
+            settled_before: self.settled,
             ..SurvivalRound::default()
         }));
         self.settled = 0;
@@ -86,6 +106,7 @@ impl WorldSurvival {
     /// A lane's survival state.
     pub(crate) fn lend(&self) -> WorldSurvival {
         // Every field, so that a new one needs a decision here.
+        let effects = self.round.as_ref().map(|r| r.effects).unwrap_or_default();
         let WorldSurvival {
             weather,
             can_have_weather,
@@ -134,21 +155,28 @@ impl WorldSurvival {
             later: Vec::new(),
             compute: None,
             lend_spares: None,
-            round: Some(Box::default()),
+            round: Some(Box::new(SurvivalRound {
+                effects,
+                ..SurvivalRound::default()
+            })),
         }
     }
 
     /// The unit at `position` of the round ended (after [`Self::settle`]).
     pub(crate) fn mark_unit(&mut self, position: u64) {
         if let Some(round) = &mut self.round {
+            if round.effects == RoundEffects::Kept {
+                round.effect_runs.mark(position, self.effects.len());
+            }
             round.game_event_runs.mark(position, self.game_events.len());
             round.later_runs.mark(position, self.later.len());
         }
     }
 
     /// Ends the round: the lanes' lists join this state's in walk order, then the world's
-    /// merged walk log `walk` is replayed ([`Self::replay`]). Returns the escapes: lanes left
-    /// with state only the main lane keeps.
+    /// merged walk log `walk` is replayed ([`Self::replay`]); kept effects follow the main
+    /// lane's from before the round, unsettled. Returns the escapes: lanes left with state
+    /// only the main lane keeps.
     pub(crate) fn end_round(
         &mut self,
         lanes: Vec<WorldSurvival>,
@@ -160,23 +188,36 @@ impl WorldSurvival {
             return 0;
         };
         let SurvivalRound {
+            effects: mode,
+            effect_runs,
             game_event_runs,
             later_runs,
             before,
+            settled_before,
         } = *round;
         let mut events = vec![(std::mem::take(&mut self.game_events), game_event_runs)];
         let mut later = vec![(std::mem::take(&mut self.later), later_runs)];
-        // Settled effects are in the walk log; any left here were never settled (an escape):
-        // they stay unsettled, so that their drops still enter the world.
-        let mut unsettled = std::mem::take(&mut self.effects);
-        let mut escapes =
-            soulshale_base::order::escapes(&[("unsettled effects", !unsettled.is_empty())]);
+        let mut kept = vec![(std::mem::take(&mut self.effects), effect_runs)];
+        let mut escapes = 0;
         for lane in lanes {
-            let (mut lists, round, lane_escapes) = take_back(lane);
+            let (lists, round, lane_escapes) = take_back(lane);
             escapes += lane_escapes;
-            unsettled.append(&mut lists.effects);
+            kept.push((lists.effects, round.effect_runs));
             events.push((lists.game_events, round.game_event_runs));
             later.push((lists.later, round.later_runs));
+        }
+        let mut unsettled = Vec::new();
+        match mode {
+            RoundEffects::Kept => merge_runs_owned(&mut unsettled, kept),
+            RoundEffects::Settled => {
+                // Settled effects are in the walk log; any left here were never settled (an
+                // escape): they stay unsettled, so that their drops still enter the world.
+                for (mut effects, _) in kept {
+                    unsettled.append(&mut effects);
+                }
+                escapes +=
+                    soulshale_base::order::escapes(&[("unsettled effects", !unsettled.is_empty())]);
+            }
         }
         let before = before.map(|b| *b).unwrap_or_default();
         self.effects = before.effects;
@@ -185,7 +226,10 @@ impl WorldSurvival {
         merge_runs_owned(&mut self.game_events, events);
         merge_runs_owned(&mut self.later, later);
         escapes += self.replay(walk, world, global);
-        self.settled = self.effects.len();
+        self.settled = match mode {
+            RoundEffects::Settled => self.effects.len(),
+            RoundEffects::Kept => settled_before,
+        };
         self.effects.append(&mut unsettled);
         escapes
     }
@@ -266,12 +310,9 @@ fn take_back(lane: WorldSurvival) -> (Lists, SurvivalRound, u32) {
         lend_spares: _,
         round,
     } = lane;
-    // Effects here were never settled (settled ones are in the walk log), weather packets
-    // are the main lane's: the lane did what only the main lane does.
-    let escapes = soulshale_base::order::escapes(&[
-        ("unsettled effects", !effects.is_empty()),
-        ("weather packets", !weather_out.is_empty()),
-    ]);
+    // Weather packets are the main lane's: the lane did what only the main lane does. Its
+    // effects are kept or were never settled ([`WorldSurvival::end_round`]).
+    let escapes = soulshale_base::order::escapes(&[("weather packets", !weather_out.is_empty())]);
     (
         Lists {
             effects,

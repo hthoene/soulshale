@@ -75,6 +75,7 @@ pub use compute::{Compute, ComputePool, InlineScheduler, Job, Scheduler, Scope};
 pub use dimensions::Dimensions;
 pub use global::Global;
 pub use level::{load_block_facts, load_damage_types};
+pub use mobs::LaneStats;
 /// Lane rounds over given cells instead of the planner's, for tests.
 #[cfg(feature = "test-support")]
 pub use mobs::force_lanes;
